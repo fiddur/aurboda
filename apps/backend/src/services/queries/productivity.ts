@@ -13,6 +13,9 @@ import { getCommentsMap } from './types.ts'
  */
 export const MERGE_GAP_MS = 2 * 60 * 1000
 
+const sameResolvedCategory = (a: ProductivityRecord, b: ProductivityRecord) =>
+  JSON.stringify(a.resolved_category ?? null) === JSON.stringify(b.resolved_category ?? null)
+
 type MergeRecord = ProductivityRecord & { source_ids: string[] }
 
 /**
@@ -40,7 +43,12 @@ export function mergeProductivitySpans(
     const current = records[i]!
     const prev = phase1[phase1.length - 1]!
 
-    const sameActivity = current.activity === prev.activity
+    const sameActivity =
+      current.activity === prev.activity &&
+      current.device_name === prev.device_name &&
+      !current.browser_segments?.length &&
+      !prev.browser_segments?.length &&
+      sameResolvedCategory(current, prev)
     const sameMobile = (current.is_mobile ?? false) === (prev.is_mobile ?? false)
     const gap = current.start_time.getTime() - prev.end_time.getTime()
     const closeEnough = gap >= 0 && gap <= MERGE_GAP_MS
@@ -62,7 +70,16 @@ export function mergeProductivitySpans(
   const lastIndexFor = new Map<string, number>()
 
   for (const span of phase1) {
-    const key = `${span.activity}|${span.is_mobile ?? false}`
+    if (span.browser_segments?.length) {
+      phase2.push(span)
+      continue
+    }
+    const key = JSON.stringify([
+      span.activity,
+      span.is_mobile ?? false,
+      span.device_name,
+      span.resolved_category,
+    ])
     const prevIdx = lastIndexFor.get(key)
 
     if (prevIdx !== undefined) {
@@ -289,15 +306,22 @@ export async function queryProductivity(
     void sync.syncRescueTimeIfNeeded(user)
   }
 
-  const productivity = await getProductivity(user, start, end)
-  const merged = mergeProductivitySpans(productivity)
+  const productivity =
+    mergeBy === 'category'
+      ? await getProductivity(user, start, end, true)
+      : await getProductivity(user, start, end)
 
   if (mergeBy === 'category') {
     const categories = await getScreentimeCategories(user)
-    const { categoriesMap, results } = mergeByCategorySpans(merged, mergeGapMs ?? MERGE_GAP_MS, categories)
+    const { categoriesMap, results } = mergeByCategorySpans(
+      mergeProductivitySpans(productivity),
+      mergeGapMs ?? MERGE_GAP_MS,
+      categories,
+    )
     return { categories: categoriesMap, data: results }
   }
 
+  const merged = mergeProductivitySpans(productivity)
   const allIds = merged.flatMap((p) => (p.source_ids.length > 0 ? p.source_ids : p.id ? [p.id] : []))
   const commentsMap = await getCommentsMap(user, 'productivity', allIds)
   return {
@@ -305,8 +329,10 @@ export async function queryProductivity(
       const comments = p.source_ids.flatMap((sid) => commentsMap.get(sid) ?? [])
       return {
         activity: p.activity,
+        browser_segments: p.browser_segments,
         category: p.category,
         comments,
+        device_name: p.device_name,
         duration_sec: p.duration_sec,
         end_time: p.end_time.toISOString(),
         id: p.id,

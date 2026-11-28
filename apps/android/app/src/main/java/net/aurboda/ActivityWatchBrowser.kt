@@ -23,7 +23,8 @@ data class AwBrowserSegment(
 
 private data class Site(val host: String, val path: String?)
 private val scheme = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
-private val addressInTitle = Regex("""(?i)(?:[a-z][a-z0-9+.\-]*://[^\s]+|(?:[\w.-]+\.)+[\w-]+[/?#][^\s]*)""")
+private val validHost = Regex("""[a-z0-9.\[\]:_-]{1,255}""")
+private val addressInTitle = Regex("""(?i)(?:[a-z][a-z0-9+.\-]*://[^\s]+|(?:[^\s/@]+@)?(?:[\w.-]+\.)+[\w-]+[/?#][^\s]*)""")
 
 private fun site(value: String?): Site? {
   val address = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -32,10 +33,13 @@ private fun site(value: String?): Site? {
   if (uri.scheme.lowercase(Locale.ROOT) !in setOf("https", "http")) return null
   val authority = uri.rawAuthority?.substringAfterLast('@') ?: return null
   val host = uri.host?.lowercase(Locale.ROOT) ?: runCatching {
-    IDN.toASCII(authority.substringBefore(':')).lowercase(Locale.ROOT)
+    val port = authority.substringAfter(':', "")
+    if (':' in authority && port.toIntOrNull() !in 0..65535) return null
+    IDN.toASCII(authority.substringBefore(':'), IDN.USE_STD3_ASCII_RULES).lowercase(Locale.ROOT)
   }.getOrNull() ?: return null
-  if (host.isBlank() || (!explicit && !host.contains('.') && !host.startsWith('[') && host != "localhost")) return null
-  return Site(host, uri.rawPath?.ifEmpty { "/" } ?: "/")
+  if (!validHost.matches(host) || (!explicit && !host.contains('.') && !host.startsWith('[') && host != "localhost")) return null
+  val path = uri.rawPath.orEmpty().ifEmpty { "/" }.takeIf { it.length <= 8192 && it.none(Char::isWhitespace) }
+  return Site(host, path)
 }
 
 internal fun safeAwTitle(title: String?): String? = title?.let {
@@ -60,7 +64,8 @@ internal fun enrichAwEvent(parent: AwEvent, tabs: List<AwEvent>): AurbodaAwEvent
   val privateParent = parent.privateTab()
   val suppressTitle = privateParent || sameApp.any { it.privateTab() }
   val basic = AurbodaAwEvent(app, parent.duration, parent.timestamp, if (suppressTitle) null else safeAwTitle(parent.field("title")))
-  if (privateParent || end <= start) return basic
+  if (privateParent) return basic.copy(browser_segments = emptyList())
+  if (end <= start) return basic
 
   val boundaries = sortedSetOf(start, end)
   for (tab in sameApp) {
@@ -86,5 +91,5 @@ internal fun enrichAwEvent(parent: AwEvent, tabs: List<AwEvent>): AurbodaAwEvent
       audible = true.takeIf { tab?.field("audible") == "true" },
     ))
   }
-  return basic.copy(browser_segments = segments.takeIf { it.isNotEmpty() })
+  return basic.copy(browser_segments = segments.takeIf { it.isNotEmpty() || suppressTitle })
 }

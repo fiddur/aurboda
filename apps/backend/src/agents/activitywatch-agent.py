@@ -128,11 +128,13 @@ def browser_context(record, native, start, length, tabs):
     record["title"] = clean_text(record["title"])
     if native.get("incognito") is True:
         record["title"] = ""
+        record["browser_segments"] = []
         return
     family = browser_family(record["app"])
     hits = [tab for tab in tabs if family and tab[2] == family and tab[0] < start + length and tab[1] > start]
     if any(data.get("incognito") is True for _, _, _, _, data in hits):
         record["title"] = ""
+        record["browser_segments"] = []
     bounds = sorted({start, start + length} | {max(start, lo) for lo, _, _, _, _ in hits}
                     | {min(start + length, hi) for _, hi, _, _, _ in hits})
     fallback = site(native)

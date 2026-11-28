@@ -15,16 +15,22 @@ const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMo
     const duration = Math.round(event.duration)
     const key = JSON.stringify([+start, event.app])
     const prior = unique.get(key)
-    if (prior && prior.duration_sec >= duration) continue
+    if (
+      prior &&
+      (prior.duration_sec > duration || (prior.duration_sec === duration && !event.browser_segments))
+    )
+      continue
+    const context = event.browser_segments ?? prior?.browser_segments
     unique.set(key, {
       activity: event.app,
+      browser_segments: context,
       device_name: deviceName,
       duration_sec: duration,
       end_time: new Date(+start + duration * 1000),
       is_mobile: isMobile,
       source: 'activitywatch',
       start_time: start,
-      title: event.title || undefined,
+      title: context && !event.browser_segments ? prior?.title : event.title || undefined,
     })
   }
   return [...unique.values()]

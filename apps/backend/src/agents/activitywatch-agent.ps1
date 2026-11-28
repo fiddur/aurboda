@@ -149,7 +149,7 @@ function Get-Site($data) {
 function Add-BrowserContext($record, $window, [object[]]$tabs) {
   $record.title = Get-SafeText $record.title
   $native = $window.raw.data
-  if ($native.incognito -eq $true) { $record.title = ''; return }
+  if ($native.incognito -eq $true) { $record.title = ''; $record.browser_segments = @(); return }
   $family = Get-BrowserFamily $record.app
   $hits = @($tabs | Where-Object { $family -and $_.family -eq $family -and $_.start -lt $window.stop -and $_.stop -gt $window.start })
   $bounds = New-Object 'System.Collections.Generic.SortedSet[long]'
@@ -158,7 +158,7 @@ function Add-BrowserContext($record, $window, [object[]]$tabs) {
   foreach ($tab in $hits) {
     [void]$bounds.Add([math]::Max([long]$window.start, [long]$tab.start))
     [void]$bounds.Add([math]::Min([long]$window.stop, [long]$tab.stop))
-    if ($tab.data.incognito -eq $true) { $record.title = '' }
+    if ($tab.data.incognito -eq $true) { $record.title = ''; $record.browser_segments = @() }
   }
   $segments = New-Object 'System.Collections.Generic.List[object]'
   $lastKey = ''

@@ -45,7 +45,30 @@ class ActivityWatchBrowserTest {
     assertFalse(enriched.toString().contains("hidden"))
   }
 
+  @Test fun privateOnlyObservationClearsPreviouslyStoredContext() {
+    val parent = event(0, 60.0, "app" to "Chrome", "package" to "pkg", "title" to "secret")
+    val privateTab = event(0, 60.0, "browser" to "pkg", "incognito" to "true", "url" to "https://hidden.example/")
+    val fromTab = requireNotNull(enrichAwEvent(parent, listOf(privateTab)))
+    assertEquals(emptyList<AwBrowserSegment>(), fromTab.browser_segments)
+    assertNull(fromTab.title)
+    val native = event(0, 60.0, "app" to "Chrome", "incognito" to "true")
+    assertEquals(emptyList<AwBrowserSegment>(), enrichAwEvent(native, emptyList())?.browser_segments)
+  }
+
+  @Test fun malformedAndOversizeAddressesStillAllowTheForegroundEventToUpload() {
+    val parent = event(0, 60.0, "app" to "Chrome", "package" to "pkg")
+    fun tab(url: String) = event(0, 60.0, "browser" to "pkg", "url" to url)
+    val invalid = requireNotNull(enrichAwEvent(parent, listOf(tab("https://bad%00host.example/"))))
+    assertNull(invalid.browser_segments)
+    assertEquals(60.0, invalid.duration, 0.0)
+    val idn = requireNotNull(enrichAwEvent(parent, listOf(tab("https://bücher.example/" + "x".repeat(8193)))))
+    val segment = requireNotNull(idn.browser_segments).single()
+    assertEquals("xn--bcher-kva.example", segment.hostname)
+    assertNull(segment.path)
+  }
+
   @Test fun searchParametersInUrlLikeTitlesAreStripped() {
+    assertEquals("Docs · docs.example/path", safeAwTitle("Docs · name:pwd@docs.example/path?secret#secret"))
     assertEquals("Docs · docs.example/path", safeAwTitle("Docs · https://name:pwd@docs.example/path?secret#secret"))
   }
 }

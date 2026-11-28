@@ -124,6 +124,7 @@ class DesktopSync(unittest.TestCase):
             event(1,start,600,app="Google Chrome",url="https://native.example/start?q=secret",title="Browser"),
             event(2,NOW,1,app="Editor",title="Notes"),
             event(3,start + 620,3,app="Idle"),
+            event(4,start+120,1,app="Chrome",title="Private window",url="https://native.example/"),
         ])
         self.server.buckets[WEB] = ("Laptop","web.tab.current",[
             event(1,start+10,100,url="https://u:pw@public.example/path?secret=yes#fragment",title="Public",audible=True,tab_group="Work"),
@@ -137,7 +138,10 @@ class DesktopSync(unittest.TestCase):
         self.server.fail=False
         self.agent()
         names = {e["app"] for e in self.server.stored}
-        self.assertEqual(names,{"Google Chrome","Editor"})
+        self.assertEqual(names,{"Google Chrome","Chrome","Editor"})
+        private = next(e for e in self.server.stored if e["app"]=="Chrome")
+        self.assertEqual(private["browser_segments"],[])
+        self.assertEqual(private["title"],"")
         browser = next(e for e in self.server.stored if e["app"]=="Google Chrome")
         self.assertEqual(browser["duration"],600)
         self.assertEqual(browser["title"],"")

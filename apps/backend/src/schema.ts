@@ -156,6 +156,7 @@ export const tableCreationOrder = [
   'tags_indexes',
   'productivity',
   'productivity_indexes',
+  'productivity_intervals',
   'screentime_categories',
   'screentime_categories_indexes',
   'lab_results',
