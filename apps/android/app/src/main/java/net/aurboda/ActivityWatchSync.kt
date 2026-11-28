@@ -105,6 +105,10 @@ data class ActivityWatchSyncResult(
 )
 
 internal fun ActivityWatchSyncResult.progressMessage(): String = buildString {
+  if (bucketsFound == 0) {
+    append("No app-usage buckets found")
+    return@buildString
+  }
   append("$eventsPushed events acknowledged")
   historyThrough?.let { append(" · history checked through $it") }
   lastConfirmed?.let { append(" · last upload $it") }
@@ -198,8 +202,11 @@ private suspend fun syncActivityWatch(
   context: Context,
 ): ActivityWatchSyncResult {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  val account = CredentialsManager.getCredentials(context)?.username ?: return ActivityWatchSyncResult(error = "Sign in first")
-  val prefix = "$AW_HISTORY_PREFIX$apiUrl/$account/"
+  val credentials = CredentialsManager.getCredentials(context)
+  if (credentials == null || credentials.apiUrl != apiUrl || credentials.authToken != authToken) {
+    return ActivityWatchSyncResult(error = "Sign-in changed. Run sync again for the current account.")
+  }
+  val prefix = "$AW_HISTORY_PREFIX$apiUrl/${credentials.username}/"
   val confirmedKey = "${prefix}last_confirmed"
   var confirmed = prefs.getString(confirmedKey, null)?.let(Instant::parse)
   var fetched = 0
@@ -260,6 +267,8 @@ private suspend fun syncActivityWatch(
     throw e
   } catch (e: UploadFailure) {
     return result(e.message, e.stop)
+  } catch (e: java.net.ConnectException) {
+    return result("Cannot connect to ActivityWatch on this phone. Start ActivityWatch and enable its local API.")
   } catch (e: Exception) {
     return result(e.message ?: "Unable to read ActivityWatch")
   }

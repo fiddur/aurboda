@@ -1133,13 +1133,6 @@ fun HealthConnectScreen(
               color = awStatusColor,
             )
 
-            if (result != null && !result.available) {
-              Text(
-                "Install ActivityWatch for Android to sync app usage data.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
           }
         }
       }
