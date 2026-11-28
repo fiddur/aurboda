@@ -101,6 +101,14 @@ or `$env:AURBODA_URL` for another server before running it. To uninstall:
 $env:AURBODA_UNINSTALL='1'; irm https://aurboda.net/api/agents/activitywatch.ps1 | iex
 ```
 
+If ActivityWatch requires authentication, add `--aw-key-file /path/to/private/key`
+when running the shell installer. Windows users can set
+`$env:AURBODA_CONFIGURE_AW_KEY='1'` before running the PowerShell installer and
+enter the key at its hidden prompt. The key is saved in a user-only file on
+Unix or protected by the current Windows account's DPAPI credentials. Agents
+only use it for loopback requests to ActivityWatch. Reinstalling without
+supplying a new local key keeps the saved key.
+
 The scripts are served without authentication by `GET /api/agents/activitywatch.sh` and
 `GET /api/agents/activitywatch.ps1`, with the server's `API_BASE_URL` filled in. They have no MCP
 twin: they are scripts for a shell, like the OpenAPI document.

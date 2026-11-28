@@ -3,6 +3,7 @@
 #   $env:AURBODA_TOKEN='<TOKEN>'; irm __AURBODA_API_URL__/agents/activitywatch.ps1 | iex
 #
 # Optional: $env:AURBODA_DEVICE='<name>' names this computer (default: its computer name),
+# $env:AURBODA_CONFIGURE_AW_KEY='1' prompts for a device-local ActivityWatch key,
 # $env:AURBODA_URL='<api url>' points at another Aurboda server, and
 # $env:AURBODA_UNINSTALL='1' removes the agent, its scheduled task and its settings.
 #
@@ -61,6 +62,12 @@ __AW_POWERSHELL_SOURCE__
 '@
 
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  if ($env:AURBODA_CONFIGURE_AW_KEY -eq '1') {
+    $key = Read-Host 'Local ActivityWatch API key' -AsSecureString
+    $cred = [Management.Automation.PSCredential]::new('ActivityWatch', $key)
+    $cred | Export-Clixml -LiteralPath (Join-Path $dir 'aw-key.xml')
+    Remove-Item Env:AURBODA_CONFIGURE_AW_KEY -ErrorAction SilentlyContinue
+  }
   Set-Content -Path $agentPath -Value $agentScript -Encoding UTF8
   [ordered]@{ url = $apiUrl; token = $token; device_name = $device } | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
   Write-Host "Installed the agent at $agentPath (settings in $configPath)." -ForegroundColor Green

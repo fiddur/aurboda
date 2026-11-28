@@ -3,6 +3,8 @@ package net.aurboda
 import android.content.Context
 import android.util.Log
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
 import io.ktor.client.request.parameter
@@ -116,27 +118,32 @@ internal fun ActivityWatchSyncResult.progressMessage(): String = buildString {
 
 private data class AwBucket(val id: String, val type: String)
 
-private suspend fun localRead(
-  client: HttpClient,
-  path: String,
-  query: Map<String, String> = emptyMap(),
-): String {
-  val response = client.get("$AW_URL/api/0/$path") {
-    for ((name, value) in query) parameter(name, value)
+internal class AwLocalApi(private val client: HttpClient, private val key: String?) {
+  suspend fun read(
+    path: String,
+    query: Map<String, String> = emptyMap(),
+  ): String {
+    val response = client.get("$AW_URL/api/0/$path") {
+      if (!key.isNullOrBlank()) headers { append(HttpHeaders.Authorization, "Bearer $key") }
+      for ((name, value) in query) parameter(name, value)
+    }
+    if (response.status == HttpStatusCode.Unauthorized || response.status == HttpStatusCode.Forbidden) {
+      error("Local ActivityWatch API key required or rejected. Check the key in ActivityWatch Sync.")
+    }
+    if (response.status != HttpStatusCode.OK) {
+      throw IllegalStateException("ActivityWatch local API returned HTTP ${response.status.value}")
+    }
+    return response.bodyAsText()
   }
-  if (response.status != HttpStatusCode.OK) {
-    throw IllegalStateException("ActivityWatch local API returned HTTP ${response.status.value}")
-  }
-  return response.bodyAsText()
 }
 
-private suspend fun listBuckets(client: HttpClient): List<AwBucket> {
-  val buckets = appJson.decodeFromString<Map<String, JsonObject>>(localRead(client, "buckets/"))
+private suspend fun listBuckets(local: AwLocalApi): List<AwBucket> {
+  val buckets = appJson.decodeFromString<Map<String, JsonObject>>(local.read("buckets/"))
   return buckets.map { (id, data) -> AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
     .filterNot { it.id.contains("-synced-from-") }
 }
 
-private suspend fun bucketPage(client: HttpClient, id: String, start: Instant, end: Instant): AwPage {
+private suspend fun bucketPage(local: AwLocalApi, id: String, start: Instant, end: Instant): AwPage {
   val path = "buckets/${android.net.Uri.encode(id)}/events"
   return readAwPage(start, end, fetch = { from, until, limit ->
     val query = buildMap {
@@ -144,9 +151,9 @@ private suspend fun bucketPage(client: HttpClient, id: String, start: Instant, e
       put("end", until.toString())
       if (limit != null) put("limit", limit.toString())
     }
-    appJson.decodeFromString<List<AwEvent>>(localRead(client, path, query))
+    appJson.decodeFromString<List<AwEvent>>(local.read(path, query))
   }, original = { eventId ->
-    appJson.decodeFromString<AwEvent>(localRead(client, "$path/$eventId"))
+    appJson.decodeFromString<AwEvent>(local.read("$path/$eventId"))
   })
 }
 
@@ -189,7 +196,17 @@ suspend fun processActivityWatchSync(
   context: Context,
 ): ActivityWatchSyncResult = withContext(Dispatchers.IO) {
   syncLock.withLock {
-    syncActivityWatch(apiUrl, authToken, httpClient, context)
+    // The local reader has its own credential and cannot follow a redirect off the phone.
+    val localClient = HttpClient(Android) {
+      followRedirects = false
+      install(HttpTimeout) { requestTimeoutMillis = 30_000 }
+    }
+    try {
+      val local = AwLocalApi(localClient, CredentialsManager.getActivityWatchKey(context))
+      syncActivityWatch(apiUrl, authToken, httpClient, local, context)
+    } finally {
+      localClient.close()
+    }
   }
 }
 
@@ -199,6 +216,7 @@ private suspend fun syncActivityWatch(
   apiUrl: String,
   authToken: String,
   httpClient: HttpClient,
+  local: AwLocalApi,
   context: Context,
 ): ActivityWatchSyncResult {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -220,16 +238,16 @@ private suspend fun syncActivityWatch(
   )
 
   try {
-    localRead(httpClient, "info")
+    local.read("info")
     available = true
-    val buckets = listBuckets(httpClient)
+    val buckets = listBuckets(local)
     val apps = buckets.filter { it.type == "currentwindow" || it.id.startsWith("aw-android-appevents") }
     bucketCount = apps.size
     val until = Instant.now().minusSeconds(30)
     val recent = until.minusSeconds(30 * 60)
     for (bucket in apps) {
       suspend fun sendPage(start: Instant, end: Instant): Instant {
-        val page = bucketPage(httpClient, bucket.id, start, end)
+        val page = bucketPage(local, bucket.id, start, end)
         fetched += page.events.size
         val events = page.events.mapNotNull { event ->
           val app = event.data["app"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null

@@ -13,14 +13,14 @@ object CredentialsManager {
     private const val KEY_USERNAME = "username"
     private const val KEY_AUTH_TOKEN = "authToken"
 
-    private fun getEncryptedPrefs(context: Context): SharedPreferences {
+    private fun getEncryptedPrefs(context: Context, name: String = PREFS_NAME): SharedPreferences {
         val masterKey = MasterKey.Builder(context)
             .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
             .build()
 
         return EncryptedSharedPreferences.create(
             context,
-            PREFS_NAME,
+            name,
             masterKey,
             EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
             EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
@@ -58,6 +58,13 @@ object CredentialsManager {
             Log.d(TAG, "No credentials found")
             null
         }
+    }
+
+    fun getActivityWatchKey(context: Context): String? =
+        getEncryptedPrefs(context, "ActivityWatchLocalSecrets").getString("key", null)
+
+    fun saveActivityWatchKey(context: Context, key: String?) {
+        getEncryptedPrefs(context, "ActivityWatchLocalSecrets").edit().putString("key", key).apply()
     }
 
     fun clearCredentials(context: Context) {

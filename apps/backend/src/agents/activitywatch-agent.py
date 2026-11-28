@@ -1,14 +1,15 @@
 """Scheduled desktop uploader. The shell installer embeds this file for offline runs."""
 import datetime as dt
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
 import sys
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import Request, urlopen
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 UTC = dt.timezone.utc
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=UTC)
@@ -29,7 +30,27 @@ def iso(ms):
     return (EPOCH + dt.timedelta(milliseconds=ms)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def request(url, *, payload=None, token=None):
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def local_endpoint(url):
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    try:
+        loopback = ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        loopback = host.lower() == "localhost"
+    if not loopback or parts.scheme not in ("http", "https") or parts.username or parts.password:
+        raise ValueError("A local ActivityWatch key requires a loopback ActivityWatch URL")
+
+
+DIRECT = build_opener(ProxyHandler({}), NoRedirect())
+REMOTE = build_opener(NoRedirect())
+
+
+def request(url, *, payload=None, token=None, opener=REMOTE):
     headers = {"Accept": "application/json"}
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -37,13 +58,18 @@ def request(url, *, payload=None, token=None):
     if payload is not None:
         headers["Content-Type"] = "application/json"
         data = json.dumps(payload, allow_nan=False).encode()
-    with urlopen(Request(url, data=data, headers=headers), timeout=30) as response:
+    with opener.open(Request(url, data=data, headers=headers), timeout=30) as response:
         return json.load(response)
 
 
 class Upload:
     def __init__(self, aw_url, api_url, device, token, state_path):
         self.aw_url = aw_url.rstrip("/")
+        config = Path(os.getenv("AW_AURBODA_ENV", Path.home() / ".config/aw-aurboda/env")).parent
+        keyfile = Path(os.getenv("AW_API_KEY_FILE", config / "aw-api-key"))
+        self.aw_key = keyfile.read_text().strip() if keyfile.exists() else None
+        if self.aw_key:
+            local_endpoint(self.aw_url)
         self.api_url = api_url.rstrip("/")
         self.device = device
         self.token = token
@@ -56,7 +82,14 @@ class Upload:
         url = self.aw_url + "/api/0/" + path
         if params:
             url += "?" + urlencode(params)
-        return request(url)
+        try:
+            return request(url, token=self.aw_key, opener=DIRECT)
+        except HTTPError as exc:
+            if exc.code in (401, 403):
+                raise ValueError("Local ActivityWatch access denied. Configure its local API key.") from None
+            raise
+        except URLError:
+            raise ValueError("Local ActivityWatch is unreachable. Check the watcher and its URL.") from None
 
     def checkpoint(self, bucket, stop):
         self.state[bucket] = stop

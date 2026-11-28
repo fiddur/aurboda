@@ -5,6 +5,7 @@
 #
 # Options:
 #   --token <token>   your Aurboda API key (or set AURBODA_TOKEN)
+#   --aw-key-file <file>  read the optional local ActivityWatch API key from a file
 #   --device <name>   name for this computer (default: its hostname)
 #   --url <api url>   Aurboda API base URL (default: __AURBODA_API_URL__)
 #   --uninstall       remove the agent, its schedule and its settings
@@ -35,7 +36,7 @@ matches() { printf '%s' "$1" | grep -Eq "$2"; }
 usage() {
   say "Installs the ActivityWatch → Aurboda push agent and runs it every 5 minutes."
   say ""
-  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>]"
+  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>] [--aw-key-file <file>]"
   say "       bash -s -- --uninstall"
 }
 
@@ -238,12 +239,14 @@ main() {
   TOKEN="${AURBODA_TOKEN:-}"
   DEVICE=""
   URL="$DEFAULT_URL"
+  AW_KEY_FILE=""
   ACTION=install
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --token) [ $# -ge 2 ] || die "--token needs a value"; TOKEN="$2"; shift 2 ;;
       --token=*) TOKEN="${1#*=}"; shift ;;
+      --aw-key-file) [ $# -ge 2 ] || die "--aw-key-file needs a path"; AW_KEY_FILE="$2"; shift 2 ;;
       --device) [ $# -ge 2 ] || die "--device needs a value"; DEVICE="$2"; shift 2 ;;
       --device=*) DEVICE="${1#*=}"; shift ;;
       --url) [ $# -ge 2 ] || die "--url needs a value"; URL="$2"; shift 2 ;;
@@ -278,6 +281,12 @@ main() {
   check_requirements
   write_agent
   write_env
+  if [ -n "$AW_KEY_FILE" ]; then
+    [ -s "$AW_KEY_FILE" ] || die "The local ActivityWatch API-key file is empty or missing."
+    (umask 077; cat "$AW_KEY_FILE" > "$CONFIG_DIR/aw-api-key.tmp")
+    chmod 600 "$CONFIG_DIR/aw-api-key.tmp"
+    mv -f "$CONFIG_DIR/aw-api-key.tmp" "$CONFIG_DIR/aw-api-key"
+  fi
   say "✓ Installed the agent at $AGENT (settings in $ENV_FILE)"
 
   if [ "$OS" = Darwin ]; then

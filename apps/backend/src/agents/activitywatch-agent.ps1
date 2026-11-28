@@ -4,6 +4,17 @@ $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'aw-aurboda'
 $config = Get-Content -Raw -LiteralPath (Join-Path $dir 'config.json') | ConvertFrom-Json
 $awUrl = if ($env:AW_URL) { $env:AW_URL.TrimEnd('/') } else { 'http://localhost:5600' }
+$awCredential = $null
+$keyFile = Join-Path $dir 'aw-key.xml'
+if (Test-Path -LiteralPath $keyFile) {
+  $uri = [uri]$awUrl
+  $ip = $null
+  $loopback = $uri.Host -ieq 'localhost' -or ([Net.IPAddress]::TryParse($uri.DnsSafeHost, [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip))
+  if (-not $loopback -or $uri.Scheme -notin 'http','https' -or $uri.UserInfo) {
+    throw 'A local ActivityWatch key requires a loopback ActivityWatch URL.'
+  }
+  $awCredential = Import-Clixml -LiteralPath $keyFile
+}
 $stateFile = Join-Path $dir 'coverage-v2.json'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
@@ -22,8 +33,27 @@ function Get-Millis($value) {
 }
 
 function Get-AwJson([string]$path) {
-  $response = Invoke-WebRequest -UseBasicParsing -Uri ($awUrl + '/api/0/' + $path) -TimeoutSec 30
-  $json = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+  $request = [Net.HttpWebRequest]::Create($awUrl + '/api/0/' + $path)
+  $request.AllowAutoRedirect = $false
+  $request.Proxy = $null
+  $request.Timeout = 30000
+  if ($awCredential) {
+    $request.Headers['Authorization'] = 'Bearer ' + $awCredential.GetNetworkCredential().Password
+  }
+  try {
+    $response = $request.GetResponse()
+  } catch [Net.WebException] {
+    if (-not $_.Exception.Response) { throw 'Local ActivityWatch is unreachable; check the watcher and its URL.' }
+    $code = [int]$_.Exception.Response.StatusCode
+    $_.Exception.Response.Dispose()
+    if ($code -in 401, 403) { throw 'Local ActivityWatch access denied. Configure its local API key.' }
+    throw "Local ActivityWatch returned HTTP $code."
+  }
+  try {
+    if ([int]$response.StatusCode -ne 200) { throw "Local ActivityWatch returned HTTP $([int]$response.StatusCode)." }
+    $reader = [IO.StreamReader]::new($response.GetResponseStream(), [Text.Encoding]::UTF8)
+    try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally { $response.Dispose() }
   return ,(ConvertFrom-Json -InputObject $json)
 }
 
@@ -118,7 +148,7 @@ function Send-Records([object[]]$records) {
   for ($i = 0; $i -lt $records.Count; $i += $batchSize) {
     $part = @($records[$i..([math]::Min($records.Count, $i + $batchSize) - 1)])
     $payload = @{ device_name = $config.device_name; events = $part } | ConvertTo-Json -Depth 8 -Compress
-    $reply = Invoke-RestMethod -Uri ($config.url + '/sync/activitywatch') -Method Post -TimeoutSec 60 `
+    $reply = Invoke-RestMethod -Uri ($config.url + '/sync/activitywatch') -Method Post -TimeoutSec 60 -MaximumRedirection 0 `
       -ContentType 'application/json; charset=utf-8' -Headers @{ Authorization = 'Bearer ' + $config.token } `
       -Body ([Text.Encoding]::UTF8.GetBytes($payload))
     if ($reply.success -isnot [bool] -or -not $reply.success -or $reply.result.status -cne 'success') {
