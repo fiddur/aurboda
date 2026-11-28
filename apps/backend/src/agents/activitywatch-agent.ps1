@@ -131,7 +131,7 @@ function Get-BrowserFamily([string]$value) {
 }
 
 function Get-SafeText($value) {
-  if ($value -isnot [string] -or $value -match '://|www\.|[^\s]*[./][^\s]*[?#@]') { return '' }
+  if ($value -isnot [string] -or $value -match '://|www\.|[^\s]*[./][^\s]*[?#@]|(?:\blocalhost|\b[\w-]+:\d+|\[[0-9a-f:.]+(?:%[\w.~-]+)?\](?::\d+)?)[?#]\S') { return '' }
   return $value
 }
 

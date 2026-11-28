@@ -124,10 +124,11 @@ class DesktopSync(unittest.TestCase):
             event(1,start,600,app="Google Chrome",url="https://native.example/start?q=secret",title="Browser"),
             event(2,NOW,1,app="Editor",title="Notes"),
             event(3,start + 620,3,app="Idle"),
+            event(5,NOW - 5,1,app="Editor",title="Document [::1]?param=secret-v6"),
             event(4,start+120,1,app="Chrome",title="Private window",url="https://native.example/"),
         ])
         self.server.buckets[WEB] = ("Laptop","web.tab.current",[
-            event(1,start+10,100,url="https://u:pw@public.example/path?secret=yes#fragment",title="Public",audible=True,tab_group="Work"),
+            event(1,start+10,100,url="https://u:pw@public.example/path?secret=yes#fragment",title="localhost:8080?param=secret-local",audible=True,tab_group="Work"),
             event(2,start+110,40,url="https://private.example/x",title="Private",incognito=True),
         ])
         self.server.buckets[WEB+"Other"] = ("Other","web.tab.current",[event(1,start+1,500,url="https://other.example/")])
@@ -143,6 +144,7 @@ class DesktopSync(unittest.TestCase):
         self.assertEqual(private["browser_segments"],[])
         self.assertEqual(private["title"],"")
         browser = next(e for e in self.server.stored if e["app"]=="Google Chrome")
+        self.assertEqual({r["title"] for r in self.server.stored if r["app"] == "Editor"}, {"", "Notes"})
         self.assertEqual(browser["duration"],600)
         self.assertEqual(browser["title"],"")
         segments = browser["browser_segments"]
