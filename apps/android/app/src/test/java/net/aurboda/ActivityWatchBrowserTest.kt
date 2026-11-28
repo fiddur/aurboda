@@ -67,6 +67,23 @@ class ActivityWatchBrowserTest {
     assertNull(segment.path)
   }
 
+  @Test fun localAndIpv6AddressesInTitlesDoNotExposeCredentialsOrQueries() {
+    val addresses = mapOf(
+      "homeassistant:8123/lovelace?token=secret#fragment" to "homeassistant/lovelace",
+      "u:secret@localhost:8080?token=secret" to "localhost/",
+      "nas/admin?token=secret" to "nas/admin",
+      "nas?token=secret" to "nas/",
+      "lan.example:9443/admin#secret" to "lan.example/admin",
+      "192.168.1.23:8080?token=secret" to "192.168.1.23/",
+      "[fd00::1]:8123/path?token=secret" to "[fd00::1]/path",
+      "[::1]?token=secret" to "[::1]/",
+    )
+    for ((address, sanitized) in addresses) {
+      assertEquals("Dashboard · $sanitized", safeAwTitle("Dashboard · $address"))
+    }
+    assertEquals("Open/Save · Why?", safeAwTitle("Open/Save · Why?"))
+  }
+
   @Test fun searchParametersInUrlLikeTitlesAreStripped() {
     assertEquals("Docs · docs.example/path", safeAwTitle("Docs · name:pwd@docs.example/path?secret#secret"))
     assertEquals("Docs · docs.example/path", safeAwTitle("Docs · https://name:pwd@docs.example/path?secret#secret"))

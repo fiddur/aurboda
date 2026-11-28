@@ -24,7 +24,13 @@ data class AwBrowserSegment(
 private data class Site(val host: String, val path: String?)
 private val scheme = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
 private val validHost = Regex("""[a-z0-9.\[\]:_-]{1,255}""")
-private val addressInTitle = Regex("""(?i)(?:[a-z][a-z0-9+.\-]*://[^\s]+|(?:[^\s/@]+@)?(?:[\w.-]+\.)+[\w-]+[/?#][^\s]*)""")
+private const val localName = """[\p{L}\p{N}_-]+"""
+private const val hostName = """(?:\[[^\]\s/]+\]|[\p{L}\p{N}_.-]+)"""
+private const val visibleHost = """(?:\[[^\]\s/]+\]|localhost|[\p{L}\p{N}_.-]+\.[\p{L}\p{N}_-]+)"""
+private val addressInTitle = Regex(
+  """[a-z][a-z0-9+.\-]*://\S+|(?:[^\s/@]+@)?(?:$hostName:\d+(?:[/?#]\S*)?|$visibleHost[/?#]\S*|$localName(?:/[^\s?#]*)?[?#]\S+)""",
+  RegexOption.IGNORE_CASE,
+)
 
 private fun site(value: String?): Site? {
   val address = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
@@ -44,7 +50,9 @@ private fun site(value: String?): Site? {
 
 internal fun safeAwTitle(title: String?): String? = title?.let {
   addressInTitle.replace(it) { match ->
-    site(match.value)?.let { parsed -> parsed.host + parsed.path.orEmpty() }.orEmpty()
+    val value = match.value
+    val address = if (scheme.containsMatchIn(value)) value else "https://$value"
+    site(address)?.let { parsed -> parsed.host + parsed.path.orEmpty() }.orEmpty()
   }.trim().ifEmpty { null }
 }
 
