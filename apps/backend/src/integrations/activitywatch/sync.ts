@@ -18,8 +18,9 @@ const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMo
     if (
       prior &&
       (prior.duration_sec > duration || (prior.duration_sec === duration && !event.browser_segments))
-    )
+    ) {
       continue
+    }
     const context = event.browser_segments ?? prior?.browser_segments
     unique.set(key, {
       activity: event.app,
