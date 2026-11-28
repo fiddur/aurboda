@@ -1,6 +1,5 @@
-import type { ScreentimeCategory, ScreentimeCategoryInput } from './types.ts'
-
 import type { Queryable } from './pool.ts'
+import type { ScreentimeCategory, ScreentimeCategoryInput } from './types.ts'
 
 import { query } from './connection.ts'
 

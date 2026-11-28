@@ -635,7 +635,9 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
         }
         if (result.records_stored > 0) {
           const start = minOf(events.map((event) => Date.parse(event.timestamp)))!
-          const end = maxOf(events.map((event) => Date.parse(event.timestamp) + Math.round(event.duration) * 1000))!
+          const end = maxOf(
+            events.map((event) => Date.parse(event.timestamp) + Math.round(event.duration) * 1000),
+          )!
           deps.onActivitySynced?.(user, '*', new Date(start), new Date(end))
         }
         res.json({ result, success: true })

@@ -1,6 +1,5 @@
-import type { SyncState } from './types.ts'
-
 import type { Queryable } from './pool.ts'
+import type { SyncState } from './types.ts'
 
 import { query } from './connection.ts'
 import { mapSyncStateRow } from './row-mappers.ts'

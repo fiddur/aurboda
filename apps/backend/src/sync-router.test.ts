@@ -533,10 +533,16 @@ describe('sync router', () => {
   describe('activitywatch endpoint', () => {
     test('returns a failed acknowledgement when the importer reports an error', async () => {
       const app = createTestApp()
-      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({ device_name: '', records_stored: 0, status: 'error' })
-      const response = await request(app).post('/sync/activitywatch').send({
-        events: [{ app: 'editor', duration: 120, timestamp: '2024-01-15T10:00:00Z' }],
+      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({
+        device_name: '',
+        records_stored: 0,
+        status: 'error',
       })
+      const response = await request(app)
+        .post('/sync/activitywatch')
+        .send({
+          events: [{ app: 'editor', duration: 120, timestamp: '2024-01-15T10:00:00Z' }],
+        })
       expect(response.status).toBe(500)
       expect(response.body.success).toBe(false)
     })

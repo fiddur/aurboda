@@ -133,7 +133,7 @@ const rebuild = async (
   await ensureAllCategoriesHaveTypes(user, categories)
 
   const cutoff = now()
-  const aw = await withUserTransaction(user, async tx => {
+  const aw = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     return reconcileActivityWatchSpans(tx, categories, undefined, cutoff)
   })
@@ -144,7 +144,7 @@ const rebuild = async (
     user,
     activities.flatMap((a) => (a.external_id ? [a.external_id] : [])),
   )
-  const deduplicated = aw.deduplicated + await foldV1Spans(user)
+  const deduplicated = aw.deduplicated + (await foldV1Spans(user))
 
   const keepIds: string[] = []
   for (let i = 0; i < activities.length; i += INSERT_BATCH_SIZE) {
@@ -152,7 +152,7 @@ const rebuild = async (
     for (const key of inserted) keepIds.push(key.id)
   }
 
-  const removed = aw.removed + await removeStaleSpans(user, keepIds, cutoff)
+  const removed = aw.removed + (await removeStaleSpans(user, keepIds, cutoff))
   const upserted = aw.upserted + keepIds.length
 
   if (deduplicated > 0 || removed > 0 || upserted > 0) {

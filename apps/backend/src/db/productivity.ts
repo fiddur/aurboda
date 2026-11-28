@@ -31,7 +31,11 @@ export const toPgArray = (arr: string[] | null | undefined): string | null => {
   return '{' + escaped.join(',') + '}'
 }
 
-export const insertProductivity = async (user: string | Queryable, records: ProductivityRecord[], preserveHeartbeats = false) => {
+export const insertProductivity = async (
+  user: string | Queryable,
+  records: ProductivityRecord[],
+  preserveHeartbeats = false,
+) => {
   if (records.length === 0) return 0
 
   const values = records.map((r) => [

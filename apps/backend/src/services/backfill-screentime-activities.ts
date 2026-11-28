@@ -69,7 +69,7 @@ export const backfillScreentimeActivities = async (user: string): Promise<Backfi
   }))
 
   await ensureAllCategoriesHaveTypes(user, categories)
-  const aw = await withUserTransaction(user, async tx => {
+  const aw = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     return reconcileActivityWatchSpans(tx, categories)
   })

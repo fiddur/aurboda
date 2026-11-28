@@ -17,12 +17,23 @@ describe('ActivityWatch imports', () => {
   afterAll(stopTestDb)
   beforeEach(async () => {
     await cleanTestDb()
-    await insertScreentimeCategory(getTestUser(), { name: ['Work'], rule_regex: 'editor', rule_type: 'regex' })
+    await insertScreentimeCategory(getTestUser(), {
+      name: ['Work'],
+      rule_regex: 'editor',
+      rule_type: 'regex',
+    })
   })
-  const push = (device: string, events: ReturnType<typeof event>[]) => processActivityWatchEvents(getTestUser(), events, device)
-  const spans = async () => (await query(getTestUser(), `
+  const push = (device: string, events: ReturnType<typeof event>[]) =>
+    processActivityWatchEvents(getTestUser(), events, device)
+  const spans = async () =>
+    (
+      await query(
+        getTestUser(),
+        `
     SELECT id, external_id, start_time, end_time, data->>'device_name' AS device FROM activities
-      WHERE source = 'activitywatch' AND deleted_at IS NULL ORDER BY device, start_time`)).rows
+      WHERE source = 'activitywatch' AND deleted_at IS NULL ORDER BY device, start_time`,
+      )
+    ).rows
 
   test('folds duplicate heartbeats, joins batches in either order, and isolates simultaneous devices', async () => {
     await push('desktop', [event(1, 30), event(1, 60), event(1, 40)])
@@ -31,10 +42,22 @@ describe('ActivityWatch imports', () => {
     expect((await push('desktop', [event(1, 40, 'older snapshot')])).records_stored).toBe(0)
     const rows = await spans()
     expect(rows).toHaveLength(2)
-    expect(rows[0]).toMatchObject({id: original.id, device: 'desktop', start_time: new Date(event(0, 0).timestamp), end_time: new Date(event(2, 0).timestamp)})
+    expect(rows[0]).toMatchObject({
+      id: original.id,
+      device: 'desktop',
+      start_time: new Date(event(0, 0).timestamp),
+      end_time: new Date(event(2, 0).timestamp),
+    })
     expect(rows[1].external_id).not.toEqual(rows[0].external_id)
-    expect((await query(getTestUser(), 'SELECT duration_sec, title FROM productivity WHERE device_name = $1 AND start_time = $2', ['desktop', event(1, 0).timestamp])).rows)
-      .toEqual([{duration_sec: 60, title: 'code'}])
+    expect(
+      (
+        await query(
+          getTestUser(),
+          'SELECT duration_sec, title FROM productivity WHERE device_name = $1 AND start_time = $2',
+          ['desktop', event(1, 0).timestamp],
+        )
+      ).rows,
+    ).toEqual([{ duration_sec: 60, title: 'code' }])
   })
 
   test('never revives a deleted raw observation or a deleted span, and preserves an override target', async () => {
@@ -43,23 +66,45 @@ describe('ActivityWatch imports', () => {
     const [deleted, edited] = await spans()
     await deleteActivity(user, deleted.id)
     const override = await insertOverride(user, [edited.id], {
-      activity_type: 'walking', start_time: edited.start_time, end_time: edited.end_time,
+      activity_type: 'walking',
+      start_time: edited.start_time,
+      end_time: edited.end_time,
     })
-    await query(user, 'UPDATE productivity SET deleted_at = now() WHERE start_time = $1', [event(60, 60).timestamp])
+    await query(user, 'UPDATE productivity SET deleted_at = now() WHERE start_time = $1', [
+      event(60, 60).timestamp,
+    ])
     await push('phone', [event(-1, 60), event(0, 60), event(30, 60), event(60, 120)])
-    expect((await spans()).map(row => row.start_time)).toEqual([new Date(event(-1, 60).timestamp), edited.start_time])
-    expect((await query(user, 'SELECT override_id FROM activity_override_targets WHERE target_id = $1', [edited.id])).rows)
-      .toEqual([{ override_id: override?.id }])
-    expect((await query(user, 'SELECT duration_sec, deleted_at FROM productivity WHERE start_time = $1', [event(60, 60).timestamp])).rows[0])
-      .toMatchObject({duration_sec: 60, deleted_at: expect.any(Date)})
+    expect((await spans()).map((row) => row.start_time)).toEqual([
+      new Date(event(-1, 60).timestamp),
+      edited.start_time,
+    ])
+    expect(
+      (
+        await query(user, 'SELECT override_id FROM activity_override_targets WHERE target_id = $1', [
+          edited.id,
+        ])
+      ).rows,
+    ).toEqual([{ override_id: override?.id }])
+    expect(
+      (
+        await query(user, 'SELECT duration_sec, deleted_at FROM productivity WHERE start_time = $1', [
+          event(60, 60).timestamp,
+        ])
+      ).rows[0],
+    ).toMatchObject({ duration_sec: 60, deleted_at: expect.any(Date) })
   })
 
   test('a failed final state write rolls back observations and derived spans', async () => {
     const user = getTestUser()
-    await query(user, "ALTER TABLE sync_state ADD CONSTRAINT reject_aw_test_state CHECK (data_type <> 'productivity:reject')")
+    await query(
+      user,
+      "ALTER TABLE sync_state ADD CONSTRAINT reject_aw_test_state CHECK (data_type <> 'productivity:reject')",
+    )
     try {
       await expect(push('reject', [event(0, 60)])).rejects.toThrow()
-      expect((await query(user, "SELECT * FROM productivity WHERE device_name = 'reject'")).rows).toHaveLength(0)
+      expect(
+        (await query(user, "SELECT * FROM productivity WHERE device_name = 'reject'")).rows,
+      ).toHaveLength(0)
       expect(await spans()).toHaveLength(0)
     } finally {
       await query(user, 'ALTER TABLE sync_state DROP CONSTRAINT reject_aw_test_state')

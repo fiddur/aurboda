@@ -31,25 +31,34 @@ const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMo
 }
 
 export const processActivityWatchEvents = async (
-  user: string, events: ActivityWatchEvent[], deviceName: string, isMobile = false,
+  user: string,
+  events: ActivityWatchEvent[],
+  deviceName: string,
+  isMobile = false,
 ): Promise<ActivityWatchSyncResult> => {
   const records = recordsForEvents(events, deviceName, isMobile)
   return withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
-    if (categories.some(c => !c.activity_type_name)) await ensureAllCategoriesHaveTypes(user, categories, tx)
+    if (categories.some((c) => !c.activity_type_name))
+      await ensureAllCategoriesHaveTypes(user, categories, tx)
     categorizeRecords(records, compileRules(categories))
     const changed = await insertProductivity(tx, records, true)
     if (records.length) {
-      const bounds = records.reduce((range, r) => ({
-        start: r.start_time < range.start ? r.start_time : range.start,
-        end: r.end_time > range.end ? r.end_time : range.end,
-      }), {start: records[0].start_time, end: records[0].end_time})
-      await reconcileActivityWatchSpans(tx, categories, {device: deviceName, bounds})
+      const bounds = records.reduce(
+        (range, r) => ({
+          start: r.start_time < range.start ? r.start_time : range.start,
+          end: r.end_time > range.end ? r.end_time : range.end,
+        }),
+        { start: records[0].start_time, end: records[0].end_time },
+      )
+      await reconcileActivityWatchSpans(tx, categories, { device: deviceName, bounds })
     }
     await upsertSyncState(tx, {
       data_type: deviceName ? `productivity:${deviceName}` : 'productivity',
-      last_sync_time: new Date(), provider: 'activitywatch', status: 'idle',
+      last_sync_time: new Date(),
+      provider: 'activitywatch',
+      status: 'idle',
     })
     return { device_name: deviceName, records_stored: changed, status: 'success' }
   })

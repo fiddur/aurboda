@@ -16,8 +16,8 @@
  * `activity_type_name` column is therefore intentionally non-unique.
  */
 
-import type { Queryable } from '../db/pool.ts'
 import type { ScreentimeCategory } from '../db/index.ts'
+import type { Queryable } from '../db/pool.ts'
 
 import { query } from '../db/connection.ts'
 import { auditInfo, auditWarn } from './audit-log.ts'
