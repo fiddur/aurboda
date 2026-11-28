@@ -198,6 +198,7 @@ suspend fun processActivityWatchSync(
   syncLock.withLock {
     // The local reader has its own credential and cannot follow a redirect off the phone.
     val localClient = HttpClient(Android) {
+      engine { proxy = java.net.Proxy.NO_PROXY }
       followRedirects = false
       install(HttpTimeout) { requestTimeoutMillis = 30_000 }
     }
