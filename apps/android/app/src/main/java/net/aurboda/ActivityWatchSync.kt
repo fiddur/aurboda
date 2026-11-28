@@ -30,7 +30,7 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val AW_SYNC_ENABLED_KEY = "activityWatchSyncEnabled"
-private const val AW_HISTORY_PREFIX = "aw_history_v1_"
+private const val AW_HISTORY_PREFIX = "aw_history_browser_v1_"
 private val syncLock = Mutex()
 private const val AW_URL = "http://localhost:5600"
 private const val HISTORY_PAGES_PER_RUN = 8
@@ -62,6 +62,7 @@ data class AurbodaAwEvent(
   val duration: Double,
   val timestamp: String,
   val title: String? = null,
+  val browser_segments: List<AwBrowserSegment>? = null,
 )
 
 @Serializable
@@ -116,7 +117,7 @@ internal fun ActivityWatchSyncResult.progressMessage(): String = buildString {
   lastConfirmed?.let { append(" · last upload $it") }
 }
 
-private data class AwBucket(val id: String, val type: String)
+private data class AwBucket(val id: String, val type: String, val hostname: String?)
 
 internal class AwLocalApi(private val client: HttpClient, private val key: String?) {
   suspend fun read(
@@ -139,7 +140,9 @@ internal class AwLocalApi(private val client: HttpClient, private val key: Strin
 
 private suspend fun listBuckets(local: AwLocalApi): List<AwBucket> {
   val buckets = appJson.decodeFromString<Map<String, JsonObject>>(local.read("buckets/"))
-  return buckets.map { (id, data) -> AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+  return buckets.map { (id, data) ->
+    AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty(), data["hostname"]?.jsonPrimitive?.contentOrNull)
+  }
     .filterNot { it.id.contains("-synced-from-") }
 }
 
@@ -250,10 +253,22 @@ private suspend fun syncActivityWatch(
       suspend fun sendPage(start: Instant, end: Instant): Instant {
         val page = bucketPage(local, bucket.id, start, end)
         fetched += page.events.size
-        val events = page.events.mapNotNull { event ->
-          val app = event.data["app"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-          AurbodaAwEvent(app, event.duration, event.timestamp, event.data["title"]?.jsonPrimitive?.contentOrNull)
+        val web = buckets.filter { it.type == "web.tab.current" && it.hostname == bucket.hostname }
+        val tabs = mutableListOf<AwEvent>()
+        if (web.isNotEmpty() && page.events.isNotEmpty()) {
+          val from = page.events.minOf { it.startInstant() }
+          val to = page.events.maxOf { it.endInstant() }
+          for (watcher in web) {
+            var at = from
+            while (at < to) {
+              val next = bucketPage(local, watcher.id, at, to)
+              tabs.addAll(next.events)
+              at = next.end
+            }
+          }
         }
+        val tabsByApp = tabs.distinct().groupBy { it.field("browser") }
+        val events = page.events.mapNotNull { event -> enrichAwEvent(event, tabsByApp[event.packageName()].orEmpty()) }
         for (chunk in events.chunked(500)) {
           val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk, android.os.Build.MODEL)
           val rejected = response.rejection()

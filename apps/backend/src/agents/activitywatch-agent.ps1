@@ -15,7 +15,7 @@ if (Test-Path -LiteralPath $keyFile) {
   }
   $awCredential = Import-Clixml -LiteralPath $keyFile
 }
-$stateFile = Join-Path $dir 'coverage-v2.json'
+$stateFile = Join-Path $dir 'coverage-browser-v1.json'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
@@ -114,6 +114,92 @@ function Get-Context([string]$kind, $machine, [long]$from, [long]$until) {
   }
 }
 
+function Get-BrowserFamily([string]$value) {
+  $binary = ($value.Replace('\', '/').Split('/')[-1] -replace '(\.app|\.exe)$', '').ToLowerInvariant()
+  switch -Regex ($binary -replace '[^a-z0-9]', '') {
+    '^(chrome|googlechrome|googlechromestable|comgooglechrome)$' { return 'chrome' }
+    '^(chromium|chromiumbrowser|orgchromiumchromium)$' { return 'chromium' }
+    '^(firefox|firefoxesr|firefoxdeveloperedition|orgmozillafirefox)$' { return 'firefox' }
+    '^(edge|msedge|microsoftedge|microsoftedgestable|commicrosoftedgemac)$' { return 'edge' }
+    '^(brave|bravebrowser|combravebrowser)$' { return 'brave' }
+    '^(safari|comapplesafari)$' { return 'safari' }
+    '^(opera|comoperasoftwareopera)$' { return 'opera' }
+    '^(vivaldi|vivaldistable|comvivaldivivaldi)$' { return 'vivaldi' }
+    '^(arc|companythebrowserbrowser)$' { return 'arc' }
+    '^(zen|zenbrowser)$' { return 'zen' }
+  }
+}
+
+function Get-SafeText($value) {
+  if ($value -isnot [string] -or $value -match '://|www\.|[^\s]*[./][^\s]*[?#@]') { return '' }
+  return $value
+}
+
+function Get-Site($data) {
+  $uri = $null
+  if (-not [uri]::TryCreate([string]$data.url, 'Absolute', [ref]$uri)) { return }
+  if ($uri.Scheme -notin 'http','https' -or -not $uri.Host) { return }
+  $name = $uri.IdnHost.ToLowerInvariant().TrimEnd('.')
+  if ($name -notmatch '^[a-z0-9.\[\]:_-]{1,255}$') { return }
+  $site = [ordered]@{ hostname = $name }
+  if ($uri.AbsolutePath.Length -le 8192) { $site.path = $uri.AbsolutePath }
+  return $site
+}
+
+function Add-BrowserContext($record, $window, [object[]]$tabs) {
+  $record.title = Get-SafeText $record.title
+  $native = $window.raw.data
+  if ($native.incognito -eq $true) { $record.title = ''; return }
+  $family = Get-BrowserFamily $record.app
+  $hits = @($tabs | Where-Object { $family -and $_.family -eq $family -and $_.start -lt $window.stop -and $_.stop -gt $window.start })
+  $bounds = New-Object 'System.Collections.Generic.SortedSet[long]'
+  [void]$bounds.Add($window.start)
+  [void]$bounds.Add($window.stop)
+  foreach ($tab in $hits) {
+    [void]$bounds.Add([math]::Max([long]$window.start, [long]$tab.start))
+    [void]$bounds.Add([math]::Min([long]$window.stop, [long]$tab.stop))
+    if ($tab.data.incognito -eq $true) { $record.title = '' }
+  }
+  $segments = New-Object 'System.Collections.Generic.List[object]'
+  $lastKey = ''
+  $lastStop = $null
+  $left = $window.start
+  foreach ($right in $bounds) {
+    if ($right -le $left) { continue }
+    $active = @($hits | Where-Object { $_.start -le $left -and $_.stop -gt $left })
+    $fields = $null
+    if ($active.Count -eq 0) {
+      $fields = Get-Site $native
+      if ($fields -and $record.title) { $fields.title = $record.title }
+    } elseif (-not ($active | Where-Object { $_.data.incognito -eq $true })) {
+      $data = ($active | Sort-Object start,bucket,id | Select-Object -Last 1).data
+      $fields = Get-Site $data
+      if ($fields) {
+        foreach ($key in 'title','tab_group','tab_group_color') {
+          $text = Get-SafeText $data.$key
+          if ($text) { $fields[$key] = $text }
+        }
+        if ($data.audible -is [bool]) { $fields.audible = $data.audible }
+      }
+    }
+    if ($fields) {
+      $key = $fields | ConvertTo-Json -Compress
+      if ($segments.Count -gt 0 -and $key -ceq $lastKey -and $lastStop -eq $left) {
+        $segment = $segments[$segments.Count - 1]
+        $segment.duration_sec = [math]::Round(($right - $window.start) / 1000 - $segment.offset_sec, 3)
+      } else {
+        $fields.offset_sec = ($left - $window.start) / 1000
+        $fields.duration_sec = ($right - $left) / 1000
+        $segments.Add($fields)
+      }
+      $lastKey = $key
+      $lastStop = $right
+    }
+    $left = $right
+  }
+  if ($segments.Count) { $record.browser_segments = $segments.ToArray() }
+}
+
 function Get-Records([string]$windowBucket, [object[]]$windowRows) {
   if ($windowRows.Count -eq 0) { return }
   $machine = $buckets.PSObject.Properties[$windowBucket].Value.hostname
@@ -121,7 +207,7 @@ function Get-Records([string]$windowBucket, [object[]]$windowRows) {
   $highTime = [long]::MinValue
   $timed = foreach ($row in $windowRows) {
     $ms = Get-Millis $row.timestamp
-    $endMs = $ms + [long][math]::Round($row.duration * 1000)
+    $endMs = $ms + [long][math]::Floor($row.duration * 1000 + 1e-8)
     $lowTime = [math]::Min($lowTime, $ms)
     $highTime = [math]::Max($highTime, $endMs)
     [pscustomobject]@{ raw = $row; start = $ms; stop = $endMs }
@@ -132,6 +218,20 @@ function Get-Records([string]$windowBucket, [object[]]$windowRows) {
       [pscustomobject]@{ start = $ms; stop = $ms + [long][math]::Round($ctx.event.duration * 1000) }
     }
   }
+  $tabs = @()
+  if ($machine -and $machine -ine 'unknown' -and ($timed | Where-Object { Get-BrowserFamily $_.raw.data.app } | Select-Object -First 1)) {
+    $tabs = @(foreach ($ctx in (Get-Context 'web.tab.current' $machine $lowTime ($highTime + 1))) {
+      $raw = $ctx.event
+      $browser = $raw.data.browser
+      if (-not $browser) { $browser = (($ctx.bucket -split '_', 2)[0] -replace '^aw-watcher-web-', '') }
+      $family = Get-BrowserFamily $browser
+      if ($family) {
+        $ms = Get-Millis $raw.timestamp
+        [pscustomobject]@{ start = $ms; stop = $ms + [long][math]::Round($raw.duration * 1000)
+          family = $family; bucket = $ctx.bucket; id = $raw.id; data = $raw.data }
+      }
+    })
+  }
   foreach ($window in $timed) {
     if (-not $window.raw.data.app) { continue }
     $idle = $false
@@ -139,8 +239,10 @@ function Get-Records([string]$windowBucket, [object[]]$windowRows) {
       if ($window.start -ge $period.start -and $window.stop -le $period.stop) { $idle = $true; break }
     }
     if ($idle) { continue }
-    [ordered]@{ timestamp = Format-Time $window.start; duration = $window.raw.duration
+    $record = [ordered]@{ timestamp = Format-Time $window.start; duration = $window.raw.duration
       app = $window.raw.data.app; title = [string]$window.raw.data.title }
+    Add-BrowserContext $record $window $tabs
+    $record
   }
 }
 

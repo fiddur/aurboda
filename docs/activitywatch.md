@@ -32,7 +32,17 @@ Each record contains:
 | `device_name`             | Hostname or configured device name                       |
 | `source`                  | Always `activitywatch`                                   |
 
-Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
+The agent sends foreground window titles and uses browser context to enrich the same
+foreground interval. Install the ActivityWatch browser extension on desktop for tab
+changes, tab group and audible state when available. A native window-watcher URL
+also works without the extension. Aurboda receives hostname and path; URL
+credentials, queries and fragments stay on the device. Explicit private-tab
+intervals suppress browser details. Background tabs do not add screen time.
+
+Each scheduled run uploads recent events first, then continues a checkpointed
+backfill of each local foreground bucket. Backfill also enriches already-uploaded
+periods. Logs show the last covered time and the number of acknowledged events.
+
 
 ### AFK Filtering
 

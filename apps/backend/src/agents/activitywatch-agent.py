@@ -4,6 +4,7 @@ import fcntl
 import ipaddress
 import json
 import os
+import re
 from pathlib import Path
 import sys
 import time
@@ -60,6 +61,105 @@ def request(url, *, payload=None, token=None, opener=REMOTE):
         data = json.dumps(payload, allow_nan=False).encode()
     with opener.open(Request(url, data=data, headers=headers), timeout=30) as response:
         return json.load(response)
+
+
+def browser_family(value):
+    binary = str(value).lower().replace("\\", "/").rsplit("/", 1)[-1]
+    binary = re.sub(r"(\.app|\.exe)$", "", binary)
+    name = re.sub(r"[^a-z0-9]", "", binary)
+    families = {
+        "chrome": ("chrome", "googlechrome", "googlechromestable", "comgooglechrome"),
+        "chromium": ("chromium", "chromiumbrowser", "orgchromiumchromium"),
+        "firefox": ("firefox", "firefoxesr", "firefoxdeveloperedition", "orgmozillafirefox"),
+        "edge": ("edge", "msedge", "microsoftedge", "microsoftedgestable", "commicrosoftedgemac"),
+        "brave": ("brave", "bravebrowser", "combravebrowser"),
+        "safari": ("safari", "comapplesafari"),
+        "opera": ("opera", "comoperasoftwareopera"),
+        "vivaldi": ("vivaldi", "vivaldistable", "comvivaldivivaldi"),
+        "arc": ("arc", "companythebrowserbrowser"),
+        "zen": ("zen", "zenbrowser"),
+    }
+    return next((family for family, aliases in families.items() if name in aliases), None)
+
+
+def clean_text(value):
+    if not isinstance(value, str):
+        return ""
+    # A browser can use its full URL as the window/tab title. Keep that text
+    # out of the fallback title as well as the structured browser fields.
+    if re.search(r"://|www\.|[^\s]*[./][^\s]*[?#@]", value, re.I):
+        return ""
+    return value
+
+
+def site(data):
+    try:
+        parts = urlsplit(data.get("url") or "")
+        if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+            return None
+        # Reject malformed ports/hostnames before emitting either field.
+        _ = parts.port
+        host = parts.hostname.lower().rstrip(".").encode("idna").decode("ascii")
+        if not re.fullmatch(r"[a-z0-9.\[\]:_-]{1,255}", host):
+            return None
+        path = parts.path or "/"
+        if "\\" in path or not path.startswith("/"):
+            return None
+        path = quote(path, safe="/%:@!$&'()*+,;=-._~")
+        return {"hostname": host, **({"path": path} if len(path) <= 8192 else {})}
+    except (ValueError, UnicodeError, TypeError, AttributeError):
+        return None
+
+
+def tab_fields(data):
+    fields = site(data)
+    if not fields:
+        return None
+    for key in ("title", "tab_group", "tab_group_color"):
+        val = clean_text(data.get(key))
+        if val:
+            fields[key] = val
+    if isinstance(data.get("audible"), bool):
+        fields["audible"] = data["audible"]
+    return fields
+
+
+def browser_context(record, native, start, length, tabs):
+    record["title"] = clean_text(record["title"])
+    if native.get("incognito") is True:
+        record["title"] = ""
+        return
+    family = browser_family(record["app"])
+    hits = [tab for tab in tabs if family and tab[2] == family and tab[0] < start + length and tab[1] > start]
+    if any(data.get("incognito") is True for _, _, _, _, data in hits):
+        record["title"] = ""
+    bounds = sorted({start, start + length} | {max(start, lo) for lo, _, _, _, _ in hits}
+                    | {min(start + length, hi) for _, hi, _, _, _ in hits})
+    fallback = site(native)
+    segments = []
+    for left, right in zip(bounds, bounds[1:]):
+        active = [t for t in hits if t[0] <= left < t[1]]
+        if any(t[4].get("incognito") is True for t in active):
+            continue
+        if active:
+            chosen = max(active, key=lambda t: (t[0], t[3]))
+            # An extension's private/internal page or invalid URL takes
+            # precedence over a potentially stale native URL.
+            fields = tab_fields(chosen[4])
+        else:
+            fields = dict(fallback) if fallback else None
+            if fields and record["title"]:
+                fields["title"] = record["title"]
+        if fields and right > left:
+            if segments and segments[-1][1] == left and segments[-1][2] == fields:
+                segments[-1] = (segments[-1][0], right, fields)
+            else:
+                segments.append((left, right, fields))
+    if segments:
+        record["browser_segments"] = [
+            dict(fields, offset_sec=(a - start) / 1000, duration_sec=(b - a) / 1000)
+            for a, b, fields in segments
+        ]
 
 
 class Upload:
@@ -149,13 +249,24 @@ class Upload:
             if raw["data"].get("status") == "afk":
                 start = millis(raw["timestamp"])
                 away.append((start, start + round(float(raw["duration"]) * 1000)))
+        tabs = []
+        if host and host.lower() != "unknown" and any(browser_family(e["data"].get("app")) for e in rows):
+            for (bucket_id, event_id), raw in self.context("web.tab.current", host, low, high + 1).items():
+                label = bucket_id.split("_", 1)[0]
+                family = browser_family(raw["data"].get("browser") or re.sub(r"^aw-watcher-web-", "", label))
+                if family:
+                    start = millis(raw["timestamp"])
+                    end = start + round(float(raw["duration"]) * 1000)
+                    tabs.append((start, end, family, (bucket_id, event_id), raw["data"]))
         result = []
         for row, start, length in timed:
             app = row["data"].get("app")
             if not app or any(a <= start and start + length <= b for a, b in away):
                 continue
-            result.append({"timestamp": iso(start), "duration": row["duration"], "app": app,
-                           "title": row["data"].get("title", "")})
+            record = {"timestamp": iso(start), "duration": row["duration"], "app": app,
+                      "title": row["data"].get("title", "")}
+            browser_context(record, row["data"], start, int(float(row["duration"]) * 1000 + 1e-8), tabs)
+            result.append(record)
         return result
 
     def send(self, events):
@@ -203,7 +314,7 @@ def main():
             return
         upload = Upload(os.getenv("AW_URL", "http://localhost:5600"),
                         os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
-                        folder / "coverage-v2.json")
+                        folder / "coverage-browser-v1.json")
         upload.run(time.time_ns() // 1000000)
 
 
