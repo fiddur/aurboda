@@ -5,6 +5,7 @@ import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -12,6 +13,12 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import java.time.Instant
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
@@ -21,9 +28,10 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val AW_SYNC_ENABLED_KEY = "activityWatchSyncEnabled"
-private const val AW_LAST_SYNC_PREFIX = "aw_last_sync_"
+private const val AW_HISTORY_PREFIX = "aw_history_v1_"
+private val syncLock = Mutex()
 private const val AW_URL = "http://localhost:5600"
-private const val AW_TIMEOUT_MS = 2000L
+private const val HISTORY_PAGES_PER_RUN = 8
 
 fun isActivityWatchSyncEnabled(context: Context): Boolean {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -38,25 +46,9 @@ fun setActivityWatchSyncEnabled(
   prefs.edit().putBoolean(AW_SYNC_ENABLED_KEY, enabled).apply()
 }
 
-private fun getLastSyncTime(
-  context: Context,
-  bucketId: String,
-): String? {
-  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  return prefs.getString("$AW_LAST_SYNC_PREFIX$bucketId", null)
-}
-
-private fun setLastSyncTime(
-  context: Context,
-  bucketId: String,
-  timestamp: String,
-) {
-  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  prefs.edit().putString("$AW_LAST_SYNC_PREFIX$bucketId", timestamp).apply()
-}
-
 @Serializable
 data class AwEvent(
+  val id: Long? = null,
   val timestamp: String,
   val duration: Double,
   val data: JsonObject,
@@ -104,65 +96,55 @@ internal fun AurbodaAwSyncResponse.rejection(): String? =
 data class ActivityWatchSyncResult(
   val available: Boolean = false,
   val bucketsFound: Int = 0,
+  val historyThrough: Instant? = null,
+  val lastConfirmed: Instant? = null,
   val eventsFetched: Int = 0,
   val eventsPushed: Int = 0,
   val error: String? = null,
   val stop: SyncStop? = null,
 )
 
-suspend fun checkActivityWatchAvailable(httpClient: HttpClient): Boolean =
-  try {
-    val response = httpClient.get("$AW_URL/api/0/info")
-    response.status == HttpStatusCode.OK
-  } catch (_: Exception) {
-    false
+internal fun ActivityWatchSyncResult.progressMessage(): String = buildString {
+  append("$eventsPushed events acknowledged")
+  historyThrough?.let { append(" · history checked through $it") }
+  lastConfirmed?.let { append(" · last upload $it") }
+}
+
+private data class AwBucket(val id: String, val type: String)
+
+private suspend fun localRead(
+  client: HttpClient,
+  path: String,
+  query: Map<String, String> = emptyMap(),
+): String {
+  val response = client.get("$AW_URL/api/0/$path") {
+    for ((name, value) in query) parameter(name, value)
   }
-
-/**
- * Desktop: type == "currentwindow" (aw-watcher-window)
- * Android: bucket ID starts with "aw-android-appevents"
- */
-suspend fun fetchAppEventBuckets(httpClient: HttpClient): List<Pair<String, String>> =
-  try {
-    val response = httpClient.get("$AW_URL/api/0/buckets/")
-    if (response.status != HttpStatusCode.OK) return emptyList()
-
-    val body = response.bodyAsText()
-    val buckets = appJson.decodeFromString<Map<String, JsonObject>>(body)
-
-    buckets.entries
-      .filter { (id, bucket) ->
-        val type = bucket["type"]?.jsonPrimitive?.contentOrNull
-        type == "currentwindow" || id.startsWith("aw-android-appevents")
-      }.map { (id, bucket) ->
-        val type = bucket["type"]?.jsonPrimitive?.contentOrNull ?: "unknown"
-        id to type
-      }
-  } catch (e: Exception) {
-    Log.e(TAG, "🚫 Error fetching AW buckets: ${e.message}")
-    emptyList()
+  if (response.status != HttpStatusCode.OK) {
+    throw IllegalStateException("ActivityWatch local API returned HTTP ${response.status.value}")
   }
+  return response.bodyAsText()
+}
 
-suspend fun fetchBucketEvents(
-  httpClient: HttpClient,
-  bucketId: String,
-  since: String?,
-): List<AwEvent> =
-  try {
-    val url =
-      buildString {
-        append("$AW_URL/api/0/buckets/$bucketId/events?limit=500")
-        if (since != null) append("&start=$since")
-      }
-    val response = httpClient.get(url)
-    if (response.status != HttpStatusCode.OK) return emptyList()
+private suspend fun listBuckets(client: HttpClient): List<AwBucket> {
+  val buckets = appJson.decodeFromString<Map<String, JsonObject>>(localRead(client, "buckets/"))
+  return buckets.map { (id, data) -> AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+    .filterNot { it.id.contains("-synced-from-") }
+}
 
-    val body = response.bodyAsText()
-    appJson.decodeFromString<List<AwEvent>>(body)
-  } catch (e: Exception) {
-    Log.e(TAG, "🚫 Error fetching events from $bucketId: ${e.message}")
-    emptyList()
-  }
+private suspend fun bucketPage(client: HttpClient, id: String, start: Instant, end: Instant): AwPage {
+  val path = "buckets/${android.net.Uri.encode(id)}/events"
+  return readAwPage(start, end, fetch = { from, until, limit ->
+    val query = buildMap {
+      put("start", from.toString())
+      put("end", until.toString())
+      if (limit != null) put("limit", limit.toString())
+    }
+    appJson.decodeFromString<List<AwEvent>>(localRead(client, path, query))
+  }, original = { eventId ->
+    appJson.decodeFromString<AwEvent>(localRead(client, "$path/$eventId"))
+  })
+}
 
 suspend fun pushEventsToAurboda(
   httpClient: HttpClient,
@@ -189,6 +171,8 @@ suspend fun pushEventsToAurboda(
         stop = error.syncStop(),
       )
     }
+  } catch (e: CancellationException) {
+    throw e
   } catch (e: Exception) {
     Log.e(TAG, "🚫 Error pushing AW events to Aurboda: ${e.message}")
     AurbodaAwSyncResponse(success = false, error = e.message)
@@ -199,86 +183,84 @@ suspend fun processActivityWatchSync(
   authToken: String,
   httpClient: HttpClient,
   context: Context,
+): ActivityWatchSyncResult = withContext(Dispatchers.IO) {
+  syncLock.withLock {
+    syncActivityWatch(apiUrl, authToken, httpClient, context)
+  }
+}
+
+private class UploadFailure(val stop: SyncStop?, message: String) : Exception(message)
+
+private suspend fun syncActivityWatch(
+  apiUrl: String,
+  authToken: String,
+  httpClient: HttpClient,
+  context: Context,
 ): ActivityWatchSyncResult {
-  if (!checkActivityWatchAvailable(httpClient)) {
-    return ActivityWatchSyncResult(available = false)
-  }
-  Log.d(TAG, "📱 ActivityWatch detected, starting sync")
-
-  val buckets = fetchAppEventBuckets(httpClient)
-  if (buckets.isEmpty()) {
-    Log.d(TAG, "📱 No app-usage buckets found")
-    return ActivityWatchSyncResult(available = true, bucketsFound = 0)
-  }
-  Log.d(TAG, "📱 Found ${buckets.size} app-usage bucket(s)")
-
-  val deviceName = android.os.Build.MODEL
-  var totalFetched = 0
-  var totalPushed = 0
-
-  for ((bucketId, _) in buckets) {
-    val since = getLastSyncTime(context, bucketId)
-    val events = fetchBucketEvents(httpClient, bucketId, since)
-    if (events.isEmpty()) {
-      Log.d(TAG, "📱 No new events in $bucketId")
-      continue
-    }
-
-    totalFetched += events.size
-    Log.d(TAG, "📱 Fetched ${events.size} events from $bucketId")
-
-    val aurbodaEvents =
-      events.mapNotNull { event ->
-        val app = event.data["app"]?.jsonPrimitive?.contentOrNull
-        if (app == null) {
-          Log.w(TAG, "⚠️ Skipping event without 'app' field: ${event.data.keys}")
-          return@mapNotNull null
-        }
-        val title = event.data["title"]?.jsonPrimitive?.contentOrNull
-        AurbodaAwEvent(
-          app = app,
-          duration = event.duration,
-          timestamp = event.timestamp,
-          title = title,
-        )
-      }
-
-    if (aurbodaEvents.isEmpty()) continue
-
-    // Push in chunks of 500 to avoid oversized payloads
-    for (chunk in aurbodaEvents.chunked(500)) {
-      val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk, deviceName)
-      val rejected = response.rejection()
-      if (rejected == null) {
-        totalPushed += chunk.size
-        Log.d(TAG, "✅ Pushed ${chunk.size} events from $bucketId")
-      } else {
-        Log.e(TAG, "🚫 Failed to push events from $bucketId: ${rejected}")
-        return ActivityWatchSyncResult(
-          available = true,
-          bucketsFound = buckets.size,
-          eventsFetched = totalFetched,
-          eventsPushed = totalPushed,
-          error = rejected,
-          stop = response.stop,
-        )
-      }
-    }
-
-    val latestTimestamp = events.maxByOrNull { it.timestamp }?.timestamp
-    if (latestTimestamp != null) {
-      setLastSyncTime(context, bucketId, latestTimestamp)
-    }
-  }
-
-  if (totalFetched > 0) {
-    Log.d(TAG, "✅ ActivityWatch sync complete: $totalPushed events pushed")
-  }
-
-  return ActivityWatchSyncResult(
-    available = true,
-    bucketsFound = buckets.size,
-    eventsFetched = totalFetched,
-    eventsPushed = totalPushed,
+  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+  val account = CredentialsManager.getCredentials(context)?.username ?: return ActivityWatchSyncResult(error = "Sign in first")
+  val prefix = "$AW_HISTORY_PREFIX$apiUrl/$account/"
+  val confirmedKey = "${prefix}last_confirmed"
+  var confirmed = prefs.getString(confirmedKey, null)?.let(Instant::parse)
+  var fetched = 0
+  var pushed = 0
+  var available = false
+  var bucketCount = 0
+  var historyThrough: Instant? = null
+  fun result(error: String? = null, stop: SyncStop? = null) = ActivityWatchSyncResult(
+    available = available, bucketsFound = bucketCount, eventsFetched = fetched, eventsPushed = pushed,
+    historyThrough = historyThrough, lastConfirmed = confirmed, error = error, stop = stop,
   )
+
+  try {
+    localRead(httpClient, "info")
+    available = true
+    val buckets = listBuckets(httpClient)
+    val apps = buckets.filter { it.type == "currentwindow" || it.id.startsWith("aw-android-appevents") }
+    bucketCount = apps.size
+    val until = Instant.now().minusSeconds(30)
+    val recent = until.minusSeconds(30 * 60)
+    for (bucket in apps) {
+      suspend fun sendPage(start: Instant, end: Instant): Instant {
+        val page = bucketPage(httpClient, bucket.id, start, end)
+        fetched += page.events.size
+        val events = page.events.mapNotNull { event ->
+          val app = event.data["app"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+          AurbodaAwEvent(app, event.duration, event.timestamp, event.data["title"]?.jsonPrimitive?.contentOrNull)
+        }
+        for (chunk in events.chunked(500)) {
+          val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk, android.os.Build.MODEL)
+          val rejected = response.rejection()
+          if (rejected != null) throw UploadFailure(response.stop, rejected)
+          pushed += chunk.size
+          confirmed = Instant.now()
+          prefs.edit().putString(confirmedKey, confirmed.toString()).apply()
+        }
+        return page.end
+      }
+
+      val key = "${prefix}cursor/${bucket.id}"
+      var cursor = prefs.getString(key, null)?.let(Instant::parse) ?: Instant.EPOCH
+      // Refresh recent heartbeats even while an older import is catching up.
+      var live = recent
+      while (live < until) live = sendPage(live, until)
+      var pages = 0
+      while (cursor < recent && pages++ < HISTORY_PAGES_PER_RUN) {
+        cursor = sendPage(cursor, recent)
+        prefs.edit().putString(key, cursor.toString()).apply()
+      }
+      if (cursor >= recent) {
+        cursor = until
+        prefs.edit().putString(key, cursor.toString()).apply()
+      }
+      historyThrough = historyThrough?.let { minOf(it, cursor) } ?: cursor
+    }
+    return result()
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: UploadFailure) {
+    return result(e.message, e.stop)
+  } catch (e: Exception) {
+    return result(e.message ?: "Unable to read ActivityWatch")
+  }
 }

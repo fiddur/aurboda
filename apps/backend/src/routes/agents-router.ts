@@ -16,8 +16,14 @@ export const renderAgentScript = (template: string, apiBaseUrl: string): string 
  */
 export const createAgentsRouter = (apiBaseUrl: string): TypedRouter => {
   const router = typedRouter()
-  const shellScript = renderAgentScript(readTemplate('activitywatch.sh'), apiBaseUrl)
-  const powershellScript = renderAgentScript(readTemplate('activitywatch.ps1'), apiBaseUrl)
+  const shellScript = renderAgentScript(readTemplate('activitywatch.sh'), apiBaseUrl).replace(
+    '__AW_PYTHON_SOURCE__',
+    () => readTemplate('activitywatch-agent.py').trimEnd(),
+  )
+  const powershellScript = renderAgentScript(readTemplate('activitywatch.ps1'), apiBaseUrl).replace(
+    '__AW_POWERSHELL_SOURCE__',
+    () => readTemplate('activitywatch-agent.ps1').trimEnd(),
+  )
 
   router.get<Record<string, never>, string>('/agents/activitywatch.sh', (_req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=300')

@@ -1,0 +1,183 @@
+"""Scheduled desktop uploader. The shell installer embeds this file for offline runs."""
+import datetime as dt
+import fcntl
+import json
+import os
+from pathlib import Path
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
+from urllib.request import Request, urlopen
+
+UTC = dt.timezone.utc
+EPOCH = dt.datetime(1970, 1, 1, tzinfo=UTC)
+# Query the complete first range with no lower bound. The integer bound is only
+# used to bisect that range (the Rust store uses a signed nanosecond timestamp).
+BEGIN = -9223372036854
+PAGE = 500
+RECENT_MS = 3600000
+BATCH = 250
+
+
+def millis(text):
+    instant = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return (instant - EPOCH) // dt.timedelta(milliseconds=1)
+
+
+def iso(ms):
+    return (EPOCH + dt.timedelta(milliseconds=ms)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def request(url, *, payload=None, token=None):
+    headers = {"Accept": "application/json"}
+    if token:
+        headers["Authorization"] = "Bearer " + token
+    data = None
+    if payload is not None:
+        headers["Content-Type"] = "application/json"
+        data = json.dumps(payload, allow_nan=False).encode()
+    with urlopen(Request(url, data=data, headers=headers), timeout=30) as response:
+        return json.load(response)
+
+
+class Upload:
+    def __init__(self, aw_url, api_url, device, token, state_path):
+        self.aw_url = aw_url.rstrip("/")
+        self.api_url = api_url.rstrip("/")
+        self.device = device
+        self.token = token
+        self.path = state_path
+        self.state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        self.buckets = {}
+        self.confirmed = 0
+
+    def aw(self, path, **params):
+        url = self.aw_url + "/api/0/" + path
+        if params:
+            url += "?" + urlencode(params)
+        return request(url)
+
+    def checkpoint(self, bucket, stop):
+        self.state[bucket] = stop
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.state))
+        tmp.replace(self.path)
+
+    def pages(self, bucket, start, stop):
+        path = "buckets/" + quote(bucket, safe="") + "/events"
+        bounds = {"end": iso(stop)}
+        if start != BEGIN:
+            bounds["start"] = iso(start)
+        events = self.aw(path, **bounds, limit=PAGE)
+        if not isinstance(events, list):
+            raise ValueError("ActivityWatch returned an invalid event page")
+        if len(events) == PAGE:
+            if stop - start > 1:
+                mid = (stop + start) // 2
+                yield from self.pages(bucket, start, mid)
+                yield from self.pages(bucket, mid, stop)
+                return
+            # Equal timestamps cannot be paged by advancing a time cursor.
+            # Omitting limit may default to a server cap, so request the count.
+            count = self.aw(path + "/count", **bounds)
+            events = self.aw(path, **bounds, limit=int(count) + 1)
+            if len(events) != count:
+                raise ValueError("ActivityWatch changed while reading a dense interval; retrying")
+        rows = []
+        for event in events:
+            timestamp = millis(event["timestamp"])
+            end = timestamp + round(float(event["duration"]) * 1000)
+            # The AW range API clips events that cross its boundaries. Fetch the
+            # original so a retry from a different boundary keeps the same key.
+            if timestamp <= start or end >= stop:
+                event = self.aw(path + "/" + str(int(event["id"])))
+            rows.append(event)
+        yield stop, rows
+
+    def context(self, kind, host, start, stop):
+        seen = {}
+        for bucket, meta in self.buckets.items():
+            if meta["type"] == kind and meta.get("hostname") == host:
+                for _, rows in self.pages(bucket, start, stop):
+                    for row in rows:
+                        seen[bucket, row["id"]] = row
+        return seen
+
+    def records(self, bucket, rows):
+        if not rows:
+            return []
+        host = self.buckets[bucket].get("hostname")
+        timed = [(row, millis(row["timestamp"]), round(float(row["duration"]) * 1000)) for row in rows]
+        low = min(start for _, start, _ in timed)
+        high = max(start + length for _, start, length in timed)
+        away = []
+        for raw in self.context("afkstatus", host, low, high + 1).values():
+            if raw["data"].get("status") == "afk":
+                start = millis(raw["timestamp"])
+                away.append((start, start + round(float(raw["duration"]) * 1000)))
+        result = []
+        for row, start, length in timed:
+            app = row["data"].get("app")
+            if not app or any(a <= start and start + length <= b for a, b in away):
+                continue
+            result.append({"timestamp": iso(start), "duration": row["duration"], "app": app,
+                           "title": row["data"].get("title", "")})
+        return result
+
+    def send(self, events):
+        for i in range(0, len(events), BATCH):
+            part = events[i:i + BATCH]
+            reply = request(self.api_url + "/sync/activitywatch", token=self.token,
+                            payload={"device_name": self.device, "events": part})
+            if reply.get("success") is not True or reply.get("result", {}).get("status") != "success":
+                raise ValueError("Aurboda did not acknowledge the upload")
+            self.confirmed += len(part)
+
+    def run(self, now):
+        end = now - 300000
+        recent = end - RECENT_MS
+        self.buckets = {k: v for k, v in self.aw("buckets/").items() if "-synced-from-" not in k}
+        windows = sorted(k for k, v in self.buckets.items() if v.get("type") == "currentwindow")
+        if not windows:
+            raise ValueError("ActivityWatch is reachable but contains no local foreground window buckets")
+        # Upload recent data on every run, even when years of history remain.
+        for bucket in windows:
+            for _, rows in self.pages(bucket, recent, end):
+                self.send(self.records(bucket, rows))
+        deadline = time.monotonic() + 75
+        for bucket in windows:
+            cursor = self.state.get(bucket, BEGIN)
+            if cursor < recent:
+                for stop, rows in self.pages(bucket, cursor, recent):
+                    self.send(self.records(bucket, rows))
+                    self.checkpoint(bucket, stop)
+                    if time.monotonic() >= deadline:
+                        print(f"Backfill through {iso(stop)} for {bucket}; acknowledged {self.confirmed} events this run")
+                        return
+            self.checkpoint(bucket, max(end, cursor))
+        print(f"Up to date through {iso(end)}; acknowledged {self.confirmed} events this run")
+
+
+def main():
+    os.umask(0o077)
+    folder = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "aw-aurboda"
+    folder.mkdir(parents=True, exist_ok=True)
+    with (folder / "sync.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        upload = Upload(os.getenv("AW_URL", "http://localhost:5600"),
+                        os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
+                        folder / "coverage-v2.json")
+        upload.run(time.time_ns() // 1000000)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except HTTPError as error:
+        sys.exit(f"Sync failed: HTTP {error.code}; next run will retry")
+    except (URLError, OSError, ValueError, KeyError, TypeError) as error:
+        sys.exit(f"Sync failed ({type(error).__name__}): {error}")

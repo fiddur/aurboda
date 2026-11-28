@@ -38,13 +38,11 @@ describe('GET /agents/activitywatch.sh', () => {
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
   })
 
-  test('installs the same push agent docs/activitywatch.md gives for manual setup', async () => {
-    const installed = (await fetchScript('/agents/activitywatch.sh'))
-      .split("<<'AGENT_EOF'\n")[1]
-      .split('\nAGENT_EOF\n')[0]
-    const docs = readFileSync(new URL('../../../../docs/activitywatch.md', import.meta.url), 'utf8')
-
-    expect(docs).toContain(`\`\`\`bash\n${installed}\n\`\`\``)
+  test('embeds the desktop runner so installed agents work offline', async () => {
+    const installed = await fetchScript('/agents/activitywatch.sh')
+    const worker = readFileSync(new URL('../agents/activitywatch-agent.py', import.meta.url), 'utf8')
+    expect(installed).toContain(worker.trimEnd())
+    expect(installed).not.toContain('__AW_PYTHON_SOURCE__')
   })
 
   test.skipIf(!hasCommand('bash'))('renders a script bash can parse', async () => {
