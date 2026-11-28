@@ -28,7 +28,9 @@ private const val localName = """[\p{L}\p{N}_-]+"""
 private const val hostName = """(?:\[[^\]\s/]+\]|[\p{L}\p{N}_.-]+)"""
 private const val visibleHost = """(?:\[[^\]\s/]+\]|localhost|[\p{L}\p{N}_.-]+\.[\p{L}\p{N}_-]+)"""
 private val addressInTitle = Regex(
-  """[a-z][a-z0-9+.\-]*://\S+|(?:[^\s/@]+@)?(?:$hostName:\d+(?:[/?#]\S*)?|$visibleHost[/?#]\S*|$localName(?:/[^\s?#]*)?[?#]\S+)""",
+  """(?<![\p{L}\p{N}_.-])(?:[a-z][a-z0-9+.\-]*://\S+|""" +
+    """[^\s/:@]+:[^\s/@]*@$hostName(?::\d+)?(?:[/?#]\S*)?|""" +
+    """(?:[^\s/@]+@)?(?:$hostName:\d+(?:[/?#]\S*)?|$visibleHost[/?#]\S*|$localName(?:/[^\s?#]*)?[?#]\S+))""",
   RegexOption.IGNORE_CASE,
 )
 

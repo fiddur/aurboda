@@ -71,6 +71,8 @@ class ActivityWatchBrowserTest {
     val addresses = mapOf(
       "homeassistant:8123/lovelace?token=secret#fragment" to "homeassistant/lovelace",
       "u:secret@localhost:8080?token=secret" to "localhost/",
+      "u:secret@nas/private" to "nas/private",
+      "u:secret@lan.example" to "lan.example/",
       "nas/admin?token=secret" to "nas/admin",
       "nas?token=secret" to "nas/",
       "lan.example:9443/admin#secret" to "lan.example/admin",
