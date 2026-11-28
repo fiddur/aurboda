@@ -630,7 +630,14 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
 
       try {
         const result = await deps.processActivityWatchEvents(user, events, deviceName, is_mobile)
-        deps.onActivitySynced?.(user, '*', new Date(Date.now() - 86400000), new Date())
+        if (result.status !== 'success') {
+          return res.status(500).json({ result, success: false })
+        }
+        if (result.records_stored > 0) {
+          const start = minOf(events.map((event) => Date.parse(event.timestamp)))!
+          const end = maxOf(events.map((event) => Date.parse(event.timestamp) + Math.round(event.duration) * 1000))!
+          deps.onActivitySynced?.(user, '*', new Date(start), new Date(end))
+        }
         res.json({ result, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'

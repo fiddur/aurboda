@@ -178,7 +178,7 @@ describe('rebuildScreentimeSpans', () => {
     return { v1Id, v2Id }
   }
 
-  test('revives a soft-deleted v2 twin the records produce and soft-deletes the v1 span', async () => {
+  test('preserves a deleted v2 twin even when a live v1 span covers the same records', async () => {
     const user = getTestUser()
     const { dev } = await makeCategories(user)
     await insertProductivity(user, records('vim', ['Work', 'Dev']))
@@ -186,9 +186,10 @@ describe('rebuildScreentimeSpans', () => {
 
     const result = await rebuildScreentimeSpans(user)
 
-    expect(result).toEqual({ deduplicated: 1, removed: 0, upserted: 1 })
+    expect(result).toEqual({ deduplicated: 0, removed: 1, upserted: 0 })
     expect((await getRow(v1Id)).deleted_at).not.toBeNull()
-    expect((await liveSpans()).map((r) => r.id)).toEqual([v2Id])
+    expect((await getRow(v2Id)).deleted_at).not.toBeNull()
+    expect(await liveSpans()).toEqual([])
   })
 
   test('leaves a v1 span whose v2 id is taken by a tombstone nothing produces to the stale sweep', async () => {

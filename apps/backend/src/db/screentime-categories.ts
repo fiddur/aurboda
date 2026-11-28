@@ -1,5 +1,7 @@
 import type { ScreentimeCategory, ScreentimeCategoryInput } from './types.ts'
 
+import type { Queryable } from './pool.ts'
+
 import { query } from './connection.ts'
 
 const mapRow = (row: Record<string, unknown>): ScreentimeCategory => ({
@@ -20,7 +22,7 @@ const mapRow = (row: Record<string, unknown>): ScreentimeCategory => ({
     : {}),
 })
 
-export const getScreentimeCategories = async (user: string): Promise<ScreentimeCategory[]> => {
+export const getScreentimeCategories = async (user: string | Queryable): Promise<ScreentimeCategory[]> => {
   const result = await query(
     user,
     `SELECT id, name, rule_type, rule_regex, ignore_case, color, score, exclude_from_screentime, sort_order, activity_type_name, category_owns_type, created_at, updated_at

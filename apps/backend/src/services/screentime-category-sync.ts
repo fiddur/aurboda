@@ -16,6 +16,7 @@
  * `activity_type_name` column is therefore intentionally non-unique.
  */
 
+import type { Queryable } from '../db/pool.ts'
 import type { ScreentimeCategory } from '../db/index.ts'
 
 import { query } from '../db/connection.ts'
@@ -44,7 +45,7 @@ interface ExistingTypeNames {
   nonBuiltin: Set<string>
 }
 
-const loadExistingTypeNames = async (user: string): Promise<ExistingTypeNames> => {
+const loadExistingTypeNames = async (user: string | Queryable): Promise<ExistingTypeNames> => {
   const result = await query<{ name: string; is_builtin: boolean }>(
     user,
     `SELECT name, is_builtin FROM activity_type_definitions`,
@@ -59,7 +60,7 @@ const loadExistingTypeNames = async (user: string): Promise<ExistingTypeNames> =
 }
 
 const persistSlugOnCategory = async (
-  user: string,
+  user: string | Queryable,
   categoryId: string,
   slug: string,
   ownsType: boolean,
@@ -79,7 +80,7 @@ const persistSlugOnCategory = async (
  * inserted, false if a concurrent writer beat us to it.
  */
 const insertDerivedType = async (
-  user: string,
+  user: string | Queryable,
   slug: string,
   displayName: string,
   color: string | undefined,
@@ -114,6 +115,7 @@ export const ensureCategoryHasType = async (
   category: ScreentimeCategory,
   allCategories: ScreentimeCategory[],
   existing?: ExistingTypeNames,
+  db: string | Queryable = user,
 ): Promise<string> => {
   if (category.activity_type_name) return category.activity_type_name
 
@@ -121,10 +123,10 @@ export const ensureCategoryHasType = async (
   let parentSlug: string | null = null
   if (parent) {
     parentSlug =
-      parent.activity_type_name ?? (await ensureCategoryHasType(user, parent, allCategories, existing))
+      parent.activity_type_name ?? (await ensureCategoryHasType(user, parent, allCategories, existing, db))
   }
 
-  const types = existing ?? (await loadExistingTypeNames(user))
+  const types = existing ?? (await loadExistingTypeNames(db))
   const leaf = category.name[category.name.length - 1]
   const { slug, linkToExisting } = generateSlug(leaf, parentSlug, {
     existingBuiltin: types.builtin,
@@ -142,7 +144,7 @@ export const ensureCategoryHasType = async (
       slug,
     })
   } else {
-    const inserted = await insertDerivedType(user, slug, leaf, category.color, parentSlug)
+    const inserted = await insertDerivedType(db, slug, leaf, category.color, parentSlug)
     if (!inserted) {
       // Concurrent writer minted this slug first. The slug exists; we link
       // (and disclaim ownership of parent_type since the racer owns it).
@@ -157,7 +159,7 @@ export const ensureCategoryHasType = async (
     types.nonBuiltin.add(slug)
   }
 
-  await persistSlugOnCategory(user, category.id, slug, ownsType)
+  await persistSlugOnCategory(db, category.id, slug, ownsType)
   category.activity_type_name = slug
   category.category_owns_type = ownsType
   return slug
@@ -172,12 +174,13 @@ export const ensureCategoryHasType = async (
 export const ensureAllCategoriesHaveTypes = async (
   user: string,
   categories: ScreentimeCategory[],
+  db: string | Queryable = user,
 ): Promise<void> => {
   if (categories.length === 0) return
-  const existing = await loadExistingTypeNames(user)
+  const existing = await loadExistingTypeNames(db)
   const sorted = [...categories].sort((a, b) => a.name.length - b.name.length)
   for (const cat of sorted) {
-    await ensureCategoryHasType(user, cat, sorted, existing)
+    await ensureCategoryHasType(user, cat, sorted, existing, db)
   }
 }
 

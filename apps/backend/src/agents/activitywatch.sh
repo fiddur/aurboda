@@ -198,17 +198,15 @@ fi
 
 echo "Pushing ${PUSH_COUNT} events (${EVENT_COUNT} total, $((EVENT_COUNT - PUSH_COUNT)) filtered as AFK)"
 
-HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
-  -X POST "${AURBODA_URL}/sync/activitywatch" \
-  -H "Authorization: bearer ${AURBODA_TOKEN}" \
-  -H "Content-Type: application/json" \
-  -d "$PAYLOAD")
-
-if [[ "$HTTP_STATUS" -ge 200 && "$HTTP_STATUS" -lt 300 ]]; then
-  echo "✓ Pushed successfully (HTTP ${HTTP_STATUS})"
+if printf '%s' "$PAYLOAD" | curl -fsS --max-time 60 \
+    -X POST "${AURBODA_URL}/sync/activitywatch" \
+    -H "Authorization: bearer ${AURBODA_TOKEN}" \
+    -H "Content-Type: application/json" --data-binary @- | \
+    python3 -c 'import json, sys; reply = json.load(sys.stdin); sys.exit(0 if reply.get("success") is True and reply.get("result", {}).get("status") == "success" else 1)'; then
+  echo "✓ Batch acknowledged"
   echo "$END_TIME" > "$STATE_FILE"
 else
-  echo "✗ Push failed (HTTP ${HTTP_STATUS})" >&2
+  echo "✗ Batch was not acknowledged; the next run will retry." >&2
   exit 1
 fi
 AGENT_EOF

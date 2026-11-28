@@ -164,7 +164,11 @@ try {
     -Headers @{ Authorization = "bearer $($Config.token)" } `
     -ContentType 'application/json; charset=utf-8' `
     -Body ([Text.Encoding]::UTF8.GetBytes($body))
-  Write-Output "Pushed successfully (HTTP $($response.StatusCode))"
+  $ack = $response.Content | ConvertFrom-Json
+  if ($ack.success -isnot [bool] -or -not $ack.success -or $ack.result.status -cne 'success') {
+    throw 'The server did not acknowledge the batch.'
+  }
+  Write-Output "Batch acknowledged"
   Set-Content -Path $StateFile -Value $endText -Encoding ASCII
 } catch {
   $status = 'no response'

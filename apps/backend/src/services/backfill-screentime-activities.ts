@@ -14,8 +14,9 @@
 
 import type { ProductivityRecord } from '../db/types.ts'
 
-import { query } from '../db/connection.ts'
+import { query, withUserTransaction } from '../db/connection.ts'
 import { getScreentimeCategories, getSyncState, insertActivities, upsertSyncState } from '../db/index.ts'
+import { lockActivityWatchSpans, reconcileActivityWatchSpans } from './activitywatch-spans.ts'
 import { buildScreentimeActivitySpans, spansToActivities } from './screentime-activities.ts'
 import { ensureAllCategoriesHaveTypes } from './screentime-category-sync.ts'
 
@@ -53,7 +54,7 @@ export const backfillScreentimeActivities = async (user: string): Promise<Backfi
     user,
     `SELECT source, start_time, end_time, activity, title, duration_sec, resolved_category
        FROM productivity
-      WHERE resolved_category IS NOT NULL
+      WHERE source = 'rescuetime' AND resolved_category IS NOT NULL
         AND deleted_at IS NULL
       ORDER BY start_time`,
   )
@@ -67,20 +68,11 @@ export const backfillScreentimeActivities = async (user: string): Promise<Backfi
     ...(row.title ? { title: row.title as string } : {}),
   }))
 
-  if (records.length === 0) {
-    await upsertSyncState(user, {
-      data_type: BACKFILL_DATA_TYPE,
-      last_sync_time: new Date(),
-      provider: 'aurboda',
-      status: 'idle',
-    })
-    return { created: 0, reason: 'no_records', skipped: true }
-  }
-
-  // Ensure derived activity types exist for every category before producing
-  // spans — otherwise spansToActivities falls back to the umbrella `screentime`
-  // type and we'd lose the per-category hierarchy.
   await ensureAllCategoriesHaveTypes(user, categories)
+  const aw = await withUserTransaction(user, async tx => {
+    await lockActivityWatchSpans(tx)
+    return reconcileActivityWatchSpans(tx, categories)
+  })
 
   const spans = buildScreentimeActivitySpans(records, categories)
   const activities = spansToActivities(spans)
@@ -95,5 +87,6 @@ export const backfillScreentimeActivities = async (user: string): Promise<Backfi
     status: 'idle',
   })
 
-  return { created: activities.length, skipped: false }
+  const created = activities.length + aw.upserted
+  return created ? { created, skipped: false } : { created: 0, reason: 'no_records', skipped: true }
 }

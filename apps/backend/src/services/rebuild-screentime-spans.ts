@@ -12,6 +12,7 @@ import type { ProductivityRecord } from '../db/types.ts'
 
 import { query, withUserTransaction } from '../db/connection.ts'
 import { getScreentimeCategories, insertActivities } from '../db/index.ts'
+import { lockActivityWatchSpans, reconcileActivityWatchSpans } from './activitywatch-spans.ts'
 import { auditInfo } from './audit-log.ts'
 import { buildScreentimeActivitySpans, spansToActivities } from './screentime-activities.ts'
 import { ensureAllCategoriesHaveTypes } from './screentime-category-sync.ts'
@@ -22,7 +23,7 @@ export interface RebuildScreentimeSpansResult {
   deduplicated: number
 }
 
-const SCREENTIME_SOURCES = ['rescuetime', 'activitywatch']
+const SCREENTIME_SOURCES = ['rescuetime']
 
 const INSERT_BATCH_SIZE = 1000
 
@@ -75,7 +76,7 @@ const loadCategorizedRecords = async (user: string): Promise<ProductivityRecord[
     user,
     `SELECT source, start_time, end_time, activity, title, duration_sec, resolved_category
        FROM productivity
-      WHERE resolved_category IS NOT NULL
+      WHERE source = 'rescuetime' AND resolved_category IS NOT NULL
         AND deleted_at IS NULL
       ORDER BY start_time`,
   )
@@ -132,6 +133,10 @@ const rebuild = async (
   await ensureAllCategoriesHaveTypes(user, categories)
 
   const cutoff = now()
+  const aw = await withUserTransaction(user, async tx => {
+    await lockActivityWatchSpans(tx)
+    return reconcileActivityWatchSpans(tx, categories, undefined, cutoff)
+  })
   const records = await loadCategorizedRecords(user)
   const activities = spansToActivities(buildScreentimeActivitySpans(records, categories))
 
@@ -139,7 +144,7 @@ const rebuild = async (
     user,
     activities.flatMap((a) => (a.external_id ? [a.external_id] : [])),
   )
-  const deduplicated = await foldV1Spans(user)
+  const deduplicated = aw.deduplicated + await foldV1Spans(user)
 
   const keepIds: string[] = []
   for (let i = 0; i < activities.length; i += INSERT_BATCH_SIZE) {
@@ -147,8 +152,8 @@ const rebuild = async (
     for (const key of inserted) keepIds.push(key.id)
   }
 
-  const removed = await removeStaleSpans(user, keepIds, cutoff)
-  const upserted = keepIds.length
+  const removed = aw.removed + await removeStaleSpans(user, keepIds, cutoff)
+  const upserted = aw.upserted + keepIds.length
 
   if (deduplicated > 0 || removed > 0 || upserted > 0) {
     await auditInfo(user, 'data', 'Rebuilt screentime spans', { deduplicated, removed, upserted })

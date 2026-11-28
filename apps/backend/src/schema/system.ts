@@ -336,7 +336,7 @@ export const systemTables: Record<string, string> = {
     CREATE TABLE IF NOT EXISTS sync_state (
       id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       provider        VARCHAR(50) NOT NULL,
-      data_type       VARCHAR(100) NOT NULL,
+      data_type       TEXT NOT NULL,
       last_sync_time  TIMESTAMPTZ,
       sync_start_date DATE,
       status          VARCHAR(20) DEFAULT 'idle',
@@ -346,6 +346,8 @@ export const systemTables: Record<string, string> = {
       CONSTRAINT unique_sync_state UNIQUE (provider, data_type)
     )
   `,
+
+  sync_state_device_names: `ALTER TABLE sync_state ALTER COLUMN data_type TYPE TEXT`,
 
   // Uploaded icon images (stored as binary blobs)
   uploaded_icons: `
