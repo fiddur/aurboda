@@ -22,22 +22,27 @@ internal suspend fun readAwPage(
   require(end > start)
   var stop = end
   while (true) {
+    var fetchedUntil = stop
     var rows = fetch(start, stop, limit + 1)
     if (rows.size > limit) {
       val width = Duration.between(start, stop)
-      if (width > Duration.ofMillis(1)) {
+      val allAtStart = rows.all { it.startInstant() <= start }
+      if (!allAtStart && width > Duration.ofMillis(1)) {
         stop = start.plus(width.dividedBy(2))
         continue
       }
       // Equal timestamps cannot be separated by a time cursor. AW supports an uncapped
       // read; restrict it to this one tiny interval and upload the result in chunks.
-      rows = fetch(start, stop, null)
+      // AW returns newest starts first. If even the newest begins at the lower bound,
+      // there are no later starts up to stop; avoid rescanning a long overlap every millisecond.
+      fetchedUntil = minOf(start.plusMillis(1), stop)
+      rows = fetch(start, fetchedUntil, null)
       check(rows.size > limit) { "Incomplete ActivityWatch page at $start" }
     }
     return AwPage(stop, rows.map { event ->
-      if (event.startInstant() <= start || event.endInstant() >= stop.minusMillis(1)) {
+      if (event.startInstant() <= start || event.endInstant() >= fetchedUntil.minusMillis(1)) {
         val id = checkNotNull(event.id) { "Missing ActivityWatch event ID at a window boundary" }
-        original(id)
+        original(id).also { check(it.id == id) { "ActivityWatch returned a different event ID" } }
       } else {
         event
       }

@@ -4,7 +4,6 @@ import java.time.Instant
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ActivityWatchHistoryTest {
@@ -19,7 +18,7 @@ class ActivityWatchHistoryTest {
       }
     }, original = { originals.getValue(it) })
     assertEquals(originals.values.toList(), page.events)
-    assertTrue(page.end > start)
+    assertEquals(start.plusSeconds(1), page.end)
   }
 
   @Test fun checkpointsCoverTheWholeIntervalWithoutAdvancingOverALimitedResult() = runTest {
