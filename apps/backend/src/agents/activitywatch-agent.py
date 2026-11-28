@@ -87,7 +87,7 @@ def clean_text(value):
         return ""
     # A browser can use its full URL as the window/tab title. Keep that text
     # out of the fallback title as well as the structured browser fields.
-    if re.search(r"://|www\.|[^\s]*[./][^\s]*[?#@]|(?:\blocalhost|\b[\w-]+:\d+|\[[0-9a-f:.]+(?:%[\w.~-]+)?\](?::\d+)?)[?#]\S", value, re.I):
+    if re.search(r"://|www\.|[^\s]*[./][^\s]*[?#@]|[^\s/@]+@[^\s/@]+[/#?]|(?:\blocalhost|\b[\w-]+:\d+|\[[0-9a-f:.]+(?:%[\w.~-]+)?\](?::\d+)?)[?#]\S", value, re.I):
         return ""
     return value
 

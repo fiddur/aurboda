@@ -125,6 +125,7 @@ class DesktopSync(unittest.TestCase):
             event(2,NOW,1,app="Editor",title="Notes"),
             event(3,start + 620,3,app="Idle"),
             event(5,NOW - 5,1,app="Editor",title="Document [::1]?param=secret-v6"),
+            event(6,NOW - 3,1,app="Editor",title="u:secret-lan@nas/path"),
             event(4,start+120,1,app="Chrome",title="Private window",url="https://native.example/"),
         ])
         self.server.buckets[WEB] = ("Laptop","web.tab.current",[
