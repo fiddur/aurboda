@@ -76,7 +76,7 @@ class Endpoints(BaseHTTPRequestHandler):
 
     def do_POST(self):
         who = self.headers.get("Authorization")
-        if who != "Bearer server-token":
+        if who != "Bearer " + self.server.expected_token:
             self.server.leaks.append("Wrong token on Aurboda request")
         data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         rows = data["events"]
@@ -84,6 +84,24 @@ class Endpoints(BaseHTTPRequestHandler):
             return self.reply({"success": True, "result":{"status":"error","records_stored":0}})
         self.server.stored.extend(rows)
         self.reply({"success": True,"result":{"status":"success","records_stored":len(rows)}})
+
+
+class LauncherSettings(unittest.TestCase):
+    def test_inherited_token_uses_installed_destination(self):
+        template = (AGENTS / "activitywatch.sh").read_text()
+        launcher = template.split("<<'AGENT_EOF'\n", 1)[1].split("\nAGENT_EOF", 1)[0]
+        probe = 'import os; print(os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"])'
+        launcher = launcher.replace("__AW_PYTHON_SOURCE__", probe)
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / "env"
+            settings.write_text('AURBODA_URL="https://installed.example/api"\nDEVICE_NAME="Laptop"\nAURBODA_TOKEN="saved"\n')
+            env = {"PATH": os.environ["PATH"], "AW_AURBODA_ENV": str(settings), "AURBODA_TOKEN": "rotated"}
+            run = subprocess.run(["bash"], input=launcher, env=env, text=True, capture_output=True, check=True)
+            self.assertEqual(run.stdout.strip(), "https://installed.example/api Laptop rotated")
+            settings.unlink()
+            run = subprocess.run(["bash"], input=launcher, env=env, text=True, capture_output=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn("AURBODA_URL is required", run.stderr)
 
 
 class DesktopSync(unittest.TestCase):
@@ -103,6 +121,7 @@ class DesktopSync(unittest.TestCase):
         self.server.aw_key = False
         self.server.dense_read = False
         self.server.stored = []
+        self.server.expected_token = "server-token"
         self.server.fail = False
         self.server.buckets = {BUCKET:("Laptop","currentwindow",[])}
         self.env = dict(os.environ, XDG_STATE_HOME=str(root), LOCALAPPDATA=str(root),
@@ -136,7 +155,7 @@ class DesktopSync(unittest.TestCase):
         self.server.buckets[AFK] = ("Laptop","afkstatus",[event(1,start+610,35,status="afk")])
         self.server.fail=True
         self.agent(False)
-        self.assertFalse((self.base/"coverage-browser-v1.json").exists())
+        self.assertEqual(list(self.base.glob("coverage-browser-v1*.json")), [])
         self.server.fail=False
         self.agent()
         names = {e["app"] for e in self.server.stored}
@@ -168,6 +187,35 @@ class DesktopSync(unittest.TestCase):
         self.shell = shutil.which("pwsh")
         self.args = ["-NoProfile","-NonInteractive","-File",str(AGENTS/"activitywatch-agent.ps1")]
         self.browser_fixture()
+
+    def check_checkpoint_scope(self):
+        self.server.buckets[BUCKET][2].append(event(1, NOW - 2*DAY, 300, app="Editor"))
+        (self.base / "coverage-browser-v1.json").write_text(json.dumps({BUCKET: NOW * 1000}))
+        first_token = "server-token"
+        second_token = "replacement-token"
+        for device, token, expected in [
+            ("Laptop", first_token, 1), ("Laptop", first_token, 0),
+            ("Laptop", second_token, 1), ("Desktop", second_token, 1), ("Laptop", first_token, 0),
+        ]:
+            with self.subTest(device=device, expected=expected):
+                self.env.update(DEVICE_NAME=device, AURBODA_TOKEN=token)
+                (self.base / "config.json").write_text(json.dumps({
+                    "url": self.env["AURBODA_URL"], "token": token, "device_name": device,
+                }))
+                self.server.expected_token = token
+                self.server.stored.clear()
+                self.agent()
+                self.assertEqual([row["app"] for row in self.server.stored], ["Editor"] * expected)
+        self.assertEqual(len(list(self.base.glob("coverage-browser-v1-*.json"))), 3)
+
+    def test_unix_checkpoint_scope(self):
+        self.check_checkpoint_scope()
+
+    @unittest.skipUnless(shutil.which("pwsh"), "PowerShell unavailable")
+    def test_windows_checkpoint_scope(self):
+        self.shell = shutil.which("pwsh")
+        self.args = ["-NoProfile", "-NonInteractive", "-File", str(AGENTS / "activitywatch-agent.ps1")]
+        self.check_checkpoint_scope()
 
     def test_backfill_equal_timestamps_and_clipped_edges(self):
         # Enough events for the old 10,000 limit and a single unsplittable millisecond.

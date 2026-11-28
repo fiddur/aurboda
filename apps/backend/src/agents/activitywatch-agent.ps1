@@ -15,7 +15,12 @@ if (Test-Path -LiteralPath $keyFile) {
   }
   $awCredential = Import-Clixml -LiteralPath $keyFile
 }
-$stateFile = Join-Path $dir 'coverage-browser-v1.json'
+$identity = ConvertTo-Json -InputObject @($awUrl, $config.url.TrimEnd('/'), $config.device_name, $config.token) -Compress
+$sha = [Security.Cryptography.SHA256]::Create()
+try {
+  $scope = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').ToLowerInvariant()
+} finally { $sha.Dispose() }
+$stateFile = Join-Path $dir ("coverage-browser-v1-" + $scope + ".json")
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500

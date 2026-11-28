@@ -31,7 +31,7 @@ die() {
   printf 'Error: %s\n' "$*" >&2
   exit 1
 }
-matches() { printf '%s' "$1" | grep -Eq "$2"; }
+matches() { [[ $1 =~ $2 ]]; }
 
 usage() {
   say "Installs the ActivityWatch → Aurboda push agent and runs it every 5 minutes."
@@ -49,19 +49,29 @@ write_agent() {
 
 set -euo pipefail
 
-# Settings written by the installer; variables already in the environment win.
+# A replacement token can reuse the installed destination. Changing the
+# destination requires an explicit token so a saved credential stays on its server.
 AW_AURBODA_ENV="${AW_AURBODA_ENV:-$HOME/.config/aw-aurboda/env}"
-if [[ -z "${AURBODA_TOKEN:-}" && -r "$AW_AURBODA_ENV" ]]; then
+override_token="${AURBODA_TOKEN:-}"
+override_url="${AURBODA_URL:-}"
+override_device="${DEVICE_NAME:-}"
+if [[ -r "$AW_AURBODA_ENV" ]]; then
   set -a
   # shellcheck source=/dev/null
   . "$AW_AURBODA_ENV"
   set +a
 fi
-
-export AURBODA_URL="${AURBODA_URL:-https://aurboda.net/api}"
-export DEVICE_NAME="${DEVICE_NAME:-$(hostname)}"
+if [[ -n "$override_token" ]]; then
+  AURBODA_TOKEN="$override_token"
+  AURBODA_URL="${override_url:-${AURBODA_URL:-}}"
+elif [[ -n "$override_url" && "$override_url" != "${AURBODA_URL:-}" ]]; then
+  echo 'Changing the configured Aurboda URL requires an explicit AURBODA_TOKEN.' >&2
+  exit 1
+fi
+: "${AURBODA_URL:?AURBODA_URL is required}"
 : "${AURBODA_TOKEN:?AURBODA_TOKEN is required}"
-export AURBODA_TOKEN
+export AURBODA_URL AURBODA_TOKEN
+export DEVICE_NAME="${override_device:-${DEVICE_NAME:-$(hostname)}}"
 exec python3 - <<'AURBODA_PY'
 __AW_PYTHON_SOURCE__
 AURBODA_PY

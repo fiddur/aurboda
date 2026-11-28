@@ -1,6 +1,7 @@
 """Scheduled desktop uploader. The shell installer embeds this file for offline runs."""
 import datetime as dt
 import fcntl
+import hashlib
 import ipaddress
 import json
 import os
@@ -165,7 +166,7 @@ def browser_context(record, native, start, length, tabs):
 
 
 class Upload:
-    def __init__(self, aw_url, api_url, device, token, state_path):
+    def __init__(self, aw_url, api_url, device, token, state_dir):
         self.aw_url = aw_url.rstrip("/")
         config = Path(os.getenv("AW_AURBODA_ENV", Path.home() / ".config/aw-aurboda/env")).parent
         keyfile = Path(os.getenv("AW_API_KEY_FILE", config / "aw-api-key"))
@@ -175,8 +176,10 @@ class Upload:
         self.api_url = api_url.rstrip("/")
         self.device = device
         self.token = token
-        self.path = state_path
-        self.state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        identity = json.dumps([self.aw_url, self.api_url, device, token], ensure_ascii=False, separators=(",", ":"))
+        scope = hashlib.sha256(identity.encode("utf-8")).hexdigest()
+        self.path = state_dir / f"coverage-browser-v1-{scope}.json"
+        self.state = json.loads(self.path.read_text()) if self.path.exists() else {}
         self.buckets = {}
         self.confirmed = 0
 
@@ -316,7 +319,7 @@ def main():
             return
         upload = Upload(os.getenv("AW_URL", "http://localhost:5600"),
                         os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
-                        folder / "coverage-browser-v1.json")
+                        folder)
         upload.run(time.time_ns() // 1000000)
 
 
