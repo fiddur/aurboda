@@ -40,8 +40,9 @@ export const processActivityWatchEvents = async (
   return withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
-    if (categories.some((c) => !c.activity_type_name))
+    if (categories.some((c) => !c.activity_type_name)) {
       await ensureAllCategoriesHaveTypes(user, categories, tx)
+    }
     categorizeRecords(records, compileRules(categories))
     const changed = await insertProductivity(tx, records, true)
     if (records.length) {

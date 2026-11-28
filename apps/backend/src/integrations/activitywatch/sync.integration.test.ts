@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { query } from '../../db/connection.ts'
 import { deleteActivity, insertOverride, insertScreentimeCategory } from '../../db/index.ts'
-import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
+import { getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
 import { processActivityWatchEvents } from './sync.ts'
 
 const event = (minute: number, duration: number, title = 'code') => ({
@@ -16,7 +16,7 @@ describe('ActivityWatch imports', () => {
   beforeAll(startTestDb, 120_000)
   afterAll(stopTestDb)
   beforeEach(async () => {
-    await cleanTestDb()
+    await query(getTestUser(), 'TRUNCATE activities, productivity, sync_state, screentime_categories CASCADE')
     await insertScreentimeCategory(getTestUser(), {
       name: ['Work'],
       rule_regex: 'editor',
