@@ -11,6 +11,7 @@ import {
   fetchCategoryMap,
   findActivityByExternalId,
   findActivityByGarminActivityId,
+  findActivityStatesByExternalIds,
   findAdjacentActivity,
   findDeletedActivityByExternalId,
   findSameInstantManualActivities,
@@ -1962,6 +1963,38 @@ describe('Activities Integration Tests', () => {
 
       expect(await getEarliestActivityStart(user, ['running'])).toBeUndefined()
       expect(await getEarliestActivityStart(user, [])).toBeUndefined()
+    })
+  })
+
+  describe('findActivityStatesByExternalIds', () => {
+    test('tells live from deleted rows of the source and leaves unknown ids out', async () => {
+      const user = getTestUser()
+      const base: Activity = {
+        activity_type: 'running',
+        source: 'strava',
+        start_time: new Date('2026-05-01T07:00:00Z'),
+      }
+      await insertActivity(user, { ...base, external_id: 'strava-activity-1' })
+      await insertActivity(user, {
+        ...base,
+        external_id: 'strava-activity-2',
+        start_time: new Date('2026-05-02T07:00:00Z'),
+      })
+      await softDeleteActivityByExternalId(user, 'strava', 'strava-activity-2')
+      await insertActivity(user, { ...base, external_id: 'strava-activity-3', source: 'garmin' })
+
+      const states = await findActivityStatesByExternalIds(user, 'strava', [
+        'strava-activity-1',
+        'strava-activity-2',
+        'strava-activity-3',
+        'strava-activity-4',
+      ])
+
+      expect([...states.entries()].sort()).toEqual([
+        ['strava-activity-1', 'live'],
+        ['strava-activity-2', 'deleted'],
+      ])
+      expect((await findActivityStatesByExternalIds(user, 'strava', [])).size).toBe(0)
     })
   })
 

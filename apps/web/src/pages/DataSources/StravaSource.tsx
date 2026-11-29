@@ -242,6 +242,14 @@ export function StravaSource() {
             syncStatusLoading={syncStatusLoading}
           />
         )}
+
+        <section class="settings-section">
+          <h2>Import your archive</h2>
+          <p class="field-description">
+            <a href="/data-sources/import/strava">Import your Strava archive</a> — works without API access,
+            and skips activities already synced.
+          </p>
+        </section>
       </div>
     </div>
   )

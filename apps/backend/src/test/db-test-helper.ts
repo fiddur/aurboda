@@ -107,6 +107,8 @@ export const cleanTestDb = async (): Promise<void> => {
 
   // Truncate tables in reverse order to handle foreign keys
   const tables = [
+    'archive_import_items',
+    'archive_import_runs',
     'food_item_sensitivities',
     'sensitivity_flags',
     'shared_food_item_overrides',

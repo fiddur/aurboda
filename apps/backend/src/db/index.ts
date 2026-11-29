@@ -182,6 +182,7 @@ export {
   getActivityFieldValues,
   type DataFilter,
   findActivityByGarminActivityId,
+  findActivityStatesByExternalIds,
   findDeletedActivityByExternalId,
   findMergeableActivity,
   findMergedGroupForActivity,
@@ -880,6 +881,24 @@ export {
   saveMcpSession,
   touchMcpSession,
 } from './mcp-sessions.ts'
+
+export {
+  type ArchiveImportIndexItem,
+  type ArchiveImportItemOutcome,
+  type ArchiveImportItemRecord,
+  type ArchiveImportRunRecord,
+  createArchiveImportRun,
+  getArchiveImportItem,
+  getArchiveImportItems,
+  getArchiveImportRun,
+  listArchiveImportItems,
+  listArchiveImportRuns,
+  listIndexedArchiveImportItems,
+  setArchiveImportItemOutcome,
+  setArchiveImportItemOutcomes,
+  updateArchiveImportRun,
+  upsertArchiveImportIndexItems,
+} from './archive-imports.ts'
 
 export {
   findLiveUploadUrl,

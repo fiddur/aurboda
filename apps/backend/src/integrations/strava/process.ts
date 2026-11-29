@@ -121,16 +121,23 @@ const writeStravaTrack = async (
   streams: StravaStreamsResponse,
   deps: StravaProcessDeps,
 ): Promise<void> => {
-  const latlngData = streams.latlng?.data as [number, number][] | undefined
+  // An archive import's streams hold null where a sample has no position; the API's never do.
+  const latlngData = streams.latlng?.data as ([number, number] | null)[] | undefined
   if (!latlngData) return
-  const altitudeData = streams.altitude?.data as number[] | undefined
+  const altitudeData = streams.altitude?.data as (number | null)[] | undefined
 
-  const points = latlngData.slice(0, timeOffsets.length).map(([lat, lon], i) => ({
-    alt: altitudeData?.[i] ?? null,
-    lat,
-    lon,
-    time: new Date(startTime.getTime() + timeOffsets[i] * 1000),
-  }))
+  const points = latlngData.slice(0, timeOffsets.length).flatMap((latlng, i) =>
+    latlng
+      ? [
+          {
+            alt: altitudeData?.[i] ?? null,
+            lat: latlng[0],
+            lon: latlng[1],
+            time: new Date(startTime.getTime() + timeOffsets[i] * 1000),
+          },
+        ]
+      : [],
+  )
   const track = buildTrack(points, startTime)
   if (!track) return
 
@@ -201,22 +208,24 @@ const processGpsStream = async (
 
   const startTime = activitySpan.start
 
-  const latlngData = latlngStream.data as [number, number][]
+  const latlngData = latlngStream.data as ([number, number] | null)[]
   const altitudeStream = streams.altitude
-  const altitudeData = altitudeStream ? (altitudeStream.data as number[]) : null
+  const altitudeData = altitudeStream ? (altitudeStream.data as (number | null)[]) : null
 
   const gpsPoints: Location[] = []
   let lastTime = 0
 
   for (let i = 0; i < latlngData.length && i < timeOffsets.length; i++) {
-    const [lat, lng] = latlngData[i]
+    const latlng = latlngData[i]
+    if (!latlng) continue
+    const [lat, lng] = latlng
     if (lat === 0 && lng === 0) continue
 
     const timeMs = startTime.getTime() + timeOffsets[i] * 1000
     if (timeMs - lastTime < GPS_DOWNSAMPLE_MS) continue
 
     gpsPoints.push({
-      altitude: altitudeData?.[i],
+      altitude: altitudeData?.[i] ?? undefined,
       lat,
       lon: lng,
       source: 'strava',

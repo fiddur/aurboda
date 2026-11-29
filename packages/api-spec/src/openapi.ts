@@ -32,6 +32,19 @@ import {
   resendPostUpdatesResponseSchema,
   serverStatusResponseSchema,
 } from './schemas/admin.ts'
+import {
+  archiveImportCheckResponseSchema,
+  archiveImportFileResponseSchema,
+  archiveImportItemsQuerySchema,
+  archiveImportItemsResponseSchema,
+  archiveImportRunResponseSchema,
+  archiveImportRunsResponseSchema,
+  archiveImportSourcesResponseSchema,
+  archiveImportsQuerySchema,
+  checkArchiveImportPathsBodySchema,
+  importArchiveFileBodySchema,
+  startArchiveImportBodySchema,
+} from './schemas/archive-imports.ts'
 import { skipAutoshareBodySchema, skipAutoshareResponseSchema } from './schemas/autoshare-rules.ts'
 import {
   challengeCommentBodySchema,
@@ -496,6 +509,8 @@ const activityImpactPathSchema = z.object({
 })
 
 const reportIdPathSchema = z.object({ id: z.string().uuid().meta({ description: 'Report ID' }) })
+
+const archiveImportIdPathSchema = z.object({ id: z.string().uuid().meta({ description: 'Import ID' }) })
 
 const feedPostIdPathSchema = z.object({ postId: z.string().uuid().meta({ description: 'Feed post ID' }) })
 
@@ -3066,6 +3081,182 @@ const openApiDocument = createDocument({
         security: [{ bearerAuth: [] }],
         summary: 'Set default food item portion',
         tags: ['Food items'],
+      },
+    },
+    '/archive-imports': {
+      get: {
+        description: 'List imports of data exports, newest first, optionally of one source.',
+        requestParams: { query: archiveImportsQuerySchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportRunsResponseSchema } },
+            description: 'Successful response',
+          },
+          400: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Invalid request',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'List archive imports',
+        tags: ['Archive imports'],
+      },
+      post: {
+        description:
+          'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete. An import of the same source still open is abandoned.',
+        requestBody: { content: { 'application/json': { schema: startArchiveImportBodySchema } } },
+        responses: {
+          201: {
+            content: { 'application/json': { schema: archiveImportRunResponseSchema } },
+            description: 'The new import',
+          },
+          400: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Invalid request',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Start archive import',
+        tags: ['Archive imports'],
+      },
+    },
+    '/archive-imports/sources': {
+      get: {
+        description:
+          'The sources whose data export can be imported, with how to get the export and which of its files are read (regular expressions over the paths inside the archive).',
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportSourcesResponseSchema } },
+            description: 'Successful response',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'List archive import sources',
+        tags: ['Archive imports'],
+      },
+    },
+    '/archive-imports/{id}': {
+      get: {
+        description: 'One import, with how many items have each outcome.',
+        requestParams: { path: archiveImportIdPathSchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportRunResponseSchema } },
+            description: 'Successful response',
+          },
+          404: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Import not found',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Get archive import',
+        tags: ['Archive imports'],
+      },
+    },
+    '/archive-imports/{id}/items': {
+      get: {
+        description: "An import's items with what became of each, optionally of one outcome.",
+        requestParams: { path: archiveImportIdPathSchema, query: archiveImportItemsQuerySchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportItemsResponseSchema } },
+            description: 'Successful response',
+          },
+          400: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Invalid request',
+          },
+          404: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Import not found',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'List archive import items',
+        tags: ['Archive imports'],
+      },
+    },
+    '/archive-imports/{id}/check': {
+      post: {
+        description:
+          'Which of these archive paths the import still needs: index files always, item files listed in the index and not already in Aurboda. Other paths are left out.',
+        requestBody: { content: { 'application/json': { schema: checkArchiveImportPathsBodySchema } } },
+        requestParams: { path: archiveImportIdPathSchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportCheckResponseSchema } },
+            description: 'The paths to send',
+          },
+          400: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Invalid request',
+          },
+          404: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Import not found',
+          },
+          409: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'The import is no longer open',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Check archive import paths',
+        tags: ['Archive imports'],
+      },
+    },
+    '/archive-imports/{id}/files': {
+      post: {
+        description:
+          'Send one file of the archive, base64, optionally gzipped first (encoding gzip). Answers what became of it and the import after it; an item already in Aurboda is a duplicate and left as it is.',
+        requestBody: { content: { 'application/json': { schema: importArchiveFileBodySchema } } },
+        requestParams: { path: archiveImportIdPathSchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportFileResponseSchema } },
+            description: 'What became of the file',
+          },
+          400: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Invalid request or content that cannot be decoded',
+          },
+          404: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Import not found',
+          },
+          409: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'The import is no longer open',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Import archive file',
+        tags: ['Archive imports'],
+      },
+    },
+    '/archive-imports/{id}/complete': {
+      post: {
+        description:
+          'Finish an import: entries of the index without a file are imported from the index alone, and items whose file was never sent are skipped.',
+        requestParams: { path: archiveImportIdPathSchema },
+        responses: {
+          200: {
+            content: { 'application/json': { schema: archiveImportRunResponseSchema } },
+            description: 'The completed import',
+          },
+          404: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'Import not found',
+          },
+          409: {
+            content: { 'application/json': { schema: errorResponseSchema } },
+            description: 'The import is no longer open',
+          },
+        },
+        security: [{ bearerAuth: [] }],
+        summary: 'Complete archive import',
+        tags: ['Archive imports'],
       },
     },
     '/reports': {
@@ -7145,6 +7336,10 @@ const openApiDocument = createDocument({
       name: 'Food items',
     },
     { description: 'Lab and other dated reports, and their import from spreadsheets', name: 'Reports' },
+    {
+      description: 'Importing history from the data export (archive) of another service',
+      name: 'Archive imports',
+    },
     {
       description: 'Baselines, activity impact and correlations between data dimensions',
       name: 'Correlations',

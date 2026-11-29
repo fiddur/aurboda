@@ -1,0 +1,55 @@
+import { type ArchiveImportSourceInfo, classifyArchivePath } from '@aurboda/api-spec'
+
+export interface ArchiveFile {
+  path: string
+  size: number
+  read: () => Promise<Uint8Array>
+}
+
+export interface ZipEntryLike {
+  path: string
+  directory: boolean
+  size: number
+  read: () => Promise<Uint8Array>
+  /** The entry opened as a ZIP of its own. */
+  open: () => Promise<ZipLike>
+}
+
+export interface ZipLike {
+  entries: () => Promise<ZipEntryLike[]>
+}
+
+export interface ArchiveEntries {
+  index: ArchiveFile[]
+  items: ArchiveFile[]
+}
+
+const matchesAny = (patterns: string[], path: string): boolean =>
+  patterns.some((pattern) => new RegExp(pattern, 'i').test(path))
+
+/**
+ * The files of an archive the source reads, as index files and item files. Entries matching the source's
+ * `nested_zip_paths` are opened as ZIPs, their files' paths `<outer path>/<inner path>`.
+ */
+export const listArchiveEntries = async (
+  zip: ZipLike,
+  info: ArchiveImportSourceInfo,
+  prefix = '',
+): Promise<ArchiveEntries> => {
+  const found: ArchiveEntries = { index: [], items: [] }
+  for (const entry of await zip.entries()) {
+    if (entry.directory) continue
+    const path = `${prefix}${entry.path.replaceAll('\\', '/')}`
+    if (matchesAny(info.nested_zip_paths, path)) {
+      const nested = await listArchiveEntries(await entry.open(), info, `${path}/`)
+      found.index.push(...nested.index)
+      found.items.push(...nested.items)
+      continue
+    }
+    const kind = classifyArchivePath(info, path)
+    const file = { path, read: entry.read, size: entry.size }
+    if (kind === 'index') found.index.push(file)
+    else if (kind === 'item') found.items.push(file)
+  }
+  return found
+}

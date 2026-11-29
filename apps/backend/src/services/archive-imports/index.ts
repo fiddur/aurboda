@@ -1,0 +1,258 @@
+import {
+  archiveImportSourceInfo,
+  archiveImportSources,
+  type ArchiveImportCheck,
+  type ArchiveImportFileResult,
+  type ArchiveImportItem,
+  type ArchiveImportItemsQuery,
+  type ArchiveImportRun,
+  type ArchiveImportsQuery,
+  type ArchiveImportSource,
+  type ArchiveImportSourceInfo,
+  classifyArchivePath,
+  type ImportArchiveFileBody,
+  UUID_RE,
+} from '@aurboda/api-spec'
+
+import type { ArchiveImportItemRecord, ArchiveImportRunRecord } from '../../db/index.ts'
+import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
+import type { ActivityNotifier } from '../deduction-queue.ts'
+import type { ArchiveImportAdapter, ArchiveImportContext, ArchiveImportDeps } from './types.ts'
+
+import {
+  createArchiveImportRun,
+  findActivityStatesByExternalIds,
+  getArchiveImportItem,
+  getArchiveImportItems,
+  getArchiveImportRun,
+  insertActivity,
+  insertLocations,
+  insertRawRecord,
+  insertTimeSeries,
+  listArchiveImportItems as listArchiveImportItemRecords,
+  listArchiveImportRuns,
+  listIndexedArchiveImportItems,
+  resolveOrCreateActivityType,
+  setArchiveImportItemOutcomes,
+  softDeleteSupersededLocations,
+  updateArchiveImportRun,
+  upsertActivityTrack,
+  upsertArchiveImportIndexItems,
+} from '../../db/index.ts'
+import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
+import { auditInfo } from '../audit-log.ts'
+import { stravaAdapter } from './strava.ts'
+
+export type { ArchiveImportDeps } from './types.ts'
+
+const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = { strava: stravaAdapter }
+
+export type ArchiveImportResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; status: 400 | 404 | 409; error: string }
+
+const ok = <T>(value: T): ArchiveImportResult<T> => ({ ok: true, value })
+const fail = <T>(status: 400 | 404 | 409, error: string): ArchiveImportResult<T> => ({
+  error,
+  ok: false,
+  status,
+})
+
+export const ARCHIVE_IMPORT_NOT_FOUND = 'Import not found'
+export const ARCHIVE_IMPORT_NOT_OPEN = 'This import is no longer open; start a new one'
+
+export const serializeArchiveImportRun = (run: ArchiveImportRunRecord): ArchiveImportRun => ({
+  completed_at: run.completed_at?.toISOString(),
+  counts: run.counts,
+  created_at: run.created_at.toISOString(),
+  id: run.id,
+  source: run.source,
+  status: run.status,
+  updated_at: run.updated_at.toISOString(),
+  warnings: run.warnings,
+})
+
+const serializeItem = (item: ArchiveImportItemRecord): ArchiveImportItem => ({
+  activity_id: item.activity_id ?? undefined,
+  key: item.key,
+  message: item.message ?? undefined,
+  outcome: item.outcome,
+  updated_at: item.updated_at.toISOString(),
+})
+
+const findRun = async (
+  user: string,
+  id: string,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportRunRecord>> => {
+  const run = UUID_RE.test(id) ? await deps.db.getRun(user, id) : null
+  return run ? ok(run) : fail(404, ARCHIVE_IMPORT_NOT_FOUND)
+}
+
+const findOpenRun = async (
+  user: string,
+  id: string,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportContext>> => {
+  const found = await findRun(user, id, deps)
+  if (!found.ok) return found
+  if (found.value.status !== 'open') return fail(409, ARCHIVE_IMPORT_NOT_OPEN)
+  return ok({ deps, run: found.value, user })
+}
+
+const currentRun = async (user: string, id: string, deps: ArchiveImportDeps): Promise<ArchiveImportRun> => {
+  const run = await deps.db.getRun(user, id)
+  if (!run) throw new Error(`Archive import ${id} disappeared`)
+  return serializeArchiveImportRun(run)
+}
+
+export const listArchiveImportSources = (): ArchiveImportSourceInfo[] => archiveImportSources
+
+export const startArchiveImport = async (
+  user: string,
+  source: ArchiveImportSource,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportRun> => serializeArchiveImportRun(await deps.db.createRun(user, source))
+
+export const getArchiveImport = async (
+  user: string,
+  id: string,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportRun>> => {
+  const found = await findRun(user, id, deps)
+  return found.ok ? ok(serializeArchiveImportRun(found.value)) : found
+}
+
+export const listArchiveImports = async (
+  user: string,
+  query: ArchiveImportsQuery,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportRun[]> =>
+  (await deps.db.listRuns(user, { limit: query.limit, source: query.source })).map(serializeArchiveImportRun)
+
+export const listArchiveImportItems = async (
+  user: string,
+  id: string,
+  query: ArchiveImportItemsQuery,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportItem[]>> => {
+  const found = await findRun(user, id, deps)
+  if (!found.ok) return found
+  const items = await deps.db.listItems(user, id, { limit: query.limit, outcome: query.outcome })
+  return ok(items.map(serializeItem))
+}
+
+/** Index paths are always needed, item paths when the source says so; any other path is left out. */
+export const checkArchiveImportPaths = async (
+  user: string,
+  id: string,
+  paths: string[],
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportCheck>> => {
+  const found = await findOpenRun(user, id, deps)
+  if (!found.ok) return found
+  const ctx = found.value
+  const info = archiveImportSourceInfo(ctx.run.source)
+  const kinds = paths.map((path) => ({ kind: classifyArchivePath(info, path), path }))
+  const itemPaths = kinds.flatMap(({ kind, path }) => (kind === 'item' ? [path] : []))
+  const neededItems = new Set(
+    itemPaths.length > 0 ? await adapters[ctx.run.source].neededItems(ctx, itemPaths) : [],
+  )
+  return ok({
+    needed: kinds.flatMap(({ kind, path }) => (kind === 'index' || neededItems.has(path) ? [path] : [])),
+  })
+}
+
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/
+
+const decodeContent = (body: ImportArchiveFileBody): Uint8Array | null => {
+  const base64 = body.content_base64.replaceAll(/\s/g, '')
+  if (base64.length % 4 !== 0 || !BASE64.test(base64)) return null
+  const bytes = new Uint8Array(Buffer.from(base64, 'base64'))
+  if (body.encoding !== 'gzip') return bytes
+  try {
+    return gunzipCapped(bytes, MAX_ACTIVITY_FILE_BYTES)
+  } catch {
+    return null
+  }
+}
+
+export const importArchiveFile = async (
+  user: string,
+  id: string,
+  body: ImportArchiveFileBody,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
+  const found = await findOpenRun(user, id, deps)
+  if (!found.ok) return found
+  const ctx = found.value
+  const bytes = decodeContent(body)
+  if (!bytes) {
+    return fail(
+      400,
+      body.encoding === 'gzip'
+        ? 'content_base64 is not valid base64 of gzip within the size limit'
+        : 'content_base64 is not valid base64',
+    )
+  }
+
+  const adapter = adapters[ctx.run.source]
+  const kind = classifyArchivePath(archiveImportSourceInfo(ctx.run.source), body.path)
+  const outcome =
+    kind === 'index'
+      ? await adapter.ingestIndex(ctx, body.path, bytes)
+      : kind === 'item'
+        ? await adapter.importItem(ctx, body.path, bytes)
+        : { message: 'Not a file this import reads', outcome: 'skipped' as const }
+  return ok({ ...outcome, path: body.path, run: await currentRun(user, id, deps) })
+}
+
+export const completeArchiveImport = async (
+  user: string,
+  id: string,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportRun>> => {
+  const found = await findOpenRun(user, id, deps)
+  if (!found.ok) return found
+  await adapters[found.value.run.source].complete(found.value)
+  await deps.db.updateRun(user, id, { status: 'completed' })
+  return ok(await currentRun(user, id, deps))
+}
+
+/** The real database behind an import, with the callbacks the Strava sync uses for what it stores. */
+export const defaultArchiveImportDeps = ({
+  onActivityMutated,
+  onTrackWritten,
+}: {
+  onActivityMutated?: ActivityNotifier
+  onTrackWritten?: (user: string, activityId: string) => void
+}): ArchiveImportDeps => {
+  const strava: StravaProcessDeps = {
+    auditInfo: (...args) => auditInfo(...args),
+    insertActivity: (...args) => insertActivity(...args),
+    insertLocations: (...args) => insertLocations(...args),
+    insertRawRecord: (...args) => insertRawRecord(...args),
+    insertTimeSeries: (...args) => insertTimeSeries(...args),
+    onTrackWritten,
+    resolveOrCreateActivityType: (...args) => resolveOrCreateActivityType(...args),
+    softDeleteSupersededLocations: (...args) => softDeleteSupersededLocations(...args),
+    upsertActivityTrack: (...args) => upsertActivityTrack(...args),
+  }
+  return {
+    db: {
+      createRun: (...args) => createArchiveImportRun(...args),
+      findActivityStates: (...args) => findActivityStatesByExternalIds(...args),
+      getItem: (...args) => getArchiveImportItem(...args),
+      getItems: (...args) => getArchiveImportItems(...args),
+      getRun: (...args) => getArchiveImportRun(...args),
+      listIndexedItems: (...args) => listIndexedArchiveImportItems(...args),
+      listItems: (...args) => listArchiveImportItemRecords(...args),
+      listRuns: (...args) => listArchiveImportRuns(...args),
+      setItemOutcomes: (...args) => setArchiveImportItemOutcomes(...args),
+      updateRun: (...args) => updateArchiveImportRun(...args),
+      upsertIndexItems: (...args) => upsertArchiveImportIndexItems(...args),
+    },
+    onActivityMutated,
+    strava,
+  }
+}

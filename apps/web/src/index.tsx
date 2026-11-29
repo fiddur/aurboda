@@ -62,6 +62,8 @@ const HomeAssistantSource = lazyPage(
   'HomeAssistantSource',
 )
 const DataSources = lazyPage(() => import('./pages/DataSources/index.jsx'), 'DataSources')
+const ImportIndex = lazyPage(() => import('./pages/DataSources/Import/ImportIndex.jsx'), 'ImportIndex')
+const ArchiveImport = lazyPage(() => import('./pages/DataSources/Import/ArchiveImport.jsx'), 'ArchiveImport')
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
 const OwnTracksSource = lazyPage(() => import('./pages/DataSources/OwnTracksSource.jsx'), 'OwnTracksSource')
@@ -245,6 +247,8 @@ function AppShell() {
             <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
             <Route path="/data-sources/weather" component={WeatherSource} />
             <Route path="/data-sources/calendars" component={CalendarsSource} />
+            <Route path="/data-sources/import" component={ImportIndex} />
+            <Route path="/data-sources/import/:source" component={ArchiveImport} />
             <Route path="/activity-types" component={ActivityTypes} />
             <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />
             <Route path="/deduction-rules" component={DeductionRules} />

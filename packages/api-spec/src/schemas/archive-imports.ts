@@ -5,11 +5,7 @@
 
 import { z } from 'zod'
 
-import {
-  createDataArrayResponseSchema,
-  createDataResponseSchema,
-  iso8601DateTimeSchema,
-} from './common.ts'
+import { createDataArrayResponseSchema, createDataResponseSchema, iso8601DateTimeSchema } from './common.ts'
 
 /** The JSON body limit of the REST API is 10 MB; this leaves room for the rest of the request. */
 export const ARCHIVE_IMPORT_MAX_BASE64_LENGTH = 9_500_000
@@ -67,7 +63,8 @@ export const archiveImportRunSchema = z
     status: archiveImportRunStatusSchema,
     updated_at: iso8601DateTimeSchema,
     warnings: z.array(z.string()).meta({
-      description: 'Things about the archive as a whole worth knowing, e.g. columns of its index not recognised',
+      description:
+        'Things about the archive as a whole worth knowing, e.g. columns of its index not recognised',
     }),
   })
   .meta({ description: 'One import of a data export', id: 'ArchiveImportRun' })
@@ -84,13 +81,18 @@ export const archiveImportItemSchema = z
     outcome: archiveImportOutcomeSchema,
     updated_at: iso8601DateTimeSchema,
   })
-  .meta({ description: 'One item (e.g. an activity) of an import and what became of it', id: 'ArchiveImportItem' })
+  .meta({
+    description: 'One item (e.g. an activity) of an import and what became of it',
+    id: 'ArchiveImportItem',
+  })
 
 export type ArchiveImportItem = z.infer<typeof archiveImportItemSchema>
 
 export const archiveImportSourceInfoSchema = z
   .object({
-    archive_name: z.string().meta({ description: 'What the export is called, e.g. "Strava account archive"' }),
+    archive_name: z
+      .string()
+      .meta({ description: 'What the export is called, e.g. "Strava account archive"' }),
     how_to_export: z.array(z.string()).meta({ description: 'Steps to get the export from the service' }),
     id: archiveImportSourceSchema,
     index_paths: z.array(z.string()).meta({
@@ -98,7 +100,8 @@ export const archiveImportSourceInfoSchema = z
         'Regular expressions (matched case-insensitively against the path inside the archive, with / as separator) of the index files, sent first',
     }),
     item_paths: z.array(z.string()).meta({
-      description: 'Regular expressions of the item files, sent after the index when check says they are needed',
+      description:
+        'Regular expressions of the item files, sent after the index when check says they are needed',
     }),
     name: z.string().meta({ description: 'The service name' }),
     nested_zip_paths: z.array(z.string()).meta({
@@ -106,33 +109,39 @@ export const archiveImportSourceInfoSchema = z
         'Regular expressions of ZIP entries to open as ZIPs; a file inside one has the path <outer path>/<inner path>',
     }),
   })
-  .meta({ description: 'A source whose data export can be imported, and the files it reads', id: 'ArchiveImportSourceInfo' })
+  .meta({
+    description: 'A source whose data export can be imported, and the files it reads',
+    id: 'ArchiveImportSourceInfo',
+  })
 
 export type ArchiveImportSourceInfo = z.infer<typeof archiveImportSourceInfoSchema>
 
 const archivePathSchema = z.string().min(1).max(ARCHIVE_IMPORT_MAX_PATH_LENGTH)
 
-export const startArchiveImportBodySchema = z
-  .object({ source: archiveImportSourceSchema })
-  .meta({
-    description: 'Start importing a data export; an import of the same source still open is abandoned',
-    id: 'StartArchiveImportBody',
-  })
+export const startArchiveImportBodySchema = z.object({ source: archiveImportSourceSchema }).meta({
+  description: 'Start importing a data export; an import of the same source still open is abandoned',
+  id: 'StartArchiveImportBody',
+})
 
 export type StartArchiveImportBody = z.infer<typeof startArchiveImportBodySchema>
 
 export const checkArchiveImportPathsBodySchema = z
   .object({
-    paths: z.array(archivePathSchema).min(1).max(ARCHIVE_IMPORT_MAX_PATHS).meta({
-      description: `Paths of files in the archive (at most ${ARCHIVE_IMPORT_MAX_PATHS} per call), with / as separator`,
-    }),
+    paths: z
+      .array(archivePathSchema)
+      .min(1)
+      .max(ARCHIVE_IMPORT_MAX_PATHS)
+      .meta({
+        description: `Paths of files in the archive (at most ${ARCHIVE_IMPORT_MAX_PATHS} per call), with / as separator`,
+      }),
   })
   .meta({ description: 'Ask which archive files the import still needs', id: 'CheckArchiveImportPathsBody' })
 
 export type CheckArchiveImportPathsBody = z.infer<typeof checkArchiveImportPathsBodySchema>
 
 export const archiveImportEncodingSchema = z.enum(['gzip', 'identity']).meta({
-  description: 'gzip: content_base64 is the file gzipped before encoding. identity (default): the file as it is',
+  description:
+    'gzip: content_base64 is the file gzipped before encoding. identity (default): the file as it is',
   id: 'ArchiveImportEncoding',
 })
 
@@ -140,9 +149,12 @@ export type ArchiveImportEncoding = z.infer<typeof archiveImportEncodingSchema>
 
 export const importArchiveFileBodySchema = z
   .object({
-    content_base64: z.string().max(ARCHIVE_IMPORT_MAX_BASE64_LENGTH).meta({
-      description: `The file's bytes, base64 (at most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} characters)`,
-    }),
+    content_base64: z
+      .string()
+      .max(ARCHIVE_IMPORT_MAX_BASE64_LENGTH)
+      .meta({
+        description: `The file's bytes, base64 (at most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} characters)`,
+      }),
     encoding: archiveImportEncodingSchema.optional(),
     path: archivePathSchema.meta({ description: 'The path of the file in the archive, with / as separator' }),
   })

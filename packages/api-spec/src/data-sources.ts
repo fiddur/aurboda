@@ -50,7 +50,7 @@ export const dataSources: DataSourceInfo[] = [
     doc: 'oura.md',
     provides:
       'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags',
-    how: 'Pull (API) + Push (webhooks); archive import',
+    how: 'Pull (API) + Push (webhooks)',
     adminSetup: 'OAuth credentials (env vars)',
     userSetup: 'OAuth connect',
   },

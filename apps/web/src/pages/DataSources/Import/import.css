@@ -1,0 +1,62 @@
+.archive-import-steps {
+  margin: 0;
+  padding-left: 1.25rem;
+  line-height: 1.6;
+}
+
+.archive-import-progress {
+  margin: 1rem 0;
+}
+
+.archive-import-progress progress {
+  width: 100%;
+  height: 0.75rem;
+}
+
+.archive-import-summary {
+  margin-top: 1rem;
+}
+
+.archive-import-run {
+  margin: 0.5rem 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--gray-200);
+  border-radius: 8px;
+  background: var(--color-surface-raised);
+}
+
+.archive-import-run summary {
+  cursor: pointer;
+}
+
+.archive-import-warnings {
+  color: var(--color-warning-text-2);
+  font-size: 0.9rem;
+}
+
+.archive-import-items {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  font-size: 0.85rem;
+}
+
+.archive-import-item {
+  padding: 0.2rem 0;
+  overflow-wrap: anywhere;
+}
+
+.archive-import-item-outcome {
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.archive-import-item.failed .archive-import-item-outcome {
+  color: var(--color-warning-text-2);
+}
+
+.archive-import-item-message {
+  color: var(--color-text-muted-2);
+}
