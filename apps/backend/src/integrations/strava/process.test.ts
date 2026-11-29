@@ -247,6 +247,32 @@ describe('processStravaActivity', () => {
     expect(deps.onTrackWritten).toHaveBeenCalledWith('testuser', 'act-1')
   })
 
+  test('skips null positions (an archive import) in the locations and the track', async () => {
+    const deps = createMockDeps()
+    const stream = (type: string, data: unknown[]): StravaStream => ({
+      data: data as StravaStream['data'],
+      original_size: data.length,
+      resolution: 'high',
+      series_type: 'time',
+      type,
+    })
+    const streams: StravaStreamsResponse = {
+      altitude: stream('altitude', [10, null, 12, 13]),
+      latlng: stream('latlng', [null, [59.32, 18.06], null, [59.33, 18.07]]),
+      time: stream('time', [0, 70, 80, 140]),
+    }
+
+    await processStravaActivity('testuser', baseActivity, streams, deps)
+
+    const locations = vi.mocked(deps.insertLocations).mock.calls[0][1]
+    expect(locations).toEqual([
+      expect.objectContaining({ altitude: undefined, lat: 59.32, lon: 18.06 }),
+      expect.objectContaining({ altitude: 13, lat: 59.33, lon: 18.07 }),
+    ])
+    const input = vi.mocked(deps.upsertActivityTrack).mock.calls[0][1]
+    expect(input.ewkt.split(',')).toHaveLength(2)
+  })
+
   test('writes no track when the activity row was not returned', async () => {
     const deps = createMockDeps()
     vi.mocked(deps.insertActivity).mockResolvedValue(undefined as unknown as string)

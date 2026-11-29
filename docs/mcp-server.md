@@ -16,6 +16,7 @@ Key areas covered by MCP tools:
 - **Deduction rules** -- create rules that auto-generate activities from data conditions
 - **Screentime** -- manage category rules and recategorize
 - **Sync** -- trigger data syncs from Garmin, Oura, Strava, Gravl, Home Assistant, Last.fm, RescueTime, calendars, weather
+- **Import** -- `start_archive_import`, `import_archive_file`, `check_archive_import_paths`, `complete_archive_import` and their listings import a data export such as the Strava account archive from files on disk ([data import](data-import.md))
 - **Weather** -- `get_weather`: the hourly weather where you were for a day or a span, with a summary ([open-meteo.md](open-meteo.md))
 - **Settings** -- user preferences, HR zones, training load configuration
 - **Export** -- `export_data_dump` links a download of your whole database as SQL ([data export](data-export.md))
@@ -301,6 +302,23 @@ The rules that publish new activities to the feed. See [Auto-share rules](featur
 | ------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
 | `list_autoshare_rules`, `add_autoshare_rule`, `update_autoshare_rule`, `delete_autoshare_rule`, `preview_autoshare_rule` | Manage the rules, like `/autoshare-rules`                                                               |
 | `skip_autoshare`                                                                                                         | Keep one activity (`activity_id`) and its merge group from being auto-shared; fails when already shared |
+
+### Archive import tools
+
+Import a service's data export (so far the Strava account archive) from files the client can read, as the
+web page does. See [Data import](data-import.md).
+
+| Tool                                         | What it does                                                                                        |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `list_archive_import_sources`                | The sources, how to get their export, and which paths of it are read (index and item path patterns) |
+| `start_archive_import`                       | Start a run for a `source`; a run of the same source still open is abandoned                        |
+| `import_archive_file`                        | One file (`path`, `content_base64`, optionally gzipped with `encoding: "gzip"`); index files first  |
+| `check_archive_import_paths`                 | Which item paths (up to 2000 per call) are still needed; items already in Aurboda become duplicates |
+| `complete_archive_import`                    | Finish: entries without a file are imported from the index, files never sent are skipped            |
+| `list_archive_imports`, `get_archive_import` | Runs with their status, warnings and counts                                                         |
+| `list_archive_import_items`                  | A run's items and their outcomes, e.g. `outcome: "failed"` to see why                               |
+
+A request is at most 4 MB of JSON, so gzip larger files before encoding them.
 
 ### Uploading files
 

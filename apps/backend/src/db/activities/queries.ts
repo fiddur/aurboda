@@ -340,6 +340,42 @@ export const findDeletedActivityByExternalId = async (
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
 }
 
+/** Whether each external id is stored, and whether it was deleted here; an id never stored is absent. */
+export const findActivityStatesByExternalIds = async (
+  user: string,
+  source: string,
+  externalIds: string[],
+): Promise<Map<string, 'live' | 'deleted'>> => {
+  if (externalIds.length === 0) return new Map()
+  const result = await query(
+    user,
+    `SELECT external_id, deleted_at IS NOT NULL AS deleted
+       FROM activities
+      WHERE source = $1 AND external_id = ANY($2::text[])`,
+    [source, externalIds],
+  )
+  return new Map(result.rows.map((row) => [row.external_id as string, row.deleted ? 'deleted' : 'live']))
+}
+
+/** The live activity of the source whose start is closest to `time`, within `toleranceMs` either way. */
+export const findLiveActivityNear = async (
+  user: string,
+  source: string,
+  time: Date,
+  toleranceMs: number,
+): Promise<Activity | null> => {
+  const result = await query(
+    user,
+    `SELECT ${ACTIVITY_COLUMNS_BARE}
+     FROM activities
+     WHERE source = $1 AND deleted_at IS NULL AND start_time BETWEEN $2 AND $3
+     ORDER BY ABS(EXTRACT(EPOCH FROM (start_time - $4::timestamptz))), id
+     LIMIT 1`,
+    [source, new Date(time.getTime() - toleranceMs), new Date(time.getTime() + toleranceMs), time],
+  )
+  return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
+}
+
 /** The non-deleted activity carrying this Garmin activity id, merged rows included; the newest wins. */
 export const findActivityByGarminActivityId = async (
   user: string,

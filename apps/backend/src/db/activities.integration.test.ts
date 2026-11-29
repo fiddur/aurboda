@@ -11,8 +11,10 @@ import {
   fetchCategoryMap,
   findActivityByExternalId,
   findActivityByGarminActivityId,
+  findActivityStatesByExternalIds,
   findAdjacentActivity,
   findDeletedActivityByExternalId,
+  findLiveActivityNear,
   findSameInstantManualActivities,
   getActivities,
   getActivityFieldValues,
@@ -1962,6 +1964,81 @@ describe('Activities Integration Tests', () => {
 
       expect(await getEarliestActivityStart(user, ['running'])).toBeUndefined()
       expect(await getEarliestActivityStart(user, [])).toBeUndefined()
+    })
+  })
+
+  describe('findActivityStatesByExternalIds', () => {
+    test('tells live from deleted rows of the source and leaves unknown ids out', async () => {
+      const user = getTestUser()
+      const base: Activity = {
+        activity_type: 'running',
+        source: 'strava',
+        start_time: new Date('2026-05-01T07:00:00Z'),
+      }
+      await insertActivity(user, { ...base, external_id: 'strava-activity-1' })
+      await insertActivity(user, {
+        ...base,
+        external_id: 'strava-activity-2',
+        start_time: new Date('2026-05-02T07:00:00Z'),
+      })
+      await softDeleteActivityByExternalId(user, 'strava', 'strava-activity-2')
+      await insertActivity(user, { ...base, external_id: 'strava-activity-3', source: 'garmin' })
+
+      const states = await findActivityStatesByExternalIds(user, 'strava', [
+        'strava-activity-1',
+        'strava-activity-2',
+        'strava-activity-3',
+        'strava-activity-4',
+      ])
+
+      expect([...states.entries()].sort()).toEqual([
+        ['strava-activity-1', 'live'],
+        ['strava-activity-2', 'deleted'],
+      ])
+      expect((await findActivityStatesByExternalIds(user, 'strava', [])).size).toBe(0)
+    })
+  })
+
+  describe('findLiveActivityNear', () => {
+    test('finds the live row of the source starting closest to the time, within the tolerance', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2026-05-01T${iso}Z`)
+      await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'garmin-activity-1',
+        source: 'garmin',
+        start_time: at('07:00:00'),
+      })
+      await insertActivity(user, {
+        activity_type: 'walking',
+        external_id: 'garmin-activity-2',
+        source: 'garmin',
+        start_time: at('07:01:30'),
+      })
+      await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'garmin-activity-3',
+        source: 'garmin',
+        start_time: at('07:00:20'),
+      })
+      await softDeleteActivityByExternalId(user, 'garmin', 'garmin-activity-3')
+      await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'strava-activity-1',
+        source: 'strava',
+        start_time: at('07:00:30'),
+      })
+
+      expect((await findLiveActivityNear(user, 'garmin', at('07:00:40'), 120_000))?.external_id).toBe(
+        'garmin-activity-1',
+      )
+      expect((await findLiveActivityNear(user, 'garmin', at('07:01:10'), 120_000))?.external_id).toBe(
+        'garmin-activity-2',
+      )
+      expect(await findLiveActivityNear(user, 'garmin', at('07:04:00'), 120_000)).toBeNull()
+      expect((await findLiveActivityNear(user, 'strava', at('07:00:00'), 60_000))?.external_id).toBe(
+        'strava-activity-1',
+      )
     })
   })
 

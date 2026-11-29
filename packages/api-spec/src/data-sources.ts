@@ -60,7 +60,7 @@ export const dataSources: DataSourceInfo[] = [
     doc: 'garmin.md',
     provides:
       'Daily summary, HR, HRV, sleep, stress, body battery, activities, strength sets, SpO2, respiration, training readiness',
-    how: 'Pull (login session and/or Personal API key); Connect with Garmin (OAuth) for push',
+    how: 'Pull (login session and/or Personal API key); Connect with Garmin (OAuth) for push; export import',
     adminSetup:
       'None; Developer Program credentials for Connect with Garmin (Personal API keys can be turned off)',
     userSetup: 'Connect with Garmin, Garmin credentials, a Personal API key, or any combination',
@@ -70,7 +70,7 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://www.strava.com/',
     doc: 'strava.md',
     provides: 'Activities with per-second heart rate, GPS routes, cadence, and power',
-    how: 'Pull (API) + Push (webhooks)',
+    how: 'Pull (API) + Push (webhooks); archive import',
     adminSetup: 'OAuth credentials (admin)',
     userSetup: 'OAuth connect',
   },

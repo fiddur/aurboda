@@ -69,6 +69,7 @@ import { createActivityTypesRouter } from '../routes/activity-types-router.ts'
 import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
 import { createAgentsRouter } from '../routes/agents-router.ts'
+import { createArchiveImportsRouter } from '../routes/archive-imports-router.ts'
 import { createAuditLogRouter } from '../routes/audit-log-router.ts'
 import { createAutoshareRulesRouter } from '../routes/autoshare-rules-router.ts'
 import { createChallengeDataRouter } from '../routes/challenge-data-router.ts'
@@ -143,6 +144,7 @@ import {
   svgToPng,
 } from '../services/activitypub/feed-images.ts'
 import { fetchOsmTile } from '../services/activitypub/osm-tiles.ts'
+import { defaultArchiveImportDeps } from '../services/archive-imports/index.ts'
 import {
   getArticleChartSeriesData,
   getArticleCorrelationScatter,
@@ -379,6 +381,13 @@ export const mountRestRouters = ({
   httpd.use(createRawRecordsRouter(authMiddleware))
   httpd.use('/dashboard', createDashboardRouter(authMiddleware))
   httpd.use('/data-sources', createDataSourcesRouter(authMiddleware))
+  httpd.use(
+    '/archive-imports',
+    createArchiveImportsRouter(
+      authMiddleware,
+      defaultArchiveImportDeps({ onActivityMutated: activityNotifier, onTrackWritten }),
+    ),
+  )
   httpd.use('/shared-dashboards', createSharedDashboardsRouter(authMiddleware, webHost))
   httpd.use('/shared-exercises', createSharedExercisesRouter(authMiddleware, webHost))
   httpd.use('/activity-type-catalog', createActivityTypeCatalogRouter(authMiddleware))

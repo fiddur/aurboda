@@ -67,6 +67,7 @@ export { type Queryable, type UserDb } from './pool.ts'
 export {
   getAllScrobbles,
   getHealthConnectStepRecords,
+  findRawRecordExternalIds,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -182,7 +183,9 @@ export {
   getActivityFieldValues,
   type DataFilter,
   findActivityByGarminActivityId,
+  findActivityStatesByExternalIds,
   findDeletedActivityByExternalId,
+  findLiveActivityNear,
   findMergeableActivity,
   findMergedGroupForActivity,
   getActivities,
@@ -880,6 +883,25 @@ export {
   saveMcpSession,
   touchMcpSession,
 } from './mcp-sessions.ts'
+
+export {
+  type ArchiveImportIndexItem,
+  type ArchiveImportItemOutcome,
+  type ArchiveImportItemRecord,
+  type ArchiveImportRunRecord,
+  createArchiveImportRun,
+  findArchiveImportItemsInRange,
+  getArchiveImportItem,
+  getArchiveImportItems,
+  getArchiveImportRun,
+  listArchiveImportItems,
+  listArchiveImportRuns,
+  listIndexedArchiveImportItems,
+  setArchiveImportItemOutcome,
+  setArchiveImportItemOutcomes,
+  updateArchiveImportRun,
+  upsertArchiveImportIndexItems,
+} from './archive-imports.ts'
 
 export {
   findLiveUploadUrl,

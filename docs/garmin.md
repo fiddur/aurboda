@@ -262,6 +262,15 @@ Garmin does not report a key's expiry, so the reminders go by the date entered w
 
 "Once" holds while the reminder is kept: like every read notification, a read reminder is pruned 90 days after it was raised (`READ_RETENTION_DAYS`, when the next notification for the user is stored), which frees its dedupe key. A user who leaves an expired or refused key connected is therefore reminded again about every 90 days, until the key is replaced or disconnected.
 
+## Export import
+
+For history from before any connection, or what the connections do not reach, the Garmin Connect data
+export (Account → Data Management → Export Your Data on garmin.com) can be imported from **Data sources →
+Import → Garmin Connect**, or from the Garmin page's link to it. Activities, sleep and daily summaries go
+through the same processing as the sync, under the same identities (`garmin-activity-<id>`,
+`garmin-sleep-<date>`, `garmin-summary-<date>`), so what was already synced is skipped and a later sync
+does not duplicate it. See [Data import](./data-import.md#garmin-connect).
+
 ## Sync
 
 Manually trigger a sync to fetch the latest data:
