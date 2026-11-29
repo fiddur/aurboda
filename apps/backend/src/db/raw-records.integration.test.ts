@@ -4,6 +4,7 @@ import { createUsageRecorder, installUsageRecorder, type UsageRow } from '../ser
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
 import {
+  findRawRecordExternalIds,
   getHealthConnectStepRecords,
   getRawRecordsByExternalIds,
   getScrobbles,
@@ -351,6 +352,29 @@ describe('Raw Records Integration Tests', () => {
       const found = await getRawRecordsByExternalIds(user, 'garmin', 'garmin_push_dailies', ['a', 'missing'])
       expect([...found]).toEqual([['a', { n: 1 }]])
       expect(await getRawRecordsByExternalIds(user, 'garmin', 'garmin_push_dailies', [])).toEqual(new Map())
+    })
+  })
+
+  describe('findRawRecordExternalIds', () => {
+    test('answers which external ids have a record of the source and type', async () => {
+      const user = getTestUser()
+      const at = new Date('2026-11-16T12:00:00Z')
+      await insertRawRecords(user, [
+        { data: {}, external_id: 'a', record_type: 'garmin_sleep', recorded_at: at, source: 'garmin' },
+        {
+          data: {},
+          external_id: 'b',
+          record_type: 'garmin_daily_summary',
+          recorded_at: at,
+          source: 'garmin',
+        },
+        { data: {}, external_id: 'c', record_type: 'garmin_sleep', recorded_at: at, source: 'oura' },
+      ])
+
+      expect(await findRawRecordExternalIds(user, 'garmin', 'garmin_sleep', ['a', 'b', 'c', 'd'])).toEqual(
+        new Set(['a']),
+      )
+      expect(await findRawRecordExternalIds(user, 'garmin', 'garmin_sleep', [])).toEqual(new Set())
     })
   })
 

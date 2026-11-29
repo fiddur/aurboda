@@ -190,6 +190,25 @@ export const getArchiveImportItems = async (
   return result.rows.map(mapItem)
 }
 
+/** The items whose data has a number under `field` between `min` and `max` (inclusive), in key order. */
+export const findArchiveImportItemsInRange = async (
+  user: string,
+  runId: string,
+  field: string,
+  min: number,
+  max: number,
+): Promise<ArchiveImportItemRecord[]> => {
+  const result = await query(
+    user,
+    `SELECT ${ITEM_COLUMNS} FROM archive_import_items
+      WHERE run_id = $1
+        AND CASE WHEN jsonb_typeof(data -> $2) = 'number' THEN (data ->> $2)::numeric END BETWEEN $3 AND $4
+      ORDER BY item_key`,
+    [runId, field, min, max],
+  )
+  return result.rows.map(mapItem)
+}
+
 /** Sets each item's outcome, recording an item not seen before (without data). A key given twice keeps the last. */
 export const setArchiveImportItemOutcomes = async (
   user: string,
@@ -243,17 +262,19 @@ export const listArchiveImportItems = async (
   return result.rows.map(mapItem)
 }
 
-/** The items still `indexed`, with their data, in key order. */
+/** The items still `indexed`, with their data, in key order; the first `limit` of them when given. */
 export const listIndexedArchiveImportItems = async (
   user: string,
   runId: string,
+  limit?: number,
 ): Promise<ArchiveImportItemRecord[]> => {
   const result = await query(
     user,
     `SELECT ${ITEM_COLUMNS} FROM archive_import_items
       WHERE run_id = $1 AND outcome = 'indexed'
-      ORDER BY item_key`,
-    [runId],
+      ORDER BY item_key
+      LIMIT $2`,
+    [runId, limit ?? null],
   )
   return result.rows.map(mapItem)
 }

@@ -1,5 +1,6 @@
 /** Mirrors the REST `/archive-imports` capability. */
 import {
+  ARCHIVE_IMPORT_COMPLETE_BATCH,
   ARCHIVE_IMPORT_MAX_BASE64_LENGTH,
   archiveImportItemsQuerySchema,
   archiveImportsQuerySchema,
@@ -24,7 +25,7 @@ import {
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
 
 const FLOW =
-  'An import of a data export runs: start_archive_import, then import_archive_file for each index file, then check_archive_import_paths with the item paths of the archive, then import_archive_file for each path it says is needed, then complete_archive_import.'
+  'An import of a data export runs: start_archive_import, then import_archive_file for each index file, then check_archive_import_paths with the item paths of the archive, then import_archive_file for each path it says is needed, then complete_archive_import, again until the import status is completed.'
 
 const idParam = { id: z.string().uuid().describe('The import ID, from start_archive_import') }
 
@@ -48,7 +49,7 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
 
   server.tool(
     'check_archive_import_paths',
-    'Which of these archive paths an open import still needs, at most 2000 per call: index files always, item files when their index lists them and they are not in Aurboda yet (those are recorded as duplicates). Paths the import does not read are left out. Send the index files first, then check.',
+    'Which of these archive paths an open import still needs, at most 2000 per call: index files always, item files the source still needs (e.g. those its index lists that are not in Aurboda yet; ones already there are recorded as duplicates). Paths the import does not read are left out. Send the index files first, then check.',
     { ...idParam, ...checkArchiveImportPathsBodySchema.shape },
     async ({ id, paths }) => answer(await checkArchiveImportPaths(user, id, paths, deps)),
   )
@@ -62,7 +63,7 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
 
   server.tool(
     'complete_archive_import',
-    'Finish an open import: index entries without a file are imported from the index alone, and entries whose file was never sent are skipped. Answers the import with its final counts.',
+    `Finish an open import, settling the index entries no file settled (Strava imports them from its activity list alone). One call settles at most ${ARCHIVE_IMPORT_COMPLETE_BATCH}: while more remain the import stays open with counts.indexed above 0, so call again until status is completed. Answers the import with its counts.`,
     { ...idParam },
     async ({ id }) => answer(await completeArchiveImport(user, id, deps)),
   )

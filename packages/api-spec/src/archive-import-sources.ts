@@ -18,6 +18,24 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Strava',
     nested_zip_paths: [],
   },
+  {
+    archive_name: 'Garmin Connect data export',
+    how_to_export: [
+      'On garmin.com, sign in, open Account, then Data Management.',
+      'Choose Export Your Data, then Request Data Export.',
+      'Garmin emails you a link to a ZIP file, usually within a few days. Download it.',
+      'Choose the ZIP file here, unopened. It is read in your browser: only the activity list, the activity files, sleep and daily summaries are sent.',
+    ],
+    id: 'garmin',
+    index_paths: ['(?:^|/)DI-Connect-Fitness/[^/]*summarizedActivities[^/]*\\.json$'],
+    item_paths: [
+      '(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip/.+\\.(?:fit|tcx|gpx)$',
+      '(?:^|/)DI-Connect-Wellness/[^/]*sleepData[^/]*\\.json$',
+      '(?:^|/)DI-Connect-Aggregator/UDSFile[^/]*\\.json$',
+    ],
+    name: 'Garmin Connect',
+    nested_zip_paths: ['(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip$'],
+  },
 ]
 
 export const archiveImportSourceInfo = (id: ArchiveImportSource): ArchiveImportSourceInfo => {

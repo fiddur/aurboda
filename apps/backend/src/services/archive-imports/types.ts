@@ -3,17 +3,23 @@ import type { ArchiveImportOutcome } from '@aurboda/api-spec'
 import type {
   ArchiveImportRunRecord,
   createArchiveImportRun,
+  findActivityByExternalId,
   findActivityStatesByExternalIds,
+  findArchiveImportItemsInRange,
+  findLiveActivityNear,
+  findRawRecordExternalIds,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
   listArchiveImportItems,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
+  markActivityDetailSynced,
   setArchiveImportItemOutcomes,
   updateArchiveImportRun,
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
+import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
 
@@ -28,12 +34,24 @@ export interface ArchiveImportDb {
   setItemOutcomes: typeof setArchiveImportItemOutcomes
   listItems: typeof listArchiveImportItems
   listIndexedItems: typeof listIndexedArchiveImportItems
+  findItemsInRange: typeof findArchiveImportItemsInRange
   findActivityStates: typeof findActivityStatesByExternalIds
+}
+
+/** What the Garmin export import needs beyond the Garmin sync's processing. */
+export interface GarminArchiveImportDeps {
+  process: GarminProcessDeps
+  findActivityByExternalId: typeof findActivityByExternalId
+  findLiveActivityNear: typeof findLiveActivityNear
+  findRawRecordExternalIds: typeof findRawRecordExternalIds
+  markActivityDetailSynced: typeof markActivityDetailSynced
+  onTrackWritten?: (user: string, activityId: string) => void
 }
 
 export interface ArchiveImportDeps {
   db: ArchiveImportDb
   strava: StravaProcessDeps
+  garmin: GarminArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
 
@@ -56,6 +74,6 @@ export interface ArchiveImportAdapter {
   /** Of these item paths, the ones whose file is still needed; settles the rest (e.g. as duplicates). */
   neededItems: (ctx: ArchiveImportContext, paths: string[]) => Promise<string[]>
   importItem: (ctx: ArchiveImportContext, path: string, bytes: Uint8Array) => Promise<FileOutcome>
-  /** Settles every item still `indexed`. */
-  complete: (ctx: ArchiveImportContext) => Promise<void>
+  /** Settles the first `limit` items still `indexed`, each of them. */
+  complete: (ctx: ArchiveImportContext, limit: number) => Promise<void>
 }

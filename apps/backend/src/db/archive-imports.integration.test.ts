@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
   createArchiveImportRun,
+  findArchiveImportItemsInRange,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
@@ -188,6 +189,31 @@ describe('archive imports', () => {
       { data: { n: 2 }, key: 'a' },
       { data: { n: 1 }, key: 'b' },
     ])
+    expect((await listIndexedArchiveImportItems(user, run.id, 1)).map((item) => item.key)).toEqual(['a'])
+  })
+
+  test('finds the items whose data holds a number in range, whatever their outcome', async () => {
+    const user = getTestUser()
+    const run = await createArchiveImportRun(user, 'garmin')
+    const other = await createArchiveImportRun(user, 'strava')
+    await upsertArchiveImportIndexItems(user, run.id, [
+      { data: { start_ms: 1000 }, key: 'b' },
+      { data: { start_ms: 2000 }, key: 'a' },
+      { data: { start_ms: 5000 }, key: 'c' },
+      { data: { start_ms: '1500' }, key: 'd' },
+      { data: { name: 'x' }, key: 'e' },
+      { data: null, key: 'f' },
+    ])
+    await upsertArchiveImportIndexItems(user, other.id, [{ data: { start_ms: 1500 }, key: 'g' }])
+    await setArchiveImportItemOutcome(user, run.id, { key: 'a', outcome: 'imported' })
+
+    const found = await findArchiveImportItemsInRange(user, run.id, 'start_ms', 1000, 2000)
+
+    expect(found.map((item) => ({ key: item.key, outcome: item.outcome }))).toEqual([
+      { key: 'a', outcome: 'imported' },
+      { key: 'b', outcome: 'indexed' },
+    ])
+    expect(await findArchiveImportItemsInRange(user, run.id, 'start_ms', 3000, 4000)).toEqual([])
   })
 
   test('items belong to their run', async () => {

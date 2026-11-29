@@ -15,8 +15,10 @@ export const ARCHIVE_IMPORTS_DEFAULT_LIMIT = 20
 export const ARCHIVE_IMPORTS_MAX_LIMIT = 50
 export const ARCHIVE_IMPORT_ITEMS_DEFAULT_LIMIT = 200
 export const ARCHIVE_IMPORT_ITEMS_MAX_LIMIT = 500
+/** How many pending items one complete settles; the run stays open while more remain. */
+export const ARCHIVE_IMPORT_COMPLETE_BATCH = 200
 
-export const archiveImportSourceSchema = z.enum(['strava']).meta({
+export const archiveImportSourceSchema = z.enum(['strava', 'garmin']).meta({
   description: 'The service whose data export is imported',
   id: 'ArchiveImportSource',
 })
@@ -25,7 +27,7 @@ export type ArchiveImportSource = z.infer<typeof archiveImportSourceSchema>
 
 export const archiveImportRunStatusSchema = z.enum(['open', 'completed', 'abandoned']).meta({
   description:
-    'open: files are still being sent. completed: finished with complete. abandoned: a newer import of the same source was started before this one completed',
+    'open: files are still being sent, or complete has items left to settle. completed: finished with complete. abandoned: a newer import of the same source was started before this one completed',
   id: 'ArchiveImportRunStatus',
 })
 

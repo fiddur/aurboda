@@ -158,6 +158,23 @@ export const hasRawRecord = async (
   return result.rows.length > 0
 }
 
+/** Which of the external ids have a record of this type. */
+export const findRawRecordExternalIds = async (
+  user: string,
+  source: string,
+  recordType: string,
+  externalIds: string[],
+): Promise<Set<string>> => {
+  if (externalIds.length === 0) return new Set()
+  const result = await query<{ external_id: string }>(
+    user,
+    `SELECT DISTINCT external_id FROM raw_records
+     WHERE source = $1 AND record_type = $2 AND external_id = ANY($3::text[])`,
+    [source, recordType, externalIds],
+  )
+  return new Set(result.rows.map((row) => row.external_id))
+}
+
 /** The stored data of each found record of one type, by external id. */
 export const getRawRecordsByExternalIds = async (
   user: string,

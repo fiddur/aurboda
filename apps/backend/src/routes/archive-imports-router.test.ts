@@ -57,13 +57,16 @@ describe('/archive-imports', () => {
 
     const completed = await http.post(`/archive-imports/${id}/complete`)
     expect(completed.status).toBe(200)
-    expect(completed.body.data).toMatchObject({ counts: { imported: 1, skipped: 1 }, status: 'completed' })
+    expect(completed.body.data).toMatchObject({ counts: { imported: 2, skipped: 0 }, status: 'completed' })
 
     expect((await http.get(`/archive-imports/${id}`)).body.data).toMatchObject({ id, status: 'completed' })
-    const items = await http.get(`/archive-imports/${id}/items?outcome=skipped&limit=5`)
-    expect(items.body.data).toEqual([
-      expect.objectContaining({ key: 'activities/1.gpx', message: 'File not in the archive, or not sent' }),
-    ])
+    const items = await http.get(`/archive-imports/${id}/items?outcome=imported&limit=5`)
+    expect(items.body.data).toContainEqual(
+      expect.objectContaining({
+        key: 'activities/1.gpx',
+        message: 'Imported from activities.csv; its file was not in the archive',
+      }),
+    )
     const runs = await http.get('/archive-imports?source=strava')
     expect(runs.body.data.map((run: { id: string }) => run.id)).toEqual([id])
   })
@@ -87,7 +90,7 @@ describe('/archive-imports', () => {
     const { http } = setup()
     const id = (await http.post('/archive-imports').send({ source: 'strava' })).body.data.id
 
-    expect((await http.post('/archive-imports').send({ source: 'garmin' })).status).toBe(400)
+    expect((await http.post('/archive-imports').send({ source: 'polar' })).status).toBe(400)
     expect((await http.post(`/archive-imports/${id}/check`).send({ paths: [] })).status).toBe(400)
     expect((await http.get('/archive-imports?limit=51')).status).toBe(400)
     expect((await http.get(`/archive-imports/${id}/items?outcome=lost`)).status).toBe(400)

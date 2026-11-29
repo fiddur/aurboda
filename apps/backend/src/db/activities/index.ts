@@ -50,6 +50,7 @@ export {
   findActivityByGarminActivityId,
   findActivityStatesByExternalIds,
   findDeletedActivityByExternalId,
+  findLiveActivityNear,
   findMergeableActivity,
   getActivities,
   getActivitiesByCategory,

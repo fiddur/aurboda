@@ -88,8 +88,9 @@ const abortError = () => new DOMException('The import was cancelled', 'AbortErro
 
 /**
  * Starts an import, sends the index files, asks which item files are needed and sends those (a few at a
- * time), then completes it. A request that fails is counted and the import goes on, until
- * `MAX_FAILURES_IN_A_ROW` fail in a row. Aborting stops it where it is, leaving the run open.
+ * time), then completes it, a batch per call. A request for an item that fails is counted and the import goes
+ * on, until `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing
+ * to check the items against. Aborting stops it where it is, leaving the run open.
  */
 export const runArchiveImport = async ({
   api,
@@ -144,11 +145,44 @@ export const runArchiveImport = async ({
     if (stopped) throw stopped
   }
 
+  const sendIndex = async (runId: string, file: ArchiveFile): Promise<void> => {
+    throwIfAborted()
+    let result: ArchiveImportFileResult
+    try {
+      const encoded = await encode(await file.read())
+      if (encoded.content_base64.length > ARCHIVE_IMPORT_MAX_BASE64_LENGTH) throw new Error('Too large')
+      result = await api.sendFile(runId, { ...encoded, path: file.path }, signal)
+    } catch (error) {
+      if (signal?.aborted) throw abortError()
+      throw new Error(`Could not read ${file.path}: ${errorText(error)}`)
+    }
+    progress.run = result.run
+    if (result.outcome === 'failed') {
+      throw new Error(`Could not read ${file.path}: ${result.message ?? 'the server could not read it'}`)
+    }
+    report({ sent: progress.sent + 1 })
+  }
+
+  /** Each call must settle some of what is left, or the loop would not end. */
+  const completeAll = async (runId: string): Promise<ArchiveImportRun> => {
+    let left = Number.POSITIVE_INFINITY
+    for (;;) {
+      throwIfAborted()
+      const completed = await api.complete(runId)
+      if (completed.status === 'completed') return completed
+      if (completed.counts.indexed >= left) {
+        throw new Error(`Completing the import made no progress: ${completed.counts.indexed} items left`)
+      }
+      left = completed.counts.indexed
+      report({ run: completed })
+    }
+  }
+
   throwIfAborted()
   report({ phase: 'starting' })
   const run = await api.start(source)
   report({ phase: 'index', run })
-  await sendAll(run.id, files.index, 1)
+  for (const file of files.index) await sendIndex(run.id, file)
 
   report({ phase: 'checking' })
   const needed = new Set<string>()
@@ -161,8 +195,7 @@ export const runArchiveImport = async ({
   report({ phase: 'items', total: files.index.length + queue.length })
   await sendAll(run.id, queue, concurrency)
 
-  throwIfAborted()
   report({ phase: 'completing' })
-  report({ phase: 'done', run: await api.complete(run.id) })
+  report({ phase: 'done', run: await completeAll(run.id) })
   return { ...progress, local: [...progress.local] }
 }

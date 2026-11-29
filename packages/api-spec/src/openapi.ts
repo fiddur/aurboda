@@ -3103,7 +3103,7 @@ const openApiDocument = createDocument({
       },
       post: {
         description:
-          'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete. An import of the same source still open is abandoned.',
+          'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete until the import is completed. An import of the same source still open is abandoned.',
         requestBody: { content: { 'application/json': { schema: startArchiveImportBodySchema } } },
         responses: {
           201: {
@@ -3180,7 +3180,7 @@ const openApiDocument = createDocument({
     '/archive-imports/{id}/check': {
       post: {
         description:
-          'Which of these archive paths the import still needs: index files always, item files listed in the index and not already in Aurboda. Other paths are left out.',
+          'Which of these archive paths the import still needs: index files always, item files the source still needs (e.g. those its index lists that are not in Aurboda yet; ones already there are recorded as duplicates). Other paths are left out.',
         requestBody: { content: { 'application/json': { schema: checkArchiveImportPathsBodySchema } } },
         requestParams: { path: archiveImportIdPathSchema },
         responses: {
@@ -3238,12 +3238,12 @@ const openApiDocument = createDocument({
     '/archive-imports/{id}/complete': {
       post: {
         description:
-          'Finish an import: entries of the index without a file are imported from the index alone, and items whose file was never sent are skipped.',
+          'Finish an import, settling the index entries no file settled (Strava imports them from its activity list alone). One call settles at most ARCHIVE_IMPORT_COMPLETE_BATCH (200) of them: while more remain the import stays open with counts.indexed above 0, so call again until its status is completed.',
         requestParams: { path: archiveImportIdPathSchema },
         responses: {
           200: {
             content: { 'application/json': { schema: archiveImportRunResponseSchema } },
-            description: 'The completed import',
+            description: 'The import: completed, or still open with items left to settle',
           },
           404: {
             content: { 'application/json': { schema: errorResponseSchema } },

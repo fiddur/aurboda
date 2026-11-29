@@ -65,4 +65,32 @@ describe('listArchiveEntries', () => {
     expect(found.index.map((file) => file.path)).toEqual(['export.zip/index.csv'])
     expect(found.items.map((file) => file.path)).toEqual(['export.zip/items/1.json'])
   })
+
+  test('picks the activity list, the files in the uploaded-files ZIPs, sleep and daily summaries of a Garmin export', async () => {
+    const uploads = 'DI_CONNECT/DI-Connect-Uploaded-Files'
+    const zip = fakeZip({
+      'DI_CONNECT/DI-Connect-Aggregator/HydrationLogFile_1.json': '[]',
+      'DI_CONNECT/DI-Connect-Aggregator/UDSFile_2026-01-01_2026-04-10.json': '[]',
+      'DI_CONNECT/DI-Connect-Fitness/someone_0_summarizedActivities.json': '[]',
+      'DI_CONNECT/DI-Connect-Fitness/someone_personalRecord.json': '[]',
+      'DI_CONNECT/DI-Connect-Wellness/2026-01-01_2026-04-10_1_sleepData.json': '[]',
+      [`${uploads}/UploadedFiles_0-_Part1.zip`]: fakeZip({
+        'someone_12345678901.fit': 'fit',
+        'someone_12345678902.tcx': 'tcx',
+        'readme.txt': '',
+      }),
+    })
+
+    const found = await listArchiveEntries(zip, archiveImportSourceInfo('garmin'))
+
+    expect(found.index.map((file) => file.path)).toEqual([
+      'DI_CONNECT/DI-Connect-Fitness/someone_0_summarizedActivities.json',
+    ])
+    expect(found.items.map((file) => file.path)).toEqual([
+      'DI_CONNECT/DI-Connect-Aggregator/UDSFile_2026-01-01_2026-04-10.json',
+      'DI_CONNECT/DI-Connect-Wellness/2026-01-01_2026-04-10_1_sleepData.json',
+      `${uploads}/UploadedFiles_0-_Part1.zip/someone_12345678901.fit`,
+      `${uploads}/UploadedFiles_0-_Part1.zip/someone_12345678902.tcx`,
+    ])
+  })
 })

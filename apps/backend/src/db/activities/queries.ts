@@ -357,6 +357,25 @@ export const findActivityStatesByExternalIds = async (
   return new Map(result.rows.map((row) => [row.external_id as string, row.deleted ? 'deleted' : 'live']))
 }
 
+/** The live activity of the source whose start is closest to `time`, within `toleranceMs` either way. */
+export const findLiveActivityNear = async (
+  user: string,
+  source: string,
+  time: Date,
+  toleranceMs: number,
+): Promise<Activity | null> => {
+  const result = await query(
+    user,
+    `SELECT ${ACTIVITY_COLUMNS_BARE}
+     FROM activities
+     WHERE source = $1 AND deleted_at IS NULL AND start_time BETWEEN $2 AND $3
+     ORDER BY ABS(EXTRACT(EPOCH FROM (start_time - $4::timestamptz))), id
+     LIMIT 1`,
+    [source, new Date(time.getTime() - toleranceMs), new Date(time.getTime() + toleranceMs), time],
+  )
+  return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
+}
+
 /** The non-deleted activity carrying this Garmin activity id, merged rows included; the newest wins. */
 export const findActivityByGarminActivityId = async (
   user: string,
