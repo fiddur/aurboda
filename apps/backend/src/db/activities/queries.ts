@@ -340,6 +340,23 @@ export const findDeletedActivityByExternalId = async (
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
 }
 
+/** Whether each external id is stored, and whether it was deleted here; an id never stored is absent. */
+export const findActivityStatesByExternalIds = async (
+  user: string,
+  source: string,
+  externalIds: string[],
+): Promise<Map<string, 'live' | 'deleted'>> => {
+  if (externalIds.length === 0) return new Map()
+  const result = await query(
+    user,
+    `SELECT external_id, deleted_at IS NOT NULL AS deleted
+       FROM activities
+      WHERE source = $1 AND external_id = ANY($2::text[])`,
+    [source, externalIds],
+  )
+  return new Map(result.rows.map((row) => [row.external_id as string, row.deleted ? 'deleted' : 'live']))
+}
+
 /** The non-deleted activity carrying this Garmin activity id, merged rows included; the newest wins. */
 export const findActivityByGarminActivityId = async (
   user: string,

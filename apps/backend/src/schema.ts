@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto'
 
 import { activitiesTables } from './schema/activities.ts'
 import { activityFeaturesTables } from './schema/activity-features.ts'
+import { archiveImportsTables } from './schema/archive-imports.ts'
 import { checkInsTables } from './schema/check-ins.ts'
 import { locationsTables } from './schema/locations.ts'
 import { mealsTables } from './schema/meals.ts'
@@ -57,6 +58,7 @@ export const SCHEMA_VERSION = 1
 export const createTableStatements: Record<string, string> = {
   ...activitiesTables,
   ...activityFeaturesTables,
+  ...archiveImportsTables,
   ...checkInsTables,
   ...locationsTables,
   ...mealsTables,
@@ -305,6 +307,10 @@ export const tableCreationOrder = [
   'activity_people_indexes',
   'rule_activity_people',
   'rule_activity_people_indexes',
+  'archive_import_runs',
+  'archive_import_runs_indexes',
+  'archive_import_items',
+  'archive_import_items_indexes',
 ]
 
 // Health Connect mappings are in schema-health-connect.ts — re-export for convenience

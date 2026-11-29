@@ -63,6 +63,14 @@ The `state` parameter is signed with the Strava client secret and expires after 
 
 A sign-in started in the Android app consents in the phone's browser, so it finishes in that browser, which must be signed in to the same Aurboda account. Without a login there the page offers **Log in to finish connecting Strava**, which comes back to the page after the login.
 
+## Archive import
+
+Without the API connection, or for history the API sync has not reached, the Strava account archive
+(Settings → My Account → Download or Delete Your Account on strava.com) can be imported from **Data
+sources → Import → Strava**, or from the Strava page's link to it. Activities are stored exactly as the
+API sync stores them (`strava-activity-<id>`), so ones already synced are skipped and a later API sync
+does not duplicate them. See [Data import](./data-import.md#strava).
+
 ## Sync
 
 Manually trigger a sync:

@@ -48,6 +48,7 @@ export {
   getActivityFieldValues,
   findActivityByExternalId,
   findActivityByGarminActivityId,
+  findActivityStatesByExternalIds,
   findDeletedActivityByExternalId,
   findMergeableActivity,
   getActivities,

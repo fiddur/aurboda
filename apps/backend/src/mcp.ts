@@ -61,6 +61,7 @@ import { registerAdminOidcTools } from './mcp/admin-oidc-tools.ts'
 import { registerAdminPublicTagTools } from './mcp/admin-public-tag-tools.ts'
 import { registerAdminRelayTools } from './mcp/admin-relay-tools.ts'
 import { registerAdminUserTools } from './mcp/admin-user-tools.ts'
+import { registerArchiveImportTools } from './mcp/archive-import-tools.ts'
 import { registerAutoshareRuleTools } from './mcp/autoshare-rule-tools.ts'
 import { registerChallengeTools } from './mcp/challenge-tools.ts'
 import { registerChartTools } from './mcp/chart-tools.ts'
@@ -104,6 +105,7 @@ import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
+import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { isOAuthAccessToken, validateAccessToken } from './services/oauth.ts'
@@ -290,6 +292,14 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   registerSegmentTools(server, user)
   registerSharedDashboardTools(server, user)
   registerDataSourceTools(server, user)
+  registerArchiveImportTools(
+    server,
+    user,
+    defaultArchiveImportDeps({
+      onActivityMutated: deps.onActivityMutated,
+      onTrackWritten: deps.onTrackWritten,
+    }),
+  )
   registerSharedExerciseTools(server, user, deps.webHost)
   registerExerciseCatalogTools(server)
   registerStrengthPlanTools(server, user)

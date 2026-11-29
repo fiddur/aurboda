@@ -24,6 +24,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'backfill_',
   'boost_',
   'clear_',
+  'complete_',
   'create_',
   'delete_',
   'dismiss_',

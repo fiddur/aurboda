@@ -47,6 +47,9 @@ describe('isMutatingMcpTool', () => {
     'unhide_public_tag_post',
     'submit_check_in',
     'restore_check_in',
+    'start_archive_import',
+    'import_archive_file',
+    'complete_archive_import',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -63,6 +66,8 @@ describe('isMutatingMcpTool', () => {
     'export_article_markdown',
     'list_due',
     'query_check_ins',
+    'list_archive_import_sources',
+    'get_archive_import',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

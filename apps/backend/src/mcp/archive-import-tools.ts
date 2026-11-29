@@ -1,0 +1,90 @@
+/** Mirrors the REST `/archive-imports` capability. */
+import {
+  ARCHIVE_IMPORT_MAX_BASE64_LENGTH,
+  archiveImportItemsQuerySchema,
+  archiveImportsQuerySchema,
+  checkArchiveImportPathsBodySchema,
+  importArchiveFileBodySchema,
+  startArchiveImportBodySchema,
+} from '@aurboda/api-spec'
+import { z } from 'zod'
+
+import {
+  type ArchiveImportDeps,
+  type ArchiveImportResult,
+  checkArchiveImportPaths,
+  completeArchiveImport,
+  getArchiveImport,
+  importArchiveFile,
+  listArchiveImportItems,
+  listArchiveImports,
+  listArchiveImportSources,
+  startArchiveImport,
+} from '../services/archive-imports/index.ts'
+import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
+
+const FLOW =
+  'An import of a data export runs: start_archive_import, then import_archive_file for each index file, then check_archive_import_paths with the item paths of the archive, then import_archive_file for each path it says is needed, then complete_archive_import.'
+
+const idParam = { id: z.string().uuid().describe('The import ID, from start_archive_import') }
+
+const answer = <T>(result: ArchiveImportResult<T>) =>
+  result.ok ? jsonResponse({ data: result.value, success: true }) : errorResponse(result.error)
+
+export const registerArchiveImportTools = (server: McpServer, user: string, deps: ArchiveImportDeps) => {
+  server.tool(
+    'list_archive_import_sources',
+    `The services whose data export (archive) can be imported, with how to get the export and which files of it are read: index_paths and item_paths are regular expressions matched case-insensitively against the path inside the archive (with / as separator). ${FLOW}`,
+    {},
+    async () => jsonResponse({ data: listArchiveImportSources(), success: true }),
+  )
+
+  server.tool(
+    'start_archive_import',
+    `Start importing a data export, e.g. a Strava account archive unpacked on disk. An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are.`,
+    { ...startArchiveImportBodySchema.shape },
+    async ({ source }) => jsonResponse({ data: await startArchiveImport(user, source, deps), success: true }),
+  )
+
+  server.tool(
+    'check_archive_import_paths',
+    'Which of these archive paths an open import still needs, at most 2000 per call: index files always, item files when their index lists them and they are not in Aurboda yet (those are recorded as duplicates). Paths the import does not read are left out. Send the index files first, then check.',
+    { ...idParam, ...checkArchiveImportPathsBodySchema.shape },
+    async ({ id, paths }) => answer(await checkArchiveImportPaths(user, id, paths, deps)),
+  )
+
+  server.tool(
+    'import_archive_file',
+    `Send one file of the archive to an open import: path as inside the archive, content_base64 its bytes in base64, optionally gzipped first (encoding gzip). At most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} base64 characters, but an MCP request is capped at 4 MB, so over MCP gzip larger files and keep each request under that. Answers the file's outcome (indexed, imported, duplicate, skipped or failed, with a message) and the import's counts after it. Sending a file again does not import it twice.`,
+    { ...idParam, ...importArchiveFileBodySchema.shape },
+    async ({ id, ...body }) => answer(await importArchiveFile(user, id, body, deps)),
+  )
+
+  server.tool(
+    'complete_archive_import',
+    'Finish an open import: index entries without a file are imported from the index alone, and entries whose file was never sent are skipped. Answers the import with its final counts.',
+    { ...idParam },
+    async ({ id }) => answer(await completeArchiveImport(user, id, deps)),
+  )
+
+  server.tool(
+    'list_archive_imports',
+    'Imports of data exports, newest first, with their status and counts; optionally of one source.',
+    { ...archiveImportsQuerySchema.shape },
+    async (query) => jsonResponse({ data: await listArchiveImports(user, query, deps), success: true }),
+  )
+
+  server.tool(
+    'get_archive_import',
+    'One import of a data export, with its status, warnings and how many items have each outcome.',
+    { ...idParam },
+    async ({ id }) => answer(await getArchiveImport(user, id, deps)),
+  )
+
+  server.tool(
+    'list_archive_import_items',
+    "An import's items (e.g. activities) and what became of each, most recently changed first; outcome filters, e.g. skipped or failed to see why.",
+    { ...idParam, ...archiveImportItemsQuerySchema.shape },
+    async ({ id, ...query }) => answer(await listArchiveImportItems(user, id, query, deps)),
+  )
+}

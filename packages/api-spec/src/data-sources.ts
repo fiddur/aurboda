@@ -70,7 +70,7 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://www.strava.com/',
     doc: 'strava.md',
     provides: 'Activities with per-second heart rate, GPS routes, cadence, and power',
-    how: 'Pull (API) + Push (webhooks)',
+    how: 'Pull (API) + Push (webhooks); archive import',
     adminSetup: 'OAuth credentials (admin)',
     userSetup: 'OAuth connect',
   },
