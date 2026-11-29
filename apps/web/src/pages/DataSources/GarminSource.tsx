@@ -694,6 +694,14 @@ export function GarminSource() {
           queryClient={queryClient}
         />
 
+        <section class="settings-section">
+          <h2>Import your export</h2>
+          <p class="field-description">
+            <a href="/data-sources/import/garmin">Import your Garmin Connect export</a>: history from before
+            you connected, and everything the API does not keep. Data already synced is skipped.
+          </p>
+        </section>
+
         <div class="links-row">
           <a
             href="https://github.com/fiddur/aurboda/blob/develop/docs/garmin.md"

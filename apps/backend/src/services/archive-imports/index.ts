@@ -1,4 +1,5 @@
 import {
+  ARCHIVE_IMPORT_COMPLETE_BATCH,
   archiveImportSourceInfo,
   archiveImportSources,
   type ArchiveImportCheck,
@@ -21,7 +22,11 @@ import type { ArchiveImportAdapter, ArchiveImportContext, ArchiveImportDeps } fr
 
 import {
   createArchiveImportRun,
+  findActivityByExternalId,
   findActivityStatesByExternalIds,
+  findArchiveImportItemsInRange,
+  findLiveActivityNear,
+  findRawRecordExternalIds,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
@@ -32,6 +37,7 @@ import {
   listArchiveImportItems as listArchiveImportItemRecords,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
+  markActivityDetailSynced,
   resolveOrCreateActivityType,
   setArchiveImportItemOutcomes,
   softDeleteSupersededLocations,
@@ -39,13 +45,18 @@ import {
   upsertActivityTrack,
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
+import { defaultGarminProcessDeps } from '../../integrations/garmin/process.ts'
 import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { auditInfo } from '../audit-log.ts'
+import { garminAdapter } from './garmin.ts'
 import { stravaAdapter } from './strava.ts'
 
 export type { ArchiveImportDeps } from './types.ts'
 
-const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = { strava: stravaAdapter }
+const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
+  garmin: garminAdapter,
+  strava: stravaAdapter,
+}
 
 export type ArchiveImportResult<T> =
   | { ok: true; value: T }
@@ -207,6 +218,10 @@ export const importArchiveFile = async (
   return ok({ ...outcome, path: body.path, run: await currentRun(user, id, deps) })
 }
 
+/**
+ * Settles at most `ARCHIVE_IMPORT_COMPLETE_BATCH` of the items still `indexed`, so one request stays short. The run
+ * is completed once none remain; until then it stays open, and complete is called again.
+ */
 export const completeArchiveImport = async (
   user: string,
   id: string,
@@ -214,12 +229,14 @@ export const completeArchiveImport = async (
 ): Promise<ArchiveImportResult<ArchiveImportRun>> => {
   const found = await findOpenRun(user, id, deps)
   if (!found.ok) return found
-  await adapters[found.value.run.source].complete(found.value)
+  await adapters[found.value.run.source].complete(found.value, ARCHIVE_IMPORT_COMPLETE_BATCH)
+  const run = await currentRun(user, id, deps)
+  if (run.counts.indexed > 0) return ok(run)
   await deps.db.updateRun(user, id, { status: 'completed' })
   return ok(await currentRun(user, id, deps))
 }
 
-/** The real database behind an import, with the callbacks the Strava sync uses for what it stores. */
+/** The real database behind an import, with the callbacks the Strava and Garmin syncs use for what they store. */
 export const defaultArchiveImportDeps = ({
   onActivityMutated,
   onTrackWritten,
@@ -242,6 +259,7 @@ export const defaultArchiveImportDeps = ({
     db: {
       createRun: (...args) => createArchiveImportRun(...args),
       findActivityStates: (...args) => findActivityStatesByExternalIds(...args),
+      findItemsInRange: (...args) => findArchiveImportItemsInRange(...args),
       getItem: (...args) => getArchiveImportItem(...args),
       getItems: (...args) => getArchiveImportItems(...args),
       getRun: (...args) => getArchiveImportRun(...args),
@@ -251,6 +269,14 @@ export const defaultArchiveImportDeps = ({
       setItemOutcomes: (...args) => setArchiveImportItemOutcomes(...args),
       updateRun: (...args) => updateArchiveImportRun(...args),
       upsertIndexItems: (...args) => upsertArchiveImportIndexItems(...args),
+    },
+    garmin: {
+      findActivityByExternalId: (...args) => findActivityByExternalId(...args),
+      findLiveActivityNear: (...args) => findLiveActivityNear(...args),
+      findRawRecordExternalIds: (...args) => findRawRecordExternalIds(...args),
+      markActivityDetailSynced: (...args) => markActivityDetailSynced(...args),
+      onTrackWritten,
+      process: defaultGarminProcessDeps,
     },
     onActivityMutated,
     strava,

@@ -41,7 +41,13 @@ interface FakeApi extends ArchiveImportApi {
 }
 
 const fakeApi = (
-  options: { needed?: (path: string) => boolean; fail?: (path: string) => boolean } = {},
+  options: {
+    needed?: (path: string) => boolean
+    fail?: (path: string) => boolean
+    failedOutcome?: (path: string) => string | undefined
+    /** What each complete answers, in turn; the last one again after them. */
+    completions?: ArchiveImportRun[]
+  } = {},
 ): FakeApi => {
   let inFlight = 0
   const api: FakeApi = {
@@ -52,6 +58,8 @@ const fakeApi = (
     checks: [],
     complete: async () => {
       api.completed++
+      const answers = options.completions
+      if (answers) return answers[Math.min(api.completed, answers.length) - 1]
       return run({
         counts: { duplicate: 0, failed: 0, imported: api.sent.length, indexed: 0, skipped: 0 },
         status: 'completed',
@@ -66,6 +74,8 @@ const fakeApi = (
       inFlight--
       if (options.fail?.(body.path)) throw new Error(`cannot send ${body.path}`)
       api.sent.push(body)
+      const failed = options.failedOutcome?.(body.path)
+      if (failed) return { message: failed, outcome: 'failed', path: body.path, run: run() }
       return { outcome: 'imported', path: body.path, run: run() }
     },
     sent: [],
@@ -166,6 +176,62 @@ describe('runArchiveImport', () => {
       }),
     ).rejects.toThrow('Stopped after 3 failures in a row: cannot send activities/2.gpx')
     expect(api.completed).toBe(0)
+  })
+
+  test('an index file that cannot be sent, or that the server fails to read, stops the import', async () => {
+    const unsent = fakeApi({ fail: (path) => path === 'activities.csv' })
+    const unread = fakeApi({
+      failedOutcome: (path) =>
+        path === 'activities.csv' ? 'activities.csv has no Activity ID column' : undefined,
+    })
+    const files = { index: [file('activities.csv')], items: [file('activities/1.gpx')] }
+
+    await expect(
+      runArchiveImport({ api: unsent, encode: identity, files, source: 'strava' }),
+    ).rejects.toThrow('Could not read activities.csv: cannot send activities.csv')
+    await expect(
+      runArchiveImport({ api: unread, encode: identity, files, source: 'strava' }),
+    ).rejects.toThrow('Could not read activities.csv: activities.csv has no Activity ID column')
+    for (const api of [unsent, unread]) {
+      expect(api.checks).toEqual([])
+      expect(api.completed).toBe(0)
+    }
+  })
+
+  test('calls complete again while items are left, until the run is completed', async () => {
+    const counts = (indexed: number) => ({
+      duplicate: 0,
+      failed: 0,
+      imported: 0,
+      indexed,
+      skipped: 250 - indexed,
+    })
+    const api = fakeApi({
+      completions: [run({ counts: counts(50) }), run({ counts: counts(0), status: 'completed' })],
+    })
+    const updates: ImportProgress[] = []
+
+    const result = await runArchiveImport({
+      api,
+      encode: identity,
+      files: { index: [file('activities.csv')], items: [] },
+      onProgress: (progress) => updates.push(progress),
+      source: 'strava',
+    })
+
+    expect(api.completed).toBe(2)
+    expect(result.run).toMatchObject({ counts: { indexed: 0, skipped: 250 }, status: 'completed' })
+    expect(updates.some((u) => u.phase === 'completing' && u.run?.counts.indexed === 50)).toBe(true)
+  })
+
+  test('stops when a complete settles nothing more', async () => {
+    const left = run({ counts: { duplicate: 0, failed: 0, imported: 0, indexed: 10, skipped: 0 } })
+    const api = fakeApi({ completions: [left] })
+
+    await expect(
+      runArchiveImport({ api, encode: identity, files: { index: [], items: [] }, source: 'strava' }),
+    ).rejects.toThrow('Completing the import made no progress: 10 items left')
+    expect(api.completed).toBe(2)
   })
 
   test('aborting stops it and leaves the run open', async () => {

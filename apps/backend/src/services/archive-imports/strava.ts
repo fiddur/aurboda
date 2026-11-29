@@ -9,6 +9,7 @@ import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './
 
 import { processStravaActivity } from '../../integrations/strava/process.ts'
 import { parseActivityFileBytes } from '../activity-files/parse.ts'
+import { errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
 import {
   parseStravaActivitiesCsv,
   type StravaArchiveRow,
@@ -26,8 +27,6 @@ const isRow = (data: unknown): data is StravaArchiveRow =>
 
 const rowOf = (item: ArchiveImportItemRecord): StravaArchiveRow | null =>
   isRow(item.data) ? item.data : null
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
 const mean = (values: number[]): number | undefined =>
   values.length > 0 ? Math.round((values.reduce((a, b) => a + b, 0) / values.length) * 10) / 10 : undefined
@@ -94,7 +93,7 @@ export const stravaActivityFromArchive = (
     average_watts: row.average_watts,
     commute: row.commute ?? false,
     id: row.activity_id,
-    manual: !file,
+    manual: !file && !row.file,
     name: row.name || file?.name || row.type || sport,
     private: false,
     sport_type: sport,
@@ -151,19 +150,8 @@ export const stravaStreamsFromSamples = (
   return streams
 }
 
-const settle = async (ctx: ArchiveImportContext, key: string, outcome: FileOutcome): Promise<FileOutcome> => {
-  await ctx.deps.db.setItemOutcomes(ctx.user, ctx.run.id, [{ key, ...outcome }])
-  return outcome
-}
-
 const existing = async (ctx: ArchiveImportContext, rows: StravaArchiveRow[]) =>
   ctx.deps.db.findActivityStates(ctx.user, SOURCE, rows.map(externalIdOf))
-
-const existingOutcome = (state: 'live' | 'deleted' | undefined): FileOutcome | null => {
-  if (state === 'live') return { message: 'Already in Aurboda', outcome: 'duplicate' }
-  if (state === 'deleted') return { message: 'Deleted in Aurboda', outcome: 'skipped' }
-  return null
-}
 
 const store = async (
   ctx: ArchiveImportContext,
@@ -199,37 +187,39 @@ const importRow = async (
   }
 }
 
-const unchanged = (item: ArchiveImportItemRecord): FileOutcome => ({
-  activity_id: item.activity_id ?? undefined,
-  message: item.message ?? undefined,
-  outcome: item.outcome,
-})
+const FILE_NOT_SENT = 'Imported from activities.csv; its file was not in the archive'
 
 export const stravaAdapter: ArchiveImportAdapter = {
-  complete: async (ctx) => {
-    const pending = (await ctx.deps.db.listIndexedItems(ctx.user, ctx.run.id)).flatMap((item) => {
+  /** A row no file settled is imported from activities.csv alone, whether it names a file or not. */
+  complete: async (ctx, limit) => {
+    const indexed = await ctx.deps.db.listIndexedItems(ctx.user, ctx.run.id, limit)
+    const pending = indexed.flatMap((item) => {
       const row = rowOf(item)
       return row ? [{ key: item.key, row }] : []
     })
-    const withoutFile = pending.filter(({ row }) => !row.file)
     const states = await existing(
       ctx,
-      withoutFile.map(({ row }) => row),
+      pending.map(({ row }) => row),
     )
     await ctx.deps.db.setItemOutcomes(ctx.user, ctx.run.id, [
-      ...pending.flatMap(({ key, row }) =>
-        row.file
-          ? [{ key, message: 'File not in the archive, or not sent', outcome: 'skipped' as const }]
-          : [],
+      ...indexed.flatMap((item) =>
+        rowOf(item)
+          ? []
+          : [{ key: item.key, message: 'Not a row of activities.csv', outcome: 'skipped' as const }],
       ),
-      ...withoutFile.flatMap(({ key, row }) => {
+      ...pending.flatMap(({ key, row }) => {
         const known = existingOutcome(states.get(externalIdOf(row)))
         return known ? [{ key, ...known }] : []
       }),
     ])
-    for (const { key, row } of withoutFile) {
+    for (const { key, row } of pending) {
       if (states.has(externalIdOf(row))) continue
-      await settle(ctx, key, await importRow(ctx, row, null))
+      const outcome = await importRow(ctx, row, null)
+      await settle(
+        ctx,
+        key,
+        row.file && outcome.outcome === 'imported' ? { ...outcome, message: FILE_NOT_SENT } : outcome,
+      )
     }
   },
 

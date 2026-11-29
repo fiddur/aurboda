@@ -175,7 +175,7 @@ const fallbackActivityType = 'other_workout'
  */
 const stripVersionSuffix = (typeKey: string): string => typeKey.replace(/_v\d+$/, '')
 
-interface ResolvedActivityType {
+export interface ResolvedActivityType {
   activity_type: string
   /** The original Garmin typeKey, kept only when it could not be mapped. */
   unmapped_key?: string
@@ -187,11 +187,11 @@ interface ResolvedActivityType {
  * failing the insert on the activities → activity_type_definitions foreign key,
  * which would abort the rest of the batch and every day of the sync range.
  */
-const resolveActivityType = async (
+export const resolveGarminActivityType = async (
   user: string,
   typeKey: string,
   deps: GarminProcessDeps,
-  cache: Map<string, ResolvedActivityType>,
+  cache: Map<string, ResolvedActivityType> = new Map(),
 ): Promise<ResolvedActivityType> => {
   const cached = cache.get(typeKey)
   if (cached) return cached
@@ -642,7 +642,7 @@ const processActivity = async (
   await deps.insertRawRecord(user, makeRaw('garmin_activity', externalId, startTime, act))
 
   const activityTypeKey = act.activityType?.typeKey ?? 'unknown'
-  const resolved = await resolveActivityType(user, activityTypeKey, deps, typeCache)
+  const resolved = await resolveGarminActivityType(user, activityTypeKey, deps, typeCache)
   const exerciseTitle = title || activityTypeKey
 
   // Legacy rows (no external_id) with a different type are removed so a

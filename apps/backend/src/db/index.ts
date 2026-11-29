@@ -67,6 +67,7 @@ export { type Queryable, type UserDb } from './pool.ts'
 export {
   getAllScrobbles,
   getHealthConnectStepRecords,
+  findRawRecordExternalIds,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -184,6 +185,7 @@ export {
   findActivityByGarminActivityId,
   findActivityStatesByExternalIds,
   findDeletedActivityByExternalId,
+  findLiveActivityNear,
   findMergeableActivity,
   findMergedGroupForActivity,
   getActivities,
@@ -888,6 +890,7 @@ export {
   type ArchiveImportItemRecord,
   type ArchiveImportRunRecord,
   createArchiveImportRun,
+  findArchiveImportItemsInRange,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,

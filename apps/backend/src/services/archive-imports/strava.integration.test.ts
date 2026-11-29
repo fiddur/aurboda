@@ -113,14 +113,16 @@ describe('Strava archive import through the database', () => {
     expect(first.needed).toEqual([CSV_PATH, GPX_PATH, TCX_PATH])
     expect(first.files.map((file) => file.outcome)).toEqual(['imported', 'imported'])
     expect(first.completed).toMatchObject({
-      counts: { duplicate: 0, failed: 1, imported: 3, indexed: 0, skipped: 2 },
+      counts: { duplicate: 0, failed: 1, imported: 5, indexed: 0, skipped: 0 },
       status: 'completed',
     })
 
     const activities = await stravaActivities()
     expect(activities.map(({ activity_type, external_id }) => ({ activity_type, external_id }))).toEqual([
       { activity_type: 'running', external_id: 'strava-activity-12345678901' },
+      { activity_type: 'biking', external_id: 'strava-activity-12345678902' },
       { activity_type: 'strength_training', external_id: 'strava-activity-12345678903' },
+      { activity_type: 'running_treadmill', external_id: 'strava-activity-12345678904' },
       { activity_type: 'strength_training', external_id: 'strava-activity-12345678906' },
     ])
     const byExternalId = new Map(activities.map((activity) => [activity.external_id, activity.id]))
@@ -137,7 +139,7 @@ describe('Strava archive import through the database', () => {
     expect(second.needed).toEqual([CSV_PATH])
     expect(second.files).toEqual([])
     expect(second.completed).toMatchObject({
-      counts: { duplicate: 3, failed: 1, imported: 0, indexed: 0, skipped: 2 },
+      counts: { duplicate: 5, failed: 1, imported: 0, indexed: 0, skipped: 0 },
       status: 'completed',
     })
     expect(await stravaActivities()).toEqual(activities)

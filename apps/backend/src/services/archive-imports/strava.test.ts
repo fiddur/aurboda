@@ -1,3 +1,4 @@
+import { ARCHIVE_IMPORT_COMPLETE_BATCH } from '@aurboda/api-spec'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -129,7 +130,7 @@ describe('Strava archive import', () => {
 
     const completed = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
     expect(completed.status).toBe('completed')
-    expect(completed.counts).toEqual({ duplicate: 1, failed: 1, imported: 2, indexed: 0, skipped: 3 })
+    expect(completed.counts).toEqual({ duplicate: 1, failed: 1, imported: 4, indexed: 0, skipped: 1 })
 
     const byKey = new Map(fake.items(run.id).map((item) => [item.key, item]))
     expect(byKey.get('activities/14000000002.fit.gz')).toMatchObject({
@@ -137,9 +138,14 @@ describe('Strava archive import', () => {
       outcome: 'duplicate',
     })
     expect(byKey.get('activities/14000000004.bin.gz')).toMatchObject({
-      message: 'File not in the archive, or not sent',
-      outcome: 'skipped',
+      message: 'Imported from activities.csv; its file was not in the archive',
+      outcome: 'imported',
     })
+    const unsent = fake.activities.find((a) => a.external_id === 'strava-activity-12345678904')
+    expect(unsent).toMatchObject({ start_time: new Date('2023-10-16T09:57:56Z'), title: 'Testing, "quoted"' })
+    expect(fake.rawRecords.find((r) => (r.data as { id?: string }).id === '12345678904')?.data).toMatchObject(
+      { manual: false },
+    )
     expect(byKey.get('activities/99.gpx')).toMatchObject({ outcome: 'skipped' })
     expect(byKey.get('row:12345678905')).toMatchObject({
       message: 'Unrecognised Activity Date: "16 okt. 2023 09:57:56"',
@@ -241,6 +247,30 @@ describe('Strava archive import', () => {
     expect(broken.outcome).toBe('failed')
     expect(broken.message).toBeTruthy()
     expect(fake.activities).toEqual([])
+  })
+
+  test('complete imports at most a batch of rows per call, the import staying open while more remain', async () => {
+    const rows = Array.from(
+      { length: ARCHIVE_IMPORT_COMPLETE_BATCH + 1 },
+      (_, i) => `${1000 + i},"Mar 4, 2019, 7:12:34 AM",Walk\n`,
+    )
+    const { fake, run } = await startWithIndex(
+      fakeArchiveImport(),
+      Buffer.from(`Activity ID,Activity Date,Activity Type\n${rows.join('')}`).toString('base64'),
+    )
+
+    const first = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+    expect(first).toMatchObject({
+      counts: { imported: ARCHIVE_IMPORT_COMPLETE_BATCH, indexed: 1 },
+      status: 'open',
+    })
+    expect(fake.activities).toHaveLength(ARCHIVE_IMPORT_COMPLETE_BATCH)
+
+    const second = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+    expect(second).toMatchObject({
+      counts: { imported: ARCHIVE_IMPORT_COMPLETE_BATCH + 1, indexed: 0 },
+      status: 'completed',
+    })
   })
 
   test('an activities.csv without Activity ID fails, recording nothing', async () => {
