@@ -1,3 +1,4 @@
+import { JOURNAL_BREAKDOWN_ERROR } from '@aurboda/api-spec'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { McpServer } from './helpers.ts'
@@ -79,6 +80,21 @@ describe('journal_strip_metadata through the settings MCP tools', () => {
   })
 })
 
+describe('weather_enabled through the settings MCP tools', () => {
+  test('is false until set, true once set, and null resets it', async () => {
+    const call = setup()
+    expect((await call('get_user_settings')).weather_enabled).toBe(false)
+
+    const updated = await call('update_user_settings', { weather_enabled: true })
+    expect(updated.weather_enabled).toBe(true)
+    expect((await call('get_user_settings')).weather_enabled).toBe(true)
+
+    await call('update_user_settings', { weather_enabled: null })
+    expect(store.settings).not.toHaveProperty('weather_enabled')
+    expect((await call('get_user_settings')).weather_enabled).toBe(false)
+  })
+})
+
 describe('tz through the settings MCP tools', () => {
   test('update_user_settings sets the time zone and null clears it', async () => {
     const call = setup()
@@ -93,5 +109,42 @@ describe('tz through the settings MCP tools', () => {
     expect(cleared.tz_follows_device).toBe(true)
     expect(store.settings).not.toHaveProperty('device_timezone')
     expect(store.settings).not.toHaveProperty('tz_follows_device')
+  })
+})
+
+describe('the home dashboard through update_user_settings', () => {
+  test('refuses a journal chart the chart tools refuse, without saving', async () => {
+    const call = setup()
+    const updated = await call('update_user_settings', {
+      dashboard: {
+        sections: [
+          {
+            id: 's',
+            title: 'Journal',
+            type: 'charts',
+            widgets: [
+              {
+                config: { breakdown_fields: ['mood'], source_type: 'journal' },
+                id: 'trend',
+                type: 'trend_chart',
+              },
+            ],
+          },
+        ],
+        version: 1,
+      },
+    })
+    expect(updated).toMatchObject({ error: JOURNAL_BREAKDOWN_ERROR, success: false })
+    expect(store.settings).not.toHaveProperty('dashboard')
+  })
+})
+
+describe('a weather journal_context item through the settings MCP tools', () => {
+  test('is stored and read back', async () => {
+    const call = setup()
+    const item = { decimals: 0, id: 'w', kind: 'weather', label: '🌡', show_temperature: true }
+    const updated = await call('update_user_settings', { journal_context: [item] })
+    expect(updated.success).toBe(true)
+    expect((await call('get_user_settings')).journal_context).toEqual([item])
   })
 })

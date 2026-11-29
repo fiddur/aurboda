@@ -432,19 +432,33 @@ export interface BreakdownPerson {
   created_at: Date
 }
 
+export const listPeopleNamed = async (user: string, names: string[]): Promise<BreakdownPerson[]> => {
+  if (names.length === 0) return []
+  const result = await query<BreakdownPerson>(
+    user,
+    'SELECT id, name, created_at FROM people WHERE deleted_at IS NULL AND name = ANY($1::text[])',
+    [names],
+  )
+  return result.rows
+}
+
 /**
  * A LATERAL join giving `ppl.person_id`, `ppl.person_name` and `ppl.person_created_at` for each live
  * person linked to activity row `alias` or to a live row it supersedes: one joined row per person, or
- * one row of NULLs when there is none, so a merge group counts its people once.
+ * one row of NULLs when there is none, so a merge group counts its people once. Two lookups in a
+ * UNION rather than one `OR`, which made Postgres scan all of `activity_people` per activity row.
  */
 export const activityPeopleLateralSql = (alias: string): string => `
   LEFT JOIN LATERAL (
-    SELECT DISTINCT p.id AS person_id, p.name AS person_name, p.created_at AS person_created_at
-      FROM activity_people ap
-      JOIN people p ON p.id = ap.person_id AND p.deleted_at IS NULL
-     WHERE ap.activity_id = ${alias}.id
-        OR ap.activity_id IN (
-             SELECT s.id FROM activities s WHERE s.superseded_by = ${alias}.id AND s.deleted_at IS NULL)
+    SELECT p.id AS person_id, p.name AS person_name, p.created_at AS person_created_at
+      FROM (
+        SELECT ap.person_id FROM activity_people ap WHERE ap.activity_id = ${alias}.id
+        UNION
+        SELECT ap.person_id
+          FROM activities s JOIN activity_people ap ON ap.activity_id = s.id
+         WHERE s.superseded_by = ${alias}.id AND s.deleted_at IS NULL
+      ) linked
+      JOIN people p ON p.id = linked.person_id AND p.deleted_at IS NULL
   ) ppl ON true`
 
 /**
@@ -478,7 +492,20 @@ export const activityGroupRowsSql = (targets: string): string => `
     JOIN activities live ON live.id = m.row_id AND live.deleted_at IS NULL
   )`
 
-/** The live people of each of `activityIds` and of the live rows each supersedes. */
+/** Every live row the user sees as one activity with `activityId` (see `activityGroupRowsSql`). */
+export const listActivityGroupRowIds = async (
+  tx: Queryable | string,
+  activityId: string,
+): Promise<string[]> => {
+  const result = await query<{ row_id: string }>(
+    tx,
+    `WITH targets AS (SELECT $1::uuid AS id), ${activityGroupRowsSql('targets')}
+     SELECT row_id FROM group_rows ORDER BY row_id`,
+    [activityId],
+  )
+  return result.rows.map((row) => row.row_id)
+}
+
 export const getPeopleForActivityGroups = async (
   user: string,
   activityIds: string[],
@@ -510,7 +537,10 @@ export const getPeopleForActivityGroups = async (
 
 /**
  * Links `personIds` to `activityId` as its whole set, and drops the links of `clearIds` (the
- * other rows of its merge group, so the set read back is exactly the one given).
+ * other rows of its merge group, so the set read back is exactly the one given). A person a rule
+ * added who is not in the set is taken off by hand, so the rule's record stops saying it added them:
+ * putting them back by hand later reads as set by hand. A person taken off with no record for a rule
+ * that names them (one linked before records existed) gets one, so that rule does not add them back.
  */
 export const setActivityPeople = async (
   user: string,
@@ -518,12 +548,56 @@ export const setActivityPeople = async (
   personIds: string[],
   clearIds: string[] = [],
 ): Promise<void> =>
+  withUserTransaction(user, (tx) => replaceActivityPeopleIn(tx, activityId, personIds, clearIds))
+
+/**
+ * `setActivityPeople` on `writeId`, clearing the other rows of the group `memberId` is in, with the
+ * group read in the same transaction as the write.
+ */
+export const setActivityGroupPeople = async (
+  user: string,
+  memberId: string,
+  writeId: string,
+  personIds: string[],
+): Promise<void> =>
   withUserTransaction(user, async (tx) => {
-    await query(tx, 'DELETE FROM activity_people WHERE activity_id = ANY($1::uuid[])', [
-      [activityId, ...clearIds],
-    ])
-    await addActivityPeopleIn(tx, activityId, personIds)
+    const groupIds = await listActivityGroupRowIds(tx, memberId)
+    await replaceActivityPeopleIn(
+      tx,
+      writeId,
+      personIds,
+      groupIds.filter((rowId) => rowId !== writeId),
+    )
   })
+
+const replaceActivityPeopleIn = async (
+  tx: Queryable,
+  activityId: string,
+  personIds: string[],
+  clearIds: string[],
+) => {
+  const rowIds = [activityId, ...clearIds]
+  await query(
+    tx,
+    `INSERT INTO rule_activity_people (rule_id, activity_id, person_id, added)
+     SELECT DISTINCT r.id, $3::uuid, ap.person_id, false
+       FROM activity_people ap JOIN deduction_rules r ON ap.person_id = ANY(r.output_people)
+      WHERE ap.activity_id = ANY($1::uuid[]) AND NOT (ap.person_id = ANY($2::uuid[]))
+        AND NOT EXISTS (
+          SELECT 1 FROM rule_activity_people x
+           WHERE x.rule_id = r.id AND x.person_id = ap.person_id AND x.activity_id = ANY($1::uuid[]))
+     ON CONFLICT DO NOTHING`,
+    [rowIds, personIds, activityId],
+  )
+  await query(tx, 'DELETE FROM activity_people WHERE activity_id = ANY($1::uuid[])', [rowIds])
+  await query(
+    tx,
+    `UPDATE rule_activity_people SET added = false
+      WHERE activity_id = ANY($1::uuid[]) AND added AND NOT (person_id = ANY($2::uuid[]))`,
+    [rowIds, personIds],
+  )
+  await addActivityPeopleIn(tx, activityId, personIds)
+}
 
 const addActivityPeopleIn = async (tx: Queryable | string, activityId: string, personIds: string[]) => {
   if (personIds.length === 0) return
@@ -674,18 +748,18 @@ export const listActivityGroupMembers = async (user: string, groupIds: string[])
   return result.rows.map(mapActivityRow)
 }
 
-/** The live activity rows linked to the person that start in [start, end]. */
+/** Those of `activityIds` that are live activity rows linked to the person. */
 export const listLinkedActivityIds = async (
   user: string,
   personId: string,
-  start: Date,
-  end: Date,
+  activityIds: string[],
 ): Promise<string[]> => {
+  if (activityIds.length === 0) return []
   const result = await query<{ id: string }>(
     user,
     `SELECT a.id FROM activity_people ap JOIN activities a ON a.id = ap.activity_id
-      WHERE ap.person_id = $1 AND a.deleted_at IS NULL AND a.start_time >= $2 AND a.start_time <= $3`,
-    [personId, start, end],
+      WHERE ap.person_id = $1 AND a.deleted_at IS NULL AND ap.activity_id = ANY($2::uuid[])`,
+    [personId, activityIds],
   )
   return result.rows.map((row) => row.id)
 }

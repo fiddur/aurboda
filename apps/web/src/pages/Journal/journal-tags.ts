@@ -20,6 +20,20 @@ export const tagOptions = (
 
 export const entriesLabel = (count: number): string => (count === 1 ? '1 entry' : `${count} entries`)
 
+export const entriesAndCommentsLabel = (count: number): string =>
+  count === 1 ? '1 entry or comment' : `${count} entries and comments`
+
+export const mergeButtonLabel = (from: string, into: string, willChange: number | undefined): string =>
+  willChange === undefined
+    ? `Merge #${from} into #${into}`
+    : `Merge #${from} (${entriesAndCommentsLabel(willChange)}) into #${into}`
+
+export const mergedLabel = (result: { changed: number; skipped: number }): string =>
+  `Merged: ${entriesAndCommentsLabel(result.changed)} changed.` +
+  (result.skipped === 0
+    ? ''
+    : ` ${entriesAndCommentsLabel(result.skipped)} changed meanwhile and ${result.skipped === 1 ? 'was' : 'were'} skipped; merge again to include ${result.skipped === 1 ? 'it' : 'them'}.`)
+
 /** The day a tag was last used, here: "20 Nov 2026". */
 export const lastUsedLabel = (lastUsed: string): string => {
   const at = new Date(lastUsed)

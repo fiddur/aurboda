@@ -4,9 +4,9 @@ export interface RecentSourceActivity {
   location_sources: string[]
   productivity: { source: string; is_mobile: boolean }[]
   health_connect: boolean
+  media_plays: boolean
 }
 
-/** One round trip: which sources delivered locations and screen time since `since7d`, and Health Connect records since `since30d`. */
 export const getRecentSourceActivity = async (
   user: string,
   { since7d, since30d }: { since7d: Date; since30d: Date },
@@ -26,13 +26,17 @@ export const getRecentSourceActivity = async (
        ) AS productivity,
        EXISTS (
          SELECT 1 FROM raw_records WHERE source = 'health_connect' AND recorded_at >= $2
-       ) AS health_connect`,
+       ) AS health_connect,
+       EXISTS (
+         SELECT 1 FROM raw_records WHERE source = 'mpris' AND record_type = 'media_play' AND recorded_at >= $1
+       ) AS media_plays`,
     [since7d, since30d],
   )
   const row = result.rows[0]
   return {
     health_connect: row?.health_connect ?? false,
     location_sources: row?.location_sources ?? [],
+    media_plays: row?.media_plays ?? false,
     productivity: row?.productivity ?? [],
   }
 }

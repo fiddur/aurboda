@@ -64,6 +64,7 @@ export const validMetrics = [
   'elevation',
   'vertical_oscillation',
   'vertical_speed',
+  'grade',
   'grade_adjusted_speed',
   'performance_condition',
   'strength_score',
@@ -75,6 +76,10 @@ export const validMetrics = [
   'strength_score_quadriceps',
   'strength_score_hamstrings',
   'strength_score_glutes',
+  'weather_code',
+  'weather_temperature',
+  'weather_precipitation',
+  'weather_wind_speed',
 ] as const
 
 export const metricTypeSchema = z.enum(validMetrics).meta({
@@ -204,6 +209,7 @@ export const dataSourceSchema = z
     'lastfm-auto',
     'mpris',
     'location-detection',
+    'open_meteo',
   ])
   .meta({
     description: 'Source of the data',
@@ -293,6 +299,7 @@ export const metricUnits: Record<MetricType, string> = {
   elevation: 'm',
   vertical_oscillation: 'cm',
   vertical_speed: 'm/s',
+  grade: '%',
   grade_adjusted_speed: 'm/s',
   performance_condition: 'score',
   strength_score: 'points',
@@ -304,6 +311,10 @@ export const metricUnits: Record<MetricType, string> = {
   strength_score_quadriceps: 'points',
   strength_score_hamstrings: 'points',
   strength_score_glutes: 'points',
+  weather_code: 'wmo',
+  weather_temperature: 'celsius',
+  weather_precipitation: 'mm',
+  weather_wind_speed: 'm/s',
 }
 
 export const metricAggregationSchema = z.enum(['avg', 'sum']).meta({
@@ -468,6 +479,7 @@ export const metricLabels: Record<string, string> = {
   elevation: 'Elevation',
   vertical_oscillation: 'Vertical Oscillation',
   vertical_speed: 'Vertical Speed',
+  grade: 'Grade',
   grade_adjusted_speed: 'Grade Adjusted Speed',
   performance_condition: 'Performance Condition',
   strength_score: 'Strength Score',
@@ -479,6 +491,10 @@ export const metricLabels: Record<string, string> = {
   strength_score_quadriceps: 'Strength Score (Quadriceps)',
   strength_score_hamstrings: 'Strength Score (Hamstrings)',
   strength_score_glutes: 'Strength Score (Glutes)',
+  weather_code: 'Weather Code (WMO)',
+  weather_temperature: 'Outdoor Temperature',
+  weather_precipitation: 'Precipitation',
+  weather_wind_speed: 'Wind Speed',
 }
 
 export const getMetricDisplayName = (metric: string): string => metricLabels[metric] ?? metric
@@ -503,6 +519,7 @@ export const sumMetrics: MetricType[] = [
   'hr_zone_5_sec',
   'training_impulse',
   'activity_impulse',
+  'weather_precipitation',
 ]
 
 export const getMetricAggregation = (

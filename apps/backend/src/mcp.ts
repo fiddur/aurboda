@@ -24,6 +24,7 @@ import type { AccountEmailDeps } from './services/account-email.ts'
 import type { AccountPlans } from './services/account-plan.ts'
 import type { PostUpdateResender } from './services/activitypub/post-update-resend.ts'
 import type { AdminUsers } from './services/admin-users.ts'
+import type { ArticleMentionDeps } from './services/article-mentions.ts'
 import type { ArticlePreviewer } from './services/article-preview.ts'
 import type { SkipAutoshare } from './services/autoshare-skip.ts'
 import type { CentralDb } from './services/central-db.ts'
@@ -101,6 +102,7 @@ import { installToolCatalogue } from './mcp/tool-catalogue.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
+import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
@@ -186,6 +188,8 @@ interface McpDeps {
   onActivityDetailSynced?: DetailSyncedCallback
   onTrackWritten?: TrackWrittenCallback
   oura?: OuraClientType
+  /** How handles typed in an article's prose resolve to mentions, shared with the REST routes. */
+  articleMentions?: ArticleMentionDeps
   /** The article preview (`preview_article`), shared with the REST route. */
   previewArticle?: ArticlePreviewer
   reactionActions?: ReactionActions
@@ -254,6 +258,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   })
   registerSettingsTools(server, user, deps.onHrSettingsChanged, deps.onProfileChanged)
   registerLocationTools(server, user, deps.onNamedLocationsChanged)
+  registerWeatherTools(server, user)
   registerCorrelationTools(server, user, deps.sync)
   registerTrainingLoadTools(server, user)
   registerTrendTools(server, user)
@@ -290,6 +295,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   registerStrengthPlanTools(server, user)
   registerFeedTools(server, user, {
     apiBaseUrl: deps.apiBaseUrl,
+    articleMentions: deps.articleMentions,
     deliver: deps.feedDeliver,
     followActions: deps.followActions,
     threadFederation: deps.threadFederation,

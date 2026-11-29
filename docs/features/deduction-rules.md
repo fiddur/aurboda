@@ -258,13 +258,20 @@ rule, and links the person to every matching activity, old and new.
 - A rule adds nobody to an activity whose people were **set by hand**: one with a person no rule added. People added
   by rules do not count, so two rules can each add their own person to the same activity. The first evaluation
   decides: an activity skipped because its people were set by hand is not filled later when it is emptied.
+- Taking a person a rule added off by hand clears the rule's "added" mark for them, so putting them back by hand
+  later makes the activity's people set by hand. Taking off a person the rule has no record for (one added before
+  rules kept records) records them as considered for every rule that names them, so no rule adds them back.
 - A person added to the rule later is still added to the activities it handled before, under the same two rules.
 - "The activity" is what the activity list shows as one: a synced row and its override, or the rows of a merge. A
   person set by hand on any of them protects all of them.
 - Deleting the rule drops its record; the people it added stay.
 - Enrich links the people to the rows the data enrichment reads (every row of `output_activity_type` overlapping a
   match, synced or not); a link never creates an override, as with a manual people-only edit. Retype links them to
-  the activities it retypes in that run.
+  the activities it retypes in that run and, on every run, to the activities of `output_activity_type` in the
+  window that it retyped earlier (marked `_retyped_by` with the rule's id), which no longer match its activity
+  condition: a person added to a retype rule later reaches them too, even on a run with no match. Those earlier
+  activities are found by the mark _and_ the rule's current `output_activity_type`, so once the output type is
+  changed, the activities retyped under the old type no longer gain people added later.
 - Saving a rule with an unknown, deleted or malformed id is a `400` naming it. A person deleted after the rule was
   saved is skipped when it runs; the rule keeps the id, and the rule list shows it as "a removed person".
 - Re-running a rule on activities that already have its people changes nothing and counts nothing; the preview
@@ -336,7 +343,10 @@ When a rule is created or updated, it is immediately evaluated against the last 
 - `DELETE /deduction-rules/:id` -- Delete a rule and its generated activities
 - `POST /deduction-rules/evaluate` -- Manually trigger full re-evaluation
 
-- `POST /deduction-rules/preview` -- Dry-run a rule definition over the last 90 days
+- `POST /deduction-rules/preview` -- Dry-run a rule definition over the last 90 days. When editing a saved rule,
+  pass its id as `rule_id` (an unknown id is a `404`): the dry run then reads what that rule already decided, so an
+  activity whose person it added and someone took off by hand is not counted again. Without it the dry run is a new
+  rule's. The web rule editor sends the id when previewing a saved rule.
 
 MCP tools: `list_deduction_rules`, `add_deduction_rule`, `preview_deduction_rule`, `update_deduction_rule`, `delete_deduction_rule`, `evaluate_deduction_rules`.
 

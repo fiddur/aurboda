@@ -5,6 +5,7 @@ import { Client } from 'pg'
 
 import type { FeedPostRecord } from './db/index.ts'
 import type { FeedDeliver } from './routes/feed-router.ts'
+import type { ArticleMentionDeps } from './services/article-mentions.ts'
 
 import { unhandledErrorAudit } from './api/audit-body.ts'
 import { accountSignupDeps, isValidUsername, registerAuthRoutes } from './api/auth-routes.ts'
@@ -56,6 +57,7 @@ import {
   listUserNames,
   loginToUserDb,
   setUserPassword,
+  userExists,
   getWebAuthnCredentialsForUser,
   markChallengeResultPublished,
   markEnrichTransientFailure,
@@ -100,6 +102,7 @@ import {
   defaultHomeAssistantSyncDeps,
   syncHomeAssistantLocations,
 } from './integrations/home-assistant/sync.ts'
+import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
 import { ouraClient } from './integrations/oura/client.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
@@ -546,6 +549,7 @@ const main = async () => {
     onActivitySynced: activityNotifier,
     onTrackWritten,
     syncHomeAssistant: (user) => syncHomeAssistant(user),
+    syncWeather: (user) => syncWeather(user, defaultWeatherSyncDeps()),
   })
   const syncProvider = gateSyncProvider(ungatedSyncProvider, isReadOnly)
 
@@ -887,7 +891,7 @@ const main = async () => {
   const accountPlans = createAccountPlans({
     centralDb,
     invalidate: (username) => accountGate.invalidate(username),
-    userExists: async (username) => (await listUserNames(userDb)).includes(username),
+    userExists: (username) => userExists(userDb, username),
   })
 
   // Lazy retro-enrichment (#996): entries ingested before structured enrichment
@@ -971,11 +975,13 @@ const main = async () => {
         void deliverFeedArticlePost(feedDeps, user, article).catch(onDeliverError('create', user, post.id))
       }
     },
-    updatedArticle: (user, post) => {
+    updatedArticle: (user, post, droppedMentions) => {
       revokeUnsharedStamps(user, post)
       const article = toDeliverableArticle(post)
       if (article) {
-        void deliverFeedArticleUpdate(feedDeps, user, article).catch(onDeliverError('update', user, post.id))
+        void deliverFeedArticleUpdate(feedDeps, user, article, droppedMentions).catch(
+          onDeliverError('update', user, post.id),
+        )
       }
     },
     // Challenge invitations federate like articles: a self-contained Note (#994).
@@ -1341,6 +1347,15 @@ const main = async () => {
 
   // One preview, so REST and MCP share its cache of drawn figures.
   const previewArticle = createArticlePreviewer({ chartDeps: postChartDeps, webHost })
+  // Handles typed in an article's prose resolve to mentions on publish and edit, REST and MCP alike.
+  const articleMentions: ArticleMentionDeps = {
+    resolveRemote: async (user, handle) => {
+      const resolved = await resolveActorHandle(feedDeps, user, handle)
+      return resolved.ok ? resolved.actor.actor_uri : null
+    },
+    userExists: (username) => userExists(userDb, username),
+    webHost,
+  }
 
   // Mounted before the global body parser: the MCP router parses its own body
   // so it can trim tool-call arguments and keep JSON-RPC parse errors.
@@ -1362,6 +1377,7 @@ const main = async () => {
       oidcProviders: oidc.providers,
       postUpdateResender,
       centralDb,
+      articleMentions,
       previewArticle,
       publicTagActions,
       publicTagModeration,
@@ -1430,7 +1446,7 @@ const main = async () => {
   httpd.use(
     createActorHtmlRouter({
       origin: webHost,
-      userExists: async (username) => (await listUserNames(userDb)).includes(username),
+      userExists: (username) => userExists(userDb, username),
     }),
   )
 
@@ -1445,7 +1461,7 @@ const main = async () => {
       run: (user, url, buffer) =>
         runUpload(user, url, buffer, { apiBaseUrl, handlers: uploadHandlers, onProfileChanged, webHost }),
       spend: spendUploadUrl,
-      userExists: async (username) => (await listUserNames(userDb)).includes(username),
+      userExists: (username) => userExists(userDb, username),
     }),
   )
 
@@ -1471,7 +1487,7 @@ const main = async () => {
     userDb,
     startEmailVerification,
     unauthorized,
-    userExists: async (username) => (await listUserNames(userDb)).includes(username),
+    userExists: (username) => userExists(userDb, username),
   })
 
   mountSyncRouter({
@@ -1607,6 +1623,7 @@ const main = async () => {
     homeAssistant,
     httpd,
     postUpdateResender,
+    articleMentions,
     previewArticle,
     invitationAuth,
     onActivityDetailSynced,

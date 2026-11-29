@@ -546,9 +546,15 @@ const needsTextSchema = queryBooleanSchema.optional().meta({
     'true keeps only the entries still to be written up: at least one picture and no text (blank or whitespace)',
 })
 
+const includeContextSchema = queryBooleanSchema.optional().meta({
+  description:
+    "Add each journal entry's context line (`context`): the user's own configured figures for the entry's day — metrics, trends, time since, moon, training load, weather. Computed per day, so leave it off when the figures are not needed.",
+})
+
 export const notesQueryRangeSchema = z
   .object({
     from: iso8601DateTimeSchema.meta({ description: 'Start of the window (inclusive)' }),
+    include_context: includeContextSchema,
     needs_text: needsTextSchema,
     to: iso8601DateTimeSchema.meta({
       description:
@@ -570,12 +576,6 @@ export const noteParamsSchema = z
   .meta({ id: 'NoteParams' })
 
 export type NoteParams = z.infer<typeof noteParamsSchema>
-
-export const notesResponseSchema = createDataArrayResponseSchema(noteSchema).meta({
-  id: 'NotesResponse',
-})
-
-export type NotesResponse = z.infer<typeof notesResponseSchema>
 
 export const noteResponseSchema = createDataResponseSchema(noteSchema).meta({
   id: 'NoteResponse',
@@ -654,6 +654,7 @@ export const notesSearchQuerySchema = z
       description:
         "Earliest local date (YYYY-MM-DD, inclusive): a `day` entry's date, else its start_time's date in tz",
     }),
+    include_context: includeContextSchema,
     limit: z.coerce
       .number()
       .int()
@@ -704,22 +705,6 @@ export const notesSearchQuerySchema = z
   .meta({ id: 'NotesSearchQuery' })
 
 export type NotesSearchQuery = z.infer<typeof notesSearchQuerySchema>
-
-export const notesSearchResponseSchema = baseResponseSchema
-  .extend({
-    data: z.array(noteSchema).optional(),
-    next_cursor: z
-      .string()
-      .nullable()
-      .optional()
-      .meta({ description: 'Cursor of the next page, or null when this is the last' }),
-    total: z.number().int().min(0).optional().meta({
-      description: 'How many entries match the query across every page; on the first page (no cursor) only',
-    }),
-  })
-  .meta({ id: 'NotesSearchResponse' })
-
-export type NotesSearchResponse = z.infer<typeof notesSearchResponseSchema>
 
 export const deleteNoteQuerySchema = z
   .object({
@@ -846,6 +831,9 @@ export const NOTE_TAGS_MERGE_INTO_ERROR = 'into must not be one of from'
 
 export const mergeNoteTagsBodySchema = z
   .object({
+    dry_run: z.boolean().default(false).meta({
+      description: 'true answers how many notes the merge would change and writes nothing',
+    }),
     from: z
       .array(noteTagInputSchema)
       .min(1)
@@ -871,9 +859,19 @@ export type MergeNoteTagsBody = z.infer<typeof mergeNoteTagsBodySchema>
 
 export const mergeNoteTagsResultSchema = z
   .object({
-    changed: z.number().int().min(0).meta({ description: 'How many notes were changed' }),
+    changed: z
+      .number()
+      .int()
+      .min(0)
+      .meta({ description: 'How many notes were changed, or with dry_run would be' }),
+    skipped: z.number().int().min(0).meta({
+      description:
+        'How many notes were not changed because they were edited while the merge ran; merging again picks them up. 0 with dry_run',
+    }),
   })
   .meta({ id: 'MergeNoteTagsResult' })
+
+export type MergeNoteTagsResult = z.infer<typeof mergeNoteTagsResultSchema>
 
 export const mergeNoteTagsResponseSchema = createDataResponseSchema(mergeNoteTagsResultSchema).meta({
   id: 'MergeNoteTagsResponse',
@@ -944,7 +942,8 @@ export const noteLinkSuggestionsPageQuerySchema = z
       }),
     to: dateOnlySchema.optional().meta({ description: 'Latest local date (YYYY-MM-DD, inclusive)' }),
     tz: ianaTimezoneSchema.optional().meta({
-      description: "IANA timezone the local dates are read in (default: the user's timezone)",
+      description:
+        "IANA timezone every date of the answer is read in: from/to, each entry's day (for the night's sleep and the same day's activities) and the labels (default: the user's timezone)",
     }),
     unlinked_only: queryBooleanSchema.optional().meta({
       description:

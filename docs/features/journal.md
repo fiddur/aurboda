@@ -12,7 +12,7 @@ in the Android app, which embeds the same page.
 
 `/journal` lists your entries newest first, grouped by day, loading more as you
 scroll (or with **Load more**). Each entry shows its time (or "All day"), title,
-tags, the start of its text (**Show more** for the rest) and small previews of its
+its [context line](#context-line) when you have configured one, tags, the start of its text (**Show more** for the rest) and small previews of its
 pictures and recordings. At the top:
 
 - **New entry**, and **New entry from template** when you have templates;
@@ -52,7 +52,7 @@ optional end time, or **No time of day** with a date. It opens on "now".
 - **Conflicts**: if the entry changed elsewhere since you opened it (another tab or
   device), the save answers `409` and nothing is overwritten. The editor shows both
   texts and offers **Keep mine**, **Keep theirs** or **Keep both** (theirs, a `---`
-  rule, then yours).
+  rule, then yours). Whichever you choose, the links of both versions are kept.
 - **History** lists the earlier versions of the text (see revisions below), each
   with **Restore this version**, which makes it the current text through an
   ordinary save.
@@ -293,7 +293,13 @@ and replies alike -- `into` instead: explicit tags are replaced, and each `#runn
 or `#jog` in the text is rewritten to `#run` (not inside code or a URL). A rewritten
 text keeps its previous version as a revision. Renaming is a merge with one `from`.
 It answers how many notes `changed`; `into` among `from` is a `400`. A synced
-comment (from Oura and the like) is left alone.
+comment (from Oura and the like) is left alone. Each note is written only if it is
+unchanged since the merge read it: one edited meanwhile is read again and merged on
+its new text, and if it changes once more before that lands it is left alone and
+counted in `skipped` -- merging again picks it up. `"dry_run": true` answers the
+`changed` the merge would make, writing nothing; the Tags page's merge button shows
+that count ("Merge #running (5 entries and comments) into #run") before merging,
+and says afterwards how many were skipped.
 
 The Timeline's range read (`GET /notes?from=&to=`, MCP `query_notes`) returns the
 `day` entries of the window's dates alongside the timed ones; the daily summary
@@ -334,8 +340,10 @@ matching entry, so days before the journal started are not zeros; `display_unit`
 
 On a **dashboard**, a bar, trend or combined chart card with `source_type: "journal"`
 carries the `journal_*` filters in its config; on a shared dashboard `@tags` and `@people`
-can be listed in `masked_breakdown_fields`. Goals and challenges do not take the journal
-as a source.
+can be listed in `masked_breakdown_fields`. Saving a dashboard (home or shared) refuses one
+whose journal chart card breaks these rules, with the chart endpoints' message (a `400` over
+REST, an error from the MCP tools), and saving a journal chart to a shared board notes that
+visitors see its tag and text filters. Goals and challenges do not take the journal as a source.
 
 ```http
 GET /chart-data?source_type=journal&start=2026-01-01T00:00:00Z&end=2026-12-31T23:59:59Z&bucket_size=1M&aggregation=sum&journal_tags=travel&tz=Europe/Stockholm
@@ -370,6 +378,9 @@ added (not for `(none)` or `Other`).
 (followed by the tags, e.g. `Journal entries · #travel`) unless you type a title; a
 breakdown by Tags or With starts masked for shared boards. See
 [Dashboard](./dashboard.md#trend-chart).
+
+**All time** charts the journal from its oldest entry the filters keep, however old, rather than a fixed number
+of years back (`lookback_days=0`; see [Trends: Chart Explorer](./trends.md#chart-explorer)).
 
 ## Pictures and recordings
 
@@ -488,7 +499,7 @@ built-in emoji. A label you typed is never replaced; a suggested one follows
 when you pick other data.
 
 The day is a `day` entry's date, or the calendar day a `time` entry starts on in
-your timezone. There are five kinds of item:
+your timezone. There are six kinds of item:
 
 - **Metric**: the day's value of a metric, built-in or custom -- the day's total
   for summed metrics such as steps, else the day's average. Optionally from one
@@ -522,6 +533,13 @@ your timezone. There are five kinds of item:
   and while a long recompute of the training load runs (the first read, or one
   reaching back before what is computed); reading an entry waits at most half a
   second for a recompute, which covers the short one a sync leaves behind.
+- **Weather**: the [weather where you were](../open-meteo.md) (needs the Weather
+  data source). A `time` entry shows the hour it starts in, a `day` entry the
+  day's summary. The label gets the condition's emoji; the value is the condition
+  in words (`⛅ Partly cloudy`), or with **Show temperature** (`show_temperature`)
+  the temperature in whole degrees -- the hour's for a `time` entry, the day's
+  lowest–highest for a `day` entry (`⛅ 2–8 °C`, one value when they round alike).
+  Left out when there is no weather.
 
 The setting is `journal_context` in `PATCH /user/settings` (`update_user_settings`): an
 ordered list of at most 30 items with unique `id`s, each with `kind`, `label`,
@@ -530,9 +548,21 @@ ordered list of at most 30 items with unique `id`s, each with `kind`, `label`,
 `GET /journal-context?date=YYYY-MM-DD&tz=` (MCP `get_journal_context`) answers the
 line for a day (today in `tz` by default; `tz` defaults to your timezone):
 `{ date, items }`, each item with its `id`, `kind`, `label`, full `name`, unrounded
-`value`, `decimals`, `suffix` (`%`, `d` or empty) and a ready `text`. `GET
+`value`, `decimals`, `suffix` (`%`, `d`, `°C` or empty) and a ready `text`. A
+weather item's `text` is not its `value` (the condition in words, or a range), so
+show the `text`. `at=<ISO instant>`, a `time` entry's start, makes the weather
+item that hour's (the day defaults to the instant's day in `tz`); the answer then
+carries `at` too. The editor asks with `at` for a `time` entry. `GET
 /notes/:id` (`?tz=`) and MCP `get_note` carry it as `context` on a journal entry
-when you have configured items; lists, searches, replies and exports do not.
+when you have configured items. The lists carry it only when asked:
+`include_context=true` on `GET /notes/search` (MCP `search_notes`) and `GET
+/notes?from=&to=` (MCP `query_notes`) adds each journal entry's line, the same
+`context` `get_note` gives it, in the read's `tz` (default your timezone). It is
+computed once per day (a trend once for each run of days at most 30 days apart),
+the weather once per timed entry's start, so leave it off when the figures are not needed. The journal page asks for it, and
+shows each entry's line, without the ⚙️ button, between its title and its text;
+the Timeline, On this day and the pickers do not. Replies and exports never carry
+it.
 
 ## Templates
 
@@ -559,12 +589,13 @@ removes it at once. Aurboda ships no templates of its own.
 | `GET`    | `/notes/:id/link-suggestions`                   | `get_note_link_suggestions`     |
 | `POST`   | `/notes/:id/link-suggestions/dismissals`        | `dismiss_note_link_suggestion`  |
 | `GET`    | `/notes/link-suggestions`                       | `list_note_link_suggestions`    |
-| `GET`    | `/notes/search`                                 | `search_notes`                  |
+| `GET`    | `/notes/search` (`include_context`)             | `search_notes`                  |
 | `GET`    | `/notes/tags`                                   | `list_note_tags`                |
 | `POST`   | `/notes/tags/merge`                             | `merge_note_tags`               |
 | `GET`    | `/chart-data?source_type=journal`               | `query_chart_data`              |
 | `GET`    | `/trends?source_type=journal`                   | `get_trend`                     |
-| `GET`    | `/notes?from=&to=`                              | `query_notes`                   |
+| `GET`    | `/chart-data/first-day?source_type=journal`     | `get_chart_first_day`           |
+| `GET`    | `/notes?from=&to=` (`include_context`)          | `query_notes`                   |
 | `POST`   | `/notes/:id/attachments`                        | `add_note_attachment`           |
 | `POST`   | `/uploads` (`target: note_attachment`)          | `create_upload_url`             |
 | `GET`    | `/notes/:id/attachments/:attachment_id`         | `get_note_attachment`           |

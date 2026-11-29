@@ -83,8 +83,9 @@ up to more than the total), and `(none)` for an activity with no one. It combine
 fields (`Anna / happy`) and, with a measure, with a per-exercise or per-muscle-group breakdown. A
 synced activity and its override, or the members of a merge, count once with the people of all of
 them; deleted people are left out and archived ones kept, and two people with the same name get
-separate series (`Anna`, `Anna (2)`, by who was added first). Clicking a bar opens its activities
-filtered by the other fields only.
+separate series (`Anna`, `Anna (2)`, numbered by who was added first among all your people with that
+name, so a person keeps the same label in every chart and period, even one the other Anna is not
+in). Clicking a bar opens its activities filtered by the other fields only.
 
 Saving such a chart to a board ticks **With** under "Mask on public boards", so a shared board shows
 A, B, C… instead of names; unticking it warns "Names of the people will be visible to anyone who can
@@ -164,6 +165,8 @@ the dedupe key is `important_date:<date id or birthday:<person id>>:<occurrence>
 `add_activity`, `update_activity`) says who an activity was with. On an update it replaces the set,
 `[]` clears it, and leaving it out leaves it. An unknown, deleted or malformed ID is a `400` naming
 it. A change of only `people` on a synced activity links them to it without creating an override.
+The set replaces the people of every row shown as that one activity (a synced row and its override,
+the members of a merge), whichever of their IDs the update names; a `merged:` ID is accepted.
 
 Activity reads (`GET /activities`, `GET /activities/{id}`, `GET /activities/{id}/full`,
 `query_activities`, `get_activity_detail`) carry `people: [{ id, name }]` of the live people,
@@ -171,7 +174,9 @@ resolved when read (a renamed person shows their new name), and leave it out whe
 merged view is with everyone its sources were with. Merging activities gives the merged one the
 union of the links; a soft-deleted activity keeps its links and gets them back when restored.
 `GET /people/{id}` lists the 20 latest live activities the person was with, with `activity_count`
-and `activity_types` (`{ activity_type, type_name, count }`, most frequent first).
+and `activity_types` (`{ activity_type, type_name, count }`, most frequent first; a type's `count`
+includes its subtypes, matching what `types=<type>` lists, so the counts can sum to more than
+`activity_count`).
 `GET /people/{id}/activities` (MCP `list_person_activities`) lists all of them, newest first, a page
 at a time: `limit` (default 50, at most 200), `before` (the previous page's `next_cursor`; a
 malformed one is a `400`), `types` (comma separated, with subtypes), `start` and `end`. The answer

@@ -7,7 +7,7 @@
 import { useMutation } from '@tanstack/react-query'
 import { useCallback, useState } from 'preact/hooks'
 
-import { addMetric, deleteMetricPoint } from '../../state/api'
+import { addMetric, apiErrorMessage, deleteMetricPoint } from '../../state/api'
 import { EntityActions } from './EntityActions'
 import { formatDateTimeLocal } from './format-utils'
 import { MetricDetail, type MetricDraft, parseMetricEntityId } from './MetricDetail'
@@ -19,15 +19,6 @@ export const MetricContent = ({ entityId }: { entityId: string }) => {
 
   const [isEditing, setIsEditing] = useState(false)
   const [draft, setDraft] = useState<MetricDraft>({ time: '', value: '' })
-
-  const startEditing = useCallback(() => {
-    if (!parsed) return
-    setDraft({
-      time: formatDateTimeLocal(new Date(parsed.time)),
-      value: '', // will be populated by MetricDetail via onDraftInit
-    })
-    setIsEditing(true)
-  }, [parsed])
 
   const handleDraftInit = useCallback(
     (d: Partial<MetricDraft>) => {
@@ -62,6 +53,17 @@ export const MetricContent = ({ entityId }: { entityId: string }) => {
       window.location.href = `/detail/metric/${encodeURIComponent(newEntityId)}`
     },
   })
+  const resetSave = saveMutation.reset
+
+  const startEditing = useCallback(() => {
+    if (!parsed) return
+    resetSave()
+    setDraft({
+      time: formatDateTimeLocal(new Date(parsed.time)),
+      value: '', // will be populated by MetricDetail via onDraftInit
+    })
+    setIsEditing(true)
+  }, [parsed, resetSave])
 
   return (
     <>
@@ -76,12 +78,18 @@ export const MetricContent = ({ entityId }: { entityId: string }) => {
           isEditing={isEditing}
           onStartEditing={startEditing}
           onCancelEditing={() => {
+            resetSave()
             setIsEditing(false)
             setDraft({ time: '', value: '' })
           }}
           onSave={() => saveMutation.mutate()}
           isSaving={saveMutation.isPending}
         />
+      )}
+      {saveMutation.isError && (
+        <p class="error" role="alert">
+          {apiErrorMessage(saveMutation.error, saveMutation.error.message)}
+        </p>
       )}
       <MetricDetail
         entityId={entityId}

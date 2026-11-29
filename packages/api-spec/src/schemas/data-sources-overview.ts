@@ -15,6 +15,7 @@ export const dataKindIds = [
   'phone_screen_time',
   'music',
   'calendar',
+  'weather',
   'own_logging',
 ] as const
 
@@ -50,6 +51,7 @@ export const dataKinds: readonly DataKindInfo[] = [
   { id: 'phone_screen_time', label: 'Screen time on a phone', one_source_enough: false },
   { id: 'music', label: 'Music', one_source_enough: false },
   { id: 'calendar', label: 'Calendar', one_source_enough: false },
+  { id: 'weather', label: 'Weather', one_source_enough: false },
   { id: 'own_logging', label: 'Your own logging', one_source_enough: false },
 ]
 
@@ -64,8 +66,10 @@ export const dataSourceIds = [
   'activitywatch_android',
   'rescuetime',
   'lastfm',
+  'mpris',
   'owntracks',
   'home_assistant',
+  'weather',
   'calendars',
 ] as const
 
@@ -170,6 +174,13 @@ export const connectableSources: readonly ConnectableSource[] = [
   },
   { group: 'music', id: 'lastfm', kinds: ['music'], name: 'Last.fm', path: '/data-sources/lastfm' },
   {
+    group: 'music',
+    id: 'mpris',
+    kinds: ['music'],
+    name: 'Media players (MPRIS)',
+    path: 'https://github.com/fiddur/aurboda/blob/develop/docs/media.md',
+  },
+  {
     group: 'location',
     id: 'owntracks',
     kinds: ['location'],
@@ -182,6 +193,13 @@ export const connectableSources: readonly ConnectableSource[] = [
     kinds: ['location'],
     name: 'Home Assistant',
     path: '/data-sources/home-assistant',
+  },
+  {
+    group: 'location',
+    id: 'weather',
+    kinds: ['weather'],
+    name: 'Weather (Open-Meteo)',
+    path: '/data-sources/weather',
   },
   {
     group: 'calendar',
@@ -210,7 +228,10 @@ export const dataSourceOverviewItemSchema = z
     id: dataSourceIdSchema,
     kinds: z.array(dataKindIdSchema).meta({ description: 'The kinds of data this source brings in' }),
     name: z.string().meta({ example: 'OwnTracks' }),
-    path: z.string().meta({ description: "The web path of the source's setup page" }),
+    path: z.string().meta({
+      description:
+        "The web path of the source's setup page, or the URL of its documentation when it has none",
+    }),
     status: dataSourceStatusSchema,
   })
   .meta({ description: 'One connectable data source and whether it is set up', id: 'DataSourceOverviewItem' })

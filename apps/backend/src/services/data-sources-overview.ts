@@ -23,6 +23,7 @@ export type SourceSettings = Pick<
   | 'oura_connected'
   | 'rescue_time_key'
   | 'strava_connected'
+  | 'weather_enabled'
 >
 
 export interface DataSourceSignals {
@@ -79,6 +80,8 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
         !!settings.home_assistant_entity_id,
     ),
   lastfm: ({ settings }) => activeIf(!!settings.lastfm_username, 'Connected', 'Not configured'),
+  mpris: ({ activity }) =>
+    activeIf(activity.media_plays, 'Data received in the last 7 days', 'No data in the last 7 days'),
   oura: ({ settings }) => connected(settings.oura_connected),
   owntracks: ({ activity }) =>
     activeIf(
@@ -88,6 +91,7 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
     ),
   rescuetime: rescueTimeState,
   strava: ({ settings }) => connected(settings.strava_connected),
+  weather: ({ settings }) => activeIf(settings.weather_enabled, 'Enabled', 'Not enabled'),
 }
 
 export const buildDataSourcesOverview = (signals: DataSourceSignals): DataSourcesOverview => {

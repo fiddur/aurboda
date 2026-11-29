@@ -18,6 +18,7 @@ import {
   insertPerson,
   insertPersonDate,
   listActivityGroupMembers,
+  listActivityGroupRowIds,
   listActivityIntervalsWithPeople,
   listActorPresentations,
   listDeletedPeople,
@@ -25,12 +26,14 @@ import {
   listLinkedActivityIds,
   listLivePersonIds,
   listPeople,
+  listPeopleNamed,
   listPeopleWithActivities,
   listPersonActivityGroups,
   listPersonDates,
   pruneDeletedPeople,
   purgePerson,
   restorePerson,
+  setActivityGroupPeople,
   setActivityPeople,
   softDeletePerson,
   updatePerson,
@@ -279,6 +282,26 @@ describe('People Integration Tests', () => {
     expect(await getPeopleForActivities(user, [])).toEqual(new Map())
   })
 
+  test('the live people with any of the given names, archived ones too', async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    const anna2 = await insertPerson(user, { name: 'Anna' })
+    const bo = await insertPerson(user, { name: 'Bo' })
+    await insertPerson(user, { name: 'Cy' })
+    const gone = await insertPerson(user, { name: 'Anna' })
+    await softDeletePerson(user, gone.id)
+    await updatePerson(user, bo.id, { archived: true })
+
+    const named = await listPeopleNamed(user, ['Anna', 'Bo', 'Nobody'])
+
+    expect(named.toSorted((a, b) => a.created_at.getTime() - b.created_at.getTime())).toEqual([
+      { created_at: anna.created_at, id: anna.id, name: 'Anna' },
+      { created_at: anna2.created_at, id: anna2.id, name: 'Anna' },
+      { created_at: bo.created_at, id: bo.id, name: 'Bo' },
+    ])
+    expect(await listPeopleNamed(user, [])).toEqual([])
+  })
+
   test("an activity group's people: its own and its live superseded rows', live people once each", async () => {
     const user = getTestUser()
     const anna = await insertPerson(user, { name: 'Anna' })
@@ -303,6 +326,55 @@ describe('People Integration Tests', () => {
     expect(people.get(winner)?.[0]).toEqual({ created_at: anna.created_at, id: anna.id, name: 'Anna' })
     expect(people.has(alone)).toBe(false)
     expect(await getPeopleForActivityGroups(user, [])).toEqual(new Map())
+  })
+
+  test('the rows of an activity group are the same from any of its live rows', async () => {
+    const user = getTestUser()
+    const synced = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'garmin' })
+    const override = (await insertOverride(user, [synced], {
+      activity_type: 'walking',
+      end_time: new Date('2026-11-01T11:00:00Z'),
+      start_time: new Date('2026-11-01T10:00:00Z'),
+    }))!.id!
+    const sibling = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'strava' })
+    const deletedSibling = await insertActivity(user, '2026-11-01T10:00:00Z', true, { source: 'oura' })
+    const alone = await insertActivity(user, '2026-11-02T10:00:00Z')
+    await query(user, 'UPDATE activities SET superseded_by = $1 WHERE id = ANY($2::uuid[])', [
+      override,
+      [sibling, deletedSibling],
+    ])
+    const group = [synced, override, sibling].toSorted()
+
+    for (const member of group) expect(await listActivityGroupRowIds(user, member)).toEqual(group)
+    expect(await listActivityGroupRowIds(user, alone)).toEqual([alone])
+    expect(await listActivityGroupRowIds(user, deletedSibling)).toEqual(group)
+    expect(await listActivityGroupRowIds(user, MISSING)).toEqual([])
+  })
+
+  test("setting a group's people from any member writes them on one row and clears the others", async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    const bo = await insertPerson(user, { name: 'Bo' })
+    const synced = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'garmin' })
+    const override = (await insertOverride(user, [synced], {
+      activity_type: 'walking',
+      end_time: new Date('2026-11-01T11:00:00Z'),
+      start_time: new Date('2026-11-01T10:00:00Z'),
+    }))!.id!
+    const sibling = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'strava' })
+    const alone = await insertActivity(user, '2026-11-02T10:00:00Z')
+    await query(user, 'UPDATE activities SET superseded_by = $1 WHERE id = $2', [override, sibling])
+    await addActivityPeople(user, synced, [anna.id])
+    await addActivityPeople(user, sibling, [anna.id])
+    await addActivityPeople(user, alone, [anna.id])
+
+    await setActivityGroupPeople(user, sibling, override, [bo.id])
+
+    const linked = await getPeopleForActivities(user, [synced, override, sibling, alone])
+    expect(linked.get(override)).toEqual([{ id: bo.id, name: 'Bo' }])
+    expect(linked.has(synced)).toBe(false)
+    expect(linked.has(sibling)).toBe(false)
+    expect(linked.get(alone)).toEqual([{ id: anna.id, name: 'Anna' }])
   })
 
   describe("a person's activities as merge groups", () => {
@@ -387,9 +459,10 @@ describe('People Integration Tests', () => {
       ])
       expect(await countPersonActivityGroups(user, anna.id, {})).toBe(1)
       expect(await listActivityGroupMembers(user, [gone])).toEqual([])
-      expect(
-        await listLinkedActivityIds(user, anna.id, new Date('2026-10-01'), new Date('2026-12-01')),
-      ).toEqual([live])
+      const unlinked = await insertActivity(user, '2026-11-03T10:00:00Z')
+      expect((await listLinkedActivityIds(user, anna.id, [live, gone, unlinked])).toSorted()).toEqual([live])
+      expect(await listLinkedActivityIds(user, anna.id, [unlinked])).toEqual([])
+      expect(await listLinkedActivityIds(user, anna.id, [])).toEqual([])
     })
   })
 

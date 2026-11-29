@@ -58,6 +58,7 @@ export {
   schemaInitialized,
   setUserPassword,
   userDbName,
+  userExists,
   withUserTransaction,
 } from './connection.ts'
 
@@ -450,6 +451,7 @@ export {
   getChallengeThreadEntryById,
   getChallengeThreadEntryByObjectUri,
   listChallengeThreadDocumentEntries,
+  listChallengeThreadRepliers,
   listChallengeThreadReplies,
   listChallengeThreadTopLevel,
   setChallengeThreadEntryHidden,
@@ -861,6 +863,13 @@ export {
 
 export { getDataPresence } from './data-presence.ts'
 
+export {
+  getFirstActivityDay,
+  getFirstActivityDayMatching,
+  getFirstCategoryDay,
+  getFirstMetricDay,
+} from './first-day.ts'
+
 export { getRecentSourceActivity, type RecentSourceActivity } from './data-source-activity.ts'
 
 export {
@@ -971,6 +980,7 @@ export {
 
 export {
   activityHasTrack,
+  findTrackOwnerId,
   getActivityTrack,
   getGarminTrackBackfillCandidates,
   getStravaTrackBackfillCandidates,
@@ -1091,6 +1101,7 @@ export {
   insertPerson,
   insertPersonDate,
   listActivityGroupMembers,
+  listActivityGroupRowIds,
   listActivityIntervalsWithPeople,
   listActorPresentations,
   listDeletedPeople,
@@ -1098,6 +1109,7 @@ export {
   listLinkedActivityIds,
   listLivePersonIds,
   listPeople,
+  listPeopleNamed,
   listPeopleWithActivities,
   listPersonActivityGroups,
   listPersonDates,
@@ -1115,6 +1127,7 @@ export {
   pruneDeletedPeople,
   purgePerson,
   restorePerson,
+  setActivityGroupPeople,
   setActivityPeople,
   softDeletePerson,
   type TimeInterval,

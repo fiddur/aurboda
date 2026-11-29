@@ -65,6 +65,7 @@ const DataSources = lazyPage(() => import('./pages/DataSources/index.jsx'), 'Dat
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
 const OwnTracksSource = lazyPage(() => import('./pages/DataSources/OwnTracksSource.jsx'), 'OwnTracksSource')
+const WeatherSource = lazyPage(() => import('./pages/DataSources/WeatherSource.jsx'), 'WeatherSource')
 const RescueTimeSource = lazyPage(
   () => import('./pages/DataSources/RescueTimeSource.jsx'),
   'RescueTimeSource',
@@ -126,6 +127,10 @@ const Signup = lazyPage(() => import('./pages/Signup/index.jsx'), 'Signup')
 const Sleep = lazyPage(() => import('./pages/Sleep/index.jsx'), 'Sleep')
 const StrengthLog = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthLog')
 const StrengthSession = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthSession')
+const StrengthSessionSummary = lazyPage(
+  () => import('./pages/Strength/SessionSummary.jsx'),
+  'StrengthSessionSummary',
+)
 const StrengthPlanEditor = lazyPage(() => import('./pages/Strength/PlanEditor.jsx'), 'StrengthPlanEditor')
 const StrengthProgress = lazyPage(() => import('./pages/Strength/Progress.jsx'), 'StrengthProgress')
 const StrengthExercises = lazyPage(() => import('./pages/Strength/Exercises.jsx'), 'StrengthExercises')
@@ -205,6 +210,7 @@ function AppShell() {
             <Route path="/activity-type/:name/strength-score/:field" component={StrengthScore} />
             <Route path="/activity-type/:name" component={ActivityTypeMeta} />
             <Route path="/metric/:metricName" component={MetricMeta} />
+            <Route path="/strength/session/:id/summary" component={StrengthSessionSummary} />
             <Route path="/strength/session/:id" component={StrengthSession} />
             <Route path="/strength/live" component={StrengthSession} />
             <Route path="/strength/log" component={StrengthLog} />
@@ -237,6 +243,7 @@ function AppShell() {
             <Route path="/data-sources/lastfm" component={LastFmSource} />
             <Route path="/data-sources/owntracks" component={OwnTracksSource} />
             <Route path="/data-sources/home-assistant" component={HomeAssistantSource} />
+            <Route path="/data-sources/weather" component={WeatherSource} />
             <Route path="/data-sources/calendars" component={CalendarsSource} />
             <Route path="/activity-types" component={ActivityTypes} />
             <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />

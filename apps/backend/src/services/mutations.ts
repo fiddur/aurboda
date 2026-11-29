@@ -17,7 +17,7 @@ import { blendGroupData, dataConflicts, mergeOverlappingActivities } from '../db
 import {
   activityTypeExists,
   addActivityPeople,
-  setActivityPeople,
+  setActivityGroupPeople,
   checkActivityConflict,
   deleteActivity as dbDeleteActivity,
   fetchCategoryMap,
@@ -770,7 +770,7 @@ export async function updateActivity(
   input: UpdateActivityInput,
   onMutated?: ActivityNotifier,
 ): Promise<UpdateActivityResult> {
-  const target = await dbGetActivityById(user, id)
+  const target = await dbGetActivityById(user, id.replace(/^merged:/, ''))
   if (!target) {
     return {
       error: 'Activity not found',
@@ -789,13 +789,7 @@ export async function updateActivity(
   const peopleError = await activityPeopleError(user, input.people)
   if (peopleError) return { error: peopleError, id, success: false }
   if (input.people !== undefined && changesOnlyPeople(input)) {
-    const groupIds = [target.id!, ...(existingOverride?.override_target_ids ?? [])]
-    await setActivityPeople(
-      user,
-      editRow.id!,
-      input.people,
-      groupIds.filter((rowId) => rowId !== editRow.id),
-    )
+    await setActivityGroupPeople(user, target.id!, editRow.id!, input.people)
     return {
       activity_type: editRow.activity_type,
       end_time: editRow.end_time?.toISOString(),
@@ -950,13 +944,7 @@ export async function updateActivity(
   }
   await storeItemValueMappings(user, keyed.data.mappings)
   if (input.people !== undefined) {
-    const groupIds = [target.id!, ...(updated.override_target_ids ?? [])]
-    await setActivityPeople(
-      user,
-      updated.id!,
-      input.people,
-      groupIds.filter((rowId) => rowId !== updated.id),
-    )
+    await setActivityGroupPeople(user, target.id!, updated.id!, input.people)
   }
 
   // Route a body-level `notes` update into the notes table. Replace semantics:

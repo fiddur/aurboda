@@ -23,6 +23,7 @@ import {
 
 import { getSourceFilter, inWindowsSql, query, windowParams } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
+import { resolveChartLookbackDays } from './chart-first-day.ts'
 import { dayEndInTz, dayKey, dayKeysEndingAt, dayStartInTz } from './day-keys.ts'
 import {
   countFlaggedSamples,
@@ -32,13 +33,18 @@ import {
   loadFlaggedWindows,
 } from './flagged-windows.ts'
 import { getJournalTrend } from './journal-chart.ts'
-import { activityBreakdownSql, breakdownSeriesKeys } from './people-breakdown.ts'
+import {
+  activityBreakdownSql,
+  breakdownRowPeople,
+  breakdownSeriesKeys,
+  stablePersonSeriesLabels,
+} from './people-breakdown.ts'
 import {
   type MeasureFilter,
   measureFilter,
   queryMeasuredActivities,
 } from './queries/activity-measure-series.ts'
-import { categoryPathMatchSql, subcategoryLikePattern } from './screentime-sql.ts'
+import { categoryFirstSpanSql, categoryPathMatchSql, subcategoryLikePattern } from './screentime-sql.ts'
 import { computeEma, displayUnits, firstPeriodWeight, LN2, warmupLength } from './trend-ema.ts'
 
 export { computeEma, firstPeriodWeight }
@@ -206,7 +212,7 @@ const calculateMetricTrend = async (
       ) dv2
       GROUP BY dv.day
     )
-    SELECT day, ${emaValueSql}
+    SELECT day::text AS day, ${emaValueSql}
     FROM ema_calc
     WHERE day >= ${today} - INTERVAL '1 day' * $2::integer
     ORDER BY day
@@ -217,7 +223,7 @@ const calculateMetricTrend = async (
   const history: TrendHistoryPoint[] = result.rows
     .filter((row) => row.ema_value !== null)
     .map((row) => ({
-      date: row.day.toISOString().split('T')[0],
+      date: row.day as string,
       value: Number(row.ema_value),
     }))
 
@@ -225,46 +231,6 @@ const calculateMetricTrend = async (
 
   return { currentValue, history }
 }
-
-const screentimeSpanFilterSql = `deleted_at IS NULL
-            AND superseded_by IS NULL
-            AND end_time IS NOT NULL`
-
-/**
- * The first day of a category's spans (`$1`) and its sub-categories' (`subcategoryPattern`). A plain MIN over the
- * LIKE match is planned as a walk of the time index, which reads the whole table for a young or unknown category, and
- * forcing the path index instead reads every matching span. So this skips through the distinct sub-category paths in
- * `idx_activities_category_path_start` order and takes each path's earliest span from the same index.
- */
-const categoryFirstSpanSql = (subcategoryPattern: string): string => `
-      WITH RECURSIVE sub_paths AS (
-        (SELECT data->>'category_path' AS path
-           FROM activities
-          WHERE ${screentimeSpanFilterSql}
-            AND data->>'category_path' LIKE ${subcategoryPattern}
-          ORDER BY data->>'category_path' USING ~<~
-          LIMIT 1)
-        UNION ALL
-        SELECT (SELECT data->>'category_path'
-                  FROM activities
-                 WHERE ${screentimeSpanFilterSql}
-                   AND data->>'category_path' LIKE ${subcategoryPattern}
-                   AND data->>'category_path' ~>~ sub_paths.path
-                 ORDER BY data->>'category_path' USING ~<~
-                 LIMIT 1)
-          FROM sub_paths
-         WHERE sub_paths.path IS NOT NULL
-      ),
-      paths AS (
-        SELECT $1::text AS path
-        UNION ALL
-        SELECT path FROM sub_paths WHERE path IS NOT NULL
-      )
-      SELECT (MIN((SELECT MIN(start_time)
-                     FROM activities
-                    WHERE ${screentimeSpanFilterSql}
-                      AND data->>'category_path' = paths.path)) AT TIME ZONE $7::text)::date AS first_day
-        FROM paths`
 
 /**
  * Aggregates daily screentime span hours from `activities` whose category path
@@ -291,7 +257,7 @@ const calculateProductivityCategoryTrend = async (
   const result = await query(
     user,
     `
-    WITH ${seriesDateRangeSql(today, categoryFirstSpanSql(subcategoryPattern))},
+    WITH ${seriesDateRangeSql(today, categoryFirstSpanSql('$1', '$7', subcategoryPattern))},
     daily_values AS (
       SELECT
         d.day,
@@ -323,7 +289,7 @@ const calculateProductivityCategoryTrend = async (
       ) dv2
       GROUP BY dv.day
     )
-    SELECT day, COALESCE(ema_value, 0) as ema_value
+    SELECT day::text AS day, COALESCE(ema_value, 0) as ema_value
     FROM ema_calc
     WHERE day >= ${today} - INTERVAL '1 day' * $2::integer
     ORDER BY day
@@ -332,7 +298,7 @@ const calculateProductivityCategoryTrend = async (
   )
 
   const history: TrendHistoryPoint[] = result.rows.map((row) => ({
-    date: row.day.toISOString().split('T')[0],
+    date: row.day as string,
     value: Number(row.ema_value),
   }))
 
@@ -401,7 +367,7 @@ const calculateActivityTypeTrend = async (
       ) dv2
       GROUP BY dv.day
     )
-    SELECT day, COALESCE(ema_value, 0) as ema_value
+    SELECT day::text AS day, COALESCE(ema_value, 0) as ema_value
     FROM ema_calc
     WHERE day >= ${today} - INTERVAL '1 day' * $2::integer
     ORDER BY day
@@ -410,7 +376,7 @@ const calculateActivityTypeTrend = async (
   )
 
   const history: TrendHistoryPoint[] = result.rows.map((row) => ({
-    date: row.day.toISOString().split('T')[0],
+    date: row.day as string,
     value: Number(row.ema_value),
   }))
 
@@ -472,7 +438,7 @@ const calculateActivityTypeCountTrend = async (
       ) dc2
       GROUP BY dc.day
     )
-    SELECT day, COALESCE(ema_value, 0) as ema_value
+    SELECT day::text AS day, COALESCE(ema_value, 0) as ema_value
     FROM ema_calc
     WHERE day >= ${today} - INTERVAL '1 day' * $2::integer
     ORDER BY day
@@ -481,7 +447,7 @@ const calculateActivityTypeCountTrend = async (
   )
 
   const history: TrendHistoryPoint[] = result.rows.map((row) => ({
-    date: row.day.toISOString().split('T')[0],
+    date: row.day as string,
     value: Number(row.ema_value),
   }))
 
@@ -605,7 +571,7 @@ const calculateActivityTypeBreakdownTrend = async (
   const today = anchorDaySql(params, 3, anchorDay)
   const result = await query(
     user,
-    `SELECT date_trunc('day', a.start_time AT TIME ZONE $3::text)::date AS day,
+    `SELECT date_trunc('day', a.start_time AT TIME ZONE $3::text)::date::text AS day,
             ${breakdown.columns.join(', ')},
             ${valueExpr} AS value,
             (SELECT (MIN(start_time) AT TIME ZONE $3::text)::date::text
@@ -623,11 +589,15 @@ const calculateActivityTypeBreakdownTrend = async (
     params,
   )
 
-  const seriesKeys = breakdownSeriesKeys(result.rows, breakdownFields)
+  const seriesKeys = breakdownSeriesKeys(
+    result.rows,
+    breakdownFields,
+    await stablePersonSeriesLabels(user, breakdownRowPeople(result.rows, breakdownFields)),
+  )
   const seriesDaily = new Map<string, Map<string, number>>()
   for (const [i, row] of result.rows.entries()) {
     const seriesKey = seriesKeys[i]
-    const day = (row.day as Date).toISOString().split('T')[0]
+    const day = row.day as string
     const value = Number(row.value)
 
     seriesDaily.getOrInsertComputed(seriesKey, () => new Map()).set(day, value)
@@ -797,12 +767,19 @@ export const getTrend = async (user: string, input: GetTrendInput): Promise<Tren
     aggregation = 'count',
     display_period: displayPeriod = 'monthly',
     half_life_days: halfLifeDays = 15,
-    lookback_days: lookbackDays = 90,
+    lookback_days: requestedLookbackDays = 90,
     pattern = '',
     source_type: sourceType,
     tz = 'UTC',
   } = input
   const anchorDay = anchorDayOf(input.end, tz)
+  const lookbackDays = await resolveChartLookbackDays(
+    user,
+    { ...input, pattern, source_type: sourceType, tz },
+    requestedLookbackDays,
+    input.end,
+    { exactType: !(sourceType === 'activity_type' && input.measure) },
+  )
 
   if (sourceType === 'journal') {
     return getJournalTrend(user, input, { displayPeriod, halfLifeDays, lookbackDays, tz })

@@ -341,6 +341,16 @@ export const feedStructuredArticleBlockSchema = z
 
 export type FeedStructuredArticleBlock = z.infer<typeof feedStructuredArticleBlockSchema>
 
+/** Who a post mentions: the actor its federated `Mention` points at, and the handle snapshot naming it. */
+export const postMentionSchema = z
+  .object({
+    actor_uri: z.string().meta({ description: "The mentioned account's actor URI" }),
+    handle: z.string().meta({ description: 'Its `@user@host` handle when the post was written' }),
+  })
+  .meta({ description: 'An account a post mentions', id: 'PostMention' })
+
+export type PostMention = z.infer<typeof postMentionSchema>
+
 /**
  * The native structured representation of a shared *article* post: its title
  * and ordered blocks, each resolved to its locked window's live data. Served at
@@ -355,6 +365,10 @@ export const feedStructuredArticleSchema = z
       .array(feedStructuredArticleBlockSchema)
       .meta({ description: 'Ordered, resolved content blocks' }),
     kind: z.literal('article').meta({ description: 'Discriminator: an article post' }),
+    mentions: z.array(postMentionSchema).optional().meta({
+      description:
+        'The handles typed in the prose that resolved to an account, each linked to it where the prose shows it; absent when none',
+    }),
     title: z.string().meta({ description: 'Article title' }),
   })
   .meta({ id: 'FeedStructuredArticle' })

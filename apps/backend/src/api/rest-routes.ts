@@ -18,6 +18,7 @@ import type { AccountPlans } from '../services/account-plan.ts'
 import type { AccountRecovery } from '../services/account-recovery.ts'
 import type { PostUpdateResender } from '../services/activitypub/post-update-resend.ts'
 import type { AdminUsers } from '../services/admin-users.ts'
+import type { ArticleMentionDeps } from '../services/article-mentions.ts'
 import type { ArticlePreviewer } from '../services/article-preview.ts'
 import type { SkipAutoshare } from '../services/autoshare-skip.ts'
 import type { CentralDb } from '../services/central-db.ts'
@@ -55,7 +56,7 @@ import {
   getLocations,
   getPublicSharedDashboardBySlug,
   getTimeSeries,
-  listUserNames,
+  userExists,
 } from '../db/index.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
@@ -130,6 +131,7 @@ import { createTracksRouter } from '../routes/tracks-router.ts'
 import { createTrainingLoadRouter } from '../routes/training-load-router.ts'
 import { createTrendsRouter } from '../routes/trends-router.ts'
 import { createUploadUrlRouter } from '../routes/uploads-router.ts'
+import { createWeatherRouter } from '../routes/weather-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
 import { createWellKnownRouter, type WellKnownConfig } from '../routes/well-known-router.ts'
 import {
@@ -237,6 +239,8 @@ interface RestRoutesDeps {
   onHrSettingsChanged: HrSettingsChanged
   onNamedLocationsChanged: NamedLocationsChanged
   dataExport: { exporter: DumpExporter; requestDumpLink: DumpLinkIssuer; tokens: ExportTokens }
+  /** How handles typed in an article's prose resolve to mentions, shared with the MCP tools. */
+  articleMentions: ArticleMentionDeps
   /** The article preview, shared with MCP's `preview_article`. */
   previewArticle: ArticlePreviewer
   /** The tag actor host (`tag_actor_host` server setting): its accounts' boosts are hashtag feeds, not people. */
@@ -298,6 +302,7 @@ export const mountRestRouters = ({
   publicTagActions,
   publicTagModeration,
   postUpdateResender,
+  articleMentions,
   previewArticle,
   reactionActions,
   tagActorHost,
@@ -365,6 +370,7 @@ export const mountRestRouters = ({
     '/home-assistant',
     createHomeAssistantRouter(authMiddleware, { client: homeAssistant, getSettings }),
   )
+  httpd.use('/weather', createWeatherRouter(authMiddleware))
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
   httpd.use('/export', createExportRouter({ authMiddleware, ...dataExport }))
@@ -400,6 +406,7 @@ export const mountRestRouters = ({
       previewArticle,
       tagActorHost,
       threadFederation,
+      articleMentions,
     ),
   )
   httpd.use(
@@ -511,7 +518,7 @@ export const mountRestRouters = ({
         garminPush: garminPushUrl,
         gravl: gravlRedirectUri(apiBaseUrl),
       },
-      async (username) => (await listUserNames(userDb)).includes(username),
+      (username) => userExists(userDb, username),
       ouraWebhookManager,
       accountDeleter,
       accountPlans,
