@@ -50,7 +50,7 @@ export const dataSources: DataSourceInfo[] = [
     doc: 'oura.md',
     provides:
       'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags',
-    how: 'Pull (API) + Push (webhooks)',
+    how: 'Pull (API) + Push (webhooks); archive import',
     adminSetup: 'OAuth credentials (env vars)',
     userSetup: 'OAuth connect',
   },
@@ -70,7 +70,7 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://www.strava.com/',
     doc: 'strava.md',
     provides: 'Activities with per-second heart rate, GPS routes, cadence, and power',
-    how: 'Pull (API) + Push (webhooks)',
+    how: 'Pull (API) + Push (webhooks); archive import',
     adminSetup: 'OAuth credentials (admin)',
     userSetup: 'OAuth connect',
   },
