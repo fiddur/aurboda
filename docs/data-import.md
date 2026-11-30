@@ -4,7 +4,7 @@ Some services let you download everything they hold about you as one file, a dat
 **Import** section of the Data sources page (`/data-sources/import`) brings the history in such an
 export into Aurboda. It works without an API connection to the service, so it is also the way in when
 a service's API is paid or closed, and it can be run again on a newer export: what is already in
-Aurboda is left as it is.
+Aurboda is left as it is, apart from [coarse Strava routes](#coarse-routes), which it upgrades.
 
 Sources so far: [Strava](#strava) and [Garmin Connect](#garmin-connect). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
@@ -32,7 +32,8 @@ serves it to other clients.
 2. The index files are sent first (`POST /archive-imports/{id}/files`). The server records every entry
    the index lists as an item with the outcome `indexed`.
 3. `POST /archive-imports/{id}/check` with the paths of the item files (up to 2000 per call) answers
-   which of them are needed: those listed in the index and not in Aurboda yet. Items already in
+   which of them are needed: those listed in the index and not in Aurboda yet, and those the source can
+   improve (Strava activities with only a [coarse route](#coarse-routes)). Other items already in
    Aurboda are recorded as duplicates right away, so their files are never sent.
 4. The needed files are sent one by one (the page sends three at a time).
 5. `POST /archive-imports/{id}/complete` settles the index entries no file settled, as the source says
@@ -44,10 +45,11 @@ serves it to other clients.
 An index file that fails (the request, or an outcome of `failed`) stops the page's import with
 `Could not read <path>: <message>`: without the index there is nothing to check the item files against.
 
-Each item ends with one outcome: `imported`, `duplicate` (already in Aurboda, not touched),
-`skipped` (with the reason) or `failed` (with the error). A run keeps its counts, the warnings about
-the archive as a whole (for instance a column not found), and every item with its message, which the
-page lists for the skipped and failed ones.
+Each item ends with one outcome: `imported`, `updated` (already in Aurboda, and the file added to it,
+e.g. a full-resolution route), `duplicate` (already in Aurboda, not touched), `skipped` (with the
+reason) or `failed` (with the error). A run keeps its counts, the warnings about the archive as a whole
+(for instance a column not found), and every item with its message, which the page lists for the
+updated, skipped and failed ones.
 
 **Transport.** A file is gzipped before it is base64-encoded unless it is gzip already (the page uses
 the browser's `CompressionStream`); the request then says `encoding: "gzip"` and the server inflates
@@ -107,6 +109,20 @@ Each row becomes a Strava activity exactly as the [API sync](./strava.md) would 
 An activity without a file (entered by hand) is imported from the list alone, and so is one whose file
 is not in the archive or was not sent, with the message `Imported from activities.csv; its file was not in
 the archive`. Not imported: descriptions, private notes, gear, photos and segments.
+
+### Coarse routes
+
+Activities synced through the API before activity tracks existed got their track later from the
+activity's summary polyline: the shape only, simplified, and stored with `full_resolution = false` (see
+[Strava](./strava.md)). Importing the archive, or running it again, upgrades them. A live activity whose
+best track (of any source) is such an outline is not a duplicate: check asks for its file, and importing
+it writes the file's samples onto the activity as it is stored (the full-resolution track, the time
+series and the locations, with times counted from the stored start) without touching the activity
+itself: title, type, times and values stay. The outcome is `updated`, `Route updated to full resolution
+from the archive`. A file without positions leaves it as it was, as a `duplicate` with `The file has no
+route either`. Activities with a full-resolution track, or with no track at all (indoor sessions), stay
+duplicates; one whose file is not sent is settled as a duplicate at complete. The new track is matched
+against routes and segments as any other.
 
 ### Not yet verified
 

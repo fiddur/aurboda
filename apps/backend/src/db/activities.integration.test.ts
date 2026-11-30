@@ -12,6 +12,7 @@ import {
   findActivityByExternalId,
   findActivityByGarminActivityId,
   findActivityStatesByExternalIds,
+  findActivityTrackStatesByExternalIds,
   findAdjacentActivity,
   findDeletedActivityByExternalId,
   findLiveActivityNear,
@@ -42,6 +43,7 @@ import {
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
+import { upsertActivityTrack } from './tracks.ts'
 
 // Increase timeout for container startup
 const CONTAINER_TIMEOUT = 120_000
@@ -1996,6 +1998,96 @@ describe('Activities Integration Tests', () => {
         ['strava-activity-2', 'deleted'],
       ])
       expect((await findActivityStatesByExternalIds(user, 'strava', [])).size).toBe(0)
+    })
+  })
+
+  describe('findActivityTrackStatesByExternalIds', () => {
+    const line = 'SRID=4326;LINESTRING ZM(18.06 59.33 0 0, 18.07 59.34 0 60, 18.08 59.35 0 120)'
+
+    test('tells each row of the source by its best track, deleted ones included, and leaves unknown ids out', async () => {
+      const user = getTestUser()
+      const at = (d: number) => new Date(Date.UTC(2026, 4, d, 7))
+      const insert = (n: number) =>
+        insertActivity(user, {
+          activity_type: 'running',
+          end_time: new Date(at(n).getTime() + 3600_000),
+          external_id: `strava-activity-${n}`,
+          source: 'strava',
+          start_time: at(n),
+        })
+      await insert(1)
+      const approximate = await insert(2)
+      const full = await insert(3)
+      const deleted = await insert(4)
+      await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'strava-activity-5',
+        source: 'garmin',
+        start_time: at(5),
+      })
+      await upsertActivityTrack(user, {
+        activity_id: approximate,
+        ewkt: line,
+        full_resolution: false,
+        source: 'strava',
+      })
+      await upsertActivityTrack(user, {
+        activity_id: full,
+        ewkt: line,
+        full_resolution: false,
+        source: 'strava',
+      })
+      await upsertActivityTrack(user, {
+        activity_id: full,
+        ewkt: line,
+        full_resolution: true,
+        source: 'garmin',
+      })
+      await upsertActivityTrack(user, {
+        activity_id: deleted,
+        ewkt: line,
+        full_resolution: false,
+        source: 'strava',
+      })
+      await softDeleteActivityByExternalId(user, 'strava', 'strava-activity-4')
+
+      const states = await findActivityTrackStatesByExternalIds(user, 'strava', [
+        'strava-activity-1',
+        'strava-activity-2',
+        'strava-activity-3',
+        'strava-activity-4',
+        'strava-activity-5',
+      ])
+
+      expect([...states.keys()].sort()).toEqual([
+        'strava-activity-1',
+        'strava-activity-2',
+        'strava-activity-3',
+        'strava-activity-4',
+      ])
+      expect(states.get('strava-activity-1')).toEqual({
+        activity_id: expect.any(String),
+        deleted: false,
+        end_time: new Date(at(1).getTime() + 3600_000),
+        start_time: at(1),
+        track: 'none',
+      })
+      expect(states.get('strava-activity-2')).toMatchObject({
+        activity_id: approximate,
+        deleted: false,
+        track: 'approximate',
+      })
+      expect(states.get('strava-activity-3')).toMatchObject({
+        activity_id: full,
+        deleted: false,
+        track: 'full',
+      })
+      expect(states.get('strava-activity-4')).toMatchObject({
+        activity_id: deleted,
+        deleted: true,
+        track: 'approximate',
+      })
+      expect((await findActivityTrackStatesByExternalIds(user, 'strava', [])).size).toBe(0)
     })
   })
 

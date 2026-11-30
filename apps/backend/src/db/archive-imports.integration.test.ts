@@ -38,7 +38,7 @@ describe('archive imports', () => {
 
     expect(run).toMatchObject({
       completed_at: null,
-      counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0 },
+      counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 },
       source: 'strava',
       status: 'open',
       warnings: [],
@@ -128,6 +128,7 @@ describe('archive imports', () => {
       imported: 1,
       indexed: 1,
       skipped: 0,
+      updated: 0,
     })
   })
 

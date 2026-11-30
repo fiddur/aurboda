@@ -42,21 +42,21 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
 
   server.tool(
     'start_archive_import',
-    `Start importing a data export, e.g. a Strava account archive unpacked on disk. An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are.`,
+    `Start importing a data export, e.g. a Strava account archive unpacked on disk. An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are, except that a Strava activity whose route is only a coarse outline gets the full-resolution route from its file.`,
     { ...startArchiveImportBodySchema.shape },
     async ({ source }) => jsonResponse({ data: await startArchiveImport(user, source, deps), success: true }),
   )
 
   server.tool(
     'check_archive_import_paths',
-    'Which of these archive paths an open import still needs, at most 2000 per call: index files always, item files the source still needs (e.g. those its index lists that are not in Aurboda yet; ones already there are recorded as duplicates). Paths the import does not read are left out. Send the index files first, then check.',
+    'Which of these archive paths an open import still needs, at most 2000 per call: index files always, item files the source still needs (e.g. those its index lists that are not in Aurboda yet, and Strava activities whose route in Aurboda is only a coarse outline; others already there are recorded as duplicates). Paths the import does not read are left out. Send the index files first, then check.',
     { ...idParam, ...checkArchiveImportPathsBodySchema.shape },
     async ({ id, paths }) => answer(await checkArchiveImportPaths(user, id, paths, deps)),
   )
 
   server.tool(
     'import_archive_file',
-    `Send one file of the archive to an open import: path as inside the archive, content_base64 its bytes in base64, optionally gzipped first (encoding gzip). At most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} base64 characters, but an MCP request is capped at 4 MB, so over MCP gzip larger files and keep each request under that. Answers the file's outcome (indexed, imported, duplicate, skipped or failed, with a message) and the import's counts after it. Sending a file again does not import it twice.`,
+    `Send one file of the archive to an open import: path as inside the archive, content_base64 its bytes in base64, optionally gzipped first (encoding gzip). At most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} base64 characters, but an MCP request is capped at 4 MB, so over MCP gzip larger files and keep each request under that. Answers the file's outcome (indexed, imported, updated, duplicate, skipped or failed, with a message) and the import's counts after it. Sending a file again does not import it twice.`,
     { ...idParam, ...importArchiveFileBodySchema.shape },
     async ({ id, ...body }) => answer(await importArchiveFile(user, id, body, deps)),
   )

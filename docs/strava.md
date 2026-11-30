@@ -69,7 +69,9 @@ Without the API connection, or for history the API sync has not reached, the Str
 (Settings → My Account → Download or Delete Your Account on strava.com) can be imported from **Data
 sources → Import → Strava**, or from the Strava page's link to it. Activities are stored exactly as the
 API sync stores them (`strava-activity-<id>`), so ones already synced are skipped and a later API sync
-does not duplicate them. See [Data import](./data-import.md#strava).
+does not duplicate them. An activity synced with only the coarse `map.polyline` route (see GPS
+downsampling below) gets its full-resolution route from the archive's file instead. See
+[Data import](./data-import.md#strava).
 
 ## Sync
 
@@ -153,5 +155,5 @@ This removes OAuth tokens and the athlete mapping. Webhook events for the discon
 
 - **Shared rate limits:** All users share the same API budget. Large historical backfills from multiple users may take days to complete.
 - **Stream availability:** Not all activities have stream data (HR, GPS). Older or manually-entered activities may lack streams.
-- **GPS downsampling:** `locations` holds GPS at 60-second intervals; the full-resolution track is in `activity_tracks`. Activities synced before tracks existed have no stored streams, so their backfilled track comes from the activity's `map.polyline`: the shape only, with times spread evenly over the elapsed time (`full_resolution = false`).
+- **GPS downsampling:** `locations` holds GPS at 60-second intervals; the full-resolution track is in `activity_tracks`. Activities synced before tracks existed have no stored streams, so their backfilled track comes from the activity's `map.polyline`: the shape only, with times spread evenly over the elapsed time (`full_resolution = false`). Importing the [Strava archive](./data-import.md#coarse-routes) replaces it with the original file's route.
 - **Distance stream:** The cumulative `distance` stream is fetched but not stored in `time_series`.

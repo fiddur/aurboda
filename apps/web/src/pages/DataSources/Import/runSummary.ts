@@ -2,6 +2,7 @@ import type { ArchiveImportCounts, ArchiveImportRun } from '@aurboda/api-spec'
 
 const PARTS: [keyof ArchiveImportCounts, string][] = [
   ['imported', 'imported'],
+  ['updated', 'updated'],
   ['duplicate', 'already in Aurboda'],
   ['skipped', 'skipped'],
   ['failed', 'failed'],

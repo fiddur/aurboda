@@ -45,21 +45,21 @@ const PHASE_TEXT: Record<ImportProgress['phase'], string> = {
   starting: 'Starting…',
 }
 
-const PROBLEM_OUTCOMES: ArchiveImportOutcome[] = ['failed', 'skipped']
+const LISTED_OUTCOMES: ArchiveImportOutcome[] = ['updated', 'failed', 'skipped']
 
 function RunItems({ run }: { run: ArchiveImportRun }) {
   const itemsQuery = useQuery({
     queryFn: async () =>
       (
         await Promise.all(
-          PROBLEM_OUTCOMES.map((outcome) => fetchArchiveImportItems(run.id, { limit: 500, outcome })),
+          LISTED_OUTCOMES.map((outcome) => fetchArchiveImportItems(run.id, { limit: 500, outcome })),
         )
       ).flat(),
     queryKey: ['archiveImportItems', run.id, run.updated_at],
   })
   if (itemsQuery.isLoading) return <p class="field-description">Loading…</p>
   const items = itemsQuery.data ?? []
-  if (items.length === 0) return <p class="field-description">Nothing was skipped or failed.</p>
+  if (items.length === 0) return <p class="field-description">Nothing was updated, skipped or failed.</p>
   return (
     <ul class="archive-import-items">
       {items.map((item) => (
@@ -121,8 +121,8 @@ function Progress({ progress }: { progress: ImportProgress }) {
       <progress max={Math.max(progress.total, 1)} value={progress.sent} />
       {counts && (
         <p class="field-description">
-          {counts.imported} imported, {counts.duplicate} already in Aurboda, {counts.skipped + localSkipped}{' '}
-          skipped, {counts.failed + localFailed} failed
+          {counts.imported} imported, {counts.updated} updated, {counts.duplicate} already in Aurboda,{' '}
+          {counts.skipped + localSkipped} skipped, {counts.failed + localFailed} failed
         </p>
       )}
       <LocalOutcomes local={progress.local} />

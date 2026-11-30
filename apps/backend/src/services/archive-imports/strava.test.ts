@@ -1,4 +1,5 @@
 import { ARCHIVE_IMPORT_COMPLETE_BATCH } from '@aurboda/api-spec'
+import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -130,7 +131,14 @@ describe('Strava archive import', () => {
 
     const completed = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
     expect(completed.status).toBe('completed')
-    expect(completed.counts).toEqual({ duplicate: 1, failed: 1, imported: 4, indexed: 0, skipped: 1 })
+    expect(completed.counts).toEqual({
+      duplicate: 1,
+      failed: 1,
+      imported: 4,
+      indexed: 0,
+      skipped: 1,
+      updated: 0,
+    })
 
     const byKey = new Map(fake.items(run.id).map((item) => [item.key, item]))
     expect(byKey.get('activities/14000000002.fit.gz')).toMatchObject({
@@ -282,6 +290,151 @@ describe('Strava archive import', () => {
     expect(index).toMatchObject({ message: 'activities.csv has no Activity ID column', outcome: 'failed' })
     expect(index.run.counts.indexed).toBe(0)
     expect(fake.activities).toEqual([])
+  })
+})
+
+describe('Strava archive import over activities synced with a coarse route', () => {
+  const RUN_START = new Date('2025-05-12T08:54:00Z')
+  const RUN_END = new Date('2025-05-12T09:17:50Z')
+  const COARSE = 'SRID=4326;LINESTRING ZM(18.06 59.33 0 0, 18.0603 59.3302 0 10)'
+
+  /** A Strava activity synced through the API, with a track of that quality (none without one). */
+  const stored = (
+    fake: ReturnType<typeof fakeArchiveImport>,
+    stravaId: string,
+    track: 'full' | 'approximate' | 'none',
+    state: 'live' | 'deleted' = 'live',
+  ) => {
+    const id = randomUUID()
+    const externalId = `strava-activity-${stravaId}`
+    fake.activities.push({
+      activity_type: 'running',
+      data: { distance: 4200, strava_activity_id: stravaId },
+      end_time: RUN_END,
+      external_id: externalId,
+      id,
+      source: 'strava',
+      start_time: RUN_START,
+      title: 'Synced Run',
+    })
+    fake.states.set(externalId, state)
+    if (track !== 'none') {
+      fake.tracks.push({ activity_id: id, ewkt: COARSE, full_resolution: track === 'full', source: 'strava' })
+    }
+    return id
+  }
+
+  test('one with an approximate route is needed, and its file replaces the route, leaving the row', async () => {
+    const fake = fakeArchiveImport()
+    const id = stored(fake, '12345678901', 'approximate')
+    const { run } = await startWithIndex(fake)
+
+    const check = unwrap(
+      await checkArchiveImportPaths(USER, run.id, ['export_1/activities/14000000001.gpx'], fake.deps),
+    )
+    expect(check.needed).toEqual(['export_1/activities/14000000001.gpx'])
+
+    const result = await send(
+      fake,
+      run.id,
+      'export_1/activities/14000000001.gpx',
+      fileBase64('strava-run.gpx'),
+    )
+
+    expect(result).toMatchObject({
+      activity_id: id,
+      message: 'Route updated to full resolution from the archive',
+      outcome: 'updated',
+    })
+    expect(result.run.counts.updated).toBe(1)
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0]).toMatchObject({ data: { distance: 4200 }, id, title: 'Synced Run' })
+    expect(fake.rawRecords).toEqual([])
+    expect(fake.tracks.at(-1)).toEqual({
+      activity_id: id,
+      ewkt: 'SRID=4326;LINESTRING ZM(18.06 59.33 12.4 0, 18.06015 59.33008 12.8 5, 18.06031 59.33017 13.1 10)',
+      full_resolution: true,
+      source: 'strava',
+    })
+    expect(fake.timeSeries.filter((p) => p.metric === 'heart_rate').map((p) => p.value)).toEqual([
+      100, 112, 121,
+    ])
+    expect(fake.mutated).toEqual([{ end: RUN_END, start: RUN_START, type: '*', user: USER }])
+
+    const again = await send(
+      fake,
+      run.id,
+      'export_1/activities/14000000001.gpx',
+      fileBase64('strava-run.gpx'),
+    )
+    expect(again).toMatchObject({ activity_id: id, outcome: 'updated' })
+    expect(fake.tracks).toHaveLength(2)
+
+    const completed = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+    expect(completed.counts).toMatchObject({ updated: 1 })
+
+    const { run: next } = await startWithIndex(fake)
+    const recheck = unwrap(
+      await checkArchiveImportPaths(USER, next.id, ['export_1/activities/14000000001.gpx'], fake.deps),
+    )
+    expect(recheck.needed).toEqual([])
+  })
+
+  test.each([
+    ['a full-resolution route', 'full', 'live', { message: 'Already in Aurboda', outcome: 'duplicate' }],
+    ['no route', 'none', 'live', { message: 'Already in Aurboda', outcome: 'duplicate' }],
+    [
+      'an approximate route, deleted',
+      'approximate',
+      'deleted',
+      { message: 'Deleted in Aurboda', outcome: 'skipped' },
+    ],
+  ] as const)('one with %s is settled at check and not needed', async (_, track, state, outcome) => {
+    const fake = fakeArchiveImport()
+    stored(fake, '12345678901', track, state)
+    const { run } = await startWithIndex(fake)
+
+    const check = unwrap(
+      await checkArchiveImportPaths(USER, run.id, ['activities/14000000001.gpx'], fake.deps),
+    )
+
+    expect(check.needed).toEqual([])
+    expect(fake.items(run.id).find((item) => item.key === 'activities/14000000001.gpx')).toMatchObject(
+      outcome,
+    )
+    expect(fake.tracks).toHaveLength(track === 'none' ? 0 : 1)
+  })
+
+  test('one with an approximate route whose file has no positions stays as it is', async () => {
+    const fake = fakeArchiveImport()
+    stored(fake, '12345678906', 'approximate')
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(
+      fake,
+      run.id,
+      'activities/14000000006.tcx.gz',
+      fileBase64('weight-training.tcx', true),
+    )
+
+    expect(result).toMatchObject({ message: 'The file has no route either', outcome: 'duplicate' })
+    expect(fake.tracks).toHaveLength(1)
+    expect(fake.timeSeries).toEqual([])
+    expect(fake.mutated).toEqual([])
+  })
+
+  test('one with an approximate route whose file was not sent is a duplicate at complete', async () => {
+    const fake = fakeArchiveImport()
+    stored(fake, '12345678901', 'approximate')
+    const { run } = await startWithIndex(fake)
+
+    await completeArchiveImport(USER, run.id, fake.deps)
+
+    expect(fake.items(run.id).find((item) => item.key === 'activities/14000000001.gpx')).toMatchObject({
+      message: 'Already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(fake.tracks).toHaveLength(1)
   })
 })
 

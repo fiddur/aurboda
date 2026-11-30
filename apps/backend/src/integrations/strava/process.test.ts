@@ -4,7 +4,7 @@ import type { StravaProcessDeps } from './process.ts'
 import type { StravaDetailedActivity, StravaStream, StravaStreamsResponse } from './types.ts'
 
 import { activityTrackSources } from '../gps-precedence.ts'
-import { processStravaActivity } from './process.ts'
+import { processStravaActivity, writeStravaStreams } from './process.ts'
 
 const createMockDeps = (): StravaProcessDeps => ({
   auditInfo: vi.fn(),
@@ -397,5 +397,48 @@ describe('processStravaActivity', () => {
       unit: 'm',
       value: 100,
     })
+  })
+})
+
+describe('writeStravaStreams', () => {
+  test("writes an existing activity's streams with the given start as the origin, inserting no activity", async () => {
+    const deps = { ...createMockDeps(), onTrackWritten: vi.fn() }
+    const start = new Date('2024-06-15T07:00:00Z')
+    const stream = (type: string, data: StravaStream['data']): StravaStream => ({
+      data,
+      original_size: data.length,
+      resolution: 'high',
+      series_type: 'time',
+      type,
+    })
+    const streams: StravaStreamsResponse = {
+      heartrate: stream('heartrate', [120, 125, 130]),
+      latlng: stream('latlng', [
+        [59.32, 18.06],
+        [59.321, 18.061],
+        [59.322, 18.062],
+      ]),
+      time: stream('time', [0, 5, 10]),
+    }
+
+    const count = await writeStravaStreams(
+      'testuser',
+      { activityId: 'existing', end: new Date('2024-06-15T08:00:00Z'), start },
+      streams,
+      deps,
+    )
+
+    expect(count).toBe(3)
+    expect(deps.insertActivity).not.toHaveBeenCalled()
+    expect(deps.insertRawRecord).not.toHaveBeenCalled()
+    expect(vi.mocked(deps.insertTimeSeries).mock.calls[0][1].map((p) => p.time)).toEqual([
+      start,
+      new Date('2024-06-15T07:00:05Z'),
+      new Date('2024-06-15T07:00:10Z'),
+    ])
+    const input = vi.mocked(deps.upsertActivityTrack).mock.calls[0][1]
+    expect(input).toMatchObject({ activity_id: 'existing', full_resolution: true, source: 'strava' })
+    expect(input.ewkt).toBe('SRID=4326;LINESTRING ZM(18.06 59.32 0 0, 18.061 59.321 0 5, 18.062 59.322 0 10)')
+    expect(deps.onTrackWritten).toHaveBeenCalledWith('testuser', 'existing')
   })
 })
