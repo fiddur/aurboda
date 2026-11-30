@@ -142,7 +142,21 @@ the official release key, which stays listed unless the package is renamed.
 
 #### Sanity check
 
-Google's Digital Asset Links checker:
+Android password managers (Bitwarden, and Play Services for security keys
+such as a YubiKey) ask Google's Digital Asset Links service whether the
+domain vouches for the app, and Google fetches
+`https://<rp-id>/.well-known/assetlinks.json` from the public internet. A
+server only reachable on a LAN or VPN, a certificate that is not publicly
+trusted, or a redirect on that path makes the check fail, and the app then
+shows the provider's refusal (Bitwarden: "Passkeys not supported for this
+app") with a pointer to this section. Check the official app against your
+domain:
+
+```
+https://digitalassetlinks.googleapis.com/v1/assetlinks:check?source.web.site=https://aurboda.example.com&relation=delegate_permission/common.handle_all_urls&target.android_app.package_name=net.aurboda&target.android_app.certificate.sha256_fingerprint=80:EA:56:64:44:9D:8D:28:BC:8E:D0:EC:ED:AA:6A:4D:91:BD:B9:82:E2:AA:68:5C:4E:4C:D2:F9:8A:10:49:56
+```
+
+It must answer `"linked": true`. To list every statement Google sees:
 
 ```
 https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=https://aurboda.example.com&relation=delegate_permission/common.get_login_creds
