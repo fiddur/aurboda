@@ -50,6 +50,14 @@ export const resolveAndroidFingerprints = (packageName: string, configured: stri
   return [...new Set([...official, ...extra])]
 }
 
+/**
+ * A passkey assertion made by an Android app carries this origin in its
+ * clientDataJSON instead of the web origin, so each trusted APK key must
+ * also be an accepted WebAuthn origin.
+ */
+export const androidApkKeyHashOrigin = (fingerprint: string): string =>
+  `android:apk-key-hash:${Buffer.from(fingerprint.replaceAll(':', ''), 'hex').toString('base64url')}`
+
 const buildAssetLinks = (config: WellKnownConfig): AssetLinksStatement[] => {
   if (config.androidFingerprints.length === 0) return []
   return [
