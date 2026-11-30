@@ -75,7 +75,7 @@ export const updateWebAuthnCredentialUsage = async (
     user,
     `UPDATE webauthn_credentials
        SET counter = $1, last_used_at = NOW()
-     WHERE credential_id = $2 AND ($1 > $3 OR ($1 = 0 AND $3 = 0))`,
+     WHERE credential_id = $2 AND ($1::bigint > $3::bigint OR ($1::bigint = 0 AND $3::bigint = 0))`,
     [newCounter, credentialId, previousCounter],
   )
   return (result.rowCount ?? 0) > 0

@@ -116,6 +116,7 @@ import {
 import { createFeedTombstoneRouter } from './routes/feed-tombstone-router.ts'
 import { createOAuthRouter } from './routes/oauth-router.ts'
 import { createUploadRouter } from './routes/uploads-router.ts'
+import { OFFICIAL_ANDROID_PACKAGE, resolveAndroidFingerprints } from './routes/well-known-router.ts'
 import { createAccountDeleter } from './services/account-deletion.ts'
 import { startVerification } from './services/account-email.ts'
 import { createAccountGate, gateSyncProvider, safeIsReadOnly, safeRefusal } from './services/account-gate.ts'
@@ -395,11 +396,11 @@ const main = async () => {
   const webAuthn = createWebAuthnService({ expectedOrigins, rpID, rpName }, centralDb)
   console.info(`🔐 WebAuthn rpID=${rpID} origins=${expectedOrigins.join(',')}`)
 
-  const androidPackageName = process.env.ANDROID_APP_PACKAGE ?? 'net.aurboda'
-  const androidFingerprints = (process.env.ANDROID_APP_FINGERPRINTS ?? '')
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+  const androidPackageName = process.env.ANDROID_APP_PACKAGE ?? OFFICIAL_ANDROID_PACKAGE
+  const androidFingerprints = resolveAndroidFingerprints(
+    androidPackageName,
+    process.env.ANDROID_APP_FINGERPRINTS ?? '',
+  )
   const wellKnown = {
     androidFingerprints,
     androidPackageName,
