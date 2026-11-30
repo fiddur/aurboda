@@ -15,15 +15,15 @@ import {
 } from '../../../state/api'
 import { auth } from '../../../state/auth'
 import { LoginRequired } from '../shared'
-import { listArchiveEntries } from './archiveEntries'
+import { openArchive } from './archiveSource'
 import {
   type ArchiveImportApi,
   type ImportProgress,
   type LocalOutcome,
+  percentRead,
   runArchiveImport,
 } from './runArchiveImport'
 import { runSummary } from './runSummary'
-import { zipFromBlob } from './zipReader'
 import '../style.css'
 import './import.css'
 
@@ -35,6 +35,17 @@ const api: ArchiveImportApi = {
 }
 
 type Status = 'idle' | 'reading' | 'running' | 'done' | 'cancelled' | 'error'
+
+const ARCHIVE_TYPES = [
+  '.zip',
+  '.tgz',
+  '.tar.gz',
+  '.tar',
+  'application/zip',
+  'application/gzip',
+  'application/x-gzip',
+  'application/x-tar',
+].join(',')
 
 const PHASE_TEXT: Record<ImportProgress['phase'], string> = {
   checking: 'Checking which activities are new…',
@@ -117,6 +128,9 @@ function Progress({ progress }: { progress: ImportProgress }) {
     <div class="archive-import-progress">
       <p>
         {PHASE_TEXT[progress.phase]} {progress.total > 0 && `${progress.sent} of ${progress.total} files`}
+        {progress.read !== undefined &&
+          progress.phase === 'items' &&
+          ` (${progress.read}% of the archive read)`}
       </p>
       <progress max={Math.max(progress.total, 1)} value={progress.sent} />
       {counts && (
@@ -130,10 +144,15 @@ function Progress({ progress }: { progress: ImportProgress }) {
   )
 }
 
+function ReadingArchive({ read }: { read: number | null }) {
+  return <p class="field-description">Reading the archive…{read !== null && ` ${read}%`}</p>
+}
+
 function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState<ImportProgress | null>(null)
+  const [read, setRead] = useState<number | null>(null)
   const [error, setError] = useState('')
   const controller = useRef<AbortController | null>(null)
 
@@ -149,22 +168,28 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
     controller.current = abort
     setError('')
     setProgress(null)
+    setRead(null)
     setStatus('reading')
     try {
-      const files = await listArchiveEntries(zipFromBlob(file), info)
-      if (files.index.length === 0) {
+      const archive = await openArchive(file)
+      const listing = await archive.list(info, {
+        onProgress: (bytes, size) => setRead(percentRead(bytes, size)),
+        signal: abort.signal,
+      })
+      if (listing.index.length === 0) {
         setStatus('error')
-        setError(`This ZIP holds no activity list. Is it the ${info.archive_name}?`)
+        setError(`This archive holds no activity list. Is it the ${info.archive_name}?`)
         return
       }
       setStatus('running')
       setProgress(
         await runArchiveImport({
           api,
-          files,
+          archive,
+          info,
+          listing,
           onProgress: setProgress,
           signal: abort.signal,
-          source: info.id,
         }),
       )
       setStatus('done')
@@ -204,9 +229,10 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
 
         <section class="settings-section">
           <h2>Import it</h2>
+          <p class="field-description">Choose the export (.zip or .tgz) here.</p>
           <input
             type="file"
-            accept="application/zip,.zip"
+            accept={ARCHIVE_TYPES}
             disabled={busy}
             onChange={(e) => {
               const input = e.target as HTMLInputElement
@@ -215,7 +241,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
               if (file) void importFile(file)
             }}
           />
-          {status === 'reading' && <p class="field-description">Reading the ZIP file…</p>}
+          {status === 'reading' && <ReadingArchive read={read} />}
           {progress && status !== 'done' && <Progress progress={progress} />}
           {busy && (
             <button
