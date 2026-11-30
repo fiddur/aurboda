@@ -15,6 +15,7 @@ import {
   findActivityTrackStatesByExternalIds,
   findAdjacentActivity,
   findDeletedActivityByExternalId,
+  findEquivalentActivity,
   findLiveActivityNear,
   findSameInstantManualActivities,
   getActivities,
@@ -2131,6 +2132,135 @@ describe('Activities Integration Tests', () => {
       expect((await findLiveActivityNear(user, 'strava', at('07:00:00'), 60_000))?.external_id).toBe(
         'strava-activity-1',
       )
+    })
+  })
+
+  describe('findEquivalentActivity', () => {
+    const at = (iso: string) => new Date(`2026-05-01T${iso}Z`)
+    const store = (activity: Partial<Activity> & Pick<Activity, 'activity_type' | 'external_id'>) =>
+      insertActivity(getTestUser(), {
+        end_time: at('08:00:00'),
+        source: 'oura',
+        start_time: at('07:00:00'),
+        ...activity,
+      })
+
+    test('finds a live session of any source whose start and end are both within the tolerance', async () => {
+      const user = getTestUser()
+      const id = await store({ activity_type: 'running', external_id: 'oura-1' })
+
+      expect(
+        await findEquivalentActivity(user, {
+          activity_type: 'running',
+          end_time: at('08:00:50'),
+          start_time: at('06:59:20'),
+        }),
+      ).toEqual({ id, source: 'oura' })
+      expect(
+        await findEquivalentActivity(user, {
+          activity_type: 'running',
+          end_time: at('08:01:30'),
+          start_time: at('07:00:00'),
+        }),
+      ).toBeNull()
+      expect(
+        await findEquivalentActivity(
+          user,
+          { activity_type: 'running', end_time: at('08:01:30'), start_time: at('07:00:00') },
+          120_000,
+        ),
+      ).toEqual({ id, source: 'oura' })
+    })
+
+    test('matches the same type, or a generic workout with any workout, and a sleep only with a sleep', async () => {
+      const user = getTestUser()
+      const walk = await store({ activity_type: 'walking', external_id: 'oura-walk' })
+      const generic = await store({
+        activity_type: 'other_workout',
+        end_time: at('11:00:00'),
+        external_id: 'oura-generic',
+        start_time: at('10:00:00'),
+      })
+      await store({
+        activity_type: 'meditation',
+        end_time: at('13:00:00'),
+        external_id: 'oura-meditation',
+        start_time: at('12:00:00'),
+      })
+      const sleep = await store({
+        activity_type: 'sleep',
+        end_time: at('22:00:00'),
+        external_id: 'oura-sleep',
+        start_time: at('20:00:00'),
+      })
+      const span = (start: string, end: string) => ({ end_time: at(end), start_time: at(start) })
+
+      expect(
+        await findEquivalentActivity(user, { activity_type: 'walking', ...span('07:00:00', '08:00:00') }),
+      ).toEqual({ id: walk, source: 'oura' })
+      expect(
+        await findEquivalentActivity(user, { activity_type: 'running', ...span('07:00:00', '08:00:00') }),
+      ).toBeNull()
+      expect(
+        await findEquivalentActivity(user, { activity_type: 'exercise', ...span('07:00:00', '08:00:00') }),
+      ).toEqual({ id: walk, source: 'oura' })
+      expect(
+        await findEquivalentActivity(user, { activity_type: 'yoga', ...span('10:00:00', '11:00:00') }),
+      ).toEqual({
+        id: generic,
+        source: 'oura',
+      })
+      expect(
+        await findEquivalentActivity(user, {
+          activity_type: 'other_workout',
+          ...span('12:00:00', '13:00:00'),
+        }),
+      ).toBeNull()
+      expect(
+        await findEquivalentActivity(user, {
+          activity_type: 'other_workout',
+          ...span('20:00:00', '22:00:00'),
+        }),
+      ).toBeNull()
+      expect(
+        await findEquivalentActivity(user, { activity_type: 'sleep', ...span('20:00:30', '21:59:30') }),
+      ).toEqual({
+        id: sleep,
+        source: 'oura',
+      })
+    })
+
+    test('ignores a deleted session and prefers the closest of several', async () => {
+      const user = getTestUser()
+      await store({ activity_type: 'running', external_id: 'oura-deleted' })
+      await softDeleteActivityByExternalId(user, 'oura', 'oura-deleted')
+      expect(
+        await findEquivalentActivity(user, {
+          activity_type: 'running',
+          end_time: at('08:00:00'),
+          start_time: at('07:00:00'),
+        }),
+      ).toBeNull()
+
+      await store({
+        activity_type: 'running',
+        end_time: at('08:00:40'),
+        external_id: 'strava-1',
+        source: 'strava',
+      })
+      const closest = await store({
+        activity_type: 'running',
+        end_time: at('08:00:10'),
+        external_id: 'garmin-1',
+        source: 'garmin',
+      })
+      expect(
+        await findEquivalentActivity(user, {
+          activity_type: 'running',
+          end_time: at('08:00:00'),
+          start_time: at('07:00:00'),
+        }),
+      ).toEqual({ id: closest, source: 'garmin' })
     })
   })
 

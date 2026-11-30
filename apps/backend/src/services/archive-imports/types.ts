@@ -6,16 +6,23 @@ import type {
   findActivityByExternalId,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
+  findActivitiesMissingTrackPoints,
   findArchiveImportItemsInRange,
+  findEquivalentActivity,
   findLiveActivityNear,
   findRawRecordExternalIds,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
+  insertActivity,
+  insertLocations,
+  insertTimeSeriesSkippingEqual,
   listArchiveImportItems,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
+  mergeArchiveImportIndexItemData,
+  rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
   updateArchiveImportRun,
   upsertArchiveImportIndexItems,
@@ -23,6 +30,7 @@ import type {
 import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
+import type { writeCumulativeImport } from './dedupe.ts'
 
 export interface ArchiveImportDb {
   createRun: typeof createArchiveImportRun
@@ -30,6 +38,7 @@ export interface ArchiveImportDb {
   listRuns: typeof listArchiveImportRuns
   updateRun: typeof updateArchiveImportRun
   upsertIndexItems: typeof upsertArchiveImportIndexItems
+  mergeIndexItemData: typeof mergeArchiveImportIndexItemData
   getItem: typeof getArchiveImportItem
   getItems: typeof getArchiveImportItems
   setItemOutcomes: typeof setArchiveImportItemOutcomes
@@ -50,10 +59,24 @@ export interface GarminArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Google Takeout import writes with. */
+export interface GoogleArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  insertLocations: typeof insertLocations
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+  rebuildActivityTrack: typeof rebuildActivityTrackFromLocations
+  findActivitiesMissingTrackPoints: typeof findActivitiesMissingTrackPoints
+  onTrackWritten?: (user: string, activityId: string) => void
+}
+
 export interface ArchiveImportDeps {
   db: ArchiveImportDb
   strava: StravaProcessDeps
   garmin: GarminArchiveImportDeps
+  google: GoogleArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
 

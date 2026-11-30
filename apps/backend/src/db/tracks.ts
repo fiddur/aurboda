@@ -1,7 +1,9 @@
 import type { GarminActivityDetailResponse } from '../integrations/garmin/client.ts'
+import type { Queryable } from './pool.ts'
 
 import { UUID_RE } from '../utils.ts'
-import { query } from './connection.ts'
+import { query, withUserTransaction } from './connection.ts'
+import { getLocationsBySource } from './locations.ts'
 
 export interface ActivityTrackInput {
   activity_id: string
@@ -28,10 +30,9 @@ export interface ActivityTrackRecord {
   points: ActivityTrackPoint[]
 }
 
-/** Derived columns are computed in SQL so the stored geometry is the single source for them. */
-export const upsertActivityTrack = async (user: string, input: ActivityTrackInput): Promise<void> => {
+const writeActivityTrack = async (db: Queryable | string, input: ActivityTrackInput): Promise<void> => {
   await query(
-    user,
+    db,
     `INSERT INTO activity_tracks (activity_id, source, geom, simplified, length_m, point_count, full_resolution)
      SELECT $1, $2, g, ST_SimplifyPreserveTopology(ST_Force2D(g), 0.00008),
             ST_Length(ST_Force2D(g)::geography), ST_NPoints(g), $4
@@ -47,6 +48,83 @@ export const upsertActivityTrack = async (user: string, input: ActivityTrackInpu
        updated_at = NOW()`,
     [input.activity_id, input.source, input.ewkt, input.full_resolution],
   )
+}
+
+/** Derived columns are computed in SQL so the stored geometry is the single source for them. */
+export const upsertActivityTrack = (user: string, input: ActivityTrackInput): Promise<void> =>
+  writeActivityTrack(user, input)
+
+export interface TrackFix {
+  time: Date
+  lat: number
+  lon: number
+  altitude: number | null
+}
+
+/**
+ * Writes the activity's full-resolution track of `source` from that source's live locations in [start, end], as
+ * `build` turns them into EWKT (null: nothing to write). Rebuilds run one at a time per user, so of two rebuilds of
+ * one track from locations stored together, the later one reads them all. Answers whether a track was written.
+ */
+export const rebuildActivityTrackFromLocations = (
+  user: string,
+  track: { activity_id: string; source: string; start: Date; end: Date },
+  build: (fixes: TrackFix[]) => string | null,
+): Promise<boolean> =>
+  withUserTransaction(user, async (tx) => {
+    await query(tx, `SELECT pg_advisory_xact_lock(hashtext('activity_track_rebuild'))`)
+    const ewkt = build(await getLocationsBySource(tx, track.source, track.start, track.end))
+    if (!ewkt) return false
+    await writeActivityTrack(tx, {
+      activity_id: track.activity_id,
+      ewkt,
+      full_resolution: true,
+      source: track.source,
+    })
+    return true
+  })
+
+/** An activity starting longer than this before the range is not looked for, so the scan on start_time stays short. */
+const LONGEST_ACTIVITY = '2 days'
+
+/**
+ * The live activities of `source`, of one of `types`, overlapping [start, end], whose own track of `source` has
+ * fewer points than the source has live locations in their span (at least two), leaving out those with a
+ * full-resolution track of another source. By start, at most `limit`.
+ */
+export const findActivitiesMissingTrackPoints = async (
+  user: string,
+  source: string,
+  range: { start: Date; end: Date },
+  options: { types: readonly string[]; limit: number },
+): Promise<{ id: string; start_time: Date; end_time: Date }[]> => {
+  const result = await query<{ id: string; start_time: Date; end_time: Date }>(
+    user,
+    `SELECT a.id, a.start_time, a.end_time
+       FROM activities a
+       LEFT JOIN activity_tracks own ON own.activity_id = a.id AND own.source = a.source
+      CROSS JOIN LATERAL (
+        SELECT count(*) AS n FROM locations l
+         WHERE l.source = a.source AND l.time >= a.start_time AND l.time <= a.end_time AND l.deleted_at IS NULL
+      ) fixes
+      WHERE a.source = $1 AND a.deleted_at IS NULL AND a.end_time IS NOT NULL
+        AND a.start_time <= $3 AND a.end_time >= $2
+        AND a.start_time >= $2::timestamptz - interval '${LONGEST_ACTIVITY}'
+        AND a.activity_type = ANY($4::text[])
+        AND fixes.n >= 2 AND fixes.n > COALESCE(own.point_count, 0)
+        AND NOT EXISTS (
+          SELECT 1 FROM activity_tracks other
+           WHERE other.activity_id = a.id AND other.source <> a.source AND other.full_resolution
+        )
+      ORDER BY a.start_time, a.id
+      LIMIT $5`,
+    [source, range.start, range.end, options.types, options.limit],
+  )
+  return result.rows.map((row) => ({
+    end_time: new Date(row.end_time),
+    id: row.id,
+    start_time: new Date(row.start_time),
+  }))
 }
 
 const uuidsOf = (activityIds: string | string[]): string[] =>

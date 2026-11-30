@@ -16,11 +16,17 @@ import {
   getTimeSeries,
   getTimeSeriesBucketed,
   getTimeSeriesEntriesMultiMetric,
+  getTimeSeriesBySource,
   getTimeSeriesWithSource,
+  findSourcesInWindows,
   hasTimeSeries,
   insertTimeSeries,
+  insertTimeSeriesCounted,
+  insertTimeSeriesSkippingEqual,
   reconcileTimeSeries,
   replaceTimeSeriesInWindow,
+  softDeleteTimeSeriesInWindows,
+  withTimeSeriesImportLock,
 } from './time-series.ts'
 
 // Increase timeout for container startup
@@ -1257,6 +1263,214 @@ describe('Time Series Integration Tests', () => {
     test('returns empty map when no metrics provided', async () => {
       const latest = await getLatestMetricValuesMulti(getTestUser(), [])
       expect(latest.size).toBe(0)
+    })
+  })
+
+  describe('insertTimeSeriesSkippingEqual', () => {
+    const t = (iso: string) => new Date(`2024-03-01T${iso}Z`)
+    const stored = async () =>
+      (
+        await query<{ time: Date; value: number; source: string; deleted: boolean }>(
+          getTestUser(),
+          `SELECT time, value, source, deleted_at IS NOT NULL AS deleted FROM time_series
+            WHERE metric = 'heart_rate' ORDER BY time, source`,
+        )
+      ).rows.map((row) => ({ ...row, time: new Date(row.time).toISOString().slice(11, 19) }))
+
+    test('leaves out a point another source has within a second with an equal value, and writes the rest', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'heart_rate', source: 'oura', time: t('10:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'oura', time: t('10:05:00'), value: 200 },
+        { metric: 'heart_rate', source: 'oura', time: t('10:10:00'), value: 70 },
+      ])
+
+      const counts = await insertTimeSeriesSkippingEqual(user, [
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:00:01'), value: 60.4 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:05:00'), value: 201 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:10:00'), value: 72 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:15:00'), value: 80 },
+      ])
+
+      expect(counts).toEqual({ already: 2, written: 2 })
+      expect((await stored()).filter((row) => row.source === 'google_fit')).toEqual([
+        { deleted: false, source: 'google_fit', time: '10:10:00', value: 72 },
+        { deleted: false, source: 'google_fit', time: '10:15:00', value: 80 },
+      ])
+    })
+
+    test('keeps the first point of its own source at a time, whatever value comes later', async () => {
+      const user = getTestUser()
+      await insertTimeSeriesSkippingEqual(user, [
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:01:00'), value: 61 },
+      ])
+
+      const counts = await insertTimeSeriesSkippingEqual(user, [
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:01:00'), value: 65 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:02:00'), value: 70 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:02:00'), value: 90 },
+      ])
+
+      expect(counts).toEqual({ already: 2, written: 1 })
+      expect((await stored()).map((row) => row.value)).toEqual([60, 61, 70])
+    })
+
+    test('ignores points deleted in another source, and does not bring back its own deleted ones', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'heart_rate', source: 'oura', time: t('10:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:01:00'), value: 61 },
+      ])
+      await deleteTimeSeriesPoint(user, 'heart_rate', t('10:00:00'), 'oura')
+      await deleteTimeSeriesPoint(user, 'heart_rate', t('10:01:00'), 'google_fit')
+
+      const counts = await insertTimeSeriesSkippingEqual(user, [
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:01:00'), value: 61 },
+      ])
+
+      expect(counts).toEqual({ already: 1, written: 1 })
+      expect(await stored()).toEqual([
+        { deleted: false, source: 'google_fit', time: '10:00:00', value: 60 },
+        { deleted: true, source: 'oura', time: '10:00:00', value: 60 },
+        { deleted: true, source: 'google_fit', time: '10:01:00', value: 61 },
+      ])
+    })
+
+    test('compares within the metric only, and writes more points than one batch holds', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'resting_heart_rate', source: 'oura', time: t('10:00:00'), value: 60 },
+      ])
+      const start = t('00:00:00').getTime()
+      const points = Array.from({ length: 5_001 }, (_, i) => ({
+        metric: 'heart_rate',
+        source: 'google_health' as const,
+        time: new Date(start + i * 1000),
+        value: 60,
+      }))
+
+      expect(await insertTimeSeriesSkippingEqual(user, points)).toEqual({ already: 0, written: 5_001 })
+      expect(await insertTimeSeriesSkippingEqual(user, points)).toEqual({ already: 5_001, written: 0 })
+    }, 30_000)
+  })
+
+  describe('insertTimeSeriesCounted', () => {
+    test('writes what is new or changed, also when another source has the same point', async () => {
+      const user = getTestUser()
+      const time = new Date('2024-03-01T10:00:00Z')
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'health_connect', time, value: 100 },
+        { metric: 'steps', source: 'google_health', time: new Date('2024-03-01T10:01:00Z'), value: 5 },
+      ])
+
+      const counts = await insertTimeSeriesCounted(user, [
+        { metric: 'steps', source: 'google_health', time, value: 100 },
+        { metric: 'steps', source: 'google_health', time: new Date('2024-03-01T10:01:00Z'), value: 5 },
+        { metric: 'steps', source: 'google_health', time: new Date('2024-03-01T10:02:00Z'), value: 7 },
+      ])
+
+      expect(counts).toEqual({ already: 1, written: 2 })
+      expect(
+        await getTimeSeriesBySource(user, 'steps', 'google_health', time, new Date('2024-03-01T11:00:00Z')),
+      ).toHaveLength(3)
+    })
+  })
+
+  describe('findSourcesInWindows and softDeleteTimeSeriesInWindows', () => {
+    const day = (date: string) => ({
+      end: new Date(`${date}T23:59:59.999Z`),
+      start: new Date(`${date}T00:00:00Z`),
+    })
+
+    test('tell which sources have live points of a metric in each window, and soft-delete one source there', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'google_fit', time: new Date('2024-03-01T10:00:00Z'), value: 10 },
+        { metric: 'steps', source: 'google_fit', time: new Date('2024-03-02T10:00:00Z'), value: 20 },
+        {
+          metric: 'steps',
+          source: 'health_connect_aggregate',
+          time: new Date('2024-03-02T00:00:00Z'),
+          value: 900,
+        },
+        { metric: 'distance', source: 'google_fit', time: new Date('2024-03-01T10:00:00Z'), value: 8 },
+      ])
+      const windows = [
+        { metric: 'steps', ...day('2024-03-01') },
+        { metric: 'steps', ...day('2024-03-02') },
+        { metric: 'steps', ...day('2024-03-03') },
+      ]
+      const sources = ['google_fit', 'health_connect_aggregate', 'aurboda']
+
+      expect(await findSourcesInWindows(user, windows, sources)).toEqual([
+        new Set(['google_fit']),
+        new Set(['google_fit', 'health_connect_aggregate']),
+        new Set(),
+      ])
+
+      expect(await softDeleteTimeSeriesInWindows(user, 'google_fit', [windows[0]])).toBe(1)
+      expect(await findSourcesInWindows(user, windows, sources)).toEqual([
+        new Set(),
+        new Set(['google_fit', 'health_connect_aggregate']),
+        new Set(),
+      ])
+      expect(
+        await getTimeSeriesBySource(
+          user,
+          'distance',
+          'google_fit',
+          day('2024-03-01').start,
+          day('2024-03-01').end,
+        ),
+      ).toHaveLength(1)
+      expect(await findSourcesInWindows(user, [], sources)).toEqual([])
+      expect(await softDeleteTimeSeriesInWindows(user, 'google_fit', [])).toBe(0)
+    })
+  })
+
+  describe('withTimeSeriesImportLock', () => {
+    test('runs one holder at a time, and commits what the holder writes', async () => {
+      const user = getTestUser()
+      const order: string[] = []
+      let release = () => {}
+      const held = new Promise<void>((resolve) => {
+        release = resolve
+      })
+      let entered = () => {}
+      const firstEntered = new Promise<void>((resolve) => {
+        entered = resolve
+      })
+
+      const first = withTimeSeriesImportLock(user, async (tx) => {
+        order.push('first in')
+        entered()
+        await held
+        await insertTimeSeries(tx, [
+          { metric: 'steps', source: 'google_fit', time: new Date('2024-03-01T10:00:00Z'), value: 1 },
+        ])
+        order.push('first out')
+      })
+      await firstEntered
+      const second = withTimeSeriesImportLock(user, async () => {
+        order.push('second in')
+      })
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      release()
+      await Promise.all([first, second])
+
+      expect(order).toEqual(['first in', 'first out', 'second in'])
+      expect(
+        await getTimeSeriesBySource(
+          user,
+          'steps',
+          'google_fit',
+          new Date('2024-03-01T00:00:00Z'),
+          new Date('2024-03-02T00:00:00Z'),
+        ),
+      ).toHaveLength(1)
     })
   })
 })

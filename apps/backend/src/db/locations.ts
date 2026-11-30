@@ -1,5 +1,6 @@
 import format from 'pg-format'
 
+import type { Queryable } from './pool.ts'
 import type {
   DetectedLocation,
   DetectedLocationInput,
@@ -170,6 +171,29 @@ export const getLocations = async (user: string, start: Date, end: Date) => {
   }, [])
 
   return { locations, places }
+}
+
+/** The live points of one source in [start, end], oldest first. */
+export const getLocationsBySource = async (
+  db: Queryable | string,
+  source: string,
+  start: Date,
+  end: Date,
+): Promise<{ time: Date; lat: number; lon: number; altitude: number | null }[]> => {
+  const result = await query<{ time: Date; lat: number; lon: number; altitude: number | null }>(
+    db,
+    `SELECT time, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lon, altitude
+       FROM locations
+      WHERE source = $1 AND time >= $2 AND time <= $3 AND deleted_at IS NULL
+      ORDER BY time`,
+    [source, start, end],
+  )
+  return result.rows.map((row) => ({
+    altitude: row.altitude === null ? null : Number(row.altitude),
+    lat: Number(row.lat),
+    lon: Number(row.lon),
+    time: new Date(row.time),
+  }))
 }
 
 /** Whether any GPS point falls in the window (what a route image would draw). */

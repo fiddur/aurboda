@@ -1,9 +1,11 @@
-import type { ArchiveImportRun, ImportArchiveFileBody } from '@aurboda/api-spec'
+import type { ArchiveImportRun, ArchiveImportSourceInfo, ImportArchiveFileBody } from '@aurboda/api-spec'
 
+import { archiveImportSourceInfo } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
-import type { ArchiveFile } from './archiveEntries'
+import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
 
+import { type ArchiveFile, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
 import {
   type ArchiveImportApi,
   CHECK_CHUNK,
@@ -38,6 +40,36 @@ const file = (path: string, bytes = new Uint8Array([1, 2, 3])): ArchiveFile => (
 })
 
 const identity = async (bytes: Uint8Array) => ({ content_base64: toBase64(bytes) })
+
+const strava = archiveImportSourceInfo('strava')
+const garmin = archiveImportSourceInfo('garmin')
+
+/**
+ * A listed archive whose items are handed over in the order given, or as `order` arranges them, each awaited
+ * before the next as a tar is read.
+ */
+const archiveOf = (
+  index: ArchiveFile[],
+  items: ArchiveFile[],
+  {
+    order = (files) => files,
+    progress = [],
+  }: { order?: (files: ArchiveFile[]) => ArchiveFile[]; progress?: [number, number][] } = {},
+): { archive: ArchiveSource; listing: ArchiveListing } => {
+  const listing: ArchiveListing = { index, items: items.map(({ path, size }) => ({ path, size })) }
+  return {
+    archive: {
+      list: async () => listing,
+      readItems: async (wanted, onFile, { onProgress }: ReadOptions = {}) => {
+        for (const [read, size] of progress) onProgress?.(read, size)
+        for (const item of order(items)) {
+          if (wanted.has(item.path)) await onFile(item)
+        }
+      },
+    },
+    listing,
+  }
+}
 
 interface FakeApi extends ArchiveImportApi {
   sent: ImportArchiveFileBody[]
@@ -111,9 +143,9 @@ describe('runArchiveImport', () => {
     const result = await runArchiveImport({
       api,
       encode: identity,
-      files: { index: [file('activities.csv')], items },
+      ...archiveOf([file('activities.csv')], items),
       onProgress: (progress) => updates.push(progress),
-      source: 'strava',
+      info: strava,
     })
 
     expect(api.sent.map((body) => body.path)).toEqual([
@@ -141,7 +173,7 @@ describe('runArchiveImport', () => {
     const api = fakeApi()
     const items = Array.from({ length: 10 }, (_, i) => file(`activities/${i}.fit`))
 
-    await runArchiveImport({ api, encode: identity, files: { index: [], items }, source: 'strava' })
+    await runArchiveImport({ api, encode: identity, ...archiveOf([], items), info: strava })
 
     expect(api.sent).toHaveLength(10)
     expect(api.maxInFlight).toBe(3)
@@ -153,8 +185,8 @@ describe('runArchiveImport', () => {
     const result = await runArchiveImport({
       api,
       encode: async () => ({ content_base64: 'A'.repeat(10_000_000) }),
-      files: { index: [], items: [file('activities/1.gpx')] },
-      source: 'strava',
+      ...archiveOf([], [file('activities/1.gpx')]),
+      info: strava,
     })
 
     expect(api.sent).toEqual([])
@@ -169,8 +201,8 @@ describe('runArchiveImport', () => {
       api,
       concurrency: 1,
       encode: identity,
-      files: { index: [], items: [file('activities/1.gpx'), file('activities/2.gpx')] },
-      source: 'strava',
+      ...archiveOf([], [file('activities/1.gpx'), file('activities/2.gpx')]),
+      info: strava,
     })
 
     expect(result.local).toEqual([
@@ -189,8 +221,8 @@ describe('runArchiveImport', () => {
         api,
         concurrency: 1,
         encode: identity,
-        files: { index: [], items },
-        source: 'strava',
+        ...archiveOf([], items),
+        info: strava,
       }),
     ).rejects.toThrow('Stopped after 3 failures in a row: cannot send activities/2.gpx')
     expect(api.completed).toBe(0)
@@ -202,14 +234,14 @@ describe('runArchiveImport', () => {
       failedOutcome: (path) =>
         path === 'activities.csv' ? 'activities.csv has no Activity ID column' : undefined,
     })
-    const files = { index: [file('activities.csv')], items: [file('activities/1.gpx')] }
+    const files = archiveOf([file('activities.csv')], [file('activities/1.gpx')])
 
-    await expect(
-      runArchiveImport({ api: unsent, encode: identity, files, source: 'strava' }),
-    ).rejects.toThrow('Could not read activities.csv: cannot send activities.csv')
-    await expect(
-      runArchiveImport({ api: unread, encode: identity, files, source: 'strava' }),
-    ).rejects.toThrow('Could not read activities.csv: activities.csv has no Activity ID column')
+    await expect(runArchiveImport({ api: unsent, encode: identity, ...files, info: strava })).rejects.toThrow(
+      'Could not read activities.csv: cannot send activities.csv',
+    )
+    await expect(runArchiveImport({ api: unread, encode: identity, ...files, info: strava })).rejects.toThrow(
+      'Could not read activities.csv: activities.csv has no Activity ID column',
+    )
     for (const api of [unsent, unread]) {
       expect(api.checks).toEqual([])
       expect(api.completed).toBe(0)
@@ -233,9 +265,9 @@ describe('runArchiveImport', () => {
     const result = await runArchiveImport({
       api,
       encode: identity,
-      files: { index: [file('activities.csv')], items: [] },
+      ...archiveOf([file('activities.csv')], []),
       onProgress: (progress) => updates.push(progress),
-      source: 'strava',
+      info: strava,
     })
 
     expect(api.completed).toBe(2)
@@ -250,7 +282,7 @@ describe('runArchiveImport', () => {
     const api = fakeApi({ completions: [left] })
 
     await expect(
-      runArchiveImport({ api, encode: identity, files: { index: [], items: [] }, source: 'strava' }),
+      runArchiveImport({ api, encode: identity, ...archiveOf([], []), info: strava }),
     ).rejects.toThrow('Completing the import made no progress: 10 items left')
     expect(api.completed).toBe(2)
   })
@@ -262,8 +294,8 @@ describe('runArchiveImport', () => {
     const result = await runArchiveImport({
       api,
       encode: identity,
-      files: { index: [], items: [file('activities/1.gpx'), file('activities/2.gpx')] },
-      source: 'garmin',
+      ...archiveOf([], [file('activities/1.gpx'), file('activities/2.gpx')]),
+      info: garmin,
       wait: async (ms) => {
         waits.push(ms)
       },
@@ -281,9 +313,9 @@ describe('runArchiveImport', () => {
     const result = await runArchiveImport({
       api,
       encode: identity,
-      files: { index: [], items: [file('activities/1.gpx'), file('activities/2.gpx')] },
+      ...archiveOf([], [file('activities/1.gpx'), file('activities/2.gpx')]),
       retryDelaysMs: [1, 1],
-      source: 'garmin',
+      info: garmin,
       wait: async () => {},
     })
 
@@ -301,8 +333,8 @@ describe('runArchiveImport', () => {
     await runArchiveImport({
       api,
       encode: identity,
-      files: { index: [], items: [file('activities/1.gpx')] },
-      source: 'strava',
+      ...archiveOf([], [file('activities/1.gpx')]),
+      info: strava,
       wait: async (ms) => {
         waits.push(ms)
       },
@@ -318,8 +350,8 @@ describe('runArchiveImport', () => {
     const result = await runArchiveImport({
       api,
       encode: identity,
-      files: { index: [], items: [file('activities/1.gpx')] },
-      source: 'strava',
+      ...archiveOf([], [file('activities/1.gpx')]),
+      info: strava,
       wait: async () => {},
     })
 
@@ -337,17 +369,167 @@ describe('runArchiveImport', () => {
       api,
       concurrency: 1,
       encode: identity,
-      files: { index: [], items },
+      ...archiveOf([], items),
       onProgress: (progress) => {
         if (progress.sent === 2) controller.abort()
       },
       signal: controller.signal,
-      source: 'strava',
+      info: strava,
     })
 
     await expect(running).rejects.toMatchObject({ name: 'AbortError' })
     expect(api.sent).toHaveLength(2)
     expect(api.completed).toBe(0)
+  })
+
+  describe('a file the source splits', () => {
+    const fitInfo: ArchiveImportSourceInfo = { ...garmin, split_json_paths: ['^Takeout/Fit/All Data/'] }
+    const path = 'Takeout/Fit/All Data/derived_com.google.heart_rate.bpm.json'
+    const points = Array.from({ length: 12 }, (_, i) => ({ bpm: 60 + i }))
+    const json = new TextEncoder().encode(JSON.stringify({ 'Data Points': points, 'Data Source': 'hr' }))
+    const parsed = (body: ImportArchiveFileBody) =>
+      JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(body.content_base64), (c) => c.charCodeAt(0))))
+
+    test('is checked as <path> and sent in parts, <path>#1 to #n, each counted', async () => {
+      const api = fakeApi()
+
+      const result = await runArchiveImport({
+        api,
+        concurrency: 1,
+        encode: identity,
+        info: fitInfo,
+        partBytes: 80,
+        ...archiveOf([], [file(path, json), file('Takeout/Fit/Activities/1.tcx')]),
+      })
+
+      expect(api.checks).toEqual([[path, 'Takeout/Fit/Activities/1.tcx']])
+      const parts = api.sent.filter((body) => body.path.startsWith(`${path}#`))
+      expect(parts.length).toBeGreaterThan(2)
+      expect(parts.map((body) => body.path)).toEqual(parts.map((_, i) => `${path}#${i + 1}`))
+      expect(parts.flatMap((body) => parsed(body)['Data Points'])).toEqual(points)
+      expect(result).toMatchObject({ sent: parts.length + 1, total: parts.length + 1 })
+    })
+
+    test('sends a file no larger than a part as it is', async () => {
+      const api = fakeApi()
+
+      await runArchiveImport({ api, encode: identity, info: fitInfo, ...archiveOf([], [file(path, json)]) })
+
+      expect(api.sent.map((body) => body.path)).toEqual([path])
+    })
+
+    test('counts a part that fails like a file, and goes on', async () => {
+      const api = fakeApi({ fail: (sent) => sent === `${path}#2` })
+
+      const result = await runArchiveImport({
+        api,
+        concurrency: 1,
+        encode: identity,
+        info: fitInfo,
+        partBytes: 80,
+        ...archiveOf([], [file(path, json)]),
+      })
+
+      expect(result.local).toEqual([
+        { message: `cannot send ${path}#2`, outcome: 'failed', path: `${path}#2` },
+      ])
+      expect(api.sent.map((body) => body.path)).toContain(`${path}#3`)
+      expect(api.completed).toBe(1)
+    })
+  })
+
+  test('sends the items in the order the archive hands them over', async () => {
+    const api = fakeApi()
+    const items = Array.from({ length: 5 }, (_, i) => file(`activities/${i}.fit`))
+
+    await runArchiveImport({
+      api,
+      concurrency: 1,
+      encode: identity,
+      info: strava,
+      ...archiveOf([], items, { order: (files) => [...files].reverse() }),
+    })
+
+    expect(api.sent.map((body) => body.path)).toEqual([4, 3, 2, 1, 0].map((i) => `activities/${i}.fit`))
+  })
+
+  test('reads an item only once a send can start', async () => {
+    const api = fakeApi()
+    let reads = 0
+    let mostAhead = 0
+    const items = Array.from(
+      { length: 10 },
+      (_, i): ArchiveFile => ({
+        path: `activities/${i}.fit`,
+        read: async () => {
+          reads++
+          mostAhead = Math.max(mostAhead, reads - api.sent.length)
+          return new Uint8Array([i])
+        },
+        size: 1,
+      }),
+    )
+
+    await runArchiveImport({ api, encode: identity, info: strava, ...archiveOf([], items) })
+
+    expect(api.sent).toHaveLength(10)
+    expect(mostAhead).toBeLessThanOrEqual(3)
+  })
+
+  test('counts a file too large to read as skipped without reading it, and one that cannot be read as failed', async () => {
+    const api = fakeApi()
+    const unreadable = (path: string, size: number, message: string): ArchiveFile => ({
+      path,
+      read: async () => {
+        throw new Error(message)
+      },
+      size,
+    })
+
+    const result = await runArchiveImport({
+      api,
+      concurrency: 1,
+      encode: identity,
+      info: strava,
+      ...archiveOf(
+        [],
+        [
+          unreadable('activities/huge.fit', MAX_READ_BYTES + 1, 'read a huge file'),
+          unreadable('activities/broken.fit', 10, 'invalid entry'),
+          file('activities/fine.fit'),
+        ],
+      ),
+    })
+
+    expect(result.local).toEqual([
+      { message: TOO_LARGE_TO_READ, outcome: 'skipped', path: 'activities/huge.fit' },
+      { message: 'invalid entry', outcome: 'failed', path: 'activities/broken.fit' },
+    ])
+    expect(api.sent.map((body) => body.path)).toEqual(['activities/fine.fit'])
+    expect(result).toMatchObject({ sent: 3, total: 3 })
+  })
+
+  test('reports how much of the archive is read, in whole percent', async () => {
+    const api = fakeApi()
+    const updates: ImportProgress[] = []
+
+    await runArchiveImport({
+      api,
+      encode: identity,
+      info: strava,
+      onProgress: (progress) => updates.push(progress),
+      ...archiveOf([], [file('activities/1.fit')], {
+        progress: [
+          [50, 200],
+          [100, 200],
+          [101, 200],
+          [200, 200],
+        ],
+      }),
+    })
+
+    const changes = updates.filter((update, i) => update.read !== updates[i - 1]?.read)
+    expect(changes.map((update) => update.read)).toEqual([25, 50, 100])
   })
 })
 

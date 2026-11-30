@@ -2,6 +2,8 @@
  * Activity read operations. Uses pure merge logic from `./merge.ts` to collapse
  * cross-source and same-type duplicates at query time.
  */
+import { exerciseTypeNames } from '@aurboda/api-spec'
+
 import type { ActivityType } from '../../schema.ts'
 import type { Activity, MergedActivity } from '../types.ts'
 
@@ -414,6 +416,39 @@ export const findLiveActivityNear = async (
     [source, new Date(time.getTime() - toleranceMs), new Date(time.getTime() + toleranceMs), time],
   )
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
+}
+
+const GENERIC_EXERCISE_TYPES = ['other_workout', 'exercise']
+const EXERCISE_TYPES = ['exercise', ...exerciseTypeNames]
+
+/**
+ * A live activity of any source that is the same session as the given one: its start and its end are each within
+ * `toleranceMs`, and its type is the same, or one of the two is a generic workout and the other a workout too
+ * (so a sleep only matches a sleep). The closest wins.
+ */
+export const findEquivalentActivity = async (
+  user: string,
+  activity: { activity_type: string; start_time: Date; end_time: Date },
+  toleranceMs = 60_000,
+): Promise<{ id: string; source: string } | null> => {
+  const { activity_type: type, end_time: end, start_time: start } = activity
+  const result = await query<{ id: string; source: string }>(
+    user,
+    `SELECT id, source FROM activities
+      WHERE deleted_at IS NULL
+        AND start_time BETWEEN $1::timestamptz - $3::float8 * interval '1 millisecond'
+                           AND $1::timestamptz + $3::float8 * interval '1 millisecond'
+        AND end_time BETWEEN $2::timestamptz - $3::float8 * interval '1 millisecond'
+                         AND $2::timestamptz + $3::float8 * interval '1 millisecond'
+        AND (activity_type = $4
+             OR ((activity_type = ANY($5::text[]) OR $4 = ANY($5::text[]))
+                 AND activity_type = ANY($6::text[]) AND $4 = ANY($6::text[])))
+      ORDER BY abs(extract(epoch FROM start_time - $1::timestamptz))
+             + abs(extract(epoch FROM end_time - $2::timestamptz)), id
+      LIMIT 1`,
+    [start, end, toleranceMs, type, GENERIC_EXERCISE_TYPES, EXERCISE_TYPES],
+  )
+  return result.rows[0] ?? null
 }
 
 /** The non-deleted activity carrying this Garmin activity id, merged rows included; the newest wins. */
