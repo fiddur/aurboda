@@ -22,6 +22,7 @@ const definedActivityTypes = new Set([
   'rowing',
   'rowing_machine',
   'running',
+  'walking',
   'yoga',
 ])
 
@@ -1092,6 +1093,18 @@ describe('processGarminData', () => {
 
       const activityArg = vi.mocked(mockDeps.insertActivity).mock.calls[0]![1]
       expect(activityArg.activity_type).toBe('meditation')
+    })
+
+    test('maps casual_walking typeKey to walking activity_type', async () => {
+      await processGarminData(
+        user,
+        'activities',
+        [makeActivity({ activityType: { typeKey: 'casual_walking' } })],
+        mockDeps,
+      )
+
+      const activityArg = vi.mocked(mockDeps.insertActivity).mock.calls[0]![1]
+      expect(activityArg.activity_type).toBe('walking')
     })
 
     test('maps running typeKey to running activity_type', async () => {
