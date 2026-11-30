@@ -99,27 +99,33 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     fake.locations.push(...fresh)
     return fresh.length
   }
-  /** As the database does: a point another source has within a second with an equal value is left out. */
+  /**
+   * As the database does: a point its source has at that time, or another source within a second with an equal
+   * value, is left out.
+   */
   const insertSkippingEqual = async (_db: unknown, points: TimeSeriesPoint[]) => {
     let written = 0
     for (const p of points) {
-      const equal = fake.timeSeries.some(
+      const there = fake.timeSeries.some(
         (s) =>
           s.metric === p.metric &&
-          s.source !== p.source &&
-          Math.abs(s.time.getTime() - p.time.getTime()) <= 1000 &&
-          Math.abs(s.value - p.value) <= Math.max(0.5, 0.005 * Math.abs(p.value)),
+          (s.source === p.source
+            ? s.time.getTime() === p.time.getTime()
+            : Math.abs(s.time.getTime() - p.time.getTime()) <= 1000 &&
+              Math.abs(s.value - p.value) <= Math.max(0.5, 0.005 * Math.abs(p.value))),
       )
-      const own = fake.timeSeries.find(
-        (s) => s.metric === p.metric && s.source === p.source && s.time.getTime() === p.time.getTime(),
-      )
-      if (equal || own?.value === p.value) continue
-      if (own) own.value = p.value
-      else fake.timeSeries.push(p)
+      if (there) continue
+      fake.timeSeries.push(p)
       written++
     }
     return { already: points.length - written, written }
   }
+  const fixesOf = (source: string, start: Date, end: Date) =>
+    fake.locations
+      .filter((l) => l.source === source && l.time >= start && l.time <= end)
+      .toSorted((a, b) => a.time.getTime() - b.time.getTime())
+      .map((l) => ({ altitude: l.altitude ?? null, lat: l.lat, lon: l.lon, time: l.time }))
+  const trackPointCount = (ewkt: string) => ewkt.split(',').length
   const equivalentTypes = (a: string, b: string) => {
     const generic = ['other_workout', 'exercise']
     return a === b || ((generic.includes(a) || generic.includes(b)) && a !== 'sleep' && b !== 'sleep')
@@ -316,18 +322,35 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         )
         return found?.id ? { id: found.id, source: found.source } : null
       },
-      getLocationsBySource: async (_user, source, start, end) =>
-        fake.locations
-          .filter((l) => l.source === source && l.time >= start && l.time <= end)
-          .toSorted((a, b) => a.time.getTime() - b.time.getTime())
-          .map((l) => ({ altitude: l.altitude ?? null, lat: l.lat, lon: l.lon, time: l.time })),
+      findActivitiesMissingTrackPoints: async (_user, source, range, { limit, types }) =>
+        fake.activities
+          .flatMap((a) => {
+            if (a.source !== source || !live(a) || !a.id || !a.end_time) return []
+            const overlaps = a.start_time <= range.end && a.end_time >= range.start
+            if (!overlaps || !types.includes(a.activity_type)) return []
+            const fixes = fixesOf(source, a.start_time, a.end_time).length
+            const own = fake.tracks.find((t) => t.activity_id === a.id && t.source === source)
+            const otherFull = fake.tracks.some(
+              (t) => t.activity_id === a.id && t.source !== source && t.full_resolution,
+            )
+            if (fixes < 2 || fixes <= (own ? trackPointCount(own.ewkt) : 0) || otherFull) return []
+            return [{ end_time: a.end_time, id: a.id, start_time: a.start_time }]
+          })
+          .toSorted((a, b) => a.start_time.getTime() - b.start_time.getTime())
+          .slice(0, limit),
       getUserTimezone: async () => userTimezone,
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       onTrackWritten: () => {},
-      upsertActivityTrack: async (_user, input) => {
-        fake.tracks.push(input)
+      rebuildActivityTrack: async (_user, { activity_id, end, source, start }, build) => {
+        const ewkt = build(fixesOf(source, start, end))
+        if (!ewkt) return false
+        const track = { activity_id, ewkt, full_resolution: true, source }
+        const existing = fake.tracks.findIndex((t) => t.activity_id === activity_id && t.source === source)
+        if (existing >= 0) fake.tracks[existing] = track
+        else fake.tracks.push(track)
+        return true
       },
       writeCumulativeImport: async (_user, source, points, timezone) => {
         fake.cumulativeWrites.push({ points, source, timezone })

@@ -626,8 +626,14 @@ export interface ImportWriteCounts {
 
 const IMPORT_BATCH_SIZE = 5000
 
+const keyOf = (p: TimeSeriesPoint): string => `${p.time.getTime()}|${p.metric}|${p.source}`
+
 const lastPerKey = (points: TimeSeriesPoint[]): TimeSeriesPoint[] => [
-  ...new Map(points.map((p) => [`${p.time.getTime()}|${p.metric}|${p.source}`, p])).values(),
+  ...new Map(points.map((p) => [keyOf(p), p])).values(),
+]
+
+const firstPerKey = (points: TimeSeriesPoint[]): TimeSeriesPoint[] => [
+  ...new Map(points.toReversed().map((p) => [keyOf(p), p])).values(),
 ]
 
 // A scalar subquery rather than NOT EXISTS: the planner turns NOT EXISTS into an anti-join, which it may hash on the
@@ -642,16 +648,20 @@ const EQUAL_IN_OTHER_SOURCE = `(
           LIMIT 1
        ) IS NULL`
 
+const UPSERT_CHANGED = `DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+       WHERE time_series.deleted_at IS NULL AND time_series.value IS DISTINCT FROM EXCLUDED.value`
+
 /**
- * Upserts like `insertTimeSeries`, but leaves a stored row whose value is the same (or that was deleted here) alone,
- * and with `skipEqualInOtherSource` also a point that another source already has, and counts both as already there.
+ * `first`: a point its source already has at that time (live or deleted) is left alone, as is one another source
+ * has within a second with an equal value. `upsert`: as `insertTimeSeries`, except that a stored row with the same
+ * value, or deleted here, is left alone. Either way what is left alone counts as already there.
  */
 const writeTimeSeriesCounted = async (
   db: Queryable | string,
   points: TimeSeriesPoint[],
-  skipEqualInOtherSource: boolean,
+  mode: 'first' | 'upsert',
 ): Promise<ImportWriteCounts> => {
-  const unique = lastPerKey(points)
+  const unique = mode === 'first' ? firstPerKey(points) : lastPerKey(points)
   let written = 0
   for (let i = 0; i < unique.length; i += IMPORT_BATCH_SIZE) {
     const batch = unique.slice(i, i + IMPORT_BATCH_SIZE)
@@ -660,9 +670,8 @@ const writeTimeSeriesCounted = async (
       `INSERT INTO time_series (time, metric, value, unit, source)
        SELECT i.t, i.m, i.v, i.u, i.s
          FROM unnest($1::timestamptz[], $2::text[], $3::float8[], $4::text[], $5::text[]) AS i(t, m, v, u, s)
-        WHERE ${skipEqualInOtherSource ? EQUAL_IN_OTHER_SOURCE : 'true'}
-       ON CONFLICT (time, metric, source) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
-       WHERE time_series.deleted_at IS NULL AND time_series.value IS DISTINCT FROM EXCLUDED.value
+        WHERE ${mode === 'first' ? EQUAL_IN_OTHER_SOURCE : 'true'}
+       ON CONFLICT (time, metric, source) ${mode === 'first' ? 'DO NOTHING' : UPSERT_CHANGED}
        RETURNING 1`,
       [
         batch.map((p) => p.time),
@@ -678,21 +687,22 @@ const writeTimeSeriesCounted = async (
 }
 
 /**
- * Writes imported points that are not in Aurboda yet. A point is left out when a live point of the same metric from
- * another source lies within a second of it with a value at most 0.5 (or 0.5 %) away, so a copy of data synced
- * directly is not stored twice. Points of its own source are upserted as by `insertTimeSeries`, except that one
- * equal to its stored row, or deleted here, is left alone. Both kinds of point left out count as already there.
+ * Writes imported points that are not in Aurboda yet, the first to arrive winning. A point is left out when its
+ * source already has a point of the metric at that time (live, or deleted here), whatever its value: several streams
+ * of one source may disagree about a second, and keeping the first makes an import run again change nothing. It is
+ * also left out when a live point of the metric from another source lies within a second of it with a value at
+ * most 0.5 (or 0.5 %) away, so a copy of data synced directly is not stored twice. Both count as already there.
  */
 export const insertTimeSeriesSkippingEqual = (
   db: Queryable | string,
   points: TimeSeriesPoint[],
-): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, true)
+): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, 'first')
 
 /** `insertTimeSeries` that counts what it wrote: a point equal to its stored row, or deleted here, is left alone. */
 export const insertTimeSeriesCounted = (
   db: Queryable | string,
   points: TimeSeriesPoint[],
-): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, false)
+): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, 'upsert')
 
 export interface MetricWindow {
   metric: string

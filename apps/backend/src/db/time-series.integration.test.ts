@@ -1299,7 +1299,7 @@ describe('Time Series Integration Tests', () => {
       ])
     })
 
-    test('upserts its own source: an equal value is already there, another value replaces it', async () => {
+    test('keeps the first point of its own source at a time, whatever value comes later', async () => {
       const user = getTestUser()
       await insertTimeSeriesSkippingEqual(user, [
         { metric: 'heart_rate', source: 'google_fit', time: t('10:00:00'), value: 60 },
@@ -1309,10 +1309,12 @@ describe('Time Series Integration Tests', () => {
       const counts = await insertTimeSeriesSkippingEqual(user, [
         { metric: 'heart_rate', source: 'google_fit', time: t('10:00:00'), value: 60 },
         { metric: 'heart_rate', source: 'google_fit', time: t('10:01:00'), value: 65 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:02:00'), value: 70 },
+        { metric: 'heart_rate', source: 'google_fit', time: t('10:02:00'), value: 90 },
       ])
 
-      expect(counts).toEqual({ already: 1, written: 1 })
-      expect((await stored()).map((row) => row.value)).toEqual([60, 65])
+      expect(counts).toEqual({ already: 2, written: 1 })
+      expect((await stored()).map((row) => row.value)).toEqual([60, 61, 70])
     })
 
     test('ignores points deleted in another source, and does not bring back its own deleted ones', async () => {

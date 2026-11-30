@@ -6,6 +6,7 @@ import type {
   findActivityByExternalId,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
+  findActivitiesMissingTrackPoints,
   findArchiveImportItemsInRange,
   findEquivalentActivity,
   findLiveActivityNear,
@@ -13,7 +14,6 @@ import type {
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
-  getLocationsBySource,
   insertActivity,
   insertLocations,
   insertTimeSeriesSkippingEqual,
@@ -22,9 +22,9 @@ import type {
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
   mergeArchiveImportIndexItemData,
+  rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
   updateArchiveImportRun,
-  upsertActivityTrack,
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
 import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
@@ -65,10 +65,10 @@ export interface GoogleArchiveImportDeps {
   insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
   writeCumulativeImport: typeof writeCumulativeImport
   insertLocations: typeof insertLocations
-  getLocationsBySource: typeof getLocationsBySource
   findEquivalentActivity: typeof findEquivalentActivity
   insertActivity: typeof insertActivity
-  upsertActivityTrack: typeof upsertActivityTrack
+  rebuildActivityTrack: typeof rebuildActivityTrackFromLocations
+  findActivitiesMissingTrackPoints: typeof findActivitiesMissingTrackPoints
   onTrackWritten?: (user: string, activityId: string) => void
 }
 

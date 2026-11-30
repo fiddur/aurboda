@@ -73,9 +73,11 @@ shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the da
 (so far only the [Google](#google) import uses them; Strava and Garmin keep the rule above):
 
 - **Time series** (`insertTimeSeriesSkippingEqual`): a point is not written when a live point of the same
-  metric from another source lies within a second of it and its value is at most 0.5 (or 0.5 %) away.
-  A point of the import's own source that is stored with the same value, or deleted here, is left alone
-  too; both count as already there.
+  metric from another source lies within a second of it and its value is at most 0.5 (or 0.5 %) away. Of
+  the import's own source the first point at a time wins: one that source already has at that time (live, or
+  deleted here) is not written whatever its value, since several streams of one source (Google Fit's Polar,
+  Polar Health Platform and Health Sync streams, for one) can disagree about the same second. So running an
+  import again writes nothing. Both count as already there.
 - **Activities** (`findEquivalentActivity`): an activity is a duplicate (`Already in Aurboda from <source>`)
   when a live activity of any source starts and ends within a minute of it, with the same type, or one of
   the two a generic workout (`other_workout`, `exercise`) and the other a workout; a sleep only matches a
@@ -318,8 +320,16 @@ Google Health is stored as source `google_health`, Google Fit as `google_fit`, w
   `name`, with `origin_app`, `calories`, `distance`, `steps` and `description`. A sleep session gets its stages
   from its segments (`sleep` 2, `sleep.awake` 1, `sleep.light` 4, `sleep.deep` 5, `sleep.rem` 6). An awake
   period on its own (`sleep.awake`) is skipped. Many sessions are copies of what Aurboda syncs directly (Oura,
-  Garmin, Strava, Aurboda's own app): those are duplicates, `Already in Aurboda from <source>`.
+  Garmin, Strava, Aurboda's own app): those are duplicates, `Already in Aurboda from <source>`. A workout (not a
+  sleep or meditation) gets the Google Fit locations stored in its span as its GPS track, whichever of the
+  session and its locations arrives first; see the streams below.
 - **Google Fit streams**: heart rate, locations and weight as points; steps and distance by the daily rule.
+  After a location file (or part), the Google Fit workouts in its time range whose track lacks some of the
+  Google Fit locations now stored in their span (and that have no full-resolution track of another source) get
+  their track rebuilt from all of them, so a session imported before its locations gets one, and locations
+  spread over several files all end up in it. At most 200 per file, so a request stays short; the message says
+  so when more were left (`… activity tracks written (at most 200 per file: …)`). Rebuilds run one at a time,
+  so files sent together cannot leave a track with fewer points than are stored.
 
 A data file is one item, with the message `<n> <what> imported, <m> already in Aurboda`; it is a duplicate
 when nothing in it was new, and skipped (with the header it has, or the types of data it holds) when nothing

@@ -1,5 +1,6 @@
 import format from 'pg-format'
 
+import type { Queryable } from './pool.ts'
 import type {
   DetectedLocation,
   DetectedLocationInput,
@@ -174,13 +175,13 @@ export const getLocations = async (user: string, start: Date, end: Date) => {
 
 /** The live points of one source in [start, end], oldest first. */
 export const getLocationsBySource = async (
-  user: string,
+  db: Queryable | string,
   source: string,
   start: Date,
   end: Date,
 ): Promise<{ time: Date; lat: number; lon: number; altitude: number | null }[]> => {
   const result = await query<{ time: Date; lat: number; lon: number; altitude: number | null }>(
-    user,
+    db,
     `SELECT time, ST_Y(location::geometry) AS lat, ST_X(location::geometry) AS lon, altitude
        FROM locations
       WHERE source = $1 AND time >= $2 AND time <= $3 AND deleted_at IS NULL
