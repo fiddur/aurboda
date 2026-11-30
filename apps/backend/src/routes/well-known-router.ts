@@ -4,9 +4,9 @@
  *
  * - `assetlinks.json` (Digital Asset Links) lets the Android Credential
  *   Manager share passkeys registered against this backend's domain with
- *   the matching official APK. Self-hosters can append additional Android
- *   signing fingerprints (e.g. for a custom-built APK) via the
- *   `ANDROID_APP_FINGERPRINTS` env var.
+ *   the official APK, whose signing key is always listed for `net.aurboda`.
+ *   Self-hosters can append additional Android signing fingerprints (e.g. for
+ *   a custom-built APK) via the `ANDROID_APP_FINGERPRINTS` env var.
  */
 import type { WellKnownAurboda, WellKnownQuantpub } from '@aurboda/api-spec'
 
@@ -35,6 +35,19 @@ interface AssetLinksTarget {
 interface AssetLinksStatement {
   relation: string[]
   target: AssetLinksTarget
+}
+
+export const OFFICIAL_ANDROID_PACKAGE = 'net.aurboda'
+export const OFFICIAL_ANDROID_FINGERPRINT =
+  '80:EA:56:64:44:9D:8D:28:BC:8E:D0:EC:ED:AA:6A:4D:91:BD:B9:82:E2:AA:68:5C:4E:4C:D2:F9:8A:10:49:56'
+
+export const resolveAndroidFingerprints = (packageName: string, configured: string): string[] => {
+  const extra = configured
+    .split(',')
+    .map((s) => s.trim().toUpperCase())
+    .filter(Boolean)
+  const official = packageName === OFFICIAL_ANDROID_PACKAGE ? [OFFICIAL_ANDROID_FINGERPRINT] : []
+  return [...new Set([...official, ...extra])]
 }
 
 const buildAssetLinks = (config: WellKnownConfig): AssetLinksStatement[] => {

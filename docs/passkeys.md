@@ -98,12 +98,12 @@ list.
 
 #### Using the official APK from GitHub releases
 
-Set the `ANDROID_APP_FINGERPRINTS` env var to the fingerprint of the
-official release key. If you trust the upstream releases, copy the
-fingerprint published in the project README and put it in your env:
+Nothing to set. While `ANDROID_APP_PACKAGE` is the default `net.aurboda`,
+the backend always lists the official release key, whose SHA-256
+fingerprint is:
 
-```env
-ANDROID_APP_FINGERPRINTS=AB:CD:EF:...
+```
+80:EA:56:64:44:9D:8D:28:BC:8E:D0:EC:ED:AA:6A:4D:91:BD:B9:82:E2:AA:68:5C:4E:4C:D2:F9:8A:10:49:56
 ```
 
 Verify with:
@@ -111,6 +111,9 @@ Verify with:
 ```bash
 curl https://aurboda.example.com/.well-known/assetlinks.json
 ```
+
+Without this file an Android passkey provider refuses the app, for
+example Bitwarden's "Passkeys not supported for this app".
 
 #### Using your own custom-built APK
 
@@ -128,8 +131,8 @@ ANDROID_APP_FINGERPRINTS=YOUR:SHA:256:FINGERPRINT
 ANDROID_APP_PACKAGE=net.aurboda          # if you renamed the package
 ```
 
-Multiple fingerprints can be listed comma-separated (e.g. official
-release key + your custom key).
+Multiple fingerprints can be listed comma-separated. They are added after
+the official release key, which stays listed unless the package is renamed.
 
 #### Sanity check
 
