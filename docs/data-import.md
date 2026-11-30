@@ -14,12 +14,26 @@ Google Health, from Google Takeout). Each source is one entry in `archiveImportS
 ## How it works
 
 **The browser reads the archive, the server parses.** An export is often hundreds of megabytes to
-several gigabytes, mostly photos and other files nothing is done with. The page opens the ZIP in the
-browser ([zip.js](https://gildas-lormeau.github.io/zip.js/), which reads entries in place and handles
-ZIP64), picks out the files the source reads, and sends them **one file per request** as JSON with
+several gigabytes, mostly photos and other files nothing is done with. The page opens the archive in
+the browser, picks out the files the source reads, and sends them **one file per request** as JSON with
 the content in base64. The archive itself never leaves the device. What the files mean (CSV columns,
 FIT/GPX/TCX parsing, mapping to activities) is known only to the server, so the REST API and MCP do
 exactly the same.
+
+**ZIP or tar.** The format is told by the file's first bytes. A ZIP is read in place
+([zip.js](https://gildas-lormeau.github.io/zip.js/), ZIP64 included), and its items are sent in the
+order of the item pattern they match first. A `.tgz` (gzipped tar, decompressed with the browser's
+`DecompressionStream`) or a plain `.tar` can only be read front to back, so the page reads it twice:
+once to list it and keep the index files, once to send the needed items, in archive order. Adapters
+therefore never rely on the order items arrive in. A file over 1 GiB is skipped rather than read into
+memory.
+
+**Large JSON files are sent in parts.** A source can mark item files that may be too large for one
+request (`split_json_paths`: a JSON object holding one large array, like Google Fit's `All Data`
+files). The page cuts such a file at element boundaries, without parsing it, into parts of at most
+4 MB, each a copy of the object holding a slice of the array, and sends part _k_ as `<path>#<k>`.
+`check` is asked about `<path>`; the server classifies a part as the file it came from and processes
+each part on its own.
 
 **Which files** a source reads is part of its entry in `archiveImportSources`: regular expressions over
 the paths inside the archive (`/` as separator, matched case-insensitively) for its **index** files
