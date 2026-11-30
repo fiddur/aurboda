@@ -26,19 +26,23 @@ import {
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findArchiveImportItemsInRange,
+  findEquivalentActivity,
   findLiveActivityNear,
   findRawRecordExternalIds,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
+  getLocationsBySource,
   insertActivity,
   insertLocations,
   insertRawRecord,
   insertTimeSeries,
+  insertTimeSeriesSkippingEqual,
   listArchiveImportItems as listArchiveImportItemRecords,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
+  mergeArchiveImportIndexItemData,
   resolveOrCreateActivityType,
   setArchiveImportItemOutcomes,
   softDeleteSupersededLocations,
@@ -49,13 +53,17 @@ import {
 import { defaultGarminProcessDeps } from '../../integrations/garmin/process.ts'
 import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { auditInfo } from '../audit-log.ts'
+import { getUserTimezone } from '../settings.ts'
+import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
+import { googleAdapter } from './google.ts'
 import { stravaAdapter } from './strava.ts'
 
 export type { ArchiveImportDeps } from './types.ts'
 
 const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   garmin: garminAdapter,
+  google: googleAdapter,
   strava: stravaAdapter,
 }
 
@@ -237,7 +245,7 @@ export const completeArchiveImport = async (
   return ok(await currentRun(user, id, deps))
 }
 
-/** The real database behind an import, with the callbacks the Strava and Garmin syncs use for what they store. */
+/** The real database behind an import, with the callbacks the syncs use for what they store. */
 export const defaultArchiveImportDeps = ({
   onActivityMutated,
   onTrackWritten,
@@ -268,6 +276,7 @@ export const defaultArchiveImportDeps = ({
       listIndexedItems: (...args) => listIndexedArchiveImportItems(...args),
       listItems: (...args) => listArchiveImportItemRecords(...args),
       listRuns: (...args) => listArchiveImportRuns(...args),
+      mergeIndexItemData: (...args) => mergeArchiveImportIndexItemData(...args),
       setItemOutcomes: (...args) => setArchiveImportItemOutcomes(...args),
       updateRun: (...args) => updateArchiveImportRun(...args),
       upsertIndexItems: (...args) => upsertArchiveImportIndexItems(...args),
@@ -279,6 +288,17 @@ export const defaultArchiveImportDeps = ({
       markActivityDetailSynced: (...args) => markActivityDetailSynced(...args),
       onTrackWritten,
       process: defaultGarminProcessDeps,
+    },
+    google: {
+      findEquivalentActivity: (...args) => findEquivalentActivity(...args),
+      getLocationsBySource: (...args) => getLocationsBySource(...args),
+      getUserTimezone: (...args) => getUserTimezone(...args),
+      insertActivity: (...args) => insertActivity(...args),
+      insertLocations: (...args) => insertLocations(...args),
+      insertTimeSeriesSkippingEqual: (...args) => insertTimeSeriesSkippingEqual(...args),
+      onTrackWritten,
+      upsertActivityTrack: (...args) => upsertActivityTrack(...args),
+      writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
     onActivityMutated,
     strava,

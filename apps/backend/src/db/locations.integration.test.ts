@@ -5,6 +5,7 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import { query } from './connection.ts'
 import {
   findNearbyNamedLocation,
+  getLocationsBySource,
   hasLocations,
   insertLocation,
   insertLocations,
@@ -202,6 +203,26 @@ describe('Locations integration', () => {
           windowEnd,
         ),
       ).toBe(0)
+    })
+  })
+
+  describe('getLocationsBySource', () => {
+    test('answers the live points of one source in the range, oldest first, with their altitude', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2026-07-01T${iso}Z`)
+      await insertLocations(user, [
+        { altitude: 12.5, lat: 59.34, lon: 18.07, source: 'google_health', time: at('10:01:00') },
+        { lat: 59.33, lon: 18.06, source: 'google_health', time: at('10:00:00') },
+        { lat: 59.35, lon: 18.08, source: 'google_health', time: at('11:00:00') },
+        { lat: 59.36, lon: 18.09, source: 'owntracks', time: at('10:00:30') },
+        { lat: 59.37, lon: 18.1, source: 'google_health', time: at('10:02:00') },
+      ])
+      await query(user, `UPDATE locations SET deleted_at = NOW() WHERE time = $1`, [at('10:02:00')])
+
+      expect(await getLocationsBySource(user, 'google_health', at('10:00:00'), at('10:30:00'))).toEqual([
+        { altitude: null, lat: 59.33, lon: 18.06, time: at('10:00:00') },
+        { altitude: 12.5, lat: 59.34, lon: 18.07, time: at('10:01:00') },
+      ])
     })
   })
 

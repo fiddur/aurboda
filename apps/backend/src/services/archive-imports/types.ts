@@ -7,22 +7,30 @@ import type {
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findArchiveImportItemsInRange,
+  findEquivalentActivity,
   findLiveActivityNear,
   findRawRecordExternalIds,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
+  getLocationsBySource,
+  insertActivity,
+  insertLocations,
+  insertTimeSeriesSkippingEqual,
   listArchiveImportItems,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
+  mergeArchiveImportIndexItemData,
   setArchiveImportItemOutcomes,
   updateArchiveImportRun,
+  upsertActivityTrack,
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
 import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
+import type { writeCumulativeImport } from './dedupe.ts'
 
 export interface ArchiveImportDb {
   createRun: typeof createArchiveImportRun
@@ -30,6 +38,7 @@ export interface ArchiveImportDb {
   listRuns: typeof listArchiveImportRuns
   updateRun: typeof updateArchiveImportRun
   upsertIndexItems: typeof upsertArchiveImportIndexItems
+  mergeIndexItemData: typeof mergeArchiveImportIndexItemData
   getItem: typeof getArchiveImportItem
   getItems: typeof getArchiveImportItems
   setItemOutcomes: typeof setArchiveImportItemOutcomes
@@ -50,10 +59,24 @@ export interface GarminArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Google Takeout import writes with. */
+export interface GoogleArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  insertLocations: typeof insertLocations
+  getLocationsBySource: typeof getLocationsBySource
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+  upsertActivityTrack: typeof upsertActivityTrack
+  onTrackWritten?: (user: string, activityId: string) => void
+}
+
 export interface ArchiveImportDeps {
   db: ArchiveImportDb
   strava: StravaProcessDeps
   garmin: GarminArchiveImportDeps
+  google: GoogleArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
 

@@ -197,6 +197,8 @@ export const dataSourceSchema = z
     'lab_report',
     'oura',
     'garmin',
+    'google_fit',
+    'google_health',
     'gravl',
     'home_assistant',
     'rescuetime',
@@ -546,8 +548,16 @@ export const cumulativeMetrics: MetricType[] = [
  * Trusted sources for cumulative metrics.
  * health_connect_aggregate: deduplicated daily totals from Health Connect
  * aurboda: computed values (e.g., calorie calculation from HR data)
+ * google_health, google_fit: the Google Takeout import (Fitbit history, Google Fit's merged deltas). The import
+ * writes them only for days no other trusted source covers, and google_fit only for days google_health does not,
+ * so they do not double-count.
  */
-export const cumulativeSources: DataSource[] = ['health_connect_aggregate', 'aurboda']
+export const cumulativeSources: DataSource[] = [
+  'health_connect_aggregate',
+  'aurboda',
+  'google_health',
+  'google_fit',
+]
 
 /**
  * Metrics where aurboda-computed per-minute data is authoritative — daily

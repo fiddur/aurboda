@@ -3,6 +3,9 @@
 
 import type { ArchiveImportSource, ArchiveImportSourceInfo } from './schemas/archive-imports.ts'
 
+const GOOGLE_HEALTH_ACTIVITY = '(?:^|/)Google Health/Physical Activity_GoogleData'
+const GOOGLE_FIT_DATA = '(?:^|/)Fit/All Data'
+
 export const archiveImportSources: ArchiveImportSourceInfo[] = [
   {
     archive_name: 'Strava account archive',
@@ -37,6 +40,41 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Garmin Connect',
     nested_zip_paths: ['(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip$'],
     split_json_paths: [],
+  },
+  {
+    archive_name: 'Google Takeout export',
+    how_to_export: [
+      'Open takeout.google.com and sign in.',
+      'Choose "Deselect all", then select Fit and Google Health.',
+      'Choose "Next step". As file type pick .tgz (recommended: one file, up to 50 GB); .zip works too.',
+      'Choose "Create export". Google emails you when it is ready, often within hours. Download it.',
+      'Choose the file here. It is read in your browser: only the health files are sent.',
+    ],
+    id: 'google',
+    index_paths: [
+      '(?:^|/)Google Health/Health Fitness Data_GoogleData/User(?:Sleeps|SleepStages|SleepScores|Exercises)_[^/]*\\.csv$',
+    ],
+    item_paths: [
+      `${GOOGLE_HEALTH_ACTIVITY}/Heart Rate/heart_rate_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Steps/steps_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Distance/distance_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Floors/floors_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Gps Location/gps_location_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Daily Resting Heart Rate/[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Heart Rate Variability/heart_rate_variability_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Daily Respiratory Rate/[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Weight/[^/]*\\.csv$`,
+      '(?:^|/)Fit/All Sessions/[^/]*\\.json$',
+      `${GOOGLE_FIT_DATA}/raw_com\\.google\\.heart_rate\\.bpm_[^/]*\\.json$`,
+      `${GOOGLE_FIT_DATA}/raw_com\\.google\\.location\\.sample_[^/]*\\.json$`,
+      `${GOOGLE_FIT_DATA}/derived_com\\.google\\.location\\.sample_com\\.google\\.android\\.apps\\.fitness_app_location\\.json$`,
+      `${GOOGLE_FIT_DATA}/derived_com\\.google\\.step_count\\.delta_com\\.google\\.android\\.gms_merge_step_deltas\\.json$`,
+      `${GOOGLE_FIT_DATA}/derived_com\\.google\\.distance\\.delta_com\\.google\\.android\\.gms_merge_distance_delta\\.json$`,
+      `${GOOGLE_FIT_DATA}/raw_com\\.google\\.weight_[^/]*\\.json$`,
+    ],
+    name: 'Google (Fit and Health)',
+    nested_zip_paths: [],
+    split_json_paths: [`${GOOGLE_FIT_DATA}/[^/]*\\.json$`],
   },
 ]
 
