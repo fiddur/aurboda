@@ -357,6 +357,46 @@ export const findActivityStatesByExternalIds = async (
   return new Map(result.rows.map((row) => [row.external_id as string, row.deleted ? 'deleted' : 'live']))
 }
 
+export interface ActivityTrackState {
+  activity_id: string
+  deleted: boolean
+  start_time: Date
+  end_time: Date | null
+  /** Of its best track (any source): full resolution, a simplified outline only, or no track. */
+  track: 'full' | 'approximate' | 'none'
+}
+
+/** Each stored external id's row, whether it was deleted here, and how good its track is; an id never stored is absent. */
+export const findActivityTrackStatesByExternalIds = async (
+  user: string,
+  source: string,
+  externalIds: string[],
+): Promise<Map<string, ActivityTrackState>> => {
+  if (externalIds.length === 0) return new Map()
+  const result = await query(
+    user,
+    `SELECT a.external_id, a.id, a.deleted_at IS NOT NULL AS deleted, a.start_time, a.end_time, t.full
+       FROM activities a
+       LEFT JOIN LATERAL (
+         SELECT bool_or(full_resolution) AS full FROM activity_tracks WHERE activity_id = a.id
+       ) t ON true
+      WHERE a.source = $1 AND a.external_id = ANY($2::text[])`,
+    [source, externalIds],
+  )
+  return new Map(
+    result.rows.map((row) => [
+      row.external_id as string,
+      {
+        activity_id: row.id as string,
+        deleted: row.deleted as boolean,
+        end_time: (row.end_time as Date | null) ?? null,
+        start_time: row.start_time as Date,
+        track: row.full === null ? 'none' : row.full ? 'full' : 'approximate',
+      },
+    ]),
+  )
+}
+
 /** The live activity of the source whose start is closest to `time`, within `toleranceMs` either way. */
 export const findLiveActivityNear = async (
   user: string,

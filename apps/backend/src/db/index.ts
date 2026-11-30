@@ -184,6 +184,8 @@ export {
   type DataFilter,
   findActivityByGarminActivityId,
   findActivityStatesByExternalIds,
+  findActivityTrackStatesByExternalIds,
+  type ActivityTrackState,
   findDeletedActivityByExternalId,
   findLiveActivityNear,
   findMergeableActivity,

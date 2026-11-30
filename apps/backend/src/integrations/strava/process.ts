@@ -89,17 +89,9 @@ export const processStravaActivity = async (
   }
   const activityId = await deps.insertActivity(user, activityRecord)
 
-  let pointCount = 0
-
-  if (streams) {
-    const timeStream = streams.time
-    if (timeStream) {
-      const timeOffsets = timeStream.data as number[]
-      pointCount += await processTimeSeriesStreams(user, startTime, timeOffsets, streams, deps)
-      await processGpsStream(user, { end: endTime, start: startTime }, timeOffsets, streams, deps)
-      if (activityId) await writeStravaTrack(user, activityId, startTime, timeOffsets, streams, deps)
-    }
-  }
+  const pointCount = streams
+    ? await writeStravaStreams(user, { activityId, end: endTime, start: startTime }, streams, deps)
+    : 0
 
   // insertActivity yields no id when the upsert hit a soft-deleted row.
   if (!activityId) return null
@@ -111,6 +103,26 @@ export const processStravaActivity = async (
     point_count: pointCount,
     start_time: startTime,
   }
+}
+
+/**
+ * Writes an activity's streams: the time series, the locations and, given the row's id, its full-resolution track.
+ * `start` is the origin of the `time` offsets. Without an id (a soft-deleted row) the time series and locations
+ * are still written. Answers how many time series points were written.
+ */
+export const writeStravaStreams = async (
+  user: string,
+  { activityId, end, start }: { activityId: string | undefined; start: Date; end: Date },
+  streams: StravaStreamsResponse,
+  deps: StravaProcessDeps,
+): Promise<number> => {
+  const timeStream = streams.time
+  if (!timeStream) return 0
+  const timeOffsets = timeStream.data as number[]
+  const pointCount = await processTimeSeriesStreams(user, start, timeOffsets, streams, deps)
+  await processGpsStream(user, { end, start }, timeOffsets, streams, deps)
+  if (activityId) await writeStravaTrack(user, activityId, start, timeOffsets, streams, deps)
+  return pointCount
 }
 
 const writeStravaTrack = async (

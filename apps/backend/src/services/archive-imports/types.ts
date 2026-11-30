@@ -5,6 +5,7 @@ import type {
   createArchiveImportRun,
   findActivityByExternalId,
   findActivityStatesByExternalIds,
+  findActivityTrackStatesByExternalIds,
   findArchiveImportItemsInRange,
   findLiveActivityNear,
   findRawRecordExternalIds,
@@ -36,6 +37,7 @@ export interface ArchiveImportDb {
   listIndexedItems: typeof listIndexedArchiveImportItems
   findItemsInRange: typeof findArchiveImportItemsInRange
   findActivityStates: typeof findActivityStatesByExternalIds
+  findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
 }
 
 /** What the Garmin export import needs beyond the Garmin sync's processing. */

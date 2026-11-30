@@ -13,7 +13,10 @@ export interface FakeArchiveImport {
   locations: Location[]
   tracks: ActivityTrackInput[]
   mutated: { user: string; type: string; start: Date; end: Date }[]
-  /** What `findActivityStatesByExternalIds` answers, by external id. */
+  /**
+   * Whether each external id is stored, live or deleted, by external id. The track states take the row's id,
+   * times and tracks from `activities` and `tracks`.
+   */
   states: Map<string, 'live' | 'deleted'>
   /** External ids whose insert hits a soft-deleted row, as `insertActivity` does without an id. */
   tombstones: Set<string>
@@ -82,7 +85,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     }
 
   const withCounts = (run: StoredRun): ArchiveImportRunRecord => {
-    const counts = { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0 }
+    const counts = { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 }
     for (const item of itemsOf(run.id).values()) counts[item.outcome]++
     return { ...run, counts }
   }
@@ -116,6 +119,29 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       findActivityStates: async (_user, _source, externalIds) =>
         new Map(
           externalIds.flatMap((id) => (fake.states.has(id) ? [[id, fake.states.get(id)!] as const] : [])),
+        ),
+      findActivityTrackStates: async (_user, source, externalIds) =>
+        new Map(
+          externalIds.flatMap((externalId) => {
+            const state = fake.states.get(externalId)
+            if (!state) return []
+            const activity = fake.activities.find((a) => a.source === source && a.external_id === externalId)
+            const tracks = fake.tracks.filter((t) => t.activity_id === activity?.id)
+            const track =
+              tracks.length === 0 ? 'none' : tracks.some((t) => t.full_resolution) ? 'full' : 'approximate'
+            return [
+              [
+                externalId,
+                {
+                  activity_id: activity?.id ?? externalId,
+                  deleted: state === 'deleted',
+                  end_time: activity?.end_time ?? null,
+                  start_time: activity?.start_time ?? new Date(0),
+                  track,
+                },
+              ] as const,
+            ]
+          }),
         ),
       getItem: async (_user, runId, key) => itemsOf(runId).get(key) ?? null,
       getItems: async (_user, runId, keys) => keys.flatMap((key) => itemsOf(runId).get(key) ?? []),

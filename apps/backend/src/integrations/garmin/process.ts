@@ -157,6 +157,7 @@ export { defaultDeps as defaultGarminProcessDeps }
  */
 const garminTypeKeyOverrides: Record<string, string> = {
   breathwork: 'meditation',
+  casual_walking: 'walking',
   // Garmin uses modifier_noun, HC uses noun_modifier
   indoor_rowing: 'rowing_machine',
   pool_swimming: 'swimming_pool',

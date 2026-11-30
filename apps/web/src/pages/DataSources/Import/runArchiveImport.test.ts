@@ -15,7 +15,7 @@ import {
 } from './runArchiveImport'
 
 const run = (overrides: Partial<ArchiveImportRun> = {}): ArchiveImportRun => ({
-  counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0 },
+  counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 },
   created_at: '2026-11-29T12:00:00.000Z',
   id: 'run-1',
   source: 'strava',
@@ -61,7 +61,7 @@ const fakeApi = (
       const answers = options.completions
       if (answers) return answers[Math.min(api.completed, answers.length) - 1]
       return run({
-        counts: { duplicate: 0, failed: 0, imported: api.sent.length, indexed: 0, skipped: 0 },
+        counts: { duplicate: 0, failed: 0, imported: api.sent.length, indexed: 0, skipped: 0, updated: 0 },
         status: 'completed',
       })
     },
@@ -205,6 +205,7 @@ describe('runArchiveImport', () => {
       imported: 0,
       indexed,
       skipped: 250 - indexed,
+      updated: 0,
     })
     const api = fakeApi({
       completions: [run({ counts: counts(50) }), run({ counts: counts(0), status: 'completed' })],
@@ -225,7 +226,9 @@ describe('runArchiveImport', () => {
   })
 
   test('stops when a complete settles nothing more', async () => {
-    const left = run({ counts: { duplicate: 0, failed: 0, imported: 0, indexed: 10, skipped: 0 } })
+    const left = run({
+      counts: { duplicate: 0, failed: 0, imported: 0, indexed: 10, skipped: 0, updated: 0 },
+    })
     const api = fakeApi({ completions: [left] })
 
     await expect(

@@ -3,6 +3,9 @@ import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
+import type { Activity } from '../../db/types.ts'
+
+import { getActivityTrack, insertActivity, upsertActivityTrack } from '../../db/index.ts'
 import {
   cleanTestDb,
   getTestDbClient,
@@ -15,6 +18,7 @@ import {
   completeArchiveImport,
   defaultArchiveImportDeps,
   importArchiveFile,
+  listArchiveImportItems,
   startArchiveImport,
 } from './index.ts'
 
@@ -113,7 +117,7 @@ describe('Strava archive import through the database', () => {
     expect(first.needed).toEqual([CSV_PATH, GPX_PATH, TCX_PATH])
     expect(first.files.map((file) => file.outcome)).toEqual(['imported', 'imported'])
     expect(first.completed).toMatchObject({
-      counts: { duplicate: 0, failed: 1, imported: 5, indexed: 0, skipped: 0 },
+      counts: { duplicate: 0, failed: 1, imported: 5, indexed: 0, skipped: 0, updated: 0 },
       status: 'completed',
     })
 
@@ -139,9 +143,68 @@ describe('Strava archive import through the database', () => {
     expect(second.needed).toEqual([CSV_PATH])
     expect(second.files).toEqual([])
     expect(second.completed).toMatchObject({
-      counts: { duplicate: 5, failed: 1, imported: 0, indexed: 0, skipped: 0 },
+      counts: { duplicate: 5, failed: 1, imported: 0, indexed: 0, skipped: 0, updated: 0 },
       status: 'completed',
     })
     expect(await stravaActivities()).toEqual(activities)
+  })
+
+  test('replaces the coarse route of an activity synced before, once, leaving the activity as it was', async () => {
+    await cleanTestDb()
+    const start = new Date('2025-05-12T08:54:00Z')
+    const synced: Activity = {
+      activity_type: 'running',
+      data: { distance: 4210.5, strava_activity_id: '12345678901' },
+      end_time: new Date(start.getTime() + 1430_000),
+      external_id: 'strava-activity-12345678901',
+      source: 'strava',
+      start_time: start,
+      title: 'Synced Run',
+    }
+    const id = await insertActivity(user, synced)
+    await upsertActivityTrack(user, {
+      activity_id: id,
+      ewkt: 'SRID=4326;LINESTRING ZM(18.06 59.33 0 0, 18.0603 59.3302 0 10)',
+      full_resolution: false,
+      source: 'strava',
+    })
+
+    const first = await runImport(archiveFiles())
+
+    expect(first.needed).toEqual([CSV_PATH, GPX_PATH, TCX_PATH])
+    expect(first.files[0]).toMatchObject({
+      activity_id: id,
+      message: 'Route updated to full resolution from the archive',
+      outcome: 'updated',
+    })
+    expect(first.completed.counts).toEqual({
+      duplicate: 0,
+      failed: 1,
+      imported: 4,
+      indexed: 0,
+      skipped: 0,
+      updated: 1,
+    })
+    const track = await getActivityTrack(user, id)
+    expect(track).toMatchObject({ activity_id: id, full_resolution: true, point_count: 3, source: 'strava' })
+    expect(await trackCount(id)).toBe(1)
+    const row = (
+      await getTestDbClient().query<{ title: string; data: unknown; start_time: Date }>(
+        `SELECT title, data, start_time FROM activities WHERE id = $1`,
+        [id],
+      )
+    ).rows[0]
+    expect(row).toEqual({ data: synced.data, start_time: start, title: 'Synced Run' })
+    expect(await heartRates('2025-05-12T08:54:00Z', '2025-05-12T09:30:00Z')).toEqual([100, 112, 121])
+
+    const second = await runImport(archiveFiles())
+
+    expect(second.needed).toEqual([CSV_PATH])
+    expect(second.completed.counts).toMatchObject({ duplicate: 5, updated: 0 })
+    const duplicates = unwrap(
+      await listArchiveImportItems(user, second.completed.id, { limit: 10, outcome: 'duplicate' }, deps),
+    )
+    expect(duplicates.map((item) => item.key)).toContain('activities/14000000001.gpx')
+    expect(await getActivityTrack(user, id)).toMatchObject({ full_resolution: true, point_count: 3 })
   })
 })

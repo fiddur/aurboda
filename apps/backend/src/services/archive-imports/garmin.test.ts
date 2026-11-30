@@ -552,7 +552,14 @@ describe('Garmin export import: complete', () => {
     const completed = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
 
     expect(completed.status).toBe('completed')
-    expect(completed.counts).toEqual({ duplicate: 1, failed: 0, imported: 1, indexed: 0, skipped: 4 })
+    expect(completed.counts).toEqual({
+      duplicate: 1,
+      failed: 0,
+      imported: 1,
+      indexed: 0,
+      skipped: 4,
+      updated: 0,
+    })
     expect(itemOf(fake, run.id, 'activity:33333333333')).toMatchObject({ outcome: 'duplicate' })
     expect(itemOf(fake, run.id, 'activity:44444444444')).toMatchObject({
       message: 'Deleted in Aurboda',
