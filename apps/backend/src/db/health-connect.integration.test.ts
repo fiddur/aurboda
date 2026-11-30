@@ -152,6 +152,93 @@ describe('Health Connect Integration Tests', () => {
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-14T22:00:00Z'), tz)).toBe(8000)
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T22:00:00Z'), tz)).toBeNull()
     })
+
+    test('sums the live per-sample deltas of an import source on a day only it covers', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'google_health', time: new Date('2016-05-01T08:00:00Z'), value: 120 },
+        { metric: 'steps', source: 'google_health', time: new Date('2016-05-01T08:01:00Z'), value: 80 },
+        { metric: 'steps', source: 'google_health', time: new Date('2016-05-01T08:02:00Z'), value: 300 },
+      ])
+      await query(
+        user,
+        `UPDATE time_series SET deleted_at = NOW() WHERE source = 'google_health' AND time = '2016-05-01T08:02:00Z'`,
+      )
+
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2016-05-01T12:00:00Z'))).toBe(200)
+    })
+
+    test("a daily-total source's value wins over an import's deltas for the same day", async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'google_fit', time: new Date('2024-01-15T08:00:00Z'), value: 500 },
+        { metric: 'steps', source: 'google_fit', time: new Date('2024-01-15T09:00:00Z'), value: 700 },
+        { metric: 'steps', source: 'aurboda', time: new Date('2024-01-15T00:00:00Z'), value: 9000 },
+      ])
+
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-01-15T12:00:00Z'))).toBe(9000)
+    })
+  })
+
+  describe('daily totals and import deltas', () => {
+    test('getDailyAggregateValues sums import days and keeps the daily total elsewhere', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'google_health', time: new Date('2016-05-01T08:00:00Z'), value: 120 },
+        { metric: 'steps', source: 'google_health', time: new Date('2016-05-01T18:00:00Z'), value: 80 },
+      ])
+      await processDailyAggregate(user, {
+        data_origins: [],
+        date: '2016-05-02',
+        metric: 'steps',
+        value: 6000,
+      })
+
+      const result = await getDailyAggregateValues(
+        user,
+        'steps',
+        new Date('2016-05-01T00:00:00Z'),
+        new Date('2016-05-02T23:00:00Z'),
+      )
+
+      expect([...result.entries()]).toEqual([
+        ['2016-05-01', 200],
+        ['2016-05-02', 6000],
+      ])
+    })
+
+    test("a Health Connect daily total retires the import's deltas of that metric and local day only", async () => {
+      const user = getTestUser()
+      const tz = 'Europe/Stockholm'
+      await insertTimeSeries(user, [
+        // 2024-07-15 in Stockholm runs from 2024-07-14T22:00Z to 2024-07-15T22:00Z.
+        { metric: 'steps', source: 'google_health', time: new Date('2024-07-14T22:30:00Z'), value: 100 },
+        { metric: 'steps', source: 'google_fit', time: new Date('2024-07-15T21:30:00Z'), value: 50 },
+        { metric: 'steps', source: 'google_health', time: new Date('2024-07-15T22:30:00Z'), value: 70 },
+        { metric: 'distance', source: 'google_health', time: new Date('2024-07-15T10:00:00Z'), value: 900 },
+      ])
+
+      await processDailyAggregate(user, {
+        data_origins: [],
+        date: '2024-07-15',
+        metric: 'steps',
+        timezone: tz,
+        value: 8000,
+      })
+
+      const live = await query(
+        user,
+        `SELECT metric, source, time, value FROM time_series
+          WHERE source = ANY($1) AND deleted_at IS NULL ORDER BY time`,
+        [['google_health', 'google_fit']],
+      )
+      expect(live.rows.map((row) => [row.metric, Number(row.value)])).toEqual([
+        ['distance', 900],
+        ['steps', 70],
+      ])
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'), tz)).toBe(8000)
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-16T10:00:00Z'), tz)).toBe(70)
+    })
   })
 
   describe('getDailyAggregateValues', () => {

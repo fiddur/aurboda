@@ -102,7 +102,11 @@ shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the da
   never counted twice. Between the import sources, Google Health wins over Google Fit whichever arrives
   first: Google Health takes a day over (Google Fit's points of it are soft-deleted), and Google Fit leaves a
   day Google Health has. Writes of these metrics run one at a time, so files sent together cannot both take
-  a day.
+  a day. The rule also holds afterwards: a Health Connect daily total that arrives for a day an import
+  wrote retires the import's points of that metric and day (soft-deleted). The daily readers (goal progress,
+  goal history, the daily summary) take the daily-total sources' value for a day when there is one, else the
+  sum of the import sources' live per-minute points (`dailyTotalCumulativeSources`,
+  `importCumulativeSources`).
 
 **Again and again.** Sending a file a second time within a run answers its first outcome without
 importing it twice. A cancelled import leaves its run open; starting again abandons it, and the new

@@ -545,19 +545,21 @@ export const cumulativeMetrics: MetricType[] = [
 ]
 
 /**
- * Trusted sources for cumulative metrics.
- * health_connect_aggregate: deduplicated daily totals from Health Connect
- * aurboda: computed values (e.g., calorie calculation from HR data)
- * google_health, google_fit: the Google Takeout import (Fitbit history, Google Fit's merged deltas). The import
- * writes them only for days no other trusted source covers, and google_fit only for days google_health does not,
- * so they do not double-count.
+ * Trusted cumulative sources that hold one total per day:
+ * health_connect_aggregate (deduplicated daily totals from Health Connect) and aurboda (computed values).
  */
-export const cumulativeSources: DataSource[] = [
-  'health_connect_aggregate',
-  'aurboda',
-  'google_health',
-  'google_fit',
-]
+export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggregate', 'aurboda']
+
+/**
+ * Trusted cumulative sources that hold per-sample deltas, summed per day: the Google Takeout import
+ * (Fitbit history, Google Fit's merged deltas). The import writes them only for days no daily-total
+ * source covers, and google_fit only for days google_health does not; a Health Connect daily total
+ * that arrives later retires them for its day. So a day is counted from one of them only.
+ */
+export const importCumulativeSources: DataSource[] = ['google_health', 'google_fit']
+
+/** Trusted sources for cumulative metrics. */
+export const cumulativeSources: DataSource[] = [...dailyTotalCumulativeSources, ...importCumulativeSources]
 
 /**
  * Metrics where aurboda-computed per-minute data is authoritative — daily
