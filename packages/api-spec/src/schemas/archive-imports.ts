@@ -104,12 +104,16 @@ export const archiveImportSourceInfoSchema = z
     }),
     item_paths: z.array(z.string()).meta({
       description:
-        'Regular expressions of the item files, sent after the index when check says they are needed',
+        'Regular expressions of the item files, sent after the index when check says they are needed, in the order of the first pattern each matches',
     }),
     name: z.string().meta({ description: 'The service name' }),
     nested_zip_paths: z.array(z.string()).meta({
       description:
         'Regular expressions of ZIP entries to open as ZIPs; a file inside one has the path <outer path>/<inner path>',
+    }),
+    split_json_paths: z.array(z.string()).meta({
+      description:
+        'Regular expressions of item files that may be too large for one request: a JSON object holding one large array. Such a file is sent in parts, part k as <path>#<k> (k from 1): the object with a slice of the array. check is asked about <path>',
     }),
   })
   .meta({

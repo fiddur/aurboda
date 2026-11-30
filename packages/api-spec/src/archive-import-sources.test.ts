@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { archiveImportSourceInfo, classifyArchivePath } from './archive-import-sources.ts'
+import {
+  archiveImportSourceInfo,
+  archiveItemRank,
+  archivePartBasePath,
+  archivePartNumber,
+  classifyArchivePath,
+  isSplitJsonPath,
+} from './archive-import-sources.ts'
 
 describe('classifyArchivePath (strava)', () => {
   const strava = archiveImportSourceInfo('strava')
@@ -70,5 +77,27 @@ describe('classifyArchivePath (garmin)', () => {
     ]) {
       assert.equal(classifyArchivePath(garmin, path), null, path)
     }
+  })
+})
+
+describe('parts and ordering', () => {
+  const garmin = archiveImportSourceInfo('garmin')
+
+  it('classifies a part <path>#<k> as the file it was cut from', () => {
+    const path = 'DI_CONNECT/DI-Connect-Wellness/a_sleepData.json'
+    assert.equal(archivePartBasePath(`${path}#3`), path)
+    assert.equal(archivePartNumber(`${path}#3`), 3)
+    assert.equal(archivePartNumber(path), null)
+    assert.equal(classifyArchivePath(garmin, `${path}#12`), 'item')
+  })
+
+  it('ranks an item by the first item pattern it matches', () => {
+    assert.equal(archiveItemRank(garmin, 'DI-Connect-Uploaded-Files/x.zip/a.fit'), 0)
+    assert.equal(archiveItemRank(garmin, 'DI-Connect-Aggregator/UDSFile_1.json#2'), 2)
+    assert.equal(archiveItemRank(garmin, 'nothing.txt'), garmin.item_paths.length)
+  })
+
+  it('knows which files may be split', () => {
+    assert.equal(isSplitJsonPath(garmin, 'DI-Connect-Aggregator/UDSFile_1.json'), false)
   })
 })

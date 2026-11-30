@@ -17,6 +17,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     item_paths: ['^(?:[^/]+/)?activities/[^/]+\\.(?:fit|gpx|tcx|bin)(?:\\.gz)?$'],
     name: 'Strava',
     nested_zip_paths: [],
+    split_json_paths: [],
   },
   {
     archive_name: 'Garmin Connect data export',
@@ -35,6 +36,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Garmin Connect',
     nested_zip_paths: ['(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip$'],
+    split_json_paths: [],
   },
 ]
 
@@ -49,8 +51,30 @@ const matchesAny = (patterns: string[], path: string): boolean =>
 
 export type ArchivePathKind = 'index' | 'item'
 
+const PART_SUFFIX = /#\d+$/
+
+/** The file a part was cut from: `<path>#<k>` → `<path>`; any other path as it is. */
+export const archivePartBasePath = (path: string): string => path.replace(PART_SUFFIX, '')
+
+/** The part number of `<path>#<k>`, or null for a whole file. */
+export const archivePartNumber = (path: string): number | null => {
+  const match = /#(\d+)$/.exec(path)
+  return match ? Number(match[1]) : null
+}
+
 export const classifyArchivePath = (info: ArchiveImportSourceInfo, path: string): ArchivePathKind | null => {
-  if (matchesAny(info.index_paths, path)) return 'index'
-  if (matchesAny(info.item_paths, path)) return 'item'
+  const base = archivePartBasePath(path)
+  if (matchesAny(info.index_paths, base)) return 'index'
+  if (matchesAny(info.item_paths, base)) return 'item'
   return null
 }
+
+/** Where an item path comes in the sending order: the index of the first item pattern it matches. */
+export const archiveItemRank = (info: ArchiveImportSourceInfo, path: string): number => {
+  const base = archivePartBasePath(path)
+  const rank = info.item_paths.findIndex((pattern) => new RegExp(pattern, 'i').test(base))
+  return rank < 0 ? info.item_paths.length : rank
+}
+
+export const isSplitJsonPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
+  matchesAny(info.split_json_paths, archivePartBasePath(path))
