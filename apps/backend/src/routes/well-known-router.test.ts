@@ -3,6 +3,7 @@ import supertest from 'supertest'
 import { describe, expect, test } from 'vitest'
 
 import {
+  androidApkKeyHashOrigin,
   createWellKnownRouter,
   OFFICIAL_ANDROID_FINGERPRINT,
   resolveAndroidFingerprints,
@@ -32,6 +33,14 @@ describe('resolveAndroidFingerprints', () => {
   test('lists only the configured keys for a renamed package', () => {
     expect(resolveAndroidFingerprints('org.example.health', '')).toEqual([])
     expect(resolveAndroidFingerprints('org.example.health', 'AA:BB')).toEqual(['AA:BB'])
+  })
+})
+
+describe('androidApkKeyHashOrigin', () => {
+  test('turns a colon-hex SHA-256 fingerprint into the origin Android puts in clientDataJSON', () => {
+    expect(androidApkKeyHashOrigin(OFFICIAL_ANDROID_FINGERPRINT)).toBe(
+      'android:apk-key-hash:gOpWZESdjSi8jtDs7apqTZG9uYLiqmhcTkzS-YoQSVY',
+    )
   })
 })
 

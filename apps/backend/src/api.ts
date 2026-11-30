@@ -116,7 +116,11 @@ import {
 import { createFeedTombstoneRouter } from './routes/feed-tombstone-router.ts'
 import { createOAuthRouter } from './routes/oauth-router.ts'
 import { createUploadRouter } from './routes/uploads-router.ts'
-import { OFFICIAL_ANDROID_PACKAGE, resolveAndroidFingerprints } from './routes/well-known-router.ts'
+import {
+  androidApkKeyHashOrigin,
+  OFFICIAL_ANDROID_PACKAGE,
+  resolveAndroidFingerprints,
+} from './routes/well-known-router.ts'
 import { createAccountDeleter } from './services/account-deletion.ts'
 import { startVerification } from './services/account-email.ts'
 import { createAccountGate, gateSyncProvider, safeIsReadOnly, safeRefusal } from './services/account-gate.ts'
@@ -389,18 +393,21 @@ const main = async () => {
   }
   const rpID = process.env.WEBAUTHN_RP_ID ?? deriveHost(webHost, 'WEB_HOST')
   const rpName = process.env.WEBAUTHN_RP_NAME ?? 'Aurboda'
-  const expectedOrigins = (process.env.WEBAUTHN_ORIGINS ?? webHost)
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
-  const webAuthn = createWebAuthnService({ expectedOrigins, rpID, rpName }, centralDb)
-  console.info(`🔐 WebAuthn rpID=${rpID} origins=${expectedOrigins.join(',')}`)
-
   const androidPackageName = process.env.ANDROID_APP_PACKAGE ?? OFFICIAL_ANDROID_PACKAGE
   const androidFingerprints = resolveAndroidFingerprints(
     androidPackageName,
     process.env.ANDROID_APP_FINGERPRINTS ?? '',
   )
+  const expectedOrigins = [
+    ...(process.env.WEBAUTHN_ORIGINS ?? webHost)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+    ...androidFingerprints.map(androidApkKeyHashOrigin),
+  ]
+  const webAuthn = createWebAuthnService({ expectedOrigins, rpID, rpName }, centralDb)
+  console.info(`🔐 WebAuthn rpID=${rpID} origins=${expectedOrigins.join(',')}`)
+
   const wellKnown = {
     androidFingerprints,
     androidPackageName,

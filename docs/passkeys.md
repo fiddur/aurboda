@@ -88,6 +88,12 @@ don't need to set them explicitly. The Relying Party ID _must_ match the
 hostname the user's browser sees — if your API and web frontend live on
 different subdomains, set `WEBAUTHN_RP_ID` to the web one.
 
+A passkey used from the Android app arrives with the origin
+`android:apk-key-hash:<base64url SHA-256 of the signing key>` rather than
+the web origin. The backend adds one such origin for every Android key it
+lists in `assetlinks.json` (below), so `WEBAUTHN_ORIGINS` only needs the
+web origins.
+
 ### Linking the Android app to your domain
 
 For passkeys to be shared between the website and the Aurboda Android
