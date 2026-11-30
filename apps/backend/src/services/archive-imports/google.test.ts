@@ -367,6 +367,121 @@ describe('Google import: Google Fit sessions', () => {
   })
 })
 
+describe('Google import: tracks of Google Fit sessions', () => {
+  const FIT_LOCATIONS = 'Takeout/Fit/All Data/raw_com.google.location.sample_com.strava_.json'
+  const at = (time: string) => `2024-05-01T${time}Z`
+  const locationPart = (...times: string[]) => ({
+    'Data Points': times.map((time, i) => ({
+      dataTypeName: 'com.google.location.sample',
+      fitValue: [
+        { value: { fpVal: 59.3 + i / 1000 } },
+        { value: { fpVal: 18.06 } },
+        { value: { fpVal: 5 } },
+        { value: { fpVal: 20 } },
+      ],
+      startTimeNanos: Date.parse(at(time)) * 1_000_000,
+    })),
+    'Data Source': 'raw:com.google.location.sample:com.strava:',
+  })
+  const session = (fitnessActivity: string, from: string, to: string) => ({
+    endTime: at(to),
+    fitnessActivity,
+    startTime: at(from),
+  })
+  const pointsOf = (ewkt: string) => ewkt.split(',').length
+
+  test('a session imported before its locations gets its track when they come', async () => {
+    const { fake, send } = await start()
+    const ride = await send(`${SESSIONS}/a_BIKING.json`, session('biking', '08:00:00', '09:00:00'))
+    expect(fake.tracks).toEqual([])
+
+    expect(
+      await send(`${FIT_LOCATIONS}#1`, locationPart('08:05:00', '08:20:00', '08:40:00', '10:00:00')),
+    ).toMatchObject({
+      message: '4 locations imported, 0 already in Aurboda; 1 activity tracks written',
+      outcome: 'imported',
+    })
+    expect(fake.tracks).toEqual([
+      expect.objectContaining({ activity_id: ride.activity_id, full_resolution: true, source: 'google_fit' }),
+    ])
+    expect(pointsOf(fake.tracks[0].ewkt)).toBe(3)
+  })
+
+  test('a session imported after its locations gets its track at once', async () => {
+    const { fake, send } = await start()
+    expect(await send(`${FIT_LOCATIONS}#1`, locationPart('08:05:00', '08:20:00', '08:40:00'))).toMatchObject({
+      message: '3 locations imported, 0 already in Aurboda',
+    })
+
+    const ride = await send(`${SESSIONS}/a_BIKING.json`, session('biking', '08:00:00', '09:00:00'))
+
+    expect(fake.tracks).toEqual([
+      expect.objectContaining({ activity_id: ride.activity_id, source: 'google_fit' }),
+    ])
+    expect(pointsOf(fake.tracks[0].ewkt)).toBe(3)
+  })
+
+  test('locations in several parts, before and after the session, all end up in one track', async () => {
+    const { fake, send } = await start()
+    await send(`${FIT_LOCATIONS}#1`, locationPart('08:05:00', '08:10:00'))
+    await send(`${SESSIONS}/a_RUNNING.json`, session('running', '08:00:00', '09:00:00'))
+    expect(pointsOf(fake.tracks[0].ewkt)).toBe(2)
+
+    expect(await send(`${FIT_LOCATIONS}#2`, locationPart('08:30:00', '08:50:00', '08:55:00'))).toMatchObject({
+      message: '3 locations imported, 0 already in Aurboda; 1 activity tracks written',
+    })
+    expect(fake.tracks).toHaveLength(1)
+    expect(pointsOf(fake.tracks[0].ewkt)).toBe(5)
+
+    expect(
+      await send(
+        'Takeout/Fit/All Data/derived_com.google.location.sample_com.google.android.apps.fitness_app_location.json',
+        locationPart('08:30:00'),
+      ),
+    ).toMatchObject({
+      message: '0 locations imported, 1 already in Aurboda',
+    })
+  })
+
+  test('a sleep or a meditation gets no track, either way round', async () => {
+    const { fake, send } = await start()
+    await send(`${FIT_LOCATIONS}#1`, locationPart('01:00:00', '01:10:00'))
+    await send(`${SESSIONS}/a_SLEEP.json`, session('sleep', '00:30:00', '06:00:00'))
+    await send(`${SESSIONS}/b_MEDITATION.json`, session('meditation', '07:00:00', '07:20:00'))
+    await send(`${FIT_LOCATIONS}#2`, locationPart('07:05:00', '07:10:00'))
+
+    expect(fake.activities.map((a) => a.activity_type)).toEqual(['sleep', 'meditation'])
+    expect(fake.tracks).toEqual([])
+  })
+
+  test('one location file writes at most 200 tracks, and says so', async () => {
+    const fake = fakeArchiveImport()
+    const times: string[] = []
+    for (let i = 0; i < 201; i++) {
+      const startMs = Date.parse(at('00:00:00')) + i * 60_000
+      fake.activities.push({
+        activity_type: 'walking',
+        end_time: new Date(startMs + 50_000),
+        external_id: `google-fit-session-${startMs}-walking`,
+        id: `activity-${i}`,
+        source: 'google_fit',
+        start_time: new Date(startMs),
+      })
+      times.push(
+        new Date(startMs + 10_000).toISOString().slice(11, 19),
+        new Date(startMs + 20_000).toISOString().slice(11, 19),
+      )
+    }
+    const { send } = await start(fake)
+
+    expect(await send(`${FIT_LOCATIONS}#1`, locationPart(...times))).toMatchObject({
+      message:
+        '402 locations imported, 0 already in Aurboda; 200 activity tracks written (at most 200 per file: more activities in its time range were left without theirs)',
+    })
+    expect(fake.tracks).toHaveLength(200)
+  })
+})
+
 describe('Google import: Google Fit data streams', () => {
   const nanos = (iso: string) => Date.parse(iso) * 1_000_000
 
@@ -452,6 +567,26 @@ describe('Google import: Google Fit data streams', () => {
         time: new Date('2024-04-05T10:00:00Z'),
       },
     ])
+  })
+
+  test('of two streams with a value for the same second, the first one stays', async () => {
+    const { fake, send } = await start()
+    const part = (bpm: number) => ({
+      'Data Points': [
+        {
+          dataTypeName: 'com.google.heart_rate.bpm',
+          fitValue: [{ value: { fpVal: bpm } }],
+          startTimeNanos: nanos('2024-04-05T10:00:00Z'),
+        },
+      ],
+      'Data Source': 'raw:com.google.heart_rate.bpm:x:',
+    })
+    await send(`${FIT_HR}#1`, part(135))
+
+    expect(
+      await send('Takeout/Fit/All Data/raw_com.google.heart_rate.bpm_com.healthsync_.json', part(150)),
+    ).toMatchObject({ message: '0 heart rate samples imported, 1 already in Aurboda', outcome: 'duplicate' })
+    expect(fake.timeSeries.map((point) => point.value)).toEqual([135])
   })
 
   test('a stream of a type not read, or not a data file, is skipped with what it has', async () => {

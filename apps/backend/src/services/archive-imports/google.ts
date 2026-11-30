@@ -1,9 +1,10 @@
-import { archivePartBasePath } from '@aurboda/api-spec'
+import { archivePartBasePath, exerciseTypeNames, isExerciseActivityType } from '@aurboda/api-spec'
 
 import type { ArchiveImportItemRecord, ImportWriteCounts, Location, TimeSeriesPoint } from '../../db/index.ts'
 import type { Activity } from '../../db/types.ts'
 import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './types.ts'
 
+import { maxOf, minOf } from '../numeric-extremes.ts'
 import { buildTrack } from '../tracks.ts'
 import { describeJson, parseExportJson } from './garmin-export.ts'
 import {
@@ -36,6 +37,8 @@ import { errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
 const HEALTH = 'google_health'
 const FIT = 'google_fit'
 const LOCATION_BATCH_SIZE = 5000
+const TRACKS_PER_FILE = 200
+const TRACK_TYPES = ['exercise', ...exerciseTypeNames]
 
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 
@@ -49,6 +52,7 @@ const attempt = async (run: () => Promise<FileOutcome>): Promise<FileOutcome> =>
 
 interface Tally extends ImportWriteCounts {
   label: string
+  note?: string
 }
 
 /** `<n> <what> imported, <m> already in Aurboda` for each kind of data, and the outcome they add up to. */
@@ -57,7 +61,10 @@ const tallied = (tallies: Tally[]): FileOutcome => {
   const already = tallies.reduce((sum, t) => sum + t.already, 0)
   return {
     message: tallies
-      .map((t) => `${t.written} ${t.label} imported, ${t.already} already in Aurboda`)
+      .map(
+        (t) =>
+          `${t.written} ${t.label} imported, ${t.already} already in Aurboda${t.note ? `; ${t.note}` : ''}`,
+      )
       .join('; '),
     outcome: written > 0 ? 'imported' : already > 0 ? 'duplicate' : 'skipped',
   }
@@ -130,10 +137,70 @@ const locationsOf = (points: FitDataPoint[]): Location[] =>
     ]
   })
 
+/**
+ * The `source` locations stored in the activity's span as its track, when there are at least two; answers whether
+ * one was written.
+ */
+const writeTrack = async (
+  ctx: ArchiveImportContext,
+  source: typeof HEALTH | typeof FIT,
+  activity: { id: string; start_time: Date; end_time: Date },
+): Promise<boolean> => {
+  const written = await ctx.deps.google.rebuildActivityTrack(
+    ctx.user,
+    { activity_id: activity.id, end: activity.end_time, source, start: activity.start_time },
+    (fixes) =>
+      buildTrack(
+        fixes.map((fix) => ({ alt: fix.altitude, lat: fix.lat, lon: fix.lon, time: fix.time })),
+        activity.start_time,
+      )?.ewkt ?? null,
+  )
+  if (written) ctx.deps.google.onTrackWritten?.(ctx.user, activity.id)
+  return written
+}
+
+/**
+ * The tracks of the Google Fit workouts in the time range of these locations that lack some of the locations stored
+ * in their span, rebuilt from all of them: a session imported before its locations gets its track here, and one
+ * whose locations come in several files gets each file's.
+ */
+const updateFitTracks = async (
+  ctx: ArchiveImportContext,
+  locations: Location[],
+): Promise<string | undefined> => {
+  const times = locations.map((location) => location.time.getTime())
+  const start = minOf(times)
+  const end = maxOf(times)
+  if (start === undefined || end === undefined) return undefined
+  const activities = await ctx.deps.google.findActivitiesMissingTrackPoints(
+    ctx.user,
+    FIT,
+    { end: new Date(end), start: new Date(start) },
+    { limit: TRACKS_PER_FILE + 1, types: TRACK_TYPES },
+  )
+  let written = 0
+  for (const activity of activities.slice(0, TRACKS_PER_FILE)) {
+    if (await writeTrack(ctx, FIT, activity)) written++
+  }
+  if (activities.length > TRACKS_PER_FILE) {
+    return `${written} activity tracks written (at most ${TRACKS_PER_FILE} per file: more activities in its time range were left without theirs)`
+  }
+  return written > 0 ? `${written} activity tracks written` : undefined
+}
+
+const writeFitLocations = async (
+  ctx: ArchiveImportContext,
+  points: FitDataPoint[],
+): Promise<ImportWriteCounts & { note?: string }> => {
+  const locations = locationsOf(points)
+  const counts = await writeLocations(ctx, locations)
+  return { ...counts, note: await updateFitTracks(ctx, locations) }
+}
+
 interface FitStream {
   type: string
   label: string
-  write: (ctx: ArchiveImportContext, points: FitDataPoint[]) => Promise<ImportWriteCounts>
+  write: (ctx: ArchiveImportContext, points: FitDataPoint[]) => Promise<ImportWriteCounts & { note?: string }>
 }
 
 const FIT_STREAMS: FitStream[] = [
@@ -145,7 +212,7 @@ const FIT_STREAMS: FitStream[] = [
   {
     label: 'locations',
     type: 'com.google.location.sample',
-    write: (ctx, points) => writeLocations(ctx, locationsOf(points)),
+    write: writeFitLocations,
   },
   {
     label: 'step samples',
@@ -243,7 +310,11 @@ const importFitSession = async (ctx: ArchiveImportContext, bytes: Uint8Array): P
     start_time: session.start,
     title: session.name ?? type,
   } satisfies Activity
-  return storeActivity(ctx, activity, await activityState(ctx, FIT, activity.external_id))
+  return storeActivity(ctx, activity, await activityState(ctx, FIT, activity.external_id), async (id) => {
+    if (isExerciseActivityType(type)) {
+      await writeTrack(ctx, FIT, { end_time: activity.end_time, id, start_time: activity.start_time })
+    }
+  })
 }
 
 const isFitSessionPath = (path: string): boolean => /(?:^|\/)Fit\/All Sessions\/[^/]*\.json$/i.test(path)
@@ -292,28 +363,6 @@ const importSleep = async (
   return storeActivity(ctx, activity, state, () => writeScore(ctx, entry.score))
 }
 
-/** The `google_health` locations recorded during the exercise as its track. */
-const writeExerciseTrack = async (
-  ctx: ArchiveImportContext,
-  id: string,
-  start: Date,
-  end: Date,
-): Promise<void> => {
-  const fixes = await ctx.deps.google.getLocationsBySource(ctx.user, HEALTH, start, end)
-  const track = buildTrack(
-    fixes.map((fix) => ({ alt: fix.altitude, lat: fix.lat, lon: fix.lon, time: fix.time })),
-    start,
-  )
-  if (!track) return
-  await ctx.deps.google.upsertActivityTrack(ctx.user, {
-    activity_id: id,
-    ewkt: track.ewkt,
-    full_resolution: true,
-    source: HEALTH,
-  })
-  ctx.deps.google.onTrackWritten?.(ctx.user, id)
-}
-
 const importExercise = (
   ctx: ArchiveImportContext,
   exercise: HealthExercise,
@@ -329,9 +378,9 @@ const importExercise = (
     start_time: new Date(exercise.start),
     title: exercise.activity_name.trim() || type,
   } satisfies Activity
-  return storeActivity(ctx, activity, state, (id) =>
-    writeExerciseTrack(ctx, id, activity.start_time, activity.end_time),
-  )
+  return storeActivity(ctx, activity, state, async (id) => {
+    await writeTrack(ctx, HEALTH, { end_time: activity.end_time, id, start_time: activity.start_time })
+  })
 }
 
 const importEntry = (

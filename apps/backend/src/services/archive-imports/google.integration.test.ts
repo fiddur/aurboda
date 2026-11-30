@@ -322,4 +322,87 @@ describe('Google Takeout import through the database', () => {
       'google_fit 2024-03-04T09:00 444',
     ])
   })
+
+  test('a Fit session gets its track from the Fit locations, whichever comes first', async () => {
+    const at = (time: string) => `2024-04-01T${time}Z`
+    const locations = (...times: string[]) =>
+      JSON.stringify({
+        'Data Points': times.map((time, i) => ({
+          dataTypeName: 'com.google.location.sample',
+          fitValue: [
+            { value: { fpVal: 59.3 + i / 1000 } },
+            { value: { fpVal: 18.06 } },
+            { value: { fpVal: 5 } },
+            { value: { fpVal: 20 } },
+          ],
+          startTimeNanos: nanos(at(time)),
+        })),
+        'Data Source': 'raw:com.google.location.sample:com.strava:',
+      })
+    const session = (fitnessActivity: string, start: string, end: string) =>
+      JSON.stringify({ endTime: at(end), fitnessActivity, startTime: at(start) })
+    const files = [
+      {
+        content: session('running', '08:00:00', '09:00:00'),
+        path: 'Takeout/Fit/All Sessions/a_RUNNING.json',
+      },
+      {
+        content: locations('08:05:00', '08:20:00', '08:40:00', '11:05:00', '11:10:00'),
+        path: `${FIT_DATA}/raw_com.google.location.sample_com.strava_.json#1`,
+      },
+      {
+        content: locations('08:50:00', '08:55:00', '11:20:00'),
+        path: `${FIT_DATA}/derived_com.google.location.sample_com.google.android.apps.fitness_app_location.json`,
+      },
+      {
+        content: session('walking', '11:00:00', '11:30:00'),
+        path: 'Takeout/Fit/All Sessions/b_WALKING.json',
+      },
+    ]
+    const importAll = async () => {
+      const run = await startArchiveImport(user, 'google', deps)
+      const results = []
+      for (const { content, path } of files) {
+        const result = unwrap(
+          await importArchiveFile(
+            user,
+            run.id,
+            { content_base64: Buffer.from(content).toString('base64'), path },
+            deps,
+          ),
+        )
+        results.push({ message: result.message, outcome: result.outcome })
+      }
+      return results
+    }
+
+    expect(await importAll()).toEqual([
+      { message: undefined, outcome: 'imported' },
+      {
+        message: '5 locations imported, 0 already in Aurboda; 1 activity tracks written',
+        outcome: 'imported',
+      },
+      {
+        message: '3 locations imported, 0 already in Aurboda; 1 activity tracks written',
+        outcome: 'imported',
+      },
+      { message: undefined, outcome: 'imported' },
+    ])
+    const ids = [
+      `google-fit-session-${Date.parse(at('08:00:00'))}-running`,
+      `google-fit-session-${Date.parse(at('11:00:00'))}-walking`,
+    ]
+    const sessions = (await activities()).filter((a) => ids.includes(a.external_id))
+    expect(sessions.map((a) => a.activity_type)).toEqual(['running', 'walking'])
+    expect(await trackSources(sessions[0].id)).toEqual([{ point_count: 5, source: 'google_fit' }])
+    expect(await trackSources(sessions[1].id)).toEqual([{ point_count: 3, source: 'google_fit' }])
+
+    expect(await importAll()).toEqual([
+      { message: 'Already in Aurboda', outcome: 'duplicate' },
+      { message: '0 locations imported, 5 already in Aurboda', outcome: 'duplicate' },
+      { message: '0 locations imported, 3 already in Aurboda', outcome: 'duplicate' },
+      { message: 'Already in Aurboda', outcome: 'duplicate' },
+    ])
+    expect(await trackSources(sessions[0].id)).toEqual([{ point_count: 5, source: 'google_fit' }])
+  })
 })

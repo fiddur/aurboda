@@ -1014,11 +1014,14 @@ export {
 
 export {
   activityHasTrack,
+  findActivitiesMissingTrackPoints,
   findTrackOwnerId,
   getActivityTrack,
   getGarminTrackBackfillCandidates,
   getStravaTrackBackfillCandidates,
   hasActivityTrack,
+  rebuildActivityTrackFromLocations,
+  type TrackFix,
   upsertActivityTrack,
   type ActivityTrackInput,
   type ActivityTrackPoint,
