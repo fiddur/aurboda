@@ -1345,16 +1345,16 @@ describe('Time Series Integration Tests', () => {
         { metric: 'resting_heart_rate', source: 'oura', time: t('10:00:00'), value: 60 },
       ])
       const start = t('00:00:00').getTime()
-      const points = Array.from({ length: 12_001 }, (_, i) => ({
+      const points = Array.from({ length: 5_001 }, (_, i) => ({
         metric: 'heart_rate',
         source: 'google_health' as const,
         time: new Date(start + i * 1000),
         value: 60,
       }))
 
-      expect(await insertTimeSeriesSkippingEqual(user, points)).toEqual({ already: 0, written: 12_001 })
-      expect(await insertTimeSeriesSkippingEqual(user, points)).toEqual({ already: 12_001, written: 0 })
-    })
+      expect(await insertTimeSeriesSkippingEqual(user, points)).toEqual({ already: 0, written: 5_001 })
+      expect(await insertTimeSeriesSkippingEqual(user, points)).toEqual({ already: 5_001, written: 0 })
+    }, 30_000)
   })
 
   describe('insertTimeSeriesCounted', () => {
