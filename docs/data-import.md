@@ -42,6 +42,10 @@ serves it to other clients.
    remain, the run stays `open` and its `counts.indexed` is above 0, and complete is called again until
    the run is `completed`. The page does so by itself, and stops with an error if a call settles nothing.
 
+A request that gets no answer, or a 408, 429, 502, 503 or 504 (a proxy that gave up waiting, or a busy
+server), is sent again after 5, 15 and 45 seconds before it counts as failed. Sending a file again is safe:
+whatever the first request already stored is found as already there.
+
 An index file that fails (the request, or an outcome of `failed`) stops the page's import with
 `Could not read <path>: <message>`: without the index there is nothing to check the item files against.
 

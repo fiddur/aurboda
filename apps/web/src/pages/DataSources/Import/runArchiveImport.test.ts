@@ -10,9 +10,15 @@ import {
   encodeForUpload,
   gzipBytes,
   type ImportProgress,
+  isTransientError,
+  RETRY_DELAYS_MS,
   runArchiveImport,
   toBase64,
 } from './runArchiveImport'
+
+/** An axios-like error: the server answered with `status`. */
+const httpError = (message: string, status: number) =>
+  Object.assign(new Error(message), { response: { status } })
 
 const run = (overrides: Partial<ArchiveImportRun> = {}): ArchiveImportRun => ({
   counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 },
@@ -38,6 +44,7 @@ interface FakeApi extends ArchiveImportApi {
   checks: string[][]
   completed: number
   maxInFlight: number
+  attempts: Map<string, number>
 }
 
 const fakeApi = (
@@ -47,16 +54,26 @@ const fakeApi = (
     failedOutcome?: (path: string) => string | undefined
     /** What each complete answers, in turn; the last one again after them. */
     completions?: ArchiveImportRun[]
+    /** How many times a request first answers 504 (a file by its path, or `check` / `complete`). */
+    timeouts?: (key: string) => number
   } = {},
 ): FakeApi => {
   let inFlight = 0
+  const timeOut = (key: string) => {
+    const attempt = (api.attempts.get(key) ?? 0) + 1
+    api.attempts.set(key, attempt)
+    if (attempt <= (options.timeouts?.(key) ?? 0)) throw httpError('Request failed with status code 504', 504)
+  }
   const api: FakeApi = {
+    attempts: new Map(),
     check: async (_id, paths) => {
+      timeOut('check')
       api.checks.push(paths)
       return paths.filter(options.needed ?? (() => true))
     },
     checks: [],
     complete: async () => {
+      timeOut('complete')
       api.completed++
       const answers = options.completions
       if (answers) return answers[Math.min(api.completed, answers.length) - 1]
@@ -72,7 +89,8 @@ const fakeApi = (
       api.maxInFlight = Math.max(api.maxInFlight, inFlight)
       await new Promise((resolve) => setTimeout(resolve, 1))
       inFlight--
-      if (options.fail?.(body.path)) throw new Error(`cannot send ${body.path}`)
+      timeOut(body.path)
+      if (options.fail?.(body.path)) throw httpError(`cannot send ${body.path}`, 500)
       api.sent.push(body)
       const failed = options.failedOutcome?.(body.path)
       if (failed) return { message: failed, outcome: 'failed', path: body.path, run: run() }
@@ -237,6 +255,79 @@ describe('runArchiveImport', () => {
     expect(api.completed).toBe(2)
   })
 
+  test('sends again a file that timed out, waiting longer each time, and counts no failure', async () => {
+    const api = fakeApi({ timeouts: (key) => (key === 'activities/1.gpx' ? 2 : 0) })
+    const waits: number[] = []
+
+    const result = await runArchiveImport({
+      api,
+      encode: identity,
+      files: { index: [], items: [file('activities/1.gpx'), file('activities/2.gpx')] },
+      source: 'garmin',
+      wait: async (ms) => {
+        waits.push(ms)
+      },
+    })
+
+    expect(api.attempts.get('activities/1.gpx')).toBe(3)
+    expect(waits).toEqual(RETRY_DELAYS_MS.slice(0, 2))
+    expect(api.sent.map((body) => body.path).sort()).toEqual(['activities/1.gpx', 'activities/2.gpx'])
+    expect(result.local).toEqual([])
+  })
+
+  test('gives up on a file that keeps timing out, and counts it failed', async () => {
+    const api = fakeApi({ timeouts: (key) => (key === 'activities/1.gpx' ? Number.POSITIVE_INFINITY : 0) })
+
+    const result = await runArchiveImport({
+      api,
+      encode: identity,
+      files: { index: [], items: [file('activities/1.gpx'), file('activities/2.gpx')] },
+      retryDelaysMs: [1, 1],
+      source: 'garmin',
+      wait: async () => {},
+    })
+
+    expect(api.attempts.get('activities/1.gpx')).toBe(3)
+    expect(result.local).toEqual([
+      { message: 'Request failed with status code 504', outcome: 'failed', path: 'activities/1.gpx' },
+    ])
+    expect(api.completed).toBe(1)
+  })
+
+  test('a server error is not sent again', async () => {
+    const api = fakeApi({ fail: (path) => path === 'activities/1.gpx' })
+    const waits: number[] = []
+
+    await runArchiveImport({
+      api,
+      encode: identity,
+      files: { index: [], items: [file('activities/1.gpx')] },
+      source: 'strava',
+      wait: async (ms) => {
+        waits.push(ms)
+      },
+    })
+
+    expect(api.attempts.get('activities/1.gpx')).toBe(1)
+    expect(waits).toEqual([])
+  })
+
+  test('the check and the complete are sent again after a timeout', async () => {
+    const api = fakeApi({ timeouts: (key) => (key === 'check' || key === 'complete' ? 1 : 0) })
+
+    const result = await runArchiveImport({
+      api,
+      encode: identity,
+      files: { index: [], items: [file('activities/1.gpx')] },
+      source: 'strava',
+      wait: async () => {},
+    })
+
+    expect(api.attempts.get('check')).toBe(2)
+    expect(api.attempts.get('complete')).toBe(2)
+    expect(result.run?.status).toBe('completed')
+  })
+
   test('aborting stops it and leaves the run open', async () => {
     const api = fakeApi()
     const controller = new AbortController()
@@ -257,6 +348,22 @@ describe('runArchiveImport', () => {
     await expect(running).rejects.toMatchObject({ name: 'AbortError' })
     expect(api.sent).toHaveLength(2)
     expect(api.completed).toBe(0)
+  })
+})
+
+describe('isTransientError', () => {
+  test('a gateway or busy-server status, or no response at all, may succeed when sent again', () => {
+    for (const status of [408, 429, 502, 503, 504]) {
+      expect(isTransientError(httpError('x', status))).toBe(true)
+    }
+    expect(isTransientError(new Error('Network Error'))).toBe(true)
+  })
+
+  test('a client or server error, or a cancelled request, is final', () => {
+    for (const status of [400, 404, 409, 413, 500]) {
+      expect(isTransientError(httpError('x', status))).toBe(false)
+    }
+    expect(isTransientError(new DOMException('cancelled', 'AbortError'))).toBe(false)
   })
 })
 
