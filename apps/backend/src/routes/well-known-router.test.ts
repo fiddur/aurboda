@@ -2,13 +2,38 @@ import express from 'express'
 import supertest from 'supertest'
 import { describe, expect, test } from 'vitest'
 
-import { createWellKnownRouter, type WellKnownConfig } from './well-known-router.ts'
+import {
+  createWellKnownRouter,
+  OFFICIAL_ANDROID_FINGERPRINT,
+  resolveAndroidFingerprints,
+  type WellKnownConfig,
+} from './well-known-router.ts'
 
 const buildApp = (config: Pick<WellKnownConfig, 'androidPackageName' | 'androidFingerprints'>) => {
   const app = express()
   app.use(createWellKnownRouter({ apiBaseUrl: 'http://localhost:3000', version: 'test', ...config }))
   return app
 }
+
+describe('resolveAndroidFingerprints', () => {
+  test('lists the official APK key for the official package with nothing configured', () => {
+    expect(resolveAndroidFingerprints('net.aurboda', '')).toEqual([OFFICIAL_ANDROID_FINGERPRINT])
+  })
+
+  test('appends configured keys after the official one, once each', () => {
+    expect(
+      resolveAndroidFingerprints(
+        'net.aurboda',
+        ` aa:bb , ${OFFICIAL_ANDROID_FINGERPRINT.toLowerCase()},AA:BB`,
+      ),
+    ).toEqual([OFFICIAL_ANDROID_FINGERPRINT, 'AA:BB'])
+  })
+
+  test('lists only the configured keys for a renamed package', () => {
+    expect(resolveAndroidFingerprints('org.example.health', '')).toEqual([])
+    expect(resolveAndroidFingerprints('org.example.health', 'AA:BB')).toEqual(['AA:BB'])
+  })
+})
 
 describe('well-known/assetlinks.json', () => {
   test('returns empty array when no fingerprints configured', async () => {
