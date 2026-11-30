@@ -6,7 +6,10 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.GetPublicKeyCredentialOption
 import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.GetCredentialInterruptedException
+import androidx.credentials.exceptions.NoCredentialException
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
@@ -22,6 +25,26 @@ import net.aurboda.api.models.WebAuthnAuthVerifyBody
 import net.aurboda.api.models.WebAuthnAuthVerifyResponse
 
 private const val TAG = "PasskeyApi"
+
+private const val PASSKEY_DOCS_URL =
+  "https://github.com/fiddur/aurboda/blob/main/docs/passkeys.md#linking-the-android-app-to-your-domain"
+
+/**
+ * A password manager (Bitwarden, Play Services for security keys, ...) refuses
+ * the app when Google's Digital Asset Links check of the server's
+ * assetlinks.json fails, which on a self-hosted server is a setup problem the
+ * provider's own message does not name.
+ */
+internal fun passkeyErrorMessage(e: GetCredentialException, serverUrl: String): String {
+  val base = e.message?.takeIf { it.isNotBlank() } ?: "Passkey unavailable"
+  when (e) {
+    is GetCredentialCancellationException, is GetCredentialInterruptedException, is NoCredentialException -> return base
+  }
+  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: serverUrl
+  return "$base\n\nIf $host is a self-hosted server: password managers only accept this app when " +
+    "https://$host/.well-known/assetlinks.json lists it and Google can fetch that file from the internet. " +
+    "The server needs Aurboda 1.0.4172 or newer. See $PASSKEY_DOCS_URL"
+}
 
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
@@ -79,7 +102,7 @@ class PasskeyApi(
       }
     } catch (e: GetCredentialException) {
       Log.e(TAG, "Credential Manager error: ${e.message}", e)
-      PasskeyLoginResult.Error(e.message ?: "Passkey unavailable")
+      PasskeyLoginResult.Error(passkeyErrorMessage(e, base))
     } catch (e: Exception) {
       Log.e(TAG, "Passkey login failed: ${e.message}", e)
       PasskeyLoginResult.Error(e.message ?: "Passkey login failed")
