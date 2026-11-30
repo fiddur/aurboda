@@ -22,7 +22,7 @@ const base64 = (text: string | Buffer) => Buffer.from(text).toString('base64')
 
 describe('archive import service', () => {
   test('lists the sources', () => {
-    expect(listArchiveImportSources().map((source) => source.id)).toEqual(['strava', 'garmin'])
+    expect(listArchiveImportSources().map((source) => source.id)).toEqual(['strava', 'garmin', 'google'])
   })
 
   test('starts a run, abandoning the open one; gets and lists runs', async () => {

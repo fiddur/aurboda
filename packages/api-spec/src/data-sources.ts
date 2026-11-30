@@ -75,6 +75,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'OAuth connect',
   },
   {
+    name: 'Google (Fit and Health)',
+    homepage: 'https://takeout.google.com/',
+    doc: 'data-import.md#google',
+    provides:
+      'Fitbit history (heart rate, steps, sleep, exercises, GPS) and Google Fit sessions, heart rate and locations',
+    how: 'Archive import (Google Takeout)',
+    adminSetup: 'None',
+    userSetup: 'Export from Google Takeout',
+  },
+  {
     name: 'Gravl',
     homepage: 'https://gravl.ai/',
     doc: 'gravl.md',

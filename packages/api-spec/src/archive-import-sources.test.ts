@@ -80,6 +80,82 @@ describe('classifyArchivePath (garmin)', () => {
   })
 })
 
+describe('classifyArchivePath (google)', () => {
+  const google = archiveImportSourceInfo('google')
+  const health = 'Google Health/Physical Activity_GoogleData'
+  const fit = 'Fit/All Data'
+
+  it('reads the sleep and exercise CSVs of Google Health as the index', () => {
+    for (const name of [
+      'UserSleeps_2024-01-01.csv',
+      'UserSleepStages_2024-01-01.csv',
+      'UserSleepScores_2024-01-01.csv',
+      'UserExercises_2024-01-01.csv',
+    ]) {
+      for (const prefix of ['Takeout/', '']) {
+        const path = `${prefix}Google Health/Health Fitness Data_GoogleData/${name}`
+        assert.equal(classifyArchivePath(google, path), 'index', path)
+      }
+    }
+  })
+
+  it('reads the Google Health activity CSVs and the Fit sessions and data streams as items', () => {
+    for (const path of [
+      `${health}/Heart Rate/heart_rate_2024-01-01.csv`,
+      `${health}/Steps/steps_2024-01-01.csv`,
+      `${health}/Distance/distance_2024-01-01.csv`,
+      `${health}/Floors/floors_2024-01-01.csv`,
+      `${health}/Gps Location/gps_location_2024-01-01.csv`,
+      `${health}/Daily Resting Heart Rate/daily_resting_heart_rate.csv`,
+      `${health}/Heart Rate Variability/heart_rate_variability_2024-01-01.csv`,
+      `${health}/Daily Respiratory Rate/daily_respiratory_rate.csv`,
+      `${health}/Weight/weight.csv`,
+      'Fit/All Sessions/2018-01-17T08_48_33+01_00_RUNNING.json',
+      `${fit}/raw_com.google.heart_rate.bpm_fi.polar.polarflow_.json`,
+      `${fit}/raw_com.google.location.sample_com.strava_.json`,
+      `${fit}/derived_com.google.location.sample_com.google.android.apps.fitness_app_location.json`,
+      `${fit}/derived_com.google.step_count.delta_com.google.android.gms_merge_step_deltas.json`,
+      `${fit}/derived_com.google.distance.delta_com.google.android.gms_merge_distance_delta.json`,
+      `${fit}/raw_com.google.weight_com.google.android.apps.fitness_user_input.json`,
+    ]) {
+      assert.equal(classifyArchivePath(google, `Takeout/${path}`), 'item', path)
+      assert.equal(classifyArchivePath(google, path), 'item', path)
+    }
+  })
+
+  it('classifies a part of a Fit data stream as the stream, and knows the streams may be split', () => {
+    const path = `Takeout/${fit}/raw_com.google.heart_rate.bpm_fi.polar.polarflow_.json`
+    assert.equal(classifyArchivePath(google, `${path}#3`), 'item')
+    assert.equal(isSplitJsonPath(google, `${path}#3`), true)
+    assert.equal(isSplitJsonPath(google, 'Takeout/Fit/All Sessions/a_RUNNING.json'), false)
+    assert.equal(isSplitJsonPath(google, `Takeout/${health}/Heart Rate/heart_rate_2024-01-01.csv`), false)
+  })
+
+  it('sends Google Health before Google Fit', () => {
+    assert.ok(
+      archiveItemRank(google, `${health}/Weight/weight.csv`) <
+        archiveItemRank(google, 'Fit/All Sessions/a_RUNNING.json'),
+    )
+  })
+
+  it('ignores what is not imported', () => {
+    for (const path of [
+      `Takeout/${health}/Calories/calories_2024-01-01.csv`,
+      `Takeout/${health}/Time In Heart Rate Zone/time_in_heart_rate_zone_2024-01-01.csv`,
+      `Takeout/${health}/Daily Heart Rate Variability/daily_heart_rate_variability.csv`,
+      `Takeout/${health}/Heart Rate/README.txt`,
+      'Takeout/Google Health/Health Fitness Data_GoogleData/README.txt',
+      `Takeout/${fit}/derived_com.google.calories.expended_com.google.android.gms_merged.json`,
+      `Takeout/${fit}/raw_com.google.step_count.delta_com.google.android.gms_raw.json`,
+      'Takeout/Fit/Activities/2018-01-17T08_48_33+01_00_RUNNING.tcx',
+      'Takeout/Fit/Daily activity metrics/2018-01-17.csv',
+      'Takeout/Mail/All mail.mbox',
+    ]) {
+      assert.equal(classifyArchivePath(google, path), null, path)
+    }
+  })
+})
+
 describe('parts and ordering', () => {
   const garmin = archiveImportSourceInfo('garmin')
 

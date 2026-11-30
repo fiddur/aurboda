@@ -164,6 +164,34 @@ export const upsertArchiveImportIndexItems = async (
   )
 }
 
+const MERGE_BATCH_SIZE = 1000
+
+/**
+ * Merges data into items, for an index whose entries come in pieces from several files: each item's data becomes its
+ * stored data with these keys set over it. An item not recorded yet is recorded as `indexed`; one recorded keeps its
+ * outcome. A key given twice merges both, in order.
+ */
+export const mergeArchiveImportIndexItemData = async (
+  user: string,
+  runId: string,
+  items: { key: string; data: Record<string, unknown> }[],
+): Promise<void> => {
+  const byKey = new Map<string, Record<string, unknown>>()
+  for (const { data, key } of items) byKey.set(key, { ...byKey.get(key), ...data })
+  const rows = [...byKey].map(([key, data]) => ({ data, key }))
+  for (let i = 0; i < rows.length; i += MERGE_BATCH_SIZE) {
+    await query(
+      user,
+      `INSERT INTO archive_import_items (run_id, item_key, data, outcome)
+       SELECT $1, t.key, t.data, 'indexed'
+         FROM jsonb_to_recordset($2::jsonb) AS t(key text, data jsonb)
+       ON CONFLICT (run_id, item_key) DO UPDATE
+          SET data = COALESCE(archive_import_items.data, '{}'::jsonb) || EXCLUDED.data, updated_at = NOW()`,
+      [runId, JSON.stringify(rows.slice(i, i + MERGE_BATCH_SIZE))],
+    )
+  }
+}
+
 export const getArchiveImportItem = async (
   user: string,
   runId: string,

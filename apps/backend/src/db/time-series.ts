@@ -618,6 +618,142 @@ export const reconcileTimeSeries = async (
     return { removed: stale.length, written: changed.length }
   })
 
+export interface ImportWriteCounts {
+  written: number
+  /** Points not written because Aurboda has them already (or deleted them here). */
+  already: number
+}
+
+const IMPORT_BATCH_SIZE = 5000
+
+const lastPerKey = (points: TimeSeriesPoint[]): TimeSeriesPoint[] => [
+  ...new Map(points.map((p) => [`${p.time.getTime()}|${p.metric}|${p.source}`, p])).values(),
+]
+
+// A scalar subquery rather than NOT EXISTS: the planner turns NOT EXISTS into an anti-join, which it may hash on the
+// metric alone and so compare every point with every stored point of the metric; this stays one index probe per point.
+const EQUAL_IN_OTHER_SOURCE = `(
+         SELECT true FROM time_series t
+          WHERE t.metric = i.m
+            AND t.time BETWEEN i.t - interval '1 second' AND i.t + interval '1 second'
+            AND t.source <> i.s
+            AND t.deleted_at IS NULL
+            AND abs(t.value - i.v) <= greatest(0.5, 0.005 * abs(i.v))
+          LIMIT 1
+       ) IS NULL`
+
+/**
+ * Upserts like `insertTimeSeries`, but leaves a stored row whose value is the same (or that was deleted here) alone,
+ * and with `skipEqualInOtherSource` also a point that another source already has, and counts both as already there.
+ */
+const writeTimeSeriesCounted = async (
+  db: Queryable | string,
+  points: TimeSeriesPoint[],
+  skipEqualInOtherSource: boolean,
+): Promise<ImportWriteCounts> => {
+  const unique = lastPerKey(points)
+  let written = 0
+  for (let i = 0; i < unique.length; i += IMPORT_BATCH_SIZE) {
+    const batch = unique.slice(i, i + IMPORT_BATCH_SIZE)
+    const result = await query(
+      db,
+      `INSERT INTO time_series (time, metric, value, unit, source)
+       SELECT i.t, i.m, i.v, i.u, i.s
+         FROM unnest($1::timestamptz[], $2::text[], $3::float8[], $4::text[], $5::text[]) AS i(t, m, v, u, s)
+        WHERE ${skipEqualInOtherSource ? EQUAL_IN_OTHER_SOURCE : 'true'}
+       ON CONFLICT (time, metric, source) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+       WHERE time_series.deleted_at IS NULL AND time_series.value IS DISTINCT FROM EXCLUDED.value
+       RETURNING 1`,
+      [
+        batch.map((p) => p.time),
+        batch.map((p) => p.metric),
+        batch.map((p) => p.value),
+        batch.map((p) => p.unit ?? metricUnits[p.metric as MetricType]),
+        batch.map((p) => p.source),
+      ],
+    )
+    written += result.rowCount ?? 0
+  }
+  return { already: unique.length - written, written }
+}
+
+/**
+ * Writes imported points that are not in Aurboda yet. A point is left out when a live point of the same metric from
+ * another source lies within a second of it with a value at most 0.5 (or 0.5 %) away, so a copy of data synced
+ * directly is not stored twice. Points of its own source are upserted as by `insertTimeSeries`, except that one
+ * equal to its stored row, or deleted here, is left alone. Both kinds of point left out count as already there.
+ */
+export const insertTimeSeriesSkippingEqual = (
+  db: Queryable | string,
+  points: TimeSeriesPoint[],
+): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, true)
+
+/** `insertTimeSeries` that counts what it wrote: a point equal to its stored row, or deleted here, is left alone. */
+export const insertTimeSeriesCounted = (
+  db: Queryable | string,
+  points: TimeSeriesPoint[],
+): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, false)
+
+export interface MetricWindow {
+  metric: string
+  start: Date
+  /** Inclusive. */
+  end: Date
+}
+
+/** For each window, which of `sources` have a live point of its metric in it; one index probe per window and source. */
+export const findSourcesInWindows = async (
+  db: Queryable | string,
+  windows: MetricWindow[],
+  sources: string[],
+): Promise<Set<string>[]> => {
+  const found = windows.map(() => new Set<string>())
+  if (windows.length === 0 || sources.length === 0) return found
+  const result = await query<{ n: string; source: string }>(
+    db,
+    `SELECT w.n, s.source
+       FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) WITH ORDINALITY AS w(metric, start_at, end_at, n)
+      CROSS JOIN unnest($4::text[]) AS s(source)
+      WHERE (
+        SELECT true FROM time_series t
+         WHERE t.metric = w.metric AND t.source = s.source
+           AND t.time >= w.start_at AND t.time <= w.end_at AND t.deleted_at IS NULL
+         LIMIT 1
+      )`,
+    [windows.map((w) => w.metric), windows.map((w) => w.start), windows.map((w) => w.end), sources],
+  )
+  for (const row of result.rows) found[Number(row.n) - 1].add(row.source)
+  return found
+}
+
+/** Soft-deletes the live points of `source` in each window (of the window's metric); answers how many. */
+export const softDeleteTimeSeriesInWindows = async (
+  db: Queryable | string,
+  source: string,
+  windows: MetricWindow[],
+): Promise<number> => {
+  if (windows.length === 0) return 0
+  const result = await query(
+    db,
+    `UPDATE time_series t SET deleted_at = NOW()
+       FROM unnest($2::text[], $3::timestamptz[], $4::timestamptz[]) AS w(metric, start_at, end_at)
+      WHERE t.source = $1 AND t.metric = w.metric
+        AND t.time >= w.start_at AND t.time <= w.end_at AND t.deleted_at IS NULL`,
+    [source, windows.map((w) => w.metric), windows.map((w) => w.start), windows.map((w) => w.end)],
+  )
+  return result.rowCount ?? 0
+}
+
+/**
+ * Runs `fn` in a transaction holding the user's time series import lock, so imports that decide what to write from
+ * what is stored (e.g. a day another import already covers) do not interleave.
+ */
+export const withTimeSeriesImportLock = <T>(user: string, fn: (tx: Queryable) => Promise<T>): Promise<T> =>
+  withUserTransaction(user, async (tx) => {
+    await query(tx, `SELECT pg_advisory_xact_lock(hashtext('time_series_import'))`)
+    return fn(tx)
+  })
+
 export const getTimeSeriesBucketed = async (
   user: string,
   metrics: MetricType[],
