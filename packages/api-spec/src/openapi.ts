@@ -3180,7 +3180,7 @@ const openApiDocument = createDocument({
     '/archive-imports/{id}/check': {
       post: {
         description:
-          'Which of these archive paths the import still needs: index files always, item files the source still needs (e.g. those its index lists that are not in Aurboda yet; ones already there are recorded as duplicates). Other paths are left out.',
+          'Which of these archive paths the import still needs: index files always, item files the source still needs (e.g. those its index lists that are not in Aurboda yet, and Strava activities whose route in Aurboda is only a coarse outline; others already there are recorded as duplicates). Other paths are left out.',
         requestBody: { content: { 'application/json': { schema: checkArchiveImportPathsBodySchema } } },
         requestParams: { path: archiveImportIdPathSchema },
         responses: {
@@ -3209,7 +3209,7 @@ const openApiDocument = createDocument({
     '/archive-imports/{id}/files': {
       post: {
         description:
-          'Send one file of the archive, base64, optionally gzipped first (encoding gzip). Answers what became of it and the import after it; an item already in Aurboda is a duplicate and left as it is.',
+          'Send one file of the archive, base64, optionally gzipped first (encoding gzip). Answers what became of it and the import after it; an item already in Aurboda is a duplicate and left as it is, except a Strava activity whose route is only a coarse outline, which gets the full-resolution route from its file (updated).',
         requestBody: { content: { 'application/json': { schema: importArchiveFileBodySchema } } },
         requestParams: { path: archiveImportIdPathSchema },
         responses: {

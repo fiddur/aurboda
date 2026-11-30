@@ -1,4 +1,4 @@
-import type { ArchiveImportItemRecord } from '../../db/index.ts'
+import type { ActivityTrackState, ArchiveImportItemRecord } from '../../db/index.ts'
 import type {
   StravaDetailedActivity,
   StravaStream,
@@ -7,7 +7,7 @@ import type {
 import type { ActivitySample, ParsedActivityFile } from '../activity-files/parse.ts'
 import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './types.ts'
 
-import { processStravaActivity } from '../../integrations/strava/process.ts'
+import { processStravaActivity, writeStravaStreams } from '../../integrations/strava/process.ts'
 import { parseActivityFileBytes } from '../activity-files/parse.ts'
 import { errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
 import {
@@ -151,7 +151,41 @@ export const stravaStreamsFromSamples = (
 }
 
 const existing = async (ctx: ArchiveImportContext, rows: StravaArchiveRow[]) =>
-  ctx.deps.db.findActivityStates(ctx.user, SOURCE, rows.map(externalIdOf))
+  ctx.deps.db.findActivityTrackStates(ctx.user, SOURCE, rows.map(externalIdOf))
+
+const liveness = (state: ActivityTrackState | undefined) =>
+  state === undefined ? undefined : state.deleted ? 'deleted' : 'live'
+
+/** A live activity whose route is only the simplified outline (e.g. from the track backfill), which its file can replace. */
+const hasCoarseRoute = (state: ActivityTrackState | undefined): state is ActivityTrackState =>
+  state !== undefined && !state.deleted && state.track === 'approximate'
+
+/** How a row is settled without its file; null while the file is needed. */
+const settledWithoutFile = (state: ActivityTrackState | undefined): FileOutcome | null =>
+  hasCoarseRoute(state) ? null : existingOutcome(liveness(state))
+
+/** Writes the file's samples onto the stored activity, replacing its coarse route; the row itself stays as it is. */
+const upgradeRoute = async (
+  ctx: ArchiveImportContext,
+  state: ActivityTrackState,
+  readFile: () => ParsedActivityFile | null,
+): Promise<FileOutcome> => {
+  try {
+    const file = readFile()
+    const streams = file ? stravaStreamsFromSamples(state.start_time, file.samples) : null
+    if (!streams?.latlng) return { message: 'The file has no route either', outcome: 'duplicate' }
+    const span = { end: state.end_time ?? state.start_time, start: state.start_time }
+    await writeStravaStreams(ctx.user, { activityId: state.activity_id, ...span }, streams, ctx.deps.strava)
+    ctx.deps.onActivityMutated?.(ctx.user, '*', span.start, span.end)
+    return {
+      activity_id: state.activity_id,
+      message: 'Route updated to full resolution from the archive',
+      outcome: 'updated',
+    }
+  } catch (error) {
+    return { message: errorMessage(error), outcome: 'failed' }
+  }
+}
 
 const store = async (
   ctx: ArchiveImportContext,
@@ -169,14 +203,19 @@ const store = async (
   return { activity_id: result.activity_id, outcome: 'imported' }
 }
 
-/** Imports one row (with its file, read by `readFile`) unless it is in Aurboda already. */
+/**
+ * Imports one row (with its file, read by `readFile`) unless it is in Aurboda already; one there with a coarse
+ * route gets the file's route instead.
+ */
 const importRow = async (
   ctx: ArchiveImportContext,
   row: StravaArchiveRow,
   readFile: (() => ParsedActivityFile | null) | null,
   fileName?: string,
 ): Promise<FileOutcome> => {
-  const known = existingOutcome((await existing(ctx, [row])).get(externalIdOf(row)))
+  const state = (await existing(ctx, [row])).get(externalIdOf(row))
+  if (readFile && hasCoarseRoute(state)) return upgradeRoute(ctx, state, readFile)
+  const known = existingOutcome(liveness(state))
   if (known) return known
   try {
     const file = readFile ? readFile() : null
@@ -208,7 +247,7 @@ export const stravaAdapter: ArchiveImportAdapter = {
           : [{ key: item.key, message: 'Not a row of activities.csv', outcome: 'skipped' as const }],
       ),
       ...pending.flatMap(({ key, row }) => {
-        const known = existingOutcome(states.get(externalIdOf(row)))
+        const known = existingOutcome(liveness(states.get(externalIdOf(row))))
         return known ? [{ key, ...known }] : []
       }),
     ])
@@ -266,7 +305,7 @@ export const stravaAdapter: ArchiveImportAdapter = {
       indexed.map(({ row }) => row),
     )
     const settled = indexed.flatMap(({ key, row }) => {
-      const known = existingOutcome(states.get(externalIdOf(row)))
+      const known = settledWithoutFile(states.get(externalIdOf(row)))
       return known ? [{ key, ...known }] : []
     })
     await ctx.deps.db.setItemOutcomes(ctx.user, ctx.run.id, settled)

@@ -49,6 +49,8 @@ export {
   findActivityByExternalId,
   findActivityByGarminActivityId,
   findActivityStatesByExternalIds,
+  findActivityTrackStatesByExternalIds,
+  type ActivityTrackState,
   findDeletedActivityByExternalId,
   findLiveActivityNear,
   findMergeableActivity,

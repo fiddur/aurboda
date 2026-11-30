@@ -24,6 +24,7 @@ import {
   createArchiveImportRun,
   findActivityByExternalId,
   findActivityStatesByExternalIds,
+  findActivityTrackStatesByExternalIds,
   findArchiveImportItemsInRange,
   findLiveActivityNear,
   findRawRecordExternalIds,
@@ -259,6 +260,7 @@ export const defaultArchiveImportDeps = ({
     db: {
       createRun: (...args) => createArchiveImportRun(...args),
       findActivityStates: (...args) => findActivityStatesByExternalIds(...args),
+      findActivityTrackStates: (...args) => findActivityTrackStatesByExternalIds(...args),
       findItemsInRange: (...args) => findArchiveImportItemsInRange(...args),
       getItem: (...args) => getArchiveImportItem(...args),
       getItems: (...args) => getArchiveImportItems(...args),

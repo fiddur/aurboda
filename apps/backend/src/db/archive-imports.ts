@@ -58,6 +58,7 @@ const mapCounts = (raw: Record<string, number>): ArchiveImportCounts => ({
   imported: raw.imported ?? 0,
   indexed: raw.indexed ?? 0,
   skipped: raw.skipped ?? 0,
+  updated: raw.updated ?? 0,
 })
 
 const mapRun = (row: QueryResultRow): ArchiveImportRunRecord => ({

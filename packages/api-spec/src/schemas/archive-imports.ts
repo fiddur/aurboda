@@ -34,10 +34,10 @@ export const archiveImportRunStatusSchema = z.enum(['open', 'completed', 'abando
 export type ArchiveImportRunStatus = z.infer<typeof archiveImportRunStatusSchema>
 
 export const archiveImportOutcomeSchema = z
-  .enum(['indexed', 'imported', 'duplicate', 'skipped', 'failed'])
+  .enum(['indexed', 'imported', 'updated', 'duplicate', 'skipped', 'failed'])
   .meta({
     description:
-      'indexed: listed in the archive index, not imported yet. imported: stored now. duplicate: already in Aurboda, left as it is. skipped: not imported, see the message. failed: could not be read, see the message',
+      'indexed: listed in the archive index, not imported yet. imported: stored now. updated: an activity already in Aurboda got data from the file, e.g. a full-resolution route. duplicate: already in Aurboda, left as it is. skipped: not imported, see the message. failed: could not be read, see the message',
     id: 'ArchiveImportOutcome',
   })
 
@@ -50,6 +50,7 @@ export const archiveImportCountsSchema = z
     imported: z.number().int(),
     indexed: z.number().int(),
     skipped: z.number().int(),
+    updated: z.number().int(),
   })
   .meta({ description: 'How many items of an import have each outcome', id: 'ArchiveImportCounts' })
 

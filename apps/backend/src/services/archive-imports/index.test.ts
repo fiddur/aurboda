@@ -31,7 +31,7 @@ describe('archive import service', () => {
     const second = await startArchiveImport(USER, 'strava', fake.deps)
 
     expect(second).toMatchObject({
-      counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0 },
+      counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 },
       source: 'strava',
       status: 'open',
       warnings: [],
