@@ -47,6 +47,9 @@ export interface RunArchiveImportOptions {
   onProgress?: (progress: ImportProgress) => void
   signal?: AbortSignal
   concurrency?: number
+  /** Waits before each retry of a request that timed out or met a busy server; one entry per retry. */
+  retryDelaysMs?: number[]
+  wait?: (ms: number, signal?: AbortSignal) => Promise<void>
 }
 
 export const CHECK_CHUNK = 1000
@@ -86,11 +89,40 @@ const errorText = (error: unknown): string => {
 
 const abortError = () => new DOMException('The import was cancelled', 'AbortError')
 
+export const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
+
+const TRANSIENT_STATUSES = new Set([408, 429, 502, 503, 504])
+
+/**
+ * A request that may succeed when sent again: no response at all, or a gateway or busy-server status. The
+ * server's work for a file is idempotent, so a request the proxy gave up on is safe to repeat.
+ */
+export const isTransientError = (error: unknown): boolean => {
+  const response = (error as { response?: { status?: unknown } } | null)?.response
+  if (!response) return !(error instanceof DOMException && error.name === 'AbortError')
+  return typeof response.status === 'number' && TRANSIENT_STATUSES.has(response.status)
+}
+
+const waitFor = (ms: number, signal?: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError())
+    const timer = setTimeout(resolve, ms)
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(timer)
+        reject(abortError())
+      },
+      { once: true },
+    )
+  })
+
 /**
  * Starts an import, sends the index files, asks which item files are needed and sends those (a few at a
- * time), then completes it, a batch per call. A request for an item that fails is counted and the import goes
- * on, until `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing
- * to check the items against. Aborting stops it where it is, leaving the run open.
+ * time), then completes it, a batch per call. A request that timed out or met a busy server is sent again after
+ * `retryDelaysMs`. A request for an item that still fails is counted and the import goes on, until
+ * `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing to check
+ * the items against. Aborting stops it where it is, leaving the run open.
  */
 export const runArchiveImport = async ({
   api,
@@ -98,8 +130,10 @@ export const runArchiveImport = async ({
   encode = encodeForUpload,
   files,
   onProgress = () => {},
+  retryDelaysMs = RETRY_DELAYS_MS,
   signal,
   source,
+  wait = waitFor,
 }: RunArchiveImportOptions): Promise<ImportProgress> => {
   const progress: ImportProgress = { local: [], phase: 'starting', sent: 0, total: files.index.length }
   const report = (changes: Partial<ImportProgress>) => {
@@ -108,6 +142,17 @@ export const runArchiveImport = async ({
   }
   const throwIfAborted = () => {
     if (signal?.aborted) throw abortError()
+  }
+  const withRetry = async <T>(call: () => Promise<T>): Promise<T> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await call()
+      } catch (error) {
+        if (signal?.aborted) throw abortError()
+        if (attempt >= retryDelaysMs.length || !isTransientError(error)) throw error
+        await wait(retryDelaysMs[attempt], signal)
+      }
+    }
   }
   let failuresInARow = 0
   let stopped: Error | null = null
@@ -118,7 +163,7 @@ export const runArchiveImport = async ({
       if (encoded.content_base64.length > ARCHIVE_IMPORT_MAX_BASE64_LENGTH) {
         progress.local.push({ message: 'Too large', outcome: 'skipped', path: file.path })
       } else {
-        const result = await api.sendFile(runId, { ...encoded, path: file.path }, signal)
+        const result = await withRetry(() => api.sendFile(runId, { ...encoded, path: file.path }, signal))
         progress.run = result.run
       }
       failuresInARow = 0
@@ -151,7 +196,7 @@ export const runArchiveImport = async ({
     try {
       const encoded = await encode(await file.read())
       if (encoded.content_base64.length > ARCHIVE_IMPORT_MAX_BASE64_LENGTH) throw new Error('Too large')
-      result = await api.sendFile(runId, { ...encoded, path: file.path }, signal)
+      result = await withRetry(() => api.sendFile(runId, { ...encoded, path: file.path }, signal))
     } catch (error) {
       if (signal?.aborted) throw abortError()
       throw new Error(`Could not read ${file.path}: ${errorText(error)}`)
@@ -168,7 +213,7 @@ export const runArchiveImport = async ({
     let left = Number.POSITIVE_INFINITY
     for (;;) {
       throwIfAborted()
-      const completed = await api.complete(runId)
+      const completed = await withRetry(() => api.complete(runId))
       if (completed.status === 'completed') return completed
       if (completed.counts.indexed >= left) {
         throw new Error(`Completing the import made no progress: ${completed.counts.indexed} items left`)
@@ -189,7 +234,7 @@ export const runArchiveImport = async ({
   for (let i = 0; i < files.items.length; i += CHECK_CHUNK) {
     throwIfAborted()
     const paths = files.items.slice(i, i + CHECK_CHUNK).map((file) => file.path)
-    for (const path of await api.check(run.id, paths)) needed.add(path)
+    for (const path of await withRetry(() => api.check(run.id, paths))) needed.add(path)
   }
   const queue = files.items.filter((file) => needed.has(file.path))
   report({ phase: 'items', total: files.index.length + queue.length })
