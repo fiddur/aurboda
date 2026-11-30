@@ -5,7 +5,9 @@ import type { Activity, DailyAggregate, MealFoodItem, RawRecord, TimeSeriesPoint
 import {
   cumulativeMetrics,
   cumulativeSources,
+  dailyTotalCumulativeSources,
   healthConnectActivityMapping,
+  importCumulativeSources,
   healthConnectMetricMapping,
   isValidMetric,
   metricUnits,
@@ -645,22 +647,41 @@ export const processDailyAggregate = async (
   }
 
   const time = localMidnightToUtc(aggregate.date, aggregate.timezone)
+  const nextDay = localMidnightToUtc(shiftDayKey(aggregate.date, 1), aggregate.timezone)
 
-  await query(
-    user,
-    `INSERT INTO time_series (time, metric, value, unit, source)
-     VALUES ($1, $2, $3, $4, 'health_connect_aggregate')
-     ON CONFLICT (time, metric, source) DO UPDATE SET
-       value = EXCLUDED.value,
-       updated_at = CASE
-         WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
-         ELSE time_series.updated_at
-       END`,
-    [time, metric, aggregate.value, metricUnits[metric]],
-  )
+  await withUserTransaction(user, async (client) => {
+    await query(
+      client,
+      `INSERT INTO time_series (time, metric, value, unit, source)
+       VALUES ($1, $2, $3, $4, 'health_connect_aggregate')
+       ON CONFLICT (time, metric, source) DO UPDATE SET
+         value = EXCLUDED.value,
+         updated_at = CASE
+           WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
+           ELSE time_series.updated_at
+         END`,
+      [time, metric, aggregate.value, metricUnits[metric]],
+    )
+    // The day's total now comes from Health Connect: an import's per-sample deltas for it would count twice.
+    await query(
+      client,
+      `UPDATE time_series SET deleted_at = NOW()
+        WHERE metric = $1 AND source = ANY($2) AND time >= $3 AND time < $4 AND deleted_at IS NULL`,
+      [metric, importCumulativeSources, time, nextDay],
+    )
+  })
 
   return aggregate.timezone
 }
+
+/**
+ * One value per day from the trusted cumulative sources: the daily-total sources' value when the day has
+ * one, else the sum of the import sources' live deltas.
+ */
+const DAILY_CUMULATIVE_VALUE = `COALESCE(
+    MAX(value) FILTER (WHERE source = ANY($4)),
+    SUM(value) FILTER (WHERE source = ANY($5) AND deleted_at IS NULL)
+  )`
 
 export const getDailyAggregateValue = async (
   user: string,
@@ -674,22 +695,21 @@ export const getDailyAggregateValue = async (
 
   const result = await query(
     user,
-    `SELECT value FROM time_series
-     WHERE metric = $1 AND source = ANY($4)
-     AND time >= $2 AND time < $3
-     ORDER BY value DESC
-     LIMIT 1`,
-    [metric, start, end, cumulativeSources],
+    `SELECT ${DAILY_CUMULATIVE_VALUE} AS value FROM time_series
+     WHERE metric = $1 AND source = ANY($6)
+     AND time >= $2 AND time < $3`,
+    [metric, start, end, dailyTotalCumulativeSources, importCumulativeSources, cumulativeSources],
   )
 
-  if (result.rows.length === 0) return null
-  return result.rows[0].value
+  const value = result.rows[0]?.value
+  return value == null ? null : Number(value)
 }
 
 /**
  * `getDailyAggregateValue` for every day in `tz` from `start`'s day through `end`'s day, in one query.
  * Days without a value are absent. Each day is `[local midnight, next local midnight)` in `tz`, so a
- * 23- or 25-hour day keeps all its hours. Like the single-day version it does not filter `deleted_at`.
+ * 23- or 25-hour day keeps all its hours. Like the single-day version it reads daily-total rows whatever
+ * their `deleted_at`, and the import sources' deltas only while live.
  */
 export const getDailyAggregateValues = async (
   user: string,
@@ -703,14 +723,26 @@ export const getDailyAggregateValues = async (
 
   const result = await query(
     user,
-    `SELECT date_trunc('day', time, $5::text) AS day, MAX(value) AS value
+    `SELECT date_trunc('day', time, $7::text) AS day, ${DAILY_CUMULATIVE_VALUE} AS value
        FROM time_series
-      WHERE metric = $1 AND source = ANY($4)
+      WHERE metric = $1 AND source = ANY($6)
         AND time >= $2 AND time < $3
       GROUP BY 1
       ORDER BY 1`,
-    [metric, rangeStart, rangeEnd, cumulativeSources, tz],
+    [
+      metric,
+      rangeStart,
+      rangeEnd,
+      dailyTotalCumulativeSources,
+      importCumulativeSources,
+      cumulativeSources,
+      tz,
+    ],
   )
 
-  return new Map(result.rows.map((row) => [dayKey(row.day as Date, tz), Number(row.value)]))
+  return new Map(
+    result.rows.flatMap((row) =>
+      row.value == null ? [] : [[dayKey(row.day as Date, tz), Number(row.value)] as const],
+    ),
+  )
 }

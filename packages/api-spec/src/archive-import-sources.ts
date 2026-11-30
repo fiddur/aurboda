@@ -3,6 +3,9 @@
 
 import type { ArchiveImportSource, ArchiveImportSourceInfo } from './schemas/archive-imports.ts'
 
+const GOOGLE_HEALTH_ACTIVITY = '(?:^|/)Google Health/Physical Activity_GoogleData'
+const GOOGLE_FIT_DATA = '(?:^|/)Fit/All Data'
+
 export const archiveImportSources: ArchiveImportSourceInfo[] = [
   {
     archive_name: 'Strava account archive',
@@ -17,6 +20,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     item_paths: ['^(?:[^/]+/)?activities/[^/]+\\.(?:fit|gpx|tcx|bin)(?:\\.gz)?$'],
     name: 'Strava',
     nested_zip_paths: [],
+    split_json_paths: [],
   },
   {
     archive_name: 'Garmin Connect data export',
@@ -35,6 +39,42 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Garmin Connect',
     nested_zip_paths: ['(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip$'],
+    split_json_paths: [],
+  },
+  {
+    archive_name: 'Google Takeout export',
+    how_to_export: [
+      'Open takeout.google.com and sign in.',
+      'Choose "Deselect all", then select Fit and Google Health.',
+      'Choose "Next step". As file type pick .tgz (recommended: one file, up to 50 GB); .zip works too.',
+      'Choose "Create export". Google emails you when it is ready, often within hours. Download it.',
+      'Choose the file here. It is read in your browser: only the health files are sent.',
+    ],
+    id: 'google',
+    index_paths: [
+      '(?:^|/)Google Health/Health Fitness Data_GoogleData/User(?:Sleeps|SleepStages|SleepScores|Exercises)_[^/]*\\.csv$',
+    ],
+    item_paths: [
+      `${GOOGLE_HEALTH_ACTIVITY}/Heart Rate/heart_rate_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Steps/steps_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Distance/distance_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Floors/floors_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Gps Location/gps_location_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Daily Resting Heart Rate/[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Heart Rate Variability/heart_rate_variability_[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Daily Respiratory Rate/[^/]*\\.csv$`,
+      `${GOOGLE_HEALTH_ACTIVITY}/Weight/[^/]*\\.csv$`,
+      '(?:^|/)Fit/All Sessions/[^/]*\\.json$',
+      `${GOOGLE_FIT_DATA}/raw_com\\.google\\.heart_rate\\.bpm_[^/]*\\.json$`,
+      `${GOOGLE_FIT_DATA}/raw_com\\.google\\.location\\.sample_[^/]*\\.json$`,
+      `${GOOGLE_FIT_DATA}/derived_com\\.google\\.location\\.sample_com\\.google\\.android\\.apps\\.fitness_app_location\\.json$`,
+      `${GOOGLE_FIT_DATA}/derived_com\\.google\\.step_count\\.delta_com\\.google\\.android\\.gms_merge_step_deltas\\.json$`,
+      `${GOOGLE_FIT_DATA}/derived_com\\.google\\.distance\\.delta_com\\.google\\.android\\.gms_merge_distance_delta\\.json$`,
+      `${GOOGLE_FIT_DATA}/raw_com\\.google\\.weight_[^/]*\\.json$`,
+    ],
+    name: 'Google (Fit and Health)',
+    nested_zip_paths: [],
+    split_json_paths: [`${GOOGLE_FIT_DATA}/[^/]*\\.json$`],
   },
 ]
 
@@ -49,8 +89,30 @@ const matchesAny = (patterns: string[], path: string): boolean =>
 
 export type ArchivePathKind = 'index' | 'item'
 
+const PART_SUFFIX = /#\d+$/
+
+/** The file a part was cut from: `<path>#<k>` → `<path>`; any other path as it is. */
+export const archivePartBasePath = (path: string): string => path.replace(PART_SUFFIX, '')
+
+/** The part number of `<path>#<k>`, or null for a whole file. */
+export const archivePartNumber = (path: string): number | null => {
+  const match = /#(\d+)$/.exec(path)
+  return match ? Number(match[1]) : null
+}
+
 export const classifyArchivePath = (info: ArchiveImportSourceInfo, path: string): ArchivePathKind | null => {
-  if (matchesAny(info.index_paths, path)) return 'index'
-  if (matchesAny(info.item_paths, path)) return 'item'
+  const base = archivePartBasePath(path)
+  if (matchesAny(info.index_paths, base)) return 'index'
+  if (matchesAny(info.item_paths, base)) return 'item'
   return null
 }
+
+/** Where an item path comes in the sending order: the index of the first item pattern it matches. */
+export const archiveItemRank = (info: ArchiveImportSourceInfo, path: string): number => {
+  const base = archivePartBasePath(path)
+  const rank = info.item_paths.findIndex((pattern) => new RegExp(pattern, 'i').test(base))
+  return rank < 0 ? info.item_paths.length : rank
+}
+
+export const isSplitJsonPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
+  matchesAny(info.split_json_paths, archivePartBasePath(path))

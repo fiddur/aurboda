@@ -5,14 +5,18 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { insertActivity } from './activities/index.ts'
 import { query } from './connection.ts'
+import { insertLocations } from './locations.ts'
 import { insertRawRecord } from './raw-records.ts'
 import {
   activityHasTrack,
+  findActivitiesMissingTrackPoints,
   findTrackOwnerId,
   getActivityTrack,
   getGarminTrackBackfillCandidates,
   getStravaTrackBackfillCandidates,
   hasActivityTrack,
+  rebuildActivityTrackFromLocations,
+  type TrackFix,
   upsertActivityTrack,
 } from './tracks.ts'
 
@@ -350,6 +354,164 @@ describe('Activity tracks integration', () => {
       await storeStrava('strava-activity-1', { elapsed_time: 3600, map: { polyline: 'abc' } })
       await query(user, `UPDATE activities SET deleted_at = NOW() WHERE id = $1`, [id])
       expect(await getStravaTrackBackfillCandidates(user, { limit: 10 })).toEqual([])
+    })
+  })
+
+  describe('rebuildActivityTrackFromLocations', () => {
+    const at = (iso: string) => new Date(`2026-07-01T${iso}Z`)
+    const ewktOf = (fixes: TrackFix[]) =>
+      fixes.length < 2
+        ? null
+        : `SRID=4326;LINESTRING ZM(${fixes.map((f, i) => `${f.lon} ${f.lat} ${f.altitude ?? 0} ${i}`).join(', ')})`
+
+    test('writes the full-resolution track from the live locations of the source in the span', async () => {
+      const user = getTestUser()
+      const id = await addActivity('google_fit', 'fit-1', {})
+      await insertLocations(user, [
+        { altitude: 10, lat: 59, lon: 18, source: 'google_fit', time: at('08:00:00') },
+        { lat: 59.01, lon: 18, source: 'google_fit', time: at('08:10:00') },
+        { lat: 59.02, lon: 18, source: 'google_fit', time: at('08:20:00') },
+        { lat: 59.5, lon: 18, source: 'google_fit', time: at('09:30:00') },
+        { lat: 59.6, lon: 18, source: 'owntracks', time: at('08:15:00') },
+      ])
+      await query(user, `UPDATE locations SET deleted_at = NOW() WHERE time = $1`, [at('08:20:00')])
+      const span = { activity_id: id, end: end, source: 'google_fit', start }
+      const seen: TrackFix[][] = []
+
+      expect(
+        await rebuildActivityTrackFromLocations(user, span, (fixes) => {
+          seen.push(fixes)
+          return ewktOf(fixes)
+        }),
+      ).toBe(true)
+      expect(seen).toEqual([
+        [
+          { altitude: 10, lat: 59, lon: 18, time: at('08:00:00') },
+          { altitude: null, lat: 59.01, lon: 18, time: at('08:10:00') },
+        ],
+      ])
+      expect(await getActivityTrack(user, id)).toMatchObject({
+        full_resolution: true,
+        point_count: 2,
+        source: 'google_fit',
+      })
+
+      await insertLocations(user, [{ lat: 59.03, lon: 18, source: 'google_fit', time: at('08:30:00') }])
+      expect(await rebuildActivityTrackFromLocations(user, span, ewktOf)).toBe(true)
+      expect((await getActivityTrack(user, id))?.point_count).toBe(3)
+    })
+
+    test('writes nothing when the builder has no track', async () => {
+      const user = getTestUser()
+      const id = await addActivity('google_fit', 'fit-1', {})
+
+      expect(
+        await rebuildActivityTrackFromLocations(
+          user,
+          { activity_id: id, end, source: 'google_fit', start },
+          () => null,
+        ),
+      ).toBe(false)
+      expect(await getActivityTrack(user, id)).toBeNull()
+    })
+  })
+
+  describe('findActivitiesMissingTrackPoints', () => {
+    const at = (iso: string) => new Date(`2026-07-01T${iso}Z`)
+    const fixes = (...times: string[]) =>
+      insertLocations(
+        getTestUser(),
+        times.map((time, i) => ({
+          lat: 59 + i / 100,
+          lon: 18,
+          source: 'google_fit' as const,
+          time: at(time),
+        })),
+      )
+    const options = { limit: 10, types: ['running', 'walking'] }
+    const range = { end: at('23:00:00'), start: at('00:00:00') }
+
+    test('finds the activities whose own track lacks locations of their span', async () => {
+      const user = getTestUser()
+      const missing = await addActivity('google_fit', 'fit-missing', {}, at('01:00:00'))
+      const complete = await addActivity('google_fit', 'fit-complete', {}, at('03:00:00'))
+      await addActivity('google_fit', 'fit-one-fix', {}, at('05:00:00'))
+      const covered = await addActivity('google_fit', 'fit-covered', {}, at('07:00:00'))
+      await addActivity('strava', 'strava-1', {}, at('09:00:00'))
+      await fixes(
+        '01:10:00',
+        '01:20:00',
+        '03:10:00',
+        '03:20:00',
+        '05:10:00',
+        '07:10:00',
+        '07:20:00',
+        '09:10:00',
+        '09:20:00',
+      )
+      await upsertActivityTrack(user, {
+        activity_id: complete,
+        ewkt: 'SRID=4326;LINESTRING ZM(18 59 0 0, 18 59.01 0 60)',
+        full_resolution: true,
+        source: 'google_fit',
+      })
+      await upsertActivityTrack(user, {
+        activity_id: covered,
+        ewkt: twoPoint,
+        full_resolution: true,
+        source: 'garmin',
+      })
+
+      expect(await findActivitiesMissingTrackPoints(user, 'google_fit', range, options)).toEqual([
+        { end_time: at('02:00:00'), id: missing, start_time: at('01:00:00') },
+      ])
+
+      await fixes('03:30:00')
+      expect(
+        (await findActivitiesMissingTrackPoints(user, 'google_fit', range, options)).map((a) => a.id),
+      ).toEqual([missing, complete])
+    })
+
+    test('looks only at live activities of the types given that overlap the range, up to the limit', async () => {
+      const user = getTestUser()
+      const first = await addActivity('google_fit', 'fit-1', {}, at('01:00:00'))
+      const second = await addActivity('google_fit', 'fit-2', {}, at('03:00:00'))
+      const deleted = await addActivity('google_fit', 'fit-3', {}, at('05:00:00'))
+      await query(user, `UPDATE activities SET deleted_at = NOW() WHERE id = $1`, [deleted])
+      await query(user, `UPDATE activities SET activity_type = 'sleep' WHERE id = $1`, [second])
+      await fixes('01:10:00', '01:20:00', '03:10:00', '03:20:00', '05:10:00', '05:20:00')
+
+      expect(
+        (await findActivitiesMissingTrackPoints(user, 'google_fit', range, options)).map((a) => a.id),
+      ).toEqual([first])
+      expect(
+        await findActivitiesMissingTrackPoints(
+          user,
+          'google_fit',
+          { end: at('01:59:59'), start: at('01:30:00') },
+          options,
+        ),
+      ).toHaveLength(1)
+      expect(
+        await findActivitiesMissingTrackPoints(
+          user,
+          'google_fit',
+          { end: at('00:59:00'), start: at('00:00:00') },
+          options,
+        ),
+      ).toEqual([])
+      expect(
+        await findActivitiesMissingTrackPoints(user, 'google_fit', range, {
+          ...options,
+          types: ['running', 'sleep'],
+        }),
+      ).toHaveLength(2)
+      expect(
+        await findActivitiesMissingTrackPoints(user, 'google_fit', range, {
+          limit: 1,
+          types: ['running', 'sleep'],
+        }),
+      ).toEqual([expect.objectContaining({ id: first })])
     })
   })
 })

@@ -6,19 +6,34 @@ export into Aurboda. It works without an API connection to the service, so it is
 a service's API is paid or closed, and it can be run again on a newer export: what is already in
 Aurboda is left as it is, apart from [coarse Strava routes](#coarse-routes), which it upgrades.
 
-Sources so far: [Strava](#strava) and [Garmin Connect](#garmin-connect). Each source is one entry in `archiveImportSources`
+Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect) and [Google](#google) (Google Fit and
+Google Health, from Google Takeout). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
 ## How it works
 
 **The browser reads the archive, the server parses.** An export is often hundreds of megabytes to
-several gigabytes, mostly photos and other files nothing is done with. The page opens the ZIP in the
-browser ([zip.js](https://gildas-lormeau.github.io/zip.js/), which reads entries in place and handles
-ZIP64), picks out the files the source reads, and sends them **one file per request** as JSON with
+several gigabytes, mostly photos and other files nothing is done with. The page opens the archive in
+the browser, picks out the files the source reads, and sends them **one file per request** as JSON with
 the content in base64. The archive itself never leaves the device. What the files mean (CSV columns,
 FIT/GPX/TCX parsing, mapping to activities) is known only to the server, so the REST API and MCP do
 exactly the same.
+
+**ZIP or tar.** The format is told by the file's first bytes. A ZIP is read in place
+([zip.js](https://gildas-lormeau.github.io/zip.js/), ZIP64 included), and its items are sent in the
+order of the item pattern they match first. A `.tgz` (gzipped tar, decompressed with the browser's
+`DecompressionStream`) or a plain `.tar` can only be read front to back, so the page reads it twice:
+once to list it and keep the index files, once to send the needed items, in archive order. Adapters
+therefore never rely on the order items arrive in. A file over 1 GiB is skipped rather than read into
+memory.
+
+**Large JSON files are sent in parts.** A source can mark item files that may be too large for one
+request (`split_json_paths`: a JSON object holding one large array, like Google Fit's `All Data`
+files). The page cuts such a file at element boundaries, without parsing it, into parts of at most
+4 MB, each a copy of the object holding a slice of the array, and sends part _k_ as `<path>#<k>`.
+`check` is asked about `<path>`; the server classifies a part as the file it came from and processes
+each part on its own.
 
 **Which files** a source reads is part of its entry in `archiveImportSources`: regular expressions over
 the paths inside the archive (`/` as separator, matched case-insensitively) for its **index** files
@@ -65,6 +80,33 @@ without sending it. Over MCP a request is limited to 4 MB.
 activity synced through the API before is a duplicate, and one you deleted in Aurboda is skipped
 ("Deleted in Aurboda") rather than brought back. Overlaps with other sources (the same run from
 Garmin and from Strava) are handled as for any two sources, by marking the lesser one superseded.
+
+An export that mirrors data Aurboda gets from elsewhere (Google Fit holds copies of what Oura, Garmin,
+Strava and others wrote to it) also skips what is already in Aurboda **from any source**, with three
+shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the database functions it uses
+(so far only the [Google](#google) import uses them; Strava and Garmin keep the rule above):
+
+- **Time series** (`insertTimeSeriesSkippingEqual`): a point is not written when a live point of the same
+  metric from another source lies within a second of it and its value is at most 0.5 (or 0.5 %) away. Of
+  the import's own source the first point at a time wins: one that source already has at that time (live, or
+  deleted here) is not written whatever its value, since several streams of one source (Google Fit's Polar,
+  Polar Health Platform and Health Sync streams, for one) can disagree about the same second. So running an
+  import again writes nothing. Both count as already there.
+- **Activities** (`findEquivalentActivity`): an activity is a duplicate (`Already in Aurboda from <source>`)
+  when a live activity of any source starts and ends within a minute of it, with the same type, or one of
+  the two a generic workout (`other_workout`, `exercise`) and the other a workout; a sleep only matches a
+  sleep.
+- **Steps, distance and floors** (`writeCumulativeImport`): these count only from trusted sources
+  (`cumulativeSources`), as daily totals. An import writes them only for the calendar days (in your
+  timezone) no other trusted source (Health Connect's aggregates, Aurboda's own) has data on, so a day is
+  never counted twice. Between the import sources, Google Health wins over Google Fit whichever arrives
+  first: Google Health takes a day over (Google Fit's points of it are soft-deleted), and Google Fit leaves a
+  day Google Health has. Writes of these metrics run one at a time, so files sent together cannot both take
+  a day. The rule also holds afterwards: a Health Connect daily total that arrives for a day an import
+  wrote retires the import's points of that metric and day (soft-deleted). The daily readers (goal progress,
+  goal history, the daily summary) take the daily-total sources' value for a day when there is one, else the
+  sum of the import sources' live per-minute points (`dailyTotalCumulativeSources`,
+  `importCumulativeSources`).
 
 **Again and again.** Sending a file a second time within a run answers its first outcome without
 importing it twice. A cancelled import leaves its run open; starting again abandons it, and the new
@@ -214,6 +256,111 @@ Garmin documents none of the export's JSON, and the mapping above follows commun
 has not been checked against a real export. Anything unrecognised shows up as a warning on the run (list
 records without an `activityId`) or as a skipped item whose message names the keys found, so a real export
 shows what to fix.
+
+## Google
+
+Google Takeout exports two halves of health history: **Google Fit** (sessions and raw data streams from
+every app that wrote to it) and **Google Health** (the Fitbit data, as CSV). Both are read from one export.
+
+### Getting the export
+
+1. Open [takeout.google.com](https://takeout.google.com) and sign in.
+2. Choose **Deselect all**, then select **Fit** and **Google Health**.
+3. Choose **Next step**. As file type pick **.tgz** (recommended: one file, up to 50 GB); .zip works too.
+4. Choose **Create export**. Google emails you when it is ready, often within hours.
+5. In Aurboda, open **Data sources → Import → Google (Fit and Health)** and choose the downloaded file.
+
+An export is large (hundreds of megabytes packed, gigabytes unpacked), mostly files nothing is done with.
+Large files of `Fit/All Data/` (up to a gigabyte each) are sent in parts (`<path>#<k>`), each part a slice
+of the file's data points; each part is an item of its own.
+
+### What is read
+
+Paths are matched case-insensitively wherever they are in the archive (usually under `Takeout/`).
+
+**Google Health** (`Google Health/`). CSV files with a header, times in UTC (`2015-09-09T00:00:03Z`), and a
+`data source` column naming the device, which is not kept.
+
+- The index: `Health Fitness Data_GoogleData/UserSleeps_*.csv`, `UserSleepStages_*.csv`,
+  `UserSleepScores_*.csv` and `UserExercises_*.csv`. A sleep's record, its stages and its score come from
+  different files and are merged by `sleep_id` in whatever order they arrive; an exercise is one row.
+- The items, under `Physical Activity_GoogleData/`:
+
+  | Folder                      | Column                                                    | Stored as                                     |
+  | --------------------------- | --------------------------------------------------------- | --------------------------------------------- |
+  | `Heart Rate/`               | `beats per minute`                                        | `heart_rate`                                  |
+  | `Steps/`                    | `steps`                                                   | `steps` (per-minute counts)                   |
+  | `Distance/`                 | `distance`                                                | `distance` (metres)                           |
+  | `Floors/`                   | `floors`                                                  | `floors_climbed`                              |
+  | `Gps Location/`             | `latitude`, `longitude`, `altitude`                       | locations                                     |
+  | `Daily Resting Heart Rate/` | `beats per minute`                                        | `resting_heart_rate`, at noon UTC of its date |
+  | `Heart Rate Variability/`   | `root mean square of successive differences milliseconds` | `hrv_rmssd`                                   |
+  | `Daily Respiratory Rate/`   | `breaths per minute`                                      | `respiratory_rate`, at noon UTC of its date   |
+  | `Weight/`                   | `weight grams`                                            | `weight` in kg                                |
+
+  A row whose time or value is missing or unreadable, or whose value is 0 or less (no reading), is left out.
+
+**Google Fit** (`Fit/`).
+
+- `All Sessions/*.json`, one session per file: `fitnessActivity`, `startTime`, `endTime`, `name`,
+  `description`, `application.packageName` (the app that wrote it), the `aggregate` totals (calories,
+  distance, steps) and, for a sleep, its `segment`s.
+- `All Data/*.json`, a stream per file (`{ "Data Source": …, "Data Points": [ … ] }`), of these:
+  `raw_com.google.heart_rate.bpm_*` (heart rate), `raw_com.google.location.sample_*` and
+  `derived_com.google.location.sample_com.google.android.apps.fitness_app_location` (locations:
+  latitude, longitude, accuracy, altitude), `derived_com.google.step_count.delta_…merge_step_deltas` and
+  `derived_com.google.distance.delta_…merge_distance_delta` (Google Fit's merged steps and distance), and
+  `raw_com.google.weight_*`. A point's time is its `startTimeNanos`.
+
+### What is imported
+
+Google Health is stored as source `google_health`, Google Fit as `google_fit`, with the
+[cross-source rules](#how-it-works) above:
+
+- **Sleeps** (at complete): a `sleep` activity, `external_id: google-health-sleep-<sleep_id>`, from
+  `sleep_start` to `sleep_end`, with `minutes_asleep`, `minutes_awake`, `sleep_type` (CLASSIC or STAGES),
+  `data_source` and its stages in the Health Connect shape the hypnogram reads (`LIGHT` 4, `DEEP` 5, `REM` 6,
+  `ASLEEP` 2, `AWAKE`/`RESTLESS` 1). A score with an `overall_score` (not -1) becomes a `sleep_score` point at
+  its `score_time`. Stages or a score without a sleep record are skipped (`No sleep record for these stages`).
+- **Exercises** (at complete): an activity, `external_id: google-health-exercise-<exercise_id>`, typed by
+  `activity_name` (Yoga, Walk, Run, Treadmill Run, Bike, Spinning, Weights, Swim, Hike, Elliptical; Sport,
+  Workout and anything else as `other_workout`), titled by its name, with the totals it has (`calories`,
+  `steps`, `distance` in metres, `average_hr`, `max_hr`) and its `log_type`. The tracker's totals are read,
+  else those logged by hand. The Google Health locations recorded during it become its GPS track.
+- **Heart rate, HRV, resting heart rate, respiratory rate, weight** and **locations**: as points, leaving out
+  those another source already has.
+- **Steps, distance and floors**: only for days no other trusted source covers, Google Health over Google Fit.
+- **Google Fit sessions**: an activity, `external_id: google-fit-session-<start in epoch ms>-<fitnessActivity>`,
+  typed by `fitnessActivity` (walking, running, biking, hiking, yoga, dancing, gymnastics, pilates,
+  strength_training and weightlifting as they are; `running.treadmill` as `running_treadmill`,
+  `walking.treadmill` as `walking`, `swimming` and `swimming.pool` as `swimming_pool`, `meditation` and
+  `guided_breathing` as `meditation`, `sleep` as `sleep`, anything else as `other_workout`), titled by its
+  `name`, with `origin_app`, `calories`, `distance`, `steps` and `description`. A sleep session gets its stages
+  from its segments (`sleep` 2, `sleep.awake` 1, `sleep.light` 4, `sleep.deep` 5, `sleep.rem` 6). An awake
+  period on its own (`sleep.awake`) is skipped. Many sessions are copies of what Aurboda syncs directly (Oura,
+  Garmin, Strava, Aurboda's own app): those are duplicates, `Already in Aurboda from <source>`. A workout (not a
+  sleep or meditation) gets the Google Fit locations stored in its span as its GPS track, whichever of the
+  session and its locations arrives first; see the streams below.
+- **Google Fit streams**: heart rate, locations and weight as points; steps and distance by the daily rule.
+  After a location file (or part), the Google Fit workouts in its time range whose track lacks some of the
+  Google Fit locations now stored in their span (and that have no full-resolution track of another source) get
+  their track rebuilt from all of them, so a session imported before its locations gets one, and locations
+  spread over several files all end up in it. At most 200 per file, so a request stays short; the message says
+  so when more were left (`… activity tracks written (at most 200 per file: …)`). Rebuilds run one at a time,
+  so files sent together cannot leave a track with fewer points than are stored.
+
+A data file is one item, with the message `<n> <what> imported, <m> already in Aurboda`; it is a duplicate
+when nothing in it was new, and skipped (with the header it has, or the types of data it holds) when nothing
+in it could be read. Every file the import reads is sent (check has no ids to look up); one sent again in the
+same run answers its first outcome.
+
+### Not imported
+
+From Google Health: calories, heart rate zones, active minutes, activity level, sedentary periods, live pace,
+micro stillness, daily HRV summaries, respiratory rate sleep summaries, altitude and glucose (estimates,
+derived values or empty). From Google Fit: the TCX files of `Activities/` (two-minute-coarse copies of the
+sessions), `Daily activity metrics/` (Google's merge of every source), and the speed, power, calories and
+sleep segment streams.
 
 ## REST API and MCP
 

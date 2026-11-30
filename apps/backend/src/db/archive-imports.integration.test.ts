@@ -10,6 +10,7 @@ import {
   listArchiveImportItems,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
+  mergeArchiveImportIndexItemData,
   setArchiveImportItemOutcome,
   setArchiveImportItemOutcomes,
   updateArchiveImportRun,
@@ -215,6 +216,34 @@ describe('archive imports', () => {
       { key: 'b', outcome: 'indexed' },
     ])
     expect(await findArchiveImportItemsInRange(user, run.id, 'start_ms', 3000, 4000)).toEqual([])
+  })
+
+  test('merges data into index items from several files, keeping an outcome already set', async () => {
+    const user = getTestUser()
+    const run = await createArchiveImportRun(user, 'google')
+    await mergeArchiveImportIndexItemData(user, run.id, [
+      { data: { stages: [{ stage: 'LIGHT' }] }, key: 'sleep:1' },
+      { data: { score: { overall_score: 80 } }, key: 'sleep:1' },
+      { data: { stages: [] }, key: 'sleep:2' },
+    ])
+    await mergeArchiveImportIndexItemData(user, run.id, [
+      { data: { sleep: { sleep_id: '1' } }, key: 'sleep:1' },
+    ])
+    await setArchiveImportItemOutcome(user, run.id, { key: 'sleep:2', outcome: 'skipped' })
+    await mergeArchiveImportIndexItemData(user, run.id, [
+      { data: { sleep: { sleep_id: '2' } }, key: 'sleep:2' },
+    ])
+
+    expect(await getArchiveImportItem(user, run.id, 'sleep:1')).toMatchObject({
+      data: { score: { overall_score: 80 }, sleep: { sleep_id: '1' }, stages: [{ stage: 'LIGHT' }] },
+      outcome: 'indexed',
+    })
+    expect(await getArchiveImportItem(user, run.id, 'sleep:2')).toMatchObject({
+      data: { sleep: { sleep_id: '2' }, stages: [] },
+      outcome: 'skipped',
+    })
+    await mergeArchiveImportIndexItemData(user, run.id, [])
+    expect((await getArchiveImportRun(user, run.id))?.counts).toMatchObject({ indexed: 1, skipped: 1 })
   })
 
   test('items belong to their run', async () => {

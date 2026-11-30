@@ -1,5 +1,9 @@
 import { type ArchiveImportSourceInfo, classifyArchivePath } from '@aurboda/api-spec'
 
+/** A file larger than this is not read into memory: it is counted skipped instead. */
+export const MAX_READ_BYTES = 1024 ** 3
+export const TOO_LARGE_TO_READ = 'Too large to read in the browser'
+
 export interface ArchiveFile {
   path: string
   size: number

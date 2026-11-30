@@ -54,6 +54,7 @@ describe('listArchiveEntries', () => {
       item_paths: ['^export\\.zip/items/[^/]+\\.json$'],
       name: 'Test',
       nested_zip_paths: ['^export\\.zip$'],
+      split_json_paths: [],
     }
     const zip = fakeZip({
       'export.zip': fakeZip({ 'index.csv': 'i', 'items/1.json': '{}', 'other.txt': '' }),

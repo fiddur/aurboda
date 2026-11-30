@@ -52,6 +52,7 @@ export {
   findActivityTrackStatesByExternalIds,
   type ActivityTrackState,
   findDeletedActivityByExternalId,
+  findEquivalentActivity,
   findLiveActivityNear,
   findMergeableActivity,
   getActivities,

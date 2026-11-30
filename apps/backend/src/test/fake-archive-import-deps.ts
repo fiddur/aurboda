@@ -25,18 +25,23 @@ export interface FakeArchiveImport {
   audits: { level: 'info' | 'warn' | 'error'; message: string }[]
   /** Row ids marked as having their detail. */
   detailSynced: string[]
+  /** The calls to write cumulative points; they are also added to `timeSeries`. */
+  cumulativeWrites: { source: string; points: TimeSeriesPoint[]; timezone: string }[]
+  /** What `getUserTimezone` answers. */
+  timezone: string
   items: (runId: string) => ArchiveImportItemRecord[]
 }
 
 type StoredRun = Omit<ArchiveImportRunRecord, 'counts'>
 
-/** An in-memory stand-in for the archive import tables and what the Strava and Garmin processing write. */
+/** An in-memory stand-in for the archive import tables and what the Strava, Garmin and Google imports write. */
 export const fakeArchiveImport = (): FakeArchiveImport => {
   const runs = new Map<string, StoredRun>()
   const items = new Map<string, Map<string, ArchiveImportItemRecord>>()
   const fake = {
     activities: [] as Activity[],
     audits: [] as FakeArchiveImport['audits'],
+    cumulativeWrites: [] as FakeArchiveImport['cumulativeWrites'],
     detailSynced: [] as string[],
     knownTypes: new Set([
       'hiking',
@@ -56,6 +61,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     tracks: [] as ActivityTrackInput[],
   }
   let clock = Date.parse('2026-11-29T12:00:00Z')
+  let userTimezone = 'UTC'
   const now = () => new Date((clock += 1000))
 
   const itemsOf = (runId: string) => {
@@ -77,6 +83,52 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     fake.activities.push({ ...activity, id })
     fake.states.set(externalId, 'live')
     return id
+  }
+  const insertNew = async (_user: string, activity: Activity): Promise<string> => {
+    const externalId = activity.external_id ?? ''
+    if (fake.tombstones.has(externalId)) return undefined as unknown as string
+    const id = randomUUID()
+    fake.activities.push({ ...activity, id })
+    fake.states.set(externalId, 'live')
+    return id
+  }
+  const insertNewLocations = async (_user: string, locations: Location[]) => {
+    const fresh = locations.filter(
+      (l) => !fake.locations.some((s) => s.source === l.source && s.time.getTime() === l.time.getTime()),
+    )
+    fake.locations.push(...fresh)
+    return fresh.length
+  }
+  /**
+   * As the database does: a point its source has at that time, or another source within a second with an equal
+   * value, is left out.
+   */
+  const insertSkippingEqual = async (_db: unknown, points: TimeSeriesPoint[]) => {
+    let written = 0
+    for (const p of points) {
+      const there = fake.timeSeries.some(
+        (s) =>
+          s.metric === p.metric &&
+          (s.source === p.source
+            ? s.time.getTime() === p.time.getTime()
+            : Math.abs(s.time.getTime() - p.time.getTime()) <= 1000 &&
+              Math.abs(s.value - p.value) <= Math.max(0.5, 0.005 * Math.abs(p.value))),
+      )
+      if (there) continue
+      fake.timeSeries.push(p)
+      written++
+    }
+    return { already: points.length - written, written }
+  }
+  const fixesOf = (source: string, start: Date, end: Date) =>
+    fake.locations
+      .filter((l) => l.source === source && l.time >= start && l.time <= end)
+      .toSorted((a, b) => a.time.getTime() - b.time.getTime())
+      .map((l) => ({ altitude: l.altitude ?? null, lat: l.lat, lon: l.lon, time: l.time }))
+  const trackPointCount = (ewkt: string) => ewkt.split(',').length
+  const equivalentTypes = (a: string, b: string) => {
+    const generic = ['other_workout', 'exercise']
+    return a === b || ((generic.includes(a) || generic.includes(b)) && a !== 'sleep' && b !== 'sleep')
   }
   const audit =
     (level: FakeArchiveImport['audits'][number]['level']) =>
@@ -156,6 +208,20 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
           .slice(0, limit),
       listItems: async (_user, runId, { limit, outcome }) =>
         [...itemsOf(runId).values()].filter((item) => !outcome || item.outcome === outcome).slice(0, limit),
+      mergeIndexItemData: async (_user, runId, indexItems) => {
+        for (const { data, key } of indexItems) {
+          const existing = itemsOf(runId).get(key)
+          itemsOf(runId).set(key, {
+            activity_id: existing?.activity_id ?? null,
+            data: { ...(existing?.data as Record<string, unknown> | null), ...data },
+            key,
+            message: existing?.message ?? null,
+            outcome: existing?.outcome ?? 'indexed',
+            run_id: runId,
+            updated_at: now(),
+          })
+        }
+      },
       listRuns: async (_user, { limit, source }) =>
         [...runs.values()]
           .filter((run) => !source || run.source === source)
@@ -244,17 +310,58 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         },
       },
     },
+    google: {
+      findEquivalentActivity: async (_user, activity, toleranceMs = 60_000) => {
+        const found = fake.activities.find(
+          (a) =>
+            fake.states.get(a.external_id ?? '') !== 'deleted' &&
+            equivalentTypes(a.activity_type, activity.activity_type) &&
+            Math.abs(a.start_time.getTime() - activity.start_time.getTime()) <= toleranceMs &&
+            a.end_time !== undefined &&
+            Math.abs(a.end_time.getTime() - activity.end_time.getTime()) <= toleranceMs,
+        )
+        return found?.id ? { id: found.id, source: found.source } : null
+      },
+      findActivitiesMissingTrackPoints: async (_user, source, range, { limit, types }) =>
+        fake.activities
+          .flatMap((a) => {
+            if (a.source !== source || !live(a) || !a.id || !a.end_time) return []
+            const overlaps = a.start_time <= range.end && a.end_time >= range.start
+            if (!overlaps || !types.includes(a.activity_type)) return []
+            const fixes = fixesOf(source, a.start_time, a.end_time).length
+            const own = fake.tracks.find((t) => t.activity_id === a.id && t.source === source)
+            const otherFull = fake.tracks.some(
+              (t) => t.activity_id === a.id && t.source !== source && t.full_resolution,
+            )
+            if (fixes < 2 || fixes <= (own ? trackPointCount(own.ewkt) : 0) || otherFull) return []
+            return [{ end_time: a.end_time, id: a.id, start_time: a.start_time }]
+          })
+          .toSorted((a, b) => a.start_time.getTime() - b.start_time.getTime())
+          .slice(0, limit),
+      getUserTimezone: async () => userTimezone,
+      insertActivity: insertNew,
+      insertLocations: insertNewLocations,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      onTrackWritten: () => {},
+      rebuildActivityTrack: async (_user, { activity_id, end, source, start }, build) => {
+        const ewkt = build(fixesOf(source, start, end))
+        if (!ewkt) return false
+        const track = { activity_id, ewkt, full_resolution: true, source }
+        const existing = fake.tracks.findIndex((t) => t.activity_id === activity_id && t.source === source)
+        if (existing >= 0) fake.tracks[existing] = track
+        else fake.tracks.push(track)
+        return true
+      },
+      writeCumulativeImport: async (_user, source, points, timezone) => {
+        fake.cumulativeWrites.push({ points, source, timezone })
+        fake.timeSeries.push(...points)
+        return { already: 0, written: points.length }
+      },
+    },
     onActivityMutated: (user, type, start, end) => fake.mutated.push({ end, start, type, user }),
     strava: {
       auditInfo: async () => {},
-      insertActivity: async (_user, activity) => {
-        const externalId = activity.external_id!
-        if (fake.tombstones.has(externalId)) return undefined as unknown as string
-        const id = randomUUID()
-        fake.activities.push({ ...activity, id })
-        fake.states.set(externalId, 'live')
-        return id
-      },
+      insertActivity: insertNew,
       insertLocations: async (_user, locations) => {
         fake.locations.push(...locations)
         return locations.length
@@ -274,5 +381,15 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     },
   }
 
-  return { ...fake, deps, items: (runId) => [...itemsOf(runId).values()] }
+  return {
+    ...fake,
+    deps,
+    items: (runId) => [...itemsOf(runId).values()],
+    get timezone() {
+      return userTimezone
+    },
+    set timezone(value) {
+      userTimezone = value
+    },
+  }
 }
