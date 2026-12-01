@@ -25,6 +25,7 @@
     "src/**/*.test.ts",
     "src/openapi.ts",
     "src/openapi-document.ts",
+    "src/openapi-paths/**",
     "src/backend-routes.ts",
     "src/route-coverage.ts",
     "src/route-coverage-write.ts",
