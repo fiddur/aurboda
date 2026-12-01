@@ -1,7 +1,9 @@
 import { z } from 'zod'
 import { createDocument } from 'zod-openapi'
 
+import { applyConsumers } from './openapi-paths/consumers.ts'
 import { ADDED_PATHS } from './openapi-paths/index.ts'
+import { applyMcpTwins } from './openapi-paths/mcp-twins-apply.ts'
 import { mergePaths } from './openapi-paths/merge.ts'
 import { deleteResponseSchema, errorResponseSchema } from './openapi-paths/responses.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
@@ -840,6 +842,7 @@ export const openApiDocument = createDocument({
           },
           summary: "Read a challenge's public comment thread",
           tags: ['Challenges'],
+          'x-audience': 'public',
         },
       },
       '/public/tags/{tag}/posts': {
@@ -862,6 +865,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'List a public tag page',
           tags: ['Feed'],
+          'x-audience': 'public',
         },
       },
       '/public/tags/{tag}.atom': {
@@ -880,6 +884,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Atom feed of a public tag page',
           tags: ['Feed'],
+          'x-audience': 'public',
         },
       },
       '/autoshare-rules/skips': {
@@ -1907,6 +1912,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Get a picture',
           tags: ['Feed'],
+          'x-audience': 'public',
         },
       },
       '/public/{username}/{slug}/standings': {
@@ -1931,6 +1937,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Get public challenge standings',
           tags: ['Challenges'],
+          'x-audience': 'public',
         },
       },
       '/activities': {
@@ -4070,6 +4077,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Server status',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/login': {
@@ -4090,6 +4098,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Login',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/metric-catalog': {
@@ -6187,6 +6196,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Get authentication options',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/webauthn/auth/verify': {
@@ -6207,6 +6217,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Verify authentication assertion',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/webauthn/credentials': {
@@ -6289,6 +6300,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Begin passkey-only signup',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/webauthn/signup/verify': {
@@ -6310,6 +6322,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Complete passkey-only signup',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/webauthn/register/options': {
@@ -6356,6 +6369,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'List sign-in providers',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/auth/oidc/{provider}/start': {
@@ -6380,6 +6394,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Start a provider sign-in',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/auth/oidc/callback': {
@@ -6390,6 +6405,7 @@ export const openApiDocument = createDocument({
           responses: { 302: { description: 'Redirect to the web' } },
           summary: 'Provider redirect target',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/auth/oidc/exchange': {
@@ -6409,6 +6425,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Finish a provider login',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/auth/oidc/signup-info': {
@@ -6428,6 +6445,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Provider signup details',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/auth/oidc/signup': {
@@ -6455,6 +6473,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Sign up through a provider',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/account/oidc/{provider}/link/start': {
@@ -6676,6 +6695,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Download a database export',
           tags: ['Settings'],
+          'x-audience': 'token_url',
         },
       },
       '/account': {
@@ -6796,6 +6816,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Verify an email address',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/account/recovery/request': {
@@ -6811,6 +6832,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Request an account recovery link',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/account/recovery/complete': {
@@ -6830,6 +6852,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Complete account recovery',
           tags: ['Auth'],
+          'x-audience': 'login',
         },
       },
       '/account/plan': {
@@ -7266,6 +7289,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Upload a file (multipart)',
           tags: ['Uploads'],
+          'x-audience': 'token_url',
         },
         put: {
           description: `Upload a file to a URL from \`POST /uploads\`: the body is the file's raw bytes, with any content type, and no Authorization header is needed, since the URL is the credential. The URL works once, within ${UPLOAD_URL_TTL_MINUTES} minutes of minting: a stored upload or a refused file uses it up, while a body over \`max_bytes\` (413) or an empty one (400) leaves it usable. The answer is what the target's own upload would answer, under \`data\` with its \`target\`. An unknown, expired or used URL answers 404 without saying which.`,
@@ -7310,6 +7334,7 @@ export const openApiDocument = createDocument({
           },
           summary: 'Upload a file',
           tags: ['Uploads'],
+          'x-audience': 'token_url',
         },
       },
     },
@@ -7401,3 +7426,5 @@ for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
     operation.responses = { ...operation.responses, 402: { $ref: '#/components/responses/AccountReadOnly' } }
   }
 }
+
+openApiDocument.paths = applyMcpTwins(applyConsumers(openApiDocument)).paths
