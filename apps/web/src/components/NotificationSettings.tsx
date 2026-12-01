@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { fetchNotificationTypes, setNotificationPreference } from '../state/api'
+import { GoalStreakTimes } from './GoalStreakTimes'
 import { groupNotificationSettings } from './notifications'
 import { PushSettings } from './PushSettings'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
@@ -96,6 +97,7 @@ export function NotificationSettings() {
               />
             </div>
           ))}
+          {group.group === 'goals' && <GoalStreakTimes />}
         </div>
       ))}
     </SettingsSection>

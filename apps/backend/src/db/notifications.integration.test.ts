@@ -10,6 +10,7 @@ import {
   listNotificationPreferences,
   listNotifications,
   listOpenNotifications,
+  listUnreadNotificationsByType,
   markAllNotificationsRead,
   markNotificationRead,
   markNotificationsReadByType,
@@ -222,6 +223,22 @@ describe('Notifications Integration Tests', () => {
       expect(await markNotificationsReadByType(user, 'garmin_key_expiring')).toBe(2)
       expect(await countUnreadNotifications(user)).toBe(1)
       expect(await markNotificationsReadByType(user, 'garmin_key_expiring')).toBe(0)
+    })
+
+    test('listUnreadNotificationsByType lists the unread rows of that type, oldest first', async () => {
+      const user = getTestUser()
+      const streak = { ...base, type: 'goal_streak' }
+      const later = await insertAt(user, '2026-05-02T07:00:00Z', { ...streak, data: { day: '2026-05-02' } })
+      const earlier = await insertAt(user, '2026-05-01T07:00:00Z', { ...streak, data: { day: '2026-05-01' } })
+      const read = await insertAt(user, '2026-05-03T07:00:00Z', streak)
+      await markNotificationRead(user, read)
+      await insertNotification(user, base)
+
+      const rows = await listUnreadNotificationsByType(user, 'goal_streak')
+
+      expect(rows.map((row) => row.id)).toEqual([earlier, later])
+      expect(rows[0].data).toEqual({ day: '2026-05-01' })
+      expect(await listUnreadNotificationsByType(user, 'reminder')).toEqual([])
     })
   })
 

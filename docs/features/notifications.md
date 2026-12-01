@@ -19,7 +19,7 @@ Notifications live in the user's own database, in two tables:
 their labels are the registry `notificationTypes` / `notificationTypeInfo` in
 `packages/api-spec/src/schemas/notifications.ts`.
 
-Each type belongs to a **group** (`feed`, `data_sources`, `reminders`, `admin`), which is how Settings →
+Each type belongs to a **group** (`feed`, `data_sources`, `reminders`, `goals`, `admin`), which is how Settings →
 **Notifications** lays them out: one block per group in that order, and none for a group with no
 type this user can receive.
 
@@ -40,6 +40,7 @@ type this user can receive.
 | `reminder`             | Reminders    | A [reminder](reminders.md) you set up is due (once per occurrence; its earlier unread ones are marked read)                                                                                                                                                                                                                                                                                                | The reminder's owner                                              |
 | `check_in_due`         | Reminders    | A slot of a [check-in](check-ins.md) form you scheduled is due (once per slot, within an hour of its time; marked read when a check-in does or skips the slot); a routine's lists its items and offers Done and Skip                                                                                                                                                                                       | The form's owner                                                  |
 | `important_date`       | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                           | The person's owner                                                |
+| `goal_streak`          | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                     |
 | `admin_signup`         | Admin        | An account is created (password, passkey or single sign-on signup), or a single sign-on signup could not be finished nor rolled back                                                                                                                                                                                                                                                                       | Every admin except the new account itself                         |
 
 The feed types are raised by the ActivityPub inbox (`apps/backend/src/services/activitypub/federation.ts`)
@@ -153,6 +154,36 @@ does only this: no caching, no offline. On `push` it shows the notification, tag
 a click focuses an open Aurboda tab and navigates it (or opens one) to the notification's `link`,
 or `/notifications` without one, with `?notification_read=<id>`. The page then marks it read, as a
 click in the bell does, and drops the parameter from the address.
+
+## Goal streaks
+
+`goal_streak` nudges a [goal streak](goals.md#streaks) that is short today, so that it is not lost
+by forgetting. The reminder scheduler (every five minutes) raises it at two local times, the user
+setting `goal_streak_reminders: { morning, last_call }` (`HH:MM` in five-minute steps, or null for
+none; default 07:00 and 18:00), set in Settings → **Notifications** under **Goals** or through
+`PATCH /api/user/settings` and `update_user_settings`. A time is due for three hours after it passes.
+
+- **Morning plan**: the streaks that are open today, each with what it still needs ("Zone 2: 33
+  more minutes today for an 11-day streak"; several goals are one notification, "2 streaks to keep
+  today", one line each).
+- **Last call**: only what is still short then ("Zone 2: 21 more minutes before midnight for day
+  11"). It is a notification of its own, not a revision of the morning one, and marks the morning
+  one read: the Android app polls for unread push notifications created after the last one it saw,
+  so a revised row would never reach the phone again.
+- Only a streak with at least **three** finished days is nudged. A goal with only a maximum is never
+  open, so it never nudges.
+- A nudge **clears itself**: once none of its goals is open any more (checked at most every 15
+  minutes while one is unread), and at the latest the next day, it is marked read. Its amounts are
+  the ones when it was raised.
+- **Milestones**: at 7, 14, 30, 60 and 100 finished days, and the first morning the run is one
+  longer than the longest earlier run in two years (when that one was at least three days), a note
+  of its own ("Zone 2: 16 days on target in a row, a new best"), once per goal and day. It comes
+  with the morning plan, or with the last call when the morning plan is off.
+
+Nothing is stored besides the notifications: which slot was handled lives in memory, and every
+notification has a dedupe key (`goal_streak:<day>:<slot>`, `goal_streak:milestone:<goal>:<day>`), so
+a restart can at worst recompute, never notify twice. The pure parts are in
+`apps/backend/src/services/goal-streak-nudges.ts`, the tick in `goal-streak-notifications.ts`.
 
 ## API
 

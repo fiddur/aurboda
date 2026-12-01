@@ -1051,6 +1051,7 @@ export {
   listNotifications,
   type ListNotificationsOptions,
   listOpenNotifications,
+  listUnreadNotificationsByType,
   markAllNotificationsRead,
   markCheckInDueNotificationsRead,
   markNotificationRead,
