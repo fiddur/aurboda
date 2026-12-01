@@ -92,6 +92,7 @@ const postImage = (
   },
   summary,
   tags: ['Feed'],
+  'x-audience': 'public',
 })
 
 const activityChart = "The heart-rate chart of a shared activity's post that opted into `include_chart`."
@@ -108,6 +109,7 @@ export const paths: ZodOpenApiPathsObject = {
       responses: { 200: html('The page') },
       summary: 'Get the blog page',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
     servers: SITE_ROOT_SERVERS,
   },
@@ -125,6 +127,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: "Get a member's challenge data",
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/oembed': {
@@ -149,6 +152,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get oEmbed for a share URL',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
     servers: SITE_ROOT_SERVERS,
   },
@@ -166,6 +170,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'List the official feed',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/official-feed.atom': {
@@ -175,6 +180,7 @@ export const paths: ZodOpenApiPathsObject = {
       responses: { 200: atom('Atom feed'), 404: textNotFound },
       summary: 'Atom feed of the official feed',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/{username}/articles.atom': {
@@ -185,6 +191,7 @@ export const paths: ZodOpenApiPathsObject = {
       responses: { 200: atom('Atom feed'), 404: textNotFound },
       summary: "Atom feed of a user's articles",
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/{username}/challenge-entries/{token}': {
@@ -201,6 +208,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get a challenge entry',
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/challenges': {
@@ -216,6 +224,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: "List a host's public challenges",
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/challenges/{slug}': {
@@ -232,6 +241,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get a challenge document',
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/challenges/{slug}/members': {
@@ -250,6 +260,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Leave a challenge',
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
     post: {
       description:
@@ -273,6 +284,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Join a challenge',
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/challenges/{slug}/standings': {
@@ -289,6 +301,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get QuantPub challenge standings',
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/dashboards': {
@@ -305,6 +318,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get a public profile',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/{username}/feed/{postId}': {
@@ -321,6 +335,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: "Get a post's structured content",
       tags: ['Feed'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/feed/{postId}/blocks/{index}/figure.png': {
@@ -377,6 +392,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: "List a user's public posts",
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/{username}/posts/{postId}': {
@@ -393,6 +409,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get a public post',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/{username}/series': {
@@ -410,6 +427,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get a shared metric series',
       tags: ['Feed'],
+      'x-audience': 'federation',
     },
   },
   '/public/{username}/{slug}': {
@@ -440,6 +458,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get a public share',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
   '/public/{username}/{slug}/members': {
@@ -462,6 +481,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Register a member from another instance',
       tags: ['Challenges'],
+      'x-audience': 'federation',
     },
   },
   '/welcome-page': {
@@ -474,6 +494,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get the landing page',
       tags: ['Feed'],
+      'x-audience': 'public',
     },
   },
 }

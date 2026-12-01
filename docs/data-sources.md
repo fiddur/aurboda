@@ -77,7 +77,7 @@ leaves that type to it (a manual sync still fetches everything). See [Garmin →
 
 Check sync status:
 
-- REST: `GET /api/sync/{provider}/status`
+- REST: `GET /api/sync/status` (all providers, or `?provider=gravl` etc.) or `GET /api/sync/{provider}/status`
 - MCP: `get_sync_status()` (all providers, or `provider: "gravl"` etc.)
 
 Garmin and Oura report no states while the source is not connected (neither a Garmin login nor a Personal API key, no Oura token), which also hides rows that releases before [#1293](https://github.com/fiddur/aurboda/issues/1293) left on users who never connected ([#1299](https://github.com/fiddur/aurboda/issues/1299)).

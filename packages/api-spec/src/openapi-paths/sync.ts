@@ -81,6 +81,7 @@ const agentScript = (shell: string, contentType: string): ZodOpenApiOperationObj
   },
   summary: `Get the ActivityWatch agent installer (${shell})`,
   tags: ['Sync'],
+  'x-audience': 'public',
 })
 
 const webhookOkSchema = z.object({ status: z.literal('ok') })
@@ -122,6 +123,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Receive an OwnTracks message',
       tags: ['Locations'],
+      'x-audience': 'webhook',
     },
   },
   '/sync/activitywatch': {
@@ -319,6 +321,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Receive a Garmin push',
       tags: ['Sync'],
+      'x-audience': 'webhook',
     },
   },
   '/webhooks/oura': {
@@ -340,6 +343,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Verify the Oura webhook subscription',
       tags: ['Sync'],
+      'x-audience': 'webhook',
     },
     post: {
       description:
@@ -368,6 +372,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Receive an Oura webhook event',
       tags: ['Sync'],
+      'x-audience': 'webhook',
     },
   },
   '/webhooks/strava': {
@@ -390,6 +395,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Verify the Strava webhook subscription',
       tags: ['Sync'],
+      'x-audience': 'webhook',
     },
     post: {
       description:
@@ -417,6 +423,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Receive a Strava webhook event',
       tags: ['Sync'],
+      'x-audience': 'webhook',
     },
   },
 }

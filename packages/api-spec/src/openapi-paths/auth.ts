@@ -59,6 +59,7 @@ const callbackOperation = ({ name, slug }: OAuthProvider): ZodOpenApiOperationOb
   responses: { 302: { description: `Redirect to the ${name} page` } },
   summary: `${name} redirect target`,
   tags: ['Sync'],
+  'x-audience': 'login',
 })
 
 const completeOperation = ({ name }: OAuthProvider): ZodOpenApiOperationObject => ({
@@ -222,6 +223,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Sign up',
       tags: ['Auth'],
+      'x-audience': 'login',
     },
   },
   '/version': {
@@ -235,6 +237,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Server version',
       tags: ['Auth'],
+      'x-audience': 'login',
     },
   },
 }

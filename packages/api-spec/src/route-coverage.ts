@@ -26,7 +26,6 @@ export const UNDOCUMENTED_BY_DESIGN: readonly { entry: string; reason: string }[
   },
 ]
 
-/** The backend's entries without those documented as left out by design. */
 export const withoutUndocumentedByDesign = (backend: string[]): string[] => {
   const excluded = new Set(UNDOCUMENTED_BY_DESIGN.map(({ entry }) => entry))
   return backend.filter((entry) => !excluded.has(entry))

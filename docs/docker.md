@@ -236,6 +236,14 @@ It then leaves the per-IP limits off and logs a warning once. To fix it:
    (10/8, 172.16/12, 192.168/16, fc00::/7), so a client on the same LAN could then pick its own
    address for the limits. Avoid a hop count: a number trusts that many hops whoever sent them.
 
+A proxy that puts its own login in front of Aurboda (forward auth with Authelia, Authentik or
+oauth2-proxy) has to let some requests through untouched: public share pages, sign-in, federation,
+webhooks, and anything that carries an Aurboda bearer token, which is how the Android app and MCP
+clients call it. [API endpoints](api-endpoints.md) lists them by audience, with path patterns and
+Traefik and nginx examples. The same lists come as files nginx and Traefik load directly
+(`docs/proxy/`), and `scripts/aurboda-proxy-files.sh` fetches the ones that match your version after an
+upgrade.
+
 ### Health check
 
 The image declares a `HEALTHCHECK` that fetches `/api/status` through nginx
