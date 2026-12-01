@@ -3,7 +3,11 @@ package net.aurboda.widget
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
@@ -15,7 +19,6 @@ import net.aurboda.DataResult
 import net.aurboda.R
 import net.aurboda.WidgetGoalProgress
 import net.aurboda.fetchGoalsProgress
-import net.aurboda.formatZoneTime
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -27,25 +30,23 @@ private const val COLOR_BELOW_MIN = 0xFF757575.toInt()  // Gray
 private const val COLOR_MET = 0xFF4CAF50.toInt()        // Green
 private const val COLOR_OVER_MAX = 0xFFF44336.toInt()   // Red
 private const val COLOR_VALUE = 0xFFFFFFFF.toInt()
-
-/** A max goal (no minimum above 0) whose value is still 0: kept, though its bar is empty. */
-fun isGoalKeptAtZero(min: Double?, max: Double?, current: Double): Boolean =
-    max != null && (min == null || min == 0.0) && current == 0.0
+private const val COLOR_STREAK_OPEN = 0xFFF9AB33.toInt()  // Call-to-action orange
 
 private const val TAG = "GoalsWidgetService"
 
-private val metricLabels = mapOf(
-    "hr_zone_0_sec" to "Zone 0",
-    "hr_zone_1_sec" to "Zone 1",
-    "hr_zone_2_sec" to "Zone 2",
-    "hr_zone_3_sec" to "Zone 3",
-    "hr_zone_4_sec" to "Zone 4",
-    "hr_zone_5_sec" to "Zone 5",
-    "steps" to "Steps",
-    "distance" to "Distance",
-    "calories_active" to "Calories"
-)
-
+/** The streak part bold and coloured by its tone, then the grey losing text. */
+private fun hintText(hint: GoalHint): CharSequence {
+    val text = SpannableStringBuilder()
+    if (hint.streak != null) {
+        val color = if (hint.tone == StreakTone.OPEN) COLOR_STREAK_OPEN else COLOR_MET
+        text.append(hint.streak)
+        text.setSpan(StyleSpan(Typeface.BOLD), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        text.setSpan(ForegroundColorSpan(color), 0, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (hint.losing.isNotEmpty()) text.append(" ")
+    }
+    text.append(hint.losing)
+    return text
+}
 
 class GoalsWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -106,10 +107,9 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
         val fillInIntent = Intent()
         views.setOnClickFillInIntent(R.id.goal_item_container, fillInIntent)
 
-        val label = metricLabels[goal.title] ?: goal.title
-        views.setTextViewText(R.id.goal_label, label)
+        views.setTextViewText(R.id.goal_label, goal.title)
 
-        val valueText = formatGoalValue(goal.title, goal.current, goal.unit)
+        val valueText = formatGoalValue(goal.current, goal.unit)
         if (isGoalKeptAtZero(goal.min, goal.max, goal.current)) {
             views.setTextViewText(R.id.goal_value, "★ $valueText")
             views.setTextColor(R.id.goal_value, COLOR_MET)
@@ -118,12 +118,7 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
             views.setTextColor(R.id.goal_value, COLOR_VALUE)
         }
 
-        if (goal.losingTomorrow > 0) {
-            val losingText = "(-${formatGoalValue(goal.title, goal.losingTomorrow, goal.unit)} tomorrow)"
-            views.setTextViewText(R.id.goal_losing, losingText)
-        } else {
-            views.setTextViewText(R.id.goal_losing, "")
-        }
+        views.setTextViewText(R.id.goal_losing, hintText(goalHint(goal)))
 
         val target = goal.max ?: goal.min ?: 1.0
         val progressPercent = (goal.current / target) * 100
@@ -186,23 +181,6 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
             max != null -> if (current > max) COLOR_OVER_MAX else COLOR_MET
             // No targets (shouldn't happen)
             else -> COLOR_MET
-        }
-    }
-
-    private fun formatGoalValue(metric: String, value: Double, unit: String): String {
-        return when (unit) {
-            "sec", "seconds" -> formatZoneTime(value)
-            "count" -> value.toLong().toString()
-            "m" -> "${(value / 1000).toInt()} km"
-            else -> {
-                // Show decimals for small values (trend goals like "0.7 per month")
-                val formatted = if (value < 100 && value != value.toLong().toDouble()) {
-                    "%.1f".format(value)
-                } else {
-                    value.toLong().toString()
-                }
-                "$formatted $unit"
-            }
         }
     }
 

@@ -122,7 +122,7 @@ A goal **locks in** today once it is met when its value cannot fall before the d
 - **Amounts** are rounded up, so doing what the line says is enough: minutes for HR zone goals (`1h 5m more` from an hour), steps, kilometres to one decimal, or the measure's unit for a `sum` measure goal.
 - **Tomorrow** is what the goal needs once the oldest day leaves the window, given what it has now: "Tomorrow is covered too." when it already has it, "Tomorrow needs 100 kg again." for a `max` measure goal.
 - **Best**: the longest run of finished on-target days in the last two years, from the goal's first data on, from the history's `summary.longest_streak`. Under the line it reads "Best: 15 days"; a streak past it says so instead ("16-day streak, your longest.", "… for a 16-day streak, your longest yet").
-- **Where it shows**: on the Goals page and on the dashboard's Goals card (which, in compact mode, shows only the open line). The history panel adds "Current streak 10 days · best 15 days, ended 5 April 2025" under its summary. Shared dashboards and the Android widget do not show streaks yet.
+- **Where it shows**: on the Goals page and on the dashboard's Goals card (which, in compact mode, shows only the open line). The history panel adds "Current streak 10 days · best 15 days, ended 5 April 2025" under its summary. The Android widget shows it as the row's hint (see [Android Widget](#android-widget)); shared dashboards do not show streaks yet.
 - The line follows the bar: the page combines its live progress (refreshed every minute) with the finished days from `GET /goals/streaks` (refreshed every five minutes), so it turns from open to locked as soon as the bar reaches the target.
 
 ## "Losing Tomorrow"
@@ -163,7 +163,16 @@ Goals can be **drag-reordered** -- the order determines how they appear on the G
 
 ## Android Widget
 
-The Android home screen widget shows the same goal progress as the web page. Each goal appears as a row with the metric label, current value, progress bar, and "losing tomorrow" amount. The widget:
+The Android home screen widget shows the same goal progress as the web page. Each goal appears as a row with the metric's display label (e.g. "Zone 2"; a custom metric shows its name), current value, progress bar, and between label and value a one-line hint: the "losing tomorrow" amount, or the goal's [streak](#streaks):
+
+| Streak    | Hint                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| none      | `(-9 min tomorrow)`, or nothing                                                                     |
+| open      | `33 min for day 11` in bold orange, the amount rounded up; `today for day 12` when it has no amount |
+| locked    | `day 11` in bold green, then the "tomorrow" hint if any                                             |
+| on target | `day 82` in bold green, then the "tomorrow" hint if any                                             |
+
+The widget:
 
 - Updates after each background sync (every 15 minutes)
 - Uses the same color coding (gray/green/red) and overflow bar, and the same green "★ 0" for a max

@@ -34,6 +34,9 @@ data class WidgetGoalProgress(
     @SerialName(value = "max") val max: Double? = null,
     @SerialName(value = "losing_tomorrow") val losingTomorrow: Double = 0.0,
     @SerialName(value = "unit") val unit: String = "",
+    @SerialName(value = "streak_days") val streakDays: Int? = null,
+    @SerialName(value = "streak_state") val streakState: String? = null,
+    @SerialName(value = "streak_needed_today") val streakNeededToday: Double? = null,
 )
 
 @Serializable

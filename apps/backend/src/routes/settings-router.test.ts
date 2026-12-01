@@ -41,6 +41,7 @@ vi.mock('../services/goal-streaks.ts', () => ({
           { completed_days: 0, id: 'a0000001-0000-4000-8000-000000000001' },
         ]
       : [],
+  getWidgetGoalsProgress: async () => [],
 }))
 
 const auth: RequestHandler = (req, _res, next) => {

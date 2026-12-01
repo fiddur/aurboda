@@ -1,10 +1,12 @@
+import type { GoalProgress, MetricGoalProgress, MetricType } from '@aurboda/api-spec'
+
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { MergedActivity } from '../db/types.ts'
 
 import * as db from '../db/index.ts'
 import * as customMetrics from './custom-metrics.ts'
-import { getGoalsProgress, getWidgetGoalsProgress, measureGoalValues } from './goals.ts'
+import { getGoalsProgress, measureGoalValues, toWidgetProgress } from './goals.ts'
 import * as measureSeries from './queries/activity-measure-series.ts'
 import * as settings from './settings.ts'
 import * as trends from './trends.ts'
@@ -45,6 +47,8 @@ const fakeDailyValues =
     const to = end.toISOString().slice(0, 10)
     return new Map(Object.entries(perDay).filter(([day]) => day >= from && day <= to))
   }
+
+const widgetProgress = async (user: string) => (await getGoalsProgress(user)).map((p) => toWidgetProgress(p))
 
 describe('getGoalsProgress', () => {
   beforeEach(() => {
@@ -407,7 +411,7 @@ describe('getGoalsProgress', () => {
   })
 })
 
-describe('getWidgetGoalsProgress', () => {
+describe('toWidgetProgress', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.useFakeTimers()
@@ -434,10 +438,10 @@ describe('getWidgetGoalsProgress', () => {
       }),
     )
 
-    const result = await getWidgetGoalsProgress('testuser')
+    const result = await widgetProgress('testuser')
 
     expect(result).toHaveLength(1)
-    expect(result[0].title).toBe('steps')
+    expect(result[0].title).toBe('Steps')
     expect(result[0].unit).toBe('count')
     expect(result[0].min).toBe(70000)
     expect(result[0].losing_tomorrow).toBeGreaterThanOrEqual(0)
@@ -468,7 +472,7 @@ describe('getWidgetGoalsProgress', () => {
       source_type: 'activity_type',
     })
 
-    const result = await getWidgetGoalsProgress('testuser')
+    const result = await widgetProgress('testuser')
 
     expect(result).toHaveLength(1)
     expect(result[0].title).toBe('alcohol')
@@ -509,7 +513,7 @@ describe('getWidgetGoalsProgress', () => {
     })
 
     const [progress] = await getGoalsProgress('testuser')
-    const [widget] = await getWidgetGoalsProgress('testuser')
+    const [widget] = await widgetProgress('testuser')
 
     expect(trends.getTrend).toHaveBeenCalledWith(
       'testuser',
@@ -530,6 +534,89 @@ describe('getWidgetGoalsProgress', () => {
       measure: 'e1rm',
     })
     expect(widget).toMatchObject({ current: 104.2, title: 'Squat · Best e1RM', unit: 'kg' })
+  })
+
+  const zoneProgress: MetricGoalProgress = {
+    current: 4500,
+    goal_type: 'metric',
+    id: 'a0000003-0000-4000-8000-000000000003',
+    losing_tomorrow: 540,
+    metric: 'hr_zone_2_sec',
+    min: 6480,
+    unit: 'sec',
+    window: '1w',
+  }
+
+  test('a metric goal is titled by the metric’s display label', () => {
+    expect(toWidgetProgress(zoneProgress).title).toBe('Zone 2')
+  })
+
+  test('a metric without a display label keeps its raw name', () => {
+    expect(toWidgetProgress({ ...zoneProgress, metric: 'ibuprofen_mg' as MetricType }).title).toBe(
+      'ibuprofen_mg',
+    )
+  })
+
+  test('no streak: no streak fields', () => {
+    expect(toWidgetProgress(zoneProgress)).toEqual({
+      current: 4500,
+      id: zoneProgress.id,
+      losing_tomorrow: 540,
+      max: undefined,
+      min: 6480,
+      title: 'Zone 2',
+      unit: 'sec',
+    })
+  })
+
+  test('an open streak carries its days, state and what today needs', () => {
+    expect(toWidgetProgress(zoneProgress, { days: 11, needed_today: 1980, state: 'open' })).toMatchObject({
+      streak_days: 11,
+      streak_needed_today: 1980,
+      streak_state: 'open',
+    })
+  })
+
+  test('a locked streak carries no needed_today', () => {
+    const widget = toWidgetProgress(zoneProgress, { days: 11, needed_tomorrow: 0, state: 'locked' })
+    expect(widget).toMatchObject({ streak_days: 11, streak_state: 'locked' })
+    expect(widget).not.toHaveProperty('streak_needed_today')
+  })
+
+  test('measure and trend titles are unchanged by a streak', () => {
+    const trend: GoalProgress = {
+      current: 0.5,
+      display_period: 'monthly',
+      display_unit: 'per month',
+      goal_type: 'trend',
+      id: 'a0000004-0000-4000-8000-000000000004',
+      max: 0.7,
+      pattern: 'alcohol',
+      source_type: 'activity_type',
+    }
+    expect(toWidgetProgress(trend, { days: 3, state: 'on_target' })).toMatchObject({
+      streak_days: 3,
+      streak_state: 'on_target',
+      title: 'alcohol',
+    })
+    const measure: GoalProgress = {
+      activity_type: 'strength_training',
+      activity_type_name: 'Strength Training',
+      aggregation: 'sum',
+      current: 11000,
+      goal_type: 'measure',
+      id: 'a0000005-0000-4000-8000-000000000005',
+      losing_tomorrow: 5000,
+      measure: 'volume',
+      min: 20000,
+      unit: 'kg',
+      window: '1w',
+    }
+    expect(toWidgetProgress(measure, { days: 5, needed_today: 9000, state: 'open' })).toMatchObject({
+      streak_days: 5,
+      streak_needed_today: 9000,
+      title: 'Strength Training · Volume',
+    })
   })
 })
 
@@ -664,7 +751,7 @@ describe('measure goal progress', () => {
       measured('2026-02-01T17:00:00Z', { volume: 6000 }),
     ])
 
-    const [widget] = await getWidgetGoalsProgress('testuser')
+    const [widget] = await widgetProgress('testuser')
 
     expect(widget).toEqual({
       current: 11000,
@@ -682,7 +769,7 @@ describe('measure goal progress', () => {
     vi.mocked(settings.getEffectiveGoals).mockResolvedValue([benchGoal])
     vi.mocked(measureSeries.queryMeasuredActivities).mockResolvedValue([])
 
-    const [widget] = await getWidgetGoalsProgress('testuser')
+    const [widget] = await widgetProgress('testuser')
 
     expect(widget).toMatchObject({
       current: 0,
