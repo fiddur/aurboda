@@ -277,6 +277,47 @@ describe('Polar Flow import through the database', () => {
     expect(await series('steps')).toHaveLength(3)
   })
 
+  test('a day imported again under another timezone replaces its steps rather than adding to them', async () => {
+    const importIn = async (timezone: string) => {
+      const zoned = { ...deps, polar: { ...deps.polar, getUserTimezone: async () => timezone } }
+      const run = await startArchiveImport(user, 'polar', zoned)
+      const day = daySteps('2022-06-01', ['08:00', 40], ['08:01', 60], ['12:00', 25])
+      const result = unwrap(
+        await importArchiveFile(
+          user,
+          run.id,
+          {
+            content_base64: Buffer.from(JSON.stringify(day)).toString('base64'),
+            path: dayPath('2022-06-01'),
+          },
+          zoned,
+        ),
+      )
+      return { message: result.message, outcome: result.outcome }
+    }
+    const stockholmDay = async () =>
+      (
+        await getTestDbClient().query<{ total: number }>(
+          `SELECT COALESCE(SUM(value), 0) AS total FROM time_series
+            WHERE metric = 'steps' AND source = 'polar' AND deleted_at IS NULL
+              AND time >= '2022-05-31T22:00:00Z' AND time < '2022-06-01T22:00:00Z'`,
+        )
+      ).rows[0].total
+
+    expect(await importIn('UTC')).toMatchObject({ outcome: 'imported' })
+    expect(Number(await stockholmDay())).toBe(125)
+    expect(await importIn('Europe/Stockholm')).toEqual({
+      message: '3 step samples imported, 0 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(Number(await stockholmDay())).toBe(125)
+    expect(await importIn('Europe/Stockholm')).toEqual({
+      message: '0 step samples imported, 3 already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(Number(await stockholmDay())).toBe(125)
+  })
+
   test('the nights of the sleep results become sleeps at complete, once', async () => {
     const first = await startRun()
     expect(await first.send(SLEEP, SLEEP_JSON)).toMatchObject({

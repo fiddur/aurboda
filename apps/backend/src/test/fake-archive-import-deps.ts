@@ -26,7 +26,12 @@ export interface FakeArchiveImport {
   /** Row ids marked as having their detail. */
   detailSynced: string[]
   /** The calls to write cumulative points; they are also added to `timeSeries`. */
-  cumulativeWrites: { source: string; points: TimeSeriesPoint[]; timezone: string }[]
+  cumulativeWrites: {
+    source: string
+    points: TimeSeriesPoint[]
+    timezone: string
+    options?: { replace_own_days?: string[] }
+  }[]
   /** What `getUserTimezone` answers. */
   timezone: string
   items: (runId: string) => ArchiveImportItemRecord[]
@@ -150,8 +155,9 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     source,
     points,
     timezone,
+    options,
   ) => {
-    fake.cumulativeWrites.push({ points, source, timezone })
+    fake.cumulativeWrites.push({ options, points, source, timezone })
     fake.timeSeries.push(...points)
     return { already: 0, written: points.length }
   }

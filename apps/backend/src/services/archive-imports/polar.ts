@@ -51,15 +51,25 @@ const SERIES_LABELS: Record<PolarSeriesMetric, string> = {
 const activityState = async (ctx: ArchiveImportContext, externalId: string): Promise<State> =>
   (await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [externalId])).get(externalId)
 
+interface StoreSteps {
+  /**
+   * Writes what needs no activity id, before the row: if it throws, no row exists, so the failed item is imported
+   * again whole (these writes count what is there already). Answers the outcome's message.
+   */
+  before?: () => Promise<string | undefined>
+  /** Writes what belongs to the stored row. */
+  after?: (id: string) => Promise<void>
+}
+
 /**
  * Stores the activity unless Aurboda has it: under its own id (live, or deleted here), or as an equivalent activity
- * of any source. `after` writes what belongs to it once it is stored, and answers the outcome's message.
+ * of any source.
  */
 const storeActivity = async (
   ctx: ArchiveImportContext,
   activity: Activity & { external_id: string; end_time: Date },
   state: State,
-  after?: (id: string) => Promise<string | undefined>,
+  { after, before }: StoreSteps = {},
 ): Promise<FileOutcome> => {
   const known = existingOutcome(state)
   if (known) return known
@@ -71,9 +81,10 @@ const storeActivity = async (
       outcome: 'duplicate',
     }
   }
+  const message = await before?.()
   const id = await ctx.deps.polar.insertActivity(ctx.user, activity)
   if (!id) return { message: 'Deleted in Aurboda', outcome: 'skipped' }
-  const message = await after?.(id)
+  await after?.(id)
   ctx.deps.onActivityMutated?.(ctx.user, '*', activity.start_time, activity.end_time)
   return { activity_id: id, message, outcome: 'imported' }
 }
@@ -101,12 +112,8 @@ const writeTrack = async (ctx: ArchiveImportContext, id: string, session: PolarS
   ctx.deps.polar.onTrackWritten?.(ctx.user, id)
 }
 
-/** The session's samples, locations and track; answers what was written. */
-const writeSessionDetail = async (
-  ctx: ArchiveImportContext,
-  id: string,
-  session: PolarSession,
-): Promise<string> => {
+/** The session's samples and locations; answers what was written. */
+const writeSessionSamples = async (ctx: ArchiveImportContext, session: PolarSession): Promise<string> => {
   const written: string[] = []
   for (const { metric, points } of session.series) {
     const counts = await ctx.deps.polar.insertTimeSeriesSkippingEqual(ctx.user, points)
@@ -114,7 +121,6 @@ const writeSessionDetail = async (
   }
   const locations = await writeLocations(ctx, session)
   if (locations > 0) written.push(`${locations} locations`)
-  await writeTrack(ctx, id, session)
   return written.length > 0 ? `${session.title} imported; ${written.join(', ')}` : `${session.title} imported`
 }
 
@@ -139,9 +145,10 @@ const importSession = async (
     start_time: session.start,
     title: session.title,
   } satisfies Activity
-  return storeActivity(ctx, activity, await activityState(ctx, activity.external_id), (activityId) =>
-    writeSessionDetail(ctx, activityId, session),
-  )
+  return storeActivity(ctx, activity, await activityState(ctx, activity.external_id), {
+    after: (activityId) => writeTrack(ctx, activityId, session),
+    before: () => writeSessionSamples(ctx, session),
+  })
 }
 
 const importDay = async (ctx: ArchiveImportContext, bytes: Uint8Array): Promise<FileOutcome> => {
@@ -152,14 +159,16 @@ const importDay = async (ctx: ArchiveImportContext, bytes: Uint8Array): Promise<
   if (day.samples === 0) return { message: 'No step samples', outcome: 'skipped' }
   if (day.untimed === day.samples) return { message: 'No step samples with a time', outcome: 'skipped' }
   if (day.points.length === 0) return { message: 'No steps recorded', outcome: 'skipped' }
-  const counts = await ctx.deps.polar.writeCumulativeImport(ctx.user, SOURCE, day.points, timezone)
+  const counts = await ctx.deps.polar.writeCumulativeImport(ctx.user, SOURCE, day.points, timezone, {
+    replace_own_days: [day.date],
+  })
   const note = day.untimed > 0 ? `${day.untimed} step samples without a time left out` : undefined
   return tallied([{ label: 'step samples', note, ...counts }])
 }
 
 const importCalendar = async (ctx: ArchiveImportContext, bytes: Uint8Array): Promise<FileOutcome> => {
   const json = parseExportJson(bytes)
-  const weights = polarWeights(json, await ctx.deps.polar.getUserTimezone(ctx.user))
+  const weights = polarWeights(json)
   if (!weights) return { message: `No weights list: ${describeJson(json)}`, outcome: 'skipped' }
   if (weights.length === 0) return { message: 'No weights', outcome: 'skipped' }
   return tallied([

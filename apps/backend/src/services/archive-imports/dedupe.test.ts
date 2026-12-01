@@ -132,6 +132,25 @@ describe('planCumulativeImport', () => {
     expect(fit.replace).toEqual([])
   })
 
+  test('with replace_own_days, the own points of a whole day it writes are replaced too', () => {
+    const present = [new Set<string>(), new Set(['google_health']), new Set(['google_fit'])]
+    const windowsOf = (...picked: ReturnType<typeof days>) =>
+      picked.map(({ end, metric, start }) => ({ end, metric, start }))
+
+    const plan = planCumulativeImport('polar', days(), present, {
+      replace_own_days: ['2024-03-01', '2024-03-02', '2024-03-03'],
+    })
+    expect(plan.write.map((p) => p.value)).toEqual([10, 30])
+    expect(plan.replace).toEqual([
+      { source: 'polar', windows: windowsOf(days()[0], days()[2]) },
+      { source: 'google_fit', windows: windowsOf(days()[2]) },
+    ])
+
+    expect(
+      planCumulativeImport('polar', days(), present, { replace_own_days: ['2024-03-05'] }).replace,
+    ).toEqual([{ source: 'google_fit', windows: windowsOf(days()[2]) }])
+  })
+
   test('another trusted source wins over taking over a day', () => {
     const plan = planCumulativeImport('google_health', days().slice(0, 1), [
       new Set(['google_fit', 'health_connect_aggregate']),

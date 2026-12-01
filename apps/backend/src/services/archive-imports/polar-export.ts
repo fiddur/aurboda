@@ -11,6 +11,8 @@ import type { Location, TimeSeriesPoint } from '../../db/index.ts'
 import type { SleepStage } from '../../integrations/garmin/sleep-stages.ts'
 import type { TrackPoint } from '../tracks.ts'
 
+import { definedOnly } from './outcomes.ts'
+
 const SOURCE = 'polar'
 
 type JsonObject = Record<string, unknown>
@@ -27,9 +29,6 @@ const finite = (value: unknown): number | undefined =>
 
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
-
-const definedOnly = (data: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
 
 const sumOf = (values: (number | undefined)[]): number | undefined => {
   const present = values.filter((value) => value !== undefined)
@@ -202,42 +201,74 @@ export interface PolarSeries {
 interface SampleSpec {
   metric: PolarSeriesMetric
   unit: string
-  /** The stored value of a sample, or undefined to leave it out; `seen` is whether a non-zero value came before. */
-  value: (raw: number, seen: boolean) => number | undefined
+  /** The stored value of a sample, or undefined to leave it out. */
+  value: (raw: number) => number | undefined
 }
 
 const SAMPLE_SPECS: Record<string, SampleSpec> = {
-  ALTITUDE: { metric: 'elevation', unit: 'm', value: (raw, seen) => (raw === 0 && !seen ? undefined : raw) },
+  ALTITUDE: { metric: 'elevation', unit: 'm', value: (raw) => (raw === 0 ? undefined : raw) },
   CADENCE: { metric: 'cadence', unit: 'rpm', value: (raw) => (raw > 0 ? raw : undefined) },
   HEART_RATE: { metric: 'heart_rate', unit: 'bpm', value: (raw) => (raw > 0 ? raw : undefined) },
   SPEED: { metric: 'speed', unit: 'm/s', value: (raw) => (raw >= 0 ? raw / 3.6 : undefined) },
 }
 
+/** A pause of an exercise: the active time it began at (ms from the exercise start), and its length in ms. */
+export interface PolarPause {
+  at: number
+  length: number
+}
+
 /**
- * The points of one sample stream: sample `i` at `origin + i * intervalMillis`. A value that is not a finite number
- * (`"NaN"`) is missing; heart rate and cadence of 0 are no reading, as are the zeros an altitude stream starts with
- * before its first fix.
+ * The pauses of an exercise (`pauseTimes`, local wall times). Its samples and waypoints count active time only, so
+ * a pause is placed at the active time it began: its wall start less the exercise start and the pauses before it.
  */
-export const polarSamplePoints = (stream: unknown, origin: Date): PolarSeries | null => {
+export const polarPauses = (
+  pauseTimes: unknown,
+  offsetMinutes: number | undefined,
+  origin: Date,
+): PolarPause[] => {
+  const spans = listOf(pauseTimes)
+    .flatMap((pause) => {
+      const { endTime, startTime } = objectOf(pause)
+      const start = polarTimeToUtc(startTime, offsetMinutes)
+      const end = polarTimeToUtc(endTime, offsetMinutes)
+      return start && end && end > start ? [{ end: end.getTime(), start: start.getTime() }] : []
+    })
+    .toSorted((a, b) => a.start - b.start)
+  let paused = 0
+  return spans.map(({ end, start }) => {
+    const pause = { at: start - origin.getTime() - paused, length: end - start }
+    paused += pause.length
+    return pause
+  })
+}
+
+/** The wall time of active time `t` (ms from the exercise start): each pause that began at or before `t` adds its length. */
+export const polarWallTime = (origin: Date, pauses: PolarPause[], t: number): Date =>
+  new Date(
+    origin.getTime() + t + pauses.reduce((sum, pause) => (pause.at <= t ? sum + pause.length : sum), 0),
+  )
+
+/**
+ * The points of one sample stream: sample `i` at active time `i * intervalMillis` from `origin`, past `pauses`. A
+ * value that is not a finite number (`"NaN"`) is missing; heart rate and cadence of 0 are no reading, as is an
+ * altitude of exactly 0 (the stream holds 0 before its first fix and wherever it loses it).
+ */
+export const polarSamplePoints = (
+  stream: unknown,
+  origin: Date,
+  pauses: PolarPause[] = [],
+): PolarSeries | null => {
   const { intervalMillis, type, values } = objectOf(stream)
   const spec = typeof type === 'string' ? SAMPLE_SPECS[type] : undefined
   const interval = finite(intervalMillis)
   if (!spec || interval === undefined || interval <= 0) return null
-  const points: TimeSeriesPoint[] = []
-  let seen = false
-  listOf(values).forEach((raw, i) => {
+  const points = listOf(values).flatMap((raw, i): TimeSeriesPoint[] => {
     const number = finite(raw)
-    if (number === undefined) return
-    const value = spec.value(number, seen)
-    if (number !== 0) seen = true
-    if (value === undefined) return
-    points.push({
-      metric: spec.metric,
-      source: SOURCE,
-      time: new Date(origin.getTime() + i * interval),
-      unit: spec.unit,
-      value,
-    })
+    const value = number === undefined ? undefined : spec.value(number)
+    if (value === undefined) return []
+    const time = polarWallTime(origin, pauses, i * interval)
+    return [{ metric: spec.metric, source: SOURCE, time, unit: spec.unit, value }]
   })
   return { metric: spec.metric, points }
 }
@@ -245,22 +276,26 @@ export const polarSamplePoints = (stream: unknown, origin: Date): PolarSeries | 
 const validFix = (lat: number, lon: number): boolean =>
   Math.abs(lat) <= 90 && Math.abs(lon) <= 180 && !(lat === 0 && lon === 0)
 
-/** The waypoints of a route, each at `route.startTime` + `elapsedMillis`; ones without a usable position left out. */
+/**
+ * The waypoints of a route, each at active time `route.startTime` + `elapsedMillis` from `origin`, past `pauses`;
+ * ones without a usable position left out.
+ */
 export const polarRoutePoints = (
   route: unknown,
   offsetMinutes: number | undefined,
-  fallbackStart: Date,
+  origin: Date,
+  pauses: PolarPause[] = [],
 ): TrackPoint[] => {
   const { startTime, wayPoints } = objectOf(route)
-  const start = polarTimeToUtc(startTime, offsetMinutes) ?? fallbackStart
+  const start = polarTimeToUtc(startTime, offsetMinutes) ?? origin
+  const lead = start.getTime() - origin.getTime()
   return listOf(wayPoints).flatMap((point): TrackPoint[] => {
     const { altitude, elapsedMillis, latitude, longitude } = objectOf(point)
     const lat = finite(latitude)
     const lon = finite(longitude)
     if (lat === undefined || lon === undefined || !validFix(lat, lon)) return []
-    return [
-      { alt: finite(altitude), lat, lon, time: new Date(start.getTime() + (finite(elapsedMillis) ?? 0)) },
-    ]
+    const time = polarWallTime(origin, pauses, lead + (finite(elapsedMillis) ?? 0))
+    return [{ alt: finite(altitude), lat, lon, time }]
   })
 }
 
@@ -323,26 +358,36 @@ const singleExerciseData = (exercises: JsonObject[]) => {
   }
 }
 
-const mergeSeries = (series: PolarSeries[]): PolarSeries[] => {
-  const byMetric = new Map<PolarSeriesMetric, TimeSeriesPoint[]>()
-  for (const { metric, points } of series) byMetric.set(metric, [...(byMetric.get(metric) ?? []), ...points])
-  return [...byMetric].flatMap(([metric, points]) => (points.length > 0 ? [{ metric, points }] : []))
+/** How far outside the session's span a sample or waypoint may lie before it is left out. */
+const SPAN_TOLERANCE_MS = 60_000
+
+/** The series by metric, each with the points inside the span (with the tolerance), and none left empty. */
+const seriesWithin = (series: PolarSeries[], within: (time: Date) => boolean): PolarSeries[] => {
+  const byMetric = new Map<PolarSeriesMetric, TimeSeriesPoint[][]>()
+  for (const { metric, points } of series) byMetric.set(metric, [...(byMetric.get(metric) ?? []), points])
+  return [...byMetric].flatMap(([metric, lists]) => {
+    const points = lists.flat().filter((point) => within(point.time))
+    return points.length > 0 ? [{ metric, points }] : []
+  })
 }
 
-/** The samples and the route of every exercise, each from the exercise's own start and offset. */
+/** The samples, route and total pause length of every exercise, each from its own start, offset and pauses. */
 const exerciseDetail = (exercises: JsonObject[], sessionOffset: number | undefined, sessionStart: Date) => {
   const series: PolarSeries[] = []
   const routes: TrackPoint[][] = []
+  let paused = 0
   for (const exercise of exercises) {
     const offset = finite(exercise.timezoneOffsetMinutes) ?? sessionOffset
     const origin = polarTimeToUtc(exercise.startTime, offset) ?? sessionStart
+    const pauses = polarPauses(exercise.pauseTimes, offset, origin)
+    paused += pauses.reduce((sum, pause) => sum + pause.length, 0)
     for (const stream of listOf(objectOf(exercise.samples).samples)) {
-      const points = polarSamplePoints(stream, origin)
+      const points = polarSamplePoints(stream, origin, pauses)
       if (points) series.push(points)
     }
-    routes.push(polarRoutePoints(objectOf(exercise.routes).route, offset, origin))
+    routes.push(polarRoutePoints(objectOf(exercise.routes).route, offset, origin, pauses))
   }
-  return { route: routes.flat(), series: mergeSeries(series) }
+  return { paused, route: routes.flat(), series }
 }
 
 const sessionData = (json: JsonObject, exercises: JsonObject[], sportId: string | undefined) =>
@@ -366,37 +411,48 @@ const idOf = (identifier: unknown): string | undefined => {
   return text(id) ?? finite(id)?.toString()
 }
 
-/** Start and end in UTC: the end is the start plus the duration, else the stop time. */
-const sessionTimes = (json: JsonObject, offset: number | undefined): { start: Date; end: Date } | string => {
-  const start = polarTimeToUtc(json.startTime, offset)
-  if (!start) return 'No start time'
+/** The end in UTC: the start plus the active duration and the pauses, else the stop time. */
+const sessionEnd = (
+  json: JsonObject,
+  offset: number | undefined,
+  start: Date,
+  paused: number,
+): Date | null => {
   const duration = finite(json.durationMillis)
   const end =
     duration !== undefined && duration >= 0
-      ? new Date(start.getTime() + duration)
+      ? new Date(start.getTime() + duration + paused)
       : polarTimeToUtc(json.stopTime, offset)
-  if (!end || end < start) return 'No end time'
-  return { end, start }
+  return end && end >= start ? end : null
 }
 
 /**
  * A training session file as an activity: its times in UTC, its type and title by sport, its totals, and the
- * samples and route of its exercises. Null when the file is not a session; `skipped` when it has no usable times.
+ * samples and route of its exercises within its span. Null when the file is not a session; `skipped` when it has no
+ * usable times.
  */
 export const parsePolarTrainingSession = (json: unknown): PolarSessionParse | null => {
   if (!isObject(json) || !('startTime' in json || 'exercises' in json || 'identifier' in json)) return null
   const exercises = listOf(json.exercises).filter(isObject)
   const offset = finite(json.timezoneOffsetMinutes) ?? finite(exercises[0]?.timezoneOffsetMinutes)
-  const times = sessionTimes(json, offset)
-  if (typeof times === 'string') return { skipped: times }
+  const start = polarTimeToUtc(json.startTime, offset)
+  if (!start) return { skipped: 'No start time' }
+  const detail = exerciseDetail(exercises, offset, start)
+  const end = sessionEnd(json, offset, start, detail.paused)
+  if (!end) return { skipped: 'No end time' }
+  const within = (time: Date) =>
+    time.getTime() >= start.getTime() - SPAN_TOLERANCE_MS &&
+    time.getTime() <= end.getTime() + SPAN_TOLERANCE_MS
   const sportId = idOf(json.sport) ?? idOf(exercises[0]?.sport)
   return {
     session: {
-      ...times,
-      ...exerciseDetail(exercises, offset, times.start),
       activity_type: polarActivityType(sportId),
       data: sessionData(json, exercises, sportId),
+      end,
+      route: detail.route.filter((point) => within(point.time)),
+      series: seriesWithin(detail.series, within),
       session_id: idOf(json.identifier),
+      start,
       title: polarSessionTitle(text(json.name), sportId),
     },
   }
@@ -480,17 +536,19 @@ export const polarDaySteps = (json: unknown, timezone: string): PolarDaySteps | 
   }
 }
 
-/** The weights of a `calendar-items` file, each at local noon of its date in `timezone`; null when it has no list. */
-export const polarWeights = (json: unknown, timezone: string): TimeSeriesPoint[] | null => {
+/**
+ * The weights of a `calendar-items` file, each at 12:00 UTC of its date, so where it lands does not depend on a
+ * timezone; null when the file has no list.
+ */
+export const polarWeights = (json: unknown): TimeSeriesPoint[] | null => {
   if (!isObject(json) || !Array.isArray(json.weights)) return null
   return json.weights.flatMap((entry): TimeSeriesPoint[] => {
     const { date, weight } = objectOf(entry)
     const kg = finite(weight)
-    if (typeof date !== 'string' || !DATE.test(date) || kg === undefined || kg <= 0) return []
-    const noon = Temporal.PlainDate.from(date).toPlainDateTime({ hour: 12 }).toZonedDateTime(timezone)
-    return [
-      { metric: 'weight', source: SOURCE, time: new Date(noon.epochMilliseconds), unit: 'kg', value: kg },
-    ]
+    const time = typeof date === 'string' && DATE.test(date) ? new Date(`${date}T12:00:00Z`) : null
+    const valid = time !== null && !Number.isNaN(time.getTime()) && time.toISOString().slice(0, 10) === date
+    if (!valid || kg === undefined || kg <= 0) return []
+    return [{ metric: 'weight', source: SOURCE, time, unit: 'kg', value: kg }]
   })
 }
 
@@ -503,14 +561,22 @@ export const polarFitnessTestVo2Max = (json: unknown): TimeSeriesPoint | null =>
   return { metric: 'vo2_max', source: SOURCE, time, unit: 'mL/kg/min', value }
 }
 
-/** Polar sleep state → Health Connect sleep stage (1 awake, 2 asleep, 4 light, 5 deep, 6 REM). */
-const STAGE_CODES: Record<string, number> = { NONREM1: 4, NONREM2: 4, NONREM3: 5, REM: 6, WAKE: 1 }
+/** Polar sleep state → Health Connect sleep stage (4 light, 5 deep, 6 REM). */
+const STAGE_CODES: Record<string, number> = { NONREM1: 4, NONREM2: 4, NONREM3: 5, REM: 6 }
 
 /**
- * The hypnogram as stages: each state lasts until the next change, the last until `end`. Sleep Plus (the older
- * devices) tells only awake from asleep, and calls asleep `NONREM3`: every state but `WAKE` is asleep (2) there.
- * An unknown state is left out.
+ * The Health Connect stage of a state: `WAKE` is awake (1). Sleep Plus (the older devices) tells only awake from
+ * asleep and calls asleep `NONREM3`, so every other state is asleep (2) there; with stages, a state not in
+ * `STAGE_CODES` is asleep too. A change without a state is left out.
  */
+const stageOf = (sleepType: string | undefined, state: string): number | undefined => {
+  if (state === '') return undefined
+  if (state === 'WAKE') return 1
+  if (sleepType === 'SLEEP_PLUS') return 2
+  return STAGE_CODES[state] ?? 2
+}
+
+/** The hypnogram as stages (`stageOf`): each state lasts until the next change, the last until `end`. */
 export const polarSleepStages = (
   sleepType: string | undefined,
   start: Date,
@@ -528,8 +594,7 @@ export const polarSleepStages = (
     .filter((change): change is { offset: number; state: string } => change.offset !== null)
     .toSorted((a, b) => a.offset - b.offset)
   return timeline.flatMap(({ offset, state }, i): SleepStage[] => {
-    const code =
-      state === 'WAKE' ? 1 : sleepType === 'SLEEP_PLUS' ? (state ? 2 : undefined) : STAGE_CODES[state]
+    const code = stageOf(sleepType, state)
     const from = start.getTime() + offset
     const to = Math.min(
       i + 1 < timeline.length ? start.getTime() + timeline[i + 1].offset : end.getTime(),

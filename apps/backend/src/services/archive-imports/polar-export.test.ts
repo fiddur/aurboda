@@ -149,10 +149,9 @@ describe('polarSamplePoints', () => {
     ])
   })
 
-  test('drops the zeros an altitude stream starts with, keeps later zeros', () => {
+  test('drops an altitude of exactly zero wherever it is, keeps one below sea level', () => {
     expect(values({ intervalMillis: 1000, type: 'ALTITUDE', values: [0, 'NaN', 0, 12, 0, -3] })).toEqual([
       [3000, 12],
-      [4000, 0],
       [5000, -3],
     ])
     expect(values({ intervalMillis: 1000, type: 'ALTITUDE', values: [0, 0] })).toEqual([])
@@ -280,18 +279,138 @@ describe('parsePolarTrainingSession', () => {
           exercises: [
             {
               samples: { samples: [{ intervalMillis: 1000, type: 'HEART_RATE', values: [100] }] },
-              startTime: '2021-06-01T07:00:00',
               ...exercise,
             },
           ],
-          timezoneOffsetMinutes: -240,
         }),
       )
       if (!parsed || !('session' in parsed)) throw new Error('not a session')
       return parsed.session.series[0].points[0].time.toISOString()
     }
-    expect(parse({ timezoneOffsetMinutes: 60 })).toBe('2021-06-01T06:00:00.000Z')
-    expect(parse({})).toBe('2021-06-01T11:00:00.000Z')
+    expect(parse({ startTime: '2021-06-01T06:10:00', timezoneOffsetMinutes: 60 })).toBe(
+      '2021-06-01T05:10:00.000Z',
+    )
+    expect(parse({ startTime: '2021-06-01T07:10:00' })).toBe('2021-06-01T05:10:00.000Z')
+  })
+
+  describe('with pauses, whose time the samples and waypoints leave out', () => {
+    const paused = (pauseTimes: { startTime: string; endTime: string }[], elapsed: number[]) => {
+      const parsed = parsePolarTrainingSession({
+        durationMillis: 600_000,
+        exercises: [
+          {
+            pauseTimes,
+            routes: {
+              route: {
+                startTime: '2021-06-01T10:00:00.500',
+                wayPoints: elapsed.map((ms, i) => ({
+                  elapsedMillis: ms,
+                  latitude: 10 + i / 1000,
+                  longitude: 20,
+                })),
+              },
+            },
+            samples: {
+              samples: [
+                {
+                  intervalMillis: 60_000,
+                  type: 'HEART_RATE',
+                  values: Array.from({ length: 11 }, (_, i) => 100 + i),
+                },
+              ],
+            },
+            startTime: '2021-06-01T10:00:00',
+            timezoneOffsetMinutes: 0,
+          },
+        ],
+        identifier: { id: '1' },
+        startTime: '2021-06-01T10:00:00',
+        stopTime: '2021-06-01T10:20:00',
+        timezoneOffsetMinutes: 0,
+      })
+      if (!parsed || !('session' in parsed)) throw new Error('not a session')
+      const clock = (time: Date) => time.toISOString().slice(11, 19)
+      return {
+        end: clock(parsed.session.end),
+        route: parsed.session.route.map((p) => clock(p.time)),
+        samples: parsed.session.series[0].points.map((p) => `${clock(p.time)} ${p.value}`),
+      }
+    }
+    const PAUSE_1 = { endTime: '2021-06-01T10:03:30.000', startTime: '2021-06-01T10:02:00.000' }
+    const PAUSE_2 = { endTime: '2021-06-01T10:07:00.000', startTime: '2021-06-01T10:06:30.000' }
+
+    test('one pause: what comes at or after where it began moves past it, and the end is later by it', () => {
+      expect(paused([PAUSE_1], [59_500, 119_500, 179_500])).toEqual({
+        end: '10:11:30',
+        route: ['10:01:00', '10:03:30', '10:04:30'],
+        samples: [
+          '10:00:00 100',
+          '10:01:00 101',
+          '10:03:30 102',
+          '10:04:30 103',
+          '10:05:30 104',
+          '10:06:30 105',
+          '10:07:30 106',
+          '10:08:30 107',
+          '10:09:30 108',
+          '10:10:30 109',
+          '10:11:30 110',
+        ],
+      })
+    })
+
+    test('two pauses, in any order: each counts from where it began in active time', () => {
+      expect(paused([PAUSE_2, PAUSE_1], [59_500, 119_500, 239_500, 299_500, 359_500])).toEqual({
+        end: '10:12:00',
+        route: ['10:01:00', '10:03:30', '10:05:30', '10:07:00', '10:08:00'],
+        samples: [
+          '10:00:00 100',
+          '10:01:00 101',
+          '10:03:30 102',
+          '10:04:30 103',
+          '10:05:30 104',
+          '10:07:00 105',
+          '10:08:00 106',
+          '10:09:00 107',
+          '10:10:00 108',
+          '10:11:00 109',
+          '10:12:00 110',
+        ],
+      })
+    })
+  })
+
+  test('leaves out samples and waypoints more than a minute outside the session', () => {
+    const parsed = parsePolarTrainingSession(
+      session({
+        durationMillis: 120_000,
+        exercises: [
+          {
+            routes: {
+              route: {
+                startTime: '2021-06-01T06:58:00.000',
+                wayPoints: [0, 61_000, 400_000].map((ms) => ({
+                  elapsedMillis: ms,
+                  latitude: 10,
+                  longitude: 20,
+                })),
+              },
+            },
+            samples: {
+              samples: [
+                { intervalMillis: 1000, type: 'HEART_RATE', values: Array.from({ length: 300 }, () => 90) },
+              ],
+            },
+            startTime: '2021-06-01T07:00:00',
+          },
+        ],
+      }),
+    )
+    if (!parsed || !('session' in parsed)) throw new Error('not a session')
+    const heartRate = parsed.session.series[0].points
+    expect(heartRate).toHaveLength(181)
+    expect(heartRate.at(-1)?.time).toEqual(new Date('2021-06-01T05:03:00Z'))
+    expect(parsed.session.route.map((p) => p.time.toISOString())).toEqual(['2021-06-01T04:59:01.000Z'])
   })
 
   test('ends at the start plus the duration, else at the stop time', () => {
@@ -472,23 +591,22 @@ describe('polarDaySteps', () => {
 })
 
 describe('polarWeights and polarFitnessTestVo2Max', () => {
-  test('a weight is at local noon of its date', () => {
+  test('a weight is at 12:00 UTC of its date, whatever the timezone', () => {
     expect(
-      polarWeights(
-        {
-          feelings: [{ date: '2021-06-01', value: 'x' }],
-          weights: [
-            { date: '2021-06-01', weight: 71.5 },
-            { date: '2021-06-02', weight: 0 },
-            { date: 'soon', weight: 70 },
-          ],
-        },
-        'America/New_York',
-      ),
+      polarWeights({
+        feelings: [{ date: '2021-06-01', value: 'x' }],
+        weights: [
+          { date: '2021-06-01', weight: 71.5 },
+          { date: '2021-06-02', weight: 0 },
+          { date: 'soon', weight: 70 },
+          { date: '2021-02-30', weight: 70 },
+          { date: '2021-13-01', weight: 70 },
+        ],
+      }),
     ).toEqual([
-      { metric: 'weight', source: 'polar', time: new Date('2021-06-01T16:00:00Z'), unit: 'kg', value: 71.5 },
+      { metric: 'weight', source: 'polar', time: new Date('2021-06-01T12:00:00Z'), unit: 'kg', value: 71.5 },
     ])
-    expect(polarWeights({ notes: [] }, 'UTC')).toBeNull()
+    expect(polarWeights({ notes: [] })).toBeNull()
   })
 
   test('a fitness test gives its VO2max at its start', () => {
@@ -543,15 +661,25 @@ describe('Polar sleep', () => {
     ])
   })
 
-  test('with stages, NONREM1 and 2 are light, NONREM3 deep, REM REM; an unknown state is left out', () => {
+  test('with stages, NONREM1 and 2 are light, NONREM3 deep, REM REM, another state asleep', () => {
     expect(polarSleepStages('SLEEP_PLUS_STAGES', start, end, changes)).toEqual([
       stage('2021-06-01T22:00:00Z', '2021-06-01T22:10:00Z', 1),
       stage('2021-06-01T22:10:00Z', '2021-06-01T22:40:00Z', 4),
       stage('2021-06-01T22:40:00Z', '2021-06-01T23:00:00Z', 4),
       stage('2021-06-01T23:00:00Z', '2021-06-02T00:00:00Z', 5),
       stage('2021-06-02T00:00:00Z', '2021-06-02T00:30:00Z', 6),
+      stage('2021-06-02T00:30:00Z', '2021-06-02T05:50:00Z', 2),
       stage('2021-06-02T05:50:00Z', '2021-06-02T06:00:00Z', 1),
     ])
+  })
+
+  test('a change without a state is left out', () => {
+    expect(
+      polarSleepStages('SLEEP_PLUS_STAGES', start, end, [
+        { offsetFromStart: 'PT0S', state: 'REM' },
+        { offsetFromStart: 'PT1H' },
+      ]),
+    ).toEqual([stage('2021-06-01T22:00:00Z', '2021-06-01T23:00:00Z', 6)])
   })
 
   test('reads every night with its evaluation; one without a start and end is left out', () => {

@@ -103,8 +103,9 @@ shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the da
   whichever arrives first: an import takes a day over from a source after it (whose points of the day are
   soft-deleted), and leaves a day a source before it has. Google Health (Fitbit history) comes first; Polar's
   own device counts beat Google Fit's merged steps, which hold copies of what Polar Flow synced there. Writes
-  of these metrics run one at a time, so files sent together cannot both take a day. The rule also holds
-  afterwards: a Health Connect daily total that arrives for a day an import wrote retires the import's points
+  of these metrics run one at a time, so files sent together cannot both take a day. An import whose file
+  holds a whole day (`replace_own_days`, Polar's) also replaces its own points of that day at other times, so
+  a day imported again under another timezone is not counted twice. The rule also holds afterwards: a Health Connect daily total that arrives for a day an import wrote retires the import's points
   of that metric and day (soft-deleted). The daily readers (goal progress,
   goal history, the daily summary) take the daily-total sources' value for a day when there is one, else the
   sum of the import sources' live per-minute points (`dailyTotalCumulativeSources`,
@@ -385,9 +386,9 @@ The ZIP is flat: every file is at its root (a ZIP re-packed into a folder works 
 - `training-session_<start>_<session id>-<uuid>.json`, one session per file: `startTime`, `durationMillis`
   (else `stopTime`), `timezoneOffsetMinutes`, `name`, `sport.id`, `distanceMeters`, `calories`, `hrAvg`,
   `hrMax`, `feeling`, `note`, `product.modelName` and `trainingLoadReport.cardioLoad`, and of each exercise its
-  start, ascent and descent, running index, speed and cadence statistics, its per-second `samples` (heart rate,
-  speed, cadence, altitude) and its `routes.route` (waypoints with latitude, longitude, altitude and the
-  milliseconds since the route's start).
+  start, `pauseTimes`, ascent and descent, running index, speed and cadence statistics, its per-second
+  `samples` (heart rate, speed, cadence, altitude) and its `routes.route` (waypoints with latitude, longitude,
+  altitude and the milliseconds since the route's start).
 - `activity-<YYYY-MM-DD>-<uuid>.json`, one calendar day each: its per-minute `samples.steps`
   (`{ localTime, value }`).
 - `calendar-items-<user id>-<uuid>.json`: its `weights` (`{ weight, date }`, kg).
@@ -395,9 +396,13 @@ The ZIP is flat: every file is at its root (a ZIP re-packed into a folder works 
 
 **Times.** A session's and a fitness test's times are the wall time where they were recorded, without a zone:
 UTC is the local time minus `timezoneOffsetMinutes` (an exercise's own offset for its times, else the
-session's). Sample _i_ of an exercise is at the exercise's start plus _i_ times the stream's
-`intervalMillis`; a waypoint is at the route's `startTime` plus its `elapsedMillis` (left out of the first
-waypoint: 0). A value of `"NaN"` is no sample. A day's steps are at their `localTime` on its date in your
+session's). A session's `durationMillis`, its samples and its waypoints' `elapsedMillis` count active time
+only: a paused session's `stopTime` is later than its start plus its duration by its pauses. So sample _i_ of
+an exercise is at active time _i_ times the stream's `intervalMillis` from the exercise's start, and a waypoint
+at active time the route's `startTime` less the exercise's start plus its `elapsedMillis` (left out of the
+first waypoint: 0). Active time becomes wall time by adding every pause (`pauseTimes`, local wall times) that
+began at or before it, a pause beginning at the active time its wall start less the exercise's start and the
+pauses before it. A value of `"NaN"` is no sample. A day's steps are at their `localTime` on its date in your
 timezone; a `localTime` earlier than the one before has passed midnight and is on the next day (a day's list
 often ends with the next midnight). Some days (seen in 2019) have no `localTime` on any sample: when there
 are 1439 to 1441 of them, a day's minutes, sample _i_ is minute _i_ from local midnight (1440 the next
@@ -409,7 +414,7 @@ hour that does not exist falls on the hour after, and adds to its minute there.
 Everything is stored as source `polar`, with the [cross-source rules](#how-it-works) above:
 
 - **Training sessions**: an activity, `external_id: polar-training-session-<id>`, from the session's start
-  for its duration. The type comes from the sport id (Polar's sport list mapped to the Aurboda exercise types:
+  for its duration and its pauses. The type comes from the sport id (Polar's sport list mapped to the Aurboda exercise types:
   running, cycling, walking, strength training, yoga, dancing, swimming and so on; an unknown or missing sport
   is `other_workout`), the title is the session's name, else the sport's English name, else "Workout". Its
   `data`: `polar_session_id`, `sport_id`, `distance` (m), `calories`, `average_hr`, `max_hr`,
@@ -417,25 +422,31 @@ Everything is stored as source `polar`, with the [cross-source rules](#how-it-wo
   `running_index`, `training_load` (cardio load), `device`, `notes` and `feeling`, named as the Strava sync
   names them where both have a value (the speed, cadence and running index only for a session of one
   exercise). Its samples become time series: `heart_rate` (bpm) and `cadence` (rpm) without zeros, `speed` (m/s,
-  from km/h), `elevation` (m, without the zeros an altitude stream starts with before its first fix). Its route
-  becomes locations, one a minute, which take [precedence](./data-sources.md#gps-precedence) over passive
-  tracking in the session's span, and the session's full-resolution GPS track. A session Aurboda has from
+  from km/h), `elevation` (m, without any altitude of exactly 0, which a stream holds before its first fix and
+  wherever it loses it). Its route becomes locations, one a minute, which take
+  [precedence](./data-sources.md#gps-precedence) over passive tracking in the session's span, and the
+  session's full-resolution GPS track. Samples and waypoints more than a minute before the session's start or
+  after its end are left out (a session can hold samples well past its duration). A session Aurboda has from
   another source (a Strava or Google Fit copy of it: same type, start and end within a minute) is a duplicate,
-  `Already in Aurboda from <source>`, and nothing of it is written. The message says what was written, e.g.
+  `Already in Aurboda from <source>`, and nothing of it is written. The samples and locations are written
+  before the activity, and the track after it: a file that fails on the way leaves no activity, so sending it
+  again imports it whole. The message says what was written, e.g.
   `Running imported; 2976 heart rate samples, 49 locations`.
 - **Daily steps**: each minute with steps as a `steps` point, by the daily rule: Polar wins a day over Google
   Fit and leaves one Google Health or a daily-total source has. A day without step samples (some have only
   METs) is skipped (`No step samples`), as is one whose samples carry no `localTime` and are not a day's
   minutes (`No step samples with a time`); samples without a time on any other day are left out, and the
-  message says how many.
+  message says how many. A file holds its day whole, so importing it replaces Polar's steps of that day: a
+  day imported again after you changed your timezone has its earlier points (at other times) soft-deleted
+  rather than counted beside the new ones.
 - **Sleeps** (at complete): a `sleep` activity, `external_id: polar-sleep-<night>`, from the hypnogram's start
   to its end, with `sleep_type`, `asleep_seconds`, `efficiency_percent`, `continuity_index`, `interruptions`,
   `rating`, `device_id`, `battery_ran_out` and its stages in the Health Connect shape the hypnogram reads. Each
   state lasts until the next change, the last until the end. Sleep Plus (`sleepType: SLEEP_PLUS`, the older
   devices) tells only awake from asleep and calls asleep `NONREM3`: there `WAKE` is awake (1) and every other
   state asleep (2), not deep sleep. Otherwise (Sleep Plus Stages) `NONREM1` and `NONREM2` are light (4),
-  `NONREM3` deep (5), `REM` REM (6) and `WAKE` awake (1).
-- **Weights**: `weight` points at noon of their date in your timezone.
+  `NONREM3` deep (5), `REM` REM (6), `WAKE` awake (1) and any other state asleep (2).
+- **Weights**: `weight` points at 12:00 UTC of their date, so a change of timezone does not move them.
 - **Fitness tests**: the VO2max (`ownIndex`) as a `vo2_max` point at the test's start.
 
 Check reads the session id from a training session's file name: a session already in Aurboda, or deleted

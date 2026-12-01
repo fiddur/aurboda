@@ -1,6 +1,9 @@
 import type { ArchiveImportItemRecord, ImportWriteCounts } from '../../db/index.ts'
 import type { ArchiveImportContext, FileOutcome } from './types.ts'
 
+export const definedOnly = (data: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
+
 export const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 

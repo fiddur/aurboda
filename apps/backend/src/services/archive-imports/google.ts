@@ -32,7 +32,16 @@ import {
   parseHealthMetricCsv,
   readHealthCsv,
 } from './google-health.ts'
-import { attempt, errorMessage, existingOutcome, settle, type Tally, tallied, unchanged } from './outcomes.ts'
+import {
+  attempt,
+  definedOnly,
+  errorMessage,
+  existingOutcome,
+  settle,
+  type Tally,
+  tallied,
+  unchanged,
+} from './outcomes.ts'
 
 const HEALTH = 'google_health'
 const FIT = 'google_fit'
@@ -252,9 +261,6 @@ const storeActivity = async (
 
 const activityState = async (ctx: ArchiveImportContext, source: string, externalId: string) =>
   (await ctx.deps.db.findActivityStates(ctx.user, source, [externalId])).get(externalId)
-
-const definedOnly = (data: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
 
 /** One file of `Fit/All Sessions/` as a `google_fit` activity; a sleep's segments become its stages. */
 const importFitSession = async (ctx: ArchiveImportContext, bytes: Uint8Array): Promise<FileOutcome> => {

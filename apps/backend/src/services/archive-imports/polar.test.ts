@@ -207,6 +207,61 @@ describe('Polar import: training sessions', () => {
     expect(fake.activities).toHaveLength(1)
   })
 
+  test('writes the samples and locations before the activity row, and the track after it', async () => {
+    const fake = fakeArchiveImport()
+    const calls: string[] = []
+    const { polar } = fake.deps
+    fake.deps.polar = {
+      ...polar,
+      insertActivity: async (...args) => {
+        calls.push('activity')
+        return polar.insertActivity(...args)
+      },
+      insertLocations: async (...args) => {
+        calls.push('locations')
+        return polar.insertLocations(...args)
+      },
+      insertTimeSeriesSkippingEqual: async (...args) => {
+        calls.push('series')
+        return polar.insertTimeSeriesSkippingEqual(...args)
+      },
+      upsertActivityTrack: async (...args) => {
+        calls.push('track')
+        return polar.upsertActivityTrack(...args)
+      },
+    }
+    const { send } = await start(fake)
+
+    expect(await send(SESSION, SESSION_JSON)).toMatchObject({ outcome: 'imported' })
+    expect(calls).toEqual(['series', 'series', 'locations', 'activity', 'track'])
+  })
+
+  test('a failed sample write leaves no activity, and sending the file again imports it whole', async () => {
+    const fake = fakeArchiveImport()
+    const { polar } = fake.deps
+    fake.deps.polar = {
+      ...polar,
+      insertTimeSeriesSkippingEqual: async () => {
+        throw new Error('connection lost')
+      },
+    }
+    const { item, send } = await start(fake)
+
+    expect(await send(SESSION, SESSION_JSON)).toMatchObject({ message: 'connection lost', outcome: 'failed' })
+    expect(item(SESSION)).toMatchObject({ outcome: 'failed' })
+    expect(fake.activities).toEqual([])
+    expect(fake.tracks).toEqual([])
+    expect(fake.mutated).toEqual([])
+
+    fake.deps.polar = polar
+    expect(await send(SESSION, SESSION_JSON)).toMatchObject({
+      message: 'Running imported; 2 heart rate samples, 3 elevation samples, 3 locations',
+      outcome: 'imported',
+    })
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.tracks).toHaveLength(1)
+  })
+
   test('a file that cannot be read fails alone; one without a start is skipped', async () => {
     const { item, send } = await start()
 
@@ -221,7 +276,7 @@ describe('Polar import: training sessions', () => {
 })
 
 describe('Polar import: daily activity, weights and fitness tests', () => {
-  test('a day writes its steps through the cumulative rule in the user timezone', async () => {
+  test('a day writes its steps through the cumulative rule in the user timezone, replacing its own day', async () => {
     const fake = fakeArchiveImport()
     fake.timezone = 'Europe/Stockholm'
     const { send } = await start(fake)
@@ -244,6 +299,7 @@ describe('Polar import: daily activity, weights and fitness tests', () => {
           { metric: 'steps', source: 'polar', time: new Date('2021-06-01T06:00:00Z'), value: 30 },
           { metric: 'steps', source: 'polar', time: new Date('2021-06-01T06:02:00Z'), value: 12 },
         ],
+        options: { replace_own_days: ['2021-06-01'] },
         source: 'polar',
         timezone: 'Europe/Stockholm',
       },
@@ -271,8 +327,10 @@ describe('Polar import: daily activity, weights and fitness tests', () => {
     expect(fake.cumulativeWrites).toEqual([])
   })
 
-  test('weights at local noon, and a fitness test as VO2max', async () => {
-    const { fake, send } = await start()
+  test('weights at 12:00 UTC whatever the timezone, and a fitness test as VO2max', async () => {
+    const fake = fakeArchiveImport()
+    fake.timezone = 'Pacific/Auckland'
+    const { send } = await start(fake)
 
     expect(
       await send(CALENDAR, {

@@ -51,22 +51,36 @@ export const groupByMetricDay = (points: TimeSeriesPoint[], timezone: string): C
 
 export interface CumulativeImportPlan {
   write: TimeSeriesPoint[]
-  /** The days of a less preferred import source this import takes over: its points there are deleted. */
+  /**
+   * The days whose points of an import source are deleted: those of a less preferred source this import takes over,
+   * and the written days of its own it replaces whole (except at the times it writes).
+   */
   replace: { source: CumulativeImportSource; windows: MetricWindow[] }[]
   /** Points left out because their day is covered already. */
   dropped: number
 }
 
+export interface CumulativeImportOptions {
+  /**
+   * Calendar days (in the import's timezone) the points hold whole, e.g. a file of one day: where such a day is
+   * written, the source's own points of it at other times are replaced, so a day imported before under another
+   * timezone is not counted twice.
+   */
+  replace_own_days?: string[]
+}
+
 /**
  * What an import of `source` writes of each metric and day, given the trusted sources that already have points
  * there (`present`, one set per day). A day another trusted source covers is left out, as is one a preferred import
- * source has; otherwise the day is written and a less preferred import source's points of it are replaced. So the
- * outcome does not depend on which import source arrives first.
+ * source has; otherwise the day is written and a less preferred import source's points of it are replaced, and with
+ * `replace_own_days` the source's own points of it too. So the outcome does not depend on which import source
+ * arrives first.
  */
 export const planCumulativeImport = (
   source: CumulativeImportSource,
   days: CumulativeDay[],
   present: Set<string>[],
+  { replace_own_days: wholeDays = [] }: CumulativeImportOptions = {},
 ): CumulativeImportPlan => {
   const rank = cumulativeImportSources.indexOf(source)
   const preferred = cumulativeImportSources.slice(0, rank)
@@ -82,8 +96,9 @@ export const planCumulativeImport = (
       return
     }
     write.push(...day.points)
-    for (const other of lesser) {
-      if (!there.has(other)) continue
+    const replaced = wholeDays.includes(day.day) ? [source, ...lesser] : lesser
+    for (const other of replaced) {
+      if (other !== source && !there.has(other)) continue
       replace.set(other, [
         ...(replace.get(other) ?? []),
         { end: day.end, metric: day.metric, start: day.start },
@@ -103,6 +118,7 @@ export const writeCumulativeImport = async (
   source: CumulativeImportSource,
   points: TimeSeriesPoint[],
   timezone: string,
+  options: CumulativeImportOptions = {},
 ): Promise<ImportWriteCounts> => {
   if (points.length === 0) return { already: 0, written: 0 }
   return withTimeSeriesImportLock(user, async (tx) => {
@@ -115,9 +131,9 @@ export const writeCumulativeImport = async (
       days,
       cumulativeSources.filter((other) => other !== source),
     )
-    const plan = planCumulativeImport(source, days, present)
+    const plan = planCumulativeImport(source, days, present, options)
     for (const { source: other, windows } of plan.replace) {
-      await softDeleteTimeSeriesInWindows(tx, other, windows)
+      await softDeleteTimeSeriesInWindows(tx, other, windows, other === source ? plan.write : [])
     }
     const counts = await insertTimeSeriesCounted(tx, plan.write)
     return { already: counts.already + plan.dropped, written: counts.written }
