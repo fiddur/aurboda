@@ -78,7 +78,7 @@ describe('planCumulativeImport', () => {
 
   test('leaves out a day another trusted source covers, whichever import source it is', () => {
     const present = [new Set(['health_connect_aggregate']), new Set(['aurboda']), new Set<string>()]
-    for (const source of ['google_health', 'google_fit'] as const) {
+    for (const source of ['google_health', 'polar', 'google_fit'] as const) {
       const plan = planCumulativeImport(source, days(), present)
       expect(plan.dropped).toBe(2)
       expect(plan.write.map((p) => p.value)).toEqual([30])
@@ -101,6 +101,29 @@ describe('planCumulativeImport', () => {
         source: 'google_fit',
         windows: [days()[0], days()[2]].map(({ end, metric, start }) => ({ end, metric, start })),
       },
+    ])
+
+    const fit = planCumulativeImport('google_fit', days(), present)
+    expect(fit.write.map((p) => p.value)).toEqual([10])
+    expect(fit.dropped).toBe(2)
+    expect(fit.replace).toEqual([])
+  })
+
+  test('Polar ranks between them: it takes over the days of Google Fit and leaves those of Google Health', () => {
+    const present = [new Set(['google_fit']), new Set(['google_health']), new Set(['polar'])]
+    const windowsOf = (...picked: ReturnType<typeof days>) =>
+      picked.map(({ end, metric, start }) => ({ end, metric, start }))
+
+    const polar = planCumulativeImport('polar', days(), present)
+    expect(polar.write.map((p) => p.value)).toEqual([10, 30])
+    expect(polar.dropped).toBe(1)
+    expect(polar.replace).toEqual([{ source: 'google_fit', windows: windowsOf(days()[0]) }])
+
+    const health = planCumulativeImport('google_health', days(), present)
+    expect(health.write.map((p) => p.value)).toEqual([10, 20, 30])
+    expect(health.replace).toEqual([
+      { source: 'google_fit', windows: windowsOf(days()[0]) },
+      { source: 'polar', windows: windowsOf(days()[2]) },
     ])
 
     const fit = planCumulativeImport('google_fit', days(), present)

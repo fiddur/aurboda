@@ -76,6 +76,26 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     nested_zip_paths: [],
     split_json_paths: [`${GOOGLE_FIT_DATA}/[^/]*\\.json$`],
   },
+  {
+    archive_name: 'Polar Flow data export',
+    how_to_export: [
+      'Sign in at account.polar.com.',
+      'Open "Download your data" (in the menu, or further down the page) and choose Download.',
+      'Polar emails you when the ZIP file is ready, which can take a while. Download it within two weeks.',
+      'Choose the ZIP file here. It is read in your browser: only the training sessions, daily activity, sleep, weights and fitness tests are sent.',
+    ],
+    id: 'polar',
+    index_paths: ['(?:^|/)sleep_result_[^/]*\\.json$'],
+    item_paths: [
+      '(?:^|/)training-session_[^/]*\\.json$',
+      '(?:^|/)activity-\\d{4}-\\d{2}-\\d{2}-[^/]*\\.json$',
+      '(?:^|/)calendar-items-[^/]*\\.json$',
+      '(?:^|/)fitness-test-results-[^/]*\\.json$',
+    ],
+    name: 'Polar Flow',
+    nested_zip_paths: [],
+    split_json_paths: [],
+  },
 ]
 
 export const archiveImportSourceInfo = (id: ArchiveImportSource): ArchiveImportSourceInfo => {

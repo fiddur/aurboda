@@ -11,7 +11,11 @@ import {
 import { dayEndInTz, dayKey, dayStartInTz } from '../day-keys.ts'
 
 /** The sources archive imports write cumulative metrics as, the preferred first. */
-export const cumulativeImportSources = ['google_health', 'google_fit'] as const satisfies DataSource[]
+export const cumulativeImportSources = [
+  'google_health',
+  'polar',
+  'google_fit',
+] as const satisfies DataSource[]
 
 export type CumulativeImportSource = (typeof cumulativeImportSources)[number]
 
