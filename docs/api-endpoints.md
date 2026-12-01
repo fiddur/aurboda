@@ -143,7 +143,9 @@ Other Aurboda and ActivityPub servers (Mastodon and the like). Blocking it cuts 
 | GET    | `/users/{username}/feed/{postId}`                    | Get a post as ActivityPub                      |
 
 Federation also relies on the `public` endpoints: other servers fetch the pictures and charts of posts
-from them.
+from them. The other way round, the `public` pattern for share pages (`/api/public/{username}/{slug}`)
+also matches `/api/public/{username}/challenges` and `/api/public/{username}/series`, so letting
+`public` through opens those two as well. They serve only public data.
 
 The ActivityPub library (Fedify) serves these too, at the site root, outside the OpenAPI spec:
 
@@ -190,6 +192,12 @@ MCP clients send one with every request. Neither the Android app's native calls 
 proxy's own login, so a request that carries a bearer token has to reach Aurboda as it is. Aurboda checks
 the token itself. The web UI signs in to Aurboda too, so a proxy login in a browser comes on top of Aurboda's
 login, not instead of it.
+
+An MCP client that has no token yet first sends `POST /mcp` without one, and reads the `401` and its
+`WWW-Authenticate` header to find the sign-in. Behind a proxy that answers that request with its own
+login page, a client that does not fall back to `/.well-known/oauth-protected-resource/mcp` by itself
+cannot sign in; letting `POST /mcp` without a bearer token through to Aurboda avoids that, since Aurboda
+refuses it anyway.
 
 ## Proxy configuration files
 
