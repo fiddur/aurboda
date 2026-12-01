@@ -19,3 +19,10 @@ export const errorResponse = (description: string): ZodOpenApiResponseObject => 
   content: { 'application/json': { schema: errorResponseSchema } },
   description,
 })
+
+export const SITE_ROOT_SERVERS = [
+  {
+    description: 'Site root: nginx forwards this path to the backend unprefixed',
+    url: 'https://aurboda.net',
+  },
+]

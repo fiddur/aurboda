@@ -448,6 +448,7 @@ import {
   syncMediaBodySchema,
   syncRescueTimeBodySchema,
   syncResponseSchema,
+  syncStatusQuerySchema,
   syncStatusResponseSchema,
   syncWeatherBodySchema,
   weatherSyncResponseSchema,
@@ -6151,20 +6152,18 @@ export const openApiDocument = createDocument({
       '/sync/status': {
         get: {
           description:
-            'Get the current sync status for Oura and RescueTime data sources. Shows last sync time, status, and any errors.',
-          requestParams: {
-            query: z.object({
-              provider: z.enum(['oura', 'rescuetime', 'all']).optional().meta({
-                description: 'Provider to check',
-              }),
-            }),
-          },
+            "The current sync state of the Oura, Garmin, Strava, RescueTime, calendar, Last.fm, ActivityWatch, Gravl, Home Assistant and weather data sources, per data type: last sync time, status, error and rate-limit hold, keyed by provider. A provider the user is not connected to (Garmin, Oura) has no states. For all or strava, `strava_queue` has the Strava job queue's counts when the queue runs on this server. The same as the get_sync_status MCP tool.",
+          requestParams: { query: syncStatusQuerySchema },
           responses: {
             200: {
               content: {
                 'application/json': { schema: syncStatusResponseSchema },
               },
               description: 'Successful response',
+            },
+            400: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Unknown provider',
             },
           },
           security: [{ bearerAuth: [] }],
@@ -7366,6 +7365,10 @@ export const openApiDocument = createDocument({
       name: 'Sync',
     },
     { description: 'Hourly weather where you were, from Open-Meteo', name: 'Weather' },
+    {
+      description: 'The Model Context Protocol endpoint, JSON-RPC over HTTP (see docs/mcp-server.md)',
+      name: 'MCP',
+    },
   ],
 })
 

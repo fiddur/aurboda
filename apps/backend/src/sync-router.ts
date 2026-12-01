@@ -78,6 +78,9 @@ import {
   type SyncRescueTimeBody,
   type SyncStravaBody,
   type SyncResponse,
+  syncStatusQuerySchema,
+  type SyncStatusQuery,
+  type SyncStatusResponse,
   type SyncWeatherBody,
   type WeatherSyncResponse,
   type WeatherSyncResult,
@@ -85,10 +88,12 @@ import {
 } from '@aurboda/api-spec'
 
 import type { SourceArrival } from './services/source-identity.ts'
+import type { SyncStatus } from './services/sync-status.ts'
 
 import { maxOf, minOf } from './services/numeric-extremes.ts'
+import { serializeSyncStatus } from './services/sync-status.ts'
 import { type TypedRouter, typedRouter } from './typed-router.ts'
-import { validateBody } from './validation.ts'
+import { validateBody, validateQuery } from './validation.ts'
 
 /** Default lookback window for sync-triggered deduction evaluation (30 days). */
 const DEFAULT_SYNC_LOOKBACK_MS = 30 * 86400000
@@ -211,6 +216,7 @@ export interface SyncRouterDeps {
   getWeatherSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetWeatherSyncState?: (user: string) => Promise<void>
   getActivityWatchSyncStates: (user: string) => Promise<ProviderSyncStatus[]>
+  getSyncStatus: (user: string, provider: SyncStatusQuery['provider']) => Promise<SyncStatus>
   getPendingOutboundSync: (user: string, limit?: number) => Promise<PendingOutboundSyncResult>
   ackOutboundSync: (user: string, id: string, hcRecordId?: string) => Promise<boolean>
   reportSyncFailure: (
@@ -259,6 +265,20 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
       }
 
       res.json({ success: true })
+    },
+  )
+
+  router.get<Record<string, never>, SyncStatusResponse, unknown, SyncStatusQuery>(
+    '/status',
+    authMiddleware,
+    validateQuery(syncStatusQuerySchema),
+    async (req, res) => {
+      try {
+        res.json(serializeSyncStatus(await deps.getSyncStatus(req.user!, req.query.provider)))
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        res.status(500).json({ error: message, success: false })
+      }
     },
   )
 

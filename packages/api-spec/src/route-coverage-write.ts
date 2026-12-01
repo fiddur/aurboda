@@ -11,6 +11,7 @@ import {
   MANUAL_MOUNTS,
   routeEntry,
   specEntries,
+  withoutUndocumentedByDesign,
 } from './route-coverage.ts'
 
 const { problems, routes } = discoverBackendRoutes(BACKEND_SRC, { manualMounts: MANUAL_MOUNTS })
@@ -19,7 +20,10 @@ if (problems.length > 0) {
   process.exit(1)
 }
 
-const gaps = currentGaps(routes.map(routeEntry), specEntries(openApiDocument.paths))
+const gaps = currentGaps(
+  withoutUndocumentedByDesign(routes.map(routeEntry)),
+  specEntries(openApiDocument.paths),
+)
 fs.writeFileSync(GAPS_FILE, `${JSON.stringify(gaps, null, 2)}\n`)
 console.info(
   `Wrote ${GAPS_FILE}: ${gaps.undocumented.length} undocumented, ${gaps.spec_only.length} spec-only`,
