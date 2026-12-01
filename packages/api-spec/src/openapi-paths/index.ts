@@ -1,22 +1,36 @@
 import type { ZodOpenApiPathsObject } from 'zod-openapi'
 
 import { paths as activities } from './activities.ts'
+import { paths as admin } from './admin.ts'
+import { paths as auth } from './auth.ts'
+import { paths as challenges } from './challenges.ts'
 import { paths as dashboard } from './dashboard.ts'
 import { paths as food } from './food.ts'
 import { paths as locations } from './locations.ts'
 import { paths as metrics } from './metrics.ts'
 import { paths as productivity } from './productivity.ts'
 import { paths as profile } from './profile.ts'
+import { paths as publicPages } from './public-pages.ts'
 import { paths as rules } from './rules.ts'
+import { paths as shares } from './shares.ts'
+import { paths as site } from './site.ts'
+import { paths as sync } from './sync.ts'
 
 /** Paths documented outside `openapi-document.ts`, one module per domain. */
 export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   activities,
+  admin,
+  auth,
+  challenges,
   dashboard,
   food,
   locations,
   metrics,
   productivity,
   profile,
+  publicPages,
   rules,
+  shares,
+  site,
+  sync,
 ]

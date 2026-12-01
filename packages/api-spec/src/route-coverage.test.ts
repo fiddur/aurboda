@@ -12,12 +12,15 @@ import {
   readKnownGaps,
   routeEntry,
   specEntries,
+  UNDOCUMENTED_BY_DESIGN,
+  withoutUndocumentedByDesign,
 } from './route-coverage.ts'
 
 const GAPS = 'packages/api-spec/undocumented-routes.json'
 
 const discovery = discoverBackendRoutes(BACKEND_SRC, { manualMounts: MANUAL_MOUNTS })
-const backend = discovery.routes.map(routeEntry)
+const registered = discovery.routes.map(routeEntry)
+const backend = withoutUndocumentedByDesign(registered)
 const spec = specEntries(openApiDocument.paths)
 const current = currentGaps(backend, spec)
 const known = readKnownGaps()
@@ -35,6 +38,18 @@ describe('backend routes against the OpenAPI spec', () => {
       [],
       `src/backend-routes.ts could not read the backend's routes:\n${list(discovery.problems)}\n` +
         'Register routes with a literal path on a router that a use() mounts, or teach the scanner the new shape.',
+    )
+  })
+
+  it('leaves out of the spec by design only routes the backend still serves', () => {
+    const stale = UNDOCUMENTED_BY_DESIGN.map(({ entry }) => entry).filter(
+      (entry) => !registered.includes(entry),
+    )
+    assert.deepEqual(
+      stale,
+      [],
+      `Entries in UNDOCUMENTED_BY_DESIGN (src/route-coverage.ts) the backend no longer serves:\n${list(stale)}\n` +
+        'Remove them from the list.',
     )
   })
 

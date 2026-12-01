@@ -2,7 +2,6 @@ import { z } from 'zod'
 
 import {
   baseResponseSchema,
-  createDataArrayResponseSchema,
   cumulativeMetrics,
   dateOnlySchema,
   iso8601DateTimeSchema,
@@ -31,12 +30,6 @@ export const providerSyncStatusSchema = z
   .meta({ id: 'ProviderSyncStatus' })
 
 export type ProviderSyncStatus = z.infer<typeof providerSyncStatusSchema>
-
-export const syncStatusResponseSchema = createDataArrayResponseSchema(providerSyncStatusSchema).meta({
-  id: 'SyncStatusResponse',
-})
-
-export type SyncStatusResponse = z.infer<typeof syncStatusResponseSchema>
 
 export const syncStatusQuerySchema = z
   .object({
@@ -162,6 +155,26 @@ export const garminLoginResponseSchema = authActionResponseSchema
   .meta({ description: 'The answer to a Garmin Connect login', id: 'GarminLoginResponse' })
 
 export type GarminLoginResponse = z.infer<typeof garminLoginResponseSchema>
+
+export const garminLoginBodySchema = z
+  .object({
+    email: z.string().min(1).meta({ description: 'Garmin Connect email address' }),
+    password: z.string().min(1).meta({ description: 'Garmin Connect password; never stored' }),
+  })
+  .meta({
+    description: 'Log in to Garmin Connect with its credentials; only the session tokens are kept',
+    id: 'GarminLoginBody',
+  })
+
+export type GarminLoginBody = z.infer<typeof garminLoginBodySchema>
+
+export const garminMfaBodySchema = z
+  .object({
+    mfa_code: z.string().min(1).meta({ description: 'The code Garmin sent for the pending login' }),
+  })
+  .meta({ description: 'The MFA code that finishes a Garmin Connect login', id: 'GarminMfaBody' })
+
+export type GarminMfaBody = z.infer<typeof garminMfaBodySchema>
 
 export const oauthConnectUrlResponseSchema = authActionResponseSchema
   .extend({
@@ -449,6 +462,39 @@ export const stravaSyncStatusResponseSchema = baseResponseSchema
   .meta({ id: 'StravaSyncStatusResponse' })
 
 export type StravaSyncStatusResponse = z.infer<typeof stravaSyncStatusResponseSchema>
+
+export const syncStateEntrySchema = z
+  .object({
+    data_type: z.string().meta({ description: 'Data type the state is for', example: 'sleep' }),
+    error_message: z.string().nullable().optional().meta({ description: 'Error message if status is error' }),
+    id: z.string().optional().meta({ description: 'Sync state ID' }),
+    last_sync_time: iso8601DateTimeSchema.optional().meta({ description: 'Last successful sync time' }),
+    provider: z.string().meta({ description: 'Provider name', example: 'oura' }),
+    retry_after: iso8601DateTimeSchema.optional().meta({ description: 'Time when retry is allowed' }),
+    status: syncStatusSchema,
+    sync_start_date: iso8601DateTimeSchema.optional().meta({
+      description: 'Earliest time the sync has covered',
+    }),
+    updated_at: iso8601DateTimeSchema.optional().meta({ description: 'When the state last changed' }),
+  })
+  .meta({ description: "One data type's sync state for a provider", id: 'SyncStateEntry' })
+
+export type SyncStateEntry = z.infer<typeof syncStateEntrySchema>
+
+export const syncStatusResponseSchema = baseResponseSchema
+  .extend({
+    states: z
+      .record(z.string(), z.array(syncStateEntrySchema))
+      .optional()
+      .meta({ description: 'Sync states per data type, keyed by provider' }),
+    strava_queue: stravaQueueStatusSchema.optional().meta({
+      description:
+        'Strava job queue counts; present for provider all or strava when the queue runs on this server',
+    }),
+  })
+  .meta({ id: 'SyncStatusResponse' })
+
+export type SyncStatusResponse = z.infer<typeof syncStatusResponseSchema>
 
 export const rescueTimeSyncResultSchema = z
   .object({

@@ -18,6 +18,20 @@ export const MANUAL_MOUNTS: readonly ManualMount[] = [
   },
 ]
 
+/** Backend routes no OpenAPI path can express, each with the reason it stays out of the spec. */
+export const UNDOCUMENTED_BY_DESIGN: readonly { entry: string; reason: string }[] = [
+  {
+    entry: 'GET /^\\/u\\//',
+    reason: 'A RegExp catch-all: the HTML shell for any other /u/* path the named /u/ routes do not match',
+  },
+]
+
+/** The backend's entries without those documented as left out by design. */
+export const withoutUndocumentedByDesign = (backend: string[]): string[] => {
+  const excluded = new Set(UNDOCUMENTED_BY_DESIGN.map(({ entry }) => entry))
+  return backend.filter((entry) => !excluded.has(entry))
+}
+
 const SPEC_METHODS = ['get', 'post', 'put', 'patch', 'delete'] as const
 
 /** `GET /a/{id}`: Express `:id` written the OpenAPI way, the backend's own name kept. */

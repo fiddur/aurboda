@@ -5,7 +5,16 @@
  * paths reached.
  */
 
-export const kotlinSkippedPaths: readonly string[] = ['/dashboard/data', '/feed', '/people/{id}/posts']
+export const kotlinSkippedPaths: readonly string[] = [
+  '/dashboard/data',
+  '/feed',
+  '/people/{id}/posts',
+  '/public/official-feed',
+  '/public/{username}/feed',
+  '/public/{username}/posts',
+  '/public/{username}/{slug}',
+  '/shared-dashboards/{id}/data',
+]
 
 export const isKotlinSkippedPath = (path: string): boolean =>
   kotlinSkippedPaths.some((skipped) => path === skipped || path.startsWith(`${skipped}/`))
