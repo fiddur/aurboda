@@ -295,6 +295,9 @@ docker-compose.yml to follow every merged PR instead (what the beta channel runs
 
 Interactive API documentation is available at https://aurboda.net/apispec (the released version, from `main`).
 
+[API endpoints](docs/api-endpoints.md) lists who calls each endpoint, for running Aurboda behind a
+forward-auth proxy.
+
 String input to the REST API and the MCP tools is trimmed of surrounding whitespace, except passwords,
 patterns and markdown; see [Input conventions](docs/mcp-server.md#input-conventions).
 

@@ -99,6 +99,7 @@ export const paths: ZodOpenApiPathsObject = {
       },
       summary: 'Get icon',
       tags: ['Settings'],
+      'x-audience': 'public',
     },
   },
   '/profile/avatar': {
