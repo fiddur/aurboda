@@ -1,7 +1,13 @@
-import { type GoalHistoryDay, type GoalStreakEntry, goalStreak } from '@aurboda/api-spec'
+import {
+  type GoalHistoryDay,
+  type GoalProgress,
+  type GoalStreakEntry,
+  goalStreak,
+  type WidgetGoalProgress,
+} from '@aurboda/api-spec'
 
 import { goalDaysAndUnit, goalFirstDay, streakDaysFrom } from './goal-history.ts'
-import { getGoalsProgress } from './goals.ts'
+import { getGoalsProgress, toWidgetProgress } from './goals.ts'
 import { getEffectiveGoals, getUserTimezone } from './settings.ts'
 
 /**
@@ -34,30 +40,63 @@ export const completedStreakDays = async (
   return count
 }
 
-export const getGoalStreaks = async (user: string): Promise<GoalStreakEntry[]> => {
+/** Each goal's finished on-target days in a row ending yesterday, by goal id, in goal order. */
+export const getGoalCompletedDays = async (user: string): Promise<Map<string, number>> => {
   const [goals, tz] = await Promise.all([getEffectiveGoals(user), getUserTimezone(user)])
-  if (goals.length === 0) return []
   const today = new Date()
-
-  const [progress, completed] = await Promise.all([
-    getGoalsProgress(user),
-    Promise.all(
-      goals.map(async (goal) => {
-        const firstDay = await goalFirstDay(user, goal, tz)
-        if (firstDay === null) return 0
-        return completedStreakDays((lookback_days) =>
-          goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days }, today, tz).then((r) =>
-            streakDaysFrom(r.days, firstDay),
-          ),
-        )
-      }),
-    ),
-  ])
-
-  return goals.map((goal, i) => {
-    const completed_days = completed[i]
-    const goalProgress = progress.find((p) => p.id === goal.id)
-    const streak = goalProgress ? goalStreak(goalProgress, completed_days) : undefined
-    return { completed_days, id: goal.id, ...(streak ? { streak } : {}) }
-  })
+  const completed = await Promise.all(
+    goals.map(async (goal) => {
+      const firstDay = await goalFirstDay(user, goal, tz)
+      if (firstDay === null) return 0
+      return completedStreakDays((lookback_days) =>
+        goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days }, today, tz).then((r) =>
+          streakDaysFrom(r.days, firstDay),
+        ),
+      )
+    }),
+  )
+  return new Map(goals.map((goal, i) => [goal.id, completed[i]]))
 }
+
+export const goalStreakEntries = (
+  progress: GoalProgress[],
+  completed: Map<string, number>,
+): GoalStreakEntry[] =>
+  [...completed].map(([id, completed_days]) => {
+    const goalProgress = progress.find((p) => p.id === id)
+    const streak = goalProgress ? goalStreak(goalProgress, completed_days) : undefined
+    return { completed_days, id, ...(streak ? { streak } : {}) }
+  })
+
+export const getGoalsProgressWithStreaks = async (
+  user: string,
+): Promise<{ progress: GoalProgress[]; streaks: GoalStreakEntry[] }> => {
+  const [progress, completed] = await Promise.all([getGoalsProgress(user), getGoalCompletedDays(user)])
+  return { progress, streaks: goalStreakEntries(progress, completed) }
+}
+
+export const getGoalStreaks = async (user: string): Promise<GoalStreakEntry[]> =>
+  (await getGoalsProgressWithStreaks(user)).streaks
+
+/**
+ * The widget rows from goal progress and the streak walk. A failed walk leaves the rows without
+ * streak fields rather than failing the widget.
+ */
+export const widgetGoalsProgress = async (
+  progress: Promise<GoalProgress[]>,
+  completed: Promise<Map<string, number>>,
+): Promise<WidgetGoalProgress[]> => {
+  const [goals, completedDays] = await Promise.all([
+    progress,
+    completed.catch((error: unknown) => {
+      console.warn('Goal streaks for the widget failed; showing progress without them', error)
+      return undefined
+    }),
+  ])
+  if (!completedDays) return goals.map((p) => toWidgetProgress(p))
+  const streaks = new Map(goalStreakEntries(goals, completedDays).map((entry) => [entry.id, entry.streak]))
+  return goals.map((p) => toWidgetProgress(p, streaks.get(p.id)))
+}
+
+export const getWidgetGoalsProgress = (user: string): Promise<WidgetGoalProgress[]> =>
+  widgetGoalsProgress(getGoalsProgress(user), getGoalCompletedDays(user))

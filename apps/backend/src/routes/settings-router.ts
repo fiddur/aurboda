@@ -12,8 +12,8 @@ import {
 } from '@aurboda/api-spec'
 
 import { getGoalHistory } from '../services/goal-history.ts'
-import { getGoalStreaks } from '../services/goal-streaks.ts'
-import { getGoalsProgress, getWidgetGoalsProgress } from '../services/goals.ts'
+import { getGoalStreaks, getWidgetGoalsProgress } from '../services/goal-streaks.ts'
+import { getGoalsProgress } from '../services/goals.ts'
 import {
   getSettingsResponse,
   type HrSettingsChanged,

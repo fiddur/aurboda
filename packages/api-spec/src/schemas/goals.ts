@@ -290,6 +290,14 @@ export const goalsProgressResponseSchema = baseResponseSchema
 
 export type GoalsProgressResponse = z.infer<typeof goalsProgressResponseSchema>
 
+export const goalStreakStateSchema = z.enum(['open', 'locked', 'on_target']).meta({
+  description:
+    'open: on target yesterday, short today; locked: on target today and the value cannot fall before the day ends; on_target: on target today, but the day still counts only once it is over',
+  id: 'GoalStreakState',
+})
+
+export type GoalStreakState = z.infer<typeof goalStreakStateSchema>
+
 /** Flat structure — no discriminated union, so simple Kotlin data classes work. */
 export const widgetGoalProgressSchema = z
   .object({
@@ -298,6 +306,14 @@ export const widgetGoalProgressSchema = z
     losing_tomorrow: z.number().meta({ description: 'Value dropping off tomorrow (0 for trend goals)' }),
     max: z.number().optional(),
     min: z.number().optional(),
+    streak_days: z.number().int().min(1).optional().meta({
+      description: 'The streak length to show: for open, the day today would make; absent when no streak',
+    }),
+    streak_needed_today: z
+      .number()
+      .optional()
+      .meta({ description: 'open only: how much more today needs, in `unit`' }),
+    streak_state: goalStreakStateSchema.optional(),
     title: z.string().meta({ description: 'Display title for the goal' }),
     unit: z.string().meta({ description: 'Display unit (e.g., "min", "count", "per month")' }),
   })
@@ -414,14 +430,6 @@ export const goalHistoryResponseSchema = baseResponseSchema
   })
 
 export type GoalHistoryResponse = z.infer<typeof goalHistoryResponseSchema>
-
-export const goalStreakStateSchema = z.enum(['open', 'locked', 'on_target']).meta({
-  description:
-    'open: on target yesterday, short today; locked: on target today and the value cannot fall before the day ends; on_target: on target today, but the day still counts only once it is over',
-  id: 'GoalStreakState',
-})
-
-export type GoalStreakState = z.infer<typeof goalStreakStateSchema>
 
 export const goalStreakSchema = z
   .object({

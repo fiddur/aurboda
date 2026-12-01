@@ -4,6 +4,8 @@ import {
   type ActivityTypeDefinition,
   cumulativeMetrics,
   type CustomMetricDefinition,
+  getMetricDisplayName,
+  type GoalStreak,
   isCalendarBasedUnit,
   type MeasureGoal,
   type MeasureGoalProgress,
@@ -248,7 +250,16 @@ export const getGoalsProgress = async (user: string): Promise<GoalProgress[]> =>
   )
 }
 
-const toWidgetProgress = (p: GoalProgress): WidgetGoalProgress => {
+const widgetStreakFields = (streak: GoalStreak | undefined) =>
+  streak
+    ? {
+        streak_days: streak.days,
+        ...(streak.needed_today !== undefined ? { streak_needed_today: streak.needed_today } : {}),
+        streak_state: streak.state,
+      }
+    : {}
+
+export const toWidgetProgress = (p: GoalProgress, streak?: GoalStreak): WidgetGoalProgress => {
   if (p.goal_type === 'trend') {
     return {
       current: p.current,
@@ -258,6 +269,7 @@ const toWidgetProgress = (p: GoalProgress): WidgetGoalProgress => {
       min: p.min,
       title: p.measure ? measureGoalTitle(p.measure, p.filter_value, p.pattern) : p.pattern,
       unit: p.display_unit,
+      ...widgetStreakFields(streak),
     }
   }
   if (p.goal_type === 'measure') {
@@ -269,6 +281,7 @@ const toWidgetProgress = (p: GoalProgress): WidgetGoalProgress => {
       min: p.min,
       title: measureGoalTitle(p.measure, p.filter_value, p.activity_type_name),
       unit: p.unit,
+      ...widgetStreakFields(streak),
     }
   }
   return {
@@ -277,12 +290,8 @@ const toWidgetProgress = (p: GoalProgress): WidgetGoalProgress => {
     losing_tomorrow: p.losing_tomorrow,
     max: p.max,
     min: p.min,
-    title: p.metric.replaceAll('_', ' '),
+    title: getMetricDisplayName(p.metric),
     unit: p.unit,
+    ...widgetStreakFields(streak),
   }
-}
-
-export const getWidgetGoalsProgress = async (user: string): Promise<WidgetGoalProgress[]> => {
-  const progress = await getGoalsProgress(user)
-  return progress.map(toWidgetProgress)
 }
