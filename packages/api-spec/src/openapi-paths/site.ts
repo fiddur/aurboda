@@ -1,0 +1,487 @@
+import type { ZodOpenApiPathsObject, ZodOpenApiResponseObject } from 'zod-openapi'
+
+import { z } from 'zod'
+
+import { quantChallengeThreadSchema, quantErrorSchema } from '../schemas/challenges-quantpub.ts'
+import { wellKnownAurbodaSchema, wellKnownQuantpubSchema } from '../schemas/challenges.ts'
+import {
+  activityStreamsTombstoneSchema,
+  assetLinksStatementSchema,
+  jsonRpcErrorResponseSchema,
+  jsonRpcMessageSchema,
+  notAcceptableResponseSchema,
+  oauthAuthorizationServerMetadataSchema,
+  oauthAuthorizeBodySchema,
+  oauthAuthorizeQuerySchema,
+  oauthClientRegistrationBodySchema,
+  oauthClientRegistrationResponseSchema,
+  oauthErrorSchema,
+  oauthProtectedResourceMetadataSchema,
+  oauthTokenBodySchema,
+  oauthTokenResponseSchema,
+  plainErrorSchema,
+  quantpubContextDocumentSchema,
+} from '../schemas/site.ts'
+import { errorResponse, errorResponseSchema, SITE_ROOT_SERVERS } from './responses.ts'
+
+const binary = z.string().meta({ format: 'binary' })
+const html = { 'text/html': { schema: z.string() } }
+
+const usernamePath = z.object({ username: z.string().meta({ description: 'Username' }) })
+const slugPath = usernamePath.extend({
+  slug: z.string().meta({ description: 'Slug of a shared dashboard, challenge or shared exercise' }),
+})
+const challengePath = usernamePath.extend({
+  slug: z.string().meta({ description: 'Challenge slug' }),
+})
+const postPath = usernamePath.extend({ postId: z.string().uuid().meta({ description: 'Feed post ID' }) })
+
+const sharePage = (description: string): ZodOpenApiResponseObject => ({
+  content: html,
+  description,
+})
+
+const ogImage = (what: string): ZodOpenApiResponseObject => ({
+  content: { 'image/png': { schema: binary } },
+  description: `The 1200×630 card of ${what}`,
+})
+
+const ogDefaultRedirect: ZodOpenApiResponseObject = {
+  description: 'Not public, unknown or failed to render: a redirect to the site’s default card',
+}
+
+const plainError = (description: string): ZodOpenApiResponseObject => ({
+  content: { 'application/json': { schema: plainErrorSchema } },
+  description,
+})
+
+const oauthError = (description: string): ZodOpenApiResponseObject => ({
+  content: { 'application/json': { schema: oauthErrorSchema } },
+  description,
+})
+
+const activityPub = (schemaDescription: string): ZodOpenApiResponseObject => ({
+  content: {
+    'application/activity+json': {
+      schema: z.record(z.string(), z.unknown()).meta({ description: schemaDescription }),
+    },
+  },
+  description: schemaDescription,
+})
+
+const sseRefused = (summary: string) => ({
+  description: `${summary}. The MCP endpoint is stateless: it keeps no sessions and opens no server-initiated stream, so this always answers 405.`,
+  responses: { 405: plainError('Always: the endpoint is stateless') },
+  summary,
+  tags: ['MCP'],
+})
+
+export const paths: ZodOpenApiPathsObject = {
+  '/.well-known/assetlinks.json': {
+    get: {
+      description:
+        'Digital Asset Links: lets the Android app use this domain’s passkeys. Lists the official app’s signing key and any configured in `ANDROID_APP_FINGERPRINTS`; empty when there are none. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: z.array(assetLinksStatementSchema) } },
+          description: 'The statements',
+        },
+      },
+      summary: 'Get the Android asset links',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/.well-known/aurboda': {
+    get: {
+      description:
+        'Aurboda federation discovery: lets another instance check that this host runs Aurboda and find its API base, for challenges and shared dashboards. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: wellKnownAurbodaSchema } },
+          description: 'The discovery document',
+        },
+      },
+      summary: 'Discover this Aurboda instance',
+      tags: ['Challenges'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/.well-known/oauth-authorization-server': {
+    get: {
+      description:
+        'OAuth 2.0 authorization server metadata (RFC 8414) for MCP clients: the authorize, token and registration endpoints, PKCE S256 and public clients only. See docs/mcp-server.md. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthAuthorizationServerMetadataSchema } },
+          description: 'The metadata',
+        },
+      },
+      summary: 'Get the OAuth authorization server metadata',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/.well-known/oauth-protected-resource': {
+    get: {
+      description:
+        'OAuth 2.0 protected resource metadata (RFC 9728) for the MCP endpoint, naming this host as its authorization server. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthProtectedResourceMetadataSchema } },
+          description: 'The metadata',
+        },
+      },
+      summary: 'Get the protected resource metadata',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/.well-known/oauth-protected-resource/mcp': {
+    get: {
+      description:
+        'The protected resource metadata of `/mcp` at the path-suffixed address RFC 9728 derives from the resource URL; the same document as `/.well-known/oauth-protected-resource`. An unauthenticated `POST /mcp` points here. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthProtectedResourceMetadataSchema } },
+          description: 'The metadata',
+        },
+      },
+      summary: 'Get the MCP endpoint’s resource metadata',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/.well-known/quantpub': {
+    get: {
+      description:
+        'QuantPub discovery (FEP §4): lets any QuantPub peer check that this host speaks the spec, which version, and where its structured post and series API lives. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: wellKnownQuantpubSchema } },
+          description: 'The discovery document',
+        },
+      },
+      summary: 'Discover QuantPub support',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/authorize': {
+    get: {
+      description:
+        'The OAuth 2.1 authorization endpoint: serves the sign-in form for an MCP client’s authorization code request with PKCE. No authentication.',
+      requestParams: { query: oauthAuthorizeQuerySchema },
+      responses: {
+        200: sharePage('The sign-in form'),
+        400: {
+          content: { 'text/plain': { schema: z.string() } },
+          description: 'A required parameter is missing',
+        },
+      },
+      summary: 'Start an OAuth authorization',
+      tags: ['Auth'],
+    },
+    post: {
+      description:
+        'Submit the sign-in form. With valid credentials, redirects to the client’s `redirect_uri` with an authorization code (valid 10 minutes) and the `state`; otherwise serves the form again with the error. Rate limited, with repeated failed sign-ins locked out for a while.',
+      requestBody: { content: { 'application/x-www-form-urlencoded': { schema: oauthAuthorizeBodySchema } } },
+      responses: {
+        200: sharePage('The form again, saying why the sign-in failed'),
+        302: { description: 'Signed in: a redirect to `redirect_uri` carrying `code` and `state`' },
+        400: {
+          content: {
+            'application/json': { schema: plainErrorSchema },
+            'text/plain': { schema: z.string() },
+          },
+          description: 'A required parameter is missing (plain text), or the code could not be issued (JSON)',
+        },
+        429: {
+          content: {
+            'application/json': { schema: errorResponseSchema },
+            'text/html': { schema: z.string() },
+          },
+          description:
+            'Too many requests (JSON), or too many failed sign-ins (the form, saying how long to wait)',
+        },
+      },
+      summary: 'Sign in to authorize an OAuth client',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/mcp': {
+    delete: sseRefused('End an MCP session (not supported)'),
+    get: sseRefused('Open an MCP notification stream (not supported)'),
+    post: {
+      description:
+        'The MCP server over streamable HTTP: one JSON-RPC 2.0 message (or batch) per request, answered on an event stream. Stateless: no session, no server-initiated stream. Authenticate with an OAuth access token from `/token` or an Aurboda token from `POST /login`. The tools and the protocol are described in docs/mcp-server.md.',
+      requestBody: { content: { 'application/json': { schema: jsonRpcMessageSchema } } },
+      responses: {
+        200: {
+          content: { 'text/event-stream': {} },
+          description: 'The JSON-RPC responses, as server-sent events',
+        },
+        202: { description: 'Accepted: the request held only notifications or responses' },
+        400: {
+          content: { 'application/json': { schema: jsonRpcErrorResponseSchema } },
+          description: 'Not JSON, or not a valid JSON-RPC message',
+        },
+        401: {
+          content: { 'application/json': { schema: plainErrorSchema } },
+          description:
+            'No valid token; `WWW-Authenticate` points to `/.well-known/oauth-protected-resource/mcp`',
+        },
+        406: {
+          content: { 'application/json': { schema: jsonRpcErrorResponseSchema } },
+          description: '`Accept` does not list both `application/json` and `text/event-stream`',
+        },
+        413: {
+          content: { 'application/json': { schema: jsonRpcErrorResponseSchema } },
+          description: 'The body exceeds 4 MB, or holds more than the server takes in one request',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Send an MCP request',
+      tags: ['MCP'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/ns/quantpub': {
+    get: {
+      description:
+        'The QuantPub JSON-LD `@context` document (FEP §1): the canonical form of the `quant:` term definitions every delivered object also carries inline. No authentication.',
+      responses: {
+        200: {
+          content: { 'application/ld+json': { schema: quantpubContextDocumentSchema } },
+          description: 'The context document',
+        },
+      },
+      summary: 'Get the QuantPub JSON-LD context',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/register': {
+    post: {
+      description:
+        'OAuth dynamic client registration (RFC 7591). Every client registers as a public client: the answer is always `token_endpoint_auth_method: none` and carries no secret. Rate limited.',
+      requestBody: { content: { 'application/json': { schema: oauthClientRegistrationBodySchema } } },
+      responses: {
+        201: {
+          content: { 'application/json': { schema: oauthClientRegistrationResponseSchema } },
+          description: 'The registered client',
+        },
+        400: oauthError('`invalid_client_metadata`: no name or no redirect URI, or registration failed'),
+        429: errorResponse('Too many requests'),
+      },
+      summary: 'Register an OAuth client',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/token': {
+    post: {
+      description:
+        'The OAuth token endpoint: exchange an authorization code (with its PKCE verifier) or a refresh token for an access token, valid an hour, and a new refresh token, valid 30 days. The access token authenticates `/mcp`. Rate limited.',
+      requestBody: { content: { 'application/x-www-form-urlencoded': { schema: oauthTokenBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthTokenResponseSchema } },
+          description: 'The tokens',
+        },
+        400: oauthError(
+          '`invalid_request` (a parameter missing), `unsupported_grant_type`, or `invalid_grant` (a bad, expired or used code or refresh token, or a failed PKCE check)',
+        ),
+        429: errorResponse('Too many requests'),
+      },
+      summary: 'Get an OAuth access token',
+      tags: ['Auth'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}': {
+    get: {
+      description:
+        'A public profile page: the web app’s HTML shell, its head carrying Open Graph, Twitter and oEmbed discovery meta for crawlers. An unknown user gets the generic site meta. No authentication.',
+      requestParams: { path: usernamePath },
+      responses: { 200: sharePage('The page') },
+      summary: 'Get a profile page',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/articles': {
+    get: {
+      description:
+        "A user's blog page: the web app's HTML shell with meta and the Atom feed's discovery link in its head. An unknown user gets the generic site meta. No authentication.",
+      requestParams: { path: usernamePath },
+      responses: { 200: sharePage('The page') },
+      summary: 'Get a blog page',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/avatar.png': {
+    get: {
+      description:
+        "A user's avatar: the uploaded picture, or a generated identicon when there is none or the user is unknown, so it always answers an image. No authentication.",
+      requestParams: { path: usernamePath },
+      responses: {
+        200: {
+          content: { 'image/png': { schema: binary }, 'image/webp': { schema: binary } },
+          description: 'The avatar: an uploaded one as stored (WebP), an identicon as PNG',
+        },
+      },
+      summary: 'Get an avatar',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/opengraph-image.png': {
+    get: {
+      description: "A public profile's Open Graph card. No authentication.",
+      requestParams: { path: usernamePath },
+      responses: { 200: ogImage('the profile'), 302: ogDefaultRedirect },
+      summary: 'Get a profile card',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/posts/{postId}': {
+    get: {
+      description:
+        "A post's permalink page: the web app's HTML shell with the post's meta in its head when it is public; otherwise the generic site meta. No authentication.",
+      requestParams: { path: postPath },
+      responses: { 200: sharePage('The page') },
+      summary: 'Get a post page',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/posts/{postId}/opengraph-image.png': {
+    get: {
+      description:
+        "A public post's Open Graph card, with its chart where it has one (a challenge's standings, an exercise's trend). No authentication.",
+      requestParams: { path: postPath },
+      responses: { 200: ogImage('the post'), 302: ogDefaultRedirect },
+      summary: 'Get a post card',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/{slug}': {
+    get: {
+      description:
+        "A shared dashboard, challenge or shared exercise page: the web app's HTML shell with the resource's Open Graph and oEmbed discovery meta when it is public. Unlisted and unknown resources get the generic site meta, so nothing private reaches a crawler. No authentication.",
+      requestParams: { path: slugPath },
+      responses: { 200: sharePage('The page') },
+      summary: 'Get a share page',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/{slug}/banner.webp': {
+    get: {
+      description:
+        "A challenge's banner, for public and unlisted challenges alike. Cached for a year when the request's `v` matches the banner's version (as in `banner_url`). No authentication.",
+      requestParams: {
+        path: challengePath,
+        query: z.object({
+          v: z.string().optional().meta({ description: 'Banner version, from `banner_url`' }),
+        }),
+      },
+      responses: {
+        200: { content: { 'image/webp': { schema: binary } }, description: 'The banner' },
+        404: errorResponse('No such challenge, or it has no banner'),
+      },
+      summary: 'Get a challenge banner',
+      tags: ['Challenges'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/u/{username}/{slug}/opengraph-image.png': {
+    get: {
+      description:
+        "A public shared dashboard's, challenge's or shared exercise's Open Graph card. No authentication.",
+      requestParams: { path: slugPath },
+      responses: { 200: ogImage('the resource'), 302: ogDefaultRedirect },
+      summary: 'Get a share card',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/users/{username}': {
+    get: {
+      description:
+        'The ActivityPub actor, negotiated on `Accept`: the actor document for an ActivityPub type, an absent header or a wildcard, and a redirect to the profile page for a browser. No authentication.',
+      requestParams: { path: usernamePath },
+      responses: {
+        200: activityPub('The ActivityPub actor document'),
+        302: { description: 'A browser: redirect to the profile page `/u/{username}`' },
+        404: { description: 'No such user' },
+        406: {
+          content: { 'application/json': { schema: notAcceptableResponseSchema } },
+          description: '`Accept` names neither an ActivityPub type nor HTML',
+        },
+      },
+      summary: 'Get an ActivityPub actor',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/users/{username}/challenges/{slug}': {
+    get: {
+      description:
+        "A hosted challenge's ActivityPub id, negotiated on `Accept`: its `Event` for ActivityPub, and a redirect to the challenge page for a browser. No authentication.",
+      requestParams: { path: challengePath },
+      responses: {
+        200: activityPub('The challenge as an ActivityPub `Event`'),
+        302: { description: 'A browser: redirect to the challenge page `/u/{username}/{slug}`' },
+        404: { description: 'No such user or challenge' },
+      },
+      summary: 'Get a challenge as ActivityPub',
+      tags: ['Challenges'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/users/{username}/challenges/{slug}/thread': {
+    get: {
+      description:
+        "A hosted challenge's comment thread for a member's server, fetched with an HTTP-signed GET: what the signing actor may see. Unsigned, it is what a visitor sees. Under `/users/`, outside the API base, so the URL the member's server signs is the one this server sees. QuantPub Challenges; see docs/fep/quantpub-challenges.md.",
+      requestParams: { path: challengePath },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: quantChallengeThreadSchema } },
+          description: 'The thread',
+        },
+        404: {
+          content: { 'application/json': { schema: quantErrorSchema } },
+          description: 'No such challenge',
+        },
+      },
+      summary: "Get a challenge's thread for a member's server",
+      tags: ['Challenges'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/users/{username}/feed/{postId}': {
+    get: {
+      description:
+        "A post's ActivityPub id, negotiated on `Accept`: its `Note` for ActivityPub, a `Tombstone` (410) once a shared post is deleted, and for a browser a redirect to the permalink page. Only `public` and `unlisted` posts resolve: a followers-only post is delivered with its Note inline. No authentication.",
+      requestParams: { path: postPath },
+      responses: {
+        200: activityPub('The post as an ActivityPub `Note`'),
+        302: { description: 'A browser: redirect to the permalink page `/u/{username}/posts/{postId}`' },
+        404: { description: 'No such post, or not visible to the requester' },
+        410: {
+          content: { 'application/activity+json': { schema: activityStreamsTombstoneSchema } },
+          description: 'The post was shared and has been deleted',
+        },
+      },
+      summary: 'Get a post as ActivityPub',
+      tags: ['Feed'],
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+}

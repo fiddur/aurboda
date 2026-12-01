@@ -34,6 +34,7 @@ describe('sync router', () => {
     resetStravaSyncState: vi.fn().mockResolvedValue(undefined),
     storeMediaPlays: vi.fn().mockResolvedValue({ plays_received: 0, plays_stored: 0 }),
     getStravaSyncStates: vi.fn().mockResolvedValue([]),
+    getSyncStatus: vi.fn().mockResolvedValue({ states: {} }),
     syncStrava: vi.fn().mockResolvedValue({ status: 'syncing' }),
     syncCalendars: vi.fn().mockResolvedValue([]),
     syncGarmin: vi.fn().mockResolvedValue([]),
@@ -858,6 +859,69 @@ describe('sync router', () => {
 
       expect(response.status).toBe(200)
       expect(mockDeps.resetLastFmSyncState).toHaveBeenCalledWith('testuser')
+    })
+  })
+
+  describe('sync status endpoint', () => {
+    test('GET /sync/status answers every provider by default, times as ISO strings', async () => {
+      vi.mocked(mockDeps.getSyncStatus).mockResolvedValueOnce({
+        states: {
+          lastfm: [],
+          oura: [
+            {
+              data_type: 'sleep',
+              last_sync_time: new Date('2026-11-30T10:00:00Z'),
+              provider: 'oura',
+              status: 'idle',
+            },
+          ],
+        },
+        strava_queue: { active_count: 1, queued_count: 4 },
+      })
+
+      const response = await request(createTestApp()).get('/sync/status')
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.getSyncStatus).toHaveBeenCalledWith('testuser', undefined)
+      expect(response.body).toEqual({
+        states: {
+          lastfm: [],
+          oura: [
+            {
+              data_type: 'sleep',
+              last_sync_time: '2026-11-30T10:00:00.000Z',
+              provider: 'oura',
+              status: 'idle',
+            },
+          ],
+        },
+        strava_queue: { active_count: 1, queued_count: 4 },
+        success: true,
+      })
+    })
+
+    test('GET /sync/status passes the provider on', async () => {
+      const response = await request(createTestApp()).get('/sync/status?provider=home_assistant')
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.getSyncStatus).toHaveBeenCalledWith('testuser', 'home_assistant')
+      expect(response.body).toEqual({ states: {}, success: true })
+    })
+
+    test('GET /sync/status rejects an unknown provider', async () => {
+      const response = await request(createTestApp()).get('/sync/status?provider=fitbit')
+
+      expect(response.status).toBe(400)
+      expect(mockDeps.getSyncStatus).not.toHaveBeenCalled()
+    })
+
+    test('GET /sync/status answers 500 when reading the states fails', async () => {
+      vi.mocked(mockDeps.getSyncStatus).mockRejectedValueOnce(new Error('db down'))
+
+      const response = await request(createTestApp()).get('/sync/status')
+
+      expect(response.status).toBe(500)
+      expect(response.body).toEqual({ error: 'db down', success: false })
     })
   })
 

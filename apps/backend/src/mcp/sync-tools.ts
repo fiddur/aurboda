@@ -52,7 +52,7 @@ import { getCentralDb } from '../services/central-db.ts'
 import { resyncDetailAnswer, resyncGarminActivityDetail } from '../services/garmin-resync-detail.ts'
 import { listHomeAssistantEntities } from '../services/home-assistant.ts'
 import { getSettings } from '../services/settings.ts'
-import { getVisibleSyncStates } from '../services/sync-states.ts'
+import { getSyncStatus } from '../services/sync-status.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 import { formatInTz } from './tz-utils.ts'
 
@@ -396,19 +396,6 @@ export const registerSyncTools = (
     },
   )
 
-  const syncProviders = [
-    'oura',
-    'garmin',
-    'strava',
-    'rescuetime',
-    'calendar',
-    'lastfm',
-    'activitywatch',
-    'gravl',
-    'home_assistant',
-    'weather',
-  ] as const
-
   server.tool(
     'get_sync_status',
     'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant and weather data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
@@ -418,19 +405,8 @@ export const registerSyncTools = (
     },
     async ({ provider = 'all', tz }) => {
       try {
-        const states: Record<string, unknown[]> = {}
-        const providers = provider === 'all' ? syncProviders : syncProviders.filter((p) => p === provider)
-
-        for (const p of providers) {
-          states[p] = await getVisibleSyncStates(user, p)
-        }
-
-        const response: Record<string, unknown> = { states, success: true }
-        if (stravaQueue && (provider === 'all' || provider === 'strava')) {
-          response.strava_queue = await stravaQueue.getStatus()
-        }
-
-        return tzJsonResponse(response, tz)
+        const { states, strava_queue } = await getSyncStatus(user, provider, stravaQueue)
+        return tzJsonResponse({ states, success: true, ...(strava_queue ? { strava_queue } : {}) }, tz)
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
         return jsonResponse({ error: message, success: false })
