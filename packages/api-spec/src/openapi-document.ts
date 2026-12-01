@@ -3,6 +3,7 @@ import { createDocument } from 'zod-openapi'
 
 import { ADDED_PATHS } from './openapi-paths/index.ts'
 import { mergePaths } from './openapi-paths/merge.ts'
+import { deleteResponseSchema, errorResponseSchema } from './openapi-paths/responses.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import {
   recoveryCompleteBodySchema,
@@ -475,19 +476,6 @@ import {
   webauthnSignupVerifyResponseSchema,
   webauthnUpdateCredentialBodySchema,
 } from './schemas/webauthn.ts'
-
-const errorResponseSchema = z
-  .object({
-    error: z.string(),
-    success: z.boolean().meta({ description: 'Always false for error responses' }),
-  })
-  .meta({ id: 'ErrorResponse' })
-
-const deleteResponseSchema = z
-  .object({
-    success: z.boolean(),
-  })
-  .meta({ id: 'DeleteResponse' })
 
 const activityTypeNamePathSchema = z.object({
   name: z.string().meta({ description: 'Activity type name, e.g. strength_training' }),

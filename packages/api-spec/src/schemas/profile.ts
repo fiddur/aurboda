@@ -102,3 +102,9 @@ export const signupProfileShape = {
 export const signupProfileSchema = z.object(signupProfileShape)
 
 export type SignupProfile = z.infer<typeof signupProfileSchema>
+
+export const profileAvatarResponseSchema = baseResponseSchema
+  .extend({ url: z.string().optional().meta({ description: 'Absolute URL of the new profile picture' }) })
+  .meta({ description: 'The uploaded profile picture', id: 'ProfileAvatarResponse' })
+
+export type ProfileAvatarResponse = z.infer<typeof profileAvatarResponseSchema>

@@ -210,6 +210,15 @@ export const deleteMetricResponseSchema = baseResponseSchema
 
 export type DeleteMetricResponse = z.infer<typeof deleteMetricResponseSchema>
 
+export const deleteMetricDataResponseSchema = baseResponseSchema
+  .extend({
+    deletedCount: z.number().int().optional().meta({ description: 'Number of manual measurements deleted' }),
+    metric: z.string().optional().meta({ description: 'Metric name' }),
+  })
+  .meta({ description: 'The manual measurements of a metric deleted', id: 'DeleteMetricDataResponse' })
+
+export type DeleteMetricDataResponse = z.infer<typeof deleteMetricDataResponseSchema>
+
 export const customMetricResponseSchema = baseResponseSchema
   .extend({
     data: customMetricDefinitionSchema.optional(),
