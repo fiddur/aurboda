@@ -372,8 +372,23 @@ export const goalHistoryMonthSchema = z
 
 export type GoalHistoryMonth = z.infer<typeof goalHistoryMonthSchema>
 
+export const goalLongestStreakSchema = z
+  .object({
+    days: z.number().int().min(1).meta({ description: 'Completed days in a row on target' }),
+    end_date: z.string().meta({ description: "The run's last day, YYYY-MM-DD" }),
+  })
+  .meta({ description: 'A run of completed on-target days', id: 'GoalLongestStreak' })
+
+export type GoalLongestStreak = z.infer<typeof goalLongestStreakSchema>
+
 export const goalHistorySummarySchema = z
-  .object(dayCountsShape)
+  .object({
+    ...dayCountsShape,
+    longest_streak: goalLongestStreakSchema.optional().meta({
+      description:
+        "The longest run of completed on-target days in the range, the most recent when tied; days before the goal's first data do not count; absent when no such day was on target",
+    }),
+  })
   .meta({ description: 'Counts of completed days per status over the whole range', id: 'GoalHistorySummary' })
 
 export type GoalHistorySummary = z.infer<typeof goalHistorySummarySchema>
@@ -399,3 +414,98 @@ export const goalHistoryResponseSchema = baseResponseSchema
   })
 
 export type GoalHistoryResponse = z.infer<typeof goalHistoryResponseSchema>
+
+export const goalStreakStateSchema = z.enum(['open', 'locked', 'on_target']).meta({
+  description:
+    'open: on target yesterday, short today; locked: on target today and the value cannot fall before the day ends; on_target: on target today, but the day still counts only once it is over',
+  id: 'GoalStreakState',
+})
+
+export type GoalStreakState = z.infer<typeof goalStreakStateSchema>
+
+export const goalStreakSchema = z
+  .object({
+    days: z
+      .number()
+      .int()
+      .min(1)
+      .meta({ description: 'The streak length to show: for open, the day today would make' }),
+    needed_today: z.number().optional().meta({
+      description:
+        'open only: how much more today needs to stay on target (min minus current), for metric goals and sum measure goals with a calendar window',
+    }),
+    needed_tomorrow: z.number().optional().meta({
+      description:
+        'locked only: how far short tomorrow starts once the oldest day leaves the window, 0 when tomorrow is covered too',
+    }),
+    state: goalStreakStateSchema,
+  })
+  .meta({ description: "A goal's current streak of days on target", id: 'GoalStreak' })
+
+export type GoalStreak = z.infer<typeof goalStreakSchema>
+
+export const goalStreakEntrySchema = z
+  .object({
+    completed_days: z.number().int().min(0).meta({
+      description:
+        "Finished days in a row on target, ending yesterday; days before the goal's first data do not count",
+    }),
+    id: z.string().uuid().meta({ description: 'Goal ID' }),
+    streak: goalStreakSchema.optional().meta({ description: 'Absent when the goal has no streak to show' }),
+  })
+  .meta({ description: "A goal's streak", id: 'GoalStreakEntry' })
+
+export type GoalStreakEntry = z.infer<typeof goalStreakEntrySchema>
+
+export const goalStreaksResponseSchema = baseResponseSchema
+  .extend({
+    streaks: z.array(goalStreakEntrySchema).meta({ description: 'Streaks for all goals, in goal order' }),
+  })
+  .meta({ id: 'GoalStreaksResponse' })
+
+export type GoalStreaksResponse = z.infer<typeof goalStreaksResponseSchema>
+
+export const goalStatus = (value: number, min?: number, max?: number): GoalDayStatus => {
+  if (max !== undefined && value > max) return 'over'
+  if (min === undefined || value >= min) return 'met'
+  return 'below'
+}
+
+const calendarWindow = (progress: GoalProgress): boolean =>
+  progress.goal_type !== 'trend' && isCalendarBasedUnit(parseDuration(progress.window).unit)
+
+/**
+ * A goal's streak from its live progress and its finished on-target days ending yesterday. A goal
+ * whose value can only grow during the day (a min, no max, a calendar window) is locked once met;
+ * any other goal met today counts today only when the day is over.
+ */
+export const goalStreak = (progress: GoalProgress, completedDays: number): GoalStreak | undefined => {
+  const status = goalStatus(progress.current, progress.min, progress.max)
+  if (status === 'over') return undefined
+  if (status === 'met') {
+    const { min } = progress
+    if (
+      progress.goal_type !== 'trend' &&
+      min !== undefined &&
+      progress.max === undefined &&
+      calendarWindow(progress)
+    ) {
+      return {
+        days: completedDays + 1,
+        needed_tomorrow: Math.max(0, min - (progress.current - progress.losing_tomorrow)),
+        state: 'locked',
+      }
+    }
+    return completedDays > 0 ? { days: completedDays, state: 'on_target' } : undefined
+  }
+  if (completedDays === 0) return undefined
+  const additive =
+    progress.goal_type === 'metric' || (progress.goal_type === 'measure' && progress.aggregation === 'sum')
+  return {
+    days: completedDays + 1,
+    ...(additive && calendarWindow(progress) && progress.min !== undefined
+      ? { needed_today: progress.min - progress.current }
+      : {}),
+    state: 'open',
+  }
+}

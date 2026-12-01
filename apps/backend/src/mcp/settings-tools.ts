@@ -3,6 +3,7 @@ import { z } from 'zod'
 
 import { getActivityTypeNames } from '../db/index.ts'
 import { getGoalHistory } from '../services/goal-history.ts'
+import { getGoalStreaks } from '../services/goal-streaks.ts'
 import { getGoalsProgress } from '../services/goals.ts'
 import {
   getSettingsResponse,
@@ -76,8 +77,18 @@ export const registerSettingsTools = (
   )
 
   server.tool(
+    'get_goal_streaks',
+    "Get each goal's streak: completed_days is the finished days in a row on target, ending yesterday (days before the goal's first data do not count); streak (absent when there is none) says whether today is open (on target yesterday, short today, with needed_today: what today needs), locked (on target today and it cannot fall before the day ends, with needed_tomorrow) or on_target, and the day count to show. Slower than get_goal_progress: it walks each goal's history.",
+    {},
+    async () => {
+      const streaks = await getGoalStreaks(user)
+      return jsonResponse({ streaks, success: true })
+    },
+  )
+
+  server.tool(
     'get_goal_history',
-    "Get a goal's value and on-target status (below/met/over) per past day in the user's device timezone (UTC when unset), or with bucket=month the count of on-target days per month. A day's value is the goal's rolling window sum (metric goals), rolling window sum or max (measure goals) or EMA (trend goals) at the end of that day, judged against the goal's current min/max. Today is partial and not counted in the summary or months.",
+    "Get a goal's value and on-target status (below/met/over) per past day in the user's device timezone (UTC when unset), or with bucket=month the count of on-target days per month. A day's value is the goal's rolling window sum (metric goals), rolling window sum or max (measure goals) or EMA (trend goals) at the end of that day, judged against the goal's current min/max. Today is partial and not counted in the summary or months. summary.longest_streak is the longest run of completed on-target days in the range (the most recent when tied; days before the goal's first data do not count), absent when none was on target.",
     { id: z.string().uuid(), ...goalHistoryQuerySchema.shape },
     async ({ id, ...query }) => {
       const result = await getGoalHistory(user, id, query)

@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 434        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 435        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -526,6 +526,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/food-items/{id}/resnapshot-meals`                     | `user`   | Re-snapshot meals for food item              |
 | PUT    | `/api/food-items/{id}/sensitivities`                        | `user`   | Set food item sensitivities                  |
 | GET    | `/api/goals/progress`                                       | `user`   | Get goal progress                            |
+| GET    | `/api/goals/streaks`                                        | `user`   | Get goal streaks                             |
 | GET    | `/api/goals/{id}/history`                                   | `user`   | Get goal history                             |
 | GET    | `/api/home-assistant/entities`                              | `user`   | List Home Assistant tracker entities         |
 | POST   | `/api/icons`                                                | `user`   | Upload icon                                  |
@@ -895,6 +896,7 @@ bearer token, so a proxy sees only that path.
 | `get_generic_correlation`           | POST   | `/api/correlations/generic`                                 | Get generic correlation                      |
 | `get_goal_history`                  | GET    | `/api/goals/{id}/history`                                   | Get goal history                             |
 | `get_goal_progress`                 | GET    | `/api/goals/progress`                                       | Get goal progress                            |
+| `get_goal_streaks`                  | GET    | `/api/goals/streaks`                                        | Get goal streaks                             |
 | `get_hrv_activities_correlation`    | GET    | `/api/correlations/hrv-activities`                          | Correlate HRV with activities                |
 | `get_impact_metrics`                | GET    | `/api/correlations/impact-metrics`                          | List impact metrics                          |
 | `get_import_job`                    | GET    | `/api/admin/imports/{id}`                                   | Get an import job                            |

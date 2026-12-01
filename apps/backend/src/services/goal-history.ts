@@ -8,6 +8,8 @@ import {
   type GoalHistoryQuery,
   type GoalHistoryResponse,
   type GoalHistorySummary,
+  type GoalLongestStreak,
+  goalStatus,
   isCalendarBasedUnit,
   type MeasureGoal,
   type MetricGoal,
@@ -18,6 +20,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getDailyAggregates, getDailyAggregateValues, getHrZoneSecs, getRawDailySums } from '../db/index.ts'
+import { getChartFirstDay } from './chart-first-day.ts'
 import { getCustomMetrics } from './custom-metrics.ts'
 import { dayKey, dayKeysEndingAt, dayStartInTz, shiftDayKey } from './day-keys.ts'
 import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
@@ -30,12 +33,6 @@ export const windowDays = (window: string): number => {
   const { ms, unit, value } = parseDuration(window)
   if (isCalendarBasedUnit(unit)) return unit === 'd' ? value : unit === 'w' ? value * 7 : value * 30
   return Math.max(1, Math.ceil(ms / DAY_MS))
-}
-
-export const goalStatus = (value: number, min?: number, max?: number): GoalDayStatus => {
-  if (max !== undefined && value > max) return 'over'
-  if (min === undefined || value >= min) return 'met'
-  return 'below'
 }
 
 export const rollingSeries = (
@@ -70,10 +67,49 @@ const countDay = (counts: GoalHistorySummary, status: GoalDayStatus): void => {
   counts.days_total++
 }
 
-export const summarize = (days: GoalHistoryDay[]): GoalHistorySummary => {
+/** The longest run of completed `met` days, the most recent when tied. */
+export const longestStreak = (days: GoalHistoryDay[]): GoalLongestStreak | undefined => {
+  let best: GoalLongestStreak | undefined
+  let run = 0
+  for (const d of days) {
+    if (d.partial) continue
+    run = d.status === 'met' ? run + 1 : 0
+    if (run > 0 && run >= (best?.days ?? 0)) best = { days: run, end_date: d.date }
+  }
+  return best
+}
+
+/** Counts every day in `days`; the longest streak only among `streakDays` (by default the same). */
+export const summarize = (
+  days: GoalHistoryDay[],
+  streakDays: GoalHistoryDay[] = days,
+): GoalHistorySummary => {
   const counts = emptyCounts()
   for (const d of days) if (!d.partial) countDay(counts, d.status)
-  return counts
+  const longest = longestStreak(streakDays)
+  return longest ? { ...counts, longest_streak: longest } : counts
+}
+
+/**
+ * Where a goal's streak may start: its first day with data (`YYYY-MM-DD`), `null` when it has
+ * none, or `undefined` when there is no cut (a trend goal's history starts at its first sample).
+ */
+export type GoalFirstDay = string | null | undefined
+
+export const goalFirstDay = async (user: string, goal: Goal, tz: string): Promise<GoalFirstDay> => {
+  if (goal.goal_type === 'trend') return undefined
+  const source =
+    goal.goal_type === 'metric'
+      ? { pattern: goal.metric, source_type: 'metric' as const, tz }
+      : { pattern: goal.activity_type, source_type: 'activity_type' as const, tz }
+  return (await getChartFirstDay(user, source)) ?? null
+}
+
+/** The days a streak may count: from the first day with data on, none when there is no data. */
+export const streakDaysFrom = (days: GoalHistoryDay[], firstDay: GoalFirstDay): GoalHistoryDay[] => {
+  if (firstDay === undefined) return days
+  if (firstDay === null) return []
+  return days.filter((d) => d.date >= firstDay)
 }
 
 export const foldMonths = (days: GoalHistoryDay[]): GoalHistoryMonth[] => {
@@ -205,7 +241,7 @@ const trendGoalHistory = async (
   return { days, unit: trend.display_unit }
 }
 
-const goalDaysAndUnit = async (
+export const goalDaysAndUnit = async (
   user: string,
   goal: Goal,
   query: GoalHistoryQuery,
@@ -234,7 +270,10 @@ export const getGoalHistory = async (
   const goal = goals.find((g) => g.id === goalId)
   if (!goal) return null
 
-  const { days, unit } = await goalDaysAndUnit(user, goal, query, new Date(), tz)
+  const [{ days, unit }, firstDay] = await Promise.all([
+    goalDaysAndUnit(user, goal, query, new Date(), tz),
+    goalFirstDay(user, goal, tz),
+  ])
 
   return {
     bucket: query.bucket,
@@ -243,7 +282,7 @@ export const getGoalHistory = async (
     max: goal.max,
     min: goal.min,
     success: true,
-    summary: summarize(days),
+    summary: summarize(days, streakDaysFrom(days, firstDay)),
     unit,
   }
 }

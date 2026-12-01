@@ -3,7 +3,8 @@ import type { GoalHistoryResponse } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'preact/hooks'
 
-import { fetchGoalHistory, type Goal } from '../state/api'
+import { fetchGoalHistory, fetchGoalStreaks, type Goal } from '../state/api'
+import { localDateKey } from '../utils/chart-range'
 import { GoalHistoryChart, type GoalHistoryChartMode } from './charts/GoalHistoryChart'
 import {
   type GoalHistoryRange,
@@ -13,6 +14,8 @@ import {
   summaryText,
 } from './goal-history-range'
 import { goalValueFormat } from './goalFormat'
+import { streakSummaryText } from './goalStreak'
+import { goalBestQuery } from './GoalStreakBar'
 
 interface GoalHistoryPanelProps {
   goal: Goal
@@ -25,6 +28,19 @@ const chartMode = (data: GoalHistoryResponse): GoalHistoryChartMode => {
   return data.goal.goal_type === 'trend' ? 'line' : 'bars'
 }
 
+const useStreakSummary = (goalId: string): string | null => {
+  const { data: streaks } = useQuery({
+    queryFn: fetchGoalStreaks,
+    queryKey: ['goalStreaks'],
+    staleTime: 5 * 60_000,
+  })
+  const { data: bestData } = useQuery(goalBestQuery(goalId))
+  const entry = streaks?.find((s) => s.id === goalId)
+  if (!entry && !bestData) return null
+  const current = entry?.streak?.state === 'locked' ? entry.streak.days : (entry?.completed_days ?? 0)
+  return streakSummaryText(current, bestData?.summary.longest_streak, localDateKey(new Date()))
+}
+
 export function GoalHistoryPanel({ goal, range, onRangeChange }: GoalHistoryPanelProps) {
   const { data, isError, isLoading } = useQuery({
     queryFn: () => fetchGoalHistory(goal.id, rangeToQuery(range)),
@@ -32,6 +48,7 @@ export function GoalHistoryPanel({ goal, range, onRangeChange }: GoalHistoryPane
     staleTime: 5 * 60_000,
   })
 
+  const streakText = useStreakSummary(goal.id)
   const unit = data?.unit
   const format = useMemo(() => goalValueFormat(goal, unit), [goal, unit])
 
@@ -53,6 +70,7 @@ export function GoalHistoryPanel({ goal, range, onRangeChange }: GoalHistoryPane
       {data && (
         <>
           <p class="goal-history-summary">{summaryText(data.summary, data.bucket, today?.status)}</p>
+          {streakText && <p class="goal-history-streak">{streakText}</p>}
           <GoalHistoryChart
             days={data.days}
             months={data.months}
