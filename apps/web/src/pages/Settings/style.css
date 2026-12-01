@@ -615,6 +615,23 @@
   height: 1.1rem;
 }
 
+.goal-streak-times {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.goal-streak-time {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+}
+
+.goal-streak-time input[type='time'] {
+  width: auto;
+}
+
 .menu-show-all {
   margin-bottom: 0.75rem;
 }

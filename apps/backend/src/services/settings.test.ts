@@ -133,6 +133,18 @@ describe('getSettingsResponse', () => {
     expect(result.rescue_time_key).toBeNull()
     expect(result.maf_hr).toBeNull()
     expect(result.sleep_need_minutes).toBe(480)
+    expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '07:00' })
+  })
+
+  test('passes stored goal_streak_reminders through', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      goal_streak_reminders: { last_call: null, morning: '06:30' },
+    })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.goal_streak_reminders).toEqual({ last_call: null, morning: '06:30' })
   })
 
   test('passes a stored maf_hr through', async () => {
@@ -821,6 +833,29 @@ describe('validateAndUpdateSettings', () => {
 
     await validateAndUpdateSettings('testuser', { sleep_need_minutes: null })
     expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['sleep_need_minutes'])
+  })
+
+  test('stores goal_streak_reminders and resets them to the default with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const times = { last_call: null, morning: '06:30' }
+    await validateAndUpdateSettings('testuser', { goal_streak_reminders: times })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { goal_streak_reminders: times }, [])
+
+    await validateAndUpdateSettings('testuser', { goal_streak_reminders: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['goal_streak_reminders'])
+  })
+
+  test.each(['7:00', '07:03', '24:00'])('rejects a goal_streak_reminders time of %s', async (morning) => {
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', {
+      goal_streak_reminders: { last_call: '18:00', morning },
+    })
+
+    expect(result.success).toBe(false)
   })
 
   test.each([120, 800, 450.5])('rejects a sleep_need_minutes of %s', async (value) => {

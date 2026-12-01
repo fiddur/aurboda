@@ -7,6 +7,7 @@ import { hashtagInputSchema } from './feed.ts'
 import { goalsSchema } from './goals.ts'
 import { journalContextItemsSchema } from './journal-context.ts'
 import { displayNameInputSchema } from './profile.ts'
+import { reminderTimeOfDayRe } from './reminders.ts'
 import { reportImportMappingSchema } from './reports.ts'
 import { defaultSleepNeedMinutes, sleepNeedMinutesSchema } from './sleep.ts'
 import { garminDataTypeSchema } from './sync.ts'
@@ -230,6 +231,37 @@ export const hiddenPagesSchema = z
     id: 'HiddenPages',
   })
 
+const streakReminderTimeSchema = z
+  .string()
+  .regex(reminderTimeOfDayRe, 'Must be HH:MM in five-minute steps')
+  .nullable()
+
+export const goalStreakRemindersSchema = z
+  .object({
+    last_call: streakReminderTimeSchema.meta({
+      description:
+        'Local time (HH:MM, five-minute steps) of the last call for the streaks still short today, or null for none',
+      example: '18:00',
+    }),
+    morning: streakReminderTimeSchema.meta({
+      description:
+        'Local time (HH:MM, five-minute steps) of the morning plan listing the streaks open today, or null for none',
+      example: '07:00',
+    }),
+  })
+  .meta({
+    description:
+      "When the goal streak notifications come, in the user's time zone: the morning plan and the last call",
+    id: 'GoalStreakReminders',
+  })
+
+export type GoalStreakReminders = z.infer<typeof goalStreakRemindersSchema>
+
+export const defaultGoalStreakReminders = {
+  last_call: '18:00',
+  morning: '07:00',
+} as const satisfies GoalStreakReminders
+
 export const updateSettingsInputSchema = z
   .object({
     birth_date: birthDateSchema.nullable().optional().meta({
@@ -247,6 +279,10 @@ export const updateSettingsInputSchema = z
     }),
     goals: goalsSchema.nullable().optional().meta({
       description: 'Goals (set to null to reset to defaults, empty array to clear all)',
+    }),
+    goal_streak_reminders: goalStreakRemindersSchema.nullable().optional().meta({
+      description:
+        'When the goal streak notifications come: `morning` and `last_call` local times, each null for none (set to null to reset to 07:00 and 18:00)',
     }),
     hidden_pages: hiddenPagesSchema.nullable().optional().meta({
       description:
@@ -479,6 +515,9 @@ export const userSettingsResponseSchema = baseResponseSchema
       .default([])
       .meta({ description: 'Garmin data types currently disabled for sync' }),
     garmin_data_sources: garminDataSourcesSchema.default({}),
+    goal_streak_reminders: goalStreakRemindersSchema.default({ ...defaultGoalStreakReminders }).meta({
+      description: 'When the goal streak notifications come: the morning plan and the last call, local times',
+    }),
     goals: goalsSchema.meta({ description: 'User goals for tracking metrics' }),
     hidden_pages: hiddenPagesSchema.default([]).meta({
       description:
