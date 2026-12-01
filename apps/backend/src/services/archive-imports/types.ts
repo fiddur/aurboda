@@ -24,7 +24,9 @@ import type {
   mergeArchiveImportIndexItemData,
   rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
+  softDeleteSupersededLocations,
   updateArchiveImportRun,
+  upsertActivityTrack,
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
 import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
@@ -72,11 +74,25 @@ export interface GoogleArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Polar Flow export import writes with. */
+export interface PolarArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertActivity: typeof insertActivity
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  insertLocations: typeof insertLocations
+  softDeleteSupersededLocations: typeof softDeleteSupersededLocations
+  upsertActivityTrack: typeof upsertActivityTrack
+  onTrackWritten?: (user: string, activityId: string) => void
+}
+
 export interface ArchiveImportDeps {
   db: ArchiveImportDb
   strava: StravaProcessDeps
   garmin: GarminArchiveImportDeps
   google: GoogleArchiveImportDeps
+  polar: PolarArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
 

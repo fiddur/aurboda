@@ -18,7 +18,7 @@ export const ARCHIVE_IMPORT_ITEMS_MAX_LIMIT = 500
 /** How many pending items one complete settles; the run stays open while more remain. */
 export const ARCHIVE_IMPORT_COMPLETE_BATCH = 200
 
-export const archiveImportSourceSchema = z.enum(['strava', 'garmin', 'google']).meta({
+export const archiveImportSourceSchema = z.enum(['strava', 'garmin', 'google', 'polar']).meta({
   description: 'The service whose data export is imported',
   id: 'ArchiveImportSource',
 })

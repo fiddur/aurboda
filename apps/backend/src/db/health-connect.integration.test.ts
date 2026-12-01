@@ -214,7 +214,9 @@ describe('Health Connect Integration Tests', () => {
         // 2024-07-15 in Stockholm runs from 2024-07-14T22:00Z to 2024-07-15T22:00Z.
         { metric: 'steps', source: 'google_health', time: new Date('2024-07-14T22:30:00Z'), value: 100 },
         { metric: 'steps', source: 'google_fit', time: new Date('2024-07-15T21:30:00Z'), value: 50 },
+        { metric: 'steps', source: 'polar', time: new Date('2024-07-15T12:00:00Z'), value: 30 },
         { metric: 'steps', source: 'google_health', time: new Date('2024-07-15T22:30:00Z'), value: 70 },
+        { metric: 'steps', source: 'polar', time: new Date('2024-07-16T08:00:00Z'), value: 40 },
         { metric: 'distance', source: 'google_health', time: new Date('2024-07-15T10:00:00Z'), value: 900 },
       ])
 
@@ -230,14 +232,15 @@ describe('Health Connect Integration Tests', () => {
         user,
         `SELECT metric, source, time, value FROM time_series
           WHERE source = ANY($1) AND deleted_at IS NULL ORDER BY time`,
-        [['google_health', 'google_fit']],
+        [['google_health', 'polar', 'google_fit']],
       )
       expect(live.rows.map((row) => [row.metric, Number(row.value)])).toEqual([
         ['distance', 900],
         ['steps', 70],
+        ['steps', 40],
       ])
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'), tz)).toBe(8000)
-      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-16T10:00:00Z'), tz)).toBe(70)
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-16T10:00:00Z'), tz)).toBe(110)
     })
   })
 

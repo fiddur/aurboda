@@ -32,7 +32,16 @@ import {
   parseHealthMetricCsv,
   readHealthCsv,
 } from './google-health.ts'
-import { errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
+import {
+  attempt,
+  definedOnly,
+  errorMessage,
+  existingOutcome,
+  settle,
+  type Tally,
+  tallied,
+  unchanged,
+} from './outcomes.ts'
 
 const HEALTH = 'google_health'
 const FIT = 'google_fit'
@@ -41,34 +50,6 @@ const TRACKS_PER_FILE = 200
 const TRACK_TYPES = ['exercise', ...exerciseTypeNames]
 
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
-
-const attempt = async (run: () => Promise<FileOutcome>): Promise<FileOutcome> => {
-  try {
-    return await run()
-  } catch (error) {
-    return { message: errorMessage(error), outcome: 'failed' }
-  }
-}
-
-interface Tally extends ImportWriteCounts {
-  label: string
-  note?: string
-}
-
-/** `<n> <what> imported, <m> already in Aurboda` for each kind of data, and the outcome they add up to. */
-const tallied = (tallies: Tally[]): FileOutcome => {
-  const written = tallies.reduce((sum, t) => sum + t.written, 0)
-  const already = tallies.reduce((sum, t) => sum + t.already, 0)
-  return {
-    message: tallies
-      .map(
-        (t) =>
-          `${t.written} ${t.label} imported, ${t.already} already in Aurboda${t.note ? `; ${t.note}` : ''}`,
-      )
-      .join('; '),
-    outcome: written > 0 ? 'imported' : already > 0 ? 'duplicate' : 'skipped',
-  }
-}
 
 /** Locations are stored once per source and time; one there already counts as such. */
 const writeLocations = async (
@@ -280,9 +261,6 @@ const storeActivity = async (
 
 const activityState = async (ctx: ArchiveImportContext, source: string, externalId: string) =>
   (await ctx.deps.db.findActivityStates(ctx.user, source, [externalId])).get(externalId)
-
-const definedOnly = (data: Record<string, unknown>): Record<string, unknown> =>
-  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== undefined))
 
 /** One file of `Fit/All Sessions/` as a `google_fit` activity; a sleep's segments become its stages. */
 const importFitSession = async (ctx: ArchiveImportContext, bytes: Uint8Array): Promise<FileOutcome> => {

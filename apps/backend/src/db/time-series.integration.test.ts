@@ -1429,6 +1429,34 @@ describe('Time Series Integration Tests', () => {
       expect(await findSourcesInWindows(user, [], sources)).toEqual([])
       expect(await softDeleteTimeSeriesInWindows(user, 'google_fit', [])).toBe(0)
     })
+
+    test('soft-deletes all but the points to keep', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(iso)
+      await insertTimeSeries(user, [
+        { metric: 'floors_climbed', source: 'polar', time: at('2024-04-01T08:00:00Z'), value: 1 },
+        { metric: 'floors_climbed', source: 'polar', time: at('2024-04-01T09:00:00Z'), value: 2 },
+        { metric: 'floors_climbed', source: 'polar', time: at('2024-04-01T10:00:00Z'), value: 3 },
+      ])
+      const window = { metric: 'floors_climbed', ...day('2024-04-01') }
+
+      expect(
+        await softDeleteTimeSeriesInWindows(
+          user,
+          'polar',
+          [window],
+          [
+            { metric: 'floors_climbed', time: at('2024-04-01T09:00:00Z') },
+            { metric: 'steps', time: at('2024-04-01T10:00:00Z') },
+          ],
+        ),
+      ).toBe(2)
+      expect(
+        (await getTimeSeriesBySource(user, 'floors_climbed', 'polar', window.start, window.end)).map(
+          ([, value]) => Number(value),
+        ),
+      ).toEqual([2])
+    })
   })
 
   describe('withTimeSeriesImportLock', () => {

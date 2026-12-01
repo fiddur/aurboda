@@ -26,6 +26,7 @@ export const CROSS_MERGE_SOURCES = new Set([
   'health_connect',
   'manual',
   'oura',
+  'polar',
   'strava',
 ])
 
@@ -38,7 +39,7 @@ export const CROSS_MERGEABLE_CATEGORIES = new Set<string>(['exercise', 'meditati
  *   health_connect, google_fit — generic aggregators; often duplicated by a specific source
  *   oura, google_health — activity detection is inferred from sensors, not explicit
  *   strava — explicit exercise entry, but usually downstream of Garmin
- *   garmin — raw device data, richest metrics
+ *   garmin, polar — raw device data, richest metrics
  *   gravl — the user's own log of a strength session (sets), explicit like a manual entry
  *   deduction-rule / manual — explicit user intent
  *   aurboda — edited inside the app, most authoritative
@@ -50,6 +51,7 @@ const SOURCE_PRIORITY: Record<string, number> = {
   google_health: 2,
   strava: 3,
   garmin: 4,
+  polar: 4,
   gravl: 5,
   'deduction-rule': 6,
   manual: 7,

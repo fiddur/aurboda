@@ -90,7 +90,7 @@ describe('/archive-imports', () => {
     const { http } = setup()
     const id = (await http.post('/archive-imports').send({ source: 'strava' })).body.data.id
 
-    expect((await http.post('/archive-imports').send({ source: 'polar' })).status).toBe(400)
+    expect((await http.post('/archive-imports').send({ source: 'suunto' })).status).toBe(400)
     expect((await http.post(`/archive-imports/${id}/check`).send({ paths: [] })).status).toBe(400)
     expect((await http.get('/archive-imports?limit=51')).status).toBe(400)
     expect((await http.get(`/archive-imports/${id}/items?outcome=lost`)).status).toBe(400)

@@ -736,11 +736,15 @@ export const findSourcesInWindows = async (
   return found
 }
 
-/** Soft-deletes the live points of `source` in each window (of the window's metric); answers how many. */
+/**
+ * Soft-deletes the live points of `source` in each window (of the window's metric), except those at the time and
+ * metric of a point in `keep`; answers how many.
+ */
 export const softDeleteTimeSeriesInWindows = async (
   db: Queryable | string,
   source: string,
   windows: MetricWindow[],
+  keep: { time: Date; metric: string }[] = [],
 ): Promise<number> => {
   if (windows.length === 0) return 0
   const result = await query(
@@ -748,8 +752,16 @@ export const softDeleteTimeSeriesInWindows = async (
     `UPDATE time_series t SET deleted_at = NOW()
        FROM unnest($2::text[], $3::timestamptz[], $4::timestamptz[]) AS w(metric, start_at, end_at)
       WHERE t.source = $1 AND t.metric = w.metric
-        AND t.time >= w.start_at AND t.time <= w.end_at AND t.deleted_at IS NULL`,
-    [source, windows.map((w) => w.metric), windows.map((w) => w.start), windows.map((w) => w.end)],
+        AND t.time >= w.start_at AND t.time <= w.end_at AND t.deleted_at IS NULL
+        AND (t.time, t.metric) NOT IN (SELECT * FROM unnest($5::timestamptz[], $6::text[]))`,
+    [
+      source,
+      windows.map((w) => w.metric),
+      windows.map((w) => w.start),
+      windows.map((w) => w.end),
+      keep.map((p) => p.time),
+      keep.map((p) => p.metric),
+    ],
   )
   return result.rowCount ?? 0
 }

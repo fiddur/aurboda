@@ -16,6 +16,7 @@ You connect sources from **Setup → Data sources** in the web app's menu, one p
 | [**Garmin Connect**](./garmin.md)                      | Daily summary, HR, HRV, sleep, stress, body battery, activities, strength sets, SpO2, respiration, training readiness                | Pull (login session and/or Personal API key); Connect with Garmin (OAuth) for push; export import | None; Developer Program credentials for Connect with Garmin (Personal API keys can be turned off) | Connect with Garmin, Garmin credentials, a Personal API key, or any combination |
 | [**Strava**](./strava.md)                              | Activities with per-second heart rate, GPS routes, cadence, and power                                                                | Pull (API) + Push (webhooks); archive import                                                      | OAuth credentials (admin)                                                                         | OAuth connect                                                                   |
 | [**Google (Fit and Health)**](./data-import.md#google) | Fitbit history (heart rate, steps, sleep, exercises, GPS) and Google Fit sessions, heart rate and locations                          | Archive import (Google Takeout)                                                                   | None                                                                                              | Export from Google Takeout                                                      |
+| [**Polar Flow**](./data-import.md#polar-flow)          | Training sessions (heart rate, speed, cadence, elevation, GPS routes), daily steps, sleep, weight and fitness-test VO2max            | Archive import (Polar Flow data export)                                                           | None                                                                                              | Download your data at account.polar.com                                         |
 | [**Gravl**](./gravl.md)                                | Strength workouts with per-set exercise, weight, reps, RPE and set type                                                              | Pull (API) + on Health Connect arrival                                                            | Optional OAuth app (admin setting)                                                                | Personal token, or OAuth connect when configured                                |
 | [**OwnTracks**](./owntracks.md)                        | GPS locations, geofences, place visits                                                                                               | Push (HTTP mode)                                                                                  | None                                                                                              | OwnTracks app config                                                            |
 | [**Home Assistant**](./home-assistant.md)              | GPS locations and zones from the Home Assistant companion app, place visits                                                          | Pull (API)                                                                                        | None                                                                                              | Home Assistant URL, long-lived token, tracker entity                            |
@@ -47,10 +48,10 @@ A source counts as active as follows: Oura, Garmin, Strava, Gravl and Last.fm wh
 ## Import
 
 History from a service's data export (so far the [Strava account archive](./data-import.md#strava), the
-[Garmin Connect export](./data-import.md#garmin-connect) and the [Google Takeout export](./data-import.md#google)
-of Google Fit and Google Health) is brought in from **Data sources → Import**, without an API connection. The
-browser reads the archive and sends only the files the import reads; what is already in Aurboda, from any
-source, is skipped. See [data-import.md](./data-import.md).
+[Garmin Connect export](./data-import.md#garmin-connect), the [Google Takeout export](./data-import.md#google)
+of Google Fit and Google Health, and the [Polar Flow data export](./data-import.md#polar-flow)) is brought in
+from **Data sources → Import**, without an API connection. The browser reads the archive and sends only the
+files the import reads; what is already in Aurboda, from any source, is skipped. See [data-import.md](./data-import.md).
 
 ## Sync Behavior
 
@@ -91,20 +92,20 @@ All sources feed into a common data model:
 - **`time_series`** -- Timestamped metric values (HR, weight, steps, etc.)
 - **`activities`** -- Duration-based or point-in-time events: sleep, exercise (and its Health Connect subtypes such as running or yoga), meditation, nap, and anything of a custom type, including what you log yourself, Oura tags, Last.fm rule tags and calendar events (these were once a separate `tags` table, which is now migrated into activities)
 - **`productivity`** -- App/website usage records (from RescueTime and ActivityWatch)
-- **`locations`** -- GPS coordinates (from OwnTracks and Home Assistant, plus activity tracks from Garmin and Strava)
+- **`locations`** -- GPS coordinates (from OwnTracks and Home Assistant, plus activity tracks from Garmin, Strava and the Polar Flow import)
 - **`raw_records`** -- Original data preserved in full JSON form
 
 See [data-storage.md](./data-storage.md) for the complete data model.
 
 ## GPS Precedence
 
-Several sources write to `locations`: OwnTracks streams phone positions continuously and [Home Assistant](./home-assistant.md) delivers them by pull, while [Garmin](./garmin.md) and [Strava](./strava.md) contribute a GPS track per activity. A watch or bike computer fixes position far more accurately than a phone in a pocket, and keeping both would interleave two tracks into one zig-zagging path.
+Several sources write to `locations`: OwnTracks streams phone positions continuously and [Home Assistant](./home-assistant.md) delivers them by pull, while [Garmin](./garmin.md), [Strava](./strava.md) and the [Polar Flow import](./data-import.md#polar-flow) contribute a GPS track per activity. A watch or bike computer fixes position far more accurately than a phone in a pocket, and keeping both would interleave two tracks into one zig-zagging path.
 
 So when an activity brings its own GPS track, locations from **passive** sources are soft-deleted for the activity's **whole span** -- not merely the range the track covers, since the track's first and last fixes usually sit inside the activity. The track may overhang the span by up to 5 minutes (clock skew between the activity row and the detail response); beyond that it is clamped, so one bogus timestamp cannot widen the range. The number of points superseded is recorded in the audit log.
 
-Home Assistant positions arrive by pull, possibly after the activity's track was written, when that soft-delete has already run. So each Home Assistant sync also soft-deletes the `home_assistant` points in its window that fall inside a finished, live activity with a row in `activity_tracks` from Garmin or Strava, and reports the count in its result (`locations_superseded`) and the audit log.
+Home Assistant positions arrive by pull, possibly after the activity's track was written, when that soft-delete has already run. So each Home Assistant sync also soft-deletes the `home_assistant` points in its window that fall inside a finished, live activity with a row in `activity_tracks` from Garmin, Strava or Polar, and reports the count in its result (`locations_superseded`) and the audit log.
 
-**Activity-track sources never supersede each other.** Garmin and Strava tracks of the same session describe the same route within GPS error, so overlaying two of them is cosmetic -- whereas letting them delete each other is not: Strava downsamples to 60-second intervals while Garmin keeps every sample, and neither integration revisits an activity once synced, so "last sync wins" would permanently demote a full-resolution track to a coarse one. Both are kept.
+**Activity-track sources never supersede each other.** Garmin, Strava and Polar tracks of the same session describe the same route within GPS error, so overlaying two of them is cosmetic -- whereas letting them delete each other is not: Strava downsamples to 60-second intervals while Garmin keeps every sample, and neither integration revisits an activity once synced, so "last sync wins" would permanently demote a full-resolution track to a coarse one. All are kept.
 
 Activity tracks (one line per activity and source in `activity_tracks`, see [Routes and segments](./features/routes-and-segments.md)) are stored separately and are not subject to precedence.
 
