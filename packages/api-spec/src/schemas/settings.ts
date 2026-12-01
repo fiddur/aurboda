@@ -601,3 +601,14 @@ export const userSettingsResponseSchema = baseResponseSchema
   .meta({ id: 'UserSettingsResponse' })
 
 export type UserSettingsResponse = z.infer<typeof userSettingsResponseSchema>
+
+export const uploadIconResponseSchema = baseResponseSchema
+  .extend({
+    id: z.string().uuid().optional().meta({ description: 'Icon ID' }),
+    url: z.string().optional().meta({
+      description: 'Path of the icon, `/api/icons/{user}/{id}`, to use as a value in item_icons',
+    }),
+  })
+  .meta({ description: 'The stored icon', id: 'UploadIconResponse' })
+
+export type UploadIconResponse = z.infer<typeof uploadIconResponseSchema>

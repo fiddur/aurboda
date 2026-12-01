@@ -1,0 +1,331 @@
+import type { ZodOpenApiPathsObject, ZodOpenApiResponsesObject } from 'zod-openapi'
+
+import { z } from 'zod'
+
+import { baseResponseSchemaMeta, dateOnlySchema } from '../schemas/common.ts'
+import {
+  addMealBodySchema,
+  deleteMealResponseSchema,
+  frequentFoodItemsQuerySchema,
+  frequentFoodItemsResponseSchema,
+  frequentMealsQuerySchema,
+  frequentMealsResponseSchema,
+  mealResponseSchema,
+  mealsQuerySchema,
+  mealsResponseSchema,
+  updateMealBodySchema,
+} from '../schemas/meals.ts'
+import {
+  clearNutrientRecommendationResponseSchema,
+  nutrientNameSchema,
+  nutrientPeriodSummaryQuerySchema,
+  nutrientPeriodSummaryResponseSchema,
+  nutrientRecommendationResponseSchema,
+  nutrientRecommendationsResponseSchema,
+  upsertNutrientRecommendationBodySchema,
+} from '../schemas/nutrient-recommendations.ts'
+import {
+  addSensitivityFlagBodySchema,
+  deleteSensitivityFlagResponseSchema,
+  sensitivityFlagResponseSchema,
+  sensitivityFlagsResponseSchema,
+  updateSensitivityFlagBodySchema,
+} from '../schemas/sensitivities.ts'
+import { errorResponse } from './responses.ts'
+
+const mealIdPathSchema = z.object({ id: z.string().uuid().meta({ description: 'Meal ID' }) })
+
+const logCompletedPathSchema = z.object({
+  date: dateOnlySchema.meta({ description: 'Local date (YYYY-MM-DD)' }),
+})
+
+const nutrientNamePathSchema = z.object({ nutrient_name: nutrientNameSchema })
+
+const sensitivityFlagIdPathSchema = z.object({
+  id: z.string().uuid().meta({ description: 'Sensitivity flag ID' }),
+})
+
+const addMealDescription =
+  "Add a meal record. Each item in `food_items` should reference a canonical food via `food_item_id` (found with `GET /food-items`), so nutrient values are scaled from the canonical record; pass `quantity` in the canonical `default_unit`, since a mismatched unit skips scaling and keeps the raw values. Without `food_item_id`, an item is matched by exact `name` (in the user's items and the shared library) or else created as a new per-user item. Top-level macros and `micros` are optional overrides for the meal as a whole; without them the totals are computed from the food items. A client-generated `id` makes the request idempotent: a meal with that ID is replaced."
+
+const addMealResponses: ZodOpenApiResponsesObject = {
+  200: {
+    content: { 'application/json': { schema: mealResponseSchema } },
+    description: 'The stored meal',
+  },
+  400: errorResponse('Invalid body, or a food item or portion that cannot be used'),
+}
+
+export const paths: ZodOpenApiPathsObject = {
+  '/meals': {
+    get: {
+      description:
+        'Query meals for a date range, optionally filtered by meal type. With `date`, `log_completed` says whether that local date is marked as completely logged.',
+      requestParams: { query: mealsQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: mealsResponseSchema } },
+          description: 'Successful response',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Query meals',
+      tags: ['Food items'],
+    },
+    post: {
+      description: addMealDescription,
+      requestBody: { content: { 'application/json': { schema: addMealBodySchema } } },
+      responses: addMealResponses,
+      security: [{ bearerAuth: [] }],
+      summary: 'Add meal',
+      tags: ['Food items'],
+    },
+    put: {
+      description: `The same as \`POST /meals\`, for a client that sends its own meal \`id\`. ${addMealDescription}`,
+      requestBody: { content: { 'application/json': { schema: addMealBodySchema } } },
+      responses: addMealResponses,
+      security: [{ bearerAuth: [] }],
+      summary: 'Add or replace meal',
+      tags: ['Food items'],
+    },
+  },
+  '/meals/frequent': {
+    get: {
+      description:
+        'List the meal names a user logs most often within a meal_type (e.g. recurring breakfasts), with the food items from the most recent occurrence so they can be logged again with one tap.',
+      requestParams: { query: frequentMealsQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: frequentMealsResponseSchema } },
+          description: 'Successful response',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List frequent meals',
+      tags: ['Food items'],
+    },
+  },
+  '/meals/frequent-food-items': {
+    get: {
+      description:
+        'List the individual food items a user logs most often, whatever the meal type: a "your usual" shortcut. Each has the canonical `food_item_id`, the snapshotted `name` and `icon`, the total `count` in the window, and `last_quantity` and `last_unit` from the most recent occurrence as defaults for logging it again.',
+      requestParams: { query: frequentFoodItemsQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: frequentFoodItemsResponseSchema } },
+          description: 'Successful response',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List frequent food items',
+      tags: ['Food items'],
+    },
+  },
+  '/meals/log-completed/{date}': {
+    delete: {
+      description: 'Unmark a local date as completely logged.',
+      requestParams: { path: logCompletedPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: baseResponseSchemaMeta } },
+          description: 'Unmarked',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Unmark day as logged',
+      tags: ['Food items'],
+    },
+    put: {
+      description:
+        'Mark a local date as completely logged, so the meal period summary can count only completed days (`count_only_completed`).',
+      requestParams: { path: logCompletedPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: baseResponseSchemaMeta } },
+          description: 'Marked',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Mark day as logged',
+      tags: ['Food items'],
+    },
+  },
+  '/meals/period-summary': {
+    get: {
+      description:
+        'Daily-averaged nutrient intake across a date range (inclusive), plus the averaged daily calories_total burn when available. For each nutrient: avg is the total divided by the top-level days_with_meals (so sparse logs are not dragged toward zero), days_with_value, and total. calories_burned is null when no calories_total metric exists in the window.',
+      requestParams: { query: nutrientPeriodSummaryQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: nutrientPeriodSummaryResponseSchema } },
+          description: 'Successful response',
+        },
+        400: errorResponse('Invalid query, a start after end, or a window that is too long'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get meal period summary',
+      tags: ['Food items'],
+    },
+  },
+  '/meals/{id}': {
+    delete: {
+      description: 'Delete a meal record by its ID.',
+      requestParams: { path: mealIdPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: deleteMealResponseSchema } },
+          description: 'Deleted',
+        },
+        404: errorResponse('Meal not found'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Delete meal',
+      tags: ['Food items'],
+    },
+    get: {
+      description:
+        'Get a single meal by its ID, with its food items and nutrition data, and the journal entries related to it (journal_entries, newest first).',
+      requestParams: { path: mealIdPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: mealResponseSchema } },
+          description: 'Successful response',
+        },
+        404: errorResponse('Meal not found'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get meal',
+      tags: ['Food items'],
+    },
+    patch: {
+      description: 'Update an existing meal record. Only provided fields are changed.',
+      requestBody: { content: { 'application/json': { schema: updateMealBodySchema } } },
+      requestParams: { path: mealIdPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: mealResponseSchema } },
+          description: 'The updated meal',
+        },
+        400: errorResponse('Invalid body, or a food item or portion that cannot be used'),
+        404: errorResponse('Meal not found'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Update meal',
+      tags: ['Food items'],
+    },
+  },
+  '/nutrient-recommendations': {
+    get: {
+      description:
+        'List the effective nutrient recommendation ranges of the user: the central NNR2023 defaults merged with any per-user override (`source` says which won).',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: nutrientRecommendationsResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List nutrient recommendations',
+      tags: ['Food items'],
+    },
+  },
+  '/nutrient-recommendations/{nutrient_name}': {
+    delete: {
+      description:
+        'Remove the per-user override of a nutrient recommendation, reverting to the central default (or to no recommendation when there is no central one). `cleared` says whether there was an override to remove.',
+      requestParams: { path: nutrientNamePathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: clearNutrientRecommendationResponseSchema } },
+          description: 'The recommendation now in effect, if any',
+        },
+        400: errorResponse('Unknown nutrient name'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Clear nutrient recommendation',
+      tags: ['Food items'],
+    },
+    put: {
+      description:
+        'Upsert a per-user override of a nutrient recommendation range. `null` for a bound suppresses the central default for that bound; both null suppresses the recommendation entirely (the nutrient is still measured, but no range is shown).',
+      requestBody: { content: { 'application/json': { schema: upsertNutrientRecommendationBodySchema } } },
+      requestParams: { path: nutrientNamePathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: nutrientRecommendationResponseSchema } },
+          description: 'The recommendation now in effect, if any',
+        },
+        400: errorResponse('Invalid body, or an unknown nutrient name'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Set nutrient recommendation',
+      tags: ['Food items'],
+    },
+  },
+  '/sensitivity-flags': {
+    get: {
+      description:
+        'List the user-defined sensitivity flags (dairy, gluten, alcohol, …) used to tag food items. Each flag has an ID, a name, an optional color and icon, and a sort order.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sensitivityFlagsResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List sensitivity flags',
+      tags: ['Food items'],
+    },
+    post: {
+      description: 'Create a new sensitivity flag. Names are unique per user.',
+      requestBody: { content: { 'application/json': { schema: addSensitivityFlagBodySchema } } },
+      responses: {
+        201: {
+          content: { 'application/json': { schema: sensitivityFlagResponseSchema } },
+          description: 'The created flag',
+        },
+        400: errorResponse('Invalid body'),
+        409: errorResponse('A flag of that name already exists'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Add sensitivity flag',
+      tags: ['Food items'],
+    },
+  },
+  '/sensitivity-flags/{id}': {
+    delete: {
+      description: 'Delete a sensitivity flag. Its assignments to food items are removed with it.',
+      requestParams: { path: sensitivityFlagIdPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: deleteSensitivityFlagResponseSchema } },
+          description: 'Deleted',
+        },
+        404: errorResponse('Sensitivity flag not found'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Delete sensitivity flag',
+      tags: ['Food items'],
+    },
+    patch: {
+      description: 'Update a sensitivity flag: rename, recolor or reorder it.',
+      requestBody: { content: { 'application/json': { schema: updateSensitivityFlagBodySchema } } },
+      requestParams: { path: sensitivityFlagIdPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sensitivityFlagResponseSchema } },
+          description: 'The updated flag',
+        },
+        400: errorResponse('Invalid body'),
+        404: errorResponse('Sensitivity flag not found'),
+        409: errorResponse('A flag of that name already exists'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Update sensitivity flag',
+      tags: ['Food items'],
+    },
+  },
+}
