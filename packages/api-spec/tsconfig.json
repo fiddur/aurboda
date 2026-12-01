@@ -24,6 +24,11 @@
     "generated",
     "src/**/*.test.ts",
     "src/openapi.ts",
+    "src/openapi-document.ts",
+    "src/backend-routes.ts",
+    "src/route-coverage.ts",
+    "src/route-coverage-write.ts",
+    "src/test-fixtures",
     "src/generate-html.ts",
     "src/generate-docs.ts",
     "src/generate-menu-kotlin.ts"

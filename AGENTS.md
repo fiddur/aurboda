@@ -162,8 +162,11 @@ Row mappers in `db/row-mappers.ts` use type guards with api-spec constants (e.g.
 2. Export it from `schemas/index.ts`.
 3. Build: `pnpm --filter @aurboda/api-spec build`
 4. Import in the REST API router (for validation) and MCP tool (via `.shape`).
-5. Regenerate: `cd packages/api-spec && pnpm generate` (updates OpenAPI YAML/JSON, TypeScript types, and Kotlin models).
-6. Use the generated Kotlin models in the Android app.
+5. Document the route in `packages/api-spec/src/openapi-document.ts`. `src/route-coverage.test.ts`
+   fails on a backend route the spec does not document; `undocumented-routes.json` lists the
+   routes from before that check and only shrinks.
+6. Regenerate: `cd packages/api-spec && pnpm generate` (updates OpenAPI YAML/JSON, TypeScript types, and Kotlin models).
+7. Use the generated Kotlin models in the Android app.
 
 ## Git workflow
 

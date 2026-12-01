@@ -25,6 +25,7 @@
     "generate:kotlin:menu": "node src/generate-menu-kotlin.ts",
     "generate:html": "node src/generate-html.ts",
     "generate:docs": "node src/generate-docs.ts",
+    "routes:gaps": "node src/route-coverage-write.ts && oxfmt undocumented-routes.json",
     "generate": "pnpm generate:openapi && pnpm generate:ts && pnpm generate:kotlin && pnpm generate:docs",
     "fix": "oxfmt . && oxlint -c ../../.oxlintrc.json --fix",
     "check": "tsgo --noEmit && oxlint -c ../../.oxlintrc.json",
