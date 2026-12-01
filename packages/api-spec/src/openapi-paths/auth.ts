@@ -1,0 +1,243 @@
+import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-openapi'
+
+import { z } from 'zod'
+
+import {
+  authTokenResponseSchema,
+  signupBodySchema,
+  signupResponseSchema,
+  versionResponseSchema,
+} from '../schemas/admin.ts'
+import {
+  authActionResponseSchema,
+  completeOAuthBodySchema,
+  connectGarminPersonalKeyBodySchema,
+  garminLoginBodySchema,
+  garminLoginResponseSchema,
+  garminMfaBodySchema,
+  oauthConnectUrlResponseSchema,
+} from '../schemas/sync.ts'
+import { errorResponse } from './responses.ts'
+
+const oauthCallbackQuerySchema = z.object({
+  code: z.string().optional().meta({ description: 'The authorization code the provider returned' }),
+  error: z
+    .string()
+    .optional()
+    .meta({ description: 'Set by the provider when the user declined or it failed' }),
+  state: z.string().optional().meta({ description: 'The state the sign-in was started with' }),
+})
+
+const authActionSuccess = (description: string) => ({
+  content: { 'application/json': { schema: authActionResponseSchema } },
+  description,
+})
+
+interface OAuthProvider {
+  name: string
+  slug: string
+}
+
+const connectOperation = ({ name }: OAuthProvider): ZodOpenApiOperationObject => ({
+  description: `Start connecting ${name}: answers the URL of ${name}'s consent screen to send the browser to. ${name} then redirects to the callback, which hands the code to the ${name} page to finish with the complete endpoint.`,
+  responses: {
+    200: {
+      content: { 'application/json': { schema: oauthConnectUrlResponseSchema } },
+      description: 'The consent URL',
+    },
+    400: errorResponse(`${name} sign-in is not configured on this server`),
+    401: errorResponse('Not authenticated'),
+  },
+  security: [{ bearerAuth: [] }],
+  summary: `Start connecting ${name}`,
+  tags: ['Sync'],
+})
+
+const callbackOperation = ({ name, slug }: OAuthProvider): ZodOpenApiOperationObject => ({
+  description: `The redirect URI registered with ${name}. It links nothing, since ${name}'s redirect carries no Aurboda login: it checks the state and redirects to the ${name} page, \`/data-sources/${slug}?${slug}_code=…&${slug}_state=…\` for the signed-in page to finish with the complete endpoint, or \`/data-sources/${slug}?error=<code>\` with \`auth_failed\`, \`not_configured\` or \`invalid_state\`.`,
+  requestParams: { query: oauthCallbackQuerySchema },
+  responses: { 302: { description: `Redirect to the ${name} page` } },
+  summary: `${name} redirect target`,
+  tags: ['Sync'],
+  'x-audience': 'login',
+})
+
+const completeOperation = ({ name }: OAuthProvider): ZodOpenApiOperationObject => ({
+  description: `Finish a ${name} sign-in with the code and state the callback handed to the page. Refused unless the signed-in user is the user that started it.`,
+  requestBody: { content: { 'application/json': { schema: completeOAuthBodySchema } } },
+  responses: {
+    200: authActionSuccess(`${name} connected`),
+    400: errorResponse(
+      `Invalid body, an expired or tampered state, ${name} not configured, or ${name} did not complete the connection`,
+    ),
+    403: errorResponse('The sign-in was started from another Aurboda account'),
+  },
+  security: [{ bearerAuth: [] }],
+  summary: `Finish connecting ${name}`,
+  tags: ['Sync'],
+})
+
+const disconnectOperation = (summary: string, description: string): ZodOpenApiOperationObject => ({
+  description,
+  responses: {
+    200: authActionSuccess('Disconnected'),
+    500: errorResponse('Disconnecting failed'),
+  },
+  security: [{ bearerAuth: [] }],
+  summary,
+  tags: ['Sync'],
+})
+
+const oura: OAuthProvider = { name: 'Oura', slug: 'oura' }
+const strava: OAuthProvider = { name: 'Strava', slug: 'strava' }
+const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
+const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
+
+export const paths: ZodOpenApiPathsObject = {
+  '/auth/garmin/disconnect': {
+    post: disconnectOperation(
+      'Disconnect the Garmin login',
+      'Remove the Garmin Connect session tokens stored by the Garmin login (email and password). Reconnecting needs the credentials again. Connect with Garmin and a Personal API key are not affected.',
+    ),
+  },
+  '/auth/garmin/login': {
+    post: {
+      description:
+        'Connect Garmin with the Garmin Connect email and password. The credentials are used once and never stored; only the session tokens are kept. When the account has MFA, the answer has `mfa_required: true` and the code Garmin sends is given to `POST /auth/garmin/mfa`.',
+      requestBody: { content: { 'application/json': { schema: garminLoginBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: garminLoginResponseSchema } },
+          description: 'Logged in, or an MFA code is required',
+        },
+        400: errorResponse('Email and password are required'),
+        401: errorResponse('Garmin refused the login'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Log in to Garmin Connect',
+      tags: ['Sync'],
+    },
+  },
+  '/auth/garmin/mfa': {
+    post: {
+      description: 'Finish a Garmin Connect login that answered `mfa_required` with the code Garmin sent.',
+      requestBody: { content: { 'application/json': { schema: garminMfaBodySchema } } },
+      responses: {
+        200: authActionSuccess('Logged in'),
+        400: errorResponse('MFA code is required'),
+        401: errorResponse('Garmin refused the code'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Verify a Garmin MFA code',
+      tags: ['Sync'],
+    },
+  },
+  '/auth/garmin/oauth/complete': { post: completeOperation(garmin) },
+  '/auth/garmin/oauth/connect': { get: connectOperation(garmin) },
+  '/auth/garmin/oauth/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Connect with Garmin',
+      'Disconnect Connect with Garmin (the Garmin Connect Developer Program): deregister with Garmin, delete the grant and the Garmin user id mapping, and clear the push sync state.',
+    ),
+  },
+  '/auth/garmin/personal-key': {
+    post: {
+      description:
+        "Connect Garmin with a Personal API key from Garmin's official Personal API, with the date it expires. Admins can turn this off for the server.",
+      requestBody: { content: { 'application/json': { schema: connectGarminPersonalKeyBodySchema } } },
+      responses: {
+        200: authActionSuccess('Key connected'),
+        400: errorResponse('Invalid body, or the expiry date has already passed'),
+        401: errorResponse('Garmin refused the key'),
+        403: errorResponse('Connecting a Garmin Personal API key is turned off on this server'),
+        502: errorResponse('Another Garmin failure'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Connect a Garmin Personal API key',
+      tags: ['Sync'],
+    },
+  },
+  '/auth/garmin/personal-key/disconnect': {
+    post: disconnectOperation(
+      'Disconnect the Garmin Personal API key',
+      'Delete the stored Garmin Personal API key and mark its expiry reminders read. Revoke the key in Garmin Connect too if it is no longer used.',
+    ),
+  },
+  '/auth/garmincb': { get: callbackOperation(garmin) },
+  '/auth/gravl/complete': { post: completeOperation(gravl) },
+  '/auth/gravl/connect': { get: connectOperation(gravl) },
+  '/auth/gravl/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Gravl',
+      'Disconnect Gravl: revoke the grant at Gravl (best effort) and clear it here. A personal token in the settings is not affected.',
+    ),
+  },
+  '/auth/gravlcb': { get: callbackOperation(gravl) },
+  '/auth/oura/complete': { post: completeOperation(oura) },
+  '/auth/oura/connect': { get: connectOperation(oura) },
+  '/auth/oura/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Oura',
+      'Disconnect Oura: revoke the grant at Oura (best effort), delete it, reset the Oura sync state and remove the Oura user mapping.',
+    ),
+  },
+  '/auth/ouracb': { get: callbackOperation(oura) },
+  '/auth/strava/complete': { post: completeOperation(strava) },
+  '/auth/strava/connect': { get: connectOperation(strava) },
+  '/auth/strava/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Strava',
+      'Disconnect Strava: clear the stored token and remove the Strava athlete mapping.',
+    ),
+  },
+  '/auth/stravacb': { get: callbackOperation(strava) },
+  '/auth/token': {
+    get: {
+      description:
+        'Create a fresh API token for the signed-in user, for push agents such as ActivityWatch that need a token of their own.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: authTokenResponseSchema } },
+          description: 'A fresh token',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Create an API token',
+      tags: ['Auth'],
+    },
+  },
+  '/signup': {
+    post: {
+      description:
+        "Create an account with a username and password, and an invitation when the server's signup mode is invite_only. Answers a token, signed in. The first account on a server becomes its admin.",
+      requestBody: { content: { 'application/json': { schema: signupBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: signupResponseSchema } },
+          description: 'Signed up',
+        },
+        400: errorResponse('Invalid body, or a username that breaks the rule or is reserved'),
+        403: errorResponse('Signup is closed, or the invitation is missing or invalid'),
+        409: errorResponse('Username already exists'),
+        429: errorResponse('Too many signups; Retry-After says when to try again'),
+      },
+      summary: 'Sign up',
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+  },
+  '/version': {
+    get: {
+      description: "The build commit of the running server, or `dev` for a build that wasn't given one.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: versionResponseSchema } },
+          description: 'The build',
+        },
+      },
+      summary: 'Server version',
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+  },
+}

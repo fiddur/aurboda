@@ -30,6 +30,11 @@ jobs:
               - 'scripts/**'
               - 'pnpm-lock.yaml'
               - '.github/workflows/ci.yml'
+              # endpoint-consumers.test.ts scans the native calls; generate-endpoints-doc.test.ts checks the
+              # generated endpoint list and proxy files against a fresh render.
+              - 'apps/android/app/src/main/**/*.kt'
+              - 'docs/api-endpoints.md'
+              - 'docs/proxy/**'
             android:
               - 'apps/android/**'
               - 'packages/api-spec/**'

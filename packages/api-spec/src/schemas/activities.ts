@@ -369,6 +369,19 @@ export const addActivityResponseSchema = baseResponseSchema
 
 export type AddActivityResponse = z.infer<typeof addActivityResponseSchema>
 
+export const uploadFitResponseSchema = baseResponseSchema
+  .extend({
+    data: z
+      .union([addedActivitySchema, z.array(addedActivitySchema)])
+      .optional()
+      .meta({
+        description: 'The activity the file held, or a list of them when it held more than one',
+      }),
+  })
+  .meta({ description: 'The activities added from an uploaded FIT file', id: 'UploadFitResponse' })
+
+export type UploadFitResponse = z.infer<typeof uploadFitResponseSchema>
+
 export const deleteActivityParamsSchema = z
   .object({
     id: z.string().uuid().meta({ description: 'ID of the activity to delete' }),

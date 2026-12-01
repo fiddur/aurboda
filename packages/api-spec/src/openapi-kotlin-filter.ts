@@ -1,10 +1,20 @@
 /**
  * The OpenAPI document the Kotlin models are generated from: the full document without the
- * paths whose timeline and feed entries carry the structured payload the Kotlin generator
- * cannot express, and without every schema only those paths reached.
+ * paths whose payloads the Kotlin generator cannot express (timeline and feed entries' structured
+ * payload, the dashboard widgets' `data: null` variant), and without every schema only those
+ * paths reached.
  */
 
-export const kotlinSkippedPaths: readonly string[] = ['/feed', '/people/{id}/posts']
+export const kotlinSkippedPaths: readonly string[] = [
+  '/dashboard/data',
+  '/feed',
+  '/people/{id}/posts',
+  '/public/official-feed',
+  '/public/{username}/feed',
+  '/public/{username}/posts',
+  '/public/{username}/{slug}',
+  '/shared-dashboards/{id}/data',
+]
 
 export const isKotlinSkippedPath = (path: string): boolean =>
   kotlinSkippedPaths.some((skipped) => path === skipped || path.startsWith(`${skipped}/`))

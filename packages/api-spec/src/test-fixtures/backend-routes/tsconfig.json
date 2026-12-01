@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "rewriteRelativeImportExtensions": true,
+    "paths": { "express": ["./express.d.ts"] }
+  },
+  "include": ["src", "express.d.ts"]
+}

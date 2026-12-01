@@ -56,6 +56,7 @@ import { getStravaSyncStates, resetStravaSyncState, syncStrava } from '../integr
 import { triggerCalorieComputation } from '../services/calorie-computation.ts'
 import { getSettings } from '../services/settings.ts'
 import { getVisibleSyncStates } from '../services/sync-states.ts'
+import { getSyncStatus } from '../services/sync-status.ts'
 import { createSyncRouter } from '../sync-router.ts'
 
 type OuraClient = ReturnType<typeof ouraClient>
@@ -171,6 +172,7 @@ export const mountSyncRouter = ({
         getStravaSyncStates,
         storeMediaPlays,
         getStravaQueueStatus: stravaQueue ? () => stravaQueue.getStatus() : undefined,
+        getSyncStatus: (user, provider) => getSyncStatus(user, provider, stravaQueue ?? undefined),
         syncStrava: async (user, options) => {
           if (!stravaQueue) throw new Error('Strava integration not configured')
           return syncStrava(user, stravaQueue, options)

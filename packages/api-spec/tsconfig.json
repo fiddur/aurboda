@@ -24,8 +24,20 @@
     "generated",
     "src/**/*.test.ts",
     "src/openapi.ts",
+    "src/openapi-document.ts",
+    "src/openapi-paths/**",
+    "src/backend-routes.ts",
+    "src/route-coverage.ts",
+    "src/route-coverage-write.ts",
+    "src/test-fixtures",
     "src/generate-html.ts",
     "src/generate-docs.ts",
-    "src/generate-menu-kotlin.ts"
+    "src/generate-menu-kotlin.ts",
+    "src/endpoint-audience.ts",
+    "src/endpoint-consumers.ts",
+    "src/endpoint-consumers-write.ts",
+    "src/generate-endpoints-doc.ts",
+    "src/mcp-tools.ts",
+    "src/mcp-twins.ts"
   ]
 }
