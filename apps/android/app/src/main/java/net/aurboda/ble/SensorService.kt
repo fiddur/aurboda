@@ -235,6 +235,7 @@ class SensorService : Service() {
           if (!_serviceState.value.isRunning) {
             startForegroundWithNotification()
           }
+          AutoReconnectPrefs.resume(this, deviceAddress)
           connectToDevice(deviceAddress)
         } else {
           Log.w(TAG, "No device address provided")
@@ -246,9 +247,11 @@ class SensorService : Service() {
       ACTION_DISCONNECT -> {
         val deviceAddress = intent.getStringExtra(EXTRA_DEVICE_ADDRESS)
         if (deviceAddress != null) {
+          AutoReconnectPrefs.pause(this, deviceAddress)
           cancelReconnect(deviceAddress)
           disconnectDevice(deviceAddress)
         } else {
+          (connectionManagers.keys + reconnectJobs.keys).forEach { AutoReconnectPrefs.pause(this, it) }
           reconnectJobs.values.forEach { it.cancel() }
           reconnectJobs.clear()
           reconnectAttempts.clear()
@@ -380,7 +383,7 @@ class SensorService : Service() {
   }
 
   private fun reconnectSavedDevices() {
-    val savedDevices = AutoReconnectPrefs.getSavedDevices(this)
+    val savedDevices = AutoReconnectPrefs.getDevicesToReconnect(this)
     if (savedDevices.isNotEmpty()) {
       Log.d(TAG, "Auto-reconnecting to ${savedDevices.size} saved device(s)")
       if (!_serviceState.value.isRunning) {
@@ -567,7 +570,7 @@ class SensorService : Service() {
     }
     updateNotification()
 
-    val shouldAutoReconnect = AutoReconnectPrefs.isAutoReconnectEnabled(this, deviceAddress)
+    val shouldAutoReconnect = AutoReconnectPrefs.shouldAutoReconnect(this, deviceAddress)
     if (shouldAutoReconnect) {
       Log.d(TAG, "Auto-reconnect enabled for $deviceAddress, scheduling reconnect")
       scheduleReconnect(deviceAddress)
@@ -614,7 +617,7 @@ class SensorService : Service() {
     reconnectJobs[deviceAddress] =
       serviceScope.launch {
         delay(delayMs)
-        if (AutoReconnectPrefs.isAutoReconnectEnabled(this@SensorService, deviceAddress) &&
+        if (AutoReconnectPrefs.shouldAutoReconnect(this@SensorService, deviceAddress) &&
           isBleEnabled(this@SensorService)
         ) {
           reconnectJobs.remove(deviceAddress)
@@ -622,7 +625,7 @@ class SensorService : Service() {
           connectToDevice(deviceAddress, autoConnect = true)
         } else {
           reconnectJobs.remove(deviceAddress)
-          Log.d(TAG, "Skipping reconnect for $deviceAddress (removed from auto-reconnect or BLE disabled)")
+          Log.d(TAG, "Skipping reconnect for $deviceAddress (auto-reconnect off or paused, or BLE disabled)")
           reconnectAttempts.remove(deviceAddress)
         }
       }
