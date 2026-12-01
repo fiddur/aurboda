@@ -35,7 +35,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/productivity/apps': {
     get: {
       description:
-        'Every app seen in the productivity records, with its record count, total duration, last occurrence and the category the screentime rules resolve it to.',
+        'Every combination of app, window title and resolved category seen in the productivity records, with its record count, total duration and last occurrence; the category is the one the screentime rules resolve it to.',
       responses: {
         200: {
           content: { 'application/json': { schema: distinctAppsResponseSchema } },
@@ -157,12 +157,12 @@ export const paths: ZodOpenApiPathsObject = {
   '/screentime-categories/import-activitywatch': {
     post: {
       description:
-        'Import screentime categories from ActivityWatch: the `categories` given, or else those fetched from the settings API of the ActivityWatch server at `url`. `replace` replaces all existing categories instead of merging. Returns the categories after the import.',
+        'Import screentime categories from ActivityWatch: the `categories` given, or else those fetched from the settings API of the ActivityWatch server at `url`. `replace` replaces all existing categories instead of adding to them; without it the import appends, with no de-duplication by name. Returns the imported categories.',
       requestBody: { content: { 'application/json': { schema: importAwCategoriesBodySchema } } },
       responses: {
         200: {
           content: { 'application/json': { schema: screentimeCategoryListResponseSchema } },
-          description: 'The categories after the import',
+          description: 'The imported categories',
         },
         400: errorResponse('Invalid body'),
       },

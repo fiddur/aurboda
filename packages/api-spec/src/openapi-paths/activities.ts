@@ -224,7 +224,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/activities/{id}/nearby': {
     get: {
       description:
-        'The other activities that overlap or lie within `hours` (default 6) before or after an activity, for picking activities to merge with it.',
+        'Other activities of the same type that start within `hours` (default 6) before the activity’s start or after its end, for picking activities to merge with it. One that started earlier than that window is not included even if it overlaps.',
       requestParams: { path: activityIdPathSchema, query: nearbyActivitiesQuerySchema },
       responses: {
         200: {
@@ -278,7 +278,7 @@ export const paths: ZodOpenApiPathsObject = {
         "Fetch one activity's Garmin detail (per-second metrics, GPS track) again, through the Garmin Connect login or a Personal API key that Garmin accepts; Connect with Garmin only receives what Garmin sends, so it cannot. The activity, or a source merged with it, must carry a Garmin activity id. Answers the number of points synced, or why it could not.",
       requestParams: {
         path: z.object({
-          id: z.string().meta({ description: 'Activity ID (a merged:<id> prefix is accepted and stripped)' }),
+          id: z.string().meta({ description: 'Activity ID (a plain id: a merged:<id> id answers 404)' }),
         }),
       },
       responses: {

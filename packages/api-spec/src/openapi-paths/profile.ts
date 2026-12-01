@@ -145,7 +145,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/user/audit-log': {
     get: {
       description:
-        'Query the user\'s audit log, newest first: per-user events (sync, auth, settings, data, deduction) written by the backend, to confirm whether something ran, what failed, or what was rate-limited. Filters combine freely. Write requests appear as the method and route template (e.g. "PUT /notes/:id") with the body\'s shape and, on failure, the status and a coarse error_type; request content is never stored. `total` counts every matching entry.',
+        'Query the user\'s audit log, newest first: per-user events (sync, auth, settings, data, deduction, system) written by the backend, to confirm whether something ran, what failed, or what was rate-limited. Filters combine freely. Write requests appear as the method and route template (e.g. "PUT /notes/:id") with the body\'s shape and, on failure, the status and a coarse error_type; request content is never stored. `total` counts every matching entry.',
       requestParams: { query: auditLogQuerySchema },
       responses: {
         200: {

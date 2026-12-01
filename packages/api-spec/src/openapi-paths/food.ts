@@ -156,7 +156,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/meals/period-summary': {
     get: {
       description:
-        'Daily-averaged nutrient intake across a date range (inclusive), plus the averaged daily calories_total burn when available. For each nutrient: avg is the mean across days that have any meal (so sparse logs are not dragged toward zero), days_with_data, and total. calories_burned is null when no calories_total metric exists in the window.',
+        'Daily-averaged nutrient intake across a date range (inclusive), plus the averaged daily calories_total burn when available. For each nutrient: avg is the total divided by the top-level days_with_meals (so sparse logs are not dragged toward zero), days_with_value, and total. calories_burned is null when no calories_total metric exists in the window.',
       requestParams: { query: nutrientPeriodSummaryQuerySchema },
       responses: {
         200: {

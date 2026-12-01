@@ -51,7 +51,7 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/metrics/bucketed': {
     get: {
-      description: `Query pre-aggregated health metrics in time buckets, each with min/max/avg/count per metric; cumulative metrics (steps, calories, ...) also carry a sum. Far smaller than the raw samples: about 96 buckets for a day at 15m. Without \`metrics\` every metric with data in the range is returned, less those in \`exclude\`. The bucket size is {number}{unit}, the unit one of s, m, h, d or M (e.g. 10s, 5m, 1h, 1d, 1M). tz: ${metricsBucketedTzNote} For buckets wider than 5 minutes: ${timeWeightedAveragesNote}`,
+      description: `Query pre-aggregated health metrics in time buckets, each with min/max/avg/count per metric; cumulative metrics (steps, calories, ...) also carry a sum. Far smaller than the raw samples: about 96 buckets for a day at 15m. Without \`metrics\` every metric with data in the range is returned, less those in \`exclude\`. The bucket size is {number}{unit}, the unit one of s, m, h, d, w or M (e.g. 10s, 5m, 1h, 1d, 1w, 1M). tz: ${metricsBucketedTzNote} For buckets wider than 5 minutes: ${timeWeightedAveragesNote}`,
       requestParams: { query: queryMetricsBucketedQuerySchema },
       responses: {
         200: {
@@ -185,10 +185,9 @@ export const paths: ZodOpenApiPathsObject = {
   '/metrics/recalculate-calories': {
     post: {
       description:
-        'Recalculate calories burned from HR data for a time range. Requires sex and birth_date in the settings; uses weight from Health Connect and VO2 max (measured, or an age and sex fallback). Without both start and end every day is recomputed in the background, and the answer comes at once with `skipped_reason` saying so.',
+        'Recalculate calories burned from heart-rate data for a time range, from the latest weight (any source), height, BMR (measured, or Mifflin-St Jeor) and resting heart rate with heart-rate-zone METs. Missing sex, birth date, weight or height is not an error: the answer is a 200 with `skipped_reason`. Send a JSON object; without both start and end every day is recomputed in the background, and the answer comes at once with `skipped_reason` saying so.',
       requestBody: {
-        content: { 'application/json': { schema: recalculateCaloriesBodySchema } },
-        required: false,
+        content: { 'application/json': { schema: recalculateCaloriesBodySchema.partial() } },
       },
       responses: {
         200: {
