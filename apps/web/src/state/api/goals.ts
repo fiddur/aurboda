@@ -3,6 +3,8 @@ import type {
   GoalHistoryResponse,
   GoalProgress,
   GoalsProgressResponse,
+  GoalStreakEntry,
+  GoalStreaksResponse,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -30,4 +32,13 @@ export const fetchGoalHistory = async (id: string, query: GoalHistoryQuery): Pro
   )
 
   return response.data
+}
+
+export const fetchGoalStreaks = async (): Promise<GoalStreakEntry[]> => {
+  const { token } = auth.value
+  const response = await axios.get<GoalStreaksResponse>(`${API_URL}/goals/streaks`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+
+  return response.data.streaks
 }

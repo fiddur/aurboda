@@ -9,7 +9,7 @@ import { dayKey, dayKeysEndingAt } from './day-keys.ts'
 import {
   foldMonths,
   getGoalHistory,
-  goalStatus,
+  longestStreak,
   rollingMaxSeries,
   rollingSeries,
   summarize,
@@ -82,27 +82,6 @@ describe('dayKey and dayKeysEndingAt in UTC', () => {
   })
 })
 
-describe('goalStatus', () => {
-  test('min only', () => {
-    expect(goalStatus(9, 10)).toBe('below')
-    expect(goalStatus(10, 10)).toBe('met')
-    expect(goalStatus(11, 10)).toBe('met')
-  })
-
-  test('max only', () => {
-    expect(goalStatus(0, undefined, 5)).toBe('met')
-    expect(goalStatus(5, undefined, 5)).toBe('met')
-    expect(goalStatus(5.1, undefined, 5)).toBe('over')
-  })
-
-  test('min and max', () => {
-    expect(goalStatus(2, 3, 6)).toBe('below')
-    expect(goalStatus(3, 3, 6)).toBe('met')
-    expect(goalStatus(6, 3, 6)).toBe('met')
-    expect(goalStatus(7, 3, 6)).toBe('over')
-  })
-})
-
 describe('rollingSeries', () => {
   test('sums the window ending at each day, missing days are 0, today partial', () => {
     const daily = new Map([
@@ -152,7 +131,57 @@ describe('summarize', () => {
   test('counts completed days only', () => {
     expect(
       summarize([day('2026-02-01', 'met'), day('2026-02-02', 'over'), day('2026-02-03', 'below', true)]),
-    ).toEqual({ days_below: 0, days_met: 1, days_over: 1, days_total: 2 })
+    ).toEqual({
+      days_below: 0,
+      days_met: 1,
+      days_over: 1,
+      days_total: 2,
+      longest_streak: { days: 1, end_date: '2026-02-01' },
+    })
+  })
+
+  test('no longest_streak when no completed day was met', () => {
+    expect(summarize([day('2026-02-01', 'below'), day('2026-02-02', 'met', true)])).toEqual({
+      days_below: 1,
+      days_met: 0,
+      days_over: 0,
+      days_total: 1,
+    })
+  })
+})
+
+describe('longestStreak', () => {
+  test('the longest run of completed met days', () => {
+    expect(
+      longestStreak([
+        day('2026-02-01', 'met'),
+        day('2026-02-02', 'met'),
+        day('2026-02-03', 'met'),
+        day('2026-02-04', 'below'),
+        day('2026-02-05', 'met'),
+        day('2026-02-06', 'met', true),
+      ]),
+    ).toEqual({ days: 3, end_date: '2026-02-03' })
+  })
+
+  test('ties go to the most recent run', () => {
+    expect(
+      longestStreak([
+        day('2026-02-01', 'met'),
+        day('2026-02-02', 'met'),
+        day('2026-02-03', 'over'),
+        day('2026-02-04', 'met'),
+        day('2026-02-05', 'met'),
+      ]),
+    ).toEqual({ days: 2, end_date: '2026-02-05' })
+  })
+
+  test('today does not count', () => {
+    expect(longestStreak([day('2026-02-01', 'below'), day('2026-02-02', 'met', true)])).toBeUndefined()
+  })
+
+  test('empty: undefined', () => {
+    expect(longestStreak([])).toBeUndefined()
   })
 })
 
@@ -232,7 +261,13 @@ describe('getGoalHistory', () => {
       max: undefined,
       min: 100,
       success: true,
-      summary: { days_below: 1, days_met: 1, days_over: 0, days_total: 2 },
+      summary: {
+        days_below: 1,
+        days_met: 1,
+        days_over: 0,
+        days_total: 2,
+        longest_streak: { days: 1, end_date: '2026-01-31' },
+      },
       unit: 'sec',
     })
   })
@@ -260,7 +295,13 @@ describe('getGoalHistory', () => {
       { days_below: 0, days_met: 1, days_over: 1, days_total: 2, month: '2026-01', partial: false },
       { days_below: 0, days_met: 1, days_over: 0, days_total: 1, month: '2026-02', partial: true },
     ])
-    expect(result?.summary).toEqual({ days_below: 0, days_met: 2, days_over: 1, days_total: 3 })
+    expect(result?.summary).toEqual({
+      days_below: 0,
+      days_met: 2,
+      days_over: 1,
+      days_total: 3,
+      longest_streak: { days: 1, end_date: '2026-02-01' },
+    })
   })
 
   test('steps goal uses the deduplicated daily aggregates', async () => {

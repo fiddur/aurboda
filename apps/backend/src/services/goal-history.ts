@@ -8,6 +8,8 @@ import {
   type GoalHistoryQuery,
   type GoalHistoryResponse,
   type GoalHistorySummary,
+  type GoalLongestStreak,
+  goalStatus,
   isCalendarBasedUnit,
   type MeasureGoal,
   type MetricGoal,
@@ -30,12 +32,6 @@ export const windowDays = (window: string): number => {
   const { ms, unit, value } = parseDuration(window)
   if (isCalendarBasedUnit(unit)) return unit === 'd' ? value : unit === 'w' ? value * 7 : value * 30
   return Math.max(1, Math.ceil(ms / DAY_MS))
-}
-
-export const goalStatus = (value: number, min?: number, max?: number): GoalDayStatus => {
-  if (max !== undefined && value > max) return 'over'
-  if (min === undefined || value >= min) return 'met'
-  return 'below'
 }
 
 export const rollingSeries = (
@@ -70,10 +66,23 @@ const countDay = (counts: GoalHistorySummary, status: GoalDayStatus): void => {
   counts.days_total++
 }
 
+/** The longest run of completed `met` days, the most recent when tied. */
+export const longestStreak = (days: GoalHistoryDay[]): GoalLongestStreak | undefined => {
+  let best: GoalLongestStreak | undefined
+  let run = 0
+  for (const d of days) {
+    if (d.partial) continue
+    run = d.status === 'met' ? run + 1 : 0
+    if (run > 0 && run >= (best?.days ?? 0)) best = { days: run, end_date: d.date }
+  }
+  return best
+}
+
 export const summarize = (days: GoalHistoryDay[]): GoalHistorySummary => {
   const counts = emptyCounts()
   for (const d of days) if (!d.partial) countDay(counts, d.status)
-  return counts
+  const longest = longestStreak(days)
+  return longest ? { ...counts, longest_streak: longest } : counts
 }
 
 export const foldMonths = (days: GoalHistoryDay[]): GoalHistoryMonth[] => {
@@ -205,7 +214,7 @@ const trendGoalHistory = async (
   return { days, unit: trend.display_unit }
 }
 
-const goalDaysAndUnit = async (
+export const goalDaysAndUnit = async (
   user: string,
   goal: Goal,
   query: GoalHistoryQuery,

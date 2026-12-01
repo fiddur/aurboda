@@ -3,7 +3,7 @@ import type { ZodOpenApiPathsObject } from 'zod-openapi'
 import { z } from 'zod'
 
 import { timeWeightedAveragesNote } from '../schemas/common.ts'
-import { widgetGoalsProgressResponseSchema } from '../schemas/goals.ts'
+import { goalStreaksResponseSchema, widgetGoalsProgressResponseSchema } from '../schemas/goals.ts'
 import {
   addCustomMetricBodySchema,
   bulkMetricsBodySchema,
@@ -46,6 +46,21 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Get goal progress for widgets',
+      tags: ['Goals'],
+    },
+  },
+  '/goals/streaks': {
+    get: {
+      description:
+        "Each goal's streak: how many finished days in a row it has been on target, ending yesterday, and with today's progress whether today is open (on target yesterday, short today, with what today needs), locked in (on target and cannot fall before the day ends, with what tomorrow needs) or on target. Separate from /goals/progress because it walks each goal's day-by-day history, which is slow for heart rate zone goals; poll it far less often.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: goalStreaksResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get goal streaks',
       tags: ['Goals'],
     },
   },

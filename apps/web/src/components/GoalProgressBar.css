@@ -1,3 +1,57 @@
 .goal-value.kept {
   color: var(--green-l45);
 }
+
+.goal-targets {
+  flex-wrap: wrap;
+  align-items: baseline;
+}
+
+.goal-streak {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.35rem;
+  margin-left: auto;
+}
+
+.goal-streak-dot {
+  display: inline-block;
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  align-self: center;
+}
+
+.goal-streak.open {
+  padding: 0.1rem 0.6rem;
+  border-radius: 12px;
+  background: var(--color-warning-soft);
+  color: var(--color-warning-text);
+  font-weight: 600;
+}
+
+.goal-streak.open .goal-streak-dot {
+  border: 1.5px dashed currentColor;
+}
+
+.goal-streak.locked .goal-streak-dot {
+  background: var(--green-l45);
+}
+
+.goal-streak.locked .goal-streak-lead {
+  color: var(--green-l45);
+  font-weight: 600;
+}
+
+.goal-streak-rest,
+.goal-streak-best {
+  color: var(--color-text-subtle);
+}
+
+.goal-streak-best {
+  margin-top: 0.15rem;
+  font-size: 0.75rem;
+  text-align: right;
+}
