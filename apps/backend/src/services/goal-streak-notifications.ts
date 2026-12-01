@@ -1,0 +1,226 @@
+import {
+  defaultGoalStreakReminders,
+  type GoalHistoryDay,
+  type GoalProgress,
+  type GoalStreakEntry,
+  type GoalStreakReminders,
+  goalStreak,
+} from '@aurboda/api-spec'
+
+import type { NotificationRecord } from '../db/types.ts'
+
+import { getNotificationPreference, listUnreadNotificationsByType } from '../db/index.ts'
+import { shiftDayKey } from './day-keys.ts'
+import { goalDaysAndUnit, goalFirstDay, streakDaysFrom } from './goal-history.ts'
+import {
+  dueStreakSlot,
+  nudgeGoals,
+  previousBestStreak,
+  STREAK_MILESTONES,
+  STREAK_NUDGE_MIN_DAYS,
+  type StreakNudgeGoal,
+  type StreakSlot,
+  streakMilestoneDedupeKey,
+  streakMilestoneText,
+  streakNudgeDedupeKey,
+  streakNudgeText,
+} from './goal-streak-nudges.ts'
+import { getGoalsProgressWithStreaks } from './goal-streaks.ts'
+import { getGoalsProgress, toWidgetProgress } from './goals.ts'
+import { type Notifier, notifier } from './notifications.ts'
+import { getEffectiveGoals, getSettings, getUserTimezone } from './settings.ts'
+
+const SETTLE_INTERVAL_MS = 15 * 60 * 1000
+const HISTORY_LOOKBACK_DAYS = 730
+
+export interface GoalStreakNotificationDeps {
+  now: () => Date
+  getTimes: (user: string) => Promise<GoalStreakReminders>
+  getTimezone: (user: string) => Promise<string>
+  /** False when both switches of the type are off. */
+  isEnabled: (user: string) => Promise<boolean>
+  getStreaks: (user: string) => Promise<{ progress: GoalProgress[]; streaks: GoalStreakEntry[] }>
+  getProgress: (user: string) => Promise<GoalProgress[]>
+  /** Two years of days, cut at the goal's first day with data. */
+  getHistoryDays: (user: string, goalId: string) => Promise<GoalHistoryDay[]>
+  /** The unread `goal_streak` notifications. */
+  listUnread: (user: string) => Promise<NotificationRecord[]>
+  raise: Notifier['raise']
+  revise: Notifier['revise']
+  /** user -> `${day}:${slot}` last handled; in memory, since every raise has a dedupe key. */
+  handledSlots: Map<string, string>
+  /** user -> ms of the last settle that computed progress. */
+  settledAt: Map<string, number>
+}
+
+interface NudgeData {
+  kind: 'nudge'
+  day: string
+  slot: StreakSlot
+  goals: { id: string; completed_days: number }[]
+}
+
+const nudgeData = (row: NotificationRecord): NudgeData | null => {
+  const data = row.data as Partial<NudgeData> | null
+  if (data?.kind !== 'nudge' || typeof data.day !== 'string' || !Array.isArray(data.goals)) return null
+  return data as NudgeData
+}
+
+const markRead = async (deps: GoalStreakNotificationDeps, user: string, dedupeKey: string | null) => {
+  if (dedupeKey !== null) await deps.revise(user, dedupeKey, { mark_read: true })
+}
+
+/** Marks read the nudges of earlier days, and today's once none of their goals is open any more. */
+const settle = async (
+  deps: GoalStreakNotificationDeps,
+  user: string,
+  rows: NotificationRecord[],
+  today: string,
+): Promise<void> => {
+  const nudges = rows.flatMap((row) => {
+    const data = nudgeData(row)
+    return data ? [{ data, row }] : []
+  })
+  const current: typeof nudges = []
+  for (const nudge of nudges) {
+    if (nudge.data.day < today) await markRead(deps, user, nudge.row.dedupe_key)
+    else current.push(nudge)
+  }
+  if (current.length === 0) return
+  const nowMs = deps.now().getTime()
+  const last = deps.settledAt.get(user)
+  if (last !== undefined && nowMs - last < SETTLE_INTERVAL_MS) return
+  const progress = await deps.getProgress(user)
+  deps.settledAt.set(user, nowMs)
+  for (const { data, row } of current) {
+    const stillOpen = data.goals.some((goal) => {
+      const p = progress.find((candidate) => candidate.id === goal.id)
+      return p !== undefined && goalStreak(p, goal.completed_days)?.state === 'open'
+    })
+    if (!stillOpen) await markRead(deps, user, row.dedupe_key)
+  }
+}
+
+const goalLink = (id: string): string => `/goals?history=${id}`
+
+const celebrate = async (
+  deps: GoalStreakNotificationDeps,
+  user: string,
+  progress: GoalProgress[],
+  streaks: GoalStreakEntry[],
+  nudged: Set<string>,
+  day: string,
+): Promise<Map<string, number>> => {
+  const bests = new Map<string, number>()
+  const candidates = streaks.filter(
+    (entry) => entry.completed_days >= STREAK_NUDGE_MIN_DAYS + 1 || nudged.has(entry.id),
+  )
+  for (const entry of candidates) {
+    const best = previousBestStreak(await deps.getHistoryDays(user, entry.id), entry.completed_days)
+    bests.set(entry.id, best)
+    const goalProgress = progress.find((p) => p.id === entry.id)
+    if (!goalProgress) continue
+    const days = entry.completed_days
+    const newBest = best >= STREAK_NUDGE_MIN_DAYS && days === best + 1
+    if (!newBest && !STREAK_MILESTONES.includes(days)) continue
+    const text = streakMilestoneText(
+      toWidgetProgress(goalProgress).title,
+      days,
+      best > 0 ? best : undefined,
+      newBest,
+    )
+    await deps.raise(user, {
+      ...text,
+      data: { days, goal_id: entry.id, kind: 'milestone' },
+      dedupe_key: streakMilestoneDedupeKey(entry.id, shiftDayKey(day, -1)),
+      link: goalLink(entry.id),
+      type: 'goal_streak',
+    })
+  }
+  return bests
+}
+
+/** One call per user per scheduler tick: settles today's nudges and raises the slot that is due. */
+export const raiseGoalStreakNotifications = async (
+  deps: GoalStreakNotificationDeps,
+  user: string,
+): Promise<void> => {
+  const [rows, timezone, times] = await Promise.all([
+    deps.listUnread(user),
+    deps.getTimezone(user),
+    deps.getTimes(user),
+  ])
+  const now = deps.now()
+  const today = Temporal.Instant.fromEpochMilliseconds(now.getTime())
+    .toZonedDateTimeISO(timezone)
+    .toPlainDate()
+    .toString()
+  await settle(deps, user, rows, today)
+
+  const due = dueStreakSlot(times, timezone, now)
+  if (due === null) return
+  const { day, slot } = due
+  const handled = `${day}:${slot}`
+  if (deps.handledSlots.get(user) === handled) return
+  if (!(await deps.isEnabled(user))) {
+    deps.handledSlots.set(user, handled)
+    return
+  }
+
+  const { progress, streaks } = await deps.getStreaks(user)
+  const goals = nudgeGoals(progress, streaks)
+  const firstSlot = slot === 'morning' || times.morning === null
+  const bests = firstSlot
+    ? await celebrate(deps, user, progress, streaks, new Set(goals.map((g) => g.progress.id)), day)
+    : new Map<string, number>()
+
+  if (slot === 'last_call') await deps.revise(user, streakNudgeDedupeKey(day, 'morning'), { mark_read: true })
+  if (goals.length > 0) {
+    const withBest: StreakNudgeGoal[] = goals.map((goal) => {
+      const best = bests.get(goal.progress.id)
+      return best !== undefined && best > 0 ? { ...goal, best } : goal
+    })
+    await deps.raise(user, {
+      ...streakNudgeText(withBest, slot),
+      data: {
+        day,
+        goals: goals.map((goal) => ({ completed_days: goal.completed_days, id: goal.progress.id })),
+        kind: 'nudge',
+        slot,
+      },
+      dedupe_key: streakNudgeDedupeKey(day, slot),
+      link: goals.length === 1 ? goalLink(goals[0].progress.id) : '/goals',
+      type: 'goal_streak',
+    })
+  }
+  deps.handledSlots.set(user, handled)
+}
+
+const historyDays = async (user: string, goalId: string): Promise<GoalHistoryDay[]> => {
+  const [goals, tz] = await Promise.all([getEffectiveGoals(user), getUserTimezone(user)])
+  const goal = goals.find((g) => g.id === goalId)
+  if (!goal) return []
+  const [{ days }, firstDay] = await Promise.all([
+    goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days: HISTORY_LOOKBACK_DAYS }, new Date(), tz),
+    goalFirstDay(user, goal, tz),
+  ])
+  return streakDaysFrom(days, firstDay)
+}
+
+export const defaultGoalStreakNotificationDeps = (): GoalStreakNotificationDeps => ({
+  getHistoryDays: historyDays,
+  getProgress: (user) => getGoalsProgress(user),
+  getStreaks: (user) => getGoalsProgressWithStreaks(user),
+  getTimes: async (user) => (await getSettings(user)).goal_streak_reminders ?? defaultGoalStreakReminders,
+  getTimezone: (user) => getUserTimezone(user),
+  handledSlots: new Map(),
+  isEnabled: async (user) => {
+    const preference = await getNotificationPreference(user, 'goal_streak')
+    return preference === null || preference.in_app || preference.push
+  },
+  listUnread: (user) => listUnreadNotificationsByType(user, 'goal_streak'),
+  now: () => new Date(),
+  raise: (user, input) => notifier.raise(user, input),
+  revise: (user, dedupeKey, patch) => notifier.revise(user, dedupeKey, patch),
+  settledAt: new Map(),
+})

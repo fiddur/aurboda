@@ -24,6 +24,7 @@ export const notificationTypes = [
   'reminder',
   'check_in_due',
   'important_date',
+  'goal_streak',
 ] as const
 
 export type NotificationType = (typeof notificationTypes)[number]
@@ -37,7 +38,7 @@ export const notificationTypeSchema = z.enum(notificationTypes).meta({
 export const isNotificationType = (value: string): value is NotificationType =>
   (notificationTypes as readonly string[]).includes(value)
 
-export const notificationGroups = ['feed', 'data_sources', 'reminders', 'admin'] as const
+export const notificationGroups = ['feed', 'data_sources', 'reminders', 'goals', 'admin'] as const
 
 export type NotificationGroup = (typeof notificationGroups)[number]
 
@@ -45,6 +46,7 @@ export const notificationGroupLabels: Record<NotificationGroup, string> = {
   admin: 'Admin',
   data_sources: 'Data sources',
   feed: 'Feed',
+  goals: 'Goals',
   reminders: 'Reminders',
 }
 
@@ -155,6 +157,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'A birthday or another date you asked to be reminded of is coming up',
     group: 'reminders',
     label: 'Important dates',
+  },
+  goal_streak: {
+    admin_only: false,
+    description: 'A streak on one of your goals needs something today, or reached a milestone',
+    group: 'goals',
+    label: 'Goal streaks',
   },
 }
 
@@ -276,7 +284,7 @@ export const notificationTypeSettingSchema = z
     description: z.string().meta({ description: 'What raises this type' }),
     group: z.string().meta({
       description:
-        'The group the type is shown under in settings (`feed`, `data_sources`, `reminders`, `admin`). Plain text, like `type`, so a client never fails to decode a group added after it was built.',
+        'The group the type is shown under in settings (`feed`, `data_sources`, `reminders`, `goals`, `admin`). Plain text, like `type`, so a client never fails to decode a group added after it was built.',
       example: 'feed',
     }),
     group_label: z.string().meta({ description: 'Human-readable name of the group', example: 'Feed' }),

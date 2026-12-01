@@ -26,7 +26,12 @@ export interface FakeArchiveImport {
   /** Row ids marked as having their detail. */
   detailSynced: string[]
   /** The calls to write cumulative points; they are also added to `timeSeries`. */
-  cumulativeWrites: { source: string; points: TimeSeriesPoint[]; timezone: string }[]
+  cumulativeWrites: {
+    source: string
+    points: TimeSeriesPoint[]
+    timezone: string
+    options?: { replace_own_days?: string[] }
+  }[]
   /** What `getUserTimezone` answers. */
   timezone: string
   items: (runId: string) => ArchiveImportItemRecord[]
@@ -34,7 +39,7 @@ export interface FakeArchiveImport {
 
 type StoredRun = Omit<ArchiveImportRunRecord, 'counts'>
 
-/** An in-memory stand-in for the archive import tables and what the Strava, Garmin and Google imports write. */
+/** An in-memory stand-in for the archive import tables and what the Strava, Garmin, Google and Polar imports write. */
 export const fakeArchiveImport = (): FakeArchiveImport => {
   const runs = new Map<string, StoredRun>()
   const items = new Map<string, Map<string, ArchiveImportItemRecord>>()
@@ -129,6 +134,32 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
   const equivalentTypes = (a: string, b: string) => {
     const generic = ['other_workout', 'exercise']
     return a === b || ((generic.includes(a) || generic.includes(b)) && a !== 'sleep' && b !== 'sleep')
+  }
+  const findEquivalent: ArchiveImportDeps['google']['findEquivalentActivity'] = async (
+    _user,
+    activity,
+    toleranceMs = 60_000,
+  ) => {
+    const found = fake.activities.find(
+      (a) =>
+        fake.states.get(a.external_id ?? '') !== 'deleted' &&
+        equivalentTypes(a.activity_type, activity.activity_type) &&
+        Math.abs(a.start_time.getTime() - activity.start_time.getTime()) <= toleranceMs &&
+        a.end_time !== undefined &&
+        Math.abs(a.end_time.getTime() - activity.end_time.getTime()) <= toleranceMs,
+    )
+    return found?.id ? { id: found.id, source: found.source } : null
+  }
+  const writeCumulative: ArchiveImportDeps['google']['writeCumulativeImport'] = async (
+    _user,
+    source,
+    points,
+    timezone,
+    options,
+  ) => {
+    fake.cumulativeWrites.push({ options, points, source, timezone })
+    fake.timeSeries.push(...points)
+    return { already: 0, written: points.length }
   }
   const audit =
     (level: FakeArchiveImport['audits'][number]['level']) =>
@@ -311,17 +342,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       },
     },
     google: {
-      findEquivalentActivity: async (_user, activity, toleranceMs = 60_000) => {
-        const found = fake.activities.find(
-          (a) =>
-            fake.states.get(a.external_id ?? '') !== 'deleted' &&
-            equivalentTypes(a.activity_type, activity.activity_type) &&
-            Math.abs(a.start_time.getTime() - activity.start_time.getTime()) <= toleranceMs &&
-            a.end_time !== undefined &&
-            Math.abs(a.end_time.getTime() - activity.end_time.getTime()) <= toleranceMs,
-        )
-        return found?.id ? { id: found.id, source: found.source } : null
-      },
+      findEquivalentActivity: findEquivalent,
       findActivitiesMissingTrackPoints: async (_user, source, range, { limit, types }) =>
         fake.activities
           .flatMap((a) => {
@@ -352,13 +373,26 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         else fake.tracks.push(track)
         return true
       },
-      writeCumulativeImport: async (_user, source, points, timezone) => {
-        fake.cumulativeWrites.push({ points, source, timezone })
-        fake.timeSeries.push(...points)
-        return { already: 0, written: points.length }
-      },
+      writeCumulativeImport: writeCumulative,
     },
     onActivityMutated: (user, type, start, end) => fake.mutated.push({ end, start, type, user }),
+    polar: {
+      findEquivalentActivity: findEquivalent,
+      getUserTimezone: async () => userTimezone,
+      insertActivity: insertNew,
+      insertLocations: insertNewLocations,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      onTrackWritten: () => {},
+      softDeleteSupersededLocations: async () => 0,
+      upsertActivityTrack: async (_user, input) => {
+        const existing = fake.tracks.findIndex(
+          (t) => t.activity_id === input.activity_id && t.source === input.source,
+        )
+        if (existing >= 0) fake.tracks[existing] = input
+        else fake.tracks.push(input)
+      },
+      writeCumulativeImport: writeCumulative,
+    },
     strava: {
       auditInfo: async () => {},
       insertActivity: insertNew,

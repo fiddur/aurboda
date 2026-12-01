@@ -35,7 +35,7 @@ class BleAutoConnectReceiver : BroadcastReceiver() {
   }
 
   private fun triggerAutoReconnect(context: Context) {
-    val savedDevices = AutoReconnectPrefs.getSavedDevices(context)
+    val savedDevices = AutoReconnectPrefs.getDevicesToReconnect(context)
     if (savedDevices.isNotEmpty()) {
       Log.d(TAG, "Found ${savedDevices.size} saved device(s), starting auto-reconnect")
       try {

@@ -19,7 +19,7 @@
  * and neither integration revisits an activity once synced — so "most recent
  * sync wins" would permanently demote a full-resolution track to a coarse one.
  */
-export const activityTrackSources = ['garmin', 'strava']
+export const activityTrackSources = ['garmin', 'polar', 'strava']
 
 /**
  * How far a track may legitimately extend beyond the activity it belongs to.

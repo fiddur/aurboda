@@ -62,14 +62,14 @@ data class SavedDevice(
 
 private const val PREFS_NAME = "ble_auto_reconnect"
 private const val KEY_SAVED_DEVICES = "saved_devices"
+private const val KEY_PAUSED_DEVICES = "paused_devices"
 private const val AUTO_RECONNECT_TAG = "AutoReconnectPrefs"
 
 object AutoReconnectPrefs {
   private val json = Json { ignoreUnknownKeys = true }
 
   fun getSavedDevices(context: Context): List<SavedDevice> {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val raw = prefs.getString(KEY_SAVED_DEVICES, null) ?: return emptyList()
+    val raw = prefs(context).getString(KEY_SAVED_DEVICES, null) ?: return emptyList()
     return try {
       json.decodeFromString<List<SavedDevice>>(raw)
     } catch (e: Exception) {
@@ -96,6 +96,7 @@ object AutoReconnectPrefs {
     val current = getSavedDevices(context).toMutableList()
     current.removeAll { it.address == address }
     save(context, current)
+    resume(context, address)
     Log.d(AUTO_RECONNECT_TAG, "Removed auto-reconnect device: $address")
   }
 
@@ -104,11 +105,47 @@ object AutoReconnectPrefs {
     address: String,
   ): Boolean = getSavedDevices(context).any { it.address == address }
 
+  /** Holds off auto-reconnect for [address] after the user disconnects it, until [resume]. */
+  fun pause(
+    context: Context,
+    address: String,
+  ) {
+    prefs(context).edit().putStringSet(KEY_PAUSED_DEVICES, getPausedAddresses(context) + address).apply()
+    Log.d(AUTO_RECONNECT_TAG, "Paused auto-reconnect for $address")
+  }
+
+  fun resume(
+    context: Context,
+    address: String,
+  ) {
+    val paused = getPausedAddresses(context)
+    if (address !in paused) return
+    prefs(context).edit().putStringSet(KEY_PAUSED_DEVICES, paused - address).apply()
+    Log.d(AUTO_RECONNECT_TAG, "Resumed auto-reconnect for $address")
+  }
+
+  fun getPausedAddresses(context: Context): Set<String> =
+    prefs(context).getStringSet(KEY_PAUSED_DEVICES, null)?.toSet() ?: emptySet()
+
+  fun shouldAutoReconnect(
+    context: Context,
+    address: String,
+  ): Boolean = getDevicesToReconnect(context).any { it.address == address }
+
+  fun getDevicesToReconnect(context: Context): List<SavedDevice> =
+    reconnectTargets(getSavedDevices(context), getPausedAddresses(context))
+
+  private fun prefs(context: Context) = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
   private fun save(
     context: Context,
     devices: List<SavedDevice>,
   ) {
-    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    prefs.edit().putString(KEY_SAVED_DEVICES, json.encodeToString(devices)).apply()
+    prefs(context).edit().putString(KEY_SAVED_DEVICES, json.encodeToString(devices)).apply()
   }
 }
+
+fun reconnectTargets(
+  saved: List<SavedDevice>,
+  paused: Set<String>,
+): List<SavedDevice> = saved.filter { it.address !in paused }

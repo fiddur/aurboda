@@ -199,6 +199,7 @@ export const dataSourceSchema = z
     'garmin',
     'google_fit',
     'google_health',
+    'polar',
     'gravl',
     'home_assistant',
     'rescuetime',
@@ -551,12 +552,13 @@ export const cumulativeMetrics: MetricType[] = [
 export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggregate', 'aurboda']
 
 /**
- * Trusted cumulative sources that hold per-sample deltas, summed per day: the Google Takeout import
- * (Fitbit history, Google Fit's merged deltas). The import writes them only for days no daily-total
- * source covers, and google_fit only for days google_health does not; a Health Connect daily total
- * that arrives later retires them for its day. So a day is counted from one of them only.
+ * Trusted cumulative sources that hold per-sample deltas, summed per day: the archive imports (Fitbit
+ * history from Google Takeout, Polar Flow's per-minute steps, Google Fit's merged deltas), the preferred
+ * first. An import writes them only for days no daily-total source and no preferred import source covers,
+ * taking a day over from a less preferred one; a Health Connect daily total that arrives later retires
+ * them for its day. So a day is counted from one of them only.
  */
-export const importCumulativeSources: DataSource[] = ['google_health', 'google_fit']
+export const importCumulativeSources: DataSource[] = ['google_health', 'polar', 'google_fit']
 
 /** Trusted sources for cumulative metrics. */
 export const cumulativeSources: DataSource[] = [...dailyTotalCumulativeSources, ...importCumulativeSources]

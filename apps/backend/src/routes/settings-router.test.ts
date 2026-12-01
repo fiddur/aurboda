@@ -29,6 +29,21 @@ vi.mock('../services/central-db.ts', () => ({
   }),
 }))
 
+vi.mock('../services/goal-streaks.ts', () => ({
+  getGoalStreaks: async (user: string) =>
+    user === 'tester'
+      ? [
+          {
+            completed_days: 10,
+            id: 'a0000003-0000-4000-8000-000000000003',
+            streak: { days: 11, needed_today: 1980, state: 'open' },
+          },
+          { completed_days: 0, id: 'a0000001-0000-4000-8000-000000000001' },
+        ]
+      : [],
+  getWidgetGoalsProgress: async () => [],
+}))
+
 const auth: RequestHandler = (req, _res, next) => {
   req.user = 'tester'
   next()
@@ -129,5 +144,23 @@ describe('tz over PATCH /user/settings', () => {
     const res = await supertest(app()).patch('/user/settings').send({ tz: 'Mars/Olympus' })
     expect(res.status).toBe(400)
     expect(store.settings).toEqual({})
+  })
+})
+
+describe('GET /goals/streaks', () => {
+  test("returns the user's goal streaks", async () => {
+    const res = await supertest(app()).get('/goals/streaks')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({
+      streaks: [
+        {
+          completed_days: 10,
+          id: 'a0000003-0000-4000-8000-000000000003',
+          streak: { days: 11, needed_today: 1980, state: 'open' },
+        },
+        { completed_days: 0, id: 'a0000001-0000-4000-8000-000000000001' },
+      ],
+      success: true,
+    })
   })
 })

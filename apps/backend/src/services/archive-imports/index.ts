@@ -58,6 +58,7 @@ import { getUserTimezone } from '../settings.ts'
 import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
+import { polarAdapter } from './polar.ts'
 import { stravaAdapter } from './strava.ts'
 
 export type { ArchiveImportDeps } from './types.ts'
@@ -65,6 +66,7 @@ export type { ArchiveImportDeps } from './types.ts'
 const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   garmin: garminAdapter,
   google: googleAdapter,
+  polar: polarAdapter,
   strava: stravaAdapter,
 }
 
@@ -302,6 +304,17 @@ export const defaultArchiveImportDeps = ({
       writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
     onActivityMutated,
+    polar: {
+      findEquivalentActivity: (...args) => findEquivalentActivity(...args),
+      getUserTimezone: (...args) => getUserTimezone(...args),
+      insertActivity: (...args) => insertActivity(...args),
+      insertLocations: (...args) => insertLocations(...args),
+      insertTimeSeriesSkippingEqual: (...args) => insertTimeSeriesSkippingEqual(...args),
+      onTrackWritten,
+      softDeleteSupersededLocations: (...args) => softDeleteSupersededLocations(...args),
+      upsertActivityTrack: (...args) => upsertActivityTrack(...args),
+      writeCumulativeImport: (...args) => writeCumulativeImport(...args),
+    },
     strava,
   }
 }

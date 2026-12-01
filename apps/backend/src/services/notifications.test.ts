@@ -540,7 +540,7 @@ describe('listNotificationTypeSettings', () => {
     ).toBe(true)
   })
 
-  test('lists the groups in order (feed, data sources, reminders, admin), each in registry order', () => {
+  test('lists the groups in order (feed, data sources, reminders, goals, admin), each in registry order', () => {
     expect(listNotificationTypeSettings(true, []).map((setting) => setting.type)).toEqual([
       'feed_follow_request',
       'feed_new_follower',
@@ -557,6 +557,7 @@ describe('listNotificationTypeSettings', () => {
       'reminder',
       'check_in_due',
       'important_date',
+      'goal_streak',
       'admin_signup',
     ])
   })

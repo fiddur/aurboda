@@ -103,6 +103,28 @@ A range switch picks how far back to look:
 
 The same data is available over the API as `GET /goals/{id}/history?bucket=day|month&lookback_days=N` (`lookback_days` completed days before today, 1-730, default 30; today is always included as partial) and through the MCP tool `get_goal_history`.
 
+## Streaks
+
+A goal that is on target shows how many days in a row it has been there, on the line under its bar. A streak is never stored: it is the run of finished days whose history status is on target (the [History](#history) rule), ending yesterday, and today on top of it as follows. Days before the goal's first data do not count (the first day with the metric, or with a session of the activity type or its subtypes for a measure goal; a trend goal's history already starts at its first sample), so a goal with only a maximum does not claim a streak for the days before you had any data.
+
+A goal **locks in** today once it is met when its value cannot fall before the day ends: it has a minimum and no maximum, is not a trend goal, and has a day-based window (`d`, `w`, `M`). Any other goal that is met today (one with a maximum, a trend goal, a time-based window) counts today only when the day is over.
+
+| Today                                             | Line                                    | Example                                         |
+| ------------------------------------------------- | --------------------------------------- | ----------------------------------------------- |
+| Short, on target yesterday (open)                 | What today needs, on an amber pill      | "33 more minutes today for an 11-day streak"    |
+| Short, measure goal on the best session (`max`)   | The target to reach                     | "Reach 100 kg today for a 31-day streak"        |
+| Short, trend goal                                 |                                         | "Back on target today for a 12-day streak"      |
+| Met and locked in, first day                      | Green                                   | "On target today."                              |
+| Met and locked in                                 | Green, then what tomorrow needs         | "11-day streak. Tomorrow needs 9 more minutes." |
+| Met, cannot lock                                  | Green, counting the finished days       | "On target 82 days in a row"                    |
+| Over the maximum, or short with no streak to keep | Nothing: the bar looks as it always did |                                                 |
+
+- **Amounts** are rounded up, so doing what the line says is enough: minutes for HR zone goals (`1h 5m more` from an hour), steps, kilometres to one decimal, or the measure's unit for a `sum` measure goal.
+- **Tomorrow** is what the goal needs once the oldest day leaves the window, given what it has now: "Tomorrow is covered too." when it already has it, "Tomorrow needs 100 kg again." for a `max` measure goal.
+- **Best**: the longest run of finished on-target days in the last two years, from the goal's first data on, from the history's `summary.longest_streak`. Under the line it reads "Best: 15 days"; a streak past it says so instead ("16-day streak, your longest.", "… for a 16-day streak, your longest yet").
+- **Where it shows**: on the Goals page and on the dashboard's Goals card (which, in compact mode, shows only the open line). The history panel adds "Current streak 10 days · best 15 days, ended 5 April 2025" under its summary. The Android widget shows it as the row's hint (see [Android Widget](#android-widget)); shared dashboards do not show streaks yet. The notification centre carries it too: a morning plan, a last call and a note on milestones, see [Goal streaks](notifications.md#goal-streaks).
+- The line follows the bar: the page combines its live progress (refreshed every minute) with the finished days from `GET /goals/streaks` (refreshed every five minutes), so it turns from open to locked as soon as the bar reaches the target.
+
 ## "Losing Tomorrow"
 
 This is a key concept. Since goals use a rolling window, the oldest day's data drops off each day. "Losing tomorrow" tells you how much will be lost.
@@ -141,7 +163,16 @@ Goals can be **drag-reordered** -- the order determines how they appear on the G
 
 ## Android Widget
 
-The Android home screen widget shows the same goal progress as the web page. Each goal appears as a row with the metric label, current value, progress bar, and "losing tomorrow" amount. The widget:
+The Android home screen widget shows the same goal progress as the web page. Each goal appears as a row with the metric's display label (e.g. "Zone 2"; a custom metric shows its name), current value, progress bar, and between label and value a one-line hint: the "losing tomorrow" amount, or the goal's [streak](#streaks):
+
+| Streak    | Hint                                                                                                |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| none      | `(-9 min tomorrow)`, or nothing                                                                     |
+| open      | `33 min for day 11` in bold orange, the amount rounded up; `today for day 12` when it has no amount |
+| locked    | `day 11` in bold green, then the "tomorrow" hint if any                                             |
+| on target | `day 82` in bold green, then the "tomorrow" hint if any                                             |
+
+The widget:
 
 - Updates after each background sync (every 15 minutes)
 - Uses the same color coding (gray/green/red) and overflow bar, and the same green "★ 0" for a max
@@ -161,6 +192,11 @@ all goals). The MCP twins are `get_user_settings` and `update_user_settings`.
 - `GET /goals/progress` (`get_goal_progress`): every goal with its current value and the "losing
   tomorrow" amount.
 - `GET /goals/{id}/history` (`get_goal_history`): see [History](#history).
+- `GET /goals/streaks` (`get_goal_streaks`): per goal, `completed_days` (finished days in a row on
+  target, ending yesterday, from the goal's first data on) and, when there is one, `streak` with its `state` (`open`, `locked` or
+  `on_target`), `days`, and `needed_today` or `needed_tomorrow`; see [Streaks](#streaks). It is
+  separate from `/goals/progress` because it walks each goal's history, which is slow for HR zone
+  goals. The longest run is `summary.longest_streak` (`days`, `end_date`) in the history response.
 
 Time-based metrics such as the HR zone minutes are stored and sent in seconds; the web page and
 the widget show them in minutes.
@@ -183,4 +219,3 @@ Goals work with any metric in the system. The metric must have data within the r
 - Metric goals only support **sum** aggregation over the window, and measure goals **sum** or **max**. There's no way to set a goal based on an average (e.g., "average sleep score above 80").
 - HR zone metrics are **computed on-the-fly**, not stored. This means goals for zone minutes depend on having exercise sessions with heart rate data.
 - The "losing tomorrow" calculation uses calendar day boundaries for day-based windows. For time-based windows (`h`, `m`, `s`), it uses exact time offsets.
-- There is no notification system -- you must check the Goals page, Dashboard, or Android widget to see your progress. (See issue #383 for planned notifications.)

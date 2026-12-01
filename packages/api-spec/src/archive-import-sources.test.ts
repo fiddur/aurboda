@@ -156,6 +156,50 @@ describe('classifyArchivePath (google)', () => {
   })
 })
 
+describe('classifyArchivePath (polar)', () => {
+  const polar = archiveImportSourceInfo('polar')
+  const uuid = '0f8fad5b-d9cb-469f-a165-70867728950e'
+
+  it('reads the sleep results as the index', () => {
+    for (const path of [`sleep_result_1234-${uuid}.json`, `polar-export/sleep_result_1234-${uuid}.json`]) {
+      assert.equal(classifyArchivePath(polar, path), 'index', path)
+    }
+  })
+
+  it('reads training sessions, daily activity, calendar items and fitness tests as items, in that order', () => {
+    const items = [
+      `training-session_2021-05-04T07-30-00_987654321-${uuid}.json`,
+      `activity-2021-05-04-${uuid}.json`,
+      `calendar-items-1234-${uuid}.json`,
+      `fitness-test-results-1234-2021-05-04-07-30-00-000-${uuid}.json`,
+    ]
+    for (const path of items) {
+      assert.equal(classifyArchivePath(polar, path), 'item', path)
+      assert.equal(classifyArchivePath(polar, `folder/${path}`), 'item', path)
+    }
+    assert.deepEqual(
+      items.map((path) => archiveItemRank(polar, path)),
+      [0, 1, 2, 3],
+    )
+  })
+
+  it('ignores everything else', () => {
+    for (const path of [
+      `training-target-2021-05-04-123-${uuid}.json`,
+      `sport_profiles_1234-${uuid}.json`,
+      `products-devices-1234-${uuid}.json`,
+      `planned-route-1234-5678-${uuid}.json`,
+      `favourite-targets-1234-${uuid}.json`,
+      `account-data-1234-${uuid}.json`,
+      `account-profile-1234-${uuid}.json`,
+      `profile-picture-1234-SMALL-${uuid}.png`,
+      `profile-picture-1234-LARGE-${uuid}.png`,
+    ]) {
+      assert.equal(classifyArchivePath(polar, path), null, path)
+    }
+  })
+})
+
 describe('parts and ordering', () => {
   const garmin = archiveImportSourceInfo('garmin')
 

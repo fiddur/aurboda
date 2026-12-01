@@ -146,7 +146,13 @@ describe('getChartData', () => {
     // chart/challenge over-count.
     expect(call[1]).toContain('source = ANY')
     expect(call[1]).toContain('deleted_at IS NULL')
-    expect(call[2]).toContainEqual(['health_connect_aggregate', 'aurboda', 'google_health', 'google_fit'])
+    expect(call[2]).toContainEqual([
+      'health_connect_aggregate',
+      'aurboda',
+      'google_health',
+      'polar',
+      'google_fit',
+    ])
   })
 
   test('non-cumulative metric sum does not restrict sources', async () => {

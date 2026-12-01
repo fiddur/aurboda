@@ -392,7 +392,9 @@ seconds the service sends the new samples to the backend as Health Connect recor
 (`POST /sync/HeartRateRecord`, `/sync/StepsRecord`, and `/sync/HeartRateVariabilityRmssdRecord`
 when the RR window is reliable) and writes them to Health Connect where permitted. A sensor with
 auto-reconnect on is reconnected with backoff after a drop, and after a reboot or when Bluetooth
-comes back on (`ble/BleAutoConnectReceiver.kt`).
+comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect** pauses that: the sensor stays
+disconnected, through reboots and Bluetooth restarts too, until it is connected again from the
+Live screen. The switch keeps its setting throughout.
 
 ## Home-screen widgets
 
@@ -403,7 +405,10 @@ Two `AppWidgetProvider`s live in `widget/`:
   order, with the same colours, overflow bar and green "★ 0" for a max goal
   kept at 0 as the web Goals page (see
   [Goals: Android Widget](features/goals.md#android-widget)). It is resizable and
-  its rows scroll. Tapping it opens the Goals page.
+  its rows scroll. Tapping it opens the Goals page. A row's middle hint shows the
+  goal's streak (`streak_days` / `streak_state` / `streak_needed_today` on the
+  widget response, worded by the pure `goalHint` in `GoalsWidgetModel.kt`) in
+  place of, or before, the "tomorrow" amount, on one line.
 - **Challenge** (`ChallengeWidgetProvider`, min 2×2, resizable): the race chart
   and leaderboard of **one** challenge, hosted or joined. When the widget is
   placed the launcher opens `ChallengeWidgetConfigActivity` (a Compose list of

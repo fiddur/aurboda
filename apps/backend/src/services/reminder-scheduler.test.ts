@@ -99,3 +99,37 @@ describe('runDueReminders with check-ins', () => {
     ])
   })
 })
+
+describe('runDueReminders with goal streaks', () => {
+  test('runs the goal streak step for every user after the others', async () => {
+    const calls: string[] = []
+    await runDueReminders({
+      listUsers: async () => ['alice', 'bob'],
+      raiseDue: async (user) => calls.push(`reminders:${user}`),
+      raiseGoalStreaks: async (user) => calls.push(`streaks:${user}`),
+      raiseImportantDates: async (user) => calls.push(`dates:${user}`),
+    })
+    expect(calls).toEqual([
+      'reminders:alice',
+      'dates:alice',
+      'streaks:alice',
+      'reminders:bob',
+      'dates:bob',
+      'streaks:bob',
+    ])
+  })
+
+  test('a failing goal streak step is reported under its name', async () => {
+    const errors: [string, unknown, string][] = []
+    const boom = new Error('no goals')
+    await runDueReminders({
+      listUsers: async () => ['alice'],
+      onUserError: (user, error, step) => errors.push([user, error, step]),
+      raiseDue: async () => {},
+      raiseGoalStreaks: async () => {
+        throw boom
+      },
+    })
+    expect(errors).toEqual([['alice', boom, 'Goal streak']])
+  })
+})

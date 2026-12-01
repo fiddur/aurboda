@@ -234,6 +234,10 @@ import {
   reprocessGarminPushes,
 } from './services/garmin-push-queue.ts'
 import { createGeocodeQueue } from './services/geocode-queue.ts'
+import {
+  defaultGoalStreakNotificationDeps,
+  raiseGoalStreakNotifications,
+} from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createLiveHub } from './services/live-hub.ts'
 import { getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
@@ -1230,11 +1234,13 @@ const main = async () => {
   }
 
   if (boss) {
+    const goalStreakDeps = defaultGoalStreakNotificationDeps()
     try {
       await createReminderScheduler(boss, {
         listUsers: () => listUserNames(userDb),
         raiseDue: (user) => raiseDueReminders(reminderDeps, user),
         raiseDueCheckIns: (user) => raiseDueCheckIns(checkInServiceDeps, user),
+        raiseGoalStreaks: (user) => raiseGoalStreakNotifications(goalStreakDeps, user),
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
       })
     } catch (error) {

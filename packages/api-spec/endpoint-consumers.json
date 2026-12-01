@@ -183,6 +183,7 @@
     "GET /food-items/{id}",
     "GET /food-items/{id}/merge-preview",
     "GET /goals/progress",
+    "GET /goals/streaks",
     "GET /goals/{id}/history",
     "GET /home-assistant/entities",
     "GET /journal-context",

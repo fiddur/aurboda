@@ -85,6 +85,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Export from Google Takeout',
   },
   {
+    name: 'Polar Flow',
+    homepage: 'https://account.polar.com/',
+    doc: 'data-import.md#polar-flow',
+    provides:
+      'Training sessions (heart rate, speed, cadence, elevation, GPS routes), daily steps, sleep, weight and fitness-test VO2max',
+    how: 'Archive import (Polar Flow data export)',
+    adminSetup: 'None',
+    userSetup: 'Download your data at account.polar.com',
+  },
+  {
     name: 'Gravl',
     homepage: 'https://gravl.ai/',
     doc: 'gravl.md',
