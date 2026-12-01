@@ -386,7 +386,7 @@ export const goalHistorySummarySchema = z
     ...dayCountsShape,
     longest_streak: goalLongestStreakSchema.optional().meta({
       description:
-        'The longest run of completed on-target days in the range, the most recent when tied; absent when no completed day was on target',
+        "The longest run of completed on-target days in the range, the most recent when tied; days before the goal's first data do not count; absent when no such day was on target",
     }),
   })
   .meta({ description: 'Counts of completed days per status over the whole range', id: 'GoalHistorySummary' })
@@ -446,11 +446,10 @@ export type GoalStreak = z.infer<typeof goalStreakSchema>
 
 export const goalStreakEntrySchema = z
   .object({
-    completed_days: z
-      .number()
-      .int()
-      .min(0)
-      .meta({ description: 'Finished days in a row on target, ending yesterday' }),
+    completed_days: z.number().int().min(0).meta({
+      description:
+        "Finished days in a row on target, ending yesterday; days before the goal's first data do not count",
+    }),
     id: z.string().uuid().meta({ description: 'Goal ID' }),
     streak: goalStreakSchema.optional().meta({ description: 'Absent when the goal has no streak to show' }),
   })

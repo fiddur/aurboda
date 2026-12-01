@@ -68,15 +68,17 @@ describe('goal streaks integration', () => {
 
   // A 7-day window: 40k steps 7 days ago and 30k 2 days ago keep yesterday and the day before
   // at 70k, while three days ago is 40k and today starts at 30k.
+  const stepsOn = (daysAgo: number, value: number) => ({
+    metric: 'steps' as const,
+    source: 'health_connect_aggregate' as const,
+    time: new Date(
+      dayStartInTz(shiftDayKey(dayKey(new Date(), 'UTC'), -daysAgo), 'UTC').getTime() + 3_600_000,
+    ),
+    value,
+  })
+
   const setUp = async (todaySteps: number) => {
     const user = getTestUser()
-    const today = dayKey(new Date(), 'UTC')
-    const stepsOn = (daysAgo: number, value: number) => ({
-      metric: 'steps' as const,
-      source: 'health_connect_aggregate' as const,
-      time: new Date(dayStartInTz(shiftDayKey(today, -daysAgo), 'UTC').getTime() + 3_600_000),
-      value,
-    })
     await insertTimeSeries(user, [
       stepsOn(7, 40_000),
       stepsOn(2, 30_000),
@@ -100,5 +102,32 @@ describe('goal streaks integration', () => {
     expect(await getGoalStreaks(user)).toEqual([
       { completed_days: 2, id: goalId, streak: { days: 3, needed_tomorrow: 0, state: 'locked' } },
     ])
+  })
+
+  describe('a max-only goal counts no days before its first data', () => {
+    const maxGoal = {
+      goal_type: 'metric' as const,
+      id: goalId,
+      max: 100_000,
+      metric: 'steps' as const,
+      window: '7d',
+    }
+
+    test('no data at all: no streak', async () => {
+      const user = getTestUser()
+      await insertGoal(user, maxGoal)
+
+      expect(await getGoalStreaks(user)).toEqual([{ completed_days: 0, id: goalId }])
+    })
+
+    test('data from three days ago, under the max: three days on target', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [stepsOn(3, 5_000), stepsOn(2, 5_000), stepsOn(1, 5_000)])
+      await insertGoal(user, maxGoal)
+
+      expect(await getGoalStreaks(user)).toEqual([
+        { completed_days: 3, id: goalId, streak: { days: 3, state: 'on_target' } },
+      ])
+    })
   })
 })

@@ -1,6 +1,6 @@
 import { type GoalHistoryDay, type GoalStreakEntry, goalStreak } from '@aurboda/api-spec'
 
-import { goalDaysAndUnit } from './goal-history.ts'
+import { goalDaysAndUnit, goalFirstDay, streakDaysFrom } from './goal-history.ts'
 import { getGoalsProgress } from './goals.ts'
 import { getEffectiveGoals, getUserTimezone } from './settings.ts'
 
@@ -42,11 +42,15 @@ export const getGoalStreaks = async (user: string): Promise<GoalStreakEntry[]> =
   const [progress, completed] = await Promise.all([
     getGoalsProgress(user),
     Promise.all(
-      goals.map((goal) =>
-        completedStreakDays((lookback_days) =>
-          goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days }, today, tz).then((r) => r.days),
-        ),
-      ),
+      goals.map(async (goal) => {
+        const firstDay = await goalFirstDay(user, goal, tz)
+        if (firstDay === null) return 0
+        return completedStreakDays((lookback_days) =>
+          goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days }, today, tz).then((r) =>
+            streakDaysFrom(r.days, firstDay),
+          ),
+        )
+      }),
     ),
   ])
 

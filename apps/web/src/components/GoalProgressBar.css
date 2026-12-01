@@ -8,20 +8,21 @@
 }
 
 .goal-streak {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.35rem;
+  min-width: 0;
   margin-left: auto;
 }
 
 .goal-streak-dot {
   display: inline-block;
-  flex: none;
+  box-sizing: border-box;
   width: 0.55rem;
   height: 0.55rem;
+  margin-right: 0.35rem;
   border-radius: 50%;
-  align-self: center;
+}
+
+.goal-streak-rest {
+  margin-left: 0.35rem;
 }
 
 .goal-streak.open {

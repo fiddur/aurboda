@@ -5,11 +5,13 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { MergedActivity } from '../db/types.ts'
 
 import * as db from '../db/index.ts'
+import * as chartFirstDay from './chart-first-day.ts'
 import { dayKey, dayKeysEndingAt } from './day-keys.ts'
 import {
   foldMonths,
   getGoalHistory,
   longestStreak,
+  streakDaysFrom,
   rollingMaxSeries,
   rollingSeries,
   summarize,
@@ -35,6 +37,10 @@ vi.mock('./settings', () => ({
 vi.mock('./queries/activity-measure-series', async (importOriginal) => ({
   ...(await importOriginal<typeof measureSeries>()),
   queryMeasuredActivities: vi.fn(),
+}))
+
+vi.mock('./chart-first-day', () => ({
+  getChartFirstDay: vi.fn(async () => '2000-01-01'),
 }))
 
 vi.mock('./trends', () => ({
@@ -147,6 +153,24 @@ describe('summarize', () => {
       days_over: 0,
       days_total: 1,
     })
+  })
+})
+
+describe('streakDaysFrom', () => {
+  const days = [day('2026-02-01', 'met'), day('2026-02-02', 'met'), day('2026-02-03', 'met', true)]
+
+  test('no cut: every day', () => {
+    expect(streakDaysFrom(days, undefined)).toEqual(days)
+  })
+
+  test('no data: no days', () => {
+    expect(streakDaysFrom(days, null)).toEqual([])
+  })
+
+  test('drops the days before the first day', () => {
+    expect(streakDaysFrom(days, '2026-02-02')).toEqual(days.slice(1))
+    expect(streakDaysFrom(days, '2026-01-01')).toEqual(days)
+    expect(streakDaysFrom(days, '2026-02-04')).toEqual([])
   })
 })
 
@@ -270,6 +294,49 @@ describe('getGoalHistory', () => {
       },
       unit: 'sec',
     })
+  })
+
+  test('the longest streak starts at the first day with data; the counts do not', async () => {
+    vi.mocked(settings.getEffectiveGoals).mockResolvedValue([
+      { goal_type: 'metric', id: 'g1', max: 100, metric: 'hr_zone_5_sec', window: '1d' },
+    ])
+    vi.mocked(settings.getEffectiveHrZones).mockResolvedValue({
+      source: 'default',
+      zones: { 1: 90, 2: 108, 3: 126, 4: 144, 5: 162 },
+    })
+    vi.mocked(db.getHrZoneSecs).mockResolvedValue([])
+    vi.mocked(chartFirstDay.getChartFirstDay).mockResolvedValueOnce('2026-02-01')
+
+    const result = await getGoalHistory('u', 'g1', { bucket: 'day', lookback_days: 3 })
+
+    expect(chartFirstDay.getChartFirstDay).toHaveBeenCalledWith('u', {
+      pattern: 'hr_zone_5_sec',
+      source_type: 'metric',
+      tz: 'UTC',
+    })
+    expect(result?.summary).toEqual({
+      days_below: 0,
+      days_met: 3,
+      days_over: 0,
+      days_total: 3,
+      longest_streak: { days: 1, end_date: '2026-02-01' },
+    })
+  })
+
+  test('no data: no longest streak', async () => {
+    vi.mocked(settings.getEffectiveGoals).mockResolvedValue([
+      { goal_type: 'metric', id: 'g1', max: 100, metric: 'hr_zone_5_sec', window: '1d' },
+    ])
+    vi.mocked(settings.getEffectiveHrZones).mockResolvedValue({
+      source: 'default',
+      zones: { 1: 90, 2: 108, 3: 126, 4: 144, 5: 162 },
+    })
+    vi.mocked(db.getHrZoneSecs).mockResolvedValue([])
+    vi.mocked(chartFirstDay.getChartFirstDay).mockResolvedValueOnce(undefined)
+
+    const result = await getGoalHistory('u', 'g1', { bucket: 'day', lookback_days: 3 })
+
+    expect(result?.summary).toEqual({ days_below: 0, days_met: 3, days_over: 0, days_total: 3 })
   })
 
   test('hr zone goal, month bucket: months instead of days', async () => {
@@ -509,6 +576,11 @@ describe('getGoalHistory', () => {
         new Date('2026-02-02T12:00:00Z'),
         { field: 'sets.exercise', value: 'Bench Press' },
       )
+      expect(chartFirstDay.getChartFirstDay).toHaveBeenCalledWith('u', {
+        pattern: 'strength_training',
+        source_type: 'activity_type',
+        tz: 'UTC',
+      })
       expect(result?.unit).toBe('kg')
       expect(result?.days).toEqual([
         { contribution: 100, date: '2026-01-30', partial: false, status: 'met', value: 100 },
