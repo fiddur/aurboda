@@ -23,6 +23,9 @@ export interface PersonRecord {
   actor_cached_at: Date | null
   archived: boolean
   deleted_at: Date | null
+  merged_into: string | null
+  /** Only from `listDeletedPeople`: the name of the person `merged_into` names. */
+  merged_into_name?: string | null
   created_at: Date
   updated_at: Date
 }
@@ -98,8 +101,31 @@ export interface ActivityPersonRef {
   name: string
 }
 
-const PERSON_COLUMNS = `id, name, relationship, birth_month, birth_day, birth_year, birthday_notify_days_before,
-  pronouns, actor_uri, actor_handle, actor_name, actor_icon, actor_cached_at, archived, deleted_at, created_at, updated_at`
+const PERSON_COLUMN_NAMES = [
+  'id',
+  'name',
+  'relationship',
+  'birth_month',
+  'birth_day',
+  'birth_year',
+  'birthday_notify_days_before',
+  'pronouns',
+  'actor_uri',
+  'actor_handle',
+  'actor_name',
+  'actor_icon',
+  'actor_cached_at',
+  'archived',
+  'deleted_at',
+  'merged_into',
+  'created_at',
+  'updated_at',
+] as const
+
+const PERSON_COLUMNS = PERSON_COLUMN_NAMES.join(', ')
+
+const personColumnsOf = (alias: string): string =>
+  PERSON_COLUMN_NAMES.map((column) => `${alias}.${column}`).join(', ')
 
 const PERSON_DATE_COLUMNS =
   'id, person_id, label, kind, month, day, year, notify_days_before, created_at, updated_at'
@@ -120,7 +146,10 @@ export const listPeople = async (
 export const listDeletedPeople = async (user: string): Promise<PersonRecord[]> => {
   const result = await query<PersonRecord>(
     user,
-    `SELECT ${PERSON_COLUMNS} FROM people WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC, id`,
+    `SELECT ${personColumnsOf('p')}, t.name AS merged_into_name
+       FROM people p LEFT JOIN people t ON t.id = p.merged_into
+      WHERE p.deleted_at IS NOT NULL
+      ORDER BY p.deleted_at DESC, p.id`,
   )
   return result.rows
 }
@@ -258,33 +287,386 @@ export const softDeletePerson = async (user: string, id: string): Promise<boolea
   return (result.rowCount ?? 0) > 0
 }
 
+/** What a merge moved and filled, kept on the person merged away so a restore can undo it. */
+export interface PersonMergeLog {
+  activity_ids: string[]
+  /** `[rule_id, activity_id]` of the rule records moved. */
+  rule_activity: [string, string][]
+  /** The rules whose `output_people` named the source, and whether they named the target too. */
+  rules: { id: string; had_target: boolean }[]
+  date_ids: string[]
+  note_ids: string[]
+  link_note_ids: string[]
+  dismissal_note_ids: string[]
+  filled: {
+    relationship?: string
+    pronouns?: string
+    birth?: { month: number; day: number; year: number | null }
+    birth_year?: number
+    birthday_notify_days_before?: number
+    actor_uri?: string
+  }
+}
+
+export type PersonMergeOutcome =
+  | { status: 'source_not_found' }
+  | { status: 'target_not_found' }
+  | { status: 'merged'; source: PersonRecord; target: PersonRecord; log: PersonMergeLog }
+
+type MergeFill = PersonMergeLog['filled']
+
+const fillBirth = (source: PersonRecord, target: PersonRecord): MergeFill => {
+  if (source.birth_month === null || source.birth_day === null) return {}
+  if (target.birth_month === null) {
+    return { birth: { day: source.birth_day, month: source.birth_month, year: source.birth_year } }
+  }
+  const sameDay = target.birth_month === source.birth_month && target.birth_day === source.birth_day
+  return sameDay && target.birth_year === null && source.birth_year !== null
+    ? { birth_year: source.birth_year }
+    : {}
+}
+
+/** Only when the birthdays agree once the birthday is filled. */
+const fillNotify = (source: PersonRecord, target: PersonRecord, birth: MergeFill['birth']): MergeFill => {
+  const month = birth?.month ?? target.birth_month
+  const day = birth?.day ?? target.birth_day
+  const agree = source.birth_month !== null && source.birth_month === month && source.birth_day === day
+  return agree && target.birthday_notify_days_before === null && source.birthday_notify_days_before !== null
+    ? { birthday_notify_days_before: source.birthday_notify_days_before }
+    : {}
+}
+
+const mergeFill = (source: PersonRecord, target: PersonRecord): MergeFill => {
+  const birth = fillBirth(source, target)
+  const taken = <T>(mine: T | null, theirs: T | null): T | undefined =>
+    mine === null && theirs !== null ? theirs : undefined
+  const filled: MergeFill = {
+    actor_uri: taken(target.actor_uri, source.actor_uri),
+    pronouns: taken(target.pronouns, source.pronouns),
+    relationship: taken(target.relationship, source.relationship),
+    ...birth,
+    ...fillNotify(source, target, birth.birth),
+  }
+  return Object.fromEntries(Object.entries(filled).filter(([, value]) => value !== undefined)) as MergeFill
+}
+
+const fillAssignments = (source: PersonRecord, filled: PersonMergeLog['filled']): [string, unknown][] => {
+  const out: [string, unknown][] = []
+  if (filled.relationship !== undefined) out.push(['relationship', filled.relationship])
+  if (filled.pronouns !== undefined) out.push(['pronouns', filled.pronouns])
+  if (filled.birth) {
+    out.push(['birth_month', filled.birth.month], ['birth_day', filled.birth.day])
+    out.push(['birth_year', filled.birth.year])
+  }
+  if (filled.birth_year !== undefined) out.push(['birth_year', filled.birth_year])
+  if (filled.birthday_notify_days_before !== undefined) {
+    out.push(['birthday_notify_days_before', filled.birthday_notify_days_before])
+  }
+  if (filled.actor_uri !== undefined) {
+    out.push(['actor_uri', source.actor_uri], ['actor_handle', source.actor_handle])
+    out.push(['actor_name', source.actor_name], ['actor_icon', source.actor_icon])
+    out.push(['actor_cached_at', source.actor_cached_at])
+  }
+  return out
+}
+
+const updateColumns = async (
+  tx: Queryable,
+  id: string,
+  assignments: [string, unknown][],
+): Promise<PersonRecord | null> => {
+  if (assignments.length === 0) return null
+  const sets = assignments.map(([column], i) => `${column} = $${i + 2}`)
+  const result = await query<PersonRecord>(
+    tx,
+    `UPDATE people SET ${sets.join(', ')}, updated_at = NOW() WHERE id = $1 RETURNING ${PERSON_COLUMNS}`,
+    [id, ...assignments.map(([, value]) => value)],
+  )
+  return result.rows[0] ?? null
+}
+
+const moveNoteRefs = async (
+  tx: Queryable,
+  table: 'note_links' | 'note_link_dismissals',
+  from: string,
+  to: string,
+  noteIds?: string[],
+): Promise<string[]> => {
+  const result = await query<{ note_id: string }>(
+    tx,
+    `UPDATE ${table} l SET entity_id = $2
+      WHERE l.entity_type = 'person' AND l.entity_id = $1
+        ${noteIds ? 'AND l.note_id = ANY($3::uuid[])' : ''}
+        AND NOT EXISTS (
+          SELECT 1 FROM ${table} x WHERE x.note_id = l.note_id AND x.entity_type = 'person' AND x.entity_id = $2)
+      RETURNING l.note_id`,
+    noteIds ? [from, to, noteIds] : [from, to],
+  )
+  return result.rows.map((row) => row.note_id)
+}
+
+/**
+ * Moves everything of `sourceId` that points at a person onto `targetId`, except what the target
+ * already has an equal of, which stays on the source; fills the target's empty fields from the
+ * source; and deletes the source, recording all of it there so `restorePerson` can undo it.
+ */
+export const mergePeople = async (
+  user: string,
+  sourceId: string,
+  targetId: string,
+): Promise<PersonMergeOutcome> => {
+  if (sourceId === targetId) throw new Error('A person cannot be merged into themselves')
+  return withUserTransaction(user, async (tx) => {
+    const locked = await query<PersonRecord>(
+      tx,
+      `SELECT ${PERSON_COLUMNS} FROM people WHERE id = ANY($1::uuid[]) ORDER BY id FOR UPDATE`,
+      [[sourceId, targetId]],
+    )
+    const source = locked.rows.find((row) => row.id === sourceId)
+    const target = locked.rows.find((row) => row.id === targetId)
+    if (!source || source.deleted_at) return { status: 'source_not_found' }
+    if (!target || target.deleted_at) return { status: 'target_not_found' }
+    const ids = [sourceId, targetId]
+
+    const activities = await query<{ activity_id: string }>(
+      tx,
+      `UPDATE activity_people ap SET person_id = $2
+        WHERE ap.person_id = $1
+          AND NOT EXISTS (SELECT 1 FROM activity_people x WHERE x.activity_id = ap.activity_id AND x.person_id = $2)
+        RETURNING ap.activity_id`,
+      ids,
+    )
+    // A link that stayed on the source means the target has its own on that activity: the record
+    // that a rule added it stays behind too, or the target's link would stop reading as set by hand.
+    const ruleRecords = await query<{ rule_id: string; activity_id: string }>(
+      tx,
+      `UPDATE rule_activity_people r SET person_id = $2
+        WHERE r.person_id = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM rule_activity_people x
+             WHERE x.rule_id = r.rule_id AND x.activity_id = r.activity_id AND x.person_id = $2)
+          AND NOT (r.added AND EXISTS (
+            SELECT 1 FROM activity_people s WHERE s.activity_id = r.activity_id AND s.person_id = $1))
+        RETURNING r.rule_id, r.activity_id`,
+      ids,
+    )
+    const rules = await query<{ id: string; had_target: boolean }>(
+      tx,
+      `SELECT id, ($2::uuid = ANY(output_people)) AS had_target FROM deduction_rules
+        WHERE $1::uuid = ANY(output_people) ORDER BY id FOR UPDATE`,
+      ids,
+    )
+    if (rules.rows.length > 0) {
+      await query(
+        tx,
+        `UPDATE deduction_rules SET output_people = CASE
+           WHEN $2::uuid = ANY(output_people) THEN array_remove(output_people, $1::uuid)
+           ELSE array_replace(output_people, $1::uuid, $2::uuid) END
+          WHERE id = ANY($3::uuid[])`,
+        [...ids, rules.rows.map((row) => row.id)],
+      )
+    }
+    const dates = await query<{ id: string }>(
+      tx,
+      `UPDATE person_dates d SET person_id = $2
+        WHERE d.person_id = $1
+          AND NOT EXISTS (
+            SELECT 1 FROM person_dates x
+             WHERE x.person_id = $2 AND x.kind = d.kind AND x.month = d.month AND x.day = d.day
+               AND lower(x.label) = lower(d.label))
+        RETURNING d.id`,
+      ids,
+    )
+    const notes = await query<{ id: string }>(
+      tx,
+      `UPDATE notes SET entity_id = $2 WHERE entity_type = 'person' AND entity_id = $1 RETURNING id`,
+      ids,
+    )
+    const linkNoteIds = await moveNoteRefs(tx, 'note_links', sourceId, targetId)
+    const dismissalNoteIds = await moveNoteRefs(tx, 'note_link_dismissals', sourceId, targetId)
+
+    const filled = mergeFill(source, target)
+    const log: PersonMergeLog = {
+      activity_ids: activities.rows.map((row) => row.activity_id),
+      date_ids: dates.rows.map((row) => row.id),
+      dismissal_note_ids: dismissalNoteIds,
+      filled,
+      link_note_ids: linkNoteIds,
+      note_ids: notes.rows.map((row) => row.id),
+      rule_activity: ruleRecords.rows.map((row) => [row.rule_id, row.activity_id]),
+      rules: rules.rows,
+    }
+    await query(
+      tx,
+      `UPDATE people SET deleted_at = NOW(), merged_into = $2, merge_log = $3::jsonb WHERE id = $1`,
+      [sourceId, targetId, JSON.stringify(log)],
+    )
+    const updated = await updateColumns(tx, targetId, fillAssignments(source, filled))
+    return { log, source, status: 'merged', target: updated ?? target }
+  })
+}
+
 export type PersonRestoreResult =
   | { status: 'restored' | 'live'; person: PersonRecord }
   | { status: 'not_found' }
   | { status: 'actor_taken'; person: PersonRecord; holder: PersonRecord }
+  | { status: 'target_merged'; person: PersonRecord; target: PersonRecord; into: PersonRecord | null }
 
-/** A live one is answered as it is. Refused while another live profile holds the same actor. */
+/** The target's fields to clear on an undo: those the merge filled that still hold what it put there. */
+const unfillAssignments = (target: PersonRecord, filled: PersonMergeLog['filled']): [string, unknown][] => {
+  const out: [string, unknown][] = []
+  if (filled.relationship !== undefined && target.relationship === filled.relationship) {
+    out.push(['relationship', null])
+  }
+  if (filled.pronouns !== undefined && target.pronouns === filled.pronouns) out.push(['pronouns', null])
+  if (
+    filled.birth &&
+    target.birth_month === filled.birth.month &&
+    target.birth_day === filled.birth.day &&
+    target.birth_year === filled.birth.year
+  ) {
+    out.push(['birth_month', null], ['birth_day', null], ['birth_year', null])
+  }
+  if (filled.birth_year !== undefined && target.birth_year === filled.birth_year) {
+    out.push(['birth_year', null])
+  }
+  if (
+    filled.birthday_notify_days_before !== undefined &&
+    target.birthday_notify_days_before === filled.birthday_notify_days_before
+  ) {
+    out.push(['birthday_notify_days_before', null])
+  }
+  if (filled.actor_uri !== undefined && target.actor_uri === filled.actor_uri) {
+    out.push(['actor_uri', null], ['actor_handle', null], ['actor_name', null], ['actor_icon', null])
+    out.push(['actor_cached_at', null])
+  }
+  return out
+}
+
+const unmerge = async (tx: Queryable, person: PersonRecord, target: PersonRecord, log: PersonMergeLog) => {
+  const ids = [person.id, target.id]
+  await query(
+    tx,
+    `UPDATE activity_people ap SET person_id = $1
+      WHERE ap.person_id = $2 AND ap.activity_id = ANY($3::uuid[])
+        AND NOT EXISTS (SELECT 1 FROM activity_people x WHERE x.activity_id = ap.activity_id AND x.person_id = $1)`,
+    [...ids, log.activity_ids],
+  )
+  await query(
+    tx,
+    `UPDATE rule_activity_people r SET person_id = $1
+       FROM unnest($3::uuid[], $4::uuid[]) AS m(rule_id, activity_id)
+      WHERE r.rule_id = m.rule_id AND r.activity_id = m.activity_id AND r.person_id = $2
+        AND NOT EXISTS (
+          SELECT 1 FROM rule_activity_people x
+           WHERE x.rule_id = r.rule_id AND x.activity_id = r.activity_id AND x.person_id = $1)`,
+    [
+      ...ids,
+      log.rule_activity.map(([ruleId]) => ruleId),
+      log.rule_activity.map(([, activityId]) => activityId),
+    ],
+  )
+  await query(
+    tx,
+    `UPDATE deduction_rules SET output_people = array_replace(output_people, $2::uuid, $1::uuid)
+      WHERE id = ANY($3::uuid[]) AND $2::uuid = ANY(output_people) AND NOT ($1::uuid = ANY(output_people))`,
+    [...ids, log.rules.filter((rule) => !rule.had_target).map((rule) => rule.id)],
+  )
+  await query(
+    tx,
+    `UPDATE deduction_rules SET output_people = array_append(output_people, $1::uuid)
+      WHERE id = ANY($2::uuid[]) AND NOT ($1::uuid = ANY(COALESCE(output_people, '{}')))`,
+    [person.id, log.rules.filter((rule) => rule.had_target).map((rule) => rule.id)],
+  )
+  await query(tx, 'UPDATE person_dates SET person_id = $1 WHERE person_id = $2 AND id = ANY($3::uuid[])', [
+    ...ids,
+    log.date_ids,
+  ])
+  await query(
+    tx,
+    `UPDATE notes SET entity_id = $1
+      WHERE entity_type = 'person' AND entity_id = $2 AND id = ANY($3::uuid[])`,
+    [...ids, log.note_ids],
+  )
+  await moveNoteRefs(tx, 'note_links', target.id, person.id, log.link_note_ids)
+  await moveNoteRefs(tx, 'note_link_dismissals', target.id, person.id, log.dismissal_note_ids)
+}
+
+/** The live person holding `actorUri`, other than `releasing`, whose hold on it is about to go. */
+const liveActorHolder = async (
+  tx: Queryable,
+  actorUri: string | null,
+  releasing: string | null,
+): Promise<PersonRecord | null> => {
+  if (!actorUri) return null
+  const holder = await query<PersonRecord>(
+    tx,
+    `SELECT ${PERSON_COLUMNS} FROM people
+      WHERE actor_uri = $1 AND deleted_at IS NULL AND id IS DISTINCT FROM $2::uuid`,
+    [actorUri, releasing],
+  )
+  return holder.rows[0] ?? null
+}
+
+const lockMergeTarget = async (
+  tx: Queryable,
+  person: PersonRecord,
+  targetId: string,
+  log: PersonMergeLog,
+): Promise<
+  | Extract<PersonRestoreResult, { status: 'target_merged' }>
+  | { status: 'undo'; target: PersonRecord | undefined; unfill: [string, unknown][] }
+> => {
+  const locked = await query<PersonRecord>(
+    tx,
+    `SELECT ${PERSON_COLUMNS} FROM people WHERE id = $1 FOR UPDATE`,
+    [targetId],
+  )
+  const target = locked.rows[0]
+  if (target?.deleted_at && target.merged_into) {
+    const into = await query<PersonRecord>(tx, `SELECT ${PERSON_COLUMNS} FROM people WHERE id = $1`, [
+      target.merged_into,
+    ])
+    return { into: into.rows[0] ?? null, person, status: 'target_merged', target }
+  }
+  return { status: 'undo', target, unfill: target ? unfillAssignments(target, log.filled) : [] }
+}
+
+/**
+ * A live one is answered as it is. Refused while another live profile holds the same actor. A
+ * person merged into another takes back what the merge moved and is still on that person, and the
+ * fields it filled there that still hold what it put; refused while that person has itself been
+ * merged away since, so a chain is undone newest first.
+ */
 export const restorePerson = async (user: string, id: string): Promise<PersonRestoreResult> =>
   withUserTransaction(user, async (tx) => {
-    const found = await query<PersonRecord>(
+    const found = await query<PersonRecord & { merge_log: PersonMergeLog | null }>(
       tx,
-      `SELECT ${PERSON_COLUMNS} FROM people WHERE id = $1 FOR UPDATE`,
+      `SELECT ${PERSON_COLUMNS}, merge_log FROM people WHERE id = $1 FOR UPDATE`,
       [id],
     )
-    const person = found.rows[0]
-    if (!person) return { status: 'not_found' }
+    const row = found.rows[0]
+    if (!row) return { status: 'not_found' }
+    const { merge_log: log, ...person } = row
     if (!person.deleted_at) return { person, status: 'live' }
-    if (person.actor_uri) {
-      const holder = await query<PersonRecord>(
-        tx,
-        `SELECT ${PERSON_COLUMNS} FROM people WHERE actor_uri = $1 AND deleted_at IS NULL`,
-        [person.actor_uri],
-      )
-      if (holder.rows[0]) return { holder: holder.rows[0], person, status: 'actor_taken' }
+
+    const undo = log && person.merged_into ? await lockMergeTarget(tx, person, person.merged_into, log) : null
+    if (undo?.status === 'target_merged') return undo
+    const target = undo?.target
+    const unfill = undo?.unfill ?? []
+
+    const releasing = target && unfill.some(([column]) => column === 'actor_uri') ? target.id : null
+    const holder = await liveActorHolder(tx, person.actor_uri, releasing)
+    if (holder) return { holder, person, status: 'actor_taken' }
+
+    if (target && log) {
+      await updateColumns(tx, target.id, unfill)
+      await unmerge(tx, person, target, log)
     }
     const restored = await query<PersonRecord>(
       tx,
-      `UPDATE people SET deleted_at = NULL WHERE id = $1 RETURNING ${PERSON_COLUMNS}`,
+      `UPDATE people SET deleted_at = NULL, merged_into = NULL, merge_log = NULL WHERE id = $1
+       RETURNING ${PERSON_COLUMNS}`,
       [id],
     )
     return { person: restored.rows[0]!, status: 'restored' }

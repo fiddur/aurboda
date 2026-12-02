@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { fakePeopleDeps, personRecord } from '../test/fake-people-deps.ts'
+import { fakePeopleDeps, NOW, personRecord } from '../test/fake-people-deps.ts'
 import {
   addPerson,
   addPersonDate,
@@ -11,6 +11,8 @@ import {
   listImportantDates,
   listPeopleView,
   listPersonPosts,
+  mergePeopleById,
+  personMergeResult,
   raiseDueImportantDates,
   restorePersonById,
   serializePerson,
@@ -227,6 +229,101 @@ describe('soft delete', () => {
     expect(fake.people.size).toBe(0)
     expect(await restorePersonById(fake.deps, USER, person.id)).toMatchObject({ status: 404 })
     expect(await deletePersonById(fake.deps, USER, 'not-a-uuid')).toBe(false)
+  })
+})
+
+describe('merge', () => {
+  const emptyLog = {
+    activity_ids: [],
+    date_ids: [],
+    dismissal_note_ids: [],
+    filled: {},
+    link_note_ids: [],
+    note_ids: [],
+    rule_activity: [],
+    rules: [],
+  }
+
+  test('merges the source into the target and answers the kept person with what moved', async () => {
+    const fake = setup()
+    const anna = value(await addPerson(fake.deps, USER, { name: 'Anna' }))
+    const bo = value(await addPerson(fake.deps, USER, { name: 'Bo' }))
+    value(await addPersonDate(fake.deps, USER, bo.id, { day: 1, label: 'Met', month: 6 }))
+    const result = value(await mergePeopleById(fake.deps, USER, anna.id, bo.id))
+    expect(result.person).toMatchObject({ id: anna.id, name: 'Anna' })
+    expect(result.merged).toEqual({
+      activities: 0,
+      dates: 1,
+      filled: [],
+      journal_entries: 0,
+      notes: 0,
+      rules: 0,
+      source: { id: bo.id, name: 'Bo' },
+    })
+    expect(await listPeopleView(fake.deps, USER, { deleted: true })).toMatchObject([
+      { id: bo.id, merged_into: { id: anna.id, name: 'Anna' } },
+    ])
+  })
+
+  test('maps the refusals', async () => {
+    const fake = setup()
+    const anna = value(await addPerson(fake.deps, USER, { name: 'Anna' }))
+    const missing = '99999999-9999-4999-8999-999999999999'
+    expect(await mergePeopleById(fake.deps, USER, anna.id, anna.id)).toMatchObject({
+      error: 'A person cannot be merged into themselves',
+      status: 400,
+    })
+    expect(await mergePeopleById(fake.deps, USER, 'nope', anna.id)).toMatchObject({ status: 404 })
+    expect(await mergePeopleById(fake.deps, USER, anna.id, missing)).toMatchObject({
+      error: 'The person to merge was not found',
+      status: 404,
+    })
+    expect(await mergePeopleById(fake.deps, USER, missing, anna.id)).toMatchObject({
+      error: 'Person not found',
+      status: 404,
+    })
+  })
+
+  test('summarises the log, the filled fields in a fixed order', () => {
+    const source = personRecord({ name: 'Bo' })
+    expect(
+      personMergeResult(source, {
+        ...emptyLog,
+        activity_ids: ['a', 'b'],
+        date_ids: ['d'],
+        filled: { actor_uri: 'x', birth_year: 1990, pronouns: 'they/them', relationship: 'friend' },
+        link_note_ids: ['j1', 'j2', 'j3'],
+        note_ids: ['n'],
+        rules: [{ had_target: false, id: 'r' }],
+      }),
+    ).toEqual({
+      activities: 2,
+      dates: 1,
+      filled: ['relationship', 'birth_date', 'pronouns', 'handle'],
+      journal_entries: 3,
+      notes: 1,
+      rules: 1,
+      source: { id: source.id, name: 'Bo' },
+    })
+  })
+
+  test('restoring through a chain is refused until the newer merge is undone', async () => {
+    const fake = setup()
+    const anna = personRecord({ deleted_at: NOW, merged_into: null, name: 'Anna' })
+    const bo = personRecord({ deleted_at: NOW, name: 'Bo' })
+    const cy = personRecord({ name: 'Cy' })
+    fake.people.set(cy.id, cy)
+    fake.people.set(bo.id, { ...bo, merged_into: cy.id })
+    fake.people.set(anna.id, { ...anna, merged_into: bo.id })
+    expect(await restorePersonById(fake.deps, USER, anna.id)).toMatchObject({
+      error: 'Anna was merged into Bo, which has since been merged into Cy. Restore Bo first.',
+      status: 409,
+    })
+    fake.people.delete(cy.id)
+    expect(await restorePersonById(fake.deps, USER, anna.id)).toMatchObject({
+      error: 'Anna was merged into Bo, which has since been merged away. Restore Bo first.',
+      status: 409,
+    })
   })
 })
 

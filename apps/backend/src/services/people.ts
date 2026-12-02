@@ -16,6 +16,9 @@ import {
   type PersonDate,
   type PersonDateKind,
   type PersonDetail,
+  PERSON_MERGE_FILL_FIELDS,
+  type PersonMergeFillField,
+  type PersonMergeResult,
   PERSON_POSTS_DEFAULT_LIMIT,
   PERSON_POSTS_MAX_LIMIT,
   PERSON_RECENT_ACTIVITIES_LIMIT,
@@ -42,12 +45,15 @@ import {
   listPeople,
   listPersonDates,
   listTimelineEntriesByActor,
+  mergePeople,
   type PersonActorCache,
   type PersonDateFields,
   type PersonDateInsert,
   type PersonDateRecord,
   type PersonFields,
   type PersonInsert,
+  type PersonMergeLog,
+  type PersonMergeOutcome,
   type PersonRecord,
   type PersonRestoreResult,
   purgePerson,
@@ -101,6 +107,7 @@ export interface PeopleDeps {
   softDelete: (user: string, id: string) => Promise<boolean>
   restore: (user: string, id: string) => Promise<PersonRestoreResult>
   purge: (user: string, id: string) => Promise<boolean>
+  merge: (user: string, sourceId: string, targetId: string) => Promise<PersonMergeOutcome>
   listDates: (user: string, personId: string) => Promise<PersonDateRecord[]>
   getDate: (user: string, personId: string, dateId: string) => Promise<PersonDateRecord | null>
   insertDate: (user: string, personId: string, input: PersonDateInsert) => Promise<PersonDateRecord>
@@ -160,6 +167,7 @@ export const defaultPeopleDeps = (resolveHandle?: ResolveActorHandle): PeopleDep
   listDeleted: (user) => listDeletedPeople(user),
   listJournalEntries: (user, personId) => listJournalEntryRefs(user, 'person', [personId]),
   listPosts: listPostsFromTimeline,
+  merge: (user, sourceId, targetId) => mergePeople(user, sourceId, targetId),
   now: () => new Date(),
   purge: (user, id) => purgePerson(user, id),
   raise: (user, input) => notifier.raiseBestEffort(user, input),
@@ -216,6 +224,9 @@ export const serializePerson = (
       }
     : {}),
   id: record.id,
+  ...(record.merged_into && record.merged_into_name
+    ? { merged_into: { id: record.merged_into, name: record.merged_into_name } }
+    : {}),
   name: record.name,
   pronouns: record.pronouns,
   relationship: record.relationship,
@@ -471,7 +482,58 @@ export const restorePersonById = async (
   if (result.status === 'actor_taken') {
     return fail(409, `${duplicateActor(result.holder)}. Clear its handle first.`)
   }
+  if (result.status === 'target_merged') {
+    const { into, person, target } = result
+    const since = into
+      ? `, which has since been merged into ${into.name}`
+      : ', which has since been merged away'
+    return fail(409, `${person.name} was merged into ${target.name}${since}. Restore ${target.name} first.`)
+  }
   return ok(await serializeResolved(deps, user, result.person))
+}
+
+const filledFields = (filled: PersonMergeLog['filled']): PersonMergeFillField[] => {
+  const present: Record<PersonMergeFillField, boolean> = {
+    birth_date: filled.birth !== undefined || filled.birth_year !== undefined,
+    birthday_notify_days_before: filled.birthday_notify_days_before !== undefined,
+    handle: filled.actor_uri !== undefined,
+    pronouns: filled.pronouns !== undefined,
+    relationship: filled.relationship !== undefined,
+  }
+  return PERSON_MERGE_FILL_FIELDS.filter((field) => present[field])
+}
+
+export const personMergeResult = (source: PersonRecord, log: PersonMergeLog): PersonMergeResult => ({
+  activities: log.activity_ids.length,
+  dates: log.date_ids.length,
+  filled: filledFields(log.filled),
+  journal_entries: log.link_note_ids.length,
+  notes: log.note_ids.length,
+  rules: log.rules.length,
+  source: { id: source.id, name: source.name },
+})
+
+/**
+ * Merges `sourceId` into `targetId`, which is kept: see `mergePeople`. The source is deleted and
+ * restoring it undoes the merge.
+ */
+export const mergePeopleById = async (
+  deps: PeopleDeps,
+  user: string,
+  target: string,
+  source: string,
+): Promise<PeopleResult<{ person: Person; merged: PersonMergeResult }>> => {
+  if (!UUID_RE.test(target) || !UUID_RE.test(source)) return fail(404, PERSON_NOT_FOUND)
+  const targetId = target.toLowerCase()
+  const sourceId = source.toLowerCase()
+  if (targetId === sourceId) return fail(400, 'A person cannot be merged into themselves')
+  const result = await deps.merge(user, sourceId, targetId)
+  if (result.status === 'source_not_found') return fail(404, 'The person to merge was not found')
+  if (result.status === 'target_not_found') return fail(404, PERSON_NOT_FOUND)
+  return ok({
+    merged: personMergeResult(result.source, result.log),
+    person: await serializeResolved(deps, user, result.target),
+  })
 }
 
 const livePerson = async (deps: PeopleDeps, user: string, personId: string): Promise<PersonRecord | null> =>

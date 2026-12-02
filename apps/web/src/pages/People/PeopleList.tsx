@@ -4,7 +4,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
-import { addPerson, fetchImportantDates, fetchPeople, PEOPLE_KEY, restorePerson } from '../../state/api'
+import {
+  addPerson,
+  fetchImportantDates,
+  fetchPeople,
+  PEOPLE_KEY,
+  PERSON_NOTES_KEY,
+  restorePerson,
+} from '../../state/api'
 import { auth } from '../../state/auth'
 import { daysLeft, daysLeftLabel } from '../Journal/journal-list'
 import {
@@ -73,7 +80,10 @@ function RecentlyDeleted() {
   })
   const restore = useMutation({
     mutationFn: restorePerson,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: PEOPLE_KEY }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: PERSON_NOTES_KEY })
+      return queryClient.invalidateQueries({ queryKey: PEOPLE_KEY })
+    },
   })
   const deleted = data?.people ?? []
   return (
@@ -86,7 +96,14 @@ function RecentlyDeleted() {
             <li key={person.id} class="people-row">
               <span class="people-row-main">
                 <strong>{person.name}</strong>
-                <small class="people-muted">{daysLeftLabel(daysLeft(person.purge_at))}</small>
+                <small class="people-muted">
+                  {[
+                    person.merged_into ? `Merged into ${person.merged_into.name}` : null,
+                    daysLeftLabel(daysLeft(person.purge_at)),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </small>
               </span>
               <button
                 type="button"
@@ -94,7 +111,7 @@ function RecentlyDeleted() {
                 disabled={restore.isPending}
                 onClick={() => restore.mutate(person.id)}
               >
-                Restore
+                {person.merged_into ? 'Undo merge' : 'Restore'}
               </button>
             </li>
           ))}

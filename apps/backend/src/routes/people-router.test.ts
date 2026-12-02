@@ -102,6 +102,27 @@ describe('/people', () => {
     expect((await http.delete(`/people/${id}`)).status).toBe(404)
   })
 
+  test("POST /:id/merge merges the body's person into the path's and answers what moved", async () => {
+    const { http } = setup()
+    const anna = (await http.post('/people').send({ name: 'Anna' })).body.person
+    const bo = (await http.post('/people').send({ name: 'Bo' })).body.person
+    const merged = await http.post(`/people/${anna.id}/merge`).send({ source_id: bo.id })
+    expect(merged.status).toBe(200)
+    expect(merged.body).toMatchObject({
+      merged: { activities: 0, filled: [], source: { id: bo.id, name: 'Bo' } },
+      person: { id: anna.id },
+      success: true,
+    })
+    expect((await http.get('/people?deleted=true')).body.people[0]).toMatchObject({
+      id: bo.id,
+      merged_into: { id: anna.id, name: 'Anna' },
+    })
+    expect((await http.post(`/people/${anna.id}/merge`).send({ source_id: bo.id })).status).toBe(404)
+    expect((await http.post(`/people/${anna.id}/merge`).send({ source_id: anna.id })).status).toBe(400)
+    expect((await http.post(`/people/${anna.id}/merge`).send({ source_id: 'nope' })).status).toBe(400)
+    expect((await http.post(`/people/${bo.id}/restore`)).body.person.id).toBe(bo.id)
+  })
+
   test('dates: list, change, delete', async () => {
     const { http } = setup()
     const { id } = (await http.post('/people').send({ name: 'Anna' })).body.person

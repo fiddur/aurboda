@@ -43,6 +43,7 @@ describe('people tools', () => {
       'list_people',
       'list_person_activities',
       'list_person_posts',
+      'merge_people',
       'restore_person',
       'update_person',
       'update_person_date',
@@ -68,6 +69,23 @@ describe('people tools', () => {
     expect(await call('delete_person', { id: person.id, purge: true })).toEqual({ success: true })
     expect(await call('get_person', { id: person.id })).toEqual({
       error: expect.stringContaining('not found'),
+    })
+  })
+
+  test('merge_people merges source_id into target_id', async () => {
+    const { call } = setup()
+    const { person: anna } = await call('add_person', { name: 'Anna' })
+    const { person: bo } = await call('add_person', { name: 'Bo' })
+    expect(await call('merge_people', { source_id: bo.id, target_id: anna.id })).toMatchObject({
+      merged: { source: { id: bo.id, name: 'Bo' } },
+      person: { id: anna.id },
+      success: true,
+    })
+    expect((await call('list_people', { deleted: true })).people).toMatchObject([
+      { id: bo.id, merged_into: { id: anna.id, name: 'Anna' } },
+    ])
+    expect(await call('merge_people', { source_id: anna.id, target_id: anna.id })).toEqual({
+      error: 'A person cannot be merged into themselves',
     })
   })
 

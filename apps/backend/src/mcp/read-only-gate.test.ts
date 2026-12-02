@@ -78,6 +78,7 @@ describe('isToolAllowedWhenReadOnly', () => {
     'update_person',
     'delete_person',
     'restore_person',
+    'merge_people',
     'add_person_date',
     'update_person_date',
     'delete_person_date',
