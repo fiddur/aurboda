@@ -3,10 +3,13 @@ import type { AccountReadOnlyResponse } from '@aurboda/api-spec'
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
 
 import { isInvalidPasswordError } from '../../db/index.ts'
+import { isApiToken } from '../../services/api-tokens.ts'
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 
 export interface OwnTracksDeps {
   loginToUserDb: (user: string, password: string) => Promise<void>
+  /** The owner of a named API token, or null for an unknown or revoked one. */
+  resolveApiToken: (token: string) => Promise<string | null>
   insertPlace: (
     user: string,
     place: {
@@ -74,10 +77,19 @@ export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
     }
 
     const { username: user, password } = credentials
+    const refuseCredentials = () => {
+      res
+        .status(401)
+        .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
+        .json({ error: 'Invalid credentials' })
+    }
 
     try {
-      // Authenticate using existing PostgreSQL user credentials
-      await deps.loginToUserDb(user, password)
+      if (isApiToken(password)) {
+        if ((await deps.resolveApiToken(password)) !== user) return refuseCredentials()
+      } else {
+        await deps.loginToUserDb(user, password)
+      }
 
       const refusal = await deps.readOnlyRefusal?.(user)
       if (refusal) {
@@ -117,13 +129,7 @@ export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
 
       res.end(`[]`)
     } catch (error) {
-      if (isInvalidPasswordError(error)) {
-        res
-          .status(401)
-          .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
-          .json({ error: 'Invalid credentials' })
-        return
-      }
+      if (isInvalidPasswordError(error)) return refuseCredentials()
       console.error('OwnTracks error:', error)
       res.status(500).json({ error: 'Internal server error' })
     }

@@ -535,7 +535,8 @@ export const openApiDocument = createDocument({
     securitySchemes: {
       bearerAuth: {
         bearerFormat: 'JWT',
-        description: 'Bearer token authentication',
+        description:
+          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`).',
         scheme: 'bearer',
         type: 'http',
       },

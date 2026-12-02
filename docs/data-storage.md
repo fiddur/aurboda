@@ -569,6 +569,24 @@ CREATE TABLE oauth_tokens (
 );
 ```
 
+#### `api_tokens` (central database) - Named API Tokens
+
+The tokens a user creates under **Settings → API tokens** (`POST /auth/tokens`) live in the central
+database (`CENTRAL_DB`), not in the user's own, since a request has to be resolved to its user before
+that user's database is known. Only the SHA-256 of a token is stored: the secret is shown once, at
+creation. Revoking a token deletes its row, and deleting the account deletes all of the user's.
+
+```sql
+CREATE TABLE api_tokens (
+    id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username      VARCHAR(255) NOT NULL,
+    name          VARCHAR(100) NOT NULL,
+    token_hash    CHAR(64) NOT NULL UNIQUE,  -- SHA-256 hex of the token
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    last_used_at  TIMESTAMPTZ                -- updated at most every five minutes
+);
+```
+
 ## Data Flow
 
 ### Ingestion

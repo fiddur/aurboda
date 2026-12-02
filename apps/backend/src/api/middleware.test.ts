@@ -16,6 +16,7 @@ import type { Auth } from '../auth.ts'
 import type { AccountGate } from '../services/account-gate.ts'
 
 import { httpError } from '../http-error.ts'
+import { createBearerUser } from '../services/bearer-user.ts'
 
 vi.mock('../db/index.ts', () => ({ migrateSchemaIfNeeded: vi.fn(async () => {}) }))
 vi.mock('../services/audit-log.ts', () => ({
@@ -56,10 +57,14 @@ const auth: Auth = {
   },
 }
 
+/** Live API tokens, by secret; deleting one revokes it. */
+const apiTokens = new Map<string, string>()
+const bearerUser = createBearerUser({ auth, resolveApiToken: async (token) => apiTokens.get(token) ?? null })
+
 /** One app per test, so the middleware's per-instance map starts empty. */
 const buildApp = (isDeletedUser?: (user: string) => boolean) => {
   const httpd = express()
-  httpd.use(createAuthMiddleware(auth, httpError(401, 'Unauthorized'), isDeletedUser))
+  httpd.use(createAuthMiddleware(bearerUser, httpError(401, 'Unauthorized'), isDeletedUser))
   httpd.get('/who', (req, res) => {
     res.json({ user: req.user })
   })
@@ -74,6 +79,7 @@ const get = (httpd: express.Express, user: string) =>
 
 beforeEach(() => {
   vi.clearAllMocks()
+  apiTokens.clear()
   vi.mocked(db.migrateSchemaIfNeeded).mockResolvedValue(undefined)
   vi.mocked(backfill.backfillScreentimeActivities).mockResolvedValue({ created: 0, skipped: true })
   vi.mocked(retype.retypeLegacyScreentime).mockResolvedValue({ deduplicated: 0, retyped: 0, skipped: true })
@@ -177,6 +183,71 @@ describe('createAuthMiddleware', () => {
   })
 })
 
+test('a token lookup that fails is a server fault, not a refused token', async () => {
+  const httpd = express()
+  httpd.use(
+    createAuthMiddleware(
+      async () => {
+        throw new Error('connect ECONNREFUSED 10.0.0.5:5432')
+      },
+      httpError(401, 'Unauthorized'),
+    ),
+  )
+  httpd.use(
+    (
+      err: Error & { status?: number },
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction,
+    ) => {
+      res.status(err.status ?? 500).json({ error: err.message })
+    },
+  )
+  const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+  const response = await supertest(httpd).get('/who').set('Authorization', 'Bearer aur_pat_alice')
+
+  expect(response.status).toBe(503)
+  expect(response.body.error).toBe('Service unavailable')
+  logged.mockRestore()
+})
+
+describe('createAuthMiddleware with an API token', () => {
+  const withToken = (httpd: express.Express, token: string) =>
+    supertest(httpd).get('/who').set('Authorization', `Bearer ${token}`)
+
+  test('an API token authenticates as its owner', async () => {
+    apiTokens.set('aur_pat_alice', 'alice')
+    const response = await withToken(buildApp(), 'aur_pat_alice')
+
+    expect(response.status).toBe(200)
+    expect(response.body.user).toBe('alice')
+  })
+
+  test('an unknown or revoked API token is refused without touching the schema', async () => {
+    const httpd = buildApp()
+    apiTokens.set('aur_pat_alice', 'alice')
+    expect((await withToken(httpd, 'aur_pat_alice')).status).toBe(200)
+    vi.mocked(db.migrateSchemaIfNeeded).mockClear()
+
+    apiTokens.delete('aur_pat_alice')
+    expect((await withToken(httpd, 'aur_pat_alice')).status).toBe(401)
+    expect((await withToken(httpd, 'aur_pat_unknown')).status).toBe(401)
+    expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
+  })
+
+  test("a deleted user's API token is refused like their session token", async () => {
+    apiTokens.set('aur_pat_gone', 'gone')
+    const response = await withToken(
+      buildApp((user) => user === 'gone'),
+      'aur_pat_gone',
+    )
+
+    expect(response.status).toBe(401)
+    expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
+  })
+})
+
 describe('createAuthMiddleware with an account gate', () => {
   const refusal = {
     error: 'This account is read-only until the plan is renewed',
@@ -191,7 +262,7 @@ describe('createAuthMiddleware with an account gate', () => {
 
   const buildGatedApp = () => {
     const httpd = express()
-    const authMiddleware = createAuthMiddleware(auth, httpError(401, 'Unauthorized'), undefined, gate)
+    const authMiddleware = createAuthMiddleware(bearerUser, httpError(401, 'Unauthorized'), undefined, gate)
     const ok = (req: express.Request, res: express.Response) => {
       res.json({ ok: true, user: req.user })
     }
@@ -270,7 +341,7 @@ describe('createAuditLogMiddleware', () => {
   const buildAuditedApp = () => {
     const httpd = express()
     httpd.use(express.json())
-    httpd.use(createAuditLogMiddleware(auth))
+    httpd.use(createAuditLogMiddleware(bearerUser))
     const notes = express.Router()
     notes.put('/:id', (req, res) => {
       if (req.params.id === 'missing') {
@@ -305,6 +376,18 @@ describe('createAuditLogMiddleware', () => {
     for (const leaked of ['my private note', 'hunter2', 'content', 'password', id]) {
       expect(row).not.toContain(leaked)
     }
+  })
+
+  test('audits a write made with an API token as its owner', async () => {
+    apiTokens.set('aur_pat_bob', 'bob')
+    await supertest(buildAuditedApp())
+      .put('/notes/7f3c2a10-5b8e-4d6f-9a21-0c4e8b7d1f93')
+      .set('Authorization', 'Bearer aur_pat_bob')
+      .send({ content: 'x' })
+
+    expect(auditLog.auditInfo).toHaveBeenCalledWith('bob', 'data', 'PUT /notes/:id', {
+      body: { fields: 1, type: 'object' },
+    })
   })
 
   test('audits an error with its status and type, not the response body', async () => {

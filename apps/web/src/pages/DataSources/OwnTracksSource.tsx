@@ -1,7 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
-import { hasLocationsFromSource } from '../../state/api'
+import { NewApiToken } from '../../components/NewApiToken'
+import { apiErrorMessage, createApiToken, hasLocationsFromSource } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote } from './shared'
 import './style.css'
@@ -22,6 +23,8 @@ export function OwnTracksSource() {
   })
 
   const hasLocations = ownTracksQuery.data ?? false
+
+  const createTokenMut = useMutation({ mutationFn: () => createApiToken('OwnTracks') })
 
   if (!isLoggedIn) {
     return (
@@ -87,11 +90,39 @@ export function OwnTracksSource() {
             <ol>
               <li>Install OwnTracks on your phone (iOS or Android).</li>
               <li>Configure it in HTTP mode pointing to your Aurboda server.</li>
-              <li>Set up authentication with your Aurboda credentials.</li>
+              <li>
+                As the password, use your Aurboda password or an API token. With a passkey or a linked sign-in
+                provider and no password, use a token.
+              </li>
               <li>See the setup guide above for detailed instructions.</li>
             </ol>
           </div>
         )}
+
+        <section class="settings-section">
+          <h2>API token</h2>
+          <p class="section-description">
+            OwnTracks can use an API token instead of your password: your Aurboda username as the username,
+            and the token as the password.
+          </p>
+          <button
+            type="button"
+            class="connect-button"
+            onClick={() => createTokenMut.mutate()}
+            disabled={createTokenMut.isPending}
+          >
+            {createTokenMut.isPending ? 'Creating…' : 'Create a token for OwnTracks'}
+          </button>
+          {createTokenMut.data && <NewApiToken token={createTokenMut.data.token} />}
+          {createTokenMut.isError && (
+            <p class="field-description warning">
+              {apiErrorMessage(createTokenMut.error, 'The token could not be created')}
+            </p>
+          )}
+          <p class="field-description">
+            <a href="/settings#api-tokens">Manage tokens in Settings</a>
+          </p>
+        </section>
       </div>
     </div>
   )

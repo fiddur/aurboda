@@ -3,7 +3,11 @@
  * directly use the central DB, user DB connection, and the Auth instance.
  */
 import type {
+  ApiTokensResponse,
   AuthTokenResponse,
+  BaseResponse,
+  CreateApiTokenBody,
+  CreateApiTokenResponse,
   LoginResponse,
   ServerStatusResponse,
   SignupBody,
@@ -13,7 +17,7 @@ import type {
 import type { Express } from 'express'
 import type { Client } from 'pg'
 
-import { signupBodySchema } from '@aurboda/api-spec'
+import { createApiTokenBodySchema, signupBodySchema } from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
@@ -25,8 +29,14 @@ import { isInvalidPasswordError, loginToUserDb, makeNewUserDb, query } from '../
 import { httpError } from '../http-error.ts'
 import { readBillingSettings } from '../services/account-plan.ts'
 import { type AccountSignupDeps, createAccount } from '../services/account-signup.ts'
+import {
+  createApiToken,
+  listApiTokens,
+  MAX_API_TOKENS_PER_USER,
+  revokeApiToken,
+} from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
-import { pruneAuditLog } from '../services/audit-log.ts'
+import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -208,10 +218,47 @@ export const registerAuthRoutes = ({
     res.end(JSON.stringify({ is_admin: isAdmin, token }))
   })
 
-  // Generate a fresh API token for the authenticated user (e.g. for push agents like ActivityWatch)
+  // Deprecated for `POST /auth/tokens`, but kept: agents hold such tokens, and the web session is one.
   httpd.get<Record<string, never>, AuthTokenResponse>('/auth/token', authMiddleware, (req, res) => {
     const user = req.user!
     const token = auth.createToken(user)
     res.json({ success: true, token })
+  })
+
+  const apiTokenDeps = { centralDb }
+
+  httpd.get<Record<string, never>, ApiTokensResponse>('/auth/tokens', authMiddleware, async (req, res) => {
+    res.json({ success: true, tokens: await listApiTokens(apiTokenDeps, req.user!) })
+  })
+
+  httpd.post<Record<string, never>, CreateApiTokenResponse | BaseResponse, CreateApiTokenBody>(
+    '/auth/tokens',
+    authMiddleware,
+    validateBody(createApiTokenBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const result = await createApiToken(apiTokenDeps, user, req.body.name)
+      if (!result.ok) {
+        res.status(400).json({
+          error: `You have ${MAX_API_TOKENS_PER_USER} API tokens already. Revoke one you no longer use first.`,
+          success: false,
+        })
+        return
+      }
+      auditInfo(user, 'auth', 'API token created', { id: result.api_token.id, name: result.api_token.name })
+      res.json({ api_token: result.api_token, success: true, token: result.token })
+    },
+  )
+
+  httpd.delete<{ id: string }, BaseResponse>('/auth/tokens/:id', authMiddleware, async (req, res) => {
+    const user = req.user!
+    const tokens = await listApiTokens(apiTokenDeps, user)
+    const revoked = tokens.find((token) => token.id === req.params.id)
+    if (!revoked || !(await revokeApiToken(apiTokenDeps, user, req.params.id))) {
+      res.status(404).json({ error: 'API token not found', success: false })
+      return
+    }
+    auditInfo(user, 'auth', 'API token revoked', { id: revoked.id, name: revoked.name })
+    res.json({ success: true })
   })
 }

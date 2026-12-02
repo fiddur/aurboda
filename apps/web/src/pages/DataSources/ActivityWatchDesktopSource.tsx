@@ -3,7 +3,8 @@ import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 import { useState } from 'preact/hooks'
 
 import { ActivityWatchInstall } from '../../components/ActivityWatchInstall'
-import { fetchProductivity, generateApiToken } from '../../state/api'
+import { NewApiToken } from '../../components/NewApiToken'
+import { createApiToken, fetchProductivity } from '../../state/api'
 import { auth } from '../../state/auth'
 import { OverlapNote } from './shared'
 import './style.css'
@@ -29,25 +30,17 @@ export function ActivityWatchDesktopSource() {
   const hasData = awProductivity.length > 0
 
   const [activityWatchToken, setActivityWatchToken] = useState<string>('')
-  const [tokenStatus, setTokenStatus] = useState<'idle' | 'loading' | 'copied'>('idle')
+  const [tokenStatus, setTokenStatus] = useState<'idle' | 'loading' | 'error'>('idle')
 
   const handleGenerateToken = async () => {
     setTokenStatus('loading')
     try {
-      const token = await generateApiToken()
+      const { token } = await createApiToken('ActivityWatch')
       setActivityWatchToken(token)
       setTokenStatus('idle')
     } catch {
-      setTokenStatus('idle')
+      setTokenStatus('error')
     }
-  }
-
-  const handleCopyToken = () => {
-    if (!activityWatchToken) return
-    navigator.clipboard.writeText(activityWatchToken).then(() => {
-      setTokenStatus('copied')
-      setTimeout(() => setTokenStatus('idle'), 2000)
-    })
   }
 
   if (!isLoggedIn) {
@@ -136,35 +129,22 @@ export function ActivityWatchDesktopSource() {
             The push agent needs your Aurboda API token. Generate one and paste it into the agent config.
           </p>
           <div class="activitywatch-token-section">
-            <div class="token-actions">
-              <button
-                type="button"
-                class="connect-button"
-                onClick={handleGenerateToken}
-                disabled={tokenStatus === 'loading'}
-              >
-                {tokenStatus === 'loading' ? 'Generating...' : 'Generate API Token'}
-              </button>
-              {activityWatchToken && (
-                <>
-                  <input
-                    class="token-display"
-                    type="text"
-                    readOnly
-                    value={activityWatchToken}
-                    onClick={(e) => (e.target as HTMLInputElement).select()}
-                  />
-                  <button type="button" class="connect-button" onClick={handleCopyToken}>
-                    {tokenStatus === 'copied' ? 'Copied!' : 'Copy'}
-                  </button>
-                </>
-              )}
-            </div>
-            {activityWatchToken && (
-              <p class="field-description warning">
-                Store this token securely — it grants access to your Aurboda account.
-              </p>
+            <button
+              type="button"
+              class="connect-button"
+              onClick={handleGenerateToken}
+              disabled={tokenStatus === 'loading'}
+            >
+              {tokenStatus === 'loading' ? 'Generating...' : 'Generate API Token'}
+            </button>
+            {activityWatchToken && <NewApiToken token={activityWatchToken} />}
+            {tokenStatus === 'error' && (
+              <p class="field-description warning">The token could not be created. Try again.</p>
             )}
+            <p class="field-description">
+              The token is named ActivityWatch and has full access to your account.{' '}
+              <a href="/settings#api-tokens">Revoke it in Settings</a> when you no longer use it.
+            </p>
           </div>
         </section>
       </div>

@@ -162,6 +162,9 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/notifications/push/subscriptions/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'],
     ['DELETE', '/notifications/push/subscriptions/{id}'],
     ['POST', '/notifications/push/test'],
+    ['POST', '/auth/tokens'],
+    ['DELETE', '/auth/tokens/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'],
+    ['DELETE', '/auth/tokens/{id}'],
   ])('allows %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(true)
   })
@@ -191,6 +194,8 @@ describe('isAllowedWhenReadOnly', () => {
     ['POST', '/notifications/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10/actions/skip'],
     ['POST', '/notifications/{id}/actions/{key}'],
     ['POST', '/autoshare-rules/skips'],
+    ['DELETE', '/auth/tokens'],
+    ['DELETE', '/auth/tokens/abc/def'],
   ])('refuses %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(false)
   })

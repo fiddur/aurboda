@@ -105,6 +105,7 @@ import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
+import { isApiToken } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
@@ -167,6 +168,8 @@ interface McpDeps {
   /** Browser push subscriptions (`list_push_subscriptions`, `delete_push_subscription`, `send_test_push`). */
   webPush?: WebPush
   centralDb?: CentralDb
+  /** The owner of a named API token (`aur_pat_…`), or null. */
+  resolveApiToken?: (token: string) => Promise<string | null>
   deductionQueue?: DeductionQueue
   /** Open challenges from followed peers (`discover_challenges`). */
   discoverChallenges?: DiscoverChallenges
@@ -350,6 +353,8 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       if (isOAuthAccessToken(token) && deps.centralDb) {
         return validateAccessToken({ centralDb: deps.centralDb }, token)
       }
+
+      if (isApiToken(token)) return deps.resolveApiToken ? deps.resolveApiToken(token) : null
 
       // Fall back to existing AES-256-GCM token
       try {

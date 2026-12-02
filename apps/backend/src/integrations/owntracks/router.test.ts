@@ -76,6 +76,7 @@ describe('OwnTracks Router', () => {
     insertPlace: vi.fn(),
     loginToUserDb: vi.fn(),
     onLocationInserted: vi.fn(),
+    resolveApiToken: vi.fn(async (token: string) => (token === 'aur_pat_alice' ? 'alice' : null)),
   }
 
   function createTestApp() {
@@ -179,6 +180,60 @@ describe('OwnTracks Router', () => {
         .send({ _type: 'status' })
 
       expect(mockDeps.loginToUserDb).toHaveBeenCalledWith('myuser', 'mypassword')
+    })
+  })
+
+  describe('API tokens', () => {
+    const location = { _type: 'location', lat: 59.3293, lon: 18.0686, tst: 1705936800 }
+
+    test("a token for the right user stores the location without the user's password", async () => {
+      vi.mocked(mockDeps.insertLocation).mockResolvedValue()
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', 'aur_pat_alice'))
+        .send(location)
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.insertLocation).toHaveBeenCalledWith('alice', expect.objectContaining({ lat: 59.3293 }))
+      expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
+    })
+
+    test("another user's name with a valid token is refused", async () => {
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('bob', 'aur_pat_alice'))
+        .send(location)
+
+      expect(response.status).toBe(401)
+      expect(response.body.error).toBe('Invalid credentials')
+      expect(response.headers['www-authenticate']).toBe('Basic realm="OwnTracks"')
+      expect(mockDeps.insertLocation).not.toHaveBeenCalled()
+      expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
+    })
+
+    test('an unknown token is refused without a password check', async () => {
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', 'aur_pat_revoked'))
+        .send(location)
+
+      expect(response.status).toBe(401)
+      expect(response.body.error).toBe('Invalid credentials')
+      expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
+      expect(mockDeps.insertLocation).not.toHaveBeenCalled()
+    })
+
+    test('a password is still checked against the database, not as a token', async () => {
+      vi.mocked(mockDeps.loginToUserDb).mockResolvedValue()
+      vi.mocked(mockDeps.insertLocation).mockResolvedValue()
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('alice', 'secret'))
+        .send(location)
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.loginToUserDb).toHaveBeenCalledWith('alice', 'secret')
+      expect(mockDeps.resolveApiToken).not.toHaveBeenCalled()
     })
   })
 

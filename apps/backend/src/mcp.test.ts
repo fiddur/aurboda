@@ -264,6 +264,51 @@ describe('MCP Server', () => {
     })
   })
 
+  describe('API tokens - POST /mcp', () => {
+    const initialize = {
+      id: 1,
+      jsonrpc: '2.0',
+      method: 'initialize',
+      params: {
+        capabilities: {},
+        clientInfo: { name: 'test-client', version: '1.0.0' },
+        protocolVersion: '2024-11-05',
+      },
+    }
+    const apiTokenApp = (isDeletedUser?: (user: string) => boolean) => {
+      const app = express()
+      app.use(
+        '/mcp',
+        createMcpRouter(auth, {
+          isDeletedUser,
+          resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+        }),
+      )
+      return app
+    }
+
+    test('an API token authenticates', async () => {
+      const response = await mcpPost(apiTokenApp())
+        .set('Authorization', 'Bearer aur_pat_alice')
+        .send(initialize)
+      expect(response.status).toBe(200)
+    })
+
+    test('an unknown API token is refused', async () => {
+      const response = await mcpPost(apiTokenApp())
+        .set('Authorization', 'Bearer aur_pat_other')
+        .send(initialize)
+      expect(response.status).toBe(401)
+    })
+
+    test("a deleted user's API token is refused", async () => {
+      const response = await mcpPost(apiTokenApp((user) => user === 'alice'))
+        .set('Authorization', 'Bearer aur_pat_alice')
+        .send(initialize)
+      expect(response.status).toBe(401)
+    })
+  })
+
   describe('Malformed JSON - POST /mcp', () => {
     test('answers a JSON-RPC parse error', async () => {
       const app = createTestApp()

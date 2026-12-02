@@ -119,6 +119,10 @@ Download and install ActivityWatch from [activitywatch.net](https://activitywatc
 2. Find the **ActivityWatch** section
 3. Click **Generate API Token** and copy the token
 
+The token is a named API token, called `ActivityWatch`. It is shown once, so copy it then. It is listed
+under **Settings → API tokens**, with when it was last used, and can be revoked there; a revoked token
+stops working at once.
+
 > Keep this token secure — it grants full access to your Aurboda account.
 
 #### 3. Set up the push agent

@@ -11,15 +11,6 @@ import axios from 'axios'
 import { API_URL } from '../../config'
 import { auth } from '../auth'
 
-// Generate a fresh API token for the authenticated user (used for push agents like ActivityWatch)
-export const generateApiToken = async (): Promise<string> => {
-  const { token } = auth.value
-  const response = await axios.get<{ success: boolean; token: string }>(`${API_URL}/auth/token`, {
-    headers: { Authorization: `Bearer ${token}` },
-  })
-  return response.data.token
-}
-
 export const fetchUserSettings = async (): Promise<UserSettingsResponse> => {
   const { token } = auth.value
   const response = await axios.get<UserSettingsResponse>(`${API_URL}/user/settings`, {

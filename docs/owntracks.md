@@ -16,7 +16,14 @@ The endpoint accepts OwnTracks JSON payloads and stores location data and waypoi
 
 ## Authentication
 
-The endpoint uses HTTP Basic Authentication with your existing Aurboda credentials (the same username and password used for the web interface / PostgreSQL database).
+The endpoint uses HTTP Basic Authentication: your Aurboda username, and as the password either your Aurboda
+password (the one used for the web interface / PostgreSQL database) or an **API token**.
+
+An API token is the way in for an account without a password, such as one that signs in with a passkey or a
+linked sign-in provider. Create one under **Settings → API tokens**, or with **Create a token for OwnTracks**
+on the OwnTracks data source page. The token is shown once; copy it into OwnTracks then. It has full access to
+the account and can be revoked under Settings → API tokens at any time; a revoked token stops working at once.
+A token is only accepted together with the username of the account it belongs to.
 
 ## OwnTracks App Configuration
 
@@ -27,11 +34,11 @@ The endpoint uses HTTP Basic Authentication with your existing Aurboda credentia
 3. Set **Mode** to **HTTP**
 4. Configure the following:
 
-| Setting  | Value                               |
-| -------- | ----------------------------------- |
-| URL      | `https://aurboda.net/api/ownTracks` |
-| Username | Your Aurboda username               |
-| Password | Your Aurboda password               |
+| Setting  | Value                                  |
+| -------- | -------------------------------------- |
+| URL      | `https://aurboda.net/api/ownTracks`    |
+| Username | Your Aurboda username                  |
+| Password | Your Aurboda password, or an API token |
 
 **Note:** No trailing slash is needed on the URL.
 
@@ -98,8 +105,9 @@ This empty JSON array response is expected by OwnTracks and indicates success.
 
 ### "Unauthorized" error
 
-- Verify your username and password are correct
-- Ensure you're using the same credentials as for the web interface
+- Verify your username and password (or API token) are correct
+- Ensure you're using the same credentials as for the web interface, or a token that has not been revoked
+  and belongs to that username
 - Check that HTTP Basic Auth is being sent (not Bearer token)
 
 ### No data appearing

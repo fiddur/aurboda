@@ -404,12 +404,19 @@ Clients register dynamically as public clients: `/register` always answers `toke
 
 ### Bearer Token (for Claude Desktop / API clients)
 
-For direct API access, use the existing AES-256-GCM Bearer token:
+For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one under
+**Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
+`Authorization: Bearer aur_pat_…`. It has full access to the account, is shown once, and can be revoked
+there at any time.
+
+A session token works too:
 
 1. Obtain a token via `POST /api/login`
 2. Include the token in the `Authorization` header: `Authorization: Bearer <token>`
 
-Both authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
+A session token cannot be listed or revoked, so prefer an API token for anything long-lived.
+
+All these authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
 
 ## Available Metrics
 
