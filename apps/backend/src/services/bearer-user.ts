@@ -14,6 +14,14 @@ export interface BearerUserDeps {
 
 const BEARER_PREFIX_LENGTH = 'bearer '.length
 
+const bearerToken = (header: unknown): string | null =>
+  typeof header !== 'string' || /^basic /i.test(header) ? null : header.slice(BEARER_PREFIX_LENGTH)
+
+export const isApiTokenRequest = (req: Request): boolean => {
+  const token = bearerToken(req.headers.authorization)
+  return token !== null && isApiToken(token)
+}
+
 /**
  * The scheme is not checked beyond refusing Basic: clients that send the token after any
  * seven characters have always been accepted. The answer is kept per request, since the
@@ -24,8 +32,8 @@ export const createBearerUser = ({ auth, resolveApiToken }: BearerUserDeps): Bea
   const answers = new WeakMap<Request, Promise<string | null>>()
 
   const resolve = async (header: unknown): Promise<string | null> => {
-    if (typeof header !== 'string' || /^basic /i.test(header)) return null
-    const token = header.slice(BEARER_PREFIX_LENGTH)
+    const token = bearerToken(header)
+    if (token === null) return null
     if (isApiToken(token)) return resolveApiToken(token)
     try {
       return auth.getUsernameFromToken(token)

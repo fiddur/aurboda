@@ -142,7 +142,7 @@ export function ActivityWatchDesktopSource() {
               <p class="field-description warning">The token could not be created. Try again.</p>
             )}
             <p class="field-description">
-              The token is named ActivityWatch and has full access to your account.{' '}
+              The token is named ActivityWatch and has full access to your data.{' '}
               <a href="/settings#api-tokens">Revoke it in Settings</a> when you no longer use it.
             </p>
           </div>

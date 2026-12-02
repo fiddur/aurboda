@@ -18,7 +18,8 @@ never leave that device — the server only stores the public key.
   HTTP Basic auth. A passkey-only account creates an **API token** under
   Settings → API tokens (or on the OwnTracks page) and uses it as the
   password. An API token is not a login method: the login page does not
-  take it. See [OwnTracks](owntracks.md#authentication).
+  take it, and it cannot add or remove a passkey, a linked provider or
+  another token. See [OwnTracks](owntracks.md#authentication).
 - **MCP clients**: connecting an MCP client such as Claude.ai signs in
   through the web login (see [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors)),
   so a passkey works there too.

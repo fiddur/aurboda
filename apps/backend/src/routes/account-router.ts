@@ -13,6 +13,7 @@ import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountPlans } from '../services/account-plan.ts'
 import type { VerificationSendResult } from '../services/account-recovery.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import { accountDeletionStatus } from '../services/account-deletion.ts'
 import { type AccountEmailDeps, getAccountEmail, setAccountEmail } from '../services/account-email.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
@@ -65,6 +66,7 @@ export const createAccountRouter = (
     router.put<Record<string, never>, AccountEmailResponse | BaseResponse, UpdateAccountEmailBody>(
       '/email',
       authMiddleware,
+      sessionOnly,
       validateBody(updateAccountEmailBodySchema),
       async (req, res) => {
         const result = await setAccountEmail(accountEmail, req.user!, req.body.email)

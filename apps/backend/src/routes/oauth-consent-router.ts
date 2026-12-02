@@ -8,6 +8,7 @@ import {
 import type { OAuthDeps } from '../services/oauth.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import { authorizeClient, getClientInfo } from '../services/oauth.ts'
 import { typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
@@ -35,6 +36,7 @@ export const createOAuthConsentRouter = (authMiddleware: AnyMiddleware, deps: OA
   router.post<Record<string, never>, OAuthAuthorizationResponse, OAuthAuthorizationBody>(
     '/authorizations',
     authMiddleware,
+    sessionOnly,
     validateBody(oauthAuthorizationBodySchema),
     async (req, res) => {
       const result = await authorizeClient(deps, { ...req.body, username: req.user! })

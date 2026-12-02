@@ -5,10 +5,13 @@ import express from 'express'
 import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { AccountEmailDeps } from './services/account-email.ts'
 import type { AccountGate } from './services/account-gate.ts'
+import type { CentralDb } from './services/central-db.ts'
 import type * as ActivityQueries from './services/queries/activities.ts'
 import type * as SessionQueries from './services/queries/activity-sessions.ts'
 
+import { SESSION_ONLY_MESSAGE } from './api/session-only.ts'
 import { createAuth } from './auth.ts'
 import * as db from './db/index.ts'
 import { createMcpRouter, trimToolCallArguments } from './mcp.ts'
@@ -306,6 +309,60 @@ describe('MCP Server', () => {
         .set('Authorization', 'Bearer aur_pat_alice')
         .send(initialize)
       expect(response.status).toBe(401)
+    })
+
+    describe('set_my_email, which changes a way into the account', () => {
+      const emailApp = () => {
+        const saved: (string | null)[] = []
+        const app = express()
+        app.use(
+          '/mcp',
+          createMcpRouter(auth, {
+            accountEmail: {
+              centralDb: {
+                getUserEmail: async () => null,
+                setUserEmail: async (_user: string, email: string | null) => {
+                  saved.push(email)
+                  return { email, email_verified_at: new Date(0) }
+                },
+              } as unknown as AccountEmailDeps['centralDb'],
+              emailEnabled: async () => true,
+              sendVerification: async () => 'sent',
+            },
+            centralDb: {} as CentralDb,
+            resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+          }),
+        )
+        return { app, saved }
+      }
+      const setEmail = {
+        id: 1,
+        jsonrpc: '2.0',
+        method: 'tools/call',
+        params: { arguments: { email: 'someone@example.test' }, name: 'set_my_email' },
+      }
+      const toolResult = (text: string) =>
+        (parseSSEResponse(text) as { result: { content: { text: string }[]; isError?: boolean } }).result
+
+      test('is refused for an API token, and nothing is saved', async () => {
+        const { app, saved } = emailApp()
+        const response = await mcpPost(app).set('Authorization', 'Bearer aur_pat_alice').send(setEmail)
+
+        const result = toolResult(response.text)
+        expect(result.isError).toBe(true)
+        expect(result.content[0].text).toBe(SESSION_ONLY_MESSAGE)
+        expect(saved).toEqual([])
+      })
+
+      test('still works for a session token', async () => {
+        const { app, saved } = emailApp()
+        const response = await mcpPost(app)
+          .set('Authorization', `Bearer ${auth.createToken('alice')}`)
+          .send(setEmail)
+
+        expect(toolResult(response.text).isError).toBeUndefined()
+        expect(saved).toEqual(['someone@example.test'])
+      })
     })
   })
 

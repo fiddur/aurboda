@@ -574,7 +574,8 @@ CREATE TABLE oauth_tokens (
 The tokens a user creates under **Settings → API tokens** (`POST /auth/tokens`) live in the central
 database (`CENTRAL_DB`), not in the user's own, since a request has to be resolved to its user before
 that user's database is known. Only the SHA-256 of a token is stored: the secret is shown once, at
-creation. Revoking a token deletes its row, and deleting the account deletes all of the user's.
+creation. Revoking a token deletes its row, and deleting the account deletes all of the user's. A token
+cannot create a credential that outlives it (see [MCP server](mcp-server.md#bearer-token-for-claude-desktop--api-clients)).
 
 ```sql
 CREATE TABLE api_tokens (

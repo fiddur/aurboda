@@ -234,7 +234,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        'Create a named API token. It has full access to the account, like signing in: use it as a Bearer token for the API and `/mcp`, or as the password in HTTP Basic auth for `POST /ownTracks`. The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
+        'Create a named API token. It has full access to the account’s data, but cannot change how the account is signed in to (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, or as the password in HTTP Basic auth for `POST /ownTracks`. The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
       requestBody: { content: { 'application/json': { schema: createApiTokenBodySchema } } },
       responses: {
         200: {

@@ -53,7 +53,7 @@ export function ApiTokensSettings() {
     <SettingsSection
       id="api-tokens"
       title="API tokens"
-      description="A token lets an app or script use your account without your password or passkey: as the password in OwnTracks, or as a Bearer token for the API and MCP. Each token has full access to your account. Revoke one you no longer use."
+      description="A token lets an app or script use your account without your password or passkey: as the password in OwnTracks, or as a Bearer token for the API and MCP. Each token has full access to your data, but cannot change how you sign in: no new tokens, passkeys or sign-in providers. Revoke one you no longer use."
     >
       <form class="api-tokens-create" onSubmit={onCreate}>
         <div class="form-field">

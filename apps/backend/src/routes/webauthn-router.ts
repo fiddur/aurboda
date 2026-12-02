@@ -38,6 +38,7 @@ import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware, TypedRouter } from '../typed-router.ts'
 
 import { RESERVED_USERNAMES } from '../api/auth-routes.ts'
+import { sessionOnly } from '../api/session-only.ts'
 import { dropUserDb, makeNewUserDb, query } from '../db/index.ts'
 import { insertWebAuthnCredential } from '../db/webauthn.ts'
 import { recordNewAccount } from '../services/account-plan.ts'
@@ -281,6 +282,7 @@ export const createWebAuthnRouter = ({
   router.post<Record<string, never>, WebAuthnRegistrationOptionsResponse>(
     '/register/options',
     authMiddleware,
+    sessionOnly,
     async (req, res) => {
       const options = await webAuthn.getRegistrationOptions(req.user!)
       res.json({ options_json: JSON.stringify(options), success: true })
@@ -290,6 +292,7 @@ export const createWebAuthnRouter = ({
   router.post<Record<string, never>, WebAuthnRegistrationVerifyResponse, WebAuthnRegistrationVerifyBody>(
     '/register/verify',
     authMiddleware,
+    sessionOnly,
     validateBody(webauthnRegistrationVerifyBodySchema),
     async (req, res) => {
       let response: RegistrationResponseJSON
@@ -386,6 +389,7 @@ export const createWebAuthnRouter = ({
   router.delete<{ id: string }, WebAuthnDeleteCredentialResponse>(
     '/credentials/:id',
     authMiddleware,
+    sessionOnly,
     async (req, res) => {
       if (loginMethods && (await loginMethods(req.user!)) <= 1) {
         const credentials = await webAuthn.listCredentials(req.user!)

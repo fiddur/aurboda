@@ -2,7 +2,7 @@ import type { Request } from 'express'
 
 import { describe, expect, test } from 'vitest'
 
-import { createBearerUser } from './bearer-user.ts'
+import { createBearerUser, isApiTokenRequest } from './bearer-user.ts'
 
 const request = (authorization?: string) =>
   ({ headers: authorization === undefined ? {} : { authorization } }) as Request
@@ -72,5 +72,17 @@ describe('createBearerUser', () => {
     expect(calls.resolve).toHaveLength(1)
     await bearerUser(request('Bearer aur_pat_abc'))
     expect(calls.resolve).toHaveLength(2)
+  })
+})
+
+describe('isApiTokenRequest', () => {
+  test('is true for an API token as the bearer, whether or not it is a known one', () => {
+    expect(isApiTokenRequest(request('Bearer aur_pat_abc'))).toBe(true)
+  })
+
+  test('is false for a session token, a Basic header and no header', () => {
+    expect(isApiTokenRequest(request('Bearer session:alice'))).toBe(false)
+    expect(isApiTokenRequest(request('Basic aur_pat_abc'))).toBe(false)
+    expect(isApiTokenRequest(request())).toBe(false)
   })
 })

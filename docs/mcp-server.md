@@ -422,8 +422,16 @@ page refuses to show its buttons inside a frame.
 
 For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one under
 **Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
-`Authorization: Bearer aur_pat_…`. It has full access to the account, is shown once, and can be revoked
-there at any time.
+`Authorization: Bearer aur_pat_…`. It has full access to the account's data, is shown once, and can be
+revoked there at any time.
+
+What an API token cannot do is change how the account is signed in to. `GET /api/auth/token`,
+creating and revoking API tokens, adding or removing a passkey or a linked sign-in provider, allowing an MCP
+client (`POST /api/oauth/authorizations`) and `PUT /api/account/email` answer `403` to an API token, and the
+`set_my_email` tool answers a tool error. Each of those hands out, or removes, a way into the account, and
+one handed out to a leaked token would keep working after the token is revoked. The list is
+`SESSION_ONLY_OPERATIONS` in `packages/api-spec/src/session-only.ts`; the OpenAPI document marks each
+operation.
 
 A session token works too:
 

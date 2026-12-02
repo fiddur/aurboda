@@ -46,6 +46,7 @@ import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
 import { validateBody } from '../validation.ts'
 import { sendTooManyRequests } from './rate-limit-middleware.ts'
+import { sessionOnly } from './session-only.ts'
 
 interface AuthRoutesDeps {
   httpd: Express
@@ -219,11 +220,16 @@ export const registerAuthRoutes = ({
   })
 
   // Deprecated for `POST /auth/tokens`, but kept: agents hold such tokens, and the web session is one.
-  httpd.get<Record<string, never>, AuthTokenResponse>('/auth/token', authMiddleware, (req, res) => {
-    const user = req.user!
-    const token = auth.createToken(user)
-    res.json({ success: true, token })
-  })
+  httpd.get<Record<string, never>, AuthTokenResponse>(
+    '/auth/token',
+    authMiddleware,
+    sessionOnly,
+    (req, res) => {
+      const user = req.user!
+      const token = auth.createToken(user)
+      res.json({ success: true, token })
+    },
+  )
 
   const apiTokenDeps = { centralDb }
 
@@ -234,6 +240,7 @@ export const registerAuthRoutes = ({
   httpd.post<Record<string, never>, CreateApiTokenResponse | BaseResponse, CreateApiTokenBody>(
     '/auth/tokens',
     authMiddleware,
+    sessionOnly,
     validateBody(createApiTokenBodySchema),
     async (req, res) => {
       const user = req.user!
@@ -250,15 +257,20 @@ export const registerAuthRoutes = ({
     },
   )
 
-  httpd.delete<{ id: string }, BaseResponse>('/auth/tokens/:id', authMiddleware, async (req, res) => {
-    const user = req.user!
-    const tokens = await listApiTokens(apiTokenDeps, user)
-    const revoked = tokens.find((token) => token.id === req.params.id)
-    if (!revoked || !(await revokeApiToken(apiTokenDeps, user, req.params.id))) {
-      res.status(404).json({ error: 'API token not found', success: false })
-      return
-    }
-    auditInfo(user, 'auth', 'API token revoked', { id: revoked.id, name: revoked.name })
-    res.json({ success: true })
-  })
+  httpd.delete<{ id: string }, BaseResponse>(
+    '/auth/tokens/:id',
+    authMiddleware,
+    sessionOnly,
+    async (req, res) => {
+      const user = req.user!
+      const tokens = await listApiTokens(apiTokenDeps, user)
+      const revoked = tokens.find((token) => token.id === req.params.id)
+      if (!revoked || !(await revokeApiToken(apiTokenDeps, user, req.params.id))) {
+        res.status(404).json({ error: 'API token not found', success: false })
+        return
+      }
+      auditInfo(user, 'auth', 'API token revoked', { id: revoked.id, name: revoked.name })
+      res.json({ success: true })
+    },
+  )
 }
