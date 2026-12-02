@@ -12,7 +12,7 @@ import {
   loginWithPasskey,
   signupAllowed,
 } from '../../state/auth'
-import { oidcErrorMessage } from '../../utils/oidc'
+import { internalPath, oidcErrorMessage, rememberLoginNext } from '../../utils/oidc'
 import './style.css'
 
 export function Login() {
@@ -28,10 +28,7 @@ export function Login() {
   const oidcError = oidcErrorMessage(typeof query.oidc_error === 'string' ? query.oidc_error : undefined)
 
   // Where to go after login. Only allow internal paths (no open redirect).
-  const next =
-    typeof query.next === 'string' && query.next.startsWith('/') && !query.next.startsWith('//')
-      ? query.next
-      : '/'
+  const next = internalPath(typeof query.next === 'string' ? query.next : null) ?? '/'
 
   useEffect(() => {
     ensureStatusLoaded()
@@ -100,7 +97,13 @@ export function Login() {
         </button>
       </form>
 
-      <OidcButtons providers={providers} start={(id) => startOidcLogin(id)} />
+      <OidcButtons
+        providers={providers}
+        start={(id) => {
+          rememberLoginNext(next)
+          return startOidcLogin(id)
+        }}
+      />
 
       {emailEnabled.value && (
         <p class="signup-link">

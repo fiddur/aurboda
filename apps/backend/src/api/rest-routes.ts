@@ -106,6 +106,7 @@ import { createNoteTemplatesRouter } from '../routes/note-templates-router.ts'
 import { createNotesRouter } from '../routes/notes-router.ts'
 import { createNotificationsRouter } from '../routes/notifications-router.ts'
 import { createNutrientRecommendationsRouter } from '../routes/nutrient-recommendations-router.ts'
+import { createOAuthConsentRouter } from '../routes/oauth-consent-router.ts'
 import { createOEmbedRouter } from '../routes/oembed-router.ts'
 import { createOgImageRouter } from '../routes/og-image-router.ts'
 import { createOidcRouter } from '../routes/oidc-router.ts'
@@ -551,5 +552,6 @@ export const mountRestRouters = ({
       webAuthn,
     }),
   )
+  httpd.use('/oauth', createOAuthConsentRouter(authMiddleware, { centralDb }))
   httpd.use(createWellKnownRouter(wellKnown))
 }

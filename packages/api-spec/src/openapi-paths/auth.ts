@@ -9,6 +9,11 @@ import {
   versionResponseSchema,
 } from '../schemas/admin.ts'
 import {
+  oauthAuthorizationBodySchema,
+  oauthAuthorizationResponseSchema,
+  oauthClientInfoResponseSchema,
+} from '../schemas/site.ts'
+import {
   authActionResponseSchema,
   completeOAuthBodySchema,
   connectGarminPersonalKeyBodySchema,
@@ -203,6 +208,48 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Create an API token',
+      tags: ['Auth'],
+    },
+  },
+  '/oauth/authorizations': {
+    post: {
+      description:
+        'The signed-in user allows an MCP client, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. Allowed for a read-only account, since connecting a client stores none of its data.',
+      requestBody: { content: { 'application/json': { schema: oauthAuthorizationBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthAuthorizationResponseSchema } },
+          description: 'Allowed: where to send the browser',
+        },
+        400: errorResponse(
+          'Invalid body, an unknown client, a redirect URI the client did not register, or a PKCE method other than S256',
+        ),
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Allow an MCP client',
+      tags: ['Auth'],
+    },
+  },
+  '/oauth/clients/{client_id}': {
+    get: {
+      description:
+        'A registered OAuth client (an MCP client that registered itself through `/register`): its name and redirect URIs, for the consent page to show.',
+      requestParams: {
+        path: z.object({
+          client_id: z.string().meta({ description: 'Client ID from dynamic registration' }),
+        }),
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthClientInfoResponseSchema } },
+          description: 'The client',
+        },
+        401: errorResponse('Not authenticated'),
+        404: errorResponse('No client with that ID'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get an OAuth client',
       tags: ['Auth'],
     },
   },

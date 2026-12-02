@@ -14,6 +14,7 @@ import {
   isUnauthorized,
   linkPageForRetry,
   loginReturningTo,
+  takeLoginNext,
   takeOidcVerifier,
 } from '../../utils/oidc'
 import { apiErrorText } from '../../utils/profile'
@@ -59,7 +60,7 @@ export function LoginOidc() {
     if (!code || !verifier) return
     exchangeOidcCode(code, verifier)
       .then((data) => {
-        if (signedIn(data)) route('/', true)
+        if (signedIn(data)) route(takeLoginNext() ?? '/', true)
         else setError(data.error ?? 'The sign-in did not succeed.')
       })
       .catch((err: unknown) => setError(apiErrorMessage(err, 'The sign-in did not succeed.')))

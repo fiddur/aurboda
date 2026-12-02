@@ -788,7 +788,7 @@ const main = async () => {
   }
 
   // Mount OAuth endpoints BEFORE body-parser (uses its own parsers)
-  httpd.use(createOAuthRouter({ centralDb, failedLogins: rateLimits.failedLogins, loginToUserDb, webHost }))
+  httpd.use(createOAuthRouter({ centralDb, webHost }))
 
   const liveHub = createLiveHub({ emit: emitLiveNotify, openChannel: openLiveChannel })
   const onNewTimelineEntry = (user: string) => {
