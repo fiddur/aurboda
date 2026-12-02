@@ -251,7 +251,7 @@ class SensorService : Service() {
           cancelReconnect(deviceAddress)
           disconnectDevice(deviceAddress)
         } else {
-          (connectionManagers.keys + reconnectJobs.keys).forEach { AutoReconnectPrefs.pause(this, it) }
+          pauseActiveDevices()
           reconnectJobs.values.forEach { it.cancel() }
           reconnectJobs.clear()
           reconnectAttempts.clear()
@@ -259,6 +259,7 @@ class SensorService : Service() {
         }
       }
       ACTION_STOP -> {
+        pauseActiveDevices()
         reconnectJobs.values.forEach { it.cancel() }
         reconnectJobs.clear()
         reconnectAttempts.clear()
@@ -629,6 +630,11 @@ class SensorService : Service() {
           reconnectAttempts.remove(deviceAddress)
         }
       }
+  }
+
+  private fun pauseActiveDevices() {
+    (connectionManagers.keys + reconnectJobs.keys + _serviceState.value.connectingDevices)
+      .forEach { AutoReconnectPrefs.pause(this, it) }
   }
 
   private fun cancelReconnect(deviceAddress: String) {

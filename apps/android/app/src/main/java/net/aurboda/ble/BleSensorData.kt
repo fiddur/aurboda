@@ -105,11 +105,11 @@ object AutoReconnectPrefs {
     address: String,
   ): Boolean = getSavedDevices(context).any { it.address == address }
 
-  /** Holds off auto-reconnect for [address] after the user disconnects it, until [resume]. */
   fun pause(
     context: Context,
     address: String,
   ) {
+    if (!isAutoReconnectEnabled(context, address)) return
     prefs(context).edit().putStringSet(KEY_PAUSED_DEVICES, getPausedAddresses(context) + address).apply()
     Log.d(AUTO_RECONNECT_TAG, "Paused auto-reconnect for $address")
   }
