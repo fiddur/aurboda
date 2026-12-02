@@ -87,6 +87,7 @@ const Help = lazyPage(() => import('./pages/Help/index.jsx'), 'Help')
 const Home = lazyPage(() => import('./pages/Home/index.jsx'), 'Home')
 const Journal = lazyPage(() => import('./pages/Journal/index.jsx'), 'Journal')
 const Login = lazyPage(() => import('./pages/Login/index.jsx'), 'Login')
+const OAuthAuthorize = lazyPage(() => import('./pages/OAuthAuthorize/index.jsx'), 'OAuthAuthorize')
 const LoginOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LoginOidc')
 const SignupOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'SignupOidc')
 const LinkOidc = lazyPage(() => import('./pages/OidcSignIn/index.jsx'), 'LinkOidc')
@@ -185,6 +186,7 @@ function AppShell() {
             <Route path="/login" component={Login} />
             <Route path="/signup" component={Signup} />
             <Route path="/login/oidc" component={LoginOidc} />
+            <Route path="/oauth/authorize" component={OAuthAuthorize} />
             <Route path="/signup/oidc" component={SignupOidc} />
             <Route path="/settings/oidc-link" component={LinkOidc} />
             <Route path="/recover-request" component={RecoverRequest} />

@@ -5,6 +5,8 @@
 
 import { z } from 'zod'
 
+import { baseResponseSchema } from './common.ts'
+
 export const plainErrorSchema = z
   .object({ error: z.string().meta({ description: 'Why the request was refused' }) })
   .meta({ description: 'An error answer without the `success` flag', id: 'PlainError' })
@@ -76,17 +78,45 @@ export const oauthAuthorizeQuerySchema = z
 
 export type OAuthAuthorizeQuery = z.infer<typeof oauthAuthorizeQuerySchema>
 
-export const oauthAuthorizeBodySchema = oauthAuthorizeQuerySchema
+export const oauthAuthorizationBodySchema = oauthAuthorizeQuerySchema.meta({
+  description:
+    'The signed-in user allows an MCP client: the OAuth parameters of its authorization request, carried over from `/authorize`',
+  id: 'OAuthAuthorizationBody',
+})
+
+export type OAuthAuthorizationBody = z.infer<typeof oauthAuthorizationBodySchema>
+
+export const oauthClientInfoResponseSchema = baseResponseSchema
   .extend({
-    password: z.string(),
-    username: z.string(),
+    client_id: z.string().optional(),
+    client_name: z.string().optional().meta({
+      description: 'The name the client registered itself with; chosen by the client, so show it as text',
+    }),
+    redirect_uris: z
+      .array(z.string())
+      .optional()
+      .meta({ description: 'The redirect URIs the client registered' }),
   })
   .meta({
-    description: 'The sign-in form: the OAuth parameters carried over from the query, and the credentials',
-    id: 'OAuthAuthorizeBody',
+    description: 'A registered OAuth client, as the consent screen shows it; the fields are set on success',
+    id: 'OAuthClientInfoResponse',
   })
 
-export type OAuthAuthorizeBody = z.infer<typeof oauthAuthorizeBodySchema>
+export type OAuthClientInfoResponse = z.infer<typeof oauthClientInfoResponseSchema>
+
+export const oauthAuthorizationResponseSchema = baseResponseSchema
+  .extend({
+    redirect_url: z.string().optional().meta({
+      description:
+        "On success: the client's `redirect_uri` carrying `code` and `state`, to send the browser to",
+    }),
+  })
+  .meta({
+    description: 'The answer to allowing an MCP client',
+    id: 'OAuthAuthorizationResponse',
+  })
+
+export type OAuthAuthorizationResponse = z.infer<typeof oauthAuthorizationResponseSchema>
 
 export const oauthTokenBodySchema = z
   .object({

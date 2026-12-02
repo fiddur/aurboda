@@ -14,6 +14,9 @@ never leave that device — the server only stores the public key.
   1Password, Samsung Pass, etc.).
 - **Cross-platform**: A passkey registered from the web on the same
   domain is also offered to the Android app via Digital Asset Links.
+- **MCP clients**: connecting an MCP client such as Claude.ai signs in
+  through the web login (see [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors)),
+  so a passkey works there too.
 
 ## How users sign up
 
