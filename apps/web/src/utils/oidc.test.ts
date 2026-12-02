@@ -8,7 +8,9 @@ import {
   loginReturningTo,
   oidcErrorMessage,
   parseEmailDomains,
+  rememberLoginNext,
   rememberOidcVerifier,
+  takeLoginNext,
   takeOidcVerifier,
   unlinkedProviders,
 } from './oidc'
@@ -65,17 +67,17 @@ describe('parseEmailDomains', () => {
   })
 })
 
-describe('rememberOidcVerifier and takeOidcVerifier', () => {
-  const memoryStorage = () => {
-    const items = new Map<string, string>()
-    return {
-      getItem: (key: string) => items.get(key) ?? null,
-      items,
-      removeItem: (key: string) => void items.delete(key),
-      setItem: (key: string, value: string) => void items.set(key, value),
-    }
+const memoryStorage = () => {
+  const items = new Map<string, string>()
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    items,
+    removeItem: (key: string) => void items.delete(key),
+    setItem: (key: string, value: string) => void items.set(key, value),
   }
+}
 
+describe('rememberOidcVerifier and takeOidcVerifier', () => {
   test('the verifier is taken once', () => {
     const storage = memoryStorage()
     rememberOidcVerifier('v1', storage)
@@ -101,6 +103,49 @@ describe('rememberOidcVerifier and takeOidcVerifier', () => {
     expect(takeOidcVerifier(throwing)).toBeNull()
     rememberOidcVerifier('v', null)
     expect(takeOidcVerifier(null)).toBeNull()
+  })
+})
+
+describe('rememberLoginNext and takeLoginNext', () => {
+  test('the path is taken once', () => {
+    const storage = memoryStorage()
+    rememberLoginNext('/oauth/authorize?client_id=c', storage)
+    expect(takeLoginNext(storage)).toBe('/oauth/authorize?client_id=c')
+    expect(takeLoginNext(storage)).toBeNull()
+    expect(storage.items.size).toBe(0)
+  })
+
+  test('the default path clears an older one', () => {
+    const storage = memoryStorage()
+    rememberLoginNext('/oauth/authorize?client_id=c', storage)
+    rememberLoginNext('/', storage)
+    expect(takeLoginNext(storage)).toBeNull()
+  })
+
+  test('only an internal path comes back', () => {
+    for (const stored of ['//evil.test/x', 'https://evil.test/', 'relative']) {
+      const storage = memoryStorage()
+      storage.setItem('aurboda_login_next', stored)
+      expect(takeLoginNext(storage)).toBeNull()
+      expect(storage.items.size).toBe(0)
+    }
+  })
+
+  test('no storage, or storage that throws, means nothing remembered and no error', () => {
+    const throwing = {
+      getItem: () => {
+        throw new Error('blocked')
+      },
+      removeItem: () => {
+        throw new Error('blocked')
+      },
+      setItem: () => {
+        throw new Error('blocked')
+      },
+    }
+    expect(() => rememberLoginNext('/x', throwing)).not.toThrow()
+    expect(takeLoginNext(throwing)).toBeNull()
+    expect(takeLoginNext(null)).toBeNull()
   })
 })
 

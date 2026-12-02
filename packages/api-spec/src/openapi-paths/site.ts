@@ -11,7 +11,6 @@ import {
   jsonRpcMessageSchema,
   notAcceptableResponseSchema,
   oauthAuthorizationServerMetadataSchema,
-  oauthAuthorizeBodySchema,
   oauthAuthorizeQuerySchema,
   oauthClientRegistrationBodySchema,
   oauthClientRegistrationResponseSchema,
@@ -22,7 +21,7 @@ import {
   plainErrorSchema,
   quantpubContextDocumentSchema,
 } from '../schemas/site.ts'
-import { errorResponse, errorResponseSchema, SITE_ROOT_SERVERS } from './responses.ts'
+import { errorResponse, SITE_ROOT_SERVERS } from './responses.ts'
 
 const binary = z.string().meta({ format: 'binary' })
 const html = { 'text/html': { schema: z.string() } }
@@ -177,43 +176,16 @@ export const paths: ZodOpenApiPathsObject = {
   '/authorize': {
     get: {
       description:
-        'The OAuth 2.1 authorization endpoint: serves the sign-in form for an MCP client’s authorization code request with PKCE. No authentication.',
+        'The OAuth 2.1 authorization endpoint for MCP clients (authorization code with PKCE). It signs no one in: it redirects to the web app’s `/oauth/authorize` page carrying the five OAuth parameters, where the user signs in the way they normally do (passkey, password or a linked provider) and allows the client, which `POST /oauth/authorizations` completes. No authentication.',
       requestParams: { query: oauthAuthorizeQuerySchema },
       responses: {
-        200: sharePage('The sign-in form'),
+        302: { description: 'A redirect to the web app’s `/oauth/authorize` sign-in and consent page' },
         400: {
           content: { 'text/plain': { schema: z.string() } },
           description: 'A required parameter is missing',
         },
       },
       summary: 'Start an OAuth authorization',
-      tags: ['Auth'],
-      'x-audience': 'login',
-    },
-    post: {
-      description:
-        'Submit the sign-in form. With valid credentials, redirects to the client’s `redirect_uri` with an authorization code (valid 10 minutes) and the `state`; otherwise serves the form again with the error. Rate limited, with repeated failed sign-ins locked out for a while.',
-      requestBody: { content: { 'application/x-www-form-urlencoded': { schema: oauthAuthorizeBodySchema } } },
-      responses: {
-        200: sharePage('The form again, saying why the sign-in failed'),
-        302: { description: 'Signed in: a redirect to `redirect_uri` carrying `code` and `state`' },
-        400: {
-          content: {
-            'application/json': { schema: plainErrorSchema },
-            'text/plain': { schema: z.string() },
-          },
-          description: 'A required parameter is missing (plain text), or the code could not be issued (JSON)',
-        },
-        429: {
-          content: {
-            'application/json': { schema: errorResponseSchema },
-            'text/html': { schema: z.string() },
-          },
-          description:
-            'Too many requests (JSON), or too many failed sign-ins (the form, saying how long to wait)',
-        },
-      },
-      summary: 'Sign in to authorize an OAuth client',
       tags: ['Auth'],
       'x-audience': 'login',
     },

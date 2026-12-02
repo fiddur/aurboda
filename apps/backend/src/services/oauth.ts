@@ -1,3 +1,4 @@
+import { isSafeRedirectUri } from '@aurboda/api-spec'
 /**
  * Implements authorization code flow with PKCE (S256) for Claude.ai
  * custom connectors and other OAuth 2.1 clients.
@@ -28,6 +29,18 @@ export interface CreateAuthCodeParams {
   redirect_uri: string
   code_challenge: string
   code_challenge_method: string
+}
+
+export interface AuthorizeClientParams extends CreateAuthCodeParams {
+  state?: string
+}
+
+export type AuthorizeClientResult = { ok: true; redirect_url: string } | { ok: false; error: string }
+
+export interface OAuthClientInfo {
+  client_id: string
+  client_name: string
+  redirect_uris: string[]
 }
 
 export interface ExchangeCodeParams {
@@ -91,23 +104,18 @@ export const registerClient = async (
   }
 }
 
-export const createAuthorizationCode = async (
-  deps: OAuthDeps,
-  params: CreateAuthCodeParams,
-): Promise<string> => {
+/** Why an authorization request cannot be answered with a code, or null when it can. */
+const refuseAuthorization = async (deps: OAuthDeps, params: CreateAuthCodeParams): Promise<string | null> => {
   const client = await deps.centralDb.getOAuthClient(params.client_id)
-  if (!client) {
-    throw new Error('Unknown client_id')
+  if (!client) return 'Unknown client_id'
+  if (!client.redirect_uris.includes(params.redirect_uri) || !isSafeRedirectUri(params.redirect_uri)) {
+    return 'Invalid redirect_uri'
   }
+  if (params.code_challenge_method !== 'S256') return 'Only S256 code_challenge_method is supported'
+  return null
+}
 
-  if (!client.redirect_uris.includes(params.redirect_uri)) {
-    throw new Error('Invalid redirect_uri')
-  }
-
-  if (params.code_challenge_method !== 'S256') {
-    throw new Error('Only S256 code_challenge_method is supported')
-  }
-
+const issueAuthorizationCode = async (deps: OAuthDeps, params: CreateAuthCodeParams): Promise<string> => {
   const code = generateAuthCode()
   const expiresAt = new Date(Date.now() + AUTH_CODE_LIFETIME_SECONDS * 1000)
 
@@ -122,6 +130,35 @@ export const createAuthorizationCode = async (
   })
 
   return code
+}
+
+export const createAuthorizationCode = async (
+  deps: OAuthDeps,
+  params: CreateAuthCodeParams,
+): Promise<string> => {
+  const refusal = await refuseAuthorization(deps, params)
+  if (refusal) throw new Error(refusal)
+  return issueAuthorizationCode(deps, params)
+}
+
+export const authorizeClient = async (
+  deps: OAuthDeps,
+  { state, ...params }: AuthorizeClientParams,
+): Promise<AuthorizeClientResult> => {
+  const refusal = await refuseAuthorization(deps, params)
+  if (refusal) return { error: refusal, ok: false }
+  const code = await issueAuthorizationCode(deps, params)
+  const redirectUrl = new URL(params.redirect_uri)
+  redirectUrl.searchParams.set('code', code)
+  if (state) redirectUrl.searchParams.set('state', state)
+  return { ok: true, redirect_url: redirectUrl.toString() }
+}
+
+export const getClientInfo = async (deps: OAuthDeps, client_id: string): Promise<OAuthClientInfo | null> => {
+  const client = await deps.centralDb.getOAuthClient(client_id)
+  return client
+    ? { client_id: client.client_id, client_name: client.client_name, redirect_uris: client.redirect_uris }
+    : null
 }
 
 export const exchangeAuthorizationCode = async (

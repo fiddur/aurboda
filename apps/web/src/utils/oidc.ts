@@ -68,6 +68,36 @@ export const takeOidcVerifier = (storage = browserStorage()): string | null => {
   }
 }
 
+const LOGIN_NEXT_KEY = 'aurboda_login_next'
+
+/** An internal path to go to after login, or null: never another site (`//host` included). */
+export const internalPath = (path: string | null | undefined): string | null =>
+  path && path.startsWith('/') && !path.startsWith('//') ? path : null
+
+/**
+ * Keeps where to go after a provider login, which comes back to `/login/oidc` rather than to the
+ * login page. `/` (the default) clears it instead, so an old one cannot redirect a later login.
+ */
+export const rememberLoginNext = (next: string, storage = browserStorage()): void => {
+  try {
+    if (next === '/') storage?.removeItem(LOGIN_NEXT_KEY)
+    else storage?.setItem(LOGIN_NEXT_KEY, next)
+  } catch {
+    // Without storage a provider login lands on the start page.
+  }
+}
+
+/** The remembered path to go to after a provider login, removed as it is read; only an internal one. */
+export const takeLoginNext = (storage = browserStorage()): string | null => {
+  try {
+    const next = storage?.getItem(LOGIN_NEXT_KEY) ?? null
+    storage?.removeItem(LOGIN_NEXT_KEY)
+    return internalPath(next)
+  } catch {
+    return null
+  }
+}
+
 /** Whether a request failed because the stored session is no longer accepted. */
 export const isUnauthorized = (err: unknown): boolean =>
   axios.isAxiosError(err) && err.response?.status === 401

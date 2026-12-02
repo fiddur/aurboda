@@ -94,3 +94,14 @@ describe('shouldShowPlanBanner', () => {
     }
   })
 })
+
+describe('the MCP consent page', () => {
+  test('stands alone, signed in or not', () => {
+    for (const loggedIn of [false, true]) {
+      expect(shouldShowNav('/oauth/authorize', loggedIn)).toBe(false)
+      expect(shouldShowGuestBar('/oauth/authorize', loggedIn)).toBe(false)
+      expect(shouldShowPlanBanner('/oauth/authorize', loggedIn)).toBe(false)
+      expect(shouldShowSiteFooter('/oauth/authorize', loggedIn)).toBe(false)
+    }
+  })
+})

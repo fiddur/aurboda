@@ -8,6 +8,7 @@ const ALLOWED_POSTS = new Set([
   '/feed/exercises/preview',
   '/notifications/push/subscriptions',
   '/notifications/push/test',
+  '/oauth/authorizations',
 ])
 const ACTIVITY_SHARE_PREVIEW = /^\/feed\/activities\/[^/]+\/preview$/
 const NOTIFICATION_READ = /^\/notifications\/(read-all|[^/]+\/read)$/
@@ -34,8 +35,9 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
  * Whether a request is allowed for a read-only account: every read, plus the previews that
  * store nothing, exporting the data, deleting the account, managing passkeys and linked sign-in providers, setting and
  * verifying the account's email and managing its notification preferences and browser push (so an expired
- * account can still be reached about renewing: push is how it hears that its plan needs renewing), and
- * marking notifications read (the reminders about its plan are addressed to exactly this account). A
+ * account can still be reached about renewing: push is how it hears that its plan needs renewing),
+ * marking notifications read (the reminders about its plan are addressed to exactly this account), and
+ * allowing an MCP client (it stores none of the account's data). A
  * notification's actions stay refused, since running one writes data. The
  * backend's account gate enforces it and the OpenAPI generator documents its 402 from it.
  */

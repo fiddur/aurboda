@@ -1153,9 +1153,12 @@ baseline.
 - `GET /api/auth/token` (bearer) mints a fresh token.
 - Web: `/login` has `#user`, `#pass` and `button[type=submit]`; a wrong password shows a red
   "Unauthorized".
-- OAuth: `POST /register {client_name, redirect_uris}`, then a form `POST /authorize`. A wrong
-  password returns 200 HTML containing "Invalid username or password"; a correct one returns 302
-  with `Location: …?code=`.
+- OAuth: `POST /register {client_name, redirect_uris}`, then `GET /authorize?client_id&redirect_uri&state&code_challenge&code_challenge_method`
+  answers 302 to the web app's `/oauth/authorize?…` (same params). The consent page's **Allow** is
+  `POST /api/oauth/authorizations` (bearer) with those params, answering
+  `{success: true, redirect_url}` with `redirect_url` = `redirect_uri?code=…&state=…`; an
+  unregistered `redirect_uri` or `code_challenge_method: plain` is a 400. `POST /authorize` is gone
+  (404).
 
 ### MCP tools over curl, no connector (#1265)
 

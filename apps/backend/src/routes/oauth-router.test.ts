@@ -2,90 +2,12 @@ import express from 'express'
 import supertest from 'supertest'
 import { expect, test } from 'vitest'
 
-import { createRateLimits } from '../api/rate-limit-middleware.ts'
-import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
 import { createOAuthRouter } from './oauth-router.ts'
-
-const badPassword = () => new Error('password authentication failed for user "alice"')
-
-const setup = (loginToUserDb: (username: string, password: string) => Promise<unknown>) => {
-  const now = () => 0
-  const { failedLogins } = createRateLimits({
-    accountOf: () => undefined,
-    clientIp: () => '203.0.113.7',
-    now,
-    uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, now),
-  })
-  const app = express().use(
-    createOAuthRouter({
-      centralDb: {} as never,
-      failedLogins,
-      loginToUserDb,
-      webHost: 'https://aurboda.test',
-    }),
-  )
-  return () =>
-    supertest(app).post('/authorize').type('form').send({
-      client_id: 'c',
-      code_challenge: 'x',
-      code_challenge_method: 'S256',
-      password: 'wrong',
-      redirect_uri: 'https://client.test/cb',
-      username: 'alice',
-    })
-}
-
-test('the sign-in form slows down a username after repeated wrong passwords', async () => {
-  const attempts: string[] = []
-  const signIn = setup(async (_username, password) => {
-    attempts.push(password)
-    throw badPassword()
-  })
-
-  for (let i = 0; i <= RATE_LIMITS.failed_logins_by_username.free_failures; i++) {
-    const res = await signIn()
-    expect(res.status).toBe(200)
-    expect(res.text).toContain('Invalid username or password')
-  }
-
-  const slowed = await signIn()
-  expect(slowed.status).toBe(429)
-  expect(slowed.headers['retry-after']).toBe('1')
-  expect(slowed.text).toContain('Too many failed sign-in attempts. Try again in 1 second.')
-  expect(attempts).toHaveLength(RATE_LIMITS.failed_logins_by_username.free_failures + 1)
-})
-
-test('guesses sent together past the free failures do not all reach the password check', async () => {
-  let calls = 0
-  let rejectPending: (err: Error) => void = () => {}
-  let reached: () => void = () => {}
-  const pendingReached = new Promise<void>((resolve) => (reached = resolve))
-  const signIn = setup(async () => {
-    calls++
-    if (calls <= RATE_LIMITS.failed_logins_by_username.free_failures) throw badPassword()
-    return new Promise((_resolve, reject) => {
-      rejectPending = reject
-      reached()
-    })
-  })
-  for (let i = 0; i < RATE_LIMITS.failed_logins_by_username.free_failures; i++) {
-    expect((await signIn()).status).toBe(200)
-  }
-
-  const first = signIn().then((r) => r)
-  await pendingReached
-  expect((await signIn()).status).toBe(429)
-  rejectPending(badPassword())
-  expect((await first).text).toContain('Invalid username or password')
-  expect(calls).toBe(RATE_LIMITS.failed_logins_by_username.free_failures + 1)
-})
 
 const discoveryApp = (centralDb: unknown = {}) =>
   express().use(
     createOAuthRouter({
       centralDb: centralDb as never,
-      failedLogins: {} as never,
-      loginToUserDb: async () => undefined,
       webHost: 'https://aurboda.test',
     }),
   )
@@ -123,4 +45,58 @@ test('registration answers a public client even when a secret-based method is as
   expect(res.body.token_endpoint_auth_method).toBe('none')
   expect(res.body).not.toHaveProperty('client_secret')
   expect(stored).toEqual([expect.objectContaining({ token_endpoint_auth_method: 'none' })])
+})
+
+const authorizeQuery = {
+  client_id: 'aur_client',
+  code_challenge: 'challenge',
+  code_challenge_method: 'S256',
+  redirect_uri: 'https://client.test/cb?x=1',
+  state: 'st&ate',
+}
+
+test('/authorize hands the request to the web app’s consent page, carrying exactly the OAuth parameters', async () => {
+  const res = await supertest(discoveryApp())
+    .get('/authorize')
+    .query({ ...authorizeQuery, password: 'nope', scope: 'all' })
+
+  expect(res.status).toBe(302)
+  const location = new URL(res.headers.location)
+  expect(`${location.origin}${location.pathname}`).toBe('https://aurboda.test/oauth/authorize')
+  expect(Object.fromEntries(location.searchParams)).toEqual(authorizeQuery)
+})
+
+test('/authorize leaves state out of the redirect when the client sent none', async () => {
+  const { state: _state, ...withoutState } = authorizeQuery
+  const res = await supertest(discoveryApp()).get('/authorize').query(withoutState)
+
+  expect(res.status).toBe(302)
+  expect(new URL(res.headers.location).searchParams.has('state')).toBe(false)
+})
+
+test('/authorize builds the redirect from the configured host, not the request’s', async () => {
+  const res = await supertest(discoveryApp())
+    .get('/authorize')
+    .set('Host', 'evil.test')
+    .set('X-Forwarded-Host', 'evil.test')
+    .query(authorizeQuery)
+
+  expect(new URL(res.headers.location).host).toBe('aurboda.test')
+})
+
+test('/authorize is a 400 without a required parameter', async () => {
+  const { client_id: _clientId, ...withoutClient } = authorizeQuery
+  const res = await supertest(discoveryApp()).get('/authorize').query(withoutClient)
+
+  expect(res.status).toBe(400)
+  expect(res.text).toBe('Missing required OAuth parameters')
+})
+
+test('/authorize takes no sign-in form any more', async () => {
+  const res = await supertest(discoveryApp())
+    .post('/authorize')
+    .type('form')
+    .send({ ...authorizeQuery, password: 'secret', username: 'alice' })
+
+  expect(res.status).toBe(404)
 })

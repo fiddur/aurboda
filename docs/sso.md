@@ -99,6 +99,9 @@ backend with `OIDC_ALLOW_HTTP_ISSUER=true`. Never set it in production.
 - **Sign up**: on the signup page, **Sign up with Google** or **Continue with …**, then pick a
   username (prefilled from the email when it is free). The provider's email becomes the account's
   email, verified when the provider says it is; otherwise a confirmation link is sent.
+- **Connect an MCP client**: connecting one such as Claude.ai signs in through the web login, so
+  **Sign in with Google** or **Continue with …** works there too, and lands back on the consent
+  page.
 
 If the identity cannot be linked once the account exists (it was linked to another account in the
 meantime), the new account is removed again and the sign-up answers "Could not finish the sign-up;

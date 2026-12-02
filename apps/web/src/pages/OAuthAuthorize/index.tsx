@@ -1,0 +1,180 @@
+import type { OAuthAuthorizationBody, OAuthClientInfoResponse } from '@aurboda/api-spec'
+
+import axios from 'axios'
+import { useLocation } from 'preact-iso'
+import { useEffect, useState } from 'preact/hooks'
+
+import { apiErrorMessage, authorizeOAuthClient, fetchOAuthClient } from '../../state/api'
+import { auth, logout } from '../../state/auth'
+import { isUnauthorized, loginReturningTo } from '../../utils/oidc'
+import { cancelUrl, isRegisteredRedirect, parseAuthorizeRequest, redirectHost } from './request'
+import '../Login/style.css'
+import './style.css'
+
+type Client = Required<Pick<OAuthClientInfoResponse, 'client_id' | 'client_name' | 'redirect_uris'>>
+
+const ErrorPanel = ({ message }: { message: string }) => (
+  <div class="login-page oauth-consent">
+    <h1>Connect an app</h1>
+    <p class="oidc-error" role="alert">
+      {message}
+    </p>
+  </div>
+)
+
+const isFramed = (): boolean => {
+  try {
+    return window.top !== window.self
+  } catch {
+    return true
+  }
+}
+
+/**
+ * `/oauth/authorize`: where `/authorize` sends an MCP client's sign-in. The user signs in the usual
+ * way (passkey, password or a linked provider) and allows or cancels the connection here.
+ */
+export function OAuthAuthorize() {
+  // A framed Allow button could be clicked through an overlay (clickjacking): the user is signed in,
+  // so one click grants the client access.
+  if (isFramed()) {
+    return (
+      <div class="login-page oauth-consent">
+        <h1>Connect an app</h1>
+        <p>
+          <a href={window.location.href} target="_top" rel="noopener">
+            Open this page in its own tab to continue
+          </a>
+        </p>
+      </div>
+    )
+  }
+
+  const request = parseAuthorizeRequest(window.location.search)
+  if (!request) {
+    return (
+      <ErrorPanel message="This link is incomplete. Start the connection again from the app you are connecting." />
+    )
+  }
+  return auth.value.token ? <Consent request={request} /> : <SignedOut />
+}
+
+/** Logs in first, and comes back here with the same request. */
+function SignedOut() {
+  const { route } = useLocation()
+  useEffect(() => route(loginReturningTo(window.location), true), [])
+  return null
+}
+
+function Consent({ request }: { request: OAuthAuthorizationBody }) {
+  const [client, setClient] = useState<Client | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const username = auth.value.user ?? ''
+
+  useEffect(() => {
+    fetchOAuthClient(request.client_id)
+      .then((data) => {
+        if (data.client_id && data.client_name !== undefined && data.redirect_uris) {
+          setClient({
+            client_id: data.client_id,
+            client_name: data.client_name,
+            redirect_uris: data.redirect_uris,
+          })
+        } else {
+          setLoadError(data.error ?? 'The app asking to connect could not be loaded.')
+        }
+      })
+      .catch((err: unknown) => {
+        if (isUnauthorized(err)) {
+          // Signing out re-renders the page signed out, which logs in and returns here.
+          logout()
+          return
+        }
+        setLoadError(
+          axios.isAxiosError(err) && err.response?.status === 404
+            ? 'The app asking to connect is not registered here. Start the connection again from the app.'
+            : apiErrorMessage(err, 'The app asking to connect could not be loaded.'),
+        )
+      })
+  }, [request.client_id])
+
+  if (loadError) return <ErrorPanel message={loadError} />
+  if (!client) {
+    return (
+      <div class="login-page oauth-consent">
+        <h1>Connect an app</h1>
+        <p class="signup-link">Loading…</p>
+      </div>
+    )
+  }
+
+  if (!isRegisteredRedirect(request, client.redirect_uris)) {
+    return <ErrorPanel message="This connection request does not match the app that registered it." />
+  }
+
+  const onAllow = async () => {
+    setError(null)
+    setBusy(true)
+    try {
+      const data = await authorizeOAuthClient(request)
+      if (data.redirect_url) {
+        window.location.assign(data.redirect_url)
+        return
+      }
+      setError(data.error ?? 'The connection could not be allowed.')
+    } catch (err) {
+      if (isUnauthorized(err)) {
+        logout()
+        return
+      }
+      setError(apiErrorMessage(err, 'The connection could not be allowed.'))
+    }
+    setBusy(false)
+  }
+
+  const onCancel = () => window.location.assign(cancelUrl(request))
+
+  return (
+    <div class="login-page oauth-consent">
+      <h1>Connect {client.client_name}?</h1>
+      <p>
+        <strong>{client.client_name}</strong> wants to access your Aurboda account <strong>{username}</strong>
+        . It will be able to read and change your data, the same as you can.
+      </p>
+      <p>
+        You will be sent back to{' '}
+        <strong class="oauth-consent-host">{redirectHost(request.redirect_uri)}</strong>.
+      </p>
+
+      {error && (
+        <p class="oidc-error" role="alert">
+          {error}
+        </p>
+      )}
+
+      <div class="oauth-consent-actions">
+        <button type="button" class="primary" onClick={onAllow} disabled={busy}>
+          {busy ? 'Allowing…' : 'Allow'}
+        </button>
+        <button type="button" class="secondary" onClick={onCancel} disabled={busy}>
+          Cancel
+        </button>
+      </div>
+
+      <p class="signup-link">
+        Not {username}?{' '}
+        <a
+          href="/login"
+          onClick={(e) => {
+            e.preventDefault()
+            logout()
+          }}
+        >
+          Use another account
+        </a>
+      </p>
+    </div>
+  )
+}

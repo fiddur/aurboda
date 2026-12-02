@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { CentralDb, OAuthAuthorizationCode, OAuthClient, OAuthToken } from './central-db.ts'
 
 import {
+  authorizeClient,
   createAuthorizationCode,
   exchangeAuthorizationCode,
+  getClientInfo,
   isOAuthAccessToken,
   refreshAccessToken,
   registerClient,
@@ -149,6 +151,102 @@ describe('oauth service', () => {
           code_challenge_method: 'plain',
         }),
       ).rejects.toThrow('Only S256')
+    })
+  })
+
+  describe('authorizeClient', () => {
+    const client: OAuthClient = {
+      client_id: 'aur_test',
+      client_name: 'Test',
+      redirect_uris: ['https://example.com/cb?keep=1'],
+      token_endpoint_auth_method: 'none',
+      created_at: new Date(),
+    }
+    const params = {
+      client_id: 'aur_test',
+      username: 'testuser',
+      redirect_uri: 'https://example.com/cb?keep=1',
+      code_challenge: 'challenge',
+      code_challenge_method: 'S256',
+    }
+
+    test('answers the redirect URI carrying the saved code and the state', async () => {
+      mockDb.getOAuthClient.mockResolvedValue(client)
+
+      const result = await authorizeClient(deps, { ...params, state: 's1' })
+
+      expect(result.ok).toBe(true)
+      const url = new URL(result.ok ? result.redirect_url : '')
+      expect(url.searchParams.get('keep')).toBe('1')
+      expect(url.searchParams.get('state')).toBe('s1')
+      expect(mockDb.saveAuthorizationCode).toHaveBeenCalledWith(
+        expect.objectContaining({ code: url.searchParams.get('code'), username: 'testuser' }),
+      )
+    })
+
+    test('omits state when none is given', async () => {
+      mockDb.getOAuthClient.mockResolvedValue(client)
+
+      const result = await authorizeClient(deps, params)
+
+      expect(result.ok && new URL(result.redirect_url).searchParams.has('state')).toBe(false)
+    })
+
+    test.each([
+      ['an unknown client', null, {}, 'Unknown client_id'],
+      [
+        'an unregistered redirect URI',
+        client,
+        { redirect_uri: 'https://evil.com/cb' },
+        'Invalid redirect_uri',
+      ],
+      [
+        'a registered redirect URI the browser would run as script',
+        { ...client, redirect_uris: ['javascript://client.test/%0aalert(1)'] },
+        { redirect_uri: 'javascript://client.test/%0aalert(1)' },
+        'Invalid redirect_uri',
+      ],
+      [
+        'a registered redirect URI that is not a URL',
+        { ...client, redirect_uris: ['not a url'] },
+        { redirect_uri: 'not a url' },
+        'Invalid redirect_uri',
+      ],
+      [
+        'a plain challenge',
+        client,
+        { code_challenge_method: 'plain' },
+        'Only S256 code_challenge_method is supported',
+      ],
+    ])('refuses %s without saving a code', async (_name, found, override, error) => {
+      mockDb.getOAuthClient.mockResolvedValue(found)
+
+      expect(await authorizeClient(deps, { ...params, ...override })).toEqual({ error, ok: false })
+      expect(mockDb.saveAuthorizationCode).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('getClientInfo', () => {
+    test('answers the client without its storage details', async () => {
+      mockDb.getOAuthClient.mockResolvedValue({
+        client_id: 'aur_test',
+        client_name: 'Test',
+        redirect_uris: ['https://example.com/cb'],
+        token_endpoint_auth_method: 'none',
+        created_at: new Date(),
+      })
+
+      expect(await getClientInfo(deps, 'aur_test')).toEqual({
+        client_id: 'aur_test',
+        client_name: 'Test',
+        redirect_uris: ['https://example.com/cb'],
+      })
+    })
+
+    test('answers null for an unknown client', async () => {
+      mockDb.getOAuthClient.mockResolvedValue(null)
+
+      expect(await getClientInfo(deps, 'nope')).toBeNull()
     })
   })
 
