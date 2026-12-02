@@ -30,6 +30,7 @@ import {
   listPeopleWithActivities,
   listPersonActivityGroups,
   listPersonDates,
+  mergePeople,
   pruneDeletedPeople,
   purgePerson,
   restorePerson,
@@ -618,5 +619,376 @@ describe('People Integration Tests', () => {
       { id: anna.id, name: 'anna' },
       { id: bo.id, name: 'Bo' },
     ])
+  })
+  describe('mergePeople and undoing it with restorePerson', () => {
+    const insertRule = async (user: string, people: string[]): Promise<string> => {
+      const result = await query<{ id: string }>(
+        user,
+        `INSERT INTO deduction_rules (name, conditions, output_activity_type, output_people)
+         VALUES ('r', '[]', 'walking', $1::uuid[]) RETURNING id`,
+        [people],
+      )
+      return result.rows[0]!.id
+    }
+    const ruleRecord = async (user: string, ruleId: string, activityId: string, personId: string) =>
+      query(
+        user,
+        'INSERT INTO rule_activity_people (rule_id, activity_id, person_id, added) VALUES ($1, $2, $3, true)',
+        [ruleId, activityId, personId],
+      )
+    const outputPeople = async (user: string, ruleId: string): Promise<string[]> =>
+      (
+        await query<{ output_people: string[] }>(
+          user,
+          'SELECT output_people FROM deduction_rules WHERE id = $1',
+          [ruleId],
+        )
+      ).rows[0]!.output_people
+    const linkedPeople = async (user: string, activityId: string): Promise<string[]> =>
+      (
+        await query<{ person_id: string }>(
+          user,
+          'SELECT person_id FROM activity_people WHERE activity_id = $1 ORDER BY person_id',
+          [activityId],
+        )
+      ).rows.map((row) => row.person_id)
+    const rulePeople = async (user: string, ruleId: string, activityId: string): Promise<string[]> =>
+      (
+        await query<{ person_id: string }>(
+          user,
+          'SELECT person_id FROM rule_activity_people WHERE rule_id = $1 AND activity_id = $2 ORDER BY person_id',
+          [ruleId, activityId],
+        )
+      ).rows.map((row) => row.person_id)
+    const refTargets = async (user: string, table: string, noteId: string): Promise<string[]> =>
+      (
+        await query<{ entity_id: string }>(
+          user,
+          `SELECT entity_id FROM ${table} WHERE note_id = $1 AND entity_type = 'person' ORDER BY entity_id`,
+          [noteId],
+        )
+      ).rows.map((row) => row.entity_id)
+    const addRef = async (user: string, table: string, noteId: string, personId: string) =>
+      query(user, `INSERT INTO ${table} (note_id, entity_type, entity_id) VALUES ($1, 'person', $2)`, [
+        noteId,
+        personId,
+      ])
+    const sorted = (ids: string[]) => ids.toSorted()
+
+    const fixture = async (user: string) => {
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, { name: 'Bo' })
+      const onlyBo = await insertActivity(user, '2026-11-01T10:00:00Z')
+      const both = await insertActivity(user, '2026-11-02T10:00:00Z')
+      const deletedWalk = await insertActivity(user, '2026-11-03T10:00:00Z', true)
+      await addActivityPeople(user, onlyBo, [bo.id])
+      await addActivityPeople(user, both, [anna.id, bo.id])
+      await addActivityPeople(user, deletedWalk, [bo.id])
+      const ruleBo = await insertRule(user, [bo.id])
+      const ruleBoth = await insertRule(user, [anna.id, bo.id])
+      await ruleRecord(user, ruleBo, onlyBo, bo.id)
+      await ruleRecord(user, ruleBo, both, bo.id)
+      await ruleRecord(user, ruleBoth, both, anna.id)
+      await ruleRecord(user, ruleBoth, both, bo.id)
+      const boDate = await insertPersonDate(user, bo.id, {
+        day: 1,
+        kind: 'anniversary',
+        label: 'Met',
+        month: 6,
+      })
+      const boDuplicate = await insertPersonDate(user, bo.id, {
+        day: 9,
+        kind: 'other',
+        label: 'Party',
+        month: 9,
+      })
+      await insertPersonDate(user, anna.id, { day: 9, kind: 'other', label: 'PARTY', month: 9 })
+      const noteAboutBo = await insertNote(user, 'person', bo.id, 'Likes tea')
+      const reply = await insertNote(user, 'note', noteAboutBo.id, 'Green')
+      const journal = await insertNote(user, 'day', null, 'Lunch with Bo', undefined, undefined, {
+        date: '2026-11-02',
+      })
+      const journalBoth = await insertNote(user, 'day', null, 'Both', undefined, undefined, {
+        date: '2026-11-03',
+      })
+      await addRef(user, 'note_links', journal.id, bo.id)
+      await addRef(user, 'note_links', journalBoth.id, bo.id)
+      await addRef(user, 'note_links', journalBoth.id, anna.id)
+      await addRef(user, 'note_link_dismissals', journal.id, bo.id)
+      return {
+        anna,
+        bo,
+        boDate,
+        boDuplicate,
+        both,
+        deletedWalk,
+        journal,
+        journalBoth,
+        noteAboutBo,
+        onlyBo,
+        reply,
+        ruleBo,
+        ruleBoth,
+      }
+    }
+
+    test('moves every relation to the target, leaves what the target has on the source, and logs it', async () => {
+      const user = getTestUser()
+      const f = await fixture(user)
+      const outcome = await mergePeople(user, f.bo.id, f.anna.id)
+      expect(outcome.status).toBe('merged')
+      if (outcome.status !== 'merged') return
+      expect(outcome.source.id).toBe(f.bo.id)
+      expect(outcome.target.id).toBe(f.anna.id)
+      expect(sorted(outcome.log.activity_ids)).toEqual(sorted([f.onlyBo, f.deletedWalk]))
+      expect(outcome.log.rule_activity).toEqual([[f.ruleBo, f.onlyBo]])
+      expect(sorted(outcome.log.rules.map((r) => `${r.id}:${r.had_target}`))).toEqual(
+        sorted([`${f.ruleBo}:false`, `${f.ruleBoth}:true`]),
+      )
+      expect(outcome.log.date_ids).toEqual([f.boDate.id])
+      expect(outcome.log.note_ids).toEqual([f.noteAboutBo.id])
+      expect(outcome.log.link_note_ids).toEqual([f.journal.id])
+      expect(outcome.log.dismissal_note_ids).toEqual([f.journal.id])
+      expect(outcome.log.filled).toEqual({})
+
+      expect(await linkedPeople(user, f.onlyBo)).toEqual([f.anna.id])
+      expect(await linkedPeople(user, f.deletedWalk)).toEqual([f.anna.id])
+      expect(sorted(await linkedPeople(user, f.both))).toEqual(sorted([f.anna.id, f.bo.id]))
+      expect(await rulePeople(user, f.ruleBo, f.onlyBo)).toEqual([f.anna.id])
+      expect(await rulePeople(user, f.ruleBo, f.both)).toEqual([f.bo.id])
+      expect(sorted(await rulePeople(user, f.ruleBoth, f.both))).toEqual(sorted([f.anna.id, f.bo.id]))
+      expect(await outputPeople(user, f.ruleBo)).toEqual([f.anna.id])
+      expect(await outputPeople(user, f.ruleBoth)).toEqual([f.anna.id])
+      expect((await listPersonDates(user, f.anna.id)).map((d) => d.label)).toEqual(['Met', 'PARTY'])
+      expect((await listPersonDates(user, f.bo.id)).map((d) => d.id)).toEqual([f.boDuplicate.id])
+      expect((await getNoteById(user, f.noteAboutBo.id))?.entity_id).toBe(f.anna.id)
+      expect((await getNoteById(user, f.reply.id))?.entity_id).toBe(f.noteAboutBo.id)
+      expect(await refTargets(user, 'note_links', f.journal.id)).toEqual([f.anna.id])
+      expect(sorted(await refTargets(user, 'note_links', f.journalBoth.id))).toEqual(
+        sorted([f.anna.id, f.bo.id]),
+      )
+      expect(await refTargets(user, 'note_link_dismissals', f.journal.id)).toEqual([f.anna.id])
+
+      expect(await getPerson(user, f.bo.id)).toBeNull()
+      expect(await getPerson(user, f.bo.id, { include_deleted: true })).toMatchObject({
+        merged_into: f.anna.id,
+      })
+      expect(await listDeletedPeople(user)).toMatchObject([
+        { id: f.bo.id, merged_into: f.anna.id, merged_into_name: 'Anna' },
+      ])
+    })
+
+    test('restoring the source undoes the merge, keeping what the user changed since', async () => {
+      const user = getTestUser()
+      const f = await fixture(user)
+      await mergePeople(user, f.bo.id, f.anna.id)
+      const laterDate = await insertPersonDate(user, f.anna.id, {
+        day: 2,
+        kind: 'other',
+        label: 'Later',
+        month: 2,
+      })
+      await setActivityPeople(user, f.deletedWalk, [])
+
+      expect(await restorePerson(user, f.bo.id)).toMatchObject({
+        person: { deleted_at: null, merged_into: null },
+        status: 'restored',
+      })
+      expect(await linkedPeople(user, f.onlyBo)).toEqual([f.bo.id])
+      expect(await linkedPeople(user, f.deletedWalk)).toEqual([])
+      expect(sorted(await linkedPeople(user, f.both))).toEqual(sorted([f.anna.id, f.bo.id]))
+      expect(await rulePeople(user, f.ruleBo, f.onlyBo)).toEqual([f.bo.id])
+      expect(sorted(await rulePeople(user, f.ruleBoth, f.both))).toEqual(sorted([f.anna.id, f.bo.id]))
+      expect(await outputPeople(user, f.ruleBo)).toEqual([f.bo.id])
+      expect(sorted(await outputPeople(user, f.ruleBoth))).toEqual(sorted([f.anna.id, f.bo.id]))
+      expect(sorted((await listPersonDates(user, f.bo.id)).map((d) => d.id))).toEqual(
+        sorted([f.boDate.id, f.boDuplicate.id]),
+      )
+      expect((await listPersonDates(user, f.anna.id)).map((d) => d.id)).toContain(laterDate.id)
+      expect((await getNoteById(user, f.noteAboutBo.id))?.entity_id).toBe(f.bo.id)
+      expect(await refTargets(user, 'note_links', f.journal.id)).toEqual([f.bo.id])
+      expect(sorted(await refTargets(user, 'note_links', f.journalBoth.id))).toEqual(
+        sorted([f.anna.id, f.bo.id]),
+      )
+      expect(await refTargets(user, 'note_link_dismissals', f.journal.id)).toEqual([f.bo.id])
+      expect(
+        (await query<{ merge_log: unknown }>(user, 'SELECT merge_log FROM people WHERE id = $1', [f.bo.id]))
+          .rows[0]!.merge_log,
+      ).toBeNull()
+    })
+
+    test('refuses an unknown or deleted person on either side', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, { name: 'Bo' })
+      expect(await mergePeople(user, MISSING, anna.id)).toEqual({ status: 'source_not_found' })
+      expect(await mergePeople(user, bo.id, MISSING)).toEqual({ status: 'target_not_found' })
+      await softDeletePerson(user, anna.id)
+      expect(await mergePeople(user, bo.id, anna.id)).toEqual({ status: 'target_not_found' })
+      expect(await mergePeople(user, anna.id, bo.id)).toEqual({ status: 'source_not_found' })
+      await expect(mergePeople(user, bo.id, bo.id)).rejects.toThrow()
+    })
+
+    test('fills only the empty fields of the target, and the undo clears those still as filled', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna', relationship: 'friend' })
+      const bo = await insertPerson(user, {
+        actor_cache: { actor_handle: '@bo@example.social', actor_icon: null, actor_name: 'Bo B' },
+        actor_uri: ACTOR,
+        birth_day: 12,
+        birth_month: 4,
+        birth_year: 1990,
+        birthday_notify_days_before: 3,
+        name: 'Bo',
+        pronouns: 'they/them',
+        relationship: 'colleague',
+      })
+      const outcome = await mergePeople(user, bo.id, anna.id)
+      if (outcome.status !== 'merged') throw new Error(outcome.status)
+      expect(outcome.log.filled).toEqual({
+        actor_uri: ACTOR,
+        birth: { day: 12, month: 4, year: 1990 },
+        birthday_notify_days_before: 3,
+        pronouns: 'they/them',
+      })
+      expect(outcome.target).toMatchObject({
+        actor_handle: '@bo@example.social',
+        actor_name: 'Bo B',
+        actor_uri: ACTOR,
+        birth_day: 12,
+        birth_month: 4,
+        birth_year: 1990,
+        birthday_notify_days_before: 3,
+        name: 'Anna',
+        pronouns: 'they/them',
+        relationship: 'friend',
+      })
+      expect(outcome.target.updated_at.getTime()).toBeGreaterThan(anna.updated_at.getTime())
+
+      await updatePerson(user, anna.id, { pronouns: 'she/her' })
+      expect(await restorePerson(user, bo.id)).toMatchObject({
+        person: { actor_uri: ACTOR, deleted_at: null },
+        status: 'restored',
+      })
+      expect(await getPerson(user, anna.id)).toMatchObject({
+        actor_handle: null,
+        actor_uri: null,
+        birth_day: null,
+        birth_month: null,
+        birth_year: null,
+        birthday_notify_days_before: null,
+        pronouns: 'she/her',
+        relationship: 'friend',
+      })
+    })
+
+    test('takes only the year of the same birthday, and the notification only when the birthdays agree', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { birth_day: 12, birth_month: 4, name: 'Anna' })
+      const bo = await insertPerson(user, {
+        birth_day: 12,
+        birth_month: 4,
+        birth_year: 1990,
+        birthday_notify_days_before: 2,
+        name: 'Bo',
+      })
+      const first = await mergePeople(user, bo.id, anna.id)
+      if (first.status !== 'merged') throw new Error(first.status)
+      expect(first.log.filled).toEqual({ birth_year: 1990, birthday_notify_days_before: 2 })
+      expect(first.target).toMatchObject({ birth_day: 12, birth_month: 4, birth_year: 1990 })
+      await restorePerson(user, bo.id)
+      expect(await getPerson(user, anna.id)).toMatchObject({
+        birth_day: 12,
+        birth_month: 4,
+        birth_year: null,
+        birthday_notify_days_before: null,
+      })
+
+      const cy = await insertPerson(user, { birth_day: 3, birth_month: 5, name: 'Cy' })
+      const di = await insertPerson(user, {
+        birth_day: 12,
+        birth_month: 4,
+        birthday_notify_days_before: 1,
+        name: 'Di',
+      })
+      const second = await mergePeople(user, di.id, cy.id)
+      if (second.status !== 'merged') throw new Error(second.status)
+      expect(second.log.filled).toEqual({})
+      expect(second.target).toMatchObject({ birth_day: 3, birth_month: 5, birthday_notify_days_before: null })
+    })
+
+    test("a handle the merge gave the target does not block the undo; another person's does", async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, { actor_uri: ACTOR, name: 'Bo' })
+      await mergePeople(user, bo.id, anna.id)
+      expect((await getLivePersonByActor(user, ACTOR))?.id).toBe(anna.id)
+      await updatePerson(user, anna.id, { actor_uri: null })
+      const cy = await insertPerson(user, { actor_uri: ACTOR, name: 'Cy' })
+      expect(await restorePerson(user, bo.id)).toMatchObject({ holder: { id: cy.id }, status: 'actor_taken' })
+      expect(await getPerson(user, bo.id)).toBeNull()
+      await updatePerson(user, cy.id, { actor_uri: null })
+      expect(await restorePerson(user, bo.id)).toMatchObject({ status: 'restored' })
+    })
+
+    test('a chain is undone newest first', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, { name: 'Bo' })
+      const cy = await insertPerson(user, { name: 'Cy' })
+      const walk = await insertActivity(user, '2026-11-01T10:00:00Z')
+      await addActivityPeople(user, walk, [anna.id])
+      await mergePeople(user, anna.id, bo.id)
+      await mergePeople(user, bo.id, cy.id)
+      expect(await linkedPeople(user, walk)).toEqual([cy.id])
+
+      expect(await restorePerson(user, anna.id)).toMatchObject({
+        into: { id: cy.id },
+        person: { id: anna.id },
+        status: 'target_merged',
+        target: { id: bo.id },
+      })
+      expect(await getPerson(user, anna.id)).toBeNull()
+      expect(await restorePerson(user, bo.id)).toMatchObject({ status: 'restored' })
+      expect(await linkedPeople(user, walk)).toEqual([bo.id])
+      expect(await restorePerson(user, anna.id)).toMatchObject({ status: 'restored' })
+      expect(await linkedPeople(user, walk)).toEqual([anna.id])
+    })
+
+    test('undo works while the target is deleted, and after it was purged the source restores bare', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, { name: 'Bo' })
+      const walk = await insertActivity(user, '2026-11-01T10:00:00Z')
+      await addActivityPeople(user, walk, [bo.id])
+      await mergePeople(user, bo.id, anna.id)
+      await softDeletePerson(user, anna.id)
+      expect(await restorePerson(user, bo.id)).toMatchObject({ status: 'restored' })
+      expect(await linkedPeople(user, walk)).toEqual([bo.id])
+
+      await restorePerson(user, anna.id)
+      await mergePeople(user, bo.id, anna.id)
+      await purgePerson(user, anna.id)
+      expect(await getPerson(user, bo.id, { include_deleted: true })).toMatchObject({ merged_into: null })
+      expect(await restorePerson(user, bo.id)).toMatchObject({ status: 'restored' })
+      expect(await linkedPeople(user, walk)).toEqual([])
+    })
+
+    test('purging the source leaves what moved on the target and takes what stayed', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, { name: 'Bo' })
+      const walk = await insertActivity(user, '2026-11-01T10:00:00Z')
+      await addActivityPeople(user, walk, [bo.id])
+      await insertPersonDate(user, anna.id, { day: 1, kind: 'other', label: 'Same', month: 1 })
+      const stays = await insertPersonDate(user, bo.id, { day: 1, kind: 'other', label: 'Same', month: 1 })
+      const note = await insertNote(user, 'person', bo.id, 'Likes tea')
+      await mergePeople(user, bo.id, anna.id)
+      expect(await purgePerson(user, bo.id)).toBe(true)
+      expect(await linkedPeople(user, walk)).toEqual([anna.id])
+      expect((await getNoteById(user, note.id))?.entity_id).toBe(anna.id)
+      expect(await getPersonDate(user, bo.id, stays.id)).toBeNull()
+      expect(await listPersonDates(user, anna.id)).toHaveLength(1)
+    })
   })
 })

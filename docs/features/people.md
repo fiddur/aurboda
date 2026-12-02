@@ -45,6 +45,14 @@ handle that does not resolve shows the server's message) or picked from the acco
 follow that no person has yet. **Delete** goes back to the list with "Deleted … Undo" for ten
 seconds.
 
+**Merge…**, between Edit and Delete, merges two profiles of the same person: pick the other one
+(filter by name, archived people included), choose which profile to keep (each shows its
+relationship, birthday, handle and activities together), and read what will happen: what moves,
+which of the kept profile's empty fields are filled from the other, and which of the other's
+details are dropped because the kept one has its own. **Merge** goes to the kept person with
+"Merged … into … Undo" for ten seconds. **Recently deleted** shows a merged-away person as
+"Merged into Anna" with **Undo merge**, and the merged-away person's old page leads to the kept one.
+
 The activity forms (Add Data, and Edit on an activity's page; the Timeline's "Add activity"
 opens Add Data) have a **With** picker: type a name, pick from your people, and remove a chip
 to unlink. Matching ignores case and accents, so `the` finds Thérèse and `oberg` finds Öberg;
@@ -138,6 +146,34 @@ person deleted more than 30 days ago for good, with their dates, links and notes
 
 A single date is cheap to type again and is deleted outright.
 
+## Merging
+
+Two profiles of the same person are merged with `POST /people/{id}/merge` (`{id}` is the person
+kept, the body's `source_id` the one merged away) or `merge_people`. Everything of the source that
+points at a person moves to the kept one: its activity links (deleted activities' too), the
+rule records of [Added by a rule](#added-by-a-rule), its place in every deduction rule's people,
+its dates, the notes about it, and its [journal entry](#journal-entries) links and dismissed
+suggestions. Where the kept person already has the same thing (the same activity, the same rule
+record, a date of the same kind, day and label, a link from the same entry), the kept person's
+stays and the source's copy stays with the source, out of sight while it is deleted and removed
+with it.
+
+The kept person's name and values win: only its empty fields are filled from the source, its
+relationship, pronouns, birthday (or only the year, when both have the same day), the birthday
+reminder (when the birthdays agree) and its fediverse handle. The source is then deleted, with
+`merged_into` naming the kept person in `GET /people?deleted=true`, and the answer counts what
+moved and lists the filled fields.
+
+Restoring the merged-away person within the 30 days undoes the merge: what moved and is still on
+the kept person moves back, and each filled field is cleared while it still holds what the merge
+put there (a field changed since stays). A chain is undone newest first: when Bo was merged into
+Anna and Anna then into Cy, restoring Bo is refused with a `409` until Anna is restored. Once the
+kept person is purged, the merged-away one restores without anything to take back; once the
+merged-away one is purged, what moved stays on the kept person.
+
+Person ids saved as plain data, such as an article block's people selector or a bookmarked link,
+do not follow a merge yet ([#2141](https://github.com/fiddur/aurboda/issues/2141)).
+
 ## Dates and notifications
 
 A date has a `label`, a `kind` (`birthday`, `anniversary`, `remembrance`, `other`; default
@@ -220,13 +256,14 @@ the person is restored.
 
 | Route                                 | MCP tool                 | What it does                                                                                           |
 | ------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `GET /people`                         | `list_people`            | The people by name; `archived=true` includes archived, `deleted=true` lists deleted                    |
+| `GET /people`                         | `list_people`            | The people by name; `archived=true` includes archived, `deleted=true` lists deleted with `merged_into` |
 | `POST /people`                        | `add_person`             | Add a person                                                                                           |
 | `GET /people/{id}`                    | `get_person`             | The person with `dates`, `recent_activities`, `activity_count`, `activity_types` and `journal_entries` |
 | `GET /people/{id}/activities`         | `list_person_activities` | Every activity with the person, paged by cursor, with `total`                                          |
 | `PATCH /people/{id}`                  | `update_person`          | Change the given fields                                                                                |
 | `DELETE /people/{id}`                 | `delete_person`          | Delete, restorable for 30 days; `purge` removes it for good                                            |
-| `POST /people/{id}/restore`           | `restore_person`         | Restore a deleted person                                                                               |
+| `POST /people/{id}/restore`           | `restore_person`         | Restore a deleted person; for a merged-away one, undo the merge                                        |
+| `POST /people/{id}/merge`             | `merge_people`           | Merge `source_id` into this person, which is kept; see [Merging](#merging)                             |
 | `GET /people/{id}/posts`              | `list_person_posts`      | The person's posts from your timeline                                                                  |
 | `GET /people/{id}/dates`              | `get_person` (`dates`)   | The person's dates                                                                                     |
 | `POST /people/{id}/dates`             | `add_person_date`        | Add a date                                                                                             |

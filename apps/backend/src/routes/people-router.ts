@@ -9,6 +9,9 @@ import {
   type ImportantDatesQuery,
   importantDatesQuerySchema,
   type ImportantDatesResponse,
+  type MergePersonBody,
+  mergePersonBodySchema,
+  type MergePersonResponse,
   type PeopleQuery,
   peopleQuerySchema,
   type PeopleResponse,
@@ -40,6 +43,7 @@ import {
   listPersonActivities,
   listPersonDatesById,
   listPersonPosts,
+  mergePeopleById,
   PERSON_NOT_FOUND,
   type PeopleDeps,
   restorePersonById,
@@ -118,6 +122,17 @@ export const createPeopleRouter = (authMiddleware: AnyMiddleware, deps: PeopleDe
     if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
     res.json({ person: result.value, success: true })
   })
+
+  router.post<{ id: string }, MergePersonResponse, MergePersonBody>(
+    '/:id/merge',
+    authMiddleware,
+    validateBody(mergePersonBodySchema),
+    async (req, res) => {
+      const result = await mergePeopleById(deps, req.user!, req.params.id, req.body.source_id)
+      if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
+      res.json({ ...result.value, success: true })
+    },
+  )
 
   router.get<{ id: string }, PersonActivitiesResponse, unknown, PersonActivitiesQuery>(
     '/:id/activities',

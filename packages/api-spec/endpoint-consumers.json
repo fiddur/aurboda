@@ -418,6 +418,7 @@
     "POST /notifications/{id}/read",
     "POST /people",
     "POST /people/{id}/dates",
+    "POST /people/{id}/merge",
     "POST /people/{id}/restore",
     "POST /productivity/{id}/restore",
     "POST /profile/avatar",

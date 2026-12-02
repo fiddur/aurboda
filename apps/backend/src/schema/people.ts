@@ -22,6 +22,11 @@ export const peopleTables: Record<string, string> = {
       updated_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `,
+  people_merge: `
+    ALTER TABLE people
+      ADD COLUMN IF NOT EXISTS merged_into UUID REFERENCES people(id) ON DELETE SET NULL,
+      ADD COLUMN IF NOT EXISTS merge_log JSONB
+  `,
   people_indexes: `
     CREATE UNIQUE INDEX IF NOT EXISTS idx_people_live_actor ON people (actor_uri)
       WHERE actor_uri IS NOT NULL AND deleted_at IS NULL;

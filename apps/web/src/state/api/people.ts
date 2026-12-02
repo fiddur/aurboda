@@ -3,6 +3,7 @@ import type {
   AddPersonDateBody,
   ImportantDatesQuery,
   ImportantDatesResponse,
+  MergePersonResponse,
   PeopleResponse,
   Person,
   PersonActivitiesQuery,
@@ -37,6 +38,11 @@ const withMessage = async <T>(request: () => Promise<T>, fallback: string): Prom
 const personUrl = (id: string) => `${API_URL}/people/${encodeURIComponent(id)}`
 
 export const PEOPLE_KEY = ['people'] as const
+
+export const personKey = (id: string) => [...PEOPLE_KEY, 'person', id] as const
+
+/** The notes about people, which a merge and its undo move from one person to another. */
+export const PERSON_NOTES_KEY = ['notes', 'person'] as const
 
 export const fetchPeople = async (
   options: { archived?: boolean; deleted?: boolean } = {},
@@ -83,6 +89,17 @@ export const restorePerson = (id: string): Promise<Person | undefined> =>
     )
     return response.data.person
   }, 'Couldn’t restore. Please try again.')
+
+/** Merges `sourceId` into `targetId`, which is kept; restoring `sourceId` undoes it. */
+export const mergePerson = (targetId: string, sourceId: string): Promise<MergePersonResponse> =>
+  withMessage(async () => {
+    const response = await axios.post<MergePersonResponse>(
+      `${personUrl(targetId)}/merge`,
+      { source_id: sourceId },
+      { headers: authHeaders() },
+    )
+    return response.data
+  }, 'Couldn’t merge. Please try again.')
 
 export const fetchPersonActivities = async (
   id: string,

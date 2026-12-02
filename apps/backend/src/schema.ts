@@ -302,6 +302,7 @@ export const tableCreationOrder = [
   'check_ins_indexes',
   'note_links_target_delete_triggers',
   'people',
+  'people_merge',
   'people_indexes',
   'person_dates',
   'person_dates_indexes',

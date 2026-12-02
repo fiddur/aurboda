@@ -10,7 +10,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { ConfirmButton } from '../../components/ConfirmButton'
 import {
@@ -23,6 +23,7 @@ import {
   fetchPersonPosts,
   followActor,
   PEOPLE_KEY,
+  personKey,
   restorePerson,
   updatePerson,
   updatePersonDate,
@@ -32,6 +33,7 @@ import { toDisplayName } from '../../utils/displayName'
 import { NotesSection } from '../EntityDetail/NotesSection'
 import { TimelineCard } from '../Feed/HomeTimeline'
 import { JournalEntryRefs } from '../Journal/JournalEntryRefs'
+import { MergePersonDialog } from './MergePersonDialog'
 import {
   birthdayLabel,
   DATE_KIND_LABELS,
@@ -39,10 +41,11 @@ import {
   dateToForm,
   EMPTY_DATE_FORM,
   formToDateBody,
+  mergedIntoId,
   monthName,
   timeWithHref,
 } from './people-view'
-import { PersonAvatar } from './PeopleList'
+import { PersonAvatar, personHref } from './PeopleList'
 import {
   activitiesHeading,
   activityPages,
@@ -52,8 +55,6 @@ import {
 } from './person-activities-view'
 import { PersonForm } from './PersonForm'
 import { offerUndo, UndoBar } from './undo'
-
-const personKey = (id: string) => [...PEOPLE_KEY, 'person', id] as const
 
 const reminderText = (days: number | null): string =>
   days === null
@@ -447,6 +448,78 @@ function PersonActivities({ person }: { person: PersonDetail }) {
   )
 }
 
+function PersonHead({
+  person,
+  onEdit,
+  onDelete,
+  deleting,
+  deleteError,
+}: {
+  person: PersonDetail
+  onEdit: () => void
+  onDelete: () => void
+  deleting: boolean
+  deleteError: string | null
+}) {
+  const [merging, setMerging] = useState(false)
+  const details = [person.relationship, person.pronouns, person.archived ? 'archived' : null].filter(Boolean)
+  const birthday = birthdayLabel(person.birth_date)
+  return (
+    <header class="people-person-head">
+      <PersonAvatar person={person} size={56} />
+      <div class="people-person-ident">
+        <h1>{person.name}</h1>
+        {details.length > 0 && <p class="people-muted">{details.join(' · ')}</p>}
+        {birthday && (
+          <p class="people-birthday-line">
+            🎂 {birthday}
+            {person.birthday_notify_days_before !== null && (
+              <span class="people-muted"> · {reminderText(person.birthday_notify_days_before)}</span>
+            )}
+          </p>
+        )}
+        <Account person={person} />
+      </div>
+      <div class="people-person-actions">
+        <button type="button" class="btn-secondary" onClick={onEdit}>
+          Edit
+        </button>
+        <button type="button" class="btn-secondary" onClick={() => setMerging(true)}>
+          Merge…
+        </button>
+        <ConfirmButton
+          label="Delete"
+          confirmMessage={`Delete ${person.name}? You can undo it, or restore them for 30 days.`}
+          onConfirm={onDelete}
+          isPending={deleting}
+          pendingLabel="Deleting…"
+        />
+      </div>
+      {deleteError && (
+        <p class="people-error" role="alert">
+          {deleteError}
+        </p>
+      )}
+      {merging && <MergePersonDialog person={person} onClose={() => setMerging(false)} />}
+    </header>
+  )
+}
+
+/** Sends a gone person's page on to the person they were merged into; true while that is pending. */
+const useMergedRedirect = (id: string, gone: boolean): boolean => {
+  const { route } = useLocation()
+  const deletedQuery = useQuery({
+    enabled: gone,
+    queryFn: () => fetchPeople({ deleted: true }),
+    queryKey: [...PEOPLE_KEY, 'deleted'],
+  })
+  const target = gone ? mergedIntoId(id, deletedQuery.data?.people) : null
+  useEffect(() => {
+    if (target) route(personHref(target), true)
+  }, [target])
+  return gone && (deletedQuery.isLoading || target !== null)
+}
+
 export function PersonPage({ id }: { id: string }) {
   const isLoggedIn = Boolean(auth.value.token)
   const queryClient = useQueryClient()
@@ -458,6 +531,7 @@ export function PersonPage({ id }: { id: string }) {
     queryKey: personKey(id),
     retry: false,
   })
+  const redirecting = useMergedRedirect(id, isLoggedIn && !personQuery.isLoading && !personQuery.data)
   const peopleQuery = useQuery({
     enabled: isLoggedIn && editing,
     queryFn: () => fetchPeople({ archived: true }),
@@ -486,7 +560,7 @@ export function PersonPage({ id }: { id: string }) {
     )
   }
   const person = personQuery.data
-  if (personQuery.isLoading) return <div class="page people-page">Loading…</div>
+  if (personQuery.isLoading || redirecting) return <div class="page people-page">Loading…</div>
   if (!person) {
     return (
       <div class="page people-page">
@@ -499,9 +573,6 @@ export function PersonPage({ id }: { id: string }) {
       </div>
     )
   }
-
-  const details = [person.relationship, person.pronouns, person.archived ? 'archived' : null].filter(Boolean)
-  const birthday = birthdayLabel(person.birth_date)
 
   return (
     <div class="page people-page">
@@ -526,39 +597,13 @@ export function PersonPage({ id }: { id: string }) {
           />
         </div>
       ) : (
-        <header class="people-person-head">
-          <PersonAvatar person={person} size={56} />
-          <div class="people-person-ident">
-            <h1>{person.name}</h1>
-            {details.length > 0 && <p class="people-muted">{details.join(' · ')}</p>}
-            {birthday && (
-              <p class="people-birthday-line">
-                🎂 {birthday}
-                {person.birthday_notify_days_before !== null && (
-                  <span class="people-muted"> · {reminderText(person.birthday_notify_days_before)}</span>
-                )}
-              </p>
-            )}
-            <Account person={person} />
-          </div>
-          <div class="people-person-actions">
-            <button type="button" class="btn-secondary" onClick={() => setEditing(true)}>
-              Edit
-            </button>
-            <ConfirmButton
-              label="Delete"
-              confirmMessage={`Delete ${person.name}? You can undo it, or restore them for 30 days.`}
-              onConfirm={() => remove.mutate()}
-              isPending={remove.isPending}
-              pendingLabel="Deleting…"
-            />
-          </div>
-          {remove.error && (
-            <p class="people-error" role="alert">
-              {remove.error.message}
-            </p>
-          )}
-        </header>
+        <PersonHead
+          person={person}
+          onEdit={() => setEditing(true)}
+          onDelete={() => remove.mutate()}
+          deleting={remove.isPending}
+          deleteError={remove.error?.message ?? null}
+        />
       )}
       <DatesSection person={person} />
       <section class="people-section people-notes">

@@ -282,7 +282,8 @@ See [People](features/people.md). Each tool has a REST twin under `/people`.
 | `add_person`             | Add a person: `name`, `relationship`, `birth_date`, `pronouns`, `handle`, …               |
 | `update_person`          | Change the given fields; null clears an optional one                                      |
 | `delete_person`          | Delete, restorable for 30 days; `purge` removes it for good                               |
-| `restore_person`         | Restore a deleted person                                                                  |
+| `restore_person`         | Restore a deleted person; for a merged-away one, undo the merge                           |
+| `merge_people`           | Merge `source_id` into `target_id`, which is kept; restoring the source undoes it         |
 | `add_person_date`        | Add a date (`label`, `kind`, `month`, `day`, optional `year` and `notify_days_before`)    |
 | `update_person_date`     | Change a date                                                                             |
 | `delete_person_date`     | Delete a date for good                                                                    |
