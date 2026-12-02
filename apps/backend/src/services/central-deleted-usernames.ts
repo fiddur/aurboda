@@ -22,6 +22,7 @@ const deleteWhereUsername =
 
 export const deleteAccountEmailTokenRows = deleteWhereUsername('account_email_tokens')
 export const deleteAdminRow = deleteWhereUsername('admins')
+export const deleteApiTokenRows = deleteWhereUsername('api_tokens')
 export const deleteOAuthAuthorizationCodes = deleteWhereUsername('oauth_authorization_codes')
 export const deleteOAuthTokens = deleteWhereUsername('oauth_tokens')
 export const deleteWebAuthnUserHandleRow = deleteWhereUsername('webauthn_user_handles')
@@ -44,6 +45,7 @@ export const deleteLocalPublicTagPosts: CentralUserDelete = async (tx, username)
 export const CENTRAL_USER_DELETES: Record<string, CentralUserDelete> = {
   account_email_tokens: deleteAccountEmailTokenRows,
   admins: deleteAdminRow,
+  api_tokens: deleteApiTokenRows,
   import_jobs: forgetImportJobStarter,
   oauth_authorization_codes: deleteOAuthAuthorizationCodes,
   oauth_tokens: deleteOAuthTokens,

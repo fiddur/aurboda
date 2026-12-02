@@ -431,3 +431,140 @@
 .people-notify {
   font-weight: 400;
 }
+
+.people-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--black-a40);
+}
+
+.people-dialog {
+  /* Not vh: the Android WebView resolves viewport units to 0 (see docs/android-app.md). */
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 32rem;
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 1.25rem;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px var(--black-a15);
+}
+
+.people-dialog-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+}
+
+.people-dialog-head h2 {
+  margin: 0;
+  font-size: 1.15rem;
+  overflow-wrap: anywhere;
+}
+
+.people-dialog-close {
+  padding: 0 0.25rem;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 1.5rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.people-merge-filter {
+  width: 100%;
+  margin-bottom: 0.75rem;
+}
+
+.people-merge-list li {
+  border-top: 1px solid var(--color-border);
+}
+
+.people-merge-list li:first-child {
+  border-top: none;
+}
+
+.people-merge-pick {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 1rem;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.people-merge-pick:hover,
+.people-merge-pick:focus-visible {
+  background: var(--color-accent-soft);
+}
+
+.people-merge-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-width: 0;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: none;
+}
+
+.people-merge-options legend {
+  padding: 0;
+  margin-bottom: 0.5rem;
+}
+
+.people-merge-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.people-merge-option.checked {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.people-merge-option input {
+  margin-top: 0.2rem;
+  accent-color: var(--color-accent);
+}
+
+.people-merge-summary {
+  padding: 0.75rem;
+  border-radius: 6px;
+  background: var(--color-bg);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.people-merge-summary p {
+  margin: 0.25rem 0;
+}
+
+.people-merge-summary ul {
+  margin: 0.25rem 0;
+  padding-left: 1.25rem;
+}
+
+.people-dialog-actions {
+  margin-top: 1rem;
+}

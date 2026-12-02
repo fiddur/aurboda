@@ -1,6 +1,6 @@
 import type { JournalEntryRef, TimelineEntry } from '@aurboda/api-spec'
 
-import type { PersonDateRecord, PersonRecord } from '../db/index.ts'
+import type { PersonDateRecord, PersonMergeLog, PersonRecord } from '../db/index.ts'
 import type { Activity } from '../db/types.ts'
 import type { PeopleDeps, ResolvedActor } from '../services/people.ts'
 
@@ -32,6 +32,7 @@ export const personRecord = (overrides: Partial<PersonRecord> = {}): PersonRecor
   created_at: NOW,
   deleted_at: null,
   id: nextId(),
+  merged_into: null,
   name: 'Anna',
   pronouns: null,
   relationship: null,
@@ -207,9 +208,39 @@ export const fakePeopleDeps = (
             : []),
         ]),
     listDates: async (_user, personId) => [...fake.dates.values()].filter((d) => d.person_id === personId),
-    listDeleted: async () => [...fake.people.values()].filter((p) => p.deleted_at),
+    listDeleted: async () =>
+      [...fake.people.values()]
+        .filter((p) => p.deleted_at)
+        .map((p) => ({
+          ...p,
+          merged_into_name: p.merged_into ? (fake.people.get(p.merged_into)?.name ?? null) : null,
+        })),
     listJournalEntries: async (_user, personId) => fake.journalEntries.get(personId) ?? [],
     listPosts: async (_user, uri, limit) => (fake.posts.get(uri) ?? []).slice(0, limit),
+    merge: async (_user, sourceId, targetId) => {
+      const source = live(sourceId)
+      if (!source) return { status: 'source_not_found' }
+      const target = live(targetId)
+      if (!target) return { status: 'target_not_found' }
+      const log: PersonMergeLog = {
+        activity_ids: [],
+        date_ids: [],
+        dismissal_note_ids: [],
+        filled: {},
+        link_note_ids: [],
+        note_ids: [],
+        rule_activity: [],
+        rules: [],
+      }
+      for (const date of fake.dates.values()) {
+        if (date.person_id === sourceId) {
+          fake.dates.set(date.id, { ...date, person_id: targetId })
+          log.date_ids.push(date.id)
+        }
+      }
+      fake.people.set(sourceId, { ...source, deleted_at: NOW, merged_into: targetId })
+      return { log, source, status: 'merged', target }
+    },
     now: () => options.now ?? NOW,
     purge: async (_user, id) => {
       for (const [dateId, date] of fake.dates) if (date.person_id === id) fake.dates.delete(dateId)
@@ -235,7 +266,11 @@ export const fakePeopleDeps = (
         (p) => p.id !== id && !p.deleted_at && person.actor_uri && p.actor_uri === person.actor_uri,
       )
       if (holder) return { holder, person, status: 'actor_taken' }
-      const restored = { ...person, deleted_at: null }
+      const target = person.merged_into ? fake.people.get(person.merged_into) : undefined
+      if (target?.deleted_at && target.merged_into) {
+        return { into: fake.people.get(target.merged_into) ?? null, person, status: 'target_merged', target }
+      }
+      const restored = { ...person, deleted_at: null, merged_into: null }
       fake.people.set(id, restored)
       return { person: restored, status: 'restored' }
     },

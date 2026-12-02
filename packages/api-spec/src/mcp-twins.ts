@@ -246,6 +246,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   merge_food_items: ['POST /food-items/{id}/merge'],
   merge_item_values: ['POST /activity-types/{name}/item-values/merge'],
   merge_note_tags: ['POST /notes/tags/merge'],
+  merge_people: ['POST /people/{id}/merge'],
   merge_routes: ['POST /routes/{id}/merge'],
   preview_activity_share: ['POST /feed/activities/{id}/preview'],
   preview_article: ['POST /feed/articles/preview'],

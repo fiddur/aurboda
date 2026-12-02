@@ -9,6 +9,17 @@ import {
   versionResponseSchema,
 } from '../schemas/admin.ts'
 import {
+  apiTokensResponseSchema,
+  createApiTokenBodySchema,
+  createApiTokenResponseSchema,
+} from '../schemas/api-tokens.ts'
+import { baseResponseSchemaMeta } from '../schemas/common.ts'
+import {
+  oauthAuthorizationBodySchema,
+  oauthAuthorizationResponseSchema,
+  oauthClientInfoResponseSchema,
+} from '../schemas/site.ts'
+import {
   authActionResponseSchema,
   completeOAuthBodySchema,
   connectGarminPersonalKeyBodySchema,
@@ -193,8 +204,9 @@ export const paths: ZodOpenApiPathsObject = {
   '/auth/stravacb': { get: callbackOperation(strava) },
   '/auth/token': {
     get: {
+      deprecated: true,
       description:
-        'Create a fresh API token for the signed-in user, for push agents such as ActivityWatch that need a token of their own.',
+        'Create a fresh session token for the signed-in user. It cannot be named, listed or revoked: use `POST /auth/tokens` for a named API token that can.',
       responses: {
         200: {
           content: { 'application/json': { schema: authTokenResponseSchema } },
@@ -202,7 +214,98 @@ export const paths: ZodOpenApiPathsObject = {
         },
       },
       security: [{ bearerAuth: [] }],
+      summary: 'Create a session token (deprecated)',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/tokens': {
+    get: {
+      description: "List the signed-in user's named API tokens, newest first. The secrets are never listed.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: apiTokensResponseSchema } },
+          description: 'The tokens',
+        },
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List API tokens',
+      tags: ['Auth'],
+    },
+    post: {
+      description:
+        'Create a named API token. It has full access to the account’s data, but cannot change how the account is signed in to (the operations that need a signed-in session say so): use it as a Bearer token for the API and `/mcp`, or as the password in HTTP Basic auth for `POST /ownTracks`. The secret is in the response only; only its hash is stored. It is not a login method: `POST /login` does not take it.',
+      requestBody: { content: { 'application/json': { schema: createApiTokenBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: createApiTokenResponseSchema } },
+          description: 'The created token, with its secret',
+        },
+        400: errorResponse('Invalid name, or the user already has the maximum number of tokens'),
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
       summary: 'Create an API token',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/tokens/{id}': {
+    delete: {
+      description:
+        "Revoke one of the signed-in user's API tokens. It stops working at once and cannot be restored.",
+      requestParams: { path: z.object({ id: z.string().meta({ description: 'The token id' }) }) },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: baseResponseSchemaMeta } },
+          description: 'Revoked',
+        },
+        401: errorResponse('Not authenticated'),
+        404: errorResponse('No such token for this user'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Revoke an API token',
+      tags: ['Auth'],
+    },
+  },
+  '/oauth/authorizations': {
+    post: {
+      description:
+        'The signed-in user allows an MCP client, from the web app’s consent page that `/authorize` redirects to. Issues an authorization code (valid 10 minutes) for the user and answers the `redirect_url` to send the browser to: the client’s `redirect_uri` carrying `code` and, when given, `state`. Allowed for a read-only account, since connecting a client stores none of its data.',
+      requestBody: { content: { 'application/json': { schema: oauthAuthorizationBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthAuthorizationResponseSchema } },
+          description: 'Allowed: where to send the browser',
+        },
+        400: errorResponse(
+          'Invalid body, an unknown client, a redirect URI the client did not register, or a PKCE method other than S256',
+        ),
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Allow an MCP client',
+      tags: ['Auth'],
+    },
+  },
+  '/oauth/clients/{client_id}': {
+    get: {
+      description:
+        'A registered OAuth client (an MCP client that registered itself through `/register`): its name and redirect URIs, for the consent page to show.',
+      requestParams: {
+        path: z.object({
+          client_id: z.string().meta({ description: 'Client ID from dynamic registration' }),
+        }),
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oauthClientInfoResponseSchema } },
+          description: 'The client',
+        },
+        401: errorResponse('Not authenticated'),
+        404: errorResponse('No client with that ID'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get an OAuth client',
       tags: ['Auth'],
     },
   },

@@ -11,11 +11,11 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 37         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 29         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 435        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 441        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -114,7 +114,6 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/webauthn/signup/options`              | Begin passkey-only signup                   |
 | POST   | `/api/webauthn/signup/verify`               | Complete passkey-only signup                |
 | GET    | `/authorize`                                | Start an OAuth authorization                |
-| POST   | `/authorize`                                | Sign in to authorize an OAuth client        |
 | POST   | `/register`                                 | Register an OAuth client                    |
 | POST   | `/token`                                    | Get an OAuth access token                   |
 
@@ -400,7 +399,9 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/auth/strava/complete`                                 | `user`   | Finish connecting Strava                     |
 | GET    | `/api/auth/strava/connect`                                  | `user`   | Start connecting Strava                      |
 | POST   | `/api/auth/strava/disconnect`                               | `user`   | Disconnect Strava                            |
-| GET    | `/api/auth/token`                                           | `user`   | Create an API token                          |
+| GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                              |
+| POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                          |
+| DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                          |
 | GET    | `/api/autoshare-rules`                                      | `user`   | List auto-share rules                        |
 | POST   | `/api/autoshare-rules`                                      | `user`   | Add an auto-share rule                       |
 | POST   | `/api/autoshare-rules/preview`                              | `user`   | Preview an auto-share rule                   |
@@ -602,6 +603,8 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/nutrient-recommendations`                             | `user`   | List nutrient recommendations                |
 | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Clear nutrient recommendation                |
 | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Set nutrient recommendation                  |
+| POST   | `/api/oauth/authorizations`                                 | `user`   | Allow an MCP client                          |
+| GET    | `/api/oauth/clients/{client_id}`                            | `user`   | Get an OAuth client                          |
 | GET    | `/api/people`                                               | `user`   | List people                                  |
 | POST   | `/api/people`                                               | `user`   | Add a person                                 |
 | GET    | `/api/people/dates`                                         | `user`   | List important dates                         |
@@ -612,6 +615,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/people/{id}/dates`                                    | `user`   | Add a date to a person                       |
 | DELETE | `/api/people/{id}/dates/{date_id}`                          | `user`   | Delete a person's date                       |
 | PATCH  | `/api/people/{id}/dates/{date_id}`                          | `user`   | Update a person's date                       |
+| POST   | `/api/people/{id}/merge`                                    | `user`   | Merge two people                             |
 | GET    | `/api/people/{id}/posts`                                    | `user`   | List a person's posts                        |
 | POST   | `/api/people/{id}/restore`                                  | `user`   | Restore a person                             |
 | GET    | `/api/period-summary`                                       | `user`   | Get period summary                           |
@@ -1020,6 +1024,7 @@ bearer token, so a proxy sees only that path.
 | `merge_food_items`                  | POST   | `/api/food-items/{id}/merge`                                | Merge food items                             |
 | `merge_item_values`                 | POST   | `/api/activity-types/{name}/item-values/merge`              | Merge item values                            |
 | `merge_note_tags`                   | POST   | `/api/notes/tags/merge`                                     | Merge journal tags                           |
+| `merge_people`                      | POST   | `/api/people/{id}/merge`                                    | Merge two people                             |
 | `merge_routes`                      | POST   | `/api/routes/{id}/merge`                                    | Merge routes                                 |
 | `preview_activity_share`            | POST   | `/api/feed/activities/{id}/preview`                         | Preview sharing an activity                  |
 | `preview_article`                   | POST   | `/api/feed/articles/preview`                                | Preview an article                           |

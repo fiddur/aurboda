@@ -152,6 +152,10 @@ export const personSchema = z
       description: 'When the person was deleted. Only in the list of deleted people and the restore answer.',
     }),
     id: z.string().uuid().meta({ description: 'Person ID' }),
+    merged_into: z.object({ id: z.string().uuid(), name: z.string() }).optional().meta({
+      description:
+        'The person this one was merged into. Only in the list of deleted people; restoring the person undoes the merge.',
+    }),
     name: z.string(),
     pronouns: z.string().nullable(),
     purge_at: iso8601DateTimeSchema.optional().meta({
@@ -289,6 +293,60 @@ export const personDetailResponseSchema = baseResponseSchema
   .meta({ id: 'PersonDetailResponse' })
 
 export type PersonDetailResponse = z.infer<typeof personDetailResponseSchema>
+
+export const PERSON_MERGE_FILL_FIELDS = [
+  'relationship',
+  'birth_date',
+  'birthday_notify_days_before',
+  'pronouns',
+  'handle',
+] as const
+
+export type PersonMergeFillField = (typeof PERSON_MERGE_FILL_FIELDS)[number]
+
+export const personMergeFillFieldSchema = z.enum(PERSON_MERGE_FILL_FIELDS).meta({
+  description: 'A field of the kept person that a merge can fill from the person merged away',
+  id: 'PersonMergeFillField',
+})
+
+export const mergePersonBodySchema = z
+  .object({
+    source_id: z.string().uuid().meta({
+      description: 'The person merged away: deleted once their data has moved to the kept person',
+    }),
+  })
+  .meta({ description: 'The person to merge into the one in the path', id: 'MergePersonBody' })
+
+export type MergePersonBody = z.infer<typeof mergePersonBodySchema>
+
+export const personMergeResultSchema = z
+  .object({
+    activities: z.number().int().meta({ description: 'Activity links moved to the kept person' }),
+    dates: z.number().int().meta({ description: 'Dates moved to the kept person' }),
+    filled: z.array(personMergeFillFieldSchema).meta({
+      description: "The kept person's fields that were empty and took the merged person's value",
+    }),
+    journal_entries: z.number().int().meta({
+      description: 'Journal entries now related to the kept person',
+    }),
+    notes: z.number().int().meta({ description: 'Notes about the person moved to the kept person' }),
+    rules: z.number().int().meta({ description: 'Deduction rules that now add the kept person' }),
+    source: z
+      .object({ id: z.string().uuid(), name: z.string() })
+      .meta({ description: 'The person merged away, now deleted' }),
+  })
+  .meta({ description: 'What a merge moved to the kept person', id: 'PersonMergeResult' })
+
+export type PersonMergeResult = z.infer<typeof personMergeResultSchema>
+
+export const mergePersonResponseSchema = baseResponseSchema
+  .extend({
+    merged: personMergeResultSchema.optional(),
+    person: personSchema.optional().meta({ description: 'The kept person, after the merge' }),
+  })
+  .meta({ id: 'MergePersonResponse' })
+
+export type MergePersonResponse = z.infer<typeof mergePersonResponseSchema>
 
 const monthSchema = z.number().int().min(1).max(12)
 const daySchema = z.number().int().min(1).max(31)

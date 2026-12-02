@@ -1,4 +1,4 @@
-import type { FollowingActor, ImportantDate, Person } from '@aurboda/api-spec'
+import type { FollowingActor, ImportantDate, Person, PersonDate } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
@@ -14,6 +14,9 @@ import {
   importantDateTitle,
   initialMentions,
   longDate,
+  type MergeSide,
+  mergedIntoId,
+  mergeSummary,
   mentionCandidates,
   nameForAccount,
   newPersonName,
@@ -248,4 +251,105 @@ describe('mentions', () => {
 
 test('the Analyze link preselects the time with the person', () => {
   expect(timeWithHref('abc')).toBe('/correlations?tab=explore&mode=continuous&trigger=people:abc')
+})
+
+describe('merging', () => {
+  const personDate = (id: string, label: string, month: number, day: number): PersonDate => ({
+    created_at: '2026-01-01T00:00:00Z',
+    day,
+    id,
+    kind: 'anniversary',
+    label,
+    month,
+    notify_days_before: null,
+    person_id: 'p',
+    updated_at: '2026-01-01T00:00:00Z',
+    year: null,
+  })
+  const side = (name: string, extra: Partial<MergeSide['person']> = {}, notes = 0): MergeSide => ({
+    notes,
+    person: {
+      ...person(name.toLowerCase(), name),
+      activity_count: 0,
+      dates: [],
+      journal_entries: [],
+      ...extra,
+    },
+  })
+  const account = (handle: string) => ({
+    following: false,
+    handle,
+    icon: null,
+    name: null,
+    uri: `https://x/${handle}`,
+  })
+
+  test('counts what moves, leaving out what the kept person already has', () => {
+    const kept = side('Anna', {
+      dates: [personDate('d1', 'Met', 6, 1)],
+      journal_entries: [{ entity_type: 'day', excerpt: 'x', id: 'j1' }],
+    })
+    const other = side(
+      'Bo',
+      {
+        activity_count: 12,
+        dates: [personDate('d2', 'MET', 6, 1), personDate('d3', 'Wedding', 7, 2)],
+        journal_entries: [
+          { entity_type: 'day', excerpt: 'x', id: 'j1' },
+          { entity_type: 'day', excerpt: 'y', id: 'j2' },
+        ],
+      },
+      3,
+    )
+    expect(mergeSummary(kept, other).moves).toEqual([
+      '12 activities together',
+      '1 date',
+      '1 journal entry',
+      '3 notes',
+    ])
+    expect(mergeSummary(other, kept).moves).toEqual([])
+  })
+
+  test('fills the empty fields and names what is dropped', () => {
+    const kept = side('Anna', { birth_date: '--05-03', relationship: 'friend' })
+    const other = side('Bo', {
+      actor: account('@bo@example.social'),
+      birth_date: '1990-04-12',
+      birthday_notify_days_before: 3,
+      pronouns: 'they/them',
+      relationship: 'colleague',
+    })
+    const summary = mergeSummary(kept, other)
+    expect(summary.filled).toEqual(['Pronouns: they/them', 'Fediverse account: @bo@example.social'])
+    expect(summary.dropped).toEqual([
+      'Relationship “colleague” is dropped: Anna has “friend”',
+      'Birthday 12 April 1990 is dropped: Anna has 3 May',
+    ])
+    expect(summary.closing).toBe(
+      'Bo is then deleted. You can undo the merge, or restore them for 30 days under Recently deleted.',
+    )
+  })
+
+  test('takes the whole birthday and its reminder, or only the year of the same day', () => {
+    const bo = side('Bo', { birth_date: '1990-04-12', birthday_notify_days_before: 2 })
+    expect(mergeSummary(side('Anna'), bo).filled).toEqual(['Birthday: 12 April 1990', 'Birthday reminder'])
+    expect(mergeSummary(side('Anna', { birth_date: '--04-12' }), bo).filled).toEqual([
+      'Birth year: 1990',
+      'Birthday reminder',
+    ])
+    expect(
+      mergeSummary(side('Anna', { birth_date: '--04-12', birthday_notify_days_before: 5 }), bo).dropped,
+    ).toEqual(['The birthday reminder of Bo is dropped: Anna has their own'])
+  })
+
+  test('a gone person leads to the one they were merged into', () => {
+    const deleted = [
+      { id: 'a', merged_into: { id: 'b', name: 'Bo' } },
+      { id: 'c', merged_into: undefined },
+    ]
+    expect(mergedIntoId('a', deleted)).toBe('b')
+    expect(mergedIntoId('c', deleted)).toBeNull()
+    expect(mergedIntoId('x', deleted)).toBeNull()
+    expect(mergedIntoId('a', undefined)).toBeNull()
+  })
 })

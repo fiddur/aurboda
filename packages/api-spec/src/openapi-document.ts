@@ -347,6 +347,8 @@ import {
   deletePersonQuerySchema,
   importantDatesQuerySchema,
   importantDatesResponseSchema,
+  mergePersonBodySchema,
+  mergePersonResponseSchema,
   peopleQuerySchema,
   peopleResponseSchema,
   personActivitiesQuerySchema,
@@ -479,6 +481,7 @@ import {
   webauthnSignupVerifyResponseSchema,
   webauthnUpdateCredentialBodySchema,
 } from './schemas/webauthn.ts'
+import { SESSION_ONLY_OPERATIONS } from './session-only.ts'
 
 const activityTypeNamePathSchema = z.object({
   name: z.string().meta({ description: 'Activity type name, e.g. strength_training' }),
@@ -533,7 +536,8 @@ export const openApiDocument = createDocument({
     securitySchemes: {
       bearerAuth: {
         bearerFormat: 'JWT',
-        description: 'Bearer token authentication',
+        description:
+          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`).',
         scheme: 'bearer',
         type: 'http',
       },
@@ -5538,7 +5542,7 @@ export const openApiDocument = createDocument({
       '/people': {
         get: {
           description:
-            "The user's private profiles of people, by name, each with the fediverse account read at query time when it has a handle. `archived=true` includes archived people; `deleted=true` lists the deleted ones that can still be restored instead, with `deleted_at` and `purge_at`.",
+            "The user's private profiles of people, by name, each with the fediverse account read at query time when it has a handle. `archived=true` includes archived people; `deleted=true` lists the deleted ones that can still be restored instead, with `deleted_at` and `purge_at`, and `merged_into` for one that was merged into another person.",
           requestParams: { query: peopleQuerySchema },
           responses: {
             200: {
@@ -5663,7 +5667,7 @@ export const openApiDocument = createDocument({
       '/people/{id}/restore': {
         post: {
           description:
-            'Bring back a deleted person with their dates, notes and activity links. A live person is answered as they are.',
+            'Bring back a deleted person with their dates, notes and activity links. Restoring a person that was merged into another undoes the merge: what moved and is still on the kept person moves back, and the fields the merge filled are cleared while they still hold what it put there. A live person is answered as they are.',
           requestParams: { path: z.object({ id: z.string().uuid().meta({ description: 'Person ID' }) }) },
           responses: {
             200: {
@@ -5676,11 +5680,39 @@ export const openApiDocument = createDocument({
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Another live person has the same fediverse account',
+              description:
+                'Another live person has the same fediverse account, or the person it was merged into has itself been merged away since (restore that one first)',
             },
           },
           security: [{ bearerAuth: [] }],
           summary: 'Restore a person',
+          tags: ['People'],
+        },
+      },
+      '/people/{id}/merge': {
+        post: {
+          description:
+            "Merge another person (`source_id`) into this one, which is kept. The source's activity links, dates, notes and journal links move to this person, deduction rules that add the source add this person, and this person's empty fields (relationship, birthday, its notification, pronouns, fediverse handle) are filled from the source. Where both have the same thing, this person's stays and the source's copy stays with the source. The source is then deleted; restoring it within the retention period undoes the merge.",
+          requestBody: { content: { 'application/json': { schema: mergePersonBodySchema } } },
+          requestParams: {
+            path: z.object({ id: z.string().uuid().meta({ description: 'The person kept' }) }),
+          },
+          responses: {
+            200: {
+              content: { 'application/json': { schema: mergePersonResponseSchema } },
+              description: 'What moved, and the kept person',
+            },
+            400: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Invalid body, or a person merged into themselves',
+            },
+            404: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Either person is unknown or deleted',
+            },
+          },
+          security: [{ bearerAuth: [] }],
+          summary: 'Merge two people',
           tags: ['People'],
         },
       },
@@ -7403,6 +7435,7 @@ const mayBeRefusedWhenReadOnly = (path: string, method: string) =>
   !isAllowedWhenReadOnly(method, path) && !path.startsWith('/admin/')
 
 interface GeneratedOperation {
+  description?: string
   responses?: Record<string, unknown>
   security?: Record<string, unknown>[]
 }
@@ -7416,6 +7449,10 @@ openApiDocument.components = {
       description:
         'The account is read-only: its plan expired past the grace period, so no new data is stored until it is renewed',
     },
+    SessionOnly: {
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+      description: 'The request came with an API token, which cannot change how the account is signed in to',
+    },
   },
 }
 for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
@@ -7425,6 +7462,17 @@ for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
     if (!mayBeRefusedWhenReadOnly(path, method)) continue
     operation.responses = { ...operation.responses, 402: { $ref: '#/components/responses/AccountReadOnly' } }
   }
+}
+
+const SESSION_ONLY_NOTE = 'Needs a signed-in session: a request with an API token is refused with 403.'
+for (const key of SESSION_ONLY_OPERATIONS) {
+  const [method, path] = key.split(' ')
+  const item = openApiDocument.paths?.[path] as Record<string, GeneratedOperation | undefined> | undefined
+  const operation = item?.[method.toLowerCase()]
+  if (!operation) throw new Error(`Session-only operation ${key} is not in the document`)
+  operation.description = `${operation.description} ${SESSION_ONLY_NOTE}`
+  // An operation that documents a 403 of its own keeps it; the note above still names this one.
+  operation.responses = { 403: { $ref: '#/components/responses/SessionOnly' }, ...operation.responses }
 }
 
 openApiDocument.paths = applyMcpTwins(applyConsumers(openApiDocument)).paths

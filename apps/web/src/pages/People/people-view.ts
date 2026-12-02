@@ -1,4 +1,11 @@
-import type { FollowingActor, ImportantDate, Person, PersonDateKind, PostMention } from '@aurboda/api-spec'
+import type {
+  FollowingActor,
+  ImportantDate,
+  Person,
+  PersonDateKind,
+  PersonDetail,
+  PostMention,
+} from '@aurboda/api-spec'
 
 import { formatBirthDate, parseBirthDate } from '@aurboda/api-spec'
 
@@ -288,3 +295,124 @@ export const DATE_KIND_LABELS: Record<PersonDateKind, string> = {
   other: 'Other',
   remembrance: 'Remembrance',
 }
+
+/** One side of a merge: the person's detail and how many notes are about them. */
+export interface MergeSide {
+  person: Pick<
+    PersonDetail,
+    | 'id'
+    | 'name'
+    | 'relationship'
+    | 'pronouns'
+    | 'birth_date'
+    | 'birthday_notify_days_before'
+    | 'actor'
+    | 'activity_count'
+    | 'dates'
+    | 'journal_entries'
+  >
+  notes: number
+}
+
+export interface MergeSummary {
+  /** What moves from the other person to the kept one, e.g. "12 activities together". */
+  moves: string[]
+  /** The kept person's empty fields that take the other's value. */
+  filled: string[]
+  /** The other person's details that go because the kept one has its own. */
+  dropped: string[]
+  closing: string
+}
+
+const counted = (count: number, one: string, many: string): string | null =>
+  count === 0 ? null : `${count} ${count === 1 ? one : many}`
+
+const dateKey = (date: { kind: string; month: number; day: number; label: string }): string =>
+  `${date.kind}:${date.month}:${date.day}:${date.label.toLowerCase()}`
+
+const handleOf = (actor: PersonDetail['actor']): string | null => (actor ? (actor.handle ?? actor.uri) : null)
+
+type MergePerson = MergeSide['person']
+
+interface FieldChanges {
+  filled: string[]
+  dropped: string[]
+}
+
+const mergeMoves = (kept: MergeSide, other: MergeSide): string[] => {
+  const keptDates = new Set(kept.person.dates.map(dateKey))
+  const keptEntries = new Set((kept.person.journal_entries ?? []).map((entry) => entry.id))
+  return [
+    counted(other.person.activity_count, 'activity together', 'activities together'),
+    counted(other.person.dates.filter((date) => !keptDates.has(dateKey(date))).length, 'date', 'dates'),
+    counted(
+      (other.person.journal_entries ?? []).filter((entry) => !keptEntries.has(entry.id)).length,
+      'journal entry',
+      'journal entries',
+    ),
+    counted(other.notes, 'note', 'notes'),
+  ].filter((line): line is string => line !== null)
+}
+
+const textChange = (
+  changes: FieldChanges,
+  label: string,
+  keptName: string,
+  mine: string | null,
+  theirs: string | null,
+) => {
+  if (theirs === null) return
+  if (mine === null) changes.filled.push(`${label}: ${theirs}`)
+  else if (mine !== theirs) changes.dropped.push(`${label} “${theirs}” is dropped: ${keptName} has “${mine}”`)
+}
+
+const birthdayChanges = (changes: FieldChanges, k: MergePerson, o: MergePerson) => {
+  const kb = k.birth_date ? parseBirthDate(k.birth_date) : null
+  const ob = o.birth_date ? parseBirthDate(o.birth_date) : null
+  if (!ob) return
+  const sameDay = kb !== null && kb.month === ob.month && kb.day === ob.day
+  if (!kb) changes.filled.push(`Birthday: ${birthdayLabel(o.birth_date)}`)
+  else if (sameDay && kb.year === null && ob.year !== null) changes.filled.push(`Birth year: ${ob.year}`)
+  else if (!sameDay || (ob.year !== null && kb.year !== ob.year)) {
+    changes.dropped.push(
+      `Birthday ${birthdayLabel(o.birth_date)} is dropped: ${k.name} has ${birthdayLabel(k.birth_date)}`,
+    )
+  }
+  if (!kb || sameDay) reminderChange(changes, k, o)
+}
+
+const reminderChange = (changes: FieldChanges, k: MergePerson, o: MergePerson) => {
+  const theirs = o.birthday_notify_days_before
+  const mine = k.birthday_notify_days_before
+  if (theirs === null) return
+  if (mine === null) changes.filled.push('Birthday reminder')
+  else if (mine !== theirs) {
+    changes.dropped.push(`The birthday reminder of ${o.name} is dropped: ${k.name} has their own`)
+  }
+}
+
+/**
+ * What merging `other` into `kept` does, by the server's rules: everything of `other` moves except
+ * what `kept` already has, and `kept`'s empty fields are filled from `other`; where both have a
+ * value, `kept`'s stays.
+ */
+export const mergeSummary = (kept: MergeSide, other: MergeSide): MergeSummary => {
+  const k = kept.person
+  const o = other.person
+  const changes: FieldChanges = { dropped: [], filled: [] }
+  textChange(changes, 'Relationship', k.name, k.relationship, o.relationship)
+  textChange(changes, 'Pronouns', k.name, k.pronouns, o.pronouns)
+  birthdayChanges(changes, k, o)
+  textChange(changes, 'Fediverse account', k.name, handleOf(k.actor), handleOf(o.actor))
+  return {
+    closing: `${o.name} is then deleted. You can undo the merge, or restore them for 30 days under Recently deleted.`,
+    ...changes,
+    moves: mergeMoves(kept, other),
+  }
+}
+
+/** The person a gone person was merged into, whose page theirs now leads to; null when they were not. */
+export const mergedIntoId = (
+  id: string,
+  deleted: readonly Pick<Person, 'id' | 'merged_into'>[] | undefined,
+): string | null => deleted?.find((person) => person.id === id)?.merged_into?.id ?? null

@@ -392,9 +392,10 @@ seconds the service sends the new samples to the backend as Health Connect recor
 (`POST /sync/HeartRateRecord`, `/sync/StepsRecord`, and `/sync/HeartRateVariabilityRmssdRecord`
 when the RR window is reliable) and writes them to Health Connect where permitted. A sensor with
 auto-reconnect on is reconnected with backoff after a drop, and after a reboot or when Bluetooth
-comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect** pauses that: the sensor stays
-disconnected, through reboots and Bluetooth restarts too, until it is connected again from the
-Live screen. The switch keeps its setting throughout.
+comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All Sensors** and the
+notification's stop action pause that: the sensor stays disconnected, through reboots and
+Bluetooth restarts too, until it is connected again from the Live screen. The switch keeps its
+setting throughout.
 
 ## Home-screen widgets
 

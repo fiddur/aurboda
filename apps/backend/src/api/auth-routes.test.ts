@@ -23,9 +23,14 @@ vi.mock('../db/index.ts', () => ({
   upsertUserSettings: vi.fn(async () => ({})),
 }))
 
-vi.mock('../services/audit-log.ts', () => ({ pruneAuditLog: vi.fn(async () => {}) }))
+vi.mock('../services/audit-log.ts', () => ({
+  auditInfo: vi.fn(),
+  auditWarn: vi.fn(),
+  pruneAuditLog: vi.fn(async () => {}),
+}))
 
 const db = await import('../db/index.ts')
+const auditLog = await import('../services/audit-log.ts')
 const { registerAuthRoutes } = await import('./auth-routes.ts')
 
 const pgError = (code: string, message = 'pg failure') => Object.assign(new Error(message), { code })
@@ -515,5 +520,105 @@ describe('GET /status', () => {
       buildApp({ settings: { contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' } }),
     ).get('/status')
     expect(set.body).toMatchObject({ contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' })
+  })
+})
+
+describe('API tokens', () => {
+  const ID = '0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'
+  const created = new Date('2026-12-01T12:00:00Z')
+
+  const buildTokenApp = (count = 0) => {
+    const rows = new Map<string, { username: string; name: string; token_hash: string }>()
+    const centralDb = {
+      countApiTokens: vi.fn(async () => count),
+      createApiToken: vi.fn(async (row: { username: string; name: string; token_hash: string }) => {
+        rows.set(ID, row)
+        return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
+      }),
+      deleteApiToken: vi.fn(async (username: string, id: string) => {
+        const row = rows.get(id)
+        if (!row || row.username !== username) return false
+        rows.delete(id)
+        return true
+      }),
+      listApiTokens: vi.fn(async (username: string) =>
+        [...rows.entries()]
+          .filter(([, row]) => row.username === username)
+          .map(([id, row]) => ({ created_at: created, id, last_used_at: null, name: row.name, username })),
+      ),
+    }
+    const httpd = express()
+    httpd.use(express.json())
+    registerAuthRoutes({
+      auth: {} as never,
+      authMiddleware: ((req: express.Request, _res: express.Response, next: express.NextFunction) => {
+        req.user = req.get('x-user') ?? 'alice'
+        next()
+      }) as never,
+      centralDb: centralDb as never,
+      failedLogins: createFailedLogins(),
+      httpd,
+      invitationAuth: {} as never,
+      unauthorized: httpError(401, 'Unauthorized'),
+      userDb: {} as never,
+      userExists: async () => true,
+    })
+    return { centralDb, http: supertest(httpd), rows }
+  }
+
+  test('creating answers the secret once and stores only its hash, auditing the name and id', async () => {
+    const { http, rows } = buildTokenApp()
+    const response = await http.post('/auth/tokens').send({ name: '  OwnTracks  ' })
+
+    expect(response.status).toBe(200)
+    expect(response.body.token).toMatch(/^aur_pat_/)
+    expect(response.body.api_token).toEqual({
+      created_at: created.toISOString(),
+      id: ID,
+      last_used_at: null,
+      name: 'OwnTracks',
+    })
+    expect(JSON.stringify([...rows.values()])).not.toContain(response.body.token)
+    expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token created', {
+      id: ID,
+      name: 'OwnTracks',
+    })
+    expect(JSON.stringify(vi.mocked(auditLog.auditInfo).mock.calls)).not.toContain(response.body.token)
+
+    const listed = await http.get('/auth/tokens')
+    expect(listed.body).toEqual({ success: true, tokens: [response.body.api_token] })
+  })
+
+  test('refuses an empty name', async () => {
+    const { http } = buildTokenApp()
+    expect((await http.post('/auth/tokens').send({ name: '   ' })).status).toBe(400)
+  })
+
+  test('refuses at the cap with a message that says what to do', async () => {
+    const { http } = buildTokenApp(50)
+    const response = await http.post('/auth/tokens').send({ name: 'one more' })
+    expect(response.status).toBe(400)
+    expect(response.body).toEqual({
+      error: 'You have 50 API tokens already. Revoke one you no longer use first.',
+      success: false,
+    })
+  })
+
+  test("revokes only the user's own token, 404 otherwise and for a non-UUID id", async () => {
+    const { centralDb, http } = buildTokenApp()
+    await http.post('/auth/tokens').send({ name: 'OwnTracks' })
+
+    expect((await http.delete(`/auth/tokens/${ID}`).set('X-User', 'bob')).status).toBe(404)
+    expect((await http.delete('/auth/tokens/not-a-uuid')).status).toBe(404)
+    expect(centralDb.deleteApiToken).not.toHaveBeenCalledWith('alice', 'not-a-uuid')
+
+    const revoked = await http.delete(`/auth/tokens/${ID}`)
+    expect(revoked.status).toBe(200)
+    expect(revoked.body).toEqual({ success: true })
+    expect(auditLog.auditInfo).toHaveBeenCalledWith('alice', 'auth', 'API token revoked', {
+      id: ID,
+      name: 'OwnTracks',
+    })
+    expect((await http.delete(`/auth/tokens/${ID}`)).status).toBe(404)
   })
 })

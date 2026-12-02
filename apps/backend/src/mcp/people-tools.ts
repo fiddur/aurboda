@@ -21,6 +21,7 @@ import {
   listPeopleView,
   listPersonActivities,
   listPersonPosts,
+  mergePeopleById,
   PERSON_NOT_FOUND,
   type PeopleDeps,
   type PeopleResult,
@@ -41,7 +42,7 @@ const respond = <T>(result: PeopleResult<T>, key: string) =>
 export const registerPeopleTools = (server: McpServer, user: string, deps: PeopleDeps) => {
   server.tool(
     'list_people',
-    "List the user's private profiles of people, by name, each with birthday, relationship and fediverse `actor` when it has a handle. `archived: true` includes archived people; `deleted: true` lists the deleted ones that can still be restored instead.",
+    "List the user's private profiles of people, by name, each with birthday, relationship and fediverse `actor` when it has a handle. `archived: true` includes archived people; `deleted: true` lists the deleted ones that can still be restored instead; one merged into another person carries `merged_into`.",
     { ...peopleQuerySchema.shape },
     async (params) => {
       const parsed = peopleQuerySchema.safeParse(params)
@@ -112,9 +113,22 @@ export const registerPeopleTools = (server: McpServer, user: string, deps: Peopl
 
   server.tool(
     'restore_person',
-    'Restore a deleted person by ID, with their dates, notes and activity links.',
+    'Restore a deleted person by ID, with their dates, notes and activity links. Restoring a person that was merged into another undoes the merge; refused while the person it was merged into has itself been merged away since (restore that one first).',
     { id: personId },
     async ({ id }) => respond(await restorePersonById(deps, user, id), 'person'),
+  )
+
+  server.tool(
+    'merge_people',
+    "Merge one person into another: `source_id` is merged away and `target_id` is kept. The activities, dates, notes and journal links of the source move to the target, deduction rules that add the source add the target, and the target's empty fields (relationship, birthday, pronouns, fediverse handle) are filled from the source; where both have the same thing the target's stays. The source is deleted and can be restored for 30 days with restore_person, which undoes the merge. Answers what moved (`merged`) and the kept `person`.",
+    {
+      source_id: z.string().uuid().describe('The person merged away'),
+      target_id: z.string().uuid().describe('The person kept'),
+    },
+    async ({ source_id, target_id }) => {
+      const result = await mergePeopleById(deps, user, target_id, source_id)
+      return result.ok ? jsonResponse({ ...result.value, success: true }) : errorResponse(result.error)
+    },
   )
 
   server.tool(

@@ -69,7 +69,6 @@
       "POST /api/webauthn/auth/verify",
       "POST /api/webauthn/signup/options",
       "POST /api/webauthn/signup/verify",
-      "POST /authorize",
       "POST /register",
       "POST /token"
     ],

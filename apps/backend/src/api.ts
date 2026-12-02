@@ -164,6 +164,7 @@ import { createPostUpdateResender, deliverPostUpdate } from './services/activity
 import { createTimelineBackfiller } from './services/activitypub/timeline-backfill.ts'
 import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enrich.ts'
 import { createAdminUsers } from './services/admin-users.ts'
+import { resolveApiToken } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { createArticlePreviewer } from './services/article-preview.ts'
 import { createAuditLogPruneQueue } from './services/audit-log-prune-queue.ts'
@@ -173,6 +174,7 @@ import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
 import { announceAutoshareWindow, evaluateAutoshareWindow } from './services/autoshare.ts'
 import { backfillMealFoodItemNames } from './services/backfill-meal-food-item-names.ts'
+import { createBearerUser } from './services/bearer-user.ts'
 import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
@@ -354,6 +356,12 @@ const main = async () => {
   await deletedUsers.refresh()
   const stopDeletedUsersRefresh = deletedUsers.startRefreshing()
   const isDeletedUser = (user: string) => deletedUsers.has(user)
+  // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
+  const resolveUserApiToken = async (token: string) => {
+    const user = await resolveApiToken({ centralDb, now: () => new Date() }, token)
+    return user && !isDeletedUser(user) ? user : null
+  }
+  const bearerUser = createBearerUser({ auth, resolveApiToken: resolveUserApiToken })
 
   const usageRecorder = createUsageRecorder({
     flush: (rows) => centralDb.upsertUsageRows(rows.filter((row) => !isDeletedUser(row.username))),
@@ -713,7 +721,7 @@ const main = async () => {
   httpd.use(cors({ origin: true }))
 
   const rateLimits = createRateLimits({
-    accountOf: bearerAccount(auth),
+    accountOf: bearerAccount(bearerUser),
     clientIp: createClientIp((message) => console.warn(message)),
     now: Date.now,
     uploadLimiter: accountUploadLimiter,
@@ -788,7 +796,7 @@ const main = async () => {
   }
 
   // Mount OAuth endpoints BEFORE body-parser (uses its own parsers)
-  httpd.use(createOAuthRouter({ centralDb, failedLogins: rateLimits.failedLogins, loginToUserDb, webHost }))
+  httpd.use(createOAuthRouter({ centralDb, webHost }))
 
   const liveHub = createLiveHub({ emit: emitLiveNotify, openChannel: openLiveChannel })
   const onNewTimelineEntry = (user: string) => {
@@ -1416,6 +1424,7 @@ const main = async () => {
       oura,
       reactionActions,
       reprocessGarminPushes: reprocessGarminPushesForUser,
+      resolveApiToken: resolveUserApiToken,
       retroEnrichTimeline,
       stravaQueue: stravaQueue ?? undefined,
       sync: syncProvider,
@@ -1485,10 +1494,10 @@ const main = async () => {
   httpd.use('/webhooks/strava', stravaWebhookBodyParser())
   httpd.use(json({ limit: '10mb' }))
 
-  httpd.use(createAuditLogMiddleware(auth, isDeletedUser))
+  httpd.use(createAuditLogMiddleware(bearerUser, isDeletedUser))
   httpd.use(createUsageMiddleware(recordUsage))
 
-  const authMiddleware = createAuthMiddleware(auth, unauthorized, isDeletedUser, accountGate)
+  const authMiddleware = createAuthMiddleware(bearerUser, unauthorized, isDeletedUser, accountGate)
   const adminMiddleware = createAdminMiddleware(centralDb, unauthorized, forbidden)
 
   registerAuthRoutes({
@@ -1595,6 +1604,7 @@ const main = async () => {
       insertLocation,
       insertPlace,
       loginToUserDb,
+      resolveApiToken: resolveUserApiToken,
       readOnlyRefusal: (user) => safeRefusal(accountGate, user),
       onLocationInserted: (user, time) => {
         detectionTrigger.triggerDetectionForUser(user)

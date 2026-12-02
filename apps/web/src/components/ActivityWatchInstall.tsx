@@ -1,7 +1,7 @@
 import { useState } from 'preact/hooks'
 
 import { API_URL } from '../config'
-import { generateApiToken } from '../state/api'
+import { createApiToken } from '../state/api'
 import {
   absoluteApiUrl,
   detectInstallOs,
@@ -29,7 +29,7 @@ export function ActivityWatchInstall({ manualHref }: Props) {
   const showCommand = async () => {
     setStatus('loading')
     try {
-      setToken(await generateApiToken())
+      setToken((await createApiToken('ActivityWatch')).token)
       setStatus('idle')
     } catch {
       setStatus('error')

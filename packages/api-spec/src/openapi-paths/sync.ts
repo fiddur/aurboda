@@ -92,7 +92,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/ownTracks': {
     post: {
       description:
-        "The OwnTracks HTTP endpoint: point the OwnTracks app's HTTP mode here. Authenticates with HTTP Basic auth using the Aurboda username and password, not a bearer token. A `location` message is stored as a location point with source owntracks (its `inregions` becoming the point's regions), a `waypoint` message as a place, and a `status` message is accepted and dropped; other message types are ignored. Answers an empty JSON array, the empty list of messages OwnTracks expects back.",
+        "The OwnTracks HTTP endpoint: point the OwnTracks app's HTTP mode here. Authenticates with HTTP Basic auth, not a bearer token: the Aurboda username, and as the password the account password or an API token (`POST /auth/tokens`). A passkey-only account uses an API token. A `location` message is stored as a location point with source owntracks (its `inregions` becoming the point's regions), a `waypoint` message as a place, and a `status` message is accepted and dropped; other message types are ignored. Answers an empty JSON array, the empty list of messages OwnTracks expects back.",
       requestBody: {
         content: {
           'application/json': {
@@ -113,7 +113,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: z.array(z.unknown()).meta({ example: [] }) } },
           description: 'Accepted; an empty list of messages back',
         },
-        401: errorResponse('No Basic credentials, or the username or password is wrong'),
+        401: errorResponse('No Basic credentials, or the username, password or API token is wrong'),
         402: {
           content: { 'application/json': { schema: accountReadOnlyResponseSchema } },
           description:

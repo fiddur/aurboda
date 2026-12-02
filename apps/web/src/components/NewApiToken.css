@@ -1,0 +1,52 @@
+.new-api-token {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+  margin-top: 0.75rem;
+}
+
+.new-api-token-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.new-api-token-value {
+  flex: 1 1 16rem;
+  min-width: 0;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 0.5rem;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  background: var(--color-surface-sunken-2);
+  color: var(--color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8rem;
+  cursor: text;
+}
+
+.new-api-token-copy {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 0 1rem;
+  border: none;
+  border-radius: 4px;
+  background: var(--color-primary);
+  color: var(--white);
+  font: inherit;
+  cursor: pointer;
+}
+
+.new-api-token-copy:hover {
+  background: var(--color-primary-hover);
+}
+
+.new-api-token-note {
+  margin: 0;
+  color: var(--color-warning-text);
+  font-size: 0.875rem;
+}

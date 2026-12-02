@@ -1,0 +1,34 @@
+.api-tokens-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  margin: 1rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.api-tokens-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.api-tokens-item-text {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.api-tokens-name {
+  overflow-wrap: anywhere;
+  font-weight: 600;
+}
+
+.api-tokens-dates {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}

@@ -1,6 +1,6 @@
 import type { Express, Request, RequestHandler, Response } from 'express'
 
-import type { Auth } from '../auth.ts'
+import type { BearerUser } from '../services/bearer-user.ts'
 
 import {
   createFailureBackoff,
@@ -54,17 +54,27 @@ export const sendTooManyRequests = (res: Response, retryAfterSeconds: number, er
 }
 
 export const limitBy =
-  (limiter: TokenBucketLimiter, keyOf: (req: Request) => string | undefined): RequestHandler =>
+  (
+    limiter: TokenBucketLimiter,
+    keyOf: (req: Request) => string | undefined | Promise<string | undefined>,
+  ): RequestHandler =>
   (req, res, next) => {
+    const decide = (key: string | undefined) => {
+      if (key === undefined) return next()
+      const decision = limiter.take(key)
+      if (decision.allowed) return next()
+      sendTooManyRequests(
+        res,
+        decision.retry_after_seconds,
+        tooManyRequestsMessage(decision.retry_after_seconds),
+      )
+    }
     const key = keyOf(req)
-    if (key === undefined) return next()
-    const decision = limiter.take(key)
-    if (decision.allowed) return next()
-    sendTooManyRequests(
-      res,
-      decision.retry_after_seconds,
-      tooManyRequestsMessage(decision.retry_after_seconds),
-    )
+    if (key instanceof Promise) {
+      key.then(decide, next)
+      return
+    }
+    decide(key)
   }
 
 export type LoginAttempt =
@@ -102,7 +112,7 @@ export interface RateLimitsDeps {
   now: () => number
   clientIp: (req: Request) => string | undefined
   /** The account a request's bearer token names, without the auth middleware's checks. */
-  accountOf: (req: Request) => string | undefined
+  accountOf: (req: Request) => string | undefined | Promise<string | undefined>
   uploadLimiter: TokenBucketLimiter
 }
 
@@ -145,15 +155,10 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
 }
 
 export const bearerAccount =
-  (auth: Pick<Auth, 'getUsernameFromToken'>) =>
-  (req: Request): string | undefined => {
-    const header = req.headers.authorization
-    if (typeof header !== 'string') return undefined
-    try {
-      return auth.getUsernameFromToken(header.slice('bearer '.length))
-    } catch {
-      return undefined
-    }
+  (bearerUser: BearerUser) =>
+  async (req: Request): Promise<string | undefined> => {
+    if (typeof req.headers.authorization !== 'string') return undefined
+    return (await bearerUser(req)) ?? undefined
   }
 
 /**
@@ -169,7 +174,6 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
       '/account/email/verify',
       '/account/recovery/request',
       '/account/recovery/complete',
-      '/authorize',
       '/token',
       '/register',
       '/webauthn/auth/options',

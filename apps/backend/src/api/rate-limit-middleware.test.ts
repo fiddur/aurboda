@@ -4,9 +4,11 @@ import { describe, expect, test } from 'vitest'
 
 import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
 import {
+  bearerAccount,
   createClientIp,
   createRateLimits,
   isPublicAddress,
+  limitBy,
   mountRateLimits,
   trustProxySetting,
 } from './rate-limit-middleware.ts'
@@ -219,5 +221,65 @@ describe('failedLogins.begin', () => {
       expect(begin(`user${i}`).allowed).toBe(true)
     }
     expect(begin('someone_else').allowed).toBe(false)
+  })
+})
+
+describe('limitBy with an asynchronous key', () => {
+  const setup = (keyOf: (req: Request) => Promise<string | undefined>) => {
+    const app = express()
+    app.post(
+      '/',
+      limitBy(
+        createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+        keyOf,
+      ),
+      (_req, res) => {
+        res.json({ success: true })
+      },
+    )
+    app.use((err: Error, _req: Request, res: express.Response, _next: express.NextFunction) => {
+      res.status(500).json({ error: err.message })
+    })
+    return supertest(app)
+  }
+
+  test('limits by the key it resolves to, and lets an undefined key through', async () => {
+    const http = setup(async (req) => req.get('x-account'))
+    for (let i = 0; i < RATE_LIMITS.uploads.capacity; i++) {
+      expect((await http.post('/').set('X-Account', 'alice')).status).toBe(200)
+    }
+    expect((await http.post('/').set('X-Account', 'alice')).status).toBe(429)
+    expect((await http.post('/')).status).toBe(200)
+  })
+
+  test('a failing key goes to the error handler', async () => {
+    const http = setup(async () => {
+      throw new Error('central database unavailable')
+    })
+    const res = await http.post('/')
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'central database unavailable' })
+  })
+})
+
+describe('bearerAccount', () => {
+  const request = (authorization?: string) =>
+    ({ headers: authorization === undefined ? {} : { authorization } }) as Request
+
+  test('answers the user the bearer token names', async () => {
+    const accountOf = bearerAccount(async () => 'alice')
+    expect(await accountOf(request('Bearer aur_pat_x'))).toBe('alice')
+  })
+
+  test('answers undefined without a header or for an unknown token, without asking', async () => {
+    let asked = 0
+    const accountOf = bearerAccount(async () => {
+      asked += 1
+      return null
+    })
+    expect(await accountOf(request())).toBeUndefined()
+    expect(asked).toBe(0)
+    expect(await accountOf(request('Bearer nope'))).toBeUndefined()
+    expect(asked).toBe(1)
   })
 })

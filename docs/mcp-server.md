@@ -282,7 +282,8 @@ See [People](features/people.md). Each tool has a REST twin under `/people`.
 | `add_person`             | Add a person: `name`, `relationship`, `birth_date`, `pronouns`, `handle`, …               |
 | `update_person`          | Change the given fields; null clears an optional one                                      |
 | `delete_person`          | Delete, restorable for 30 days; `purge` removes it for good                               |
-| `restore_person`         | Restore a deleted person                                                                  |
+| `restore_person`         | Restore a deleted person; for a merged-away one, undo the merge                           |
+| `merge_people`           | Merge `source_id` into `target_id`, which is kept; restoring the source undoes it         |
 | `add_person_date`        | Add a date (`label`, `kind`, `month`, `day`, optional `year` and `notify_days_before`)    |
 | `update_person_date`     | Change a date                                                                             |
 | `delete_person_date`     | Delete a date for good                                                                    |
@@ -383,12 +384,27 @@ Clients register dynamically as public clients: `/register` always answers `toke
 
 **OAuth endpoints:**
 
-| Endpoint     | Method | Description                              |
-| ------------ | ------ | ---------------------------------------- |
-| `/register`  | POST   | Dynamic client registration (RFC 7591)   |
-| `/authorize` | GET    | Serves login form with OAuth params      |
-| `/authorize` | POST   | Handles login + redirects with auth code |
-| `/token`     | POST   | Exchanges auth code or refresh token     |
+| Endpoint     | Method | Description                                                                 |
+| ------------ | ------ | --------------------------------------------------------------------------- |
+| `/register`  | POST   | Dynamic client registration (RFC 7591)                                      |
+| `/authorize` | GET    | Redirects, with the OAuth params, to the web app's sign-in and consent page |
+| `/token`     | POST   | Exchanges auth code or refresh token                                        |
+
+`/authorize` signs no one in itself: it answers `302` to the web app's `/oauth/authorize` page
+carrying `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method`. That
+page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
+provider) and back, then asks the user to **Allow** or **Cancel** the connection, naming the client
+and the host it will return to. It uses two bearer-authenticated endpoints:
+
+- `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, for the
+  consent screen (`404` for an unknown client).
+- `POST /api/oauth/authorizations` — the five OAuth params; issues the authorization code for the
+  signed-in user and answers `{ success, redirect_url }`, the client's `redirect_uri` carrying `code`
+  and `state`. `400` for an unknown client, a redirect URI the client did not register, or a method
+  other than `S256`. Allowed for a read-only account.
+
+**Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
+page refuses to show its buttons inside a frame.
 
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 
@@ -398,17 +414,33 @@ Clients register dynamically as public clients: `/register` always answers `toke
 
 1. In Claude.ai, add a custom connector with the MCP URL: `https://aurboda.net/mcp`
 2. Claude.ai will auto-discover the OAuth endpoints (see Discovery above)
-3. On first use, you will be redirected to sign in with your Aurboda credentials
+3. On first use, you are sent to Aurboda: sign in the way you normally do (passkey, password or a
+   linked provider), then **Allow** the connection
 4. Claude.ai handles token refresh automatically
 
 ### Bearer Token (for Claude Desktop / API clients)
 
-For direct API access, use the existing AES-256-GCM Bearer token:
+For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one under
+**Settings → API tokens** in the web app (or with `POST /api/auth/tokens`), and send it as
+`Authorization: Bearer aur_pat_…`. It has full access to the account's data, is shown once, and can be
+revoked there at any time.
+
+What an API token cannot do is change how the account is signed in to. `GET /api/auth/token`,
+creating and revoking API tokens, adding or removing a passkey or a linked sign-in provider, allowing an MCP
+client (`POST /api/oauth/authorizations`) and `PUT /api/account/email` answer `403` to an API token, and the
+`set_my_email` tool answers a tool error. Each of those hands out, or removes, a way into the account, and
+one handed out to a leaked token would keep working after the token is revoked. The list is
+`SESSION_ONLY_OPERATIONS` in `packages/api-spec/src/session-only.ts`; the OpenAPI document marks each
+operation.
+
+A session token works too:
 
 1. Obtain a token via `POST /api/login`
 2. Include the token in the `Authorization` header: `Authorization: Bearer <token>`
 
-Both authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
+A session token cannot be listed or revoked, so prefer an API token for anything long-lived.
+
+All these authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
 
 ## Available Metrics
 
