@@ -196,7 +196,7 @@ export const paths: ZodOpenApiPathsObject = {
     get: sseRefused('Open an MCP notification stream (not supported)'),
     post: {
       description:
-        'The MCP server over streamable HTTP: one JSON-RPC 2.0 message (or batch) per request, answered on an event stream. Stateless: no session, no server-initiated stream. Authenticate with an OAuth access token from `/token` or an Aurboda token from `POST /login`. The tools and the protocol are described in docs/mcp-server.md.',
+        'The MCP server over streamable HTTP: one JSON-RPC 2.0 message (or batch) per request, answered on an event stream. Stateless: no session, no server-initiated stream. Authenticate with an OAuth access token from `/token`, an API token from `POST /auth/tokens`, or an Aurboda token from `POST /login`. The tools and the protocol are described in docs/mcp-server.md.',
       requestBody: { content: { 'application/json': { schema: jsonRpcMessageSchema } } },
       responses: {
         200: {

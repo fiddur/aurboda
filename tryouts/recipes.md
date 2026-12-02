@@ -1150,7 +1150,10 @@ baseline.
   itself rejects (28P01) is a 401, and anything else is a 503.
 - `GET /api/version` → `{build_sha, success}` — the merge-commit check. `GET /api/status` →
   `{signup_mode, signup_allowed, federation, product, version}`.
-- `GET /api/auth/token` (bearer) mints a fresh token.
+- `GET /api/auth/token` (bearer) mints a fresh session token (deprecated).
+- `POST /api/auth/tokens` (bearer, body `{ "name": "…" }`) creates a named API token (`aur_pat_…`), answered once
+  in `token`; `GET /api/auth/tokens` lists them and `DELETE /api/auth/tokens/{id}` revokes one. An API token
+  works as a bearer token and as the Basic-auth password on `POST /api/ownTracks`.
 - Web: `/login` has `#user`, `#pass` and `button[type=submit]`; a wrong password shows a red
   "Unauthorized".
 - OAuth: `POST /register {client_name, redirect_uris}`, then `GET /authorize?client_id&redirect_uri&state&code_challenge&code_challenge_method`

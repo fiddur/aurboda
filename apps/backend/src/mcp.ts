@@ -61,6 +61,7 @@ import { registerAdminOidcTools } from './mcp/admin-oidc-tools.ts'
 import { registerAdminPublicTagTools } from './mcp/admin-public-tag-tools.ts'
 import { registerAdminRelayTools } from './mcp/admin-relay-tools.ts'
 import { registerAdminUserTools } from './mcp/admin-user-tools.ts'
+import { refuseSessionOnlyTools } from './mcp/api-token-gate.ts'
 import { registerArchiveImportTools } from './mcp/archive-import-tools.ts'
 import { registerAutoshareRuleTools } from './mcp/autoshare-rule-tools.ts'
 import { registerChallengeTools } from './mcp/challenge-tools.ts'
@@ -105,7 +106,9 @@ import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
+import { isApiToken } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
+import { isApiTokenRequest } from './services/bearer-user.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { isOAuthAccessToken, validateAccessToken } from './services/oauth.ts'
@@ -167,6 +170,8 @@ interface McpDeps {
   /** Browser push subscriptions (`list_push_subscriptions`, `delete_push_subscription`, `send_test_push`). */
   webPush?: WebPush
   centralDb?: CentralDb
+  /** The owner of a named API token (`aur_pat_…`), or null. */
+  resolveApiToken?: (token: string) => Promise<string | null>
   deductionQueue?: DeductionQueue
   /** Open challenges from followed peers (`discover_challenges`). */
   discoverChallenges?: DiscoverChallenges
@@ -351,6 +356,8 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
         return validateAccessToken({ centralDb: deps.centralDb }, token)
       }
 
+      if (isApiToken(token)) return deps.resolveApiToken ? deps.resolveApiToken(token) : null
+
       // Fall back to existing AES-256-GCM token
       try {
         return auth.getUsernameFromToken(token)
@@ -390,6 +397,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
 
     const server = createMcpServer(user, deps)
     if (refusal) refuseMutatingTools(server, refusal)
+    if (isApiTokenRequest(req)) refuseSessionOnlyTools(server)
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     })

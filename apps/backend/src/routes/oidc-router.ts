@@ -19,6 +19,7 @@ import {
 
 import type { OidcService } from '../services/oidc.ts'
 
+import { sessionOnly } from '../api/session-only.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
@@ -91,6 +92,7 @@ export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcServic
   router.post<{ provider: string }, OidcStartResponse>(
     '/account/oidc/:provider/link/start',
     authMiddleware,
+    sessionOnly,
     async (req, res) => {
       const result = await oidc.start(req.params.provider, { intent: 'link', username: req.user! })
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
@@ -101,6 +103,7 @@ export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcServic
   router.post<Record<string, never>, BaseResponse, OidcLinkCompleteBody>(
     '/account/oidc/link/complete',
     authMiddleware,
+    sessionOnly,
     validateBody(oidcLinkCompleteBodySchema),
     async (req, res) => {
       const result = await oidc.completeLink(req.user!, req.body.code, req.body.verifier)
@@ -117,11 +120,16 @@ export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcServic
     },
   )
 
-  router.delete<{ id: string }, BaseResponse>('/account/oidc/links/:id', authMiddleware, async (req, res) => {
-    const result = await oidc.unlink(req.user!, req.params.id)
-    if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
-    res.json({ success: true })
-  })
+  router.delete<{ id: string }, BaseResponse>(
+    '/account/oidc/links/:id',
+    authMiddleware,
+    sessionOnly,
+    async (req, res) => {
+      const result = await oidc.unlink(req.user!, req.params.id)
+      if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
+      res.json({ success: true })
+    },
+  )
 
   return router
 }

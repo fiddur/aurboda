@@ -481,6 +481,7 @@ import {
   webauthnSignupVerifyResponseSchema,
   webauthnUpdateCredentialBodySchema,
 } from './schemas/webauthn.ts'
+import { SESSION_ONLY_OPERATIONS } from './session-only.ts'
 
 const activityTypeNamePathSchema = z.object({
   name: z.string().meta({ description: 'Activity type name, e.g. strength_training' }),
@@ -535,7 +536,8 @@ export const openApiDocument = createDocument({
     securitySchemes: {
       bearerAuth: {
         bearerFormat: 'JWT',
-        description: 'Bearer token authentication',
+        description:
+          'Bearer token authentication: a session token from `POST /login`, or a named API token from `POST /auth/tokens` (prefixed `aur_pat_`).',
         scheme: 'bearer',
         type: 'http',
       },
@@ -7433,6 +7435,7 @@ const mayBeRefusedWhenReadOnly = (path: string, method: string) =>
   !isAllowedWhenReadOnly(method, path) && !path.startsWith('/admin/')
 
 interface GeneratedOperation {
+  description?: string
   responses?: Record<string, unknown>
   security?: Record<string, unknown>[]
 }
@@ -7446,6 +7449,10 @@ openApiDocument.components = {
       description:
         'The account is read-only: its plan expired past the grace period, so no new data is stored until it is renewed',
     },
+    SessionOnly: {
+      content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorResponse' } } },
+      description: 'The request came with an API token, which cannot change how the account is signed in to',
+    },
   },
 }
 for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
@@ -7455,6 +7462,17 @@ for (const [path, item] of Object.entries(openApiDocument.paths ?? {})) {
     if (!mayBeRefusedWhenReadOnly(path, method)) continue
     operation.responses = { ...operation.responses, 402: { $ref: '#/components/responses/AccountReadOnly' } }
   }
+}
+
+const SESSION_ONLY_NOTE = 'Needs a signed-in session: a request with an API token is refused with 403.'
+for (const key of SESSION_ONLY_OPERATIONS) {
+  const [method, path] = key.split(' ')
+  const item = openApiDocument.paths?.[path] as Record<string, GeneratedOperation | undefined> | undefined
+  const operation = item?.[method.toLowerCase()]
+  if (!operation) throw new Error(`Session-only operation ${key} is not in the document`)
+  operation.description = `${operation.description} ${SESSION_ONLY_NOTE}`
+  // An operation that documents a 403 of its own keeps it; the note above still names this one.
+  operation.responses = { 403: { $ref: '#/components/responses/SessionOnly' }, ...operation.responses }
 }
 
 openApiDocument.paths = applyMcpTwins(applyConsumers(openApiDocument)).paths

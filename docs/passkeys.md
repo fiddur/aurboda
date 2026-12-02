@@ -14,6 +14,12 @@ never leave that device — the server only stores the public key.
   1Password, Samsung Pass, etc.).
 - **Cross-platform**: A passkey registered from the web on the same
   domain is also offered to the Android app via Digital Asset Links.
+- **Where something wants a password**: OwnTracks, for one, signs in with
+  HTTP Basic auth. A passkey-only account creates an **API token** under
+  Settings → API tokens (or on the OwnTracks page) and uses it as the
+  password. An API token is not a login method: the login page does not
+  take it, and it cannot add or remove a passkey, a linked provider or
+  another token. See [OwnTracks](owntracks.md#authentication).
 - **MCP clients**: connecting an MCP client such as Claude.ai signs in
   through the web login (see [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors)),
   so a passkey works there too.

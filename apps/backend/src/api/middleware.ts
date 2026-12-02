@@ -2,12 +2,13 @@ import type { RequestHandler } from 'express'
 
 import { type AccountReadOnlyResponse, isAllowedWhenReadOnly } from '@aurboda/api-spec'
 
-import type { Auth } from '../auth.ts'
 import type { AccountGate } from '../services/account-gate.ts'
+import type { BearerUser } from '../services/bearer-user.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
 import { migrateSchemaIfNeeded } from '../db/index.ts'
+import { httpError } from '../http-error.ts'
 import { safeRefusal } from '../services/account-gate.ts'
 import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { backfillMealFoodItemNames } from '../services/backfill-meal-food-item-names.ts'
@@ -23,19 +24,12 @@ import { auditErrorType, auditOperation, summarizeAuditBody, trackRouteTemplate 
  * nothing the user wrote, and no response body.
  */
 export const createAuditLogMiddleware =
-  (auth: Auth, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
-  (req, res, next) => {
+  (bearerUser: BearerUser, isDeletedUser: (user: string) => boolean = () => false): RequestHandler =>
+  async (req, res, next) => {
     trackRouteTemplate(req)
     if (req.method !== 'GET' && req.method !== 'OPTIONS' && req.method !== 'HEAD') {
-      const user = (() => {
-        try {
-          const authHeader = req.headers.authorization
-          if (typeof authHeader === 'string') {
-            return auth.getUsernameFromToken(authHeader.slice('bearer '.length))
-          }
-        } catch {}
-        return undefined
-      })()
+      const user =
+        typeof req.headers.authorization === 'string' ? await bearerUser(req).catch(() => null) : null
 
       if (user) {
         const shape = summarizeAuditBody(req.body)
@@ -58,7 +52,7 @@ export const createAuditLogMiddleware =
   }
 
 /**
- * Auth middleware: extracts Bearer token, sets `req.user`, and checks the
+ * Auth middleware: resolves the Bearer token (a session token or an API token), sets `req.user`, and checks the
  * user's schema once per user per server lifetime. The check is gated by the
  * schema fingerprint, so it is normally a single `SELECT` and only actually
  * sweeps when this build's DDL differs from what the database records — and
@@ -73,9 +67,9 @@ export const createAuditLogMiddleware =
  * grace period) is answered 402 unless `isAllowedWhenReadOnly` lets it through.
  */
 export const createAuthMiddleware = (
-  auth: Auth,
+  bearerUser: BearerUser,
   unauthorized: Error,
-  /** A deleted user's token still decodes (it is stateless), so it is refused here. */
+  /** A deleted user's session token still decodes (it is stateless), so it is refused here. */
   isDeletedUser: (user: string) => boolean = () => false,
   accountGate?: AccountGate,
 ): AnyMiddleware => {
@@ -84,9 +78,8 @@ export const createAuthMiddleware = (
   return async (req, res, next) => {
     try {
       if (typeof req.headers.authorization === 'string') {
-        const token = req.headers.authorization.slice('bearer '.length)
-        const user = auth.getUsernameFromToken(token)
-        if (isDeletedUser(user)) return next(unauthorized)
+        const user = await bearerUser(req)
+        if (!user || isDeletedUser(user)) return next(unauthorized)
         req.user = user
 
         if (!migratedUsers.has(user)) {
@@ -125,8 +118,9 @@ export const createAuthMiddleware = (
 
         return next()
       }
-    } catch {
-      return next(unauthorized)
+    } catch (err) {
+      console.error('Could not authenticate a request:', err)
+      return next(httpError(503, 'Service unavailable'))
     }
     return next(unauthorized)
   }

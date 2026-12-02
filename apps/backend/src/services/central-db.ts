@@ -15,6 +15,12 @@ import {
   CREATE_ACCOUNT_EMAIL_TOKENS_TABLE,
 } from './central-account-email-tokens.ts'
 import {
+  type ApiTokensApi,
+  createApiTokensApi,
+  CREATE_API_TOKENS_INDEX,
+  CREATE_API_TOKENS_TABLE,
+} from './central-api-tokens.ts'
+import {
   createDeletedUsernamesApi,
   CREATE_DELETED_USERNAMES_TABLE,
   type DeletedUsernamesApi,
@@ -187,6 +193,7 @@ export interface CentralDbDeps {
 export interface CentralDb
   extends
     AccountEmailTokensApi,
+    ApiTokensApi,
     SharedFoodItemsApi,
     CentralImportJobsApi,
     DeletedUsernamesApi,
@@ -523,6 +530,8 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OAUTH_AUTHORIZATION_CODES_TABLE)
       await client.query(CREATE_OAUTH_TOKENS_TABLE)
       await client.query(CREATE_WEBAUTHN_USER_HANDLES_TABLE)
+      await client.query(CREATE_API_TOKENS_TABLE)
+      await client.query(CREATE_API_TOKENS_INDEX)
       await client.query(CREATE_SHARED_FOOD_ITEMS_TABLE)
       // Idempotently bring shared_food_items in line with the current
       // NUTRIENT_FIELD_NAMES — `CREATE TABLE IF NOT EXISTS` doesn't add new
@@ -590,6 +599,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     },
 
     ...createAccountEmailTokensApi(getClient, deps.withTransaction),
+    ...createApiTokensApi(getClient),
     ...createSharedFoodItemsApi(getClient),
     ...createCentralImportJobsApi(getClient),
     ...createDeletedUsernamesApi(getClient, deps.withTransaction),

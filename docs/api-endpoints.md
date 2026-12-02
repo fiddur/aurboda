@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 438        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 441        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -399,7 +399,9 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/auth/strava/complete`                                 | `user`   | Finish connecting Strava                     |
 | GET    | `/api/auth/strava/connect`                                  | `user`   | Start connecting Strava                      |
 | POST   | `/api/auth/strava/disconnect`                               | `user`   | Disconnect Strava                            |
-| GET    | `/api/auth/token`                                           | `user`   | Create an API token                          |
+| GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                              |
+| POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                          |
+| DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                          |
 | GET    | `/api/autoshare-rules`                                      | `user`   | List auto-share rules                        |
 | POST   | `/api/autoshare-rules`                                      | `user`   | Add an auto-share rule                       |
 | POST   | `/api/autoshare-rules/preview`                              | `user`   | Preview an auto-share rule                   |
