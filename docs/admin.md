@@ -45,7 +45,7 @@ app does; there is no admin setting for them.
 
 | What                                                                                                                                                                                                   | Keyed by  | Limit                                |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | ------------------------------------ |
-| `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/authorize`, `/token`, `/register`                                              | client IP | 30 at once, then one every 2 s       |
+| `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/token`, `/register`                                                            | client IP | 30 at once, then one every 2 s       |
 | Single sign-on: `POST /auth/oidc/:provider/start`, `GET /auth/oidc/callback`, `POST /auth/oidc/exchange`, `GET /auth/oidc/signup-info`, `POST /account/oidc/link/complete` ([sso.md](sso.md))          | client IP | shared with `POST /login` above      |
 | `POST /signup`, `POST /webauthn/signup/verify`, `POST /auth/oidc/signup` (new accounts)                                                                                                                | client IP | 5 at once, then one every 10 min     |
 | Everything under `/public`, `/u` and `/oembed`: public posts, articles and their images, OG images, avatars, banners, dashboards, tag pages, the structured feed payload                               | client IP | 300 at once, then three a second     |
@@ -56,7 +56,7 @@ app does; there is no admin setting for them.
 | Password reset and recovery links                                                                                                                                                                      | account   | 3 an hour, the rest dropped silently |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                            | admin     | 10 an hour                           |
 
-**Failed password logins** (`POST /login` and the OAuth sign-in form) are counted per username and
+**Failed password logins** (`POST /login`, which connecting an MCP client also signs in through) are counted per username and
 per client IP. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
 doubling with every failure up to one minute; the counts are forgotten 15 minutes after the last
 failure, and a correct password, or a password reset by an emailed link, clears the username's. The wait never grows past a minute, so

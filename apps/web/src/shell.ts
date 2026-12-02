@@ -7,6 +7,11 @@
 /** The account recovery and email confirmation pages the emailed links open, and where a sign-in provider sends the browser back. */
 const ACCOUNT_LINK_PAGES = ['/recover-request', '/recover', '/verify-email', '/login/oidc', '/signup/oidc']
 
+/** Focused screens shown on their own, signed in or not: no navigation, guest bar, plan banner or footer. */
+const STANDALONE_PAGES = ['/oauth/authorize']
+
+const isStandalonePage = (path: string): boolean => STANDALONE_PAGES.includes(path)
+
 const isGuestPage = (path: string): boolean =>
   path === '/' ||
   path === '/login' ||
@@ -28,11 +33,13 @@ export function shouldShowGuestBar(path: string, isLoggedIn: boolean): boolean {
  * (The footer renders on every page but the logged-out welcome page — see shouldShowSiteFooter.)
  */
 export function shouldShowNav(path: string, isLoggedIn: boolean): boolean {
+  if (isStandalonePage(path)) return false
   return isLoggedIn || !isGuestPage(path)
 }
 
 /** The site footer. The logged-out welcome page scrolls as one block, so it renders the footer at the end of its own content. */
 export function shouldShowSiteFooter(path: string, isLoggedIn: boolean): boolean {
+  if (isStandalonePage(path)) return false
   return isLoggedIn || path !== '/'
 }
 
@@ -42,6 +49,7 @@ const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/
 export function shouldShowPlanBanner(path: string, isLoggedIn: boolean): boolean {
   return (
     isLoggedIn &&
+    !isStandalonePage(path) &&
     !path.startsWith('/u/') &&
     !path.startsWith('/tags/') &&
     path !== '/blog' &&

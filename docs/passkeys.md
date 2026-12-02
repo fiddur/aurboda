@@ -19,6 +19,9 @@ never leave that device — the server only stores the public key.
   Settings → API tokens (or on the OwnTracks page) and uses it as the
   password. An API token is not a login method: the login page does not
   take it. See [OwnTracks](owntracks.md#authentication).
+- **MCP clients**: connecting an MCP client such as Claude.ai signs in
+  through the web login (see [MCP server](mcp-server.md#oauth-21-for-claudeai-custom-connectors)),
+  so a passkey works there too.
 
 ## How users sign up
 

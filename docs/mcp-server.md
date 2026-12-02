@@ -384,12 +384,27 @@ Clients register dynamically as public clients: `/register` always answers `toke
 
 **OAuth endpoints:**
 
-| Endpoint     | Method | Description                              |
-| ------------ | ------ | ---------------------------------------- |
-| `/register`  | POST   | Dynamic client registration (RFC 7591)   |
-| `/authorize` | GET    | Serves login form with OAuth params      |
-| `/authorize` | POST   | Handles login + redirects with auth code |
-| `/token`     | POST   | Exchanges auth code or refresh token     |
+| Endpoint     | Method | Description                                                                 |
+| ------------ | ------ | --------------------------------------------------------------------------- |
+| `/register`  | POST   | Dynamic client registration (RFC 7591)                                      |
+| `/authorize` | GET    | Redirects, with the OAuth params, to the web app's sign-in and consent page |
+| `/token`     | POST   | Exchanges auth code or refresh token                                        |
+
+`/authorize` signs no one in itself: it answers `302` to the web app's `/oauth/authorize` page
+carrying `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method`. That
+page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
+provider) and back, then asks the user to **Allow** or **Cancel** the connection, naming the client
+and the host it will return to. It uses two bearer-authenticated endpoints:
+
+- `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, for the
+  consent screen (`404` for an unknown client).
+- `POST /api/oauth/authorizations` — the five OAuth params; issues the authorization code for the
+  signed-in user and answers `{ success, redirect_url }`, the client's `redirect_uri` carrying `code`
+  and `state`. `400` for an unknown client, a redirect URI the client did not register, or a method
+  other than `S256`. Allowed for a read-only account.
+
+**Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
+page refuses to show its buttons inside a frame.
 
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 
@@ -399,7 +414,8 @@ Clients register dynamically as public clients: `/register` always answers `toke
 
 1. In Claude.ai, add a custom connector with the MCP URL: `https://aurboda.net/mcp`
 2. Claude.ai will auto-discover the OAuth endpoints (see Discovery above)
-3. On first use, you will be redirected to sign in with your Aurboda credentials
+3. On first use, you are sent to Aurboda: sign in the way you normally do (passkey, password or a
+   linked provider), then **Allow** the connection
 4. Claude.ai handles token refresh automatically
 
 ### Bearer Token (for Claude Desktop / API clients)

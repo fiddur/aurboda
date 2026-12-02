@@ -11,11 +11,11 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 37         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 29         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 439        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 441        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -114,7 +114,6 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/webauthn/signup/options`              | Begin passkey-only signup                   |
 | POST   | `/api/webauthn/signup/verify`               | Complete passkey-only signup                |
 | GET    | `/authorize`                                | Start an OAuth authorization                |
-| POST   | `/authorize`                                | Sign in to authorize an OAuth client        |
 | POST   | `/register`                                 | Register an OAuth client                    |
 | POST   | `/token`                                    | Get an OAuth access token                   |
 
@@ -604,6 +603,8 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/nutrient-recommendations`                             | `user`   | List nutrient recommendations                |
 | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Clear nutrient recommendation                |
 | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | `user`   | Set nutrient recommendation                  |
+| POST   | `/api/oauth/authorizations`                                 | `user`   | Allow an MCP client                          |
+| GET    | `/api/oauth/clients/{client_id}`                            | `user`   | Get an OAuth client                          |
 | GET    | `/api/people`                                               | `user`   | List people                                  |
 | POST   | `/api/people`                                               | `user`   | Add a person                                 |
 | GET    | `/api/people/dates`                                         | `user`   | List important dates                         |

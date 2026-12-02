@@ -174,7 +174,6 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
       '/account/email/verify',
       '/account/recovery/request',
       '/account/recovery/complete',
-      '/authorize',
       '/token',
       '/register',
       '/webauthn/auth/options',

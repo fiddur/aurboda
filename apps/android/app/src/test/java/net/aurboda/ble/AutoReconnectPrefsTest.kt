@@ -64,6 +64,13 @@ class AutoReconnectPrefsTest {
     }
 
     @Test
+    fun `pausing a device without the switch on stores nothing`() {
+        AutoReconnectPrefs.pause(context, "AA:BB:CC:DD:EE:03")
+
+        assertEquals(emptySet<String>(), AutoReconnectPrefs.getPausedAddresses(context))
+    }
+
+    @Test
     fun `reconnect targets leave out paused addresses`() {
         assertEquals(listOf(pod), reconnectTargets(listOf(strap, pod), setOf(strap.address, "other")))
         assertEquals(listOf(strap, pod), reconnectTargets(listOf(strap, pod), emptySet()))
