@@ -19,6 +19,8 @@ export const productivityTables: Record<string, string> = {
     )
   `,
   productivity_indexes: `
+    CREATE INDEX IF NOT EXISTS idx_aw_device_time ON productivity (device_name, start_time)
+      WHERE source = 'activitywatch' AND deleted_at IS NULL;
     CREATE INDEX IF NOT EXISTS idx_productivity_time ON productivity (start_time DESC);
     CREATE INDEX IF NOT EXISTS idx_productivity_category ON productivity (category, start_time DESC);
     CREATE INDEX IF NOT EXISTS idx_productivity_not_deleted ON productivity (start_time DESC) WHERE deleted_at IS NULL;

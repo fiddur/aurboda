@@ -9,6 +9,14 @@ vi.mock('../db/index', () => ({
 
 vi.mock('../db/connection', () => ({
   query: vi.fn(),
+  withUserTransaction: vi.fn((_user: string, fn: (tx: unknown) => unknown) => fn({})),
+}))
+
+vi.mock('./activitywatch-spans.ts', () => ({
+  lockActivityWatchSpans: vi.fn(),
+  reconcileActivityWatchSpans: vi
+    .fn()
+    .mockResolvedValue({ deduplicated: 0, legacy_pending: false, removed: 0, upserted: 0 }),
 }))
 
 vi.mock('./audit-log.ts', () => ({
@@ -19,6 +27,7 @@ vi.mock('./audit-log.ts', () => ({
 
 import { query } from '../db/connection.ts'
 import { getScreentimeCategories, getSyncState, insertActivities, upsertSyncState } from '../db/index.ts'
+import { reconcileActivityWatchSpans } from './activitywatch-spans.ts'
 import { backfillScreentimeActivities } from './backfill-screentime-activities.ts'
 
 const mockedGetSyncState = vi.mocked(getSyncState)
@@ -83,6 +92,18 @@ describe('backfillScreentimeActivities', () => {
     expect(result).toEqual({ created: 0, reason: 'no_records', skipped: true })
     expect(mockedInsertActivities).not.toHaveBeenCalled()
     expect(mockedUpsertSyncState).toHaveBeenCalled()
+  })
+
+  test('reports a run that only retired ActivityWatch spans as not skipped', async () => {
+    mockedQuery.mockResolvedValueOnce({ rows: [] } as never)
+    vi.mocked(reconcileActivityWatchSpans).mockResolvedValueOnce({
+      deduplicated: 1,
+      legacy_pending: false,
+      removed: 2,
+      upserted: 0,
+    })
+
+    expect(await backfillScreentimeActivities('user')).toEqual({ created: 0, skipped: false })
   })
 
   test('builds spans and upserts activities for existing productivity', async () => {

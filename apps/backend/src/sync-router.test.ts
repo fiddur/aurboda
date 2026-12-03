@@ -548,6 +548,31 @@ describe('sync router', () => {
       expect(mockDeps.onActivitySynced).not.toHaveBeenCalled()
     })
 
+    test('notifies deductions over the submitted range only when the batch stores records', async () => {
+      const app = createTestApp()
+      const events = [
+        { app: 'editor', duration: 120, timestamp: '2024-01-15T10:05:00Z' },
+        { app: 'terminal', duration: 30, timestamp: '2024-01-15T10:00:00Z' },
+      ]
+      const result = { device_name: 'desktop', records_stored: 2, status: 'success' } as const
+      vi.mocked(mockDeps.processActivityWatchEvents)
+        .mockResolvedValueOnce(result)
+        .mockResolvedValueOnce({ ...result, records_stored: 0 })
+
+      const first = await request(app).post('/sync/activitywatch').send({ device_name: 'desktop', events })
+      expect(first.body).toEqual({ result, success: true })
+      const replay = await request(app).post('/sync/activitywatch').send({ device_name: 'desktop', events })
+      expect(replay.status).toBe(200)
+      expect(replay.body).toEqual({ result: { ...result, records_stored: 0 }, success: true })
+      expect(mockDeps.onActivitySynced).toHaveBeenCalledTimes(1)
+      expect(mockDeps.onActivitySynced).toHaveBeenCalledWith(
+        'testuser',
+        '*',
+        new Date('2024-01-15T10:00:00Z'),
+        new Date('2024-01-15T10:07:00Z'),
+      )
+    })
+
     test('POST /sync/activitywatch passes events and device_name', async () => {
       const app = createTestApp()
       const events = [{ app: 'firefox', duration: 120, timestamp: '2024-01-15T10:00:00Z' }]

@@ -751,7 +751,7 @@ export const activityWatchSyncResultSchema = z
     error: z.string().optional().meta({ description: 'Error message if status is error' }),
     records_stored: z.number().int().meta({
       description:
-        'Number of raw productivity rows inserted or updated by this batch, including updates when a row is replayed.',
+        'Number of raw productivity rows inserted or extended by this batch. An unchanged replay can return zero.',
     }),
     status: syncResultStatusSchema,
   })
