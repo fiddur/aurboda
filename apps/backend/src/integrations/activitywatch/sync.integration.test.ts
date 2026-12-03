@@ -59,6 +59,14 @@ describe('ActivityWatch imports', () => {
     expect(await spans()).toHaveLength(1)
   })
 
+  test('keeps the longest of the events that share a start and an app', async () => {
+    expect((await push('desktop', [event(1, 30), event(1, 60), event(1, 40)])).records_stored).toBe(1)
+    expect(
+      (await query(getTestUser(), "SELECT duration_sec FROM productivity WHERE device_name = 'desktop'"))
+        .rows,
+    ).toEqual([{ duration_sec: 60 }])
+  })
+
   test('acknowledges an import with a 100-character device name', async () => {
     const device = 'd'.repeat(100)
     expect((await push(device, [event(0, 60)])).records_stored).toBe(1)

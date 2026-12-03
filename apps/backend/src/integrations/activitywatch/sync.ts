@@ -19,6 +19,36 @@ import { buildScreentimeActivitySpans, spansToActivities } from '../../services/
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
 
+// One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
+// (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
+const recordsForEvents = (
+  events: ActivityWatchEvent[],
+  deviceName: string,
+  isMobile: boolean,
+): ProductivityRecord[] => {
+  const byKey = new Map<string, ProductivityRecord>()
+  for (const event of events) {
+    const startTime = new Date(event.timestamp)
+    const durationSec = Math.round(event.duration)
+    const key = JSON.stringify([startTime.getTime(), event.app])
+    const prior = byKey.get(key)
+    if (prior && prior.duration_sec >= durationSec) continue
+    byKey.set(key, {
+      activity: event.app,
+      category: undefined,
+      device_name: deviceName,
+      duration_sec: durationSec,
+      end_time: new Date(startTime.getTime() + durationSec * 1000),
+      is_mobile: isMobile,
+      productivity: undefined,
+      source: 'activitywatch',
+      start_time: startTime,
+      title: event.title || undefined,
+    })
+  }
+  return [...byKey.values()]
+}
+
 /**
  * @param events - ActivityWatch events from aw-watcher-window or aw-watcher-android
  * @param deviceName - Hostname or user-configured device name (empty string for single-device setup)
@@ -29,26 +59,8 @@ export const processActivityWatchEvents = async (
   deviceName: string,
   isMobile = false,
 ): Promise<ActivityWatchSyncResult> => {
+  const records = recordsForEvents(events, deviceName, isMobile)
   return withUserTransaction(user, async (tx) => {
-    const records: ProductivityRecord[] = events.map((event) => {
-      const startTime = new Date(event.timestamp)
-      const durationSec = Math.round(event.duration)
-      const endTime = new Date(startTime.getTime() + durationSec * 1000)
-
-      return {
-        activity: event.app,
-        category: undefined,
-        device_name: deviceName,
-        duration_sec: durationSec,
-        end_time: endTime,
-        is_mobile: isMobile,
-        productivity: undefined,
-        source: 'activitywatch',
-        start_time: startTime,
-        title: event.title || undefined,
-      }
-    })
-
     const categories = await getScreentimeCategories(tx)
     if (categories.length > 0) {
       const compiledRules = compileRules(categories)
