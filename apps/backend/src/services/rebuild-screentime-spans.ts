@@ -132,11 +132,11 @@ const rebuild = async (
   const categories = await getScreentimeCategories(user)
   await ensureAllCategoriesHaveTypes(user, categories)
 
-  const cutoff = now()
   const aw = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
-    return reconcileActivityWatchSpans(tx, categories, undefined, cutoff)
+    return reconcileActivityWatchSpans(tx, categories)
   })
+  const cutoff = now()
   const records = await loadCategorizedRecords(user)
   const activities = spansToActivities(buildScreentimeActivitySpans(records, categories))
 

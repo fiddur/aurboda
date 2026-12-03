@@ -89,10 +89,12 @@ const storedSpans = async (tx: Queryable, device: string, bounds?: Window): Prom
     SELECT id, external_id, activity_type, start_time, end_time, data->>'category_id' AS category_id,
            data->>'category_path' AS category_path,
            data->>'device_name' AS device_name, deleted_at IS NOT NULL AS deleted,
-           ((deleted_at IS NOT NULL AND data->>'aw_retired_at' IS DISTINCT FROM extract(epoch FROM deleted_at)::text)
-            OR EXISTS (SELECT 1 FROM activity_override_targets WHERE target_id = a.id)
-            OR EXISTS (SELECT 1 FROM notes WHERE entity_type = 'activity' AND entity_id = a.id::text)
-            OR EXISTS (SELECT 1 FROM note_links WHERE entity_type = 'activity' AND entity_id = a.id)) AS protected
+           CASE WHEN deleted_at IS NOT NULL
+             THEN data->>'aw_retired_at' IS DISTINCT FROM extract(epoch FROM deleted_at)::text
+             ELSE EXISTS (SELECT 1 FROM activity_override_targets WHERE target_id = a.id)
+               OR EXISTS (SELECT 1 FROM notes WHERE entity_type = 'activity' AND entity_id = a.id::text)
+               OR EXISTS (SELECT 1 FROM note_links WHERE entity_type = 'activity' AND entity_id = a.id)
+           END AS protected
       FROM activities a WHERE ${derived} AND data->>'device_name' = $1
         ${bounds ? 'AND start_time <= $3 AND end_time >= $2' : ''}
       ORDER BY start_time, id FOR UPDATE OF a`,
@@ -258,7 +260,6 @@ const writeSpans = async (
   spans: DesiredSpan[],
   stored: StoredSpan[],
   produced: Set<string>,
-  cutoff?: Date,
 ) => {
   const available = stored.filter((r) => !r.protected)
   const { claimed, matches } = matchStoredSpans(spans, available)
@@ -296,8 +297,8 @@ const writeSpans = async (
     `
     UPDATE activities SET deleted_at = now(),
       data = data || jsonb_build_object('aw_retired_at', extract(epoch FROM now())::text)
-    WHERE id = ANY($1::uuid[]) AND ($2::timestamptz IS NULL OR created_at < $2) RETURNING id`,
-    [stale.map((r) => r.id), cutoff ?? null],
+    WHERE id = ANY($1::uuid[]) RETURNING id`,
+    [stale.map((r) => r.id)],
   )
   const ids = new Set(retired.rows.map((r) => r.id))
   const spanKey = (start: Date, categoryPath: string) => JSON.stringify([+start, categoryPath])
@@ -314,7 +315,6 @@ export const reconcileActivityWatchSpans = async (
   tx: Queryable,
   categories: ScreentimeCategory[],
   scope?: { device: string; bounds: Window | undefined },
-  cutoff?: Date,
 ) => {
   const total = { deduplicated: 0, legacy_pending: false, removed: 0, upserted: 0 }
   if (scope) {
@@ -344,7 +344,7 @@ export const reconcileActivityWatchSpans = async (
       device,
       stored.filter((r) => r.protected),
     )
-    const result = await writeSpans(tx, spans, stored, produced, cutoff)
+    const result = await writeSpans(tx, spans, stored, produced)
     total.deduplicated += result.deduplicated
     total.removed += result.removed
     total.upserted += result.upserted

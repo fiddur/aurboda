@@ -304,7 +304,8 @@ batch. The uploader keeps its checkpoint and retries the batch.
 - A span with a note or an override keeps its start and end while the observations still
   produce a span of its category over it. Time added next to it becomes a separate span.
   Once the observations no longer produce it, for example after the app moves to another
-  category, it is removed so its time is not counted twice.
+  category, it is removed so its time is not counted twice; it comes back, with its note,
+  when they produce it again.
 - Spans from before this change have no device. They are adopted once, in the background,
   after the first upload that finds them. A span deleted before that adoption comes back
   once.

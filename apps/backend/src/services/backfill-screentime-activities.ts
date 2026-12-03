@@ -88,5 +88,7 @@ export const backfillScreentimeActivities = async (user: string): Promise<Backfi
   })
 
   const created = activities.length + aw.upserted
-  return created ? { created, skipped: false } : { created: 0, reason: 'no_records', skipped: true }
+  return created + aw.removed + aw.deduplicated
+    ? { created, skipped: false }
+    : { created: 0, reason: 'no_records', skipped: true }
 }
