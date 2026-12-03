@@ -11,6 +11,7 @@ import {
   getProductivityBucketed,
   insertProductivity,
   restoreProductivityRecord,
+  supersedeClippedProductivity,
 } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 
@@ -586,6 +587,57 @@ describe('Productivity Integration Tests', () => {
         'UTC',
       )
       expect(rows).toHaveLength(0)
+    })
+  })
+
+  describe('supersedeClippedProductivity', () => {
+    const t = (second: number) => new Date(Date.UTC(2024, 0, 15, 10, 0, second))
+    const piece = (start: number, end: number, partial: Partial<ProductivityRecord> = {}) =>
+      makeRecord({
+        activity: 'vscode',
+        device_name: 'laptop',
+        duration_sec: end - start,
+        end_time: t(end),
+        start_time: t(start),
+        title: 'main.ts',
+        ...partial,
+      })
+    const upload = { activity: 'vscode', end: t(100), start: t(0), title: 'main.ts' }
+    const live = () => getProductivity(getTestUser(), t(-3600), t(3600))
+
+    test('soft-deletes a later piece inside the event and keeps every other row', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        piece(0, 30),
+        piece(30, 60),
+        piece(60, 101),
+        piece(40, 50, { title: 'other.ts' }),
+        piece(41, 50, { activity: 'firefox' }),
+        piece(42, 50, { device_name: 'desktop' }),
+        piece(43, 50, { source: 'rescuetime' }),
+        piece(70, 102),
+        piece(100, 101),
+      ])
+      expect(await supersedeClippedProductivity(user, 'laptop', [upload])).toBe(2)
+      expect((await live()).map((r) => r.start_time.toISOString())).toEqual(
+        [0, 40, 41, 42, 43, 70, 100].map((second) => t(second).toISOString()),
+      )
+    })
+
+    test('matches a missing title against a stored null', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [piece(30, 60, { title: undefined }), piece(31, 60)])
+      expect(await supersedeClippedProductivity(user, 'laptop', [{ ...upload, title: undefined }])).toBe(1)
+      expect((await live()).map((r) => r.title)).toEqual(['main.ts'])
+    })
+
+    test('does not count an already deleted row, and does nothing for no events', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [piece(30, 60)])
+      const [row] = await live()
+      await deleteProductivityRecord(user, row.id!)
+      expect(await supersedeClippedProductivity(user, 'laptop', [upload])).toBe(0)
+      expect(await supersedeClippedProductivity(user, 'laptop', [])).toBe(0)
     })
   })
 

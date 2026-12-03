@@ -282,6 +282,8 @@ export {
   getProductivityById,
   insertProductivity,
   restoreProductivityRecord,
+  supersedeClippedProductivity,
+  type UploadedInterval,
 } from './productivity.ts'
 
 export {

@@ -30,15 +30,6 @@ def iso(ms):
     return (EPOCH + dt.timedelta(milliseconds=ms)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
-def legacy_checkpoint(path):
-    # The earlier agent's single checkpoint. Re-reading before it would overlap the
-    # clipped halves that agent stored, so an upgraded install continues from here.
-    try:
-        return millis(path.read_text().strip())
-    except (OSError, ValueError):
-        return None
-
-
 class NoRedirect(HTTPRedirectHandler):
     # Keep the upload token on the configured Aurboda server and the local key on ActivityWatch.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -107,14 +98,13 @@ def post_aurboda(url, token, payload):
 
 
 class Upload:
-    def __init__(self, aw_url, aw_key, api_url, device, token, state_path, legacy):
+    def __init__(self, aw_url, aw_key, api_url, device, token, state_path):
         self.aw_url = aw_url.rstrip("/")
         self.aw_key = aw_key
         self.api_url = api_url.rstrip("/")
         self.device = device
         self.token = token
         self.path = state_path
-        self.legacy = legacy
         self.state = json.loads(state_path.read_text()) if state_path.exists() else {}
         self.buckets = {}
         self.confirmed = 0
@@ -215,16 +205,13 @@ class Upload:
         if not windows:
             print("No aw-watcher-window bucket found — is ActivityWatch running?", file=sys.stderr)
             return
-        first = BEGIN if self.legacy is None else self.legacy
-        low = max(recent, first)
         # Upload recent data on every run, even when years of history remain.
         for bucket in windows:
-            if low < end:
-                for _, rows in self.pages(bucket, low, end):
-                    self.send(self.records(bucket, rows))
+            for _, rows in self.pages(bucket, recent, end):
+                self.send(self.records(bucket, rows))
         deadline = time.monotonic() + 75
         for bucket in windows:
-            cursor = self.state.get(bucket, first)
+            cursor = self.state.get(bucket, BEGIN)
             if cursor < recent:
                 for stop, rows in self.pages(bucket, cursor, recent):
                     self.send(self.records(bucket, rows))
@@ -251,7 +238,7 @@ def main():
             return
         upload = Upload(aw_url, aw_key,
                         os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
-                        folder / "coverage-v2.json", legacy_checkpoint(folder / "last_sync"))
+                        folder / "coverage-v2.json")
         upload.run(time.time_ns() // 1000000)
 
 

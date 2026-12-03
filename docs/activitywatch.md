@@ -46,9 +46,10 @@ saved checkpoint. Desktop logs report the time covered. When ActivityWatch is no
 the desktop agent says so and exits without an error.
 
 - A **new** install uploads each foreground bucket from its beginning, which can take many runs.
-- An install **upgraded** from the earlier agent continues from where that agent stopped and
-  does not re-upload older history. The desktop agent reads the earlier agent's checkpoint
-  (`last_sync`) on every run and leaves it in place.
+- A desktop install **upgraded** from the earlier agent (by running the install command again)
+  also uploads each bucket from its beginning. The earlier agent stored an event that crossed one
+  of its five-minute reads as several pieces; when the whole event arrives, Aurboda replaces the
+  first piece and removes the others, so the time is not counted twice.
 - On Android, a caught-up checkpoint rests on the newest event seen, because ActivityWatch for
   Android can add events with older timestamps later. **History checked through** can advance
   across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
@@ -149,7 +150,8 @@ twin: they are scripts for a shell, like the OpenAPI document.
 For an ActivityWatch server that requires a local API key, the runner reads the key from
 `~/.config/aw-aurboda/aw-api-key` (or the file `AW_API_KEY_FILE` names) and sends it only to a
 loopback ActivityWatch URL. It keeps its progress in `$XDG_STATE_HOME/aw-aurboda/coverage-v2.json`
-(default `~/.local/state/aw-aurboda/`), next to a `last_sync` left by an earlier agent, if any.
+(default `~/.local/state/aw-aurboda/`). The runner no longer reads a `last_sync` left there by
+an earlier agent; that file can be deleted.
 To set up an agent by hand:
 
 #### 1. Install ActivityWatch
@@ -294,6 +296,9 @@ Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minut
 Aurboda returns HTTP 200 with `success: true` and `result.status: "success"` after the
 import commits. If the import fails, Aurboda returns HTTP 500 and rolls back the
 batch. The uploader keeps its checkpoint and retries the batch.
+
+A stored ActivityWatch record that lies inside a newly uploaded event of the same app, title and
+device is treated as a piece of that event and removed.
 
 `records_stored` counts raw observations that the batch added or extended. An unchanged replay can be acknowledged with `records_stored: 0`. Deduction rules are notified over the submitted events’ time range whenever the batch adds or extends records.
 

@@ -174,7 +174,7 @@ class DesktopSync:
         self.assertTrue(self.server.dense_read)
         self.assertEqual(self.server.stored[0]["app"],"Recent")
 
-    def test_upgrade_continues_from_the_earlier_agents_checkpoint(self):
+    def test_upgrade_backfills_from_the_beginning(self):
         now = int(time.time())
         legacy = now - 5400
         stamp = dt.datetime.fromtimestamp(legacy, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + "\n"
@@ -186,9 +186,9 @@ class DesktopSync:
             event(4, now - 1200, 60, app="Recent"),
         ])
         self.agent_until_done()
-        self.assertEqual(self.stored(), {("Straddle", iso(legacy - 50), 100), ("After", iso(legacy + 600), 60),
-                                         ("Recent", iso(now - 1200), 60)})
-        self.assertEqual(len(self.server.stored), 3)
+        self.assertEqual(self.stored(), {("Before", iso(legacy - 3000), 100), ("Straddle", iso(legacy - 50), 100),
+                                         ("After", iso(legacy + 600), 60), ("Recent", iso(now - 1200), 60)})
+        self.assertEqual(len(self.server.stored), 4)
         self.assertEqual((self.base / "last_sync").read_text(), stamp)
         self.assertTrue(self.coverage.exists())
 
