@@ -25,4 +25,9 @@ export const browserSegmentSchema = z
       'Active browser context within one foreground event. Offsets are measured from its original start.',
   })
 
+export const categorizedBrowserSegmentSchema = browserSegmentSchema
+  .extend({ resolved_category: z.array(z.string()).optional() })
+  .meta({ id: 'CategorizedBrowserSegment' })
+
 export type BrowserSegment = z.infer<typeof browserSegmentSchema>
+export type CategorizedBrowserSegment = z.infer<typeof categorizedBrowserSegmentSchema>

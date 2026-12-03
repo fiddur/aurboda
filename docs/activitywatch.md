@@ -41,6 +41,9 @@ browser details. When a foreground event contains only private observations, a
 replay keeps its title and browser details cleared while still updating its duration.
 Background tabs do not add screen time.
 
+Category regexes can match each browser interval’s hostname and path. Screen-time views
+such as Top Apps omit intervals in excluded categories.
+
 An event whose app name is longer than 255 characters is stored with the name cut to 255, and
 NUL characters are removed from app names and titles, so such an event cannot block the upload.
 
