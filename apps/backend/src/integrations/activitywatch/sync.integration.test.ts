@@ -407,4 +407,52 @@ describe('ActivityWatch imports', () => {
       { activity: 'editor', title: 'c' },
     ])
   })
+
+  describe('clipped pieces from the earlier agent', () => {
+    const clip = (offsetMs: number, duration: number) => ({
+      app: 'editor',
+      duration,
+      timestamp: new Date(Date.UTC(2026, 0, 1, 12) + offsetMs).toISOString(),
+      title: 'code',
+    })
+    const pieces = [clip(300, 299.7), clip(300_000, 300), clip(600_000, 100.9)]
+    const original = clip(300, 700.6)
+    const live = async (device: string) =>
+      (
+        await query(
+          getTestUser(),
+          `SELECT start_time, duration_sec FROM productivity
+            WHERE device_name = $1 AND deleted_at IS NULL ORDER BY start_time`,
+          [device],
+        )
+      ).rows as { start_time: Date; duration_sec: number }[]
+
+    test('the whole event replaces its pieces, so the time is counted once', async () => {
+      for (const p of pieces) await push('desktop', [p])
+      expect((await push('desktop', [original])).records_stored).toBe(1)
+      const rows = await live('desktop')
+      expect(rows).toEqual([{ duration_sec: 701, start_time: new Date(original.timestamp) }])
+      expect(rows.reduce((sum, r) => sum + r.duration_sec, 0)).toBe(Math.round(original.duration))
+    })
+
+    test('adjacent pieces never remove each other, in one batch or in several', async () => {
+      await push('one-batch', pieces)
+      for (const p of pieces) await push('separate', [p])
+      expect(await live('one-batch')).toHaveLength(3)
+      expect(await live('separate')).toHaveLength(3)
+    })
+
+    const shortAfterRoundedEnd = [clip(0, 10.6), clip(10_900, 1.2)]
+
+    test('keeps an event that starts after the unrounded end but before the rounded one', async () => {
+      await push('desktop', shortAfterRoundedEnd)
+      for (const e of shortAfterRoundedEnd) await push('desktop', [e])
+      expect(await live('desktop')).toHaveLength(2)
+    })
+
+    test('treats a mobile batch the same way', async () => {
+      await processActivityWatchEvents(getTestUser(), shortAfterRoundedEnd, 'phone', true)
+      expect(await live('phone')).toHaveLength(2)
+    })
+  })
 })

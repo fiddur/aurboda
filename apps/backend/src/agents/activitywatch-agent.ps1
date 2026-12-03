@@ -19,7 +19,6 @@ if (Test-Path -LiteralPath $keyPath) {
   }
 }
 $stateFile = Join-Path $dir 'coverage-v2.json'
-$legacyFile = Join-Path $dir 'last_sync'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
@@ -62,16 +61,6 @@ function Get-AwJson([string]$path) {
     try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
   } finally { $response.Dispose() }
   return ,(ConvertFrom-Json -InputObject $json)
-}
-
-function Get-LegacyCheckpoint {
-  # The earlier agent's single checkpoint. Re-reading before it would overlap the
-  # clipped halves that agent stored, so an upgraded install continues from here.
-  if (-not (Test-Path -LiteralPath $legacyFile)) { return $null }
-  try {
-    $text = (Get-Content -Raw -LiteralPath $legacyFile).Trim()
-    return Get-Millis $text
-  } catch { return $null }
 }
 
 function Set-Coverage([string]$bucket, [long]$stop) {
@@ -200,21 +189,15 @@ function Invoke-Upload {
   }
   $end = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - 300000
   $recent = $end - 3600000
-  $legacy = Get-LegacyCheckpoint
-  $first = $begin
-  if ($null -ne $legacy) { $first = [long]$legacy }
-  $low = [math]::Max([long]$recent, [long]$first)
-  if ($low -lt $end) {
-    foreach ($windowBucket in $windows.Name) {
-      Read-Pages $windowBucket $low $end {
-        param($stop, $rows)
-        Send-Records @(Get-Records $windowBucket $rows)
-      }
+  foreach ($windowBucket in $windows.Name) {
+    Read-Pages $windowBucket $recent $end {
+      param($stop, $rows)
+      Send-Records @(Get-Records $windowBucket $rows)
     }
   }
   $timer = [diagnostics.stopwatch]::StartNew()
   foreach ($windowBucket in $windows.Name) {
-    $cursor = if ($coverage.ContainsKey($windowBucket)) { [long]$coverage[$windowBucket] } else { $first }
+    $cursor = if ($coverage.ContainsKey($windowBucket)) { [long]$coverage[$windowBucket] } else { $begin }
     if ($cursor -lt $recent) {
       Read-Pages $windowBucket $cursor $recent {
         param($stop, $rows)
