@@ -243,10 +243,13 @@ The [ActivityWatch Android app](https://github.com/ActivityWatch/aw-android) run
 
 ### Setup
 
+Starting with the stable v0.14.0 release (13 September 2026 UTC), ActivityWatch for Android requires an API key for its local API by default. See the [ActivityWatch Android v0.14.0 release notes](https://github.com/ActivityWatch/aw-android/releases/tag/v0.14.0).
+
 1. Install [ActivityWatch for Android](https://github.com/ActivityWatch/aw-android) and ensure it is running.
-2. Open the Aurboda app → **Sync** tab.
-3. Enable the **ActivityWatch Sync** toggle.
-4. If ActivityWatch requires authentication, enter its key in **Local ActivityWatch API key** and tap **Save key**.
+2. In ActivityWatch, swipe right from the left edge of the screen to open the side menu.
+3. Under **Misc**, tap **API Authentication**, then tap **Copy Key**.
+4. Open the Aurboda app’s **Sync** tab and enable **ActivityWatch Sync**.
+5. Paste the key into **Local ActivityWatch API key** and tap **Save key**.
 
 Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minutes when background sync is enabled. The app stores the local key in encrypted preferences on the phone and excludes it from backups and device transfers. To clear it, leave the field empty and tap **Remove saved key**.
 
