@@ -40,10 +40,10 @@ describe('GET /agents/activitywatch.sh', () => {
 
   test('embeds the runner so the installed agent works offline', async () => {
     const installer = await fetchScript('/agents/activitywatch.sh')
-    const runner = readFileSync(new URL('../agents/activitywatch-agent.sh', import.meta.url), 'utf8')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.py', import.meta.url), 'utf8')
 
     expect(installer).toContain(runner.trimEnd())
-    expect(installer).not.toContain('__AW_SHELL_SOURCE__')
+    expect(installer).not.toMatch(/__AW_(?:SHELL|PYTHON)_SOURCE__/)
   })
 
   test.skipIf(!hasCommand('bash'))('renders a script bash can parse', async () => {

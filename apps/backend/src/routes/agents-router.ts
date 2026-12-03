@@ -18,7 +18,10 @@ export const createAgentsRouter = (apiBaseUrl: string): TypedRouter => {
   const router = typedRouter()
   const shellScript = renderAgentScript(readTemplate('activitywatch.sh'), apiBaseUrl).replace(
     '__AW_SHELL_SOURCE__',
-    () => readTemplate('activitywatch-agent.sh').trimEnd(),
+    () =>
+      readTemplate('activitywatch-agent.sh')
+        .trimEnd()
+        .replace('__AW_PYTHON_SOURCE__', () => readTemplate('activitywatch-agent.py').trimEnd()),
   )
   const powershellScript = renderAgentScript(readTemplate('activitywatch.ps1'), apiBaseUrl).replace(
     '__AW_POWERSHELL_SOURCE__',
