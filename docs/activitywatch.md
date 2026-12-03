@@ -34,6 +34,19 @@ Each record contains:
 
 Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
 
+### History and progress
+
+Each run uploads recent events first, then catches up on older events from each
+foreground bucket. A new history checkpoint starts at the beginning of the
+bucket, including time Aurboda may have received before. Desktop agents prioritize
+roughly the last hour and Android prioritizes the last 30 minutes.
+
+The uploader saves progress only after Aurboda accepts the page. If an upload
+fails, the next run retries from the last saved checkpoint. Desktop logs report
+the time covered. On Android, **History checked through** can advance across
+periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
+Android keeps history checkpoints separately for each Aurboda server and account.
+
 ### AFK Filtering
 
 The push agent automatically filters out screentime events that fall entirely within an AFK (away from keyboard) period, as reported by `aw-watcher-afk`. This prevents idle time (e.g. overnight screen-on) from inflating screentime totals.

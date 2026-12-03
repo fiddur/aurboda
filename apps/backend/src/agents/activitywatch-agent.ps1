@@ -1,162 +1,177 @@
-# ActivityWatch -> Aurboda push agent for Windows, run every 5 minutes by a scheduled task.
-# Reads its settings from config.json next to it; sends the same payload as the bash agent.
-
+# Scheduled ActivityWatch uploader; runs in Windows PowerShell 5.1 or later.
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+$dir = Join-Path $env:LOCALAPPDATA 'aw-aurboda'
+$config = Get-Content -Raw -LiteralPath (Join-Path $dir 'config.json') | ConvertFrom-Json
+$awUrl = if ($env:AW_URL) { $env:AW_URL.TrimEnd('/') } else { 'http://localhost:5600' }
+$stateFile = Join-Path $dir 'coverage-v2.json'
+$epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
+$begin = [long]-9223372036854
+$pageSize = 500
+$batchSize = 250
+$invariant = [Globalization.CultureInfo]::InvariantCulture
+$stats = @{ confirmed = 0 }
 
-$Dir = Join-Path $env:LOCALAPPDATA 'aw-aurboda'
-$Config = Get-Content -Raw -Path (Join-Path $Dir 'config.json') | ConvertFrom-Json
-$StateFile = Join-Path $Dir 'last_sync'
-$AwUrl = if ($env:AW_URL) { $env:AW_URL.TrimEnd('/') } else { 'http://localhost:5600' }
-$AwCredential = $null
-$keyPath = Join-Path $Dir 'aw-key.xml'
-if (Test-Path -LiteralPath $keyPath) {
-  $uri = [uri]$AwUrl
-  $ip = $null
-  $loopback = $uri.Host -ieq 'localhost' -or ([Net.IPAddress]::TryParse($uri.DnsSafeHost, [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip))
-  if (-not $loopback -or $uri.Scheme -notin 'http','https' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
-    throw 'A local ActivityWatch key requires a loopback ActivityWatch URL.'
-  }
-  $AwCredential = Import-Clixml -LiteralPath $keyPath
-  if ($AwCredential -isnot [Management.Automation.PSCredential] -or $AwCredential.Password.Length -eq 0) {
-    throw 'Invalid local ActivityWatch API key. Reconfigure the key using the installer.'
+function Format-Time([long]$ms) {
+  return $epoch.AddMilliseconds($ms).UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", $invariant)
+}
+
+function Get-Millis($value) {
+  if ($value -is [datetime]) { return ([datetimeoffset]$value).ToUnixTimeMilliseconds() }
+  return [datetimeoffset]::Parse([string]$value, $invariant).ToUnixTimeMilliseconds()
+}
+
+function Get-AwJson([string]$path) {
+  $response = Invoke-WebRequest -UseBasicParsing -Uri ($awUrl + '/api/0/' + $path) -TimeoutSec 30
+  $json = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+  return ,(ConvertFrom-Json -InputObject $json)
+}
+
+function Set-Coverage([string]$bucket, [long]$stop) {
+  $coverage[$bucket] = $stop
+  $tmp = $stateFile + '.tmp'
+  [IO.File]::WriteAllText($tmp, ($coverage | ConvertTo-Json -Compress))
+  if ([IO.File]::Exists($stateFile)) {
+    [IO.File]::Replace($tmp, $stateFile, $stateFile + '.bak')
+  } else {
+    [IO.File]::Move($tmp, $stateFile)
   }
 }
-$LookbackHours = 1
-$Invariant = [Globalization.CultureInfo]::InvariantCulture
-$SecondFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
-$MilliFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'"
 
-function Get-AwJson([string]$Path) {
-  $request = [Net.HttpWebRequest]::Create("$AwUrl$Path")
-  $request.AllowAutoRedirect = $false
-  $request.Proxy = $null
-  $request.Timeout = 30000
-  $request.ReadWriteTimeout = 30000
-  if ($AwCredential) {
-    $request.Headers['Authorization'] = 'Bearer ' + $AwCredential.GetNetworkCredential().Password
-  }
-  try {
-    $response = $request.GetResponse()
-  } catch [Net.WebException] {
-    if (-not $_.Exception.Response) { throw 'Local ActivityWatch is unreachable; check the watcher and its URL.' }
-    $status = [int]$_.Exception.Response.StatusCode
-    $_.Exception.Response.Dispose()
-    if ($status -in 401, 403) {
-      throw [UnauthorizedAccessException]::new('Local ActivityWatch access denied. Configure its local API key.')
+function Read-Pages([string]$bucket, [long]$low, [long]$high, [scriptblock]$visit) {
+  $path = 'buckets/' + [uri]::EscapeDataString($bucket) + '/events'
+  $pending = New-Object System.Collections.Stack
+  $pending.Push(@($low, $high))
+  while ($pending.Count -gt 0) {
+    $pair = $pending.Pop()
+    $left = $pair[0]
+    $right = $pair[1]
+    $bounds = 'end=' + (Format-Time $right)
+    if ($left -ne $begin) { $bounds += '&start=' + (Format-Time $left) }
+    $events = Get-AwJson ("${path}?${bounds}&limit=$pageSize")
+    if ($events.Count -eq $pageSize) {
+      if ($right - $left -gt 1) {
+        $mid = $left + [long][math]::Floor(($right - $left) / 2)
+        $pending.Push(@($mid, $right))
+        $pending.Push(@($left, $mid))
+        continue
+      }
+      $count = Get-AwJson ("${path}/count?${bounds}")
+      $events = Get-AwJson ("${path}?${bounds}&limit=" + ([long]$count + 1))
+      if ($events.Count -ne $count) { throw 'ActivityWatch changed during a dense page; retrying next run.' }
     }
-    throw "Local ActivityWatch returned HTTP $status."
+    $rows = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($item in $events) {
+      $start = Get-Millis $item.timestamp
+      if ($start -le $left -or $start + [math]::Round($item.duration * 1000) -ge $right) {
+        $item = Get-AwJson ($path + '/' + [long]$item.id)
+      }
+      $rows.Add($item)
+    }
+    & $visit $right $rows.ToArray()
   }
-  try {
-    if ([int]$response.StatusCode -ne 200) { throw "Local ActivityWatch returned HTTP $([int]$response.StatusCode)." }
-    $reader = [IO.StreamReader]::new($response.GetResponseStream(), [Text.Encoding]::UTF8)
-    try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
-  } finally { $response.Dispose() }
-  return (ConvertFrom-Json -InputObject $json)
 }
 
-function ConvertTo-UtcDate($Value) {
-  if ($Value -is [DateTime]) { return $Value.ToUniversalTime() }
-  return [DateTimeOffset]::Parse([string]$Value, $Invariant).UtcDateTime
+function Get-Context([string]$kind, $machine, [long]$from, [long]$until) {
+  foreach ($entry in $buckets.PSObject.Properties) {
+    if ($entry.Name -like '*-synced-from-*' -or $entry.Value.type -ne $kind -or $entry.Value.hostname -ne $machine) { continue }
+    $seen = @{}
+    Read-Pages $entry.Name $from $until {
+      param($stop, $rows)
+      foreach ($row in $rows) { $seen[[string]$row.id] = $row }
+    }
+    foreach ($raw in $seen.Values) { [pscustomobject]@{ bucket = $entry.Name; event = $raw } }
+  }
 }
 
-if (Test-Path $StateFile) {
-  $startText = (Get-Content -Raw -Path $StateFile).Trim()
-} else {
-  $startText = [DateTime]::UtcNow.AddHours(-$LookbackHours).ToString($SecondFormat, $Invariant)
+function Get-Records([string]$windowBucket, [object[]]$windowRows) {
+  if ($windowRows.Count -eq 0) { return }
+  $machine = $buckets.PSObject.Properties[$windowBucket].Value.hostname
+  $lowTime = [long]::MaxValue
+  $highTime = [long]::MinValue
+  $timed = foreach ($row in $windowRows) {
+    $ms = Get-Millis $row.timestamp
+    $endMs = $ms + [long][math]::Round($row.duration * 1000)
+    $lowTime = [math]::Min($lowTime, $ms)
+    $highTime = [math]::Max($highTime, $endMs)
+    [pscustomobject]@{ raw = $row; start = $ms; stop = $endMs }
+  }
+  $away = foreach ($ctx in (Get-Context 'afkstatus' $machine $lowTime ($highTime + 1))) {
+    if ($ctx.event.data.status -eq 'afk') {
+      $ms = Get-Millis $ctx.event.timestamp
+      [pscustomobject]@{ start = $ms; stop = $ms + [long][math]::Round($ctx.event.duration * 1000) }
+    }
+  }
+  foreach ($window in $timed) {
+    if (-not $window.raw.data.app) { continue }
+    $idle = $false
+    foreach ($period in $away) {
+      if ($window.start -ge $period.start -and $window.stop -le $period.stop) { $idle = $true; break }
+    }
+    if ($idle) { continue }
+    [ordered]@{ timestamp = Format-Time $window.start; duration = $window.raw.duration
+      app = $window.raw.data.app; title = [string]$window.raw.data.title }
+  }
 }
-# 5 minutes ago gives the AFK watcher time to finalize heartbeats
-$endText = [DateTime]::UtcNow.AddMinutes(-5).ToString($SecondFormat, $Invariant)
 
-$windowBucket = $null
-$afkBucket = $null
+function Send-Records([object[]]$records) {
+  for ($i = 0; $i -lt $records.Count; $i += $batchSize) {
+    $part = @($records[$i..([math]::Min($records.Count, $i + $batchSize) - 1)])
+    $payload = @{ device_name = $config.device_name; events = $part } | ConvertTo-Json -Depth 8 -Compress
+    $reply = Invoke-RestMethod -Uri ($config.url + '/sync/activitywatch') -Method Post -TimeoutSec 60 -MaximumRedirection 0 `
+      -ContentType 'application/json; charset=utf-8' -Headers @{ Authorization = 'Bearer ' + $config.token } `
+      -Body ([Text.Encoding]::UTF8.GetBytes($payload))
+    if ($reply.success -isnot [bool] -or -not $reply.success -or $reply.result.status -cne 'success') {
+      throw 'Aurboda did not acknowledge the upload.'
+    }
+    $stats.confirmed += $part.Count
+  }
+}
+
+function Invoke-Upload {
+  $buckets = Get-AwJson 'buckets/'
+  $windows = @($buckets.PSObject.Properties | Where-Object {
+      $_.Name -notlike '*-synced-from-*' -and $_.Value.type -eq 'currentwindow'
+  } | Sort-Object Name)
+  if ($windows.Count -eq 0) { throw 'ActivityWatch is reachable but contains no local foreground window buckets.' }
+  $coverage = @{}
+  if (Test-Path -LiteralPath $stateFile) {
+    $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
+    foreach ($item in $saved.PSObject.Properties) { $coverage[$item.Name] = [long]$item.Value }
+  }
+  $end = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - 300000
+  $recent = $end - 3600000
+  foreach ($windowBucket in $windows.Name) {
+    Read-Pages $windowBucket $recent $end {
+      param($stop, $rows)
+      Send-Records @(Get-Records $windowBucket $rows)
+    }
+  }
+  $timer = [diagnostics.stopwatch]::StartNew()
+  foreach ($windowBucket in $windows.Name) {
+    $cursor = if ($coverage.ContainsKey($windowBucket)) { [long]$coverage[$windowBucket] } else { $begin }
+    if ($cursor -lt $recent) {
+      Read-Pages $windowBucket $cursor $recent {
+        param($stop, $rows)
+        Send-Records @(Get-Records $windowBucket $rows)
+        Set-Coverage $windowBucket $stop
+        if ($timer.Elapsed.TotalSeconds -ge 75) {
+          Write-Host "Backfill through $(Format-Time $stop) for $windowBucket; acknowledged $($stats.confirmed) events."
+          throw [OperationCanceledException]::new('Resume backfill on the next run')
+        }
+      }
+    }
+    Set-Coverage $windowBucket ([math]::Max([long]$end, [long]$cursor))
+  }
+  Write-Output "Up to date through $(Format-Time $end); acknowledged $($stats.confirmed) events."
+}
+
 try {
-  $buckets = Get-AwJson '/api/0/buckets/'
-} catch [UnauthorizedAccessException] {
+  $lock = [IO.File]::Open((Join-Path $dir 'sync.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+} catch [IO.IOException] {
+  if (($_.Exception.HResult -band 65535) -in 32, 33) { exit 0 }
   throw
-} catch {
-  $buckets = $null
 }
-if ($buckets) {
-  foreach ($bucket in $buckets.PSObject.Properties) {
-    if (-not $windowBucket -and $bucket.Value.type -eq 'currentwindow') { $windowBucket = $bucket.Name }
-    if (-not $afkBucket -and $bucket.Value.type -eq 'afkstatus') { $afkBucket = $bucket.Name }
-  }
-}
-if (-not $windowBucket) {
-  Write-Output 'No aw-watcher-window bucket found - is ActivityWatch running?'
-  exit 0
-}
-
-$range = "start=$startText&end=$endText&limit=10000"
-$events = Get-AwJson "/api/0/buckets/$([uri]::EscapeDataString($windowBucket))/events?$range"
-
-$afkPeriods = New-Object System.Collections.Generic.List[object]
-if ($afkBucket) {
-  try {
-    $afkEvents = Get-AwJson "/api/0/buckets/$([uri]::EscapeDataString($afkBucket))/events?$range"
-  } catch [UnauthorizedAccessException] {
-    throw
-  } catch {
-    $afkEvents = $null
-  }
-  foreach ($afk in $afkEvents) {
-    if ($null -ne $afk -and $afk.data.status -eq 'afk') {
-      $afkStart = ConvertTo-UtcDate $afk.timestamp
-      $afkPeriods.Add([pscustomobject]@{ Start = $afkStart; End = $afkStart.AddSeconds([double]$afk.duration) })
-    }
-  }
-}
-
-$total = 0
-$filtered = 0
-$transformed = New-Object System.Collections.Generic.List[object]
-foreach ($item in $events) {
-  if ($null -eq $item) { continue }
-  $total++
-  $app = [string]$item.data.app
-  if (-not $app) { continue }
-  $eventStart = ConvertTo-UtcDate $item.timestamp
-  $eventEnd = $eventStart.AddSeconds([double]$item.duration)
-  $isAfk = $false
-  foreach ($period in $afkPeriods) {
-    if ($eventStart -ge $period.Start -and $eventEnd -le $period.End) { $isAfk = $true; break }
-  }
-  if ($isAfk) { $filtered++; continue }
-  $title = ''
-  if ($null -ne $item.data.title) { $title = [string]$item.data.title }
-  $transformed.Add([ordered]@{
-      timestamp = $eventStart.ToString($MilliFormat, $Invariant)
-      duration  = [double]$item.duration
-      app       = $app
-      title     = $title
-    })
-}
-
-if ($total -eq 0) {
-  Write-Output "No events in range $startText -> $endText"
-  Set-Content -Path $StateFile -Value $endText -Encoding ASCII
-  exit 0
-}
-if ($transformed.Count -eq 0) {
-  Write-Output 'All events were AFK - nothing to push'
-  Set-Content -Path $StateFile -Value $endText -Encoding ASCII
-  exit 0
-}
-
-Write-Output "Pushing $($transformed.Count) events ($total total, $filtered filtered as AFK) for device '$($Config.device_name)'"
-
-$body = [ordered]@{ device_name = [string]$Config.device_name; events = $transformed.ToArray() } | ConvertTo-Json -Depth 5 -Compress
-try {
-  $response = Invoke-WebRequest -Uri "$($Config.url)/sync/activitywatch" -Method Post -UseBasicParsing -TimeoutSec 60 `
-    -Headers @{ Authorization = "bearer $($Config.token)" } `
-    -ContentType 'application/json; charset=utf-8' `
-    -Body ([Text.Encoding]::UTF8.GetBytes($body))
-  Write-Output "Pushed successfully (HTTP $($response.StatusCode))"
-  Set-Content -Path $StateFile -Value $endText -Encoding ASCII
-} catch {
-  $status = 'no response'
-  if ($_.Exception.Response) { $status = [int]$_.Exception.Response.StatusCode }
-  [Console]::Error.WriteLine("Push failed (HTTP $status): $($_.Exception.Message)")
-  exit 1
-}
+try { Invoke-Upload } catch [OperationCanceledException] {
+  if ($_.Exception.Message -ne 'Resume backfill on the next run') { throw }
+} finally { $lock.Dispose() }

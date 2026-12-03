@@ -796,7 +796,7 @@ fun HealthConnectScreen(
             when {
               r.error != null -> it.copy(status = SyncStageStatus.Failed, errorMessage = r.error)
               !r.available -> it.copy(status = SyncStageStatus.Skipped, message = "Not detected")
-              else -> it.copy(status = SyncStageStatus.Done, message = "${r.eventsPushed} events synced", sentRecords = r.eventsPushed)
+              else -> it.copy(status = SyncStageStatus.Done, message = r.progressMessage(), sentRecords = r.eventsPushed)
             }
           }
         } catch (e: Exception) {
@@ -1117,9 +1117,8 @@ fun HealthConnectScreen(
                 result == null -> "Sync on next run"
                 result.error != null -> "Error: ${result.error}"
                 !result.available -> "ActivityWatch not detected"
-                result.eventsPushed > 0 -> "${result.eventsPushed} events synced"
                 result.bucketsFound == 0 -> "No app-usage buckets found"
-                else -> "Up to date"
+                else -> result.progressMessage()
               }
             val awStatusColor =
               when {
@@ -1135,13 +1134,6 @@ fun HealthConnectScreen(
               color = awStatusColor,
             )
 
-            if (result != null && !result.available) {
-              Text(
-                "Install ActivityWatch for Android to sync app usage data.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-              )
-            }
           }
         }
       }
