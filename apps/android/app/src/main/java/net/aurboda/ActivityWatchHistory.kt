@@ -66,6 +66,7 @@ internal fun parseAwTimestamp(value: String): Instant? =
 /**
  * The pre-paging `aw_last_sync_<bucket>` checkpoint is ignored on purpose: that reader kept only the
  * newest 500 events of its first run, so starting from it would leave the older history out for good.
+ * Cursors saved under `aw_history_v1_` were seeded from it too, hence the `v2` prefix.
  */
 internal fun awStartCursor(saved: String?): Instant = saved?.let(::parseAwTimestamp) ?: Instant.EPOCH
 

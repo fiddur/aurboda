@@ -35,7 +35,7 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val AW_SYNC_ENABLED_KEY = "activityWatchSyncEnabled"
-private const val AW_HISTORY_PREFIX = "aw_history_v1_"
+private const val AW_HISTORY_PREFIX = "aw_history_v2_"
 private val syncLock = Mutex()
 private const val AW_URL = "http://localhost:5600"
 private const val HISTORY_PAGES_PER_RUN = 8
