@@ -38,13 +38,12 @@ describe('GET /agents/activitywatch.sh', () => {
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
   })
 
-  test('installs the same push agent docs/activitywatch.md gives for manual setup', async () => {
-    const installed = (await fetchScript('/agents/activitywatch.sh'))
-      .split("<<'AGENT_EOF'\n")[1]
-      .split('\nAGENT_EOF\n')[0]
-    const docs = readFileSync(new URL('../../../../docs/activitywatch.md', import.meta.url), 'utf8')
+  test('embeds the runner so the installed agent works offline', async () => {
+    const installer = await fetchScript('/agents/activitywatch.sh')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.sh', import.meta.url), 'utf8')
 
-    expect(docs).toContain(`\`\`\`bash\n${installed}\n\`\`\``)
+    expect(installer).toContain(runner.trimEnd())
+    expect(installer).not.toContain('__AW_SHELL_SOURCE__')
   })
 
   test.skipIf(!hasCommand('bash'))('renders a script bash can parse', async () => {
@@ -64,6 +63,14 @@ describe('GET /agents/activitywatch.ps1', () => {
     expect(res.headers['cache-control']).toMatch(/max-age=300/)
     expect(res.text).toContain(`$apiUrl = '${API_BASE}'`)
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
+  })
+
+  test('embeds the runner so the installed agent works offline', async () => {
+    const installer = await fetchScript('/agents/activitywatch.ps1')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.ps1', import.meta.url), 'utf8')
+
+    expect(installer).toContain(runner.trimEnd())
+    expect(installer).not.toContain('__AW_POWERSHELL_SOURCE__')
   })
 
   test('is plain ASCII, so Windows PowerShell 5.1 reads it the same under any code page', async () => {
