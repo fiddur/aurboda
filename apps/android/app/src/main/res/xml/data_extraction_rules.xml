@@ -9,11 +9,13 @@
         <include .../>
         <exclude .../>
         -->
+        <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>
     </cloud-backup>
-    <!--
     <device-transfer>
+        <!--
         <include .../>
         <exclude .../>
+        -->
+        <exclude domain="sharedpref" path="ActivityWatchLocalSecrets.xml"/>
     </device-transfer>
-    -->
 </data-extraction-rules>
