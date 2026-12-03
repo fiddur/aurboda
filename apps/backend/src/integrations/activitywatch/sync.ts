@@ -8,6 +8,7 @@ import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-s
 
 import type { ProductivityRecord } from '../../db/types.ts'
 
+import { withUserTransaction } from '../../db/connection.ts'
 import {
   getScreentimeCategories,
   insertActivities,
@@ -28,7 +29,7 @@ export const processActivityWatchEvents = async (
   deviceName: string,
   isMobile = false,
 ): Promise<ActivityWatchSyncResult> => {
-  try {
+  return withUserTransaction(user, async (tx) => {
     const records: ProductivityRecord[] = events.map((event) => {
       const startTime = new Date(event.timestamp)
       const durationSec = Math.round(event.duration)
@@ -48,13 +49,13 @@ export const processActivityWatchEvents = async (
       }
     })
 
-    const categories = await getScreentimeCategories(user)
+    const categories = await getScreentimeCategories(tx)
     if (categories.length > 0) {
       const compiledRules = compileRules(categories)
       categorizeRecords(records, compiledRules)
     }
 
-    await insertProductivity(user, records)
+    const recordsStored = await insertProductivity(tx, records)
 
     // Also create merged-span activities so screentime participates in the
     // unified activity pipeline (charts, queries, deduction rules).
@@ -62,13 +63,13 @@ export const processActivityWatchEvents = async (
       // Ensure each category has its derived activity_type linked. Lazy
       // backfill: pre-link migration users hit this path on their first
       // sync after deploy and get their types created in depth order.
-      await ensureAllCategoriesHaveTypes(user, categories)
+      await ensureAllCategoriesHaveTypes(user, categories, tx)
       const spans = buildScreentimeActivitySpans(records, categories)
-      if (spans.length > 0) await insertActivities(user, spansToActivities(spans))
+      if (spans.length > 0) await insertActivities(tx, spansToActivities(spans))
     }
 
     const dataType = deviceName ? `productivity:${deviceName}` : 'productivity'
-    await upsertSyncState(user, {
+    await upsertSyncState(tx, {
       data_type: dataType,
       last_sync_time: new Date(),
       provider: 'activitywatch',
@@ -77,16 +78,8 @@ export const processActivityWatchEvents = async (
 
     return {
       device_name: deviceName,
-      records_stored: records.length,
+      records_stored: recordsStored,
       status: 'success',
     }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    return {
-      device_name: deviceName,
-      error: message,
-      records_stored: 0,
-      status: 'error',
-    }
-  }
+  })
 }

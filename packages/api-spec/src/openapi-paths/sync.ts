@@ -129,14 +129,15 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/activitywatch': {
     post: {
       description:
-        "Push ActivityWatch window events from a device, as the ActivityWatch push agent does. Events are stored as screen time per device (`device_name`; deduplicated, so re-sending is safe) and categorised by the user's screen time categories. Triggers deduction rule evaluation over the last day.",
+        "Push ActivityWatch window events from a device, as the ActivityWatch push agent does. Events are stored as screen time per device (`device_name`; existing records are matched by their source, start time, app and device) and categorised by the user's screen time categories. Triggers deduction rule evaluation over the last day.",
       requestBody: { content: { 'application/json': { schema: syncActivityWatchBodySchema } } },
       responses: {
         200: {
           content: { 'application/json': { schema: activityWatchSyncResponseSchema } },
-          description: 'Events stored',
+          description: 'The import transaction committed',
         },
         400: errorResponse('Invalid body'),
+        500: errorResponse('Import failed and the batch can be retried'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Push ActivityWatch events',

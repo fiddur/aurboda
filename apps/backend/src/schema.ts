@@ -168,6 +168,7 @@ export const tableCreationOrder = [
   'oauth_tokens',
   'oauth_tokens_refused_at',
   'sync_state',
+  'sync_state_device_names',
   'uploaded_icons',
   'custom_metrics',
   'custom_metrics_indexes',

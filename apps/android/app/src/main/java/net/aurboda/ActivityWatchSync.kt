@@ -93,6 +93,14 @@ data class AurbodaAwSyncResult(
   val error: String? = null,
 )
 
+internal fun AurbodaAwSyncResponse.rejection(): String? =
+  when {
+    !success -> error ?: "ActivityWatch upload failed"
+    result == null -> "Missing ActivityWatch import acknowledgement"
+    result.status != "success" -> result.error ?: "ActivityWatch import returned ${result.status}"
+    else -> null
+  }
+
 data class ActivityWatchSyncResult(
   val available: Boolean = false,
   val bucketsFound: Int = 0,
@@ -240,17 +248,18 @@ suspend fun processActivityWatchSync(
     // Push in chunks of 500 to avoid oversized payloads
     for (chunk in aurbodaEvents.chunked(500)) {
       val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk, deviceName)
-      if (response.success) {
-        totalPushed += response.result?.records_stored ?: chunk.size
+      val rejected = response.rejection()
+      if (rejected == null) {
+        totalPushed += chunk.size
         Log.d(TAG, "✅ Pushed ${chunk.size} events from $bucketId")
       } else {
-        Log.e(TAG, "🚫 Failed to push events from $bucketId: ${response.error}")
+        Log.e(TAG, "🚫 Failed to push events from $bucketId: ${rejected}")
         return ActivityWatchSyncResult(
           available = true,
           bucketsFound = buckets.size,
           eventsFetched = totalFetched,
           eventsPushed = totalPushed,
-          error = response.error,
+          error = rejected,
           stop = response.stop,
         )
       }

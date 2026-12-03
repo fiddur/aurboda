@@ -1,3 +1,4 @@
+import type { Queryable } from './pool.ts'
 import type { SyncState } from './types.ts'
 
 import { query } from './connection.ts'
@@ -21,7 +22,7 @@ export const getSyncState = async (
   return mapSyncStateRow(result.rows[0])
 }
 
-export const upsertSyncState = async (user: string, state: SyncState) => {
+export const upsertSyncState = async (user: string | Queryable, state: SyncState) => {
   await query(
     user,
     `INSERT INTO sync_state (provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at)

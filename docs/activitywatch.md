@@ -418,6 +418,14 @@ That's it. Aurboda will sync app-usage events from ActivityWatch automatically, 
 - The `device_name` is set to the Android device model name automatically.
 - Last sync time is tracked per bucket in SharedPreferences to avoid re-sending events.
 
+## Upload acknowledgement
+
+Aurboda returns HTTP 200 with `success: true` and `result.status: "success"` after the
+import commits. If the import fails, Aurboda returns HTTP 500 and rolls back the
+batch. The uploader keeps its checkpoint and retries the batch.
+
+`records_stored` counts raw rows inserted or updated. A replay can update an existing row and include that row in the count.
+
 ## Sync Status
 
 Check when each device last pushed:
