@@ -106,6 +106,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   get_article_draft: ['GET /feed/article-drafts/{id}'],
   get_baseline: ['GET /correlations/baseline'],
   get_challenge_thread: ['GET /challenges/thread'],
+  get_changelog: ['GET /changelog'],
   get_chart_first_day: ['GET /chart-data/first-day'],
   get_check_in_adherence: ['GET /check-in-forms/{id}/adherence'],
   get_check_in_form: ['GET /check-in-forms/{id}'],

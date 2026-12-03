@@ -25,6 +25,7 @@ export const notificationTypes = [
   'check_in_due',
   'important_date',
   'goal_streak',
+  'release',
 ] as const
 
 export type NotificationType = (typeof notificationTypes)[number]
@@ -38,12 +39,13 @@ export const notificationTypeSchema = z.enum(notificationTypes).meta({
 export const isNotificationType = (value: string): value is NotificationType =>
   (notificationTypes as readonly string[]).includes(value)
 
-export const notificationGroups = ['feed', 'data_sources', 'reminders', 'goals', 'admin'] as const
+export const notificationGroups = ['feed', 'data_sources', 'reminders', 'goals', 'app', 'admin'] as const
 
 export type NotificationGroup = (typeof notificationGroups)[number]
 
 export const notificationGroupLabels: Record<NotificationGroup, string> = {
   admin: 'Admin',
+  app: 'Aurboda',
   data_sources: 'Data sources',
   feed: 'Feed',
   goals: 'Goals',
@@ -56,6 +58,9 @@ export interface NotificationTypeInfo {
   description: string
   /** Only admins receive it, and only admins see its settings row. */
   admin_only: boolean
+  /** Whether a user who never set the type's switches gets it in-app / as push; absent means on. */
+  default_in_app?: boolean
+  default_push?: boolean
 }
 
 export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo> = {
@@ -164,6 +169,18 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     group: 'goals',
     label: 'Goal streaks',
   },
+  release: {
+    admin_only: false,
+    default_push: false,
+    description: 'A new version of Aurboda with changes you may notice is running on this server',
+    group: 'app',
+    label: 'New versions',
+  },
+}
+
+export const notificationTypeDefaults = (type: string): { in_app: boolean; push: boolean } => {
+  const info = isNotificationType(type) ? notificationTypeInfo[type] : undefined
+  return { in_app: info?.default_in_app ?? true, push: info?.default_push ?? true }
 }
 
 export const notificationActionSchema = z
@@ -284,7 +301,7 @@ export const notificationTypeSettingSchema = z
     description: z.string().meta({ description: 'What raises this type' }),
     group: z.string().meta({
       description:
-        'The group the type is shown under in settings (`feed`, `data_sources`, `reminders`, `goals`, `admin`). Plain text, like `type`, so a client never fails to decode a group added after it was built.',
+        'The group the type is shown under in settings (`feed`, `data_sources`, `reminders`, `goals`, `app`, `admin`). Plain text, like `type`, so a client never fails to decode a group added after it was built.',
       example: 'feed',
     }),
     group_label: z.string().meta({ description: 'Human-readable name of the group', example: 'Feed' }),

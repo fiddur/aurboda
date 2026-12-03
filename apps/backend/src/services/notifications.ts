@@ -7,6 +7,7 @@ import {
   type NotificationType,
   notificationGroupLabels,
   notificationGroups,
+  notificationTypeDefaults,
   notificationTypeInfo,
   notificationTypes,
   type NotificationTypeSetting,
@@ -163,8 +164,9 @@ export const createNotifier = (deps: NotifierDeps): Notifier => {
     const preference =
       (await deps.getPreference(user, input.type)) ??
       (fallback == null ? null : await deps.getPreference(user, fallback))
-    const inApp = preference?.in_app ?? true
-    const push = preference?.push ?? true
+    const defaults = notificationTypeDefaults(input.type)
+    const inApp = preference?.in_app ?? defaults.in_app
+    const push = preference?.push ?? defaults.push
     if (!inApp && !push) return null
 
     const row = await deps.insert(user, {
@@ -276,7 +278,7 @@ const settingsOrder = notificationGroups.flatMap((group) =>
   notificationTypes.filter((type) => notificationTypeInfo[type].group === group),
 )
 
-/** The registry entries this user can receive, joined with their stored switches (both default on), grouped. */
+/** The registry entries this user can receive, joined with their stored switches (or the type's defaults), grouped. */
 export const listNotificationTypeSettings = (
   isAdmin: boolean,
   preferences: readonly Pick<NotificationPreferenceRecord, 'in_app' | 'push' | 'type'>[],
@@ -288,14 +290,15 @@ export const listNotificationTypeSettings = (
       const info = notificationTypeInfo[type]
       const fallback = fallbackOf(type)
       const stored = byType.get(type) ?? (fallback == null ? undefined : byType.get(fallback))
+      const defaults = notificationTypeDefaults(type)
       return {
         admin_only: info.admin_only,
         description: info.description,
         group: info.group,
         group_label: notificationGroupLabels[info.group],
-        in_app: stored?.in_app ?? true,
+        in_app: stored?.in_app ?? defaults.in_app,
         label: info.label,
-        push: stored?.push ?? true,
+        push: stored?.push ?? defaults.push,
         type,
       }
     })
@@ -484,8 +487,8 @@ export const setNotificationTypePreference = async (
     (setting) => setting.type === type,
   )
   const stored = await store.upsertPreference(user, type, {
-    in_app: patch.in_app ?? current?.in_app ?? true,
-    push: patch.push ?? current?.push ?? true,
+    in_app: patch.in_app ?? current?.in_app ?? notificationTypeDefaults(type).in_app,
+    push: patch.push ?? current?.push ?? notificationTypeDefaults(type).push,
   })
   return listNotificationTypeSettings(isAdmin, [stored]).find((setting) => setting.type === type) ?? null
 }

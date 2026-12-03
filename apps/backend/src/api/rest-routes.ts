@@ -4,6 +4,7 @@
  * dependencies). The `activities` router additionally needs a Garmin
  * activity-detail fetcher that's plumbed in here.
  */
+import type { ChangelogRelease } from '@aurboda/api-spec'
 import type { Express } from 'express'
 import type { Client } from 'pg'
 
@@ -75,6 +76,7 @@ import { createAutoshareRulesRouter } from '../routes/autoshare-rules-router.ts'
 import { createChallengeDataRouter } from '../routes/challenge-data-router.ts'
 import { createChallengeQuantpubRouter } from '../routes/challenge-quantpub-router.ts'
 import { createChallengesRouter } from '../routes/challenges-router.ts'
+import { createChangelogRouter } from '../routes/changelog-router.ts'
 import { createChartDataRouter } from '../routes/chart-data-router.ts'
 import { createCheckInsRouter } from '../routes/check-ins-router.ts'
 import { createCorrelationsRouter } from '../routes/correlations-router.ts'
@@ -187,6 +189,8 @@ interface RestRoutesDeps {
   adminMiddleware: AnyMiddleware
   adminUsers: AdminUsers
   centralDb: CentralDb
+  /** The releases of `CHANGELOG.md`, read at startup, behind the public `GET /changelog`. */
+  changelog: readonly ChangelogRelease[]
   invitationAuth: InvitationAuth
   webHost: string
   webIndexPath: string | undefined
@@ -278,6 +282,7 @@ export const mountRestRouters = ({
   adminMiddleware,
   adminUsers,
   centralDb,
+  changelog,
   invitationAuth,
   webHost,
   webIndexPath,
@@ -395,6 +400,7 @@ export const mountRestRouters = ({
   httpd.use('/exercise-catalog', createExerciseCatalogRouter(authMiddleware))
   httpd.use('/strength-plans', createStrengthPlansRouter(authMiddleware))
   httpd.use('/metric-catalog', createMetricCatalogRouter(authMiddleware))
+  httpd.use('/changelog', createChangelogRouter(changelog))
   httpd.use('/profile', createProfileRouter(authMiddleware, webHost, onProfileChanged))
   // Mount the following, followers and images routers before `/feed` so `/feed/following/*`,
   // `/feed/followers/*` and `/feed/images/*` resolve here and never touch the

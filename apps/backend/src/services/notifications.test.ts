@@ -148,6 +148,20 @@ describe('createNotifier().raise', () => {
   })
 })
 
+describe('createNotifier().raise with a type whose push defaults to off', () => {
+  test('stores push off when the user has no preference', async () => {
+    const { deps, inserts } = fakeDeps()
+    await createNotifier(deps).raise('alice', { title: 'New', type: 'release' })
+    expect(inserts).toMatchObject([{ in_app: true, push: false }])
+  })
+
+  test('follows a stored preference over the default', async () => {
+    const { deps, inserts } = fakeDeps({ getPreference: async () => ({ in_app: true, push: true }) })
+    await createNotifier(deps).raise('alice', { title: 'New', type: 'release' })
+    expect(inserts).toMatchObject([{ in_app: true, push: true }])
+  })
+})
+
 describe('createNotifier().raise with a type split off from another', () => {
   const reply = { title: 'A reply', type: 'challenge_reply' } as const
 
@@ -536,11 +550,19 @@ describe('listNotificationTypeSettings', () => {
       expect.objectContaining({ in_app: false, push: true }),
     )
     expect(
-      settings.filter((setting) => setting.type !== 'admin_signup').every((s) => s.in_app && s.push),
+      settings
+        .filter((setting) => setting.type !== 'admin_signup' && setting.type !== 'release')
+        .every((s) => s.in_app && s.push),
     ).toBe(true)
   })
 
-  test('lists the groups in order (feed, data sources, reminders, goals, admin), each in registry order', () => {
+  test("defaults to the type's registry defaults, so release lists with push off", () => {
+    expect(listNotificationTypeSettings(false, []).find((setting) => setting.type === 'release')).toEqual(
+      expect.objectContaining({ group: 'app', group_label: 'Aurboda', in_app: true, push: false }),
+    )
+  })
+
+  test('lists the groups in order (feed, data sources, reminders, goals, app, admin), each in registry order', () => {
     expect(listNotificationTypeSettings(true, []).map((setting) => setting.type)).toEqual([
       'feed_follow_request',
       'feed_new_follower',
@@ -558,6 +580,7 @@ describe('listNotificationTypeSettings', () => {
       'check_in_due',
       'important_date',
       'goal_streak',
+      'release',
       'admin_signup',
     ])
   })
@@ -649,6 +672,13 @@ describe('setNotificationTypePreference', () => {
     const none = storeWith([])
     await setNotificationTypePreference(none.store, 'ola', 'feed_mention', false, { push: false })
     expect(none.upserts).toEqual([['feed_mention', { in_app: true, push: false }]])
+  })
+
+  test('keeps push at its default of off when only in_app is set', async () => {
+    const { store, upserts } = storeWith([])
+    const setting = await setNotificationTypePreference(store, 'ola', 'release', false, { in_app: false })
+    expect(upserts).toEqual([['release', { in_app: false, push: false }]])
+    expect(setting).toMatchObject({ in_app: false, push: false, type: 'release' })
   })
 
   test('an unknown type stores nothing', async () => {

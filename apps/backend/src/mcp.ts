@@ -5,7 +5,7 @@
  *
  * Tool registrations are split into focused modules under mcp/.
  */
-import type { HomeAssistantSyncResult } from '@aurboda/api-spec'
+import type { ChangelogRelease, HomeAssistantSyncResult } from '@aurboda/api-spec'
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -169,6 +169,8 @@ interface McpDeps {
   runNotificationAction?: RunNotificationAction
   /** Browser push subscriptions (`list_push_subscriptions`, `delete_push_subscription`, `send_test_push`). */
   webPush?: WebPush
+  /** The releases of `CHANGELOG.md` (`get_changelog`). */
+  changelog?: readonly ChangelogRelease[]
   centralDb?: CentralDb
   /** The owner of a named API token (`aur_pat_…`), or null. */
   resolveApiToken?: (token: string) => Promise<string | null>
@@ -274,6 +276,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   registerNoteAttachmentTools(server, user, { uploadLimiter: accountUploadLimiter })
   registerNoteTemplateTools(server, user)
   registerNotificationTools(server, user, deps.centralDb?.isAdmin ?? (async () => false), {
+    changelog: deps.changelog,
     runAction: deps.runNotificationAction,
     webPush: deps.webPush,
   })

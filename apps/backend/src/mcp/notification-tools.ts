@@ -1,9 +1,16 @@
-import { notificationsQuerySchema, setNotificationPreferenceBodySchema, UUID_RE } from '@aurboda/api-spec'
+import {
+  type ChangelogRelease,
+  changelogQuerySchema,
+  notificationsQuerySchema,
+  setNotificationPreferenceBodySchema,
+  UUID_RE,
+} from '@aurboda/api-spec'
 import { z } from 'zod'
 
 import type { RunNotificationAction } from '../services/notification-actions.ts'
 import type { WebPush } from '../services/web-push.ts'
 
+import { changelogPage } from '../services/changelog.ts'
 import {
   getNotificationTypeSettings,
   listNotificationsPage,
@@ -19,11 +26,26 @@ export const registerNotificationTools = (
   user: string,
   isAdmin: (user: string) => Promise<boolean>,
   {
+    changelog,
     runAction,
     store = notificationStore,
     webPush,
-  }: { runAction?: RunNotificationAction; store?: NotificationStore; webPush?: WebPush } = {},
+  }: {
+    changelog?: readonly ChangelogRelease[]
+    runAction?: RunNotificationAction
+    store?: NotificationStore
+    webPush?: WebPush
+  } = {},
 ) => {
+  if (changelog) {
+    server.tool(
+      'get_changelog',
+      'What changed in recent Aurboda releases, newest first: per release a headline, at most one more sentence and a link to the docs for each user-facing change. Page back with `before` from `next_before`.',
+      { ...changelogQuerySchema.shape },
+      async (params) => jsonResponse({ ...changelogPage(changelog, params), success: true }),
+    )
+  }
+
   server.tool(
     'list_notifications',
     "List the user's notifications (the bell), newest first. `unread_count` counts every unread in-app notification whatever the filters. Page with `cursor` from `next_cursor`. `push_only` lists those meant for push delivery instead of the in-app ones. `ids` (comma-separated) re-reads given notifications, read or not, to see whether they were revised, read or deleted.",
@@ -65,7 +87,7 @@ export const registerNotificationTools = (
 
   server.tool(
     'list_notification_types',
-    "List the notification types this user can receive, each with the user's in-app and push switches (both default on).",
+    "List the notification types this user can receive, each with the user's in-app and push switches (on unless the type defaults otherwise, as `release` does for push).",
     {},
     async () =>
       jsonResponse({
