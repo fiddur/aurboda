@@ -14,6 +14,9 @@ import {
   type TopAppsQuery,
   topAppsQuerySchema,
   type TopAppsResponse,
+  type UncategorizedAppsQuery,
+  uncategorizedAppsQuerySchema,
+  type UncategorizedAppsResponse,
 } from '@aurboda/api-spec'
 
 import { getDistinctApps, getProductivityBucketed, getProductivityById } from '../db/index.ts'
@@ -21,6 +24,7 @@ import { deleteProductivity, restoreProductivity } from '../services/mutations.t
 import {
   assembleScreentimeBuckets,
   getTopApps,
+  getUncategorizedApps,
   parseBucketSize,
   queryProductivity,
   type SyncProvider,
@@ -64,6 +68,21 @@ export const createProductivityRouter = (
       const { end, limit, start } = req.query
       const top = await getTopApps(req.user!, { end: new Date(end), start: new Date(start) }, limit)
       res.json({ data: top, success: true })
+    },
+  )
+
+  router.get<Record<string, never>, UncategorizedAppsResponse, unknown, UncategorizedAppsQuery>(
+    '/uncategorized-apps',
+    authMiddleware,
+    validateQuery(uncategorizedAppsQuerySchema),
+    async (req, res) => {
+      const { end, limit, start, titles } = req.query
+      const data = await getUncategorizedApps(
+        req.user!,
+        { end: new Date(end), start: new Date(start) },
+        { limit, titles },
+      )
+      res.json({ data, success: true })
     },
   )
 

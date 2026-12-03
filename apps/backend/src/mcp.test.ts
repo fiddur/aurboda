@@ -34,6 +34,7 @@ vi.mock('./services/queries/index', async () => ({
   getRecentActivities: vi.fn(),
   getTopApps: vi.fn(),
   getTopMedia: vi.fn(),
+  getUncategorizedApps: vi.fn(),
   parseActivityId: (raw: string) => ({
     id: raw.replace(/^merged:/, ''),
     isMerged: raw.startsWith('merged:'),
@@ -1471,6 +1472,33 @@ describe('MCP Server', () => {
         homeName: 'Flat',
         tz: 'Europe/Stockholm',
       })
+    })
+
+    test('query_uncategorized_apps maps its arguments onto the service', async () => {
+      const window = { end: '2026-11-01T00:00:00Z', start: '2026-10-01T00:00:00Z' }
+      vi.mocked(queries.getUncategorizedApps).mockResolvedValue({
+        distinct_apps: 4,
+        items: [],
+        total_duration_sec: 3600,
+      })
+
+      const response = await callTool(
+        createTestApp(),
+        auth.createToken('testuser'),
+        'query_uncategorized_apps',
+        {
+          ...window,
+          titles: 3,
+          tz: 'UTC',
+        },
+      )
+
+      expect(JSON.parse(response.text).data).toMatchObject({ distinct_apps: 4, total_duration_sec: 3600 })
+      expect(queries.getUncategorizedApps).toHaveBeenCalledWith(
+        'testuser',
+        { end: new Date(window.end), start: new Date(window.start) },
+        { limit: 50, titles: 3 },
+      )
     })
 
     test('get_activity_type_summary rejects a filter field without a value', async () => {

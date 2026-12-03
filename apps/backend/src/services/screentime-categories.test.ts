@@ -13,6 +13,7 @@ import {
   compileRules,
   convertAwCategories,
   getColorForCategory,
+  isRecategorizing,
   recategorizeAll,
   resolveCategory,
 } from './screentime-categories.ts'
@@ -323,10 +324,9 @@ describe('recategorizeAll', () => {
 
     const result = await recategorizeAll('user')
 
-    expect(result).toEqual({ records_updated: 2, spans })
+    expect(result).toEqual({ records_updated: 1, spans })
     expect(rebuildScreentimeSpans).toHaveBeenCalledWith('user')
     expect(batchUpdateResolvedCategory).toHaveBeenCalledWith('user', [
-      { id: 'r1', resolved_category: ['Work', 'Programming'] },
       { id: 'r2', resolved_category: ['Media', 'Games'] },
     ])
   })
@@ -339,9 +339,9 @@ describe('recategorizeAll', () => {
 
     const result = await recategorizeAll('user')
 
-    expect(result).toEqual({ records_updated: 2 })
+    expect(result).toEqual({ records_updated: 0 })
     expect(rebuildScreentimeSpans).not.toHaveBeenCalled()
-    expect(batchUpdateResolvedCategory).toHaveBeenCalledTimes(1)
+    expect(batchUpdateResolvedCategory).not.toHaveBeenCalled()
   })
 
   test('rebuilds anyway when asked to, even with nothing to recategorize', async () => {
@@ -351,5 +351,116 @@ describe('recategorizeAll', () => {
 
     expect(result).toEqual({ records_updated: 0, spans })
     expect(rebuildScreentimeSpans).toHaveBeenCalledWith('user')
+  })
+})
+
+describe('recategorizeAll, one run at a time per user', () => {
+  const spans = { deduplicated: 0, removed: 0, upserted: 0 }
+  type Records = Awaited<ReturnType<typeof getAllProductivityForCategorization>>
+  let held: Array<{ resolve: (records: Records) => void; reject: (error: Error) => void }>
+
+  const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
+
+  beforeEach(() => {
+    held = []
+    vi.mocked(getScreentimeCategories).mockReset().mockResolvedValue(sampleCategories)
+    vi.mocked(batchUpdateResolvedCategory).mockReset().mockResolvedValue(undefined)
+    vi.mocked(rebuildScreentimeSpans).mockReset().mockResolvedValue(spans)
+    vi.mocked(getAllProductivityForCategorization)
+      .mockReset()
+      .mockImplementation(
+        () =>
+          new Promise<Records>((resolve, reject) => {
+            held.push({ reject, resolve })
+          }),
+      )
+  })
+
+  test('starts a second call only after the first finished', async () => {
+    const first = recategorizeAll('serial')
+    const second = recategorizeAll('serial')
+    await flush()
+    expect(held).toHaveLength(1)
+
+    held[0].resolve([])
+    await first
+    await flush()
+    expect(held).toHaveLength(2)
+
+    held[1].resolve([])
+    expect(await second).toEqual({ records_updated: 0 })
+  })
+
+  test('calls during a run share one follow-up run, which rebuilds when any of them asked', async () => {
+    const first = recategorizeAll('shared')
+    const followUps = [
+      recategorizeAll('shared'),
+      recategorizeAll('shared', { rebuildSpans: true }),
+      recategorizeAll('shared'),
+    ]
+    await flush()
+    held[0].resolve([])
+    await first
+    await flush()
+    expect(held).toHaveLength(2)
+
+    held[1].resolve([])
+    const results = await Promise.all(followUps)
+
+    expect(held).toHaveLength(2)
+    expect(results).toEqual([
+      { records_updated: 0, spans },
+      { records_updated: 0, spans },
+      { records_updated: 0, spans },
+    ])
+    expect(rebuildScreentimeSpans).toHaveBeenCalledTimes(1)
+  })
+
+  test('isRecategorizing is true while running or waiting, and false after, also after a failure', async () => {
+    expect(isRecategorizing('status')).toBe(false)
+    const first = recategorizeAll('status')
+    expect(isRecategorizing('status')).toBe(true)
+    const second = recategorizeAll('status')
+    await flush()
+
+    held[0].reject(new Error('boom'))
+    await expect(first).rejects.toThrow('boom')
+    await flush()
+    expect(isRecategorizing('status')).toBe(true)
+
+    held[1].resolve([])
+    expect(await second).toEqual({ records_updated: 0 })
+    await flush()
+    expect(isRecategorizing('status')).toBe(false)
+
+    const failing = recategorizeAll('status')
+    await flush()
+    held[2].reject(new Error('again'))
+    await expect(failing).rejects.toThrow('again')
+    await flush()
+    expect(isRecategorizing('status')).toBe(false)
+
+    const next = recategorizeAll('status')
+    await flush()
+    held[3].resolve([])
+    expect(await next).toEqual({ records_updated: 0 })
+  })
+
+  test("runs another user's recategorization independently", async () => {
+    const mine = recategorizeAll('alice')
+    const theirs = recategorizeAll('bob')
+    await flush()
+    expect(held).toHaveLength(2)
+    expect(isRecategorizing('alice')).toBe(true)
+    expect(isRecategorizing('bob')).toBe(true)
+
+    held[1].resolve([])
+    await theirs
+    await flush()
+    expect(isRecategorizing('bob')).toBe(false)
+    expect(isRecategorizing('alice')).toBe(true)
+
+    held[0].resolve([])
+    await mine
   })
 })

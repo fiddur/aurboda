@@ -283,6 +283,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   query_tags: ['GET /activities'],
   query_top_apps: ['GET /productivity/top-apps'],
   query_top_media: ['GET /media/plays/top'],
+  query_uncategorized_apps: ['GET /productivity/uncategorized-apps'],
   recalculate_calories: ['POST /metrics/recalculate-calories'],
   recategorize_screentime: ['POST /screentime-categories/recategorize'],
   reject_follower: ['DELETE /feed/followers/{id}'],

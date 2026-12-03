@@ -3,24 +3,24 @@ import type { ScreentimeCategory } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
+import { markRecategorizing } from '../../pages/ScreentimeCategories/recategorization'
 import {
   createScreentimeCategory,
   deleteScreentimeCategory,
   fetchDefaultScreentimeCategories,
   fetchScreentimeCategories,
   importAwCategories,
-  recategorizeScreentime,
 } from '../../state/api'
 import { newId } from '../../utils/uuid'
 import './style.css'
 
-interface TreeNode {
+export interface TreeNode {
   category: ScreentimeCategory
   children: TreeNode[]
   depth: number
 }
 
-const buildTree = (categories: ScreentimeCategory[]): TreeNode[] => {
+export const buildTree = (categories: ScreentimeCategory[]): TreeNode[] => {
   const sorted = [...categories].sort((a, b) => {
     if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order
     return a.name.length - b.name.length
@@ -50,7 +50,7 @@ const buildTree = (categories: ScreentimeCategory[]): TreeNode[] => {
   return roots
 }
 
-const flattenTree = (nodes: TreeNode[]): TreeNode[] => {
+export const flattenTree = (nodes: TreeNode[]): TreeNode[] => {
   const result: TreeNode[] = []
   const walk = (list: TreeNode[]) => {
     for (const node of list) {
@@ -123,7 +123,6 @@ function CategoryActions({ onUpdated }: { onUpdated: () => void }) {
       for (const cat of defaults) {
         await createScreentimeCategory(cat)
       }
-      await recategorizeScreentime()
     },
     onSuccess: onUpdated,
   })
@@ -188,7 +187,10 @@ export function ScreentimeCategoriesSettings() {
     staleTime: 5 * 60 * 1000,
   })
 
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['screentime-categories'] })
+  const invalidate = () => {
+    void queryClient.invalidateQueries({ queryKey: ['screentime-categories'] })
+    markRecategorizing(queryClient)
+  }
 
   if (isLoading) return <p class="loading">Loading categories...</p>
 
