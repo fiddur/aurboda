@@ -749,7 +749,10 @@ export const activityWatchSyncResultSchema = z
   .object({
     device_name: z.string().meta({ description: 'Device name used for deduplication' }),
     error: z.string().optional().meta({ description: 'Error message if status is error' }),
-    records_stored: z.number().int().meta({ description: 'Number of events stored' }),
+    records_stored: z.number().int().meta({
+      description:
+        'Number of raw productivity rows inserted or updated by this batch, including updates when a row is replayed.',
+    }),
     status: syncResultStatusSchema,
   })
   .meta({ id: 'ActivityWatchSyncResult' })

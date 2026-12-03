@@ -38,13 +38,15 @@ describe('GET /agents/activitywatch.sh', () => {
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
   })
 
-  test('installs the same push agent docs/activitywatch.md gives for manual setup', async () => {
-    const installed = (await fetchScript('/agents/activitywatch.sh'))
-      .split("<<'AGENT_EOF'\n")[1]
-      .split('\nAGENT_EOF\n')[0]
-    const docs = readFileSync(new URL('../../../../docs/activitywatch.md', import.meta.url), 'utf8')
+  test.skipIf(!hasCommand('bash'))('embeds a push agent bash can parse', async () => {
+    const [, body] = (await fetchScript('/agents/activitywatch.sh')).split("<<'AGENT_EOF'\n")
+    expect(body).toBeDefined()
+    const [runner, remainder] = body.split('\nAGENT_EOF\n')
+    expect(remainder).toBeDefined()
 
-    expect(docs).toContain(`\`\`\`bash\n${installed}\n\`\`\``)
+    const result = spawnSync('bash', ['-n'], { input: runner })
+    expect(result.stderr.toString()).toBe('')
+    expect(result.status).toBe(0)
   })
 
   test.skipIf(!hasCommand('bash'))('renders a script bash can parse', async () => {

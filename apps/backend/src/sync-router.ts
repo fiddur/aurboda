@@ -630,6 +630,11 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
 
       try {
         const result = await deps.processActivityWatchEvents(user, events, deviceName, is_mobile)
+        if (result.status !== 'success') {
+          return res
+            .status(500)
+            .json({ error: result.error ?? 'ActivityWatch import failed', success: false })
+        }
         deps.onActivitySynced?.(user, '*', new Date(Date.now() - 86400000), new Date())
         res.json({ result, success: true })
       } catch (error) {

@@ -3,6 +3,7 @@
  * `superseded_by` column so chart/trend queries can exclude duplicates with a
  * simple SQL filter instead of re-running the merge algorithm on every query.
  */
+import type { Queryable } from '../pool.ts'
 import type { Activity, MergedActivity } from '../types.ts'
 
 import { ensureSchemaMigrationsTable, getDbForUser, query } from '../connection.ts'
@@ -71,7 +72,7 @@ const diffSupersessionChanges = (
  *
  * Chart and trend queries exclude rows with `superseded_by IS NOT NULL`.
  */
-export const materializeSuperseded = async (user: string, aroundTime: Date): Promise<void> => {
+export const materializeSuperseded = async (user: string | Queryable, aroundTime: Date): Promise<void> => {
   // Biased forward (12h back, 24h ahead) so syncs arriving after the physical
   // activity still find their earlier counterparts from other sources, and a
   // session crossing midnight UTC is covered from either boundary.
