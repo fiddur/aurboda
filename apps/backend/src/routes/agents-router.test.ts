@@ -125,6 +125,7 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
       mkdirSync(home, { recursive: true })
       mkdirSync(stubs, { recursive: true })
       writeStub('systemctl', 'exit 1')
+      writeStub('curl', 'exit 7')
       writeStub(
         'crontab',
         [
@@ -143,6 +144,7 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
     const run = (...args: string[]) => {
       const result = spawnSync('bash', [script, ...args], {
         env: {
+          AW_URL: 'http://127.0.0.1:9',
           HOME: home,
           PATH: `${stubs}:${process.env.PATH ?? '/usr/bin:/bin'}`,
         },
