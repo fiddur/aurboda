@@ -7,6 +7,14 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-03.2
+
+- **What's new in Aurboda, with a notification for each release.** Help & support gains What's new and Blog tabs, and a new release now shows up in your notifications. [Read more](docs/features/changelog.md)
+- **Screen time in the menu, with a list of uncategorized apps.** Put an app or a window title into a category straight from the list; a rule change no longer waits for the recategorizing. [Read more](docs/features/screentime-categories.md#uncategorized-apps)
+- **ActivityWatch uploads your whole history.** Desktop and Android catch up page by page from the beginning, upgraded installs included, and nothing is lost when an upload fails. Thanks to strazto. [Read more](docs/activitywatch.md#history-and-progress)
+- **Screen time you edited stays as you left it.** Screen-time activities are rebuilt per device without duplicates, around the ones you deleted or added a note to. Thanks to strazto. [Read more](docs/activitywatch.md#screen-time-spans)
+- **The Timeline's Location lane shows your place visits again.** [Read more](docs/features/timeline.md#location)
+
 ## 2026-12-03
 
 - **ActivityWatch on Android syncs again.** ActivityWatch 0.14 put its local API behind a key; the app can now be given that key. Thanks to strazto. [Read more](docs/activitywatch.md)
