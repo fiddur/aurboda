@@ -31,7 +31,11 @@ export const toPgArray = (arr: string[] | null | undefined): string | null => {
   return '{' + escaped.join(',') + '}'
 }
 
-export const insertProductivity = async (user: string | Queryable, records: ProductivityRecord[]) => {
+export const insertProductivity = async (
+  user: string | Queryable,
+  records: ProductivityRecord[],
+  preserveHeartbeats = false,
+) => {
   if (records.length === 0) return 0
 
   const values = records.map((r) => [
@@ -60,7 +64,8 @@ export const insertProductivity = async (user: string | Queryable, records: Prod
          productivity = EXCLUDED.productivity,
          duration_sec = EXCLUDED.duration_sec,
          resolved_category = EXCLUDED.resolved_category
-       WHERE productivity.deleted_at IS NULL`,
+       WHERE productivity.deleted_at IS NULL
+         ${preserveHeartbeats ? 'AND EXCLUDED.end_time > productivity.end_time' : ''}`,
       values,
     ),
   )

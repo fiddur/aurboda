@@ -69,7 +69,10 @@ export const activitiesTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_activities_not_superseded ON activities (activity_type, start_time DESC) WHERE deleted_at IS NULL AND superseded_by IS NULL;
     CREATE INDEX IF NOT EXISTS idx_activities_superseded_by ON activities (superseded_by) WHERE superseded_by IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_activities_category_path_start ON activities ((data->>'category_path') text_pattern_ops, start_time)
-      WHERE deleted_at IS NULL AND superseded_by IS NULL AND end_time IS NOT NULL
+      WHERE deleted_at IS NULL AND superseded_by IS NULL AND end_time IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_activities_aw_without_device ON activities (id)
+      WHERE source = 'activitywatch' AND external_id IS NOT NULL
+        AND data ? 'category_path' AND NOT (data ? 'device_name')
   `,
 
   // Many-to-many: an aurboda override can target multiple synced rows (the
