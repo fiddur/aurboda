@@ -424,7 +424,7 @@ Aurboda returns HTTP 200 with `success: true` and `result.status: "success"` aft
 import commits. If the import fails, Aurboda returns HTTP 500 and rolls back the
 batch. The uploader keeps its checkpoint and retries the batch.
 
-`records_stored` counts raw rows inserted or updated. A replay can update an existing row and include that row in the count.
+`records_stored` counts raw observations that the batch added or extended. An unchanged replay can be acknowledged with `records_stored: 0`. Deduction rules are notified over the submitted events’ time range whenever the batch adds or extends records.
 
 ## Sync Status
 

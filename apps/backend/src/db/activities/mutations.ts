@@ -1,7 +1,6 @@
 /** Triggers supersession materialization on writes that may change the merge topology. */
 import format from 'pg-format'
 
-import type { Queryable } from '../pool.ts'
 import type { Activity, ActivityUpdate, LegacyMatch } from '../types.ts'
 
 import { normalizeItemValue } from '../../services/activity-measures.ts'
@@ -352,7 +351,7 @@ export const insertActivity = async (
  * is still returned: screentime rebuilds keep only the returned ids.
  */
 export const insertActivities = async (
-  user: string | Queryable,
+  user: string,
   activities: Activity[],
   { onConflict }: UpsertActivityOptions = {},
 ): Promise<InsertedActivityKey[]> => {
