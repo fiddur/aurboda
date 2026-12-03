@@ -23,7 +23,7 @@ internal fun ActivityWatchKeySetting() {
     onValueChange = { input = it },
     label = { Text("Local ActivityWatch API key") },
     placeholder = { Text(if (hasKey) "Key saved on this phone" else "Optional") },
-    supportingText = { Text("In ActivityWatch: side menu, API Authentication, Copy Key") },
+    supportingText = { Text("In ActivityWatch, swipe in from the left screen edge: API Authentication, Copy Key") },
     singleLine = true,
     visualTransformation = PasswordVisualTransformation(),
     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
