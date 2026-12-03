@@ -1,7 +1,6 @@
 import {
   ACTIVITY_LANE_CATEGORIES,
   defaultTimelineDailyMetrics,
-  isLocationVisitActivity,
   isMusicScrobbleActivity,
   type Note,
   type ScreentimeCategory,
@@ -11,7 +10,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { useCallback, useMemo } from 'preact/hooks'
 
-import type { Activity, Place, Scrobble } from '../../state/api'
+import type { Activity, Scrobble } from '../../state/api'
 import type { ChartItem, Column } from './types'
 
 import {
@@ -20,6 +19,7 @@ import {
   fetchBucketedMetrics,
   fetchCommentsInRange,
   fetchMeals,
+  fetchPlaces,
   fetchScreentimeCategories,
   fetchScreentimeBucketed,
   fetchTrainingLoad,
@@ -65,12 +65,12 @@ import { TIMELINE_METRICS, TIMELINE_SLEEP_METRICS } from './timelineMetrics'
 import { buildSleepDetails, type SleepMetricsByDate } from './tooltipBuilder'
 
 /**
- * The Timeline now fetches every activity-sourced track in a single
- * `/activities` call. `music_scrobble`, `location_visit`, and `screentime`
- * are all in the unified payload and dispatched to their respective lanes
- * by `activity_type`.
+ * The Location lane draws every place visit from `/locations`, the source the
+ * Places page reads, not `location_visit` activities: those exist only for
+ * named locations opted in with `auto_create_activity`, so a user who never
+ * ticked it saw an empty lane.
  */
-const TIMELINE_EXCLUDED_ACTIVITY_TYPES: string[] = []
+const TIMELINE_EXCLUDED_ACTIVITY_TYPES: string[] = ['location_visit']
 
 export interface TimelineData {
   activities: Activity[]
@@ -144,6 +144,14 @@ export const useTimelineData = ({
     placeholderData: keepPreviousData,
     queryFn: () => fetchActivities(paddedStart, paddedEnd, undefined, TIMELINE_EXCLUDED_ACTIVITY_TYPES),
     queryKey: ['timeline-activities', fromDateKey, toDateKey],
+    staleTime: 5 * 60 * 1000,
+  })
+
+  const placesQuery = useQuery({
+    enabled: !hiddenCategories.has('location'),
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchPlaces(paddedStart, paddedEnd),
+    queryKey: ['timeline-places', fromDateKey, toDateKey],
     staleTime: 5 * 60 * 1000,
   })
 
@@ -307,19 +315,7 @@ export const useTimelineData = ({
       ),
     [allActivities, categoryByType, screentimeDerivedTypes],
   )
-  // Locations come from `location_visit` activities materialized by the
-  // backend (proactive on GPS sync; backstop on /locations browse). Only
-  // opted-in named locations get materialized — detected/unnamed places are
-  // not shown on the Timeline (they appeared as "Somewhere" before, so
-  // visually nothing is lost).
-  const places = useMemo<Place[]>(
-    () =>
-      (activitiesQuery.data ?? []).flatMap((a) => {
-        if (!isLocationVisitActivity(a) || !a.end_time) return []
-        return [{ end_time: a.end_time, region: a.data.location_name, start_time: a.start_time }]
-      }),
-    [activitiesQuery.data],
-  )
+  const places = useMemo(() => placesQuery.data ?? [], [placesQuery.data])
   // Screentime spans come from two paths post-#651:
   //   1. Legacy `screentime` umbrella activities (pre-derived-types data).
   //   2. Per-category derived types (e.g. `programming`, `slack`) — present
@@ -521,13 +517,16 @@ export const useTimelineData = ({
 
   const isFetching =
     activitiesQuery.isFetching ||
+    placesQuery.isFetching ||
     mealsQuery.isFetching ||
     bucketedMetricsQuery.isFetching ||
     dailyMetricsQuery.isFetching
 
   const isInitialLoad = activitiesQuery.isLoading
 
-  const errorSources = [activitiesQuery.isError && 'activities'].filter(Boolean) as string[]
+  const errorSources = [activitiesQuery.isError && 'activities', placesQuery.isError && 'places'].filter(
+    Boolean,
+  ) as string[]
 
   return {
     activities,
