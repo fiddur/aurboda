@@ -34,6 +34,19 @@ Each record contains:
 
 Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
 
+### History and progress
+
+Each run uploads recent events first, then catches up on older events from each
+foreground bucket. A new history checkpoint starts at the beginning of the
+bucket, including time Aurboda may have received before. Desktop agents prioritize
+roughly the last hour and Android prioritizes the last 30 minutes.
+
+The uploader saves progress only after Aurboda accepts the page. If an upload
+fails, the next run retries from the last saved checkpoint. Desktop logs report
+the time covered. On Android, **History checked through** can advance across
+periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
+Android keeps history checkpoints separately for each Aurboda server and account.
+
 ### AFK Filtering
 
 The push agent automatically filters out screentime events that fall entirely within an AFK (away from keyboard) period, as reported by `aw-watcher-afk`. This prevents idle time (e.g. overnight screen-on) from inflating screentime totals.
@@ -236,19 +249,10 @@ That's it. Aurboda will sync app-usage events from ActivityWatch automatically, 
 
 ### How it works
 
-- Aurboda checks `http://localhost:5600` for ActivityWatch availability (2-second timeout; skips silently if not reachable).
-- It fetches app-usage buckets (`currentwindow` type or `aw-android-appevents-*` buckets).
-- New events since the last sync are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
-- The `device_name` is set to the Android device model name automatically.
-- Last sync time is tracked per bucket in SharedPreferences to avoid re-sending events.
-
-## Upload acknowledgement
-
-Aurboda returns HTTP 200 with `success: true` and `result.status: "success"` after the
-import commits. If the import fails, Aurboda returns HTTP 500 and rolls back the
-batch. The uploader keeps its checkpoint and retries the batch.
-
-`records_stored` counts raw observations that the batch added or extended. An unchanged replay can be acknowledged with `records_stored: 0`. Deduction rules are notified over the submitted events’ time range whenever the batch adds or extends records.
+- Aurboda reads the local ActivityWatch API on `http://localhost:5600`. The Sync tab reports
+  a connection problem or says when ActivityWatch has no app-usage buckets.
+- It sends foreground app events under the Android device model. Each bucket has its own
+  history checkpoint, so an initial backfill can take multiple sync runs.
 
 ## Sync Status
 
