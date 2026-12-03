@@ -276,7 +276,7 @@ describe('ActivityWatch imports', () => {
     ])
   })
 
-  test('retires a noted span once its records resolve to another category', async () => {
+  test('retires a noted span while its records resolve to another category and revives it after', async () => {
     const user = getTestUser()
     const play = await insertScreentimeCategory(user, {
       name: ['Play'],
@@ -311,6 +311,21 @@ describe('ActivityWatch imports', () => {
         )
       ).rows,
     ).toEqual([{ deleted_at: expect.any(Date), retired: expect.any(String) }])
+
+    await updateScreentimeCategory(user, play.id, { rule_regex: 'game' })
+    await updateScreentimeCategory(user, work.id, { rule_regex: work.rule_regex })
+    await recategorizeAll(user)
+
+    expect(
+      (
+        await query(
+          user,
+          `SELECT id, start_time, end_time, data->>'category_path' AS category_path,
+                  data ? 'aw_retired_at' AS retired FROM activities
+            WHERE source = 'activitywatch' AND deleted_at IS NULL`,
+        )
+      ).rows,
+    ).toEqual([{ id: noted.id, start_time: at(0), end_time: at(10), category_path: 'Work', retired: false }])
   })
 
   test('keeps a noted span frozen while an upload extends its session', async () => {
