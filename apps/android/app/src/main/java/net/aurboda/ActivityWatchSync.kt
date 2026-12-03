@@ -36,7 +36,6 @@ private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val AW_SYNC_ENABLED_KEY = "activityWatchSyncEnabled"
 private const val AW_HISTORY_PREFIX = "aw_history_v1_"
-private const val AW_LAST_SYNC_PREFIX = "aw_last_sync_"
 private val syncLock = Mutex()
 private const val AW_URL = "http://localhost:5600"
 private const val HISTORY_PAGES_PER_RUN = 8
@@ -289,8 +288,7 @@ private suspend fun syncActivityWatch(
       }
 
       val key = "${prefix}cursor/${bucket.id}"
-      val legacy = prefs.getString("$AW_LAST_SYNC_PREFIX${bucket.id}", null)
-      val runStart = awStartCursor(prefs.getString(key, null), legacy)
+      val runStart = awStartCursor(prefs.getString(key, null))
       var cursor = runStart
       // Refresh recent heartbeats even while an older import is catching up.
       var live = recent

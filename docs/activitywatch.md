@@ -46,9 +46,12 @@ saved checkpoint. Desktop logs report the time covered. When ActivityWatch is no
 the desktop agent says so and exits without an error.
 
 - A **new** install uploads each foreground bucket from its beginning, which can take many runs.
-- An install **upgraded** from the earlier agent continues from where that agent stopped and
-  does not re-upload older history. The desktop agent reads the earlier agent's checkpoint
+- A desktop install **upgraded** from the earlier agent continues from where that agent stopped
+  and does not re-upload older history. The desktop agent reads the earlier agent's checkpoint
   (`last_sync`) on every run and leaves it in place.
+- The Android app ignores its earlier checkpoint and uploads each bucket from its beginning
+  once after the upgrade: the earlier reader kept only the newest 500 events of its first sync,
+  so older history never reached Aurboda. Events already uploaded are replaced, not duplicated.
 - On Android, a caught-up checkpoint rests on the newest event seen, because ActivityWatch for
   Android can add events with older timestamps later. **History checked through** can advance
   across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
