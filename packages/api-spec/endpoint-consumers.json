@@ -148,6 +148,7 @@
     "GET /challenges/participations/{id}",
     "GET /challenges/preview",
     "GET /challenges/thread",
+    "GET /changelog",
     "GET /chart-data",
     "GET /chart-data/first-day",
     "GET /check-in-forms",

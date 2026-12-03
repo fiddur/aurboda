@@ -3,14 +3,17 @@
 #
 #   scripts/release-pr.sh            # needs gh, logged in, and a fetched origin
 #
-# The body lists the PRs merged to develop since the last release (main's head),
-# taken from the first-parent merge commits, plus the release-gate checklist.
+# The body leads with "## What's new": the lines CHANGELOG.md gained since the
+# last release (main's head) from its first new section on, headings demoted to ###, so the section
+# for this release has to be in develop first (docs/features/changelog.md). Then
+# the PRs merged to develop since that release, taken from the first-parent merge
+# commits, and the release-gate checklist.
 # The `release-tryout` label asks the release tryout routine (tryouts/routine.md)
 # to gate the PR; it is re-added on every refresh so a moved head is re-tried.
 # Merging the PR (merge commit, never squash) builds fiddur/aurboda:latest and
 # the stable APK from main as release v1.0.<n> (.github/workflows/release.yml),
-# whose GitHub release notes are this body's "## Changes" section
-# (scripts/release-notes.sh). Merge only on an instruction naming the PR.
+# whose GitHub release notes are this body's "## What's new" and "## Changes"
+# sections (scripts/release-notes.sh). Merge only on an instruction naming the PR.
 set -euo pipefail
 
 git fetch -q origin main develop
@@ -31,6 +34,12 @@ last_release=$(git log -1 --format='%cs (%h)' origin/main)
 head_sha=$(git rev-parse --short=7 origin/develop)
 changes=$(git log --first-parent --format='- %s' "$range" -- | grep -v -i '^- backmerge' || true)
 count=$(printf '%s\n' "$changes" | grep -c . || true)
+whats_new=$(git diff origin/main origin/develop -- CHANGELOG.md |
+  awk '/^\+\+\+ / { next } /^\+## / { sections = 1 } sections && /^\+/ { print substr($0, 2) }' |
+  sed 's/^## /### /')
+if [ -z "$(printf '%s' "$whats_new" | tr -d '[:space:]')" ]; then
+  whats_new="_No changelog entry: nothing in this release that a user would notice._"
+fi
 # The merge commit's count: both parents' history plus itself (scripts/release-version.sh).
 next_tag="v1.0.$(($(git rev-list --count origin/main origin/develop) + 1))"
 title="Release $(date +%F)"
@@ -38,6 +47,10 @@ body=$(cat <<BODY
 Release of \`develop\` to \`main\`. Previous release: ${last_release}.
 
 Merging this (as a **merge commit**) publishes release \`${next_tag}\`: \`fiddur/aurboda:latest\`, \`fiddur/aurboda:${next_tag}\` and the stable Android release, whose notes are the changes below. (The number holds if nothing else reaches \`main\` or \`develop\` first; a refresh recomputes it.)
+
+## What's new
+
+${whats_new}
 
 ## Changes (${count})
 

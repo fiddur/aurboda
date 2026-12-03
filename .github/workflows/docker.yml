@@ -14,6 +14,7 @@ on:
       - 'Dockerfile'
       - 'nginx.conf'
       - 'entrypoint.sh'
+      - 'CHANGELOG.md'
       - '.github/workflows/docker.yml'
   workflow_call:
   workflow_dispatch:

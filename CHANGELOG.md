@@ -1,0 +1,130 @@
+# What's new in Aurboda
+
+What changed, newest first, for the people who use Aurboda. The app shows this file on its **What's new**
+page, and a new section is what the "new version" notification announces.
+
+One section per release, written when the release is cut (`docs/features/changelog.md`). A line is a bold
+headline, at most one more sentence, and a link to the page that says more. What nobody using the app
+would notice gets no line.
+
+## 2026-12-03
+
+- **ActivityWatch on Android syncs again.** ActivityWatch 0.14 put its local API behind a key; the app can now be given that key. Thanks to strazto. [Read more](docs/activitywatch.md)
+
+## 2026-12-02
+
+- **Merge two people into one.** For when the same person ended up in People twice; a merge can be undone. [Read more](docs/features/people.md#merging)
+- **Named API tokens.** Make one per device or script under Settings and revoke it alone; one also serves as the OwnTracks password. [Read more](docs/owntracks.md)
+- **AI assistants sign in through the web login.** Connecting over MCP now uses your normal login, passkeys included, and asks for your consent. [Read more](docs/mcp-server.md)
+- **A live sensor you stop stays stopped.** Stop and Disconnect in the Android app no longer reconnect by themselves. [Read more](docs/android-app.md#live-sensors)
+
+## 2026-12-01
+
+- **Goal streaks.** Goals count the days in a row you met them, on the Goals page and the Android widget, with optional nudges. [Read more](docs/features/goals.md#streaks)
+- **Import a Polar Flow export.** [Read more](docs/data-import.md#polar-flow)
+- **Endpoint lists for auth proxies.** Self-hosters get generated lists of which paths must stay open behind a proxy. [Read more](docs/api-endpoints.md)
+
+## 2026-11-30
+
+- **Import Google Takeout.** Google Fit and Health history, without doubling what another source already brought in. [Read more](docs/data-import.md#google)
+- **Passkey login works in the Android app.** [Read more](docs/passkeys.md)
+- **Strava routes in full detail.** Importing your Strava archive sharpens the coarse routes the sync brought in. [Read more](docs/data-import.md#coarse-routes)
+
+## 2026-11-29
+
+- **Import your Strava and Garmin Connect exports.** Upload the archive the service gives you and your history comes along. [Read more](docs/data-import.md)
+- **Weather.** An opt-in source adds the hourly weather where you were, shown on activities and journal entries. [Read more](docs/open-meteo.md)
+- **A started strength session stays started.** Leaving asks first, and finishing shows a summary. [Read more](docs/features/strength-logging.md#live-sessions)
+- **All time on a chart starts at your first data.**
+
+## 2026-11-27
+
+- **A context line on journal entries.** Each entry can show what the day held, such as sleep, steps or weather; you choose what. [Read more](docs/features/journal.md#context-line)
+
+## 2026-11-25
+
+- **Search ignores accents.** Typing "asa" finds Åsa among people and tags.
+- **Tag suggestions while you write a journal entry.** [Read more](docs/features/journal.md#tags)
+
+## 2026-11-24
+
+- **Chart your journal.** Count entries over time, broken down by tag or person. [Read more](docs/features/journal.md#charts)
+- **Step through an entry's pictures.** The picture viewer has arrows, and an entry links to the Timeline at its time. [Read more](docs/features/journal.md#pictures-and-recordings)
+
+## 2026-11-23
+
+- **A new Strength page.** Muscles first, then Workouts, Exercises and Progress, with the strength score kept day by day. [Read more](docs/features/strength-score.md)
+- **A page per journal entry.** Read or write it on its own page, with pictures inline in the text and tags you can merge. [Read more](docs/features/journal.md)
+- **Data sources by what they bring.** The page shows which source gives which data, and where two overlap. [Read more](docs/data-sources.md)
+- **Break a chart down by who you were with.** [Read more](docs/features/people.md#in-charts)
+- **Edit a dashboard card in place.** [Read more](docs/features/dashboard.md#editing-the-dashboard)
+
+## 2026-11-22
+
+- **Latest activities on Home.** A dashboard card lists what you did most recently. [Read more](docs/features/dashboard.md#widget-types)
+- **The Android menu matches the web menu.** [Read more](docs/features/menu.md)
+
+## 2026-11-21
+
+- **The menu is grouped into sections.** Log, Training, Explore, Sharing and Setup. [Read more](docs/features/menu.md)
+- **Relate a journal entry to people and activities.** [Read more](docs/features/journal.md#related)
+- **The WHO-5 well-being check-in.** A ready-made form to start from. [Read more](docs/features/check-ins.md)
+
+## 2026-11-20
+
+- **Journal.** Dated entries in your own words, with pictures, recordings, templates, tags and search. [Read more](docs/features/journal.md)
+- **Check-ins and routines.** Short forms you fill in on a schedule, logged as metrics or activities. [Read more](docs/features/check-ins.md)
+- **People.** Private profiles with the dates that matter, and who an activity was with. [Read more](docs/features/people.md)
+- **Browser push and a live bell.** Notifications can reach your browser, and the bell updates without a reload. [Read more](docs/features/notifications.md#browser-push)
+
+## 2026-11-19
+
+- **Comment threads on challenges.** Hosts and participants can talk under a challenge, also across servers. [Read more](docs/features/challenges.md#comment-thread)
+- **Set your time zone on the web.**
+
+## 2026-11-18
+
+- **Reminders.** Recurring reminders to log or do something. [Read more](docs/features/reminders.md)
+- **Choose which pages the menu shows.** [Read more](docs/features/menu.md#choosing-which-pages-show)
+- **Training load counts every workout type.** Also after activities were merged or retyped by a rule. [Read more](docs/features/training-load.md)
+
+## 2026-11-17
+
+- **Strength score.** One number for how strong you are, from the lifts you log. [Read more](docs/features/strength-score.md)
+- **Muscle recovery.** See which muscles are rested and which you trained recently. [Read more](docs/features/muscle-recovery.md)
+- **Planned workouts.** Plan a strength workout ahead and start it from the plan. [Read more](docs/features/strength-plans.md)
+- **Connect with Garmin.** Garmin's own sign-in, with new data pushed as soon as Garmin has it. [Read more](docs/garmin.md#connect-with-garmin)
+
+## 2026-11-16
+
+- **Single sign-on.** An admin can let people sign in through an OpenID Connect provider. [Read more](docs/sso.md)
+- **A bell per followed tag.** Choose which followed tags notify you of new posts. [Read more](docs/features/notifications.md)
+- **Analyze reads longer periods and activity subtypes.** [Read more](docs/features/correlations.md)
+
+## 2026-11-14
+
+- **Notifications.** One bell for everything, on the web and in the Android app, with a switch per kind. [Read more](docs/features/notifications.md)
+- **An exercise catalogue.** Pick exercises from a built-in list that knows which muscles each one trains. [Read more](docs/features/exercise-catalog.md)
+- **Garmin Personal API key.** A second way to connect Garmin, with a reminder before the key expires. [Read more](docs/garmin.md#personal-api-key)
+- **Location from Home Assistant.** [Read more](docs/home-assistant.md)
+
+## 2026-11-12
+
+- **Articles look right on Mastodon.** The editor previews a post as Aurboda and as Mastodon show it, and takes pictures. [Read more](docs/features/feed.md)
+
+## 2026-11-10
+
+- **Follow hashtags.** Posts with a tag you follow arrive in your feed, also from other servers. [Read more](docs/features/feed.md)
+- **Quote posts.** [Read more](docs/features/feed.md)
+
+## 2026-11-07
+
+- **A new look and a welcome page.** The Fjord theme, a page that says what Aurboda is, and a Get started guide on Home. [Read more](docs/features/dashboard.md#get-started-guide)
+
+## 2026-11-05
+
+- **Share an exercise.** A public page for one exercise with your progress in it. [Read more](docs/features/sharing.md#shared-exercises)
+
+## 2026-11-04
+
+- **Challenge posts with a standings chart.** Sharing a challenge shows who leads. [Read more](docs/features/challenges.md)

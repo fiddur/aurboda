@@ -89,6 +89,7 @@ describe('shouldShowPlanBanner', () => {
       '/privacy',
       '/terms',
       '/help',
+      '/changelog',
     ]) {
       expect(shouldShowPlanBanner(path, true)).toBe(false)
     }

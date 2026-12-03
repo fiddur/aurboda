@@ -25,6 +25,7 @@ coverage
 # Documentation (not needed in container)
 *.md
 !README.md
+!CHANGELOG.md
 !apps/backend/src/catalog/exercises/NOTICE.md
 !apps/backend/src/catalog/activity-types/NOTICE.md
 !apps/backend/src/catalog/metrics/NOTICE.md

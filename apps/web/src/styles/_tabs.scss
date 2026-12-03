@@ -1,0 +1,43 @@
+// A row of tabs under a bottom border, the active one underlined: the Feed page's buttons and the
+// Help & support pages' links.
+.tabs {
+  display: flex;
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+  border-bottom: 1px solid var(--gray-200);
+  overflow-x: auto;
+}
+
+.tab {
+  flex-shrink: 0;
+  white-space: nowrap;
+  padding: 0.5rem 0.9rem;
+  margin-bottom: -1px;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: none;
+  font: inherit;
+  color: var(--gray-500);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.tab--active {
+  border-bottom-color: currentColor;
+  color: inherit;
+  font-weight: 600;
+}
+
+@media (prefers-color-scheme: dark) {
+  .tabs {
+    border-color: var(--gray-700);
+  }
+
+  .tab {
+    color: var(--gray-400);
+  }
+
+  .tab--active {
+    color: inherit;
+  }
+}

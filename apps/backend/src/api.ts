@@ -188,6 +188,7 @@ import {
   type ThreadFederation,
 } from './services/challenge-thread-remote.ts'
 import { syncThreadEntryForPost } from './services/challenge-thread.ts'
+import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
@@ -715,6 +716,18 @@ const main = async () => {
     } catch (error) {
       console.error('⚠️ User account backfill failed:', error)
     }
+  })
+
+  const changelog = readChangelogFile()
+  postListenCallbacks.push(async () => {
+    const outcome = await announceChangelog({
+      getAnnounced: () => centralDb.getServerSetting('changelog_announced'),
+      listUsers: () => listUserNames(userDb),
+      raiseBestEffort: notifier.raiseBestEffort,
+      releases: changelog,
+      setAnnounced: (id) => centralDb.setServerSetting('changelog_announced', id),
+    })
+    if (outcome === 'announced') console.info(`📣 Announced release ${changelog[0]?.id} to every user`)
   })
 
   // CORS must come first for preflight requests
@@ -1392,6 +1405,7 @@ const main = async () => {
       adminUsers,
       apiBaseUrl,
       autosharePreviewDeps: autoshareDeps,
+      changelog,
       runNotificationAction: notificationActionRunner,
       skipAutoshare: skipAutoshareActivity,
       webPush,
@@ -1636,6 +1650,7 @@ const main = async () => {
     auth,
     authMiddleware,
     centralDb,
+    changelog,
     deductionQueue,
     discoverChallenges,
     engineDeps,

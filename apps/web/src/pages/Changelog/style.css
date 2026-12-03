@@ -1,0 +1,11 @@
+.changelog-release li + li {
+  margin-top: 0.5rem;
+}
+
+.changelog-muted {
+  color: var(--color-text-muted);
+}
+
+.changelog-more {
+  margin-top: 1.5rem;
+}

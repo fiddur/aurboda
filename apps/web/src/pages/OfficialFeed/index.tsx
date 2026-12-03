@@ -4,6 +4,7 @@ import type { InfiniteData } from '@tanstack/react-query'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useEffect } from 'preact/hooks'
 
+import { HelpTabs } from '../../components/HelpTabs'
 import { listsAuthors, officialFeedOfPage, officialFeedSummary } from '../../components/official-feed'
 import { PublicTagLinks } from '../../components/PublicTagLinks'
 import { fetchOfficialFeed, officialFeedAtomUrl } from '../../state/api'
@@ -42,6 +43,7 @@ export function OfficialFeed() {
   if (postsQuery.isLoading) {
     return (
       <div class="public-profile">
+        <HelpTabs />
         <div class="public-loading">Loading…</div>
       </div>
     )
@@ -50,6 +52,7 @@ export function OfficialFeed() {
   if (postsQuery.isError) {
     return (
       <div class="public-profile">
+        <HelpTabs />
         <h1>No blog here</h1>
         <p class="public-muted">This instance has no blog.</p>
       </div>
@@ -63,6 +66,7 @@ export function OfficialFeed() {
 
   return (
     <div class="public-profile">
+      <HelpTabs />
       <div class="official-feed-header">
         <h1>
           Blog <span class="official-feed-host">{window.location.host}</span>

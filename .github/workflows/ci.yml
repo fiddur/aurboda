@@ -35,6 +35,9 @@ jobs:
               - 'apps/android/app/src/main/**/*.kt'
               - 'docs/api-endpoints.md'
               - 'docs/proxy/**'
+              # changelog.test.ts validates CHANGELOG.md and checks that its docs links exist.
+              - 'CHANGELOG.md'
+              - 'docs/**'
             android:
               - 'apps/android/**'
               - 'packages/api-spec/**'

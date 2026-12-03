@@ -13,6 +13,7 @@ import {
   createApiTokenBodySchema,
   createApiTokenResponseSchema,
 } from '../schemas/api-tokens.ts'
+import { changelogQuerySchema, changelogResponseSchema } from '../schemas/changelog.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import {
   oauthAuthorizationBodySchema,
@@ -307,6 +308,23 @@ export const paths: ZodOpenApiPathsObject = {
       security: [{ bearerAuth: [] }],
       summary: 'Get an OAuth client',
       tags: ['Auth'],
+    },
+  },
+  '/changelog': {
+    get: {
+      description:
+        "What changed in Aurboda's releases, newest first, as written in the server's `CHANGELOG.md`: per release a headline, at most one more sentence and a link to the docs for each change. Page back with `before`. No authentication.",
+      requestParams: { query: changelogQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: changelogResponseSchema } },
+          description: 'The releases',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      summary: 'Get the changelog',
+      tags: ['Auth'],
+      'x-audience': 'public',
     },
   },
   '/signup': {

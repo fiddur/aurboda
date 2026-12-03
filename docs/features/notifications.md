@@ -19,7 +19,7 @@ Notifications live in the user's own database, in two tables:
 their labels are the registry `notificationTypes` / `notificationTypeInfo` in
 `packages/api-spec/src/schemas/notifications.ts`.
 
-Each type belongs to a **group** (`feed`, `data_sources`, `reminders`, `goals`, `admin`), which is how Settings →
+Each type belongs to a **group** (`feed`, `data_sources`, `reminders`, `goals`, `app`, `admin`), which is how Settings →
 **Notifications** lays them out: one block per group in that order, and none for a group with no
 type this user can receive.
 
@@ -41,6 +41,7 @@ type this user can receive.
 | `check_in_due`         | Reminders    | A slot of a [check-in](check-ins.md) form you scheduled is due (once per slot, within an hour of its time; marked read when a check-in does or skips the slot); a routine's lists its items and offers Done and Skip                                                                                                                                                                                       | The form's owner                                                  |
 | `important_date`       | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                           | The person's owner                                                |
 | `goal_streak`          | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                     |
+| `release`              | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                        | Every user                                                        |
 | `admin_signup`         | Admin        | An account is created (password, passkey or single sign-on signup), or a single sign-on signup could not be finished nor rolled back                                                                                                                                                                                                                                                                       | Every admin except the new account itself                         |
 
 The feed types are raised by the ActivityPub inbox (`apps/backend/src/services/activitypub/federation.ts`)
@@ -58,7 +59,8 @@ notify.
 ## The two switches
 
 Each type has an **In-app** switch (show under the bell) and a **Push** switch (deliver to the
-Android app and to subscribed browsers, see [Browser push](#browser-push)), both on by default, set in Settings → **Notifications** or with `PUT
+Android app and to subscribed browsers, see [Browser push](#browser-push)), on by default unless the type says
+otherwise (`default_in_app`, `default_push` in the registry; `release` starts with push off), set in Settings → **Notifications** or with `PUT
 /notifications/types/:type`. They are applied when a notification is raised, and copied onto the
 row:
 
