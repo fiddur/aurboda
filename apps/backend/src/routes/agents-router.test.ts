@@ -49,6 +49,14 @@ describe('GET /agents/activitywatch.sh', () => {
     expect(result.status).toBe(0)
   })
 
+  test('embeds the runner so the installed agent works offline', async () => {
+    const installer = await fetchScript('/agents/activitywatch.sh')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.py', import.meta.url), 'utf8')
+
+    expect(installer).toContain(runner.trimEnd())
+    expect(installer).not.toMatch(/__AW_(?:SHELL|PYTHON)_SOURCE__/)
+  })
+
   test.skipIf(!hasCommand('bash'))('renders a script bash can parse', async () => {
     const result = spawnSync('bash', ['-n'], { input: await fetchScript('/agents/activitywatch.sh') })
 
@@ -66,6 +74,14 @@ describe('GET /agents/activitywatch.ps1', () => {
     expect(res.headers['cache-control']).toMatch(/max-age=300/)
     expect(res.text).toContain(`$apiUrl = '${API_BASE}'`)
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
+  })
+
+  test('embeds the runner so the installed agent works offline', async () => {
+    const installer = await fetchScript('/agents/activitywatch.ps1')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.ps1', import.meta.url), 'utf8')
+
+    expect(installer).toContain(runner.trimEnd())
+    expect(installer).not.toContain('__AW_POWERSHELL_SOURCE__')
   })
 
   test('is plain ASCII, so Windows PowerShell 5.1 reads it the same under any code page', async () => {
@@ -120,6 +136,7 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
       mkdirSync(home, { recursive: true })
       mkdirSync(stubs, { recursive: true })
       writeStub('systemctl', 'exit 1')
+      writeStub('curl', 'exit 7')
       writeStub(
         'crontab',
         [
@@ -138,6 +155,7 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
     const run = (...args: string[]) => {
       const result = spawnSync('bash', [script, ...args], {
         env: {
+          AW_URL: 'http://127.0.0.1:9',
           HOME: home,
           PATH: `${stubs}:${process.env.PATH ?? '/usr/bin:/bin'}`,
         },
