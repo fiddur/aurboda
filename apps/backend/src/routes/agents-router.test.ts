@@ -49,6 +49,14 @@ describe('GET /agents/activitywatch.sh', () => {
     expect(result.status).toBe(0)
   })
 
+  test('embeds the runner so the installed agent works offline', async () => {
+    const installer = await fetchScript('/agents/activitywatch.sh')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.py', import.meta.url), 'utf8')
+
+    expect(installer).toContain(runner.trimEnd())
+    expect(installer).not.toMatch(/__AW_(?:SHELL|PYTHON)_SOURCE__/)
+  })
+
   test.skipIf(!hasCommand('bash'))('renders a script bash can parse', async () => {
     const result = spawnSync('bash', ['-n'], { input: await fetchScript('/agents/activitywatch.sh') })
 
@@ -66,6 +74,14 @@ describe('GET /agents/activitywatch.ps1', () => {
     expect(res.headers['cache-control']).toMatch(/max-age=300/)
     expect(res.text).toContain(`$apiUrl = '${API_BASE}'`)
     expect(res.text).not.toContain(API_URL_PLACEHOLDER)
+  })
+
+  test('embeds the runner so the installed agent works offline', async () => {
+    const installer = await fetchScript('/agents/activitywatch.ps1')
+    const runner = readFileSync(new URL('../agents/activitywatch-agent.ps1', import.meta.url), 'utf8')
+
+    expect(installer).toContain(runner.trimEnd())
+    expect(installer).not.toContain('__AW_POWERSHELL_SOURCE__')
   })
 
   test('is plain ASCII, so Windows PowerShell 5.1 reads it the same under any code page', async () => {
@@ -120,6 +136,7 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
       mkdirSync(home, { recursive: true })
       mkdirSync(stubs, { recursive: true })
       writeStub('systemctl', 'exit 1')
+      writeStub('curl', 'exit 7')
       writeStub(
         'crontab',
         [
@@ -138,6 +155,7 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
     const run = (...args: string[]) => {
       const result = spawnSync('bash', [script, ...args], {
         env: {
+          AW_URL: 'http://127.0.0.1:9',
           HOME: home,
           PATH: `${stubs}:${process.env.PATH ?? '/usr/bin:/bin'}`,
         },
@@ -156,7 +174,18 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
     }
 
     test('installs the agent with a private settings file and one schedule, and uninstalls it', () => {
-      const first = run('--token', 'abc+/=-def-ghi', '--device', 'test box', '--url', 'http://127.0.0.1:9')
+      const keySource = join(root, 'aw-key')
+      writeFileSync(keySource, 'local-aw-key\r\n')
+      const first = run(
+        '--token',
+        'abc+/=-def-ghi',
+        '--device',
+        'test box',
+        '--url',
+        'http://127.0.0.1:9',
+        '--aw-key-file',
+        keySource,
+      )
       expect(first.output).toContain('Installed the agent')
       expect(first.status).toBe(0)
 
@@ -165,6 +194,9 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
         'AURBODA_URL="http://127.0.0.1:9"\nAURBODA_TOKEN="abc+/=-def-ghi"\nDEVICE_NAME="test box"\n',
       )
       expect(statSync(env).mode & 0o777).toBe(0o600)
+      const key = join(home, '.config/aw-aurboda/aw-api-key')
+      expect(readFileSync(key, 'utf8')).toBe('local-aw-key\n')
+      expect(statSync(key).mode & 0o077).toBe(0)
       expect(statSync(join(home, '.local/bin/aw-to-aurboda.sh')).mode & 0o111).not.toBe(0)
       expect(cronLines()).toHaveLength(1)
       expect(cronLines()[0]).not.toContain('abc+/=-def-ghi')
