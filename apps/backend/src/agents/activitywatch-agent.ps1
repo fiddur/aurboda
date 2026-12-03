@@ -18,12 +18,23 @@ if (Test-Path -LiteralPath $keyPath) {
     throw 'Invalid local ActivityWatch API key. Reconfigure the key using the installer.'
   }
 }
-$stateFile = Join-Path $dir 'coverage-v2.json'
+$config.url = $config.url.TrimEnd('/')
+$identity = ConvertTo-Json -InputObject @($awUrl, $config.url, $config.device_name, $config.token) -Compress
+$sha = [Security.Cryptography.SHA256]::Create()
+try {
+  $scope = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').ToLowerInvariant()
+} finally { $sha.Dispose() }
+# An old coverage file cannot tell us which destination received the data.
+$stateFile = Join-Path $dir "coverage-v2-$scope.json"
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
 $batchSize = 250
 $invariant = [Globalization.CultureInfo]::InvariantCulture
+if ($env:AW_SYNC_FROM) {
+  $rewind = [datetimeoffset]::ParseExact($env:AW_SYNC_FROM, "yyyy-MM-dd'T'HH:mm:ss'Z'", $invariant,
+    [Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeMilliseconds()
+}
 $stats = @{ confirmed = 0 }
 
 function Format-Time([long]$ms) {
@@ -185,7 +196,10 @@ function Invoke-Upload {
   $coverage = @{}
   if (Test-Path -LiteralPath $stateFile) {
     $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
-    foreach ($item in $saved.PSObject.Properties) { $coverage[$item.Name] = [long]$item.Value }
+    foreach ($item in $saved.PSObject.Properties) {
+      $cursor = [long]$item.Value
+      $coverage[$item.Name] = if ($env:AW_SYNC_FROM) { [math]::Min($cursor, $rewind) } else { $cursor }
+    }
   }
   $end = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - 300000
   $recent = $end - 3600000
