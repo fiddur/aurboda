@@ -3,7 +3,13 @@ import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-s
 import type { ProductivityRecord } from '../../db/types.ts'
 
 import { withUserTransaction } from '../../db/connection.ts'
-import { getScreentimeCategories, insertProductivity, upsertSyncState } from '../../db/index.ts'
+import {
+  getScreentimeCategories,
+  insertProductivity,
+  supersedeClippedProductivity,
+  type UploadedInterval,
+  upsertSyncState,
+} from '../../db/index.ts'
 import { lockActivityWatchSpans, reconcileActivityWatchSpans } from '../../services/activitywatch-spans.ts'
 import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activitywatch-spans.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
@@ -17,6 +23,8 @@ const withoutNul = (text: string) => text.replaceAll('\u0000', '')
 // every retry and stall the device, so it is stored sanitised instead. Counted in code points, as
 // VARCHAR counts characters.
 const activityName = (app: string) => [...withoutNul(app)].slice(0, ACTIVITY_MAX_CHARS).join('')
+
+const storedTitle = (title?: string) => (title && withoutNul(title)) || undefined
 
 // One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
 // (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
@@ -38,11 +46,21 @@ const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMo
       is_mobile: isMobile,
       source: 'activitywatch',
       start_time: start,
-      title: (event.title && withoutNul(event.title)) || undefined,
+      title: storedTitle(event.title),
     })
   }
   return [...unique.values()]
 }
+
+// The unrounded end: an event that starts a moment after a rounded-up end must not look nested.
+const intervalsForEvents = (events: ActivityWatchEvent[]): UploadedInterval[] =>
+  events.flatMap((event) => {
+    const activity = activityName(event.app)
+    if (!activity) return []
+    const start = new Date(event.timestamp)
+    const end = new Date(Math.trunc(+start + event.duration * 1000))
+    return [{ activity, end, start, title: storedTitle(event.title) }]
+  })
 
 export const processActivityWatchEvents = async (
   user: string,
@@ -59,15 +77,17 @@ export const processActivityWatchEvents = async (
     }
     categorizeRecords(records, compileRules(categories))
     const changed = await insertProductivity(tx, records, true)
-    const bounds = changed
-      ? records.reduce(
-          (range, r) => ({
-            start: r.start_time < range.start ? r.start_time : range.start,
-            end: r.end_time > range.end ? r.end_time : range.end,
-          }),
-          { start: records[0].start_time, end: records[0].end_time },
-        )
-      : undefined
+    const superseded = await supersedeClippedProductivity(tx, deviceName, intervalsForEvents(events))
+    const bounds =
+      changed || superseded
+        ? records.reduce(
+            (range, r) => ({
+              start: r.start_time < range.start ? r.start_time : range.start,
+              end: r.end_time > range.end ? r.end_time : range.end,
+            }),
+            { start: records[0].start_time, end: records[0].end_time },
+          )
+        : undefined
     const spans = await reconcileActivityWatchSpans(tx, categories, { device: deviceName, bounds })
     await upsertSyncState(tx, {
       data_type: deviceName ? `productivity:${deviceName}` : 'productivity',
