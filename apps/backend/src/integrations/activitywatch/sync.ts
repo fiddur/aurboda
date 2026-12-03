@@ -26,6 +26,18 @@ const activityName = (app: string) => [...withoutNul(app)].slice(0, ACTIVITY_MAX
 
 const storedTitle = (title?: string) => (title && withoutNul(title)) || undefined
 
+const replayBrowserDetails = (event: ActivityWatchEvent, prior?: ProductivityRecord) => {
+  const incoming = event.browser_segments
+  const saved = prior?.browser_segments
+  if (incoming?.length === 0 || saved?.length === 0) {
+    return { browser_segments: [], title: undefined }
+  }
+  return {
+    browser_segments: incoming ?? saved,
+    title: saved && !incoming ? prior?.title : storedTitle(event.title),
+  }
+}
+
 // One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
 // (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
 const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMobile: boolean) => {
@@ -34,19 +46,28 @@ const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMo
     const app = activityName(event.app)
     if (!app) continue
     const start = new Date(event.timestamp)
-    const duration = Math.round(event.duration)
+    const incomingDuration = Math.round(event.duration)
     const key = JSON.stringify([+start, app])
     const prior = unique.get(key)
-    if (prior && prior.duration_sec >= duration) continue
+    const clearsDetails = event.browser_segments?.length === 0
+    if (
+      prior &&
+      !clearsDetails &&
+      (prior.duration_sec > incomingDuration ||
+        (prior.duration_sec === incomingDuration && !event.browser_segments))
+    ) {
+      continue
+    }
+    const duration = Math.max(incomingDuration, prior?.duration_sec ?? incomingDuration)
     unique.set(key, {
       activity: app,
+      ...replayBrowserDetails(event, prior),
       device_name: deviceName,
       duration_sec: duration,
       end_time: new Date(+start + duration * 1000),
       is_mobile: isMobile,
       source: 'activitywatch',
       start_time: start,
-      title: storedTitle(event.title),
     })
   }
   return [...unique.values()]
