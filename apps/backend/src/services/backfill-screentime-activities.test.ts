@@ -9,6 +9,14 @@ vi.mock('../db/index', () => ({
 
 vi.mock('../db/connection', () => ({
   query: vi.fn(),
+  withUserTransaction: vi.fn((_user: string, fn: (tx: unknown) => unknown) => fn({})),
+}))
+
+vi.mock('./activitywatch-spans.ts', () => ({
+  lockActivityWatchSpans: vi.fn(),
+  reconcileActivityWatchSpans: vi
+    .fn()
+    .mockResolvedValue({ deduplicated: 0, legacy_pending: false, removed: 0, upserted: 0 }),
 }))
 
 vi.mock('./audit-log.ts', () => ({
