@@ -13,7 +13,6 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import kotlinx.coroutines.CancellationException
 import net.aurboda.widget.ChallengeWidgetProvider
 import net.aurboda.widget.HrZoneWidgetProvider
 import java.time.Instant
@@ -146,8 +145,6 @@ class SyncWorker(
               httpClient = httpClient,
               context = applicationContext,
             ).stop
-          } catch (e: CancellationException) {
-            throw e
           } catch (e: Exception) {
             Log.w(TAG, "ActivityWatch sync failed: ${e.message}")
             null
@@ -160,9 +157,6 @@ class SyncWorker(
       reporter.end()
       NotificationWorker.checkSoon(applicationContext)
       finishAttempt(attemptAt, BackgroundSyncResult.Success)
-    } catch (e: CancellationException) {
-      reporter.end()
-      throw e
     } catch (e: Exception) {
       Log.e(TAG, "Background sync failed", e)
       reporter.end(e.message)

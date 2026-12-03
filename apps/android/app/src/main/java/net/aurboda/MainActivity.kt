@@ -58,7 +58,6 @@ import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -800,8 +799,6 @@ fun HealthConnectScreen(
               else -> it.copy(status = SyncStageStatus.Done, message = "${r.eventsPushed} events synced", sentRecords = r.eventsPushed)
             }
           }
-        } catch (e: CancellationException) {
-          throw e
         } catch (e: Exception) {
           Log.w("ActivityWatch", "AW sync failed in syncNow: ${e.message}", e)
           awSyncResult = ActivityWatchSyncResult(error = e.message)
@@ -810,8 +807,6 @@ fun HealthConnectScreen(
           }
         }
       }
-    } catch (e: CancellationException) {
-      throw e
     } catch (e: Exception) {
       fatal = e.message
       Log.e("SyncNow", "syncNow fatal: ${e.message}", e)
@@ -1140,7 +1135,7 @@ fun HealthConnectScreen(
               color = awStatusColor,
             )
 
-            if (result != null && result.error == null && !result.available) {
+            if (result != null && !result.available) {
               Text(
                 "Install ActivityWatch for Android to sync app usage data.",
                 style = MaterialTheme.typography.bodySmall,

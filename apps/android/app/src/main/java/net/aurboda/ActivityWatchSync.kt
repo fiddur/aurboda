@@ -207,8 +207,6 @@ suspend fun pushEventsToAurboda(
         stop = error.syncStop(),
       )
     }
-  } catch (e: CancellationException) {
-    throw e
   } catch (e: Exception) {
     Log.e(TAG, "🚫 Error pushing AW events to Aurboda: ${e.message}")
     AurbodaAwSyncResponse(success = false, error = e.message)
@@ -220,6 +218,7 @@ suspend fun processActivityWatchSync(
   httpClient: HttpClient,
   context: Context,
 ): ActivityWatchSyncResult {
+  // Keep the local key on loopback even if a system proxy is set or ActivityWatch redirects a request.
   val localClient = HttpClient(Android) {
     engine { proxy = Proxy.NO_PROXY }
     followRedirects = false
