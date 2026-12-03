@@ -9,6 +9,7 @@ import {
   getDistinctApps,
   getProductivity,
   getProductivityBucketed,
+  getUncategorizedAppTitles,
   insertProductivity,
   restoreProductivityRecord,
   supersedeClippedProductivity,
@@ -473,6 +474,87 @@ describe('Productivity Integration Tests', () => {
       const user = getTestUser()
       const apps = await getDistinctApps(user)
       expect(apps).toHaveLength(0)
+    })
+  })
+
+  describe('getUncategorizedAppTitles', () => {
+    const start = new Date('2024-01-15T00:00:00Z')
+    const end = new Date('2024-01-15T23:59:59Z')
+
+    test('groups uncategorized records per app and title', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        makeRecord({
+          activity: 'firefox',
+          duration_sec: 300,
+          end_time: new Date('2024-01-15T10:05:00Z'),
+          start_time: new Date('2024-01-15T10:00:00Z'),
+          title: 'Inbox',
+        }),
+        makeRecord({
+          activity: 'firefox',
+          duration_sec: 200,
+          end_time: new Date('2024-01-15T11:05:00Z'),
+          start_time: new Date('2024-01-15T11:00:00Z'),
+          title: 'Inbox',
+        }),
+        makeRecord({
+          activity: 'firefox',
+          duration_sec: 100,
+          end_time: new Date('2024-01-15T12:05:00Z'),
+          start_time: new Date('2024-01-15T12:00:00Z'),
+          title: 'News',
+        }),
+      ])
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      const sorted = [...rows].sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))
+      expect(sorted).toEqual([
+        {
+          activity: 'firefox',
+          last_seen: new Date('2024-01-15T11:00:00Z'),
+          record_count: 2,
+          title: 'Inbox',
+          total_duration_sec: 500,
+        },
+        {
+          activity: 'firefox',
+          last_seen: new Date('2024-01-15T12:00:00Z'),
+          record_count: 1,
+          title: 'News',
+          total_duration_sec: 100,
+        },
+      ])
+    })
+
+    test('leaves out categorized, soft-deleted and out-of-window records', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        makeRecord({ activity: 'vscode', resolved_category: ['Work'], title: 'main.ts' }),
+        makeRecord({ activity: 'deleted-app', title: 'gone' }),
+        makeRecord({
+          activity: 'old-app',
+          end_time: new Date('2024-01-10T10:05:00Z'),
+          start_time: new Date('2024-01-10T10:00:00Z'),
+          title: 'old',
+        }),
+        makeRecord({ activity: 'kept-app', title: 'kept' }),
+      ])
+      const all = await getProductivity(user, start, end)
+      await deleteProductivityRecord(user, all.find((r) => r.activity === 'deleted-app')!.id!)
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      expect(rows.map((r) => r.activity)).toEqual(['kept-app'])
+    })
+
+    test('returns a record without a title with title undefined', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [makeRecord({ activity: 'terminal' })])
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].activity).toBe('terminal')
+      expect(rows[0].title).toBeUndefined()
     })
   })
 

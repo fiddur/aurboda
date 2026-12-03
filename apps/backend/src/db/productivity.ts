@@ -261,6 +261,41 @@ export const getDistinctApps = async (
   }))
 }
 
+export const getUncategorizedAppTitles = async (
+  user: string,
+  start: Date,
+  end: Date,
+): Promise<
+  Array<{
+    activity: string
+    title?: string
+    total_duration_sec: number
+    record_count: number
+    last_seen: Date
+  }>
+> => {
+  const result = await query(
+    user,
+    `SELECT activity, title,
+            SUM(duration_sec)::int AS total_duration_sec,
+            COUNT(*)::int AS record_count,
+            MAX(start_time) AS last_seen
+     FROM productivity
+     WHERE deleted_at IS NULL AND resolved_category IS NULL
+       AND start_time >= $1 AND start_time <= $2
+     GROUP BY activity, title`,
+    [start, end],
+  )
+
+  return result.rows.map((row) => ({
+    activity: row.activity,
+    last_seen: new Date(row.last_seen as string),
+    record_count: row.record_count,
+    title: row.title || undefined,
+    total_duration_sec: row.total_duration_sec,
+  }))
+}
+
 export interface ProductivityBucketRow {
   bucket_start: Date
   resolved_category: string[] | null

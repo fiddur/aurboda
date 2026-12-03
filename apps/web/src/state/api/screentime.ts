@@ -1,5 +1,6 @@
 import type {
   CreateScreentimeCategoryBody,
+  RecategorizationStatusResponse,
   ScreentimeCategory,
   ScreentimeCategoryListResponse,
   ScreentimeCategoryResponse,
@@ -99,14 +100,13 @@ export const importAwCategories = async (options?: {
   return response.data.data ?? []
 }
 
-export const recategorizeScreentime = async (): Promise<{ records_updated: number }> => {
+export const fetchRecategorizationStatus = async (): Promise<{ running: boolean }> => {
   const { token } = auth.value
-  const response = await axios.post<{ success: boolean; records_updated: number }>(
-    `${API_URL}/screentime-categories/recategorize`,
-    {},
+  const response = await axios.get<RecategorizationStatusResponse>(
+    `${API_URL}/screentime-categories/recategorization`,
     { headers: { Authorization: `Bearer ${token}` } },
   )
-  return { records_updated: response.data.records_updated }
+  return { running: response.data.running }
 }
 
 export const fetchDefaultScreentimeCategories = async (): Promise<CreateScreentimeCategoryBody[]> => {

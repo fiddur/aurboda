@@ -122,7 +122,7 @@ describe('rebuildScreentimeSpans', () => {
       },
     ])
 
-    expect(await recategorizeAll(user)).toEqual({ records_updated: 3 })
+    expect(await recategorizeAll(user)).toEqual({ records_updated: 0 })
   })
 
   test('rewrites a retyped v1 span to the v2 identity and upserts onto it', async () => {

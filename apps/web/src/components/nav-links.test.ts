@@ -43,6 +43,7 @@ describe('NAV_TOP_LINKS and NAV_SECTIONS', () => {
     expect(setup.map((l) => l.href)).toEqual([
       '/data-sources',
       '/activity-types',
+      '/screentime-categories',
       '/deduction-rules',
       '/reminders',
       '/admin',
@@ -306,6 +307,7 @@ describe('menuSwitches', () => {
     expect(groups[5]?.switches.map((s) => s.path)).toEqual([
       '/data-sources',
       '/activity-types',
+      '/screentime-categories',
       '/deduction-rules',
       '/reminders',
     ])

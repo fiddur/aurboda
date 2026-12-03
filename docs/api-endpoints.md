@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 441        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 443        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -625,6 +625,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/productivity/apps`                                    | `user`   | List apps                                    |
 | GET    | `/api/productivity/bucketed`                                | `user`   | Get bucketed screen time                     |
 | GET    | `/api/productivity/top-apps`                                | `user`   | Top apps by screen time                      |
+| GET    | `/api/productivity/uncategorized-apps`                      | `user`   | Uncategorized apps                           |
 | DELETE | `/api/productivity/{id}`                                    | `user`   | Delete a productivity record                 |
 | GET    | `/api/productivity/{id}`                                    | `user`   | Get a productivity record                    |
 | POST   | `/api/productivity/{id}/restore`                            | `user`   | Restore a productivity record                |
@@ -665,7 +666,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/screentime-categories`                                | `user`   | Add a screentime category                    |
 | GET    | `/api/screentime-categories/defaults`                       | `user`   | List default screentime categories           |
 | POST   | `/api/screentime-categories/import-activitywatch`           | `user`   | Import ActivityWatch categories              |
-| POST   | `/api/screentime-categories/recategorize`                   | `user`   | Recategorize screen time                     |
+| GET    | `/api/screentime-categories/recategorization`               | `user`   | Recategorization status                      |
 | DELETE | `/api/screentime-categories/{id}`                           | `user`   | Delete a screentime category                 |
 | GET    | `/api/screentime-categories/{id}`                           | `user`   | Get a screentime category                    |
 | PATCH  | `/api/screentime-categories/{id}`                           | `user`   | Update a screentime category                 |
@@ -1063,6 +1064,7 @@ bearer token, so a proxy sees only that path.
 | `query_tags`                        | GET    | `/api/activities`                                           | Get activities                               |
 | `query_top_apps`                    | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                      |
 | `query_top_media`                   | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                |
+| `query_uncategorized_apps`          | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                           |
 | `recalculate_calories`              | POST   | `/api/metrics/recalculate-calories`                         | Recalculate calories                         |
 | `recategorize_screentime`           | POST   | `/api/screentime-categories/recategorize`                   | Recategorize screen time                     |
 | `reject_follower`                   | DELETE | `/api/feed/followers/{id}`                                  | Reject or remove a follower                  |

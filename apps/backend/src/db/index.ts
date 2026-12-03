@@ -280,6 +280,7 @@ export {
   type ProductivityBucketRow,
   getProductivityBucketed,
   getProductivityById,
+  getUncategorizedAppTitles,
   insertProductivity,
   restoreProductivityRecord,
   supersedeClippedProductivity,

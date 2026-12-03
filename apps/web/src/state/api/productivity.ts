@@ -5,6 +5,8 @@ import type {
   TopApps,
   TopAppsQuery,
   TopAppsResponse,
+  UncategorizedApps,
+  UncategorizedAppsResponse,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -152,4 +154,17 @@ export const fetchTopApps = async (query: TopAppsQuery): Promise<TopApps | null>
     params: query,
   })
   return response.data.data ?? null
+}
+
+export const fetchUncategorizedApps = async (query: {
+  start: Date
+  end: Date
+  limit?: number
+  titles?: number
+}): Promise<UncategorizedApps> => {
+  const response = await axios.get<UncategorizedAppsResponse>(`${API_URL}/productivity/uncategorized-apps`, {
+    headers: { Authorization: `Bearer ${auth.value.token}` },
+    params: { ...query, end: query.end.toISOString(), start: query.start.toISOString() },
+  })
+  return response.data.data ?? { distinct_apps: 0, items: [], total_duration_sec: 0 }
 }

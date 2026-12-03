@@ -5,8 +5,8 @@
 The web sidebar and the phone menu (☰) show **Home** and **Add** on top, then five sections that
 open and close: **Log** (Journal, Meals, Check-ins, Reports, People), **Training** (Strength,
 Training load, Routes, Segments), **Explore** (Timeline, Data, Chart, Analyze, Goals, Places),
-**Sharing** (Feed, Dashboards, Challenges) and **Setup** (Data sources, Activity types, Rules,
-Reminders, and Admin for admins). At the bottom are Help & support, Settings (with your user name) and Log out.
+**Sharing** (Feed, Dashboards, Challenges) and **Setup** (Data sources, Activity types, Screen time,
+Rules, Reminders, and Admin for admins). At the bottom are Help & support, Settings (with your user name) and Log out.
 
 Several sections can be open at once, and which are open is remembered in the browser
 (`menu-open-sections` in local storage), shared by the sidebar and the phone menu; at first they are

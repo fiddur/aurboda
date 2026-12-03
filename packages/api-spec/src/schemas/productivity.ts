@@ -194,3 +194,75 @@ export type TopApps = z.infer<typeof topAppsSchema>
 export const topAppsResponseSchema = createDataResponseSchema(topAppsSchema).meta({ id: 'TopAppsResponse' })
 
 export type TopAppsResponse = z.infer<typeof topAppsResponseSchema>
+
+export const uncategorizedAppsQuerySchema = timeRangeQuerySchema
+  .extend({
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .default(50)
+      .meta({ description: 'Maximum number of apps to return (default 50)' }),
+    titles: z.coerce
+      .number()
+      .int()
+      .min(0)
+      .max(50)
+      .default(5)
+      .meta({ description: 'Most used window titles to return per app (default 5, 0 for none)' }),
+  })
+  .meta({ id: 'UncategorizedAppsQuery' })
+
+export type UncategorizedAppsQuery = z.infer<typeof uncategorizedAppsQuerySchema>
+
+export const uncategorizedAppTitleSchema = z
+  .object({
+    last_seen: iso8601DateTimeSchema.meta({ description: 'Most recent occurrence in the window' }),
+    record_count: z.number().int().meta({ description: 'Number of productivity records in the window' }),
+    title: z.string().meta({ description: 'Window title' }),
+    total_duration_sec: z.number().int().meta({ description: 'Total duration in the window, in seconds' }),
+  })
+  .meta({ id: 'UncategorizedAppTitle' })
+
+export type UncategorizedAppTitle = z.infer<typeof uncategorizedAppTitleSchema>
+
+export const uncategorizedAppSchema = z
+  .object({
+    activity: z.string().meta({ description: 'Application or site name' }),
+    last_seen: iso8601DateTimeSchema.meta({ description: 'Most recent occurrence in the window' }),
+    record_count: z.number().int().meta({ description: 'Number of productivity records in the window' }),
+    title_count: z.number().int().meta({ description: 'Distinct window titles of this app in the window' }),
+    titles: z.array(uncategorizedAppTitleSchema).meta({
+      description: 'The most used window titles, most time first, at most `titles` of them',
+    }),
+    total_duration_sec: z.number().int().meta({ description: 'Total duration in the window, in seconds' }),
+  })
+  .meta({ id: 'UncategorizedApp' })
+
+export type UncategorizedApp = z.infer<typeof uncategorizedAppSchema>
+
+export const uncategorizedAppsSchema = z
+  .object({
+    distinct_apps: z
+      .number()
+      .int()
+      .meta({ description: 'All uncategorized apps in the window, before `limit`' }),
+    items: z.array(uncategorizedAppSchema).meta({ description: 'The uncategorized apps, most time first' }),
+    total_duration_sec: z
+      .number()
+      .int()
+      .meta({ description: 'All uncategorized screen time in the window, in seconds, before `limit`' }),
+  })
+  .meta({
+    description: 'Screen time in a window that no screen-time category matches, grouped by app',
+    id: 'UncategorizedApps',
+  })
+
+export type UncategorizedApps = z.infer<typeof uncategorizedAppsSchema>
+
+export const uncategorizedAppsResponseSchema = createDataResponseSchema(uncategorizedAppsSchema).meta({
+  id: 'UncategorizedAppsResponse',
+})
+
+export type UncategorizedAppsResponse = z.infer<typeof uncategorizedAppsResponseSchema>

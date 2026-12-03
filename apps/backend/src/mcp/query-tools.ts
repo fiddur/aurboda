@@ -24,6 +24,7 @@ import {
   topAppsQuerySchema,
   topMediaQuerySchema,
   tzSchema,
+  uncategorizedAppsQuerySchema,
   validMetrics,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -48,6 +49,7 @@ import {
   getRecentActivities,
   getTopApps,
   getTopMedia,
+  getUncategorizedApps,
   parseActivityId,
   parseDataFilter,
   parseMetricsParam,
@@ -466,6 +468,20 @@ Each play has url, title, artist, album, player, device, started_at/ended_at, pl
     async ({ by, end, limit, source, start, tz }) => {
       const top = await getTopMedia(user, { end: new Date(end), start: new Date(start) }, by, limit, source)
       return tzJsonResponse({ data: top, success: true }, tz)
+    },
+  )
+
+  server.tool(
+    'query_uncategorized_apps',
+    'Screen time in a time range that no screen-time category matches, grouped by app: the uncategorized total, the number of such apps, and the apps with most time first, each with its most used window titles. Use it to find what to add to a category rule with update_screentime_category.',
+    { ...uncategorizedAppsQuerySchema.shape, tz: tzSchema },
+    async ({ end, limit, start, titles, tz }) => {
+      const data = await getUncategorizedApps(
+        user,
+        { end: new Date(end), start: new Date(start) },
+        { limit, titles },
+      )
+      return tzJsonResponse({ data, success: true }, tz)
     },
   )
 
