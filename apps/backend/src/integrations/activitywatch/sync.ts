@@ -9,25 +9,36 @@ import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activ
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
 
+const ACTIVITY_MAX_CHARS = 255
+
+const withoutNul = (text: string) => text.replaceAll('\u0000', '')
+
+// Postgres rejects NUL in text and an over-long `productivity.activity`; such a batch would fail on
+// every retry and stall the device, so it is stored sanitised instead. Counted in code points, as
+// VARCHAR counts characters.
+const activityName = (app: string) => [...withoutNul(app)].slice(0, ACTIVITY_MAX_CHARS).join('')
+
 // One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
 // (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
 const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMobile: boolean) => {
   const unique = new Map<string, ProductivityRecord>()
   for (const event of events) {
+    const app = activityName(event.app)
+    if (!app) continue
     const start = new Date(event.timestamp)
     const duration = Math.round(event.duration)
-    const key = JSON.stringify([+start, event.app])
+    const key = JSON.stringify([+start, app])
     const prior = unique.get(key)
     if (prior && prior.duration_sec >= duration) continue
     unique.set(key, {
-      activity: event.app,
+      activity: app,
       device_name: deviceName,
       duration_sec: duration,
       end_time: new Date(+start + duration * 1000),
       is_mobile: isMobile,
       source: 'activitywatch',
       start_time: start,
-      title: event.title || undefined,
+      title: (event.title && withoutNul(event.title)) || undefined,
     })
   }
   return [...unique.values()]

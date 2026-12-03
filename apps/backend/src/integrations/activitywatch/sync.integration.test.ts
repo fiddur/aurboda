@@ -386,4 +386,25 @@ describe('ActivityWatch imports', () => {
       (await query(getTestUser(), "SELECT data_type FROM sync_state WHERE provider = 'activitywatch'")).rows,
     ).toEqual([{ data_type: `productivity:${device}` }])
   })
+
+  test('stores an over-long app and NUL characters instead of failing the batch', async () => {
+    const long = `${'é'.repeat(299)}😀`
+    const result = await push('desktop', [
+      { ...event(0, 60), app: long, title: 'a\u0000b' },
+      { ...event(1, 60), app: 'edi\u0000tor', title: 'c' },
+      { ...event(2, 60), app: '\u0000', title: 'dropped' },
+    ])
+    expect(result.records_stored).toBe(2)
+    expect(
+      (
+        await query(
+          getTestUser(),
+          "SELECT activity, title FROM productivity WHERE device_name = 'desktop' ORDER BY start_time",
+        )
+      ).rows,
+    ).toEqual([
+      { activity: 'é'.repeat(255), title: 'ab' },
+      { activity: 'editor', title: 'c' },
+    ])
+  })
 })

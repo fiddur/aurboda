@@ -139,12 +139,20 @@ class SyncWorker(
       if (isActivityWatchSyncEnabled(applicationContext)) {
         val activityWatchStop =
           try {
-            processActivityWatchSync(
+            val aw = processActivityWatchSync(
               apiUrl = credentials.apiUrl,
               authToken = credentials.authToken,
               httpClient = httpClient,
               context = applicationContext,
-            ).stop
+            )
+            reporter.updateStage(SyncStage.ActivityWatch) {
+              when {
+                aw.error != null -> it.copy(status = SyncStageStatus.Failed, errorMessage = aw.error)
+                !aw.available -> it.copy(status = SyncStageStatus.Skipped, message = "Not detected")
+                else -> it.copy(status = SyncStageStatus.Done, message = aw.progressMessage(), sentRecords = aw.eventsPushed)
+              }
+            }
+            aw.stop
           } catch (e: Exception) {
             Log.w(TAG, "ActivityWatch sync failed: ${e.message}")
             null
