@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 const hasCommand = (name: string): boolean => spawnSync('sh', ['-c', `command -v ${name}`]).status === 0
 
 const RUNNER = fileURLToPath(new URL('./activitywatch-agent.py', import.meta.url))
+const FIXTURE = fileURLToPath(new URL('../../test/activitywatch_desktop.py', import.meta.url))
 const KEY = 'aw-local-key_123'
 const TOKEN = 'aurboda-token-456'
 const DENIED = 'Local ActivityWatch access denied. Configure its local API key.'
@@ -49,9 +50,34 @@ const json = (res: ServerResponse, status: number, value: unknown) => {
   res.end(JSON.stringify(value))
 }
 
-const recentEvents = (data: Record<string, string>) => [
-  { data, duration: 60, timestamp: new Date(Date.now() - 30 * 60_000).toISOString() },
+interface AwEvent {
+  data: Record<string, string>
+  duration: number
+  id: number
+  timestamp: string
+}
+
+const recentEvents = (data: Record<string, string>): AwEvent[] => [
+  { data, duration: 60, id: 1, timestamp: new Date(Date.now() - 30 * 60_000).toISOString() },
 ]
+
+const eventsPath = /^\/api\/0\/buckets\/([^/?]+)\/events(?:\/(count|\d+))?(?:\?|$)/
+
+const readEvents = (events: AwEvent[], url: URL, item: string | undefined): unknown => {
+  if (item && item !== 'count') return events.find((e) => e.id === Number(item))
+  const low = url.searchParams.has('start') ? Date.parse(url.searchParams.get('start') ?? '') : -Infinity
+  const high = Date.parse(url.searchParams.get('end') ?? '')
+  const clipped = events
+    .map((e) => ({ e, end: Date.parse(e.timestamp) + e.duration * 1000, start: Date.parse(e.timestamp) }))
+    .filter(({ end, start }) => end > low && start < high)
+    .map(({ e, end, start }) => {
+      const from = Math.max(low, start)
+      return { ...e, duration: (Math.min(high, end) - from) / 1000, timestamp: new Date(from).toISOString() }
+    })
+    .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+  if (item === 'count') return clipped.length
+  return clipped.slice(0, Number(url.searchParams.get('limit') ?? '1000'))
+}
 
 const fakeActivityWatch = ({
   buckets = {
@@ -69,18 +95,21 @@ const fakeActivityWatch = ({
     const denied = Object.entries(denyPaths).find(([prefix]) => path.startsWith(prefix))
     if (denied) return json(res, denied[1], { message: 'denied' })
     if (path === '/api/0/buckets/') return json(res, 200, buckets)
-    if (path.startsWith('/api/0/buckets/aw-watcher-window_box/events')) {
-      return json(res, 200, recentEvents({ app: 'Editor', title: 'notes.txt' }))
+    const match = eventsPath.exec(path)
+    const events: Record<string, AwEvent[]> = {
+      'aw-watcher-afk_box': recentEvents({ status: 'not-afk' }),
+      'aw-watcher-window_box': recentEvents({ app: 'Editor', title: 'notes.txt' }),
     }
-    if (path.startsWith('/api/0/buckets/aw-watcher-afk_box/events')) {
-      return json(res, 200, recentEvents({ status: 'not-afk' }))
-    }
-    return json(res, 404, {})
+    const stored = match && events[decodeURIComponent(match[1])]
+    if (!stored) return json(res, 404, {})
+    return json(res, 200, readEvents(stored, new URL(path, 'http://aw'), match[2]))
   })
 
 const fakeAurboda = () =>
   listen((req, res) => {
-    if (req.method === 'POST' && req.url === '/sync/activitywatch') return json(res, 200, { ok: true })
+    if (req.method === 'POST' && req.url === '/sync/activitywatch') {
+      return json(res, 200, { result: { status: 'success' }, success: true })
+    }
     return json(res, 404, {})
   })
 
@@ -101,7 +130,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
   })
 
   const keyFile = join('config', 'aw-api-key')
-  const stateFile = () => join(root, 'state', 'aw-aurboda', 'last_sync')
+  const stateFile = () => join(root, 'state', 'aw-aurboda', 'coverage-v2.json')
 
   const writeKey = (content: string) => {
     mkdirSync(join(root, 'config'), { recursive: true })
@@ -149,11 +178,8 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     expect(body.events).toEqual([expect.objectContaining({ app: 'Editor', title: 'notes.txt' })])
   }
 
-  test.each([
-    ['a bare key', KEY],
-    ['a key with a trailing CRLF', `${KEY}\r\n`],
-  ])('sends %s to every ActivityWatch read and the token only to Aurboda', async (_name, content) => {
-    writeKey(content)
+  test('sends a key with a trailing CRLF to every ActivityWatch read and the token only to Aurboda', async () => {
+    writeKey(`${KEY}\r\n`)
     const aw = await start(fakeActivityWatch({ key: KEY }))
     const aurboda = await start(fakeAurboda())
 
@@ -161,27 +187,17 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
 
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
-    expect(aw.requests.map((r) => r.path.split('?')[0])).toEqual([
-      '/api/0/buckets/',
-      '/api/0/buckets/aw-watcher-window_box/events',
-      '/api/0/buckets/aw-watcher-afk_box/events',
-    ])
+    expect(new Set(aw.requests.map((r) => r.path.split('?')[0]))).toEqual(
+      new Set([
+        '/api/0/buckets/',
+        '/api/0/buckets/aw-watcher-window_box/events',
+        '/api/0/buckets/aw-watcher-afk_box/events',
+        '/api/0/buckets/aw-watcher-afk_box/events/1',
+      ]),
+    )
     expect(aw.requests.every((r) => r.authorization === `Bearer ${KEY}`)).toBe(true)
     expectUploaded(aurboda.requests)
     expect(existsSync(stateFile())).toBe(true)
-  })
-
-  test('stops with access denied when ActivityWatch requires a key and none is configured', async () => {
-    const aw = await start(fakeActivityWatch({ key: KEY }))
-    const aurboda = await start(fakeAurboda())
-
-    const result = await runAgent(aw.url, aurboda.url)
-
-    expect(result.status).toBe(1)
-    expect(result.stderr).toContain(DENIED)
-    expect(aw.requests.every((r) => r.authorization === undefined)).toBe(true)
-    expect(aurboda.requests).toHaveLength(0)
-    expect(existsSync(stateFile())).toBe(false)
   })
 
   test('stops with access denied when the AFK read is refused', async () => {
@@ -239,14 +255,26 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     expect(result.stderr).toContain('No aw-watcher-window bucket found')
     expect(aw.requests).toHaveLength(1)
   })
+})
 
-  test('exits quietly when ActivityWatch is not running', async () => {
-    const aurboda = await start(fakeAurboda())
-
-    const result = await runAgent('http://127.0.0.1:9', aurboda.url)
-
-    expect(result.status).toBe(0)
-    expect(result.stderr).toContain('No aw-watcher-window bucket found')
-    expect(aurboda.requests).toHaveLength(0)
+const runFixture = () =>
+  new Promise<{ output: string; status: number | null }>((resolve, reject) => {
+    const child = spawn('python3', ['-I', FIXTURE], { timeout: 900_000 })
+    let output = ''
+    child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString()))
+    child.stderr.on('data', (chunk: Buffer) => (output += chunk.toString()))
+    child.on('error', reject)
+    child.on('close', (status) => resolve({ output, status }))
   })
+
+describe.skipIf(!hasCommand('python3'))('desktop runner fixture', () => {
+  test(
+    'passes test/activitywatch_desktop.py for every runner it can start',
+    { timeout: 900_000 },
+    async () => {
+      const result = await runFixture()
+
+      expect(result.status, result.output).toBe(0)
+    },
+  )
 })

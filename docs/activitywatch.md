@@ -34,18 +34,25 @@ Each record contains:
 
 Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
 
+An event whose app name is longer than 255 characters is stored with the name cut to 255, and
+NUL characters are removed from app names and titles, so such an event cannot block the upload.
+
 ### History and progress
 
-Each run uploads recent events first, then catches up on older events from each
-foreground bucket. A new history checkpoint starts at the beginning of the
-bucket, including time Aurboda may have received before. Desktop agents prioritize
-roughly the last hour and Android prioritizes the last 30 minutes.
+Each run uploads recent events first (desktop: the last hour; Android: the last 30 minutes),
+then catches up on older events from each foreground bucket page by page. Progress is saved
+only after Aurboda accepted a page: if an upload fails, the next run retries from the last
+saved checkpoint. Desktop logs report the time covered. When ActivityWatch is not running,
+the desktop agent says so and exits without an error.
 
-The uploader saves progress only after Aurboda accepts the page. If an upload
-fails, the next run retries from the last saved checkpoint. Desktop logs report
-the time covered. On Android, **History checked through** can advance across
-periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
-Android keeps history checkpoints separately for each Aurboda server and account.
+- A **new** install uploads each foreground bucket from its beginning, which can take many runs.
+- An install **upgraded** from the earlier agent continues from where that agent stopped and
+  does not re-upload older history. The desktop agent reads the earlier agent's checkpoint
+  (`last_sync`) on every run and leaves it in place.
+- On Android, a caught-up checkpoint rests on the newest event seen, because ActivityWatch for
+  Android can add events with older timestamps later. **History checked through** can advance
+  across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
+  Android keeps history checkpoints separately for each Aurboda server and account.
 
 ### AFK Filtering
 
@@ -89,7 +96,8 @@ files and keeps a single schedule.
   `http://localhost:5600` yet;
 - installs the [push agent](#create-the-script) as `~/.local/bin/aw-to-aurboda.sh` and its
   settings (`AURBODA_URL`, `AURBODA_TOKEN`, `DEVICE_NAME`) in `~/.config/aw-aurboda/env`, mode 600 —
-  the key is never written into a unit file or crontab;
+  the key is never written into a unit file or crontab; the agent keeps its progress in
+  `~/.local/state/aw-aurboda/coverage-v2.json`;
 - runs it every 5 minutes: on Linux a systemd user timer (`aw-aurboda.timer`), or a crontab
   entry marked `# aw-aurboda` where `systemctl --user` is unavailable; on macOS a launch agent,
   `~/Library/LaunchAgents/net.aurboda.aw-push.plist` (`StartInterval` 300, logging to
@@ -104,7 +112,8 @@ curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --uninst
 ```
 
 **Windows** (`activitywatch.ps1`, no administrator rights): installs a PowerShell port of the
-agent (same bucket discovery, AFK filtering, state file and payload) as
+agent (same bucket discovery, AFK filtering, paging and payload; progress in
+`coverage-v2.json` beside its settings) as
 `%LOCALAPPDATA%\aw-aurboda\aw-to-aurboda.ps1` with its settings in `config.json` beside it, and
 registers the scheduled task **Aurboda ActivityWatch push** for the current user, every 5 minutes
 in a hidden window. Set `$env:AURBODA_DEVICE` to name the computer (default: its computer name)
@@ -136,7 +145,9 @@ twin: they are scripts for a shell, like the OpenAPI document.
 
 For an ActivityWatch server that requires a local API key, the runner reads the key from
 `~/.config/aw-aurboda/aw-api-key` (or the file `AW_API_KEY_FILE` names) and sends it only to a
-loopback ActivityWatch URL. To set up an agent by hand:
+loopback ActivityWatch URL. It keeps its progress in `$XDG_STATE_HOME/aw-aurboda/coverage-v2.json`
+(default `~/.local/state/aw-aurboda/`), next to a `last_sync` left by an earlier agent, if any.
+To set up an agent by hand:
 
 #### 1. Install ActivityWatch
 
@@ -269,11 +280,11 @@ Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minut
 
 ### How it works
 
-- Aurboda checks `http://localhost:5600` with a 2-second connection timeout. It skips an unreachable service and reports HTTP 401 or 403 as a missing or rejected local key.
+- Aurboda checks `http://localhost:5600` with a 2-second connection timeout. It skips an unreachable service ("Not detected") and reports HTTP 401 or 403 as a missing or rejected local key.
 - It fetches app-usage buckets (`currentwindow` type or `aw-android-appevents-*` buckets).
-- New events since the last sync are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
+- Events are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
 - The `device_name` is set to the Android device model name automatically.
-- Last sync time is tracked per bucket in SharedPreferences to avoid re-sending events.
+- Each bucket has its own history checkpoint, so an initial backfill can take multiple sync runs.
 
 ## Upload acknowledgement
 

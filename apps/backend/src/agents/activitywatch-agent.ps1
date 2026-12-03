@@ -4,7 +4,22 @@ $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'aw-aurboda'
 $config = Get-Content -Raw -LiteralPath (Join-Path $dir 'config.json') | ConvertFrom-Json
 $awUrl = if ($env:AW_URL) { $env:AW_URL.TrimEnd('/') } else { 'http://localhost:5600' }
+$awCredential = $null
+$keyPath = Join-Path $dir 'aw-key.xml'
+if (Test-Path -LiteralPath $keyPath) {
+  $uri = [uri]$awUrl
+  $ip = $null
+  $loopback = $uri.Host -ieq 'localhost' -or ([Net.IPAddress]::TryParse($uri.DnsSafeHost, [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip))
+  if (-not $loopback -or $uri.Scheme -notin 'http','https' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
+    throw 'A local ActivityWatch key requires a loopback ActivityWatch URL.'
+  }
+  $awCredential = Import-Clixml -LiteralPath $keyPath
+  if ($awCredential -isnot [Management.Automation.PSCredential] -or $awCredential.Password.Length -eq 0) {
+    throw 'Invalid local ActivityWatch API key. Reconfigure the key using the installer.'
+  }
+}
 $stateFile = Join-Path $dir 'coverage-v2.json'
+$legacyFile = Join-Path $dir 'last_sync'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
@@ -22,9 +37,41 @@ function Get-Millis($value) {
 }
 
 function Get-AwJson([string]$path) {
-  $response = Invoke-WebRequest -UseBasicParsing -Uri ($awUrl + '/api/0/' + $path) -TimeoutSec 30
-  $json = [Text.Encoding]::UTF8.GetString($response.RawContentStream.ToArray())
+  $request = [Net.HttpWebRequest]::Create($awUrl + '/api/0/' + $path)
+  $request.AllowAutoRedirect = $false
+  $request.Proxy = $null
+  $request.Timeout = 30000
+  $request.ReadWriteTimeout = 30000
+  if ($awCredential) {
+    $request.Headers['Authorization'] = 'Bearer ' + $awCredential.GetNetworkCredential().Password
+  }
+  try {
+    $response = $request.GetResponse()
+  } catch [Net.WebException] {
+    if (-not $_.Exception.Response) { throw 'Local ActivityWatch is unreachable; check the watcher and its URL.' }
+    $status = [int]$_.Exception.Response.StatusCode
+    $_.Exception.Response.Dispose()
+    if ($status -in 401, 403) {
+      throw [UnauthorizedAccessException]::new('Local ActivityWatch access denied. Configure its local API key.')
+    }
+    throw "Local ActivityWatch returned HTTP $status."
+  }
+  try {
+    if ([int]$response.StatusCode -ne 200) { throw "Local ActivityWatch returned HTTP $([int]$response.StatusCode)." }
+    $reader = [IO.StreamReader]::new($response.GetResponseStream(), [Text.Encoding]::UTF8)
+    try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally { $response.Dispose() }
   return ,(ConvertFrom-Json -InputObject $json)
+}
+
+function Get-LegacyCheckpoint {
+  # The earlier agent's single checkpoint. Re-reading before it would overlap the
+  # clipped halves that agent stored, so an upgraded install continues from here.
+  if (-not (Test-Path -LiteralPath $legacyFile)) { return $null }
+  try {
+    $text = (Get-Content -Raw -LiteralPath $legacyFile).Trim()
+    return Get-Millis $text
+  } catch { return $null }
 }
 
 function Set-Coverage([string]$bucket, [long]$stop) {
@@ -129,11 +176,23 @@ function Send-Records([object[]]$records) {
 }
 
 function Invoke-Upload {
-  $buckets = Get-AwJson 'buckets/'
-  $windows = @($buckets.PSObject.Properties | Where-Object {
-      $_.Name -notlike '*-synced-from-*' -and $_.Value.type -eq 'currentwindow'
-  } | Sort-Object Name)
-  if ($windows.Count -eq 0) { throw 'ActivityWatch is reachable but contains no local foreground window buckets.' }
+  try {
+    $buckets = Get-AwJson 'buckets/'
+  } catch [UnauthorizedAccessException] {
+    throw
+  } catch {
+    $buckets = $null
+  }
+  $windows = @()
+  if ($buckets) {
+    $windows = @($buckets.PSObject.Properties | Where-Object {
+        $_.Name -notlike '*-synced-from-*' -and $_.Value.type -eq 'currentwindow'
+    } | Sort-Object Name)
+  }
+  if ($windows.Count -eq 0) {
+    Write-Output 'No aw-watcher-window bucket found - is ActivityWatch running?'
+    return
+  }
   $coverage = @{}
   if (Test-Path -LiteralPath $stateFile) {
     $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
@@ -141,15 +200,21 @@ function Invoke-Upload {
   }
   $end = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - 300000
   $recent = $end - 3600000
-  foreach ($windowBucket in $windows.Name) {
-    Read-Pages $windowBucket $recent $end {
-      param($stop, $rows)
-      Send-Records @(Get-Records $windowBucket $rows)
+  $legacy = Get-LegacyCheckpoint
+  $first = $begin
+  if ($null -ne $legacy) { $first = [long]$legacy }
+  $low = [math]::Max([long]$recent, [long]$first)
+  if ($low -lt $end) {
+    foreach ($windowBucket in $windows.Name) {
+      Read-Pages $windowBucket $low $end {
+        param($stop, $rows)
+        Send-Records @(Get-Records $windowBucket $rows)
+      }
     }
   }
   $timer = [diagnostics.stopwatch]::StartNew()
   foreach ($windowBucket in $windows.Name) {
-    $cursor = if ($coverage.ContainsKey($windowBucket)) { [long]$coverage[$windowBucket] } else { $begin }
+    $cursor = if ($coverage.ContainsKey($windowBucket)) { [long]$coverage[$windowBucket] } else { $first }
     if ($cursor -lt $recent) {
       Read-Pages $windowBucket $cursor $recent {
         param($stop, $rows)

@@ -1,14 +1,15 @@
 """Scheduled desktop uploader. The shell installer embeds this file for offline runs."""
 import datetime as dt
 import fcntl
+import ipaddress
 import json
 import os
 from pathlib import Path
 import sys
 import time
 from urllib.error import HTTPError, URLError
-from urllib.parse import quote, urlencode
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import quote, urlencode, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 UTC = dt.timezone.utc
 EPOCH = dt.datetime(1970, 1, 1, tzinfo=UTC)
@@ -29,34 +30,89 @@ def iso(ms):
     return (EPOCH + dt.timedelta(milliseconds=ms)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
 
 
+def legacy_checkpoint(path):
+    # The earlier agent's single checkpoint. Re-reading before it would overlap the
+    # clipped halves that agent stored, so an upgraded install continues from here.
+    try:
+        return millis(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
 class NoRedirect(HTTPRedirectHandler):
     # Keep the upload token on the configured Aurboda server.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
-OPENER = build_opener(NoRedirect())
+class AccessDenied(Exception):
+    pass
 
 
-def request(url, *, payload=None, token=None):
+AW_OPENER = build_opener(ProxyHandler({}), NoRedirect())
+AURBODA_OPENER = build_opener(NoRedirect())
+
+
+def settings_file():
+    return Path(os.getenv("AW_AURBODA_ENV") or Path.home() / ".config/aw-aurboda/env")
+
+
+def read_key():
+    path = Path(os.getenv("AW_API_KEY_FILE") or settings_file().parent / "aw-api-key")
+    if not path.exists():
+        return None
+    key = path.read_bytes().decode("latin-1").rstrip("\n")
+    if key.endswith("\r"):
+        key = key[:-1]
+    if not key or any(not 33 <= ord(char) <= 126 for char in key):
+        sys.exit("Invalid local ActivityWatch API key. Supply a file containing only the key.")
+    return key
+
+
+def is_loopback(url):
+    try:
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        authority = f"[{host}]" if ":" in host else host
+        if parts.port is not None:
+            authority += f":{parts.port}"
+        loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+        valid = loopback and parts.scheme in ("http", "https") and parts.netloc.lower() == authority
+        return valid and not any(ord(char) <= 32 or char in "\\?#" for char in url)
+    except ValueError:
+        return False
+
+
+def read_aw(url, key):
     headers = {"Accept": "application/json"}
-    if token:
-        headers["Authorization"] = "Bearer " + token
-    data = None
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(payload, allow_nan=False).encode()
-    with OPENER.open(Request(url, data=data, headers=headers), timeout=30) as response:
+    if key:
+        headers["Authorization"] = "Bearer " + key
+    try:
+        with AW_OPENER.open(Request(url, headers=headers), timeout=30) as response:
+            return json.load(response)
+    except HTTPError as error:
+        if error.code in (401, 403):
+            raise AccessDenied() from None
+        raise
+
+
+def post_aurboda(url, token, payload):
+    headers = {"Accept": "application/json", "Authorization": "Bearer " + token,
+               "Content-Type": "application/json"}
+    data = json.dumps(payload, allow_nan=False).encode()
+    with AURBODA_OPENER.open(Request(url, data=data, headers=headers), timeout=30) as response:
         return json.load(response)
 
 
 class Upload:
-    def __init__(self, aw_url, api_url, device, token, state_path):
+    def __init__(self, aw_url, aw_key, api_url, device, token, state_path, legacy):
         self.aw_url = aw_url.rstrip("/")
+        self.aw_key = aw_key
         self.api_url = api_url.rstrip("/")
         self.device = device
         self.token = token
         self.path = state_path
+        self.legacy = legacy
         self.state = json.loads(state_path.read_text()) if state_path.exists() else {}
         self.buckets = {}
         self.confirmed = 0
@@ -65,7 +121,7 @@ class Upload:
         url = self.aw_url + "/api/0/" + path
         if params:
             url += "?" + urlencode(params)
-        return request(url)
+        return read_aw(url, self.aw_key)
 
     def checkpoint(self, bucket, stop):
         self.state[bucket] = stop
@@ -137,26 +193,36 @@ class Upload:
     def send(self, events):
         for i in range(0, len(events), BATCH):
             part = events[i:i + BATCH]
-            reply = request(self.api_url + "/sync/activitywatch", token=self.token,
-                            payload={"device_name": self.device, "events": part})
-            if reply.get("success") is not True or reply.get("result", {}).get("status") != "success":
+            reply = post_aurboda(self.api_url + "/sync/activitywatch", self.token,
+                                 {"device_name": self.device, "events": part})
+            if not isinstance(reply, dict) or reply.get("success") is not True or reply.get("result", {}).get("status") != "success":
                 raise ValueError("Aurboda did not acknowledge the upload")
             self.confirmed += len(part)
 
     def run(self, now):
         end = now - 300000
         recent = end - RECENT_MS
-        self.buckets = {k: v for k, v in self.aw("buckets/").items() if "-synced-from-" not in k}
+        try:
+            listed = self.aw("buckets/")
+        except (OSError, ValueError):
+            listed = {}
+        if not isinstance(listed, dict):
+            listed = {}
+        self.buckets = {k: v for k, v in listed.items() if "-synced-from-" not in k and isinstance(v, dict)}
         windows = sorted(k for k, v in self.buckets.items() if v.get("type") == "currentwindow")
         if not windows:
-            raise ValueError("ActivityWatch is reachable but contains no local foreground window buckets")
+            print("No aw-watcher-window bucket found — is ActivityWatch running?", file=sys.stderr)
+            return
+        first = BEGIN if self.legacy is None else self.legacy
+        low = max(recent, first)
         # Upload recent data on every run, even when years of history remain.
         for bucket in windows:
-            for _, rows in self.pages(bucket, recent, end):
-                self.send(self.records(bucket, rows))
+            if low < end:
+                for _, rows in self.pages(bucket, low, end):
+                    self.send(self.records(bucket, rows))
         deadline = time.monotonic() + 75
         for bucket in windows:
-            cursor = self.state.get(bucket, BEGIN)
+            cursor = self.state.get(bucket, first)
             if cursor < recent:
                 for stop, rows in self.pages(bucket, cursor, recent):
                     self.send(self.records(bucket, rows))
@@ -170,6 +236,10 @@ class Upload:
 
 def main():
     os.umask(0o077)
+    aw_url = os.getenv("AW_URL", "http://localhost:5600")
+    aw_key = read_key()
+    if aw_key and not is_loopback(aw_url.rstrip("/")):
+        sys.exit("A local ActivityWatch key requires a loopback ActivityWatch URL.")
     folder = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "aw-aurboda"
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "sync.lock").open("a") as lock:
@@ -177,15 +247,17 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        upload = Upload(os.getenv("AW_URL", "http://localhost:5600"),
+        upload = Upload(aw_url, aw_key,
                         os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
-                        folder / "coverage-v2.json")
+                        folder / "coverage-v2.json", legacy_checkpoint(folder / "last_sync"))
         upload.run(time.time_ns() // 1000000)
 
 
 if __name__ == "__main__":
     try:
         main()
+    except AccessDenied:
+        sys.exit("Local ActivityWatch access denied. Configure its local API key.")
     except HTTPError as error:
         sys.exit(f"Sync failed: HTTP {error.code}; next run will retry")
     except (URLError, OSError, ValueError, KeyError, TypeError) as error:
