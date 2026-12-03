@@ -5,7 +5,7 @@
 set -euo pipefail
 
 # Settings written by the installer; variables already in the environment win.
-AW_AURBODA_ENV="${AW_AURBODA_ENV:-$HOME/.config/aw-aurboda/env}"
+export AW_AURBODA_ENV="${AW_AURBODA_ENV:-$HOME/.config/aw-aurboda/env}"
 if [[ -z "${AURBODA_TOKEN:-}" && -r "$AW_AURBODA_ENV" ]]; then
   set -a
   # shellcheck source=/dev/null

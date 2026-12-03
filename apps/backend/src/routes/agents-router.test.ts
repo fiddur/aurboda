@@ -174,7 +174,18 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
     }
 
     test('installs the agent with a private settings file and one schedule, and uninstalls it', () => {
-      const first = run('--token', 'abc+/=-def-ghi', '--device', 'test box', '--url', 'http://127.0.0.1:9')
+      const keySource = join(root, 'aw-key')
+      writeFileSync(keySource, 'local-aw-key\r\n')
+      const first = run(
+        '--token',
+        'abc+/=-def-ghi',
+        '--device',
+        'test box',
+        '--url',
+        'http://127.0.0.1:9',
+        '--aw-key-file',
+        keySource,
+      )
       expect(first.output).toContain('Installed the agent')
       expect(first.status).toBe(0)
 
@@ -183,6 +194,9 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
         'AURBODA_URL="http://127.0.0.1:9"\nAURBODA_TOKEN="abc+/=-def-ghi"\nDEVICE_NAME="test box"\n',
       )
       expect(statSync(env).mode & 0o777).toBe(0o600)
+      const key = join(home, '.config/aw-aurboda/aw-api-key')
+      expect(readFileSync(key, 'utf8')).toBe('local-aw-key\n')
+      expect(statSync(key).mode & 0o077).toBe(0)
       expect(statSync(join(home, '.local/bin/aw-to-aurboda.sh')).mode & 0o111).not.toBe(0)
       expect(cronLines()).toHaveLength(1)
       expect(cronLines()[0]).not.toContain('abc+/=-def-ghi')

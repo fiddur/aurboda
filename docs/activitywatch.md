@@ -121,8 +121,9 @@ twin: they are scripts for a shell, like the OpenAPI document.
 
 ### Manual setup
 
-Use the installer above for an ActivityWatch server that requires a local API key.
-To set up an agent for an unauthenticated local server by hand:
+For an ActivityWatch server that requires a local API key, the runner reads the key from
+`~/.config/aw-aurboda/aw-api-key` (or the file `AW_API_KEY_FILE` names) and sends it only to a
+loopback ActivityWatch URL. To set up an agent by hand:
 
 #### 1. Install ActivityWatch
 
