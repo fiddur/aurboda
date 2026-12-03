@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { categorizedBrowserSegmentSchema } from './browser-segment.ts'
 import {
   baseResponseSchema,
   createDataArrayResponseSchema,
@@ -14,6 +15,7 @@ import { ianaTimezoneSchema } from './timezone.ts'
 
 export const productivityRecordSchema = z
   .object({
+    browser_segments: z.array(categorizedBrowserSegmentSchema).optional(),
     activity: z.string().meta({ description: 'Activity/application name' }),
     category: z.string().optional().meta({ description: 'Original category (from RescueTime)' }),
     category_id: z.string().uuid().optional().meta({

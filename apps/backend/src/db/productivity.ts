@@ -1,3 +1,5 @@
+import type { CategorizedBrowserSegment } from '@aurboda/api-spec'
+
 import format from 'pg-format'
 
 import type { Queryable } from './pool.ts'
@@ -50,22 +52,32 @@ export const insertProductivity = async (
     r.is_mobile || false,
     r.device_name ?? '',
     toPgArray(r.resolved_category) ?? null,
+    JSON.stringify(r.browser_segments) ?? null,
   ])
 
   const result = await query(
     user,
     format(
-      `INSERT INTO productivity (source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category)
+      `INSERT INTO productivity (source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category, browser_segments)
        VALUES %L
        ON CONFLICT (source, start_time, activity, device_name) DO UPDATE SET
          end_time = EXCLUDED.end_time,
-         title = EXCLUDED.title,
+         title = CASE WHEN EXCLUDED.browser_segments IS NULL AND productivity.browser_segments IS NOT NULL
+                      THEN productivity.title ELSE EXCLUDED.title END,
          category = EXCLUDED.category,
          productivity = EXCLUDED.productivity,
          duration_sec = EXCLUDED.duration_sec,
-         resolved_category = EXCLUDED.resolved_category
+         resolved_category = CASE WHEN EXCLUDED.browser_segments IS NULL AND productivity.browser_segments IS NOT NULL
+                                  THEN productivity.resolved_category ELSE EXCLUDED.resolved_category END,
+         browser_segments = COALESCE(EXCLUDED.browser_segments, productivity.browser_segments)
        WHERE productivity.deleted_at IS NULL
-         ${preserveHeartbeats ? 'AND EXCLUDED.end_time > productivity.end_time' : ''}`,
+         ${
+           preserveHeartbeats
+             ? `AND (EXCLUDED.end_time > productivity.end_time OR (
+                EXCLUDED.end_time = productivity.end_time AND EXCLUDED.browser_segments IS NOT NULL AND
+                (EXCLUDED.title, EXCLUDED.browser_segments) IS DISTINCT FROM (productivity.title, productivity.browser_segments)))`
+             : ''
+         }`,
       values,
     ),
   )
@@ -76,11 +88,12 @@ export const getProductivity = async (
   user: string,
   start: Date,
   end: Date,
+  intervals = false,
 ): Promise<ProductivityRecord[]> => {
   const result = await query(
     user,
-    `SELECT id, source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category
-     FROM productivity
+    `SELECT id, source, start_time, end_time, activity, title, ${intervals ? 'NULL AS browser_segments' : 'browser_segments'}, category, productivity, duration_sec, is_mobile, device_name, resolved_category
+     FROM ${intervals ? 'productivity_intervals' : 'productivity'}
      WHERE start_time >= $1 AND start_time <= $2
        AND deleted_at IS NULL
      ORDER BY start_time`,
@@ -89,6 +102,7 @@ export const getProductivity = async (
 
   return result.rows.map((row) => ({
     activity: row.activity,
+    browser_segments: row.browser_segments ?? undefined,
     category: row.category,
     device_name: row.device_name || undefined,
     duration_sec: row.duration_sec,
@@ -106,7 +120,7 @@ export const getProductivity = async (
 export const getProductivityById = async (user: string, id: string): Promise<ProductivityRecord | null> => {
   const result = await query(
     user,
-    `SELECT id, source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category
+    `SELECT id, source, start_time, end_time, activity, title, browser_segments, category, productivity, duration_sec, is_mobile, device_name, resolved_category
      FROM productivity
      WHERE id = $1 AND deleted_at IS NULL`,
     [id],
@@ -116,6 +130,7 @@ export const getProductivityById = async (user: string, id: string): Promise<Pro
   const row = result.rows[0]
   return {
     activity: row.activity,
+    browser_segments: row.browser_segments ?? undefined,
     category: row.category,
     device_name: row.device_name || undefined,
     duration_sec: row.duration_sec,
@@ -153,20 +168,32 @@ export const restoreProductivityRecord = async (user: string, id: string): Promi
 /** Used after category rules change to recategorize all records. */
 export const batchUpdateResolvedCategory = async (
   user: string,
-  updates: Array<{ id: string; resolved_category: string[] | null }>,
+  updates: Array<{
+    id: string
+    resolved_category: string[] | null
+    browser_segments?: CategorizedBrowserSegment[]
+    previous_segments?: CategorizedBrowserSegment[]
+  }>,
 ) => {
   if (updates.length === 0) return
 
   // Convert JS arrays to PostgreSQL array literals; pg-format %L treats
   // JS arrays as sub-tuples, which produces invalid TEXT[] values.
-  const values = updates.map((u) => [u.id, toPgArray(u.resolved_category)])
+  const values = updates.map((u) => [
+    u.id,
+    toPgArray(u.resolved_category),
+    JSON.stringify(u.browser_segments) ?? null,
+    JSON.stringify(u.previous_segments) ?? null,
+  ])
 
   await query(
     user,
     format(
       `UPDATE productivity AS p
-       SET resolved_category = v.resolved_category::TEXT[]
-       FROM (VALUES %L) AS v(id, resolved_category)
+       SET resolved_category = v.resolved_category::TEXT[],
+           browser_segments = CASE WHEN p.browser_segments = v.previous_segments::jsonb
+                                   THEN v.segments::jsonb ELSE p.browser_segments END
+       FROM (VALUES %L) AS v(id, resolved_category, segments, previous_segments)
        WHERE p.id = v.id::UUID`,
       values,
     ),
@@ -201,7 +228,7 @@ export const getDistinctApps = async (
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
-     FROM productivity
+     FROM productivity_intervals
      WHERE deleted_at IS NULL
      GROUP BY activity, title, resolved_category
      ORDER BY MAX(start_time) DESC`,
@@ -243,7 +270,7 @@ export const getProductivityBucketed = async (
        resolved_category,
        SUM(duration_sec)::int AS total_sec,
        COUNT(*)::int AS record_count
-     FROM productivity
+     FROM productivity_intervals
      WHERE start_time >= $1 AND start_time < $2 AND deleted_at IS NULL
      GROUP BY bucket_start, resolved_category
      ORDER BY bucket_start`,
@@ -261,15 +288,24 @@ export const getProductivityBucketed = async (
 /** Returns only id, activity, and title to minimize memory usage. */
 export const getAllProductivityForCategorization = async (
   user: string,
-): Promise<Array<{ id: string; activity: string; title?: string; resolved_category: string[] | null }>> => {
+): Promise<
+  Array<{
+    id: string
+    activity: string
+    title?: string
+    browser_segments?: CategorizedBrowserSegment[]
+    resolved_category: string[] | null
+  }>
+> => {
   const result = await query(
     user,
-    `SELECT id, activity, title, resolved_category FROM productivity WHERE deleted_at IS NULL`,
+    `SELECT id, activity, title, browser_segments, resolved_category FROM productivity WHERE deleted_at IS NULL`,
   )
 
   return result.rows.map((row) => ({
     activity: row.activity,
     id: row.id,
+    browser_segments: row.browser_segments ?? undefined,
     resolved_category: row.resolved_category ?? null,
     title: row.title || undefined,
   }))

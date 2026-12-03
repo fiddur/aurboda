@@ -32,7 +32,16 @@ Each record contains:
 | `device_name`             | Hostname or configured device name                       |
 | `source`                  | Always `activitywatch`                                   |
 
-Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
+The agent sends foreground window titles and uses browser context to enrich the same
+foreground interval. Install the ActivityWatch browser extension on desktop for tab
+changes, tab group and audible state when available. A native window-watcher URL
+also works without the extension. Aurboda receives hostname and path; URL
+credentials, queries and fragments stay on the device. Explicit private-tab
+intervals suppress browser details. Background tabs do not add screen time.
+
+Each scheduled run uploads recent events first, then continues a checkpointed
+backfill of each local foreground bucket. Backfill also enriches already-uploaded
+periods. Logs show the last covered time and the number of acknowledged events.
 
 ### AFK Filtering
 
@@ -237,11 +246,10 @@ That's it. Aurboda will sync app-usage events from ActivityWatch automatically, 
 
 ### How it works
 
-- Aurboda checks `http://localhost:5600` for ActivityWatch availability (2-second timeout; skips silently if not reachable).
-- It fetches app-usage buckets (`currentwindow` type or `aw-android-appevents-*` buckets).
-- New events since the last sync are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
-- The `device_name` is set to the Android device model name automatically.
-- Last sync time is tracked per bucket in SharedPreferences to avoid re-sending events.
+- The uploader reads the local ActivityWatch API and sends foreground app events under the Android device model. The Sync tab reports when no app usage buckets are found.
+- Each bucket has a durable history cursor alongside recent sync. A long initial backfill can take several runs. “History checked through” shows progress even across empty periods.
+- When ActivityWatch records a web bucket on this device, the uploader matches tab observations to the foreground browser package and time interval. An app-only observation is still uploaded when no tab matches.
+- Open a productivity record in Aurboda to see its sites and paths. Category regexes also match the site hostname and path. URL credentials, queries and fragments are stripped on the device.
 
 ## Sync Status
 

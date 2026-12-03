@@ -1,6 +1,7 @@
 import type {
   ActivityComputedMetrics,
   ActivityPerson,
+  CategorizedBrowserSegment,
   DataSource,
   FlaggedExclusion,
   PlaceSource,
@@ -330,6 +331,8 @@ export interface ActivityResult extends ActivityComputedMetrics {
  * source_ids lists all original record IDs that were merged into this span.
  */
 export interface ProductivityResult {
+  browser_segments?: CategorizedBrowserSegment[]
+  device_name?: string
   id?: string
   source_ids?: string[]
   start_time: string

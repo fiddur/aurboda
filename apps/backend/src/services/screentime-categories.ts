@@ -6,6 +6,7 @@
  */
 import type {
   AwCategory,
+  CategorizedBrowserSegment,
   CreateScreentimeCategoryBody,
   RecategorizeScreentimeResponse,
 } from '@aurboda/api-spec'
@@ -132,10 +133,11 @@ export const resolveCategory = (
   activity: string,
   title: string | undefined | null,
   compiledRules: CompiledRule[],
+  site?: CategorizedBrowserSegment,
 ): string[] | null => {
-  const matches = compiledRules.filter(
-    (rule) => rule.regex.test(activity) || (title && rule.regex.test(title)),
-  )
+  const fields = [activity, title]
+  if (site) fields.push(site.hostname, site.path, site.hostname + (site.path ?? ''))
+  const matches = compiledRules.filter(({ regex }) => fields.some((value) => value && regex.test(value)))
 
   if (matches.length === 0) return null
 
@@ -173,6 +175,17 @@ export const getColorForCategory = (
   return undefined
 }
 
+const categorizeSegments = (
+  activity: string,
+  title: string | undefined,
+  segments: CategorizedBrowserSegment[],
+  rules: CompiledRule[],
+): CategorizedBrowserSegment[] =>
+  segments.map((segment) => ({
+    ...segment,
+    resolved_category: resolveCategory(activity, segment.title ?? title, rules, segment) ?? undefined,
+  }))
+
 const BATCH_SIZE = 500
 
 const sameCategory = (a: string[] | null, b: string[] | null): boolean =>
@@ -209,8 +222,21 @@ export const recategorizeAll = async (
     const batch = records.slice(i, i + BATCH_SIZE)
     const updates = batch.map((r) => {
       const resolved_category = resolveCategory(r.activity, r.title, compiledRules)
-      if (!sameCategory(resolved_category, r.resolved_category)) changed++
-      return { id: r.id, resolved_category }
+      const browser_segments =
+        r.browser_segments && categorizeSegments(r.activity, r.title, r.browser_segments, compiledRules)
+      const segmentsChanged = browser_segments?.some(
+        (segment, index) =>
+          !sameCategory(
+            segment.resolved_category ?? null,
+            r.browser_segments?.[index]?.resolved_category ?? null,
+          ),
+      )
+      if (segmentsChanged || !sameCategory(resolved_category, r.resolved_category)) changed++
+      return {
+        id: r.id,
+        resolved_category,
+        ...(segmentsChanged && { browser_segments, previous_segments: r.browser_segments }),
+      }
     })
 
     await batchUpdateResolvedCategory(user, updates)
@@ -236,11 +262,24 @@ export const toRecategorizeResponseFields = ({
  * Mutates the records in place by setting resolved_category.
  */
 export const categorizeRecords = (
-  records: Array<{ activity: string; title?: string; resolved_category?: string[] | null }>,
+  records: Array<{
+    activity: string
+    title?: string
+    resolved_category?: string[] | null
+    browser_segments?: CategorizedBrowserSegment[]
+  }>,
   compiledRules: CompiledRule[],
 ): void => {
   for (const record of records) {
     record.resolved_category = resolveCategory(record.activity, record.title, compiledRules) ?? undefined
+    if (record.browser_segments) {
+      record.browser_segments = categorizeSegments(
+        record.activity,
+        record.title,
+        record.browser_segments,
+        compiledRules,
+      )
+    }
   }
 }
 
