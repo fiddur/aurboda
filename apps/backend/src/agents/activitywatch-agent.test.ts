@@ -20,6 +20,7 @@ const NOT_LOOPBACK = 'A local ActivityWatch key requires a loopback ActivityWatc
 
 interface Recorded {
   authorization?: string
+  userAgent?: string
   body: string
   path: string
 }
@@ -37,7 +38,12 @@ const listen = async (handler: (req: IncomingMessage, res: ServerResponse, body:
     req.on('data', (chunk: Buffer) => chunks.push(chunk))
     req.on('end', () => {
       const body = Buffer.concat(chunks).toString()
-      requests.push({ authorization: req.headers.authorization, body, path: req.url ?? '' })
+      requests.push({
+        authorization: req.headers.authorization,
+        body,
+        path: req.url ?? '',
+        userAgent: req.headers['user-agent'],
+      })
       handler(req, res, body)
     })
   })
@@ -170,6 +176,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
   const expectUploaded = (upload: Recorded[]) => {
     expect(upload).toHaveLength(1)
     expect(upload[0].authorization).toBe(`Bearer ${TOKEN}`)
+    expect(upload[0].userAgent).toBe('aurboda-activitywatch-agent')
     const body = JSON.parse(upload[0].body) as {
       device_name: string
       events: { app: string; title: string }[]

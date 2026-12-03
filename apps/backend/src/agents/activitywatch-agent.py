@@ -40,7 +40,7 @@ def legacy_checkpoint(path):
 
 
 class NoRedirect(HTTPRedirectHandler):
-    # Keep the upload token on the configured Aurboda server.
+    # Keep the upload token on the configured Aurboda server and the local key on ActivityWatch.
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
@@ -49,6 +49,8 @@ class AccessDenied(Exception):
     pass
 
 
+# Some web application firewalls reject the default Python-urllib agent.
+USER_AGENT = "aurboda-activitywatch-agent"
 AW_OPENER = build_opener(ProxyHandler({}), NoRedirect())
 AURBODA_OPENER = build_opener(NoRedirect())
 
@@ -84,7 +86,7 @@ def is_loopback(url):
 
 
 def read_aw(url, key):
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if key:
         headers["Authorization"] = "Bearer " + key
     try:
@@ -98,7 +100,7 @@ def read_aw(url, key):
 
 def post_aurboda(url, token, payload):
     headers = {"Accept": "application/json", "Authorization": "Bearer " + token,
-               "Content-Type": "application/json"}
+               "Content-Type": "application/json", "User-Agent": USER_AGENT}
     data = json.dumps(payload, allow_nan=False).encode()
     with AURBODA_OPENER.open(Request(url, data=data, headers=headers), timeout=30) as response:
         return json.load(response)
@@ -240,7 +242,7 @@ def main():
     aw_key = read_key()
     if aw_key and not is_loopback(aw_url.rstrip("/")):
         sys.exit("A local ActivityWatch key requires a loopback ActivityWatch URL.")
-    folder = Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "aw-aurboda"
+    folder = Path(os.getenv("XDG_STATE_HOME") or Path.home() / ".local/state") / "aw-aurboda"
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / "sync.lock").open("a") as lock:
         try:

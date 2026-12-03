@@ -94,6 +94,9 @@ files and keeps a single schedule.
 - checks for `curl` and `python3` (on macOS without it, it tells you to run
   `xcode-select --install`) and warns, without failing, when ActivityWatch is not answering at
   `http://localhost:5600` yet;
+- uploads with that `python3`, so it needs a CA bundle: a `python3` installed from python.org
+  on macOS has none until its **Install Certificates** command has been run, and the upload
+  fails with a certificate error until then;
 - installs the [push agent](#create-the-script) as `~/.local/bin/aw-to-aurboda.sh` and its
   settings (`AURBODA_URL`, `AURBODA_TOKEN`, `DEVICE_NAME`) in `~/.config/aw-aurboda/env`, mode 600 —
   the key is never written into a unit file or crontab; the agent keeps its progress in
