@@ -1,5 +1,6 @@
 import format from 'pg-format'
 
+import type { Queryable } from './pool.ts'
 import type { ProductivityRecord } from './types.ts'
 
 import { query } from './connection.ts'
@@ -30,8 +31,8 @@ export const toPgArray = (arr: string[] | null | undefined): string | null => {
   return '{' + escaped.join(',') + '}'
 }
 
-export const insertProductivity = async (user: string, records: ProductivityRecord[]) => {
-  if (records.length === 0) return
+export const insertProductivity = async (user: string | Queryable, records: ProductivityRecord[]) => {
+  if (records.length === 0) return 0
 
   const values = records.map((r) => [
     r.source || 'rescuetime',
@@ -47,7 +48,7 @@ export const insertProductivity = async (user: string, records: ProductivityReco
     toPgArray(r.resolved_category) ?? null,
   ])
 
-  await query(
+  const result = await query(
     user,
     format(
       `INSERT INTO productivity (source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category)
@@ -63,6 +64,7 @@ export const insertProductivity = async (user: string, records: ProductivityReco
       values,
     ),
   )
+  return result.rowCount ?? 0
 }
 
 export const getProductivity = async (

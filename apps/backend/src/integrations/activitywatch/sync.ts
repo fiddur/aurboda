@@ -8,6 +8,7 @@ import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-s
 
 import type { ProductivityRecord } from '../../db/types.ts'
 
+import { withUserTransaction } from '../../db/connection.ts'
 import {
   getScreentimeCategories,
   insertActivities,
@@ -17,6 +18,36 @@ import {
 import { buildScreentimeActivitySpans, spansToActivities } from '../../services/screentime-activities.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
+
+// One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
+// (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
+const recordsForEvents = (
+  events: ActivityWatchEvent[],
+  deviceName: string,
+  isMobile: boolean,
+): ProductivityRecord[] => {
+  const byKey = new Map<string, ProductivityRecord>()
+  for (const event of events) {
+    const startTime = new Date(event.timestamp)
+    const durationSec = Math.round(event.duration)
+    const key = JSON.stringify([startTime.getTime(), event.app])
+    const prior = byKey.get(key)
+    if (prior && prior.duration_sec >= durationSec) continue
+    byKey.set(key, {
+      activity: event.app,
+      category: undefined,
+      device_name: deviceName,
+      duration_sec: durationSec,
+      end_time: new Date(startTime.getTime() + durationSec * 1000),
+      is_mobile: isMobile,
+      productivity: undefined,
+      source: 'activitywatch',
+      start_time: startTime,
+      title: event.title || undefined,
+    })
+  }
+  return [...byKey.values()]
+}
 
 /**
  * @param events - ActivityWatch events from aw-watcher-window or aw-watcher-android
@@ -28,33 +59,15 @@ export const processActivityWatchEvents = async (
   deviceName: string,
   isMobile = false,
 ): Promise<ActivityWatchSyncResult> => {
-  try {
-    const records: ProductivityRecord[] = events.map((event) => {
-      const startTime = new Date(event.timestamp)
-      const durationSec = Math.round(event.duration)
-      const endTime = new Date(startTime.getTime() + durationSec * 1000)
-
-      return {
-        activity: event.app,
-        category: undefined,
-        device_name: deviceName,
-        duration_sec: durationSec,
-        end_time: endTime,
-        is_mobile: isMobile,
-        productivity: undefined,
-        source: 'activitywatch',
-        start_time: startTime,
-        title: event.title || undefined,
-      }
-    })
-
-    const categories = await getScreentimeCategories(user)
+  const records = recordsForEvents(events, deviceName, isMobile)
+  return withUserTransaction(user, async (tx) => {
+    const categories = await getScreentimeCategories(tx)
     if (categories.length > 0) {
       const compiledRules = compileRules(categories)
       categorizeRecords(records, compiledRules)
     }
 
-    await insertProductivity(user, records)
+    const recordsStored = await insertProductivity(tx, records)
 
     // Also create merged-span activities so screentime participates in the
     // unified activity pipeline (charts, queries, deduction rules).
@@ -62,13 +75,13 @@ export const processActivityWatchEvents = async (
       // Ensure each category has its derived activity_type linked. Lazy
       // backfill: pre-link migration users hit this path on their first
       // sync after deploy and get their types created in depth order.
-      await ensureAllCategoriesHaveTypes(user, categories)
+      await ensureAllCategoriesHaveTypes(user, categories, tx)
       const spans = buildScreentimeActivitySpans(records, categories)
-      if (spans.length > 0) await insertActivities(user, spansToActivities(spans))
+      if (spans.length > 0) await insertActivities(tx, spansToActivities(spans))
     }
 
     const dataType = deviceName ? `productivity:${deviceName}` : 'productivity'
-    await upsertSyncState(user, {
+    await upsertSyncState(tx, {
       data_type: dataType,
       last_sync_time: new Date(),
       provider: 'activitywatch',
@@ -77,16 +90,8 @@ export const processActivityWatchEvents = async (
 
     return {
       device_name: deviceName,
-      records_stored: records.length,
+      records_stored: recordsStored,
       status: 'success',
     }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Unknown error'
-    return {
-      device_name: deviceName,
-      error: message,
-      records_stored: 0,
-      status: 'error',
-    }
-  }
+  })
 }
