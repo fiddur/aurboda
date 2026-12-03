@@ -4,13 +4,17 @@ import { query } from '../../db/connection.ts'
 import {
   deleteActivity,
   getScreentimeCategories,
+  insertNote,
   insertOverride,
   insertScreentimeCategory,
   updateScreentimeCategory,
 } from '../../db/index.ts'
+import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activitywatch-spans.ts'
 import { recategorizeAll } from '../../services/screentime-categories.ts'
 import { getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
 import { processActivityWatchEvents } from './sync.ts'
+
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 12, minute))
 
 const event = (minute: number, duration: number, title = 'code') => ({
   app: 'editor',
@@ -168,7 +172,162 @@ describe('ActivityWatch imports', () => {
     await query(user, "UPDATE activities SET data = data - 'device_name' WHERE id = $1", [before[0].id])
 
     expect((await push('phone', batch)).records_stored).toBe(0)
+    await adoptLegacyActivityWatchSpans(user)
     expect(await spans()).toEqual(before)
+  })
+
+  const makeLegacy = (id: string) =>
+    query(
+      getTestUser(),
+      `UPDATE activities SET data = data - 'device_name' - 'category_id',
+         external_id = 'activitywatch_' || floor(extract(epoch FROM start_time) * 1000)::bigint || '_' || activity_type
+       WHERE id = $1`,
+      [id],
+    )
+  const insertDeletedCopy = (id: string, start: Date, externalId: string, activityType?: string) =>
+    query(
+      getTestUser(),
+      `INSERT INTO activities (source, external_id, activity_type, start_time, end_time, data, deleted_at)
+       SELECT source, $2, coalesce($4, activity_type), $3, end_time, data, now() FROM activities WHERE id = $1`,
+      [id, externalId, start, activityType ?? null],
+    )
+
+  test('adopts a legacy span whole over a soft-deleted legacy fragment of it', async () => {
+    const user = getTestUser()
+    await push('phone', [event(0, 300), event(5, 300)])
+    const [original] = await spans()
+    await makeLegacy(original.id)
+    const [{ activity_type }] = (
+      await query(user, 'SELECT activity_type FROM activities WHERE id = $1', [original.id])
+    ).rows
+    await insertDeletedCopy(original.id, at(5), `activitywatch_${+at(5)}_${activity_type}`)
+
+    await push('phone', [event(60, 60)])
+    await adoptLegacyActivityWatchSpans(user)
+
+    expect((await spans()).filter((row) => row.start_time < at(10))).toEqual([
+      expect.objectContaining({ id: original.id, start_time: at(0), end_time: at(10), device: 'phone' }),
+    ])
+  })
+
+  test('adopts a legacy v2 span over its soft-deleted v1 twin', async () => {
+    const user = getTestUser()
+    await push('phone', [event(0, 600)])
+    const [original] = await spans()
+    await makeLegacy(original.id)
+    await insertDeletedCopy(original.id, at(0), `activitywatch_${+at(0)}_Work`, 'screentime')
+
+    await push('phone', [event(60, 60)])
+    await adoptLegacyActivityWatchSpans(user)
+
+    expect((await spans()).filter((row) => row.start_time < at(10))).toEqual([
+      expect.objectContaining({ id: original.id, start_time: at(0), end_time: at(10), device: 'phone' }),
+    ])
+  })
+
+  test('an upload that finds legacy spans leaves them to a background adoption', async () => {
+    const user = getTestUser()
+    await push('phone', [event(0, 60)])
+    const [original] = await spans()
+    await makeLegacy(original.id)
+    await query(
+      user,
+      `CREATE TABLE aw_test_writes (tbl text, tx bigint);
+       CREATE FUNCTION aw_test_log_write() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN INSERT INTO aw_test_writes VALUES (TG_TABLE_NAME, txid_current()); RETURN NULL; END;
+       $$;
+       CREATE TRIGGER aw_test_log_write AFTER INSERT OR UPDATE ON activities
+       FOR EACH STATEMENT EXECUTE FUNCTION aw_test_log_write();
+       CREATE TRIGGER aw_test_log_write AFTER INSERT OR UPDATE ON productivity
+       FOR EACH STATEMENT EXECUTE FUNCTION aw_test_log_write()`,
+    )
+    try {
+      expect(await push('phone', [event(30, 60)])).toEqual({
+        device_name: 'phone',
+        records_stored: 1,
+        status: 'success',
+      })
+      await adoptLegacyActivityWatchSpans(user)
+      const writes = (await query<{ tbl: string; tx: string }>(user, 'SELECT tbl, tx FROM aw_test_writes'))
+        .rows
+      const uploads = new Set(writes.filter((w) => w.tbl === 'productivity').map((w) => w.tx))
+      const spanWrites = writes.filter((w) => w.tbl === 'activities').map((w) => w.tx)
+      expect(uploads.size).toBe(1)
+      expect(spanWrites.length).toBeGreaterThan(0)
+      expect(spanWrites.filter((tx) => uploads.has(tx))).toEqual([])
+    } finally {
+      await query(
+        user,
+        `DROP TRIGGER aw_test_log_write ON activities; DROP TRIGGER aw_test_log_write ON productivity;
+         DROP FUNCTION aw_test_log_write(); DROP TABLE aw_test_writes`,
+      )
+    }
+    expect(
+      (
+        await query(
+          user,
+          "SELECT id FROM activities WHERE source = 'activitywatch' AND NOT (data ? 'device_name')",
+        )
+      ).rows,
+    ).toEqual([])
+    expect(await spans()).toEqual([
+      expect.objectContaining({ id: original.id, start_time: at(0), end_time: at(1), device: 'phone' }),
+      expect.objectContaining({ start_time: at(30), end_time: at(31), device: 'phone' }),
+    ])
+  })
+
+  test('retires a noted span once its records resolve to another category', async () => {
+    const user = getTestUser()
+    const play = await insertScreentimeCategory(user, {
+      name: ['Play'],
+      rule_regex: 'game',
+      rule_type: 'regex',
+    })
+    await push('phone', [event(0, 600)])
+    const [noted] = await spans()
+    await insertNote(user, 'activity', noted.id, 'standup')
+    const [work] = (await getScreentimeCategories(user)).filter((c) => c.name[0] === 'Work')
+    await updateScreentimeCategory(user, work.id, { rule_regex: 'nothing-matches' })
+    await updateScreentimeCategory(user, play.id, { rule_regex: 'editor' })
+
+    await recategorizeAll(user)
+
+    const live = (
+      await query(
+        user,
+        `SELECT id, start_time, end_time, data->>'category_path' AS category_path FROM activities
+          WHERE source = 'activitywatch' AND deleted_at IS NULL`,
+      )
+    ).rows
+    expect(live).toEqual([
+      { id: expect.any(String), start_time: at(0), end_time: at(10), category_path: 'Play' },
+    ])
+    expect(
+      (
+        await query(
+          user,
+          "SELECT deleted_at, data->>'aw_retired_at' AS retired FROM activities WHERE id = $1",
+          [noted.id],
+        )
+      ).rows,
+    ).toEqual([{ deleted_at: expect.any(Date), retired: expect.any(String) }])
+  })
+
+  test('keeps a noted span frozen while an upload extends its session', async () => {
+    const user = getTestUser()
+    await push('phone', [event(0, 600)])
+    const [noted] = await spans()
+    await insertNote(user, 'activity', noted.id, 'standup')
+    const row = async () => (await query(user, 'SELECT * FROM activities WHERE id = $1', [noted.id])).rows[0]
+    const before = await row()
+
+    await push('phone', [event(10, 300)])
+
+    expect(await row()).toEqual(before)
+    expect(await spans()).toEqual([
+      expect.objectContaining({ id: noted.id, start_time: at(0), end_time: at(10) }),
+      expect.objectContaining({ start_time: at(10), end_time: at(15) }),
+    ])
   })
 
   test('a failed final state write rolls back observations and derived spans', async () => {

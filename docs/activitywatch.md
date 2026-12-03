@@ -269,6 +269,21 @@ batch. The uploader keeps its checkpoint and retries the batch.
 
 `records_stored` counts raw observations that the batch added or extended. An unchanged replay can be acknowledged with `records_stored: 0`. Deduction rules are notified over the submitted events’ time range whenever the batch adds or extends records.
 
+### Screen-time spans
+
+- Each import rebuilds the device's screen-time span activities from the stored
+  observations, not from the uploaded batch alone, so batches that arrive late or out of
+  order still join into one span. Each device has its own spans.
+- A span you delete stays deleted: later imports do not bring it back, and new spans of
+  the same category stop at its edges.
+- A span with a note or an override keeps its start and end while the observations still
+  produce a span of its category over it. Time added next to it becomes a separate span.
+  Once the observations no longer produce it, for example after the app moves to another
+  category, it is removed so its time is not counted twice.
+- Spans from before this change have no device. They are adopted once, in the background,
+  after the first upload that finds them. A span deleted before that adoption comes back
+  once.
+
 ## Sync Status
 
 Check when each device last pushed:

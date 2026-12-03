@@ -14,7 +14,9 @@ vi.mock('../db/connection', () => ({
 
 vi.mock('./activitywatch-spans.ts', () => ({
   lockActivityWatchSpans: vi.fn(),
-  reconcileActivityWatchSpans: vi.fn().mockResolvedValue({ upserted: 0, removed: 0, deduplicated: 0 }),
+  reconcileActivityWatchSpans: vi
+    .fn()
+    .mockResolvedValue({ deduplicated: 0, legacy_pending: false, removed: 0, upserted: 0 }),
 }))
 
 vi.mock('./audit-log.ts', () => ({

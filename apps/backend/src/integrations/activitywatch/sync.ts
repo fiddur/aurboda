@@ -5,6 +5,7 @@ import type { ProductivityRecord } from '../../db/types.ts'
 import { withUserTransaction } from '../../db/connection.ts'
 import { getScreentimeCategories, insertProductivity, upsertSyncState } from '../../db/index.ts'
 import { lockActivityWatchSpans, reconcileActivityWatchSpans } from '../../services/activitywatch-spans.ts'
+import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activitywatch-spans.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
 
@@ -39,7 +40,7 @@ export const processActivityWatchEvents = async (
   isMobile = false,
 ): Promise<ActivityWatchSyncResult> => {
   const records = recordsForEvents(events, deviceName, isMobile)
-  return withUserTransaction(user, async (tx) => {
+  const { legacyPending, result } = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
     if (categories.some((c) => !c.activity_type_name)) {
@@ -56,13 +57,20 @@ export const processActivityWatchEvents = async (
           { start: records[0].start_time, end: records[0].end_time },
         )
       : undefined
-    await reconcileActivityWatchSpans(tx, categories, { device: deviceName, bounds })
+    const spans = await reconcileActivityWatchSpans(tx, categories, { device: deviceName, bounds })
     await upsertSyncState(tx, {
       data_type: deviceName ? `productivity:${deviceName}` : 'productivity',
       last_sync_time: new Date(),
       provider: 'activitywatch',
       status: 'idle',
     })
-    return { device_name: deviceName, records_stored: changed, status: 'success' }
+    const acknowledgement: ActivityWatchSyncResult = {
+      device_name: deviceName,
+      records_stored: changed,
+      status: 'success',
+    }
+    return { legacyPending: spans.legacy_pending, result: acknowledgement }
   })
+  if (legacyPending) void adoptLegacyActivityWatchSpans(user)
+  return result
 }
