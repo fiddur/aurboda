@@ -146,8 +146,11 @@ class SyncWorker(
               context = applicationContext,
             )
             reporter.updateStage(SyncStage.ActivityWatch) {
-              if (aw.error != null) it.copy(status = SyncStageStatus.Failed, errorMessage = aw.error)
-              else it.copy(status = SyncStageStatus.Done, message = aw.progressMessage(), sentRecords = aw.eventsPushed)
+              when {
+                aw.error != null -> it.copy(status = SyncStageStatus.Failed, errorMessage = aw.error)
+                !aw.available -> it.copy(status = SyncStageStatus.Skipped, message = "Not detected")
+                else -> it.copy(status = SyncStageStatus.Done, message = aw.progressMessage(), sentRecords = aw.eventsPushed)
+              }
             }
             aw.stop
           } catch (e: Exception) {

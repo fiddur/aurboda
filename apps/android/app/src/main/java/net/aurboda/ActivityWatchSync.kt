@@ -3,6 +3,8 @@ package net.aurboda
 import android.content.Context
 import android.util.Log
 import io.ktor.client.HttpClient
+import io.ktor.client.engine.android.Android
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
 import io.ktor.client.request.parameter
@@ -13,7 +15,12 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
+import java.net.Proxy
 import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -29,9 +36,11 @@ private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val AW_SYNC_ENABLED_KEY = "activityWatchSyncEnabled"
 private const val AW_HISTORY_PREFIX = "aw_history_v1_"
+private const val AW_LAST_SYNC_PREFIX = "aw_last_sync_"
 private val syncLock = Mutex()
 private const val AW_URL = "http://localhost:5600"
 private const val HISTORY_PAGES_PER_RUN = 8
+private const val AW_TIMEOUT_MS = 2000L
 
 fun isActivityWatchSyncEnabled(context: Context): Boolean {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -110,43 +119,49 @@ internal fun ActivityWatchSyncResult.progressMessage(): String = buildString {
     return@buildString
   }
   append("$eventsPushed events acknowledged")
-  historyThrough?.let { append(" · history checked through $it") }
-  lastConfirmed?.let { append(" · last upload $it") }
+  historyThrough?.let { append(" · history checked through ${it.shortLocal()}") }
+  lastConfirmed?.let { append(" · last upload ${it.shortLocal()}") }
 }
+
+private fun Instant.shortLocal(): String =
+  DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(this)
 
 private data class AwBucket(val id: String, val type: String)
 
-private suspend fun localRead(
-  client: HttpClient,
-  path: String,
-  query: Map<String, String> = emptyMap(),
-): String {
-  val response = client.get("$AW_URL/api/0/$path") {
-    for ((name, value) in query) parameter(name, value)
+private class AwLocalAuthException :
+  IllegalStateException("Local ActivityWatch API key required or rejected. Check the key in ActivityWatch Sync.")
+
+internal class AwLocalApi(private val client: HttpClient, private val key: String?) {
+  suspend fun read(path: String, query: Map<String, String> = emptyMap()): String {
+    val response = client.get("$AW_URL/api/0/$path") {
+      if (!key.isNullOrBlank()) headers { append(HttpHeaders.Authorization, "Bearer $key") }
+      for ((name, value) in query) parameter(name, value)
+    }
+    when (response.status) {
+      HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden -> throw AwLocalAuthException()
+      HttpStatusCode.OK -> return response.bodyAsText()
+      else -> error("ActivityWatch local API returned HTTP ${response.status.value}")
+    }
   }
-  if (response.status != HttpStatusCode.OK) {
-    throw IllegalStateException("ActivityWatch local API returned HTTP ${response.status.value}")
-  }
-  return response.bodyAsText()
 }
 
-private suspend fun listBuckets(client: HttpClient): List<AwBucket> {
-  val buckets = appJson.decodeFromString<Map<String, JsonObject>>(localRead(client, "buckets/"))
+private suspend fun listBuckets(local: AwLocalApi): List<AwBucket> {
+  val buckets = appJson.decodeFromString<Map<String, JsonObject>>(local.read("buckets/"))
   return buckets.map { (id, data) -> AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
     .filterNot { it.id.contains("-synced-from-") }
 }
 
-private suspend fun bucketPage(client: HttpClient, id: String, start: Instant, end: Instant): AwPage {
-  val path = "buckets/${android.net.Uri.encode(id)}/events"
+private suspend fun bucketPage(local: AwLocalApi, id: String, start: Instant, end: Instant): AwPage {
+  val path = "buckets/${id.encodeURLPathPart()}/events"
   return readAwPage(start, end, fetch = { from, until, limit ->
     val query = buildMap {
       put("start", from.toString())
       put("end", until.toString())
       if (limit != null) put("limit", limit.toString())
     }
-    appJson.decodeFromString<List<AwEvent>>(localRead(client, path, query))
+    appJson.decodeFromString<List<AwEvent>>(local.read(path, query))
   }, original = { eventId ->
-    appJson.decodeFromString<AwEvent>(localRead(client, "$path/$eventId"))
+    appJson.decodeFromString<AwEvent>(local.read("$path/$eventId"))
   })
 }
 
@@ -189,7 +204,24 @@ suspend fun processActivityWatchSync(
   context: Context,
 ): ActivityWatchSyncResult = withContext(Dispatchers.IO) {
   syncLock.withLock {
-    syncActivityWatch(apiUrl, authToken, httpClient, context)
+    // Keep the local key on loopback even if a system proxy is set or ActivityWatch redirects a request.
+    val localClient = HttpClient(Android) {
+      engine { proxy = Proxy.NO_PROXY }
+      followRedirects = false
+      install(HttpTimeout) {
+        connectTimeoutMillis = AW_TIMEOUT_MS
+        requestTimeoutMillis = 30_000
+      }
+    }
+    try {
+      val local = AwLocalApi(localClient, CredentialsManager.getActivityWatchKey(context))
+      syncActivityWatch(apiUrl, authToken, httpClient, local, context)
+    } catch (e: AwLocalAuthException) {
+      Log.w(TAG, e.message.orEmpty())
+      ActivityWatchSyncResult(available = true, error = e.message)
+    } finally {
+      localClient.close()
+    }
   }
 }
 
@@ -199,6 +231,7 @@ private suspend fun syncActivityWatch(
   apiUrl: String,
   authToken: String,
   httpClient: HttpClient,
+  local: AwLocalApi,
   context: Context,
 ): ActivityWatchSyncResult {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -211,26 +244,35 @@ private suspend fun syncActivityWatch(
   var confirmed = prefs.getString(confirmedKey, null)?.let(Instant::parse)
   var fetched = 0
   var pushed = 0
-  var available = false
   var bucketCount = 0
   var historyThrough: Instant? = null
   fun result(error: String? = null, stop: SyncStop? = null) = ActivityWatchSyncResult(
-    available = available, bucketsFound = bucketCount, eventsFetched = fetched, eventsPushed = pushed,
+    available = true, bucketsFound = bucketCount, eventsFetched = fetched, eventsPushed = pushed,
     historyThrough = historyThrough, lastConfirmed = confirmed, error = error, stop = stop,
   )
 
   try {
-    localRead(httpClient, "info")
-    available = true
-    val buckets = listBuckets(httpClient)
+    local.read("info")
+  } catch (e: AwLocalAuthException) {
+    throw e
+  } catch (e: CancellationException) {
+    throw e
+  } catch (_: Exception) {
+    return ActivityWatchSyncResult(available = false)
+  }
+
+  try {
+    val buckets = listBuckets(local)
     val apps = buckets.filter { it.type == "currentwindow" || it.id.startsWith("aw-android-appevents") }
     bucketCount = apps.size
     val until = Instant.now().minusSeconds(30)
     val recent = until.minusSeconds(30 * 60)
     for (bucket in apps) {
+      var newestStart: Instant? = null
       suspend fun sendPage(start: Instant, end: Instant): Instant {
-        val page = bucketPage(httpClient, bucket.id, start, end)
+        val page = bucketPage(local, bucket.id, start, end)
         fetched += page.events.size
+        page.events.maxOfOrNull { it.startInstant() }?.let { newest -> newestStart = maxOf(newestStart ?: newest, newest) }
         val events = page.events.mapNotNull { event ->
           val app = event.data["app"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
           AurbodaAwEvent(app, event.duration, event.timestamp, event.data["title"]?.jsonPrimitive?.contentOrNull)
@@ -247,7 +289,9 @@ private suspend fun syncActivityWatch(
       }
 
       val key = "${prefix}cursor/${bucket.id}"
-      var cursor = prefs.getString(key, null)?.let(Instant::parse) ?: Instant.EPOCH
+      val legacy = prefs.getString("$AW_LAST_SYNC_PREFIX${bucket.id}", null)
+      val runStart = awStartCursor(prefs.getString(key, null), legacy)
+      var cursor = runStart
       // Refresh recent heartbeats even while an older import is catching up.
       var live = recent
       while (live < until) live = sendPage(live, until)
@@ -256,14 +300,14 @@ private suspend fun syncActivityWatch(
         cursor = sendPage(cursor, recent)
         prefs.edit().putString(key, cursor.toString()).apply()
       }
-      if (cursor >= recent) {
-        cursor = until
-        prefs.edit().putString(key, cursor.toString()).apply()
-      }
+      cursor = awCursorAfterRun(cursor, recent, newestStart, runStart)
+      prefs.edit().putString(key, cursor.toString()).apply()
       historyThrough = historyThrough?.let { minOf(it, cursor) } ?: cursor
     }
     return result()
   } catch (e: CancellationException) {
+    throw e
+  } catch (e: AwLocalAuthException) {
     throw e
   } catch (e: UploadFailure) {
     return result(e.message, e.stop)

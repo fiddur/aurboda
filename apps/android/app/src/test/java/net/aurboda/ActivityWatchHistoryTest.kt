@@ -35,4 +35,35 @@ class ActivityWatchHistoryTest {
     }
     assertEquals(events.map { it.id }.toSet(), seen)
   }
+
+  @Test fun theAccountCursorWinsOverTheLegacyCheckpoint() {
+    assertEquals(start, awStartCursor(start.toString(), "2024-01-01T00:00:00+00:00"))
+  }
+
+  @Test fun aLegacyCheckpointWithAnOffsetOrMicrosecondsIsParsed() {
+    assertEquals(start, awStartCursor(null, "2025-01-01T12:00:00+00:00"))
+    assertEquals(start.plusNanos(123_456_000), awStartCursor(null, "2025-01-01T12:00:00.123456+00:00"))
+    assertEquals(start.plusNanos(123_456_000), awStartCursor(null, "2025-01-01T12:00:00.123456Z"))
+  }
+
+  @Test fun noOrUnparseableCheckpointStartsAtTheEpoch() {
+    assertEquals(Instant.EPOCH, awStartCursor(null, null))
+    assertEquals(Instant.EPOCH, awStartCursor(null, "garbage"))
+    assertEquals(Instant.EPOCH, awStartCursor("garbage", "also garbage"))
+  }
+
+  @Test fun anUnfinishedHistoryPassKeepsTheLastPageEnd() {
+    val recent = start.plusSeconds(3600)
+    assertEquals(start.plusSeconds(60), awCursorAfterRun(start.plusSeconds(60), recent, recent.plusSeconds(10), start))
+  }
+
+  @Test fun aFinishedPassRestsOnTheNewestEventStart() {
+    val recent = start.plusSeconds(3600)
+    assertEquals(recent.plusSeconds(10), awCursorAfterRun(recent, recent, recent.plusSeconds(10), start))
+  }
+
+  @Test fun aFinishedPassWithoutEventsKeepsTheRunStart() {
+    val recent = start.plusSeconds(3600)
+    assertEquals(start, awCursorAfterRun(recent, recent, null, start))
+  }
 }
