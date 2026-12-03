@@ -471,6 +471,21 @@ For typescript:
 - When changing APIs, sync behavior, admin/user setup, or data models, update the corresponding docs to reflect the new behavior.
 - Documentation should stay well structured: the overview page (`docs/data-sources.md`) links to per-topic docs, each covering what data is synced, admin setup, user setup, and how sync works.
 
+## Changelog
+
+`CHANGELOG.md` is written per release, by whoever cuts it, in a PR to `develop` before
+`scripts/release-pr.sh`; feature PRs leave it alone. One `## YYYY-MM-DD` section per release (`.2`
+for a second the same day), one bullet per change, most important first:
+`- **Headline.** At most one more sentence. [Read more](docs/…)`.
+
+- User-facing only: what someone using the app would notice. Small fixes are folded into one line
+  or left out; refactoring, tests and CI get none.
+- A bold headline of at most 80 characters, at most one more plain sentence of at most 200, and at
+  most one link, last, to a doc under `docs/` (or an `https://` URL).
+- A contributor from outside may be thanked by handle in the sentence.
+
+`changelog.test.ts` enforces the format. See [docs/features/changelog.md](docs/features/changelog.md).
+
 ## Deployment
 
 - https://aurboda.net (backend at `/api`, web at `/`) runs the released image, `fiddur/aurboda:latest`,

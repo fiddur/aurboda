@@ -9,8 +9,10 @@ import {
   getDistinctApps,
   getProductivity,
   getProductivityBucketed,
+  getUncategorizedAppTitles,
   insertProductivity,
   restoreProductivityRecord,
+  supersedeClippedProductivity,
 } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 
@@ -475,6 +477,87 @@ describe('Productivity Integration Tests', () => {
     })
   })
 
+  describe('getUncategorizedAppTitles', () => {
+    const start = new Date('2024-01-15T00:00:00Z')
+    const end = new Date('2024-01-15T23:59:59Z')
+
+    test('groups uncategorized records per app and title', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        makeRecord({
+          activity: 'firefox',
+          duration_sec: 300,
+          end_time: new Date('2024-01-15T10:05:00Z'),
+          start_time: new Date('2024-01-15T10:00:00Z'),
+          title: 'Inbox',
+        }),
+        makeRecord({
+          activity: 'firefox',
+          duration_sec: 200,
+          end_time: new Date('2024-01-15T11:05:00Z'),
+          start_time: new Date('2024-01-15T11:00:00Z'),
+          title: 'Inbox',
+        }),
+        makeRecord({
+          activity: 'firefox',
+          duration_sec: 100,
+          end_time: new Date('2024-01-15T12:05:00Z'),
+          start_time: new Date('2024-01-15T12:00:00Z'),
+          title: 'News',
+        }),
+      ])
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      const sorted = [...rows].sort((a, b) => (a.title ?? '').localeCompare(b.title ?? ''))
+      expect(sorted).toEqual([
+        {
+          activity: 'firefox',
+          last_seen: new Date('2024-01-15T11:00:00Z'),
+          record_count: 2,
+          title: 'Inbox',
+          total_duration_sec: 500,
+        },
+        {
+          activity: 'firefox',
+          last_seen: new Date('2024-01-15T12:00:00Z'),
+          record_count: 1,
+          title: 'News',
+          total_duration_sec: 100,
+        },
+      ])
+    })
+
+    test('leaves out categorized, soft-deleted and out-of-window records', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        makeRecord({ activity: 'vscode', resolved_category: ['Work'], title: 'main.ts' }),
+        makeRecord({ activity: 'deleted-app', title: 'gone' }),
+        makeRecord({
+          activity: 'old-app',
+          end_time: new Date('2024-01-10T10:05:00Z'),
+          start_time: new Date('2024-01-10T10:00:00Z'),
+          title: 'old',
+        }),
+        makeRecord({ activity: 'kept-app', title: 'kept' }),
+      ])
+      const all = await getProductivity(user, start, end)
+      await deleteProductivityRecord(user, all.find((r) => r.activity === 'deleted-app')!.id!)
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      expect(rows.map((r) => r.activity)).toEqual(['kept-app'])
+    })
+
+    test('returns a record without a title with title undefined', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [makeRecord({ activity: 'terminal' })])
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      expect(rows).toHaveLength(1)
+      expect(rows[0].activity).toBe('terminal')
+      expect(rows[0].title).toBeUndefined()
+    })
+  })
+
   describe('getProductivityBucketed', () => {
     test('buckets records by hour with category breakdown', async () => {
       const user = getTestUser()
@@ -586,6 +669,57 @@ describe('Productivity Integration Tests', () => {
         'UTC',
       )
       expect(rows).toHaveLength(0)
+    })
+  })
+
+  describe('supersedeClippedProductivity', () => {
+    const t = (second: number) => new Date(Date.UTC(2024, 0, 15, 10, 0, second))
+    const piece = (start: number, end: number, partial: Partial<ProductivityRecord> = {}) =>
+      makeRecord({
+        activity: 'vscode',
+        device_name: 'laptop',
+        duration_sec: end - start,
+        end_time: t(end),
+        start_time: t(start),
+        title: 'main.ts',
+        ...partial,
+      })
+    const upload = { activity: 'vscode', end: t(100), start: t(0), title: 'main.ts' }
+    const live = () => getProductivity(getTestUser(), t(-3600), t(3600))
+
+    test('soft-deletes a later piece inside the event and keeps every other row', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        piece(0, 30),
+        piece(30, 60),
+        piece(60, 101),
+        piece(40, 50, { title: 'other.ts' }),
+        piece(41, 50, { activity: 'firefox' }),
+        piece(42, 50, { device_name: 'desktop' }),
+        piece(43, 50, { source: 'rescuetime' }),
+        piece(70, 102),
+        piece(100, 101),
+      ])
+      expect(await supersedeClippedProductivity(user, 'laptop', [upload])).toBe(2)
+      expect((await live()).map((r) => r.start_time.toISOString())).toEqual(
+        [0, 40, 41, 42, 43, 70, 100].map((second) => t(second).toISOString()),
+      )
+    })
+
+    test('matches a missing title against a stored null', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [piece(30, 60, { title: undefined }), piece(31, 60)])
+      expect(await supersedeClippedProductivity(user, 'laptop', [{ ...upload, title: undefined }])).toBe(1)
+      expect((await live()).map((r) => r.title)).toEqual(['main.ts'])
+    })
+
+    test('does not count an already deleted row, and does nothing for no events', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [piece(30, 60)])
+      const [row] = await live()
+      await deleteProductivityRecord(user, row.id!)
+      expect(await supersedeClippedProductivity(user, 'laptop', [upload])).toBe(0)
+      expect(await supersedeClippedProductivity(user, 'laptop', [])).toBe(0)
     })
   })
 

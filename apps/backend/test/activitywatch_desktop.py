@@ -1,0 +1,264 @@
+"""Run real desktop agents against synthetic, time-clipping ActivityWatch and Aurboda endpoints."""
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, unquote, urlsplit
+
+AGENTS = Path(__file__).resolve().parents[1] / "src/agents"
+NOW = int(time.time()) - 600
+DAY = 86400
+BUCKET = "aw-watcher-window_Laptop"
+AFK = "aw-watcher-afk_Laptop"
+KEY = "aw-local-key_123"
+DENIED = "Local ActivityWatch access denied"
+STOPPED = "is ActivityWatch running?"
+
+
+def iso(second):
+    return dt.datetime.fromtimestamp(second, dt.timezone.utc).isoformat(timespec="milliseconds")
+
+
+def second(value):
+    return dt.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp()
+
+
+def event(index, start, duration, **data):
+    return {"id": index, "timestamp": iso(start), "duration": duration, "data": data}
+
+
+def closed_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+class Endpoints(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body, code=200):
+        data = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        who = self.headers.get("Authorization")
+        if self.path == "/redirect-target":
+            self.server.redirected_requests += 1
+            return self.reply({})
+        if who == "Bearer server-token":
+            self.server.leaks.append("Aurboda token on AW request")
+        self.server.aw_auth.append(who)
+        if self.server.key and who != "Bearer " + self.server.key:
+            return self.reply({"message": "unauthorized"}, 401)
+        url = urlsplit(self.path)
+        parts = unquote(url.path).strip("/").split("/")
+        if parts == ["api", "0", "buckets"]:
+            return self.reply({key: {"hostname": host, "type": kind} for key, (host, kind, _) in self.server.buckets.items()})
+        rows = self.server.buckets[parts[3]][2]
+        if len(parts) == 6 and parts[-1] != "count":
+            return self.reply(next(row for row in rows if row["id"] == int(parts[-1])))
+        params = parse_qs(url.query)
+        lo = second(params["start"][0]) if "start" in params else -float("inf")
+        hi = second(params["end"][0])
+        result = []
+        for row in rows:
+            start = second(row["timestamp"])
+            end = start + row["duration"]
+            if (end > lo and start < hi) or (row["duration"] == 0 and lo <= start < hi):
+                a,b = max(lo,start),min(hi,end)
+                result.append(dict(row, timestamp=iso(a), duration=round(b-a,3)))
+        if parts[-1] == "count":
+            self.server.dense_read = True
+            return self.reply(len(result))
+        result.sort(key=lambda e:e["timestamp"], reverse=True)
+        self.reply(result[:int(params.get("limit",["1000"])[0])])
+
+    def do_POST(self):
+        who = self.headers.get("Authorization")
+        if who != "Bearer server-token":
+            self.server.leaks.append("Wrong token on Aurboda request")
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        if KEY in str(self.headers) or KEY.encode() in body:
+            self.server.leaks.append("Local ActivityWatch key on Aurboda request")
+        data = json.loads(body)
+        rows = data["events"]
+        if self.server.redirect:
+            self.send_response(302)
+            self.send_header("Location", "/redirect-target")
+            self.end_headers()
+            return
+        if self.server.fail:
+            return self.reply({"success": True, "result":{"status":"error","records_stored":0}})
+        self.server.stored.extend(rows)
+        self.reply({"success": True,"result":{"status":"success","records_stored":len(rows)}})
+
+
+class DesktopSync:
+    def setUp(self):
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+        root = Path(self.folder.name)
+        self.base = root / "aw-aurboda"
+        self.base.mkdir()
+        self.server = ThreadingHTTPServer(("127.0.0.1",0),Endpoints)
+        self.addCleanup(self.server.server_close)
+        thread = threading.Thread(target=self.server.serve_forever,daemon=True)
+        thread.start()
+        self.addCleanup(self.server.shutdown)
+        self.url = f"http://127.0.0.1:{self.server.server_port}"
+        self.server.leaks = []
+        self.server.aw_auth = []
+        self.server.key = None
+        self.server.dense_read = False
+        self.server.stored = []
+        self.server.fail = False
+        self.server.redirect = False
+        self.server.redirected_requests = 0
+        self.server.buckets = {BUCKET:("Laptop","currentwindow",[])}
+        self.env = dict(os.environ, XDG_STATE_HOME=str(root), LOCALAPPDATA=str(root),
+                        AURBODA_URL=self.url+"/api", AW_URL=self.url,DEVICE_NAME="Laptop",AURBODA_TOKEN="server-token",
+                        AW_API_KEY_FILE=str(self.base / "aw-api-key"))
+        (self.base / "config.json").write_text(json.dumps({"url":self.url+"/api","token":"server-token","device_name":"Laptop"}))
+        self.coverage = self.base / "coverage-v2.json"
+
+    def agent(self, success=True):
+        r = subprocess.run(self.command(),capture_output=True,text=True,env=self.env,timeout=240)
+        self.assertEqual(r.returncode==0,success,r.stdout+"\n"+r.stderr)
+        self.assertEqual(self.server.leaks,[])
+        return r.stdout+r.stderr
+
+    def agent_until_done(self):
+        # The runner stops after its per-run budget; a slower interpreter needs more runs.
+        for _ in range(10):
+            if "Backfill through" not in self.agent():
+                return
+        self.fail("backfill did not finish in ten runs")
+
+    def stored(self):
+        return {(r["app"],iso(second(r["timestamp"])),r["duration"]) for r in self.server.stored}
+
+    def test_upload_rejects_redirect_before_saving_coverage(self):
+        self.server.buckets[BUCKET][2].append(event(1, NOW, 10, app="Recent"))
+        self.server.redirect = True
+        self.agent(False)
+        self.assertEqual(self.server.redirected_requests, 0)
+        self.assertFalse(self.coverage.exists())
+
+    def test_backfill_equal_timestamps_and_clipped_edges(self):
+        # Enough events for the old 10,000 limit and a single unsplittable millisecond.
+        start = NOW - 2*DAY
+        rows = [event(i,start+i,0.25,app="Editor") for i in range(10001)]
+        rows += [event(12000+i,start+15000,0,app=f"Equal{i}") for i in range(501)]
+        rows.append(event(14000,start-1,18000,app="Long-lived"))
+        rows.append(event(15000,NOW,10,app="Recent"))
+        self.server.buckets[BUCKET] = ("Laptop","currentwindow",rows)
+        self.agent_until_done()
+        expected = {(r["data"]["app"],r["timestamp"],r["duration"]) for r in rows}
+        actual = self.stored()
+        self.assertEqual(len(expected),len(actual))
+        self.assertTrue(expected == actual)
+        self.assertTrue(self.server.dense_read)
+        self.assertEqual(self.server.stored[0]["app"],"Recent")
+
+    def test_upgrade_backfills_from_the_beginning(self):
+        now = int(time.time())
+        legacy = now - 5400
+        stamp = dt.datetime.fromtimestamp(legacy, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + "\n"
+        (self.base / "last_sync").write_text(stamp)
+        self.server.buckets[BUCKET][2].extend([
+            event(1, legacy - 3000, 100, app="Before"),
+            event(2, legacy - 50, 100, app="Straddle"),
+            event(3, legacy + 600, 60, app="After"),
+            event(4, now - 1200, 60, app="Recent"),
+        ])
+        self.agent_until_done()
+        self.assertEqual(self.stored(), {("Before", iso(legacy - 3000), 100), ("Straddle", iso(legacy - 50), 100),
+                                         ("After", iso(legacy + 600), 60), ("Recent", iso(now - 1200), 60)})
+        self.assertEqual(len(self.server.stored), 4)
+        self.assertEqual((self.base / "last_sync").read_text(), stamp)
+        self.assertTrue(self.coverage.exists())
+
+    def assert_skipped_quietly(self, output):
+        self.assertIn(STOPPED, output)
+        self.assertFalse(self.coverage.exists())
+        self.assertEqual(self.server.stored, [])
+
+    def test_stopped_activitywatch_is_not_an_error(self):
+        self.env["AW_URL"] = f"http://127.0.0.1:{closed_port()}"
+        self.assert_skipped_quietly(self.agent())
+
+    def test_no_local_window_bucket_is_not_an_error(self):
+        self.server.buckets = {AFK: ("Laptop", "afkstatus", []),
+                               "aw-watcher-window_Desk-synced-from-Desk": ("Desk", "currentwindow", [])}
+        self.assert_skipped_quietly(self.agent())
+
+    def test_local_key_goes_to_every_activitywatch_read(self):
+        now = int(time.time())
+        self.server.key = KEY
+        self.write_key(KEY)
+        self.server.buckets[BUCKET][2].extend([
+            event(1, now - 7200, 60, app="Old"),
+            event(2, now - 3900 - 30, 60, app="Edge"),
+            event(3, now - 1200, 60, app="Recent"),
+        ])
+        self.server.buckets[AFK] = ("Laptop", "afkstatus", [event(9, now - 1300, 30, status="afk")])
+        self.agent_until_done()
+        self.assertEqual({r["app"] for r in self.server.stored}, {"Old", "Edge", "Recent"})
+        self.assertTrue(self.server.aw_auth)
+        self.assertEqual(set(self.server.aw_auth), {"Bearer " + KEY})
+
+    def test_missing_key_is_access_denied(self):
+        self.server.key = KEY
+        self.server.buckets[BUCKET][2].append(event(1, NOW, 10, app="Recent"))
+        output = self.agent(False)
+        self.assertIn(DENIED, " ".join(output.split()))
+        self.assertFalse(self.coverage.exists())
+        self.assertEqual(self.server.stored, [])
+
+    def test_unacknowledged_upload_keeps_the_checkpoint(self):
+        now = int(time.time())
+        saved = json.dumps({BUCKET: (now - 3 * 3600) * 1000})
+        self.coverage.write_text(saved)
+        self.server.buckets[BUCKET][2].append(event(1, now - 2 * 3600, 60, app="Old"))
+        self.server.fail = True
+        self.agent(False)
+        self.assertEqual(self.coverage.read_text(), saved)
+        self.assertEqual(self.server.stored, [])
+
+
+class PythonAgent(DesktopSync, unittest.TestCase):
+    def command(self):
+        return [sys.executable, str(AGENTS / "activitywatch-agent.py")]
+
+    def write_key(self, key):
+        (self.base / "aw-api-key").write_text(key + "\n")
+
+
+@unittest.skipUnless(shutil.which("pwsh"), "pwsh is not installed")
+class PowerShellAgent(DesktopSync, unittest.TestCase):
+    def command(self):
+        return ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(AGENTS / "activitywatch-agent.ps1")]
+
+    def write_key(self, key):
+        script = ("[pscredential]::new('ActivityWatch', (ConvertTo-SecureString $env:AW_TEST_KEY -AsPlainText -Force))"
+                  " | Export-Clixml -LiteralPath $env:AW_TEST_KEY_PATH")
+        env = dict(self.env, AW_TEST_KEY=key, AW_TEST_KEY_PATH=str(self.base / "aw-key.xml"))
+        subprocess.run(["pwsh", "-NoProfile", "-NonInteractive", "-Command", script], env=env, check=True, timeout=120)
+
+
+if __name__ == "__main__":
+    unittest.main()

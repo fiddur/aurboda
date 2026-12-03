@@ -440,10 +440,12 @@ Docker images are built automatically by GitHub Actions:
 
 ### Cutting a release
 
-Releases are `develop → main` pull requests, merged with a **merge commit**:
+Releases are `develop → main` pull requests, merged with a **merge commit**. First add the
+release's section to `CHANGELOG.md` in a PR to `develop` (`## YYYY-MM-DD`, see
+[the changelog](features/changelog.md)); skip it when nothing in the release is user-facing. Then:
 
 ```bash
-scripts/release-pr.sh        # opens or refreshes the PR, body = merged PRs since the last release
+scripts/release-pr.sh        # opens or refreshes the PR, body = What's new + merged PRs since the last release
 ```
 
 (Also available as the "Release PR" workflow in the Actions tab.) The script labels the PR
@@ -452,8 +454,8 @@ image fresh and as an upgrade of the previous release's image, and post a gate r
 it runs `.github/workflows/release.yml`, which gives the release its number, `v1.0.<n>`
 (`scripts/release-version.sh`: the commit count of the merge commit on `main`), and on every
 release, whatever it touches, pushes `fiddur/aurboda:latest` and `fiddur/aurboda:v1.0.<n>` and
-publishes the stable Android release `v1.0.<n>`, whose notes are the release PR's change list
-(`scripts/release-notes.sh`). `develop` keeps feeding the `develop` image and the `beta` Android
+publishes the stable Android release `v1.0.<n>`, whose notes are the release PR's What's new
+section and change list (`scripts/release-notes.sh`). `develop` keeps feeding the `develop` image and the `beta` Android
 pre-release.
 The previous release is `main`'s tip before the release PR merges, and the upgrade leg starts
 from the image that release shipped: the last image-relevant commit on the `develop` tip it

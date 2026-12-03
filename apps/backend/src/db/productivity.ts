@@ -31,7 +31,11 @@ export const toPgArray = (arr: string[] | null | undefined): string | null => {
   return '{' + escaped.join(',') + '}'
 }
 
-export const insertProductivity = async (user: string | Queryable, records: ProductivityRecord[]) => {
+export const insertProductivity = async (
+  user: string | Queryable,
+  records: ProductivityRecord[],
+  preserveHeartbeats = false,
+) => {
   if (records.length === 0) return 0
 
   const values = records.map((r) => [
@@ -60,9 +64,54 @@ export const insertProductivity = async (user: string | Queryable, records: Prod
          productivity = EXCLUDED.productivity,
          duration_sec = EXCLUDED.duration_sec,
          resolved_category = EXCLUDED.resolved_category
-       WHERE productivity.deleted_at IS NULL`,
+       WHERE productivity.deleted_at IS NULL
+         ${preserveHeartbeats ? 'AND EXCLUDED.end_time > productivity.end_time' : ''}`,
       values,
     ),
+  )
+  return result.rowCount ?? 0
+}
+
+export interface UploadedInterval {
+  activity: string
+  title?: string
+  start: Date
+  end: Date
+}
+
+// A row inside an uploaded event of the same app and title is a piece an earlier agent stored from
+// a clipped read; the event's own row was replaced through the conflict key. The second of slack
+// covers the piece's end, which was stored from a duration rounded to whole seconds.
+export const supersedeClippedProductivity = async (
+  user: string | Queryable,
+  deviceName: string,
+  events: UploadedInterval[],
+) => {
+  if (events.length === 0) return 0
+
+  const values = events.map((e) => [e.activity, e.title || null, e.start.toISOString(), e.end.toISOString()])
+  const from = events.reduce((least, e) => (e.start < least ? e.start : least), events[0].start)
+  const to = events.reduce((most, e) => (e.end > most ? e.end : most), events[0].end)
+
+  // The batch's whole range gives the planner an index range; per-event bounds from VALUES alone
+  // planned a scan of the device's entire history.
+  const result = await query(
+    user,
+    format(
+      `UPDATE productivity p SET deleted_at = NOW()
+       FROM (VALUES %L) AS e(activity, title, start_time, end_time)
+       WHERE p.source = 'activitywatch'
+         AND p.device_name = $1
+         AND p.deleted_at IS NULL
+         AND p.start_time > $2 AND p.start_time < $3
+         AND p.activity = e.activity
+         AND p.title IS NOT DISTINCT FROM e.title::TEXT
+         AND p.start_time > e.start_time::TIMESTAMPTZ
+         AND p.start_time < e.end_time::TIMESTAMPTZ
+         AND p.end_time <= e.end_time::TIMESTAMPTZ + INTERVAL '1 second'`,
+      values,
+    ),
+    [deviceName, from, to],
   )
   return result.rowCount ?? 0
 }
@@ -207,6 +256,41 @@ export const getDistinctApps = async (
     last_seen: new Date(row.last_seen as string),
     record_count: row.record_count,
     resolved_category: row.resolved_category || undefined,
+    title: row.title || undefined,
+    total_duration_sec: row.total_duration_sec,
+  }))
+}
+
+export const getUncategorizedAppTitles = async (
+  user: string,
+  start: Date,
+  end: Date,
+): Promise<
+  Array<{
+    activity: string
+    title?: string
+    total_duration_sec: number
+    record_count: number
+    last_seen: Date
+  }>
+> => {
+  const result = await query(
+    user,
+    `SELECT activity, title,
+            SUM(duration_sec)::int AS total_duration_sec,
+            COUNT(*)::int AS record_count,
+            MAX(start_time) AS last_seen
+     FROM productivity
+     WHERE deleted_at IS NULL AND resolved_category IS NULL
+       AND start_time >= $1 AND start_time <= $2
+     GROUP BY activity, title`,
+    [start, end],
+  )
+
+  return result.rows.map((row) => ({
+    activity: row.activity,
+    last_seen: new Date(row.last_seen as string),
+    record_count: row.record_count,
     title: row.title || undefined,
     total_duration_sec: row.total_duration_sec,
   }))

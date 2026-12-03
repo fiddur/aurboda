@@ -5,6 +5,7 @@ import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -12,10 +13,11 @@ import org.junit.Test
 
 class ActivityWatchKeyTest {
   @Test fun localKeyIsOnlyUsedForThePhoneApiAndUnauthorizedIsReported() = runTest {
+    var url: Url? = null
+    var authorization: String? = null
     val engine = MockEngine { request ->
-      assertEquals("localhost", request.url.host)
-      assertEquals(5600, request.url.port)
-      assertEquals("Bearer phone-test-key", request.headers[HttpHeaders.Authorization])
+      url = request.url
+      authorization = request.headers[HttpHeaders.Authorization]
       respond("", HttpStatusCode.Unauthorized)
     }
     val client = HttpClient(engine)
@@ -25,5 +27,8 @@ class ActivityWatchKeyTest {
     } finally {
       client.close()
     }
+    assertEquals("localhost", url?.host)
+    assertEquals(5600, url?.port)
+    assertEquals("Bearer phone-test-key", authorization)
   }
 }

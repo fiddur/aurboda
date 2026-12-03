@@ -96,6 +96,7 @@ export type SignupMode = 'open' | 'invite_only' | 'closed'
 export interface ServerSettings {
   audit_log_retention_days: number
   billing_enabled: boolean
+  changelog_announced: string
   /** Legacy single-user blog, read as an official feed of that user until `official_feed` is written. */
   blog_username: string
   contact_fediverse: string

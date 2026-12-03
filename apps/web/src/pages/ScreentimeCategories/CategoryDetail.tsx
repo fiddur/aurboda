@@ -21,7 +21,6 @@ import {
   fetchTrend,
   fetchUserSettings,
   moveScreentimeCategory,
-  recategorizeScreentime,
   updateScreentimeCategory,
   updateUserSettings,
   upsertScreentimeCategory,
@@ -29,26 +28,16 @@ import {
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
 import { isEmoji, suggestEmoji } from '../../utils/emojiLookup'
+import { markRecategorizing, useOnRecategorized } from './recategorization'
+import { RecategorizingNotice } from './RecategorizingNotice'
+import { removeRuleTerm } from './rules'
+import { UncategorizedApps } from './UncategorizedApps'
+import { formatDuration } from './uncategorizedModel'
 import '../../components/page-layout.css'
+import '../EntityDetail/style.css'
 import './style.css'
 
-const formatDuration = (totalSec: number): string => {
-  const hours = Math.floor(totalSec / 3600)
-  const minutes = Math.floor((totalSec % 3600) / 60)
-  if (hours > 0) return `${hours}h ${minutes}m`
-  return `${minutes}m`
-}
-
 const categoryIconKey = (name: string[]): string => `category:${name.join(' > ')}`
-
-const parseRegexTerms = (regex: string): string[] =>
-  regex
-    .split('|')
-    .map((t) => t.trim())
-    .filter(Boolean)
-
-const escapeRegexChars = (s: string): string => s.replaceAll(/[.*+?^${}()|[\]\\]/g, '\\$&')
-const buildRegex = (terms: string[]): string => terms.map(escapeRegexChars).join('|')
 
 const getChildren = (categories: ScreentimeCategory[], parent: ScreentimeCategory): ScreentimeCategory[] =>
   categories.filter(
@@ -72,9 +61,6 @@ const getMatchedApps = (apps: DistinctApp[], categoryName: string[]): DistinctAp
 
 const getAllMatchedApps = (apps: DistinctApp[], categoryName: string[]): DistinctApp[] =>
   apps.filter((app) => matchesCategory(app.resolved_category, categoryName))
-
-const getUncategorizedApps = (apps: DistinctApp[]): DistinctApp[] =>
-  apps.filter((app) => !app.resolved_category)
 
 function AutoSaveText({
   label,
@@ -430,25 +416,26 @@ function MatchedAppList({
 }) {
   const queryClient = useQueryClient()
   const [removingApp, setRemovingApp] = useState<string | null>(null)
-  const aggregated = aggregateByAppName(apps)
+  const [removedApps, setRemovedApps] = useState<string[]>([])
+  useOnRecategorized(() => setRemovedApps([]))
+  const aggregated = aggregateByAppName(apps).filter((app) => !removedApps.includes(app.activity))
 
   const removeMutation = useMutation({
     mutationFn: async (appName: string) => {
       setRemovingApp(appName)
-      const currentTerms = parseRegexTerms(category.rule_regex ?? '')
-      const newTerms = currentTerms.filter((t) => t.toLowerCase() !== appName.toLowerCase())
-      const newRegex = newTerms.length > 0 ? buildRegex(newTerms) : undefined
+      const newRegex = removeRuleTerm(category.rule_regex ?? '', appName)
       await updateScreentimeCategory(category.id, {
         rule_regex: newRegex,
         rule_type: newRegex ? 'regex' : 'none',
       })
-      await recategorizeScreentime()
+      return appName
     },
-    onSuccess: () => {
+    onSuccess: (appName) => {
       setRemovingApp(null)
+      setRemovedApps((removed) => [...removed, appName])
       onAppRemoved()
       queryClient.invalidateQueries({ queryKey: ['screentime-categories'] })
-      queryClient.invalidateQueries({ queryKey: ['productivity-apps'] })
+      markRecategorizing(queryClient)
     },
     onError: () => setRemovingApp(null),
   })
@@ -483,239 +470,6 @@ function MatchedAppList({
             </div>
           </div>
         ))}
-      </div>
-    </div>
-  )
-}
-
-const MAX_UNCATEGORIZED_SHOWN = 30
-
-function UncategorizedAppList({
-  apps,
-  category,
-  onAppAdded,
-}: {
-  apps: DistinctApp[]
-  category: ScreentimeCategory
-  onAppAdded: () => void
-}) {
-  const queryClient = useQueryClient()
-  const [confirmingApp, setConfirmingApp] = useState<DistinctApp | null>(null)
-  const [search, setSearch] = useState('')
-
-  const addMutation = useMutation({
-    mutationFn: async (term: string) => {
-      const currentTerms = parseRegexTerms(category.rule_regex ?? '')
-      const newTerms = [...currentTerms, term]
-      const newRegex = buildRegex(newTerms)
-      await updateScreentimeCategory(category.id, { rule_regex: newRegex, rule_type: 'regex' })
-      await recategorizeScreentime()
-    },
-    onSuccess: () => {
-      setConfirmingApp(null)
-      onAppAdded()
-      queryClient.invalidateQueries({ queryKey: ['screentime-categories'] })
-      queryClient.invalidateQueries({ queryKey: ['productivity-apps'] })
-    },
-  })
-
-  if (apps.length === 0) return null
-
-  const lowerSearch = search.toLowerCase()
-  const filtered = search
-    ? apps.filter(
-        (app) =>
-          app.activity.toLowerCase().includes(lowerSearch) ||
-          (app.title && app.title.toLowerCase().includes(lowerSearch)),
-      )
-    : apps
-
-  const shown = filtered.slice(0, MAX_UNCATEGORIZED_SHOWN)
-  const hiddenCount = filtered.length - shown.length
-
-  return (
-    <div class="category-section">
-      <h3>
-        Uncategorized apps <span class="count-badge">{apps.length}</span>
-      </h3>
-      <div class="uncategorized-search">
-        <input
-          type="text"
-          value={search}
-          onInput={(e) => setSearch((e.target as HTMLInputElement).value)}
-          placeholder="Search apps..."
-          class="auto-save-input"
-        />
-        {search && filtered.length !== apps.length && (
-          <span class="uncategorized-filter-count">
-            {filtered.length} match{filtered.length !== 1 ? 'es' : ''}
-          </span>
-        )}
-      </div>
-      <div class="app-list">
-        {shown.map((app) => (
-          <div key={`${app.activity}\x00${app.title ?? ''}`} class="app-row">
-            <div class="app-name-col">
-              <span class="app-name">{app.activity}</span>
-              {app.title && <span class="app-title">{app.title}</span>}
-            </div>
-            <div class="app-row-right">
-              <span class="app-stats">
-                {formatDuration(app.total_duration_sec)} &middot; {app.record_count} records
-              </span>
-              <button
-                type="button"
-                class="app-action-btn add"
-                onClick={() => setConfirmingApp(app)}
-                title={`Add to ${category.name.join(' > ')}`}
-              >
-                Add here
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
-      {hiddenCount > 0 && (
-        <p class="uncategorized-more">{hiddenCount} more — refine your search to see them</p>
-      )}
-      {confirmingApp && (
-        <AddConfirmDialog
-          app={confirmingApp}
-          category={category}
-          onConfirm={(term) => addMutation.mutate(term)}
-          onCancel={() => setConfirmingApp(null)}
-          isPending={addMutation.isPending}
-        />
-      )}
-    </div>
-  )
-}
-
-const suggestTitleKeyword = (title: string): string | undefined => {
-  const parts = title
-    .split(/\s[—–\-|]\s|:\s/)
-    .map((p) => p.trim())
-    .filter((p) => p.length >= 2 && p.length <= 40)
-  if (parts.length === 0) return undefined
-  const browserNames = [
-    'mozilla firefox',
-    'google chrome',
-    'chromium',
-    'gnu emacs',
-    'safari',
-    'microsoft edge',
-  ]
-  const filtered = parts.filter((p) => !browserNames.includes(p.toLowerCase()))
-  if (filtered.length === 0) return parts[0]
-  return filtered.reduce((a, b) => (a.length <= b.length ? a : b))
-}
-
-function AddConfirmDialog({
-  app,
-  category,
-  onConfirm,
-  onCancel,
-  isPending,
-}: {
-  app: DistinctApp
-  category: ScreentimeCategory
-  onConfirm: (term: string) => void
-  onCancel: () => void
-  isPending: boolean
-}) {
-  const titleKeyword = app.title ? suggestTitleKeyword(app.title) : undefined
-  const [customTerm, setCustomTerm] = useState('')
-  const [selectedOption, setSelectedOption] = useState<'app' | 'title' | 'custom'>(
-    titleKeyword ? 'title' : 'app',
-  )
-
-  const getSelectedTerm = (): string => {
-    switch (selectedOption) {
-      case 'app':
-        return app.activity
-      case 'title':
-        return titleKeyword ?? app.activity
-      case 'custom':
-        return customTerm.trim()
-    }
-  }
-
-  const selectedTerm = getSelectedTerm()
-
-  return (
-    <div class="add-confirm-backdrop" onClick={onCancel}>
-      <div class="add-confirm-dialog" onClick={(e) => e.stopPropagation()}>
-        <h4>Add to {category.name.join(' > ')}</h4>
-        <p class="add-confirm-desc">
-          Choose what to match. The term will be added to the category's matching rule.
-        </p>
-        <div class="add-confirm-options">
-          <label class="add-confirm-option">
-            <input
-              type="radio"
-              name="match-type"
-              checked={selectedOption === 'app'}
-              onChange={() => setSelectedOption('app')}
-            />
-            <div>
-              <strong>App name</strong> — matches all <em>{app.activity}</em> usage
-              <div class="add-confirm-preview">
-                <code>{escapeRegexChars(app.activity)}</code>
-              </div>
-            </div>
-          </label>
-          {titleKeyword && (
-            <label class="add-confirm-option">
-              <input
-                type="radio"
-                name="match-type"
-                checked={selectedOption === 'title'}
-                onChange={() => setSelectedOption('title')}
-              />
-              <div>
-                <strong>Title keyword</strong> — matches windows containing <em>{titleKeyword}</em>
-                <div class="add-confirm-preview">
-                  <code>{escapeRegexChars(titleKeyword)}</code>
-                </div>
-              </div>
-            </label>
-          )}
-          <label class="add-confirm-option">
-            <input
-              type="radio"
-              name="match-type"
-              checked={selectedOption === 'custom'}
-              onChange={() => setSelectedOption('custom')}
-            />
-            <div>
-              <strong>Custom term</strong>
-              {selectedOption === 'custom' && (
-                <div class="add-confirm-custom-input">
-                  <input
-                    type="text"
-                    value={customTerm}
-                    onInput={(e) => setCustomTerm((e.target as HTMLInputElement).value)}
-                    placeholder="Type a matching term..."
-                    autoFocus
-                  />
-                </div>
-              )}
-            </div>
-          </label>
-        </div>
-        <div class="add-confirm-actions">
-          <button
-            type="button"
-            class="app-action-btn add"
-            onClick={() => onConfirm(selectedTerm)}
-            disabled={isPending || !selectedTerm}
-          >
-            {isPending ? 'Adding...' : `Add "${selectedTerm}"`}
-          </button>
-          <button type="button" class="app-action-btn" onClick={onCancel} disabled={isPending}>
-            Cancel
-          </button>
-        </div>
       </div>
     </div>
   )
@@ -1034,6 +788,11 @@ export function CategoryDetail() {
   // Invalidate parent list when leaving so it shows fresh data
   useEffect(() => () => void invalidateAll(), [invalidateAll])
 
+  const onFieldSaved = useCallback(() => {
+    invalidateAll()
+    markRecategorizing(queryClient)
+  }, [invalidateAll, queryClient])
+
   const invalidateIcons = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: ['userSettings'] })
   }, [queryClient])
@@ -1065,7 +824,7 @@ export function CategoryDetail() {
       allCategories={allCategories}
       distinctApps={distinctApps}
       userSettings={userSettings}
-      onFieldSaved={invalidateAll}
+      onFieldSaved={onFieldSaved}
       onIconSaved={invalidateIcons}
     />
   )
@@ -1089,7 +848,6 @@ function ExistingCategoryPage({
   const children = getChildren(allCategories, category)
   const matchedApps = getMatchedApps(distinctApps, category.name)
   const allMatched = getAllMatchedApps(distinctApps, category.name)
-  const uncategorized = getUncategorizedApps(distinctApps)
   const totalTime = allMatched.reduce((sum, a) => sum + a.total_duration_sec, 0)
   const icons = userSettings?.item_icons ?? {}
   const currentIcon = icons[categoryIconKey(category.name)] ?? ''
@@ -1097,6 +855,7 @@ function ExistingCategoryPage({
   return (
     <div class="page page--full data-sources-page">
       <CategoryBreadcrumb categories={allCategories} category={category} />
+      <RecategorizingNotice />
 
       <div class="category-header">
         {currentIcon && isEmoji(currentIcon) && <span class="category-header-icon">{currentIcon}</span>}
@@ -1122,7 +881,7 @@ function ExistingCategoryPage({
       <RecentEntries categoryPath={category.name} />
       <ChildCategoriesList children={children} distinctApps={distinctApps} icons={icons} />
       <MatchedAppList apps={matchedApps} category={category} onAppRemoved={onFieldSaved} />
-      <UncategorizedAppList apps={uncategorized} category={category} onAppAdded={onFieldSaved} />
+      <UncategorizedApps category={category} />
 
       <div class="category-footer">
         <a href="/screentime-categories" class="manage-link">

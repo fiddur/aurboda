@@ -38,8 +38,8 @@ export const getScoreForCategory = (
   return undefined
 }
 
-const MERGE_GAP_MS = 2 * 60 * 1000
-const MIN_SPAN_MS = 60_000 // Skip spans shorter than 1 minute
+export const MERGE_GAP_MS = 2 * 60 * 1000
+export const MIN_SPAN_MS = 60_000 // Skip spans shorter than 1 minute
 
 export const categoryPathToString = (path: string[]): string => path.join(' > ')
 

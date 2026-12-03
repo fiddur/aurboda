@@ -180,7 +180,11 @@ export type MoveScreentimeCategoryResponse = z.infer<typeof moveScreentimeCatego
 
 export const recategorizeScreentimeResponseSchema = baseResponseSchema
   .extend({
-    records_updated: z.number().int().optional().meta({ description: 'Number of records recategorized' }),
+    records_updated: z
+      .number()
+      .int()
+      .optional()
+      .meta({ description: 'Number of records whose category changed' }),
     spans_deduplicated: z
       .number()
       .int()
@@ -200,6 +204,17 @@ export const recategorizeScreentimeResponseSchema = baseResponseSchema
   .meta({ id: 'RecategorizeScreentimeResponse' })
 
 export type RecategorizeScreentimeResponse = z.infer<typeof recategorizeScreentimeResponseSchema>
+
+export const recategorizationStatusResponseSchema = baseResponseSchema
+  .extend({
+    running: z.boolean().meta({
+      description:
+        "A recategorization of this user's screen time is running or waiting to run on this server process",
+    }),
+  })
+  .meta({ id: 'RecategorizationStatusResponse' })
+
+export type RecategorizationStatusResponse = z.infer<typeof recategorizationStatusResponseSchema>
 
 export const screentimeCategoryDefaultsResponseSchema = createDataArrayResponseSchema(
   createScreentimeCategoryBodySchema,

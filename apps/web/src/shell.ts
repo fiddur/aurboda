@@ -43,7 +43,7 @@ export function shouldShowSiteFooter(path: string, isLoggedIn: boolean): boolean
   return isLoggedIn || path !== '/'
 }
 
-const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/terms', '/help']
+const PUBLIC_PAGES = ['/login', '/signup', ...ACCOUNT_LINK_PAGES, '/privacy', '/terms', '/help', '/changelog']
 
 /** The plan banner is for the signed-in app, not public share pages or the login and legal pages. */
 export function shouldShowPlanBanner(path: string, isLoggedIn: boolean): boolean {

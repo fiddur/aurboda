@@ -34,6 +34,7 @@ const AuditLog = lazyPage(() => import('./pages/AuditLog/index.jsx'), 'AuditLog'
 const Challenges = lazyPage(() => import('./pages/Challenges/index.jsx'), 'Challenges')
 const ChallengeJoin = lazyPage(() => import('./pages/Challenges/Join.jsx'), 'ChallengeJoin')
 const JoinedChallenge = lazyPage(() => import('./pages/Challenges/JoinedChallenge.jsx'), 'JoinedChallenge')
+const Changelog = lazyPage(() => import('./pages/Changelog/index.jsx'), 'Changelog')
 const Chart = lazyPage(() => import('./pages/Chart/index.jsx'), 'Chart')
 const CheckIns = lazyPage(() => import('./pages/CheckIns/index.jsx'), 'CheckIns')
 const CheckInEditor = lazyPage(() => import('./pages/CheckIns/Editor.jsx'), 'CheckInEditor')
@@ -272,6 +273,7 @@ function AppShell() {
             <Route path="/admin/users" component={AdminUsers} />
             <Route path="/admin/users/:username" component={AdminUserDetail} />
             <Route path="/help" component={Help} />
+            <Route path="/changelog" component={Changelog} />
             <Route default component={NotFound} />
           </Router>
         </main>

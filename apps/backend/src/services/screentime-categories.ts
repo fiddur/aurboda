@@ -183,14 +183,9 @@ export interface RecategorizeResult {
   spans?: RebuildScreentimeSpansResult
 }
 
-/**
- * `rebuildSpans` forces the span rebuild even when no record changes category:
- * the explicit recategorize call, and edits to a category's exclusion or score,
- * change what the spans look like without changing what the records resolve to.
- */
-export const recategorizeAll = async (
+const recategorizeOnce = async (
   user: string,
-  { rebuildSpans = false }: { rebuildSpans?: boolean } = {},
+  { rebuildSpans }: { rebuildSpans: boolean },
 ): Promise<RecategorizeResult> => {
   const categories = await getScreentimeCategories(user)
   const compiledRules = compileRules(categories)
@@ -202,24 +197,88 @@ export const recategorizeAll = async (
       : { records_updated: 0 }
   }
 
-  let updated = 0
   let changed = 0
 
   for (let i = 0; i < records.length; i += BATCH_SIZE) {
-    const batch = records.slice(i, i + BATCH_SIZE)
-    const updates = batch.map((r) => {
-      const resolved_category = resolveCategory(r.activity, r.title, compiledRules)
-      if (!sameCategory(resolved_category, r.resolved_category)) changed++
-      return { id: r.id, resolved_category }
-    })
+    const updates = records
+      .slice(i, i + BATCH_SIZE)
+      .map((r) => ({
+        id: r.id,
+        previous: r.resolved_category,
+        resolved_category: resolveCategory(r.activity, r.title, compiledRules),
+      }))
+      .filter((u) => !sameCategory(u.resolved_category, u.previous))
+      .map(({ id, resolved_category }) => ({ id, resolved_category }))
+    if (updates.length === 0) continue
 
     await batchUpdateResolvedCategory(user, updates)
-    updated += updates.length
+    changed += updates.length
   }
 
-  if (changed === 0 && !rebuildSpans) return { records_updated: updated }
-  return { records_updated: updated, spans: await rebuildScreentimeSpans(user) }
+  if (changed === 0 && !rebuildSpans) return { records_updated: 0 }
+  return { records_updated: changed, spans: await rebuildScreentimeSpans(user) }
 }
+
+interface WaitingRun {
+  rebuildSpans: boolean
+  promise?: Promise<RecategorizeResult>
+}
+
+interface UserRuns {
+  running?: Promise<RecategorizeResult>
+  waiting?: WaitingRun
+}
+
+const runs = new Map<string, UserRuns>()
+
+const settled = (promise: Promise<unknown>): Promise<void> =>
+  promise.then(
+    () => undefined,
+    () => undefined,
+  )
+
+const startRun = (user: string, entry: UserRuns, rebuildSpans: boolean): Promise<RecategorizeResult> => {
+  const run = recategorizeOnce(user, { rebuildSpans })
+  entry.running = run
+  void settled(run).then(() => {
+    if (entry.running === run) entry.running = undefined
+    if (!entry.running && !entry.waiting && runs.get(user) === entry) runs.delete(user)
+  })
+  return run
+}
+
+/**
+ * Runs one at a time per user, so an older rule version never writes after a newer one was read. A
+ * call during a run waits for it; calls while one is already waiting share that waiting run (and
+ * its result), with `rebuildSpans` if any of them asked for it.
+ *
+ * `rebuildSpans` forces the span rebuild even when no record changes category:
+ * the explicit recategorize call, and edits to a category's exclusion or score,
+ * change what the spans look like without changing what the records resolve to.
+ */
+export const recategorizeAll = (
+  user: string,
+  { rebuildSpans = false }: { rebuildSpans?: boolean } = {},
+): Promise<RecategorizeResult> => {
+  const entry = runs.get(user) ?? {}
+  runs.set(user, entry)
+  if (entry.waiting?.promise) {
+    entry.waiting.rebuildSpans ||= rebuildSpans
+    return entry.waiting.promise
+  }
+  if (!entry.running) return startRun(user, entry, rebuildSpans)
+
+  const waiting: WaitingRun = { rebuildSpans }
+  const promise = settled(entry.running).then(() => {
+    entry.waiting = undefined
+    return startRun(user, entry, waiting.rebuildSpans)
+  })
+  waiting.promise = promise
+  entry.waiting = waiting
+  return promise
+}
+
+export const isRecategorizing = (user: string): boolean => runs.has(user)
 
 export const toRecategorizeResponseFields = ({
   records_updated,

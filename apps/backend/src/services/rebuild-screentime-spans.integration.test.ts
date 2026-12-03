@@ -122,7 +122,7 @@ describe('rebuildScreentimeSpans', () => {
       },
     ])
 
-    expect(await recategorizeAll(user)).toEqual({ records_updated: 3 })
+    expect(await recategorizeAll(user)).toEqual({ records_updated: 0 })
   })
 
   test('rewrites a retyped v1 span to the v2 identity and upserts onto it', async () => {
@@ -323,12 +323,28 @@ describe('rebuildScreentimeSpans', () => {
     const { dev } = await makeCategories(user)
     const slug = dev.activity_type_name
     if (!slug) throw new Error('category has no activity type')
-    const lateId = await insertActivity(user, span(slug, `activitywatch_${START_MS}_${slug}`, 'Work > Dev'))
+    const lateId = await insertActivity(user, {
+      ...span(slug, `rescuetime_${START_MS}_${slug}`, 'Work > Dev'),
+      source: 'rescuetime',
+    })
 
     const result = await rebuildScreentimeSpans(user, { now: () => new Date(Date.now() - 60_000) })
 
     expect(result).toEqual({ deduplicated: 0, removed: 0, upserted: 0 })
     expect((await getRow(lateId)).deleted_at).toBeNull()
+  })
+
+  test('retires an ActivityWatch span without records whenever it was created', async () => {
+    const user = getTestUser()
+    const { dev } = await makeCategories(user)
+    const slug = dev.activity_type_name
+    if (!slug) throw new Error('category has no activity type')
+    const staleId = await insertActivity(user, span(slug, `activitywatch_${START_MS}_${slug}`, 'Work > Dev'))
+
+    const result = await rebuildScreentimeSpans(user, { now: () => new Date(Date.now() - 60_000) })
+
+    expect(result).toEqual({ deduplicated: 0, removed: 1, upserted: 0 })
+    expect((await getRow(staleId)).deleted_at).not.toBeNull()
   })
 
   test('removes every span once the last category is gone', async () => {

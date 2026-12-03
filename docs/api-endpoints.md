@@ -10,12 +10,12 @@ every operation without a bearer token names its audience in `x-audience`.
 
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
-| `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 37         |
+| `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 38         |
 | `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 441        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 443        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -46,6 +46,7 @@ that opening the web app still goes through the proxy login.
 | ------ | ---------------------------------------------------------------- | -------------------------------------------------------------- |
 | GET    | `/api/agents/activitywatch.ps1`                                  | Get the ActivityWatch agent installer (Windows (PowerShell))   |
 | GET    | `/api/agents/activitywatch.sh`                                   | Get the ActivityWatch agent installer (Linux and macOS (bash)) |
+| GET    | `/api/changelog`                                                 | Get the changelog                                              |
 | GET    | `/api/icons/{user}/{id}`                                         | Get icon                                                       |
 | GET    | `/api/public/official-feed`                                      | List the official feed                                         |
 | GET    | `/api/public/official-feed.atom`                                 | Atom feed of the official feed                                 |
@@ -424,6 +425,7 @@ Which endpoints each client calls, found in its source.
 | PUT    | `/api/challenges/{id}`                                      | `user`   | Update a hosted challenge                    |
 | DELETE | `/api/challenges/{id}/banner`                               | `user`   | Remove a challenge banner                    |
 | POST   | `/api/challenges/{id}/banner`                               | `user`   | Set a challenge banner                       |
+| GET    | `/api/changelog`                                            | `public` | Get the changelog                            |
 | GET    | `/api/chart-data`                                           | `user`   | Get chart data                               |
 | GET    | `/api/chart-data/first-day`                                 | `user`   | Get the first day of a chart source          |
 | GET    | `/api/check-in-forms`                                       | `user`   | List check-in forms                          |
@@ -623,6 +625,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/productivity/apps`                                    | `user`   | List apps                                    |
 | GET    | `/api/productivity/bucketed`                                | `user`   | Get bucketed screen time                     |
 | GET    | `/api/productivity/top-apps`                                | `user`   | Top apps by screen time                      |
+| GET    | `/api/productivity/uncategorized-apps`                      | `user`   | Uncategorized apps                           |
 | DELETE | `/api/productivity/{id}`                                    | `user`   | Delete a productivity record                 |
 | GET    | `/api/productivity/{id}`                                    | `user`   | Get a productivity record                    |
 | POST   | `/api/productivity/{id}/restore`                            | `user`   | Restore a productivity record                |
@@ -663,7 +666,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/screentime-categories`                                | `user`   | Add a screentime category                    |
 | GET    | `/api/screentime-categories/defaults`                       | `user`   | List default screentime categories           |
 | POST   | `/api/screentime-categories/import-activitywatch`           | `user`   | Import ActivityWatch categories              |
-| POST   | `/api/screentime-categories/recategorize`                   | `user`   | Recategorize screen time                     |
+| GET    | `/api/screentime-categories/recategorization`               | `user`   | Recategorization status                      |
 | DELETE | `/api/screentime-categories/{id}`                           | `user`   | Delete a screentime category                 |
 | GET    | `/api/screentime-categories/{id}`                           | `user`   | Get a screentime category                    |
 | PATCH  | `/api/screentime-categories/{id}`                           | `user`   | Update a screentime category                 |
@@ -883,6 +886,7 @@ bearer token, so a proxy sees only that path.
 | `get_article_draft`                 | GET    | `/api/feed/article-drafts/{id}`                             | Get an article draft                         |
 | `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                   |
 | `get_challenge_thread`              | GET    | `/api/challenges/thread`                                    | Read a challenge's comment thread            |
+| `get_changelog`                     | GET    | `/api/changelog`                                            | Get the changelog                            |
 | `get_chart_first_day`               | GET    | `/api/chart-data/first-day`                                 | Get the first day of a chart source          |
 | `get_check_in_adherence`            | GET    | `/api/check-in-forms/{id}/adherence`                        | Get check-in adherence                       |
 | `get_check_in_form`                 | GET    | `/api/check-in-forms/{id}`                                  | Get a check-in form                          |
@@ -1060,6 +1064,7 @@ bearer token, so a proxy sees only that path.
 | `query_tags`                        | GET    | `/api/activities`                                           | Get activities                               |
 | `query_top_apps`                    | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                      |
 | `query_top_media`                   | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                |
+| `query_uncategorized_apps`          | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                           |
 | `recalculate_calories`              | POST   | `/api/metrics/recalculate-calories`                         | Recalculate calories                         |
 | `recategorize_screentime`           | POST   | `/api/screentime-categories/recategorize`                   | Recategorize screen time                     |
 | `reject_follower`                   | DELETE | `/api/feed/followers/{id}`                                  | Reject or remove a follower                  |
@@ -1170,7 +1175,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `public`
 
 ```text
-^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/icons/[^/]+/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)$
+^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)$
 ```
 
 ### `login`

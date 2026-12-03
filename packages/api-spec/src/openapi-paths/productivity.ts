@@ -8,6 +8,8 @@ import {
   productivityRecordResponseSchema,
   screentimeBucketedQuerySchema,
   screentimeBucketedResponseSchema,
+  uncategorizedAppsQuerySchema,
+  uncategorizedAppsResponseSchema,
 } from '../schemas/productivity.ts'
 import {
   createScreentimeCategoryBodySchema,
@@ -15,6 +17,7 @@ import {
   importAwCategoriesBodySchema,
   moveScreentimeCategoryBodySchema,
   moveScreentimeCategoryResponseSchema,
+  recategorizationStatusResponseSchema,
   recategorizeScreentimeResponseSchema,
   screentimeCategoryDefaultsResponseSchema,
   screentimeCategoryListResponseSchema,
@@ -61,6 +64,23 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Get bucketed screen time',
+      tags: ['Productivity'],
+    },
+  },
+  '/productivity/uncategorized-apps': {
+    get: {
+      description:
+        'Screen time in a time window that no screen-time category matches, grouped by app: the uncategorized total, the number of such apps, and the apps with most time first, each with its most used window titles.',
+      requestParams: { query: uncategorizedAppsQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: uncategorizedAppsResponseSchema } },
+          description: 'Successful response',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Uncategorized apps',
       tags: ['Productivity'],
     },
   },
@@ -168,6 +188,21 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Import ActivityWatch categories',
+      tags: ['Productivity'],
+    },
+  },
+  '/screentime-categories/recategorization': {
+    get: {
+      description:
+        "Whether a recategorization of the user's screen time is running or waiting to run on the server process that answers. A rule change starts one in the background; the web polls this to show a notice and refresh when it is done.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: recategorizationStatusResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Recategorization status',
       tags: ['Productivity'],
     },
   },

@@ -48,6 +48,7 @@ COPY --from=builder /app/packages/api-spec/dist ./packages/api-spec/dist
 
 # Copy backend source (Node 26 runs TypeScript directly via built-in type stripping)
 COPY tsconfig.json ./
+COPY CHANGELOG.md ./
 COPY apps/backend/src ./apps/backend/src
 
 # Register the bundled Liberation fonts so librsvg/sharp can render SVG text

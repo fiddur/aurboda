@@ -2,6 +2,7 @@ import { useEffect } from 'preact/hooks'
 
 import { hasAdminContact } from '../../components/admin-contact'
 import { AdminContact, useAdminContactLinks } from '../../components/AdminContact'
+import { HelpTabs } from '../../components/HelpTabs'
 import '../../components/StaticPage.css'
 import { ViewportReadout } from '../../components/ViewportReadout'
 import { isEmbedded } from '../../embed'
@@ -27,6 +28,7 @@ export function Help() {
 
   return (
     <div class="page static-page">
+      <HelpTabs />
       <h1>Help &amp; support</h1>
       <p>
         Aurboda is free software looked after by a small community. This page shows where to find answers and

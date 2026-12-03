@@ -280,8 +280,11 @@ export {
   type ProductivityBucketRow,
   getProductivityBucketed,
   getProductivityById,
+  getUncategorizedAppTitles,
   insertProductivity,
   restoreProductivityRecord,
+  supersedeClippedProductivity,
+  type UploadedInterval,
 } from './productivity.ts'
 
 export {

@@ -1,9 +1,3 @@
-/**
- * ActivityWatch is a local desktop daemon — it cannot be pulled from a remote server.
- * Instead, a push agent on each device periodically sends batches of events to this endpoint.
- *
- * See docs/activitywatch.md for setup instructions.
- */
 import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-spec'
 
 import type { ProductivityRecord } from '../../db/types.ts'
@@ -11,48 +5,63 @@ import type { ProductivityRecord } from '../../db/types.ts'
 import { withUserTransaction } from '../../db/connection.ts'
 import {
   getScreentimeCategories,
-  insertActivities,
   insertProductivity,
+  supersedeClippedProductivity,
+  type UploadedInterval,
   upsertSyncState,
 } from '../../db/index.ts'
-import { buildScreentimeActivitySpans, spansToActivities } from '../../services/screentime-activities.ts'
+import { lockActivityWatchSpans, reconcileActivityWatchSpans } from '../../services/activitywatch-spans.ts'
+import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activitywatch-spans.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
 
+const ACTIVITY_MAX_CHARS = 255
+
+const withoutNul = (text: string) => text.replaceAll('\u0000', '')
+
+// Postgres rejects NUL in text and an over-long `productivity.activity`; such a batch would fail on
+// every retry and stall the device, so it is stored sanitised instead. Counted in code points, as
+// VARCHAR counts characters.
+const activityName = (app: string) => [...withoutNul(app)].slice(0, ACTIVITY_MAX_CHARS).join('')
+
+const storedTitle = (title?: string) => (title && withoutNul(title)) || undefined
+
 // One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
 // (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
-const recordsForEvents = (
-  events: ActivityWatchEvent[],
-  deviceName: string,
-  isMobile: boolean,
-): ProductivityRecord[] => {
-  const byKey = new Map<string, ProductivityRecord>()
+const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMobile: boolean) => {
+  const unique = new Map<string, ProductivityRecord>()
   for (const event of events) {
-    const startTime = new Date(event.timestamp)
-    const durationSec = Math.round(event.duration)
-    const key = JSON.stringify([startTime.getTime(), event.app])
-    const prior = byKey.get(key)
-    if (prior && prior.duration_sec >= durationSec) continue
-    byKey.set(key, {
-      activity: event.app,
-      category: undefined,
+    const app = activityName(event.app)
+    if (!app) continue
+    const start = new Date(event.timestamp)
+    const duration = Math.round(event.duration)
+    const key = JSON.stringify([+start, app])
+    const prior = unique.get(key)
+    if (prior && prior.duration_sec >= duration) continue
+    unique.set(key, {
+      activity: app,
       device_name: deviceName,
-      duration_sec: durationSec,
-      end_time: new Date(startTime.getTime() + durationSec * 1000),
+      duration_sec: duration,
+      end_time: new Date(+start + duration * 1000),
       is_mobile: isMobile,
-      productivity: undefined,
       source: 'activitywatch',
-      start_time: startTime,
-      title: event.title || undefined,
+      start_time: start,
+      title: storedTitle(event.title),
     })
   }
-  return [...byKey.values()]
+  return [...unique.values()]
 }
 
-/**
- * @param events - ActivityWatch events from aw-watcher-window or aw-watcher-android
- * @param deviceName - Hostname or user-configured device name (empty string for single-device setup)
- */
+// The unrounded end: an event that starts a moment after a rounded-up end must not look nested.
+const intervalsForEvents = (events: ActivityWatchEvent[]): UploadedInterval[] =>
+  events.flatMap((event) => {
+    const activity = activityName(event.app)
+    if (!activity) return []
+    const start = new Date(event.timestamp)
+    const end = new Date(Math.trunc(+start + event.duration * 1000))
+    return [{ activity, end, start, title: storedTitle(event.title) }]
+  })
+
 export const processActivityWatchEvents = async (
   user: string,
   events: ActivityWatchEvent[],
@@ -60,38 +69,39 @@ export const processActivityWatchEvents = async (
   isMobile = false,
 ): Promise<ActivityWatchSyncResult> => {
   const records = recordsForEvents(events, deviceName, isMobile)
-  return withUserTransaction(user, async (tx) => {
+  const { legacyPending, result } = await withUserTransaction(user, async (tx) => {
+    await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
-    if (categories.length > 0) {
-      const compiledRules = compileRules(categories)
-      categorizeRecords(records, compiledRules)
-    }
-
-    const recordsStored = await insertProductivity(tx, records)
-
-    // Also create merged-span activities so screentime participates in the
-    // unified activity pipeline (charts, queries, deduction rules).
-    if (categories.length > 0) {
-      // Ensure each category has its derived activity_type linked. Lazy
-      // backfill: pre-link migration users hit this path on their first
-      // sync after deploy and get their types created in depth order.
+    if (categories.some((c) => !c.activity_type_name)) {
       await ensureAllCategoriesHaveTypes(user, categories, tx)
-      const spans = buildScreentimeActivitySpans(records, categories)
-      if (spans.length > 0) await insertActivities(tx, spansToActivities(spans))
     }
-
-    const dataType = deviceName ? `productivity:${deviceName}` : 'productivity'
+    categorizeRecords(records, compileRules(categories))
+    const changed = await insertProductivity(tx, records, true)
+    const superseded = await supersedeClippedProductivity(tx, deviceName, intervalsForEvents(events))
+    const bounds =
+      changed || superseded
+        ? records.reduce(
+            (range, r) => ({
+              start: r.start_time < range.start ? r.start_time : range.start,
+              end: r.end_time > range.end ? r.end_time : range.end,
+            }),
+            { start: records[0].start_time, end: records[0].end_time },
+          )
+        : undefined
+    const spans = await reconcileActivityWatchSpans(tx, categories, { device: deviceName, bounds })
     await upsertSyncState(tx, {
-      data_type: dataType,
+      data_type: deviceName ? `productivity:${deviceName}` : 'productivity',
       last_sync_time: new Date(),
       provider: 'activitywatch',
       status: 'idle',
     })
-
-    return {
+    const acknowledgement: ActivityWatchSyncResult = {
       device_name: deviceName,
-      records_stored: recordsStored,
+      records_stored: changed,
       status: 'success',
     }
+    return { legacyPending: spans.legacy_pending, result: acknowledgement }
   })
+  if (legacyPending) void adoptLegacyActivityWatchSpans(user)
+  return result
 }

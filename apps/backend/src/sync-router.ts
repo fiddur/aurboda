@@ -635,7 +635,13 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
             .status(500)
             .json({ error: result.error ?? 'ActivityWatch import failed', success: false })
         }
-        deps.onActivitySynced?.(user, '*', new Date(Date.now() - 86400000), new Date())
+        if (result.records_stored > 0) {
+          const start = minOf(events.map((event) => Date.parse(event.timestamp)))!
+          const end = maxOf(
+            events.map((event) => Date.parse(event.timestamp) + Math.round(event.duration) * 1000),
+          )!
+          deps.onActivitySynced?.(user, '*', new Date(start), new Date(end))
+        }
         res.json({ result, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'

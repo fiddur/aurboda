@@ -18,7 +18,19 @@ Categories with no regex pattern serve as grouping containers -- they organize s
 
 ## Managing Categories
 
-The management page at `/screentime-categories` shows your category tree with indented hierarchy. Each category displays its name, regex pattern, color, and score. From here you can:
+The management page at `/screentime-categories` is in the menu under **Setup → Screen time**. It starts with the [uncategorized apps](#uncategorized-apps), then shows your category tree with indented hierarchy. Each category displays its name, regex pattern, color, and score. From here you can:
+
+### Uncategorized apps
+
+The screen time no category matches, for a period you pick (last 7, 30 or 90 days, last year or all time; 30 days at first), grouped by app with the most time first. A line above the list gives the uncategorized total and the number of apps; the first ten apps show, **Show all** reveals the rest, and with more than ten a search box filters on the app name and its window titles. An app with window titles has a toggle that lists its most used titles, each with its own time.
+
+**Categorize** on an app or on one of its titles opens a dialog where you pick the category (any existing one, by its path, or **New category…** with a name, created at the top level) and what to match:
+
+- **App name** matches all of the app's usage.
+- **Title keyword** (offered, and preselected, for a title) matches windows whose title contains a keyword suggested from that title, such as `Inbox` from `Inbox - Proton Mail — Mozilla Firefox`.
+- **Custom term** matches whatever you type.
+
+The term is escaped and appended to the category's rule as a new `|` alternative; the rest of the rule is left exactly as it was written. The dialog closes as soon as the rule is saved, and what the new term matches drops out of the list at once; the records are then [recategorized in the background](#background-recategorization) and the list refreshes when that is done. The dialog remembers the category you used last.
 
 ### Create a category
 
@@ -53,7 +65,7 @@ Clicking a category name opens its detail page showing:
 - **Time trend**: An EMA chart showing hours spent in this category over time, with adjustable lookback period.
 - **Sub-categories**: Cards for each child category with total time.
 - **Matched apps**: Apps currently assigned to this category, with a "Remove" button to unassign.
-- **Uncategorized apps**: Apps with no category, with an "Add here" button to quickly assign them. You can match by app name, a keyword from the window title, or a custom term.
+- **Uncategorized apps**: the same [uncategorized apps](#uncategorized-apps) section as on the overview, with this category fixed: each app and title has an "Add here" button, and the dialog has no category choice. You can match by app name, a keyword from the window title, or a custom term.
 - **Icon**: An emoji or image you can assign to the category (shown on the Timeline).
 
 ## Screen Time as Activities
@@ -62,7 +74,11 @@ Categorized screen time is stored as activity spans: consecutive records in the 
 
 Older screen time spans were stored under a single `screentime` activity type. On the first login after the upgrade they are retyped, once, to the activity type of the category whose path they carry; a span that already has a per-category twin is soft-deleted instead, and spans whose category no longer exists, or sits under an excluded category, stay `screentime`. Deleting a category keeps its activity type; its spans are re-derived on the next rebuild under whatever category the records now resolve to.
 
-Changing a rule recategorizes the raw records **and rebuilds the screen time activities** (spans) from them: spans are upserted from the records' new categories (a soft-deleted span the records produce again comes back), and spans no record produces any more are soft-deleted, including those of a deleted category. Spans are derived data: to get rid of one for good, delete the underlying records. The rebuild runs when some record's category changed, when a category's exclusion or score was edited, and always for the explicit recategorize call (`POST /api/screentime-categories/recategorize` and the `recategorize_screentime` MCP tool, which report the counts as `spans_upserted`, `spans_removed` and `spans_deduplicated`), so it also repairs span state on demand. Rebuilds run one at a time per user. Retyped legacy spans still carry their old identity (source, start and category path); the first rebuild folds them into the per-category identity, soft-deleting any that already have a per-category twin.
+Changing a rule recategorizes the raw records **and rebuilds the screen time activities** (spans) from them: spans are upserted from the records' new categories (a soft-deleted span the records produce again comes back), and spans no record produces any more are soft-deleted, including those of a deleted category. Spans are derived data: to get rid of one for good, delete the underlying records. Only the records whose category changed are written, and the recategorize call reports their number as `records_updated`. The rebuild runs when some record's category changed, when a category's exclusion or score was edited, and always for the explicit recategorize call (`POST /api/screentime-categories/recategorize` and the `recategorize_screentime` MCP tool, which report the counts as `spans_upserted`, `spans_removed` and `spans_deduplicated`), so it also repairs span state on demand. Rebuilds run one at a time per user. Retyped legacy spans still carry their old identity (source, start and category path); the first rebuild folds them into the per-category identity, soft-deleting any that already have a per-category twin.
+
+### Background recategorization
+
+A rule change (adding a term, editing, moving or deleting a category, loading the defaults, importing from ActivityWatch) returns at once; the recategorization it starts runs in the background on the server. Runs are one at a time per user: a change made while one runs waits for it, and all changes made meanwhile share a single follow-up run (loading the 13 default categories queues one run, not 13), so a newer rule is never overwritten by an older run. While a run is going, the overview and category pages show a small notice at the bottom, _Recategorizing screen time in the background…_, and refresh their lists when it is done. They learn this from `GET /api/screentime-categories/recategorization`, which answers `{ "running": true | false }` for the server process that answers (a run that is going or waiting); the state is not kept across restarts. The explicit recategorize call (`POST /api/screentime-categories/recategorize`, MCP `recategorize_screentime`) still waits for its run and returns the counts.
 
 ## Where Categories Appear
 
@@ -77,6 +93,16 @@ sums the screen time per app over the range: `total_hours`, `distinct_apps` and 
 `hours`), most used first. Records in a category marked as excluded from screen time, or in one of its
 sub-categories, are left out; uncategorized records count. It is behind the dashboard's
 [top list card](dashboard.md#top-list-card).
+
+### Uncategorized apps API
+
+`GET /api/productivity/uncategorized-apps?start=<iso>&end=<iso>&limit=<1-500, default 50>&titles=<0-50, default 5>`
+(MCP: `query_uncategorized_apps`) groups the screen time over the range that no category matches
+(records with no resolved category) by app: `total_duration_sec` and `distinct_apps` for all of it, and
+`items`, most time first, cut to `limit`. Each item has `activity`, `total_duration_sec`, `record_count`,
+`last_seen`, `title_count` (its distinct window titles in the range) and `titles`, its `titles` most used
+window titles (`title`, `total_duration_sec`, `record_count`, `last_seen`), most time first. The
+[uncategorized apps](#uncategorized-apps) section reads it.
 
 ### Timeline
 
@@ -109,6 +135,6 @@ Categories apply equally to data from all sources.
 ## Known Limitations
 
 - Category matching is **regex-based**, which is powerful but can be tricky for complex patterns. Most users just need pipe-separated app names (e.g., `Slack|Discord|Teams`).
-- Recategorization runs in the background after rule changes. For large datasets, this may take a few seconds.
+- Recategorization runs in the background after rule changes, one run at a time per user, so on a large dataset the lists can take a few seconds to catch up (the page shows a notice meanwhile). Only records whose category changed are written, so a rule change that moves few records is quick; `records_updated` counts those records.
 - The "exclude from screentime" flag filters records from the Timeline and daily summaries, but the data is still stored and accessible via the API.
 - Multi-device overlap (e.g., desktop and phone active simultaneously) is handled by capping total time to the bucket duration, but within a single category the overlap isn't deduplicated.

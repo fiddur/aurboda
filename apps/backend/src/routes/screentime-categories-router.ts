@@ -9,6 +9,7 @@ import {
   type MoveScreentimeCategoryBody,
   moveScreentimeCategoryBodySchema,
   type MoveScreentimeCategoryResponse,
+  type RecategorizationStatusResponse,
   type RecategorizeScreentimeResponse,
   type ScreentimeCategoryDefaultsResponse,
   type ScreentimeCategoryListResponse,
@@ -24,6 +25,7 @@ import {
   fetchAwCategories,
   getCategoryById,
   importFromActivityWatch,
+  isRecategorizing,
   listCategories,
   modifyCategory,
   moveCategoryToParent,
@@ -50,6 +52,14 @@ export const createScreentimeCategoriesRouter = (authMiddleware: RequestHandler)
     const categories = await listCategories(user)
     res.json({ data: categories.map(serializeCategory), success: true })
   })
+
+  router.get<Record<string, never>, RecategorizationStatusResponse>(
+    '/recategorization',
+    authMiddleware,
+    (req, res) => {
+      res.json({ running: isRecategorizing(req.user!), success: true })
+    },
+  )
 
   router.get<{ id: string }, ScreentimeCategoryResponse>('/:id', authMiddleware, async (req, res) => {
     const user = req.user!

@@ -1,3 +1,5 @@
+import type { ChangelogRelease } from '@aurboda/api-spec'
+
 import { describe, expect, test } from 'vitest'
 
 import type { NotificationStore } from '../services/notifications.ts'
@@ -19,7 +21,7 @@ const SUBSCRIPTION = {
   last_success_at: null,
 }
 
-const setup = (webPush?: Partial<WebPush>) => {
+const setup = (webPush?: Partial<WebPush>, changelog?: readonly ChangelogRelease[]) => {
   const tools = new Map<string, ToolHandler>()
   const server = {
     tool: (name: string, _desc: string, _shape: unknown, handler: ToolHandler) => {
@@ -41,6 +43,7 @@ const setup = (webPush?: Partial<WebPush>) => {
     ...webPush,
   }
   registerNotificationTools(server, 'alice', async () => false, {
+    changelog,
     store: {} as NotificationStore,
     webPush: webPush === undefined ? undefined : fullWebPush,
   })
@@ -86,5 +89,31 @@ describe('push subscription tools', () => {
     })
     const off = await setup({ sendTest: async () => null }).call('send_test_push')
     expect(off.isError).toBe(true)
+  })
+})
+
+describe('get_changelog', () => {
+  const release = (id: string): ChangelogRelease => ({
+    date: id.slice(0, 10),
+    id,
+    items: [{ link: null, text: null, title: `Change in ${id}` }],
+  })
+  const releases = [release('2026-12-03'), release('2026-11-20')]
+
+  test('is registered only with a changelog wired in', () => {
+    expect(setup().tools.has('get_changelog')).toBe(false)
+    expect(setup(undefined, releases).tools.has('get_changelog')).toBe(true)
+  })
+
+  test('lists a page of releases with where to continue', async () => {
+    const { call } = setup(undefined, releases)
+    expect(JSON.parse((await call('get_changelog', { limit: 1 })).content[0]!.text)).toEqual({
+      next_before: '2026-12-03',
+      releases: [releases[0]],
+      success: true,
+    })
+    expect(
+      JSON.parse((await call('get_changelog', { before: '2026-12-03', limit: 30 })).content[0]!.text),
+    ).toEqual({ next_before: null, releases: [releases[1]], success: true })
   })
 })

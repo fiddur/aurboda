@@ -202,13 +202,13 @@ export function Feed() {
         />
       )}
 
-      <div class="feed-tabs" role="tablist" aria-label="Feed">
+      <div class="tabs" role="tablist" aria-label="Feed">
         {TABS.map(({ id, label }) => (
           <button
             key={id}
             type="button"
             role="tab"
-            class={id === tab ? 'feed-tab feed-tab--active' : 'feed-tab'}
+            class={id === tab ? 'tab tab--active' : 'tab'}
             aria-selected={id === tab}
             onClick={() => route(feedTabUrl(path, query, id), true)}
           >
