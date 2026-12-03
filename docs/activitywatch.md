@@ -50,6 +50,9 @@ the desktop agent says so and exits without an error.
   also uploads each bucket from its beginning. The earlier agent stored an event that crossed one
   of its five-minute reads as several pieces; when the whole event arrives, Aurboda replaces the
   first piece and removes the others, so the time is not counted twice.
+- The Android app ignores its earlier checkpoint and uploads each bucket from its beginning
+  once after the upgrade: the earlier reader kept only the newest 500 events of its first sync,
+  so older history never reached Aurboda. Events already uploaded are replaced, not duplicated.
 - On Android, a caught-up checkpoint rests on the newest event seen, because ActivityWatch for
   Android can add events with older timestamps later. **History checked through** can advance
   across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
@@ -276,8 +279,8 @@ The [ActivityWatch Android app](https://github.com/ActivityWatch/aw-android) run
 Starting with the stable v0.14.0 release (13 September 2026 UTC), ActivityWatch for Android requires an API key for its local API by default. See the [ActivityWatch Android v0.14.0 release notes](https://github.com/ActivityWatch/aw-android/releases/tag/v0.14.0).
 
 1. Install [ActivityWatch for Android](https://github.com/ActivityWatch/aw-android) and ensure it is running.
-2. In ActivityWatch, swipe right from the left edge of the screen to open the side menu.
-3. Under **Misc**, tap **API Authentication**, then tap **Copy Key**.
+2. In ActivityWatch, open its side menu by swiping right from the very left edge of the screen. There is no button for it: the menu icon at the top opens the dashboard's own menu (Activity, Timeline, Stopwatch, Tools, Raw Data, Settings), which has no key. With gesture navigation, a quick edge swipe counts as Back, so hold your finger on the edge for a moment before dragging right.
+3. Under **Misc**, tap **API Authentication**, then tap **Copy Key**. (Turning off **Require API Authentication** there also works, after restarting ActivityWatch, but leaves its local data open to every app on the phone.)
 4. Open the Aurboda app’s **Sync** tab and enable **ActivityWatch Sync**.
 5. Paste the key into **Local ActivityWatch API key** and tap **Save key**.
 

@@ -63,9 +63,12 @@ internal fun parseAwTimestamp(value: String): Instant? =
     }
   }
 
-/** [legacy] is the pre-paging `aw_last_sync_<bucket>` timestamp, so an upgraded install does not re-read everything. */
-internal fun awStartCursor(saved: String?, legacy: String?): Instant =
-  saved?.let(::parseAwTimestamp) ?: legacy?.let(::parseAwTimestamp) ?: Instant.EPOCH
+/**
+ * The pre-paging `aw_last_sync_<bucket>` checkpoint is ignored on purpose: that reader kept only the
+ * newest 500 events of its first run, so starting from it would leave the older history out for good.
+ * Cursors saved under `aw_history_v1_` were seeded from it too, hence the `v2` prefix.
+ */
+internal fun awStartCursor(saved: String?): Instant = saved?.let(::parseAwTimestamp) ?: Instant.EPOCH
 
 /**
  * ActivityWatch for Android writes events late but always after its newest one, so a caught-up
