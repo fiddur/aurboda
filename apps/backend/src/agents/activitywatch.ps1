@@ -3,6 +3,7 @@
 #   $env:AURBODA_TOKEN='<TOKEN>'; irm __AURBODA_API_URL__/agents/activitywatch.ps1 | iex
 #
 # Optional: $env:AURBODA_DEVICE='<name>' names this computer (default: its computer name),
+# $env:AURBODA_CONFIGURE_AW_KEY='1' prompts for a device-local ActivityWatch key,
 # $env:AURBODA_URL='<api url>' points at another Aurboda server, and
 # $env:AURBODA_UNINSTALL='1' removes the agent, its scheduled task and its settings.
 #
@@ -19,6 +20,7 @@ function Install-AwAurboda {
   $dir = Join-Path $env:LOCALAPPDATA 'aw-aurboda'
   $agentPath = Join-Path $dir 'aw-to-aurboda.ps1'
   $configPath = Join-Path $dir 'config.json'
+  $keyPath = Join-Path $dir 'aw-key.xml'
   $taskName = 'Aurboda ActivityWatch push'
 
   if ($env:AURBODA_UNINSTALL -eq '1') {
@@ -49,11 +51,13 @@ function Install-AwAurboda {
     return
   }
 
-  try {
-    Invoke-RestMethod -Uri 'http://localhost:5600/api/0/info' -TimeoutSec 3 | Out-Null
-    Write-Host 'ActivityWatch is running.' -ForegroundColor Green
-  } catch {
-    Write-Host 'ActivityWatch is not answering at http://localhost:5600 yet. Install it from https://activitywatch.net and start it; the agent sends data from the first run after it is up.' -ForegroundColor Yellow
+  if ($env:AURBODA_CONFIGURE_AW_KEY -ne '1' -and -not (Test-Path -LiteralPath $keyPath)) {
+    try {
+      Invoke-RestMethod -Uri 'http://localhost:5600/api/0/info' -TimeoutSec 3 | Out-Null
+      Write-Host 'ActivityWatch is running.' -ForegroundColor Green
+    } catch {
+      Write-Host 'ActivityWatch is not answering at http://localhost:5600 yet. Install it from https://activitywatch.net and start it; the agent sends data from the first run after it is up.' -ForegroundColor Yellow
+    }
   }
 
   $agentScript = @'
@@ -66,17 +70,52 @@ $ErrorActionPreference = 'Stop'
 $Dir = Join-Path $env:LOCALAPPDATA 'aw-aurboda'
 $Config = Get-Content -Raw -Path (Join-Path $Dir 'config.json') | ConvertFrom-Json
 $StateFile = Join-Path $Dir 'last_sync'
-$AwUrl = 'http://localhost:5600'
-if ($env:AW_URL) { $AwUrl = $env:AW_URL }
+$AwUrl = if ($env:AW_URL) { $env:AW_URL.TrimEnd('/') } else { 'http://localhost:5600' }
+$AwCredential = $null
+$keyPath = Join-Path $Dir 'aw-key.xml'
+if (Test-Path -LiteralPath $keyPath) {
+  $uri = [uri]$AwUrl
+  $ip = $null
+  $loopback = $uri.Host -ieq 'localhost' -or ([Net.IPAddress]::TryParse($uri.DnsSafeHost, [ref]$ip) -and [Net.IPAddress]::IsLoopback($ip))
+  if (-not $loopback -or $uri.Scheme -notin 'http','https' -or $uri.UserInfo -or $uri.Query -or $uri.Fragment) {
+    throw 'A local ActivityWatch key requires a loopback ActivityWatch URL.'
+  }
+  $AwCredential = Import-Clixml -LiteralPath $keyPath
+  if ($AwCredential -isnot [Management.Automation.PSCredential] -or $AwCredential.Password.Length -eq 0) {
+    throw 'Invalid local ActivityWatch API key. Reconfigure the key using the installer.'
+  }
+}
 $LookbackHours = 1
 $Invariant = [Globalization.CultureInfo]::InvariantCulture
 $SecondFormat = "yyyy-MM-dd'T'HH:mm:ss'Z'"
 $MilliFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z'"
 
 function Get-AwJson([string]$Path) {
-  $client = New-Object System.Net.WebClient
-  $client.Encoding = [Text.Encoding]::UTF8
-  try { return ($client.DownloadString("$AwUrl$Path") | ConvertFrom-Json) } finally { $client.Dispose() }
+  $request = [Net.HttpWebRequest]::Create("$AwUrl$Path")
+  $request.AllowAutoRedirect = $false
+  $request.Proxy = $null
+  $request.Timeout = 30000
+  $request.ReadWriteTimeout = 30000
+  if ($AwCredential) {
+    $request.Headers['Authorization'] = 'Bearer ' + $AwCredential.GetNetworkCredential().Password
+  }
+  try {
+    $response = $request.GetResponse()
+  } catch [Net.WebException] {
+    if (-not $_.Exception.Response) { throw 'Local ActivityWatch is unreachable; check the watcher and its URL.' }
+    $status = [int]$_.Exception.Response.StatusCode
+    $_.Exception.Response.Dispose()
+    if ($status -in 401, 403) {
+      throw [UnauthorizedAccessException]::new('Local ActivityWatch access denied. Configure its local API key.')
+    }
+    throw "Local ActivityWatch returned HTTP $status."
+  }
+  try {
+    if ([int]$response.StatusCode -ne 200) { throw "Local ActivityWatch returned HTTP $([int]$response.StatusCode)." }
+    $reader = [IO.StreamReader]::new($response.GetResponseStream(), [Text.Encoding]::UTF8)
+    try { $json = $reader.ReadToEnd() } finally { $reader.Dispose() }
+  } finally { $response.Dispose() }
+  return (ConvertFrom-Json -InputObject $json)
 }
 
 function ConvertTo-UtcDate($Value) {
@@ -94,7 +133,13 @@ $endText = [DateTime]::UtcNow.AddMinutes(-5).ToString($SecondFormat, $Invariant)
 
 $windowBucket = $null
 $afkBucket = $null
-try { $buckets = Get-AwJson '/api/0/buckets/' } catch { $buckets = $null }
+try {
+  $buckets = Get-AwJson '/api/0/buckets/'
+} catch [UnauthorizedAccessException] {
+  throw
+} catch {
+  $buckets = $null
+}
 if ($buckets) {
   foreach ($bucket in $buckets.PSObject.Properties) {
     if (-not $windowBucket -and $bucket.Value.type -eq 'currentwindow') { $windowBucket = $bucket.Name }
@@ -111,7 +156,13 @@ $events = Get-AwJson "/api/0/buckets/$([uri]::EscapeDataString($windowBucket))/e
 
 $afkPeriods = New-Object System.Collections.Generic.List[object]
 if ($afkBucket) {
-  try { $afkEvents = Get-AwJson "/api/0/buckets/$([uri]::EscapeDataString($afkBucket))/events?$range" } catch { $afkEvents = $null }
+  try {
+    $afkEvents = Get-AwJson "/api/0/buckets/$([uri]::EscapeDataString($afkBucket))/events?$range"
+  } catch [UnauthorizedAccessException] {
+    throw
+  } catch {
+    $afkEvents = $null
+  }
   foreach ($afk in $afkEvents) {
     if ($null -ne $afk -and $afk.data.status -eq 'afk') {
       $afkStart = ConvertTo-UtcDate $afk.timestamp
@@ -175,6 +226,16 @@ try {
 '@
 
   New-Item -ItemType Directory -Force -Path $dir | Out-Null
+  if ($env:AURBODA_CONFIGURE_AW_KEY -eq '1') {
+    if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+      throw 'Saving a local ActivityWatch API key with this installer requires Windows.'
+    }
+    $key = Read-Host 'Local ActivityWatch API key' -AsSecureString
+    if ($key.Length -eq 0) { throw 'Enter the local ActivityWatch API key.' }
+    $credential = [Management.Automation.PSCredential]::new('ActivityWatch', $key)
+    $credential | Export-Clixml -LiteralPath $keyPath
+    Remove-Item Env:AURBODA_CONFIGURE_AW_KEY -ErrorAction SilentlyContinue
+  }
   Set-Content -Path $agentPath -Value $agentScript -Encoding UTF8
   [ordered]@{ url = $apiUrl; token = $token; device_name = $device } | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
   Write-Host "Installed the agent at $agentPath (settings in $configPath)." -ForegroundColor Green

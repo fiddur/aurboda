@@ -101,13 +101,21 @@ or `$env:AURBODA_URL` for another server before running it. To uninstall:
 $env:AURBODA_UNINSTALL='1'; irm https://aurboda.net/api/agents/activitywatch.ps1 | iex
 ```
 
+If ActivityWatch requires authentication, add `--aw-key-file /path/to/private/key`
+when running the shell installer. Windows users can set
+`$env:AURBODA_CONFIGURE_AW_KEY='1'` before running the PowerShell installer and
+enter the key at its hidden prompt. The key is saved in a user-only file on
+Unix or protected by the current Windows account's DPAPI credentials. Agents
+only use it for loopback requests to ActivityWatch. Reinstalling without
+supplying a new local key keeps the saved key.
+
 The scripts are served without authentication by `GET /api/agents/activitywatch.sh` and
 `GET /api/agents/activitywatch.ps1`, with the server's `API_BASE_URL` filled in. They have no MCP
 twin: they are scripts for a shell, like the OpenAPI document.
 
 ### Manual setup
 
-To set the agent up by hand instead:
+Use the installer above for an ActivityWatch server that requires a local API key. To set up an agent for an unauthenticated local server by hand:
 
 #### 1. Install ActivityWatch
 
@@ -407,12 +415,13 @@ The [ActivityWatch Android app](https://github.com/ActivityWatch/aw-android) run
 1. Install [ActivityWatch for Android](https://github.com/ActivityWatch/aw-android) and ensure it is running.
 2. Open the Aurboda app → **Sync** tab.
 3. Enable the **ActivityWatch Sync** toggle.
+4. If ActivityWatch requires authentication, enter its key in **Local ActivityWatch API key** and tap **Save key**.
 
-That's it. Aurboda will sync app-usage events from ActivityWatch automatically, both during foreground "Sync Now" and in the background (every 15 minutes when background sync is enabled).
+Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minutes when background sync is enabled. The app stores the local key in encrypted preferences on the phone and excludes it from backups and device transfers. To clear it, leave the field empty and tap **Remove saved key**.
 
 ### How it works
 
-- Aurboda checks `http://localhost:5600` for ActivityWatch availability (2-second timeout; skips silently if not reachable).
+- Aurboda checks `http://localhost:5600` with a 2-second connection timeout. It skips an unreachable service and reports HTTP 401 or 403 as a missing or rejected local key.
 - It fetches app-usage buckets (`currentwindow` type or `aw-android-appevents-*` buckets).
 - New events since the last sync are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
 - The `device_name` is set to the Android device model name automatically.

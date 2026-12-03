@@ -68,7 +68,7 @@ files the import reads; what is already in Aurboda, from any source, is skipped.
 **Push-based sources** (ActivityWatch, Health Connect, OwnTracks) receive data from agents/apps:
 
 - Data is sent by a local agent or app via `POST /api/sync/{provider}`
-- ActivityWatch tracks last push time per device
+- ActivityWatch tracks last push time per device. If the local ActivityWatch API requires a key, configure it on each device.
 - No auto-sync (agent controls the schedule)
 
 **Garmin's Developer Program** (Connect with Garmin) pushes too, but from Garmin's servers to one secret

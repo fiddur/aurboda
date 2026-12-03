@@ -5,6 +5,7 @@
 #
 # Options:
 #   --token <token>   your Aurboda API key (or set AURBODA_TOKEN)
+#   --aw-key-file <file>  read the optional local ActivityWatch API key from a file
 #   --device <name>   name for this computer (default: its hostname)
 #   --url <api url>   Aurboda API base URL (default: __AURBODA_API_URL__)
 #   --uninstall       remove the agent, its schedule and its settings
@@ -35,7 +36,7 @@ matches() { printf '%s' "$1" | grep -Eq "$2"; }
 usage() {
   say "Installs the ActivityWatch → Aurboda push agent and runs it every 5 minutes."
   say ""
-  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>]"
+  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>] [--aw-key-file <file>]"
   say "       bash -s -- --uninstall"
 }
 
@@ -62,6 +63,8 @@ AURBODA_URL="${AURBODA_URL:-https://aurboda.net/api}"
 AURBODA_TOKEN="${AURBODA_TOKEN:-}"           # set in environment or replace here
 DEVICE_NAME="${DEVICE_NAME:-$(hostname)}"    # override to give a friendly name
 AW_URL="${AW_URL:-http://localhost:5600}"
+AW_URL="${AW_URL%/}"
+AW_API_KEY_FILE="${AW_API_KEY_FILE:-$(dirname "$AW_AURBODA_ENV")/aw-api-key}"
 STATE_FILE="${XDG_STATE_HOME:-$HOME/.local/state}/aw-aurboda/last_sync"
 LOOKBACK_HOURS="${LOOKBACK_HOURS:-1}"        # how far back to fetch on each run
 # ──────────────────────────────────────────────────────────────────────────────
@@ -70,6 +73,59 @@ if [[ -z "$AURBODA_TOKEN" ]]; then
   echo "ERROR: AURBODA_TOKEN is not set" >&2
   exit 1
 fi
+
+unset AW_KEY
+AW_KEY=""
+if [[ -e "$AW_API_KEY_FILE" ]]; then
+  AW_KEY=$(<"$AW_API_KEY_FILE")
+  AW_KEY=${AW_KEY%$'\r'}
+  if [[ -z "$AW_KEY" || "$AW_KEY" == *[[:cntrl:][:space:]]* ]]; then
+    echo "Invalid local ActivityWatch API key. Supply a file containing only the key." >&2
+    exit 1
+  fi
+  if ! python3 - "$AW_URL" <<'PY'
+import ipaddress
+import sys
+from urllib.parse import urlsplit
+
+url = sys.argv[1]
+try:
+    parts = urlsplit(url)
+    host = parts.hostname or ""
+    authority = f"[{host}]" if ":" in host else host
+    if parts.port is not None:
+        authority += f":{parts.port}"
+    loopback = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    valid = loopback and parts.scheme in ("http", "https") and parts.netloc.lower() == authority
+    valid = valid and not any(ord(char) <= 32 or char in "\\?#" for char in url)
+except ValueError:
+    valid = False
+sys.exit(0 if valid else 1)
+PY
+  then
+    echo "A local ActivityWatch key requires a loopback ActivityWatch URL." >&2
+    exit 1
+  fi
+fi
+
+read_aw() {
+  local response status
+  local -a args=(--disable --silent --noproxy '*' --proto '=http,https' --globoff --max-time 30 --write-out $'\n%{http_code}')
+  if [[ -n "$AW_KEY" ]]; then
+    response=$(printf 'Authorization: Bearer %s\n' "$AW_KEY" | curl "${args[@]}" --header @- --url "$AW_URL$1") || return 1
+  else
+    response=$(curl "${args[@]}" --url "$AW_URL$1") || return 1
+  fi
+  status=${response##*$'\n'}
+  case "$status" in
+    200) printf '%s\n' "${response%$'\n'*}" ;;
+    401 | 403)
+      echo "Local ActivityWatch access denied. Configure its local API key." >&2
+      return 2
+      ;;
+    *) return 1 ;;
+  esac
+}
 
 mkdir -p "$(dirname "$STATE_FILE")"
 
@@ -85,7 +141,9 @@ END_TIME=$(date -u -d "5 minutes ago" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null \
   || date -u -v-5M +%Y-%m-%dT%H:%M:%SZ)  # macOS fallback
 
 # Find the aw-watcher-window and aw-watcher-afk buckets for this host
-BUCKETS_JSON=$(curl -sf "${AW_URL}/api/0/buckets/" || true)
+BUCKETS_JSON=$(read_aw '/api/0/buckets/') || {
+  if [[ "$?" -eq 2 ]]; then exit 1; fi
+}
 
 BUCKET_ID=$(echo "$BUCKETS_JSON" | python3 -c "
 import sys, json
@@ -111,14 +169,15 @@ if [[ -z "$BUCKET_ID" ]]; then
 fi
 
 # Fetch window events
-EVENTS=$(curl -sf \
-  "${AW_URL}/api/0/buckets/${BUCKET_ID}/events?start=${START_TIME}&end=${END_TIME}&limit=10000")
+EVENTS=$(read_aw "/api/0/buckets/${BUCKET_ID}/events?start=${START_TIME}&end=${END_TIME}&limit=10000")
 
 # Fetch AFK events (used to filter out idle screentime)
 AFK_EVENTS="[]"
 if [[ -n "$AFK_BUCKET_ID" ]]; then
-  AFK_EVENTS=$(curl -sf \
-    "${AW_URL}/api/0/buckets/${AFK_BUCKET_ID}/events?start=${START_TIME}&end=${END_TIME}&limit=10000" || echo "[]")
+  AFK_EVENTS=$(read_aw "/api/0/buckets/${AFK_BUCKET_ID}/events?start=${START_TIME}&end=${END_TIME}&limit=10000") || {
+    if [[ "$?" -eq 2 ]]; then exit 1; fi
+    AFK_EVENTS="[]"
+  }
 fi
 
 EVENT_COUNT=$(echo "$EVENTS" | python3 -c "import sys, json; print(len(json.load(sys.stdin)))" 2>/dev/null || echo 0)
@@ -358,7 +417,10 @@ check_requirements() {
     fi
     die "python3 is required. Install it with your package manager (for example: sudo apt install python3), then run this again."
   fi
-  if curl -sf --max-time 3 "$AW_URL/api/0/info" >/dev/null 2>&1; then
+  if [ -n "$AW_KEY_FILE" ] || [ -e "$CONFIG_DIR/aw-api-key" ]; then
+    return
+  fi
+  if curl --disable -sf --noproxy '*' --max-time 3 "$AW_URL/api/0/info" >/dev/null 2>&1; then
     say "✓ ActivityWatch is running"
   else
     warn "ActivityWatch is not answering at $AW_URL yet. Install it from https://activitywatch.net and start it;"
@@ -385,12 +447,14 @@ main() {
   TOKEN="${AURBODA_TOKEN:-}"
   DEVICE=""
   URL="$DEFAULT_URL"
+  AW_KEY_FILE=""
   ACTION=install
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --token) [ $# -ge 2 ] || die "--token needs a value"; TOKEN="$2"; shift 2 ;;
       --token=*) TOKEN="${1#*=}"; shift ;;
+      --aw-key-file) [ $# -ge 2 ] && [ -n "$2" ] || die "--aw-key-file needs a path"; AW_KEY_FILE="$2"; shift 2 ;;
       --device) [ $# -ge 2 ] || die "--device needs a value"; DEVICE="$2"; shift 2 ;;
       --device=*) DEVICE="${1#*=}"; shift ;;
       --url) [ $# -ge 2 ] || die "--url needs a value"; URL="$2"; shift 2 ;;
@@ -422,9 +486,24 @@ main() {
   matches "$DEVICE" '^[A-Za-z0-9._ -]{1,100}$' ||
     die "Device name '$DEVICE' has unsupported characters; pick one with --device <name> (letters, digits, . _ - and spaces)."
 
+  local aw_key="" key_tmp
+  if [ -n "$AW_KEY_FILE" ]; then
+    [ -f "$AW_KEY_FILE" ] && [ -r "$AW_KEY_FILE" ] || die "The local ActivityWatch API-key file is missing or unreadable."
+    aw_key=$(<"$AW_KEY_FILE")
+    aw_key=${aw_key%$'\r'}
+    [[ -n "$aw_key" && "$aw_key" != *[[:cntrl:][:space:]]* ]] ||
+      die "Supply a file containing only the local ActivityWatch API key."
+  fi
   check_requirements
   write_agent
   write_env
+  if [ -n "$AW_KEY_FILE" ]; then
+    key_tmp=$(mktemp "$CONFIG_DIR/aw-api-key.XXXXXX")
+    if ! printf '%s\n' "$aw_key" >"$key_tmp" || ! mv -f "$key_tmp" "$CONFIG_DIR/aw-api-key"; then
+      rm -f "$key_tmp"
+      die "Could not save the local ActivityWatch API key."
+    fi
+  fi
   say "✓ Installed the agent at $AGENT (settings in $ENV_FILE)"
 
   if [ "$OS" = Darwin ]; then
