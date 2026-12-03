@@ -336,7 +336,7 @@ export const systemTables: Record<string, string> = {
     CREATE TABLE IF NOT EXISTS sync_state (
       id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
       provider        VARCHAR(50) NOT NULL,
-      data_type       VARCHAR(100) NOT NULL,
+      data_type       TEXT NOT NULL,
       last_sync_time  TIMESTAMPTZ,
       sync_start_date DATE,
       status          VARCHAR(20) DEFAULT 'idle',
@@ -345,6 +345,19 @@ export const systemTables: Record<string, string> = {
       updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
       CONSTRAINT unique_sync_state UNIQUE (provider, data_type)
     )
+  `,
+
+  // The "productivity:" prefix can make a valid device name exceed the old VARCHAR(100).
+  sync_state_device_names: `
+    DO $$ BEGIN
+      IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'public' AND table_name = 'sync_state'
+           AND column_name = 'data_type' AND data_type = 'character varying'
+      ) THEN
+        ALTER TABLE sync_state ALTER COLUMN data_type TYPE TEXT;
+      END IF;
+    END $$
   `,
 
   // Uploaded icon images (stored as binary blobs)

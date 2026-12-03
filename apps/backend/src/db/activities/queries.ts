@@ -5,6 +5,7 @@
 import { exerciseTypeNames } from '@aurboda/api-spec'
 
 import type { ActivityType } from '../../schema.ts'
+import type { Queryable } from '../pool.ts'
 import type { Activity, MergedActivity } from '../types.ts'
 
 import { UUID_RE } from '../../utils.ts'
@@ -717,7 +718,7 @@ export const getScreentimeActivities = async (user: string, start: Date, end: Da
 }
 
 /** Fetch a small category map (name -> display_category) for cross-source merge eligibility. */
-export const fetchCategoryMap = async (user: string): Promise<Map<string, string>> => {
+export const fetchCategoryMap = async (user: string | Queryable): Promise<Map<string, string>> => {
   const result = await query(user, `SELECT name, display_category FROM activity_type_definitions`)
   return new Map(result.rows.map((r) => [r.name as string, r.display_category as string]))
 }
