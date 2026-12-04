@@ -130,6 +130,7 @@ export interface Place {
   region: string
   start_time: Date
   end_time: Date
+  source?: ApiPlaceVisit['source']
 }
 
 export interface PlaceVisit extends Omit<ApiPlaceVisit, 'start_time' | 'end_time' | 'inferred_from'> {
