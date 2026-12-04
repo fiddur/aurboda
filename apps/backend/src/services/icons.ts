@@ -9,6 +9,18 @@ const ALLOWED_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 
 
 export const isAllowedContentType = (contentType: string): boolean => ALLOWED_CONTENT_TYPES.has(contentType)
 
+/** Why `processIcon` refused a picture: its type, its size even after scaling down, or bytes it could not read. */
+export type IconRefusal = 'unsupported' | 'too_large' | 'unreadable'
+
+export interface IconError extends Error {
+  icon_refusal: IconRefusal
+}
+
+const iconError = (icon_refusal: IconRefusal, message: string): IconError =>
+  Object.assign(new Error(message), { icon_refusal })
+
+export const isIconError = (err: unknown): err is IconError => err instanceof Error && 'icon_refusal' in err
+
 /**
  * Process an uploaded image buffer:
  * - SVG: stored as-is if within size limit
@@ -16,19 +28,20 @@ export const isAllowedContentType = (contentType: string): boolean => ALLOWED_CO
  * - Animated GIF/PNG: animation frames are preserved during resize
  *
  * Returns { data, contentType } of the processed image.
- * Throws if the image cannot be compressed to fit within 256KB.
+ * Throws an `IconError` for an unsupported type, a picture that cannot be read, or one that cannot be
+ * compressed to fit within 256KB.
  */
 export const processIcon = async (
   buffer: Buffer,
   contentType: string,
 ): Promise<{ data: Buffer; content_type: string }> => {
   if (!isAllowedContentType(contentType)) {
-    throw new Error(`Unsupported content type: ${contentType}`)
+    throw iconError('unsupported', `Unsupported content type: ${contentType}`)
   }
 
   if (contentType === 'image/svg+xml') {
     if (buffer.length > MAX_ICON_BYTES) {
-      throw new Error(`SVG exceeds ${MAX_ICON_BYTES} bytes (${buffer.length} bytes)`)
+      throw iconError('too_large', `SVG exceeds ${MAX_ICON_BYTES} bytes (${buffer.length} bytes)`)
     }
     return { data: buffer, content_type: contentType }
   }
@@ -53,10 +66,15 @@ export const processIcon = async (
     pipeline = pipeline.gif()
   }
 
-  const processed = await pipeline.toBuffer()
+  const processed = await pipeline.toBuffer().catch(() => {
+    throw iconError('unreadable', 'The picture could not be read')
+  })
 
   if (processed.length > MAX_ICON_BYTES) {
-    throw new Error(`Image still exceeds ${MAX_ICON_BYTES} bytes after resize (${processed.length} bytes)`)
+    throw iconError(
+      'too_large',
+      `Image still exceeds ${MAX_ICON_BYTES} bytes after resize (${processed.length} bytes)`,
+    )
   }
 
   return { data: processed, content_type: contentType }

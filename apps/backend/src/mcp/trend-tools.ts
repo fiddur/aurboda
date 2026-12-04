@@ -50,6 +50,7 @@ Common half-life values:
     { ...getTrendQuerySchema.shape },
     async (params) => {
       const {
+        activity_type_id,
         aggregation,
         breakdown_fields,
         display_period,
@@ -74,6 +75,7 @@ Common half-life values:
         const customMetrics = await getCustomMetrics(user)
 
         const result = await getTrend(user, {
+          activity_type_id,
           aggregation,
           breakdown_fields,
           custom_metrics: customMetrics,

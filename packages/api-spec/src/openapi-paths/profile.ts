@@ -47,8 +47,12 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: uploadIconResponseSchema } },
           description: 'The stored icon',
         },
-        400: errorResponse('No file uploaded, or a file type other than PNG, JPEG, WebP, GIF or SVG'),
-        413: errorResponse('The file is too large'),
+        400: errorResponse(
+          'No file uploaded, a file type other than PNG, JPEG, WebP, GIF or SVG, or a picture that cannot be read',
+        ),
+        413: errorResponse(
+          'The file is over 10 MB, an SVG is over 256 KB, or a picture is still over 256 KB after scaling down',
+        ),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Upload icon',
