@@ -72,10 +72,10 @@ export const registerScreentimeCategoryTools = (server: McpServer, user: string)
     "Import screentime categories from an ActivityWatch server. Fetches the category configuration from AW's settings API and imports them.",
     {
       replace: z.boolean().optional().meta({ description: 'If true, replace all existing categories' }),
-      url: z
-        .string()
-        .optional()
-        .meta({ description: 'ActivityWatch server URL (defaults to http://localhost:5600)' }),
+      url: z.string().optional().meta({
+        description:
+          'ActivityWatch server URL (defaults to http://localhost:5600). The Aurboda server fetches it, so only public addresses work unless the server admin set ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true; localhost is the Aurboda server itself.',
+      }),
     },
     async ({ replace, url }) => {
       try {

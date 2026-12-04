@@ -1,19 +1,17 @@
-import type { Activity, DetectedLocation, NamedLocation } from '../db/index.ts'
+import type { DetectedLocation } from '../db/index.ts'
 import type { GeocodeQueue } from './geocode-queue.ts'
 import type { PlaceVisit } from './locations.ts'
 
 import { auditError, auditInfo } from './audit-log.ts'
-import { materializeForRange } from './location-visit-activities.ts'
+import { materializeForRange, type MaterializeDeps } from './location-visit-activities.ts'
 
-export interface DetectionTriggerDeps {
+export interface DetectionTriggerDeps extends MaterializeDeps {
   runDetectionForUser: (user: string) => Promise<{ created: number; updated: number; needsGeocode: string[] }>
   getDetectedLocationById: (user: string, id: string) => Promise<DetectedLocation | null>
   geocodeQueue: GeocodeQueue | null
   /** Lookback window for location_visit activity materialization. Default 7 days. */
   materializeLookbackDays?: number
   getPlaceVisits: (user: string, start: Date, end: Date) => Promise<PlaceVisit[]>
-  getNamedLocations: (user: string) => Promise<NamedLocation[]>
-  insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
 }
 
 export interface DetectionTrigger {
@@ -46,9 +44,11 @@ export const createDetectionTrigger = (deps: DetectionTriggerDeps): DetectionTri
     const end = new Date()
     const start = new Date(end.getTime() - lookbackDays * 24 * 60 * 60 * 1000)
     const result = await materializeForRange(user, start, end, {
+      getLastFixBefore: deps.getLastFixBefore,
       getNamedLocations: deps.getNamedLocations,
       getPlaceVisits: deps.getPlaceVisits,
       insertActivities: deps.insertActivities,
+      softDeleteActivitiesCoveredBy: deps.softDeleteActivitiesCoveredBy,
     })
     if (result.upserted > 0) {
       auditInfo(user, 'data', 'location_visit activities materialized', {

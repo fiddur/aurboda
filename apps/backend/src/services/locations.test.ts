@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
   clusterStays,
   detectStays,
+  fixContinuesVisit,
   groupFixesIntoVisits,
   type LocationPoint,
   mergeShortUnknownVisits,
@@ -456,5 +457,44 @@ describe('groupFixesIntoVisits region sources', () => {
       name: 'Office',
       source: 'named',
     })
+  })
+})
+
+describe('fixContinuesVisit', () => {
+  const office = {
+    auto_create_activity: true,
+    created_at: new Date(0),
+    id: 'office',
+    lat: 59.3,
+    lon: 18.1,
+    name: 'Office',
+    radius: 100,
+    updated_at: new Date(0),
+  }
+  const fixAt = (hour: number, lat = 59.3, lon = 18.1): PlaceFix => ({
+    lat,
+    lon,
+    regions: [],
+    time: new Date(Date.UTC(2026, 10, 10, hour)),
+  })
+  const visitFrom = (fixes: PlaceFix[]): PlaceVisit => groupFixesIntoVisits(fixes, [office], [])[0]
+
+  test('agrees with the grouping on a named visit, whatever the gap', () => {
+    const visit = visitFrom([fixAt(20), fixAt(21)])
+    expect(groupFixesIntoVisits([fixAt(2), fixAt(20), fixAt(21)], [office], [])).toHaveLength(1)
+    expect(fixContinuesVisit(fixAt(2), visit, [office], [])).toBe(true)
+  })
+
+  test('a fix at another place does not continue a named visit', () => {
+    expect(fixContinuesVisit(fixAt(9, 59.5, 18.5), visitFrom([fixAt(10), fixAt(11)]), [office], [])).toBe(
+      false,
+    )
+  })
+
+  test('agrees with the grouping on an unknown visit after a long gap', () => {
+    const visit = visitFrom([fixAt(20, 59.5, 18.5), fixAt(21, 59.5, 18.5)])
+    expect(groupFixesIntoVisits([fixAt(2, 59.5, 18.5), fixAt(20, 59.5, 18.5)], [office], [])).toHaveLength(2)
+    expect(fixContinuesVisit(fixAt(2, 59.5, 18.5), visit, [office], [])).toBe(false)
+    expect(fixContinuesVisit(fixAt(19, 59.5, 18.5), visit, [office], [])).toBe(true)
   })
 })

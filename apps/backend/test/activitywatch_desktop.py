@@ -1,5 +1,6 @@
 """Run real desktop agents against synthetic, time-clipping ActivityWatch and Aurboda endpoints."""
 import datetime as dt
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -133,7 +134,9 @@ class DesktopSync:
                         AURBODA_URL=self.url+"/api", AW_URL=self.url,DEVICE_NAME="Laptop",AURBODA_TOKEN="server-token",
                         AW_API_KEY_FILE=str(self.base / "aw-api-key"))
         (self.base / "config.json").write_text(json.dumps({"url":self.url+"/api","token":"server-token","device_name":"Laptop"}))
-        self.coverage = self.base / "coverage-v2.json"
+        identity = [self.url, self.url + "/api", "Laptop", "server-token"]
+        scope = hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
+        self.coverage = self.base / f"coverage-v2-{scope}.json"
 
     def agent(self, success=True):
         r = subprocess.run(self.command(),capture_output=True,text=True,env=self.env,timeout=240)
@@ -192,6 +195,63 @@ class DesktopSync:
         self.assertEqual((self.base / "last_sync").read_text(), stamp)
         self.assertTrue(self.coverage.exists())
 
+    def test_upgrade_adopts_the_unscoped_checkpoint_once(self):
+        now = int(time.time())
+        legacy = now - 5400
+        unscoped = self.base / "coverage-v2.json"
+        unscoped.write_text(json.dumps({BUCKET: legacy * 1000}))
+        self.server.buckets[BUCKET][2].extend([
+            event(1, legacy - 3000, 100, app="Before"),
+            event(2, legacy + 600, 60, app="After"),
+            event(3, now - 1200, 60, app="Recent"),
+        ])
+        self.agent_until_done()
+        resumed = {("After", iso(legacy + 600), 60), ("Recent", iso(now - 1200), 60)}
+        self.assertEqual(self.stored(), resumed)
+        self.assertEqual(len(self.server.stored), 2)
+        self.assertFalse(unscoped.exists())
+        self.assertTrue(self.coverage.exists())
+        self.server.stored.clear()
+        self.env["DEVICE_NAME"] = "Other"
+        config = self.base / "config.json"
+        config.write_text(json.dumps(dict(json.loads(config.read_text()), device_name="Other")))
+        self.agent_until_done()
+        self.assertEqual(self.stored(), resumed | {("Before", iso(legacy - 3000), 100)})
+
+    def test_rewind_respects_earlier_coverage_and_replays_old_data(self):
+        old = NOW - 2 * DAY
+        self.server.buckets[BUCKET][2].append(event(1, old, 10, app="Old"))
+        self.agent()
+        self.server.stored.clear()
+        self.agent()
+        self.assertEqual(self.stored(), set())
+        self.env["AW_SYNC_FROM"] = dt.datetime.fromtimestamp(old - 10, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.agent()
+        self.assertEqual(self.stored(), {("Old", iso(old), 10)})
+
+    def test_unreadable_checkpoint_reads_the_history_again(self):
+        old = NOW - 2 * DAY
+        self.server.buckets[BUCKET][2].append(event(1, old, 10, app="Old"))
+        for garbage in ("{not json", json.dumps({BUCKET: "yesterday"})):
+            with self.subTest(garbage=garbage):
+                self.server.stored.clear()
+                self.coverage.write_text(garbage)
+                self.assertIn(self.coverage.name, self.agent())
+                self.assertEqual(self.stored(), {("Old", iso(old), 10)})
+                self.assertIs(type(json.loads(self.coverage.read_text())[BUCKET]), int)
+
+    def test_changed_device_backfills_its_own_history(self):
+        old = NOW - 2 * DAY
+        self.server.buckets[BUCKET][2].append(event(1, old, 10, app="Old"))
+        self.agent()
+        self.server.stored.clear()
+        self.env["DEVICE_NAME"] = "Other"
+        config = self.base / "config.json"
+        config.write_text(json.dumps(dict(json.loads(config.read_text()), device_name="Other")))
+        self.agent()
+        self.assertEqual(self.stored(), {("Old", iso(old), 10)})
+        self.assertEqual(len(list(self.base.glob("coverage-v2-*.json"))), 2)
+
     def assert_skipped_quietly(self, output):
         self.assertIn(STOPPED, output)
         self.assertFalse(self.coverage.exists())
@@ -243,6 +303,24 @@ class DesktopSync:
 class PythonAgent(DesktopSync, unittest.TestCase):
     def command(self):
         return [sys.executable, str(AGENTS / "activitywatch-agent.py")]
+
+    def test_shell_runner_uses_saved_destination_with_explicit_token(self):
+        config = self.base / "env"
+        config.write_text(f"AURBODA_URL={self.url}/api/\nAURBODA_TOKEN=old-token\nDEVICE_NAME=Laptop\n")
+        runner = (AGENTS / "activitywatch-agent.sh").read_text().replace(
+            "__AW_PYTHON_SOURCE__", (AGENTS / "activitywatch-agent.py").read_text())
+        env = dict(self.env, AW_AURBODA_ENV=str(config))
+        del env["AURBODA_URL"], env["DEVICE_NAME"]
+        self.server.buckets[BUCKET][2].append(event(1, NOW, 10, app="Recent"))
+        result = subprocess.run(["bash"], input=runner, capture_output=True, text=True, env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.coverage.exists())
+        self.assertEqual(self.server.leaks, [])
+        del env["AURBODA_TOKEN"]
+        env["AURBODA_URL"] = self.url + "/other"
+        result = subprocess.run(["bash"], input=runner, capture_output=True, text=True, env=env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("explicit AURBODA_TOKEN", result.stderr)
 
     def write_key(self, key):
         (self.base / "aw-api-key").write_text(key + "\n")

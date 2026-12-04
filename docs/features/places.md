@@ -70,6 +70,15 @@ range at all it spans the whole range, otherwise it ends where the next fix plac
 elsewhere. It is off by default, and a query that asks for it never creates `location_visit` activities:
 its first visit starts at the queried range rather than at a fix. Detail pages ask for 6 hours and show such a place as "last seen 11:16".
 
+### Location visit activities
+
+A visit to a named location with activity creation on becomes a `location_visit` activity, keyed on
+the place and the start of the visit: the past week's visits are written after GPS fixes arrive,
+and a range's visits whenever `GET /locations` is asked about it. A range that opens in the middle
+of a stay sees only the rest of it, so its first visit is left out when the last fix before the
+range, up to a week earlier, was at the same place; once a whole stay is written, the activities
+made earlier from parts of it are removed (#2177).
+
 ## Places summary
 
 `GET /locations/places-summary?start=<iso>&end=<iso>&tz=<IANA>&home_location=<name>` (MCP:

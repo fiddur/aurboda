@@ -1,6 +1,8 @@
 import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-spec'
 
 import type { ProductivityRecord } from '../../db/types.ts'
+import type { SpanWindow } from '../../services/activitywatch-spans.ts'
+import type { ActivityNotifier } from '../../services/deduction-queue.ts'
 
 import { withUserTransaction } from '../../db/connection.ts'
 import {
@@ -27,13 +29,18 @@ const activityName = (app: string) => [...withoutNul(app)].slice(0, ACTIVITY_MAX
 const storedTitle = (title?: string) => (title && withoutNul(title)) || undefined
 
 // One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
-// (start to the millisecond, app) are folded here; the longest is the latest heartbeat.
-const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMobile: boolean) => {
+// (start to the millisecond, app) are folded into one record; the longest is the latest heartbeat.
+// Each event keeps its own interval, with the unrounded end: an event that starts a moment after a
+// rounded-up end must not look nested.
+const recordsAndIntervals = (events: ActivityWatchEvent[], deviceName: string, isMobile: boolean) => {
   const unique = new Map<string, ProductivityRecord>()
+  const intervals: UploadedInterval[] = []
   for (const event of events) {
     const app = activityName(event.app)
     if (!app) continue
     const start = new Date(event.timestamp)
+    const title = storedTitle(event.title)
+    intervals.push({ activity: app, end: new Date(Math.trunc(+start + event.duration * 1000)), start, title })
     const duration = Math.round(event.duration)
     const key = JSON.stringify([+start, app])
     const prior = unique.get(key)
@@ -46,30 +53,22 @@ const recordsForEvents = (events: ActivityWatchEvent[], deviceName: string, isMo
       is_mobile: isMobile,
       source: 'activitywatch',
       start_time: start,
-      title: storedTitle(event.title),
+      title,
     })
   }
-  return [...unique.values()]
+  return { intervals, records: [...unique.values()] }
 }
-
-// The unrounded end: an event that starts a moment after a rounded-up end must not look nested.
-const intervalsForEvents = (events: ActivityWatchEvent[]): UploadedInterval[] =>
-  events.flatMap((event) => {
-    const activity = activityName(event.app)
-    if (!activity) return []
-    const start = new Date(event.timestamp)
-    const end = new Date(Math.trunc(+start + event.duration * 1000))
-    return [{ activity, end, start, title: storedTitle(event.title) }]
-  })
 
 export const processActivityWatchEvents = async (
   user: string,
   events: ActivityWatchEvent[],
   deviceName: string,
   isMobile = false,
-): Promise<ActivityWatchSyncResult> => {
-  const records = recordsForEvents(events, deviceName, isMobile)
-  const { legacyPending, result } = await withUserTransaction(user, async (tx) => {
+  // The caller notifies over `changed`; a background adoption outlives the call.
+  notifyAdoption?: ActivityNotifier,
+): Promise<ActivityWatchSyncResult & { changed?: SpanWindow }> => {
+  const { intervals, records } = recordsAndIntervals(events, deviceName, isMobile)
+  const { legacyPending, result, spansChanged } = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
     if (categories.some((c) => !c.activity_type_name)) {
@@ -77,7 +76,7 @@ export const processActivityWatchEvents = async (
     }
     categorizeRecords(records, compileRules(categories))
     const changed = await insertProductivity(tx, records, true)
-    const superseded = await supersedeClippedProductivity(tx, deviceName, intervalsForEvents(events))
+    const superseded = await supersedeClippedProductivity(tx, deviceName, intervals)
     const bounds =
       changed || superseded
         ? records.reduce(
@@ -100,8 +99,8 @@ export const processActivityWatchEvents = async (
       records_stored: changed,
       status: 'success',
     }
-    return { legacyPending: spans.legacy_pending, result: acknowledgement }
+    return { legacyPending: spans.legacy_pending, result: acknowledgement, spansChanged: spans.changed }
   })
-  if (legacyPending) void adoptLegacyActivityWatchSpans(user)
-  return result
+  if (legacyPending) void adoptLegacyActivityWatchSpans(user, notifyAdoption)
+  return { ...result, changed: spansChanged }
 }
