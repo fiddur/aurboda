@@ -399,7 +399,6 @@ const nightOf = async (
     const near = await ctx.deps.db.findItemsInRange(
       ctx.user,
       ctx.run.id,
-      'start_ms',
       start - MAX_SLEEP_MS,
       end + SLEEP_GAP_MS,
     )
