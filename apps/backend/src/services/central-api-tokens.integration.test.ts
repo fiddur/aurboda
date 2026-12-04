@@ -1,10 +1,11 @@
 import { randomBytes } from 'node:crypto'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { Client } from 'pg'
 import format from 'pg-format'
 import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
 
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
-import { hashApiToken } from './api-tokens.ts'
+import { hashApiToken, MAX_API_TOKENS_PER_USER } from './api-tokens.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -52,8 +53,33 @@ beforeEach(async () => {
   await centralPool.query('TRUNCATE TABLE api_tokens')
 })
 
-const create = (username: string, name: string, secret = `${username}-${name}`) =>
-  centralDb.createApiToken({ name, token_hash: hashApiToken(secret), username })
+const create = async (
+  username: string,
+  name: string,
+  secret = `${username}-${name}`,
+  limit = MAX_API_TOKENS_PER_USER,
+) => {
+  const row = await centralDb.createApiTokenWithinLimit(
+    { name, token_hash: hashApiToken(secret), username },
+    limit,
+  )
+  if (!row) throw new Error(`no room for another token for ${username}`)
+  return row
+}
+
+const countOf = async (username: string) => (await centralDb.listApiTokens(username)).length
+
+const waitForLockWaiters = async (count: number) => {
+  for (let tries = 0; tries < 400; tries++) {
+    const waiting = await admin.query<{ count: number }>(
+      "SELECT COUNT(*)::integer AS count FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+      [centralDatabase],
+    )
+    if ((waiting.rows[0]?.count ?? 0) >= count) return
+    await sleep(25)
+  }
+  throw new Error(`never saw ${count} sessions waiting on a lock`)
+}
 
 describe('central API tokens', () => {
   test('create, list newest first, and count, per user', async () => {
@@ -67,9 +93,53 @@ describe('central API tokens', () => {
     await create('bob', 'Script')
 
     expect((await centralDb.listApiTokens('alice')).map((row) => row.id)).toEqual([second.id, first.id])
-    expect(await centralDb.countApiTokens('alice')).toBe(2)
-    expect(await centralDb.countApiTokens('bob')).toBe(1)
-    expect(await centralDb.countApiTokens('carol')).toBe(0)
+    expect(await countOf('alice')).toBe(2)
+    expect(await countOf('bob')).toBe(1)
+    expect(await countOf('carol')).toBe(0)
+  })
+
+  test('stores nothing past the limit, counting only the user’s own tokens', async () => {
+    await create('alice', 'a', undefined, 2)
+    await create('alice', 'b', undefined, 2)
+    expect(
+      await centralDb.createApiTokenWithinLimit(
+        { name: 'c', token_hash: hashApiToken('c'), username: 'alice' },
+        2,
+      ),
+    ).toBeUndefined()
+    expect(await countOf('alice')).toBe(2)
+    await create('bob', 'a', undefined, 2)
+    expect(await countOf('bob')).toBe(1)
+  })
+
+  test('concurrent creates at one below the limit store exactly one', async () => {
+    const limit = 5
+    for (let i = 0; i < limit - 1; i++) await create('alice', `t${i}`, undefined, limit)
+
+    // The table held in SHARE mode lets the creates count but not insert until the COMMIT: without the
+    // per-user lock, the two the pool runs side by side would both count room for one more.
+    const blocker = await centralPool.connect()
+    try {
+      await blocker.query('BEGIN')
+      await blocker.query('LOCK TABLE api_tokens IN SHARE MODE')
+      const creating = Promise.all(
+        Array.from({ length: 3 }, (_, i) =>
+          centralDb.createApiTokenWithinLimit(
+            { name: `race${i}`, token_hash: hashApiToken(`race${i}`), username: 'alice' },
+            limit,
+          ),
+        ),
+      )
+      await waitForLockWaiters(2)
+      await blocker.query('COMMIT')
+
+      const results = await creating
+      expect(results.filter((row) => row !== undefined)).toHaveLength(1)
+      expect(await countOf('alice')).toBe(limit)
+    } finally {
+      // Destroyed rather than pooled: a failure before the COMMIT leaves its transaction open.
+      blocker.release(true)
+    }
   })
 
   test('the hash is unique', async () => {
@@ -80,9 +150,9 @@ describe('central API tokens', () => {
   test("deletes only the user's own token", async () => {
     const token = await create('alice', 'OwnTracks')
     expect(await centralDb.deleteApiToken('bob', token.id)).toBe(false)
-    expect(await centralDb.countApiTokens('alice')).toBe(1)
+    expect(await countOf('alice')).toBe(1)
     expect(await centralDb.deleteApiToken('alice', token.id)).toBe(true)
-    expect(await centralDb.countApiTokens('alice')).toBe(0)
+    expect(await countOf('alice')).toBe(0)
     expect(await centralDb.deleteApiToken('alice', token.id)).toBe(false)
   })
 
@@ -105,7 +175,7 @@ describe('central API tokens', () => {
     await create('alice', 'b')
     await create('bob', 'c')
     expect((await centralDb.deleteAllCentralUserData('alice')).api_tokens).toBe(2)
-    expect(await centralDb.countApiTokens('alice')).toBe(0)
-    expect(await centralDb.countApiTokens('bob')).toBe(1)
+    expect(await countOf('alice')).toBe(0)
+    expect(await countOf('bob')).toBe(1)
   })
 })

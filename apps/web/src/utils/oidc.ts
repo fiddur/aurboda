@@ -74,6 +74,13 @@ const LOGIN_NEXT_KEY = 'aurboda_login_next'
 export const internalPath = (path: string | null | undefined): string | null =>
   path && path.startsWith('/') && !path.startsWith('//') ? path : null
 
+/** Where the login and sign-up pages go once signed in: their `?next=` when internal, else the start page. */
+export const nextFromQuery = (next: string | undefined): string => internalPath(next) ?? '/'
+
+/** The login or sign-up page, carrying `next` on to it unless that is the start page. */
+export const authPageHref = (page: '/login' | '/signup', next: string): string =>
+  next === '/' ? page : `${page}?next=${encodeURIComponent(next)}`
+
 /**
  * Keeps where to go after a provider login, which comes back to `/login/oidc` rather than to the
  * login page. `/` (the default) clears it instead, so an old one cannot redirect a later login.

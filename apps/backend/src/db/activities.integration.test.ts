@@ -40,6 +40,7 @@ import {
   restoreSetlessTombstone,
   setGarminActivityFitSets,
   setGarminActivitySets,
+  softDeleteActivitiesCoveredBy,
   softDeleteActivityByExternalId,
   updateActivity,
   upsertActivity,
@@ -2332,6 +2333,58 @@ describe('Activities Integration Tests', () => {
       const tombstone = await getActivityById(user, id, true)
       expect(tombstone).toMatchObject({ activity_type: 'strength_training', title: 'External round-trip' })
       expect(tombstone?.deleted_at).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('softDeleteActivitiesCoveredBy', () => {
+    const visitAt = (
+      external_id: string,
+      start: string,
+      end: string,
+      source: Activity['source'] = 'location-detection',
+    ) =>
+      insertActivity(getTestUser(), {
+        activity_type: 'location_visit',
+        end_time: new Date(`2026-04-19T${end}:00Z`),
+        external_id,
+        source,
+        start_time: new Date(`2026-04-19T${start}:00Z`),
+      })
+    const covering = [{ external_id: 'locvisit_home_1', external_id_prefix: 'locvisit_home_' }]
+
+    test('removes the rows of the same prefix inside a covering row, for good', async () => {
+      const user = getTestUser()
+      const full = await visitAt('locvisit_home_1', '08:00', '20:00')
+      const inside = await visitAt('locvisit_home_2', '10:00', '15:00')
+      const atEnd = await visitAt('locvisit_home_3', '12:00', '20:00')
+      const overhanging = await visitAt('locvisit_home_4', '19:00', '21:00')
+      const otherPlace = await visitAt('locvisit_home2_5', '10:00', '15:00')
+      const otherSource = await visitAt('locvisit_home_6', '10:00', '15:00', 'manual')
+
+      expect(await softDeleteActivitiesCoveredBy(user, 'location-detection', covering)).toBe(2)
+
+      expect(await getActivityById(user, inside)).toBeNull()
+      expect(await getActivityById(user, atEnd)).toBeNull()
+      for (const id of [full, overhanging, otherPlace, otherSource]) {
+        expect(await getActivityById(user, id)).not.toBeNull()
+      }
+
+      await visitAt('locvisit_home_2', '10:00', '15:00')
+      expect(await getActivityById(user, inside)).toBeNull()
+    })
+
+    test('a covering row that is deleted removes nothing', async () => {
+      const user = getTestUser()
+      const full = await visitAt('locvisit_home_1', '08:00', '20:00')
+      const inside = await visitAt('locvisit_home_2', '10:00', '15:00')
+      await deleteActivity(user, full)
+
+      expect(await softDeleteActivitiesCoveredBy(user, 'location-detection', covering)).toBe(0)
+      expect(await getActivityById(user, inside)).not.toBeNull()
+    })
+
+    test('nothing to cover removes nothing', async () => {
+      expect(await softDeleteActivitiesCoveredBy(getTestUser(), 'location-detection', [])).toBe(0)
     })
   })
 
