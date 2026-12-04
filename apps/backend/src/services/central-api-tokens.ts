@@ -30,10 +30,13 @@ export interface ApiTokenOwner {
 }
 
 export interface ApiTokensApi {
-  createApiToken: (token: { username: string; name: string; token_hash: string }) => Promise<ApiTokenRow>
+  /** Resolves undefined, storing nothing, when the user already has `limit` tokens. */
+  createApiTokenWithinLimit: (
+    token: { username: string; name: string; token_hash: string },
+    limit: number,
+  ) => Promise<ApiTokenRow | undefined>
   /** Newest first. */
   listApiTokens: (username: string) => Promise<ApiTokenRow[]>
-  countApiTokens: (username: string) => Promise<number>
   /** Only the user's own token; resolves false when there is none with that id. */
   deleteApiToken: (username: string, id: string) => Promise<boolean>
   findApiTokenByHash: (tokenHash: string) => Promise<ApiTokenOwner | null>
@@ -42,24 +45,26 @@ export interface ApiTokensApi {
 
 const ROW_COLUMNS = 'id, username, name, created_at, last_used_at'
 
-export const createApiTokensApi = (getClient: () => Promise<Queryable>): ApiTokensApi => ({
-  countApiTokens: async (username) => {
-    const client = await getClient()
-    const result = await client.query<{ count: number }>(
-      'SELECT COUNT(*)::integer AS count FROM api_tokens WHERE username = $1',
-      [username],
-    )
-    return result.rows[0]?.count ?? 0
-  },
-
-  createApiToken: async ({ username, name, token_hash }) => {
-    const client = await getClient()
-    const result = await client.query<ApiTokenRow>(
-      `INSERT INTO api_tokens (username, name, token_hash) VALUES ($1, $2, $3) RETURNING ${ROW_COLUMNS}`,
-      [username, name, token_hash],
-    )
-    return result.rows[0]!
-  },
+export const createApiTokensApi = (
+  getClient: () => Promise<Queryable>,
+  withTransaction: <T>(fn: (tx: Queryable) => Promise<T>) => Promise<T>,
+): ApiTokensApi => ({
+  // The lock serialises one user's creates: under READ COMMITTED a count alone would let
+  // concurrent creates all see room for one more.
+  createApiTokenWithinLimit: ({ username, name, token_hash }, limit) =>
+    withTransaction(async (tx) => {
+      await tx.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`api_tokens:${username}`])
+      const counted = await tx.query<{ count: number }>(
+        'SELECT COUNT(*)::integer AS count FROM api_tokens WHERE username = $1',
+        [username],
+      )
+      if ((counted.rows[0]?.count ?? 0) >= limit) return undefined
+      const result = await tx.query<ApiTokenRow>(
+        `INSERT INTO api_tokens (username, name, token_hash) VALUES ($1, $2, $3) RETURNING ${ROW_COLUMNS}`,
+        [username, name, token_hash],
+      )
+      return result.rows[0]!
+    }),
 
   deleteApiToken: async (username, id) => {
     const client = await getClient()

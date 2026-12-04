@@ -9,6 +9,9 @@ import type {
   CreateScreentimeCategoryBody,
   RecategorizeScreentimeResponse,
 } from '@aurboda/api-spec'
+import type { AxiosRequestConfig } from 'axios'
+
+import axios, { isAxiosError } from 'axios'
 
 import type { ScreentimeCategory, ScreentimeCategoryInput } from '../db/types.ts'
 
@@ -22,13 +25,16 @@ import {
   getScreentimeCategories,
   getScreentimeCategoryById,
   insertScreentimeCategory,
+  isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeActivityCategoryPath,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  withRecategorizationLock,
 } from '../db/index.ts'
 import { auditError, auditInfo } from './audit-log.ts'
 import { rebuildScreentimeSpans, type RebuildScreentimeSpansResult } from './rebuild-screentime-spans.ts'
+import { assertPublicUrl, MAX_RESPONSE_BYTES, publicOnlyAgents, SafeFetchError } from './safe-fetch.ts'
 import {
   ensureAllCategoriesHaveTypes,
   ensureCategoryHasType,
@@ -238,7 +244,7 @@ const settled = (promise: Promise<unknown>): Promise<void> =>
   )
 
 const startRun = (user: string, entry: UserRuns, rebuildSpans: boolean): Promise<RecategorizeResult> => {
-  const run = recategorizeOnce(user, { rebuildSpans })
+  const run = withRecategorizationLock(user, () => recategorizeOnce(user, { rebuildSpans }))
   entry.running = run
   void settled(run).then(() => {
     if (entry.running === run) entry.running = undefined
@@ -250,7 +256,8 @@ const startRun = (user: string, entry: UserRuns, rebuildSpans: boolean): Promise
 /**
  * Runs one at a time per user, so an older rule version never writes after a newer one was read. A
  * call during a run waits for it; calls while one is already waiting share that waiting run (and
- * its result), with `rebuildSpans` if any of them asked for it.
+ * its result), with `rebuildSpans` if any of them asked for it. Each run holds the user's
+ * recategorization lock, which also keeps runs on other processes apart.
  *
  * `rebuildSpans` forces the span rebuild even when no record changes category:
  * the explicit recategorize call, and edits to a category's exclusion or score,
@@ -278,7 +285,8 @@ export const recategorizeAll = (
   return promise
 }
 
-export const isRecategorizing = (user: string): boolean => runs.has(user)
+export const isRecategorizing = async (user: string): Promise<boolean> =>
+  runs.has(user) || (await isRecategorizationLockHeld(user))
 
 export const toRecategorizeResponseFields = ({
   records_updated,
@@ -567,20 +575,112 @@ export const importFromActivityWatch = async (
   return result
 }
 
-export const fetchAwCategories = async (serverUrl: string): Promise<AwCategory[]> => {
-  const url = `${serverUrl.replace(/\/+$/, '')}/api/0/settings`
-  const response = await fetch(url)
+export class AwCategoryFetchError extends Error {
+  readonly status: 400 | 502
 
-  if (!response.ok) {
-    throw new Error(`Failed to fetch ActivityWatch settings: ${response.status} ${response.statusText}`)
+  constructor(message: string, status: 400 | 502) {
+    super(message)
+    this.name = 'AwCategoryFetchError'
+    this.status = status
   }
-
-  const settings = (await response.json()) as Record<string, unknown>
-  const classes = settings.classes as AwCategory[] | undefined
-
-  if (!classes || !Array.isArray(classes)) {
-    throw new Error('No categories found in ActivityWatch settings')
-  }
-
-  return classes
 }
+
+export const PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE =
+  'The ActivityWatch address is private (local network or loopback); the server admin can allow it with ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true'
+
+const INVALID_ACTIVITYWATCH_URL_MESSAGE = 'The ActivityWatch URL is not a valid http(s) URL'
+
+const AW_REQUEST_TIMEOUT_MS = 8000
+
+export type AwSettingsHttp = (url: string, config: AxiosRequestConfig) => Promise<{ data: unknown }>
+
+export interface FetchAwCategoriesDeps {
+  allowPrivate: boolean
+  assertPublic?: (url: string) => Promise<void>
+  http?: AwSettingsHttp
+}
+
+export const activityWatchAllowsPrivateAddresses = (env: NodeJS.ProcessEnv = process.env): boolean =>
+  env.ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES === 'true'
+
+const awSettingsUrl = (serverUrl: string): URL => {
+  let url: URL
+  try {
+    url = new URL(`${serverUrl.replace(/\/+$/, '')}/api/0/settings`)
+  } catch {
+    throw new AwCategoryFetchError(INVALID_ACTIVITYWATCH_URL_MESSAGE, 400)
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new AwCategoryFetchError(INVALID_ACTIVITYWATCH_URL_MESSAGE, 400)
+  }
+  return url
+}
+
+const errorCode = (error: unknown): string | undefined => {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : undefined
+}
+
+/**
+ * Through the pinned agents a private address surfaces as an AxiosError whose
+ * code is the lookup's `private_address`, not as a SafeFetchError.
+ */
+const toAwCategoryFetchError = (error: unknown, origin: string): AwCategoryFetchError => {
+  if (error instanceof SafeFetchError && error.code !== 'dns') {
+    return error.code === 'private_address'
+      ? new AwCategoryFetchError(PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE, 400)
+      : new AwCategoryFetchError(INVALID_ACTIVITYWATCH_URL_MESSAGE, 400)
+  }
+  if (isAxiosError(error)) {
+    if (error.code === 'private_address') {
+      return new AwCategoryFetchError(PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE, 400)
+    }
+    const response = error.response
+    if (response) {
+      return new AwCategoryFetchError(
+        `ActivityWatch answered ${response.status} ${response.statusText}`.trim(),
+        502,
+      )
+    }
+  }
+  return new AwCategoryFetchError(
+    `Could not reach ActivityWatch at ${origin} (${errorCode(error) ?? 'no response'})`,
+    502,
+  )
+}
+
+const settingsClasses = (data: unknown): unknown =>
+  typeof data === 'object' && data !== null ? (data as { classes?: unknown }).classes : undefined
+
+export const createFetchAwCategories = (deps: FetchAwCategoriesDeps) => {
+  const request: AwSettingsHttp = deps.http ?? ((url, config) => axios.get(url, config))
+  const assertPublic = deps.assertPublic ?? assertPublicUrl
+
+  return async (serverUrl: string): Promise<AwCategory[]> => {
+    const url = awSettingsUrl(serverUrl)
+    let data: unknown
+    try {
+      if (!deps.allowPrivate) await assertPublic(url.toString())
+      const response = await request(url.toString(), {
+        ...(deps.allowPrivate ? {} : publicOnlyAgents),
+        headers: { Accept: 'application/json' },
+        maxBodyLength: MAX_RESPONSE_BYTES,
+        maxContentLength: MAX_RESPONSE_BYTES,
+        maxRedirects: 0,
+        timeout: AW_REQUEST_TIMEOUT_MS,
+      })
+      data = response.data
+    } catch (error) {
+      throw toAwCategoryFetchError(error, url.origin)
+    }
+
+    const classes = settingsClasses(data)
+    if (!Array.isArray(classes)) {
+      throw new AwCategoryFetchError('No categories found in ActivityWatch settings', 502)
+    }
+    return classes as AwCategory[]
+  }
+}
+
+export const fetchAwCategories = (serverUrl: string): Promise<AwCategory[]> =>
+  createFetchAwCategories({ allowPrivate: activityWatchAllowsPrivateAddresses() })(serverUrl)

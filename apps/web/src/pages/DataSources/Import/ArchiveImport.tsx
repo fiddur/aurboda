@@ -24,7 +24,7 @@ import {
   percentRead,
   runArchiveImport,
 } from './runArchiveImport'
-import { runSummary } from './runSummary'
+import { retryNote, runSummary } from './runSummary'
 import '../style.css'
 import './import.css'
 
@@ -122,6 +122,20 @@ function LocalOutcomes({ local }: { local: LocalOutcome[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+function FinishedRun({ run, local }: { run: ArchiveImportRun; local: LocalOutcome[] }) {
+  const retry = retryNote(run, local)
+  return (
+    <div class="archive-import-summary">
+      <p>
+        <strong>Import finished:</strong> {runSummary(run)}.
+      </p>
+      <LocalOutcomes local={local} />
+      {retry && <p class="field-description">{retry}</p>}
+      <RunDetails run={run} open />
+    </div>
   )
 }
 
@@ -305,15 +319,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
             </p>
           )}
           {status === 'error' && <p class="field-description warning">{error}</p>}
-          {finished && (
-            <div class="archive-import-summary">
-              <p>
-                <strong>Import finished:</strong> {runSummary(finished)}.
-              </p>
-              {progress && <LocalOutcomes local={progress.local} />}
-              <RunDetails run={finished} open />
-            </div>
-          )}
+          {finished && progress && <FinishedRun run={finished} local={progress.local} />}
         </section>
 
         {(runsQuery.data?.length ?? 0) > 0 && (

@@ -23,7 +23,13 @@ An API token is the way in for an account without a password, such as one that s
 linked sign-in provider. Create one under **Settings → API tokens**, or with **Create a token for OwnTracks**
 on the OwnTracks data source page. The token is shown once; copy it into OwnTracks then. It has full access to
 the account's data and can be revoked under Settings → API tokens at any time; a revoked token stops working at once.
-A token is only accepted together with the username of the account it belongs to.
+A token is only accepted together with the username of the account it belongs to. The username is
+matched without regard to case, so a phone keyboard's capital first letter does no harm.
+
+Failed sign-ins here count against the same limit as the web sign-in page's (see
+[Rate limits](admin.md#rate-limits)): after 5 for a username each further attempt waits a moment,
+up to a minute, and is answered `429` with a `Retry-After` header. A wrong or revoked token counts
+as a failure too; the right password clears the count.
 
 A token reads and writes the account's data, but it cannot change how the account is signed in to: it cannot
 create or revoke tokens, add or remove a passkey or a linked sign-in provider, connect an MCP client, or set
@@ -98,6 +104,7 @@ This empty JSON array response is expected by OwnTracks and indicates success.
 | Status | Description                    |
 | ------ | ------------------------------ |
 | 401    | Missing or invalid credentials |
+| 429    | Too many failed sign-ins       |
 | 500    | Server error                   |
 
 ## Security
