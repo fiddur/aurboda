@@ -323,7 +323,7 @@ batch. The uploader keeps its checkpoint and retries the batch.
 A stored ActivityWatch record that lies inside a newly uploaded event of the same app, title and
 device is treated as a piece of that event and removed.
 
-`records_stored` counts raw observations that the batch added or extended. An unchanged replay can be acknowledged with `records_stored: 0`. Deduction rules are notified over the submitted events’ time range whenever the batch adds or extends records.
+`records_stored` counts raw observations that the batch added or extended. An unchanged replay can be acknowledged with `records_stored: 0`. Deduction rules are notified over the submitted events’ time range whenever the batch adds or extends records, widened to every screen-time span the import created, moved or removed — a late batch that joins two spans changes them beyond its own range.
 
 ### Screen-time spans
 
@@ -336,10 +336,10 @@ device is treated as a piece of that event and removed.
   produce a span of its category over it. Time added next to it becomes a separate span.
   Once the observations no longer produce it, for example after the app moves to another
   category, it is removed so its time is not counted twice; it comes back, with its note,
-  when they produce it again.
+  when they produce it again, even if it now starts earlier or later.
 - Spans from before this change have no device. They are adopted once, in the background,
-  after the first upload that finds them. A span deleted before that adoption comes back
-  once.
+  after the first upload that finds them, and deduction rules are notified over the spans
+  the adoption changed. A span deleted before that adoption comes back once.
 
 ## Sync Status
 
