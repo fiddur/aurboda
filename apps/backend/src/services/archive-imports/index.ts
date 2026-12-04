@@ -279,6 +279,7 @@ export const defaultArchiveImportDeps = ({
       listIndexedItems: (...args) => listIndexedArchiveImportItems(...args),
       listItems: (...args) => listArchiveImportItemRecords(...args),
       listRuns: (...args) => listArchiveImportRuns(...args),
+      markActivityDetailSynced: (...args) => markActivityDetailSynced(...args),
       mergeIndexItemData: (...args) => mergeArchiveImportIndexItemData(...args),
       setItemOutcomes: (...args) => setArchiveImportItemOutcomes(...args),
       updateRun: (...args) => updateArchiveImportRun(...args),

@@ -44,6 +44,7 @@ import {
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
+import { insertTimeSeries } from './time-series.ts'
 import { upsertActivityTrack } from './tracks.ts'
 
 // Increase timeout for container startup
@@ -2069,6 +2070,7 @@ describe('Activities Integration Tests', () => {
       expect(states.get('strava-activity-1')).toEqual({
         activity_id: expect.any(String),
         deleted: false,
+        detail: false,
         end_time: new Date(at(1).getTime() + 3600_000),
         start_time: at(1),
         track: 'none',
@@ -2089,6 +2091,42 @@ describe('Activities Integration Tests', () => {
         track: 'approximate',
       })
       expect((await findActivityTrackStatesByExternalIds(user, 'strava', [])).size).toBe(0)
+    })
+
+    test('tells whether its detail was read: marked so, or time series of its source inside its window', async () => {
+      const user = getTestUser()
+      const at = (d: number) => new Date(Date.UTC(2026, 4, d, 7))
+      const ids = [1, 2, 3, 4, 5].map((n) => `strava-activity-${n}`)
+      const rowIds = []
+      for (const [i, externalId] of ids.entries()) {
+        rowIds.push(
+          await insertActivity(user, {
+            activity_type: 'running',
+            data: { strava_activity_id: String(i + 1) },
+            end_time: new Date(at(i + 1).getTime() + 3600_000),
+            external_id: externalId,
+            source: 'strava',
+            start_time: at(i + 1),
+          }),
+        )
+      }
+      await markActivityDetailSynced(user, rowIds[1])
+      const heartRate = (day: number, offsetMs: number, source: 'garmin' | 'strava') => ({
+        metric: 'heart_rate',
+        source,
+        time: new Date(at(day).getTime() + offsetMs),
+        unit: 'bpm',
+        value: 120,
+      })
+      await insertTimeSeries(user, [
+        heartRate(3, 600_000, 'strava'),
+        heartRate(4, 600_000, 'garmin'),
+        heartRate(5, 3600_000 + 1000, 'strava'),
+      ])
+
+      const states = await findActivityTrackStatesByExternalIds(user, 'strava', ids)
+
+      expect(ids.map((id) => states.get(id)?.detail)).toEqual([false, true, true, false, false])
     })
   })
 
