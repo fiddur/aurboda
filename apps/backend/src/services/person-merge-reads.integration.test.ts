@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { insertNote } from '../db/notes.ts'
 import { insertPerson, mergePeople, purgePerson, restorePerson } from '../db/people.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { unknownPeopleError } from './activity-people.ts'
 import { articleSelectorNames } from './article.ts'
 import { getChartData } from './chart-data.ts'
 import { continuousSelectorsError } from './correlations/explore.ts'
@@ -91,7 +92,7 @@ describe('reads of a person merged into another (integration)', () => {
 
     await mergePeople(user, bo.id, anna.id)
     await purgePerson(user, bo.id)
-    expect(await continuousSelectorsError(user, [selector])).toBe(`Unknown people: ${bo.id}`)
+    expect(await continuousSelectorsError(user, [selector])).toEqual(unknownPeopleError([bo.id]))
   })
 
   test('the journal search and chart related to them read the entries related to the kept person', async () => {
