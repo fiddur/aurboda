@@ -884,6 +884,13 @@ describe('GET /activities/:id/nearby', () => {
     expect(vi.mocked(db.getNearbyActivities).mock.calls.map((call) => call[5])).toEqual([3, 6])
   })
 
+  test.each(['0', '-1', '169'])('400s on hours=%s, outside (0, 168]', async (hours) => {
+    const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}/nearby?hours=${hours}`)
+
+    expect(res.status).toBe(400)
+    expect(vi.mocked(db.getNearbyActivities)).not.toHaveBeenCalled()
+  })
+
   test('400s on hours that are not a number', async () => {
     const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}/nearby?hours=many`)
 

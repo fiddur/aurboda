@@ -188,7 +188,6 @@ export const deleteActivityTypeDefinition = async (
   return { success: true }
 }
 
-/** Why a rename was refused: a request that can never work, no such type, or a name already taken. */
 export type RenameActivityTypeErrorCode = 'invalid' | 'not_found' | 'conflict'
 
 export interface RenameActivityTypeResult {

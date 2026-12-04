@@ -9,7 +9,6 @@ const ALLOWED_CONTENT_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 
 
 export const isAllowedContentType = (contentType: string): boolean => ALLOWED_CONTENT_TYPES.has(contentType)
 
-/** Why `processIcon` refused a picture: its type, its size even after scaling down, or bytes it could not read. */
 export type IconRefusal = 'unsupported' | 'too_large' | 'unreadable'
 
 export interface IconError extends Error {
