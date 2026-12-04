@@ -28,6 +28,7 @@ describe('archive import service', () => {
       'google',
       'polar',
       'apple_health',
+      'oura',
       'activity_files',
     ])
   })

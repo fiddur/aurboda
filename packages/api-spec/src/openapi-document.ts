@@ -30,7 +30,6 @@ import {
   relayResponseSchema,
   relaysResponseSchema,
   resendPostUpdatesResponseSchema,
-  serverStatusResponseSchema,
 } from './schemas/admin.ts'
 import {
   archiveImportCheckResponseSchema,
@@ -3108,7 +3107,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete until the import is completed. A source without index files (activity_files: FIT, GPX and TCX files from any device) starts with check. An import of the same source still open is abandoned.',
+            'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete until the import is completed. A source without index files (activity_files: FIT, GPX and TCX files from any device; oura: the JSON and CSV files of the Oura data export) starts with check. An import of the same source still open is abandoned.',
           requestBody: { content: { 'application/json': { schema: startArchiveImportBodySchema } } },
           responses: {
             201: {
@@ -4070,21 +4069,6 @@ export const openApiDocument = createDocument({
         },
       },
 
-      '/status': {
-        get: {
-          description:
-            'Public facts about this server the login and signup pages read: the signup mode, billing, contacts, whether it has an official feed and public tag pages, and whether it sends email (`email_enabled`: the login page offers a password reset or passkey recovery link only then).',
-          responses: {
-            200: {
-              content: { 'application/json': { schema: serverStatusResponseSchema } },
-              description: 'Server status',
-            },
-          },
-          summary: 'Server status',
-          tags: ['Auth'],
-          'x-audience': 'login',
-        },
-      },
       '/login': {
         post: {
           description: 'Authenticate with username and password to receive access and refresh tokens.',
@@ -7379,6 +7363,7 @@ export const openApiDocument = createDocument({
   ],
   tags: [
     { description: 'Authentication', name: 'Auth' },
+    { description: 'This server: its public status, build and release notes', name: 'Server' },
     { description: 'Health metric goals and progress tracking', name: 'Goals' },
     { description: 'Time series health metrics', name: 'Metrics' },
     { description: 'Daily and period summaries', name: 'Summary' },

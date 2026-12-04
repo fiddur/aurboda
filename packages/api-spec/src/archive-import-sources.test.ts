@@ -241,6 +241,42 @@ describe('classifyArchivePath (apple health)', () => {
   })
 })
 
+describe('classifyArchivePath (oura)', () => {
+  const oura = archiveImportSourceInfo('oura')
+  const nested = (path: string) => oura.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))
+
+  it('takes loose files or a ZIP, and has no index', () => {
+    assert.equal(oura.loose_files, true)
+    assert.deepEqual(oura.index_paths, [])
+    assert.ok(nested('oura-export.zip'))
+    assert.ok(!nested('oura-export.zip/__MACOSX/inner.zip'))
+  })
+
+  it('reads every JSON and CSV file as an item, and may split the JSON files', () => {
+    for (const path of [
+      'dailysleep.csv',
+      'oura-export.zip/sleepmodel.CSV',
+      'oura-export.zip/data/daily_readiness.json',
+      'heartrate.json#2',
+    ]) {
+      assert.equal(classifyArchivePath(oura, path), 'item', path)
+    }
+    assert.equal(isSplitJsonPath(oura, 'oura-export.zip/sleep.json'), true)
+    assert.equal(isSplitJsonPath(oura, 'oura-export.zip/sleepmodel.csv'), false)
+  })
+
+  it('leaves out other files and what macOS adds to a ZIP', () => {
+    for (const path of [
+      'readme.txt',
+      'photo.png',
+      'oura-export.zip/__MACOSX/dailysleep.csv',
+      '._sleep.json',
+    ]) {
+      assert.equal(classifyArchivePath(oura, path), null, path)
+    }
+  })
+})
+
 describe('classifyArchivePath (activity files)', () => {
   const files = archiveImportSourceInfo('activity_files')
   const nested = (path: string) => files.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))

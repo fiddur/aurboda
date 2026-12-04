@@ -34,6 +34,7 @@ import {
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
+  getUserSettings,
   insertActivity,
   insertLocations,
   insertRawRecord,
@@ -53,6 +54,7 @@ import {
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
 import { defaultGarminProcessDeps } from '../../integrations/garmin/process.ts'
+import { processOuraData } from '../../integrations/oura/process.ts'
 import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { auditInfo } from '../audit-log.ts'
 import { getUserTimezone } from '../settings.ts'
@@ -61,6 +63,7 @@ import { appleHealthAdapter } from './apple-health.ts'
 import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
+import { ouraAdapter } from './oura.ts'
 import { polarAdapter } from './polar.ts'
 import { stravaAdapter } from './strava.ts'
 
@@ -71,6 +74,7 @@ const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   apple_health: appleHealthAdapter,
   garmin: garminAdapter,
   google: googleAdapter,
+  oura: ouraAdapter,
   polar: polarAdapter,
   strava: stravaAdapter,
 }
@@ -333,6 +337,12 @@ export const defaultArchiveImportDeps = ({
       writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
     onActivityMutated,
+    oura: {
+      findRawRecordExternalIds: (...args) => findRawRecordExternalIds(...args),
+      getTagMappings: async (user) => (await getUserSettings(user))?.tag_mappings,
+      getUserTimezone: (...args) => getUserTimezone(...args),
+      process: (...args) => processOuraData(...args),
+    },
     polar: {
       findEquivalentActivity: (...args) => findEquivalentActivity(...args),
       getUserTimezone: (...args) => getUserTimezone(...args),

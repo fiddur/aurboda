@@ -52,7 +52,7 @@ A source counts as active as follows: Oura, Garmin, Strava, Gravl and Last.fm wh
 History from a service's data export (so far the [Strava account archive](./data-import.md#strava), the
 [Garmin Connect export](./data-import.md#garmin-connect), the [Google Takeout export](./data-import.md#google)
 of Google Fit and Google Health, the [Polar Flow data export](./data-import.md#polar-flow) and the
-[Apple Health export](./data-import.md#apple-health)) and
+[Apple Health export](./data-import.md#apple-health), the [Oura data export](./data-import.md#oura)) and
 [activity files](./data-import.md#activity-files) (FIT, GPX and TCX from any device) are brought in from
 **Data sources → Import**, without an API connection. The browser reads the archive or the files and sends only
 the files the import reads; what is already in Aurboda, from any source, is skipped. See

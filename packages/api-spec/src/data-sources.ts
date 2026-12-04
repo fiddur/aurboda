@@ -50,9 +50,9 @@ export const dataSources: DataSourceInfo[] = [
     doc: 'oura.md',
     provides:
       'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags',
-    how: 'Pull (API) + Push (webhooks)',
+    how: 'Pull (API) + Push (webhooks); export import',
     adminSetup: 'OAuth credentials (env vars)',
-    userSetup: 'OAuth connect',
+    userSetup: 'OAuth connect, or the data export from the Oura membership hub',
   },
   {
     name: 'Garmin Connect',

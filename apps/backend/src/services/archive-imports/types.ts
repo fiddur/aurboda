@@ -31,6 +31,7 @@ import type {
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
 import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
+import type { processOuraData } from '../../integrations/oura/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
 import type { writeCumulativeImport } from './dedupe.ts'
@@ -104,6 +105,14 @@ export interface AppleHealthArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Oura export import writes with: the Oura sync's own processing. */
+export interface OuraArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  getTagMappings: (user: string) => Promise<Record<string, string> | undefined>
+  findRawRecordExternalIds: typeof findRawRecordExternalIds
+  process: typeof processOuraData
+}
+
 /** What the activity files import writes with. */
 export interface ActivityFilesArchiveImportDeps {
   insertActivity: typeof insertActivity
@@ -123,6 +132,7 @@ export interface ArchiveImportDeps {
   google: GoogleArchiveImportDeps
   polar: PolarArchiveImportDeps
   appleHealth: AppleHealthArchiveImportDeps
+  oura: OuraArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
