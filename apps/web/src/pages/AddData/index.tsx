@@ -21,7 +21,6 @@ import {
   fetchActivityTypeDefinitions,
   fetchCustomMetrics,
   fetchMetricCatalog,
-  uploadFitFile,
   type ActivityType,
 } from '../../state/api'
 import { buildActivityData, newTypeToCreate } from './activityData'
@@ -57,60 +56,14 @@ interface FormProps {
   initialTime?: string
 }
 
-const FitUpload = ({ onCreated }: FormProps) => {
-  const queryClient = useQueryClient()
-  const [uploading, setUploading] = useState(false)
-  const [success, setSuccess] = useState('')
-  const [error, setError] = useState('')
-
-  const handleFiles = useCallback(
-    async (files: FileList | null) => {
-      if (!files?.length) return
-      setUploading(true)
-      setError('')
-      setSuccess('')
-
-      try {
-        let lastId: string | undefined
-        for (const file of Array.from(files)) {
-          const result = await uploadFitFile(file)
-          const data = Array.isArray(result.data) ? result.data[0] : result.data
-          lastId = data?.id
-        }
-        queryClient.invalidateQueries({ queryKey: ['dayview-activities'] })
-        queryClient.invalidateQueries({ queryKey: ['recent-activities'] })
-        if (files.length === 1 && lastId) {
-          if (onCreated('activity', lastId)) return
-        }
-        setSuccess(`Imported ${files.length} file${files.length > 1 ? 's' : ''}`)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Upload failed')
-      } finally {
-        setUploading(false)
-      }
-    },
-    [onCreated, queryClient],
-  )
-
-  return (
-    <div class="fit-upload">
-      {success && <div class="add-success">{success}</div>}
-      {error && <div class="add-error">{error}</div>}
-      <label class="fit-upload-area">
-        <input
-          type="file"
-          accept=".fit"
-          multiple
-          class="fit-upload-input"
-          onChange={(e) => handleFiles((e.target as HTMLInputElement).files)}
-          disabled={uploading}
-        />
-        <span class="fit-upload-label">{uploading ? 'Importing...' : 'Import .FIT file(s)'}</span>
-        <span class="fit-upload-hint">From Garmin, QZ, Polar, Suunto, etc.</span>
-      </label>
-    </div>
-  )
-}
+const ActivityFilesLink = () => (
+  <a href="/data-sources/import/activity_files" class="activity-files-link">
+    <span class="activity-files-link-label">Import activity files</span>
+    <span class="activity-files-link-hint">
+      FIT, GPX or TCX, from Garmin, Suunto, Coros, Wahoo, Zwift, QZ, etc.
+    </span>
+  </a>
+)
 
 const SchemaFieldInput = ({
   field,
@@ -604,7 +557,7 @@ export const AddData = () => {
 
       {activeTab === 'activity' && (
         <>
-          <FitUpload onCreated={handleCreated} />
+          <ActivityFilesLink />
           <div class="form-divider">or enter manually</div>
           <AddActivityForm onCreated={handleCreated} initialTime={initialTime} />
         </>

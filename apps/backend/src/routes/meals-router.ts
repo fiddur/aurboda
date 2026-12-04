@@ -10,6 +10,9 @@ import {
   type FrequentMealsResponse,
   frequentFoodItemsQuerySchema,
   frequentMealsQuerySchema,
+  type ImportCronometerBody,
+  importCronometerBodySchema,
+  type ImportCronometerResponse,
   type MealResponse,
   type MealsQuery,
   type MealsResponse,
@@ -22,6 +25,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getMealLogCompleted, setMealLogCompleted, unsetMealLogCompleted } from '../db/index.ts'
+import { importCronometer } from '../services/cronometer-import.ts'
 import {
   addMeal,
   deleteMealById,
@@ -93,6 +97,17 @@ export const createMealsRouter = (authMiddleware: AnyMiddleware): TypedRouter =>
         tz: req.query.tz,
       })
       res.json({ data, success: true })
+    },
+  )
+
+  router.post<Record<string, never>, ImportCronometerResponse, ImportCronometerBody>(
+    '/import/cronometer',
+    authMiddleware,
+    validateBody(importCronometerBodySchema),
+    async (req, res) => {
+      const result = await importCronometer(req.user!, req.body)
+      if ('error' in result) return res.status(400).json({ error: result.error, success: false })
+      res.json({ data: result.data, success: true })
     },
   )
 
