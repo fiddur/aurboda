@@ -1,8 +1,9 @@
-import type { UncategorizedApp } from '@aurboda/api-spec'
+import type { UncategorizedApp, UncategorizedApps } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
 import {
+  addedPattern,
   filterUncategorizedApps,
   formatDuration,
   hideCategorized,
@@ -60,44 +61,83 @@ describe('formatDuration', () => {
   })
 })
 
-describe('hideCategorized', () => {
-  const apps = [
-    app('Firefox', ['Inbox - Proton Mail', 'News', 'Proton Drive']),
-    app('Slack'),
-    app('org.gnome.Terminal'),
-  ]
+describe('addedPattern', () => {
+  test("escapes the term and takes the category's own case setting", () => {
+    expect(addedPattern({ ignore_case: false }, 'C++ (IDE)')).toEqual({
+      ignoreCase: false,
+      regex: 'C\\+\\+ \\(IDE\\)',
+    })
+    expect(addedPattern({ ignore_case: true }, 'Slack')).toEqual({ ignoreCase: true, regex: 'Slack' })
+  })
+})
 
-  test('returns the apps unchanged without patterns', () => {
-    expect(hideCategorized(apps, [])).toBe(apps)
+describe('hideCategorized', () => {
+  const data = (items: UncategorizedApp[]): UncategorizedApps => ({
+    distinct_apps: items.length + 4,
+    items,
+    total_duration_sec: items.reduce((sum, a) => sum + a.total_duration_sec, 0) + 1000,
+  })
+  const firefox = {
+    ...app('Firefox', ['Inbox - Proton Mail', 'News', 'Proton Drive']),
+    record_count: 3,
+    total_duration_sec: 300,
+  }
+  const all = data([firefox, app('Slack'), app('org.gnome.Terminal')])
+  const names = (result: UncategorizedApps) => result.items.map((a) => a.activity)
+
+  test('returns the data unchanged without patterns', () => {
+    expect(hideCategorized(all, [])).toBe(all)
   })
 
   test('drops an app whose name matches, ignoring case when asked', () => {
-    expect(hideCategorized(apps, [{ ignoreCase: true, regex: 'slack' }]).map((a) => a.activity)).toEqual([
+    expect(names(hideCategorized(all, [{ ignoreCase: true, regex: 'slack' }]))).toEqual([
       'Firefox',
       'org.gnome.Terminal',
     ])
-    expect(hideCategorized(apps, [{ ignoreCase: false, regex: 'slack' }])).toHaveLength(3)
+    expect(hideCategorized(all, [{ ignoreCase: false, regex: 'slack' }]).items).toHaveLength(3)
   })
 
-  test('drops the matching titles and lowers the title count by as many', () => {
-    const [firefox] = hideCategorized(apps, [{ ignoreCase: true, regex: 'proton' }])
+  test('takes a dropped app out of the summary', () => {
+    const result = hideCategorized(all, [{ ignoreCase: true, regex: 'slack' }])
 
-    expect(firefox.titles.map((t) => t.title)).toEqual(['News'])
-    expect(firefox.title_count).toBe(1)
+    expect(result.distinct_apps).toBe(all.distinct_apps - 1)
+    expect(result.total_duration_sec).toBe(all.total_duration_sec - 60)
+  })
+
+  test("drops the matching titles, and their time and records from the app's and the summary's", () => {
+    const result = hideCategorized(all, [{ ignoreCase: true, regex: 'proton' }])
+    const [shown] = result.items
+
+    expect(shown.titles.map((t) => t.title)).toEqual(['News'])
+    expect(shown.title_count).toBe(1)
+    expect(shown.total_duration_sec).toBe(300 - 120)
+    expect(shown.record_count).toBe(1)
+    expect(result.distinct_apps).toBe(all.distinct_apps)
+    expect(result.total_duration_sec).toBe(all.total_duration_sec - 120)
+  })
+
+  test('drops an app all of whose time was in the matching titles', () => {
+    const titled = data([app('Firefox', ['Inbox - Proton Mail']), app('Slack')])
+    const result = hideCategorized(titled, [{ ignoreCase: true, regex: 'proton' }])
+
+    expect(names(result)).toEqual(['Slack'])
+    expect(result.distinct_apps).toBe(titled.distinct_apps - 1)
+    expect(result.total_duration_sec).toBe(titled.total_duration_sec - 60)
   })
 
   test('matches an escaped term literally', () => {
-    expect(
-      hideCategorized(apps, [{ ignoreCase: true, regex: 'org\\.gnome\\.Terminal' }]).map((a) => a.activity),
-    ).toEqual(['Firefox', 'Slack'])
+    expect(names(hideCategorized(all, [{ ignoreCase: true, regex: 'org\\.gnome\\.Terminal' }]))).toEqual([
+      'Firefox',
+      'Slack',
+    ])
   })
 
   test('ignores an invalid pattern', () => {
     expect(
-      hideCategorized(apps, [
+      hideCategorized(all, [
         { ignoreCase: true, regex: '(' },
         { ignoreCase: true, regex: 'Slack' },
-      ]),
+      ]).items,
     ).toHaveLength(2)
   })
 })

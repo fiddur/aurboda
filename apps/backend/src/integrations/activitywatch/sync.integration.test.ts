@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { query } from '../../db/connection.ts'
 import {
@@ -164,6 +164,26 @@ describe('ActivityWatch imports', () => {
     }
   })
 
+  test('reports the spans a late batch changed, beyond the batch that joined them', async () => {
+    await push('phone', [event(0, 60)])
+    const [first] = await spans()
+    await push('phone', [event(4, 60)])
+
+    const result = await push('phone', [event(2, 60)])
+
+    expect(result.changed).toEqual({ end: at(5), start: at(0) })
+    expect(await spans()).toEqual([
+      expect.objectContaining({ id: first.id, start_time: at(0), end_time: at(5) }),
+    ])
+  })
+
+  test('reports no change when the stored records leave every span as it was', async () => {
+    await push('phone', [event(0, 600)])
+    const result = await push('phone', [event(5, 60)])
+    expect(result.records_stored).toBe(1)
+    expect(result.changed).toBeUndefined()
+  })
+
   test('migrates a legacy span when the replay stores no raw rows', async () => {
     const user = getTestUser()
     const batch = [event(0, 60)]
@@ -223,6 +243,36 @@ describe('ActivityWatch imports', () => {
     expect((await spans()).filter((row) => row.start_time < at(10))).toEqual([
       expect.objectContaining({ id: original.id, start_time: at(0), end_time: at(10), device: 'phone' }),
     ])
+  })
+
+  test('adoption notifies over the spans it changed, and not when it changed none', async () => {
+    const user = getTestUser()
+    await push('phone', [event(0, 60), event(30, 60)])
+    const [first] = await spans()
+    await makeLegacy(first.id)
+    const notify = vi.fn()
+
+    await adoptLegacyActivityWatchSpans(user, notify)
+    expect(notify).toHaveBeenCalledExactlyOnceWith(user, '*', at(0), at(1))
+
+    await query(user, "UPDATE activities SET data = data - 'device_name' WHERE id = $1", [first.id])
+    const unchanged = vi.fn()
+    await adoptLegacyActivityWatchSpans(user, unchanged)
+    expect(unchanged).not.toHaveBeenCalled()
+  })
+
+  test('the adoption an upload starts notifies over the spans it changed', async () => {
+    const user = getTestUser()
+    await push('phone', [event(0, 60)])
+    const [original] = await spans()
+    await makeLegacy(original.id)
+    const notify = vi.fn()
+
+    const upload = await processActivityWatchEvents(user, [event(30, 60)], 'phone', false, notify)
+    await adoptLegacyActivityWatchSpans(user)
+
+    expect(upload.changed).toBeUndefined()
+    expect(notify).toHaveBeenCalledExactlyOnceWith(user, '*', at(0), at(31))
   })
 
   test('an upload that finds legacy spans leaves them to a background adoption', async () => {
@@ -328,6 +378,37 @@ describe('ActivityWatch imports', () => {
     ).toEqual([{ id: noted.id, start_time: at(0), end_time: at(10), category_path: 'Work', retired: false }])
   })
 
+  test('revives a retired noted span when its category returns with an earlier start', async () => {
+    const user = getTestUser()
+    const play = await insertScreentimeCategory(user, {
+      name: ['Play'],
+      rule_regex: 'game',
+      rule_type: 'regex',
+    })
+    await push('phone', [event(0, 600)])
+    const [noted] = await spans()
+    await insertNote(user, 'activity', noted.id, 'standup')
+    const [work] = (await getScreentimeCategories(user)).filter((c) => c.name[0] === 'Work')
+    await updateScreentimeCategory(user, work.id, { rule_regex: 'nothing-matches' })
+    await updateScreentimeCategory(user, play.id, { rule_regex: 'editor' })
+    await recategorizeAll(user)
+    await push('phone', [event(-2, 60)])
+
+    await updateScreentimeCategory(user, play.id, { rule_regex: 'game' })
+    await updateScreentimeCategory(user, work.id, { rule_regex: work.rule_regex })
+    await recategorizeAll(user)
+
+    expect(
+      (
+        await query(
+          user,
+          `SELECT id, start_time, end_time, data->>'category_path' AS category_path FROM activities
+            WHERE source = 'activitywatch' AND deleted_at IS NULL`,
+        )
+      ).rows,
+    ).toEqual([{ id: noted.id, start_time: at(-2), end_time: at(10), category_path: 'Work' }])
+  })
+
   test('keeps a noted span frozen while an upload extends its session', async () => {
     const user = getTestUser()
     await push('phone', [event(0, 600)])
@@ -364,6 +445,7 @@ describe('ActivityWatch imports', () => {
       await query(user, 'ALTER TABLE sync_state DROP CONSTRAINT reject_aw_test_state')
     }
     expect(await push('reject', [event(0, 60)])).toEqual({
+      changed: { end: at(1), start: at(0) },
       device_name: 'reject',
       records_stored: 1,
       status: 'success',

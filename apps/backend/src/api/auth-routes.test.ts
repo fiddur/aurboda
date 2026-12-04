@@ -245,6 +245,24 @@ describe('POST /login', () => {
     expect(db.loginToUserDb).not.toHaveBeenCalled()
   })
 
+  test('answers 401 to a request with no body at all, as to an empty one', async () => {
+    const response = await supertest(buildApp()).post('/login')
+
+    expect(response.status).toBe(401)
+    expect(response.body.error).toBe('Unauthorized')
+    expect(db.query).not.toHaveBeenCalled()
+  })
+
+  test('answers 401 to a body in a content type the JSON parser skips', async () => {
+    const response = await supertest(buildApp())
+      .post('/login')
+      .set('Content-Type', 'text/plain')
+      .send('username=alice&password=secret')
+
+    expect(response.status).toBe(401)
+    expect(response.body.error).toBe('Unauthorized')
+  })
+
   test('rejects an empty password rather than letting pg fall back to PGPASSWORD', async () => {
     // `pg` treats '' as unset and uses PGPASSWORD from the environment, so an
     // empty password would be a connection attempt as the service role.

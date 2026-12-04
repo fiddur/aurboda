@@ -74,6 +74,7 @@ import {
   markTimelineEntryReplyChecked,
   setTimelineEntryReplyInfo,
   setTimelineEntryStructured,
+  softDeleteActivitiesCoveredBy,
   softDeleteSupersededLocations,
   spendUploadUrl,
   updateDetectedLocation,
@@ -243,7 +244,7 @@ import {
 } from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createLiveHub } from './services/live-hub.ts'
-import { getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
+import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
@@ -1605,10 +1606,12 @@ const main = async () => {
   const detectionTrigger: DetectionTrigger = createDetectionTrigger({
     geocodeQueue,
     getDetectedLocationById,
+    getLastFixBefore,
     getNamedLocations,
     getPlaceVisits,
     insertActivities,
     runDetectionForUser,
+    softDeleteActivitiesCoveredBy,
   })
   triggerDetectionForUser = (user) => detectionTrigger.triggerDetectionForUser(user)
 
