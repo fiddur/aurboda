@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
-import { appendRuleTerm, escapeRegexChars, removeRuleTerm, suggestTitleKeyword } from './rules'
+import {
+  appendRuleTerm,
+  escapeRegexChars,
+  removeRuleTerm,
+  ruleMatchForApp,
+  suggestTitleKeyword,
+} from './rules'
 
 describe('escapeRegexChars', () => {
   test('escapes regex metacharacters', () => {
@@ -45,6 +51,49 @@ describe('removeRuleTerm', () => {
 
   test('gives undefined when the only term goes', () => {
     expect(removeRuleTerm('Slack', 'Slack')).toBeUndefined()
+  })
+})
+
+describe('ruleMatchForApp', () => {
+  const rule = (rule_regex: string | undefined, ignore_case = true) => ({ ignore_case, rule_regex })
+
+  test('finds the term spelling the app name, plain or escaped, ignoring case', () => {
+    expect(ruleMatchForApp(rule('Discord|slack'), { activity: 'Slack', titles: [] })).toEqual({
+      by: 'name',
+      term: 'slack',
+    })
+    expect(
+      ruleMatchForApp(rule('org\\.mozilla\\.Thunderbird'), {
+        activity: 'org.mozilla.Thunderbird',
+        titles: [],
+      }),
+    ).toEqual({ by: 'name', term: 'org\\.mozilla\\.Thunderbird' })
+  })
+
+  test('falls back to a term matching the app name as a pattern', () => {
+    expect(ruleMatchForApp(rule('Slack|nude mus.*'), { activity: 'nude musician', titles: [] })).toEqual({
+      by: 'pattern',
+      term: 'nude mus.*',
+    })
+  })
+
+  test('falls back to a term matching one of its titles', () => {
+    expect(
+      ruleMatchForApp(rule('GitHub|Inbox'), { activity: 'Firefox', titles: ['News', 'Inbox - Proton Mail'] }),
+    ).toEqual({ by: 'title', term: 'Inbox' })
+  })
+
+  test('keeps to the case setting', () => {
+    expect(ruleMatchForApp(rule('inbox', false), { activity: 'Firefox', titles: ['Inbox'] })).toBeUndefined()
+    expect(ruleMatchForApp(rule('inbox', true), { activity: 'Firefox', titles: ['Inbox'] })).toEqual({
+      by: 'title',
+      term: 'inbox',
+    })
+  })
+
+  test('finds nothing without a rule, and skips empty and invalid terms', () => {
+    expect(ruleMatchForApp(rule(undefined), { activity: 'Slack', titles: [] })).toBeUndefined()
+    expect(ruleMatchForApp(rule('(Work|'), { activity: 'Slack', titles: ['Work'] })).toBeUndefined()
   })
 })
 

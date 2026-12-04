@@ -33,7 +33,6 @@ const toApp = (activity: string, rows: TitleRow[], titles: number): Uncategorize
   }
 }
 
-/** Uncategorized screen time over `[start, end]`, grouped by app, most time first. */
 export const getUncategorizedApps = async (
   user: string,
   window: { start: Date; end: Date },

@@ -156,7 +156,8 @@ export const mountSyncRouter = ({
         getPendingOutboundSync,
         getRescueTimeSyncStates: (user) => transformSyncStates(user, 'rescuetime'),
         getSettings,
-        processActivityWatchEvents,
+        processActivityWatchEvents: (user, events, deviceName, isMobile) =>
+          processActivityWatchEvents(user, events, deviceName, isMobile, activityNotifier),
         processDailyAggregate,
         processHealthConnectBatch,
         processHealthConnectData,
