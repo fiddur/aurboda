@@ -8,6 +8,7 @@ import { discoverMcpTools } from './mcp-tools.ts'
 import { MCP_TWINS, MCP_WITHOUT_TWIN } from './mcp-twins.ts'
 import { openApiDocument } from './openapi-document.ts'
 import { BACKEND_SRC, specEntries } from './route-coverage.ts'
+import { SESSION_ONLY_OPERATIONS, SESSION_ONLY_TOOLS } from './session-only.ts'
 
 const discovery = discoverMcpTools(BACKEND_SRC)
 const tools = new Set(discovery.tools.map((t) => t.name))
@@ -66,6 +67,20 @@ describe('MCP tools against their REST twins', () => {
       [],
       `Operations in MCP_TWINS that src/openapi-document.ts does not define:\n${list(unknown)}\n` +
         'Use the key "METHOD /path" exactly as the spec writes the path.',
+    )
+  })
+
+  it('refuses to an API token exactly the twins of the session-only operations', () => {
+    const sessionOnly = new Set<string>(SESSION_ONLY_OPERATIONS)
+    const twins = Object.entries(MCP_TWINS)
+      .filter(([, ops]) => ops.some((op) => sessionOnly.has(op)))
+      .map(([tool]) => tool)
+      .sort()
+    assert.deepEqual(
+      [...SESSION_ONLY_TOOLS].sort(),
+      twins,
+      'SESSION_ONLY_TOOLS (src/session-only.ts) must be the MCP twins of SESSION_ONLY_OPERATIONS: ' +
+        'the backend refuses those tools to an API token, as the REST guard refuses their twins.',
     )
   })
 })

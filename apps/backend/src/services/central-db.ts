@@ -600,7 +600,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     },
 
     ...createAccountEmailTokensApi(getClient, deps.withTransaction),
-    ...createApiTokensApi(getClient),
+    ...createApiTokensApi(getClient, deps.withTransaction),
     ...createSharedFoodItemsApi(getClient),
     ...createCentralImportJobsApi(getClient),
     ...createDeletedUsernamesApi(getClient, deps.withTransaction),
