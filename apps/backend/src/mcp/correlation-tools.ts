@@ -193,7 +193,7 @@ ${flaggedWindowsNote} Activities, app time and samples in a flagged window are d
         triggers as TriggerCondition[],
         outcome as OutcomeConfig,
       )
-      if (triggersError) return errorResponse(triggersError)
+      if (triggersError) return errorResponse(triggersError.error)
       const result = await getGenericCorrelation(
         user,
         triggers as TriggerCondition[],
@@ -237,7 +237,7 @@ ${flaggedWindowsNote} Here a day overlapping a flagged window is left out on eit
       tz,
     }) => {
       const selectorsError = await continuousSelectorsError(user, [trigger as Selector, outcome as Selector])
-      if (selectorsError) return errorResponse(selectorsError)
+      if (selectorsError) return errorResponse(selectorsError.error)
       const result = await getContinuousCorrelation(
         user,
         {

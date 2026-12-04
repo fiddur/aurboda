@@ -999,6 +999,33 @@ describe('admitPushedThreadNote', () => {
       expect(followed.notified.map((n) => n.type)).toEqual(['challenge_reply'])
     })
 
+    test('a failed follow check leaves a mention to the timeline and raises nothing', async () => {
+      const fake = pushedDeps(participation(), { copy: [hostPost], follows: { [hostPost.object_uri]: true } })
+      fake.deps.followChoices = async () => {
+        throw new Error('db down')
+      }
+      expect(await admit(fake, replyUnder(hostPost), ZED)).toEqual({ notify_mention: true, quiet: true })
+      expect(fake.notified).toEqual([])
+    })
+
+    test('a reply already in the copy (an Update) skips the follow lookup', async () => {
+      const fake = pushedDeps(participation(), { copy: [hostPost], follows: { [hostPost.object_uri]: true } })
+      expect(await admit(fake, replyUnder(hostPost), ZED)).toEqual({ notify_mention: false, quiet: true })
+      let lookups = 0
+      const { followChoices, listCopy } = fake.deps
+      fake.deps.followChoices = async (...args) => {
+        lookups += 1
+        return followChoices(...args)
+      }
+      fake.deps.listCopy = async (...args) => {
+        lookups += 1
+        return listCopy(...args)
+      }
+      expect(await admit(fake, replyUnder(hostPost), ZED)).toEqual({ notify_mention: true, quiet: true })
+      expect(lookups).toBe(0)
+      expect(fake.notified.map((n) => n.type)).toEqual(['challenge_reply'])
+    })
+
     test('my own post I unfollowed: nothing', async () => {
       const fake = pushedDeps(participation(), { copy: [myPost], follows: { [myPost.object_uri]: false } })
       await admit(fake, replyUnder(myPost), ZED)

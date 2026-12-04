@@ -13,7 +13,7 @@ import type {
 
 import { getEffectiveActivitiesInRange, getProductivity, getTimeSeries } from '../../db/index.ts'
 import { pushAll } from '../../utils.ts'
-import { personReadError } from '../activity-people.ts'
+import { personReadError, type Refusal } from '../activity-people.ts'
 import { flaggedDays, flaggedExclusion, loadFlaggedWindows, withoutFlagged } from '../flagged-windows.ts'
 import { meanValues } from '../time-weighted-mean.ts'
 import { triggerCorrelationSyncs } from './background-sync.ts'
@@ -31,10 +31,10 @@ export const genericTriggersError = async (
   triggers: TriggerCondition[],
   outcome: OutcomeConfig,
   peopleError: typeof personReadError = personReadError,
-): Promise<string | null> => {
+): Promise<(Refusal & { error: string }) | null> => {
   const people = triggers.filter((t) => t.type === 'people')
   if (people.length === 0) return null
-  if (outcome.type !== 'event') return PEOPLE_TRIGGER_OUTCOME_ERROR
+  if (outcome.type !== 'event') return { error: PEOPLE_TRIGGER_OUTCOME_ERROR }
   const ids = [...new Set(people.flatMap((t) => (t.person_id ? [t.person_id] : [])))]
   return peopleError(user, ids)
 }

@@ -49,7 +49,7 @@ import {
   mergeItemValuesBodySchema,
   mergeItemValuesResponseSchema,
 } from '../schemas/item-value-aliases.ts'
-import { errorResponse } from './responses.ts'
+import { errorResponse, unknownPeopleErrorResponse } from './responses.ts'
 
 const resyncRefusal = (description: string): ZodOpenApiResponseObject => ({
   content: { 'application/json': { schema: resyncActivityDetailResponseSchema } },
@@ -83,7 +83,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: addActivityResponseSchema } },
           description: 'The added activity',
         },
-        400: errorResponse(
+        400: unknownPeopleErrorResponse(
           'Invalid body or data, an unknown activity type or person, or an end_time before start_time',
         ),
       },
@@ -179,7 +179,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: updateActivityResponseSchema } },
           description: 'The updated activity',
         },
-        400: errorResponse('Invalid body, or an end_time before start_time'),
+        400: unknownPeopleErrorResponse('Invalid body, an unknown person, or an end_time before start_time'),
         404: errorResponse('Activity not found'),
       },
       security: [{ bearerAuth: [] }],

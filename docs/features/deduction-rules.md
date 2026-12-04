@@ -224,6 +224,8 @@ with a custom "Sex" profile — which Garmin reports as its base sport, `other` 
 - The new type's data schema applies, as for a manual type change: if it has required fields the activity lacks,
   that activity is not retyped and an audit-log warning names it. Supply them in `output_data`.
 - Deleting or disabling the rule does not change retyped activities back; edit them like any other activity.
+- Changing `output_activity_type` does not move the activities retyped earlier: they keep the old type, and the rule
+  no longer finds them.
 
 ## Adding people (`output_people`)
 

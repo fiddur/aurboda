@@ -388,7 +388,12 @@ describe('output_people', () => {
       .post('/')
       .send(peopleBody([ANNA, GONE]))
     expect(res.status).toBe(400)
-    expect(res.body.error).toBe(`Unknown people: ${GONE}`)
+    expect(res.body).toEqual({
+      error: `Unknown people: ${GONE}`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [GONE],
+    })
     expect(db.insertDeductionRule).not.toHaveBeenCalled()
   })
 
@@ -398,7 +403,22 @@ describe('output_people', () => {
       .patch(`/${RULE_ID}`)
       .send({ output_people: [GONE] })
     expect(res.status).toBe(400)
+    expect(res.body).toMatchObject({ error_code: 'unknown_people', unknown_ids: [GONE] })
     expect(db.updateDeductionRule).not.toHaveBeenCalled()
+  })
+
+  test('a preview with an unknown person is a 400 with the code and the ids', async () => {
+    const res = await supertest(buildApp())
+      .post('/preview')
+      .send(peopleBody([GONE]))
+    expect(res.status).toBe(400)
+    expect(res.body).toMatchObject({
+      error: `Unknown people: ${GONE}`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [GONE],
+    })
+    expect(evaluateAllRules).not.toHaveBeenCalled()
   })
 
   test('null clears them', async () => {

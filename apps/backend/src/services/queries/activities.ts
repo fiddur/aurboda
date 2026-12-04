@@ -17,7 +17,7 @@ import {
   activityRowIds,
   peopleOfActivities,
   resolvePersonIdsForRead,
-  unknownPeople,
+  unknownPeopleError,
 } from '../activity-people.ts'
 import { getEffectiveHrZones, type HrZoneSecs } from '../settings.ts'
 import { computeSleepMinutes } from '../sleep-duration.ts'
@@ -136,8 +136,9 @@ function enrichActivity(
 /** The live person `personId` reads as (through a merge); a 400 naming it when it reads as no one. */
 const livePersonOrThrow = async (user: string, personId: string): Promise<string> => {
   const liveId = (await resolvePersonIdsForRead(user, [personId])).resolved.get(personId)
-  if (liveId === undefined) throw httpError(400, unknownPeople([personId]))
-  return liveId
+  if (liveId !== undefined) return liveId
+  const { error, error_code, unknown_ids } = unknownPeopleError([personId])
+  throw httpError(400, error, { error_code, unknown_ids })
 }
 
 /** The activities with any row linked to the person (all of them without one). */

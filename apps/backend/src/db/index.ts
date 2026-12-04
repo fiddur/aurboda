@@ -1069,6 +1069,7 @@ export {
   type NotificationCursor,
   type NotificationInsert,
   type NotificationPreferencePatch,
+  type NotificationPreferenceStart,
   type NotificationRevisionPatch,
   type NotificationTarget,
   pruneNotifications,

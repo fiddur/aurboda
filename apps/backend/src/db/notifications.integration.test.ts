@@ -410,5 +410,41 @@ describe('Notifications Integration Tests', () => {
       })
       expect((await listNotificationPreferences(user)).map((p) => p.type)).toEqual(['admin_signup'])
     })
+
+    test("a new row starts from the start type's stored switches, else from the defaults", async () => {
+      const user = getTestUser()
+      const start = { defaults: { in_app: true, push: false }, from_type: 'challenge_comment' }
+      expect(
+        await upsertNotificationPreference(user, 'challenge_reply', { in_app: true }, start),
+      ).toMatchObject({
+        in_app: true,
+        push: false,
+      })
+
+      await upsertNotificationPreference(user, 'challenge_comment', { in_app: false, push: true })
+      expect(await upsertNotificationPreference(user, 'feed_reply', { push: false }, start)).toMatchObject({
+        in_app: false,
+        push: false,
+      })
+      expect(
+        await upsertNotificationPreference(user, 'challenge_reply', { push: true }, start),
+      ).toMatchObject({
+        in_app: true,
+        push: true,
+      })
+    })
+
+    test('two concurrent updates of different sides both land', async () => {
+      const user = getTestUser()
+      const start = { defaults: { in_app: true, push: true } }
+      await Promise.all([
+        upsertNotificationPreference(user, 'feed_mention', { in_app: false }, start),
+        upsertNotificationPreference(user, 'feed_mention', { push: false }, start),
+      ])
+      expect(await getNotificationPreference(user, 'feed_mention')).toMatchObject({
+        in_app: false,
+        push: false,
+      })
+    })
   })
 })

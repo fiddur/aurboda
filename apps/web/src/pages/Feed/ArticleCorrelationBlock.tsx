@@ -177,7 +177,7 @@ export const ArticleCorrelationBlock = ({
         <p class="article-chart-note">Loading correlation…</p>
       ) : isError ? (
         <p class="article-chart-note">
-          {correlationErrorText(apiErrorMessage(error, "Couldn't load this correlation."))}
+          {correlationErrorText(error, apiErrorMessage(error, "Couldn't load this correlation."))}
         </p>
       ) : !data || data.n < 3 ? (
         <p class="article-chart-note">Not enough overlapping data in this window.</p>

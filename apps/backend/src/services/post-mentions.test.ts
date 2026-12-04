@@ -56,7 +56,12 @@ describe('resolvePostMentions', () => {
   test('an unknown or deleted person is refused by id', async () => {
     const missing = '99999999-9999-4999-8999-999999999999'
     const result = await resolvePostMentions('u', activity, [missing], fakeDeps([anna], [anna.id]))
-    expect(result).toEqual({ error: `Unknown people: ${missing}`, ok: false })
+    expect(result).toEqual({
+      error: `Unknown people: ${missing}`,
+      error_code: 'unknown_people',
+      ok: false,
+      unknown_ids: [missing],
+    })
   })
 
   test('a person the activity was not with is refused by name', async () => {

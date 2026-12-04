@@ -1841,6 +1841,7 @@ describe('Mentioning people in an activity share', () => {
     const notWith = await share([stranger.id])
     expect(notWith.status).toBe(400)
     expect(notWith.body.error).toBe('Only people this activity was with can be mentioned, not Cy')
+    expect(notWith.body.error_code).toBeUndefined()
 
     const noHandle = await share([bo.id])
     expect(noHandle.status).toBe(400)
@@ -1849,7 +1850,11 @@ describe('Mentioning people in an activity share', () => {
     await softDeletePerson(user, anna.id)
     const deleted = await share([anna.id])
     expect(deleted.status).toBe(400)
-    expect(deleted.body.error).toBe(`Unknown people: ${anna.id}`)
+    expect(deleted.body).toMatchObject({
+      error: `Unknown people: ${anna.id}`,
+      error_code: 'unknown_people',
+      unknown_ids: [anna.id],
+    })
   })
 
   test('an edit replaces the mentions; [] clears them, absent keeps them', async () => {

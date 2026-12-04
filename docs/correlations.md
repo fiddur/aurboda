@@ -42,7 +42,8 @@ live person linked, or, with `person_id`, that person. Overlapping activities
 count their union of time once, an activity over midnight is split between its
 days, and an activity without an end counts nothing. Every day is known (a day
 with nobody is 0). A deleted or unknown `person_id` is a `400` naming it (an error
-from the MCP tool), as for a [people trigger](#people-triggers): an analysis of no
+from the MCP tool; `error_code` `unknown_people`, which the web reads as "a person no
+longer listed"), as for a [people trigger](#people-triggers): an analysis of no
 time would read as no effect. One merged into another reads as the person kept
 (see [Merging](features/people.md#merging)). The axis reads "Time with people
 (min)", or "Time with <name> (min)" with the name resolved when drawn. An article

@@ -1,4 +1,4 @@
-import type { ActivityPerson } from '@aurboda/api-spec'
+import type { ActivityPerson, UnknownPeopleError } from '@aurboda/api-spec'
 
 import { getPeopleForActivities, listLivePersonIds, resolveLivePersonIds } from '../db/index.ts'
 import { UUID_RE } from '../utils.ts'
@@ -15,19 +15,41 @@ export const activityPeopleDeps: ActivityPeopleDeps = {
   resolveLiveIds: (user, ids) => resolveLivePersonIds(user, ids),
 }
 
-export const unknownPeople = (ids: string[]): string => `Unknown people: ${ids.join(', ')}`
+export const unknownPeopleError = (ids: string[]): UnknownPeopleError => ({
+  error: `Unknown people: ${ids.join(', ')}`,
+  error_code: 'unknown_people',
+  success: false,
+  unknown_ids: ids,
+})
+
+/** Why a request was refused; an unknown person adds the code and the ids the API answers with. */
+export interface Refusal {
+  error?: string
+  error_code?: UnknownPeopleError['error_code']
+  unknown_ids?: string[]
+}
+
+/** The 400 body of a refusal, keeping an unknown person's code and ids. */
+export const refusalBody = ({
+  error,
+  error_code,
+  unknown_ids,
+}: Refusal): UnknownPeopleError | { error?: string; success: false } =>
+  error !== undefined && error_code !== undefined && unknown_ids !== undefined
+    ? { error, error_code, success: false, unknown_ids }
+    : { error, success: false }
 
 /** Why `ids` cannot be an activity's people (naming the ids that are not live people), or null. */
 export const activityPeopleError = async (
   user: string,
   ids: string[] | undefined,
   deps: ActivityPeopleDeps = activityPeopleDeps,
-): Promise<string | null> => {
+): Promise<UnknownPeopleError | null> => {
   if (!ids || ids.length === 0) return null
   const wellFormed = ids.filter((id) => UUID_RE.test(id))
   const live = new Set((await deps.listLiveIds(user, wellFormed)).map((id) => id.toLowerCase()))
   const unknown = ids.filter((id) => !UUID_RE.test(id) || !live.has(id.toLowerCase()))
-  return unknown.length === 0 ? null : unknownPeople(unknown)
+  return unknown.length === 0 ? null : unknownPeopleError(unknown)
 }
 
 export interface PersonIdsForRead {
@@ -66,10 +88,10 @@ export const personReadError = async (
   user: string,
   ids: string[] | undefined,
   deps: ActivityPeopleDeps = activityPeopleDeps,
-): Promise<string | null> => {
+): Promise<UnknownPeopleError | null> => {
   if (!ids || ids.length === 0) return null
   const { unknown } = await resolvePersonIdsForRead(user, ids, deps)
-  return unknown.length === 0 ? null : unknownPeople(unknown)
+  return unknown.length === 0 ? null : unknownPeopleError(unknown)
 }
 
 /** The live person `id` reads as, or `id` itself when it reads as no one. */

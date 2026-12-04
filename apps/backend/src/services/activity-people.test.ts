@@ -7,7 +7,9 @@ import {
   livePersonIdForRead,
   peopleOfActivities,
   personReadError,
+  refusalBody,
   resolvePersonIdsForRead,
+  unknownPeopleError,
 } from './activity-people.ts'
 
 const A = '11111111-1111-4111-8111-111111111111'
@@ -42,11 +44,26 @@ describe('activityPeopleError', () => {
     expect(await activityPeopleError('u', undefined, deps())).toBeNull()
     expect(await activityPeopleError('u', [], deps())).toBeNull()
     expect(await activityPeopleError('u', [A], deps())).toBeNull()
-    expect(await activityPeopleError('u', [A, B, 'x'], deps())).toBe(`Unknown people: ${B}, x`)
+    expect(await activityPeopleError('u', [A, B, 'x'], deps())).toEqual({
+      error: `Unknown people: ${B}, x`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [B, 'x'],
+    })
   })
 
   test('refuses a person merged into another, as any deleted person', async () => {
-    expect(await activityPeopleError('u', [MERGED], deps())).toBe(`Unknown people: ${MERGED}`)
+    expect(await activityPeopleError('u', [MERGED], deps())).toEqual(unknownPeopleError([MERGED]))
+  })
+})
+
+describe('refusalBody', () => {
+  test("keeps an unknown person's code and ids, and sends any other refusal as its text", () => {
+    expect(refusalBody(unknownPeopleError([A]))).toEqual(unknownPeopleError([A]))
+    expect(refusalBody({ error: 'Activity not found' })).toEqual({
+      error: 'Activity not found',
+      success: false,
+    })
   })
 })
 
@@ -77,7 +94,7 @@ describe('personReadError', () => {
     expect(await personReadError('u', undefined, deps())).toBeNull()
     expect(await personReadError('u', [], deps())).toBeNull()
     expect(await personReadError('u', [A, MERGED], deps())).toBeNull()
-    expect(await personReadError('u', [MERGED, B, 'x'], deps())).toBe(`Unknown people: ${B}, x`)
+    expect(await personReadError('u', [MERGED, B, 'x'], deps())).toEqual(unknownPeopleError([B, 'x']))
   })
 })
 

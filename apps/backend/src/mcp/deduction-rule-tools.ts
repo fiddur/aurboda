@@ -77,7 +77,7 @@ Multiple conditions use AND logic — all must overlap in time. The rule is appl
       const ruleShapeError = validateRuleShape(params)
       if (ruleShapeError) return errorResponse(ruleShapeError)
       const peopleError = await activityPeopleError(user, params.output_people)
-      if (peopleError) return errorResponse(peopleError)
+      if (peopleError) return errorResponse(peopleError.error)
 
       const rule = await insertDeductionRule(user, params)
 
@@ -109,7 +109,7 @@ Multiple conditions use AND logic — all must overlap in time. The rule is appl
       const ruleShapeError = validateRuleShape(mergeRuleUpdate(existing, updates))
       if (ruleShapeError) return errorResponse(ruleShapeError)
       const peopleError = await activityPeopleError(user, updates.output_people ?? undefined)
-      if (peopleError) return errorResponse(peopleError)
+      if (peopleError) return errorResponse(peopleError.error)
 
       const updated = await updateDeductionRule(user, id, updates)
       if (!updated) return errorResponse('Deduction rule not found')

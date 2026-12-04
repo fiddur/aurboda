@@ -5,7 +5,11 @@ import { applyConsumers } from './openapi-paths/consumers.ts'
 import { ADDED_PATHS } from './openapi-paths/index.ts'
 import { applyMcpTwins } from './openapi-paths/mcp-twins-apply.ts'
 import { mergePaths } from './openapi-paths/merge.ts'
-import { deleteResponseSchema, errorResponseSchema } from './openapi-paths/responses.ts'
+import {
+  deleteResponseSchema,
+  errorResponseSchema,
+  unknownPeopleErrorResponse,
+} from './openapi-paths/responses.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import {
   recoveryCompleteBodySchema,
@@ -1349,10 +1353,7 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: feedPostResponseSchema } },
               description: 'The new post',
             },
-            400: {
-              content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid body, or a mentioned person who cannot be mentioned',
-            },
+            400: unknownPeopleErrorResponse('Invalid body, or a mentioned person who cannot be mentioned'),
             404: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Activity not found',
@@ -1373,10 +1374,7 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: sharePreviewResponseSchema } },
               description: 'The preview',
             },
-            400: {
-              content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid body, or a mentioned person who cannot be mentioned',
-            },
+            400: unknownPeopleErrorResponse('Invalid body, or a mentioned person who cannot be mentioned'),
             404: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Activity not found',
@@ -1652,11 +1650,9 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: feedPostResponseSchema } },
               description: 'The updated post',
             },
-            400: {
-              content: { 'application/json': { schema: errorResponseSchema } },
-              description:
-                "Invalid body, a mentioned person who cannot be mentioned, or a visibility a challenge thread's post cannot take",
-            },
+            400: unknownPeopleErrorResponse(
+              "Invalid body, a mentioned person who cannot be mentioned, or a visibility a challenge thread's post cannot take",
+            ),
             404: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Feed post not found',
@@ -1973,10 +1969,7 @@ export const openApiDocument = createDocument({
               },
               description: 'Successful response',
             },
-            400: {
-              content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid query, or a person_id that is not a live person',
-            },
+            400: unknownPeopleErrorResponse('Invalid query, or a person_id that is not a live person'),
           },
           security: [{ bearerAuth: [] }],
           summary: 'Get activities',
@@ -3486,10 +3479,7 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: genericCorrelationResponseSchema } },
               description: 'Successful response',
             },
-            400: {
-              content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid request',
-            },
+            400: unknownPeopleErrorResponse('Invalid request, or a person that is not a live person'),
           },
           security: [{ bearerAuth: [] }],
           summary: 'Get generic correlation',
@@ -3506,10 +3496,7 @@ export const openApiDocument = createDocument({
               content: { 'application/json': { schema: continuousCorrelationResponseSchema } },
               description: 'Successful response',
             },
-            400: {
-              content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid request',
-            },
+            400: unknownPeopleErrorResponse('Invalid request, or a person that is not a live person'),
           },
           security: [{ bearerAuth: [] }],
           summary: 'Get continuous correlation',
