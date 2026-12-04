@@ -66,7 +66,8 @@ serves it to other clients.
    which of them are needed: those listed in the index and not in Aurboda yet, and those the source can
    improve (Strava activities stored [without their file](#activities-without-their-file) or with only a
    [coarse route](#coarse-routes)). Other items already in Aurboda are recorded as duplicates right away,
-   so their files are never sent.
+   so their files are never sent; Garmin also settles the files an earlier import found
+   [no activity in](#which-activity-a-file-is) the same way they were then.
 4. The needed files are sent one by one (the page sends three at a time).
 5. `POST /archive-imports/{id}/complete` settles the index entries no file settled, as the source says
    (Strava imports them from its list alone; Garmin settles them without creating anything). One call
@@ -75,8 +76,11 @@ serves it to other clients.
    the run is `completed`. The page does so by itself, and stops with an error if a call settles nothing.
 
 A request that gets no answer, or a 408, 429, 502, 503 or 504 (a proxy that gave up waiting, or a busy
-server), is sent again after 5, 15 and 45 seconds before it counts as failed. Sending a file again is safe:
-whatever the first request already stored is found as already there.
+server), is sent again after 5, 15 and 45 seconds before it counts as failed; the page says `Retrying…`
+while it waits. Sending a file again is safe: whatever the first request already stored is found as
+already there. A complete whose answer was lost may still have completed the run, so that its repeat
+answers 409 (the run is no longer open): the page then reads the run (`GET /archive-imports/{id}`) and
+shows its result when it is completed, and the error only when it is not.
 
 An index file that fails (the request, or an outcome of `failed`) stops the page's import with
 `Could not read <path>: <message>`: without the index there is nothing to check the item files against.
@@ -194,7 +198,8 @@ time series, and where the file has positions the full-resolution track and the 
 counted from the stored start) without touching the activity itself. The outcome is `updated`, `Samples
 added from its file in the archive` (or `Route updated to full resolution from the archive` when it also
 replaced a [coarse route](#coarse-routes)). A file with no samples is a `duplicate`, `The file has no
-samples either`.
+samples either`, and one that holds no activity is skipped, `No activity in <path>`, as when the activity
+is imported anew.
 
 Either way the activity is then marked as read (`data.detail_synced`, as the Garmin sync marks the activities
 whose detail it fetched), so no later run asks for that file again; an activity imported with its file is
@@ -210,8 +215,9 @@ best track (of any source) is such an outline is not a duplicate: check asks for
 it writes the file's samples onto the activity as it is stored (the full-resolution track, the time
 series and the locations, with times counted from the stored start) without touching the activity
 itself: title, type, times and values stay. The outcome is `updated`, `Route updated to full resolution
-from the archive`. A file without positions leaves the route as it was, as a `duplicate` with `The file has
-no route either`, unless the activity had no samples, which the file then [adds](#activities-without-their-file).
+from the archive`. A file whose positions make no line (none, or a single one) leaves the route as it was,
+as a `duplicate` with `The file has no route either`, unless the activity had no samples, which the file
+then [adds](#activities-without-their-file).
 Activities with a full-resolution track, or with no track at all (indoor sessions) and their samples, stay
 duplicates; one whose file is not sent is settled as a duplicate at complete. The new track is matched
 against routes and segments as any other.
@@ -261,23 +267,31 @@ as epoch ms.
 A file belongs to the listed activity that starts within a minute of it (the closest; among several, the
 one whose id the file name carries), else to the listed activity whose id its name ends with (the last run
 of six or more digits of the name). The check step goes by the name alone: a file named after a listed
-activity already in Aurboda, or deleted here, is settled right away and not sent. Every other file, and
-every sleep and daily summary file, is sent.
+activity already in Aurboda, or deleted here, is settled right away and not sent. So is a file an earlier
+Garmin import found no activity in (a monitoring or settings FIT file, `No activity in …`), when that
+import completed and is the latest completed one to have the file: it is settled the same way, so running
+the import again sends only the files that can be activities. Only the path ties the file to the earlier
+one; a newer export of the same account names its files the same way, so that is taken to be the same
+file. Every other file, and every sleep and daily summary file, is sent.
 
 ### What is imported
 
 - **A listed activity with its file** becomes a Garmin activity exactly as the [API sync](./garmin.md)
   stores it (`source: garmin`, `external_id: garmin-activity-<activityId>`), through the same processing
   (which also adopts a Health Connect copy of the same session): the list's name and typeKey (without one,
-  the FIT sport and sub sport mapped to a Garmin typeKey), the file's start and duration, and the distance,
-  heart rate, calories and elevation gain of the FIT session. From a FIT file also its detail, written as
-  the [FIT path](./garmin.md#activity-detail-from-the-fit-file) of the sync writes it: per-second samples,
-  locations, the GPS track and strength sets. The activity is then marked as having its detail, so the
-  sync does not fetch it again. A TCX or GPX file gives the activity without per-sample detail.
+  the FIT sport and sub sport mapped to a Garmin typeKey), resolved to an activity type as the sync
+  [resolves it](./garmin.md#activity-type-mapping) (`casual_walking`, for one, is `walking`), the file's
+  start and duration, and the distance, heart rate, calories and elevation gain of the FIT session. From a
+  FIT file also its detail, written as the [FIT path](./garmin.md#activity-detail-from-the-fit-file) of the
+  sync writes it: per-second samples, locations, the GPS track and strength sets. The activity is then
+  marked as having its detail, so the sync does not fetch it again. A TCX or GPX file gives the activity
+  without per-sample detail.
 - **A file the list does not name** has no Garmin activity id. It is a duplicate when a Garmin activity
   starts within two minutes of it. Otherwise it is stored as a Garmin activity of its own, keyed
   `garmin-file-<serial>-<created>` from the FIT file id (`garmin-file-<start>` for TCX and GPX, in epoch
-  seconds), without a `garmin_activity_id`, so the sync never asks Garmin for it.
+  seconds), without a `garmin_activity_id`, so the sync never asks Garmin for it. The raw record of its FIT
+  file (`garmin_activity_fit`) is keyed the same way, not `garmin-activity-fit-<id>`, whose ids a stand-in
+  could share with a real Garmin activity; one imported before keeps its `garmin-activity-fit-<start>`.
 - **A listed activity without a file** is not created from the list, whose units are unverified: it is a
   duplicate when in Aurboda, else skipped (`No original file in the export`).
 - **Each night** becomes the sleep activity `garmin-sleep-<date>` with its stages, and its raw record,

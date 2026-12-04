@@ -90,7 +90,7 @@ export const processStravaActivity = async (
   const activityId = await deps.insertActivity(user, activityRecord)
 
   const pointCount = streams
-    ? await writeStravaStreams(user, { activityId, end: endTime, start: startTime }, streams, deps)
+    ? (await writeStravaStreams(user, { activityId, end: endTime, start: startTime }, streams, deps)).points
     : 0
 
   // insertActivity yields no id when the upsert hit a soft-deleted row.
@@ -108,21 +108,24 @@ export const processStravaActivity = async (
 /**
  * Writes an activity's streams: the time series, the locations and, given the row's id, its full-resolution track.
  * `start` is the origin of the `time` offsets. Without an id (a soft-deleted row) the time series and locations
- * are still written. Answers how many time series points were written.
+ * are still written. Answers how many time series points were written, and whether a track was (none is when the
+ * positions make no line, e.g. a single one).
  */
 export const writeStravaStreams = async (
   user: string,
   { activityId, end, start }: { activityId: string | undefined; start: Date; end: Date },
   streams: StravaStreamsResponse,
   deps: StravaProcessDeps,
-): Promise<number> => {
+): Promise<{ points: number; track: boolean }> => {
   const timeStream = streams.time
-  if (!timeStream) return 0
+  if (!timeStream) return { points: 0, track: false }
   const timeOffsets = timeStream.data as number[]
-  const pointCount = await processTimeSeriesStreams(user, start, timeOffsets, streams, deps)
+  const points = await processTimeSeriesStreams(user, start, timeOffsets, streams, deps)
   await processGpsStream(user, { end, start }, timeOffsets, streams, deps)
-  if (activityId) await writeStravaTrack(user, activityId, start, timeOffsets, streams, deps)
-  return pointCount
+  const track = activityId
+    ? await writeStravaTrack(user, activityId, start, timeOffsets, streams, deps)
+    : false
+  return { points, track }
 }
 
 const writeStravaTrack = async (
@@ -132,10 +135,10 @@ const writeStravaTrack = async (
   timeOffsets: number[],
   streams: StravaStreamsResponse,
   deps: StravaProcessDeps,
-): Promise<void> => {
+): Promise<boolean> => {
   // An archive import's streams hold null where a sample has no position; the API's never do.
   const latlngData = streams.latlng?.data as ([number, number] | null)[] | undefined
-  if (!latlngData) return
+  if (!latlngData) return false
   const altitudeData = streams.altitude?.data as (number | null)[] | undefined
 
   const points = latlngData.slice(0, timeOffsets.length).flatMap((latlng, i) =>
@@ -151,7 +154,7 @@ const writeStravaTrack = async (
       : [],
   )
   const track = buildTrack(points, startTime)
-  if (!track) return
+  if (!track) return false
 
   await deps.upsertActivityTrack(user, {
     activity_id: activityId,
@@ -160,6 +163,7 @@ const writeStravaTrack = async (
     source: 'strava',
   })
   deps.onTrackWritten?.(user, activityId)
+  return true
 }
 
 const streamMetricMap: Record<string, { metric: string; unit: string }> = {

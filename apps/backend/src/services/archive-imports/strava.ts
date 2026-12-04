@@ -173,20 +173,61 @@ const improvable = (state: ActivityTrackState | undefined): state is ActivityTra
 const settledWithoutFile = (state: ActivityTrackState | undefined): FileOutcome | null =>
   improvable(state) ? null : existingOutcome(liveness(state))
 
-/** Writes the streams onto the stored activity, with times counted from its stored start. */
+/** Writes the streams onto the stored activity, with times counted from its stored start; says whether a track was. */
 const writeOnto = async (
   ctx: ArchiveImportContext,
   state: ActivityTrackState,
   streams: StravaStreamsResponse,
-  message: string,
-): Promise<FileOutcome> => {
+): Promise<boolean> => {
   const span = { end: state.end_time ?? state.start_time, start: state.start_time }
-  await writeStravaStreams(ctx.user, { activityId: state.activity_id, ...span }, streams, ctx.deps.strava)
+  const { track } = await writeStravaStreams(
+    ctx.user,
+    { activityId: state.activity_id, ...span },
+    streams,
+    ctx.deps.strava,
+  )
   ctx.deps.onActivityMutated?.(ctx.user, '*', span.start, span.end)
-  return { activity_id: state.activity_id, message, outcome: 'updated' }
+  return track
 }
 
 const ROUTE_UPDATED = 'Route updated to full resolution from the archive'
+
+const updated = (state: ActivityTrackState, message: string): FileOutcome => ({
+  activity_id: state.activity_id,
+  message,
+  outcome: 'updated',
+})
+
+const noActivity = (path: string): FileOutcome => ({ message: `No activity in ${path}`, outcome: 'skipped' })
+
+/** Replaces the coarse route of an activity that has its samples; one whose file makes no route stays as it is. */
+const replaceRoute = async (
+  ctx: ArchiveImportContext,
+  state: ActivityTrackState,
+  streams: StravaStreamsResponse | null,
+): Promise<FileOutcome> =>
+  streams?.latlng && (await writeOnto(ctx, state, streams))
+    ? updated(state, ROUTE_UPDATED)
+    : { message: 'The file has no route either', outcome: 'duplicate' }
+
+/** Adds the samples to an activity that lacked them, replacing its coarse route where the file makes one. */
+const addSamples = async (
+  ctx: ArchiveImportContext,
+  state: ActivityTrackState,
+  streams: StravaStreamsResponse | null,
+): Promise<FileOutcome> => {
+  if (!streams) return { message: 'The file has no samples either', outcome: 'duplicate' }
+  const track = await writeOnto(ctx, state, streams)
+  return updated(
+    state,
+    hasCoarseRoute(state) && track ? ROUTE_UPDATED : 'Samples added from its file in the archive',
+  )
+}
+
+interface ArchiveFile {
+  path: string
+  read: () => ParsedActivityFile | null
+}
 
 /**
  * Writes the file's samples onto the stored activity: all of them where it has none, else only to replace its
@@ -196,27 +237,17 @@ const ROUTE_UPDATED = 'Route updated to full resolution from the archive'
 const upgrade = async (
   ctx: ArchiveImportContext,
   state: ActivityTrackState,
-  readFile: () => ParsedActivityFile | null,
+  file: ArchiveFile,
 ): Promise<FileOutcome> => {
   try {
-    const file = readFile()
-    const streams = file ? stravaStreamsFromSamples(state.start_time, file.samples) : null
-    if (!lacksSamples(state)) {
-      return streams?.latlng
-        ? await writeOnto(ctx, state, streams, ROUTE_UPDATED)
-        : { message: 'The file has no route either', outcome: 'duplicate' }
-    }
-    const outcome: FileOutcome = streams
-      ? await writeOnto(
-          ctx,
-          state,
-          streams,
-          hasCoarseRoute(state) && streams.latlng
-            ? ROUTE_UPDATED
-            : 'Samples added from its file in the archive',
-        )
-      : { message: 'The file has no samples either', outcome: 'duplicate' }
-    await ctx.deps.db.markActivityDetailSynced(ctx.user, state.activity_id)
+    const parsed = file.read()
+    const streams = parsed ? stravaStreamsFromSamples(state.start_time, parsed.samples) : null
+    const outcome = !parsed
+      ? noActivity(file.path)
+      : lacksSamples(state)
+        ? await addSamples(ctx, state, streams)
+        : await replaceRoute(ctx, state, streams)
+    if (lacksSamples(state)) await ctx.deps.db.markActivityDetailSynced(ctx.user, state.activity_id)
     return outcome
   } catch (error) {
     return { message: errorMessage(error), outcome: 'failed' }
@@ -241,23 +272,22 @@ const store = async (
 }
 
 /**
- * Imports one row (with its file, read by `readFile`) unless it is in Aurboda already; one there without its
- * samples, or with a coarse route, gets them from the file instead.
+ * Imports one row (with its file, if any) unless it is in Aurboda already; one there without its samples, or
+ * with a coarse route, gets them from the file instead.
  */
 const importRow = async (
   ctx: ArchiveImportContext,
   row: StravaArchiveRow,
-  readFile: (() => ParsedActivityFile | null) | null,
-  fileName?: string,
+  file: ArchiveFile | null,
 ): Promise<FileOutcome> => {
   const state = (await existing(ctx, [row])).get(externalIdOf(row))
-  if (readFile && improvable(state)) return upgrade(ctx, state, readFile)
+  if (file && improvable(state)) return upgrade(ctx, state, file)
   const known = existingOutcome(liveness(state))
   if (known) return known
   try {
-    const file = readFile ? readFile() : null
-    if (readFile && !file) return { message: `No activity in ${fileName}`, outcome: 'skipped' }
-    return await store(ctx, row, file)
+    const parsed = file ? file.read() : null
+    if (file && !parsed) return noActivity(file.path)
+    return await store(ctx, row, parsed)
   } catch (error) {
     return { message: errorMessage(error), outcome: 'failed' }
   }
@@ -307,7 +337,11 @@ export const stravaAdapter: ArchiveImportAdapter = {
       return settle(ctx, key, { message: 'Not listed in activities.csv', outcome: 'skipped' })
     }
     if (item.outcome !== 'indexed') return unchanged(item)
-    return settle(ctx, key, await importRow(ctx, row, () => parseActivityFileBytes(bytes, path), path))
+    return settle(
+      ctx,
+      key,
+      await importRow(ctx, row, { path, read: () => parseActivityFileBytes(bytes, path) }),
+    )
   },
 
   ingestIndex: async (ctx, _path, bytes) => {

@@ -8,6 +8,7 @@ import { useRef, useState } from 'preact/hooks'
 import {
   checkArchiveImportPaths,
   completeArchiveImport,
+  fetchArchiveImport,
   fetchArchiveImportItems,
   fetchArchiveImports,
   sendArchiveImportFile,
@@ -33,6 +34,7 @@ import './import.css'
 const api: ArchiveImportApi = {
   check: checkArchiveImportPaths,
   complete: completeArchiveImport,
+  get: fetchArchiveImport,
   sendFile: sendArchiveImportFile,
   start: startArchiveImport,
 }
@@ -163,6 +165,11 @@ function Progress({ progress }: { progress: ImportProgress }) {
         <progress max={100} value={splitting.read} />
       ) : (
         <progress max={Math.max(progress.total, 1)} value={progress.sent} />
+      )}
+      {progress.retrying > 0 && (
+        <p class="field-description">
+          Retrying… a request got no answer in time or met a busy server, and is sent again shortly.
+        </p>
       )}
       {counts && (
         <p class="field-description">
