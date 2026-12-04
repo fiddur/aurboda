@@ -29,6 +29,7 @@ describe('archive import service', () => {
       'polar',
       'apple_health',
       'oura',
+      'withings',
       'activity_files',
     ])
   })

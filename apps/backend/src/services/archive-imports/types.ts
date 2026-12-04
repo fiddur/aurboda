@@ -90,6 +90,15 @@ export interface PolarArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Withings data export import writes with. */
+export interface WithingsArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+}
+
 /** What the Apple Health export import writes with. */
 export interface AppleHealthArchiveImportDeps {
   getUserTimezone: (user: string) => Promise<string>
@@ -133,6 +142,7 @@ export interface ArchiveImportDeps {
   polar: PolarArchiveImportDeps
   appleHealth: AppleHealthArchiveImportDeps
   oura: OuraArchiveImportDeps
+  withings: WithingsArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }

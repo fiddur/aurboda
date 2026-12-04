@@ -138,6 +138,29 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     split_xml_paths: [],
   },
   {
+    archive_name: 'Withings data export',
+    how_to_export: [
+      'In the Withings app (Health Mate), open Settings and choose "Download your data".',
+      'Withings prepares a ZIP file of CSV files. Download it when it is ready.',
+      'Choose the ZIP file here. It is read in your browser: only the body measurements, blood pressure, temperature, SpO2, sleep, daily steps and distance and heart rate files are sent.',
+    ],
+    id: 'withings',
+    index_paths: [],
+    item_paths: [
+      '(?:^|/)weight\\.csv$',
+      '(?:^|/)bp\\.csv$',
+      '(?:^|/)(?:body_)?temperature\\.csv$',
+      '(?:^|/)[^/]*spo2[^/]*\\.csv$',
+      '(?:^|/)sleep\\.csv$',
+      '(?:^|/)aggregates_(?:steps|distance)\\.csv$',
+      '(?:^|/)raw_[^/]*_hr\\.csv$',
+    ],
+    name: 'Withings',
+    nested_zip_paths: [],
+    split_json_paths: [],
+    split_xml_paths: [],
+  },
+  {
     archive_name: 'FIT, GPX or TCX files',
     how_to_export: [
       'Get the activity files from the device or app: FIT, GPX or TCX, gzipped (.fit.gz, .gpx.gz, .tcx.gz) or not. Suunto, Coros, Wahoo, Zwift and bike computers write them, and most apps export them per activity.',

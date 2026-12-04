@@ -495,6 +495,13 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         fake.tracks.push(input)
       },
     },
+    withings: {
+      findEquivalentActivity: findEquivalent,
+      getUserTimezone: async () => userTimezone,
+      insertActivity: insertNew,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      writeCumulativeImport: writeCumulative,
+    },
   }
 
   return {
