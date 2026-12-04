@@ -57,6 +57,24 @@ export const outboundSyncResponseSchema = baseResponseSchema
 
 export type OutboundSyncResponse = z.infer<typeof outboundSyncResponseSchema>
 
+export const OUTBOUND_SYNC_HISTORY_MAX_LIMIT = 500
+
+export const outboundSyncHistoryQuerySchema = z
+  .object({
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(OUTBOUND_SYNC_HISTORY_MAX_LIMIT)
+      .optional()
+      .meta({
+        description: `Max entries to return, at most ${OUTBOUND_SYNC_HISTORY_MAX_LIMIT} (default 50)`,
+      }),
+  })
+  .meta({ id: 'OutboundSyncHistoryQuery' })
+
+export type OutboundSyncHistoryQuery = z.infer<typeof outboundSyncHistoryQuerySchema>
+
 export const outboundSyncAckItemSchema = z
   .object({
     hc_record_id: z

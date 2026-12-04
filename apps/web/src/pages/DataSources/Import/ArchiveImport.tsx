@@ -26,7 +26,7 @@ import {
   scanXmlSources,
   type SourceCount,
 } from './runArchiveImport'
-import { runSummary } from './runSummary'
+import { retryNote, runSummary } from './runSummary'
 import '../style.css'
 import './import.css'
 
@@ -124,6 +124,20 @@ function LocalOutcomes({ local }: { local: LocalOutcome[] }) {
         </li>
       ))}
     </ul>
+  )
+}
+
+function FinishedRun({ run, local }: { run: ArchiveImportRun; local: LocalOutcome[] }) {
+  const retry = retryNote(run, local)
+  return (
+    <div class="archive-import-summary">
+      <p>
+        <strong>Import finished:</strong> {runSummary(run)}.
+      </p>
+      <LocalOutcomes local={local} />
+      {retry && <p class="field-description">{retry}</p>}
+      <RunDetails run={run} open />
+    </div>
   )
 }
 
@@ -292,15 +306,7 @@ function ImportOutcome({
   if (status === 'error') return <p class="field-description warning">{error}</p>
   const finished = status === 'done' ? progress?.run : undefined
   if (!finished || !progress) return null
-  return (
-    <div class="archive-import-summary">
-      <p>
-        <strong>Import finished:</strong> {runSummary(finished)}.
-      </p>
-      <LocalOutcomes local={progress.local} />
-      <RunDetails run={finished} open />
-    </div>
-  )
+  return <FinishedRun run={finished} local={progress.local} />
 }
 
 function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {

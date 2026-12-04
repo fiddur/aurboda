@@ -18,3 +18,10 @@ export const SESSION_ONLY_OPERATIONS = [
   'POST /webauthn/register/verify',
   'DELETE /webauthn/credentials/{id}',
 ] as const
+
+/**
+ * The MCP twins of those operations, refused alike to a request with an API token. Kept by hand,
+ * since `MCP_TWINS` is spec tooling left out of the built package: `mcp-twins.test.ts` fails when
+ * this is not exactly the tools `MCP_TWINS` maps to one of them.
+ */
+export const SESSION_ONLY_TOOLS = ['set_my_email'] as const

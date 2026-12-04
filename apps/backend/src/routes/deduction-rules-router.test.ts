@@ -318,6 +318,7 @@ describe("removing a rule's activities marks the training load hours dirty", () 
   })
 
   test('deleting the rule', async () => {
+    vi.mocked(db.getDeductionRule).mockResolvedValue(rule())
     vi.mocked(db.deleteDeductionRule).mockResolvedValue(true)
     const res = await supertest(buildApp()).delete(`/${RULE_ID}`)
     expect(res.status).toBe(200)
@@ -332,6 +333,33 @@ describe("removing a rule's activities marks the training load hours dirty", () 
     expect(res.status).toBe(200)
     expect(markWorkoutHoursDirty).toHaveBeenCalledExactlyOnceWith('tester', earliest_by_type)
   })
+})
+
+describe('DELETE /:id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('404s an unknown rule without removing any activities', async () => {
+    vi.mocked(db.getDeductionRule).mockResolvedValue(null)
+
+    const res = await supertest(buildApp()).delete(`/${RULE_ID}`)
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Deduction rule not found', success: false })
+    expect(db.deleteRuleActivities).not.toHaveBeenCalled()
+    expect(db.deleteDeductionRule).not.toHaveBeenCalled()
+  })
+
+  test.each(['delete', 'patch'] as const)(
+    '%s 404s a malformed id before reading the database',
+    async (method) => {
+      const res = await supertest(buildApp())[method]('/not-a-uuid').send({ enabled: false })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Not found', success: false })
+      expect(db.getDeductionRule).not.toHaveBeenCalled()
+      expect(db.deleteRuleActivities).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('output_people', () => {

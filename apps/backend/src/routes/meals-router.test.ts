@@ -35,6 +35,7 @@ vi.mock('../db/index.ts', () => ({
 
 const periodSvc = await import('../services/queries/meal-period-summary.ts')
 const mealsSvc = await import('../services/meals.ts')
+const dbBarrel = await import('../db/index.ts')
 const { importCronometer } = await import('../services/cronometer-import.ts')
 
 const buildApp = () => {
@@ -203,6 +204,51 @@ describe('PATCH /meals/:id error code → status mapping', () => {
     const res = await supertest(buildApp()).patch(`/meals/${MEAL_ID}`).send({ name: 'x' })
     expect(res.status).toBe(400)
   })
+})
+
+describe('/meals/:id with a malformed id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each(['get', 'patch', 'delete'] as const)(
+    '%s answers 404 before reading the database',
+    async (method) => {
+      const res = await supertest(buildApp())[method]('/meals/not-a-uuid').send({ name: 'x' })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Not found', success: false })
+      expect(mealsSvc.getMeal).not.toHaveBeenCalled()
+      expect(mealsSvc.updateMealById).not.toHaveBeenCalled()
+      expect(mealsSvc.deleteMealById).not.toHaveBeenCalled()
+    },
+  )
+})
+
+describe('/meals/log-completed/:date', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each(['put', 'delete'] as const)('%s marks a YYYY-MM-DD date', async (method) => {
+    const res = await supertest(buildApp())[method]('/meals/log-completed/2026-03-01')
+
+    expect(res.status).toBe(200)
+    const write = method === 'put' ? dbBarrel.setMealLogCompleted : dbBarrel.unsetMealLogCompleted
+    expect(write).toHaveBeenCalledWith('tester', '2026-03-01')
+  })
+
+  test.each(['put', 'delete'] as const)(
+    '%s answers 400 for a date that is not YYYY-MM-DD',
+    async (method) => {
+      const res = await supertest(buildApp())[method]('/meals/log-completed/yesterday')
+
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({
+        details: { date: [expect.any(String)] },
+        error: expect.stringMatching(/^Invalid request: date: /),
+        success: false,
+      })
+      expect(dbBarrel.setMealLogCompleted).not.toHaveBeenCalled()
+      expect(dbBarrel.unsetMealLogCompleted).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('POST /meals/import/cronometer', () => {

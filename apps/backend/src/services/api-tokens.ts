@@ -13,12 +13,7 @@ export const LAST_USED_RESOLUTION_MS = 5 * 60 * 1000
 export interface ApiTokensDeps {
   centralDb: Pick<
     ApiTokensApi,
-    | 'countApiTokens'
-    | 'createApiToken'
-    | 'deleteApiToken'
-    | 'findApiTokenByHash'
-    | 'listApiTokens'
-    | 'touchApiToken'
+    'createApiTokenWithinLimit' | 'deleteApiToken' | 'findApiTokenByHash' | 'listApiTokens' | 'touchApiToken'
   >
   now: () => Date
 }
@@ -45,11 +40,12 @@ export const createApiToken = async (
   username: string,
   name: string,
 ): Promise<CreateApiTokenResult> => {
-  if ((await deps.centralDb.countApiTokens(username)) >= MAX_API_TOKENS_PER_USER) {
-    return { ok: false, reason: 'too_many' }
-  }
   const token = generateApiToken()
-  const row = await deps.centralDb.createApiToken({ name, token_hash: hashApiToken(token), username })
+  const row = await deps.centralDb.createApiTokenWithinLimit(
+    { name, token_hash: hashApiToken(token), username },
+    MAX_API_TOKENS_PER_USER,
+  )
+  if (!row) return { ok: false, reason: 'too_many' }
   return { api_token: serializeApiToken(row), ok: true, token }
 }
 

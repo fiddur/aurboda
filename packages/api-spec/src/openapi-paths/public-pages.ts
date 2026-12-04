@@ -30,7 +30,7 @@ import {
   publicSeriesResponseSchema,
 } from '../schemas/feed.ts'
 import { publicSharedExerciseResponseSchema } from '../schemas/shared-exercises.ts'
-import { oembedLinkSchema, oembedQuerySchema, plainErrorSchema } from '../schemas/site.ts'
+import { oembedLinkSchema, oembedQuerySchema } from '../schemas/site.ts'
 import {
   publicDashboardQuerySchema,
   publicProfileResponseSchema,
@@ -140,15 +140,9 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: oembedLinkSchema } },
           description: 'The oEmbed document',
         },
-        400: { content: { 'application/json': { schema: plainErrorSchema } }, description: 'No `url`' },
-        404: {
-          content: { 'application/json': { schema: plainErrorSchema } },
-          description: 'Not a share URL, or not a public resource',
-        },
-        501: {
-          content: { 'application/json': { schema: plainErrorSchema } },
-          description: 'A `format` other than `json`',
-        },
+        400: errorResponse('No `url`'),
+        404: errorResponse('Not a share URL, or not a public resource'),
+        501: errorResponse('A `format` other than `json`'),
       },
       summary: 'Get oEmbed for a share URL',
       tags: ['Feed'],

@@ -71,7 +71,7 @@ export interface DeleteMetricDataResult {
   success: boolean
   error?: string
   metric: string
-  deletedCount: number
+  deleted_count: number
 }
 
 const adoptionRace = (message: string): Error => Object.assign(new Error(message), { adoption_race: true })

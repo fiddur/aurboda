@@ -4,7 +4,8 @@ Some services let you download everything they hold about you as one file, a dat
 **Import** section of the Data sources page (`/data-sources/import`) brings the history in such an
 export into Aurboda. It works without an API connection to the service, so it is also the way in when
 a service's API is paid or closed, and it can be run again on a newer export: what is already in
-Aurboda is left as it is, apart from [coarse Strava routes](#coarse-routes), which it upgrades.
+Aurboda is left as it is, apart from Strava activities stored [without their file](#activities-without-their-file)
+or with a [coarse route](#coarse-routes), which it completes.
 
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
 Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Apple Health](#apple-health) (the Health
@@ -63,8 +64,9 @@ serves it to other clients.
    the index lists as an item with the outcome `indexed`.
 3. `POST /archive-imports/{id}/check` with the paths of the item files (up to 2000 per call) answers
    which of them are needed: those listed in the index and not in Aurboda yet, and those the source can
-   improve (Strava activities with only a [coarse route](#coarse-routes)). Other items already in
-   Aurboda are recorded as duplicates right away, so their files are never sent.
+   improve (Strava activities stored [without their file](#activities-without-their-file) or with only a
+   [coarse route](#coarse-routes)). Other items already in Aurboda are recorded as duplicates right away,
+   so their files are never sent.
 4. The needed files are sent one by one (the page sends three at a time).
 5. `POST /archive-imports/{id}/complete` settles the index entries no file settled, as the source says
    (Strava imports them from its list alone; Garmin settles them without creating anything). One call
@@ -131,7 +133,12 @@ shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the da
 
 **Again and again.** Sending a file a second time within a run answers its first outcome without
 importing it twice. A cancelled import leaves its run open; starting again abandons it, and the new
-run finds what the first one imported as duplicates, so it picks up where the first stopped.
+run finds what the first one imported as duplicates, so it picks up where the first stopped. A run also
+asks again for the files an earlier run did not get (a request that still failed after its retries):
+what they hold is not in Aurboda yet, apart from a Strava activity, which complete imported from
+`activities.csv` meanwhile and which the later run [completes with its file](#activities-without-their-file).
+The page says so under a finished run in which something failed: `Choose the same archive again to retry
+what failed.`
 
 ## Strava
 
@@ -174,8 +181,24 @@ Each row becomes a Strava activity exactly as the [API sync](./strava.md) would 
 - the raw record, marked `archive_import: true`.
 
 An activity without a file (entered by hand) is imported from the list alone, and so is one whose file
-is not in the archive or was not sent, with the message `Imported from activities.csv; its file was not in
-the archive`. Not imported: descriptions, private notes, gear, photos and segments.
+is not in the archive or did not arrive, with the message `Imported from activities.csv without its file;
+choose the archive again to add it`. Not imported: descriptions, private notes, gear, photos and segments.
+
+### Activities without their file
+
+A live activity with no full-resolution track whose samples were never read (imported from the list
+alone, as above, or synced through the API without its streams) is not a duplicate either: check asks
+for its file, and importing it writes all of the file's samples onto the activity as it is stored (the
+time series, and where the file has positions the full-resolution track and the locations, with times
+counted from the stored start) without touching the activity itself. The outcome is `updated`, `Samples
+added from its file in the archive` (or `Route updated to full resolution from the archive` when it also
+replaced a [coarse route](#coarse-routes)). A file with no samples is a `duplicate`, `The file has no
+samples either`.
+
+Either way the activity is then marked as read (`data.detail_synced`, as the Garmin sync marks the activities
+whose detail it fetched), so no later run asks for that file again; an activity imported with its file is
+marked the same way. An activity stored before that mark counts as read when Strava time series lie inside
+its window.
 
 ### Coarse routes
 
@@ -186,8 +209,9 @@ best track (of any source) is such an outline is not a duplicate: check asks for
 it writes the file's samples onto the activity as it is stored (the full-resolution track, the time
 series and the locations, with times counted from the stored start) without touching the activity
 itself: title, type, times and values stay. The outcome is `updated`, `Route updated to full resolution
-from the archive`. A file without positions leaves it as it was, as a `duplicate` with `The file has no
-route either`. Activities with a full-resolution track, or with no track at all (indoor sessions), stay
+from the archive`. A file without positions leaves the route as it was, as a `duplicate` with `The file has
+no route either`, unless the activity had no samples, which the file then [adds](#activities-without-their-file).
+Activities with a full-resolution track, or with no track at all (indoor sessions) and their samples, stay
 duplicates; one whose file is not sent is settled as a duplicate at complete. The new track is matched
 against routes and segments as any other.
 

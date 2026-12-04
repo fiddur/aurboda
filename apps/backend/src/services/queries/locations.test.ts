@@ -1,11 +1,16 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import * as db from '../../db/index.ts'
 import * as visitActivities from '../location-visit-activities.ts'
 import * as locations from '../locations.ts'
 import { queryLocations } from './locations.ts'
 
-vi.mock('../../db/index.ts', () => ({ getNamedLocations: vi.fn(), insertActivities: vi.fn() }))
-vi.mock('../locations.ts', () => ({ getPlaceVisits: vi.fn() }))
+vi.mock('../../db/index.ts', () => ({
+  getNamedLocations: vi.fn(),
+  insertActivities: vi.fn(),
+  softDeleteActivitiesCoveredBy: vi.fn(),
+}))
+vi.mock('../locations.ts', () => ({ getLastFixBefore: vi.fn(), getPlaceVisits: vi.fn() }))
 vi.mock('../location-visit-activities.ts', () => ({ materializeFromVisits: vi.fn() }))
 
 const start = new Date('2026-10-07T10:05:00Z')
@@ -29,11 +34,21 @@ describe('queryLocations', () => {
     ])
   })
 
-  test('materializes location_visit activities from observed visits', async () => {
+  test('materializes location_visit activities from the visits of the window', async () => {
     const places = await queryLocations('u', start, end)
 
     expect(places.map((p) => p.name)).toEqual(['Home'])
-    expect(visitActivities.materializeFromVisits).toHaveBeenCalledTimes(1)
+    expect(visitActivities.materializeFromVisits).toHaveBeenCalledWith(
+      'u',
+      start,
+      await vi.mocked(locations.getPlaceVisits).mock.results[0].value,
+      {
+        getLastFixBefore: locations.getLastFixBefore,
+        getNamedLocations: db.getNamedLocations,
+        insertActivities: db.insertActivities,
+        softDeleteActivitiesCoveredBy: db.softDeleteActivitiesCoveredBy,
+      },
+    )
   })
 
   test('never materializes when the last known place is asked for, extended visits included', async () => {

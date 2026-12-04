@@ -6,6 +6,8 @@
 
 import { z } from 'zod'
 
+import { baseResponseSchema } from './common.ts'
+
 export const setTagMappingBodySchema = z
   .object({
     icon: z.string().optional().meta({
@@ -18,3 +20,19 @@ export const setTagMappingBodySchema = z
   .meta({ id: 'SetTagMappingBody' })
 
 export type SetTagMappingBody = z.infer<typeof setTagMappingBodySchema>
+
+export const putTagMappingBodySchema = setTagMappingBodySchema
+  .omit({ tag_key: true })
+  .meta({ id: 'PutTagMappingBody' })
+
+export type PutTagMappingBody = z.infer<typeof putTagMappingBodySchema>
+
+export const setTagMappingResponseSchema = baseResponseSchema
+  .extend({
+    mapping: z
+      .record(z.string(), z.string())
+      .meta({ description: 'Every tag mapping after the change: tag key -> display name' }),
+  })
+  .meta({ id: 'SetTagMappingResponse' })
+
+export type SetTagMappingResponse = z.infer<typeof setTagMappingResponseSchema>
