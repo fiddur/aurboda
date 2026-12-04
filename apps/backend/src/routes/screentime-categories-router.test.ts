@@ -40,7 +40,7 @@ const buildApp = () => {
 
 describe('GET /screentime-categories/recategorization', () => {
   test("reports whether the user's recategorization is running, not as a category id", async () => {
-    vi.mocked(isRecategorizing).mockReturnValue(true)
+    vi.mocked(isRecategorizing).mockResolvedValue(true)
 
     const res = await supertest(buildApp()).get('/screentime-categories/recategorization')
 
@@ -51,7 +51,7 @@ describe('GET /screentime-categories/recategorization', () => {
   })
 
   test('reports false when nothing runs', async () => {
-    vi.mocked(isRecategorizing).mockReturnValue(false)
+    vi.mocked(isRecategorizing).mockResolvedValue(false)
 
     const res = await supertest(buildApp()).get('/screentime-categories/recategorization')
 
