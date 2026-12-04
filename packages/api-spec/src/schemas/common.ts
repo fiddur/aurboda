@@ -564,7 +564,13 @@ export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggreg
  * and no preferred import source covers, taking a day over from a less preferred one; a Health Connect daily
  * total that arrives later retires them for its day. So a day is counted from one of them only.
  */
-export const importCumulativeSources: DataSource[] = ['google_health', 'polar', 'withings', 'apple_health', 'google_fit']
+export const importCumulativeSources: DataSource[] = [
+  'google_health',
+  'polar',
+  'withings',
+  'apple_health',
+  'google_fit',
+]
 
 /** Trusted sources for cumulative metrics. */
 export const cumulativeSources: DataSource[] = [...dailyTotalCumulativeSources, ...importCumulativeSources]

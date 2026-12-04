@@ -158,6 +158,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Withings',
     nested_zip_paths: [],
     split_json_paths: [],
+    split_xml_paths: [],
   },
   {
     archive_name: 'FIT, GPX or TCX files',
