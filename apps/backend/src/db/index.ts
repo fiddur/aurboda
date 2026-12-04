@@ -183,6 +183,8 @@ export {
   deleteActivity,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
+  softDeleteActivitiesCoveredBy,
+  type CoveringActivityKey,
   softDeleteActivityByExternalId,
   findActivityByExternalId,
   findAdjacentActivity,

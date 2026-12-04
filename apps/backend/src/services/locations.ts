@@ -419,6 +419,19 @@ const continuesVisit = (current: VisitAccumulator, cls: FixClassification, loc: 
   return !movedAway && gapMinutes <= MAX_UNKNOWN_VISIT_GAP_MINUTES
 }
 
+const startVisit = (cls: FixClassification, loc: LocationPoint): VisitAccumulator => ({
+  address: cls.address,
+  detected_location_id: cls.detectedLocationId,
+  end_time: loc.time,
+  lat: loc.lat,
+  lon: loc.lon,
+  name: cls.placeName,
+  named_location_id: cls.namedLocationId,
+  point_count: 1,
+  source: cls.source,
+  start_time: loc.time,
+})
+
 /** Extend `current` to include `loc`, folding unknown fixes into a running centroid. */
 const extendVisit = (current: VisitAccumulator, loc: LocationPoint): void => {
   current.end_time = loc.time
@@ -467,23 +480,34 @@ export const groupFixesIntoVisits = (
     }
 
     if (currentVisit) visits.push(finalizeVisit(currentVisit))
-    currentVisit = {
-      address: cls.address,
-      detected_location_id: cls.detectedLocationId,
-      end_time: loc.time,
-      lat: loc.lat,
-      lon: loc.lon,
-      name: cls.placeName,
-      named_location_id: cls.namedLocationId,
-      point_count: 1,
-      source: cls.source,
-      start_time: loc.time,
-    }
+    currentVisit = startVisit(cls, loc)
   }
 
   if (currentVisit) visits.push(finalizeVisit(currentVisit))
   return visits
 }
+
+/** Whether `groupFixesIntoVisits` puts `fix`, the fix just before `visit` began, into `visit`. */
+export const fixContinuesVisit = (
+  fix: PlaceFix,
+  visit: PlaceVisit,
+  namedLocations: NamedLocation[],
+  detectedLocations: StoredDetectedLocation[],
+): boolean =>
+  continuesVisit(
+    startVisit(
+      classifyFix(fix.lat, fix.lon, fix.regions, fix.source, namedLocations, detectedLocations),
+      fix,
+    ),
+    {
+      address: visit.address,
+      detectedLocationId: visit.detected_location_id,
+      namedLocationId: visit.named_location_id,
+      placeName: visit.name,
+      source: visit.source,
+    },
+    { lat: visit.lat, lon: visit.lon, time: visit.start_time },
+  )
 
 /**
  * Visits for `[start, end]` when the range's first fix comes after `start`: `lastKnown` (the
