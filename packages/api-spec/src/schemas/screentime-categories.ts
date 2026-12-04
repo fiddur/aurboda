@@ -143,7 +143,8 @@ export const importAwCategoriesBodySchema = z
       description: 'If true, replace all existing categories. If false, merge/append.',
     }),
     url: z.string().optional().default('http://localhost:5600').meta({
-      description: 'ActivityWatch server URL to import from',
+      description:
+        'ActivityWatch server URL to import from. The Aurboda server fetches it, so only public addresses work unless the server admin set ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true; localhost is the Aurboda server itself.',
     }),
   })
   .meta({ description: 'Import categories from ActivityWatch', id: 'ImportAwCategoriesBody' })

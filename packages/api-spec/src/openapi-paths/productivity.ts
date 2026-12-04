@@ -184,7 +184,10 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: screentimeCategoryListResponseSchema } },
           description: 'The imported categories',
         },
-        400: errorResponse('Invalid body'),
+        400: errorResponse(
+          'Invalid body, an ActivityWatch URL that is not http(s), or a private address the server does not allow',
+        ),
+        502: errorResponse('ActivityWatch could not be reached or answered without categories'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Import ActivityWatch categories',
