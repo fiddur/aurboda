@@ -19,10 +19,13 @@ import {
   type AddActivityBody,
   addActivityBodySchema,
   type AddActivityResponse,
+  type BaseResponse,
   type DeleteActivityResponse,
   type MergeActivitiesBody,
   mergeActivitiesBodySchema,
   type MergeActivitiesResponse,
+  type NearbyActivitiesQuery,
+  nearbyActivitiesQuerySchema,
   type NearbyActivitiesResponse,
   type RecentActivitiesQuery,
   recentActivitiesQuerySchema,
@@ -32,6 +35,7 @@ import {
   type UpdateActivityBody,
   updateActivityBodySchema,
   type UpdateActivityResponse,
+  type UploadFitResponse,
 } from '@aurboda/api-spec'
 
 import type { ResyncActivityDetailFn } from '../integrations/garmin/sync.ts'
@@ -87,7 +91,7 @@ import {
   trackOwnerIds,
 } from '../services/tracks.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
-import { validateBody, validateQuery } from '../validation.ts'
+import { requireUuidParam, validateBody, validateQuery } from '../validation.ts'
 
 type ActivityRow = Awaited<ReturnType<typeof getActivityById>> & {}
 
@@ -218,6 +222,8 @@ export const createActivitiesRouter = (
   resyncActivityDetail?: ResyncActivityDetailFn,
 ): TypedRouter => {
   const router = typedRouter()
+  const activityId = requireUuidParam()
+  const activityViewId = requireUuidParam('id', (raw) => parseActivityId(raw).id)
 
   router.get<Record<string, never>, ActivitiesResponse, unknown, ActivitiesQuery>(
     '/activities',
@@ -330,70 +336,72 @@ export const createActivitiesRouter = (
 
   const upload = singleUpload({ field: 'fit_file', fields: 2, fileSize: 10 * 1024 * 1024 })
 
-  router.post<
-    Record<string, never>,
-    { success: boolean; data?: AddActivityResponse['data'] | AddActivityResponse['data'][]; error?: string }
-  >('/activities/upload-fit', authMiddleware, upload, async (req, res) => {
-    const user = req.user!
-    const file = req.file
+  router.post<Record<string, never>, UploadFitResponse>(
+    '/activities/upload-fit',
+    authMiddleware,
+    upload,
+    async (req, res) => {
+      const user = req.user!
+      const file = req.file
 
-    if (!file) {
-      res.status(400).json({ error: 'No file uploaded', success: false })
-      return
-    }
-
-    let fitActivities
-    try {
-      fitActivities = await parseFitBuffer(file.buffer.buffer as ArrayBuffer)
-    } catch (error) {
-      throw httpError(400, error instanceof Error ? error.message : 'Failed to parse FIT file')
-    }
-
-    const results: AddActivityResponse['data'][] = []
-
-    for (const fitAct of fitActivities) {
-      const result = await addActivity(
-        user,
-        {
-          activity_type: fitAct.activity_type,
-          data: fitAct.data,
-          end_time: fitAct.end_time,
-          notes: fitAct.notes,
-          start_time: fitAct.start_time,
-          title: fitAct.title,
-        },
-        onActivityMutated,
-      )
-
-      if (!result.success) {
-        res.status(400).json({ error: result.error, success: false })
+      if (!file) {
+        res.status(400).json({ error: 'No file uploaded', success: false })
         return
       }
 
-      if (fitAct.timeSeries.length > 0 && result.id) {
-        const points: TimeSeriesPoint[] = fitAct.timeSeries.map((ts) => ({
-          metric: ts.metric,
-          source: 'aurboda' as const,
-          time: ts.time,
-          value: ts.value,
-        }))
-        await insertTimeSeries(user, points)
+      let fitActivities
+      try {
+        fitActivities = await parseFitBuffer(file.buffer.buffer as ArrayBuffer)
+      } catch (error) {
+        throw httpError(400, error instanceof Error ? error.message : 'Failed to parse FIT file')
       }
 
-      results.push({
-        activity_type: fitAct.activity_type,
-        end_time: fitAct.end_time.toISOString(),
-        id: result.id!,
-        start_time: fitAct.start_time.toISOString(),
-        title: fitAct.title,
-      })
-    }
+      const results: NonNullable<AddActivityResponse['data']>[] = []
 
-    res.json({
-      data: results.length === 1 ? results[0] : results,
-      success: true,
-    })
-  })
+      for (const fitAct of fitActivities) {
+        const result = await addActivity(
+          user,
+          {
+            activity_type: fitAct.activity_type,
+            data: fitAct.data,
+            end_time: fitAct.end_time,
+            notes: fitAct.notes,
+            start_time: fitAct.start_time,
+            title: fitAct.title,
+          },
+          onActivityMutated,
+        )
+
+        if (!result.success) {
+          res.status(400).json({ error: result.error, success: false })
+          return
+        }
+
+        if (fitAct.timeSeries.length > 0 && result.id) {
+          const points: TimeSeriesPoint[] = fitAct.timeSeries.map((ts) => ({
+            metric: ts.metric,
+            source: 'aurboda' as const,
+            time: ts.time,
+            value: ts.value,
+          }))
+          await insertTimeSeries(user, points)
+        }
+
+        results.push({
+          activity_type: fitAct.activity_type,
+          end_time: fitAct.end_time.toISOString(),
+          id: result.id!,
+          start_time: fitAct.start_time.toISOString(),
+          title: fitAct.title,
+        })
+      }
+
+      res.json({
+        data: results.length === 1 ? results[0] : results,
+        success: true,
+      })
+    },
+  )
 
   router.post<Record<string, never>, MergeActivitiesResponse, MergeActivitiesBody>(
     '/activities/merge',
@@ -423,13 +431,15 @@ export const createActivitiesRouter = (
     },
   )
 
-  router.get<{ id: string }, NearbyActivitiesResponse>(
+  router.get<{ id: string }, NearbyActivitiesResponse, unknown, NearbyActivitiesQuery>(
     '/activities/:id/nearby',
     authMiddleware,
+    activityId,
+    validateQuery(nearbyActivitiesQuerySchema),
     async (req, res) => {
       const { id } = req.params
       const user = req.user!
-      const hours = Number(req.query.hours) || 6
+      const { hours } = req.query
 
       const activity = await getActivityById(user, id)
       if (!activity) {
@@ -463,6 +473,7 @@ export const createActivitiesRouter = (
   router.get<{ id: string }, ActivityNeighborsResponse, unknown, ActivityNeighborsQuery>(
     '/activities/:id/neighbors',
     authMiddleware,
+    activityViewId,
     validateQuery(activityNeighborsQuerySchema),
     async (req, res) => {
       const neighbors = await getActivityNeighbors(req.user!, req.params.id, req.query.same_field)
@@ -474,6 +485,7 @@ export const createActivitiesRouter = (
   router.get<{ id: string }, ActivityItemHistoryResponse, unknown, ActivityItemHistoryQuery>(
     '/activities/:id/item-history',
     authMiddleware,
+    activityViewId,
     validateQuery(activityItemHistoryQuerySchema),
     async (req, res) => {
       const history = await queryActivityItemHistory(req.user!, req.params.id, req.query.field)
@@ -485,6 +497,7 @@ export const createActivitiesRouter = (
   router.delete<{ id: string }, DeleteActivityResponse>(
     '/activities/:id',
     authMiddleware,
+    activityId,
     async (req, res) => {
       const { id } = req.params
       const user = req.user!
@@ -502,6 +515,7 @@ export const createActivitiesRouter = (
   router.patch<{ id: string }, UpdateActivityResponse | UnknownPeopleError, UpdateActivityBody>(
     '/activities/:id',
     authMiddleware,
+    activityViewId,
     validateBody(updateActivityBodySchema),
     async (req, res) => {
       const { id } = req.params
@@ -551,72 +565,78 @@ export const createActivitiesRouter = (
   )
 
   // Supports merged: prefix -- merged:<uuid> returns merged view, plain uuid returns raw activity
-  router.get<{ id: string }, ActivityDetailResponse>('/activities/:id', authMiddleware, async (req, res) => {
-    const rawId = req.params.id
-    const user = req.user!
+  router.get<{ id: string }, ActivityDetailResponse>(
+    '/activities/:id',
+    authMiddleware,
+    activityViewId,
+    async (req, res) => {
+      const rawId = req.params.id
+      const user = req.user!
 
-    const isMerged = rawId.startsWith('merged:')
-    const realId = isMerged ? rawId.slice('merged:'.length) : rawId
+      const isMerged = rawId.startsWith('merged:')
+      const realId = isMerged ? rawId.slice('merged:'.length) : rawId
 
-    const activity = await getActivityById(user, realId, true)
-    if (!activity) {
-      return res.status(404).json({ error: 'Activity not found', success: false })
-    }
+      const activity = await getActivityById(user, realId, true)
+      if (!activity) {
+        return res.status(404).json({ error: 'Activity not found', success: false })
+      }
 
-    const ownerIds = trackOwnerIds(realId, activity)
-    const [activityMetrics, hasTrack] = await Promise.all([
-      computeActivityDetailMetrics(user, activity),
-      activityShowsTrack(user, realId, activity),
-    ])
+      const ownerIds = trackOwnerIds(realId, activity)
+      const [activityMetrics, hasTrack] = await Promise.all([
+        computeActivityDetailMetrics(user, activity),
+        activityShowsTrack(user, realId, activity),
+      ])
 
-    if (isMerged && !activity.deleted_at) {
-      const data = await buildMergedResponse(user, activity, activityMetrics)
-      return res.json({
-        data: { ...data, has_track: hasTrack },
-        referenced_rules: await resolveReferencedRules(user, data.data),
+      if (isMerged && !activity.deleted_at) {
+        const data = await buildMergedResponse(user, activity, activityMetrics)
+        return res.json({
+          data: { ...data, has_track: hasTrack },
+          referenced_rules: await resolveReferencedRules(user, data.data),
+          success: true,
+        })
+      }
+
+      // Attach user notes/comments so the detail page's Notes row and edit-mode
+      // notes textarea reflect the real note (#794).
+      const commentsMap = await getCommentsMap(user, 'activity', [realId])
+      const route = activity.deleted_at ? undefined : await routeSummary(user, [realId])
+      const features = activity.deleted_at ? undefined : await firstActivityFeatures(user, ownerIds)
+      const segmentEfforts = activity.deleted_at ? undefined : await activitySegmentEfforts(user, ownerIds)
+      const [people, journalEntries] = await Promise.all([
+        activityPeopleOf(user, ownerIds),
+        listJournalEntryRefs(user, 'activity', ownerIds),
+      ])
+
+      res.json({
+        data: {
+          ...activityMetrics,
+          activity_type: activity.activity_type,
+          comments: commentsMap.get(realId) ?? [],
+          data: activity.data,
+          deleted_at: activity.deleted_at?.toISOString(),
+          end_time: activity.end_time?.toISOString(),
+          features,
+          has_track: hasTrack,
+          id: activity.id,
+          journal_entries: journalEntries,
+          override_target_ids: activity.override_target_ids,
+          people,
+          route,
+          segment_efforts: segmentEfforts,
+          source: activity.source,
+          start_time: activity.start_time.toISOString(),
+          title: activity.title,
+        },
+        referenced_rules: await resolveReferencedRules(user, activity.data),
         success: true,
       })
-    }
-
-    // Attach user notes/comments so the detail page's Notes row and edit-mode
-    // notes textarea reflect the real note (#794).
-    const commentsMap = await getCommentsMap(user, 'activity', [realId])
-    const route = activity.deleted_at ? undefined : await routeSummary(user, [realId])
-    const features = activity.deleted_at ? undefined : await firstActivityFeatures(user, ownerIds)
-    const segmentEfforts = activity.deleted_at ? undefined : await activitySegmentEfforts(user, ownerIds)
-    const [people, journalEntries] = await Promise.all([
-      activityPeopleOf(user, ownerIds),
-      listJournalEntryRefs(user, 'activity', ownerIds),
-    ])
-
-    res.json({
-      data: {
-        ...activityMetrics,
-        activity_type: activity.activity_type,
-        comments: commentsMap.get(realId) ?? [],
-        data: activity.data,
-        deleted_at: activity.deleted_at?.toISOString(),
-        end_time: activity.end_time?.toISOString(),
-        features,
-        has_track: hasTrack,
-        id: activity.id,
-        journal_entries: journalEntries,
-        override_target_ids: activity.override_target_ids,
-        people,
-        route,
-        segment_efforts: segmentEfforts,
-        source: activity.source,
-        start_time: activity.start_time.toISOString(),
-        title: activity.title,
-      },
-      referenced_rules: await resolveReferencedRules(user, activity.data),
-      success: true,
-    })
-  })
+    },
+  )
 
   router.get<{ id: string }, ActivityFullDetailResponse, unknown, ActivityFullDetailQuery>(
     '/activities/:id/full',
     authMiddleware,
+    activityViewId,
     validateQuery(activityFullDetailQuerySchema),
     async (req, res) => {
       const user = req.user!
@@ -675,6 +695,7 @@ export const createActivitiesRouter = (
   router.get<{ id: string }, ActivityTrackResponse>(
     '/activities/:id/track',
     authMiddleware,
+    activityViewId,
     async (req, res) => {
       const { id } = parseActivityId(req.params.id)
       const track = await findActivityTrack(req.user!, id)
@@ -685,9 +706,10 @@ export const createActivitiesRouter = (
     },
   )
 
-  router.post<{ id: string }, { success: boolean; error?: string }>(
+  router.post<{ id: string }, BaseResponse>(
     '/activities/:id/restore',
     authMiddleware,
+    activityId,
     async (req, res) => {
       const { id } = req.params
       const user = req.user!
@@ -705,7 +727,8 @@ export const createActivitiesRouter = (
     '/activities/:id/resync-detail',
     authMiddleware,
     async (req, res) => {
-      const outcome = await resyncGarminActivityDetail(req.user!, req.params.id, resyncActivityDetail)
+      const { id } = parseActivityId(req.params.id)
+      const outcome = await resyncGarminActivityDetail(req.user!, id, resyncActivityDetail)
       const { body, http_status } = resyncDetailAnswer(outcome)
       res.status(http_status).json(body)
     },

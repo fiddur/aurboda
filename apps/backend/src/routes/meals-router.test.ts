@@ -25,6 +25,8 @@ vi.mock('../services/queries/meal-period-summary.ts', () => ({
   getMealPeriodSummary: vi.fn(),
 }))
 
+vi.mock('../services/cronometer-import.ts', () => ({ importCronometer: vi.fn() }))
+
 vi.mock('../db/index.ts', () => ({
   getMealLogCompleted: vi.fn().mockResolvedValue([]),
   setMealLogCompleted: vi.fn(),
@@ -33,6 +35,8 @@ vi.mock('../db/index.ts', () => ({
 
 const periodSvc = await import('../services/queries/meal-period-summary.ts')
 const mealsSvc = await import('../services/meals.ts')
+const dbBarrel = await import('../db/index.ts')
+const { importCronometer } = await import('../services/cronometer-import.ts')
 
 const buildApp = () => {
   const app = express()
@@ -199,5 +203,85 @@ describe('PATCH /meals/:id error code → status mapping', () => {
     })
     const res = await supertest(buildApp()).patch(`/meals/${MEAL_ID}`).send({ name: 'x' })
     expect(res.status).toBe(400)
+  })
+})
+
+describe('/meals/:id with a malformed id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each(['get', 'patch', 'delete'] as const)(
+    '%s answers 404 before reading the database',
+    async (method) => {
+      const res = await supertest(buildApp())[method]('/meals/not-a-uuid').send({ name: 'x' })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Not found', success: false })
+      expect(mealsSvc.getMeal).not.toHaveBeenCalled()
+      expect(mealsSvc.updateMealById).not.toHaveBeenCalled()
+      expect(mealsSvc.deleteMealById).not.toHaveBeenCalled()
+    },
+  )
+})
+
+describe('/meals/log-completed/:date', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each(['put', 'delete'] as const)('%s marks a YYYY-MM-DD date', async (method) => {
+    const res = await supertest(buildApp())[method]('/meals/log-completed/2026-03-01')
+
+    expect(res.status).toBe(200)
+    const write = method === 'put' ? dbBarrel.setMealLogCompleted : dbBarrel.unsetMealLogCompleted
+    expect(write).toHaveBeenCalledWith('tester', '2026-03-01')
+  })
+
+  test.each(['put', 'delete'] as const)(
+    '%s answers 400 for a date that is not YYYY-MM-DD',
+    async (method) => {
+      const res = await supertest(buildApp())[method]('/meals/log-completed/yesterday')
+
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({
+        details: { date: [expect.any(String)] },
+        error: expect.stringMatching(/^Invalid request: date: /),
+        success: false,
+      })
+      expect(dbBarrel.setMealLogCompleted).not.toHaveBeenCalled()
+      expect(dbBarrel.unsetMealLogCompleted).not.toHaveBeenCalled()
+    },
+  )
+})
+
+describe('POST /meals/import/cronometer', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const imported = { days: 1, days_completed: 0, errors: [], food_items: 2, meals: 1 }
+
+  test('imports the export for the user', async () => {
+    vi.mocked(importCronometer).mockResolvedValue({ data: imported })
+    const body = { daily_summary_csv: 'Date,Completed', servings_csv: 'Day,Group,Food Name' }
+
+    const res = await supertest(buildApp()).post('/meals/import/cronometer').send(body)
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ data: imported, success: true })
+    expect(importCronometer).toHaveBeenCalledWith('tester', body)
+  })
+
+  test('400 with the reason for a file that is not the export', async () => {
+    vi.mocked(importCronometer).mockResolvedValue({
+      error: 'Not a Cronometer servings export: no Day column',
+    })
+
+    const res = await supertest(buildApp()).post('/meals/import/cronometer').send({ servings_csv: 'x' })
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Not a Cronometer servings export: no Day column', success: false })
+  })
+
+  test('400 without the servings export', async () => {
+    const res = await supertest(buildApp()).post('/meals/import/cronometer').send({ daily_summary_csv: 'x' })
+
+    expect(res.status).toBe(400)
+    expect(importCronometer).not.toHaveBeenCalled()
   })
 })

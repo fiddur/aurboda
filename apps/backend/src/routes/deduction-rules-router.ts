@@ -32,7 +32,7 @@ import { removeRuleActivities } from '../services/deduction-rule-activities.ts'
 import { previewDeductionRule } from '../services/deduction-rule-preview.ts'
 import { mergeRuleUpdate, validateRuleShape } from '../services/media-plays.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
-import { validateBody } from '../validation.ts'
+import { requireUuidParam, validateBody } from '../validation.ts'
 
 export const createDeductionRulesRouter = (
   authMiddleware: RequestHandler,
@@ -40,6 +40,7 @@ export const createDeductionRulesRouter = (
   deductionQueue?: DeductionQueue,
 ): TypedRouter => {
   const router = typedRouter()
+  const ruleId = requireUuidParam()
 
   router.get<Record<string, never>, DeductionRulesResponse>('/', authMiddleware, async (req, res) => {
     const user = req.user!
@@ -122,6 +123,7 @@ export const createDeductionRulesRouter = (
   router.patch<{ id: string }, DeductionRuleResponse | UnknownPeopleError, UpdateDeductionRuleBody>(
     '/:id',
     authMiddleware,
+    ruleId,
     validateBody(updateDeductionRuleBodySchema),
     async (req, res) => {
       const { id } = req.params
@@ -164,12 +166,14 @@ export const createDeductionRulesRouter = (
     },
   )
 
-  router.delete<{ id: string }, DeductionRuleResponse>('/:id', authMiddleware, async (req, res) => {
+  router.delete<{ id: string }, DeductionRuleResponse>('/:id', authMiddleware, ruleId, async (req, res) => {
     const { id } = req.params
     const user = req.user!
 
+    if (!(await getDeductionRule(user, id))) {
+      return res.status(404).json({ error: 'Deduction rule not found', success: false })
+    }
     await removeRuleActivities(user, id)
-
     const deleted = await deleteDeductionRule(user, id)
     if (!deleted) {
       return res.status(404).json({ error: 'Deduction rule not found', success: false })

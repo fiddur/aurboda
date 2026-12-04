@@ -15,6 +15,7 @@ import {
   signupWithPasskey,
   statusFailed,
 } from '../../state/auth'
+import { authPageHref, nextFromQuery, rememberLoginNext } from '../../utils/oidc'
 import { signupBillingLine } from '../../utils/plan'
 import { signupProfileFields } from '../../utils/profile'
 import './style.css'
@@ -53,13 +54,14 @@ export function Signup() {
     const params = new URLSearchParams(query)
     return params.get('invite') ?? undefined
   }, [query])
+  const next = nextFromQuery(query.next)
 
   useEffect(() => {
     ensureStatusLoaded()
   }, [])
 
   if (auth.value.token) {
-    route('/')
+    route(next)
     return null
   }
 
@@ -72,7 +74,7 @@ export function Signup() {
         <h1>Sign Up</h1>
         <p class="not-available">{unavailable}</p>
         <p class="login-link">
-          Already have an account? <a href="/login">Login</a>
+          Already have an account? <a href={authPageHref('/login', next)}>Login</a>
         </p>
       </div>
     )
@@ -91,7 +93,7 @@ export function Signup() {
     const result = await signupWithPasskey(username, invitation, signupProfileFields({ displayName, email }))
     setPasskeyLoading(false)
     if (result.success) {
-      route('/')
+      route(next)
     } else {
       setError(result.error ?? 'Signup failed')
     }
@@ -116,7 +118,7 @@ export function Signup() {
 
       const result = await signup(username, password, invitation, signupProfileFields({ displayName, email }))
       if (result.success) {
-        route('/')
+        route(next)
       } else {
         setError(result.error ?? 'Signup failed')
       }
@@ -238,12 +240,15 @@ export function Signup() {
 
       <OidcButtons
         providers={providers.filter((provider) => provider.allow_signup)}
-        start={(id) => startOidcLogin(id, invitation)}
+        start={(id) => {
+          rememberLoginNext(next)
+          return startOidcLogin(id, invitation)
+        }}
         verb="Sign up"
       />
 
       <p class="login-link">
-        Already have an account? <a href="/login">Login</a>
+        Already have an account? <a href={authPageHref('/login', next)}>Login</a>
       </p>
     </div>
   )

@@ -53,5 +53,6 @@ export const parseFitActivity = (bytes: Uint8Array): ParsedActivityFile | null =
     samples,
     sport: session.sport === undefined ? undefined : String(session.sport),
     start_time: start,
+    sub_sport: session.subSport === undefined ? undefined : String(session.subSport),
   }
 }

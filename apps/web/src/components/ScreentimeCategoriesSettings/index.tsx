@@ -13,7 +13,7 @@ import {
   importAwCategories,
 } from '../../state/api'
 import { newId } from '../../utils/uuid'
-import { buildCategoryTree, type CategoryTreeNode, flattenTree } from './categoryTree'
+import { buildCategoryTree, type CategoryTreeNode, descendantCount, flattenTree } from './categoryTree'
 import './style.css'
 
 const rowIndent = (node: CategoryTreeNode) => `${node.depth * 24 + 8}px`
@@ -28,14 +28,16 @@ function GroupRow({ node }: { node: CategoryTreeNode }) {
 
 function CategoryRow({
   cat,
+  categories,
   node,
   onDeleted,
 }: {
   cat: ScreentimeCategory
+  categories: ScreentimeCategory[]
   node: CategoryTreeNode
   onDeleted: () => void
 }) {
-  const descendants = flattenTree(node.children).filter((child) => child.category).length
+  const descendants = descendantCount(categories, cat)
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteScreentimeCategory(cat.id),
@@ -187,7 +189,13 @@ export function ScreentimeCategoriesSettings() {
       <div class="sc-list">
         {flat.map((node) =>
           node.category ? (
-            <CategoryRow key={node.category.id} cat={node.category} node={node} onDeleted={invalidate} />
+            <CategoryRow
+              key={node.category.id}
+              cat={node.category}
+              categories={categories}
+              node={node}
+              onDeleted={invalidate}
+            />
           ) : (
             <GroupRow key={`group:${node.path.join(' > ')}`} node={node} />
           ),

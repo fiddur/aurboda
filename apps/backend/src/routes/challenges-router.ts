@@ -1,11 +1,10 @@
-import type { RequestHandler } from 'express'
-
 /**
  * Hosts create/manage challenges (members live in the host's DB); any user joins
  * by URL (local shortcut when the host is this instance, else federated). The
  * host is always a member of their own challenge.
  */
 import {
+  type BaseResponse,
   type ChallengeMembersResponse,
   type ChallengeParticipationResponse,
   type ChallengeParticipationsResponse,
@@ -14,6 +13,8 @@ import {
   type ChallengePreviewResponse,
   type ChallengeResponse,
   type ChallengesResponse,
+  type ChallengeStandingsQuery,
+  challengeStandingsQuerySchema,
   type ChallengeStandingsResponse,
   type ChallengeCommentBody,
   challengeCommentBodySchema,
@@ -47,7 +48,6 @@ import {
   deleteChallenge,
   deleteChallengeBanner,
   getChallengeById,
-  listChallengeMembers,
   listChallenges,
   removeChallengeMember,
   upsertChallengeMember,
@@ -62,8 +62,7 @@ import {
 } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
 import { serializeChallenge } from '../services/challenge-serialize.ts'
-import { effectiveBucketSize, serializeParticipation, toSpecFields } from '../services/challenge-spec.ts'
-import { getChallengeStandings } from '../services/challenge-standings.ts'
+import { serializeParticipation, toSpecFields } from '../services/challenge-spec.ts'
 import { createThreadDeps, type ThreadFederation } from '../services/challenge-thread-remote.ts'
 import {
   addChallengeComment,
@@ -72,6 +71,7 @@ import {
   setChallengeThreadEntryHidden,
 } from '../services/challenge-thread.ts'
 import { LOCKED_MESSAGES, updateHostedChallenge } from '../services/challenge-update.ts'
+import { getHostedChallengeMembers, getHostedChallengeStandings } from '../services/hosted-challenge.ts'
 import {
   createJoinedChallengeDeps,
   getJoinedChallenge,
@@ -79,7 +79,7 @@ import {
 } from '../services/joined-challenge.ts'
 import { buildProfileUrl } from '../services/share-urls.ts'
 import { visibilityToIsPublic } from '../services/visibility.ts'
-import { type TypedRouter, typedRouter } from '../typed-router.ts'
+import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
 const bannerUpload = singleUpload({ field: 'banner', fields: 2, fileSize: CHALLENGE_BANNER_MAX_BYTES })
@@ -88,7 +88,7 @@ const joinErrorStatus = (error: JoinChallengeError): 400 | 404 | 502 =>
   error.kind === 'invalid_url' ? 400 : error.kind === 'not_found' ? 404 : 502
 
 export const createChallengesRouter = (
-  authMiddleware: RequestHandler,
+  authMiddleware: AnyMiddleware,
   webHost: string,
   apiBaseUrl: string,
   discoverChallenges: DiscoverChallenges,
@@ -330,35 +330,28 @@ export const createChallengesRouter = (
     res.json({ challenge: serializeChallenge(record, webHost, user), success: true })
   })
 
-  router.get<{ id: string }, ChallengeStandingsResponse>(
+  router.get<{ id: string }, ChallengeStandingsResponse, unknown, ChallengeStandingsQuery>(
     '/:id/standings',
     authMiddleware,
+    validateQuery(challengeStandingsQuerySchema),
     async (req, res) => {
-      const user = req.user!
-      const record = await getChallengeById(user, req.params.id)
-      if (!record) return res.status(404).json({ error: 'Challenge not found', success: false })
-      const members = await getChallengeStandings(user, record, { refresh: req.query.refresh === '1' })
-      res.json({
-        effective_bucket_size: effectiveBucketSize(record.spec.bucket_size, record.start_ts, record.end_ts),
-        members,
-        success: true,
+      const standings = await getHostedChallengeStandings(req.user!, req.params.id, {
+        refresh: req.query.refresh,
       })
+      if (!standings) return res.status(404).json({ error: 'Challenge not found', success: false })
+      res.json({ ...standings, success: true })
     },
   )
 
-  router.get<{ id: string }, ChallengeMembersResponse>('/:id/members', authMiddleware, async (req, res) => {
-    const user = req.user!
-    const members = await listChallengeMembers(user, req.params.id)
-    res.json({
-      members: members.map((m) => ({
-        display_name: m.display_name,
-        id: m.id,
-        identity_base_url: m.identity_base_url,
-        status: m.status,
-      })),
-      success: true,
-    })
-  })
+  router.get<{ id: string }, BaseResponse | ChallengeMembersResponse>(
+    '/:id/members',
+    authMiddleware,
+    async (req, res) => {
+      const members = await getHostedChallengeMembers(req.user!, req.params.id)
+      if (!members) return res.status(404).json({ error: 'Challenge not found', success: false })
+      res.json({ members, success: true })
+    },
+  )
 
   router.delete<{ id: string; memberId: string }, ChallengeResponse>(
     '/:id/members/:memberId',

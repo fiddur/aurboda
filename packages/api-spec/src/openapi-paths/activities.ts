@@ -111,8 +111,9 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/activities/upload-fit': {
     post: {
+      deprecated: true,
       description:
-        'Add the activities of a FIT file (at most 10 MB), with the time series it records. `data` is the added activity, or a list of them when the file holds more than one.',
+        'Deprecated: import activity files with an archive import of the source `activity_files` instead (POST /archive-imports), which also reads GPX and TCX, gzipped files and ZIPs, skips activities already in Aurboda and stores the GPS track. Add the activities of a FIT file (at most 10 MB), with the time series it records. `data` is the added activity, or a list of them when the file holds more than one.',
       requestBody: {
         content: {
           'multipart/form-data': {
@@ -231,6 +232,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: nearbyActivitiesResponseSchema } },
           description: 'Successful response',
         },
+        400: errorResponse('Invalid query'),
         404: errorResponse('Activity not found'),
       },
       security: [{ bearerAuth: [] }],
@@ -276,11 +278,7 @@ export const paths: ZodOpenApiPathsObject = {
     post: {
       description:
         "Fetch one activity's Garmin detail (per-second metrics, GPS track) again, through the Garmin Connect login or a Personal API key that Garmin accepts; Connect with Garmin only receives what Garmin sends, so it cannot. The activity, or a source merged with it, must carry a Garmin activity id. Answers the number of points synced, or why it could not.",
-      requestParams: {
-        path: z.object({
-          id: z.string().meta({ description: 'Activity ID (a plain id: a merged:<id> id answers 404)' }),
-        }),
-      },
+      requestParams: { path: activityViewIdPathSchema },
       responses: {
         200: {
           content: { 'application/json': { schema: resyncActivityDetailResponseSchema } },
@@ -440,14 +438,14 @@ export const paths: ZodOpenApiPathsObject = {
   '/activity-types/{name}/item-values/aliases/{id}': {
     delete: {
       description:
-        'Delete an item value alias by ID. Data already rewritten by the merge stays as it is; only later writes stop being mapped.',
+        'Delete an item value alias by ID: an alias of one of the categorical item paths of the activity type `{name}`. Data already rewritten by the merge stays as it is; only later writes stop being mapped.',
       requestParams: { path: itemValueAliasPathSchema },
       responses: {
         200: {
           content: { 'application/json': { schema: baseResponseSchemaMeta } },
           description: 'Deleted',
         },
-        404: errorResponse('Alias not found'),
+        404: errorResponse('Alias not found, or not an alias of an item path of this activity type'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Delete item value alias',
@@ -504,7 +502,8 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Renamed',
         },
         400: errorResponse('Invalid body, the same name, a built-in type, or the name of a built-in type'),
-        404: errorResponse('Activity type not found, or the new name already in use'),
+        404: errorResponse('Activity type not found'),
+        409: errorResponse('The new name is already in use, or the type changed while it was renamed'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Rename activity type',

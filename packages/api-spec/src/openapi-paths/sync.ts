@@ -2,9 +2,11 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
+import { ownTracksResponseSchema } from '../schemas/locations.ts'
 import {
   outboundSyncFailBodySchema,
   outboundSyncFailResponseSchema,
+  outboundSyncHistoryQuerySchema,
   outboundSyncRequeueBodySchema,
   outboundSyncRequeueResponseSchema,
   outboundSyncResponseSchema,
@@ -28,16 +30,19 @@ import {
   syncGarminBodySchema,
   syncLastFmBodySchema,
   syncResponseSchema,
+  syncStateResetQuerySchema,
   syncStravaBodySchema,
 } from '../schemas/sync.ts'
+import {
+  ouraWebhookBodySchema,
+  ouraWebhookChallengeQuerySchema,
+  ouraWebhookChallengeResponseSchema,
+  stravaWebhookBodySchema,
+  stravaWebhookChallengeQuerySchema,
+  stravaWebhookChallengeResponseSchema,
+  webhookOkSchema,
+} from '../schemas/webhooks.ts'
 import { errorResponse } from './responses.ts'
-
-const dataTypeQuerySchema = z.object({
-  dataType: z.string().optional().meta({
-    description:
-      'Only reset this data type (e.g. "activities"); every data type of the provider when omitted',
-  }),
-})
 
 const resetState = (
   provider: string,
@@ -46,12 +51,13 @@ const resetState = (
   description: keepsLastSync
     ? `Reset the ${provider} sync state${withDataType ? ', of one data type or all of them' : ''} to idle, clearing the error message and rate-limit hold; the last sync time is kept, so the next sync continues from it. Use it to recover from a sync stuck in "syncing". Stored data is kept.`
     : `Forget the ${provider} sync state${withDataType ? ', of one data type or all of them' : ''}: status, error message, rate-limit hold and last sync time, so the next sync is a first sync. Use it to recover from a sync stuck in "syncing" or to force a full sync. Stored data is kept.`,
-  ...(withDataType ? { requestParams: { query: dataTypeQuerySchema } } : {}),
+  ...(withDataType ? { requestParams: { query: syncStateResetQuerySchema } } : {}),
   responses: {
     200: {
       content: { 'application/json': { schema: syncResponseSchema } },
       description: 'Successful response',
     },
+    ...(withDataType ? { 400: errorResponse('Invalid query') } : {}),
   },
   security: [{ bearerAuth: [] }],
   summary: `Reset ${provider} sync state`,
@@ -84,8 +90,6 @@ const agentScript = (shell: string, contentType: string): ZodOpenApiOperationObj
   'x-audience': 'public',
 })
 
-const webhookOkSchema = z.object({ status: z.literal('ok') })
-
 export const paths: ZodOpenApiPathsObject = {
   '/agents/activitywatch.ps1': { get: agentScript('Windows (PowerShell)', 'text/plain') },
   '/agents/activitywatch.sh': { get: agentScript('Linux and macOS (bash)', 'text/x-shellscript') },
@@ -104,13 +108,14 @@ export const paths: ZodOpenApiPathsObject = {
               .meta({
                 description:
                   'An OwnTracks JSON message, as the OwnTracks app sends it (see the OwnTracks JSON format). For `location`: lat, lon, tst (epoch seconds), and optionally acc, alt, vel and inregions; for `waypoint`: lat, lon, desc, rad and rid.',
+                id: 'OwnTracksMessage',
               }),
           },
         },
       },
       responses: {
         200: {
-          content: { 'application/json': { schema: z.array(z.unknown()).meta({ example: [] }) } },
+          content: { 'application/json': { schema: ownTracksResponseSchema } },
           description: 'Accepted; an empty list of messages back',
         },
         401: errorResponse('No Basic credentials, or the username, password or API token is wrong'),
@@ -231,21 +236,13 @@ export const paths: ZodOpenApiPathsObject = {
     get: {
       description:
         'Outbound sync history, newest first: pending, completed and failed entries, with fail_count and fail_reason for debugging sync to Health Connect.',
-      requestParams: {
-        query: z.object({
-          limit: z.coerce
-            .number()
-            .int()
-            .min(1)
-            .optional()
-            .meta({ description: 'Max entries to return (default 50)' }),
-        }),
-      },
+      requestParams: { query: outboundSyncHistoryQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: outboundSyncResponseSchema } },
           description: 'Outbound sync entries, newest first',
         },
+        400: errorResponse('`limit` is not an integer from 1 to 500'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Get outbound sync history',
@@ -304,9 +301,10 @@ export const paths: ZodOpenApiPathsObject = {
       requestBody: {
         content: {
           'application/json': {
-            schema: z
-              .record(z.string(), z.array(z.unknown()))
-              .meta({ description: 'Garmin push payload: summary type → list of summaries or notices' }),
+            schema: z.record(z.string(), z.array(z.unknown())).meta({
+              description: 'Garmin push payload: summary type → list of summaries or notices',
+              id: 'GarminPushBody',
+            }),
           },
         },
       },
@@ -328,19 +326,16 @@ export const paths: ZodOpenApiPathsObject = {
   '/webhooks/oura': {
     get: {
       description:
-        "Oura's webhook subscription verification: answers the `challenge` Oura sends back to it. Served only while the Oura webhook is enabled by an admin.",
-      requestParams: {
-        query: z.object({
-          challenge: z.string().meta({ description: 'The challenge to echo back' }),
-        }),
-      },
+        "Oura's webhook subscription verification: answers the `challenge` Oura sends back to it when `verification_token` is the token this server subscribed with. Served only while the Oura webhook is enabled by an admin.",
+      requestParams: { query: ouraWebhookChallengeQuerySchema },
       responses: {
         200: {
-          content: { 'application/json': { schema: z.object({ challenge: z.string() }) } },
+          content: { 'application/json': { schema: ouraWebhookChallengeResponseSchema } },
           description: 'The challenge echoed back',
         },
-        400: { description: 'No challenge given' },
-        404: { description: 'The Oura webhook is not enabled' },
+        400: errorResponse('No challenge given'),
+        401: errorResponse("The verification token is not this server's"),
+        404: errorResponse('The Oura webhook is not enabled'),
       },
       summary: 'Verify the Oura webhook subscription',
       tags: ['Sync'],
@@ -349,27 +344,15 @@ export const paths: ZodOpenApiPathsObject = {
     post: {
       description:
         "Oura's webhook event receiver: a create or update of a user's data schedules a sync of that data type for the user Oura names, a few seconds later so bursts are coalesced. Events for unknown users or data types are acknowledged and ignored. Served only while the Oura webhook is enabled by an admin.",
-      requestBody: {
-        content: {
-          'application/json': {
-            schema: z
-              .object({
-                data_type: z.string().meta({ description: 'Oura data type, e.g. daily_sleep' }),
-                event_type: z.string().meta({ description: 'create or update' }),
-                user_id: z.string().meta({ description: 'Oura user id' }),
-                verification_token: z.string().meta({ description: "This server's verification token" }),
-              })
-              .catchall(z.unknown()),
-          },
-        },
-      },
+      requestBody: { content: { 'application/json': { schema: ouraWebhookBodySchema } } },
       responses: {
         200: {
           content: { 'application/json': { schema: webhookOkSchema } },
           description: 'Event acknowledged',
         },
-        403: { description: 'Wrong verification token' },
-        404: { description: 'The Oura webhook is not enabled' },
+        400: errorResponse('Invalid body'),
+        403: errorResponse('Wrong verification token'),
+        404: errorResponse('The Oura webhook is not enabled'),
       },
       summary: 'Receive an Oura webhook event',
       tags: ['Sync'],
@@ -380,19 +363,14 @@ export const paths: ZodOpenApiPathsObject = {
     get: {
       description:
         "Strava's webhook subscription validation: answers `hub.challenge` when `hub.mode` is subscribe and `hub.verify_token` is this server's token.",
-      requestParams: {
-        query: z.object({
-          'hub.challenge': z.string().meta({ description: 'The challenge to echo back' }),
-          'hub.mode': z.literal('subscribe'),
-          'hub.verify_token': z.string().meta({ description: "This server's verify token" }),
-        }),
-      },
+      requestParams: { query: stravaWebhookChallengeQuerySchema },
       responses: {
         200: {
-          content: { 'application/json': { schema: z.object({ 'hub.challenge': z.string() }) } },
+          content: { 'application/json': { schema: stravaWebhookChallengeResponseSchema } },
           description: 'The challenge echoed back',
         },
-        403: { description: 'Wrong mode or verify token' },
+        400: errorResponse('A `hub.` parameter is missing, or `hub.mode` is not subscribe'),
+        403: errorResponse("The verify token is not this server's"),
       },
       summary: 'Verify the Strava webhook subscription',
       tags: ['Sync'],
@@ -401,21 +379,7 @@ export const paths: ZodOpenApiPathsObject = {
     post: {
       description:
         "Strava's webhook event receiver, answered at once with EVENT_RECEIVED. An activity created or updated is queued for fetching, an activity deleted is soft-deleted, and an athlete deauthorizing disconnects Strava for that user. Events for unknown athletes are ignored.",
-      requestBody: {
-        content: {
-          'application/json': {
-            schema: z.object({
-              aspect_type: z.enum(['create', 'update', 'delete']),
-              event_time: z.number().int().meta({ description: 'Epoch seconds' }),
-              object_id: z.number().int().meta({ description: 'Activity or athlete id' }),
-              object_type: z.enum(['activity', 'athlete']),
-              owner_id: z.number().int().meta({ description: 'Athlete id' }),
-              subscription_id: z.number().int(),
-              updates: z.record(z.string(), z.string()).optional(),
-            }),
-          },
-        },
-      },
+      requestBody: { content: { 'application/json': { schema: stravaWebhookBodySchema } } },
       responses: {
         200: {
           content: { 'text/html': { schema: z.literal('EVENT_RECEIVED') } },

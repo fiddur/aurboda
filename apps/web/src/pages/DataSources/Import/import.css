@@ -60,3 +60,22 @@
 .archive-import-item-message {
   color: var(--color-text-muted-2);
 }
+
+.archive-import-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 2px dashed var(--gray-300);
+  border-radius: 8px;
+}
+
+.archive-import-drop.disabled {
+  opacity: 0.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  .archive-import-drop {
+    border-color: var(--gray-600);
+  }
+}

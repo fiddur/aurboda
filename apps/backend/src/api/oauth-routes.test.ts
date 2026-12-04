@@ -107,6 +107,39 @@ describe('Garmin login input', () => {
     expect(login).toHaveBeenCalledWith('alice', 'a@b.c', ' pw ')
   })
 
+  test.each([
+    [{ password }],
+    [{ email: '  ', password }],
+    [{ email: 'a@b.c' }],
+    [{ email: 'a@b.c', password: '' }],
+    [{ email: 'a@b.c', password: 42 }],
+  ])('refuses a login body without an email and a password (%j) before calling Garmin', async (body) => {
+    const login = vi.fn()
+    const app = buildApp({ login })
+
+    const res = await supertest(app).post('/auth/garmin/login').send(body)
+
+    expect(res.status).toBe(400)
+    expect(res.body.success).toBe(false)
+    expect(typeof res.body.error).toBe('string')
+    expect(JSON.stringify(res.body)).not.toContain(password)
+    expect(login).not.toHaveBeenCalled()
+  })
+
+  test.each([[{}], [{ mfa_code: ' ' }], [{ mfa_code: 123456 }]])(
+    'refuses an MFA body without a code (%j) before calling Garmin',
+    async (body) => {
+      const verifyMfa = vi.fn()
+      const app = buildApp({ verifyMfa })
+
+      const res = await supertest(app).post('/auth/garmin/mfa').send(body)
+
+      expect(res.status).toBe(400)
+      expect(res.body.success).toBe(false)
+      expect(verifyMfa).not.toHaveBeenCalled()
+    },
+  )
+
   test('trims the MFA code', async () => {
     const verifyMfa = vi.fn().mockResolvedValue({ success: true })
     const app = buildApp({ verifyMfa })

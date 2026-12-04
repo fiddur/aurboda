@@ -534,7 +534,7 @@ describe('POST /webauthn/signup/verify', () => {
       .send({ email: 'not-an-email', response_json: '{}', username: 'ada' })
 
     expect(res.status).toBe(400)
-    expect(res.body.error).toEqual({ email: ['Not a valid email address'] })
+    expect(res.body.details).toEqual({ email: ['Not a valid email address'] })
     expect(webAuthn.verifySignup).not.toHaveBeenCalled()
     expect(dbIndex.makeNewUserDb).not.toHaveBeenCalled()
   })

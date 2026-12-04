@@ -76,6 +76,23 @@ export const syncProviderSchema = z
 
 export type SyncProviderType = z.infer<typeof syncProviderSchema>
 
+const resetDataTypeSchema = z.string().min(1).max(64)
+
+export const syncStateResetQuerySchema = z
+  .object({
+    data_type: resetDataTypeSchema.optional().meta({
+      description:
+        'Only reset this data type (e.g. "activities"); every data type of the provider when omitted',
+    }),
+    dataType: resetDataTypeSchema.optional().meta({
+      deprecated: true,
+      description: 'Deprecated spelling of `data_type`, read only when `data_type` is absent',
+    }),
+  })
+  .meta({ description: 'Which data type of a provider to reset', id: 'SyncStateResetQuery' })
+
+export type SyncStateResetQuery = z.infer<typeof syncStateResetQuerySchema>
+
 export const syncOuraBodySchema = z
   .object({
     full_resync: fullResyncSchema,

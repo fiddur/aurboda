@@ -152,22 +152,39 @@ Meals synced from the Oura app. Includes meal name, food items (names only, no n
 
 ### Cronometer
 
-Import from CSV export using the import script:
+Import a Cronometer CSV export under **Data sources → Import → Cronometer**
+(`/data-sources/import/cronometer`), with `POST /meals/import/cronometer`, or with the MCP tool
+`import_cronometer`. All three take the text of two files from Cronometer's Export Data (in the
+account settings on the web):
+
+- **Food & Recipe Entries** (`servings.csv`), required: one row per food, with its day, diary group,
+  amount and one column per nutrient.
+- **Daily Nutrition** (`dailysummary.csv`), optional: the days it has as completed are marked as
+  completely logged (`log_completed`).
+
+What is imported:
+
+- One meal (`source: "cronometer"`) per diary group per day, at 07:00 for Breakfast, 12:00 for
+  Lunch, 15:00 for Snacks, 18:00 for Dinner and 12:00 for any other group, in the user's time zone
+  (`device_timezone` in the user settings). The group is the meal type (`breakfast`, `lunch`,
+  `snack`, `dinner`, or the group's name).
+- The meal's calories, protein, carbs, fat and fiber, and its micronutrients (~50, each with its
+  unit), summed from its foods.
+- Its foods by name, amount and unit; each is matched or added by name as `POST /meals` does, so
+  per-food nutrients come from the food library, not from the export.
+
+A meal's ID is made from its day and group, so importing an export again (or one overlapping an
+earlier one) replaces those meals instead of adding them twice. Rows without a day or food name,
+and meals that cannot be stored, are listed in the answer's `errors`; the rest import. A request
+takes up to 6,000,000 characters of `servings.csv`: export a longer history in shorter date ranges.
+
+The parsing and mapping live in `apps/backend/src/services/cronometer-parse.ts`. The command-line
+script uses the same parser and stores each meal with `PUT /meals`, reading the server and token
+from `~/.config/aurboda/config` and placing the meals in the machine's time zone:
 
 ```bash
 cd apps/backend && npx tsx ../../scripts/cronometer/import.ts <servings.csv> [dailysummary.csv]
 ```
-
-Imports:
-
-- Food items with full per-item macros and ~50 micronutrients (all with explicit units)
-- Meal-level aggregated totals
-- Daily `log_completed` flags from the daily summary
-- Default meal times from meal type (Breakfast=7, Lunch=12, Dinner=18, Snacks=15)
-
-The script uses `PUT /meals` (idempotent) so re-running is safe.
-
-Auth is read from `~/.config/aurboda/config`.
 
 ## API
 
@@ -178,6 +195,7 @@ Auth is read from `~/.config/aurboda/config`.
 - `PATCH /meals/:id` -- update meal fields
 - `DELETE /meals/:id` -- delete a meal
 - `PUT /meals/log-completed/:date` -- mark day as logging-complete
+- `POST /meals/import/cronometer` -- import a Cronometer CSV export (see [Cronometer](#cronometer))
 - `DELETE /meals/log-completed/:date` -- unmark
 - `GET /meals/period-summary?start=&end=&tz=&count_only_completed=` -- daily-averaged nutrient intake + averaged calories_total burn. When `count_only_completed=true`, only days marked as log-completed contribute to averages; the response always reports `days_completed` so the UI can show "avg from N completed".
 - `GET /nutrient-recommendations` -- effective merged list (NNR2023 + user overrides)
@@ -194,6 +212,7 @@ Meals:
 - `update_meal` -- update fields
 - `delete_meal` -- delete by ID
 - `query_meals_period_summary` -- daily-averaged nutrient intake + calories burned over a date range
+- `import_cronometer` -- import a Cronometer CSV export (see [Cronometer](#cronometer))
 
 Food items & portions:
 

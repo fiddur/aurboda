@@ -74,6 +74,7 @@ import {
   markTimelineEntryReplyChecked,
   setTimelineEntryReplyInfo,
   setTimelineEntryStructured,
+  softDeleteActivitiesCoveredBy,
   softDeleteSupersededLocations,
   spendUploadUrl,
   updateDetectedLocation,
@@ -243,7 +244,7 @@ import {
 } from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createLiveHub } from './services/live-hub.ts'
-import { getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
+import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
@@ -326,6 +327,7 @@ import {
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
+import { baseUrlSetting } from './utils.ts'
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -374,8 +376,8 @@ const main = async () => {
   // DSN is read from server_settings (configured via Admin Settings).
   await initSentry(centralDb)
 
-  const webHost = process.env.WEB_HOST ?? 'http://localhost:5173'
-  const apiBaseUrl = process.env.API_BASE_URL ?? 'http://localhost:3000'
+  const webHost = baseUrlSetting(process.env.WEB_HOST, 'http://localhost:5173')
+  const apiBaseUrl = baseUrlSetting(process.env.API_BASE_URL, 'http://localhost:3000')
   console.info(`🌐 WEB_HOST=${webHost} API_BASE_URL=${apiBaseUrl}`)
   configureStructuredChallenge({ apiBaseUrl, webHost })
   const dumpExporter = createDumpExporter()
@@ -407,10 +409,14 @@ const main = async () => {
   const rpID = process.env.WEBAUTHN_RP_ID ?? deriveHost(webHost, 'WEB_HOST')
   const rpName = process.env.WEBAUTHN_RP_NAME ?? 'Aurboda'
   const androidPackageName = process.env.ANDROID_APP_PACKAGE ?? OFFICIAL_ANDROID_PACKAGE
-  const androidFingerprints = resolveAndroidFingerprints(
-    androidPackageName,
-    process.env.ANDROID_APP_FINGERPRINTS ?? '',
-  )
+  const { fingerprints: androidFingerprints, invalid: invalidAndroidFingerprints } =
+    resolveAndroidFingerprints(androidPackageName, process.env.ANDROID_APP_FINGERPRINTS ?? '')
+  if (invalidAndroidFingerprints.length > 0) {
+    console.warn(
+      `⚠️ Skipping malformed ANDROID_APP_FINGERPRINTS entries (want 32 colon-separated hex bytes): ` +
+        invalidAndroidFingerprints.join(', '),
+    )
+  }
   const expectedOrigins = [
     ...(process.env.WEBAUTHN_ORIGINS ?? webHost)
       .split(',')
@@ -1605,16 +1611,19 @@ const main = async () => {
   const detectionTrigger: DetectionTrigger = createDetectionTrigger({
     geocodeQueue,
     getDetectedLocationById,
+    getLastFixBefore,
     getNamedLocations,
     getPlaceVisits,
     insertActivities,
     runDetectionForUser,
+    softDeleteActivitiesCoveredBy,
   })
   triggerDetectionForUser = (user) => detectionTrigger.triggerDetectionForUser(user)
 
   httpd.use(
     '/ownTracks',
     createOwnTracksRouter({
+      failedLogins: rateLimits.failedLogins,
       insertLocation,
       insertPlace,
       loginToUserDb,

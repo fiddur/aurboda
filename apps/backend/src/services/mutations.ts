@@ -263,7 +263,7 @@ export async function deleteMetric(
 /** Soft-deletes all user-created measurements of a metric. */
 export async function deleteMetricData(user: string, metric: string): Promise<DeleteMetricDataResult> {
   const computedError = computedMetricDeleteError(metric)
-  if (computedError) return { deletedCount: 0, error: computedError, metric, success: false }
+  if (computedError) return { deleted_count: 0, error: computedError, metric, success: false }
   const deleted = await deleteTimeSeriesMetric(user, metric)
   await enqueueMetricOutboundDelete(
     user,
@@ -271,7 +271,7 @@ export async function deleteMetricData(user: string, metric: string): Promise<De
   )
 
   return {
-    deletedCount: deleted.length,
+    deleted_count: deleted.length,
     metric,
     success: true,
   }

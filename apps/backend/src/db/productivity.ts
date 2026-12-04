@@ -229,6 +229,7 @@ export const batchUpdateResolvedCategory = async (
  */
 export const getDistinctApps = async (
   user: string,
+  categoryPath?: string[],
 ): Promise<
   Array<{
     activity: string
@@ -247,8 +248,10 @@ export const getDistinctApps = async (
             MAX(start_time) AS last_seen
      FROM productivity
      WHERE deleted_at IS NULL
+       ${categoryPath ? 'AND resolved_category[1:cardinality($1::text[])] = $1::text[]' : ''}
      GROUP BY activity, title, resolved_category
      ORDER BY MAX(start_time) DESC`,
+    categoryPath ? [categoryPath] : [],
   )
 
   return result.rows.map((row) => ({
