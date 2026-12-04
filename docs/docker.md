@@ -480,3 +480,9 @@ nginx sends `Referrer-Policy: same-origin` on every response, so an address neve
 in a `Referer` header. The Garmin, Oura, Strava and Gravl sign-ins hand a one-time code to the data
 source page in its address until the page removes it. A reverse proxy in front of the container
 should keep that header (or set the same policy).
+
+The web app's pages (`index.html`, and the welcome, `/u/` and `/blog` pages the backend renders)
+also carry `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, so
+no other site can frame them and have a click land on a button underneath, such as **Allow** on the
+MCP consent page. Nothing in the app is meant to be embedded on another site. A reverse proxy should
+pass these through too.
