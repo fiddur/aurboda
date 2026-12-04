@@ -13,59 +13,29 @@ import {
   importAwCategories,
 } from '../../state/api'
 import { newId } from '../../utils/uuid'
+import { buildCategoryTree, type CategoryTreeNode, flattenTree } from './categoryTree'
 import './style.css'
 
-export interface TreeNode {
-  category: ScreentimeCategory
-  children: TreeNode[]
-  depth: number
+const rowIndent = (node: CategoryTreeNode) => `${node.depth * 24 + 8}px`
+
+function GroupRow({ node }: { node: CategoryTreeNode }) {
+  return (
+    <div class="sc-row sc-group-row" style={{ paddingLeft: rowIndent(node) }}>
+      <span class="sc-name">{node.path[node.path.length - 1]}</span>
+    </div>
+  )
 }
 
-export const buildTree = (categories: ScreentimeCategory[]): TreeNode[] => {
-  const sorted = [...categories].sort((a, b) => {
-    if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order
-    return a.name.length - b.name.length
-  })
-
-  const roots: TreeNode[] = []
-  const nodeMap = new Map<string, TreeNode>()
-
-  for (const cat of sorted) {
-    const key = cat.name.join(' > ')
-    const node: TreeNode = { category: cat, children: [], depth: cat.name.length - 1 }
-    nodeMap.set(key, node)
-
-    if (cat.name.length === 1) {
-      roots.push(node)
-    } else {
-      const parentKey = cat.name.slice(0, -1).join(' > ')
-      const parent = nodeMap.get(parentKey)
-      if (parent) {
-        parent.children.push(node)
-      } else {
-        roots.push(node)
-      }
-    }
-  }
-
-  return roots
-}
-
-export const flattenTree = (nodes: TreeNode[]): TreeNode[] => {
-  const result: TreeNode[] = []
-  const walk = (list: TreeNode[]) => {
-    for (const node of list) {
-      result.push(node)
-      walk(node.children)
-    }
-  }
-  walk(nodes)
-  return result
-}
-
-function CategoryRow({ node, onDeleted }: { node: TreeNode; onDeleted: () => void }) {
-  const cat = node.category
-  const indent = node.depth * 24
+function CategoryRow({
+  cat,
+  node,
+  onDeleted,
+}: {
+  cat: ScreentimeCategory
+  node: CategoryTreeNode
+  onDeleted: () => void
+}) {
+  const descendants = flattenTree(node.children).filter((child) => child.category).length
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteScreentimeCategory(cat.id),
@@ -75,7 +45,7 @@ function CategoryRow({ node, onDeleted }: { node: TreeNode; onDeleted: () => voi
   const displayName = cat.name[cat.name.length - 1]
 
   return (
-    <div class="sc-row" style={{ paddingLeft: `${indent + 8}px` }}>
+    <div class="sc-row" style={{ paddingLeft: rowIndent(node) }}>
       <a href={`/screentime-categories/${cat.id}`} class="sc-info sc-row-link">
         {cat.color && <span class="sc-color-dot" style={{ background: cat.color }} />}
         <span class="sc-name">{displayName}</span>
@@ -88,10 +58,8 @@ function CategoryRow({ node, onDeleted }: { node: TreeNode; onDeleted: () => voi
           class="sc-trash-btn"
           onClick={(e) => {
             e.stopPropagation()
-            if (node.children.length > 0) {
-              if (
-                !confirm(`Delete "${cat.name.join(' > ')}" and all its ${node.children.length} children?`)
-              ) {
+            if (descendants > 0) {
+              if (!confirm(`Delete "${cat.name.join(' > ')}" and all its ${descendants} children?`)) {
                 return
               }
             } else if (!confirm(`Delete "${cat.name.join(' > ')}"?`)) {
@@ -197,8 +165,7 @@ export function ScreentimeCategoriesSettings() {
 
   if (isLoading) return <p class="loading">Loading categories...</p>
 
-  const tree = buildTree(categories)
-  const flat = flattenTree(tree)
+  const flat = flattenTree(buildCategoryTree(categories))
 
   const handleAddCategory = () => {
     const id = newId()
@@ -218,9 +185,13 @@ export function ScreentimeCategoriesSettings() {
       )}
 
       <div class="sc-list">
-        {flat.map((node) => (
-          <CategoryRow key={node.category.id} node={node} onDeleted={invalidate} />
-        ))}
+        {flat.map((node) =>
+          node.category ? (
+            <CategoryRow key={node.category.id} cat={node.category} node={node} onDeleted={invalidate} />
+          ) : (
+            <GroupRow key={`group:${node.path.join(' > ')}`} node={node} />
+          ),
+        )}
       </div>
 
       <CategoryActions onUpdated={invalidate} />
