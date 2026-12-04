@@ -5,6 +5,7 @@ import {
   cumulativeMetrics,
   type CustomMetricDefinition,
   getMetricDisplayName,
+  type Goal,
   type GoalStreak,
   isCalendarBasedUnit,
   type MeasureGoal,
@@ -100,8 +101,8 @@ const computeMetricGoalProgress = async (
   user: string,
   goal: { id: string; max?: number; metric: MetricType; min?: number; window: string },
   tz: string,
+  now: Date,
 ): Promise<MetricGoalProgress> => {
-  const now = new Date()
   const { oldestDayEnd, oldestDayStart, windowStart } = goalWindow(goal.window, now, tz)
 
   const [current, losingTomorrow] = await Promise.all([
@@ -155,8 +156,8 @@ const computeMeasureGoalProgress = async (
   goal: MeasureGoal,
   definitions: ActivityTypeDefinition[],
   tz: string,
+  now: Date,
 ): Promise<MeasureGoalProgress> => {
-  const now = new Date()
   const { oldestDayEnd, windowStart } = goalWindow(goal.window, now, tz)
   const measured = await queryMeasuredActivities(
     user,
@@ -228,27 +229,39 @@ const computeTrendGoalProgress = async (
   }
 }
 
-export const getGoalsProgress = async (user: string): Promise<GoalProgress[]> => {
-  const goals = await getEffectiveGoals(user)
+export interface GoalsContext {
+  goals: Goal[]
+  now: Date
+  tz: string
+}
 
-  if (goals.length === 0) {
-    return []
-  }
+export const getGoalsContext = async (user: string, now: Date = new Date()): Promise<GoalsContext> => {
+  const [goals, tz] = await Promise.all([getEffectiveGoals(user), getUserTimezone(user)])
+  return { goals, now, tz }
+}
 
-  const [customMetrics, definitions, tz] = await Promise.all([
+export const goalsProgressIn = async (
+  user: string,
+  { goals, now, tz }: GoalsContext,
+): Promise<GoalProgress[]> => {
+  if (goals.length === 0) return []
+
+  const [customMetrics, definitions] = await Promise.all([
     goals.some((goal) => goal.goal_type === 'trend') ? getCustomMetrics(user) : [],
     goals.some((goal) => goal.goal_type === 'measure') ? getActivityTypeDefinitions(user) : [],
-    getUserTimezone(user),
   ])
 
   return Promise.all(
     goals.map((goal) => {
       if (goal.goal_type === 'trend') return computeTrendGoalProgress(user, goal, customMetrics, tz)
-      if (goal.goal_type === 'measure') return computeMeasureGoalProgress(user, goal, definitions, tz)
-      return computeMetricGoalProgress(user, goal, tz)
+      if (goal.goal_type === 'measure') return computeMeasureGoalProgress(user, goal, definitions, tz, now)
+      return computeMetricGoalProgress(user, goal, tz, now)
     }),
   )
 }
+
+export const getGoalsProgress = async (user: string): Promise<GoalProgress[]> =>
+  goalsProgressIn(user, await getGoalsContext(user))
 
 const widgetStreakFields = (streak: GoalStreak | undefined) =>
   streak

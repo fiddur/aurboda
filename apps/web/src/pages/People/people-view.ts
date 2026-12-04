@@ -315,11 +315,8 @@ export interface MergeSide {
 }
 
 export interface MergeSummary {
-  /** What moves from the other person to the kept one, e.g. "12 activities together". */
   moves: string[]
-  /** The kept person's empty fields that take the other's value. */
   filled: string[]
-  /** The other person's details that go because the kept one has its own. */
   dropped: string[]
   closing: string
 }
@@ -339,11 +336,18 @@ interface FieldChanges {
   dropped: string[]
 }
 
+const activitiesMoving = (count: number, keptName: string): string | null => {
+  if (count === 0) return null
+  return count === 1
+    ? `1 activity together (once, if ${keptName} is on it too)`
+    : `${count} activities together (once each, where ${keptName} is on them too)`
+}
+
 const mergeMoves = (kept: MergeSide, other: MergeSide): string[] => {
   const keptDates = new Set(kept.person.dates.map(dateKey))
   const keptEntries = new Set((kept.person.journal_entries ?? []).map((entry) => entry.id))
   return [
-    counted(other.person.activity_count, 'activity together', 'activities together'),
+    activitiesMoving(other.person.activity_count, kept.person.name),
     counted(other.person.dates.filter((date) => !keptDates.has(dateKey(date))).length, 'date', 'dates'),
     counted(
       (other.person.journal_entries ?? []).filter((entry) => !keptEntries.has(entry.id)).length,

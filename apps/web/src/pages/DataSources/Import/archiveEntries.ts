@@ -8,6 +8,8 @@ export interface ArchiveFile {
   path: string
   size: number
   read: () => Promise<Uint8Array>
+  /** The bytes a piece at a time, where the archive can hand them over so, however large the file. */
+  stream?: () => ReadableStream<Uint8Array>
 }
 
 export interface ZipEntryLike {
@@ -15,6 +17,7 @@ export interface ZipEntryLike {
   directory: boolean
   size: number
   read: () => Promise<Uint8Array>
+  stream?: () => ReadableStream<Uint8Array>
   /** The entry opened as a ZIP of its own. */
   open: () => Promise<ZipLike>
 }
@@ -27,6 +30,16 @@ export interface ArchiveEntries {
   index: ArchiveFile[]
   items: ArchiveFile[]
 }
+
+/** The file's bytes as a stream: a piece at a time where the archive can, else read whole first. */
+export const fileStream = (file: ArchiveFile): ReadableStream<Uint8Array> =>
+  file.stream?.() ??
+  new ReadableStream({
+    start: async (controller) => {
+      controller.enqueue(await file.read())
+      controller.close()
+    },
+  })
 
 const matchesAny = (patterns: string[], path: string): boolean =>
   patterns.some((pattern) => new RegExp(pattern, 'i').test(path))
@@ -51,7 +64,7 @@ export const listArchiveEntries = async (
       continue
     }
     const kind = classifyArchivePath(info, path)
-    const file = { path, read: entry.read, size: entry.size }
+    const file = { path, read: entry.read, size: entry.size, stream: entry.stream }
     if (kind === 'index') found.index.push(file)
     else if (kind === 'item') found.items.push(file)
   }

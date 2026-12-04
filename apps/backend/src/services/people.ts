@@ -513,10 +513,6 @@ export const personMergeResult = (source: PersonRecord, log: PersonMergeLog): Pe
   source: { id: source.id, name: source.name },
 })
 
-/**
- * Merges `sourceId` into `targetId`, which is kept: see `mergePeople`. The source is deleted and
- * restoring it undoes the merge.
- */
 export const mergePeopleById = async (
   deps: PeopleDeps,
   user: string,

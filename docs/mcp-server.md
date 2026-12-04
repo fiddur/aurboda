@@ -458,6 +458,7 @@ The following metrics are available for querying and manual entry:
 | `heart_rate`               | bpm         | Heart rate in beats per minute |
 | `resting_heart_rate`       | bpm         | Resting heart rate             |
 | `hrv_rmssd`                | ms          | Heart rate variability (RMSSD) |
+| `hrv_sdnn`                 | ms          | Heart rate variability (SDNN)  |
 | `weight`                   | kg          | Body weight                    |
 | `body_fat`                 | percent     | Body fat percentage            |
 | `bone_mass`                | kg          | Bone mass                      |

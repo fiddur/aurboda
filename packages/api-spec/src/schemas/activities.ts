@@ -308,7 +308,7 @@ export const activitiesQuerySchema = timeRangeQuerySchema
     }),
     person_id: z.string().optional().meta({
       description:
-        'Filter to the activities the person was with (any row of a merged activity linked counts). An unknown or deleted person is a 400.',
+        'Filter to the activities the person was with (any row of a merged activity linked counts). A person merged into another reads as the one kept; an unknown or deleted person is a 400.',
     }),
   })
   .meta({ id: 'ActivitiesQuery' })

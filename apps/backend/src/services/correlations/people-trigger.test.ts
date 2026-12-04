@@ -12,6 +12,7 @@ vi.mock('../../db', () => ({
   getProductivity: vi.fn(),
   getTimeSeries: vi.fn(),
   listActivityIntervalsWithPeople: vi.fn(),
+  resolveLivePersonIds: vi.fn(),
 }))
 
 const ANNA = '11111111-1111-4111-8111-111111111111'
@@ -27,6 +28,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(db.getTimeSeries).mockResolvedValue([[new Date('2024-01-03T08:00:00Z'), 1]])
   vi.mocked(db.listActivityIntervalsWithPeople).mockResolvedValue([])
+  vi.mocked(db.resolveLivePersonIds).mockImplementation(async (_user, ids) =>
+    ids.map((id) => ({ id, live_id: id })),
+  )
 })
 
 describe('a people trigger in event mode', () => {
@@ -159,5 +163,34 @@ describe('continuousSelectorsError', () => {
   test('leaves other selectors alone', async () => {
     expect(await continuousSelectorsError('user', [metric, { kind: 'tag', pattern: 'x' }], live)).toBeNull()
     expect(live).not.toHaveBeenCalled()
+  })
+})
+
+describe('a person merged into another', () => {
+  const SOURCE = '33333333-3333-4333-8333-333333333333'
+
+  test('is accepted as a trigger and a selector while the merge stands, and unknown once it is gone', async () => {
+    vi.mocked(db.resolveLivePersonIds).mockResolvedValue([{ id: SOURCE, live_id: ANNA }])
+    expect(await genericTriggersError('user', [{ person_id: SOURCE, type: 'people' }], outcome)).toBeNull()
+    expect(await continuousSelectorsError('user', [{ kind: 'people', person_id: SOURCE }])).toBeNull()
+
+    vi.mocked(db.resolveLivePersonIds).mockResolvedValue([])
+    expect(await genericTriggersError('user', [{ person_id: SOURCE, type: 'people' }], outcome)).toBe(
+      `Unknown people: ${SOURCE}`,
+    )
+  })
+
+  test('reads as the time with the person it was merged into', async () => {
+    vi.mocked(db.resolveLivePersonIds).mockResolvedValue([{ id: SOURCE, live_id: ANNA }])
+    vi.mocked(db.listActivityIntervalsWithPeople).mockResolvedValue([
+      interval('2024-01-02T10:00:00Z', '2024-01-02T11:00:00Z'),
+    ])
+    expect(await triggerDays({ person_id: SOURCE, type: 'people' })).toBe(1)
+    expect(db.listActivityIntervalsWithPeople).toHaveBeenCalledWith(
+      'user',
+      expect.any(Date),
+      expect.any(Date),
+      ANNA,
+    )
   })
 })
