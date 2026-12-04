@@ -22,6 +22,7 @@ export interface ArchiveImportApi {
   ) => Promise<ArchiveImportFileResult>
   check: (runId: string, paths: string[]) => Promise<string[]>
   complete: (runId: string) => Promise<ArchiveImportRun>
+  get: (runId: string) => Promise<ArchiveImportRun>
 }
 
 export type EncodedFile = Pick<ImportArchiveFileBody, 'content_base64' | 'encoding'>
@@ -42,6 +43,8 @@ export interface ImportProgress {
   total: number
   /** How much of the archive is read, in percent, where it is read in order (tar) while the items are sent. */
   read?: number
+  /** Requests waiting to be sent again after a timeout or a busy server. */
+  retrying: number
   run?: ArchiveImportRun
   local: LocalOutcome[]
 }
@@ -92,6 +95,9 @@ export const encodeForUpload = async (
     ? { content_base64: toBase64(bytes) }
     : { content_base64: toBase64(await compress(bytes)), encoding: 'gzip' }
 
+const statusOf = (error: unknown): unknown =>
+  (error as { response?: { status?: unknown } } | null)?.response?.status
+
 const errorText = (error: unknown): string => {
   const data = (error as { response?: { data?: { error?: unknown } } }).response?.data?.error
   if (typeof data === 'string') return data
@@ -118,18 +124,18 @@ export const isTransientError = (error: unknown): boolean => {
   return typeof response.status === 'number' && TRANSIENT_STATUSES.has(response.status)
 }
 
-const waitFor = (ms: number, signal?: AbortSignal): Promise<void> =>
+export const waitFor = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(abortError())
-    const timer = setTimeout(resolve, ms)
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(timer)
-        reject(abortError())
-      },
-      { once: true },
-    )
+    const onAbort = () => {
+      clearTimeout(timer)
+      reject(abortError())
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort)
+      resolve()
+    }, ms)
+    signal?.addEventListener('abort', onAbort, { once: true })
   })
 
 /** Runs sends `limit` at a time. A send settles without rejecting: it records its own failure. */
@@ -173,7 +179,13 @@ export const runArchiveImport = async ({
   signal,
   wait = waitFor,
 }: RunArchiveImportOptions): Promise<ImportProgress> => {
-  const progress: ImportProgress = { local: [], phase: 'starting', sent: 0, total: listing.index.length }
+  const progress: ImportProgress = {
+    local: [],
+    phase: 'starting',
+    retrying: 0,
+    sent: 0,
+    total: listing.index.length,
+  }
   const report = (changes: Partial<ImportProgress>) => {
     Object.assign(progress, changes)
     onProgress({ ...progress, local: [...progress.local] })
@@ -188,7 +200,12 @@ export const runArchiveImport = async ({
       } catch (error) {
         if (signal?.aborted) throw abortError()
         if (attempt >= retryDelaysMs.length || !isTransientError(error)) throw error
-        await wait(retryDelaysMs[attempt], signal)
+        report({ retrying: progress.retrying + 1 })
+        try {
+          await wait(retryDelaysMs[attempt], signal)
+        } finally {
+          report({ retrying: progress.retrying - 1 })
+        }
       }
     }
   }
@@ -281,12 +298,27 @@ export const runArchiveImport = async ({
     if (percent !== progress.read) report({ read: percent })
   }
 
+  /**
+   * A complete whose answer was lost (the proxy gave up waiting) may have completed the run, so that its repeat
+   * finds the run no longer open (409); the run then says whether it did.
+   */
+  const completeOnce = async (runId: string): Promise<ArchiveImportRun> => {
+    try {
+      return await withRetry(() => api.complete(runId))
+    } catch (error) {
+      if (statusOf(error) !== 409) throw error
+      const current = await withRetry(() => api.get(runId))
+      if (current.status === 'completed') return current
+      throw error
+    }
+  }
+
   /** Each call must settle some of what is left, or the loop would not end. */
   const completeAll = async (runId: string): Promise<ArchiveImportRun> => {
     let left = Number.POSITIVE_INFINITY
     for (;;) {
       throwIfAborted()
-      const completed = await withRetry(() => api.complete(runId))
+      const completed = await completeOnce(runId)
       if (completed.status === 'completed') return completed
       if (completed.counts.indexed >= left) {
         throw new Error(`Completing the import made no progress: ${completed.counts.indexed} items left`)

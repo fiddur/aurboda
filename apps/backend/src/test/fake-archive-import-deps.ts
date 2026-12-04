@@ -211,10 +211,18 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         runs.set(run.id, run)
         return withCounts(run)
       },
-      findItemsInRange: async (_user, runId, field, min, max) =>
+      findCompletedItems: async (_user, source, keys) =>
+        keys.flatMap((key) => {
+          const settled = [...runs.values()]
+            .filter((run) => run.source === source && run.status === 'completed')
+            .flatMap((run) => itemsOf(run.id).get(key) ?? [])
+            .toSorted((a, b) => b.updated_at.getTime() - a.updated_at.getTime())
+          return settled.slice(0, 1)
+        }),
+      findItemsInRange: async (_user, runId, min, max) =>
         [...itemsOf(runId).values()]
           .filter((item) => {
-            const value = (item.data as Record<string, unknown> | null)?.[field]
+            const value = (item.data as Record<string, unknown> | null)?.start_ms
             return typeof value === 'number' && value >= min && value <= max
           })
           .sort((a, b) => a.key.localeCompare(b.key)),

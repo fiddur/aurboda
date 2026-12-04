@@ -9,6 +9,7 @@ import type {
   findActivityTrackStatesByExternalIds,
   findActivitiesMissingTrackPoints,
   findArchiveImportItemsInRange,
+  findCompletedArchiveImportItems,
   findEquivalentActivity,
   findLiveActivityNear,
   findRawRecordExternalIds,
@@ -48,6 +49,7 @@ export interface ArchiveImportDb {
   listItems: typeof listArchiveImportItems
   listIndexedItems: typeof listIndexedArchiveImportItems
   findItemsInRange: typeof findArchiveImportItemsInRange
+  findCompletedItems: typeof findCompletedArchiveImportItems
   findActivityStates: typeof findActivityStatesByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
   markActivityDetailSynced: typeof markActivityDetailSynced

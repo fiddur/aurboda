@@ -905,6 +905,7 @@ export {
   type ArchiveImportRunRecord,
   createArchiveImportRun,
   findArchiveImportItemsInRange,
+  findCompletedArchiveImportItems,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,

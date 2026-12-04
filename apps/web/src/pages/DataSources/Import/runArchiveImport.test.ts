@@ -1,7 +1,7 @@
 import type { ArchiveImportRun, ArchiveImportSourceInfo, ImportArchiveFileBody } from '@aurboda/api-spec'
 
 import { archiveImportSourceInfo } from '@aurboda/api-spec'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
 
@@ -16,6 +16,7 @@ import {
   RETRY_DELAYS_MS,
   runArchiveImport,
   toBase64,
+  waitFor,
 } from './runArchiveImport'
 
 /** An axios-like error: the server answered with `status`. */
@@ -115,6 +116,7 @@ const fakeApi = (
       })
     },
     completed: 0,
+    get: async () => run(),
     maxInFlight: 0,
     sendFile: async (_id, body) => {
       inFlight++
@@ -290,14 +292,20 @@ describe('runArchiveImport', () => {
   test('sends again a file that timed out, waiting longer each time, and counts no failure', async () => {
     const api = fakeApi({ timeouts: (key) => (key === 'activities/1.gpx' ? 2 : 0) })
     const waits: number[] = []
+    let shown: ImportProgress | undefined
+    const shownWhileWaiting: (number | undefined)[] = []
 
     const result = await runArchiveImport({
       api,
       encode: identity,
       ...archiveOf([], [file('activities/1.gpx'), file('activities/2.gpx')]),
       info: garmin,
+      onProgress: (progress) => {
+        shown = progress
+      },
       wait: async (ms) => {
         waits.push(ms)
+        shownWhileWaiting.push(shown?.retrying)
       },
     })
 
@@ -305,6 +313,8 @@ describe('runArchiveImport', () => {
     expect(waits).toEqual(RETRY_DELAYS_MS.slice(0, 2))
     expect(api.sent.map((body) => body.path).sort()).toEqual(['activities/1.gpx', 'activities/2.gpx'])
     expect(result.local).toEqual([])
+    expect(shownWhileWaiting).toEqual([1, 1])
+    expect(shown?.retrying).toBe(0)
   })
 
   test('gives up on a file that keeps timing out, and counts it failed', async () => {
@@ -358,6 +368,71 @@ describe('runArchiveImport', () => {
     expect(api.attempts.get('check')).toBe(2)
     expect(api.attempts.get('complete')).toBe(2)
     expect(result.run?.status).toBe('completed')
+  })
+
+  test('a repeated complete that finds the run no longer open shows the run the first one completed', async () => {
+    const api = fakeApi()
+    const done = run({
+      counts: { duplicate: 0, failed: 0, imported: 1, indexed: 0, skipped: 0, updated: 0 },
+      status: 'completed',
+    })
+    const answers = [
+      httpError('Request failed with status code 504', 504),
+      httpError('This import is no longer open; start a new one', 409),
+    ]
+    api.complete = async () => {
+      throw answers.shift()
+    }
+    api.get = async () => done
+
+    const result = await runArchiveImport({
+      api,
+      encode: identity,
+      ...archiveOf([], [file('activities/1.gpx')]),
+      info: strava,
+      wait: async () => {},
+    })
+
+    expect(answers).toEqual([])
+    expect(result).toMatchObject({ phase: 'done', run: done })
+  })
+
+  test('a complete that finds the run no longer open, and not completed, fails', async () => {
+    const api = fakeApi()
+    api.complete = async () => {
+      throw httpError('This import is no longer open; start a new one', 409)
+    }
+    api.get = async () => run({ status: 'abandoned' })
+
+    await expect(
+      runArchiveImport({ api, encode: identity, ...archiveOf([], []), info: strava }),
+    ).rejects.toThrow('This import is no longer open; start a new one')
+  })
+
+  test('aborting while it waits to send a request again stops it and leaves the run open', async () => {
+    const api = fakeApi({ timeouts: (key) => (key === 'activities/1.gpx' ? 1 : 0) })
+    const controller = new AbortController()
+    let aborting = false
+
+    const running = runArchiveImport({
+      api,
+      concurrency: 1,
+      encode: identity,
+      ...archiveOf([], [file('activities/1.gpx'), file('activities/2.gpx')]),
+      info: strava,
+      onProgress: (progress) => {
+        if (progress.retrying === 0 || aborting) return
+        aborting = true
+        setTimeout(() => controller.abort(), 10)
+      },
+      retryDelaysMs: [60_000],
+      signal: controller.signal,
+    })
+
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' })
+    expect(api.attempts.get('activities/1.gpx')).toBe(1)
+    expect(api.sent).toEqual([])
+    expect(api.completed).toBe(0)
   })
 
   test('aborting stops it and leaves the run open', async () => {
@@ -530,6 +605,28 @@ describe('runArchiveImport', () => {
 
     const changes = updates.filter((update, i) => update.read !== updates[i - 1]?.read)
     expect(changes.map((update) => update.read)).toEqual([25, 50, 100])
+  })
+})
+
+describe('waitFor', () => {
+  test('resolves after the wait, taking its listener off the signal', async () => {
+    const { signal } = new AbortController()
+    const added = vi.spyOn(signal, 'addEventListener')
+    const removed = vi.spyOn(signal, 'removeEventListener')
+
+    await waitFor(1, signal)
+
+    expect(added).toHaveBeenCalledTimes(1)
+    expect(removed).toHaveBeenCalledWith('abort', added.mock.calls[0][1])
+  })
+
+  test('rejects as aborted when the signal aborts while it waits, or had already', async () => {
+    const controller = new AbortController()
+    const waiting = waitFor(60_000, controller.signal)
+    controller.abort()
+
+    await expect(waiting).rejects.toMatchObject({ name: 'AbortError' })
+    await expect(waitFor(1, controller.signal)).rejects.toMatchObject({ name: 'AbortError' })
   })
 })
 

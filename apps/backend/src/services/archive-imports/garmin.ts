@@ -123,6 +123,18 @@ const unlistedExternalId = (file: ParsedActivityFile): string => {
     : `garmin-file-${Math.floor(file.start_time.getTime() / 1000)}`
 }
 
+const noActivity = (path: string): FileOutcome => ({ message: `No activity in ${path}`, outcome: 'skipped' })
+
+/**
+ * Of these activity files, the ones the latest completed run of the source that had them found no activity in. Only
+ * the path ties a file to the earlier one: another export of the same account names its files the same way.
+ */
+const knownWithoutActivity = async (ctx: ArchiveImportContext, paths: string[]): Promise<string[]> =>
+  (await ctx.deps.db.findCompletedItems(ctx.user, ctx.run.source, paths)).flatMap((item) => {
+    const without = noActivity(item.key)
+    return item.outcome === without.outcome && item.message === without.message ? [item.key] : []
+  })
+
 const attempt = async (run: () => Promise<FileOutcome>): Promise<FileOutcome> => {
   try {
     return await run()
@@ -142,13 +154,13 @@ const writeFitDetail = async (
   ctx: ArchiveImportContext,
   row: StoredActivity,
   file: ParsedActivityFile,
-  garminActivityId: number,
+  identity: { garminActivityId: number; rawExternalId?: string },
   deps: GarminProcessDeps,
 ): Promise<void> => {
   if (!file.fit) return
   await processActivityFit(
     ctx.user,
-    { fit: file.fit, garminActivityId },
+    { fit: file.fit, ...identity },
     {
       activityId: row.id,
       activitySpan: { end: row.end_time, start: row.start_time },
@@ -189,7 +201,7 @@ const importListed = async (
   const row = await ctx.deps.garmin.findActivityByExternalId(ctx.user, SOURCE, externalId)
   if (!row?.id) return { message: 'Deleted in Aurboda', outcome: 'skipped' }
   const activity = { end_time: row.end_time ?? file.end_time, id: row.id, start_time: row.start_time }
-  await writeFitDetail(ctx, activity, file, entry.activity_id, process)
+  await writeFitDetail(ctx, activity, file, { garminActivityId: entry.activity_id }, process)
   return imported(ctx, activity, file.fit ? [] : [NO_DETAIL])
 }
 
@@ -227,9 +239,16 @@ const importUnlisted = async (ctx: ArchiveImportContext, file: ParsedActivityFil
   const id = await process.insertActivity(ctx.user, activity)
   if (!id) return { message: 'Deleted in Aurboda', outcome: 'skipped' }
   const row = { end_time: file.end_time, id, start_time: file.start_time }
-  // processActivityFit keys its raw record by a Garmin activity id; the start in epoch seconds stands in.
+  // The start in epoch seconds stands in for the Garmin activity id the FIT processing names in its audits. It lies
+  // in the range of real Garmin activity ids, so the raw record is keyed by the file's own id instead.
   const syntheticId = Math.floor(file.start_time.getTime() / 1000)
-  await writeFitDetail(ctx, row, file, syntheticId, { ...process, fitReplace: undefined })
+  await writeFitDetail(
+    ctx,
+    row,
+    file,
+    { garminActivityId: syntheticId, rawExternalId: externalId },
+    { ...process, fitReplace: undefined },
+  )
   return imported(ctx, row, file.fit ? [UNLISTED] : [UNLISTED, NO_DETAIL])
 }
 
@@ -248,7 +267,6 @@ const listedItemFor = async (
     await ctx.deps.db.findItemsInRange(
       ctx.user,
       ctx.run.id,
-      'start_ms',
       start - MATCH_TOLERANCE_MS,
       start + MATCH_TOLERANCE_MS,
     )
@@ -279,7 +297,7 @@ const importActivityFile = async (
   } catch (error) {
     return settle(ctx, path, { message: errorMessage(error), outcome: 'failed' })
   }
-  if (!file) return settle(ctx, path, { message: `No activity in ${path}`, outcome: 'skipped' })
+  if (!file) return settle(ctx, path, noActivity(path))
   const parsed = file
   const listed = await listedItemFor(ctx, path, parsed)
   if (!listed) return settle(ctx, path, await attempt(() => importUnlisted(ctx, parsed)))
@@ -428,7 +446,8 @@ export const garminAdapter: ArchiveImportAdapter = {
 
   /**
    * Sleep and daily summary files are always needed. An activity file is not when its name ends with the id of a
-   * listed activity already in Aurboda (or deleted here), which is settled now.
+   * listed activity already in Aurboda (or deleted here), nor when an earlier completed run found no activity in
+   * it; both are settled now.
    */
   neededItems: async (ctx, paths) => {
     const idByPath = new Map(
@@ -437,11 +456,10 @@ export const garminAdapter: ArchiveImportAdapter = {
         return id === null ? [] : [[path, id] as const]
       }),
     )
-    const items = await ctx.deps.db.getItems(
-      ctx.user,
-      ctx.run.id,
-      [...new Set(idByPath.values())].map(garminActivityKey),
-    )
+    const [items, withoutActivity] = await Promise.all([
+      ctx.deps.db.getItems(ctx.user, ctx.run.id, [...new Set(idByPath.values())].map(garminActivityKey)),
+      knownWithoutActivity(ctx, paths.filter(isActivityFile)),
+    ])
     const listed = items.flatMap((item) => {
       const entry = entryOf(item)
       return entry ? [{ entry, item }] : []
@@ -450,20 +468,20 @@ export const garminAdapter: ArchiveImportAdapter = {
       ctx,
       listed.map(({ entry }) => listedExternalId(entry)),
     )
-    await ctx.deps.db.setItemOutcomes(
-      ctx.user,
-      ctx.run.id,
-      listed.flatMap(({ entry, item }) => {
+    await ctx.deps.db.setItemOutcomes(ctx.user, ctx.run.id, [
+      ...listed.flatMap(({ entry, item }) => {
         const known = item.outcome === 'indexed' ? existingOutcome(states.get(listedExternalId(entry))) : null
         return known ? [{ key: item.key, ...known }] : []
       }),
-    )
+      ...withoutActivity.map((path) => ({ key: path, ...noActivity(path) })),
+    ])
     const inAurboda = new Set(
       listed.flatMap(({ entry }) => (states.has(listedExternalId(entry)) ? [entry.activity_id] : [])),
     )
+    const settled = new Set(withoutActivity)
     return paths.filter((path) => {
       const id = idByPath.get(path)
-      return id === undefined || !inAurboda.has(id)
+      return !settled.has(path) && (id === undefined || !inAurboda.has(id))
     })
   },
 }
