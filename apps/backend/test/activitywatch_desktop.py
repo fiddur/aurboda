@@ -181,9 +181,6 @@ class DesktopSync:
         now = int(time.time())
         legacy = now - 5400
         stamp = dt.datetime.fromtimestamp(legacy, dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ") + "\n"
-        unscoped = self.base / "coverage-v2.json"
-        legacy_state = json.dumps({BUCKET: legacy * 1000})
-        unscoped.write_text(legacy_state)
         (self.base / "last_sync").write_text(stamp)
         self.server.buckets[BUCKET][2].extend([
             event(1, legacy - 3000, 100, app="Before"),
@@ -196,8 +193,30 @@ class DesktopSync:
                                          ("After", iso(legacy + 600), 60), ("Recent", iso(now - 1200), 60)})
         self.assertEqual(len(self.server.stored), 4)
         self.assertEqual((self.base / "last_sync").read_text(), stamp)
-        self.assertEqual(unscoped.read_text(), legacy_state)
         self.assertTrue(self.coverage.exists())
+
+    def test_upgrade_adopts_the_unscoped_checkpoint_once(self):
+        now = int(time.time())
+        legacy = now - 5400
+        unscoped = self.base / "coverage-v2.json"
+        unscoped.write_text(json.dumps({BUCKET: legacy * 1000}))
+        self.server.buckets[BUCKET][2].extend([
+            event(1, legacy - 3000, 100, app="Before"),
+            event(2, legacy + 600, 60, app="After"),
+            event(3, now - 1200, 60, app="Recent"),
+        ])
+        self.agent_until_done()
+        resumed = {("After", iso(legacy + 600), 60), ("Recent", iso(now - 1200), 60)}
+        self.assertEqual(self.stored(), resumed)
+        self.assertEqual(len(self.server.stored), 2)
+        self.assertFalse(unscoped.exists())
+        self.assertTrue(self.coverage.exists())
+        self.server.stored.clear()
+        self.env["DEVICE_NAME"] = "Other"
+        config = self.base / "config.json"
+        config.write_text(json.dumps(dict(json.loads(config.read_text()), device_name="Other")))
+        self.agent_until_done()
+        self.assertEqual(self.stored(), resumed | {("Before", iso(legacy - 3000), 100)})
 
     def test_rewind_respects_earlier_coverage_and_replays_old_data(self):
         old = NOW - 2 * DAY

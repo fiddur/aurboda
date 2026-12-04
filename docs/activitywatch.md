@@ -51,8 +51,11 @@ the desktop agent says so and exits without an error.
   of its five-minute reads as several pieces; when the whole event arrives, Aurboda replaces the
   first piece and removes the others, so the time is not counted twice.
 - Desktop checkpoints belong to the ActivityWatch URL, Aurboda API URL, device name and token.
-  Upgrading from unscoped checkpoints or changing any of those settings starts a full backfill
-  once for the new configuration. Returning to a previous configuration resumes its checkpoints.
+  An agent upgraded from unscoped checkpoints adopts them for the configuration it runs with.
+  Changing any of those settings starts a full backfill once for the new configuration;
+  returning to a previous configuration resumes its checkpoints. Rotating the API token counts
+  as a new configuration, so the next runs read the history once more: Aurboda replaces events
+  it already stored, it does not duplicate them.
   To replay older events deliberately, set `AW_SYNC_FROM` for one run to a UTC time earlier than
   the saved checkpoint, for example `2026-10-01T00:00:00Z`. Once the agent saves the first replay
   page, subsequent runs resume the backfill. If the run ends before then, retry with
@@ -202,6 +205,7 @@ export DEVICE_NAME="laptop"                     # friendly name for this device
 
 With the shell installer’s saved configuration, setting only `AURBODA_TOKEN` uses the installed
 server URL and device name. To switch servers, supply both `AURBODA_URL` and `AURBODA_TOKEN`.
+Without a saved configuration, `AURBODA_URL` defaults to `https://aurboda.net/api`.
 
 ##### Test it manually
 

@@ -26,14 +26,14 @@ AURBODA_URL="$(trim_url "${AURBODA_URL:-}")"
 if [[ -n "$override_url" ]]; then
   override_url="$(trim_url "$override_url")"
   # Keep the installed token with its configured server.
-  if [[ -z "$override_token" && "$override_url" != "$AURBODA_URL" ]]; then
+  if [[ -z "$override_token" && -n "${AURBODA_TOKEN:-}" && "$override_url" != "$AURBODA_URL" ]]; then
     echo 'Changing the configured Aurboda URL requires an explicit AURBODA_TOKEN.' >&2
     exit 1
   fi
   AURBODA_URL="$override_url"
 fi
+AURBODA_URL="${AURBODA_URL:-https://aurboda.net/api}"
 AURBODA_TOKEN="${override_token:-${AURBODA_TOKEN:-}}"
-: "${AURBODA_URL:?AURBODA_URL is required}"
 : "${AURBODA_TOKEN:?AURBODA_TOKEN is required}"
 DEVICE_NAME="${override_device:-${DEVICE_NAME:-$(hostname)}}"
 export AURBODA_URL DEVICE_NAME AURBODA_TOKEN

@@ -24,8 +24,8 @@ $sha = [Security.Cryptography.SHA256]::Create()
 try {
   $scope = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').ToLowerInvariant()
 } finally { $sha.Dispose() }
-# An old coverage file cannot tell us which destination received the data.
 $stateFile = Join-Path $dir "coverage-v2-$scope.json"
+$legacyStateFile = Join-Path $dir 'coverage-v2.json'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
@@ -194,6 +194,10 @@ function Invoke-Upload {
     return
   }
   $coverage = @{}
+  if (-not (Test-Path -LiteralPath $stateFile) -and (Test-Path -LiteralPath $legacyStateFile)) {
+    # The unscoped file is taken to belong to the first configuration that runs after the upgrade.
+    [IO.File]::Move($legacyStateFile, $stateFile)
+  }
   if (Test-Path -LiteralPath $stateFile) {
     $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
     foreach ($item in $saved.PSObject.Properties) {

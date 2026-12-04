@@ -108,8 +108,11 @@ class Upload:
         self.token = token
         identity = [self.aw_url, self.api_url, device, token]
         scope = hashlib.sha256(json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-        # An old coverage file cannot tell us which destination received the data.
         self.path = folder / f"coverage-v2-{scope}.json"
+        legacy = folder / "coverage-v2.json"
+        if not self.path.exists() and legacy.exists():
+            # The unscoped file is taken to belong to the first configuration that runs after the upgrade.
+            legacy.replace(self.path)
         self.state = json.loads(self.path.read_text()) if self.path.exists() else {}
         rewind = os.getenv("AW_SYNC_FROM")
         if rewind:
