@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type {
+  ChallengeMemberRecord,
   ChallengeParticipationRecord,
   ChallengeParticipationSnapshotPatch,
   ChallengePatch,
@@ -25,12 +26,16 @@ const db = vi.hoisted(() => ({
   getUserSettings: vi.fn(async () => null),
   upsertChallengeThreadEntry: vi.fn(async () => null),
   deleteChallengeBanner: vi.fn(async () => true),
+  deleteChallengeParticipation: vi.fn(async () => true),
   getChallengeById: vi.fn<(user: string, id: string) => Promise<ChallengeRecord | null>>(),
   getChallengeBySlug: vi.fn<(user: string, slug: string) => Promise<ChallengeRecord | null>>(),
+  getChallengeMemberByIdentity: vi.fn(async () => null),
   getChallengeThreadEntryByObjectUri: vi.fn(async () => null),
   getParticipationByUrl: vi.fn(async () => null),
   deleteThreadCopyEntry: vi.fn(async () => 0),
-  getParticipationById: vi.fn(async () => null),
+  getParticipationById: vi.fn<(user: string, id: string) => Promise<ChallengeParticipationRecord | null>>(
+    async () => null,
+  ),
   getParticipationByObjectUri: vi.fn(async () => null),
   getThreadCopyEntryById: vi.fn(async () => null),
   getThreadCopyEntryByObjectUri: vi.fn(async () => null),
@@ -39,7 +44,10 @@ const db = vi.hoisted(() => ({
   updateParticipationThreadState: vi.fn(async () => null),
   upsertThreadCopyEntry: vi.fn(),
   isMissingDatabase: () => false,
-  listChallengeMembers: vi.fn(async () => []),
+  listChallengeMembers: vi.fn<(user: string, challengeId: string) => Promise<ChallengeMemberRecord[]>>(
+    async () => [],
+  ),
+  removeChallengeMember: vi.fn(async () => true),
   listChallengeThreadRepliers: vi.fn(async () => []),
   listChallengeThreadReplies: vi.fn(async () => []),
   listChallengeThreadTopLevel: vi.fn(async () => []),
@@ -115,6 +123,159 @@ const setup = (deps: Parameters<typeof registerChallengeTools>[2] = { webHost: '
     (await tools.get(name)!(params)).content[0]!.text
   return { call }
 }
+
+const memberId = '00000000-0000-4000-8000-0000000000a1'
+
+const withdrawnMember: ChallengeMemberRecord = {
+  actor: null,
+  actor_verified_at: null,
+  cached_buckets: null,
+  cached_total: null,
+  challenge_id: challenge.id,
+  data_endpoint_url: null,
+  data_last_updated: null,
+  display_name: 'bob',
+  id: memberId,
+  identity_base_url: 'https://aurboda.test/u/bob',
+  joined_at: new Date('2026-10-02T00:00:00Z'),
+  kind: 'local',
+  last_error: null,
+  last_fetched_at: null,
+  local_user: 'bob',
+  status: 'withdrawn',
+}
+
+describe('hosted challenge read tools', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    db.getChallengeById.mockReset()
+  })
+
+  test('get_challenge answers a hosted challenge', async () => {
+    db.getChallengeById.mockResolvedValue(challenge)
+    const body = JSON.parse(await setup().call('get_challenge', { id: challenge.id }))
+    expect(body).toEqual(
+      expect.objectContaining({
+        id: challenge.id,
+        name: 'Push-ups',
+        share_url: 'https://aurboda.test/u/alice/abc',
+      }),
+    )
+  })
+
+  test('get_challenge_members lists the members of a hosted challenge', async () => {
+    db.getChallengeById.mockResolvedValue(challenge)
+    db.listChallengeMembers.mockResolvedValue([withdrawnMember])
+    expect(JSON.parse(await setup().call('get_challenge_members', { id: challenge.id }))).toEqual([
+      {
+        display_name: 'bob',
+        id: memberId,
+        identity_base_url: 'https://aurboda.test/u/bob',
+        status: 'withdrawn',
+      },
+    ])
+  })
+
+  test('get_challenge_standings answers the standings and the bucket size', async () => {
+    db.getChallengeById.mockResolvedValue(challenge)
+    db.listChallengeMembers.mockResolvedValue([withdrawnMember])
+    expect(JSON.parse(await setup().call('get_challenge_standings', { id: challenge.id }))).toEqual({
+      effective_bucket_size: '1d',
+      members: [
+        {
+          buckets: [],
+          display_name: 'bob',
+          identity_base_url: 'https://aurboda.test/u/bob',
+          last_updated: null,
+          stale: false,
+          status: 'withdrawn',
+          total: 0,
+        },
+      ],
+    })
+  })
+
+  test.each(['get_challenge', 'get_challenge_members', 'get_challenge_standings'])(
+    '%s is a tool error for a challenge the user does not host',
+    async (tool) => {
+      db.getChallengeById.mockResolvedValue(null)
+      expect(await setup().call(tool, { id: challenge.id })).toBe('Challenge not found')
+      expect(db.listChallengeMembers).not.toHaveBeenCalled()
+    },
+  )
+})
+
+describe('remove_challenge_member', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('removes the member from the hosted challenge', async () => {
+    expect(
+      JSON.parse(await setup().call('remove_challenge_member', { id: challenge.id, member_id: memberId })),
+    ).toEqual({ id: memberId, removed: true })
+    expect(db.removeChallengeMember).toHaveBeenCalledWith('alice', challenge.id, memberId)
+  })
+
+  test('is a tool error for a member that is not there', async () => {
+    db.removeChallengeMember.mockResolvedValueOnce(false)
+    expect(await setup().call('remove_challenge_member', { id: challenge.id, member_id: memberId })).toBe(
+      'Member not found',
+    )
+  })
+})
+
+describe('leave_challenge', () => {
+  const participationId = '00000000-0000-4000-8000-0000000000b1'
+  const deps = { apiBaseUrl: 'https://aurboda.test/api', webHost: 'https://aurboda.test' }
+
+  beforeEach(() => vi.clearAllMocks())
+
+  test('leaves a challenge on this instance and forgets the participation', async () => {
+    db.getParticipationById.mockResolvedValueOnce({
+      challenge_object_uri: null,
+      challenge_url: 'https://aurboda.test/u/bob/abc',
+      created_at: new Date('2026-10-02T00:00:00Z'),
+      data_token: 'tok',
+      end_ts: challenge.end_ts,
+      host_actor_uri: null,
+      host_checked_at: null,
+      host_identity: 'https://aurboda.test/u/bob',
+      id: participationId,
+      name: 'Push-ups',
+      protocol: 'aurboda',
+      spec: challenge.spec,
+      start_ts: challenge.start_ts,
+      status: 'active',
+      thread_attendees: [],
+      thread_audiences: [],
+      thread_synced_at: null,
+      thread_url: null,
+      timezone: 'UTC',
+    })
+    expect(
+      JSON.parse(await setup(deps).call('leave_challenge', { participation_id: participationId })),
+    ).toEqual({
+      id: participationId,
+      left: true,
+    })
+    expect(db.getChallengeBySlug).toHaveBeenCalledWith('bob', 'abc')
+    expect(db.deleteChallengeParticipation).toHaveBeenCalledWith('alice', participationId)
+  })
+
+  test('is a tool error for a participation the user does not have', async () => {
+    expect(await setup(deps).call('leave_challenge', { participation_id: participationId })).toBe(
+      'Participation not found',
+    )
+    expect(db.deleteChallengeParticipation).not.toHaveBeenCalled()
+  })
+
+  test('needs federation configured', async () => {
+    expect(
+      await setup({ webHost: 'https://aurboda.test' }).call('leave_challenge', {
+        participation_id: participationId,
+      }),
+    ).toBe('Federation is not configured on this server')
+  })
+})
 
 describe('remove_challenge_banner', () => {
   beforeEach(() => {

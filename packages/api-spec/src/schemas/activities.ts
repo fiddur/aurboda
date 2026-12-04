@@ -464,9 +464,11 @@ export const nearbyActivitiesQuerySchema = z
   .object({
     hours: z.coerce
       .number()
+      .positive()
+      .max(168)
       .optional()
       .default(6)
-      .meta({ description: 'Hours before/after to search for nearby activities' }),
+      .meta({ description: 'Hours before/after to search for nearby activities, up to a week' }),
   })
   .meta({ id: 'NearbyActivitiesQuery' })
 

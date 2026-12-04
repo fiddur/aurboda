@@ -16,7 +16,7 @@ import { z } from 'zod'
 
 import { activityMeasureSchema } from './activity-measures.ts'
 import { chartDataBucketSchema } from './chart-data.ts'
-import { baseResponseSchema, dataFieldPathSchema } from './common.ts'
+import { baseResponseSchema, dataFieldPathSchema, queryBooleanSchema } from './common.ts'
 import { shareVisibilitySchema } from './visibility.ts'
 
 /** What a challenge measures. v1: one built-in metric or activity type, summed. */
@@ -238,6 +238,22 @@ export const challengeStandingsResponseSchema = baseResponseSchema
   .meta({ id: 'ChallengeStandingsResponse' })
 
 export type ChallengeStandingsResponse = z.infer<typeof challengeStandingsResponseSchema>
+
+export const challengeStandingsQuerySchema = z
+  .object({
+    refresh: queryBooleanSchema.optional().meta({
+      description: 'Fetch every remote member again instead of using the cache (`1` or `true`)',
+    }),
+  })
+  .meta({ id: 'ChallengeStandingsQuery' })
+
+export type ChallengeStandingsQuery = z.infer<typeof challengeStandingsQuerySchema>
+
+export const challengeBannerUploadBodySchema = z
+  .object({
+    banner: z.string().meta({ description: 'The picture file', format: 'binary' }),
+  })
+  .meta({ description: 'A banner picture for a hosted challenge', id: 'ChallengeBannerUploadBody' })
 
 export const challengeResultEntrySchema = z
   .object({

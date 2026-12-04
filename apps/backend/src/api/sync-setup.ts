@@ -27,7 +27,6 @@ import {
   processHealthConnectData,
   reportSyncFailure,
   requeueOutboundSync,
-  resetSyncState,
   storeMediaPlays,
   upsertUserSettings,
 } from '../db/index.ts'
@@ -37,24 +36,17 @@ import {
   syncAllGarminData,
   type TrackWrittenCallback,
 } from '../integrations/garmin/sync.ts'
-import { getGravlSyncStates, resetGravlSyncState, syncGravlWorkouts } from '../integrations/gravl/sync.ts'
-import {
-  getHomeAssistantSyncStates,
-  resetHomeAssistantSyncState,
-} from '../integrations/home-assistant/sync.ts'
+import { getGravlSyncStates, syncGravlWorkouts } from '../integrations/gravl/sync.ts'
+import { getHomeAssistantSyncStates } from '../integrations/home-assistant/sync.ts'
 import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
-import {
-  defaultWeatherSyncDeps,
-  getWeatherSyncStates,
-  resetWeatherSyncState,
-  syncWeather,
-} from '../integrations/open-meteo/sync.ts'
+import { defaultWeatherSyncDeps, getWeatherSyncStates, syncWeather } from '../integrations/open-meteo/sync.ts'
 import { syncAllOuraData } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
-import { getStravaSyncStates, resetStravaSyncState, syncStrava } from '../integrations/strava/sync.ts'
+import { getStravaSyncStates, syncStrava } from '../integrations/strava/sync.ts'
 import { triggerCalorieComputation } from '../services/calorie-computation.ts'
 import { getSettings } from '../services/settings.ts'
+import { resetProviderSyncState } from '../services/sync-reset.ts'
 import { getVisibleSyncStates } from '../services/sync-states.ts'
 import { getSyncStatus } from '../services/sync-status.ts'
 import { createSyncRouter } from '../sync-router.ts'
@@ -163,13 +155,13 @@ export const mountSyncRouter = ({
         processHealthConnectData,
         reportSyncFailure,
         requeueOutboundSync,
-        resetCalendarSyncState: (user) => resetSyncState(user, 'calendar'),
+        resetCalendarSyncState: (user) => resetProviderSyncState(user, 'calendar'),
         reprocessGarminPushes,
-        resetGarminSyncState: (user, dataType) => resetSyncState(user, 'garmin', dataType),
-        resetLastFmSyncState: (user) => resetSyncState(user, 'lastfm'),
-        resetOuraSyncState: (user, dataType) => resetSyncState(user, 'oura', dataType),
-        resetRescueTimeSyncState: (user) => resetSyncState(user, 'rescuetime'),
-        resetStravaSyncState,
+        resetGarminSyncState: (user, dataType) => resetProviderSyncState(user, 'garmin', dataType),
+        resetLastFmSyncState: (user) => resetProviderSyncState(user, 'lastfm'),
+        resetOuraSyncState: (user, dataType) => resetProviderSyncState(user, 'oura', dataType),
+        resetRescueTimeSyncState: (user) => resetProviderSyncState(user, 'rescuetime'),
+        resetStravaSyncState: (user, dataType) => resetProviderSyncState(user, 'strava', dataType),
         getStravaSyncStates,
         storeMediaPlays,
         getStravaQueueStatus: stravaQueue ? () => stravaQueue.getStatus() : undefined,
@@ -195,13 +187,13 @@ export const mountSyncRouter = ({
         syncRescueTime: transformRescueTimeSyncResult,
         syncGravl: (user, options) => syncGravlWorkouts(user, gravl, options),
         getGravlSyncStates,
-        resetGravlSyncState,
+        resetGravlSyncState: (user) => resetProviderSyncState(user, 'gravl'),
         syncHomeAssistant,
         getHomeAssistantSyncStates,
-        resetHomeAssistantSyncState,
+        resetHomeAssistantSyncState: (user) => resetProviderSyncState(user, 'home_assistant'),
         syncWeather: (user, options) => syncWeather(user, defaultWeatherSyncDeps(), options),
         getWeatherSyncStates,
-        resetWeatherSyncState,
+        resetWeatherSyncState: (user) => resetProviderSyncState(user, 'weather'),
         onSourceArrivals: sourceEnrichQueue
           ? (user, arrivals) => void sourceEnrichQueue.enqueue(user, arrivals)
           : undefined,
