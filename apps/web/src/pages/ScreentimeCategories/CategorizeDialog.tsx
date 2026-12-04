@@ -3,7 +3,7 @@ import type { ScreentimeCategory } from '@aurboda/api-spec'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { buildTree, flattenTree } from '../../components/ScreentimeCategoriesSettings'
+import { buildCategoryTree, flattenTree } from '../../components/ScreentimeCategoriesSettings/categoryTree'
 import {
   apiErrorMessage,
   createScreentimeCategory,
@@ -12,13 +12,9 @@ import {
 } from '../../state/api'
 import { markRecategorizing } from './recategorization'
 import { appendRuleTerm, escapeRegexChars, suggestTitleKeyword } from './rules'
+import { type AddedPattern, addedPattern } from './uncategorizedModel'
 
 const NEW_CATEGORY = '__new__'
-
-export interface AddedPattern {
-  ignoreCase: boolean
-  regex: string
-}
 
 const categoryPath = (category: ScreentimeCategory): string => category.name.join(' > ')
 
@@ -38,7 +34,7 @@ export function CategorizeDialog({
   onCancel: () => void
 }) {
   const queryClient = useQueryClient()
-  const ordered = flattenTree(buildTree(categories)).map((node) => node.category)
+  const ordered = flattenTree(buildCategoryTree(categories)).flatMap((node) => node.category ?? [])
   const titleKeyword = app.title ? suggestTitleKeyword(app.title) : undefined
   const [customTerm, setCustomTerm] = useState('')
   const [selectedOption, setSelectedOption] = useState<'app' | 'title' | 'custom'>(
@@ -65,14 +61,13 @@ export function CategorizeDialog({
 
   const mutation = useMutation({
     mutationFn: async (term: string): Promise<{ id: string; added: AddedPattern }> => {
-      const regex = escapeRegexChars(term)
       if (isNew) {
         const created = await createScreentimeCategory({
           name: [newName.trim()],
-          rule_regex: regex,
+          rule_regex: escapeRegexChars(term),
           rule_type: 'regex',
         })
-        return { added: { ignoreCase: true, regex }, id: created.id }
+        return { added: addedPattern(created, term), id: created.id }
       }
       const id = category?.id ?? targetId
       const fresh = await fetchScreentimeCategoryById(id)
@@ -81,7 +76,7 @@ export function CategorizeDialog({
         rule_regex: appendRuleTerm(fresh.rule_regex, term),
         rule_type: 'regex',
       })
-      return { added: { ignoreCase: fresh.ignore_case, regex }, id }
+      return { added: addedPattern(fresh, term), id }
     },
     onSuccess: ({ added, id }) => {
       queryClient.invalidateQueries({ queryKey: ['screentime-categories'] })

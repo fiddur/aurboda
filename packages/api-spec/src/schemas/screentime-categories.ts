@@ -210,7 +210,7 @@ export const recategorizationStatusResponseSchema = baseResponseSchema
   .extend({
     running: z.boolean().meta({
       description:
-        "A recategorization of this user's screen time is running or waiting to run on this server process",
+        "A recategorization of this user's screen time is running or waiting to run on any server process",
     }),
   })
   .meta({ id: 'RecategorizationStatusResponse' })

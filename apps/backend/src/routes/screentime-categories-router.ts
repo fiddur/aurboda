@@ -57,8 +57,8 @@ export const createScreentimeCategoriesRouter = (authMiddleware: RequestHandler)
   router.get<Record<string, never>, RecategorizationStatusResponse>(
     '/recategorization',
     authMiddleware,
-    (req, res) => {
-      res.json({ running: isRecategorizing(req.user!), success: true })
+    async (req, res) => {
+      res.json({ running: await isRecategorizing(req.user!), success: true })
     },
   )
 

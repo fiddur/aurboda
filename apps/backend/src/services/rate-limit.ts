@@ -176,7 +176,7 @@ const HOUR_S = 3600
 export const RATE_LIMITS = {
   /** Per client IP: the login, passkey, OAuth and account recovery endpoints. Claude's MCP token refreshes share a few IPs. */
   auth_requests: { capacity: 30, refill_per_second: 0.5 },
-  /** Per client IP, failed password logins (`/login`). */
+  /** Per client IP, failed password logins (`/login`, and Basic auth at `/ownTracks`). */
   failed_logins_by_ip: {
     base_delay_ms: 1000,
     forget_after_ms: 15 * MINUTE_MS,

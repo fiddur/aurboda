@@ -22,8 +22,17 @@ export const isDatabaseError = (err: unknown): err is DatabaseErrorLike =>
   typeof (err as DatabaseErrorLike).severity === 'string' &&
   typeof (err as DatabaseErrorLike).code === 'string'
 
-/** A 5xx must not echo a Postgres message: it can name columns, types and the offending input. */
+const isProgrammingError = (err: Error): boolean =>
+  err instanceof TypeError || err instanceof ReferenceError || err instanceof RangeError
+
+/**
+ * A 5xx must not echo a Postgres message, which can name columns, types and the offending input,
+ * nor a programming error's, which describes the code that failed.
+ */
 export const errorResponseBody = (err: Error, status: number): { error: string; success: false } => ({
-  error: status >= 500 && isDatabaseError(err) ? 'Internal server error' : err.message,
+  error:
+    status >= 500 && (isDatabaseError(err) || isProgrammingError(err))
+      ? 'Internal server error'
+      : err.message,
   success: false,
 })
