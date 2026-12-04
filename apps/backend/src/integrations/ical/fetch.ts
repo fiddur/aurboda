@@ -6,10 +6,8 @@
 import type { AxiosRequestConfig } from 'axios'
 
 import axios, { isAxiosError } from 'axios'
-import http from 'node:http'
-import https from 'node:https'
 
-import { assertPublicUrl, createPublicOnlyLookup, SafeFetchError } from '../../services/safe-fetch.ts'
+import { assertPublicUrl, publicOnlyAgents, SafeFetchError } from '../../services/safe-fetch.ts'
 
 export type IcsHttp = (
   url: string,
@@ -28,12 +26,6 @@ const MAX_REDIRECTS = 5
 
 export const PRIVATE_CALENDAR_ADDRESS_MESSAGE =
   'The calendar address is private (local network or loopback); the server admin can allow it with CALENDAR_ALLOW_PRIVATE_ADDRESSES=true'
-
-const publicOnlyLookup = createPublicOnlyLookup()
-const publicOnlyAgents = {
-  httpAgent: new http.Agent({ lookup: publicOnlyLookup }),
-  httpsAgent: new https.Agent({ lookup: publicOnlyLookup }),
-}
 
 const httpUrl = (raw: string): URL => {
   let url: URL
