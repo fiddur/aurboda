@@ -30,7 +30,9 @@ export const MENU_PAGE_LINKS: NavLink[] = [
 export const menuPath = (url: string): string => url.split(/[?#]/)[0].replace(/(.)\/+$/, '$1') || '/'
 
 export const isLinkActive = (href: string, url: string): boolean => {
-  const path = menuPath(url).replace(/^\/shared-dashboards(?=\/|$)/, '/dashboards')
+  const path = menuPath(url)
+    .replace(/^\/shared-dashboards(?=\/|$)/, '/dashboards')
+    .replace(/^\/(changelog|blog)(?=\/|$)/, '/help')
   return path === href || (href !== '/' && path.startsWith(`${href}/`))
 }
 
