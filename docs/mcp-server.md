@@ -394,8 +394,9 @@ Clients register dynamically as public clients: `/register` always answers `toke
 `/authorize` signs no one in itself: it answers `302` to the web app's `/oauth/authorize` page
 carrying `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method`. That
 page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
-provider) and back, then asks the user to **Allow** or **Cancel** the connection, naming the client
-and the host it will return to. It uses two bearer-authenticated endpoints:
+provider), or through sign-up for a visitor without an account, and back, then asks the user to
+**Allow** or **Cancel** the connection, naming the client and the host it will return to. It uses
+two bearer-authenticated endpoints:
 
 - `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, for the
   consent screen (`404` for an unknown client).
@@ -405,7 +406,9 @@ and the host it will return to. It uses two bearer-authenticated endpoints:
   other than `S256`. Allowed for a read-only account.
 
 **Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
-page refuses to show its buttons inside a frame.
+page refuses to show its buttons inside a frame, and nginx sends `frame-ancestors 'self'` and
+`X-Frame-Options: SAMEORIGIN` with the web app's pages, so a browser does not frame it on another
+site in the first place.
 
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 

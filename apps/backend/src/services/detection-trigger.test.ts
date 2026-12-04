@@ -20,6 +20,7 @@ describe('createDetectionTrigger', () => {
       lat: 59.3293,
       lon: 18.0686,
     }),
+    getLastFixBefore: vi.fn().mockResolvedValue(undefined),
     getNamedLocations: vi.fn().mockResolvedValue([]),
     getPlaceVisits: vi.fn().mockResolvedValue([]),
     insertActivities: vi.fn().mockResolvedValue(undefined),
@@ -28,6 +29,7 @@ describe('createDetectionTrigger', () => {
       needsGeocode: ['loc-1'],
       updated: 0,
     }),
+    softDeleteActivitiesCoveredBy: vi.fn().mockResolvedValue(0),
   })
 
   beforeEach(() => {
@@ -258,6 +260,43 @@ describe('createDetectionTrigger', () => {
         }),
       ]),
     )
+  })
+
+  test('leaves out a visit the rolling window opens in the middle of', async () => {
+    const deps = createMockDeps()
+    vi.setSystemTime(new Date('2026-04-20T11:59:55Z'))
+    vi.mocked(deps.getPlaceVisits).mockResolvedValue([
+      {
+        duration_minutes: 120,
+        end_time: new Date('2026-04-13T14:00:00Z'),
+        lat: 59.33,
+        lon: 18.07,
+        name: 'Home',
+        named_location_id: 'nl-home',
+        source: 'named',
+        start_time: new Date('2026-04-13T12:05:00Z'),
+      },
+    ])
+    vi.mocked(deps.getNamedLocations).mockResolvedValue([
+      { auto_create_activity: true, id: 'nl-home', lat: 59.33, lon: 18.07, name: 'Home', radius: 100 },
+    ] as never)
+    vi.mocked(deps.getLastFixBefore).mockResolvedValue({
+      lat: 59.33,
+      lon: 18.07,
+      regions: [],
+      time: new Date('2026-04-13T11:50:00Z'),
+    })
+
+    const trigger = createDetectionTrigger(deps)
+    trigger.triggerDetectionForUser('testuser')
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(deps.getLastFixBefore).toHaveBeenCalledWith(
+      'testuser',
+      new Date('2026-04-13T12:00:00Z'),
+      new Date('2026-04-06T12:00:00Z'),
+    )
+    expect(deps.insertActivities).not.toHaveBeenCalled()
   })
 
   test('skips materialization when no opted-in named locations exist', async () => {
