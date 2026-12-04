@@ -30,7 +30,6 @@ import {
   relayResponseSchema,
   relaysResponseSchema,
   resendPostUpdatesResponseSchema,
-  serverStatusResponseSchema,
 } from './schemas/admin.ts'
 import {
   archiveImportCheckResponseSchema,
@@ -4069,21 +4068,6 @@ export const openApiDocument = createDocument({
         },
       },
 
-      '/status': {
-        get: {
-          description:
-            'Public facts about this server the login and signup pages read: the signup mode, billing, contacts, whether it has an official feed and public tag pages, and whether it sends email (`email_enabled`: the login page offers a password reset or passkey recovery link only then).',
-          responses: {
-            200: {
-              content: { 'application/json': { schema: serverStatusResponseSchema } },
-              description: 'Server status',
-            },
-          },
-          summary: 'Server status',
-          tags: ['Auth'],
-          'x-audience': 'login',
-        },
-      },
       '/login': {
         post: {
           description: 'Authenticate with username and password to receive access and refresh tokens.',
@@ -7378,6 +7362,7 @@ export const openApiDocument = createDocument({
   ],
   tags: [
     { description: 'Authentication', name: 'Auth' },
+    { description: 'This server: its public status, build and release notes', name: 'Server' },
     { description: 'Health metric goals and progress tracking', name: 'Goals' },
     { description: 'Time series health metrics', name: 'Metrics' },
     { description: 'Daily and period summaries', name: 'Summary' },
