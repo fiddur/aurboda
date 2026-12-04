@@ -212,7 +212,7 @@ export type DeleteMetricResponse = z.infer<typeof deleteMetricResponseSchema>
 
 export const deleteMetricDataResponseSchema = baseResponseSchema
   .extend({
-    deletedCount: z.number().int().optional().meta({ description: 'Number of manual measurements deleted' }),
+    deleted_count: z.number().int().optional().meta({ description: 'Number of manual measurements deleted' }),
     metric: z.string().optional().meta({ description: 'Metric name' }),
   })
   .meta({ description: 'The manual measurements of a metric deleted', id: 'DeleteMetricDataResponse' })
@@ -321,11 +321,12 @@ export type QueryMetricsBucketedResponse = z.infer<typeof queryMetricsBucketedRe
 
 export const recalculateCaloriesBodySchema = z
   .object({
-    end: iso8601DateTimeSchema.meta({ description: 'End date/time' }),
-    start: iso8601DateTimeSchema.meta({ description: 'Start date/time' }),
+    end: iso8601DateTimeSchema.optional().meta({ description: 'End date/time' }),
+    start: iso8601DateTimeSchema.optional().meta({ description: 'Start date/time' }),
   })
   .meta({
-    description: 'Recalculate calories burned from HR data for a time range.',
+    description:
+      'Recalculate calories burned from HR data for a time range. Without both start and end every day is recomputed in the background.',
     id: 'RecalculateCaloriesBody',
   })
 

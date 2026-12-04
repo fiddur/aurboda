@@ -11,7 +11,7 @@ import {
   type UpdateSettingsInput,
   updateSettingsInputSchema,
   type UserSettingsResponse,
-  type WidgetGoalProgress,
+  type WidgetGoalsProgressResponse,
 } from '@aurboda/api-spec'
 
 import { getGoalHistory } from '../services/goal-history.ts'
@@ -79,7 +79,7 @@ export const createSettingsRouter = (
     },
   )
 
-  router.get<Record<string, never>, { goals: WidgetGoalProgress[]; success: true }>(
+  router.get<Record<string, never>, WidgetGoalsProgressResponse>(
     '/goals/progress/widget',
     authMiddleware,
     async (req, res) => {

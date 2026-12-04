@@ -1,7 +1,7 @@
 import sharp from 'sharp'
 import { describe, expect, test } from 'vitest'
 
-import { isAllowedContentType, processIcon } from './icons.ts'
+import { isAllowedContentType, isIconError, processIcon } from './icons.ts'
 
 const MAX_BYTES = 256 * 1024
 
@@ -24,6 +24,17 @@ describe('isAllowedContentType', () => {
 describe('processIcon', () => {
   test('rejects unsupported content type', async () => {
     await expect(processIcon(Buffer.from('data'), 'text/plain')).rejects.toThrow('Unsupported content type')
+    await expect(processIcon(Buffer.from('data'), 'text/plain')).rejects.toMatchObject({
+      icon_refusal: 'unsupported',
+    })
+  })
+
+  test('refuses a large picture it cannot read as unreadable', async () => {
+    const garbage = Buffer.alloc(MAX_BYTES + 1, 7)
+    const error = await processIcon(garbage, 'image/png').catch((err: unknown) => err)
+
+    expect(isIconError(error)).toBe(true)
+    expect(error).toMatchObject({ icon_refusal: 'unreadable', message: 'The picture could not be read' })
   })
 
   test('passes through SVG under size limit', async () => {
@@ -36,6 +47,7 @@ describe('processIcon', () => {
   test('rejects SVG over size limit', async () => {
     const svg = Buffer.alloc(MAX_BYTES + 1, 'x')
     await expect(processIcon(svg, 'image/svg+xml')).rejects.toThrow('SVG exceeds')
+    await expect(processIcon(svg, 'image/svg+xml')).rejects.toMatchObject({ icon_refusal: 'too_large' })
   })
 
   test('passes through small PNG without modification', async () => {
@@ -113,5 +125,15 @@ describe('processIcon', () => {
     const result = await processIcon(gif, 'image/gif')
     expect(result.content_type).toBe('image/gif')
     expect(result.data).toEqual(gif)
+  })
+})
+
+describe('isIconError', () => {
+  test('tells a refusal from any other error', async () => {
+    expect(isIconError(await processIcon(Buffer.from('x'), 'text/plain').catch((err: unknown) => err))).toBe(
+      true,
+    )
+    expect(isIconError(new Error('disk full'))).toBe(false)
+    expect(isIconError('too_large')).toBe(false)
   })
 })
