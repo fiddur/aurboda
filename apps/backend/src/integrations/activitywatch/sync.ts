@@ -1,6 +1,8 @@
 import type { ActivityWatchEvent, ActivityWatchSyncResult } from '@aurboda/api-spec'
 
 import type { ProductivityRecord } from '../../db/types.ts'
+import type { SpanWindow } from '../../services/activitywatch-spans.ts'
+import type { ActivityNotifier } from '../../services/deduction-queue.ts'
 
 import { withUserTransaction } from '../../db/connection.ts'
 import {
@@ -67,9 +69,11 @@ export const processActivityWatchEvents = async (
   events: ActivityWatchEvent[],
   deviceName: string,
   isMobile = false,
-): Promise<ActivityWatchSyncResult> => {
+  // The caller notifies over `changed`; a background adoption outlives the call.
+  notifyAdoption?: ActivityNotifier,
+): Promise<ActivityWatchSyncResult & { changed?: SpanWindow }> => {
   const records = recordsForEvents(events, deviceName, isMobile)
-  const { legacyPending, result } = await withUserTransaction(user, async (tx) => {
+  const { legacyPending, result, spansChanged } = await withUserTransaction(user, async (tx) => {
     await lockActivityWatchSpans(tx)
     const categories = await getScreentimeCategories(tx)
     if (categories.some((c) => !c.activity_type_name)) {
@@ -100,8 +104,8 @@ export const processActivityWatchEvents = async (
       records_stored: changed,
       status: 'success',
     }
-    return { legacyPending: spans.legacy_pending, result: acknowledgement }
+    return { legacyPending: spans.legacy_pending, result: acknowledgement, spansChanged: spans.changed }
   })
-  if (legacyPending) void adoptLegacyActivityWatchSpans(user)
-  return result
+  if (legacyPending) void adoptLegacyActivityWatchSpans(user, notifyAdoption)
+  return { ...result, changed: spansChanged }
 }

@@ -97,6 +97,7 @@ describe('backfillScreentimeActivities', () => {
   test('reports a run that only retired ActivityWatch spans as not skipped', async () => {
     mockedQuery.mockResolvedValueOnce({ rows: [] } as never)
     vi.mocked(reconcileActivityWatchSpans).mockResolvedValueOnce({
+      changed: undefined,
       deduplicated: 1,
       legacy_pending: false,
       removed: 2,
