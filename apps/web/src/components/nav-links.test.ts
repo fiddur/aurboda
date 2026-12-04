@@ -90,6 +90,14 @@ describe('isLinkActive', () => {
     expect(isLinkActive('/', '/meals')).toBe(false)
   })
 
+  test('counts the Help & support tabs as Help & support', () => {
+    expect(isLinkActive('/help', '/changelog')).toBe(true)
+    expect(isLinkActive('/help', '/changelog?before=2026-11-01&embed=1')).toBe(true)
+    expect(isLinkActive('/help', '/blog')).toBe(true)
+    expect(isLinkActive('/help', '/blog/a-post')).toBe(true)
+    expect(isLinkActive('/help', '/blogroll')).toBe(false)
+  })
+
   test('counts the shared dashboards as Dashboards', () => {
     expect(isLinkActive('/dashboards', '/shared-dashboards')).toBe(true)
     expect(isLinkActive('/dashboards', '/shared-dashboards/abc')).toBe(true)
