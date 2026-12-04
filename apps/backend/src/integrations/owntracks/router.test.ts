@@ -114,7 +114,7 @@ describe('OwnTracks Router', () => {
       const response = await request(app).post('/ownTracks').send({ _type: 'location' })
 
       expect(response.status).toBe(401)
-      expect(response.body.error).toBe('Unauthorized')
+      expect(response.body).toEqual({ error: 'Unauthorized', success: false })
       expect(response.headers['www-authenticate']).toBe('Basic realm="OwnTracks"')
     })
 
@@ -377,6 +377,7 @@ describe('OwnTracks Router', () => {
 
       expect(response.status).toBe(200)
       expect(response.text).toBe('[]')
+      expect(response.headers['content-type']).toMatch(/^application\/json/)
 
       expect(mockDeps.insertLocation).toHaveBeenCalledWith('testuser', {
         accuracy: 10,

@@ -85,6 +85,10 @@ Options:
 
 - `full_resync: true` -- Re-fetch all historical activities
 
+Reset: `DELETE /api/sync/strava/state` (optionally `?data_type=activities` or `activity_details`) or
+`reset_sync_state(provider: "strava", data_type?)`. Both set the state idle, clearing an error and a
+rate-limit wait, and keep the last sync time, so the next sync continues from it.
+
 ### How Sync Works
 
 Sync uses a **fire-and-forget** pattern (like Garmin):

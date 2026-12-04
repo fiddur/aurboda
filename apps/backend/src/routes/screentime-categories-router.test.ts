@@ -7,6 +7,7 @@ import type * as ScreentimeCategoriesModule from '../services/screentime-categor
 
 import {
   AwCategoryFetchError,
+  createCategory,
   fetchAwCategories,
   getCategoryById,
   importFromActivityWatch,
@@ -17,6 +18,7 @@ import { createScreentimeCategoriesRouter } from './screentime-categories-router
 
 vi.mock('../services/screentime-categories.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof ScreentimeCategoriesModule>()),
+  createCategory: vi.fn(),
   fetchAwCategories: vi.fn(),
   getCategoryById: vi.fn(),
   importFromActivityWatch: vi.fn(),
@@ -56,6 +58,34 @@ describe('GET /screentime-categories/recategorization', () => {
     const res = await supertest(buildApp()).get('/screentime-categories/recategorization')
 
     expect(res.body).toEqual({ running: false, success: true })
+  })
+})
+
+describe('POST /screentime-categories', () => {
+  test('passes exclude_from_screentime on, as PUT does', async () => {
+    vi.mocked(createCategory).mockResolvedValue({
+      color: null,
+      created_at: new Date('2026-01-01T00:00:00Z'),
+      exclude_from_screentime: true,
+      id: '00000000-0000-4000-8000-000000000001',
+      ignore_case: true,
+      name: ['Idle'],
+      rule_regex: null,
+      rule_type: 'none',
+      score: null,
+      sort_order: 0,
+      updated_at: new Date('2026-01-01T00:00:00Z'),
+    } as unknown as Awaited<ReturnType<typeof createCategory>>)
+
+    const res = await supertest(buildApp())
+      .post('/screentime-categories')
+      .send({ exclude_from_screentime: true, name: ['Idle'] })
+
+    expect(res.status).toBe(201)
+    expect(createCategory).toHaveBeenCalledWith(
+      'alice',
+      expect.objectContaining({ exclude_from_screentime: true }),
+    )
   })
 })
 

@@ -37,6 +37,15 @@ export const upsertItemValueAlias = async (
   return result.rows[0]
 }
 
+export const getItemValueAlias = async (user: string, id: string): Promise<ItemValueAliasRow | null> => {
+  const result = await query<ItemValueAliasRow>(
+    user,
+    `SELECT ${COLUMNS} FROM item_value_aliases WHERE id = $1`,
+    [id],
+  )
+  return result.rows[0] ?? null
+}
+
 export const deleteItemValueAlias = async (user: string, id: string): Promise<boolean> => {
   const result = await query(user, `DELETE FROM item_value_aliases WHERE id = $1`, [id])
   return (result.rowCount ?? 0) > 0

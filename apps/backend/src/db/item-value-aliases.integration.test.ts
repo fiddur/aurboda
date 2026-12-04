@@ -5,6 +5,7 @@ import { deleteActivity, getActivityById, insertActivity, rewriteItemValue } fro
 import {
   deleteItemValueAlias,
   deleteItemValueAliasesByAlias,
+  getItemValueAlias,
   listItemValueAliases,
   repointItemValueAliases,
   upsertItemValueAlias,
@@ -63,6 +64,14 @@ describe('item value aliases integration', () => {
       expect(await deleteItemValueAlias(user, curl.id)).toBe(true)
       expect(await deleteItemValueAlias(user, curl.id)).toBe(false)
       expect((await listItemValueAliases(user, 'sets.exercise')).map((a) => a.alias)).toEqual(['Bench'])
+    })
+
+    test('gets one alias by id, and null for an unknown id', async () => {
+      const user = getTestUser()
+      const curl = await upsertItemValueAlias(user, 'sets.exercise', 'DB Curl', 'Dumbbell Curl')
+
+      expect(await getItemValueAlias(user, curl.id)).toEqual(curl)
+      expect(await getItemValueAlias(user, '00000000-0000-4000-8000-000000000009')).toBeNull()
     })
 
     test('an upsert of the same alias in another spelling replaces it', async () => {

@@ -31,6 +31,7 @@ export const registerScreentimeCategoryTools = (server: McpServer, user: string)
     async (params) => {
       const category = await createCategory(user, {
         color: params.color,
+        exclude_from_screentime: params.exclude_from_screentime,
         ignore_case: params.ignore_case ?? true,
         name: params.name,
         rule_regex: params.rule_regex,
