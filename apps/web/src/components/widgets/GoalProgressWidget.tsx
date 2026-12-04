@@ -6,9 +6,10 @@ import type { GoalProgressConfig, GoalProgressData, GoalStreakEntry } from '@aur
 
 import { useQuery } from '@tanstack/react-query'
 
-import { fetchGoalsProgress, fetchGoalStreaks } from '../../state/api'
+import { fetchGoalsProgress } from '../../state/api'
 import { GoalProgressBar } from '../GoalProgressBar'
 import { GoalStreakBar } from '../GoalStreakBar'
+import { useGoalStreaks } from '../useGoalStreaks'
 
 interface GoalProgressViewProps {
   config: GoalProgressConfig
@@ -66,12 +67,7 @@ export function GoalProgressWidget({ config }: GoalProgressWidgetProps) {
     staleTime: 5 * 60 * 1000,
   })
 
-  const streaksQuery = useQuery({
-    queryFn: fetchGoalStreaks,
-    queryKey: ['goalStreaks'],
-    refetchInterval: 5 * 60_000,
-    staleTime: 5 * 60_000,
-  })
+  const streaksQuery = useGoalStreaks({ refetchInterval: 5 * 60_000 })
 
   if (goalsQuery.isLoading) {
     return (
