@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 
 import type { ArchiveImportItemRecord, ArchiveImportRunRecord, ActivityTrackInput } from '../db/index.ts'
 import type { Activity, Location, RawRecord, TimeSeriesPoint } from '../db/types.ts'
+import type { OuraDataType } from '../integrations/oura/process.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
+
+import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
 
 export interface FakeArchiveImport {
   deps: ArchiveImportDeps
@@ -35,6 +38,10 @@ export interface FakeArchiveImport {
   }[]
   /** What `getUserTimezone` answers. */
   timezone: string
+  /** The calls to the Oura sync's processing; each also stores the raw records it would. */
+  ouraProcessed: { type: OuraDataType; data: unknown[] }[]
+  /** What the Oura import reads as the user's tag mappings. */
+  tagMappings?: Record<string, string>
   items: (runId: string) => ArchiveImportItemRecord[]
 }
 
@@ -60,6 +67,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     ]),
     locations: [] as Location[],
     mutated: [] as FakeArchiveImport['mutated'],
+    ouraProcessed: [] as FakeArchiveImport['ouraProcessed'],
     rawRecords: [] as RawRecord[],
     states: new Map<string, 'live' | 'deleted'>(),
     timeSeries: [] as TimeSeriesPoint[],
@@ -68,6 +76,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
   }
   let clock = Date.parse('2026-11-29T12:00:00Z')
   let userTimezone = 'UTC'
+  let tagMappings: Record<string, string> | undefined
   const now = () => new Date((clock += 1000))
 
   const itemsOf = (runId: string) => {
@@ -169,6 +178,22 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     fake.timeSeries.push(...points)
     return { already: 0, written: points.length }
   }
+  const findRawIds: ArchiveImportDeps['garmin']['findRawRecordExternalIds'] = async (
+    _user,
+    source,
+    recordType,
+    externalIds,
+  ) =>
+    new Set(
+      externalIds.filter((id) =>
+        fake.rawRecords.some(
+          (r) => r.source === source && r.record_type === recordType && r.external_id === id,
+        ),
+      ),
+    )
+  const ouraRecordTypes = Object.fromEntries(
+    Object.entries(ouraWebhookDataTypeMap).map(([recordType, dataType]) => [dataType, recordType]),
+  ) as Record<OuraDataType, string>
   const audit =
     (level: FakeArchiveImport['audits'][number]['level']) =>
     async (_user: string, _category: string, message: string) => {
@@ -336,14 +361,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
           .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
           .filter(({ distance }) => distance <= toleranceMs)
           .sort((x, y) => x.distance - y.distance)[0]?.a ?? null,
-      findRawRecordExternalIds: async (_user, source, recordType, externalIds) =>
-        new Set(
-          externalIds.filter((id) =>
-            fake.rawRecords.some(
-              (r) => r.source === source && r.record_type === recordType && r.external_id === id,
-            ),
-          ),
-        ),
+      findRawRecordExternalIds: findRawIds,
       markActivityDetailSynced: async (_user, id) => {
         fake.detailSynced.push(id)
       },
@@ -408,6 +426,23 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       writeCumulativeImport: writeCumulative,
     },
     onActivityMutated: (user, type, start, end) => fake.mutated.push({ end, start, type, user }),
+    oura: {
+      findRawRecordExternalIds: findRawIds,
+      getTagMappings: async () => tagMappings,
+      getUserTimezone: async () => userTimezone,
+      process: async (_user, type, data) => {
+        fake.ouraProcessed.push({ data, type })
+        for (const record of data as Record<string, unknown>[]) {
+          fake.rawRecords.push({
+            data: record,
+            external_id: String(record.external_id ?? record.id),
+            record_type: ouraRecordTypes[type],
+            recorded_at: new Date(0),
+            source: 'oura',
+          })
+        }
+      },
+    },
     polar: {
       findEquivalentActivity: findEquivalent,
       getUserTimezone: async () => userTimezone,
@@ -450,6 +485,12 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     },
     set timezone(value) {
       userTimezone = value
+    },
+    get tagMappings() {
+      return tagMappings
+    },
+    set tagMappings(value) {
+      tagMappings = value
     },
   }
 }

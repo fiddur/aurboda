@@ -99,6 +99,22 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     split_json_paths: [],
   },
   {
+    archive_name: 'Oura data export',
+    how_to_export: [
+      'Sign in to the Oura membership hub (membership.ouraring.com) in a browser. No Oura membership is needed.',
+      'Open the data export and request your data.',
+      'Oura emails you when the export is ready. Download it.',
+      'Choose the ZIP file here, or the JSON and CSV files in it. They are read in your browser: only the JSON and CSV files are sent.',
+    ],
+    id: 'oura',
+    index_paths: [],
+    item_paths: [`${NOT_MAC_METADATA}.*\\.(?:json|csv)$`],
+    loose_files: true,
+    name: 'Oura',
+    nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
+    split_json_paths: [`${NOT_MAC_METADATA}.*\\.json$`],
+  },
+  {
     archive_name: 'FIT, GPX or TCX files',
     how_to_export: [
       'Get the activity files from the device or app: FIT, GPX or TCX, gzipped (.fit.gz, .gpx.gz, .tcx.gz) or not. Suunto, Coros, Wahoo, Zwift and bike computers write them, and most apps export them per activity.',

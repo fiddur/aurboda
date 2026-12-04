@@ -8,8 +8,8 @@ Aurboda is left as it is, apart from Strava activities stored [without their fil
 or with a [coarse route](#coarse-routes), which it completes.
 
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
-Google Health, from Google Takeout), [Polar Flow](#polar-flow), and [activity files](#activity-files) (FIT,
-GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
+Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Oura](#oura), and
+[activity files](#activity-files) (FIT, GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
@@ -37,7 +37,7 @@ memory.
 
 **Large JSON files are sent in parts.** A source can mark item files that may be too large for one
 request (`split_json_paths`: a JSON object holding one large array, like Google Fit's `All Data`
-files). The page cuts such a file at element boundaries, without parsing it, into parts of at most
+files and the Oura export's JSON files). The page cuts such a file at element boundaries, without parsing it, into parts of at most
 4 MB, each a copy of the object holding a slice of the array, and sends part _k_ as `<path>#<k>`.
 `check` is asked about `<path>`; the server classifies a part as the file it came from and processes
 each part on its own.
@@ -491,6 +491,86 @@ targets and favourites, sport profiles, planned routes, the daily METs, calories
 summaries, devices, the account and profile picture. The export this import was built from holds no Nightly
 Recharge, HRV or Sleep Plus Stages: their sleep stage names are mapped above, but no other file of newer
 devices is read.
+
+## Oura
+
+Oura's API needs an active Oura membership; the data export does not.
+
+### Getting the export
+
+1. Sign in to the Oura membership hub ([membership.ouraring.com](https://membership.ouraring.com)) in a browser.
+2. Open the data export and request your data.
+3. Oura emails you when the export is ready. Download it.
+4. In Aurboda, open **Data sources → Import → Oura** (the Oura Ring page links there too) and choose the ZIP
+   file, or the JSON and CSV files in it, or drop them on the page.
+
+### What is read
+
+Every JSON and CSV file, loose or in a ZIP at any depth (what macOS adds to a ZIP is left out). There is no
+index: check has nothing to look up before a file arrives, so every file is sent. A file is one item, keyed on
+its path and content (`<path>@sha256:<16 hex digits>`), so a file sent again in the run answers its first
+outcome.
+
+A file's records are read as the [Oura API v2](https://cloud.ouraring.com/v2/docs) documents of its category:
+
+- **JSON**: a list of documents, the API's page (`{ "data": [...] }`), or one object of lists keyed by
+  category (`{ "sleep": [...], "daily_readiness": [...] }`).
+- **CSV**: a header row of the API's field names, separated by `,` or `;` (whichever the header line has more
+  of), with or without a byte order mark. A cell starting with `{` or `[` is read as JSON (`contributors`,
+  `heart_rate`, …), a number as a number (in a `;` file `-0,2` too), and an empty cell, `null` or `None` as no
+  value. `id`, names and the phase strings (`sleep_phase_5_min`, `movement_30_sec`) stay text.
+
+The category comes from the file (or key) name, lower-cased with everything but letters and digits removed, a
+trailing `s` allowed: `dailysleep`, `sleep` (also `sleepmodel`, `sleepperiod`), `dailyreadiness` (`readiness`),
+`dailyresilience` (`resilience`), `dailycardiovascularage`, `session`, `enhancedtag` (`tag`). In a file with
+another name each record is told by its fields: `bedtime_start` and `bedtime_end` make a sleep period,
+`vascular_age` a cardiovascular age, `start_datetime` and `end_datetime` a session (a workout with `activity`),
+a readiness contributor or `temperature_deviation` a readiness day, a sleep contributor a daily sleep score, and
+so on. A record nothing tells is left out, and the message counts it.
+
+**Times.** API timestamps carry their offset and are kept as written. One without (`2025-01-15T23:00:00`) is read
+in your timezone (Settings).
+
+### What is imported
+
+Each record goes through the processing of the [Oura sync](./oura.md), so it is stored exactly as the sync stores
+it, as source `oura`, with its raw record under the API's id:
+
+| Category           | Stored as                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| Daily sleep        | `sleep_score` and the contributor scores                                                              |
+| Sleep periods      | a sleep, nap or rest activity with its stages from `sleep_phase_5_min`, and its 5-minute `heart_rate` |
+| Daily readiness    | `readiness_score`                                                                                     |
+| Daily resilience   | `resilience_score`                                                                                    |
+| Cardiovascular age | `cardiovascular_age`                                                                                  |
+| Sessions           | meditation activities with their heart rate and HRV                                                   |
+| Enhanced tags      | activities, typed by your tag mappings as the sync types them                                         |
+
+A record Aurboda has a raw record of (synced through the API, or imported before) is left as it is and counted as
+already in Aurboda; a later sync updates an imported record as it would its own. A record without an `id` gets
+`<category>-<day or start>`, so importing it again finds it, though a sync of the same day stores its own record
+beside it. A record without the time it is keyed on (a day or timestamp, a sleep period's or session's start and
+end, a tag's start) is left out and counted, and a score or contributor that is not a number (empty, `null`) is
+left out of the record rather than written as a point. The message of a file says, per category,
+`<n> <what> imported, <m> already in Aurboda`; it is a duplicate when nothing in it was new.
+
+**Large files.** A JSON file in the API's page shape is sent in parts of at most 4 MB (see
+[How it works](#how-it-works)), each an item of its own. A CSV file or a JSON list is sent whole, and the page
+skips one still over the request limit after gzip as too large.
+
+### Not imported yet
+
+Heart rate (`heartrate`), daily activity, workouts, daily SpO2 and daily stress: the Oura sync does not store
+them either. A file of only those is skipped (`Nothing imported: not imported yet: heart rate …`). Any other
+file (personal info, ring configuration, …) is skipped with the columns or keys it holds. Calories are not
+computed after the import, as they are after a sync of sleep or sessions.
+
+### Not yet verified
+
+The export's layout has not been checked against a real one: whether it holds JSON or CSV, the file names,
+whether the field names match API v2, whether the 5-minute series and the hypnogram are in it, and how times
+are written. What is not recognised shows up as a skipped item whose message names the file and the columns or
+keys it holds. To report a mismatch, open an issue on GitHub with those messages (not the data itself).
 
 ## Activity files
 
