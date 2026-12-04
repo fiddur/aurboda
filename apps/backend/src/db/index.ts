@@ -296,9 +296,11 @@ export {
   getScreentimeCategories,
   getScreentimeCategoryById,
   insertScreentimeCategory,
+  isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  withRecategorizationLock,
 } from './screentime-categories.ts'
 
 export {
