@@ -1,4 +1,5 @@
 import type {
+  DistinctAppsQuery,
   ProductivityRecord as ApiProductivityRecord,
   ProductivityQuery,
   ProductivityResponse,
@@ -76,11 +77,11 @@ export interface DistinctApp {
   last_seen?: string
 }
 
-export const fetchDistinctApps = async (): Promise<DistinctApp[]> => {
+export const fetchDistinctApps = async (params: DistinctAppsQuery = {}): Promise<DistinctApp[]> => {
   const { token } = auth.value
   const response = await axios.get<{ data: DistinctApp[]; success: boolean }>(
     `${API_URL}/productivity/apps`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    { headers: { Authorization: `Bearer ${token}` }, params },
   )
   return response.data.data ?? []
 }

@@ -20,7 +20,7 @@ import {
   updateSensitivityFlag,
 } from '../db/index.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
-import { validateBody } from '../validation.ts'
+import { requireUuidParam, validateBody } from '../validation.ts'
 
 /** PG error code 23505 = unique_violation. The DB driver surfaces it on `err.code`. */
 const isUniqueViolation = (err: unknown): boolean =>
@@ -38,6 +38,7 @@ const serializeFlag = (f: SensitivityFlag) => ({
 
 export const createSensitivityFlagsRouter = (authMiddleware: AnyMiddleware): TypedRouter => {
   const router = typedRouter()
+  const flagId = requireUuidParam()
 
   router.get<Record<string, never>, SensitivityFlagsResponse>('/', authMiddleware, async (req, res) => {
     const flags = await listSensitivityFlags(req.user!)
@@ -62,6 +63,7 @@ export const createSensitivityFlagsRouter = (authMiddleware: AnyMiddleware): Typ
   router.patch<{ id: string }, SensitivityFlagResponse, UpdateSensitivityFlagBody>(
     '/:id',
     authMiddleware,
+    flagId,
     validateBody(updateSensitivityFlagBodySchema),
     async (req, res) => {
       try {
@@ -75,11 +77,16 @@ export const createSensitivityFlagsRouter = (authMiddleware: AnyMiddleware): Typ
     },
   )
 
-  router.delete<{ id: string }, DeleteSensitivityFlagResponse>('/:id', authMiddleware, async (req, res) => {
-    const deleted = await deleteSensitivityFlag(req.user!, req.params.id)
-    if (!deleted) return res.status(404).json({ error: 'Sensitivity flag not found', success: false })
-    res.json({ success: true })
-  })
+  router.delete<{ id: string }, DeleteSensitivityFlagResponse>(
+    '/:id',
+    authMiddleware,
+    flagId,
+    async (req, res) => {
+      const deleted = await deleteSensitivityFlag(req.user!, req.params.id)
+      if (!deleted) return res.status(404).json({ error: 'Sensitivity flag not found', success: false })
+      res.json({ success: true })
+    },
+  )
 
   return router
 }

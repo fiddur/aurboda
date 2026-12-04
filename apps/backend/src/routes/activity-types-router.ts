@@ -70,6 +70,7 @@ import {
   listActivityTypeDefinitions,
   mergeActivityType,
   renameActivityTypeDefinition,
+  type RenameActivityTypeErrorCode,
   updateActivityTypeDefinition,
 } from '../services/activity-type-definitions.ts'
 import { deleteAlias, listAliases, mergeItemValues } from '../services/item-value-aliases.ts'
@@ -93,6 +94,12 @@ import {
 } from '../services/queries/index.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
+
+const RENAME_STATUS: Record<RenameActivityTypeErrorCode, number> = {
+  conflict: 409,
+  invalid: 400,
+  not_found: 404,
+}
 
 export const createActivityTypesRouter = (authMiddleware: AnyMiddleware): TypedRouter => {
   const router = typedRouter()
@@ -183,7 +190,7 @@ export const createActivityTypesRouter = (authMiddleware: AnyMiddleware): TypedR
     '/:name/item-values/aliases/:id',
     authMiddleware,
     async (req, res) => {
-      const result = await deleteAlias(req.user!, req.params.id)
+      const result = await deleteAlias(req.user!, req.params.id, req.params.name)
       if (!result.success) return res.status(404).json({ error: result.error, success: false })
       res.json({ success: true })
     },
@@ -412,7 +419,7 @@ export const createActivityTypesRouter = (authMiddleware: AnyMiddleware): TypedR
       const result = await renameActivityTypeDefinition(user, name, new_name)
 
       if (!result.success) {
-        const status = result.error?.includes('not found') ? 404 : 400
+        const status = RENAME_STATUS[result.error_code ?? 'invalid']
         return res.status(status).json({ error: result.error, success: false })
       }
 

@@ -1,18 +1,18 @@
-import type {
-  DataFieldCatalog,
-  DataSchemaDefinition,
-  ItemValueAlias,
-  MergeItemValuesBody,
-  MergeItemValuesResult,
+import {
+  type DataFieldCatalog,
+  type DataSchemaDefinition,
+  type ItemValueAlias,
+  type MergeItemValuesBody,
+  type MergeItemValuesResult,
+  UUID_RE,
 } from '@aurboda/api-spec'
-
-import { z } from 'zod'
 
 import {
   deleteItemValueAlias,
   deleteItemValueAliasesByAlias,
   expandActivityTypes,
   getActivityTypeDefinition,
+  getItemValueAlias,
   type ItemValueAliasRow,
   listItemValueAliases,
   moveItemValueIdentity,
@@ -187,10 +187,22 @@ export const listAliases = async (
   return { data: rows.map(serializeItemValueAlias), success: true }
 }
 
+/** Deletes alias `id`; with `activityType`, only an alias of one of that type's categorical item paths. */
 export const deleteAlias = async (
   user: string,
   id: string,
+  activityType?: string,
 ): Promise<{ error?: string; success: boolean }> => {
-  const found = z.string().uuid().safeParse(id).success && (await deleteItemValueAlias(user, id))
-  return found ? { success: true } : { error: 'Alias not found', success: false }
+  const notFound = { error: 'Alias not found', success: false }
+  if (!UUID_RE.test(id)) return notFound
+  if (activityType !== undefined && !(await aliasBelongsTo(user, id, activityType))) return notFound
+  return (await deleteItemValueAlias(user, id)) ? { success: true } : notFound
+}
+
+const aliasBelongsTo = async (user: string, id: string, activityType: string): Promise<boolean> => {
+  const [definition, alias] = await Promise.all([
+    getActivityTypeDefinition(user, activityType),
+    getItemValueAlias(user, id),
+  ])
+  return alias !== null && categoricalItemPath(definition?.data_schema, alias.field) !== undefined
 }

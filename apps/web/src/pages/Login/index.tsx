@@ -12,7 +12,7 @@ import {
   loginWithPasskey,
   signupAllowed,
 } from '../../state/auth'
-import { internalPath, oidcErrorMessage, rememberLoginNext } from '../../utils/oidc'
+import { authPageHref, nextFromQuery, oidcErrorMessage, rememberLoginNext } from '../../utils/oidc'
 import './style.css'
 
 export function Login() {
@@ -27,8 +27,7 @@ export function Login() {
   })
   const oidcError = oidcErrorMessage(typeof query.oidc_error === 'string' ? query.oidc_error : undefined)
 
-  // Where to go after login. Only allow internal paths (no open redirect).
-  const next = internalPath(typeof query.next === 'string' ? query.next : null) ?? '/'
+  const next = nextFromQuery(query.next)
 
   useEffect(() => {
     ensureStatusLoaded()
@@ -113,7 +112,7 @@ export function Login() {
 
       {signupAllowed.value && (
         <p class="signup-link">
-          Don't have an account? <a href="/signup">Sign up</a>
+          Don't have an account? <a href={authPageHref('/signup', next)}>Sign up</a>
         </p>
       )}
     </div>

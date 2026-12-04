@@ -1,5 +1,6 @@
 import {
   outboundSyncAckItemSchema,
+  outboundSyncHistoryQuerySchema,
   reprocessGarminPushesBodySchema,
   syncCalendarsBodySchema,
   syncGarminBodySchema,
@@ -31,7 +32,6 @@ import {
   getOutboundSyncHistory,
   getPendingOutboundSync,
   requeueOutboundSync,
-  resetSyncState,
 } from '../db/index.ts'
 import {
   type DetailSyncedCallback,
@@ -52,6 +52,7 @@ import { getCentralDb } from '../services/central-db.ts'
 import { resyncDetailAnswer, resyncGarminActivityDetail } from '../services/garmin-resync-detail.ts'
 import { listHomeAssistantEntities } from '../services/home-assistant.ts'
 import { getSettings } from '../services/settings.ts'
+import { resetProviderSyncState, resettableSyncProviders } from '../services/sync-reset.ts'
 import { getSyncStatus } from '../services/sync-status.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 import { formatInTz } from './tz-utils.ts'
@@ -414,32 +415,23 @@ export const registerSyncTools = (
     },
   )
 
-  const resettableProviders = [
-    'oura',
-    'garmin',
-    'strava',
-    'rescuetime',
-    'calendar',
-    'lastfm',
-    'home_assistant',
-    'weather',
-  ] as const
-
   server.tool(
     'reset_sync_state',
-    'Reset sync state for a provider. Clears status, error messages, and last sync time. Use this to recover from stuck "syncing" states or to force a full re-sync.',
+    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava and Gravl are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync.',
     {
       data_type: z
         .string()
+        .min(1)
+        .max(64)
         .optional()
         .describe(
-          'Specific data type to reset (e.g. "activities"). If omitted, resets all data types for the provider.',
+          'Specific data type to reset (e.g. "activities", or a calendar\'s name). If omitted, resets all data types for the provider; Gravl, Home Assistant and weather have only one.',
         ),
-      provider: z.enum(resettableProviders).describe('Which provider to reset sync state for'),
+      provider: z.enum(resettableSyncProviders).describe('Which provider to reset sync state for'),
     },
     async ({ data_type, provider }) => {
       try {
-        await resetSyncState(user, provider, data_type)
+        await resetProviderSyncState(user, provider, data_type)
         return jsonResponse({ data_type: data_type ?? 'all', provider, reset: true, success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -522,10 +514,7 @@ export const registerSyncTools = (
   server.tool(
     'get_outbound_sync_history',
     'Get outbound sync history including completed and failed entries. Shows fail_count and fail_reason for debugging sync issues.',
-    {
-      limit: z.number().int().min(1).max(500).optional().describe('Max entries to return (default 50)'),
-      tz: tzSchema,
-    },
+    { ...outboundSyncHistoryQuerySchema.shape, tz: tzSchema },
     async ({ limit, tz }) => {
       try {
         const entries = await getOutboundSyncHistory(user, limit)

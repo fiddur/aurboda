@@ -7,11 +7,13 @@ import {
   getScreentimeCategories,
   getScreentimeCategoryById,
   insertScreentimeCategory,
+  isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  withRecategorizationLock,
 } from '../db/index.ts'
-import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { cleanTestDb, getTestDbClient, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -441,6 +443,73 @@ describe('Screentime Categories Integration Tests', () => {
       const moved = await getScreentimeCategoryById(user, cat.id)
       expect(moved!.name).toEqual(['Media', 'Work'])
       expect(moved!.rule_regex).toBe('test') // Other fields preserved
+    })
+  })
+
+  describe('withRecategorizationLock', () => {
+    const holding = <T>(user: string, result: T) => {
+      let release!: () => void
+      let entered!: () => void
+      const inside = new Promise<void>((resolve) => (entered = resolve))
+      const run = withRecategorizationLock(user, () => {
+        entered()
+        return new Promise<T>((resolve) => (release = () => resolve(result)))
+      })
+      return { inside, release: () => release(), run }
+    }
+
+    test('reads as held, from another connection, while a run holds it, and free after', async () => {
+      const user = getTestUser()
+      expect(await isRecategorizationLockHeld(user)).toBe(false)
+
+      const run = holding(user, 'done')
+      await run.inside
+      expect(await isRecategorizationLockHeld(user)).toBe(true)
+
+      run.release()
+      expect(await run.run).toBe('done')
+      expect(await isRecategorizationLockHeld(user)).toBe(false)
+    })
+
+    test('lets go of the lock when the run fails', async () => {
+      const user = getTestUser()
+
+      await expect(withRecategorizationLock(user, () => Promise.reject(new Error('boom')))).rejects.toThrow(
+        'boom',
+      )
+
+      expect(await isRecategorizationLockHeld(user)).toBe(false)
+    })
+
+    test('starts a second run only after the first let go', async () => {
+      const user = getTestUser()
+      const first = holding(user, 1)
+      await first.inside
+      let secondEntered = false
+      const second = withRecategorizationLock(user, async () => {
+        secondEntered = true
+        return 2
+      })
+
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      expect(secondEntered).toBe(false)
+      expect(await isRecategorizationLockHeld(user)).toBe(true)
+
+      first.release()
+      expect(await Promise.all([first.run, second])).toEqual([1, 2])
+      expect(await isRecategorizationLockHeld(user)).toBe(false)
+    })
+
+    test('does not take another advisory lock for its own', async () => {
+      const user = getTestUser()
+      const client = getTestDbClient()
+      await client.query('BEGIN')
+      try {
+        await client.query("SELECT pg_advisory_xact_lock(hashtext('aurboda:activitywatch:spans'))")
+        expect(await isRecategorizationLockHeld(user)).toBe(false)
+      } finally {
+        await client.query('COMMIT')
+      }
     })
   })
 })

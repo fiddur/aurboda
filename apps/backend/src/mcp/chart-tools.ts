@@ -44,6 +44,7 @@ Each screentime category is also an activity type (its activity_type_name), so s
     { ...chartDataQuerySchema.shape },
     async (params) => {
       const {
+        activity_type_id,
         aggregation,
         breakdown_fields,
         bucket_size,
@@ -64,6 +65,7 @@ Each screentime category is also an activity type (its activity_type_name), so s
       if (queryError) return jsonResponse({ error: queryError, success: false })
       try {
         const buckets = await getChartData(user, {
+          activity_type_id,
           aggregation,
           breakdown_fields,
           bucket_size,

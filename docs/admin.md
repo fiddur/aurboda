@@ -56,8 +56,9 @@ app does; there is no admin setting for them.
 | Password reset and recovery links                                                                                                                                                                      | account   | 3 an hour, the rest dropped silently |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                            | admin     | 10 an hour                           |
 
-**Failed password logins** (`POST /login`, which connecting an MCP client also signs in through) are counted per username and
-per client IP. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
+**Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
+the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
+counted per username and per client IP, the two endpoints together. After 5 failures for a username (20 from an IP) each further attempt waits 1 s,
 doubling with every failure up to one minute; the counts are forgotten 15 minutes after the last
 failure, and a correct password, or a password reset by an emailed link, clears the username's. The wait never grows past a minute, so
 nobody can lock someone else out, and while it lasts even the right password is answered `429`

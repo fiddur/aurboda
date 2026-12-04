@@ -149,6 +149,10 @@ Options:
 
 The sync fetches all 7 data types sequentially. Each type tracks its own sync state, so only new data since the last sync is fetched during incremental syncs.
 
+Reset: `DELETE /api/sync/oura/state` (optionally `?data_type=sleep`) or
+`reset_sync_state(provider: "oura", data_type?)`. Both forget the sync state of that data type, or of
+every one, so the next sync is a first sync. Stored data is kept.
+
 Rate limiting (HTTP 429) is handled automatically with exponential backoff (1, 5, 15, 60 minutes).
 
 ## Webhook Push (Near-Real-Time)
@@ -168,7 +172,9 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
 - **14 subscriptions** are created (7 data types x 2 event types: create, update)
 - Subscriptions expire after ~30 days
 - A renewal timer runs every 12 hours and renews subscriptions expiring within 24 hours
-- A verification token is auto-generated and stored server-side to validate incoming webhooks
+- A verification token is auto-generated and stored server-side to validate incoming webhooks: a
+  notification carrying another token is refused (`403`), and so is Oura's subscription check
+  (`GET /webhooks/oura?challenge=…&verification_token=…`, `401`) once a token exists
 
 ### Per-User Behavior
 

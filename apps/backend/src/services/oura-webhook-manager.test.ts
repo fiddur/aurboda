@@ -135,7 +135,7 @@ describe('oura-webhook-manager', () => {
       manager.handleWebhookRequest({} as never, mockRes as never, vi.fn())
 
       expect(mockRes.status).toHaveBeenCalledWith(404)
-      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Oura webhook not enabled' })
+      expect(mockRes.json).toHaveBeenCalledWith({ error: 'Oura webhook not enabled', success: false })
     })
   })
 
