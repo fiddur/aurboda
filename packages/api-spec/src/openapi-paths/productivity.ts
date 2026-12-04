@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import {
+  distinctAppsQuerySchema,
   distinctAppsResponseSchema,
   productivityRecordResponseSchema,
   screentimeBucketedQuerySchema,
@@ -38,12 +39,15 @@ export const paths: ZodOpenApiPathsObject = {
   '/productivity/apps': {
     get: {
       description:
-        'Every combination of app, window title and resolved category seen in the productivity records, with its record count, total duration and last occurrence; the category is the one the screentime rules resolve it to.',
+        'Every combination of app, window title and resolved category seen in the productivity records, with its record count, total duration and last occurrence; the category is the one the screentime rules resolve it to. With `category_id`, only the combinations in that category and its subcategories.',
+      requestParams: { query: distinctAppsQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: distinctAppsResponseSchema } },
           description: 'Successful response',
         },
+        400: errorResponse('Invalid query'),
+        404: errorResponse('Category not found'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'List apps',
@@ -197,7 +201,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/screentime-categories/recategorization': {
     get: {
       description:
-        "Whether a recategorization of the user's screen time is running or waiting to run on the server process that answers. A rule change starts one in the background; the web polls this to show a notice and refresh when it is done.",
+        "Whether a recategorization of the user's screen time is running or waiting to run, on any server process. A rule change starts one in the background; the web polls this to show a notice and refresh when it is done.",
       responses: {
         200: {
           content: { 'application/json': { schema: recategorizationStatusResponseSchema } },

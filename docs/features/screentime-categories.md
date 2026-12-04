@@ -30,7 +30,7 @@ The screen time no category matches, for a period you pick (last 7, 30 or 90 day
 - **Title keyword** (offered, and preselected, for a title) matches windows whose title contains a keyword suggested from that title, such as `Inbox` from `Inbox - Proton Mail — Mozilla Firefox`.
 - **Custom term** matches whatever you type.
 
-The term is escaped and appended to the category's rule as a new `|` alternative; the rest of the rule is left exactly as it was written. The dialog closes as soon as the rule is saved, and what the new term matches drops out of the list at once; the records are then [recategorized in the background](#background-recategorization) and the list refreshes when that is done. The dialog remembers the category you used last.
+The term is escaped and appended to the category's rule as a new `|` alternative; the rest of the rule is left exactly as it was written. The dialog closes as soon as the rule is saved, and what the new term matches drops out of the list, and out of the total above it, at once; the records are then [recategorized in the background](#background-recategorization) and the list refreshes when that is done. The dialog remembers the category you used last.
 
 ### Create a category
 
@@ -66,7 +66,8 @@ Clicking a category name opens its detail page showing:
 
 - **Time trend**: An EMA chart showing hours spent in this category over time, with adjustable lookback period.
 - **Sub-categories**: Cards for each child category with total time.
-- **Matched apps**: Apps currently assigned to this category, with a "Remove" button to unassign.
+- **Recent entries**: The category's (and its subcategories') screen time records of the last seven days, newest first, each linking to the record.
+- **Matched apps**: The apps resolved to this category itself, with their time and records. **Remove** takes the app's name out of the rule; an app matched by another term instead, such as a window title keyword, shows that term (_matched by title: Inbox_) and no button, since taking its name out would change nothing. The page loads only this category's apps and its subcategories' (`GET /api/productivity/apps?category_id=…`), which also give the totals.
 - **Uncategorized apps**: the same [uncategorized apps](#uncategorized-apps) section as on the overview, with this category fixed: each app and title has an "Add here" button, and the dialog has no category choice. You can match by app name, a keyword from the window title, or a custom term.
 - **Icon**: An emoji or image you can assign to the category (shown on the Timeline).
 
@@ -80,7 +81,7 @@ Changing a rule recategorizes the raw records **and rebuilds the screen time act
 
 ### Background recategorization
 
-A rule change (adding a term, editing, moving or deleting a category, loading the defaults, importing from ActivityWatch) returns at once; the recategorization it starts runs in the background on the server. Runs are one at a time per user: a change made while one runs waits for it, and all changes made meanwhile share a single follow-up run (loading the 13 default categories queues one run, not 13), so a newer rule is never overwritten by an older run. While a run is going, the overview and category pages show a small notice at the bottom, _Recategorizing screen time in the background…_, and refresh their lists when it is done. They learn this from `GET /api/screentime-categories/recategorization`, which answers `{ "running": true | false }` for the server process that answers (a run that is going or waiting); the state is not kept across restarts. The explicit recategorize call (`POST /api/screentime-categories/recategorize`, MCP `recategorize_screentime`) still waits for its run and returns the counts.
+A rule change (adding a term, editing, moving or deleting a category, loading the defaults, importing from ActivityWatch) returns at once; the recategorization it starts runs in the background on the server. Runs are one at a time per user: a change made while one runs waits for it, and all changes made meanwhile share a single follow-up run (loading the 13 default categories queues one run, not 13), so a newer rule is never overwritten by an older run. While a run is going, the overview and category pages show a small notice at the bottom, _Recategorizing screen time in the background…_, and refresh their lists when it is done. They learn this from `GET /api/screentime-categories/recategorization`, which answers `{ "running": true | false }` for a run going or waiting on any server process: each run holds a lock in the user's database for its whole length, which also keeps runs on different processes (say, during a deploy) one at a time, and which goes with the process if it stops. What a page hid at once stays hidden until its lists have refetched after the run. The explicit recategorize call (`POST /api/screentime-categories/recategorize`, MCP `recategorize_screentime`) still waits for its run and returns the counts.
 
 ## Where Categories Appear
 
