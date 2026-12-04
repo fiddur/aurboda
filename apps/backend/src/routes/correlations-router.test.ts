@@ -14,7 +14,7 @@ vi.mock('../services/correlations/explore.ts', async (importOriginal) => ({
 }))
 vi.mock('../services/activity-people.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  activityPeopleError: vi.fn(async (_user: string, ids?: string[]) =>
+  personReadError: vi.fn(async (_user: string, ids?: string[]) =>
     ids?.length ? `Unknown people: ${ids.join(', ')}` : null,
   ),
 }))

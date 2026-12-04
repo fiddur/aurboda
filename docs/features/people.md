@@ -166,13 +166,20 @@ moved and lists the filled fields.
 
 Restoring the merged-away person within the 30 days undoes the merge: what moved and is still on
 the kept person moves back, and each filled field is cleared while it still holds what the merge
-put there (a field changed since stays). A chain is undone newest first: when Bo was merged into
-Anna and Anna then into Cy, restoring Bo is refused with a `409` until Anna is restored. Once the
-kept person is purged, the merged-away one restores without anything to take back; once the
-merged-away one is purged, what moved stays on the kept person.
+put there (a field changed since stays; a birthday reminder the merge filled goes with the birthday
+it filled, even when changed since, so no reminder is left without a birthday). A chain is undone
+newest first: when Bo was merged into Anna and Anna then into Cy, restoring Bo is refused with a
+`409` until Anna is restored. Once the kept person is purged, the merged-away one restores without
+anything to take back; once the merged-away one is purged, what moved stays on the kept person.
 
-Person ids saved as plain data, such as an article block's people selector or a bookmarked link,
-do not follow a merge yet ([#2141](https://github.com/fiddur/aurboda/issues/2141)).
+While a merge stands, reads follow it: the merged-away person's id, kept as plain data where the
+merge cannot move it, reads as the kept person's. A people selector or trigger of a correlation
+(an article's correlation block included, whose figure is named after the kept person), `person_id`
+on `GET /activities` and `query_activities`, and `related_id` on the journal search and the journal
+chart source all answer for the kept person, following a chain of merges to the person it ended
+in. Writes do not: an activity's `people` or a rule's `output_people` still refuse the merged-away
+id as any deleted person's. Undoing the merge makes the id read as itself again, and once the
+merged-away person is purged, or the kept one deleted, the id is unknown, as any other.
 
 ## Dates and notifications
 
@@ -221,7 +228,8 @@ all pages). These lists are the merged view: a synced row and its override, or t
 cross-source merge, count once, under the id the activity's page takes, whichever of their rows
 carries the link (they are grouped by the materialised `superseded_by`). `GET /activities` and
 `query_activities` take `person_id` to keep the activities with that person, combinable with the
-period, `types` and `data_filter`; an unknown or deleted person is a `400` naming it.
+period, `types` and `data_filter`; an unknown or deleted person is a `400` naming it, and one
+merged into another keeps the kept person's activities (see [Merging](#merging)).
 
 ### Added by a rule
 

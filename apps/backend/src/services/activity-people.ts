@@ -1,17 +1,21 @@
 import type { ActivityPerson } from '@aurboda/api-spec'
 
-import { getPeopleForActivities, listLivePersonIds } from '../db/index.ts'
+import { getPeopleForActivities, listLivePersonIds, resolveLivePersonIds } from '../db/index.ts'
 import { UUID_RE } from '../utils.ts'
 
 export interface ActivityPeopleDeps {
   listLiveIds: (user: string, ids: string[]) => Promise<string[]>
+  resolveLiveIds: (user: string, ids: string[]) => Promise<{ id: string; live_id: string }[]>
   peopleFor: (user: string, activityIds: string[]) => Promise<Map<string, ActivityPerson[]>>
 }
 
 export const activityPeopleDeps: ActivityPeopleDeps = {
   listLiveIds: (user, ids) => listLivePersonIds(user, ids),
   peopleFor: (user, ids) => getPeopleForActivities(user, ids),
+  resolveLiveIds: (user, ids) => resolveLivePersonIds(user, ids),
 }
+
+export const unknownPeople = (ids: string[]): string => `Unknown people: ${ids.join(', ')}`
 
 /** Why `ids` cannot be an activity's people (naming the ids that are not live people), or null. */
 export const activityPeopleError = async (
@@ -23,8 +27,57 @@ export const activityPeopleError = async (
   const wellFormed = ids.filter((id) => UUID_RE.test(id))
   const live = new Set((await deps.listLiveIds(user, wellFormed)).map((id) => id.toLowerCase()))
   const unknown = ids.filter((id) => !UUID_RE.test(id) || !live.has(id.toLowerCase()))
-  return unknown.length === 0 ? null : `Unknown people: ${unknown.join(', ')}`
+  return unknown.length === 0 ? null : unknownPeople(unknown)
 }
+
+export interface PersonIdsForRead {
+  /** Each id that reads as a live person, as given, with that person's id. */
+  resolved: Map<string, string>
+  unknown: string[]
+}
+
+/**
+ * How `ids` read: a live person as themselves, one merged into another as the live person the merge
+ * (or a chain of them) ended in, and anything else as unknown. Only for reads: what stores a person
+ * id takes a live one, as `activityPeopleError` checks.
+ */
+export const resolvePersonIdsForRead = async (
+  user: string,
+  ids: string[],
+  deps: ActivityPeopleDeps = activityPeopleDeps,
+): Promise<PersonIdsForRead> => {
+  const wellFormed = [...new Set(ids.filter((id) => UUID_RE.test(id)).map((id) => id.toLowerCase()))]
+  const live =
+    wellFormed.length === 0
+      ? new Map<string, string>()
+      : new Map((await deps.resolveLiveIds(user, wellFormed)).map((row) => [row.id, row.live_id]))
+  const resolved = new Map<string, string>()
+  const unknown: string[] = []
+  for (const id of new Set(ids)) {
+    const liveId = UUID_RE.test(id) ? live.get(id.toLowerCase()) : undefined
+    if (liveId === undefined) unknown.push(id)
+    else resolved.set(id, liveId)
+  }
+  return { resolved, unknown }
+}
+
+/** Why `ids` cannot be read as people (naming those that read as no live person), or null. */
+export const personReadError = async (
+  user: string,
+  ids: string[] | undefined,
+  deps: ActivityPeopleDeps = activityPeopleDeps,
+): Promise<string | null> => {
+  if (!ids || ids.length === 0) return null
+  const { unknown } = await resolvePersonIdsForRead(user, ids, deps)
+  return unknown.length === 0 ? null : unknownPeople(unknown)
+}
+
+/** The live person `id` reads as, or `id` itself when it reads as no one. */
+export const livePersonIdForRead = async (
+  user: string,
+  id: string,
+  deps: ActivityPeopleDeps = activityPeopleDeps,
+): Promise<string> => (await resolvePersonIdsForRead(user, [id], deps)).resolved.get(id) ?? id
 
 const byName = (a: ActivityPerson, b: ActivityPerson): number =>
   a.name.localeCompare(b.name) || a.id.localeCompare(b.id)

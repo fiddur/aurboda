@@ -13,7 +13,12 @@ import {
   listLinkedActivityIds,
 } from '../../db/index.ts'
 import { httpError } from '../../http-error.ts'
-import { activityPeopleError, activityRowIds, peopleOfActivities } from '../activity-people.ts'
+import {
+  activityRowIds,
+  peopleOfActivities,
+  resolvePersonIdsForRead,
+  unknownPeople,
+} from '../activity-people.ts'
 import { getEffectiveHrZones, type HrZoneSecs } from '../settings.ts'
 import { computeSleepMinutes } from '../sleep-duration.ts'
 import {
@@ -128,10 +133,11 @@ function enrichActivity(
   return result
 }
 
-/** Throws a 400 naming `personId` unless it is a live person. */
-const assertLivePerson = async (user: string, personId: string): Promise<void> => {
-  const error = await activityPeopleError(user, [personId])
-  if (error) throw httpError(400, error)
+/** The live person `personId` reads as (through a merge); a 400 naming it when it reads as no one. */
+const livePersonOrThrow = async (user: string, personId: string): Promise<string> => {
+  const liveId = (await resolvePersonIdsForRead(user, [personId])).resolved.get(personId)
+  if (liveId === undefined) throw httpError(400, unknownPeople([personId]))
+  return liveId
 }
 
 /** The activities with any row linked to the person (all of them without one). */
@@ -152,7 +158,8 @@ const withPerson = async <T extends { id?: string; source_ids?: string[]; overri
 
 /**
  * @param sync Optional sync provider to auto-refresh stale data before querying
- * @param options.person_id Keeps the activities with any row linked to the person; a 400 when it is not a live person.
+ * @param options.person_id Keeps the activities with any row linked to the person, or to the person it
+ * was merged into; a 400 when it reads as no live person.
  */
 export async function queryActivities(
   user: string,
@@ -166,7 +173,8 @@ export async function queryActivities(
   category?: string,
   options: { people?: boolean; person_id?: string } = {},
 ): Promise<ActivityResult[]> {
-  if (options.person_id !== undefined) await assertLivePerson(user, options.person_id)
+  const personId =
+    options.person_id === undefined ? undefined : await livePersonOrThrow(user, options.person_id)
 
   // Fire-and-forget: trigger background sync so activity data is fresh for the next request
   if (sync) {
@@ -192,7 +200,7 @@ export async function queryActivities(
       routeId,
       category,
     ),
-    options.person_id,
+    personId,
   )
 
   // Determine which time-series we'll need based on the activity types present.

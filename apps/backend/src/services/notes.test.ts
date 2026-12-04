@@ -52,6 +52,7 @@ vi.mock('../db', () => ({
   listLiveLinkTargetIds: vi.fn(async () => []),
   listNoteTags: vi.fn(),
   listNotesRelatedTo: vi.fn(async () => []),
+  resolveLivePersonIds: vi.fn(async (_user: string, ids: string[]) => ids.map((id) => ({ id, live_id: id }))),
   restoreNote: vi.fn(),
   searchNotes: vi.fn(),
   softDeleteNote: vi.fn(),
@@ -1863,6 +1864,18 @@ describe('related people and activities', () => {
     expect(db.searchNotes).toHaveBeenLastCalledWith(
       'user',
       expect.objectContaining({ related: { entity_id: WALK, entity_type: 'check_in' } }),
+    )
+  })
+
+  test('search reads a related person merged into another as the person kept', async () => {
+    const merged = randomUUID()
+    vi.mocked(db.searchNotes).mockResolvedValue({ next_cursor: null, notes: [] })
+    vi.mocked(db.resolveLivePersonIds).mockResolvedValueOnce([{ id: merged, live_id: ANNA }])
+
+    await searchNotesForUser('user', { related_id: merged, related_type: 'person', tz: 'UTC' })
+    expect(db.searchNotes).toHaveBeenCalledWith(
+      'user',
+      expect.objectContaining({ related: { entity_id: ANNA, entity_type: 'person' } }),
     )
   })
 
