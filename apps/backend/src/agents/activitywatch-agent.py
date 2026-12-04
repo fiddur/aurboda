@@ -99,6 +99,20 @@ def post_aurboda(url, token, payload):
         return json.load(response)
 
 
+def read_coverage(path):
+    if not path.exists():
+        return {}
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        state = None
+    if isinstance(state, dict) and all(type(cursor) is int for cursor in state.values()):
+        return state
+    # Left in place: the next checkpoint replaces it atomically.
+    print(f"Ignoring unreadable checkpoint file {path}; reading the history again", file=sys.stderr)
+    return {}
+
+
 class Upload:
     def __init__(self, aw_url, aw_key, api_url, device, token, folder):
         self.aw_url = aw_url.rstrip("/")
@@ -113,7 +127,7 @@ class Upload:
         if not self.path.exists() and legacy.exists():
             # The unscoped file is taken to belong to the first configuration that runs after the upgrade.
             legacy.replace(self.path)
-        self.state = json.loads(self.path.read_text()) if self.path.exists() else {}
+        self.state = read_coverage(self.path)
         rewind = os.getenv("AW_SYNC_FROM")
         if rewind:
             if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", rewind):

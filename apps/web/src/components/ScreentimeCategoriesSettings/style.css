@@ -60,6 +60,10 @@
   transition: color 0.15s;
 }
 
+.sc-group-row .sc-name {
+  color: var(--color-text-muted-2);
+}
+
 .sc-excluded-badge {
   font-size: 0.7rem;
   color: var(--gray-400);

@@ -8,9 +8,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import { fetchScreentimeCategories, fetchUncategorizedApps } from '../../state/api'
-import { type AddedPattern, CategorizeDialog } from './CategorizeDialog'
-import { useOnRecategorized } from './recategorization'
+import { CategorizeDialog } from './CategorizeDialog'
+import { useOptimisticUntilRefetched } from './recategorization'
 import {
+  type AddedPattern,
   filterUncategorizedApps,
   formatDuration,
   hideCategorized,
@@ -182,8 +183,7 @@ export function UncategorizedApps({ category }: { category?: ScreentimeCategory 
   const [days, setDays] = useState<number | null>(30)
   const [target, setTarget] = useState<{ activity: string; title?: string } | null>(null)
   const [lastCategoryId, setLastCategoryId] = useState<string | undefined>(undefined)
-  const [added, setAdded] = useState<AddedPattern[]>([])
-  useOnRecategorized(() => setAdded([]))
+  const [added, markAdded] = useOptimisticUntilRefetched<AddedPattern>(['uncategorized-apps'])
 
   const { data: categories = [] } = useQuery({
     queryFn: fetchScreentimeCategories,
@@ -198,7 +198,7 @@ export function UncategorizedApps({ category }: { category?: ScreentimeCategory 
   })
 
   const Heading = category ? 'h3' : 'h2'
-  const data = query.data && { ...query.data, items: hideCategorized(query.data.items, added) }
+  const data = query.data && hideCategorized(query.data, added)
 
   return (
     <div class="category-section uncategorized-section">
@@ -223,7 +223,7 @@ export function UncategorizedApps({ category }: { category?: ScreentimeCategory 
           onCancel={() => setTarget(null)}
           onDone={(id, pattern) => {
             setLastCategoryId(id)
-            setAdded((patterns) => [...patterns, pattern])
+            markAdded(pattern)
             setTarget(null)
           }}
         />

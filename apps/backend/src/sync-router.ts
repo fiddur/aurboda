@@ -90,6 +90,7 @@ import {
   type WeatherSyncStatusResponse,
 } from '@aurboda/api-spec'
 
+import type { SpanWindow } from './services/activitywatch-spans.ts'
 import type { SourceArrival } from './services/source-identity.ts'
 import type { SyncStatus } from './services/sync-status.ts'
 
@@ -193,7 +194,7 @@ export interface SyncRouterDeps {
     events: SyncActivityWatchBody['events'],
     deviceName: string,
     isMobile?: boolean,
-  ) => Promise<ActivityWatchSyncResult>
+  ) => Promise<ActivityWatchSyncResult & { changed?: SpanWindow }>
   storeMediaPlays: (
     user: string,
     plays: MediaPlayInput[],
@@ -635,17 +636,29 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       const deviceName = device_name ?? ''
 
       try {
-        const result = await deps.processActivityWatchEvents(user, events, deviceName, is_mobile)
+        const { changed, ...result } = await deps.processActivityWatchEvents(
+          user,
+          events,
+          deviceName,
+          is_mobile,
+        )
         if (result.status !== 'success') {
           return res
             .status(500)
             .json({ error: result.error ?? 'ActivityWatch import failed', success: false })
         }
+        const windows = changed ? [{ end: +changed.end, start: +changed.start }] : []
         if (result.records_stored > 0) {
-          const start = minOf(events.map((event) => Date.parse(event.timestamp)))!
-          const end = maxOf(
-            events.map((event) => Date.parse(event.timestamp) + Math.round(event.duration) * 1000),
-          )!
+          windows.push({
+            end: maxOf(
+              events.map((event) => Date.parse(event.timestamp) + Math.round(event.duration) * 1000),
+            )!,
+            start: minOf(events.map((event) => Date.parse(event.timestamp)))!,
+          })
+        }
+        if (windows.length) {
+          const start = minOf(windows.map((w) => w.start))!
+          const end = maxOf(windows.map((w) => w.end))!
           deps.onActivitySynced?.(user, '*', new Date(start), new Date(end))
         }
         res.json({ result, success: true })

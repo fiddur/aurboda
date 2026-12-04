@@ -599,6 +599,48 @@ describe('sync router', () => {
       )
     })
 
+    test('notifies over the union of the submitted range and the spans the import changed', async () => {
+      const app = createTestApp()
+      const events = [{ app: 'editor', duration: 60, timestamp: '2024-01-15T10:05:00Z' }]
+      const result = { device_name: 'desktop', records_stored: 1, status: 'success' } as const
+      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({
+        ...result,
+        changed: { end: new Date('2024-01-15T10:20:00Z'), start: new Date('2024-01-15T10:00:00Z') },
+      })
+
+      const response = await request(app).post('/sync/activitywatch').send({ device_name: 'desktop', events })
+
+      expect(response.body).toEqual({ result, success: true })
+      expect(response.body.result).not.toHaveProperty('changed')
+      expect(mockDeps.onActivitySynced).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        '*',
+        new Date('2024-01-15T10:00:00Z'),
+        new Date('2024-01-15T10:20:00Z'),
+      )
+    })
+
+    test('notifies over the changed spans when the batch stored no records', async () => {
+      const app = createTestApp()
+      const events = [{ app: 'editor', duration: 60, timestamp: '2024-01-15T10:05:00Z' }]
+      const result = { device_name: 'desktop', records_stored: 0, status: 'success' } as const
+      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({
+        ...result,
+        changed: { end: new Date('2024-01-15T10:03:00Z'), start: new Date('2024-01-15T10:01:00Z') },
+      })
+
+      const response = await request(app).post('/sync/activitywatch').send({ device_name: 'desktop', events })
+
+      expect(response.body).toEqual({ result, success: true })
+      expect(response.body.result).not.toHaveProperty('changed')
+      expect(mockDeps.onActivitySynced).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        '*',
+        new Date('2024-01-15T10:01:00Z'),
+        new Date('2024-01-15T10:03:00Z'),
+      )
+    })
+
     test('POST /sync/activitywatch passes events and device_name', async () => {
       const app = createTestApp()
       const events = [{ app: 'firefox', duration: 120, timestamp: '2024-01-15T10:00:00Z' }]

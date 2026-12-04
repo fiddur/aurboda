@@ -245,6 +245,24 @@ describe('POST /login', () => {
     expect(db.loginToUserDb).not.toHaveBeenCalled()
   })
 
+  test('answers 401 to a request with no body at all, as to an empty one', async () => {
+    const response = await supertest(buildApp()).post('/login')
+
+    expect(response.status).toBe(401)
+    expect(response.body.error).toBe('Unauthorized')
+    expect(db.query).not.toHaveBeenCalled()
+  })
+
+  test('answers 401 to a body in a content type the JSON parser skips', async () => {
+    const response = await supertest(buildApp())
+      .post('/login')
+      .set('Content-Type', 'text/plain')
+      .send('username=alice&password=secret')
+
+    expect(response.status).toBe(401)
+    expect(response.body.error).toBe('Unauthorized')
+  })
+
   test('rejects an empty password rather than letting pg fall back to PGPASSWORD', async () => {
     // `pg` treats '' as unset and uses PGPASSWORD from the environment, so an
     // empty password would be a connection attempt as the service role.
@@ -531,11 +549,13 @@ describe('API tokens', () => {
   const buildTokenApp = (count = 0) => {
     const rows = new Map<string, { username: string; name: string; token_hash: string }>()
     const centralDb = {
-      countApiTokens: vi.fn(async () => count),
-      createApiToken: vi.fn(async (row: { username: string; name: string; token_hash: string }) => {
-        rows.set(ID, row)
-        return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
-      }),
+      createApiTokenWithinLimit: vi.fn(
+        async (row: { username: string; name: string; token_hash: string }, limit: number) => {
+          if (count >= limit) return undefined
+          rows.set(ID, row)
+          return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
+        },
+      ),
       deleteApiToken: vi.fn(async (username: string, id: string) => {
         const row = rows.get(id)
         if (!row || row.username !== username) return false

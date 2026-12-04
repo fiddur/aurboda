@@ -18,6 +18,8 @@ export type ActivityFileFormat = 'fit' | 'gpx' | 'tcx'
 export interface ParsedActivityFile {
   format: ActivityFileFormat
   sport?: string
+  /** A FIT session's sub sport, e.g. `treadmill` or `indoorCycling`. */
+  sub_sport?: string
   name?: string
   start_time: Date
   end_time: Date

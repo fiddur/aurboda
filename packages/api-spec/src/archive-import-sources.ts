@@ -5,6 +5,8 @@ import type { ArchiveImportSource, ArchiveImportSourceInfo } from './schemas/arc
 
 const GOOGLE_HEALTH_ACTIVITY = '(?:^|/)Google Health/Physical Activity_GoogleData'
 const GOOGLE_FIT_DATA = '(?:^|/)Fit/All Data'
+/** Leaves out what macOS adds to a ZIP: `__MACOSX/` and `._<name>` files, which hold no activity. */
+const NOT_MAC_METADATA = '^(?!(?:.*/)?__MACOSX/)(?!(?:.*/)?\\._)'
 
 export const archiveImportSources: ArchiveImportSourceInfo[] = [
   {
@@ -94,6 +96,20 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Polar Flow',
     nested_zip_paths: [],
+    split_json_paths: [],
+  },
+  {
+    archive_name: 'FIT, GPX or TCX files',
+    how_to_export: [
+      'Get the activity files from the device or app: FIT, GPX or TCX, gzipped (.fit.gz, .gpx.gz, .tcx.gz) or not. Suunto, Coros, Wahoo, Zwift and bike computers write them, and most apps export them per activity.',
+      'Choose the files here, as many as you like, or ZIP files of them. They are read in your browser: only the activity files are sent.',
+    ],
+    id: 'activity_files',
+    index_paths: [],
+    item_paths: [`${NOT_MAC_METADATA}.*\\.(?:fit|gpx|tcx)(?:\\.gz)?$`],
+    loose_files: true,
+    name: 'Activity files',
+    nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
     split_json_paths: [],
   },
 ]

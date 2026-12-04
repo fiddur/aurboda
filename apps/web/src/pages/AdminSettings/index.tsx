@@ -8,7 +8,7 @@ import type {
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { useLocation } from 'preact-iso'
-import { useCallback, useState } from 'preact/hooks'
+import { useCallback, useEffect, useState } from 'preact/hooks'
 
 import type { AdminSettings, InvitationResult, SignupMode } from '../../state/api'
 
@@ -1566,6 +1566,22 @@ function InvitationsSection() {
   )
 }
 
+/** Linked from the Import section of Data sources (`importLinks`). */
+const SHARED_FOOD_LIBRARY_ID = 'shared-food-library'
+
+function SharedFoodLibrarySection() {
+  useEffect(() => {
+    if (window.location.hash !== `#${SHARED_FOOD_LIBRARY_ID}`) return
+    document.getElementById(SHARED_FOOD_LIBRARY_ID)?.scrollIntoView({ block: 'start' })
+  }, [])
+  return (
+    <section id={SHARED_FOOD_LIBRARY_ID} class="settings-section">
+      <h2>Shared Food Library</h2>
+      <ImportPanel />
+    </section>
+  )
+}
+
 export function AdminSettings() {
   const { route } = useLocation()
   const isLoggedIn = auth.value.token
@@ -1667,10 +1683,7 @@ export function AdminSettings() {
 
       <FederationSection />
 
-      <section class="settings-section">
-        <h2>Shared Food Library</h2>
-        <ImportPanel />
-      </section>
+      <SharedFoodLibrarySection />
 
       {settings?.signup_mode === 'invite_only' && <InvitationsSection />}
     </div>

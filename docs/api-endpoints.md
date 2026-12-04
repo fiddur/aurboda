@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 443        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 444        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -311,7 +311,6 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/activities`                                           | `user`   | Add activity                                 |
 | POST   | `/api/activities/merge`                                     | `user`   | Merge activities                             |
 | GET    | `/api/activities/recent`                                    | `user`   | Get the latest activities                    |
-| POST   | `/api/activities/upload-fit`                                | `user`   | Upload FIT file                              |
 | DELETE | `/api/activities/{id}`                                      | `user`   | Delete activity                              |
 | GET    | `/api/activities/{id}`                                      | `user`   | Get activity                                 |
 | PATCH  | `/api/activities/{id}`                                      | `user`   | Update activity                              |
@@ -549,6 +548,7 @@ Which endpoints each client calls, found in its source.
 | PUT    | `/api/meals`                                                | `user`   | Add or replace meal                          |
 | GET    | `/api/meals/frequent`                                       | `user`   | List frequent meals                          |
 | GET    | `/api/meals/frequent-food-items`                            | `user`   | List frequent food items                     |
+| POST   | `/api/meals/import/cronometer`                              | `user`   | Import meals from Cronometer                 |
 | DELETE | `/api/meals/log-completed/{date}`                           | `user`   | Unmark day as logged                         |
 | PUT    | `/api/meals/log-completed/{date}`                           | `user`   | Mark day as logged                           |
 | GET    | `/api/meals/period-summary`                                 | `user`   | Get meal period summary                      |
@@ -962,6 +962,7 @@ bearer token, so a proxy sees only that path.
 | `hide_public_tag_post`              | DELETE | `/api/admin/public-tag-posts/{id}`                          | Hide a tag page post                         |
 | `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories              |
 | `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                          |
+| `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                 |
 | `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                               |
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                      |
 | `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                            |

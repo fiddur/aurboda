@@ -2,7 +2,21 @@ import express, { json } from 'express'
 import request from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { createRateLimits } from '../../api/rate-limit-middleware.ts'
+import {
+  createTokenBucketLimiter,
+  RATE_LIMITS,
+  tooManyFailedLoginsMessage,
+} from '../../services/rate-limit.ts'
 import { createOwnTracksRouter, type OwnTracksDeps, parseBasicAuth } from './router.ts'
+
+const createFailedLogins = () =>
+  createRateLimits({
+    accountOf: () => undefined,
+    clientIp: () => '203.0.113.7',
+    now: () => 0,
+    uploadLimiter: createTokenBucketLimiter(RATE_LIMITS.uploads, () => 0),
+  }).failedLogins
 
 describe('parseBasicAuth', () => {
   test('parses valid Basic auth header', () => {
@@ -71,7 +85,7 @@ describe('parseBasicAuth', () => {
 })
 
 describe('OwnTracks Router', () => {
-  const mockDeps: OwnTracksDeps = {
+  const mockDeps: Omit<OwnTracksDeps, 'failedLogins'> = {
     insertLocation: vi.fn(),
     insertPlace: vi.fn(),
     loginToUserDb: vi.fn(),
@@ -79,10 +93,10 @@ describe('OwnTracks Router', () => {
     resolveApiToken: vi.fn(async (token: string) => (token === 'aur_pat_alice' ? 'alice' : null)),
   }
 
-  function createTestApp() {
+  function createTestApp(failedLogins = createFailedLogins()) {
     const app = express()
     app.use(json())
-    app.use('/ownTracks', createOwnTracksRouter(mockDeps))
+    app.use('/ownTracks', createOwnTracksRouter({ ...mockDeps, failedLogins }))
     return app
   }
 
@@ -234,6 +248,105 @@ describe('OwnTracks Router', () => {
       expect(response.status).toBe(200)
       expect(mockDeps.loginToUserDb).toHaveBeenCalledWith('alice', 'secret')
       expect(mockDeps.resolveApiToken).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('username case', () => {
+    const location = { _type: 'location', lat: 59.3293, lon: 18.0686, tst: 1705936800 }
+
+    test('a capitalised username matches the token owner and stores under the lowercase name', async () => {
+      vi.mocked(mockDeps.insertLocation).mockResolvedValue()
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('Alice', 'aur_pat_alice'))
+        .send(location)
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.insertLocation).toHaveBeenCalledWith('alice', expect.objectContaining({ lat: 59.3293 }))
+    })
+
+    test('a capitalised username signs in with the password as the lowercase name', async () => {
+      vi.mocked(mockDeps.loginToUserDb).mockResolvedValue()
+      vi.mocked(mockDeps.insertLocation).mockResolvedValue()
+      const response = await request(createTestApp())
+        .post('/ownTracks')
+        .set('Authorization', basicAuth('TestUser', 'testpass'))
+        .send(location)
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.loginToUserDb).toHaveBeenCalledWith('testuser', 'testpass')
+      expect(mockDeps.insertLocation).toHaveBeenCalledWith('testuser', expect.anything())
+    })
+  })
+
+  describe('failed sign-in limit', () => {
+    const free = RATE_LIMITS.failed_logins_by_username.free_failures
+    const wrongPassword = () =>
+      vi
+        .mocked(mockDeps.loginToUserDb)
+        .mockRejectedValue(new Error('password authentication failed for user "alice"'))
+    const post = (app: express.Express, username: string, password: string) =>
+      request(app)
+        .post('/ownTracks')
+        .set('Authorization', basicAuth(username, password))
+        .send({ _type: 'status' })
+    const fail = async (app: express.Express, times: number, password = 'wrong') => {
+      for (let i = 0; i < times; i++) expect((await post(app, 'alice', password)).status).toBe(401)
+    }
+
+    test('past the free failures answers 429 with Retry-After, without checking the password', async () => {
+      wrongPassword()
+      const app = createTestApp()
+      await fail(app, free + 1)
+      vi.mocked(mockDeps.loginToUserDb).mockClear()
+
+      const response = await post(app, 'alice', 'right')
+      expect(response.status).toBe(429)
+      expect(response.headers['retry-after']).toBe('1')
+      expect(response.body).toEqual({ error: tooManyFailedLoginsMessage(1), success: false })
+      expect(mockDeps.loginToUserDb).not.toHaveBeenCalled()
+    })
+
+    test('a token that is not the named user’s counts as a failure', async () => {
+      const app = createTestApp()
+      for (let i = 0; i <= free; i++) expect((await post(app, 'alice', 'aur_pat_revoked')).status).toBe(401)
+      expect((await post(app, 'alice', 'aur_pat_alice')).status).toBe(429)
+    })
+
+    test('counts against the budget POST /login draws on, whatever the case of the name', async () => {
+      const failedLogins = createFailedLogins()
+      for (let i = 0; i <= free; i++) failedLogins.begin({} as express.Request, 'alice')
+
+      const response = await post(createTestApp(failedLogins), 'Alice', 'aur_pat_alice')
+      expect(response.status).toBe(429)
+    })
+
+    test('the right password clears the failures', async () => {
+      const app = createTestApp()
+      wrongPassword()
+      await fail(app, free)
+      vi.mocked(mockDeps.loginToUserDb).mockResolvedValue()
+      expect((await post(app, 'alice', 'right')).status).toBe(200)
+
+      wrongPassword()
+      await fail(app, free)
+      expect((await post(app, 'alice', 'wrong')).status).toBe(401)
+    })
+
+    test('a token does not clear failed guesses at the password', async () => {
+      const app = createTestApp()
+      wrongPassword()
+      await fail(app, free)
+      expect((await post(app, 'alice', 'aur_pat_alice')).status).toBe(200)
+
+      await fail(app, 1)
+      expect((await post(app, 'alice', 'wrong')).status).toBe(429)
+    })
+
+    test('a database failure is not counted', async () => {
+      vi.mocked(mockDeps.loginToUserDb).mockRejectedValue(new Error('Connection refused'))
+      const app = createTestApp()
+      for (let i = 0; i <= free + 1; i++) expect((await post(app, 'alice', 'secret')).status).toBe(500)
     })
   })
 
@@ -423,6 +536,7 @@ describe('OwnTracks Router', () => {
         '/ownTracks',
         createOwnTracksRouter({
           ...mockDeps,
+          failedLogins: createFailedLogins(),
           readOnlyRefusal: async (user) =>
             user === 'expired' ? { error: 'read-only', payment_url: 'https://pay.example' } : null,
         }),
