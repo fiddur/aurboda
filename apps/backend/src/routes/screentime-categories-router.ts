@@ -21,6 +21,7 @@ import {
 import type { ScreentimeCategory as DbScreentimeCategory } from '../db/index.ts'
 
 import {
+  AwCategoryFetchError,
   createCategory,
   fetchAwCategories,
   getCategoryById,
@@ -58,6 +59,15 @@ export const createScreentimeCategoriesRouter = (authMiddleware: RequestHandler)
     authMiddleware,
     (req, res) => {
       res.json({ running: isRecategorizing(req.user!), success: true })
+    },
+  )
+
+  router.get<Record<string, never>, ScreentimeCategoryDefaultsResponse>(
+    '/defaults',
+    authMiddleware,
+    async (_req, res) => {
+      const { defaultScreentimeCategories } = await import('@aurboda/api-spec')
+      res.json({ data: defaultScreentimeCategories, success: true })
     },
   )
 
@@ -161,7 +171,13 @@ export const createScreentimeCategoriesRouter = (authMiddleware: RequestHandler)
 
       if (!awCategories) {
         const serverUrl = req.body.url || 'http://localhost:5600'
-        awCategories = await fetchAwCategories(serverUrl)
+        try {
+          awCategories = await fetchAwCategories(serverUrl)
+        } catch (error) {
+          if (!(error instanceof AwCategoryFetchError)) throw error
+          res.status(error.status).json({ error: error.message, success: false })
+          return
+        }
       }
 
       const result = await importFromActivityWatch(user, awCategories, req.body.replace ?? false)
@@ -177,15 +193,6 @@ export const createScreentimeCategoriesRouter = (authMiddleware: RequestHandler)
 
       const result = await recategorizeAll(user, { rebuildSpans: true })
       res.json({ ...toRecategorizeResponseFields(result), success: true })
-    },
-  )
-
-  router.get<Record<string, never>, ScreentimeCategoryDefaultsResponse>(
-    '/defaults',
-    authMiddleware,
-    async (_req, res) => {
-      const { defaultScreentimeCategories } = await import('@aurboda/api-spec')
-      res.json({ data: defaultScreentimeCategories, success: true })
     },
   )
 

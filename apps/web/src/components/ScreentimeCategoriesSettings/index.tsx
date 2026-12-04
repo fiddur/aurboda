@@ -5,6 +5,7 @@ import { useState } from 'preact/hooks'
 
 import { markRecategorizing } from '../../pages/ScreentimeCategories/recategorization'
 import {
+  apiErrorMessage,
   createScreentimeCategory,
   deleteScreentimeCategory,
   fetchDefaultScreentimeCategories,
@@ -171,7 +172,9 @@ function CategoryActions({ onUpdated }: { onUpdated: () => void }) {
           >
             Replace All
           </button>
-          {importMutation.isError && <p class="sc-error">{(importMutation.error as Error).message}</p>}
+          {importMutation.isError && (
+            <p class="sc-error">{apiErrorMessage(importMutation.error, 'The import failed')}</p>
+          )}
         </div>
       )}
     </div>
