@@ -15,6 +15,7 @@ import {
   CombinedMetricChart,
 } from '../../components/charts/CombinedMetricChart'
 import { fetchBucketedMetrics } from '../../state/api'
+import { isChartedActivityMetric } from './activityChartMetrics'
 
 interface ActivityChartProps {
   start: Date
@@ -29,23 +30,6 @@ interface ActivityChartProps {
 type TimeSeries = [Date, number][]
 
 /** Metrics to exclude from the activity chart (cumulative/computed, not useful as overlays). */
-const EXCLUDED_METRICS = new Set([
-  'calories_active',
-  'calories_basal',
-  'calories_total',
-  'distance',
-  'floors_climbed',
-  'hr_zone_0_sec',
-  'hr_zone_1_sec',
-  'hr_zone_2_sec',
-  'hr_zone_3_sec',
-  'hr_zone_4_sec',
-  'hr_zone_5_sec',
-  'intensity_minutes',
-  'steps',
-  'training_impulse',
-  'activity_impulse',
-])
 
 /** Standard bucket sizes in ascending order of seconds. */
 const BUCKET_STEPS = [
@@ -104,7 +88,7 @@ const useMetricChartData = (start: Date, end: Date, chartWidthPx: number) => {
       for (const b of response.buckets ?? []) {
         const time = new Date(b.start)
         for (const [metric, stats] of Object.entries(b.metrics)) {
-          if (EXCLUDED_METRICS.has(metric)) continue
+          if (!isChartedActivityMetric(metric)) continue
           let arr = seriesMap.get(metric)
           if (!arr) {
             arr = []
