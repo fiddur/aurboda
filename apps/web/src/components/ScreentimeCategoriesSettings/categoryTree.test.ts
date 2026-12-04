@@ -2,7 +2,7 @@ import type { ScreentimeCategory } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { buildCategoryTree, type CategoryTreeNode, flattenTree } from './categoryTree'
+import { buildCategoryTree, type CategoryTreeNode, descendantCount, flattenTree } from './categoryTree'
 
 const category = (name: string[], sort_order = 0): ScreentimeCategory => ({
   id: name.join('/'),
@@ -170,5 +170,17 @@ describe('buildCategoryTree', () => {
     )
 
     expect(ids).toEqual(['first', 'Work/Coding', 'second'])
+  })
+})
+
+describe('descendantCount', () => {
+  test('counts every category under the path, also those nested under a duplicate of it', () => {
+    const work = category(['Work'])
+    const twin = { ...category(['Work']), id: 'Work-2' }
+    const coding = category(['Work', 'Coding'])
+    const all = [work, twin, coding, category(['Work', 'Coding', 'Review']), category(['Mail'])]
+    expect(descendantCount(all, work)).toBe(2)
+    expect(descendantCount(all, twin)).toBe(2)
+    expect(descendantCount(all, coding)).toBe(1)
   })
 })

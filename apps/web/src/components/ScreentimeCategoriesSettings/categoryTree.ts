@@ -51,3 +51,11 @@ export const buildCategoryTree = (categories: ScreentimeCategory[]): CategoryTre
 
 export const flattenTree = (nodes: CategoryTreeNode[]): CategoryTreeNode[] =>
   nodes.flatMap((node) => [node, ...flattenTree(node.children)])
+
+/** The categories under `category`'s path, as the backend deletes them with it (by name prefix). */
+export const descendantCount = (categories: ScreentimeCategory[], category: ScreentimeCategory): number =>
+  categories.filter(
+    (other) =>
+      other.name.length > category.name.length &&
+      category.name.every((segment, i) => other.name[i] === segment),
+  ).length
