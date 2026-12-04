@@ -28,6 +28,7 @@ import {
   recentActivitiesQuerySchema,
   type RecentActivitiesResponse,
   type ResyncActivityDetailResponse,
+  type UnknownPeopleError,
   type UpdateActivityBody,
   updateActivityBodySchema,
   type UpdateActivityResponse,
@@ -51,7 +52,7 @@ import {
 } from '../db/index.ts'
 import { httpError } from '../http-error.ts'
 import { firstActivityFeatures } from '../services/activity-features.ts'
-import { activityPeopleOf } from '../services/activity-people.ts'
+import { activityPeopleOf, refusalBody } from '../services/activity-people.ts'
 import { parseFitBuffer } from '../services/fit-parser.ts'
 import { resyncDetailAnswer, resyncGarminActivityDetail } from '../services/garmin-resync-detail.ts'
 import {
@@ -277,7 +278,7 @@ export const createActivitiesRouter = (
     },
   )
 
-  router.post<Record<string, never>, AddActivityResponse, AddActivityBody>(
+  router.post<Record<string, never>, AddActivityResponse | UnknownPeopleError, AddActivityBody>(
     '/activities',
     authMiddleware,
     validateBody(addActivityBodySchema),
@@ -312,9 +313,7 @@ export const createActivitiesRouter = (
         onActivityMutated,
       )
 
-      if (!result.success) {
-        return res.status(400).json({ error: result.error, success: false })
-      }
+      if (!result.success) return res.status(400).json(refusalBody(result))
 
       res.json({
         data: {
@@ -500,7 +499,7 @@ export const createActivitiesRouter = (
     },
   )
 
-  router.patch<{ id: string }, UpdateActivityResponse, UpdateActivityBody>(
+  router.patch<{ id: string }, UpdateActivityResponse | UnknownPeopleError, UpdateActivityBody>(
     '/activities/:id',
     authMiddleware,
     validateBody(updateActivityBodySchema),
@@ -535,8 +534,7 @@ export const createActivitiesRouter = (
       )
 
       if (!result.success) {
-        const status = result.error === 'Activity not found' ? 404 : 400
-        return res.status(status).json({ error: result.error, success: false })
+        return res.status(result.error === 'Activity not found' ? 404 : 400).json(refusalBody(result))
       }
 
       res.json({

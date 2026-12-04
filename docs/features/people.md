@@ -200,7 +200,10 @@ the dedupe key is `important_date:<date id or birthday:<person id>>:<occurrence>
 `people` (person IDs, at most 20, unique) on `POST /activities` and `PATCH /activities/{id}` (MCP
 `add_activity`, `update_activity`) says who an activity was with. On an update it replaces the set,
 `[]` clears it, and leaving it out leaves it. An unknown, deleted or malformed ID is a `400` naming
-it. A change of only `people` on a synced activity links them to it without creating an override.
+it. Every REST route that refuses a person this way (activities, `person_id`, deduction rules, the
+people mentioned in a share, the correlations) also answers `error_code: "unknown_people"` and the IDs
+in `unknown_ids`, for a client to key on rather than the text. A change of only `people` on a synced
+activity links them to it without creating an override.
 The set replaces the people of every row shown as that one activity (a synced row and its override,
 the members of a merge), whichever of their IDs the update names; a `merged:` ID is accepted.
 

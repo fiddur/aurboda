@@ -4,7 +4,7 @@
  * routes and MCP tools call.
  */
 
-import type { FlaggedExclusion } from '@aurboda/api-spec'
+import type { FlaggedExclusion, UnknownPeopleError } from '@aurboda/api-spec'
 
 import type { SyncProvider } from '../queries/index.ts'
 import type { ContinuousResult } from './continuous.ts'
@@ -69,7 +69,7 @@ export const continuousSelectorsError = async (
   user: string,
   selectors: Selector[],
   peopleError: typeof activityPeopleError = activityPeopleError,
-): Promise<string | null> => {
+): Promise<UnknownPeopleError | null> => {
   const ids = [
     ...new Set(selectors.flatMap((s) => (s.kind === 'people' && s.person_id ? [s.person_id] : []))),
   ]

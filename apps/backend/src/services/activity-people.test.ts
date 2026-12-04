@@ -5,6 +5,8 @@ import {
   activityPeopleError,
   activityRowIds,
   peopleOfActivities,
+  refusalBody,
+  unknownPeopleError,
 } from './activity-people.ts'
 
 const A = '11111111-1111-4111-8111-111111111111'
@@ -31,7 +33,22 @@ describe('activityPeopleError', () => {
     expect(await activityPeopleError('u', undefined, deps())).toBeNull()
     expect(await activityPeopleError('u', [], deps())).toBeNull()
     expect(await activityPeopleError('u', [A], deps())).toBeNull()
-    expect(await activityPeopleError('u', [A, B, 'x'], deps())).toBe(`Unknown people: ${B}, x`)
+    expect(await activityPeopleError('u', [A, B, 'x'], deps())).toEqual({
+      error: `Unknown people: ${B}, x`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [B, 'x'],
+    })
+  })
+})
+
+describe('refusalBody', () => {
+  test("keeps an unknown person's code and ids, and sends any other refusal as its text", () => {
+    expect(refusalBody(unknownPeopleError([A]))).toEqual(unknownPeopleError([A]))
+    expect(refusalBody({ error: 'Activity not found' })).toEqual({
+      error: 'Activity not found',
+      success: false,
+    })
   })
 })
 

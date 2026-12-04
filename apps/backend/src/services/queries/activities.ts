@@ -130,8 +130,10 @@ function enrichActivity(
 
 /** Throws a 400 naming `personId` unless it is a live person. */
 const assertLivePerson = async (user: string, personId: string): Promise<void> => {
-  const error = await activityPeopleError(user, [personId])
-  if (error) throw httpError(400, error)
+  const refusal = await activityPeopleError(user, [personId])
+  if (refusal === null) return
+  const { error, error_code, unknown_ids } = refusal
+  throw httpError(400, error, { error_code, unknown_ids })
 }
 
 /** The activities with any row linked to the person (all of them without one). */

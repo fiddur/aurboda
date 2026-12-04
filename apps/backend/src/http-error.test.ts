@@ -73,6 +73,23 @@ describe('errorResponseBody', () => {
     expect(errorResponseBody(err, err.status)).toEqual({ error: 'Activity not found', success: false })
   })
 
+  it("sends a 4xx HttpError's details beside its message, but never over error or success", () => {
+    const err = httpError(400, 'Unknown people: x', {
+      error: 'other',
+      error_code: 'unknown_people',
+      success: true,
+    })
+    expect(errorResponseBody(err, err.status)).toEqual({
+      error: 'Unknown people: x',
+      error_code: 'unknown_people',
+      success: false,
+    })
+    expect(errorResponseBody(httpError(500, 'boom', { error_code: 'x' }), 500)).toEqual({
+      error: 'boom',
+      success: false,
+    })
+  })
+
   it('keeps a plain Error message', () => {
     expect(errorResponseBody(new Error('boom'), 500)).toEqual({ error: 'boom', success: false })
   })

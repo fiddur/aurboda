@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { OutcomeConfig, TriggerCondition } from './types.ts'
 
 import * as db from '../../db/index.ts'
+import { unknownPeopleError } from '../activity-people.ts'
 import { continuousSelectorsError, triggerConditionToSelector } from './explore.ts'
 import { genericTriggersError, getGenericCorrelation } from './generic.ts'
 
@@ -88,13 +89,13 @@ describe('a people trigger in event mode', () => {
 
 describe('genericTriggersError', () => {
   const live = vi.fn(async (_user: string, ids: string[] | undefined) =>
-    ids?.some((id) => id !== ANNA) ? `Unknown people: ${ids.filter((id) => id !== ANNA).join(', ')}` : null,
+    ids?.some((id) => id !== ANNA) ? unknownPeopleError(ids.filter((id) => id !== ANNA)) : null,
   )
   const GONE = '22222222-2222-4222-8222-222222222222'
 
   test('names an unknown or deleted person', async () => {
-    expect(await genericTriggersError('user', [{ person_id: GONE, type: 'people' }], outcome, live)).toBe(
-      `Unknown people: ${GONE}`,
+    expect(await genericTriggersError('user', [{ person_id: GONE, type: 'people' }], outcome, live)).toEqual(
+      unknownPeopleError([GONE]),
     )
   })
 
@@ -112,7 +113,7 @@ describe('genericTriggersError', () => {
   test('refuses a people trigger with an outcome that is not an event', async () => {
     expect(
       await genericTriggersError('user', [{ type: 'people' }], { pattern: 'x', type: 'tag' }, live),
-    ).toBe('People triggers are only supported with an "event" outcome')
+    ).toEqual({ error: 'People triggers are only supported with an "event" outcome' })
   })
 
   test('leaves other triggers alone', async () => {
@@ -131,22 +132,22 @@ describe('genericTriggersError', () => {
 describe('continuousSelectorsError', () => {
   const GONE = '22222222-2222-4222-8222-222222222222'
   const live = vi.fn(async (_user: string, ids: string[] | undefined) =>
-    ids?.some((id) => id !== ANNA) ? `Unknown people: ${ids.filter((id) => id !== ANNA).join(', ')}` : null,
+    ids?.some((id) => id !== ANNA) ? unknownPeopleError(ids.filter((id) => id !== ANNA)) : null,
   )
   const metric = { kind: 'metric' as const, metric: 'sleep_score' }
 
   beforeEach(() => live.mockClear())
 
   test('names an unknown or deleted person on either side, as a people trigger does', async () => {
-    const message = `Unknown people: ${GONE}`
-    expect(await continuousSelectorsError('user', [{ kind: 'people', person_id: GONE }, metric], live)).toBe(
-      message,
-    )
-    expect(await continuousSelectorsError('user', [metric, { kind: 'people', person_id: GONE }], live)).toBe(
-      message,
-    )
-    expect(await genericTriggersError('user', [{ person_id: GONE, type: 'people' }], outcome, live)).toBe(
-      message,
+    const refusal = unknownPeopleError([GONE])
+    expect(
+      await continuousSelectorsError('user', [{ kind: 'people', person_id: GONE }, metric], live),
+    ).toEqual(refusal)
+    expect(
+      await continuousSelectorsError('user', [metric, { kind: 'people', person_id: GONE }], live),
+    ).toEqual(refusal)
+    expect(await genericTriggersError('user', [{ person_id: GONE, type: 'people' }], outcome, live)).toEqual(
+      refusal,
     )
   })
 

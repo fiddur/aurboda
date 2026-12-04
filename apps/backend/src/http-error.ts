@@ -4,10 +4,12 @@
 
 export interface HttpError extends Error {
   status: number
+  /** Fields a 4xx body carries beside `error`, such as a code for clients to key on. */
+  details?: Record<string, unknown>
 }
 
-export const httpError = (status: number, message: string): HttpError =>
-  Object.assign(new Error(message), { status })
+export const httpError = (status: number, message: string, details?: Record<string, unknown>): HttpError =>
+  Object.assign(new Error(message), { status }, details === undefined ? {} : { details })
 
 export const isHttpError = (err: unknown): err is HttpError =>
   err instanceof Error && typeof (err as HttpError).status === 'number'
@@ -29,7 +31,11 @@ const isProgrammingError = (err: Error): boolean =>
  * A 5xx must not echo a Postgres message, which can name columns, types and the offending input,
  * nor a programming error's, which describes the code that failed.
  */
-export const errorResponseBody = (err: Error, status: number): { error: string; success: false } => ({
+export const errorResponseBody = (
+  err: Error,
+  status: number,
+): Record<string, unknown> & { error: string; success: false } => ({
+  ...(status < 500 && isHttpError(err) ? err.details : undefined),
   error:
     status >= 500 && (isDatabaseError(err) || isProgrammingError(err))
       ? 'Internal server error'

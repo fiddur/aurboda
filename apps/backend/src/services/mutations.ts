@@ -51,7 +51,7 @@ import {
   isValidMetric,
   metricToHealthConnectType,
 } from '../schema.ts'
-import { activityPeopleError } from './activity-people.ts'
+import { activityPeopleError, type Refusal } from './activity-people.ts'
 import {
   catalogVariantHint,
   getCatalogActivityType,
@@ -109,14 +109,13 @@ export interface AddActivityInput {
   people?: string[]
 }
 
-export interface AddActivityResult {
+export interface AddActivityResult extends Refusal {
   success: boolean
   id?: string
   activity_type?: ActivityType
   start_time?: string
   end_time?: string
   title?: string
-  error?: string
 }
 
 export interface BulkMetricItem {
@@ -162,14 +161,13 @@ export interface UpdateActivityInput {
   people?: string[]
 }
 
-export interface UpdateActivityResult {
+export interface UpdateActivityResult extends Refusal {
   success: boolean
   id?: string
   activity_type?: ActivityType
   start_time?: string
   end_time?: string
   title?: string
-  error?: string
 }
 
 function validateCustomMetricRange(
@@ -535,7 +533,7 @@ export async function addActivity(
   onMutated?: ActivityNotifier,
 ): Promise<AddActivityResult> {
   const peopleError = await activityPeopleError(user, input.people)
-  if (peopleError) return { error: peopleError, success: false }
+  if (peopleError) return peopleError
   const writeTarget = await resolveWriteTarget(user, input.activity_type)
   if (!writeTarget) return { error: unknownActivityTypeError(input.activity_type), success: false }
 
@@ -787,7 +785,7 @@ export async function updateActivity(
   const createsOverride = isSyncedTarget && !existingOverride
 
   const peopleError = await activityPeopleError(user, input.people)
-  if (peopleError) return { error: peopleError, id, success: false }
+  if (peopleError) return { ...peopleError, id }
   if (input.people !== undefined && changesOnlyPeople(input)) {
     await setActivityGroupPeople(user, target.id!, editRow.id!, input.people)
     return {

@@ -97,7 +97,7 @@ const fakeActivityDeps = (activities: Map<string, Activity[]>): PersonActivities
           .map((a) => [a.id, a]),
       ).values(),
     ],
-    typeNames: async () => new Map(),
+    typeDefinitions: async () => [],
   }
 }
 

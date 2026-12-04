@@ -2,6 +2,8 @@ import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type * as ActivityPeopleModule from '../services/activity-people.ts'
+
 import { impactData } from '../test/impact-fixture.ts'
 import { createCorrelationsRouter } from './correlations-router.ts'
 
@@ -12,12 +14,15 @@ vi.mock('../services/correlations/explore.ts', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   getContinuousCorrelation: vi.fn(async () => ({})),
 }))
-vi.mock('../services/activity-people.ts', async (importOriginal) => ({
-  ...(await importOriginal<Record<string, unknown>>()),
-  activityPeopleError: vi.fn(async (_user: string, ids?: string[]) =>
-    ids?.length ? `Unknown people: ${ids.join(', ')}` : null,
-  ),
-}))
+vi.mock('../services/activity-people.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof ActivityPeopleModule>()
+  return {
+    ...original,
+    activityPeopleError: vi.fn(async (_user: string, ids?: string[]) =>
+      ids?.length ? original.unknownPeopleError(ids) : null,
+    ),
+  }
+})
 
 const { getActivityImpact } = await import('../services/correlations/activity-impact.ts')
 const { getHrvActivitiesCorrelation } = await import('../services/correlations/hrv-activities.ts')
@@ -260,12 +265,17 @@ describe('POST /correlations/generic with a people trigger', () => {
   const GONE = '22222222-2222-4222-8222-222222222222'
   const outcome = { metric: 'headache', source: 'metric', type: 'event' }
 
-  test('400 naming an unknown or deleted person', async () => {
+  test('400 naming an unknown or deleted person, with a code to key on', async () => {
     const res = await supertest(buildApp())
       .post('/correlations/generic')
       .send({ outcome, triggers: [{ person_id: GONE, type: 'people' }] })
     expect(res.status).toBe(400)
-    expect(res.body.error).toBe(`Unknown people: ${GONE}`)
+    expect(res.body).toEqual({
+      error: `Unknown people: ${GONE}`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [GONE],
+    })
   })
 
   test('400 with an outcome that is not an event', async () => {
@@ -274,6 +284,7 @@ describe('POST /correlations/generic with a people trigger', () => {
       .send({ outcome: { pattern: 'x', type: 'tag' }, triggers: [{ type: 'people' }] })
     expect(res.status).toBe(400)
     expect(res.body.error).toContain('"event" outcome')
+    expect(res.body.error_code).toBeUndefined()
   })
 })
 
@@ -289,7 +300,11 @@ describe('POST /correlations/continuous with a people selector', () => {
     ]) {
       const res = await supertest(app).post('/correlations/continuous').send(body)
       expect(res.status).toBe(400)
-      expect(res.body.error).toBe(`Unknown people: ${GONE}`)
+      expect(res.body).toMatchObject({
+        error: `Unknown people: ${GONE}`,
+        error_code: 'unknown_people',
+        unknown_ids: [GONE],
+      })
     }
     expect(getContinuousCorrelation).not.toHaveBeenCalled()
   })

@@ -3,6 +3,7 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type * as MergeModule from '../db/activities/merge.ts'
+import type * as ActivityPeopleModule from '../services/activity-people.ts'
 
 import { createActivitiesRouter } from './activities-router.ts'
 
@@ -50,7 +51,10 @@ vi.mock('../services/activity-features.ts', () => ({ firstActivityFeatures: vi.f
 
 vi.mock('../services/segments.ts', () => ({ activitySegmentEfforts: vi.fn() }))
 
-vi.mock('../services/activity-people.ts', () => ({ activityPeopleOf: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('../services/activity-people.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof ActivityPeopleModule>()),
+  activityPeopleOf: vi.fn().mockResolvedValue(undefined),
+}))
 
 vi.mock('../services/notes.ts', () => ({ listJournalEntryRefs: vi.fn().mockResolvedValue([]) }))
 
@@ -58,6 +62,7 @@ vi.mock('../services/settings.ts', () => ({ getUserTimezone: vi.fn().mockResolve
 
 const db = await import('../db/index.ts')
 const queries = await import('../services/queries/index.ts')
+const mutations = await import('../services/mutations.ts')
 const activityFeatures = await import('../services/activity-features.ts')
 const segments = await import('../services/segments.ts')
 const notes = await import('../services/notes.ts')
@@ -576,6 +581,40 @@ describe('GET /activities', () => {
 
     expect(res.status).toBe(200)
     expect(vi.mocked(queries.queryActivities).mock.calls.at(-1)?.[8]).toBe('low_hr')
+  })
+})
+
+describe('an unknown person in an added or updated activity', () => {
+  const GONE = '22222222-2222-4222-8222-222222222222'
+  const refusal = {
+    error: `Unknown people: ${GONE}`,
+    error_code: 'unknown_people' as const,
+    success: false,
+    unknown_ids: [GONE],
+  }
+
+  test('is a 400 with the code and the ids', async () => {
+    vi.mocked(mutations.addActivity).mockResolvedValue(refusal)
+    vi.mocked(mutations.updateActivity).mockResolvedValue({ ...refusal, id: ACTIVITY_ID })
+
+    const added = await supertest(buildApp())
+      .post('/activities')
+      .send({ activity_type: 'running', people: [GONE], start_time: '2026-06-08T10:00:00Z' })
+    expect(added.status).toBe(400)
+    expect(added.body).toEqual(refusal)
+
+    const updated = await supertest(buildApp())
+      .patch(`/activities/${ACTIVITY_ID}`)
+      .send({ people: [GONE] })
+    expect(updated.status).toBe(400)
+    expect(updated.body).toEqual(refusal)
+  })
+
+  test('any other refusal is its text alone', async () => {
+    vi.mocked(mutations.updateActivity).mockResolvedValue({ error: 'Activity not found', success: false })
+    const res = await supertest(buildApp()).patch(`/activities/${ACTIVITY_ID}`).send({ title: 'x' })
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Activity not found', success: false })
   })
 })
 

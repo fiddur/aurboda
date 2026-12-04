@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { getOverrideForActivity, insertActivity } from '../db/activities/index.ts'
+import { insertActivityTypeDefinition } from '../db/activity-type-definitions.ts'
 import { insertPerson, softDeletePerson } from '../db/people.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { activityPeopleOf } from './activity-people.ts'
@@ -85,7 +86,12 @@ describe('who an activity was with (integration)', () => {
       ...walk('2026-11-01T10:00:00Z'),
       people: [MISSING, gone.id, 'nope'],
     })
-    expect(result).toEqual({ error: `Unknown people: ${MISSING}, ${gone.id}, nope`, success: false })
+    expect(result).toEqual({
+      error: `Unknown people: ${MISSING}, ${gone.id}, nope`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [MISSING, gone.id, 'nope'],
+    })
     const listed = await queryActivities(user, ['walking'], new Date('2026-11-01'), new Date('2026-11-02'))
     expect(listed).toEqual([])
   })
@@ -184,7 +190,11 @@ describe('who an activity was with (integration)', () => {
     for (const id of [MISSING, gone.id, 'nope']) {
       await expect(
         withPerson(user, new Date('2026-11-01'), new Date('2026-11-02'), ['walking'], id),
-      ).rejects.toMatchObject({ message: `Unknown people: ${id}`, status: 400 })
+      ).rejects.toMatchObject({
+        details: { error_code: 'unknown_people', unknown_ids: [id] },
+        message: `Unknown people: ${id}`,
+        status: 400,
+      })
     }
   })
 
@@ -221,6 +231,30 @@ describe('who an activity was with (integration)', () => {
     expect(await personActivitySummary(user, anna.id)).toEqual({
       activity_count: 2,
       activity_types: [{ activity_type: 'walking', count: 2, type_name: expect.any(String) }],
+    })
+  })
+
+  test("a person's summary counts a subtype under its parent type too", async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    expect((await addActivity(user, { ...walk('2026-11-01T10:00:00Z'), people: [anna.id] })).success).toBe(
+      true,
+    )
+    await insertActivityTypeDefinition(user, {
+      display_category: 'exercise',
+      display_name: 'Dog walk',
+      name: 'dog_walk',
+      parent_type: 'walking',
+    })
+    const dogWalk = { ...walk('2026-11-02T10:00:00Z'), activity_type: 'dog_walk' as const, people: [anna.id] }
+    expect((await addActivity(user, dogWalk)).success).toBe(true)
+
+    expect(await personActivitySummary(user, anna.id)).toEqual({
+      activity_count: 2,
+      activity_types: [
+        { activity_type: 'walking', count: 2, type_name: expect.any(String) },
+        { activity_type: 'dog_walk', count: 1, type_name: 'Dog walk' },
+      ],
     })
   })
 })

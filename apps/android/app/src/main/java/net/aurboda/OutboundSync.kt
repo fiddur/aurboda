@@ -245,6 +245,10 @@ private suspend fun writeUpsertRecord(
 
   Log.d(TAG, "📋 Processing ${entry.hc_record_type} (${entry.operation}), payload keys: ${payload.keys}")
 
+  if (writableRecordTypes.none { it.simpleName == entry.hc_record_type }) {
+    Log.w(TAG, "⚠️ Unsupported HC record type: ${entry.hc_record_type}")
+    return WriteResult.Skipped("unsupported record type: ${entry.hc_record_type}")
+  }
   val record: Record =
     when (entry.hc_record_type) {
       "ActiveCaloriesBurnedRecord" -> {
@@ -462,10 +466,7 @@ private suspend fun writeUpsertRecord(
           metadata = Metadata.manualEntry(clientRecordId),
         )
       }
-      else -> {
-        Log.w(TAG, "⚠️ Unsupported HC record type: ${entry.hc_record_type}")
-        return WriteResult.Skipped("unsupported record type: ${entry.hc_record_type}")
-      }
+      else -> return WriteResult.Skipped("no writer for record type: ${entry.hc_record_type}")
     }
 
   val result = healthConnectClient.insertRecords(listOf(record))
