@@ -9,7 +9,8 @@ export type { ActivitySample, ParsedActivityFile } from './types.ts'
 
 export const MAX_ACTIVITY_FILE_BYTES = 256 * 1024 * 1024
 
-const isGzip = (bytes: Uint8Array): boolean => bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
+export const isGzip = (bytes: Uint8Array): boolean =>
+  bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
 
 const isFit = (bytes: Uint8Array): boolean =>
   bytes.length >= 12 && String.fromCharCode(bytes[8], bytes[9], bytes[10], bytes[11]) === '.FIT'

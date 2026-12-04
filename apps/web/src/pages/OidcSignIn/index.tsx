@@ -124,7 +124,7 @@ export function SignupOidc() {
         verifier,
       })
       if (signedIn(data)) {
-        route('/', true)
+        route(takeLoginNext() ?? '/', true)
         return
       }
       setError(data.error ?? 'Signup failed')
