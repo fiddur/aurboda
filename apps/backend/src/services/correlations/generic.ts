@@ -13,7 +13,7 @@ import type {
 
 import { getEffectiveActivitiesInRange, getProductivity, getTimeSeries } from '../../db/index.ts'
 import { pushAll } from '../../utils.ts'
-import { activityPeopleError, type Refusal } from '../activity-people.ts'
+import { personReadError, type Refusal } from '../activity-people.ts'
 import { flaggedDays, flaggedExclusion, loadFlaggedWindows, withoutFlagged } from '../flagged-windows.ts'
 import { meanValues } from '../time-weighted-mean.ts'
 import { triggerCorrelationSyncs } from './background-sync.ts'
@@ -24,13 +24,13 @@ const PEOPLE_TRIGGER_OUTCOME_ERROR = 'People triggers are only supported with an
 
 /**
  * Why the triggers cannot be analysed against the outcome, for a 400 before any work: a people
- * trigger needs an event outcome and a live person.
+ * trigger needs an event outcome and a live person, or one merged into a live person.
  */
 export const genericTriggersError = async (
   user: string,
   triggers: TriggerCondition[],
   outcome: OutcomeConfig,
-  peopleError: typeof activityPeopleError = activityPeopleError,
+  peopleError: typeof personReadError = personReadError,
 ): Promise<(Refusal & { error: string }) | null> => {
   const people = triggers.filter((t) => t.type === 'people')
   if (people.length === 0) return null

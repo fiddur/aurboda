@@ -462,6 +462,71 @@ describe('Strava archive import over activities synced with a coarse route', () 
     expect(fake.detailSynced).toEqual([id])
   })
 
+  /** A file of the row 12345678906 with two samples, only the first of them positioned: no line to draw. */
+  const onePosition = () =>
+    gzipSync(`<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities>
+<Activity Sport="Running"><Id>2025-05-12T08:54:00Z</Id><Lap StartTime="2025-05-12T08:54:00Z"><Track>
+<Trackpoint><Time>2025-05-12T08:54:01Z</Time><Position><LatitudeDegrees>59.33</LatitudeDegrees>
+<LongitudeDegrees>18.06</LongitudeDegrees></Position><HeartRateBpm><Value>100</Value></HeartRateBpm></Trackpoint>
+<Trackpoint><Time>2025-05-12T08:55:01Z</Time><HeartRateBpm><Value>110</Value></HeartRateBpm></Trackpoint>
+</Track></Lap></Activity></Activities></TrainingCenterDatabase>`).toString('base64')
+
+  test('one with an approximate route and its samples, whose file makes no route, stays a duplicate', async () => {
+    const fake = fakeArchiveImport()
+    stored(fake, '12345678906', 'approximate', { samples: true })
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(fake, run.id, 'activities/14000000006.tcx.gz', onePosition())
+
+    expect(result).toMatchObject({ message: 'The file has no route either', outcome: 'duplicate' })
+    expect(result.run.counts).toMatchObject({ duplicate: 1, updated: 0 })
+    expect(fake.tracks).toEqual([expect.objectContaining({ ewkt: COARSE, full_resolution: false })])
+  })
+
+  test('one with an approximate route and no samples, whose file makes no route, gets the samples only', async () => {
+    const fake = fakeArchiveImport()
+    const id = stored(fake, '12345678906', 'approximate')
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(fake, run.id, 'activities/14000000006.tcx.gz', onePosition())
+
+    expect(result).toMatchObject({
+      activity_id: id,
+      message: 'Samples added from its file in the archive',
+      outcome: 'updated',
+    })
+    expect(fake.tracks).toEqual([expect.objectContaining({ ewkt: COARSE, full_resolution: false })])
+    expect(fake.timeSeries.filter((p) => p.metric === 'heart_rate').map((p) => p.value)).toEqual([100, 110])
+    expect(fake.detailSynced).toEqual([id])
+  })
+
+  test.each([
+    ['its samples', { samples: true }],
+    ['no samples', {}],
+  ] as const)(
+    'one with an approximate route and %s, whose file holds no activity, is skipped as on an insert',
+    async (_, options) => {
+      const fake = fakeArchiveImport()
+      stored(fake, '12345678901', 'approximate', options)
+      const { run } = await startWithIndex(fake)
+
+      const result = await send(
+        fake,
+        run.id,
+        'activities/14000000001.gpx',
+        Buffer.from('hello').toString('base64'),
+      )
+
+      expect(result).toMatchObject({
+        message: 'No activity in activities/14000000001.gpx',
+        outcome: 'skipped',
+      })
+      expect(fake.tracks).toHaveLength(1)
+      expect(fake.mutated).toEqual([])
+    },
+  )
+
   test('one with an approximate route whose file was not sent is a duplicate at complete', async () => {
     const fake = fakeArchiveImport()
     stored(fake, '12345678901', 'approximate')

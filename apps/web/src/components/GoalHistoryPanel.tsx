@@ -3,7 +3,7 @@ import type { GoalHistoryResponse } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'preact/hooks'
 
-import { fetchGoalHistory, fetchGoalStreaks, type Goal } from '../state/api'
+import { fetchGoalHistory, type Goal } from '../state/api'
 import { localDateKey } from '../utils/chart-range'
 import { GoalHistoryChart, type GoalHistoryChartMode } from './charts/GoalHistoryChart'
 import {
@@ -16,6 +16,7 @@ import {
 import { goalValueFormat } from './goalFormat'
 import { streakSummaryText } from './goalStreak'
 import { goalBestQuery } from './GoalStreakBar'
+import { useGoalStreaks } from './useGoalStreaks'
 
 interface GoalHistoryPanelProps {
   goal: Goal
@@ -29,11 +30,7 @@ const chartMode = (data: GoalHistoryResponse): GoalHistoryChartMode => {
 }
 
 const useStreakSummary = (goalId: string): string | null => {
-  const { data: streaks } = useQuery({
-    queryFn: fetchGoalStreaks,
-    queryKey: ['goalStreaks'],
-    staleTime: 5 * 60_000,
-  })
+  const { data: streaks } = useGoalStreaks()
   const { data: bestData } = useQuery(goalBestQuery(goalId))
   const entry = streaks?.find((s) => s.id === goalId)
   if (!entry && !bestData) return null

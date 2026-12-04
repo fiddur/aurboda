@@ -44,10 +44,12 @@ days, and an activity without an end counts nothing. Every day is known (a day
 with nobody is 0). A deleted or unknown `person_id` is a `400` naming it (an error
 from the MCP tool; `error_code` `unknown_people`, which the web reads as "a person no
 longer listed"), as for a [people trigger](#people-triggers): an analysis of no
-time would read as no effect. The axis reads "Time with people (min)", or "Time
-with <name> (min)" with the name resolved when drawn. An article correlation
-block may use a `people` selector too: readers see the person's name (an archived
-person still reads by name, a deleted one as "a person"), and the article answers
+time would read as no effect. One merged into another reads as the person kept
+(see [Merging](features/people.md#merging)). The axis reads "Time with people
+(min)", or "Time with <name> (min)" with the name resolved when drawn. An article
+correlation block may use a `people` selector too: readers see the person's name
+(an archived person still reads by name, one merged into another by the kept
+person's, a deleted one as "a person"), and the article answers
 warn about it without refusing it (see
 [Sharing warnings](features/feed.md#sharing-warnings)).
 
@@ -128,7 +130,8 @@ into an event by `threshold` (default: more than 0 minutes), and needs an `event
 }
 ```
 
-An unknown or deleted `person_id` is a `400` naming it, as for the Continuous-mode selector.
+An unknown or deleted `person_id` is a `400` naming it, as for the Continuous-mode selector; one
+merged into another reads as the person kept.
 `min_count` / `window_days` and flagged windows work as for the
 other types. `get_event_probability` takes no `TriggerCondition` (only an activity type or a
 tag pattern), so it has no people trigger. In the web Explore page, Event mode offers

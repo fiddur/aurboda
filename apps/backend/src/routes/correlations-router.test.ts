@@ -18,7 +18,7 @@ vi.mock('../services/activity-people.ts', async (importOriginal) => {
   const original = await importOriginal<typeof ActivityPeopleModule>()
   return {
     ...original,
-    activityPeopleError: vi.fn(async (_user: string, ids?: string[]) =>
+    personReadError: vi.fn(async (_user: string, ids?: string[]) =>
       ids?.length ? original.unknownPeopleError(ids) : null,
     ),
   }

@@ -41,7 +41,7 @@ Meals you log appear in the Activity track as icons at the meal's time: the icon
 
 ### Location
 
-Shows named place visits as colored blocks. Each place gets a consistent color from a rotating palette. Unnamed gaps appear as gray "Travel" or "Unknown" blocks. Hovering shows the place name, time range, and duration. Clicking a place opens the Places page for that date and location.
+Shows the day's place visits as the [Places](places.md) page resolves them, as colored blocks: named locations, OwnTracks regions and Home Assistant zones by their name, and detected locations by their geocoded address. Each place gets a consistent color from a rotating palette. A stay no known place explains is a gray "Somewhere" block. Hovering shows the place name, time range, and duration. Clicking a place opens the Places page for that date and location (a "Somewhere" block opens the date alone).
 
 **Data source:** OwnTracks or Home Assistant.
 

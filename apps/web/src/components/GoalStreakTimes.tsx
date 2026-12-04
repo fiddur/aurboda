@@ -1,10 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import axios from 'axios'
 import { useState } from 'preact/hooks'
 
 import type { UpdateSettingsInput } from '../state/api'
 
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
+import { apiErrorText } from '../utils/profile'
 import {
   snapStreakTime,
   type StreakTimeRow,
@@ -17,7 +19,13 @@ import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 
 const SLOT_LABELS: Record<StreakTimeSlot, string> = { last_call: 'Last call', morning: 'Morning plan' }
 
-/** When the goal streak notifications come: the morning plan and the last call. */
+const saveError = (err: unknown): string =>
+  axios.isAxiosError(err)
+    ? apiErrorText((err.response?.data as { error?: unknown } | undefined)?.error, err.message)
+    : err instanceof Error
+      ? err.message
+      : 'Failed to save'
+
 export function GoalStreakTimes() {
   const queryClient = useQueryClient()
   const { data: settings } = useQuery({
@@ -30,8 +38,7 @@ export function GoalStreakTimes() {
 
   const save = useMutation({
     mutationFn: (params: UpdateSettingsInput) => updateUserSettings(params),
-    onError: (err) =>
-      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' }),
+    onError: (err) => setSaveStatus({ error: saveError(err), status: 'error' }),
     onMutate: () => setSaveStatus({ status: 'saving' }),
     onSuccess: (result) => {
       queryClient.setQueryData(['userSettings'], result)

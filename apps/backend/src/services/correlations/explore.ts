@@ -11,7 +11,7 @@ import type { ContinuousResult } from './continuous.ts'
 import type { Selector } from './selectors.ts'
 import type { EventOutcomeConfig, EventOutcomeBlock, TriggerCondition } from './types.ts'
 
-import { activityPeopleError } from '../activity-people.ts'
+import { personReadError } from '../activity-people.ts'
 import { type FlaggedWindow, flaggedDays, flaggedExclusion, loadFlaggedWindows } from '../flagged-windows.ts'
 import { triggerCorrelationSyncs } from './background-sync.ts'
 import { computeContinuous } from './continuous.ts'
@@ -63,12 +63,13 @@ export interface ContinuousCorrelation extends ContinuousResult {
 
 /**
  * Why the selectors cannot be correlated, for a 400 before any work: a people selector's person must
- * be live, as for a people trigger in event mode, rather than read as a person never seen.
+ * be live, or merged into a live person, as for a people trigger in event mode, rather than read as a
+ * person never seen.
  */
 export const continuousSelectorsError = async (
   user: string,
   selectors: Selector[],
-  peopleError: typeof activityPeopleError = activityPeopleError,
+  peopleError: typeof personReadError = personReadError,
 ): Promise<UnknownPeopleError | null> => {
   const ids = [
     ...new Set(selectors.flatMap((s) => (s.kind === 'people' && s.person_id ? [s.person_id] : []))),

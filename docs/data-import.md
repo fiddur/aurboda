@@ -8,8 +8,9 @@ Aurboda is left as it is, apart from Strava activities stored [without their fil
 or with a [coarse route](#coarse-routes), which it completes.
 
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
-Google Health, from Google Takeout), [Polar Flow](#polar-flow), and [activity files](#activity-files) (FIT,
-GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
+Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Apple Health](#apple-health) (the Health
+app's export of iPhone and Apple Watch history), [Oura](#oura), [Withings](#withings), and
+[activity files](#activity-files) (FIT, GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
@@ -37,10 +38,18 @@ memory.
 
 **Large JSON files are sent in parts.** A source can mark item files that may be too large for one
 request (`split_json_paths`: a JSON object holding one large array, like Google Fit's `All Data`
-files). The page cuts such a file at element boundaries, without parsing it, into parts of at most
+files and the Oura export's JSON files). The page cuts such a file at element boundaries, without parsing it, into parts of at most
 4 MB, each a copy of the object holding a slice of the array, and sends part _k_ as `<path>#<k>`.
 `check` is asked about `<path>`; the server classifies a part as the file it came from and processes
 each part on its own.
+
+**Large XML files are streamed and sent in parts too.** A source can mark an XML file that may be
+gigabytes (`split_xml_paths`: Apple Health's `export.xml`). The page never holds it whole: it inflates the
+ZIP entry as a stream and cuts it, a piece at a time, into parts of whole elements of the root (at most
+5,000 elements or about 4 MB each, in document order), each wrapped in the root element, and sends part
+_k_ as `<path>#<k>`, the number zero-padded to five digits (`export.xml#00001`). Every part is answered
+before the next item is read, so the items after it (Apple Health's routes) find what it held. See
+[Apple Health](#sending-exportxml).
 
 **Which files** a source reads is part of its entry in `archiveImportSources`: regular expressions over
 the paths inside the archive (`/` as separator, matched case-insensitively) for its **index** files
@@ -57,7 +66,8 @@ serves it to other clients.
    which of them are needed: those listed in the index and not in Aurboda yet, and those the source can
    improve (Strava activities stored [without their file](#activities-without-their-file) or with only a
    [coarse route](#coarse-routes)). Other items already in Aurboda are recorded as duplicates right away,
-   so their files are never sent.
+   so their files are never sent; Garmin also settles the files an earlier import found
+   [no activity in](#which-activity-a-file-is) the same way they were then.
 4. The needed files are sent one by one (the page sends three at a time).
 5. `POST /archive-imports/{id}/complete` settles the index entries no file settled, as the source says
    (Strava imports them from its list alone; Garmin settles them without creating anything). One call
@@ -66,8 +76,11 @@ serves it to other clients.
    the run is `completed`. The page does so by itself, and stops with an error if a call settles nothing.
 
 A request that gets no answer, or a 408, 429, 502, 503 or 504 (a proxy that gave up waiting, or a busy
-server), is sent again after 5, 15 and 45 seconds before it counts as failed. Sending a file again is safe:
-whatever the first request already stored is found as already there.
+server), is sent again after 5, 15 and 45 seconds before it counts as failed; the page says `Retrying…`
+while it waits. Sending a file again is safe: whatever the first request already stored is found as
+already there. A complete whose answer was lost may still have completed the run, so that its repeat
+answers 409 (the run is no longer open): the page then reads the run (`GET /archive-imports/{id}`) and
+shows its result when it is completed, and the error only when it is not.
 
 An index file that fails (the request, or an outcome of `failed`) stops the page's import with
 `Could not read <path>: <message>`: without the index there is nothing to check the item files against.
@@ -92,8 +105,8 @@ Garmin and from Strava) are handled as for any two sources, by marking the lesse
 An export that mirrors data Aurboda gets from elsewhere (Google Fit holds copies of what Oura, Garmin,
 Strava and others wrote to it) also skips what is already in Aurboda **from any source**, with three
 shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the database functions it uses
-(the [Google](#google), [Polar Flow](#polar-flow) and [activity files](#activity-files) imports use them;
-Strava and Garmin keep the rule above):
+(the [Google](#google), [Polar Flow](#polar-flow), [Withings](#withings), [Apple Health](#apple-health) and
+[activity files](#activity-files) imports use them; Strava and Garmin keep the rule above):
 
 - **Time series** (`insertTimeSeriesSkippingEqual`): a point is not written when a live point of the same
   metric from another source lies within a second of it and its value is at most 0.5 (or 0.5 %) away. Of
@@ -108,12 +121,15 @@ Strava and Garmin keep the rule above):
 - **Steps, distance and floors** (`writeCumulativeImport`): these count only from trusted sources
   (`cumulativeSources`), as daily totals. An import writes them only for the calendar days (in your
   timezone) no other trusted source (Health Connect's aggregates, Aurboda's own) has data on, so a day is
-  never counted twice. Between the import sources the order is Google Health, then Polar, then Google Fit,
-  whichever arrives first: an import takes a day over from a source after it (whose points of the day are
-  soft-deleted), and leaves a day a source before it has. Google Health (Fitbit history) comes first; Polar's
-  own device counts beat Google Fit's merged steps, which hold copies of what Polar Flow synced there. Writes
-  of these metrics run one at a time, so files sent together cannot both take a day. An import whose file
-  holds a whole day (`replace_own_days`, Polar's) also replaces its own points of that day at other times, so
+  never counted twice. Between the import sources the order is Google Health, then Polar, then Withings, then
+  Apple Health, then Google Fit, whichever arrives first: an import takes a day over from a source after it
+  (whose points of the day are soft-deleted), and leaves a day a source before it has. Google Health (Fitbit
+  history) comes first; Polar's and Withings' own device counts beat Google Fit's merged steps, which hold
+  copies of what Polar Flow and the Withings app synced there; Apple Health's are an iPhone's and Apple Watch's
+  own counts, but hold copies of what other apps wrote to it, so it comes after the device makers' imports.
+  Writes of these metrics run one at a time, so files sent together cannot both take a day. An import whose
+  file holds a whole day (`replace_own_days`, Polar's and Withings') also replaces its own points of that day
+  at other times, so
   a day imported again under another timezone is not counted twice. The rule also holds afterwards: a Health Connect daily total that arrives for a day an import wrote retires the import's points
   of that metric and day (soft-deleted). The daily readers (goal progress,
   goal history, the daily summary) take the daily-total sources' value for a day when there is one, else the
@@ -182,7 +198,8 @@ time series, and where the file has positions the full-resolution track and the 
 counted from the stored start) without touching the activity itself. The outcome is `updated`, `Samples
 added from its file in the archive` (or `Route updated to full resolution from the archive` when it also
 replaced a [coarse route](#coarse-routes)). A file with no samples is a `duplicate`, `The file has no
-samples either`.
+samples either`, and one that holds no activity is skipped, `No activity in <path>`, as when the activity
+is imported anew.
 
 Either way the activity is then marked as read (`data.detail_synced`, as the Garmin sync marks the activities
 whose detail it fetched), so no later run asks for that file again; an activity imported with its file is
@@ -198,8 +215,9 @@ best track (of any source) is such an outline is not a duplicate: check asks for
 it writes the file's samples onto the activity as it is stored (the full-resolution track, the time
 series and the locations, with times counted from the stored start) without touching the activity
 itself: title, type, times and values stay. The outcome is `updated`, `Route updated to full resolution
-from the archive`. A file without positions leaves the route as it was, as a `duplicate` with `The file has
-no route either`, unless the activity had no samples, which the file then [adds](#activities-without-their-file).
+from the archive`. A file whose positions make no line (none, or a single one) leaves the route as it was,
+as a `duplicate` with `The file has no route either`, unless the activity had no samples, which the file
+then [adds](#activities-without-their-file).
 Activities with a full-resolution track, or with no track at all (indoor sessions) and their samples, stay
 duplicates; one whose file is not sent is settled as a duplicate at complete. The new track is matched
 against routes and segments as any other.
@@ -249,23 +267,31 @@ as epoch ms.
 A file belongs to the listed activity that starts within a minute of it (the closest; among several, the
 one whose id the file name carries), else to the listed activity whose id its name ends with (the last run
 of six or more digits of the name). The check step goes by the name alone: a file named after a listed
-activity already in Aurboda, or deleted here, is settled right away and not sent. Every other file, and
-every sleep and daily summary file, is sent.
+activity already in Aurboda, or deleted here, is settled right away and not sent. So is a file an earlier
+Garmin import found no activity in (a monitoring or settings FIT file, `No activity in …`), when that
+import completed and is the latest completed one to have the file: it is settled the same way, so running
+the import again sends only the files that can be activities. Only the path ties the file to the earlier
+one; a newer export of the same account names its files the same way, so that is taken to be the same
+file. Every other file, and every sleep and daily summary file, is sent.
 
 ### What is imported
 
 - **A listed activity with its file** becomes a Garmin activity exactly as the [API sync](./garmin.md)
   stores it (`source: garmin`, `external_id: garmin-activity-<activityId>`), through the same processing
   (which also adopts a Health Connect copy of the same session): the list's name and typeKey (without one,
-  the FIT sport and sub sport mapped to a Garmin typeKey), the file's start and duration, and the distance,
-  heart rate, calories and elevation gain of the FIT session. From a FIT file also its detail, written as
-  the [FIT path](./garmin.md#activity-detail-from-the-fit-file) of the sync writes it: per-second samples,
-  locations, the GPS track and strength sets. The activity is then marked as having its detail, so the
-  sync does not fetch it again. A TCX or GPX file gives the activity without per-sample detail.
+  the FIT sport and sub sport mapped to a Garmin typeKey), resolved to an activity type as the sync
+  [resolves it](./garmin.md#activity-type-mapping) (`casual_walking`, for one, is `walking`), the file's
+  start and duration, and the distance, heart rate, calories and elevation gain of the FIT session. From a
+  FIT file also its detail, written as the [FIT path](./garmin.md#activity-detail-from-the-fit-file) of the
+  sync writes it: per-second samples, locations, the GPS track and strength sets. The activity is then
+  marked as having its detail, so the sync does not fetch it again. A TCX or GPX file gives the activity
+  without per-sample detail.
 - **A file the list does not name** has no Garmin activity id. It is a duplicate when a Garmin activity
   starts within two minutes of it. Otherwise it is stored as a Garmin activity of its own, keyed
   `garmin-file-<serial>-<created>` from the FIT file id (`garmin-file-<start>` for TCX and GPX, in epoch
-  seconds), without a `garmin_activity_id`, so the sync never asks Garmin for it.
+  seconds), without a `garmin_activity_id`, so the sync never asks Garmin for it. The raw record of its FIT
+  file (`garmin_activity_fit`) is keyed the same way, not `garmin-activity-fit-<id>`, whose ids a stand-in
+  could share with a real Garmin activity; one imported before keeps its `garmin-activity-fit-<start>`.
 - **A listed activity without a file** is not created from the list, whose units are unverified: it is a
   duplicate when in Aurboda, else skipped (`No original file in the export`).
 - **Each night** becomes the sleep activity `garmin-sleep-<date>` with its stages, and its raw record,
@@ -491,6 +517,286 @@ targets and favourites, sport profiles, planned routes, the daily METs, calories
 summaries, devices, the account and profile picture. The export this import was built from holds no Nightly
 Recharge, HRV or Sleep Plus Stages: their sleep stage names are mapped above, but no other file of newer
 devices is read.
+
+## Withings
+
+### Getting the export
+
+1. In the Withings app (Health Mate), open **Settings** and choose **Download your data**.
+2. Withings prepares a ZIP file of CSV files. Download it when it is ready.
+3. In Aurboda, open **Data sources → Import → Withings** and choose the ZIP file.
+
+### What is read
+
+Files are matched by name, case-insensitively, at the root of the ZIP or in a folder:
+
+| File                                              | Columns read                                                                | Stored as                                                                                       |
+| ------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `weight.csv`                                      | `Date`, `Weight`, `Fat mass` (or `Fat ratio (%)`), `Bone mass`, `Hydration` | `weight`, `body_fat` (the fat mass over the weight, in percent), `bone_mass`, `body_water_mass` |
+| `bp.csv`                                          | `Date`, `Systolic`, `Diastolic`, `Heart rate`                               | `blood_pressure_systolic`, `blood_pressure_diastolic`, `heart_rate`                             |
+| `temperature.csv`, `body_temperature.csv`         | `Date` and the temperature                                                  | `body_temperature` (°C)                                                                         |
+| `*spo2*.csv`                                      | `Date` and the value, or a raw series                                       | `spo2` (a value over 100 is left out)                                                           |
+| `raw_*_hr.csv` (e.g. `raw_hr_hr.csv`)             | a raw series                                                                | `heart_rate`                                                                                    |
+| `sleep.csv`                                       | `from`, `to` and the night's totals, see below                              | a sleep                                                                                         |
+| `aggregates_steps.csv`, `aggregates_distance.csv` | `date`, `value`                                                             | `steps`, `distance` (m): one total a day                                                        |
+
+Columns are found by their header names, in any order, and other columns are left alone. A file may be
+separated by commas, semicolons (with decimal commas) or tabs, quoted or not, with or without a byte order mark.
+A file of one measure whose value column has another name is read when that is its only column besides the date
+(and `Comments`). A **raw series** has `start`, `duration` and `value`, the last two lists (`[60,60]`,
+`[72,74]`): value _i_ is at the start plus the durations (in seconds) before it, one duration serving all when
+the list has one.
+
+**Units** come from the header: `(kg)`, `(lb)`, `(lbs)` and `(g)` for masses (converted to kg), `(°C)` and
+`(°F)` for temperature (°F converted), `(s)` and `(min)` for the sleep durations, `(m)`, `(km)` and `(mi)` for
+distance; a column without a unit is in kg, °C, seconds or metres. A column of another unit is not read, and the
+item's message names it. A value of 0 or less is no reading.
+
+**Times.** A time with an offset (`2023-01-05T07:45:12+01:00`) or `Z` is that instant, as are epoch seconds; one
+without (`2023-01-05 07:45:12`) is the wall time in your timezone (the device timezone of your settings). A day
+total's date is that calendar day in your timezone.
+
+### What is imported
+
+Everything is stored as source `withings`, with the [cross-source rules](#how-it-works) above:
+
+- **Measurements** as points, leaving out those another source already has at that time and value (the Withings
+  app writes to Health Connect too). Muscle mass is not stored: Aurboda has no metric for it.
+- **Steps and distance**: each day's total at local midnight of its date, by the daily rule: Withings takes a
+  day over from Google Fit and leaves one that Google Health, Polar or a daily-total source has. A file holds each
+  of its days whole, so a day imported again under another timezone replaces the total imported before.
+- **Sleep**: each row of `sleep.csv` becomes a `sleep` activity, `external_id: withings-sleep-<start>` (the start
+  in ISO 8601 UTC), from `from` to `to`, titled Sleep. Its `data` holds `light_sleep_seconds`,
+  `deep_sleep_seconds`, `rem_sleep_seconds` and `awake_seconds` (named as Garmin's sleeps name them),
+  `total_sleep_duration` (light, deep and REM together), `wake_up_count`, `sleep_latency_seconds`
+  (`Duration to sleep`), `wake_up_latency_seconds` (`Duration to wake up`), `snoring_seconds`,
+  `snoring_episodes`, `average_hr`, `min_hr` and `max_hr` (`Heart rate (min)`, `Heart rate (max)`), each when
+  the row has it. The export has the night's totals only, so there is no hypnogram. A night Aurboda has already
+  (this import's, or a sleep of any source starting and ending within a minute of it, such as the copy in
+  Health Connect) is counted as already there; one deleted here stays deleted. A row without a readable `from`
+  and `to`, or ending before it starts, is left out.
+
+There is no index: each file is one item, keyed on its path, and every file is sent. Its message counts each
+kind of data, `<n> <what> imported, <m> already in Aurboda`, and notes what was left out (rows whose time
+or date could not be read, a column of an unknown unit). It is a duplicate when nothing in it was new, and skipped, with the
+header it has, when it holds no column the import reads. A file sent again in the same run answers its first
+outcome.
+
+### Not imported
+
+Muscle mass, height, activities and workouts (`activities.csv`), the interval files of steps, distance,
+calories and elevation (`raw_tracker_*`: the daily totals are read instead, and both would count a day twice),
+calories, ECG (`signal.csv`), sleep states and skin temperature. A file over the [transport](#how-it-works) limit
+(a raw heart rate file of many years can be) is skipped as too large.
+
+### Not yet verified
+
+Withings does not document the export, and this import follows community descriptions of it: the file names,
+the column names, the units (kg or lb) and whether times are local or UTC have not been checked against a real
+export. What it does not recognise shows up as a skipped item naming the header it found, or as a note in the
+item's message. To report a mismatch, open an issue on GitHub with the file's name, its header line (not its
+data) and the item's message.
+
+## Apple Health
+
+### Getting the export
+
+1. On the iPhone, open the **Health** app and tap your picture or initials at the top right.
+2. Tap **Export All Health Data**, then **Export**. Preparing it can take several minutes.
+3. Save `export.zip` somewhere you can reach from the browser you use Aurboda in (Files, iCloud Drive, AirDrop
+   to a computer).
+4. In Aurboda, open **Data sources → Import → Apple Health** and choose `export.zip`.
+
+The ZIP holds one folder, `apple_health_export/`, with `export.xml` (everything the Health app holds),
+`export_cda.xml` (the same as a clinical document, not read), `workout-routes/*.gpx` (one file per workout
+route) and, depending on the phone, `electrocardiograms/` and `clinical-records/` (not read). A ZIP whose files
+are at its root works too.
+
+### Choosing the sources
+
+Before anything is sent, the page reads `export.xml` once through and lists every app and device that
+wrote to it (the `sourceName` of each record and workout: "Fredrik’s Apple Watch", "iPhone", "Oura", "Connect"
+and so on), with how many entries each has, all ticked. Untick those whose data reaches Aurboda another way
+already: a Garmin, Oura or Polar that also writes to Apple Health is better imported from its own source,
+whose data is richer, and the cross-source rules then need not find the copies. The unticked sources'
+records and workouts are left out of the parts. A night of sleep written by two sources (the Watch and a
+sleep app) usually becomes two sleeps, so this is also the way to keep only one. An export with a single source goes straight to the import.
+
+### Sending `export.xml`
+
+`export.xml` is one document, often gigabytes, so the page streams it out of the ZIP and sends it in parts
+(see [How it works](#how-it-works)): `apple_health_export/export.xml#00001`, `#00002` and so on, each
+`<HealthData>…</HealthData>` holding whole `Record`, `Workout` and `ActivitySummary` elements in document
+order. The declaration, the DTD, `ExportDate`, `Me` and `Correlation` (whose records are also at the top
+level) are not sent. The routes are sent after every part is answered, since a route is matched to its
+workout by time.
+
+The server reads at most 32 MB of XML in one request (`MAX_XML_PART_BYTES`); a larger part fails with
+`Too large to read at once`. A part is keyed on its name and a hash of its content, so a part sent again
+in the same run answers its first outcome, and a part of another export of the same name is read anew.
+Check answers every path as needed: nothing is known of a part before it arrives.
+
+### What is imported
+
+Everything is stored as source `apple_health`, with the [cross-source rules](#how-it-works) above. Times
+carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
+
+- **Measurements** (`Record` of a quantity type), at the sample's start, in Aurboda's units:
+
+  | HealthKit type (`HKQuantityTypeIdentifier…`) | Metric                                             |
+  | -------------------------------------------- | -------------------------------------------------- |
+  | `HeartRate`, `RestingHeartRate`              | `heart_rate`, `resting_heart_rate` (bpm)           |
+  | `HeartRateVariabilitySDNN`                   | `hrv_sdnn` (ms)                                    |
+  | `RespiratoryRate`                            | `respiratory_rate` (breaths per minute)            |
+  | `OxygenSaturation`                           | `spo2` (%, from HealthKit's fraction)              |
+  | `BodyMass`, `LeanBodyMass`                   | `weight`, `lean_body_mass` (kg, from lb, oz or st) |
+  | `BodyFatPercentage`                          | `body_fat` (%, from HealthKit's fraction)          |
+  | `Height`                                     | `height` (m, from cm, ft or in)                    |
+  | `BodyTemperature`                            | `body_temperature` (°C, from °F or K)              |
+  | `BloodPressureSystolic`, `…Diastolic`        | `blood_pressure_systolic`, `…_diastolic` (mmHg)    |
+  | `VO2Max`                                     | `vo2_max` (mL/kg/min)                              |
+  | `StepCount`, `DistanceWalkingRunning`        | `steps`, `distance` (m), per minute, see below     |
+
+  A value that is not positive, or in a unit not listed, is left out and counted in the message
+  (`records without a usable time, value or unit`). HRV is SDNN, which Apple Watch measures, so it is a
+  metric of its own rather than `hrv_rmssd`.
+
+- **Steps and distance**: a sample covers an interval (a few minutes, from the phone and the watch each), so
+  its count is spread over the minutes it covers, in proportion to each minute's share of it (one longer than
+  a day, or of no length, at its start minute). Within a source the minutes add up; where several sources
+  count the same minute (the iPhone in a pocket and the Watch on the wrist count the same steps) the largest
+  one is kept, so a walk is not counted twice. The minutes are written by the daily rule above, between Polar
+  and Google Fit. This happens within a part: a minute that samples in two parts both cover (rare, as the
+  parts follow the document's order) gets the later part's value.
+- **Workouts**: an activity, `external_id: apple-health-workout-<hash of source, type, start and end>`, typed
+  from `workoutActivityType` (`HKWorkoutActivityTypeRunning` → `running`, `Cycling` → `biking`,
+  `TraditionalStrengthTraining` → `weightlifting`, `HighIntensityIntervalTraining` →
+  `high_intensity_interval_training` and so on;
+  an indoor run, ride or row by `HKIndoorWorkout` as `running_treadmill`, `biking_stationary` or
+  `rowing_machine`; a swim as `swimming_pool`, or `swimming_open_water` by `HKSwimmingLocationType`; an unknown
+  type as `other_workout`), titled by its type in words ("Traditional strength training"). Its `data`:
+  `distance` (m) and `calories` (kcal) from the workout's totals, else the sum of its `WorkoutStatistics`
+  (multisport workouts included), `average_hr` and `max_hr` from its heart rate statistics, `elevation_gain`
+  (m, `HKElevationAscended`), `indoor`, `workout_type` (the HealthKit name) and `source_name`. Each workout is
+  an item of its own, `workout:<start>:<type>:<source>`.
+- **Routes**: each `workout-routes/*.gpx` goes through the shared GPX parser and becomes the track of the
+  Apple Health workout of a workout type that starts within 10 minutes of the route and overlaps it: its
+  positions as locations, one a minute, which take [precedence](./data-sources.md#gps-precedence) over
+  passive tracking in the workout's span, and its full-resolution GPS track. A route without such a workout is
+  skipped (`No workout for this route`): its workout was left out, was not in the export, or is in Aurboda
+  only from another source. A workout that has a track already makes the route a duplicate (`Route already in
+Aurboda`).
+- **Sleep** (at complete): the sleep samples (`HKCategoryTypeIdentifierSleepAnalysis`) of a source, with gaps
+  of at most an hour between them, make one night: a `sleep` activity, `external_id:
+apple-health-sleep-<hash of source and start>`, titled "Sleep", from the first sample's start to the last
+  one's end, with `minutes_asleep`, `minutes_awake`, `source_name` and its stages in the Health Connect shape
+  (`AsleepCore` light (4), `AsleepDeep` deep (5), `AsleepREM` REM (6), `Awake` awake (1), `Asleep` and
+  `AsleepUnspecified` asleep (2)). A part lists the periods it holds as items (`sleep:<start>:<source>`), and
+  complete joins those of a source that touch across parts into the night, so a night cut between two parts
+  is one sleep. `InBed` samples are left out: in bed is not asleep, and the sleep stages already span the
+  night. A night with only awake time is skipped (`Only awake time, no sleep`).
+- **Mindful sessions** (`HKCategoryTypeIdentifierMindfulSession`): a `meditation` activity titled
+  "Mindful session", `external_id: apple-health-mindful-<hash>`, each an item of its own.
+
+A workout, mindful session or sleep Aurboda has already from any source is a duplicate (`Already in Aurboda
+from <source>`, or `Already in Aurboda` for one of its own), and one deleted here is skipped (`Deleted in
+Aurboda`). A part's message counts what it held, e.g. `4021 heart rate samples imported, 0 already in
+Aurboda; 312 minutes of steps imported, 0 already in Aurboda; 2 workouts imported, 0 already in Aurboda;
+3 sleep periods listed, stored at the end`, and names the types it did not read with their counts
+(`not read: ActiveEnergyBurned (2810), BasalEnergyBurned (1400), …`). A part's outcome is `imported` when it
+wrote something, else `duplicate` when what it held was in Aurboda already, else `imported` when it listed a
+sleep period (stored at complete), and `skipped` when it held nothing to import.
+
+### Not imported
+
+- **`ActivitySummary`** (the daily rings): its active energy, exercise minutes and stand hours have no
+  daily metric in Aurboda.
+- **Active and basal energy** (`ActiveEnergyBurned`, `BasalEnergyBurned`): Aurboda computes active calories
+  from heart rate itself, and its `calories_basal` is a basal rate per day rather than Apple's per-interval
+  samples.
+- **Walking heart rate average**, flights climbed, walking speed and step length, audio exposure, stand
+  time, and every other type not listed above, which the part's message names. Workout events (laps,
+  pauses), electrocardiograms, clinical records and `export_cda.xml` are not read either.
+
+## Oura
+
+Oura's API needs an active Oura membership; the data export does not.
+
+### Getting the export
+
+1. Sign in to the Oura membership hub ([membership.ouraring.com](https://membership.ouraring.com)) in a browser.
+2. Open the data export and request your data.
+3. Oura emails you when the export is ready. Download it.
+4. In Aurboda, open **Data sources → Import → Oura** (the Oura Ring page links there too) and choose the ZIP
+   file, or the JSON and CSV files in it, or drop them on the page.
+
+### What is read
+
+Every JSON and CSV file, loose or in a ZIP at any depth (what macOS adds to a ZIP is left out). There is no
+index: check has nothing to look up before a file arrives, so every file is sent. A file is one item, keyed on
+its path and content (`<path>@sha256:<16 hex digits>`), so a file sent again in the run answers its first
+outcome.
+
+A file's records are read as the [Oura API v2](https://cloud.ouraring.com/v2/docs) documents of its category:
+
+- **JSON**: a list of documents, the API's page (`{ "data": [...] }`), or one object of lists keyed by
+  category (`{ "sleep": [...], "daily_readiness": [...] }`).
+- **CSV**: a header row of the API's field names, separated by `,` or `;` (whichever the header line has more
+  of), with or without a byte order mark. A cell starting with `{` or `[` is read as JSON (`contributors`,
+  `heart_rate`, …), a number as a number (in a `;` file `-0,2` too), and an empty cell, `null` or `None` as no
+  value. `id`, names and the phase strings (`sleep_phase_5_min`, `movement_30_sec`) stay text.
+
+The category comes from the file (or key) name, lower-cased with everything but letters and digits removed, a
+trailing `s` allowed: `dailysleep`, `sleep` (also `sleepmodel`, `sleepperiod`), `dailyreadiness` (`readiness`),
+`dailyresilience` (`resilience`), `dailycardiovascularage`, `session`, `enhancedtag` (`tag`). In a file with
+another name each record is told by its fields: `bedtime_start` and `bedtime_end` make a sleep period,
+`vascular_age` a cardiovascular age, `start_datetime` and `end_datetime` a session (a workout with `activity`),
+a readiness contributor or `temperature_deviation` a readiness day, a sleep contributor a daily sleep score, and
+so on. A record nothing tells is left out, and the message counts it.
+
+**Times.** API timestamps carry their offset and are kept as written. One without (`2025-01-15T23:00:00`) is read
+in your timezone (Settings).
+
+### What is imported
+
+Each record goes through the processing of the [Oura sync](./oura.md), so it is stored exactly as the sync stores
+it, as source `oura`, with its raw record under the API's id:
+
+| Category           | Stored as                                                                                             |
+| ------------------ | ----------------------------------------------------------------------------------------------------- |
+| Daily sleep        | `sleep_score` and the contributor scores                                                              |
+| Sleep periods      | a sleep, nap or rest activity with its stages from `sleep_phase_5_min`, and its 5-minute `heart_rate` |
+| Daily readiness    | `readiness_score`                                                                                     |
+| Daily resilience   | `resilience_score`                                                                                    |
+| Cardiovascular age | `cardiovascular_age`                                                                                  |
+| Sessions           | meditation activities with their heart rate and HRV                                                   |
+| Enhanced tags      | activities, typed by your tag mappings as the sync types them                                         |
+
+A record Aurboda has a raw record of (synced through the API, or imported before) is left as it is and counted as
+already in Aurboda; a later sync updates an imported record as it would its own. A record without an `id` gets
+`<category>-<day or start>`, so importing it again finds it, though a sync of the same day stores its own record
+beside it. A record without the time it is keyed on (a day or timestamp, a sleep period's or session's start and
+end, a tag's start) is left out and counted, and a score or contributor that is not a number (empty, `null`) is
+left out of the record rather than written as a point. The message of a file says, per category,
+`<n> <what> imported, <m> already in Aurboda`; it is a duplicate when nothing in it was new.
+
+**Large files.** A JSON file in the API's page shape is sent in parts of at most 4 MB (see
+[How it works](#how-it-works)), each an item of its own. A CSV file or a JSON list is sent whole, and the page
+skips one still over the request limit after gzip as too large.
+
+### Not imported yet
+
+Heart rate (`heartrate`), daily activity, workouts, daily SpO2 and daily stress: the Oura sync does not store
+them either. A file of only those is skipped (`Nothing imported: not imported yet: heart rate …`). Any other
+file (personal info, ring configuration, …) is skipped with the columns or keys it holds. Calories are not
+computed after the import, as they are after a sync of sleep or sessions.
+
+### Not yet verified
+
+The export's layout has not been checked against a real one: whether it holds JSON or CSV, the file names,
+whether the field names match API v2, whether the 5-minute series and the hypnogram are in it, and how times
+are written. What is not recognised shows up as a skipped item whose message names the file and the columns or
+keys it holds. To report a mismatch, open an issue on GitHub with those messages (not the data itself).
 
 ## Activity files
 

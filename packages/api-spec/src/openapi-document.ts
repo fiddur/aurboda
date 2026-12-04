@@ -3100,7 +3100,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete until the import is completed. A source without index files (activity_files: FIT, GPX and TCX files from any device) starts with check. An import of the same source still open is abandoned.',
+            'Start importing a data export: send the index files with POST /archive-imports/{id}/files, ask which item files are needed with POST /archive-imports/{id}/check, send those one by one, then POST /archive-imports/{id}/complete until the import is completed. A source without index files (activity_files: FIT, GPX and TCX files from any device; oura: the JSON and CSV files of the Oura data export) starts with check. An import of the same source still open is abandoned.',
           requestBody: { content: { 'application/json': { schema: startArchiveImportBodySchema } } },
           responses: {
             201: {

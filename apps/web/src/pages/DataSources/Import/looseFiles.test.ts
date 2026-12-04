@@ -2,9 +2,10 @@ import { archiveImportSourceInfo } from '@aurboda/api-spec'
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import { describe, expect, test } from 'vitest'
 
-import { looseFilesArchive, uniqueNames } from './looseFiles'
+import { looseFileChoice, looseFilesArchive, uniqueNames } from './looseFiles'
 
 const info = archiveImportSourceInfo('activity_files')
+const oura = archiveImportSourceInfo('oura')
 
 const zipOf = async (files: Record<string, string>): Promise<Blob> => {
   const writer = new ZipWriter(new BlobWriter('application/zip'))
@@ -57,5 +58,39 @@ describe('looseFilesArchive', () => {
       ['rides.zip/2024/ride.gpx.gz', 'gpx'],
       ['(2) run.fit', 'other fit'],
     ])
+  })
+})
+
+describe('the Oura export', () => {
+  test('is read as a ZIP or as its JSON and CSV files', async () => {
+    const zip = await zipOf({
+      'oura/dailysleep.csv': 'id;day;score',
+      'oura/sleepmodel.json': '{"data": []}',
+      'oura/readme.txt': 'text',
+    })
+    const archive = looseFilesArchive([
+      file('oura-export.zip', zip),
+      file('dailyreadiness.csv', 'id;day;score'),
+      file('notes.txt', 'notes'),
+    ])
+
+    const listing = await archive.list(oura)
+
+    expect(listing.index).toEqual([])
+    expect(listing.items.map((item) => item.path)).toEqual([
+      'oura-export.zip/oura/dailysleep.csv',
+      'oura-export.zip/oura/sleepmodel.json',
+      'dailyreadiness.csv',
+    ])
+  })
+
+  test('is offered by the file chooser, as are activity files', () => {
+    expect(looseFileChoice('oura').accept.split(',')).toEqual(
+      expect.arrayContaining(['.zip', '.json', '.csv']),
+    )
+    expect(looseFileChoice('oura').text).toContain('.json and .csv')
+    expect(looseFileChoice('activity_files').accept.split(',')).toEqual(
+      expect.arrayContaining(['.fit', '.gpx', '.tcx', '.gz', '.zip']),
+    )
   })
 })

@@ -9,6 +9,7 @@ import {
   categorizeMeals,
   categorizeOtherActivities,
   categorizeScreentimeActivities,
+  uniqueNamedPlaces,
 } from './categorize'
 
 describe('categorizeLocations', () => {
@@ -32,6 +33,20 @@ describe('categorizeLocations', () => {
     const places = [makePlace('', '2026-01-01T08:00:00Z', '2026-01-01T12:00:00Z')]
     const items = categorizeLocations(places, [])
     expect(items[0]!.label).toBe('Unknown')
+  })
+
+  it('draws a stay at no known place grey, links it to the day alone and gives it no palette slot', () => {
+    const somewhere = {
+      ...makePlace('Somewhere', '2026-01-01T08:00:00Z', '2026-01-01T09:00:00Z'),
+      source: 'unknown',
+    } as Place
+    const home = makePlace('Home', '2026-01-01T09:00:00Z', '2026-01-01T12:00:00Z')
+    const names = uniqueNamedPlaces([somewhere, home])
+    expect(names).toEqual(['Home'])
+    const [unnamed] = categorizeLocations([somewhere], names)
+    expect(unnamed!.color).toBe('#9ca3af')
+    expect(unnamed!.label).toBe('Somewhere')
+    expect(unnamed!.href).toBe('/places?date=2026-01-01')
   })
 
   it('generates href with date and name', () => {
