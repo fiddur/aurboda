@@ -202,13 +202,16 @@ export const paths: ZodOpenApiPathsObject = {
       description:
         'Recalculate calories burned from heart-rate data for a time range, from the latest weight (any source), height, BMR (measured, or Mifflin-St Jeor) and resting heart rate with heart-rate-zone METs. Missing sex, birth date, weight or height is not an error: the answer is a 200 with `skipped_reason`. Send a JSON object; without both start and end every day is recomputed in the background, and the answer comes at once with `skipped_reason` saying so.',
       requestBody: {
-        content: { 'application/json': { schema: recalculateCaloriesBodySchema.partial() } },
+        content: { 'application/json': { schema: recalculateCaloriesBodySchema } },
       },
       responses: {
         200: {
           content: { 'application/json': { schema: recalculateCaloriesResponseSchema } },
           description: 'The points computed and stored, or that the full recomputation started',
         },
+        400: errorResponse(
+          'Invalid body: not a JSON object, or a start or end that is not an ISO 8601 date-time',
+        ),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Recalculate calories',

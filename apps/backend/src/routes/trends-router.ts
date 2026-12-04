@@ -21,6 +21,7 @@ export const createTrendsRouter = (authMiddleware: AnyMiddleware): TypedRouter =
     validateQuery(trendQuerySchema),
     async (req, res) => {
       const {
+        activity_type_id,
         aggregation,
         breakdown_fields: breakdownFieldsStr,
         display_period,
@@ -44,10 +45,10 @@ export const createTrendsRouter = (authMiddleware: AnyMiddleware): TypedRouter =
         : undefined
       const user = req.user!
 
-      if (source_type !== 'journal' && !pattern && !tag_definition_id) {
+      if (source_type !== 'journal' && !pattern && !activity_type_id && !tag_definition_id) {
         return res
           .status(400)
-          .json({ error: 'Either pattern or tag_definition_id is required', success: false })
+          .json({ error: 'Either pattern or activity_type_id is required', success: false })
       }
       const journalError = journalChartError({ ...req.query, breakdown_fields })
       if (journalError) return res.status(400).json({ error: journalError, success: false })
@@ -58,6 +59,7 @@ export const createTrendsRouter = (authMiddleware: AnyMiddleware): TypedRouter =
       const customMetrics = await getCustomMetrics(user)
 
       const result = await getTrend(user, {
+        activity_type_id,
         aggregation,
         breakdown_fields,
         custom_metrics: customMetrics,

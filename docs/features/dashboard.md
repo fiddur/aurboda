@@ -439,6 +439,10 @@ Click the pencil icon next to the "Dashboard" title to enter edit mode.
 
 Every change saves immediately -- there is no separate "Save" button. Click "Done Editing" to exit edit mode.
 
+The layout is also read and replaced as a whole through `GET` and `PUT /dashboard` and reset with
+`POST /dashboard/reset`; MCP has the same as `get_dashboard_layout`, `set_dashboard_layout` and
+`reset_dashboard_layout`. A chart the chart endpoints refuse is refused there too, and nothing is saved.
+
 ### Updating a chart from the chart explorer
 
 Every chart widget links to the [Chart Explorer](./trends.md) (`/chart`), carrying an
@@ -533,6 +537,4 @@ widgets render.
 
 - On touch devices widgets can only be reordered within a section, with the arrow buttons;
   moving one to another section needs a mouse or trackpad.
-- The dashboard layout is managed through the web UI only; MCP can read its data
-  (`get_dashboard_data`) but not edit the home dashboard.
 - Sparkline cards fetch up to 365 days of time-series data, which may be slow for very high-frequency metrics like heart rate. Use metric cards for those.

@@ -41,6 +41,15 @@ const builtinDef = (name: string, display_category: ActivityTypeDefinition['disp
   show_on_timeline: true,
 })
 
+const customDef = (name: string): ActivityTypeDefinition => ({
+  color: '#ef4444',
+  display_category: 'wellness',
+  display_name: name,
+  is_builtin: false,
+  name,
+  show_on_timeline: true,
+})
+
 const givenDefinitions = (...defs: ActivityTypeDefinition[]) =>
   vi
     .mocked(db.getActivityTypeDefinition)
@@ -497,13 +506,44 @@ describe('renameActivityTypeDefinition', () => {
     },
   )
 
-  test('returns error when db rename fails', async () => {
+  test('answers not_found for a type without a definition', async () => {
     givenDefinitions()
+
+    const result = await renameActivityTypeDefinition(user, 'sauna', 'hot_sauna')
+    expect(result).toEqual({
+      error: 'Activity type "sauna" not found.',
+      error_code: 'not_found',
+      success: false,
+    })
+    expect(db.renameActivityTypeDefinition).not.toHaveBeenCalled()
+  })
+
+  test('answers conflict when the new name is taken', async () => {
+    givenDefinitions(customDef('sauna'), customDef('hot_sauna'))
+
+    const result = await renameActivityTypeDefinition(user, 'sauna', 'hot_sauna')
+    expect(result).toEqual({
+      error: 'Activity type "hot_sauna" already exists.',
+      error_code: 'conflict',
+      success: false,
+    })
+    expect(db.renameActivityTypeDefinition).not.toHaveBeenCalled()
+  })
+
+  test('answers conflict when the db rename finds the type changed meanwhile', async () => {
+    givenDefinitions(customDef('sauna'))
     vi.mocked(db.renameActivityTypeDefinition).mockResolvedValue(null)
 
     const result = await renameActivityTypeDefinition(user, 'sauna', 'hot_sauna')
     expect(result.success).toBe(false)
-    expect(result.error).toContain('not found')
+    expect(result.error_code).toBe('conflict')
+  })
+
+  test.each(['sauna', 'yoga'])('marks the built-in refusal for %s as invalid', async (name) => {
+    givenDefinitions(builtinDef('yoga', 'exercise'))
+
+    const result = await renameActivityTypeDefinition(user, name, name === 'yoga' ? 'slumber' : 'yoga')
+    expect(result.error_code).toBe('invalid')
   })
 
   test('renames custom type successfully', async () => {
@@ -515,7 +555,7 @@ describe('renameActivityTypeDefinition', () => {
       name: 'hot_sauna',
       show_on_timeline: true,
     }
-    givenDefinitions()
+    givenDefinitions(customDef('sauna'))
     vi.mocked(db.renameActivityTypeDefinition).mockResolvedValue({
       activities_updated: 3,
       deduction_rules_updated: 1,

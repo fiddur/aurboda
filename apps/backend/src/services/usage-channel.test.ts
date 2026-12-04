@@ -50,6 +50,10 @@ describe('isMutatingMcpTool', () => {
     'start_archive_import',
     'import_archive_file',
     'complete_archive_import',
+    'leave_challenge',
+    'remove_challenge_member',
+    'reset_dashboard_layout',
+    'set_dashboard_layout',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -68,6 +72,8 @@ describe('isMutatingMcpTool', () => {
     'query_check_ins',
     'list_archive_import_sources',
     'get_archive_import',
+    'get_challenge_members',
+    'get_dashboard_layout',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

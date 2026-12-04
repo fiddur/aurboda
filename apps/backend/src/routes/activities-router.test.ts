@@ -15,6 +15,7 @@ vi.mock('../db/index.ts', async () => ({
   getDeductionRule: vi.fn().mockResolvedValue(null),
   getOverlappingActivities: vi.fn().mockResolvedValue([]),
   getAllActivityTypeNames: vi.fn().mockResolvedValue(['running']),
+  getNearbyActivities: vi.fn(),
   getRouteForActivity: vi.fn().mockResolvedValue(null),
   pickOverrideWinner: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts'))
     .pickOverrideWinner,
@@ -29,7 +30,10 @@ vi.mock('../services/queries/index.ts', () => ({
   queryActivityItemHistory: vi.fn(),
   getCommentsMap: vi.fn(),
   getRecentActivities: vi.fn(),
-  parseActivityId: vi.fn(),
+  parseActivityId: vi.fn((raw: string) => ({
+    id: raw.replace(/^merged:/, ''),
+    isMerged: raw.startsWith('merged:'),
+  })),
   parseDataFilter: vi.fn(),
   parseMetricsParam: vi.fn(),
   queryActivities: vi.fn(),
@@ -397,7 +401,6 @@ describe('journal entries on the activity detail', () => {
 
   test('the full detail carries them too', async () => {
     vi.mocked(db.getActivityById).mockResolvedValue(activityRow())
-    vi.mocked(queries.parseActivityId).mockReturnValue({ id: ACTIVITY_ID, isMerged: false })
     vi.mocked(queries.resolveActivityWindow).mockResolvedValue({
       start_time: new Date('2026-06-08T10:00:00Z'),
     })
@@ -580,13 +583,7 @@ describe('GET /activities', () => {
 })
 
 describe('GET /activities/:id/track', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(queries.parseActivityId).mockImplementation((raw: string) => ({
-      id: raw.replace(/^merged:/, ''),
-      isMerged: raw.startsWith('merged:'),
-    }))
-  })
+  beforeEach(() => vi.clearAllMocks())
 
   test("returns the track of a row a moved override wraps, with that row's id and start, for a merged id too", async () => {
     vi.mocked(db.getActivityById).mockResolvedValue(activityRow({ override_target_ids: [TARGET_ID] }))
@@ -647,7 +644,6 @@ describe('GET /activities/:id/track', () => {
 describe('GET /activities/:id/full', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(queries.parseActivityId).mockReturnValue({ id: ACTIVITY_ID, isMerged: false })
     vi.mocked(db.getActivityById).mockResolvedValue(activityRow())
     vi.mocked(queries.resolveActivityWindow).mockResolvedValue({
       data: {},
@@ -744,6 +740,27 @@ describe('POST /activities/:id/resync-detail', () => {
       { end: new Date('2026-06-08T11:30:00Z'), start: new Date('2026-06-08T11:00:00Z') },
       new Date('2026-06-08T11:00:00Z'),
     )
+  })
+
+  test('takes a merged id to the activity it wraps', async () => {
+    vi.mocked(db.getActivityById).mockResolvedValue(activityRow({ data: { garmin_activity_id: 999 } }))
+    const resync = vi.fn().mockResolvedValue({ points: 3, status: 'synced' })
+
+    const res = await supertest(buildApp(resync)).post(`/activities/merged:${ACTIVITY_ID}/resync-detail`)
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ points: 3, success: true })
+    expect(db.getActivityById).toHaveBeenCalledWith('tester', ACTIVITY_ID)
+  })
+
+  test('404s a malformed id without reading the activity', async () => {
+    const resync = vi.fn()
+
+    const res = await supertest(buildApp(resync)).post('/activities/not-a-uuid/resync-detail')
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Activity not found', points: 0, success: false })
+    expect(db.getActivityById).not.toHaveBeenCalled()
   })
 
   test('passes a null span when the activity has no end_time', async () => {
@@ -850,5 +867,85 @@ describe('GET /activities/:id/item-history', () => {
     ).toBe(404)
     expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/item-history`)).status).toBe(400)
     expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/item-history?field=sets`)).status).toBe(400)
+  })
+})
+
+describe('GET /activities/:id/nearby', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('reads hours from the query, 6 by default', async () => {
+    vi.mocked(db.getActivityById).mockResolvedValue(activityRow())
+    vi.mocked(db.getNearbyActivities).mockResolvedValue([])
+    const app = buildApp()
+
+    expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/nearby?hours=3`)).status).toBe(200)
+    expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/nearby`)).status).toBe(200)
+
+    expect(vi.mocked(db.getNearbyActivities).mock.calls.map((call) => call[5])).toEqual([3, 6])
+  })
+
+  test.each(['0', '-1', '169'])('400s on hours=%s, outside (0, 168]', async (hours) => {
+    const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}/nearby?hours=${hours}`)
+
+    expect(res.status).toBe(400)
+    expect(vi.mocked(db.getNearbyActivities)).not.toHaveBeenCalled()
+  })
+
+  test('400s on hours that are not a number', async () => {
+    const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}/nearby?hours=many`)
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({
+      details: { hours: [expect.any(String)] },
+      error: expect.stringMatching(/^Invalid request: hours: /),
+      success: false,
+    })
+    expect(db.getActivityById).not.toHaveBeenCalled()
+  })
+})
+
+describe('a malformed activity id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each([
+    ['get', '/activities/nope'],
+    ['get', '/activities/merged:nope'],
+    ['patch', '/activities/nope'],
+    ['delete', '/activities/nope'],
+    ['delete', `/activities/merged:${ACTIVITY_ID}`],
+    ['get', '/activities/nope/full'],
+    ['get', '/activities/nope/track'],
+    ['get', '/activities/nope/nearby'],
+    ['get', '/activities/nope/neighbors'],
+    ['get', '/activities/nope/item-history?field=sets.exercise'],
+    ['post', '/activities/nope/restore'],
+  ] as const)('%s %s answers 404 before reading the database', async (method, path) => {
+    const res = await supertest(buildApp())[method](path).send({ title: 'x' })
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Not found', success: false })
+    expect(db.getActivityById).not.toHaveBeenCalled()
+    expect(queries.getActivityNeighbors).not.toHaveBeenCalled()
+    expect(queries.queryActivityItemHistory).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /activities/:id/restore', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('answers success, and 404 for an activity that is not deleted', async () => {
+    const { restoreActivity } = await import('../services/mutations.ts')
+    vi.mocked(restoreActivity).mockResolvedValueOnce({ success: true } as Awaited<
+      ReturnType<typeof restoreActivity>
+    >)
+    vi.mocked(restoreActivity).mockResolvedValueOnce({ success: false } as Awaited<
+      ReturnType<typeof restoreActivity>
+    >)
+    const app = buildApp()
+
+    expect((await supertest(app).post(`/activities/${ACTIVITY_ID}/restore`)).body).toEqual({ success: true })
+    const missing = await supertest(app).post(`/activities/${ACTIVITY_ID}/restore`)
+    expect(missing.status).toBe(404)
+    expect(missing.body).toEqual({ error: 'Activity not found or not deleted', success: false })
   })
 })

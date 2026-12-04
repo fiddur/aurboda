@@ -3,6 +3,7 @@
  * so they live in their own router.
  */
 import {
+  type BaseResponse,
   type DistinctAppsQuery,
   distinctAppsQuerySchema,
   type DistinctAppsResponse,
@@ -137,37 +138,29 @@ export const createProductivityRouter = (
     })
   })
 
-  router.delete<{ id: string }, { success: boolean; error?: string }>(
-    '/:id',
-    authMiddleware,
-    async (req, res) => {
-      const { id } = req.params
-      const user = req.user!
+  router.delete<{ id: string }, BaseResponse>('/:id', authMiddleware, async (req, res) => {
+    const { id } = req.params
+    const user = req.user!
 
-      const result = await deleteProductivity(user, id)
-      if (!result.success) {
-        return res.status(404).json({ error: 'Productivity record not found', success: false })
-      }
+    const result = await deleteProductivity(user, id)
+    if (!result.success) {
+      return res.status(404).json({ error: 'Productivity record not found', success: false })
+    }
 
-      res.json({ success: true })
-    },
-  )
+    res.json({ success: true })
+  })
 
-  router.post<{ id: string }, { success: boolean; error?: string }>(
-    '/:id/restore',
-    authMiddleware,
-    async (req, res) => {
-      const { id } = req.params
-      const user = req.user!
+  router.post<{ id: string }, BaseResponse>('/:id/restore', authMiddleware, async (req, res) => {
+    const { id } = req.params
+    const user = req.user!
 
-      const result = await restoreProductivity(user, id)
-      if (!result.success) {
-        return res.status(404).json({ error: 'Record not found or not deleted', success: false })
-      }
+    const result = await restoreProductivity(user, id)
+    if (!result.success) {
+      return res.status(404).json({ error: 'Record not found or not deleted', success: false })
+    }
 
-      res.json({ success: true })
-    },
-  )
+    res.json({ success: true })
+  })
 
   router.get<Record<string, never>, ProductivityResponse, unknown, ProductivityQuery>(
     '/',

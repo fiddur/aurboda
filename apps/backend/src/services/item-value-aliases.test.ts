@@ -18,6 +18,7 @@ vi.mock('../db/index.ts', () => ({
   deleteItemValueAliasesByAlias: vi.fn().mockResolvedValue(0),
   expandActivityTypes: vi.fn(),
   getActivityTypeDefinition: vi.fn(),
+  getItemValueAlias: vi.fn(),
   listItemValueAliases: vi.fn(),
   moveItemValueIdentity: vi.fn().mockResolvedValue('none'),
   repointItemValueAliases: vi.fn().mockResolvedValue(0),
@@ -340,5 +341,50 @@ describe('deleteAlias', () => {
       success: false,
     })
     expect(db.deleteItemValueAlias).toHaveBeenCalledTimes(1)
+  })
+
+  describe('scoped to an activity type', () => {
+    const id = '00000000-0000-4000-8000-000000000003'
+    const row = (field: string) => ({
+      alias: 'DB Curl',
+      created_at: new Date('2026-10-01T00:00:00Z'),
+      field,
+      id,
+      value: 'Dumbbell Curl',
+    })
+
+    test('deletes an alias of one of the type’s categorical item paths', async () => {
+      vi.mocked(db.getActivityTypeDefinition).mockResolvedValue(definition)
+      vi.mocked(db.getItemValueAlias).mockResolvedValue(row('sets.exercise'))
+      vi.mocked(db.deleteItemValueAlias).mockResolvedValue(true)
+
+      expect(await deleteAlias(user, id, 'strength_training')).toEqual({ success: true })
+      expect(db.getActivityTypeDefinition).toHaveBeenCalledWith(user, 'strength_training')
+      expect(db.getItemValueAlias).toHaveBeenCalledWith(user, id)
+      expect(db.deleteItemValueAlias).toHaveBeenCalledWith(user, id)
+    })
+
+    test('answers not found for an alias of another item path, keeping it', async () => {
+      vi.mocked(db.getActivityTypeDefinition).mockResolvedValue(definition)
+      vi.mocked(db.getItemValueAlias).mockResolvedValue(row('laps.stroke'))
+
+      expect(await deleteAlias(user, id, 'strength_training')).toEqual({
+        error: 'Alias not found',
+        success: false,
+      })
+      expect(db.deleteItemValueAlias).not.toHaveBeenCalled()
+    })
+
+    test('answers not found for an unknown type or alias, keeping it', async () => {
+      vi.mocked(db.getActivityTypeDefinition).mockResolvedValue(null)
+      vi.mocked(db.getItemValueAlias).mockResolvedValue(row('sets.exercise'))
+      expect((await deleteAlias(user, id, 'woodworking')).success).toBe(false)
+
+      vi.mocked(db.getActivityTypeDefinition).mockResolvedValue(definition)
+      vi.mocked(db.getItemValueAlias).mockResolvedValue(null)
+      expect((await deleteAlias(user, id, 'strength_training')).success).toBe(false)
+
+      expect(db.deleteItemValueAlias).not.toHaveBeenCalled()
+    })
   })
 })

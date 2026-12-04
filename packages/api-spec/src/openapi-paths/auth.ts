@@ -2,18 +2,12 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
-import {
-  authTokenResponseSchema,
-  signupBodySchema,
-  signupResponseSchema,
-  versionResponseSchema,
-} from '../schemas/admin.ts'
+import { authTokenResponseSchema, signupBodySchema, signupResponseSchema } from '../schemas/admin.ts'
 import {
   apiTokensResponseSchema,
   createApiTokenBodySchema,
   createApiTokenResponseSchema,
 } from '../schemas/api-tokens.ts'
-import { changelogQuerySchema, changelogResponseSchema } from '../schemas/changelog.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import {
   oauthAuthorizationBodySchema,
@@ -310,23 +304,6 @@ export const paths: ZodOpenApiPathsObject = {
       tags: ['Auth'],
     },
   },
-  '/changelog': {
-    get: {
-      description:
-        "What changed in Aurboda's releases, newest first, as written in the server's `CHANGELOG.md`: per release a headline, at most one more sentence and a link to the docs for each change. Page back with `before`. No authentication.",
-      requestParams: { query: changelogQuerySchema },
-      responses: {
-        200: {
-          content: { 'application/json': { schema: changelogResponseSchema } },
-          description: 'The releases',
-        },
-        400: errorResponse('Invalid query'),
-      },
-      summary: 'Get the changelog',
-      tags: ['Auth'],
-      'x-audience': 'public',
-    },
-  },
   '/signup': {
     post: {
       description:
@@ -343,20 +320,6 @@ export const paths: ZodOpenApiPathsObject = {
         429: errorResponse('Too many signups; Retry-After says when to try again'),
       },
       summary: 'Sign up',
-      tags: ['Auth'],
-      'x-audience': 'login',
-    },
-  },
-  '/version': {
-    get: {
-      description: "The build commit of the running server, or `dev` for a build that wasn't given one.",
-      responses: {
-        200: {
-          content: { 'application/json': { schema: versionResponseSchema } },
-          description: 'The build',
-        },
-      },
-      summary: 'Server version',
       tags: ['Auth'],
       'x-audience': 'login',
     },
