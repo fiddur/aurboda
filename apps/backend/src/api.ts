@@ -327,6 +327,7 @@ import {
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
+import { baseUrlSetting } from './utils.ts'
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -375,8 +376,8 @@ const main = async () => {
   // DSN is read from server_settings (configured via Admin Settings).
   await initSentry(centralDb)
 
-  const webHost = process.env.WEB_HOST ?? 'http://localhost:5173'
-  const apiBaseUrl = process.env.API_BASE_URL ?? 'http://localhost:3000'
+  const webHost = baseUrlSetting(process.env.WEB_HOST, 'http://localhost:5173')
+  const apiBaseUrl = baseUrlSetting(process.env.API_BASE_URL, 'http://localhost:3000')
   console.info(`🌐 WEB_HOST=${webHost} API_BASE_URL=${apiBaseUrl}`)
   configureStructuredChallenge({ apiBaseUrl, webHost })
   const dumpExporter = createDumpExporter()

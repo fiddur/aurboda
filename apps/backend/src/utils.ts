@@ -35,3 +35,7 @@ export const mapWithConcurrency = async <T, R>(
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker))
   return results
 }
+
+/** A base URL from the environment (or its fallback) without trailing slashes, so `${base}/path` has one. */
+export const baseUrlSetting = (value: string | undefined, fallback: string): string =>
+  (value ?? fallback).replace(/\/+$/, '')
