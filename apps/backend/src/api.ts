@@ -1615,6 +1615,7 @@ const main = async () => {
   httpd.use(
     '/ownTracks',
     createOwnTracksRouter({
+      failedLogins: rateLimits.failedLogins,
       insertLocation,
       insertPlace,
       loginToUserDb,

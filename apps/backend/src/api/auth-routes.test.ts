@@ -530,11 +530,13 @@ describe('API tokens', () => {
   const buildTokenApp = (count = 0) => {
     const rows = new Map<string, { username: string; name: string; token_hash: string }>()
     const centralDb = {
-      countApiTokens: vi.fn(async () => count),
-      createApiToken: vi.fn(async (row: { username: string; name: string; token_hash: string }) => {
-        rows.set(ID, row)
-        return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
-      }),
+      createApiTokenWithinLimit: vi.fn(
+        async (row: { username: string; name: string; token_hash: string }, limit: number) => {
+          if (count >= limit) return undefined
+          rows.set(ID, row)
+          return { created_at: created, id: ID, last_used_at: null, name: row.name, username: row.username }
+        },
+      ),
       deleteApiToken: vi.fn(async (username: string, id: string) => {
         const row = rows.get(id)
         if (!row || row.username !== username) return false
