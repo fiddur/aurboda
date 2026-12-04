@@ -10,6 +10,8 @@ import { dayKey, dayKeysEndingAt } from './day-keys.ts'
 import {
   foldMonths,
   getGoalHistory,
+  goalFirstDay,
+  type GoalFirstDayDeps,
   longestStreak,
   streakDaysFrom,
   rollingMaxSeries,
@@ -24,6 +26,7 @@ import * as trends from './trends.ts'
 vi.mock('../db', () => ({
   getDailyAggregates: vi.fn(),
   getDailyAggregateValues: vi.fn(),
+  getFirstMetricDay: vi.fn(),
   getHrZoneSecs: vi.fn(),
   getRawDailySums: vi.fn(),
 }))
@@ -171,6 +174,75 @@ describe('streakDaysFrom', () => {
     expect(streakDaysFrom(days, '2026-02-02')).toEqual(days.slice(1))
     expect(streakDaysFrom(days, '2026-01-01')).toEqual(days)
     expect(streakDaysFrom(days, '2026-02-04')).toEqual([])
+  })
+})
+
+describe('goalFirstDay', () => {
+  const reads = (chart: string | undefined, unfiltered: string | undefined) => {
+    const calls: string[] = []
+    const deps: GoalFirstDayDeps = {
+      getChartFirstDay: async (_user, source) => {
+        calls.push(`chart:${source.source_type}:${source.pattern}`)
+        return chart
+      },
+      getFirstMetricDay: async (_user, metric, sources) => {
+        calls.push(`metric:${metric}:${sources === null ? 'all' : 'filtered'}`)
+        return unfiltered
+      },
+    }
+    return { calls, deps }
+  }
+
+  const steps = { goal_type: 'metric', id: 'g1', metric: 'steps', min: 70_000, window: '7d' } as const
+
+  test('a cumulative metric with data from its cumulative sources: that first day', async () => {
+    const { calls, deps } = reads('2026-01-10', '2025-06-01')
+    expect(await goalFirstDay('u', steps, 'UTC', deps)).toBe('2026-01-10')
+    expect(calls).toEqual(['chart:metric:steps'])
+  })
+
+  test('a cumulative metric only in other sources: the first day from every source', async () => {
+    const { calls, deps } = reads(undefined, '2025-06-01')
+    expect(await goalFirstDay('u', steps, 'UTC', deps)).toBe('2025-06-01')
+    expect(calls).toEqual(['chart:metric:steps', 'metric:steps:all'])
+  })
+
+  test('a cumulative metric without any data: null', async () => {
+    const { deps } = reads(undefined, undefined)
+    expect(await goalFirstDay('u', steps, 'UTC', deps)).toBeNull()
+  })
+
+  test('a metric that is not cumulative has no fallback', async () => {
+    const { calls, deps } = reads(undefined, '2025-06-01')
+    const zone = { goal_type: 'metric', id: 'g2', max: 100, metric: 'hr_zone_5_sec', window: '1d' } as const
+    expect(await goalFirstDay('u', zone, 'UTC', deps)).toBeNull()
+    expect(calls).toEqual(['chart:metric:hr_zone_5_sec'])
+  })
+
+  test('a measure goal reads its activity type; a trend goal has no cut', async () => {
+    const { calls, deps } = reads('2026-01-02', undefined)
+    const measure = {
+      activity_type: 'strength_training',
+      aggregation: 'max',
+      goal_type: 'measure',
+      id: 'g3',
+      measure: 'e1rm',
+      min: 100,
+      window: '30d',
+    } as const
+    expect(await goalFirstDay('u', measure, 'UTC', deps)).toBe('2026-01-02')
+    const trend = {
+      aggregation: 'count',
+      display_period: 'monthly',
+      goal_type: 'trend',
+      half_life_days: 30,
+      id: 'g4',
+      max: 1,
+      pattern: 'alcohol',
+      source_type: 'activity_type',
+    } as const
+    expect(await goalFirstDay('u', trend, 'UTC', deps)).toBeUndefined()
+    expect(calls).toEqual(['chart:activity_type:strength_training'])
   })
 })
 

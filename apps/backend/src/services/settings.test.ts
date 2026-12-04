@@ -147,6 +147,17 @@ describe('getSettingsResponse', () => {
     expect(result.goal_streak_reminders).toEqual({ last_call: null, morning: '06:30' })
   })
 
+  test('still reads a pair stored in reverse order', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      goal_streak_reminders: { last_call: '18:00', morning: '19:00' },
+    })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '19:00' })
+  })
+
   test('passes a stored maf_hr through', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ maf_hr: 142 })
     vi.mocked(db.getOAuthToken).mockResolvedValue(null)
@@ -856,6 +867,19 @@ describe('validateAndUpdateSettings', () => {
     })
 
     expect(result.success).toBe(false)
+  })
+
+  test('rejects a morning plan at or after the last call', async () => {
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', {
+      goal_streak_reminders: { last_call: '18:00', morning: '18:00' },
+    })
+
+    expect(result).toMatchObject({
+      error: 'The morning plan must be earlier than the last call',
+      success: false,
+    })
   })
 
   test.each([120, 800, 450.5])('rejects a sleep_need_minutes of %s', async (value) => {

@@ -7,8 +7,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { goalDaysAndUnit, goalFirstDay, streakDaysFrom } from './goal-history.ts'
-import { getGoalsProgress, toWidgetProgress } from './goals.ts'
-import { getEffectiveGoals, getUserTimezone } from './settings.ts'
+import { getGoalsContext, type GoalsContext, goalsProgressIn, toWidgetProgress } from './goals.ts'
 
 /**
  * The run of `met` among completed days counted back from the newest; `exhausted` when every
@@ -41,15 +40,16 @@ export const completedStreakDays = async (
 }
 
 /** Each goal's finished on-target days in a row ending yesterday, by goal id, in goal order. */
-export const getGoalCompletedDays = async (user: string): Promise<Map<string, number>> => {
-  const [goals, tz] = await Promise.all([getEffectiveGoals(user), getUserTimezone(user)])
-  const today = new Date()
+const goalCompletedDays = async (
+  user: string,
+  { goals, now, tz }: GoalsContext,
+): Promise<Map<string, number>> => {
   const completed = await Promise.all(
     goals.map(async (goal) => {
       const firstDay = await goalFirstDay(user, goal, tz)
       if (firstDay === null) return 0
       return completedStreakDays((lookback_days) =>
-        goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days }, today, tz).then((r) =>
+        goalDaysAndUnit(user, goal, { bucket: 'day', lookback_days }, now, tz).then((r) =>
           streakDaysFrom(r.days, firstDay),
         ),
       )
@@ -70,13 +70,18 @@ export const goalStreakEntries = (
 
 export const getGoalsProgressWithStreaks = async (
   user: string,
+  now: Date = new Date(),
 ): Promise<{ progress: GoalProgress[]; streaks: GoalStreakEntry[] }> => {
-  const [progress, completed] = await Promise.all([getGoalsProgress(user), getGoalCompletedDays(user)])
+  const context = await getGoalsContext(user, now)
+  const [progress, completed] = await Promise.all([
+    goalsProgressIn(user, context),
+    goalCompletedDays(user, context),
+  ])
   return { progress, streaks: goalStreakEntries(progress, completed) }
 }
 
-export const getGoalStreaks = async (user: string): Promise<GoalStreakEntry[]> =>
-  (await getGoalsProgressWithStreaks(user)).streaks
+export const getGoalStreaks = async (user: string, now: Date = new Date()): Promise<GoalStreakEntry[]> =>
+  (await getGoalsProgressWithStreaks(user, now)).streaks
 
 /**
  * The widget rows from goal progress and the streak walk. A failed walk leaves the rows without
@@ -98,5 +103,7 @@ export const widgetGoalsProgress = async (
   return goals.map((p) => toWidgetProgress(p, streaks.get(p.id)))
 }
 
-export const getWidgetGoalsProgress = (user: string): Promise<WidgetGoalProgress[]> =>
-  widgetGoalsProgress(getGoalsProgress(user), getGoalCompletedDays(user))
+export const getWidgetGoalsProgress = async (user: string): Promise<WidgetGoalProgress[]> => {
+  const context = await getGoalsContext(user)
+  return widgetGoalsProgress(goalsProgressIn(user, context), goalCompletedDays(user, context))
+}
