@@ -30,7 +30,7 @@ import {
 } from '../db/index.ts'
 import { UUID_RE } from '../utils.ts'
 import { dayEndInTz, dayKey, dayKeysEndingAt, dayStartInTz } from './day-keys.ts'
-import { splitSearchText } from './notes.ts'
+import { relatedForRead, splitSearchText } from './notes.ts'
 import { NONE_LABEL, stablePersonSeriesLabels } from './people-breakdown.ts'
 import { computeEma, displayUnits, warmupLength } from './trend-ema.ts'
 
@@ -67,10 +67,17 @@ export const journalFiltersOf = (
   }
 }
 
-const filtersOrThrow = (input: JournalChartFilters): JournalFilters => {
+/** The filters with a related person read through a merge, as the person it ended in. */
+export const journalFiltersForRead = async <F extends { related?: JournalFilters['related'] }>(
+  user: string,
+  filters: F,
+): Promise<F> =>
+  filters.related ? { ...filters, related: await relatedForRead(user, filters.related) } : filters
+
+const filtersOrThrow = async (user: string, input: JournalChartFilters): Promise<JournalFilters> => {
   const parsed = journalFiltersOf(input)
   if ('error' in parsed) throw new Error(parsed.error)
-  return parsed.filters
+  return journalFiltersForRead(user, parsed.filters)
 }
 
 const valueOf = (aggregation: string | undefined): 'count' | 'words' => {
@@ -151,7 +158,7 @@ export const getJournalChartData = async (
   input: JournalChartInput,
   tz: string,
 ): Promise<JournalChartResult> => {
-  const filters = filtersOrThrow(input)
+  const filters = await filtersOrThrow(user, input)
   const fields = input.breakdown_fields ?? []
   const rows = await getJournalSeries(user, {
     ...filters,
@@ -211,7 +218,7 @@ export const getJournalTrend = async (
   input: JournalTrendInput,
   { displayPeriod, halfLifeDays, lookbackDays, tz }: JournalTrendOptions,
 ): Promise<TrendResult> => {
-  const filters = filtersOrThrow(input)
+  const filters = await filtersOrThrow(user, input)
   const fields = input.breakdown_fields ?? []
   const value = valueOf(input.aggregation)
   const multiplier = displayPeriodMultipliers[displayPeriod]

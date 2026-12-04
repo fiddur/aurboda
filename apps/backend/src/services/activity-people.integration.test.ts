@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { getOverrideForActivity, insertActivity } from '../db/activities/index.ts'
-import { insertPerson, softDeletePerson } from '../db/people.ts'
+import { insertPerson, mergePeople, purgePerson, restorePerson, softDeletePerson } from '../db/people.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { activityPeopleOf } from './activity-people.ts'
 import { addActivity, mergeActivities, updateActivity } from './mutations.ts'
@@ -186,6 +186,40 @@ describe('who an activity was with (integration)', () => {
         withPerson(user, new Date('2026-11-01'), new Date('2026-11-02'), ['walking'], id),
       ).rejects.toMatchObject({ message: `Unknown people: ${id}`, status: 400 })
     }
+  })
+
+  test('person_id of a person merged into another reads as that person until the undo, refused once purged', async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    const bo = await insertPerson(user, { name: 'Bo' })
+    const withAnna = await addActivity(user, { ...walk('2026-11-01T10:00:00Z'), people: [anna.id] })
+    const withBo = await addActivity(user, { ...walk('2026-11-01T13:00:00Z'), people: [bo.id] })
+    const listed = async (personId: string) =>
+      (
+        await withPerson(
+          user,
+          new Date('2026-11-01T00:00:00Z'),
+          new Date('2026-11-02T00:00:00Z'),
+          ['walking'],
+          personId,
+        )
+      )
+        .map((a) => a.id)
+        .toSorted()
+
+    await mergePeople(user, bo.id, anna.id)
+    expect(await listed(bo.id)).toEqual([withAnna.id, withBo.id].toSorted())
+    expect(await addActivity(user, { ...walk('2026-11-01T16:00:00Z'), people: [bo.id] })).toEqual({
+      error: `Unknown people: ${bo.id}`,
+      success: false,
+    })
+
+    await restorePerson(user, bo.id)
+    expect(await listed(bo.id)).toEqual([withBo.id])
+
+    await mergePeople(user, bo.id, anna.id)
+    await purgePerson(user, bo.id)
+    await expect(listed(bo.id)).rejects.toMatchObject({ message: `Unknown people: ${bo.id}`, status: 400 })
   })
 
   test("a person's page lists an overridden synced activity once, under the id the list gives it", async () => {

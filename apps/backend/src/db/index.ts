@@ -1176,6 +1176,7 @@ export {
   type PersonRestoreResult,
   pruneDeletedPeople,
   purgePerson,
+  resolveLivePersonIds,
   restorePerson,
   setActivityGroupPeople,
   setActivityPeople,

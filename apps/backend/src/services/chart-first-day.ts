@@ -17,7 +17,7 @@ import {
   getSourceFilter,
 } from '../db/index.ts'
 import { dayKey } from './day-keys.ts'
-import { journalFiltersOf } from './journal-chart.ts'
+import { journalFiltersForRead, journalFiltersOf } from './journal-chart.ts'
 
 export interface ChartFirstDaySource extends JournalChartFilters {
   activity_type_id?: string
@@ -95,7 +95,7 @@ export const getChartFirstDay = async (
     case 'journal': {
       const parsed = journalFiltersOf(source)
       if ('error' in parsed) throw new Error(parsed.error)
-      return deps.getFirstJournalDay(user, { ...parsed.filters, tz })
+      return deps.getFirstJournalDay(user, { ...(await journalFiltersForRead(user, parsed.filters)), tz })
     }
     case 'activity_type':
     case 'tag':

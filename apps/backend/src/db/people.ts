@@ -201,6 +201,33 @@ export const listLivePersonIds = async (user: string, ids: string[]): Promise<st
   return result.rows.map((row) => row.id)
 }
 
+const MERGE_CHAIN_LIMIT = 32
+
+/**
+ * Each of `ids` that names a live person, or a deleted one merged into a person who is (following
+ * a chain of merges), with that live person's id. A purged id, or one deleted without a merge or
+ * merged into someone since deleted, is left out.
+ */
+export const resolveLivePersonIds = async (
+  user: string,
+  ids: string[],
+): Promise<{ id: string; live_id: string }[]> => {
+  if (ids.length === 0) return []
+  const result = await query<{ id: string; live_id: string }>(
+    user,
+    `WITH RECURSIVE chain(id, at, depth) AS (
+       SELECT id, id, 0 FROM people WHERE id = ANY($1::uuid[])
+       UNION ALL
+       SELECT c.id, p.merged_into, c.depth + 1
+         FROM chain c JOIN people p ON p.id = c.at
+        WHERE p.deleted_at IS NOT NULL AND p.merged_into IS NOT NULL AND c.depth < $2
+     )
+     SELECT c.id, c.at AS live_id FROM chain c JOIN people p ON p.id = c.at WHERE p.deleted_at IS NULL`,
+    [ids, MERGE_CHAIN_LIMIT],
+  )
+  return result.rows
+}
+
 const personAssignments = (fields: PersonFields): [string, unknown][] => {
   const out: [string, unknown][] = []
   const plain = [
@@ -512,6 +539,27 @@ export type PersonRestoreResult =
   | { status: 'actor_taken'; person: PersonRecord; holder: PersonRecord }
   | { status: 'target_merged'; person: PersonRecord; target: PersonRecord; into: PersonRecord | null }
 
+/** A reminder the merge filled goes with the birthday it filled, whatever the reminder holds since. */
+const unfillBirthday = (target: PersonRecord, filled: PersonMergeLog['filled']): [string, unknown][] => {
+  const out: [string, unknown][] = []
+  const clearsBirth =
+    filled.birth !== undefined &&
+    target.birth_month === filled.birth.month &&
+    target.birth_day === filled.birth.day &&
+    target.birth_year === filled.birth.year
+  if (clearsBirth) out.push(['birth_month', null], ['birth_day', null], ['birth_year', null])
+  if (filled.birth_year !== undefined && target.birth_year === filled.birth_year) {
+    out.push(['birth_year', null])
+  }
+  if (
+    filled.birthday_notify_days_before !== undefined &&
+    (clearsBirth || target.birthday_notify_days_before === filled.birthday_notify_days_before)
+  ) {
+    out.push(['birthday_notify_days_before', null])
+  }
+  return out
+}
+
 /** The target's fields to clear on an undo: those the merge filled that still hold what it put there. */
 const unfillAssignments = (target: PersonRecord, filled: PersonMergeLog['filled']): [string, unknown][] => {
   const out: [string, unknown][] = []
@@ -519,23 +567,7 @@ const unfillAssignments = (target: PersonRecord, filled: PersonMergeLog['filled'
     out.push(['relationship', null])
   }
   if (filled.pronouns !== undefined && target.pronouns === filled.pronouns) out.push(['pronouns', null])
-  if (
-    filled.birth &&
-    target.birth_month === filled.birth.month &&
-    target.birth_day === filled.birth.day &&
-    target.birth_year === filled.birth.year
-  ) {
-    out.push(['birth_month', null], ['birth_day', null], ['birth_year', null])
-  }
-  if (filled.birth_year !== undefined && target.birth_year === filled.birth_year) {
-    out.push(['birth_year', null])
-  }
-  if (
-    filled.birthday_notify_days_before !== undefined &&
-    target.birthday_notify_days_before === filled.birthday_notify_days_before
-  ) {
-    out.push(['birthday_notify_days_before', null])
-  }
+  out.push(...unfillBirthday(target, filled))
   if (filled.actor_uri !== undefined && target.actor_uri === filled.actor_uri) {
     out.push(['actor_uri', null], ['actor_handle', null], ['actor_name', null], ['actor_icon', null])
     out.push(['actor_cached_at', null])

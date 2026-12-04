@@ -14,6 +14,7 @@ vi.mock('../../db', () => ({
   getProductivity: vi.fn(),
   getTimeSeries: vi.fn(),
   listActivityIntervalsWithPeople: vi.fn(),
+  resolveLivePersonIds: vi.fn(),
 }))
 
 vi.mock('../settings.ts', () => ({ getUserTimezone: vi.fn() }))
@@ -31,6 +32,9 @@ beforeEach(() => {
   vi.mocked(db.getProductivity).mockResolvedValue([])
   vi.mocked(db.getTimeSeries).mockResolvedValue([])
   vi.mocked(db.listActivityIntervalsWithPeople).mockResolvedValue([])
+  vi.mocked(db.resolveLivePersonIds).mockImplementation(async (_user, ids) =>
+    ids.map((id) => ({ id, live_id: id })),
+  )
   vi.mocked(getUserTimezone).mockResolvedValue('UTC')
 })
 
@@ -275,7 +279,20 @@ describe('resolveSelector - people', () => {
     expect(resolved.eventDays).toEqual(['2024-01-03'])
   })
 
+  test('a person merged into another reads as the person it was merged into', async () => {
+    const source = '22222222-2222-4222-8222-222222222222'
+    const target = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(db.resolveLivePersonIds).mockResolvedValue([{ id: source, live_id: target }])
+    vi.mocked(db.listActivityIntervalsWithPeople).mockResolvedValue([
+      interval('2024-01-02T10:00:00Z', '2024-01-02T10:30:00Z'),
+    ])
+    const resolved = await resolveSelector('user', { kind: 'people', person_id: source }, start, end)
+    expect(db.listActivityIntervalsWithPeople).toHaveBeenCalledWith('user', start, end, target)
+    expect(Object.fromEntries(resolved.daily)).toEqual({ '2024-01-02': 30 })
+  })
+
   test('a deleted or unknown person reads as no time on every known day', async () => {
+    vi.mocked(db.resolveLivePersonIds).mockResolvedValue([])
     const resolved = await resolveSelector(
       'user',
       { kind: 'people', person_id: '99999999-9999-4999-8999-999999999999' },
