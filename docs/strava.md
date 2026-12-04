@@ -70,8 +70,9 @@ Without the API connection, or for history the API sync has not reached, the Str
 sources → Import → Strava**, or from the Strava page's link to it. Activities are stored exactly as the
 API sync stores them (`strava-activity-<id>`), so ones already synced are skipped and a later API sync
 does not duplicate them. An activity synced with only the coarse `map.polyline` route (see GPS
-downsampling below) gets its full-resolution route from the archive's file instead. See
-[Data import](./data-import.md#strava).
+downsampling below) gets its full-resolution route from the archive's file instead, and one stored
+without its samples (synced without streams, or imported from the archive's list because its file did not
+arrive) gets them from the file. See [Data import](./data-import.md#strava).
 
 ## Sync
 

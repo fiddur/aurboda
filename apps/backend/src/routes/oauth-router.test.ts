@@ -100,3 +100,54 @@ test('/authorize takes no sign-in form any more', async () => {
 
   expect(res.status).toBe(404)
 })
+
+test('/authorize answers a JSON POST as one it does not take, not as a server error', async () => {
+  const res = await supertest(discoveryApp()).post('/authorize').send({ client_id: 'aur_client' })
+
+  expect(res.status).toBe(404)
+})
+
+test('/token without a body is an RFC 6749 invalid_request', async () => {
+  const res = await supertest(discoveryApp()).post('/token')
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Missing grant_type' })
+})
+
+test('/token reads a JSON body as no form at all: an invalid_request', async () => {
+  const res = await supertest(discoveryApp()).post('/token').send({ grant_type: 'refresh_token' })
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Missing grant_type' })
+})
+
+test('/token answers an empty form without a grant_type as invalid_request', async () => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send('')
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Missing grant_type' })
+})
+
+test('/token still answers a grant type it does not know as unsupported_grant_type', async () => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send({ grant_type: 'password' })
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'unsupported_grant_type' })
+})
+
+test('/register without a body is an invalid_client_metadata', async () => {
+  const res = await supertest(discoveryApp()).post('/register')
+
+  expect(res.status).toBe(400)
+  expect(res.body.error).toBe('invalid_client_metadata')
+})
+
+test('/register reads a form body as no metadata: an invalid_client_metadata', async () => {
+  const res = await supertest(discoveryApp())
+    .post('/register')
+    .type('form')
+    .send({ client_name: 'Gemini', redirect_uris: 'https://client.test/cb' })
+
+  expect(res.status).toBe(400)
+  expect(res.body.error).toBe('invalid_client_metadata')
+})

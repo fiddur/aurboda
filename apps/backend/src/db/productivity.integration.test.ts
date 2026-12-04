@@ -475,6 +475,29 @@ describe('Productivity Integration Tests', () => {
       const apps = await getDistinctApps(user)
       expect(apps).toHaveLength(0)
     })
+
+    test('keeps only a category and its subcategories when given its path', async () => {
+      const user = getTestUser()
+      const at = (minute: number) => ({
+        end_time: new Date(Date.UTC(2024, 0, 15, 10, minute, 30)),
+        start_time: new Date(Date.UTC(2024, 0, 15, 10, minute)),
+      })
+      await insertProductivity(user, [
+        makeRecord({ activity: 'docs', resolved_category: ['Work'], ...at(0) }),
+        makeRecord({ activity: 'vscode', resolved_category: ['Work', 'Programming'], ...at(1) }),
+        makeRecord({ activity: 'emacs', resolved_category: ['Work', 'Programming', 'Editors'], ...at(2) }),
+        makeRecord({ activity: 'workbench', resolved_category: ['Workshop'], ...at(3) }),
+        makeRecord({ activity: 'steam', resolved_category: ['Media', 'Work'], ...at(4) }),
+        makeRecord({ activity: 'unknown', ...at(5) }),
+      ])
+
+      const work = await getDistinctApps(user, ['Work'])
+      const programming = await getDistinctApps(user, ['Work', 'Programming'])
+
+      expect(work.map((a) => a.activity).sort()).toEqual(['docs', 'emacs', 'vscode'])
+      expect(programming.map((a) => a.activity).sort()).toEqual(['emacs', 'vscode'])
+      expect(await getDistinctApps(user, ['Nothing'])).toEqual([])
+    })
   })
 
   describe('getUncategorizedAppTitles', () => {

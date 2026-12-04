@@ -1,4 +1,16 @@
-import type { UncategorizedApp } from '@aurboda/api-spec'
+import type { UncategorizedApp, UncategorizedApps } from '@aurboda/api-spec'
+
+import { compileRule, escapeRegexChars } from './rules'
+
+export interface AddedPattern {
+  ignoreCase: boolean
+  regex: string
+}
+
+export const addedPattern = (category: { ignore_case: boolean }, term: string): AddedPattern => ({
+  ignoreCase: category.ignore_case,
+  regex: escapeRegexChars(term),
+})
 
 export const formatDuration = (totalSec: number): string => {
   const hours = Math.floor(totalSec / 3600)
@@ -32,27 +44,46 @@ export const filterUncategorizedApps = (apps: UncategorizedApp[], search: string
   )
 }
 
-const compilePattern = (pattern: { regex: string; ignoreCase: boolean }): RegExp | undefined => {
-  try {
-    return new RegExp(pattern.regex, pattern.ignoreCase ? 'im' : 'm')
-  } catch {
-    return undefined
+const compilePattern = (pattern: AddedPattern): RegExp | undefined =>
+  compileRule(pattern.regex, pattern.ignoreCase)
+
+const sum = <T>(items: T[], value: (item: T) => number): number =>
+  items.reduce((total, item) => total + value(item), 0)
+
+const totalSec = (apps: UncategorizedApp[]): number => sum(apps, (app) => app.total_duration_sec)
+
+const uncategorizedPart = (
+  app: UncategorizedApp,
+  matches: (text: string) => boolean,
+): UncategorizedApp | undefined => {
+  if (matches(app.activity)) return undefined
+  const hidden = app.titles.filter((t) => matches(t.title))
+  if (hidden.length === 0) return app
+  const left = app.total_duration_sec - sum(hidden, (t) => t.total_duration_sec)
+  if (left <= 0) return undefined
+  return {
+    ...app,
+    record_count: app.record_count - sum(hidden, (t) => t.record_count),
+    title_count: app.title_count - hidden.length,
+    titles: app.titles.filter((t) => !matches(t.title)),
+    total_duration_sec: left,
   }
 }
 
-/** Leaves out what the patterns added since the last finished recategorization already match. */
-export const hideCategorized = (
-  apps: UncategorizedApp[],
-  patterns: Array<{ regex: string; ignoreCase: boolean }>,
-): UncategorizedApp[] => {
+/**
+ * Leaves out what the patterns added since the last finished recategorization already match, and
+ * takes it out of the totals too.
+ */
+export const hideCategorized = (data: UncategorizedApps, patterns: AddedPattern[]): UncategorizedApps => {
   const regexes = patterns.map(compilePattern).filter((r): r is RegExp => r !== undefined)
-  if (regexes.length === 0) return apps
+  if (regexes.length === 0) return data
   const matches = (text: string) => regexes.some((r) => r.test(text))
-  return apps
-    .filter((app) => !matches(app.activity))
-    .map((app) => {
-      const titles = app.titles.filter((t) => !matches(t.title))
-      if (titles.length === app.titles.length) return app
-      return { ...app, title_count: app.title_count - (app.titles.length - titles.length), titles }
-    })
+  const items = data.items
+    .map((app) => uncategorizedPart(app, matches))
+    .filter((app): app is UncategorizedApp => app !== undefined)
+  return {
+    distinct_apps: data.distinct_apps - (data.items.length - items.length),
+    items,
+    total_duration_sec: data.total_duration_sec - (totalSec(data.items) - totalSec(items)),
+  }
 }
