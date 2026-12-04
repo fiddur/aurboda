@@ -199,10 +199,19 @@ function Invoke-Upload {
     [IO.File]::Move($legacyStateFile, $stateFile)
   }
   if (Test-Path -LiteralPath $stateFile) {
-    $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
-    foreach ($item in $saved.PSObject.Properties) {
-      $cursor = [long]$item.Value
-      $coverage[$item.Name] = if ($env:AW_SYNC_FROM) { [math]::Min($cursor, $rewind) } else { $cursor }
+    try { $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { $saved = $null }
+    $valid = $saved -is [Management.Automation.PSCustomObject]
+    if ($valid) {
+      foreach ($item in $saved.PSObject.Properties) {
+        if ($item.Value -isnot [int] -and $item.Value -isnot [long]) { $valid = $false; break }
+        $cursor = [long]$item.Value
+        $coverage[$item.Name] = if ($env:AW_SYNC_FROM) { [math]::Min($cursor, $rewind) } else { $cursor }
+      }
+    }
+    if (-not $valid) {
+      # Left in place: the next checkpoint replaces it.
+      $coverage = @{}
+      [Console]::Error.WriteLine("Ignoring unreadable checkpoint file $stateFile; reading the history again")
     }
   }
   $end = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - 300000

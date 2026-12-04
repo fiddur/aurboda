@@ -5,13 +5,18 @@
  * Usage: pnpm tsx scripts/cronometer/import.ts <servings.csv> [dailysummary.csv]
  *
  * Reads auth from ~/.config/aurboda/config (AURBODA_BASE_URL, AURBODA_TOKEN).
- * Uses PUT /meals (idempotent upsert) so re-running is safe.
+ * Parses the files as POST /meals/import/cronometer does, with this machine's time zone, and stores each meal with
+ * PUT /meals under an ID made from its day and group, so re-running is safe.
  */
 
-import { randomUUID } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { resolve } from 'node:path'
+
+import {
+  parseCronometerCompletedDays,
+  parseCronometerServings,
+} from '../../apps/backend/src/services/cronometer-parse.ts'
 
 const loadConfig = (): { baseUrl: string; token: string } => {
   const configPath = resolve(homedir(), '.config/aurboda/config')
@@ -27,226 +32,13 @@ const loadConfig = (): { baseUrl: string; token: string } => {
   return { baseUrl: vars.AURBODA_BASE_URL, token: vars.AURBODA_TOKEN }
 }
 
-/** Parse CSV respecting quoted fields. */
-const parseCSVLine = (line: string): string[] => {
-  const fields: string[] = []
-  let current = ''
-  let inQuotes = false
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        current += '"'
-        i++ // skip escaped quote
-      } else {
-        inQuotes = !inQuotes
-      }
-    } else if (ch === ',' && !inQuotes) {
-      fields.push(current)
-      current = ''
-    } else {
-      current += ch
-    }
-  }
-  fields.push(current)
-  return fields
-}
-
-const parseCSV = (content: string): Record<string, string>[] => {
-  const lines = content.split('\n').filter((l) => l.trim())
-  if (lines.length < 2) return []
-  const headers = parseCSVLine(lines[0])
-  return lines.slice(1).map((line) => {
-    const values = parseCSVLine(line)
-    const row: Record<string, string> = {}
-    headers.forEach((h, i) => (row[h] = values[i] ?? ''))
-    return row
-  })
-}
-
-const parseNutrientColumn = (header: string): { key: string; unit: string } | null => {
-  // Pattern: "B1 (Thiamine) (mg)" or "Vitamin C (mg)" or "Energy (kcal)"
-  const match = header.match(/^(.+?)\s*\((\w+)\)\s*$/)
-  if (!match) return null
-
-  let name = match[1].trim()
-  const unit = match[2]
-
-  // Check for nested parens: "B1 (Thiamine) (mg)" -> "B1 (Thiamine)" with unit "mg"
-  // The last paren group is the unit
-  const fullMatch = header.match(/^(.+)\s+\((\w+)\)$/)
-  if (fullMatch) {
-    name = fullMatch[1].trim()
-    // Remove trailing paren group that might be a sub-name
-    // "B1 (Thiamine)" stays as-is, it's the name
-  }
-
-  const key = name
-    .replaceAll(/[()]/g, '')
-    .replaceAll(/[\s-]+/g, '_')
-    .toLowerCase()
-
-  return { key, unit: unit.toLowerCase() }
-}
-
-// Macro fields we extract at the meal/item level (not into micros)
-const MACRO_FIELDS = new Set(['energy', 'protein', 'fat', 'carbs', 'net_carbs', 'fiber'])
-
-const SKIP_FIELDS = new Set(['Day', 'Group', 'Food Name', 'Amount', 'Category', 'Completed', 'Date'])
-
-const MEAL_TYPE_HOURS: Record<string, number> = {
-  Breakfast: 7,
-  Lunch: 12,
-  Dinner: 18,
-  Snacks: 15,
-}
-
-const parseAmount = (amount: string): { quantity: number; unit: string } => {
-  const match = amount.match(/^([\d.]+)\s+(.+)$/)
-  if (match) return { quantity: parseFloat(match[1]), unit: match[2] }
-  return { quantity: parseFloat(amount) || 1, unit: 'serving' }
-}
-
-interface FoodItem {
-  name: string
-  quantity?: number
-  unit?: string
-  calories?: number
-  protein?: number
-  carbs?: number
-  fat?: number
-  fiber?: number
-  micros?: Record<string, { value: number; unit: string }>
-}
-
-interface MealPayload {
-  id: string
-  meal_type: string
-  time: string
-  source: string
-  calories?: number
-  protein?: number
-  carbs?: number
-  fat?: number
-  fiber?: number
-  food_items: FoodItem[]
-  micros?: Record<string, { value: number; unit: string }>
-}
-
-const parseFoodItemMicros = (
-  row: Record<string, string>,
-  headers: string[],
-): Record<string, { value: number; unit: string }> => {
-  const micros: Record<string, { value: number; unit: string }> = {}
-  for (const header of headers) {
-    if (SKIP_FIELDS.has(header)) continue
-    const parsed = parseNutrientColumn(header)
-    if (!parsed || MACRO_FIELDS.has(parsed.key)) continue
-    const val = parseFloat(row[header])
-    if (!isNaN(val) && val !== 0) {
-      micros[parsed.key] = { value: val, unit: parsed.unit }
-    }
-  }
-  return micros
-}
-
-const buildFoodItem = (row: Record<string, string>, headers: string[]): FoodItem => {
-  const amount = parseAmount(row.Amount ?? '')
-  const micros = parseFoodItemMicros(row, headers)
-  const item: FoodItem = { name: row['Food Name'], ...amount }
-  const cal = parseFloat(row['Energy (kcal)'])
-  if (!isNaN(cal)) item.calories = cal
-  const prot = parseFloat(row['Protein (g)'])
-  if (!isNaN(prot)) item.protein = prot
-  const carb = parseFloat(row['Carbs (g)'])
-  if (!isNaN(carb)) item.carbs = carb
-  const fat = parseFloat(row['Fat (g)'])
-  if (!isNaN(fat)) item.fat = fat
-  const fib = parseFloat(row['Fiber (g)'])
-  if (!isNaN(fib)) item.fiber = fib
-  if (Object.keys(micros).length > 0) item.micros = micros
-  return item
-}
-
-const aggregateMealNutrients = (meal: MealPayload, foodItems: FoodItem[]): void => {
-  const round2 = (n: number) => Math.round(n * 100) / 100
-  const totalCal = foodItems.reduce((s, i) => s + (i.calories ?? 0), 0)
-  const totalProt = foodItems.reduce((s, i) => s + (i.protein ?? 0), 0)
-  const totalCarbs = foodItems.reduce((s, i) => s + (i.carbs ?? 0), 0)
-  const totalFat = foodItems.reduce((s, i) => s + (i.fat ?? 0), 0)
-  const totalFiber = foodItems.reduce((s, i) => s + (i.fiber ?? 0), 0)
-
-  if (totalCal > 0) meal.calories = round2(totalCal)
-  if (totalProt > 0) meal.protein = round2(totalProt)
-  if (totalCarbs > 0) meal.carbs = round2(totalCarbs)
-  if (totalFat > 0) meal.fat = round2(totalFat)
-  if (totalFiber > 0) meal.fiber = round2(totalFiber)
-
-  const mealMicros: Record<string, { value: number; unit: string }> = {}
-  for (const item of foodItems) {
-    for (const [k, v] of Object.entries(item.micros ?? {})) {
-      if (mealMicros[k]) mealMicros[k].value += v.value
-      else mealMicros[k] = { ...v }
-    }
-  }
-  if (Object.keys(mealMicros).length > 0) meal.micros = mealMicros
-}
-
-const buildMeals = (servings: Record<string, string>[]): MealPayload[] => {
-  // Group by Day + Group (meal type)
-  const grouped = new Map<string, Record<string, string>[]>()
-  for (const row of servings) {
-    const key = `${row.Day}|${row.Group}`
-    if (!grouped.has(key)) grouped.set(key, [])
-    grouped.get(key)!.push(row)
-  }
-
-  const headers = Object.keys(servings[0] ?? {})
-  const meals: MealPayload[] = []
-
-  for (const [key, rows] of grouped) {
-    const [day, group] = key.split('|')
-    const hour = MEAL_TYPE_HOURS[group] ?? 12
-    const time = `${day}T${String(hour).padStart(2, '0')}:00:00Z`
-    const mealType = group.toLowerCase().replace('snacks', 'snack')
-
-    const foodItems: FoodItem[] = rows.map((row) => buildFoodItem(row, headers))
-
-    const meal: MealPayload = {
-      id: randomUUID(),
-      meal_type: mealType,
-      time,
-      source: 'cronometer',
-      food_items: foodItems,
-    }
-    aggregateMealNutrients(meal, foodItems)
-    meals.push(meal)
-  }
-
-  return meals.sort((a, b) => a.time.localeCompare(b.time))
-}
-
-const upsertMeal = async (baseUrl: string, token: string, meal: MealPayload): Promise<void> => {
-  const response = await fetch(`${baseUrl}/api/meals`, {
+const put = async (baseUrl: string, token: string, path: string, body?: unknown): Promise<void> => {
+  const response = await fetch(`${baseUrl}/api${path}`, {
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     method: 'PUT',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(meal),
   })
-  if (!response.ok) {
-    const text = await response.text()
-    throw new Error(`PUT /meals failed (${response.status}): ${text}`)
-  }
-}
-
-const setLogCompleted = async (baseUrl: string, token: string, date: string): Promise<void> => {
-  await fetch(`${baseUrl}/api/meals/log-completed/${date}`, {
-    method: 'PUT',
-    headers: { Authorization: `Bearer ${token}` },
-  })
+  if (!response.ok) throw new Error(`PUT ${path} failed (${response.status}): ${await response.text()}`)
 }
 
 const main = async () => {
@@ -257,46 +49,33 @@ const main = async () => {
   }
 
   const config = loadConfig()
-  console.log(`🔑 Using API at ${config.baseUrl}`)
+  console.log(`Using API at ${config.baseUrl}`)
 
-  const servingsPath = resolve(args[0])
-  console.log(`📄 Reading ${servingsPath}`)
-  const servingsContent = readFileSync(servingsPath, 'utf-8')
-  const servings = parseCSV(servingsContent)
-  console.log(`   ${servings.length} food item rows`)
-
-  const meals = buildMeals(servings)
-  console.log(`🍽️  Built ${meals.length} meals from ${new Set(servings.map((r) => r.Day)).size} days`)
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone
+  const servings = parseCronometerServings(readFileSync(resolve(args[0]), 'utf-8'), tz)
+  if ('error' in servings) throw new Error(servings.error)
+  const completed = args[1]
+    ? parseCronometerCompletedDays(readFileSync(resolve(args[1]), 'utf-8'))
+    : { days: [] }
+  if ('error' in completed) throw new Error(completed.error)
+  for (const error of servings.errors) console.error(`Skipped: ${error}`)
+  console.log(`${servings.food_items} food rows, ${servings.meals.length} meals, times in ${tz}`)
 
   let imported = 0
   let failed = 0
-  for (const meal of meals) {
+  for (const { day, group, meal } of servings.meals) {
     try {
-      await upsertMeal(config.baseUrl, config.token, meal)
+      await put(config.baseUrl, config.token, '/meals', meal)
       imported++
-      process.stdout.write(`\r   ✅ ${imported}/${meals.length} imported`)
     } catch (err) {
       failed++
-      console.error(`\n   ❌ Failed: ${meal.time} ${meal.meal_type}: ${err}`)
+      console.error(`Failed: ${day} ${group}: ${err}`)
     }
   }
-  console.log(`\n   📊 ${imported} imported, ${failed} failed`)
+  console.log(`${imported} imported, ${failed} failed`)
 
-  // Handle daily summary for log_completed
-  if (args[1]) {
-    const summaryPath = resolve(args[1])
-    console.log(`📄 Reading ${summaryPath}`)
-    const summaryContent = readFileSync(summaryPath, 'utf-8')
-    const summary = parseCSV(summaryContent)
-    const completed = summary.filter((r) => r.Completed === 'true').map((r) => r.Date)
-    console.log(`   ${completed.length} completed days`)
-    for (const date of completed) {
-      await setLogCompleted(config.baseUrl, config.token, date)
-    }
-    console.log(`   ✅ Marked ${completed.length} days as logging-complete`)
-  }
-
-  console.log('🎉 Done!')
+  for (const day of completed.days) await put(config.baseUrl, config.token, `/meals/log-completed/${day}`)
+  if (args[1]) console.log(`Marked ${completed.days.length} days as logging-complete`)
 }
 
 main().catch((err) => {

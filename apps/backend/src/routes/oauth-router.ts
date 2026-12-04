@@ -77,11 +77,16 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
   })
 
   router.post('/token', express.urlencoded({ extended: false }), async (req: Request, res: Response) => {
-    const { grant_type } = req.body
+    const body = req.body ?? {}
+    const { grant_type } = body
+    if (!grant_type) {
+      res.status(400).json({ error: 'invalid_request', error_description: 'Missing grant_type' })
+      return
+    }
 
     try {
       if (grant_type === 'authorization_code') {
-        const { code, client_id, redirect_uri, code_verifier } = req.body
+        const { code, client_id, redirect_uri, code_verifier } = body
         if (!code || !client_id || !redirect_uri || !code_verifier) {
           res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' })
           return
@@ -96,7 +101,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
 
         res.json(result)
       } else if (grant_type === 'refresh_token') {
-        const { refresh_token, client_id } = req.body
+        const { refresh_token, client_id } = body
         if (!refresh_token || !client_id) {
           res.status(400).json({ error: 'invalid_request', error_description: 'Missing required parameters' })
           return
@@ -115,7 +120,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): Router => {
 
   // Dynamic client registration (RFC 7591)
   router.post('/register', express.json(), async (req: Request, res: Response) => {
-    const { client_name, redirect_uris } = req.body
+    const { client_name, redirect_uris } = req.body ?? {}
 
     if (!client_name || !redirect_uris || !Array.isArray(redirect_uris) || redirect_uris.length === 0) {
       res.status(400).json({

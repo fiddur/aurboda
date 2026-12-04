@@ -10,9 +10,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import type { Location } from '../db/types.ts'
 
-import { insertLocations, insertNamedLocation } from '../db/locations.ts'
+import { insertActivities, query, softDeleteActivitiesCoveredBy } from '../db/index.ts'
+import { getNamedLocations, insertLocations, insertNamedLocation } from '../db/locations.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { getPlaceVisits } from './locations.ts'
+import { materializeForRange } from './location-visit-activities.ts'
+import { getLastFixBefore, getPlaceVisits } from './locations.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -154,5 +156,71 @@ describe('getPlaceVisits — last known place (lastKnownHours)', () => {
 
     const visits = await getPlaceVisits(user, start, end, { lastKnownHours: 6 })
     expect(visits.map((v) => [v.name, v.inferred_from])).toEqual([['Hökås', undefined]])
+  })
+})
+
+describe('location_visit activities at the edges of a window (#2177)', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  const deps = {
+    getLastFixBefore,
+    getNamedLocations,
+    getPlaceVisits: (user: string, start: Date, end: Date) => getPlaceVisits(user, start, end),
+    insertActivities,
+    softDeleteActivitiesCoveredBy,
+  }
+  const utc = (hour: number, minute = 0) => new Date(Date.UTC(2026, 5, 14, hour, minute, 0))
+
+  const liveVisits = async (user: string) =>
+    (
+      await query<{ external_id: string; start_time: Date; end_time: Date }>(
+        user,
+        `SELECT external_id, start_time, end_time FROM activities
+          WHERE source = 'location-detection' AND deleted_at IS NULL ORDER BY start_time`,
+      )
+    ).rows.map((r) => [r.external_id, r.start_time.toISOString(), r.end_time.toISOString()])
+
+  test('a window opening mid-stay adds nothing, and the whole stay replaces an earlier partial', async () => {
+    const user = getTestUser()
+    const home = await insertNamedLocation(user, {
+      auto_create_activity: true,
+      lat: HOME.lat,
+      lon: HOME.lon,
+      name: 'Hökås',
+      radius: 200,
+    })
+    await insertLocations(user, [
+      ...[8, 9, 10, 11, 12].map((hour) => at(hour, 0, HOME.lat, HOME.lon)),
+      at(13, 0, HOSPITAL.lat, HOSPITAL.lon),
+      at(14, 0, HOSPITAL.lat, HOSPITAL.lon),
+    ])
+    const partialId = `locvisit_${home.id}_${utc(10).getTime()}`
+    await insertActivities(user, [
+      {
+        activity_type: 'location_visit',
+        end_time: utc(12),
+        external_id: partialId,
+        source: 'location-detection',
+        start_time: utc(10),
+      },
+    ])
+
+    expect(await materializeForRange(user, utc(9, 30), utc(14, 30), deps)).toEqual({ upserted: 0 })
+    expect(await liveVisits(user)).toEqual([[partialId, utc(10).toISOString(), utc(12).toISOString()]])
+
+    expect(await materializeForRange(user, utc(7), utc(14, 30), deps)).toEqual({ upserted: 1 })
+    expect(await liveVisits(user)).toEqual([
+      [`locvisit_${home.id}_${utc(8).getTime()}`, utc(8).toISOString(), utc(12).toISOString()],
+    ])
   })
 })

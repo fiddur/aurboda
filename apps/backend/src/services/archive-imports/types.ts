@@ -1,6 +1,7 @@
 import type { ArchiveImportOutcome } from '@aurboda/api-spec'
 
 import type {
+  activityHasTrack,
   ArchiveImportRunRecord,
   createArchiveImportRun,
   findActivityByExternalId,
@@ -49,6 +50,7 @@ export interface ArchiveImportDb {
   findItemsInRange: typeof findArchiveImportItemsInRange
   findActivityStates: typeof findActivityStatesByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
+  markActivityDetailSynced: typeof markActivityDetailSynced
 }
 
 /** What the Garmin export import needs beyond the Garmin sync's processing. */
@@ -87,12 +89,25 @@ export interface PolarArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the activity files import writes with. */
+export interface ActivityFilesArchiveImportDeps {
+  insertActivity: typeof insertActivity
+  findEquivalentActivity: typeof findEquivalentActivity
+  activityHasTrack: typeof activityHasTrack
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  insertLocations: typeof insertLocations
+  softDeleteSupersededLocations: typeof softDeleteSupersededLocations
+  upsertActivityTrack: typeof upsertActivityTrack
+  onTrackWritten?: (user: string, activityId: string) => void
+}
+
 export interface ArchiveImportDeps {
   db: ArchiveImportDb
   strava: StravaProcessDeps
   garmin: GarminArchiveImportDeps
   google: GoogleArchiveImportDeps
   polar: PolarArchiveImportDeps
+  activityFiles: ActivityFilesArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
 

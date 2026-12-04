@@ -259,11 +259,7 @@
   }
 }
 
-.fit-upload {
-  margin-bottom: 0;
-}
-
-.fit-upload-area {
+.activity-files-link {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -271,28 +267,24 @@
   padding: 1.5rem;
   border: 2px dashed var(--gray-300);
   border-radius: 8px;
-  cursor: pointer;
+  text-decoration: none;
   transition:
     border-color 0.2s ease,
     background 0.2s ease;
 }
 
-.fit-upload-area:hover {
+.activity-files-link:hover {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
 }
 
-.fit-upload-input {
-  display: none;
-}
-
-.fit-upload-label {
+.activity-files-link-label {
   font-weight: 600;
   font-size: 0.95rem;
   color: var(--color-text-default-2);
 }
 
-.fit-upload-hint {
+.activity-files-link-hint {
   font-size: 0.8rem;
   color: var(--color-text-faint);
 }
@@ -324,7 +316,7 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  .fit-upload-area {
+  .activity-files-link {
     border-color: var(--gray-600);
   }
 }

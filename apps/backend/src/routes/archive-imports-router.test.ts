@@ -64,7 +64,7 @@ describe('/archive-imports', () => {
     expect(items.body.data).toContainEqual(
       expect.objectContaining({
         key: 'activities/1.gpx',
-        message: 'Imported from activities.csv; its file was not in the archive',
+        message: 'Imported from activities.csv without its file; choose the archive again to add it',
       }),
     )
     const runs = await http.get('/archive-imports?source=strava')
