@@ -32,6 +32,7 @@ import type {
   upsertArchiveImportIndexItems,
 } from '../../db/index.ts'
 import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
+import type { processOuraData } from '../../integrations/oura/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
 import type { writeCumulativeImport } from './dedupe.ts'
@@ -91,6 +92,38 @@ export interface PolarArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Withings data export import writes with. */
+export interface WithingsArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+}
+
+/** What the Apple Health export import writes with. */
+export interface AppleHealthArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  insertActivity: typeof insertActivity
+  findEquivalentActivity: typeof findEquivalentActivity
+  findLiveActivityNear: typeof findLiveActivityNear
+  activityHasTrack: typeof activityHasTrack
+  insertLocations: typeof insertLocations
+  softDeleteSupersededLocations: typeof softDeleteSupersededLocations
+  upsertActivityTrack: typeof upsertActivityTrack
+  onTrackWritten?: (user: string, activityId: string) => void
+}
+
+/** What the Oura export import writes with: the Oura sync's own processing. */
+export interface OuraArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  getTagMappings: (user: string) => Promise<Record<string, string> | undefined>
+  findRawRecordExternalIds: typeof findRawRecordExternalIds
+  process: typeof processOuraData
+}
+
 /** What the activity files import writes with. */
 export interface ActivityFilesArchiveImportDeps {
   insertActivity: typeof insertActivity
@@ -109,6 +142,9 @@ export interface ArchiveImportDeps {
   garmin: GarminArchiveImportDeps
   google: GoogleArchiveImportDeps
   polar: PolarArchiveImportDeps
+  appleHealth: AppleHealthArchiveImportDeps
+  oura: OuraArchiveImportDeps
+  withings: WithingsArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }

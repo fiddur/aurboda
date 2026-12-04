@@ -17,6 +17,7 @@ const info: ArchiveImportSourceInfo = {
   name: 'Test',
   nested_zip_paths: [],
   split_json_paths: ['^Takeout/Fit/All Data/'],
+  split_xml_paths: [],
 }
 
 const takeout = () =>

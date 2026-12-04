@@ -27,6 +27,9 @@ describe('archive import service', () => {
       'garmin',
       'google',
       'polar',
+      'apple_health',
+      'oura',
+      'withings',
       'activity_files',
     ])
   })
