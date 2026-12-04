@@ -111,8 +111,9 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/activities/upload-fit': {
     post: {
+      deprecated: true,
       description:
-        'Add the activities of a FIT file (at most 10 MB), with the time series it records. `data` is the added activity, or a list of them when the file holds more than one.',
+        'Deprecated: import activity files with an archive import of the source `activity_files` instead (POST /archive-imports), which also reads GPX and TCX, gzipped files and ZIPs, skips activities already in Aurboda and stores the GPS track. Add the activities of a FIT file (at most 10 MB), with the time series it records. `data` is the added activity, or a list of them when the file holds more than one.',
       requestBody: {
         content: {
           'multipart/form-data': {

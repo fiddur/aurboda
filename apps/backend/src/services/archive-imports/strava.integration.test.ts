@@ -194,7 +194,11 @@ describe('Strava archive import through the database', () => {
         [id],
       )
     ).rows[0]
-    expect(row).toEqual({ data: synced.data, start_time: start, title: 'Synced Run' })
+    expect(row).toEqual({
+      data: { ...synced.data, detail_synced: true },
+      start_time: start,
+      title: 'Synced Run',
+    })
     expect(await heartRates('2025-05-12T08:54:00Z', '2025-05-12T09:30:00Z')).toEqual([100, 112, 121])
 
     const second = await runImport(archiveFiles())
@@ -206,5 +210,40 @@ describe('Strava archive import through the database', () => {
     )
     expect(duplicates.map((item) => item.key)).toContain('activities/14000000001.gpx')
     expect(await getActivityTrack(user, id)).toMatchObject({ full_resolution: true, point_count: 3 })
+  })
+
+  test('adds the file of an activity imported from the list alone on a later run, once', async () => {
+    await cleanTestDb()
+    const strength = ['2026-01-28T08:40:00Z', '2026-01-28T10:00:00Z'] as const
+
+    const first = await runImport([{ content: activityFile('strava-run.gpx'), path: GPX_PATH }])
+
+    expect(first.needed).toEqual([CSV_PATH, GPX_PATH, TCX_PATH])
+    const imported = unwrap(
+      await listArchiveImportItems(user, first.completed.id, { limit: 10, outcome: 'imported' }, deps),
+    )
+    expect(imported.find((item) => item.key === 'activities/14000000006.tcx.gz')).toMatchObject({
+      message: 'Imported from activities.csv without its file; choose the archive again to add it',
+    })
+    expect(await heartRates(...strength)).toEqual([])
+
+    const second = await runImport(archiveFiles())
+
+    expect(second.needed).toEqual([CSV_PATH, TCX_PATH])
+    const byExternalId = new Map((await stravaActivities()).map((a) => [a.external_id, a.id]))
+    expect(second.files).toMatchObject([
+      {
+        activity_id: byExternalId.get('strava-activity-12345678906'),
+        message: 'Samples added from its file in the archive',
+        outcome: 'updated',
+      },
+    ])
+    expect(second.completed.counts).toMatchObject({ imported: 0, updated: 1 })
+    expect(await heartRates(...strength)).toEqual([71, 74, 90])
+
+    const third = await runImport(archiveFiles())
+
+    expect(third.needed).toEqual([CSV_PATH])
+    expect(third.completed.counts).toMatchObject({ imported: 0, updated: 0 })
   })
 })

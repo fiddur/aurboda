@@ -148,6 +148,8 @@ ANDROID_APP_PACKAGE=net.aurboda          # if you renamed the package
 
 Multiple fingerprints can be listed comma-separated. They are added after
 the official release key, which stays listed unless the package is renamed.
+An entry that is not 32 colon-separated hex bytes is skipped, and the
+server logs a warning naming it at startup.
 
 #### Sanity check
 

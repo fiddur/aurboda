@@ -175,6 +175,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   hide_public_tag_post: ['DELETE /admin/public-tag-posts/{id}'],
   import_activitywatch_categories: ['POST /screentime-categories/import-activitywatch'],
   import_archive_file: ['POST /archive-imports/{id}/files'],
+  import_cronometer: ['POST /meals/import/cronometer'],
   import_reports: ['POST /reports/import'],
   join_challenge: ['POST /challenges/join'],
   like_timeline_post: ['POST /feed/timeline/{id}/like'],
