@@ -28,6 +28,7 @@ export const createChartDataRouter = (authMiddleware: RequestHandler): TypedRout
     validateQuery(chartDataHttpQuerySchema),
     async (req, res) => {
       const {
+        activity_type_id,
         aggregation,
         breakdown_fields: breakdownFieldsStr,
         bucket_size,
@@ -49,10 +50,10 @@ export const createChartDataRouter = (authMiddleware: RequestHandler): TypedRout
         : undefined
       const user = req.user!
 
-      if (source_type !== 'journal' && !pattern && !tag_definition_id) {
+      if (source_type !== 'journal' && !pattern && !activity_type_id && !tag_definition_id) {
         return res
           .status(400)
-          .json({ error: 'Either pattern or tag_definition_id is required', success: false })
+          .json({ error: 'Either pattern or activity_type_id is required', success: false })
       }
       const queryError =
         journalChartError({ ...req.query, breakdown_fields }) ??
@@ -61,6 +62,7 @@ export const createChartDataRouter = (authMiddleware: RequestHandler): TypedRout
       if (queryError) return res.status(400).json({ error: queryError, success: false })
 
       const result = await getChartData(user, {
+        activity_type_id,
         aggregation: aggregation ?? 'count',
         breakdown_fields,
         bucket_size: bucket_size ?? '1d',

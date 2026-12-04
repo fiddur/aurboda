@@ -100,3 +100,90 @@ test('/authorize takes no sign-in form any more', async () => {
 
   expect(res.status).toBe(404)
 })
+
+test.each([
+  { redirect_uris: ['https://client.test/cb'] },
+  { client_name: 'Gemini', redirect_uris: [] },
+  { client_name: 'Gemini', redirect_uris: 'https://client.test/cb' },
+  { client_name: 'Gemini', redirect_uris: [42] },
+])('registration refuses client metadata %j with an RFC 7591 error, storing nothing', async (body) => {
+  const stored: unknown[] = []
+  const res = await supertest(discoveryApp({ createOAuthClient: async (c: unknown) => stored.push(c) }))
+    .post('/register')
+    .send(body)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({
+    error: 'invalid_client_metadata',
+    error_description: 'client_name and redirect_uris are required',
+  })
+  expect(stored).toEqual([])
+})
+
+test.each([
+  [{ client_id: 'aur_client', grant_type: 'password' }, { error: 'unsupported_grant_type' }],
+  [
+    { client_id: 'aur_client', code: 'code', grant_type: 'authorization_code' },
+    { error: 'invalid_request', error_description: 'Missing required parameters' },
+  ],
+  [
+    { client_id: 'aur_client', grant_type: 'refresh_token' },
+    { error: 'invalid_request', error_description: 'Missing required parameters' },
+  ],
+])('the token endpoint answers %j with the RFC 6749 error %j', async (form, error) => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send(form)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual(error)
+})
+
+test('/authorize answers a JSON POST as one it does not take, not as a server error', async () => {
+  const res = await supertest(discoveryApp()).post('/authorize').send({ client_id: 'aur_client' })
+
+  expect(res.status).toBe(404)
+})
+
+test('/token without a body is an RFC 6749 invalid_request', async () => {
+  const res = await supertest(discoveryApp()).post('/token')
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Missing grant_type' })
+})
+
+test('/token reads a JSON body as no form at all: an invalid_request', async () => {
+  const res = await supertest(discoveryApp()).post('/token').send({ grant_type: 'refresh_token' })
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Missing grant_type' })
+})
+
+test('/token answers an empty form without a grant_type as invalid_request', async () => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send('')
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Missing grant_type' })
+})
+
+test('/token still answers a grant type it does not know as unsupported_grant_type', async () => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send({ grant_type: 'password' })
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({ error: 'unsupported_grant_type' })
+})
+
+test('/register without a body is an invalid_client_metadata', async () => {
+  const res = await supertest(discoveryApp()).post('/register')
+
+  expect(res.status).toBe(400)
+  expect(res.body.error).toBe('invalid_client_metadata')
+})
+
+test('/register reads a form body as no metadata: an invalid_client_metadata', async () => {
+  const res = await supertest(discoveryApp())
+    .post('/register')
+    .type('form')
+    .send({ client_name: 'Gemini', redirect_uris: 'https://client.test/cb' })
+
+  expect(res.status).toBe(400)
+  expect(res.body.error).toBe('invalid_client_metadata')
+})

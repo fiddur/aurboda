@@ -15,7 +15,8 @@ export interface FakeArchiveImport {
   mutated: { user: string; type: string; start: Date; end: Date }[]
   /**
    * Whether each external id is stored, live or deleted, by external id. The track states take the row's id,
-   * times and tracks from `activities` and `tracks`.
+   * times and tracks from `activities` and `tracks`, and its detail from `detailSynced` and `timeSeries`; a state
+   * with no row in `activities` stands for an activity stored whole, its detail read.
    */
   states: Map<string, 'live' | 'deleted'>
   /** External ids whose insert hits a soft-deleted row, as `insertActivity` does without an id. */
@@ -230,12 +231,22 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
             const tracks = fake.tracks.filter((t) => t.activity_id === activity?.id)
             const track =
               tracks.length === 0 ? 'none' : tracks.some((t) => t.full_resolution) ? 'full' : 'approximate'
+            const detail =
+              !activity?.id ||
+              fake.detailSynced.includes(activity.id) ||
+              fake.timeSeries.some(
+                (p) =>
+                  p.source === source &&
+                  p.time >= activity.start_time &&
+                  p.time <= (activity.end_time ?? activity.start_time),
+              )
             return [
               [
                 externalId,
                 {
                   activity_id: activity?.id ?? externalId,
                   deleted: state === 'deleted',
+                  detail,
                   end_time: activity?.end_time ?? null,
                   start_time: activity?.start_time ?? new Date(0),
                   track,
@@ -270,6 +281,9 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
             updated_at: now(),
           })
         }
+      },
+      markActivityDetailSynced: async (_user, id) => {
+        fake.detailSynced.push(id)
       },
       listRuns: async (_user, { limit, source }) =>
         [...runs.values()]

@@ -50,6 +50,7 @@ export interface ArchiveImportDb {
   findItemsInRange: typeof findArchiveImportItemsInRange
   findActivityStates: typeof findActivityStatesByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
+  markActivityDetailSynced: typeof markActivityDetailSynced
 }
 
 /** What the Garmin export import needs beyond the Garmin sync's processing. */
