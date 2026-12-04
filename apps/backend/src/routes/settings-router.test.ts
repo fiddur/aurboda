@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createSettingsRouter } from './settings-router.ts'
 
-const store = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }))
+const store = vi.hoisted(() => ({
+  renamed: [] as { name: string; tagKey: string; user: string }[],
+  settings: {} as Record<string, unknown>,
+}))
 
 vi.mock('../db/index.ts', () => ({
   getAllSyncStates: async () => [],
@@ -14,6 +17,9 @@ vi.mock('../db/index.ts', () => ({
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
   replaceGoals: async () => {},
+  updateActivityTypeByTagKey: async (user: string, tagKey: string, name: string) => {
+    store.renamed.push({ name, tagKey, user })
+  },
   upsertUserSettings: async (_user: string, updates: Record<string, unknown>, clear: string[] = []) => {
     const next = { ...store.settings, ...updates }
     for (const key of clear) delete next[key]
@@ -52,6 +58,7 @@ const auth: RequestHandler = (req, _res, next) => {
 const app = () => express().use(express.json()).use(createSettingsRouter(auth))
 
 beforeEach(() => {
+  store.renamed = []
   store.settings = {}
 })
 
@@ -162,5 +169,22 @@ describe('GET /goals/streaks', () => {
       ],
       success: true,
     })
+  })
+})
+
+describe('PUT /user/tag-mappings/:tag_key', () => {
+  test('maps the tag key, sets its icon and moves the activities carrying it', async () => {
+    store.settings = { tag_mappings: { tag_other: 'Other' } }
+    const res = await supertest(app()).put('/user/tag-mappings/tag_sauna').send({ icon: '🧖', name: 'Sauna' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ mapping: { tag_other: 'Other', tag_sauna: 'Sauna' }, success: true })
+    expect(store.settings.item_icons).toEqual({ Sauna: '🧖' })
+    expect(store.renamed).toEqual([{ name: 'Sauna', tagKey: 'tag_sauna', user: 'tester' }])
+  })
+
+  test('refuses an empty name', async () => {
+    const res = await supertest(app()).put('/user/tag-mappings/tag_sauna').send({ name: '' })
+    expect(res.status).toBe(400)
+    expect(store.renamed).toEqual([])
   })
 })
