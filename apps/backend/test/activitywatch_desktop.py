@@ -229,6 +229,17 @@ class DesktopSync:
         self.agent()
         self.assertEqual(self.stored(), {("Old", iso(old), 10)})
 
+    def test_unreadable_checkpoint_reads_the_history_again(self):
+        old = NOW - 2 * DAY
+        self.server.buckets[BUCKET][2].append(event(1, old, 10, app="Old"))
+        for garbage in ("{not json", json.dumps({BUCKET: "yesterday"})):
+            with self.subTest(garbage=garbage):
+                self.server.stored.clear()
+                self.coverage.write_text(garbage)
+                self.assertIn(self.coverage.name, self.agent())
+                self.assertEqual(self.stored(), {("Old", iso(old), 10)})
+                self.assertIs(type(json.loads(self.coverage.read_text())[BUCKET]), int)
+
     def test_changed_device_backfills_its_own_history(self):
         old = NOW - 2 * DAY
         self.server.buckets[BUCKET][2].append(event(1, old, 10, app="Old"))

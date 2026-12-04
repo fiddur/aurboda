@@ -203,12 +203,38 @@ describe('sync router', () => {
       expect(response.body).toEqual({ states: mockStates, success: true })
     })
 
-    test('DELETE /sync/oura/state resets sync state', async () => {
+    test('DELETE /sync/oura/state resets the data_type given', async () => {
+      const app = createTestApp()
+      const response = await request(app).delete('/sync/oura/state').query({ data_type: 'sleep' })
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.resetOuraSyncState).toHaveBeenCalledWith('testuser', 'sleep')
+    })
+
+    test('DELETE /sync/oura/state still reads the deprecated dataType', async () => {
       const app = createTestApp()
       const response = await request(app).delete('/sync/oura/state').query({ dataType: 'sleep' })
 
       expect(response.status).toBe(200)
       expect(mockDeps.resetOuraSyncState).toHaveBeenCalledWith('testuser', 'sleep')
+    })
+
+    test('DELETE /sync/oura/state prefers data_type over dataType, and resets all without either', async () => {
+      const app = createTestApp()
+      await request(app).delete('/sync/oura/state').query({ dataType: 'tags', data_type: 'sleep' })
+      await request(app).delete('/sync/oura/state')
+
+      expect(mockDeps.resetOuraSyncState).toHaveBeenNthCalledWith(1, 'testuser', 'sleep')
+      expect(mockDeps.resetOuraSyncState).toHaveBeenNthCalledWith(2, 'testuser', undefined)
+    })
+
+    test('DELETE /sync/oura/state refuses an empty data_type', async () => {
+      const app = createTestApp()
+      const response = await request(app).delete('/sync/oura/state').query({ data_type: '' })
+
+      expect(response.status).toBe(400)
+      expect(response.body.success).toBe(false)
+      expect(mockDeps.resetOuraSyncState).not.toHaveBeenCalled()
     })
   })
 
@@ -573,6 +599,48 @@ describe('sync router', () => {
       )
     })
 
+    test('notifies over the union of the submitted range and the spans the import changed', async () => {
+      const app = createTestApp()
+      const events = [{ app: 'editor', duration: 60, timestamp: '2024-01-15T10:05:00Z' }]
+      const result = { device_name: 'desktop', records_stored: 1, status: 'success' } as const
+      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({
+        ...result,
+        changed: { end: new Date('2024-01-15T10:20:00Z'), start: new Date('2024-01-15T10:00:00Z') },
+      })
+
+      const response = await request(app).post('/sync/activitywatch').send({ device_name: 'desktop', events })
+
+      expect(response.body).toEqual({ result, success: true })
+      expect(response.body.result).not.toHaveProperty('changed')
+      expect(mockDeps.onActivitySynced).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        '*',
+        new Date('2024-01-15T10:00:00Z'),
+        new Date('2024-01-15T10:20:00Z'),
+      )
+    })
+
+    test('notifies over the changed spans when the batch stored no records', async () => {
+      const app = createTestApp()
+      const events = [{ app: 'editor', duration: 60, timestamp: '2024-01-15T10:05:00Z' }]
+      const result = { device_name: 'desktop', records_stored: 0, status: 'success' } as const
+      vi.mocked(mockDeps.processActivityWatchEvents).mockResolvedValueOnce({
+        ...result,
+        changed: { end: new Date('2024-01-15T10:03:00Z'), start: new Date('2024-01-15T10:01:00Z') },
+      })
+
+      const response = await request(app).post('/sync/activitywatch').send({ device_name: 'desktop', events })
+
+      expect(response.body).toEqual({ result, success: true })
+      expect(response.body.result).not.toHaveProperty('changed')
+      expect(mockDeps.onActivitySynced).toHaveBeenCalledExactlyOnceWith(
+        'testuser',
+        '*',
+        new Date('2024-01-15T10:01:00Z'),
+        new Date('2024-01-15T10:03:00Z'),
+      )
+    })
+
     test('POST /sync/activitywatch passes events and device_name', async () => {
       const app = createTestApp()
       const events = [{ app: 'firefox', duration: 120, timestamp: '2024-01-15T10:00:00Z' }]
@@ -758,7 +826,7 @@ describe('sync router', () => {
 
     test('DELETE /sync/garmin/state resets sync state', async () => {
       const app = createTestApp()
-      const response = await request(app).delete('/sync/garmin/state').query({ dataType: 'dailySummary' })
+      const response = await request(app).delete('/sync/garmin/state').query({ data_type: 'dailySummary' })
 
       expect(response.status).toBe(200)
       expect(mockDeps.resetGarminSyncState).toHaveBeenCalledWith('testuser', 'dailySummary')
@@ -1005,7 +1073,15 @@ describe('sync router', () => {
       })
     })
 
-    test('DELETE /sync/strava/state resets sync state with optional dataType', async () => {
+    test('DELETE /sync/strava/state resets sync state with optional data_type', async () => {
+      const app = createTestApp()
+      const response = await request(app).delete('/sync/strava/state?data_type=activities')
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.resetStravaSyncState).toHaveBeenCalledWith('testuser', 'activities')
+    })
+
+    test('DELETE /sync/strava/state still reads the deprecated dataType', async () => {
       const app = createTestApp()
       const response = await request(app).delete('/sync/strava/state?dataType=activities')
 
@@ -1164,6 +1240,25 @@ describe('sync router', () => {
 
       expect(response.status).toBe(200)
       expect(mockDeps.getOutboundSyncHistory).toHaveBeenCalledWith('testuser', undefined)
+    })
+
+    test.each(['0', '501', '2.5', 'ten'])('GET /sync/outbound/history refuses limit %s', async (limit) => {
+      const app = createTestApp()
+      const response = await request(app).get('/sync/outbound/history').query({ limit })
+
+      expect(response.status).toBe(400)
+      expect(response.body.success).toBe(false)
+      expect(mockDeps.getOutboundSyncHistory).not.toHaveBeenCalled()
+    })
+
+    test('GET /sync/outbound/history takes the MCP cap of 500', async () => {
+      vi.mocked(mockDeps.getOutboundSyncHistory).mockResolvedValueOnce([])
+
+      const app = createTestApp()
+      const response = await request(app).get('/sync/outbound/history').query({ limit: '500' })
+
+      expect(response.status).toBe(200)
+      expect(mockDeps.getOutboundSyncHistory).toHaveBeenCalledWith('testuser', 500)
     })
   })
 })

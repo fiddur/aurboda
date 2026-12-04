@@ -88,7 +88,7 @@ export type OAuthAuthorizationBody = z.infer<typeof oauthAuthorizationBodySchema
 
 export const oauthClientInfoResponseSchema = baseResponseSchema
   .extend({
-    client_id: z.string().optional(),
+    client_id: z.string().optional().meta({ description: 'The client ID dynamic registration issued' }),
     client_name: z.string().optional().meta({
       description: 'The name the client registered itself with; chosen by the client, so show it as text',
     }),

@@ -54,6 +54,9 @@ See [Dashboard](features/dashboard.md#period-dashboards).
 | Tool                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_dashboard_data`        | The data each widget renders, keyed by widget id, for the home dashboard or a shared one (`dashboard_id`), the same as `GET /dashboard/data` and `GET /shared-dashboards/:id/data`. A period dashboard answers its latest finished period unless `period` (`2026-10`, `2026-W44`, `2026`) is given, with each figure compared against the previous period. A day overview is answered only with `visible_to_visitors`; a latest activities card always, with each activity's id (visitors get it only with `visible_to_visitors`, without ids) |
+| `get_dashboard_layout`      | The layout of the home dashboard (its config: sections, widgets and the calendar period of a period dashboard), the default one when it was never changed, the same as `GET /dashboard`                                                                                                                                                                                                                                                                                                                                                        |
+| `set_dashboard_layout`      | Replace the home dashboard's layout with a whole config, the same as `PUT /dashboard`; a chart the chart tools refuse is refused and nothing is saved                                                                                                                                                                                                                                                                                                                                                                                          |
+| `reset_dashboard_layout`    | Bring back the default layout, the same as `POST /dashboard/reset`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `get_data_presence`         | Whether each named metric and activity type (subtypes included) has ever recorded anything, the same as `GET /dashboard/data-presence`; the dashboard leaves out the cards whose sources never have                                                                                                                                                                                                                                                                                                                                            |
 | `get_data_sources_overview` | Which data sources are connected (active, configured or not set up), the kinds of data each brings, which sources feed each kind, and `overlap` where one source is enough (location, computer screen time) and two are active, the same as `GET /data-sources/overview`; the Data sources page shows the same                                                                                                                                                                                                                                 |
 
@@ -394,8 +397,9 @@ Clients register dynamically as public clients: `/register` always answers `toke
 `/authorize` signs no one in itself: it answers `302` to the web app's `/oauth/authorize` page
 carrying `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method`. That
 page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
-provider) and back, then asks the user to **Allow** or **Cancel** the connection, naming the client
-and the host it will return to. It uses two bearer-authenticated endpoints:
+provider), or through sign-up for a visitor without an account, and back, then asks the user to
+**Allow** or **Cancel** the connection, naming the client and the host it will return to. It uses
+two bearer-authenticated endpoints:
 
 - `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, for the
   consent screen (`404` for an unknown client).
@@ -405,7 +409,9 @@ and the host it will return to. It uses two bearer-authenticated endpoints:
   other than `S256`. Allowed for a read-only account.
 
 **Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
-page refuses to show its buttons inside a frame.
+page refuses to show its buttons inside a frame, and nginx sends `frame-ancestors 'self'` and
+`X-Frame-Options: SAMEORIGIN` with the web app's pages, so a browser does not frame it on another
+site in the first place.
 
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 

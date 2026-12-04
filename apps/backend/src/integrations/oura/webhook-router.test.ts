@@ -28,11 +28,37 @@ describe('oura-webhook-router', () => {
   })
 
   describe('GET /webhooks/oura - challenge verification', () => {
-    test('returns 200 with challenge echoed back', async () => {
+    test('returns 200 with challenge echoed back when the verification token matches', async () => {
       const deps = createDeps()
       const app = createApp(deps)
 
-      const response = await request(app).get('/webhooks/oura?challenge=abc123')
+      const response = await request(app)
+        .get('/webhooks/oura')
+        .query({ challenge: 'abc123', verification_token: 'test-verification-token' })
+
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ challenge: 'abc123' })
+    })
+
+    test.each([
+      ['a wrong', { verification_token: 'wrong-token' }],
+      ['no', {}],
+    ])('returns 401 with %s verification token', async (_label, token) => {
+      const deps = createDeps()
+      const app = createApp(deps)
+
+      const response = await request(app)
+        .get('/webhooks/oura')
+        .query({ challenge: 'abc123', ...token })
+
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: 'Invalid verification token', success: false })
+    })
+
+    test('echoes the challenge unchecked when the server has no verification token', async () => {
+      const app = createApp({ ...createDeps(), verificationToken: '' })
+
+      const response = await request(app).get('/webhooks/oura').query({ challenge: 'abc123' })
 
       expect(response.status).toBe(200)
       expect(response.body).toEqual({ challenge: 'abc123' })
@@ -42,9 +68,12 @@ describe('oura-webhook-router', () => {
       const deps = createDeps()
       const app = createApp(deps)
 
-      const response = await request(app).get('/webhooks/oura')
+      const response = await request(app)
+        .get('/webhooks/oura')
+        .query({ verification_token: 'test-verification-token' })
 
       expect(response.status).toBe(400)
+      expect(response.body.success).toBe(false)
     })
   })
 
@@ -101,6 +130,37 @@ describe('oura-webhook-router', () => {
       expect(response.status).toBe(200)
       await vi.advanceTimersByTimeAsync(5000)
       expect(deps.syncOuraDataTypeForUser).not.toHaveBeenCalled()
+    })
+
+    test('returns 200 but skips sync for a data type named like an object property', async () => {
+      const deps = createDeps()
+      const app = createApp(deps)
+
+      const response = await request(app).post('/webhooks/oura').send({
+        data_type: 'constructor',
+        event_type: 'create',
+        user_id: 'oura-user-123',
+        verification_token: 'test-verification-token',
+      })
+
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ status: 'ok' })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(deps.getUsernameByOuraUserId).not.toHaveBeenCalled()
+      expect(deps.syncOuraDataTypeForUser).not.toHaveBeenCalled()
+    })
+
+    test('returns 400 for a body without the event fields', async () => {
+      const deps = createDeps()
+      const app = createApp(deps)
+
+      const response = await request(app)
+        .post('/webhooks/oura')
+        .send({ verification_token: 'test-verification-token' })
+
+      expect(response.status).toBe(400)
+      expect(response.body.success).toBe(false)
+      expect(deps.getUsernameByOuraUserId).not.toHaveBeenCalled()
     })
 
     test('returns 403 for invalid verification token', async () => {

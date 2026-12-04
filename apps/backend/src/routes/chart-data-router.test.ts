@@ -162,7 +162,7 @@ describe('GET /chart-data journal source', () => {
       '/chart-data?source_type=metric&start=2026-03-01T00:00:00Z&end=2026-04-01T00:00:00Z',
     )
     expect(res.status).toBe(400)
-    expect(res.body.error).toBe('Either pattern or tag_definition_id is required')
+    expect(res.body.error).toBe('Either pattern or activity_type_id is required')
   })
 })
 
@@ -199,5 +199,43 @@ describe('GET /chart-data/first-day', () => {
     )
     expect(res.status).toBe(400)
     expect(getChartFirstDay).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /chart-data activity_type_id', () => {
+  const TYPE_ID = '00000000-0000-4000-8000-000000000001'
+  const tag = '/chart-data?source_type=tag&start=2026-03-01T00:00:00Z&end=2026-04-01T00:00:00Z'
+
+  beforeEach(() => {
+    vi.mocked(getChartData).mockReset()
+    vi.mocked(getChartData).mockResolvedValue({ buckets: [] })
+  })
+
+  test('takes activity_type_id alone in place of a pattern', async () => {
+    const res = await supertest(app).get(`${tag}&activity_type_id=${TYPE_ID}`)
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getChartData).mock.calls[0]?.[1]).toMatchObject({ activity_type_id: TYPE_ID })
+  })
+
+  test('passes activity_type_id on together with a pattern', async () => {
+    const res = await supertest(app).get(`${tag}&activity_type_id=${TYPE_ID}&pattern=coffee`)
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getChartData).mock.calls[0]?.[1]).toMatchObject({
+      activity_type_id: TYPE_ID,
+      pattern: 'coffee',
+    })
+  })
+
+  test('still takes the deprecated tag_definition_id', async () => {
+    const res = await supertest(app).get(`${tag}&tag_definition_id=${TYPE_ID}`)
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getChartData).mock.calls[0]?.[1]).toMatchObject({ tag_definition_id: TYPE_ID })
+  })
+
+  test('400s without a pattern or an id', async () => {
+    const res = await supertest(app).get(tag)
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Either pattern or activity_type_id is required', success: false })
+    expect(getChartData).not.toHaveBeenCalled()
   })
 })

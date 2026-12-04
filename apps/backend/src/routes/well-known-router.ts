@@ -41,13 +41,30 @@ export const OFFICIAL_ANDROID_PACKAGE = 'net.aurboda'
 export const OFFICIAL_ANDROID_FINGERPRINT =
   '80:EA:56:64:44:9D:8D:28:BC:8E:D0:EC:ED:AA:6A:4D:91:BD:B9:82:E2:AA:68:5C:4E:4C:D2:F9:8A:10:49:56'
 
-export const resolveAndroidFingerprints = (packageName: string, configured: string): string[] => {
-  const extra = configured
+const SHA256_FINGERPRINT = /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/i
+
+export interface ResolvedAndroidFingerprints {
+  fingerprints: string[]
+  invalid: string[]
+}
+
+/**
+ * `invalid` holds the configured entries that are not 32 colon-separated hex
+ * bytes, as written: `Buffer.from(…, 'hex')` would silently truncate them into
+ * an origin and an assetlinks entry no APK can match.
+ */
+export const resolveAndroidFingerprints = (
+  packageName: string,
+  configured: string,
+): ResolvedAndroidFingerprints => {
+  const entries = configured
     .split(',')
-    .map((s) => s.trim().toUpperCase())
+    .map((s) => s.trim())
     .filter(Boolean)
+  const invalid = entries.filter((s) => !SHA256_FINGERPRINT.test(s))
+  const extra = entries.filter((s) => SHA256_FINGERPRINT.test(s)).map((s) => s.toUpperCase())
   const official = packageName === OFFICIAL_ANDROID_PACKAGE ? [OFFICIAL_ANDROID_FINGERPRINT] : []
-  return [...new Set([...official, ...extra])]
+  return { fingerprints: [...new Set([...official, ...extra])], invalid }
 }
 
 /**

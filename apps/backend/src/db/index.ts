@@ -183,6 +183,8 @@ export {
   deleteActivity,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
+  softDeleteActivitiesCoveredBy,
+  type CoveringActivityKey,
   softDeleteActivityByExternalId,
   findActivityByExternalId,
   findAdjacentActivity,
@@ -294,9 +296,11 @@ export {
   getScreentimeCategories,
   getScreentimeCategoryById,
   insertScreentimeCategory,
+  isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  withRecategorizationLock,
 } from './screentime-categories.ts'
 
 export {
@@ -1038,6 +1042,7 @@ export {
 export {
   deleteItemValueAlias,
   deleteItemValueAliasesByAlias,
+  getItemValueAlias,
   type ItemValueAliasRow,
   listItemValueAliases,
   repointItemValueAliases,

@@ -5,10 +5,13 @@ import {
   type GoalHistoryResponse,
   type GoalsProgressResponse,
   type GoalStreaksResponse,
+  type PutTagMappingBody,
+  putTagMappingBodySchema,
+  type SetTagMappingResponse,
   type UpdateSettingsInput,
   updateSettingsInputSchema,
   type UserSettingsResponse,
-  type WidgetGoalProgress,
+  type WidgetGoalsProgressResponse,
 } from '@aurboda/api-spec'
 
 import { getGoalHistory } from '../services/goal-history.ts'
@@ -18,6 +21,7 @@ import {
   getSettingsResponse,
   type HrSettingsChanged,
   type ProfileChanged,
+  setTagMapping,
   validateAndUpdateSettings,
 } from '../services/settings.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
@@ -56,6 +60,16 @@ export const createSettingsRouter = (
     },
   )
 
+  router.put<{ tag_key: string }, SetTagMappingResponse, PutTagMappingBody>(
+    '/user/tag-mappings/:tag_key',
+    authMiddleware,
+    validateBody(putTagMappingBodySchema),
+    async (req, res) => {
+      const mapping = await setTagMapping(req.user!, req.params.tag_key, req.body.name, req.body.icon)
+      res.json({ mapping, success: true })
+    },
+  )
+
   router.get<Record<string, never>, GoalsProgressResponse>(
     '/goals/progress',
     authMiddleware,
@@ -65,7 +79,7 @@ export const createSettingsRouter = (
     },
   )
 
-  router.get<Record<string, never>, { goals: WidgetGoalProgress[]; success: true }>(
+  router.get<Record<string, never>, WidgetGoalsProgressResponse>(
     '/goals/progress/widget',
     authMiddleware,
     async (req, res) => {

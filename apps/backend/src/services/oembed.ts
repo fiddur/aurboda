@@ -5,21 +5,10 @@
  * (Mastodon, etc.) a title, author, provider, and a thumbnail (the resource's
  * OG image) without an embeddable iframe.
  */
+import type { OEmbedLink } from '@aurboda/api-spec'
+
 import { OG_HEIGHT, OG_WIDTH } from './og-image.ts'
 import { SITE_NAME } from './share-meta.ts'
-
-export interface OEmbedLink {
-  version: '1.0'
-  type: 'link'
-  title: string
-  author_name: string
-  author_url: string
-  provider_name: string
-  provider_url: string
-  thumbnail_url: string
-  thumbnail_width: number
-  thumbnail_height: number
-}
 
 export const buildOEmbedLink = (input: {
   title: string
