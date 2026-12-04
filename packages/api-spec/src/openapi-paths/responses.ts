@@ -24,9 +24,10 @@ export const errorResponse = (description: string): ZodOpenApiResponseObject => 
   description,
 })
 
+/** Relative, so the spec an instance serves points these paths at its own host. */
 export const SITE_ROOT_SERVERS = [
   {
     description: 'Site root: nginx forwards this path to the backend unprefixed',
-    url: 'https://aurboda.net',
+    url: '/',
   },
 ]

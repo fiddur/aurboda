@@ -100,3 +100,39 @@ test('/authorize takes no sign-in form any more', async () => {
 
   expect(res.status).toBe(404)
 })
+
+test.each([
+  { redirect_uris: ['https://client.test/cb'] },
+  { client_name: 'Gemini', redirect_uris: [] },
+  { client_name: 'Gemini', redirect_uris: 'https://client.test/cb' },
+  { client_name: 'Gemini', redirect_uris: [42] },
+])('registration refuses client metadata %j with an RFC 7591 error, storing nothing', async (body) => {
+  const stored: unknown[] = []
+  const res = await supertest(discoveryApp({ createOAuthClient: async (c: unknown) => stored.push(c) }))
+    .post('/register')
+    .send(body)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual({
+    error: 'invalid_client_metadata',
+    error_description: 'client_name and redirect_uris are required',
+  })
+  expect(stored).toEqual([])
+})
+
+test.each([
+  [{ client_id: 'aur_client', grant_type: 'password' }, { error: 'unsupported_grant_type' }],
+  [
+    { client_id: 'aur_client', code: 'code', grant_type: 'authorization_code' },
+    { error: 'invalid_request', error_description: 'Missing required parameters' },
+  ],
+  [
+    { client_id: 'aur_client', grant_type: 'refresh_token' },
+    { error: 'invalid_request', error_description: 'Missing required parameters' },
+  ],
+])('the token endpoint answers %j with the RFC 6749 error %j', async (form, error) => {
+  const res = await supertest(discoveryApp()).post('/token').type('form').send(form)
+
+  expect(res.status).toBe(400)
+  expect(res.body).toEqual(error)
+})

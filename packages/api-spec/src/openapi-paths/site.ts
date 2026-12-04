@@ -311,7 +311,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/avatar.png': {
     get: {
       description:
-        "A user's avatar: the uploaded picture, or a generated identicon when there is none or the user is unknown, so it always answers an image. No authentication.",
+        "A user's avatar: the uploaded picture, or a generated identicon when there is none or the user is unknown, so it always answers an image. Whatever the `.png` in the path says, an uploaded avatar is served as stored, WebP, with `Content-Type: image/webp`; only the identicon is a PNG. No authentication.",
       requestParams: { path: usernamePath },
       responses: {
         200: {

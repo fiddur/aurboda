@@ -38,7 +38,9 @@ export type AssetLinksStatement = z.infer<typeof assetLinksStatementSchema>
 export const oauthProtectedResourceMetadataSchema = z
   .object({
     authorization_servers: z.array(z.string()).meta({ description: 'Issuers that grant tokens for it' }),
-    bearer_methods_supported: z.array(z.string()),
+    bearer_methods_supported: z
+      .array(z.string())
+      .meta({ description: 'How the token is presented: `header` (`Authorization: Bearer`)' }),
     resource: z.string().meta({ description: 'The MCP endpoint URL' }),
   })
   .meta({
@@ -50,14 +52,18 @@ export type OAuthProtectedResourceMetadata = z.infer<typeof oauthProtectedResour
 
 export const oauthAuthorizationServerMetadataSchema = z
   .object({
-    authorization_endpoint: z.string(),
-    code_challenge_methods_supported: z.array(z.string()),
-    grant_types_supported: z.array(z.string()),
-    issuer: z.string(),
-    registration_endpoint: z.string(),
-    response_types_supported: z.array(z.string()),
-    token_endpoint: z.string(),
-    token_endpoint_auth_methods_supported: z.array(z.string()),
+    authorization_endpoint: z.string().meta({ description: 'The `/authorize` URL' }),
+    code_challenge_methods_supported: z.array(z.string()).meta({ description: 'PKCE methods: `S256`' }),
+    grant_types_supported: z
+      .array(z.string())
+      .meta({ description: '`authorization_code` and `refresh_token`' }),
+    issuer: z.string().meta({ description: 'The site URL, which issues the tokens' }),
+    registration_endpoint: z.string().meta({ description: 'The `/register` URL' }),
+    response_types_supported: z.array(z.string()).meta({ description: '`code`' }),
+    token_endpoint: z.string().meta({ description: 'The `/token` URL' }),
+    token_endpoint_auth_methods_supported: z
+      .array(z.string())
+      .meta({ description: '`none`: every client is public' }),
   })
   .meta({
     description: 'OAuth 2.0 authorization server metadata (RFC 8414)',
@@ -88,7 +94,7 @@ export type OAuthAuthorizationBody = z.infer<typeof oauthAuthorizationBodySchema
 
 export const oauthClientInfoResponseSchema = baseResponseSchema
   .extend({
-    client_id: z.string().optional(),
+    client_id: z.string().optional().meta({ description: 'The client ID' }),
     client_name: z.string().optional().meta({
       description: 'The name the client registered itself with; chosen by the client, so show it as text',
     }),
@@ -120,7 +126,7 @@ export type OAuthAuthorizationResponse = z.infer<typeof oauthAuthorizationRespon
 
 export const oauthTokenBodySchema = z
   .object({
-    client_id: z.string(),
+    client_id: z.string().meta({ description: 'Client ID from dynamic registration' }),
     code: z
       .string()
       .optional()
@@ -129,7 +135,9 @@ export const oauthTokenBodySchema = z
       .string()
       .optional()
       .meta({ description: 'With `authorization_code`: the PKCE verifier' }),
-    grant_type: z.enum(['authorization_code', 'refresh_token']),
+    grant_type: z
+      .enum(['authorization_code', 'refresh_token'])
+      .meta({ description: 'Exchange a code, or refresh a token' }),
     redirect_uri: z
       .string()
       .optional()
@@ -147,7 +155,7 @@ export const oauthTokenResponseSchema = z
     refresh_token: z
       .string()
       .meta({ description: 'Single-use refresh token, prefixed `aur_rt_`, valid 30 days' }),
-    token_type: z.literal('bearer'),
+    token_type: z.literal('bearer').meta({ description: 'Always `bearer`' }),
   })
   .meta({ id: 'OAuthTokenResponse' })
 
@@ -156,7 +164,7 @@ export type OAuthTokenResponse = z.infer<typeof oauthTokenResponseSchema>
 export const oauthErrorSchema = z
   .object({
     error: z.string().meta({ description: 'OAuth error code, e.g. `invalid_grant`' }),
-    error_description: z.string().optional(),
+    error_description: z.string().optional().meta({ description: 'What went wrong, for a person to read' }),
   })
   .meta({ description: 'An OAuth 2.0 error answer (RFC 6749 §5.2)', id: 'OAuthError' })
 
@@ -164,8 +172,11 @@ export type OAuthError = z.infer<typeof oauthErrorSchema>
 
 export const oauthClientRegistrationBodySchema = z
   .object({
-    client_name: z.string().min(1),
-    redirect_uris: z.array(z.string()).min(1),
+    client_name: z.string().min(1).meta({ description: 'The name the consent screen shows' }),
+    redirect_uris: z
+      .array(z.string())
+      .min(1)
+      .meta({ description: 'Where the authorization code may be sent; `/authorize` accepts only these' }),
   })
   .meta({
     description: 'Dynamic client registration request (RFC 7591); other metadata is ignored',
@@ -176,9 +187,9 @@ export type OAuthClientRegistrationBody = z.infer<typeof oauthClientRegistration
 
 export const oauthClientRegistrationResponseSchema = z
   .object({
-    client_id: z.string(),
-    client_name: z.string(),
-    redirect_uris: z.array(z.string()),
+    client_id: z.string().meta({ description: 'The new client ID, prefixed `aur_`' }),
+    client_name: z.string().meta({ description: 'The name registered' }),
+    redirect_uris: z.array(z.string()).meta({ description: 'The redirect URIs registered' }),
     token_endpoint_auth_method: z
       .string()
       .meta({ description: 'Always `none`: clients are public and get no secret' }),
@@ -198,16 +209,16 @@ export type OEmbedQuery = z.infer<typeof oembedQuerySchema>
 
 export const oembedLinkSchema = z
   .object({
-    author_name: z.string(),
-    author_url: z.string(),
-    provider_name: z.string(),
-    provider_url: z.string(),
-    thumbnail_height: z.number().int(),
+    author_name: z.string().meta({ description: 'The username of the owner' }),
+    author_url: z.string().meta({ description: "The owner's profile page" }),
+    provider_name: z.string().meta({ description: 'Always `Aurboda`' }),
+    provider_url: z.string().meta({ description: 'The site URL' }),
+    thumbnail_height: z.number().int().meta({ description: 'Card height in pixels (630)' }),
     thumbnail_url: z.string().meta({ description: 'The Open Graph card of the resource' }),
-    thumbnail_width: z.number().int(),
-    title: z.string(),
-    type: z.literal('link'),
-    version: z.literal('1.0'),
+    thumbnail_width: z.number().int().meta({ description: 'Card width in pixels (1200)' }),
+    title: z.string().meta({ description: 'The name of the profile or shared resource' }),
+    type: z.literal('link').meta({ description: 'Always `link`' }),
+    version: z.literal('1.0').meta({ description: 'The oEmbed version' }),
   })
   .meta({ description: 'An oEmbed `link` document', id: 'OEmbedLink' })
 
@@ -225,11 +236,11 @@ export type QuantpubContextDocument = z.infer<typeof quantpubContextDocumentSche
 
 export const activityStreamsTombstoneSchema = z
   .object({
-    '@context': z.string(),
+    '@context': z.string().meta({ description: 'The ActivityStreams context' }),
     deleted: z.string().meta({ description: 'When the post was deleted (ISO 8601)' }),
     formerType: z.string().meta({ description: 'What the object was, `Note`' }),
-    id: z.string(),
-    type: z.literal('Tombstone'),
+    id: z.string().meta({ description: "The post's ActivityPub id" }),
+    type: z.literal('Tombstone').meta({ description: 'Always `Tombstone`' }),
   })
   .meta({ description: 'An ActivityStreams `Tombstone` for a deleted post', id: 'ActivityStreamsTombstone' })
 
@@ -238,7 +249,7 @@ export type ActivityStreamsTombstone = z.infer<typeof activityStreamsTombstoneSc
 export const notAcceptableResponseSchema = z
   .object({
     accepts: z.array(z.string()).meta({ description: 'The media types the resource can be served as' }),
-    error: z.string(),
+    error: z.string().meta({ description: 'Why the request was refused' }),
   })
   .meta({ id: 'NotAcceptableResponse' })
 
@@ -252,9 +263,14 @@ export type JsonRpcMessage = z.infer<typeof jsonRpcMessageSchema>
 
 export const jsonRpcErrorResponseSchema = z
   .object({
-    error: z.object({ code: z.number().int(), message: z.string() }),
+    error: z
+      .object({
+        code: z.number().int().meta({ description: 'JSON-RPC error code, e.g. -32700 (parse error)' }),
+        message: z.string().meta({ description: 'What went wrong' }),
+      })
+      .meta({ description: 'The JSON-RPC error' }),
     id: z.string().nullable().meta({ description: 'Always null: the error answers no particular request' }),
-    jsonrpc: z.literal('2.0'),
+    jsonrpc: z.literal('2.0').meta({ description: 'Always `2.0`' }),
   })
   .meta({ description: 'A JSON-RPC 2.0 error answered outside any request', id: 'JsonRpcErrorResponse' })
 

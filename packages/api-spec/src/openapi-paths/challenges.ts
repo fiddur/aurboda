@@ -3,9 +3,11 @@ import type { ZodOpenApiPathsObject } from 'zod-openapi'
 import { z } from 'zod'
 
 import {
+  challengeBannerUploadBodySchema,
   challengeMembersResponseSchema,
   challengeParticipationResponseSchema,
   challengeResponseSchema,
+  challengeStandingsQuerySchema,
   challengeStandingsResponseSchema,
   createChallengeBodySchema,
   joinChallengeBodySchema,
@@ -121,15 +123,7 @@ export const paths: ZodOpenApiPathsObject = {
     post: {
       description:
         'Set the banner image of a hosted challenge from a picture (PNG, JPEG, WebP or GIF, at most 10 MB). It is stored as a 1200×630 WebP and replaces any banner set before. Returns the updated challenge.',
-      requestBody: {
-        content: {
-          'multipart/form-data': {
-            schema: z.object({
-              banner: z.string().meta({ description: 'The picture file', format: 'binary' }),
-            }),
-          },
-        },
-      },
+      requestBody: { content: { 'multipart/form-data': { schema: challengeBannerUploadBodySchema } } },
       requestParams: { path: challengeIdPathSchema },
       responses: {
         200: {
@@ -157,6 +151,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: challengeMembersResponseSchema } },
           description: 'Successful response',
         },
+        404: challengeNotFound,
       },
       security: [{ bearerAuth: [] }],
       summary: 'List challenge members',
@@ -188,20 +183,13 @@ export const paths: ZodOpenApiPathsObject = {
     get: {
       description:
         "The standings of a challenge the authenticated user hosts: each member's per-bucket series and score over the window. Members on this instance are computed live; a member on another instance is read from a cache of up to five minutes unless `refresh=1`.",
-      requestParams: {
-        path: challengeIdPathSchema,
-        query: z.object({
-          refresh: z
-            .enum(['1'])
-            .optional()
-            .meta({ description: 'Fetch every remote member again instead of using the cache' }),
-        }),
-      },
+      requestParams: { path: challengeIdPathSchema, query: challengeStandingsQuerySchema },
       responses: {
         200: {
           content: { 'application/json': { schema: challengeStandingsResponseSchema } },
           description: 'Successful response',
         },
+        400: errorResponse('`refresh` is not a boolean'),
         404: challengeNotFound,
       },
       security: [{ bearerAuth: [] }],

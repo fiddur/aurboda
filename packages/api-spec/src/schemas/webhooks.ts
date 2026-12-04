@@ -1,0 +1,78 @@
+/**
+ * What Oura and Strava send to the webhook endpoints and what they expect back: the subscription
+ * checks and the event deliveries. The shapes are the providers'.
+ */
+
+import { z } from 'zod'
+
+export const ouraWebhookChallengeQuerySchema = z
+  .object({
+    challenge: z.string().min(1).meta({ description: 'The challenge to echo back' }),
+    verification_token: z.string().optional().meta({
+      description:
+        'The verification token this server subscribed with; checked when the server has one configured, which it has whenever the webhook is enabled',
+    }),
+  })
+  .meta({ description: "Oura's subscription verification request", id: 'OuraWebhookChallengeQuery' })
+
+export type OuraWebhookChallengeQuery = z.infer<typeof ouraWebhookChallengeQuerySchema>
+
+export const ouraWebhookChallengeResponseSchema = z
+  .object({ challenge: z.string().meta({ description: 'The challenge Oura sent' }) })
+  .meta({ description: "The answer to Oura's verification request", id: 'OuraWebhookChallengeResponse' })
+
+export type OuraWebhookChallengeResponse = z.infer<typeof ouraWebhookChallengeResponseSchema>
+
+export const ouraWebhookBodySchema = z
+  .object({
+    data_type: z.string().meta({ description: 'Oura data type, e.g. daily_sleep' }),
+    event_type: z.string().meta({ description: 'create or update' }),
+    user_id: z.string().meta({ description: 'Oura user id' }),
+    verification_token: z.string().meta({ description: "This server's verification token" }),
+  })
+  .catchall(z.unknown())
+  .meta({ description: 'An Oura webhook event; other fields Oura sends are ignored', id: 'OuraWebhookBody' })
+
+export type OuraWebhookBody = z.infer<typeof ouraWebhookBodySchema>
+
+export const webhookOkSchema = z
+  .object({ status: z.literal('ok').meta({ description: 'Always ok' }) })
+  .meta({ description: 'A webhook event acknowledged', id: 'WebhookOk' })
+
+export type WebhookOk = z.infer<typeof webhookOkSchema>
+
+export const stravaWebhookChallengeQuerySchema = z
+  .object({
+    'hub.challenge': z.string().meta({ description: 'The challenge to echo back' }),
+    'hub.mode': z.literal('subscribe').meta({ description: 'Always subscribe' }),
+    'hub.verify_token': z.string().meta({ description: "This server's verify token" }),
+  })
+  .meta({ description: "Strava's subscription validation request", id: 'StravaWebhookChallengeQuery' })
+
+export type StravaWebhookChallengeQuery = z.infer<typeof stravaWebhookChallengeQuerySchema>
+
+export const stravaWebhookChallengeResponseSchema = z
+  .object({ 'hub.challenge': z.string().meta({ description: 'The challenge Strava sent' }) })
+  .meta({
+    description: "The answer to Strava's validation request",
+    id: 'StravaWebhookChallengeResponse',
+  })
+
+export type StravaWebhookChallengeResponse = z.infer<typeof stravaWebhookChallengeResponseSchema>
+
+export const stravaWebhookBodySchema = z
+  .object({
+    aspect_type: z.enum(['create', 'update', 'delete']).meta({ description: 'What happened to the object' }),
+    event_time: z.number().int().meta({ description: 'Epoch seconds' }),
+    object_id: z.number().int().meta({ description: 'Activity or athlete id (int64)', format: 'int64' }),
+    object_type: z.enum(['activity', 'athlete']).meta({ description: 'What the event is about' }),
+    owner_id: z.number().int().meta({ description: 'Athlete id (int64)', format: 'int64' }),
+    subscription_id: z.number().int().meta({ description: "This server's Strava subscription" }),
+    updates: z
+      .record(z.string(), z.string())
+      .optional()
+      .meta({ description: 'The changed fields of an update (title, type, private, or authorized false)' }),
+  })
+  .meta({ description: 'A Strava webhook event', id: 'StravaWebhookBody' })
+
+export type StravaWebhookBody = z.infer<typeof stravaWebhookBodySchema>

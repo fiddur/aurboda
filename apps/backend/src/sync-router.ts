@@ -1,4 +1,3 @@
-import type { RequestHandler } from 'express'
 import type { ParamsDictionary } from 'express-serve-static-core'
 
 import {
@@ -59,6 +58,8 @@ import {
   type OuraSyncStatusResponse,
   type OutboundSyncAckBody,
   type OutboundSyncAckResponse,
+  type OutboundSyncHistoryQuery,
+  outboundSyncHistoryQuerySchema,
   type OutboundSyncResponse,
   type ProviderSyncStatus,
   type RescueTimeSyncResponse,
@@ -78,6 +79,8 @@ import {
   type SyncRescueTimeBody,
   type SyncStravaBody,
   type SyncResponse,
+  syncStateResetQuerySchema,
+  type SyncStateResetQuery,
   syncStatusQuerySchema,
   type SyncStatusQuery,
   type SyncStatusResponse,
@@ -92,8 +95,11 @@ import type { SyncStatus } from './services/sync-status.ts'
 
 import { maxOf, minOf } from './services/numeric-extremes.ts'
 import { serializeSyncStatus } from './services/sync-status.ts'
-import { type TypedRouter, typedRouter } from './typed-router.ts'
+import { type AnyMiddleware, type TypedRouter, typedRouter } from './typed-router.ts'
 import { validateBody, validateQuery } from './validation.ts'
+
+const resetDataType = ({ data_type, dataType }: SyncStateResetQuery): string | undefined =>
+  data_type ?? dataType
 
 /** Default lookback window for sync-triggered deduction evaluation (30 days). */
 const DEFAULT_SYNC_LOOKBACK_MS = 30 * 86400000
@@ -238,7 +244,7 @@ export interface SyncRouterDeps {
  * IMPORTANT: Route order matters! Specific routes must be defined BEFORE
  * the generic /sync/:recordType route to avoid Express matching issues.
  */
-export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHandler): TypedRouter => {
+export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddleware): TypedRouter => {
   const router = typedRouter()
 
   // Specific sync routes - MUST be defined BEFORE /sync/:recordType
@@ -322,15 +328,15 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
     }
   })
 
-  router.delete<ParamsDictionary, SyncResponse, unknown, { dataType?: string }>(
+  router.delete<Record<string, never>, SyncResponse, unknown, SyncStateResetQuery>(
     '/oura/state',
     authMiddleware,
+    validateQuery(syncStateResetQuerySchema),
     async (req, res) => {
       const user = req.user!
-      const { dataType } = req.query
 
       try {
-        await deps.resetOuraSyncState(user, dataType)
+        await deps.resetOuraSyncState(user, resetDataType(req.query))
         res.json({ success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -401,15 +407,15 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
     },
   )
 
-  router.delete<ParamsDictionary, SyncResponse, unknown, { dataType?: string }>(
+  router.delete<Record<string, never>, SyncResponse, unknown, SyncStateResetQuery>(
     '/garmin/state',
     authMiddleware,
+    validateQuery(syncStateResetQuerySchema),
     async (req, res) => {
       const user = req.user!
-      const { dataType } = req.query
 
       try {
-        await deps.resetGarminSyncState(user, dataType)
+        await deps.resetGarminSyncState(user, resetDataType(req.query))
         res.json({ success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -725,15 +731,15 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
     },
   )
 
-  router.delete<ParamsDictionary, SyncResponse, unknown, { dataType?: string }>(
+  router.delete<Record<string, never>, SyncResponse, unknown, SyncStateResetQuery>(
     '/strava/state',
     authMiddleware,
+    validateQuery(syncStateResetQuerySchema),
     async (req, res) => {
       const user = req.user!
-      const { dataType } = req.query
 
       try {
-        await deps.resetStravaSyncState(user, dataType)
+        await deps.resetStravaSyncState(user, resetDataType(req.query))
         res.json({ success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Unknown error'
@@ -977,15 +983,15 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: RequestHa
   )
 
   // Get outbound sync history including completed and failed entries
-  router.get<ParamsDictionary, OutboundSyncResponse>(
+  router.get<Record<string, never>, OutboundSyncResponse, unknown, OutboundSyncHistoryQuery>(
     '/outbound/history',
     authMiddleware,
+    validateQuery(outboundSyncHistoryQuerySchema),
     async (req, res) => {
       const user = req.user!
-      const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined
 
       try {
-        const entries = await deps.getOutboundSyncHistory(user, limit)
+        const entries = await deps.getOutboundSyncHistory(user, req.query.limit)
         const data = entries.map((e) => ({
           ...e,
           created_at: e.created_at.toISOString(),

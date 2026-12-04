@@ -1,4 +1,4 @@
-import type { AccountReadOnlyResponse } from '@aurboda/api-spec'
+import type { AccountReadOnlyResponse, BaseResponse, OwnTracksResponse } from '@aurboda/api-spec'
 
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
 
@@ -69,71 +69,77 @@ export function parseBasicAuth(
 export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
   const router = typedRouter()
 
-  router.post<Record<string, never>, AccountReadOnlyResponse | { error: string }>('/', async (req, res) => {
-    const credentials = parseBasicAuth(req.headers.authorization)
-    if (!credentials) {
-      res.status(401).set('WWW-Authenticate', 'Basic realm="OwnTracks"').json({ error: 'Unauthorized' })
-      return
-    }
-
-    const { username: user, password } = credentials
-    const refuseCredentials = () => {
-      res
-        .status(401)
-        .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
-        .json({ error: 'Invalid credentials' })
-    }
-
-    try {
-      if (isApiToken(password)) {
-        if ((await deps.resolveApiToken(password)) !== user) return refuseCredentials()
-      } else {
-        await deps.loginToUserDb(user, password)
-      }
-
-      const refusal = await deps.readOnlyRefusal?.(user)
-      if (refusal) {
-        res.status(402).json({ ...refusal, success: false })
+  router.post<Record<string, never>, AccountReadOnlyResponse | BaseResponse | OwnTracksResponse>(
+    '/',
+    async (req, res) => {
+      const credentials = parseBasicAuth(req.headers.authorization)
+      if (!credentials) {
+        res
+          .status(401)
+          .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
+          .json({ error: 'Unauthorized', success: false })
         return
       }
 
-      const { _type: type } = req.body
-
-      if (type === 'status') {
-        // Status messages are informational, no storage needed
-      } else if (type === 'waypoint') {
-        const { lat, lon, desc, rad, rid } = req.body
-        await deps.insertPlace(user, {
-          externalId: rid,
-          lat,
-          lon,
-          name: desc,
-          radius: rad,
-          source: 'owntracks',
-        })
-      } else if (type === 'location') {
-        const { lat, lon, tst, inregions, acc, alt, vel } = req.body
-        const time = new Date(tst * 1000)
-        await deps.insertLocation(user, {
-          accuracy: acc,
-          altitude: alt,
-          lat,
-          lon,
-          regions: inregions,
-          source: 'owntracks',
-          time,
-          velocity: vel,
-        })
-        deps.onLocationInserted?.(user, time)
+      const { username: user, password } = credentials
+      const refuseCredentials = () => {
+        res
+          .status(401)
+          .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
+          .json({ error: 'Invalid credentials', success: false })
       }
 
-      res.end(`[]`)
-    } catch (error) {
-      if (isInvalidPasswordError(error)) return refuseCredentials()
-      console.error('OwnTracks error:', error)
-      res.status(500).json({ error: 'Internal server error' })
-    }
-  })
+      try {
+        if (isApiToken(password)) {
+          if ((await deps.resolveApiToken(password)) !== user) return refuseCredentials()
+        } else {
+          await deps.loginToUserDb(user, password)
+        }
+
+        const refusal = await deps.readOnlyRefusal?.(user)
+        if (refusal) {
+          res.status(402).json({ ...refusal, success: false })
+          return
+        }
+
+        const { _type: type } = req.body
+
+        if (type === 'status') {
+          // Status messages are informational, no storage needed
+        } else if (type === 'waypoint') {
+          const { lat, lon, desc, rad, rid } = req.body
+          await deps.insertPlace(user, {
+            externalId: rid,
+            lat,
+            lon,
+            name: desc,
+            radius: rad,
+            source: 'owntracks',
+          })
+        } else if (type === 'location') {
+          const { lat, lon, tst, inregions, acc, alt, vel } = req.body
+          const time = new Date(tst * 1000)
+          await deps.insertLocation(user, {
+            accuracy: acc,
+            altitude: alt,
+            lat,
+            lon,
+            regions: inregions,
+            source: 'owntracks',
+            time,
+            velocity: vel,
+          })
+          deps.onLocationInserted?.(user, time)
+        }
+
+        res.json([])
+      } catch (error) {
+        if (isInvalidPasswordError(error)) return refuseCredentials()
+        console.error('OwnTracks error:', error)
+        res.status(500).json({ error: 'Internal server error', success: false })
+      }
+    },
+  )
 
   return router
 }

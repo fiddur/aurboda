@@ -449,6 +449,7 @@ import {
   homeAssistantSyncResponseSchema,
   homeAssistantSyncStatusResponseSchema,
   mediaSyncResponseSchema,
+  ouraSyncResponseSchema,
   syncMediaBodySchema,
   syncRescueTimeBodySchema,
   syncResponseSchema,
@@ -4343,7 +4344,7 @@ export const openApiDocument = createDocument({
           },
           responses: {
             200: {
-              content: { 'application/json': { schema: syncResponseSchema } },
+              content: { 'application/json': { schema: ouraSyncResponseSchema } },
               description: 'Successful response',
             },
             400: {
