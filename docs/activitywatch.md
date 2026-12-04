@@ -49,23 +49,29 @@ the desktop agent says so and exits without an error.
 - A desktop install **upgraded** from the earlier agent (by running the install command again)
   also uploads each bucket from its beginning. The earlier agent stored an event that crossed one
   of its five-minute reads as several pieces; when the whole event arrives, Aurboda replaces the
-  first piece and removes the others, so the time is not counted twice.
+  first piece and removes the others, so the time is not counted twice. If you had deleted that
+  first piece in Aurboda, the whole event is not stored again (the deletion blocks it) and the
+  other pieces are still removed, so the rest of that event's time disappears too.
 - Desktop checkpoints belong to the ActivityWatch URL, Aurboda API URL, device name and token.
   An agent upgraded from unscoped checkpoints adopts them for the configuration it runs with.
   Changing any of those settings starts a full backfill once for the new configuration;
   returning to a previous configuration resumes its checkpoints. Rotating the API token counts
   as a new configuration, so the next runs read the history once more: Aurboda replaces events
-  it already stored, it does not duplicate them.
+  it already stored, it does not duplicate them. A checkpoint file that cannot be read is reported
+  and ignored: that run reads the history again, and its first saved page replaces the file.
   To replay older events deliberately, set `AW_SYNC_FROM` for one run to a UTC time earlier than
   the saved checkpoint, for example `2026-10-01T00:00:00Z`. Once the agent saves the first replay
   page, subsequent runs resume the backfill. If the run ends before then, retry with
-  `AW_SYNC_FROM` set.
+  `AW_SYNC_FROM` set. Remove it afterwards: left in `~/.config/aw-aurboda/env`, a crontab line or
+  a persistent environment variable, it makes every run read again from that time, which is
+  harmless (Aurboda replaces the events) but wasteful.
 - The Android app ignores its earlier checkpoint and uploads each bucket from its beginning
   once after the upgrade: the earlier reader kept only the newest 500 events of its first sync,
   so older history never reached Aurboda. Events already uploaded are replaced, not duplicated.
 - On Android, a caught-up checkpoint rests on the newest event seen, because ActivityWatch for
-  Android can add events with older timestamps later. **History checked through** can advance
-  across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
+  Android can add events with older timestamps later. That newest event is uploaded again only
+  once it has grown, so an idle phone acknowledges no events. **History checked through** can
+  advance across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
   Android keeps history checkpoints separately for each Aurboda server and account.
 
 ### AFK Filtering

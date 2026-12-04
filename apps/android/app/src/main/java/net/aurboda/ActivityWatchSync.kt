@@ -150,9 +150,9 @@ private suspend fun listBuckets(local: AwLocalApi): List<AwBucket> {
     .filterNot { it.id.contains("-synced-from-") }
 }
 
-private suspend fun bucketPage(local: AwLocalApi, id: String, start: Instant, end: Instant): AwPage {
+private suspend fun bucketPage(local: AwLocalApi, id: String, range: AwBisection): AwPage {
   val path = "buckets/${id.encodeURLPathPart()}/events"
-  return readAwPage(start, end, fetch = { from, until, limit ->
+  return readAwPage(range, fetch = { from, until, limit ->
     val query = buildMap {
       put("start", from.toString())
       put("end", until.toString())
@@ -268,37 +268,43 @@ private suspend fun syncActivityWatch(
     val recent = until.minusSeconds(30 * 60)
     for (bucket in apps) {
       var newestStart: Instant? = null
-      suspend fun sendPage(start: Instant, end: Instant): Instant {
-        val page = bucketPage(local, bucket.id, start, end)
+      val acknowledgedKey = "${prefix}newest/${bucket.id}"
+      var acknowledged = awEventIdentityOf(prefs.getString(acknowledgedKey, null))
+      suspend fun sendPage(range: AwBisection): AwBisection {
+        val page = bucketPage(local, bucket.id, range)
         fetched += page.events.size
         page.events.maxOfOrNull { it.startInstant() }?.let { newest -> newestStart = maxOf(newestStart ?: newest, newest) }
-        val events = page.events.mapNotNull { event ->
+        val events = page.events.filterNot { awAlreadyAcknowledged(it, acknowledged) }.mapNotNull { event ->
           val app = event.data["app"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-          AurbodaAwEvent(app, event.duration, event.timestamp, event.data["title"]?.jsonPrimitive?.contentOrNull)
+          event to AurbodaAwEvent(app, event.duration, event.timestamp, event.data["title"]?.jsonPrimitive?.contentOrNull)
         }
         for (chunk in events.chunked(500)) {
-          val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk, android.os.Build.MODEL)
+          val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk.map { it.second }, android.os.Build.MODEL)
           val rejected = response.rejection()
           if (rejected != null) throw UploadFailure(response.stop, rejected)
           pushed += chunk.size
           confirmed = Instant.now()
-          prefs.edit().putString(confirmedKey, confirmed.toString()).apply()
+          acknowledged = awNewestAcknowledged(acknowledged, chunk.map { it.first })
+          prefs.edit()
+            .putString(confirmedKey, confirmed.toString())
+            .putString(acknowledgedKey, acknowledged?.encoded())
+            .apply()
         }
-        return page.end
+        return page.rest
       }
 
       val key = "${prefix}cursor/${bucket.id}"
       val runStart = awStartCursor(prefs.getString(key, null))
-      var cursor = runStart
       // Refresh recent heartbeats even while an older import is catching up.
-      var live = recent
-      while (live < until) live = sendPage(live, until)
+      var live = awBisection(recent, until)
+      while (!live.done) live = sendPage(live)
+      var history = awBisection(runStart, recent)
       var pages = 0
-      while (cursor < recent && pages++ < HISTORY_PAGES_PER_RUN) {
-        cursor = sendPage(cursor, recent)
-        prefs.edit().putString(key, cursor.toString()).apply()
+      while (!history.done && pages++ < HISTORY_PAGES_PER_RUN) {
+        history = sendPage(history)
+        prefs.edit().putString(key, history.start.toString()).apply()
       }
-      cursor = awCursorAfterRun(cursor, recent, newestStart, runStart)
+      val cursor = awCursorAfterRun(history.start, recent, newestStart, runStart)
       prefs.edit().putString(key, cursor.toString()).apply()
       historyThrough = historyThrough?.let { minOf(it, cursor) } ?: cursor
     }
