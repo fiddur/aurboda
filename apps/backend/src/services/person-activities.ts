@@ -1,4 +1,9 @@
-import type { Activity, PersonActivitiesQuery, PersonActivityTypeCount } from '@aurboda/api-spec'
+import type {
+  Activity,
+  ActivityTypeDefinition,
+  PersonActivitiesQuery,
+  PersonActivityTypeCount,
+} from '@aurboda/api-spec'
 
 import { PERSON_ACTIVITIES_DEFAULT_LIMIT, UUID_RE } from '@aurboda/api-spec'
 
@@ -15,6 +20,7 @@ import {
   mergeOverlappingActivities,
   type PersonActivityCursor,
 } from '../db/index.ts'
+import { ancestorsByType, typeAndAncestors } from './correlations/type-family.ts'
 import { humanizeName } from './correlations/utils.ts'
 import { activityResultId } from './queries/activities.ts'
 
@@ -25,7 +31,9 @@ export interface PersonActivitiesDeps {
   members: typeof listActivityGroupMembers
   categoryMap: (user: string) => Promise<Map<string, string>>
   expandTypes: (user: string, types: string[]) => Promise<string[]>
-  typeNames: (user: string) => Promise<Map<string, string>>
+  typeDefinitions: (
+    user: string,
+  ) => Promise<Pick<ActivityTypeDefinition, 'display_name' | 'name' | 'parent_type'>[]>
 }
 
 export const personActivitiesDeps: PersonActivitiesDeps = {
@@ -35,8 +43,7 @@ export const personActivitiesDeps: PersonActivitiesDeps = {
   expandTypes: (user, types) => expandActivityTypes(user, types),
   listGroups: (user, personId, filter, page) => listPersonActivityGroups(user, personId, filter, page),
   members: (user, ids) => listActivityGroupMembers(user, ids),
-  typeNames: async (user) =>
-    new Map((await getActivityTypeDefinitions(user)).map((d) => [d.name, d.display_name])),
+  typeDefinitions: (user) => getActivityTypeDefinitions(user),
 }
 
 export interface PersonActivitiesPage {
@@ -161,21 +168,21 @@ export const personActivitySummary = async (
   personId: string,
   deps: PersonActivitiesDeps = personActivitiesDeps,
 ): Promise<PersonActivitySummary> => {
-  const [counts, names] = await Promise.all([deps.countByType(user, personId), deps.typeNames(user)])
-  const exact = new Map(counts.map((c) => [c.activity_type, c.count]))
-  const widened = await Promise.all(
-    counts.map(async (c) => {
-      const types = await deps.expandTypes(user, [c.activity_type])
-      return {
-        activity_type: c.activity_type,
-        count: types.reduce((sum, t) => sum + (exact.get(t) ?? 0), 0),
-        type_name: names.get(c.activity_type) ?? humanizeName(c.activity_type),
-      }
-    }),
-  )
+  const [counts, definitions] = await Promise.all([
+    deps.countByType(user, personId),
+    deps.typeDefinitions(user),
+  ])
+  const names = new Map(definitions.map((d) => [d.name, d.display_name]))
+  const ancestors = ancestorsByType(definitions)
+  const within = (type: string, parent: string) => typeAndAncestors(type, ancestors).includes(parent)
+  const types = counts.map((c) => ({
+    activity_type: c.activity_type,
+    count: counts.reduce((sum, t) => (within(t.activity_type, c.activity_type) ? sum + t.count : sum), 0),
+    type_name: names.get(c.activity_type) ?? humanizeName(c.activity_type),
+  }))
   return {
     activity_count: counts.reduce((sum, c) => sum + c.count, 0),
-    activity_types: widened.toSorted(
+    activity_types: types.toSorted(
       (a, b) => b.count - a.count || a.activity_type.localeCompare(b.activity_type),
     ),
   }

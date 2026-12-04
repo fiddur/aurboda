@@ -6,12 +6,21 @@
  * One subscription per application covers all athletes.
  */
 
-import { json, type RequestHandler, Router } from 'express'
+import {
+  type BaseResponse,
+  type StravaWebhookBody,
+  type StravaWebhookChallengeQuery,
+  stravaWebhookChallengeQuerySchema,
+  type StravaWebhookChallengeResponse,
+} from '@aurboda/api-spec'
+import { json, type RequestHandler } from 'express'
 
 import type { StravaWebhookEvent } from './types.ts'
 
 import { auditInfo } from '../../services/audit-log.ts'
 import { PRIORITY_WEBHOOK } from '../../services/strava-queue.ts'
+import { type TypedRouter, typedRouter } from '../../typed-router.ts'
+import { validateQuery } from '../../validation.ts'
 import { losslessIntegerReviver, toStravaId } from './ids.ts'
 
 /** Webhook events carry ids only as JSON numbers, so they are parsed without rounding. */
@@ -25,28 +34,27 @@ export interface StravaWebhookRouterDeps {
   handleDeauthorization: (stravaAthleteId: string) => Promise<void>
 }
 
-export const createStravaWebhookRouter = (deps: StravaWebhookRouterDeps): Router => {
-  const router = Router()
+export const createStravaWebhookRouter = (deps: StravaWebhookRouterDeps): TypedRouter => {
+  const router = typedRouter()
 
-  // Subscription validation — Strava sends a GET with hub.challenge
-  router.get('/', (req, res) => {
-    const mode = req.query['hub.mode'] as string | undefined
-    const challenge = req.query['hub.challenge'] as string | undefined
-    const verifyToken = req.query['hub.verify_token'] as string | undefined
-
-    if (mode === 'subscribe' && verifyToken === deps.verifyToken) {
-      res.json({ 'hub.challenge': challenge })
-    } else {
-      res.status(403).json({ error: 'Invalid verification' })
+  router.get<
+    Record<string, never>,
+    StravaWebhookChallengeResponse | BaseResponse,
+    unknown,
+    StravaWebhookChallengeQuery
+  >('/', validateQuery(stravaWebhookChallengeQuerySchema), (req, res) => {
+    if (req.query['hub.verify_token'] !== deps.verifyToken) {
+      res.status(403).json({ error: 'Invalid verification', success: false })
+      return
     }
+    res.json({ 'hub.challenge': req.query['hub.challenge'] })
   })
 
-  // Event handler — must respond immediately (< 2 seconds)
-  router.post('/', (req, res) => {
+  // Strava wants the answer within 2 seconds, so the event is handled after it.
+  router.post<Record<string, never>, string, StravaWebhookBody>('/', (req, res) => {
     res.status(200).send('EVENT_RECEIVED')
 
-    const event = req.body as StravaWebhookEvent
-    handleEvent(event, deps).catch((error) => {
+    handleEvent(req.body, deps).catch((error) => {
       console.error('Strava webhook event handler error:', error)
     })
   })

@@ -90,7 +90,6 @@ export const restorePerson = (id: string): Promise<Person | undefined> =>
     return response.data.person
   }, 'Couldn’t restore. Please try again.')
 
-/** Merges `sourceId` into `targetId`, which is kept; restoring `sourceId` undoes it. */
 export const mergePerson = (targetId: string, sourceId: string): Promise<MergePersonResponse> =>
   withMessage(async () => {
     const response = await axios.post<MergePersonResponse>(

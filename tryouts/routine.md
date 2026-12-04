@@ -194,8 +194,9 @@ bearer token the rig writes.
    git fetch origin main develop && git checkout --detach "$HEAD_SHA"
    Then resolve the image. CI only builds an image when a merge touches an image path, so the
    head's own tag often does not exist; the release image is the last first-parent commit that
-   touched one of those paths:
-   IMAGE_SHA=$(git log --first-parent -1 --format=%H "$HEAD_SHA" -- apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh .github/workflows/docker.yml | cut -c1-7)
+   touched one of those paths (the `paths` filter in `.github/workflows/docker.yml`; keep this
+   list and PREV_SHA's below in step with it):
+   IMAGE_SHA=$(git log --first-parent -1 --format=%H "$HEAD_SHA" -- apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh CHANGELOG.md .github/workflows/docker.yml | cut -c1-7)
    (`--first-parent` matters: a feature-branch commit was never built. `cut -c1-7` matters:
    CI tags with 7 characters and `%h` prints 8 in this repository.) Name IMAGE_SHA in the
    review whenever it differs from SHORT_SHA, with "nothing image-relevant between them".
@@ -204,7 +205,7 @@ bearer token the rig writes.
    `develop` tip it released, and the image that release shipped is the last first-parent commit
    from there that touched an image path — the same rule and the same path list as IMAGE_SHA:
    PREV_HEAD=$(git rev-parse --verify -q origin/main^2 || git rev-parse origin/main)
-   PREV_SHA=$(git log --first-parent -1 --format=%H "$PREV_HEAD" -- apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh .github/workflows/docker.yml | cut -c1-7)
+   PREV_SHA=$(git log --first-parent -1 --format=%H "$PREV_HEAD" -- apps/backend apps/web packages pnpm-lock.yaml Dockerfile nginx.conf entrypoint.sh CHANGELOG.md .github/workflows/docker.yml | cut -c1-7)
    (The `|| git rev-parse origin/main` is for a `main` whose tip is not a merge commit; then its
    own history is walked.) If either command fails, leg B is "not run" — say so in the review.
 6. `docker ps`. If there is no daemon, `up.sh` starts one; the repository's tryouts/AGENTS.md says

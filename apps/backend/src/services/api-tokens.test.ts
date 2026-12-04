@@ -27,8 +27,8 @@ const fakeDeps = (initial: StoredRow[] = []) => {
   let nextId = 1
   const deps: ApiTokensDeps = {
     centralDb: {
-      countApiTokens: async (username) => rows.filter((r) => r.username === username).length,
-      createApiToken: async ({ username, name, token_hash }) => {
+      createApiTokenWithinLimit: async ({ username, name, token_hash }, limit) => {
+        if (rows.filter((r) => r.username === username).length >= limit) return undefined
         const row: StoredRow = {
           created_at: NOW,
           id: `00000000-0000-4000-8000-${String(nextId++).padStart(12, '0')}`,

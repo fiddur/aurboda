@@ -262,6 +262,12 @@ export const defaultGoalStreakReminders = {
   morning: '07:00',
 } as const satisfies GoalStreakReminders
 
+/** Only on the update: a pair stored in reverse order before this check must still read. */
+const goalStreakRemindersInputSchema = goalStreakRemindersSchema.refine(
+  ({ last_call, morning }) => morning === null || last_call === null || morning < last_call,
+  { message: 'The morning plan must be earlier than the last call' },
+)
+
 export const updateSettingsInputSchema = z
   .object({
     birth_date: birthDateSchema.nullable().optional().meta({
@@ -280,9 +286,9 @@ export const updateSettingsInputSchema = z
     goals: goalsSchema.nullable().optional().meta({
       description: 'Goals (set to null to reset to defaults, empty array to clear all)',
     }),
-    goal_streak_reminders: goalStreakRemindersSchema.nullable().optional().meta({
+    goal_streak_reminders: goalStreakRemindersInputSchema.nullable().optional().meta({
       description:
-        'When the goal streak notifications come: `morning` and `last_call` local times, each null for none (set to null to reset to 07:00 and 18:00)',
+        'When the goal streak notifications come: `morning` and `last_call` local times, each null for none, `morning` earlier than `last_call` when both are set (set to null to reset to 07:00 and 18:00)',
     }),
     hidden_pages: hiddenPagesSchema.nullable().optional().meta({
       description:

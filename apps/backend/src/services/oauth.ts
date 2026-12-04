@@ -132,15 +132,6 @@ const issueAuthorizationCode = async (deps: OAuthDeps, params: CreateAuthCodePar
   return code
 }
 
-export const createAuthorizationCode = async (
-  deps: OAuthDeps,
-  params: CreateAuthCodeParams,
-): Promise<string> => {
-  const refusal = await refuseAuthorization(deps, params)
-  if (refusal) throw new Error(refusal)
-  return issueAuthorizationCode(deps, params)
-}
-
 export const authorizeClient = async (
   deps: OAuthDeps,
   { state, ...params }: AuthorizeClientParams,

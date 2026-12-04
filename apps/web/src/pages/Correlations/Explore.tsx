@@ -823,6 +823,7 @@ export function ExploreTab() {
       {resultQuery.isError && (
         <div class="explore-error">
           {correlationErrorText(
+            resultQuery.error,
             apiErrorMessage(resultQuery.error, 'Analysis failed. Check the inputs and retry.'),
           )}
         </div>

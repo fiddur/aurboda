@@ -729,8 +729,9 @@ See `docs/android-app.md` → _Home-screen widgets_.
 `GET /challenges/preview?challenge_url=<url>`, `POST /challenges/join`,
 `GET /challenges/participations/:id` (one joined challenge, with the host's challenge
 and standings when they can be read), `DELETE /challenges/participations/:id`. The same
-CRUD + join is available over MCP (`create/list/update/delete_challenge`, `join_challenge`,
-`list_joined_challenges`, `get_joined_challenge`, `discover_challenges`,
+CRUD + join is available over MCP (`create/list/get/update/delete_challenge`,
+`get_challenge_standings`, `get_challenge_members`, `remove_challenge_member`, `join_challenge`,
+`leave_challenge`, `list_joined_challenges`, `get_joined_challenge`, `discover_challenges`,
 `preview_challenge`). The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
 this instance, else from the host's QuantPub document or Aurboda public resolver — and
 answers its name, host (`host_identity`, `host_handle`), window, timezone and spec without

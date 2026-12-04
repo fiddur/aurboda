@@ -17,6 +17,7 @@ const CROSS_MERGE_THRESHOLD_MS = 120_000
 
 /** Sources that track physical activities and are eligible for cross-source merge. */
 export const CROSS_MERGE_SOURCES = new Set([
+  'apple_health',
   'aurboda',
   'deduction-rule',
   'garmin',
@@ -36,7 +37,7 @@ export const CROSS_MERGEABLE_CATEGORIES = new Set<string>(['exercise', 'meditati
 /**
  * Higher number = higher priority when picking the cross-merge winner.
  * Ranking rationale (low → high):
- *   health_connect, google_fit — generic aggregators; often duplicated by a specific source
+ *   health_connect, google_fit, apple_health — generic aggregators; often duplicated by a specific source
  *   oura, google_health — activity detection is inferred from sensors, not explicit
  *   strava — explicit exercise entry, but usually downstream of Garmin
  *   garmin, polar — raw device data, richest metrics
@@ -47,6 +48,7 @@ export const CROSS_MERGEABLE_CATEGORIES = new Set<string>(['exercise', 'meditati
 const SOURCE_PRIORITY: Record<string, number> = {
   health_connect: 1,
   google_fit: 1,
+  apple_health: 1,
   oura: 2,
   google_health: 2,
   strava: 3,

@@ -3,7 +3,7 @@ import type { ArchiveImportSourceInfo } from '@aurboda/api-spec'
 import { archiveImportSourceInfo } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
-import { listArchiveEntries, type ZipEntryLike, type ZipLike } from './archiveEntries'
+import { fileStream, listArchiveEntries, type ZipEntryLike, type ZipLike } from './archiveEntries'
 
 const bytes = (text: string) => new TextEncoder().encode(text)
 
@@ -55,6 +55,7 @@ describe('listArchiveEntries', () => {
       name: 'Test',
       nested_zip_paths: ['^export\\.zip$'],
       split_json_paths: [],
+      split_xml_paths: [],
     }
     const zip = fakeZip({
       'export.zip': fakeZip({ 'index.csv': 'i', 'items/1.json': '{}', 'other.txt': '' }),
@@ -93,5 +94,25 @@ describe('listArchiveEntries', () => {
       `${uploads}/UploadedFiles_0-_Part1.zip/someone_12345678901.fit`,
       `${uploads}/UploadedFiles_0-_Part1.zip/someone_12345678902.tcx`,
     ])
+  })
+})
+
+describe('fileStream', () => {
+  const text = async (stream: ReadableStream<Uint8Array>) => new Response(stream).text()
+
+  test('streams a file the archive can stream, and reads one it cannot whole', async () => {
+    const read = async () => bytes('read whole')
+    const streamed = () => new Blob(['streamed']).stream()
+
+    expect(await text(fileStream({ path: 'a', read, size: 10, stream: streamed }))).toBe('streamed')
+    expect(await text(fileStream({ path: 'a', read, size: 10 }))).toBe('read whole')
+  })
+
+  test('a read that fails errors the stream', async () => {
+    const read = async (): Promise<Uint8Array> => {
+      throw new Error('cannot read')
+    }
+
+    await expect(text(fileStream({ path: 'a', read, size: 1 }))).rejects.toThrow('cannot read')
   })
 })

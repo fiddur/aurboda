@@ -10,6 +10,10 @@ import {
   type FrequentMealsResponse,
   frequentFoodItemsQuerySchema,
   frequentMealsQuerySchema,
+  mealLogCompletedPathSchema,
+  type ImportCronometerBody,
+  importCronometerBodySchema,
+  type ImportCronometerResponse,
   type MealResponse,
   type MealsQuery,
   type MealsResponse,
@@ -22,6 +26,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getMealLogCompleted, setMealLogCompleted, unsetMealLogCompleted } from '../db/index.ts'
+import { importCronometer } from '../services/cronometer-import.ts'
 import {
   addMeal,
   deleteMealById,
@@ -33,7 +38,7 @@ import {
 } from '../services/meals.ts'
 import { getMealPeriodSummary } from '../services/queries/meal-period-summary.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
-import { validateBody, validateQuery } from '../validation.ts'
+import { requireUuidParam, validateBody, validateParams, validateQuery } from '../validation.ts'
 
 /** Check if a date is marked as logging-complete. Returns undefined if no date provided. */
 const checkLogCompleted = async (user: string, start?: string): Promise<boolean | undefined> => {
@@ -45,6 +50,8 @@ const checkLogCompleted = async (user: string, start?: string): Promise<boolean 
 
 export const createMealsRouter = (authMiddleware: AnyMiddleware): TypedRouter => {
   const router = typedRouter()
+  const mealId = requireUuidParam()
+  const logCompletedDate = validateParams(mealLogCompletedPathSchema)
 
   router.get<Record<string, never>, MealsResponse, unknown, MealsQuery>(
     '/',
@@ -96,9 +103,21 @@ export const createMealsRouter = (authMiddleware: AnyMiddleware): TypedRouter =>
     },
   )
 
+  router.post<Record<string, never>, ImportCronometerResponse, ImportCronometerBody>(
+    '/import/cronometer',
+    authMiddleware,
+    validateBody(importCronometerBodySchema),
+    async (req, res) => {
+      const result = await importCronometer(req.user!, req.body)
+      if ('error' in result) return res.status(400).json({ error: result.error, success: false })
+      res.json({ data: result.data, success: true })
+    },
+  )
+
   router.put<{ date: string }, DeleteMealResponse>(
     '/log-completed/:date',
     authMiddleware,
+    logCompletedDate,
     async (req, res) => {
       await setMealLogCompleted(req.user!, req.params.date)
       res.json({ success: true })
@@ -108,13 +127,14 @@ export const createMealsRouter = (authMiddleware: AnyMiddleware): TypedRouter =>
   router.delete<{ date: string }, DeleteMealResponse>(
     '/log-completed/:date',
     authMiddleware,
+    logCompletedDate,
     async (req, res) => {
       await unsetMealLogCompleted(req.user!, req.params.date)
       res.json({ success: true })
     },
   )
 
-  router.get<{ id: string }, MealResponse>('/:id', authMiddleware, async (req, res) => {
+  router.get<{ id: string }, MealResponse>('/:id', authMiddleware, mealId, async (req, res) => {
     const result = await getMeal(req.user!, req.params.id)
     if (!result.success) return res.status(404).json({ error: result.error, success: false })
     res.json({ data: result.data, success: true })
@@ -143,6 +163,7 @@ export const createMealsRouter = (authMiddleware: AnyMiddleware): TypedRouter =>
   router.patch<{ id: string }, MealResponse, UpdateMealBody>(
     '/:id',
     authMiddleware,
+    mealId,
     validateBody(updateMealBodySchema),
     async (req, res) => {
       const result = await updateMealById(req.user!, req.params.id, req.body)
@@ -157,7 +178,7 @@ export const createMealsRouter = (authMiddleware: AnyMiddleware): TypedRouter =>
     },
   )
 
-  router.delete<{ id: string }, DeleteMealResponse>('/:id', authMiddleware, async (req, res) => {
+  router.delete<{ id: string }, DeleteMealResponse>('/:id', authMiddleware, mealId, async (req, res) => {
     const result = await deleteMealById(req.user!, req.params.id)
     if (!result.success) return res.status(404).json({ error: result.error, success: false })
     res.json({ success: true })
