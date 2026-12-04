@@ -78,7 +78,7 @@ describe('planCumulativeImport', () => {
 
   test('leaves out a day another trusted source covers, whichever import source it is', () => {
     const present = [new Set(['health_connect_aggregate']), new Set(['aurboda']), new Set<string>()]
-    for (const source of ['google_health', 'polar', 'google_fit'] as const) {
+    for (const source of ['google_health', 'polar', 'withings', 'google_fit'] as const) {
       const plan = planCumulativeImport(source, days(), present)
       expect(plan.dropped).toBe(2)
       expect(plan.write.map((p) => p.value)).toEqual([30])
@@ -130,6 +130,24 @@ describe('planCumulativeImport', () => {
     expect(fit.write.map((p) => p.value)).toEqual([10])
     expect(fit.dropped).toBe(2)
     expect(fit.replace).toEqual([])
+  })
+
+  test('Withings ranks after Polar and before Google Fit', () => {
+    const present = [new Set(['google_fit']), new Set(['polar']), new Set(['withings'])]
+    const windowsOf = (...picked: ReturnType<typeof days>) =>
+      picked.map(({ end, metric, start }) => ({ end, metric, start }))
+
+    const withings = planCumulativeImport('withings', days(), present)
+    expect(withings.write.map((p) => p.value)).toEqual([10, 30])
+    expect(withings.dropped).toBe(1)
+    expect(withings.replace).toEqual([{ source: 'google_fit', windows: windowsOf(days()[0]) }])
+
+    const polar = planCumulativeImport('polar', days(), present)
+    expect(polar.write.map((p) => p.value)).toEqual([10, 20, 30])
+    expect(polar.replace).toEqual([
+      { source: 'google_fit', windows: windowsOf(days()[0]) },
+      { source: 'withings', windows: windowsOf(days()[2]) },
+    ])
   })
 
   test('with replace_own_days, the own points of a whole day it writes are replaced too', () => {

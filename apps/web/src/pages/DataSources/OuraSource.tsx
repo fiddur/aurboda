@@ -236,6 +236,14 @@ export function OuraSource() {
             syncStatusLoading={syncStatusLoading}
           />
         ) : null}
+
+        <section class="settings-section">
+          <h2>Import your export</h2>
+          <p class="field-description">
+            <a href="/data-sources/import/oura">Import your Oura data export</a>: works without an Oura
+            membership, and skips data already synced.
+          </p>
+        </section>
       </div>
     </div>
   )

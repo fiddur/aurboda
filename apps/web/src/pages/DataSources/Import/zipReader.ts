@@ -16,6 +16,12 @@ const entryOf = (entry: Entry): ZipEntryLike => ({
     return entry.getData(new Uint8ArrayWriter())
   },
   size: entry.uncompressedSize,
+  stream: () => {
+    if (entry.directory) throw new Error(`${entry.filename} is a folder`)
+    const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>()
+    entry.getData(writable).catch(() => {})
+    return readable
+  },
 })
 
 /** A ZIP read in place from a file or blob: only the entries asked for are inflated. */

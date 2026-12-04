@@ -1,0 +1,262 @@
+import { describe, expect, test } from 'vitest'
+
+import { fakeArchiveImport } from '../../test/fake-archive-import-deps.ts'
+import { MAX_XML_PART_BYTES } from './apple-health.ts'
+import {
+  checkArchiveImportPaths,
+  completeArchiveImport,
+  importArchiveFile,
+  startArchiveImport,
+} from './index.ts'
+
+const USER = 'alice'
+const XML = 'apple_health_export/export.xml'
+const part = (k: number) => `${XML}#${String(k).padStart(5, '0')}`
+const ROUTE = 'apple_health_export/workout-routes/route_2024-05-01_7.00am.gpx'
+const Q = 'HKQuantityTypeIdentifier'
+const SLEEP = 'HKCategoryTypeIdentifierSleepAnalysis'
+const V = 'HKCategoryValueSleepAnalysis'
+
+const time = (iso: string) => iso.replace('T', ' ').replace('Z', ' +0000')
+
+const rec = (type: string, start: string, end: string, value: string, unit = '', source = 'Watch') =>
+  `<Record type="${type}" sourceName="${source}" unit="${unit}" startDate="${time(start)}" endDate="${time(end)}" value="${value}"/>`
+
+const wrap = (...elements: string[]) => `<HealthData>\n${elements.join('\n')}\n</HealthData>\n`
+
+const RUN = `<Workout workoutActivityType="HKWorkoutActivityTypeRunning" totalDistance="1" totalDistanceUnit="km" sourceName="Watch" startDate="${time('2024-05-01T05:00:00Z')}" endDate="${time('2024-05-01T05:10:00Z')}">
+ <WorkoutRoute sourceName="Watch"><FileReference path="/workout-routes/route_2024-05-01_7.00am.gpx"/></WorkoutRoute>
+</Workout>`
+
+const MINDFUL = `<Record type="HKCategoryTypeIdentifierMindfulSession" sourceName="Breathe" startDate="${time('2024-05-01T19:00:00Z')}" endDate="${time('2024-05-01T19:05:00Z')}"/>`
+
+const PART_ONE = wrap(
+  rec(`${Q}HeartRate`, '2024-05-01T05:01:00Z', '2024-05-01T05:01:00Z', '140', 'count/min'),
+  rec(`${Q}HeartRate`, '2024-05-01T05:02:00Z', '2024-05-01T05:02:00Z', '150', 'count/min'),
+  rec(`${Q}BodyMass`, '2024-05-01T06:00:00Z', '2024-05-01T06:00:00Z', '176.37', 'lb', 'Scale'),
+  rec(`${Q}StepCount`, '2024-05-01T05:00:00Z', '2024-05-01T05:02:00Z', '200', 'count'),
+  rec(`${Q}StepCount`, '2024-05-01T05:00:00Z', '2024-05-01T05:01:00Z', '80', 'count', 'iPhone'),
+  rec(`${Q}ActiveEnergyBurned`, '2024-05-01T05:00:00Z', '2024-05-01T05:01:00Z', '5', 'kcal'),
+  rec(`${Q}ActiveEnergyBurned`, '2024-05-01T05:01:00Z', '2024-05-01T05:02:00Z', '5', 'kcal'),
+  rec(`${Q}DietaryWater`, '2024-05-01T08:00:00Z', '2024-05-01T08:00:00Z', '250', 'mL'),
+  rec(SLEEP, '2024-04-30T21:00:00Z', '2024-04-30T22:00:00Z', `${V}InBed`, '', 'iPhone'),
+  rec(SLEEP, '2024-04-30T21:00:00Z', '2024-04-30T23:00:00Z', `${V}AsleepCore`),
+  rec(SLEEP, '2024-04-30T23:00:00Z', '2024-05-01T00:00:00Z', `${V}AsleepDeep`),
+  '<ActivitySummary dateComponents="2024-05-01" activeEnergyBurned="400"/>',
+)
+
+const PART_TWO = wrap(
+  rec(SLEEP, '2024-05-01T00:00:00Z', '2024-05-01T00:20:00Z', `${V}Awake`),
+  rec(SLEEP, '2024-05-01T00:20:00Z', '2024-05-01T04:00:00Z', `${V}AsleepREM`),
+  RUN,
+  MINDFUL,
+)
+
+const gpx = (startIso: string, points = 5) => {
+  const start = Date.parse(startIso)
+  const trkpts = Array.from(
+    { length: points },
+    (_, i) =>
+      `<trkpt lat="${57.7 + i / 1000}" lon="11.9"><ele>${10 + i}</ele><time>${new Date(start + i * 60_000).toISOString()}</time></trkpt>`,
+  ).join('')
+  return `<?xml version="1.0" encoding="UTF-8"?><gpx version="1.1" creator="Apple Health Export" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Route</name><trkseg>${trkpts}</trkseg></trk></gpx>`
+}
+
+const base64 = (text: string) => Buffer.from(text).toString('base64')
+
+const unwrap = <T>(result: { ok: true; value: T } | { ok: false; error: string }): T => {
+  if (!result.ok) throw new Error(result.error)
+  return result.value
+}
+
+const start = async (fake = fakeArchiveImport()) => {
+  const run = await startArchiveImport(USER, 'apple_health', fake.deps)
+  const send = async (path: string, content: string) =>
+    unwrap(await importArchiveFile(USER, run.id, { content_base64: base64(content), path }, fake.deps))
+  const check = async (paths: string[]) =>
+    unwrap(await checkArchiveImportPaths(USER, run.id, paths, fake.deps))
+  const complete = async () => unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+  const items = () => fake.items(run.id)
+  return { check, complete, fake, items, run, send }
+}
+
+describe('Apple Health import', () => {
+  test('needs export.xml and every route, and nothing else', async () => {
+    const { check } = await start()
+    expect(await check([XML, ROUTE, 'apple_health_export/export_cda.xml'])).toEqual({ needed: [XML, ROUTE] })
+  })
+
+  test('a part writes its samples, lists its sleep and stores its workouts and mindful sessions as items', async () => {
+    const { fake, items, send } = await start()
+    fake.timezone = 'Europe/Stockholm'
+
+    const one = await send(part(1), PART_ONE)
+
+    expect(one).toMatchObject({ outcome: 'imported', path: part(1) })
+    expect(one.message).toBe(
+      [
+        '2 heart rate samples imported, 0 already in Aurboda',
+        '1 weights imported, 0 already in Aurboda',
+        '2 minutes of steps imported, 0 already in Aurboda',
+        '1 sleep periods listed, stored at the end',
+        '1 in-bed periods left out',
+        'not read: ActiveEnergyBurned (2), ActivitySummary (1), DietaryWater (1)',
+      ].join('; '),
+    )
+    expect(
+      fake.timeSeries.map((p) => `${p.source} ${p.metric} ${p.time.toISOString().slice(11, 16)} ${p.value}`),
+    ).toEqual([
+      'apple_health heart_rate 05:01 140',
+      'apple_health heart_rate 05:02 150',
+      'apple_health weight 06:00 80',
+      'apple_health steps 05:00 100',
+      'apple_health steps 05:01 100',
+    ])
+    expect(fake.cumulativeWrites).toEqual([
+      expect.objectContaining({ source: 'apple_health', timezone: 'Europe/Stockholm' }),
+    ])
+    expect(items().find((i) => i.outcome === 'indexed')).toMatchObject({
+      data: { end_ms: Date.parse('2024-05-01T00:00:00Z'), source_name: 'Watch' },
+      key: 'sleep:2024-04-30T21:00:00.000Z:Watch',
+    })
+
+    const two = await send(part(2), PART_TWO)
+    expect(two.message).toBe(
+      [
+        '1 workouts imported, 0 already in Aurboda',
+        '1 mindful sessions imported, 0 already in Aurboda',
+        '1 sleep periods listed, stored at the end',
+      ].join('; '),
+    )
+    expect(fake.activities.map((a) => [a.source, a.activity_type, a.title, a.data?.source_name])).toEqual([
+      ['apple_health', 'running', 'Running', 'Watch'],
+      ['apple_health', 'meditation', 'Mindful session', 'Breathe'],
+    ])
+    expect(items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      activity_id: fake.activities[0].id,
+      key: 'workout:2024-05-01T05:00:00.000Z:Running:Watch',
+      message: 'Running imported',
+      outcome: 'imported',
+    })
+  })
+
+  test('complete stores a night sent in two parts as one sleep', async () => {
+    const { complete, fake, items, send } = await start()
+    await send(part(1), PART_ONE)
+    await send(part(2), PART_TWO)
+
+    const run = await complete()
+
+    expect(run.status).toBe('completed')
+    const sleeps = fake.activities.filter((a) => a.activity_type === 'sleep')
+    expect(sleeps).toHaveLength(1)
+    expect(sleeps[0]).toMatchObject({
+      data: { minutes_asleep: 400, minutes_awake: 20, source_name: 'Watch' },
+      end_time: new Date('2024-05-01T04:00:00Z'),
+      source: 'apple_health',
+      start_time: new Date('2024-04-30T21:00:00Z'),
+      title: 'Sleep',
+    })
+    expect(sleeps[0].data?.stages).toHaveLength(4)
+    const nights = items().filter((i) => i.key.startsWith('sleep:'))
+    expect(nights.map((i) => [i.outcome, i.activity_id])).toEqual([
+      ['imported', sleeps[0].id],
+      ['imported', sleeps[0].id],
+    ])
+  })
+
+  test('a route becomes the track and locations of its workout', async () => {
+    const { fake, send } = await start()
+    await send(part(2), PART_TWO)
+
+    const route = await send(ROUTE, gpx('2024-05-01T05:00:30Z'))
+
+    const workout = fake.activities.find((a) => a.activity_type === 'running')
+    expect(route).toMatchObject({
+      activity_id: workout?.id,
+      message: 'Route of Running imported; 5 locations',
+      outcome: 'imported',
+    })
+    expect(fake.tracks).toEqual([
+      expect.objectContaining({ activity_id: workout?.id, full_resolution: true, source: 'apple_health' }),
+    ])
+    expect(fake.locations.map((l) => l.source)).toEqual(Array(5).fill('apple_health'))
+
+    const { send: sendAgain } = await start(fake)
+    expect(await sendAgain(ROUTE, gpx('2024-05-01T05:00:30Z'))).toMatchObject({
+      message: 'Route already in Aurboda',
+      outcome: 'duplicate',
+    })
+  })
+
+  test('a route without its workout in Aurboda is skipped', async () => {
+    const { send } = await start()
+    await send(part(2), PART_TWO)
+    expect(await send(ROUTE, gpx('2024-05-01T12:00:00Z'))).toMatchObject({
+      message: 'No workout for this route',
+      outcome: 'skipped',
+    })
+  })
+
+  test('a part sent again answers its first outcome; a new run finds everything there', async () => {
+    const { complete, fake, send } = await start()
+    const first = await send(part(2), PART_TWO)
+    expect(await send(part(2), PART_TWO)).toMatchObject({ message: first.message, outcome: 'imported' })
+    await complete()
+    expect(fake.activities).toHaveLength(3)
+
+    const again = await start(fake)
+    expect(await again.send(part(2), PART_TWO)).toMatchObject({
+      message: [
+        '0 workouts imported, 1 already in Aurboda',
+        '0 mindful sessions imported, 1 already in Aurboda',
+        '1 sleep periods listed, stored at the end',
+      ].join('; '),
+    })
+    await again.complete()
+    expect(again.items().find((i) => i.key.startsWith('sleep:'))).toMatchObject({
+      message: 'Already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(fake.activities).toHaveLength(3)
+  })
+
+  test('a workout Aurboda has from another source is a duplicate', async () => {
+    const fake = fakeArchiveImport()
+    fake.activities.push({
+      activity_type: 'running',
+      end_time: new Date('2024-05-01T05:10:20Z'),
+      external_id: 'strava-activity-1',
+      id: 'strava-row',
+      source: 'strava',
+      start_time: new Date('2024-05-01T04:59:50Z'),
+    })
+    const { items, send } = await start(fake)
+    await send(part(1), wrap(RUN))
+    expect(items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      activity_id: 'strava-row',
+      message: 'Already in Aurboda from strava',
+      outcome: 'duplicate',
+    })
+  })
+
+  test('a part with nothing this import reads is skipped; one too large fails; one that is not XML fails', async () => {
+    const { send } = await start()
+    expect(
+      await send(
+        part(1),
+        wrap(rec(`${Q}DietaryWater`, '2024-05-01T08:00:00Z', '2024-05-01T08:00:00Z', '1', 'L')),
+      ),
+    ).toMatchObject({
+      message: 'not read: DietaryWater (1)',
+      outcome: 'skipped',
+    })
+    expect(await send(part(2), `<HealthData>${' '.repeat(MAX_XML_PART_BYTES)}</HealthData>`)).toMatchObject({
+      outcome: 'failed',
+    })
+    expect(await send(part(3), '<HealthData><Record type="a"></HealthData>')).toMatchObject({
+      message: expect.stringMatching(/^Not well-formed XML: Expected closing tag 'Record'/),
+      outcome: 'failed',
+    })
+  })
+})
