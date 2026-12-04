@@ -200,6 +200,48 @@ describe('classifyArchivePath (polar)', () => {
   })
 })
 
+describe('classifyArchivePath (withings)', () => {
+  const withings = archiveImportSourceInfo('withings')
+
+  it('has no index, and reads the measurement, sleep, daily total and heart rate files as items', () => {
+    assert.deepEqual(withings.index_paths, [])
+    for (const path of [
+      'weight.csv',
+      'bp.csv',
+      'body_temperature.csv',
+      'temperature.csv',
+      'spo2.csv',
+      'raw_tracker_spo2-auto.csv',
+      'sleep.csv',
+      'aggregates_steps.csv',
+      'aggregates_distance.csv',
+      'raw_hr_hr.csv',
+      'raw_bed_hr.csv',
+    ]) {
+      assert.equal(classifyArchivePath(withings, path), 'item', path)
+      assert.equal(classifyArchivePath(withings, `data_FRE_1234/${path.toUpperCase()}`), 'item', path)
+    }
+  })
+
+  it('ignores everything else', () => {
+    for (const path of [
+      'activities.csv',
+      'height.csv',
+      'signal.csv',
+      'aggregates_calories_earned.csv',
+      'aggregates_elevation.csv',
+      'raw_tracker_steps.csv',
+      'raw_tracker_distance.csv',
+      'raw_hr_rr.csv',
+      'raw_tracker_temperature.csv',
+      'sleep_states.csv',
+      'weight.json',
+    ]) {
+      assert.equal(classifyArchivePath(withings, path), null, path)
+    }
+  })
+})
+
 describe('classifyArchivePath (activity files)', () => {
   const files = archiveImportSourceInfo('activity_files')
   const nested = (path: string) => files.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))

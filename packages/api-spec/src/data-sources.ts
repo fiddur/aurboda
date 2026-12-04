@@ -95,6 +95,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Download your data at account.polar.com',
   },
   {
+    name: 'Withings',
+    homepage: 'https://www.withings.com/',
+    doc: 'data-import.md#withings',
+    provides:
+      'Weight and body composition, blood pressure, temperature, SpO2, sleep with stage durations, daily steps and distance, heart rate',
+    how: 'Archive import (Withings data export)',
+    adminSetup: 'None',
+    userSetup: 'Download your data in the Withings app',
+  },
+  {
     name: 'Activity files',
     doc: 'data-import.md#activity-files',
     provides:

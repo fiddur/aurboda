@@ -7,8 +7,8 @@ a service's API is paid or closed, and it can be run again on a newer export: wh
 Aurboda is left as it is, apart from [coarse Strava routes](#coarse-routes), which it upgrades.
 
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
-Google Health, from Google Takeout), [Polar Flow](#polar-flow), and [activity files](#activity-files) (FIT,
-GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
+Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Withings](#withings), and
+[activity files](#activity-files) (FIT, GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
@@ -90,8 +90,8 @@ Garmin and from Strava) are handled as for any two sources, by marking the lesse
 An export that mirrors data Aurboda gets from elsewhere (Google Fit holds copies of what Oura, Garmin,
 Strava and others wrote to it) also skips what is already in Aurboda **from any source**, with three
 shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the database functions it uses
-(the [Google](#google), [Polar Flow](#polar-flow) and [activity files](#activity-files) imports use them;
-Strava and Garmin keep the rule above):
+(the [Google](#google), [Polar Flow](#polar-flow), [Withings](#withings) and [activity files](#activity-files)
+imports use them; Strava and Garmin keep the rule above):
 
 - **Time series** (`insertTimeSeriesSkippingEqual`): a point is not written when a live point of the same
   metric from another source lies within a second of it and its value is at most 0.5 (or 0.5 %) away. Of
@@ -106,12 +106,13 @@ Strava and Garmin keep the rule above):
 - **Steps, distance and floors** (`writeCumulativeImport`): these count only from trusted sources
   (`cumulativeSources`), as daily totals. An import writes them only for the calendar days (in your
   timezone) no other trusted source (Health Connect's aggregates, Aurboda's own) has data on, so a day is
-  never counted twice. Between the import sources the order is Google Health, then Polar, then Google Fit,
-  whichever arrives first: an import takes a day over from a source after it (whose points of the day are
-  soft-deleted), and leaves a day a source before it has. Google Health (Fitbit history) comes first; Polar's
-  own device counts beat Google Fit's merged steps, which hold copies of what Polar Flow synced there. Writes
-  of these metrics run one at a time, so files sent together cannot both take a day. An import whose file
-  holds a whole day (`replace_own_days`, Polar's) also replaces its own points of that day at other times, so
+  never counted twice. Between the import sources the order is Google Health, then Polar, then Withings, then
+  Google Fit, whichever arrives first: an import takes a day over from a source after it (whose points of the
+  day are soft-deleted), and leaves a day a source before it has. Google Health (Fitbit history) comes first;
+  Polar's and Withings' own device counts beat Google Fit's merged steps, which hold copies of what Polar Flow
+  and the Withings app synced there. Writes of these metrics run one at a time, so files sent together cannot
+  both take a day. An import whose file holds a whole day (`replace_own_days`, Polar's and Withings') also
+  replaces its own points of that day at other times, so
   a day imported again under another timezone is not counted twice. The rule also holds afterwards: a Health Connect daily total that arrives for a day an import wrote retires the import's points
   of that metric and day (soft-deleted). The daily readers (goal progress,
   goal history, the daily summary) take the daily-total sources' value for a day when there is one, else the
@@ -467,6 +468,85 @@ targets and favourites, sport profiles, planned routes, the daily METs, calories
 summaries, devices, the account and profile picture. The export this import was built from holds no Nightly
 Recharge, HRV or Sleep Plus Stages: their sleep stage names are mapped above, but no other file of newer
 devices is read.
+
+## Withings
+
+### Getting the export
+
+1. In the Withings app (Health Mate), open **Settings** and choose **Download your data**.
+2. Withings prepares a ZIP file of CSV files. Download it when it is ready.
+3. In Aurboda, open **Data sources → Import → Withings** and choose the ZIP file.
+
+### What is read
+
+Files are matched by name, case-insensitively, at the root of the ZIP or in a folder:
+
+| File                                              | Columns read                                                                | Stored as                                                                                       |
+| ------------------------------------------------- | --------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `weight.csv`                                      | `Date`, `Weight`, `Fat mass` (or `Fat ratio (%)`), `Bone mass`, `Hydration` | `weight`, `body_fat` (the fat mass over the weight, in percent), `bone_mass`, `body_water_mass` |
+| `bp.csv`                                          | `Date`, `Systolic`, `Diastolic`, `Heart rate`                               | `blood_pressure_systolic`, `blood_pressure_diastolic`, `heart_rate`                             |
+| `temperature.csv`, `body_temperature.csv`         | `Date` and the temperature                                                  | `body_temperature` (°C)                                                                         |
+| `*spo2*.csv`                                      | `Date` and the value, or a raw series                                       | `spo2` (a value over 100 is left out)                                                           |
+| `raw_*_hr.csv` (e.g. `raw_hr_hr.csv`)             | a raw series                                                                | `heart_rate`                                                                                    |
+| `sleep.csv`                                       | `from`, `to` and the night's totals, see below                              | a sleep                                                                                         |
+| `aggregates_steps.csv`, `aggregates_distance.csv` | `date`, `value`                                                             | `steps`, `distance` (m): one total a day                                                        |
+
+Columns are found by their header names, in any order, and other columns are left alone. A file may be
+separated by commas, semicolons (with decimal commas) or tabs, quoted or not, with or without a byte order mark.
+A file of one measure whose value column has another name is read when that is its only column besides the date
+(and `Comments`). A **raw series** has `start`, `duration` and `value`, the last two lists (`[60,60]`,
+`[72,74]`): value _i_ is at the start plus the durations (in seconds) before it, one duration serving all when
+the list has one.
+
+**Units** come from the header: `(kg)`, `(lb)`, `(lbs)` and `(g)` for masses (converted to kg), `(°C)` and
+`(°F)` for temperature (°F converted), `(s)` and `(min)` for the sleep durations, `(m)`, `(km)` and `(mi)` for
+distance; a column without a unit is in kg, °C, seconds or metres. A column of another unit is not read, and the
+item's message names it. A value of 0 or less is no reading.
+
+**Times.** A time with an offset (`2023-01-05T07:45:12+01:00`) or `Z` is that instant, as are epoch seconds; one
+without (`2023-01-05 07:45:12`) is the wall time in your timezone (the device timezone of your settings). A day
+total's date is that calendar day in your timezone.
+
+### What is imported
+
+Everything is stored as source `withings`, with the [cross-source rules](#how-it-works) above:
+
+- **Measurements** as points, leaving out those another source already has at that time and value (the Withings
+  app writes to Health Connect too). Muscle mass is not stored: Aurboda has no metric for it.
+- **Steps and distance**: each day's total at local midnight of its date, by the daily rule: Withings takes a
+  day over from Google Fit and leaves one that Google Health, Polar or a daily-total source has. A file holds each
+  of its days whole, so a day imported again under another timezone replaces the total imported before.
+- **Sleep**: each row of `sleep.csv` becomes a `sleep` activity, `external_id: withings-sleep-<start>` (the start
+  in ISO 8601 UTC), from `from` to `to`, titled Sleep. Its `data` holds `light_sleep_seconds`,
+  `deep_sleep_seconds`, `rem_sleep_seconds` and `awake_seconds` (named as Garmin's sleeps name them),
+  `total_sleep_duration` (light, deep and REM together), `wake_up_count`, `sleep_latency_seconds`
+  (`Duration to sleep`), `wake_up_latency_seconds` (`Duration to wake up`), `snoring_seconds`,
+  `snoring_episodes`, `average_hr`, `min_hr` and `max_hr` (`Heart rate (min)`, `Heart rate (max)`), each when
+  the row has it. The export has the night's totals only, so there is no hypnogram. A night Aurboda has already
+  (this import's, or a sleep of any source starting and ending within a minute of it, such as the copy in
+  Health Connect) is counted as already there; one deleted here stays deleted. A row without a readable `from`
+  and `to`, or ending before it starts, is left out.
+
+There is no index: each file is one item, keyed on its path, and every file is sent. Its message counts each
+kind of data, `<n> <what> imported, <m> already in Aurboda`, and notes what was left out (rows whose time
+or date could not be read, a column of an unknown unit). It is a duplicate when nothing in it was new, and skipped, with the
+header it has, when it holds no column the import reads. A file sent again in the same run answers its first
+outcome.
+
+### Not imported
+
+Muscle mass, height, activities and workouts (`activities.csv`), the interval files of steps, distance,
+calories and elevation (`raw_tracker_*`: the daily totals are read instead, and both would count a day twice),
+calories, ECG (`signal.csv`), sleep states and skin temperature. A file over the [transport](#how-it-works) limit
+(a raw heart rate file of many years can be) is skipped as too large.
+
+### Not yet verified
+
+Withings does not document the export, and this import follows community descriptions of it: the file names,
+the column names, the units (kg or lb) and whether times are local or UTC have not been checked against a real
+export. What it does not recognise shows up as a skipped item naming the header it found, or as a note in the
+item's message. To report a mismatch, open an issue on GitHub with the file's name, its header line (not its
+data) and the item's message.
 
 ## Activity files
 

@@ -62,6 +62,7 @@ import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
 import { polarAdapter } from './polar.ts'
 import { stravaAdapter } from './strava.ts'
+import { withingsAdapter } from './withings.ts'
 
 export type { ArchiveImportDeps } from './types.ts'
 
@@ -71,6 +72,7 @@ const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   google: googleAdapter,
   polar: polarAdapter,
   strava: stravaAdapter,
+  withings: withingsAdapter,
 }
 
 export type ArchiveImportResult<T> =
@@ -329,5 +331,12 @@ export const defaultArchiveImportDeps = ({
       writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
     strava,
+    withings: {
+      findEquivalentActivity: (...args) => findEquivalentActivity(...args),
+      getUserTimezone: (...args) => getUserTimezone(...args),
+      insertActivity: (...args) => insertActivity(...args),
+      insertTimeSeriesSkippingEqual: (...args) => insertTimeSeriesSkippingEqual(...args),
+      writeCumulativeImport: (...args) => writeCumulativeImport(...args),
+    },
   }
 }

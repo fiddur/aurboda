@@ -151,6 +151,7 @@ describe('getChartData', () => {
       'aurboda',
       'google_health',
       'polar',
+      'withings',
       'google_fit',
     ])
   })

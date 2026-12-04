@@ -88,6 +88,15 @@ export interface PolarArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Withings data export import writes with. */
+export interface WithingsArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+}
+
 /** What the activity files import writes with. */
 export interface ActivityFilesArchiveImportDeps {
   insertActivity: typeof insertActivity
@@ -106,6 +115,7 @@ export interface ArchiveImportDeps {
   garmin: GarminArchiveImportDeps
   google: GoogleArchiveImportDeps
   polar: PolarArchiveImportDeps
+  withings: WithingsArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
