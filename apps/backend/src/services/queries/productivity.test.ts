@@ -54,6 +54,28 @@ describe('mergeProductivitySpans', () => {
     expect(result[0]!.source_ids).toEqual(['id-1', 'id-2', 'id-3'])
   })
 
+  test('keeps browser offsets and redaction markers with their original foreground records', () => {
+    const segments = [{ hostname: 'docs.example', offset_sec: 5, duration_sec: 25 }]
+    const record = (id: string, start: number) => ({
+      activity: 'Firefox',
+      duration_sec: 30,
+      end_time: new Date(Date.UTC(2026, 0, 2, 12, 0, start + 30)),
+      id,
+      start_time: new Date(Date.UTC(2026, 0, 2, 12, 0, start)),
+    })
+    const result = mergeProductivitySpans([
+      record('plain', 0),
+      { ...record('with-site', 30), browser_segments: segments },
+      { ...record('private', 60), browser_segments: [] },
+    ])
+
+    expect(result.map(({ browser_segments, source_ids }) => ({ browser_segments, source_ids }))).toEqual([
+      { browser_segments: undefined, source_ids: ['plain'] },
+      { browser_segments: segments, source_ids: ['with-site'] },
+      { browser_segments: [], source_ids: ['private'] },
+    ])
+  })
+
   test('does not merge spans for different activities', () => {
     const result = mergeProductivitySpans([
       {

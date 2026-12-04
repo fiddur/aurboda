@@ -8,6 +8,7 @@ export const productivityTables: Record<string, string> = {
       end_time        TIMESTAMPTZ NOT NULL,
       activity        VARCHAR(255) NOT NULL,
       title           TEXT,
+      browser_segments JSONB,
       category        VARCHAR(100),
       productivity    SMALLINT,
       duration_sec    INTEGER NOT NULL,
