@@ -52,6 +52,7 @@ A source counts as active as follows: Oura, Garmin, Strava, Gravl and Last.fm wh
 History from a service's data export (so far the [Strava account archive](./data-import.md#strava), the
 [Garmin Connect export](./data-import.md#garmin-connect), the [Google Takeout export](./data-import.md#google)
 of Google Fit and Google Health, the [Polar Flow data export](./data-import.md#polar-flow) and the
+[Apple Health export](./data-import.md#apple-health), the [Oura data export](./data-import.md#oura), the
 [Withings data export](./data-import.md#withings)) and
 [activity files](./data-import.md#activity-files) (FIT, GPX and TCX from any device) are brought in from
 **Data sources → Import**, without an API connection. The browser reads the archive or the files and sends only
@@ -99,20 +100,20 @@ All sources feed into a common data model:
 - **`time_series`** -- Timestamped metric values (HR, weight, steps, etc.)
 - **`activities`** -- Duration-based or point-in-time events: sleep, exercise (and its Health Connect subtypes such as running or yoga), meditation, nap, and anything of a custom type, including what you log yourself, Oura tags, Last.fm rule tags and calendar events (these were once a separate `tags` table, which is now migrated into activities)
 - **`productivity`** -- App/website usage records (from RescueTime and ActivityWatch)
-- **`locations`** -- GPS coordinates (from OwnTracks and Home Assistant, plus activity tracks from Garmin, Strava, the Polar Flow import and imported activity files)
+- **`locations`** -- GPS coordinates (from OwnTracks and Home Assistant, plus activity tracks from Garmin, Strava, the Polar Flow and Apple Health imports and imported activity files)
 - **`raw_records`** -- Original data preserved in full JSON form
 
 See [data-storage.md](./data-storage.md) for the complete data model.
 
 ## GPS Precedence
 
-Several sources write to `locations`: OwnTracks streams phone positions continuously and [Home Assistant](./home-assistant.md) delivers them by pull, while [Garmin](./garmin.md), [Strava](./strava.md) and the [Polar Flow import](./data-import.md#polar-flow) contribute a GPS track per activity. A watch or bike computer fixes position far more accurately than a phone in a pocket, and keeping both would interleave two tracks into one zig-zagging path.
+Several sources write to `locations`: OwnTracks streams phone positions continuously and [Home Assistant](./home-assistant.md) delivers them by pull, while [Garmin](./garmin.md), [Strava](./strava.md), the [Polar Flow import](./data-import.md#polar-flow) and the [Apple Health import](./data-import.md#apple-health) contribute a GPS track per activity. A watch or bike computer fixes position far more accurately than a phone in a pocket, and keeping both would interleave two tracks into one zig-zagging path.
 
 So when an activity brings its own GPS track, locations from **passive** sources are soft-deleted for the activity's **whole span** -- not merely the range the track covers, since the track's first and last fixes usually sit inside the activity. The track may overhang the span by up to 5 minutes (clock skew between the activity row and the detail response); beyond that it is clamped, so one bogus timestamp cannot widen the range. The number of points superseded is recorded in the audit log.
 
-Home Assistant positions arrive by pull, possibly after the activity's track was written, when that soft-delete has already run. So each Home Assistant sync also soft-deletes the `home_assistant` points in its window that fall inside a finished, live activity with a row in `activity_tracks` from Garmin, Strava or Polar, and reports the count in its result (`locations_superseded`) and the audit log.
+Home Assistant positions arrive by pull, possibly after the activity's track was written, when that soft-delete has already run. So each Home Assistant sync also soft-deletes the `home_assistant` points in its window that fall inside a finished, live activity with a row in `activity_tracks` from Garmin, Strava, Polar or Apple Health, and reports the count in its result (`locations_superseded`) and the audit log.
 
-**Activity-track sources never supersede each other.** Garmin, Strava and Polar tracks of the same session describe the same route within GPS error, so overlaying two of them is cosmetic -- whereas letting them delete each other is not: Strava downsamples to 60-second intervals while Garmin keeps every sample, and neither integration revisits an activity once synced, so "last sync wins" would permanently demote a full-resolution track to a coarse one. All are kept.
+**Activity-track sources never supersede each other.** Garmin, Strava, Polar and Apple Health tracks of the same session describe the same route within GPS error, so overlaying two of them is cosmetic -- whereas letting them delete each other is not: Strava downsamples to 60-second intervals while Garmin keeps every sample, and neither integration revisits an activity once synced, so "last sync wins" would permanently demote a full-resolution track to a coarse one. All are kept.
 
 Activity tracks (one line per activity and source in `activity_tracks`, see [Routes and segments](./features/routes-and-segments.md)) are stored separately and are not subject to precedence.
 

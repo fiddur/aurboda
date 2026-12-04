@@ -6,12 +6,15 @@ import {
   type ArchiveImportSourceInfo,
   type ImportArchiveFileBody,
   isSplitJsonPath,
+  isSplitXmlPath,
+  xmlPartPath,
 } from '@aurboda/api-spec'
 
-import type { ArchiveListing, ArchiveSource } from './archiveSource'
+import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
 
-import { type ArchiveFile, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
+import { type ArchiveFile, fileStream, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
 import { ARCHIVE_IMPORT_JSON_PART_BYTES, splitJsonArray } from './jsonSplit'
+import { countXmlSources, keepHealthElement, splitXml, textOf, type XmlSplitOptions } from './xmlSplit'
 
 export interface ArchiveImportApi {
   start: (source: ArchiveImportSource) => Promise<ArchiveImportRun>
@@ -42,6 +45,8 @@ export interface ImportProgress {
   total: number
   /** How much of the archive is read, in percent, where it is read in order (tar) while the items are sent. */
   read?: number
+  /** The file being cut into parts as it is read, and how much of it is read, in percent. */
+  splitting?: { path: string; read: number }
   run?: ArchiveImportRun
   local: LocalOutcome[]
 }
@@ -61,9 +66,15 @@ export interface RunArchiveImportOptions {
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>
   /** The largest part a file the source splits is cut into. */
   partBytes?: number
+  /** How large a part of a file the source splits as XML may grow. */
+  xmlParts?: Pick<XmlSplitOptions, 'maxChars' | 'maxElements'>
+  /** The sources (`sourceName`) whose elements are left out of a file the source splits as XML. */
+  excludedSources?: ReadonlySet<string>
 }
 
 export const CHECK_CHUNK = 1000
+
+const utf8 = new TextEncoder()
 export const MAX_FAILURES_IN_A_ROW = 3
 
 const isGzip = (bytes: Uint8Array): boolean => bytes.length >= 2 && bytes[0] === 0x1f && bytes[1] === 0x8b
@@ -103,6 +114,62 @@ const abortError = () => new DOMException('The import was cancelled', 'AbortErro
 /** Whole percent, so that progress changes a hundred times at most however large the archive. */
 export const percentRead = (read: number, size: number): number =>
   size > 0 ? Math.floor((read * 100) / size) : 100
+
+/** Passes the bytes on, telling `onRead` how many have gone through so far. */
+const countingBytes = (onRead: (read: number) => void) => {
+  let read = 0
+  return new TransformStream<Uint8Array, Uint8Array>({
+    transform: (chunk, controller) => {
+      read += chunk.length
+      onRead(read)
+      controller.enqueue(chunk)
+    },
+  })
+}
+
+export interface SourceCount {
+  name: string
+  count: number
+}
+
+/** The sources, the one with the most elements first. */
+export const sourceCounts = (counts: ReadonlyMap<string, number>): SourceCount[] =>
+  [...counts]
+    .map(([name, count]) => ({ count, name }))
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+
+/**
+ * The sources (`sourceName`) of the records and workouts in the files the source splits as XML, read once
+ * through, for the person to choose from before the import.
+ */
+export const scanXmlSources = async (
+  info: ArchiveImportSourceInfo,
+  archive: ArchiveSource,
+  listing: ArchiveListing,
+  { onProgress, signal }: ReadOptions = {},
+): Promise<SourceCount[]> => {
+  const files = listing.items.filter((item) => isSplitXmlPath(info, item.path))
+  const size = files.reduce((sum, file) => sum + file.size, 0)
+  const counts = new Map<string, number>()
+  let done = 0
+  await archive.readItems(
+    new Set(files.map((file) => file.path)),
+    async (file) => {
+      const bytes = fileStream(file).pipeThrough(
+        countingBytes((read) => {
+          signal?.throwIfAborted()
+          onProgress?.(done + read, size)
+        }),
+      )
+      for (const [name, count] of await countXmlSources(textOf(bytes))) {
+        counts.set(name, (counts.get(name) ?? 0) + count)
+      }
+      done += file.size
+    },
+    { signal },
+  )
+  return sourceCounts(counts)
+}
 
 export const RETRY_DELAYS_MS = [5_000, 15_000, 45_000]
 
@@ -155,16 +222,19 @@ const sendPool = (limit: number) => {
 /**
  * Starts an import, sends the index files, asks which item files are needed and sends those as the archive
  * hands them over (a few at a time, the reader kept no further ahead), then completes it, a batch per call. A
- * file the source splits is sent in parts, `<path>#<k>`, each counted as a file. A request that timed out or
- * met a busy server is sent again after `retryDelaysMs`. A request for an item that still fails is counted and
- * the import goes on, until `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there
- * is then nothing to check the items against. Aborting stops it where it is, leaving the run open.
+ * file the source splits is sent in parts, `<path>#<k>`, each counted as a file; one it splits as XML is read a
+ * piece at a time, cut into parts of whole elements (those of `excludedSources` left out), and every part is
+ * answered before the next item is read. A request that timed out or met a busy server is sent again after
+ * `retryDelaysMs`. A request for an item that still fails is counted and the import goes on, until
+ * `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing to check the
+ * items against. Aborting stops it where it is, leaving the run open.
  */
 export const runArchiveImport = async ({
   api,
   archive,
   concurrency = 3,
   encode = encodeForUpload,
+  excludedSources = new Set(),
   info,
   listing,
   onProgress = () => {},
@@ -172,6 +242,7 @@ export const runArchiveImport = async ({
   retryDelaysMs = RETRY_DELAYS_MS,
   signal,
   wait = waitFor,
+  xmlParts = {},
 }: RunArchiveImportOptions): Promise<ImportProgress> => {
   const progress: ImportProgress = { local: [], phase: 'starting', sent: 0, total: listing.index.length }
   const report = (changes: Partial<ImportProgress>) => {
@@ -229,8 +300,62 @@ export const runArchiveImport = async ({
 
   const pool = sendPool(Math.max(1, concurrency))
 
+  /**
+   * Reads the file a piece at a time, sending each part as it is cut and a send can start, and returns once
+   * every part is answered: the items after it may need what it holds (a route its workout).
+   */
+  const sendXmlParts = async (runId: string, file: ArchiveFile): Promise<void> => {
+    await pool.slot(goOn)
+    if (!file.stream && file.size > MAX_READ_BYTES) {
+      skip(file.path, TOO_LARGE_TO_READ)
+      report({ sent: progress.sent + 1 })
+      return
+    }
+    report({ splitting: { path: file.path, read: 0 } })
+    const onRead = (read: number) => {
+      const percent = percentRead(read, file.size)
+      if (percent !== progress.splitting?.read) report({ splitting: { path: file.path, read: percent } })
+    }
+    const parts = splitXml(textOf(fileStream(file).pipeThrough(countingBytes(onRead))), {
+      ...xmlParts,
+      keep: keepHealthElement(excludedSources),
+    })
+    let k = 0
+    try {
+      for (;;) {
+        let next: IteratorResult<string>
+        try {
+          next = await parts.next()
+        } catch (error) {
+          throwIfAborted()
+          fail(file.path, error)
+          report({ sent: progress.sent + 1, total: progress.total + (k > 0 ? 1 : 0) })
+          break
+        }
+        if (next.done) {
+          if (k === 0) {
+            skip(file.path, 'Nothing in it to send from the sources chosen')
+            report({ sent: progress.sent + 1 })
+          }
+          break
+        }
+        k++
+        if (k > 1) {
+          await pool.slot(goOn)
+          report({ total: progress.total + 1 })
+        }
+        pool.add(sendOne(runId, xmlPartPath(file.path, k), utf8.encode(next.value)))
+      }
+    } finally {
+      await parts.return(undefined).catch(() => {})
+    }
+    await pool.settled()
+    report({ splitting: undefined })
+  }
+
   /** Reads the file once a send can start, and starts it, or its first part and the rest as sends end. */
   const sendItem = async (runId: string, file: ArchiveFile): Promise<void> => {
+    if (isSplitXmlPath(info, file.path)) return sendXmlParts(runId, file)
     await pool.slot(goOn)
     if (file.size > MAX_READ_BYTES) {
       skip(file.path, TOO_LARGE_TO_READ)

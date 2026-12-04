@@ -14,6 +14,7 @@ import { auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
 import { signOAuthState, verifyOAuthState } from '../../services/signed-oauth-state.ts'
 import { redactSecret } from '../garmin/client.ts'
+import { type OuraSession, ouraSessionRecord, type OuraTag, ouraTagWithComment } from './records.ts'
 
 /** Oura tag record used during sync processing (mapped to activities). */
 export interface OuraTagWithComment {
@@ -26,26 +27,6 @@ export interface OuraTagWithComment {
   start_time: Date
   end_time?: Date
   comment?: string
-}
-
-type OuraTag = {
-  id: string
-  tag_type_code: string | null
-  start_time: string
-  end_time: string
-  custom_name: string | null
-  comment: string | null
-}
-
-type OuraSession = {
-  id: string
-  end_datetime: string
-  start_datetime: string
-  type: string
-  heart_rate: unknown
-  heart_rate_variability: unknown
-  mood: string
-  motion_count: unknown
 }
 
 /** Raw Oura sleep period record from /v2/usercollection/sleep */
@@ -293,16 +274,7 @@ export const ouraClient = (
       // mood: 'good',
       // motion_count: {    interval: 5,    items: [
       const sessions = ((await getGeneric('session', start, end, token)) as OuraSession[])
-        .map((session) => ({
-          endTime: new Date(session.end_datetime),
-          heartRate: session.heart_rate,
-          hrv: session.heart_rate_variability,
-          id: session.id,
-          mood: session.mood,
-          motion: session.motion_count,
-          startTime: new Date(session.start_datetime),
-          type: session.type,
-        }))
+        .map(ouraSessionRecord)
         .filter(({ startTime, endTime }) => isBefore(startTime, end) && isAfter(endTime, start))
 
       return sessions
@@ -322,22 +294,7 @@ export const ouraClient = (
     ): Promise<OuraTagWithComment[]> {
       const data: OuraTag[] = await getGeneric('enhanced_tag', start, end, token)
       const tags = data
-        .map((tag): OuraTagWithComment => {
-          const code = tag.tag_type_code || undefined
-          const mapped =
-            code !== undefined && tagMappings && code in tagMappings ? tagMappings[code] : undefined
-          const fromCode = mapped === undefined && !tag.custom_name && code !== undefined
-          return {
-            comment: tag.comment ?? undefined,
-            end_time: tag.end_time ? new Date(tag.end_time) : undefined,
-            external_id: tag.id,
-            source: 'oura',
-            start_time: new Date(tag.start_time),
-            tag: mapped ?? (tag.custom_name || code || 'unknown'),
-            tag_key: tag.tag_type_code ?? undefined,
-            ...(fromCode ? { tag_from_code: true } : {}),
-          }
-        })
+        .map((tag) => ouraTagWithComment(tag, tagMappings))
         .filter(
           ({ start_time, end_time }) => isBefore(start_time, end) && (!end_time || isAfter(end_time, start)),
         )

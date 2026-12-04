@@ -7,6 +7,7 @@ export const validMetrics = [
   'heart_rate',
   'resting_heart_rate',
   'hrv_rmssd',
+  'hrv_sdnn',
   'hrv_sleep',
   'hrv_activity',
   'hrv_awake',
@@ -200,6 +201,7 @@ export const dataSourceSchema = z
     'google_fit',
     'google_health',
     'polar',
+    'apple_health',
     'withings',
     'gravl',
     'home_assistant',
@@ -270,6 +272,7 @@ export const metricUnits: Record<MetricType, string> = {
   hrv_activity: 'ms',
   hrv_awake: 'ms',
   hrv_rmssd: 'ms',
+  hrv_sdnn: 'ms',
   hrv_sleep: 'ms',
   lean_body_mass: 'kg',
   productivity_score: 'score',
@@ -343,6 +346,7 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   hrv_activity: 'higher',
   hrv_awake: 'higher',
   hrv_rmssd: 'higher',
+  hrv_sdnn: 'higher',
   hrv_sleep: 'higher',
   readiness_score: 'higher',
   resting_heart_rate: 'lower',
@@ -459,6 +463,7 @@ export const metricLabels: Record<string, string> = {
   hrv_7day: 'HRV (7-day)',
   hrv_30day: 'HRV (30-day)',
   hrv_rmssd: 'HRV (RMSSD)',
+  hrv_sdnn: 'HRV (SDNN)',
   readiness_score: 'Readiness Score',
   resilience_score: 'Resilience Score',
   resting_heart_rate: 'Resting HR',
@@ -554,12 +559,12 @@ export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggreg
 
 /**
  * Trusted cumulative sources that hold per-sample deltas, summed per day: the archive imports (Fitbit
- * history from Google Takeout, Polar Flow's per-minute steps, Withings' daily totals, Google Fit's merged
- * deltas), the preferred first. An import writes them only for days no daily-total source and no preferred
- * import source covers, taking a day over from a less preferred one; a Health Connect daily total that
- * arrives later retires them for its day. So a day is counted from one of them only.
+ * history from Google Takeout, Polar Flow's per-minute steps, Withings' daily totals, Apple Health's samples,
+ * Google Fit's merged deltas), the preferred first. An import writes them only for days no daily-total source
+ * and no preferred import source covers, taking a day over from a less preferred one; a Health Connect daily
+ * total that arrives later retires them for its day. So a day is counted from one of them only.
  */
-export const importCumulativeSources: DataSource[] = ['google_health', 'polar', 'withings', 'google_fit']
+export const importCumulativeSources: DataSource[] = ['google_health', 'polar', 'withings', 'apple_health', 'google_fit']
 
 /** Trusted sources for cumulative metrics. */
 export const cumulativeSources: DataSource[] = [...dailyTotalCumulativeSources, ...importCumulativeSources]

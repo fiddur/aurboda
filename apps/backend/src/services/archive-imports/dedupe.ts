@@ -15,6 +15,7 @@ export const cumulativeImportSources = [
   'google_health',
   'polar',
   'withings',
+  'apple_health',
   'google_fit',
 ] as const satisfies DataSource[]
 
