@@ -31,6 +31,8 @@ export {
   rewriteItemValue,
   setGarminActivityFitSets,
   setGarminActivitySets,
+  softDeleteActivitiesCoveredBy,
+  type CoveringActivityKey,
   softDeleteActivityByExternalId,
   updateActivity,
   updateActivityEndTimeByExternalId,

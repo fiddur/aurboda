@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { mapWithConcurrency, pushAll, reduceTimeSeries } from './utils.ts'
+import { baseUrlSetting, mapWithConcurrency, pushAll, reduceTimeSeries } from './utils.ts'
 
 describe('reduceTimeSeries', () => {
   test('removes duplicate dates keeping first occurrence', () => {
@@ -110,5 +110,30 @@ describe('mapWithConcurrency', () => {
 
   test('an empty list maps to an empty list', async () => {
     expect(await mapWithConcurrency([], 5, async (n: number) => n)).toEqual([])
+  })
+})
+
+describe('baseUrlSetting', () => {
+  test('drops trailing slashes, so a path joined on has one', () => {
+    expect(baseUrlSetting('https://aurboda.example/', 'http://localhost:5173')).toBe(
+      'https://aurboda.example',
+    )
+    expect(baseUrlSetting('https://aurboda.example/api//', 'http://localhost:3000')).toBe(
+      'https://aurboda.example/api',
+    )
+    expect(`${baseUrlSetting('https://aurboda.example/', '')}/oauth/authorize`).toBe(
+      'https://aurboda.example/oauth/authorize',
+    )
+  })
+
+  test('keeps a URL without one as it is', () => {
+    expect(baseUrlSetting('https://aurboda.example/api', 'http://localhost:3000')).toBe(
+      'https://aurboda.example/api',
+    )
+  })
+
+  test('the fallback when unset, normalised the same way', () => {
+    expect(baseUrlSetting(undefined, 'http://localhost:5173')).toBe('http://localhost:5173')
+    expect(baseUrlSetting(undefined, 'http://localhost:5173/')).toBe('http://localhost:5173')
   })
 })

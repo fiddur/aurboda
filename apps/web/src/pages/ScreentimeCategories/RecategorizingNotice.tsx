@@ -5,12 +5,7 @@ import { useOnRecategorized } from './recategorization'
 export function RecategorizingNotice() {
   const queryClient = useQueryClient()
   const running = useOnRecategorized(() => {
-    for (const queryKey of [
-      ['uncategorized-apps'],
-      ['productivity-apps'],
-      ['category-recent-entries'],
-      ['trend'],
-    ]) {
+    for (const queryKey of [['category-recent-entries'], ['trend']]) {
       void queryClient.invalidateQueries({ queryKey })
     }
   })

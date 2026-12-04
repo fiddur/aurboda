@@ -9,6 +9,7 @@ vi.mock('../services/locations.ts', () => ({
   deleteNamedLocation: vi.fn(),
   getDetectedLocations: vi.fn(),
   getNamedLocations: vi.fn(),
+  getRawLocationPoints: vi.fn(),
   insertNamedLocation: vi.fn(),
   updateNamedLocation: vi.fn(),
 }))
@@ -76,5 +77,35 @@ describe('MCP location tools named-location change notification', () => {
     await buildTools(onChanged).get('get_named_locations')!({})
 
     expect(onChanged).not.toHaveBeenCalled()
+  })
+})
+
+describe('get_raw_locations', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('answers the raw points of the range in the asked timezone, passing limit and source on', async () => {
+    vi.mocked(service.getRawLocationPoints).mockResolvedValue([
+      { lat: 59.33, lon: 18.07, time: new Date('2026-10-01T06:00:00Z') },
+    ])
+
+    const result = await buildTools().get('get_raw_locations')!({
+      end: '2026-10-02T00:00:00Z',
+      limit: 10,
+      source: 'owntracks',
+      start: '2026-10-01T00:00:00Z',
+      tz: 'Europe/Stockholm',
+    })
+
+    expect(service.getRawLocationPoints).toHaveBeenCalledWith(
+      'tester',
+      new Date('2026-10-01T00:00:00Z'),
+      new Date('2026-10-02T00:00:00Z'),
+      { limit: 10, source: 'owntracks' },
+    )
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      data: [{ lat: 59.33, lon: 18.07, time: '2026-10-01T08:00:00+02:00' }],
+      success: true,
+      tz: 'Europe/Stockholm',
+    })
   })
 })

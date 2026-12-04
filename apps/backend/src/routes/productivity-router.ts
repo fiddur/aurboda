@@ -3,6 +3,9 @@
  * so they live in their own router.
  */
 import {
+  type BaseResponse,
+  type DistinctAppsQuery,
+  distinctAppsQuerySchema,
   type DistinctAppsResponse,
   type ProductivityQuery,
   productivityQuerySchema,
@@ -19,7 +22,12 @@ import {
   type UncategorizedAppsResponse,
 } from '@aurboda/api-spec'
 
-import { getDistinctApps, getProductivityBucketed, getProductivityById } from '../db/index.ts'
+import {
+  getDistinctApps,
+  getProductivityBucketed,
+  getProductivityById,
+  getScreentimeCategoryById,
+} from '../db/index.ts'
 import { deleteProductivity, restoreProductivity } from '../services/mutations.ts'
 import {
   assembleScreentimeBuckets,
@@ -86,14 +94,24 @@ export const createProductivityRouter = (
     },
   )
 
-  router.get<Record<string, never>, DistinctAppsResponse>('/apps', authMiddleware, async (req, res) => {
-    const user = req.user!
-    const apps = await getDistinctApps(user)
-    res.json({
-      data: apps.map((a) => ({ ...a, last_seen: a.last_seen.toISOString() })),
-      success: true,
-    })
-  })
+  router.get<Record<string, never>, DistinctAppsResponse, unknown, DistinctAppsQuery>(
+    '/apps',
+    authMiddleware,
+    validateQuery(distinctAppsQuerySchema),
+    async (req, res) => {
+      const user = req.user!
+      const { category_id } = req.query
+      const category = category_id ? await getScreentimeCategoryById(user, category_id) : undefined
+      if (category === null) {
+        return res.status(404).json({ error: 'Category not found', success: false })
+      }
+      const apps = await getDistinctApps(user, category?.name)
+      res.json({
+        data: apps.map((a) => ({ ...a, last_seen: a.last_seen.toISOString() })),
+        success: true,
+      })
+    },
+  )
 
   router.get<{ id: string }, ProductivityRecordResponse>('/:id', authMiddleware, async (req, res) => {
     const user = req.user!
@@ -120,37 +138,29 @@ export const createProductivityRouter = (
     })
   })
 
-  router.delete<{ id: string }, { success: boolean; error?: string }>(
-    '/:id',
-    authMiddleware,
-    async (req, res) => {
-      const { id } = req.params
-      const user = req.user!
+  router.delete<{ id: string }, BaseResponse>('/:id', authMiddleware, async (req, res) => {
+    const { id } = req.params
+    const user = req.user!
 
-      const result = await deleteProductivity(user, id)
-      if (!result.success) {
-        return res.status(404).json({ error: 'Productivity record not found', success: false })
-      }
+    const result = await deleteProductivity(user, id)
+    if (!result.success) {
+      return res.status(404).json({ error: 'Productivity record not found', success: false })
+    }
 
-      res.json({ success: true })
-    },
-  )
+    res.json({ success: true })
+  })
 
-  router.post<{ id: string }, { success: boolean; error?: string }>(
-    '/:id/restore',
-    authMiddleware,
-    async (req, res) => {
-      const { id } = req.params
-      const user = req.user!
+  router.post<{ id: string }, BaseResponse>('/:id/restore', authMiddleware, async (req, res) => {
+    const { id } = req.params
+    const user = req.user!
 
-      const result = await restoreProductivity(user, id)
-      if (!result.success) {
-        return res.status(404).json({ error: 'Record not found or not deleted', success: false })
-      }
+    const result = await restoreProductivity(user, id)
+    if (!result.success) {
+      return res.status(404).json({ error: 'Record not found or not deleted', success: false })
+    }
 
-      res.json({ success: true })
-    },
-  )
+    res.json({ success: true })
+  })
 
   router.get<Record<string, never>, ProductivityResponse, unknown, ProductivityQuery>(
     '/',

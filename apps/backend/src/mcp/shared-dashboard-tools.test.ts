@@ -1,4 +1,9 @@
-import { type DashboardConfig, JOURNAL_AGGREGATION_ERROR, JOURNAL_BREAKDOWN_ERROR } from '@aurboda/api-spec'
+import {
+  type DashboardConfig,
+  defaultDashboardConfig,
+  JOURNAL_AGGREGATION_ERROR,
+  JOURNAL_BREAKDOWN_ERROR,
+} from '@aurboda/api-spec'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { McpServer } from './helpers.ts'
@@ -9,13 +14,15 @@ vi.mock('../db/index.ts', () => ({
   getSharedDashboardById: vi.fn(),
   listSharedDashboards: vi.fn(),
   updateSharedDashboard: vi.fn(),
+  upsertUserSettings: vi.fn(),
 }))
 vi.mock('../services/settings.ts', () => ({ getSettings: vi.fn(), getUserTimezone: vi.fn() }))
 vi.mock('../services/shared-dashboard-data.ts', () => ({ resolveDashboardView: vi.fn() }))
 vi.mock('../services/data-presence.ts', () => ({ queryDataPresence: vi.fn() }))
 
-const { createSharedDashboard, getSharedDashboardById, updateSharedDashboard } =
+const { createSharedDashboard, getSharedDashboardById, updateSharedDashboard, upsertUserSettings } =
   await import('../db/index.ts')
+const { getSettings } = await import('../services/settings.ts')
 const { registerSharedDashboardTools } = await import('./shared-dashboard-tools.ts')
 
 type ToolResult = { content: Array<{ text: string }>; isError?: boolean }
@@ -71,5 +78,91 @@ describe('a journal chart saved on a shared dashboard through MCP', () => {
 
     expect(result).toEqual({ content: [{ text: JOURNAL_BREAKDOWN_ERROR, type: 'text' }], isError: true })
     expect(updateSharedDashboard).not.toHaveBeenCalled()
+  })
+})
+
+const text = (result: ToolResult) => JSON.parse(result.content[0].text)
+
+const monthly: DashboardConfig = { period: { granularity: 'month' }, sections: [], version: 1 }
+
+describe('the home dashboard layout through MCP', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('get_dashboard_layout answers the stored layout', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ dashboard: monthly } as Awaited<
+      ReturnType<typeof getSettings>
+    >)
+
+    expect(text(await setup()('get_dashboard_layout', {}))).toEqual(monthly)
+  })
+
+  test('get_dashboard_layout answers the default layout when none is stored', async () => {
+    vi.mocked(getSettings).mockResolvedValue({} as Awaited<ReturnType<typeof getSettings>>)
+
+    expect(text(await setup()('get_dashboard_layout', {}))).toEqual(defaultDashboardConfig)
+  })
+
+  test('set_dashboard_layout stores the layout and answers it', async () => {
+    const result = await setup()('set_dashboard_layout', monthly)
+
+    expect(text(result)).toEqual(monthly)
+    expect(upsertUserSettings).toHaveBeenCalledWith('alice', { dashboard: monthly })
+  })
+
+  test('set_dashboard_layout refuses a journal chart the chart tools refuse, without saving', async () => {
+    const result = await setup()('set_dashboard_layout', journalTrend({ aggregation: 'mean' }))
+
+    expect(result).toEqual({ content: [{ text: JOURNAL_AGGREGATION_ERROR, type: 'text' }], isError: true })
+    expect(upsertUserSettings).not.toHaveBeenCalled()
+  })
+
+  test('reset_dashboard_layout forgets the stored layout and answers the default', async () => {
+    const result = await setup()('reset_dashboard_layout', {})
+
+    expect(text(result)).toEqual(defaultDashboardConfig)
+    expect(upsertUserSettings).toHaveBeenCalledWith('alice', {}, ['dashboard'])
+  })
+})
+
+describe('get_shared_dashboard', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('answers one shared dashboard by id', async () => {
+    vi.mocked(getSharedDashboardById).mockResolvedValue({
+      config: monthly,
+      created_at: new Date('2026-10-01T00:00:00Z'),
+      id: ID,
+      is_private: false,
+      is_public: false,
+      name: 'October',
+      period_fixed: null,
+      period_from: null,
+      period_lock: 'latest',
+      slug: 'oct',
+      updated_at: new Date('2026-10-02T00:00:00Z'),
+    })
+
+    expect(text(await setup()('get_shared_dashboard', { id: ID }))).toEqual({
+      config: monthly,
+      created_at: '2026-10-01T00:00:00.000Z',
+      id: ID,
+      name: 'October',
+      period_fixed: null,
+      period_from: null,
+      period_lock: 'latest',
+      slug: 'oct',
+      updated_at: '2026-10-02T00:00:00.000Z',
+      visibility: 'unlisted',
+    })
+    expect(getSharedDashboardById).toHaveBeenCalledWith('alice', ID)
+  })
+
+  test('is a tool error for a dashboard the user does not have', async () => {
+    vi.mocked(getSharedDashboardById).mockResolvedValue(null)
+
+    expect(await setup()('get_shared_dashboard', { id: ID })).toEqual({
+      content: [{ text: 'Shared dashboard not found', type: 'text' }],
+      isError: true,
+    })
   })
 })

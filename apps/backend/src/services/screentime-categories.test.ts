@@ -9,6 +9,8 @@ import {
   batchUpdateResolvedCategory,
   getAllProductivityForCategorization,
   getScreentimeCategories,
+  isRecategorizationLockHeld,
+  withRecategorizationLock,
 } from '../db/index.ts'
 import { rebuildScreentimeSpans } from './rebuild-screentime-spans.ts'
 import { SafeFetchError } from './safe-fetch.ts'
@@ -31,6 +33,8 @@ vi.mock('../db/index.ts', () => ({
   batchUpdateResolvedCategory: vi.fn(),
   getAllProductivityForCategorization: vi.fn(),
   getScreentimeCategories: vi.fn(),
+  isRecategorizationLockHeld: vi.fn(async () => false),
+  withRecategorizationLock: vi.fn((_user: string, fn: () => Promise<unknown>) => fn()),
 }))
 
 vi.mock('./rebuild-screentime-spans.ts', () => ({
@@ -361,6 +365,25 @@ describe('recategorizeAll', () => {
     expect(result).toEqual({ records_updated: 0, spans })
     expect(rebuildScreentimeSpans).toHaveBeenCalledWith('user')
   })
+
+  test("runs inside the user's recategorization lock", async () => {
+    const order: string[] = []
+    vi.mocked(withRecategorizationLock).mockImplementationOnce(async (_user, fn) => {
+      order.push('locked')
+      const result = await fn()
+      order.push('unlocked')
+      return result
+    })
+    vi.mocked(getAllProductivityForCategorization).mockImplementationOnce(async () => {
+      order.push('read')
+      return []
+    })
+
+    await recategorizeAll('locking')
+
+    expect(withRecategorizationLock).toHaveBeenCalledWith('locking', expect.any(Function))
+    expect(order).toEqual(['locked', 'read', 'unlocked'])
+  })
 })
 
 describe('recategorizeAll, one run at a time per user', () => {
@@ -426,28 +449,28 @@ describe('recategorizeAll, one run at a time per user', () => {
   })
 
   test('isRecategorizing is true while running or waiting, and false after, also after a failure', async () => {
-    expect(isRecategorizing('status')).toBe(false)
+    expect(await isRecategorizing('status')).toBe(false)
     const first = recategorizeAll('status')
-    expect(isRecategorizing('status')).toBe(true)
+    expect(await isRecategorizing('status')).toBe(true)
     const second = recategorizeAll('status')
     await flush()
 
     held[0].reject(new Error('boom'))
     await expect(first).rejects.toThrow('boom')
     await flush()
-    expect(isRecategorizing('status')).toBe(true)
+    expect(await isRecategorizing('status')).toBe(true)
 
     held[1].resolve([])
     expect(await second).toEqual({ records_updated: 0 })
     await flush()
-    expect(isRecategorizing('status')).toBe(false)
+    expect(await isRecategorizing('status')).toBe(false)
 
     const failing = recategorizeAll('status')
     await flush()
     held[2].reject(new Error('again'))
     await expect(failing).rejects.toThrow('again')
     await flush()
-    expect(isRecategorizing('status')).toBe(false)
+    expect(await isRecategorizing('status')).toBe(false)
 
     const next = recategorizeAll('status')
     await flush()
@@ -455,19 +478,39 @@ describe('recategorizeAll, one run at a time per user', () => {
     expect(await next).toEqual({ records_updated: 0 })
   })
 
+  test('isRecategorizing asks the database whether a run holds the lock on another process', async () => {
+    vi.mocked(isRecategorizationLockHeld).mockResolvedValueOnce(true)
+
+    expect(await isRecategorizing('elsewhere')).toBe(true)
+    expect(isRecategorizationLockHeld).toHaveBeenCalledWith('elsewhere')
+    expect(await isRecategorizing('elsewhere')).toBe(false)
+  })
+
+  test('isRecategorizing does not ask the database while this process runs one', async () => {
+    vi.mocked(isRecategorizationLockHeld).mockClear()
+    const run = recategorizeAll('here')
+
+    expect(await isRecategorizing('here')).toBe(true)
+    expect(isRecategorizationLockHeld).not.toHaveBeenCalled()
+
+    await flush()
+    held[0].resolve([])
+    await run
+  })
+
   test("runs another user's recategorization independently", async () => {
     const mine = recategorizeAll('alice')
     const theirs = recategorizeAll('bob')
     await flush()
     expect(held).toHaveLength(2)
-    expect(isRecategorizing('alice')).toBe(true)
-    expect(isRecategorizing('bob')).toBe(true)
+    expect(await isRecategorizing('alice')).toBe(true)
+    expect(await isRecategorizing('bob')).toBe(true)
 
     held[1].resolve([])
     await theirs
     await flush()
-    expect(isRecategorizing('bob')).toBe(false)
-    expect(isRecategorizing('alice')).toBe(true)
+    expect(await isRecategorizing('bob')).toBe(false)
+    expect(await isRecategorizing('alice')).toBe(true)
 
     held[0].resolve([])
     await mine

@@ -18,10 +18,13 @@ export const ARCHIVE_IMPORT_ITEMS_MAX_LIMIT = 500
 /** How many pending items one complete settles; the run stays open while more remain. */
 export const ARCHIVE_IMPORT_COMPLETE_BATCH = 200
 
-export const archiveImportSourceSchema = z.enum(['strava', 'garmin', 'google', 'polar']).meta({
-  description: 'The service whose data export is imported',
-  id: 'ArchiveImportSource',
-})
+export const archiveImportSourceSchema = z
+  .enum(['strava', 'garmin', 'google', 'polar', 'activity_files'])
+  .meta({
+    description:
+      'The service whose data export is imported; activity_files: FIT, GPX and TCX files from any device or app',
+    id: 'ArchiveImportSource',
+  })
 
 export type ArchiveImportSource = z.infer<typeof archiveImportSourceSchema>
 
@@ -105,6 +108,10 @@ export const archiveImportSourceInfoSchema = z
     item_paths: z.array(z.string()).meta({
       description:
         'Regular expressions of the item files, sent after the index when check says they are needed, in the order of the first pattern each matches',
+    }),
+    loose_files: z.boolean().optional().meta({
+      description:
+        'true: the export is any number of separate files, chosen one by one or as ZIPs of them, rather than one archive. A loose file is sent with its name as its path, a file in a ZIP as <ZIP name>/<path in the ZIP>',
     }),
     name: z.string().meta({ description: 'The service name' }),
     nested_zip_paths: z.array(z.string()).meta({

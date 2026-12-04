@@ -15,8 +15,9 @@ const row = (
   id: string,
   from: number,
   to: number,
-  overrides: { category_path?: string; deleted?: boolean; key?: string } = {},
+  overrides: { annotated?: boolean; category_path?: string; deleted?: boolean; key?: string } = {},
 ) => ({
+  annotated: overrides.annotated ?? false,
   category_path: overrides.category_path ?? 'Work',
   deleted: overrides.deleted ?? false,
   end_time: t(to),
@@ -57,6 +58,35 @@ describe('matchStoredSpans', () => {
       [row('gone', 0, 10, { deleted: true, key: 'k' }), row('tomb', 20, 30, { deleted: true })],
     )
     expect(ids(result)).toEqual(['gone', undefined])
+  })
+
+  test('revives an intersecting retired row with a note or an override before a live one', () => {
+    const result = matchStoredSpans(
+      [span('x', 0, 20)],
+      [row('live', 0, 20), row('noted', 5, 15, { annotated: true, deleted: true })],
+    )
+    expect(ids(result)).toEqual(['noted'])
+    expect(result.claimed).toEqual(new Set(['noted']))
+  })
+
+  test('an exact key still beats a retired row with a note', () => {
+    const result = matchStoredSpans(
+      [span('k', 0, 20)],
+      [row('noted', 0, 20, { annotated: true, deleted: true }), row('keyed', 5, 15, { key: 'k' })],
+    )
+    expect(ids(result)).toEqual(['keyed'])
+  })
+
+  test('falls back to a live row once the retired rows with a note are claimed', () => {
+    const result = matchStoredSpans(
+      [span('x', 0, 10), span('y', 2, 12), span('z', 30, 40)],
+      [
+        row('noted', 0, 10, { annotated: true, deleted: true }),
+        row('live', 5, 15),
+        row('play', 30, 40, { annotated: true, category_path: 'Play', deleted: true }),
+      ],
+    )
+    expect(ids(result)).toEqual(['noted', 'live', undefined])
   })
 
   test('ignores rows of another category', () => {
