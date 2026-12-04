@@ -1,0 +1,9 @@
+Day,Time,Group,Food Name,Amount,Energy (kcal),Alcohol (g),Caffeine (mg),Water (g),B1 (Thiamine) (mg),B12 (Cobalamin) (µg),Vitamin C (mg),Vitamin D (IU),Calcium (mg),Iron (mg),Carbs (g),Fiber (g),Net Carbs (g),Fat (g),Saturated (g),Trans-Fats (g),Protein (g),Category
+2026-03-01,7:30 AM,Breakfast,"Oats, Rolled, Dry",40.00 g,152.00,0.00,0.00,3.48,0.18,0.00,0.00,0.00,21.00,1.75,27.20,4.00,23.20,2.60,0.50,0.00,5.30,Cereal Grains and Pasta
+2026-03-01,7:30 AM,Breakfast,"Milk, 2%",1.00 cup,122.00,0.00,0.00,217.00,0.10,1.29,0.50,120.00,293.00,0.02,11.70,0.00,11.70,4.80,3.10,0.00,8.10,Dairy and Egg Products
+2026-03-01,10:15 AM,Breakfast,"Coffee, Brewed",2.00 cup,4.70,0.00,189.60,470.00,0.03,0.00,0.00,0.00,9.50,0.05,0.00,0.00,0.00,0.10,0.00,0.00,0.60,Beverages
+2026-03-01,,Lunch,"Chicken Breast, Roasted",150.00 g,248.00,0.00,0.00,97.00,0.10,0.51,0.00,7.50,22.50,1.56,0.00,0.00,0.00,5.40,1.50,0.00,46.50,Poultry Products
+2026-03-01,,Snacks,Banana,1,105.00,0.00,0.00,88.00,0.04,0.00,10.30,0.00,5.90,0.31,27.00,3.10,23.90,0.40,0.10,0.00,1.30,Fruits and Fruit Juices
+2026-03-02,,Dinner,"Salmon, Atlantic, Farmed",120.00 g,250.00,0.00,0.00,77.00,0.27,3.82,0.00,0.00,14.40,0.41,0.00,0.00,0.00,14.80,3.00,0.02,27.40,Finfish and Shellfish Products
+2026-03-02,,Pre-Workout,Rice Cake,2.00 cake,70.00,0.00,0.00,1.00,0.01,0.00,0.00,0.00,2.00,0.27,14.70,0.80,13.90,0.60,0.10,0.00,1.40,Snacks
+Summary,,Lunch,Apple,1.00 medium,95.00,0.00,0.00,156.00,0.03,0.00,8.40,0.00,11.00,0.22,25.00,4.40,20.60,0.30,0.05,0.00,0.50,Fruits and Fruit Juices

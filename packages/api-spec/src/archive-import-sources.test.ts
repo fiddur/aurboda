@@ -200,6 +200,45 @@ describe('classifyArchivePath (polar)', () => {
   })
 })
 
+describe('classifyArchivePath (activity files)', () => {
+  const files = archiveImportSourceInfo('activity_files')
+  const nested = (path: string) => files.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))
+
+  it('takes loose files and has no index', () => {
+    assert.equal(files.loose_files, true)
+    assert.deepEqual(files.index_paths, [])
+  })
+
+  it('reads FIT, GPX and TCX files anywhere, gzipped or not, as items', () => {
+    for (const path of [
+      'Morning_Ride.fit',
+      'ride.FIT.gz',
+      'rides.zip/2024/a.gpx',
+      'b.tcx.gz',
+      'export.zip/inner.zip/c.TCX',
+    ]) {
+      assert.equal(classifyArchivePath(files, path), 'item', path)
+    }
+  })
+
+  it('opens ZIPs, and leaves out other files and what macOS adds to a ZIP', () => {
+    assert.ok(nested('rides.zip'))
+    assert.ok(nested('rides.zip/more.ZIP'))
+    assert.ok(!nested('rides.zip/__MACOSX/more.zip'))
+    for (const path of [
+      'notes.txt',
+      'ride.fit.zip.txt',
+      'photo.jpg',
+      'rides.zip/__MACOSX/a.fit',
+      'rides.zip/__MACOSX/sub/._a.fit',
+      'rides.zip/._a.fit',
+      '._a.gpx',
+    ]) {
+      assert.equal(classifyArchivePath(files, path), null, path)
+    }
+  })
+})
+
 describe('parts and ordering', () => {
   const garmin = archiveImportSourceInfo('garmin')
 

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 
 import { fetchDataSourcesOverview } from '../../state/api'
 import { auth } from '../../state/auth'
+import { ImportLinkCards } from './Import/ImportLinkCards'
 import { overlapMessage, sourceLinkProps, sourcesByGroup } from './overview'
 import { SyncIntervalField } from './shared'
 import './style.css'
@@ -136,7 +137,7 @@ export function DataSources() {
       <section class="source-group">
         <h2>Import</h2>
         <p class="field-description">
-          Bring in history from a data export. Activities already synced are skipped.
+          Bring in history from a data export. What is already in Aurboda is skipped.
         </p>
         <div class="sources-grid">
           {archiveImportSources.map((source) => (
@@ -147,6 +148,7 @@ export function DataSources() {
               <p class="source-status-text">Import your {source.archive_name}</p>
             </a>
           ))}
+          <ImportLinkCards />
         </div>
       </section>
 

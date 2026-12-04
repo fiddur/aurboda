@@ -12,6 +12,8 @@ import axios, { type AxiosRequestConfig, type AxiosResponse, isAxiosError } from
  */
 import dnsCallback from 'node:dns'
 import dns from 'node:dns/promises'
+import http from 'node:http'
+import https from 'node:https'
 import net, { type LookupFunction } from 'node:net'
 
 const DEFAULT_TIMEOUT_MS = 8000
@@ -122,6 +124,13 @@ export const createPublicOnlyLookup =
       }
       return callback(null, address, family)
     })
+
+const publicOnlyLookup = createPublicOnlyLookup()
+
+export const publicOnlyAgents = {
+  httpAgent: new http.Agent({ lookup: publicOnlyLookup }),
+  httpsAgent: new https.Agent({ lookup: publicOnlyLookup }),
+}
 
 export const MAX_RESPONSE_BYTES = 1_000_000 // federation payloads are small; cap to avoid memory exhaustion
 

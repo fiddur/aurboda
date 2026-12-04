@@ -1,5 +1,7 @@
 import type { ArchiveImportCounts, ArchiveImportRun } from '@aurboda/api-spec'
 
+import type { LocalOutcome } from './runArchiveImport'
+
 const PARTS: [keyof ArchiveImportCounts, string][] = [
   ['imported', 'imported'],
   ['updated', 'updated'],
@@ -21,3 +23,12 @@ export const runSummary = (run: Pick<ArchiveImportRun, 'counts' | 'status'>): st
   const counts = parts.length > 0 ? parts.join(', ') : 'nothing listed'
   return STATUS[run.status] ? `${counts} (${STATUS[run.status]})` : counts
 }
+
+/** What to do about a finished run in which something failed: the next run of the same archive retries it. */
+export const retryNote = (
+  run: Pick<ArchiveImportRun, 'counts'>,
+  local: Pick<LocalOutcome, 'outcome'>[],
+): string | null =>
+  run.counts.failed > 0 || local.some((outcome) => outcome.outcome === 'failed')
+    ? 'Choose the same archive again to retry what failed.'
+    : null

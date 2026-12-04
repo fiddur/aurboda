@@ -9,6 +9,8 @@ import androidx.credentials.PublicKeyCredential
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialInterruptedException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -19,7 +21,11 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import net.aurboda.api.models.WebAuthnAuthOptionsResponse
 import net.aurboda.api.models.WebAuthnAuthVerifyBody
 import net.aurboda.api.models.WebAuthnAuthVerifyResponse
@@ -29,26 +35,41 @@ private const val TAG = "PasskeyApi"
 private const val PASSKEY_DOCS_URL =
   "https://github.com/fiddur/aurboda/blob/main/docs/passkeys.md#linking-the-android-app-to-your-domain"
 
+/** The `rpId` of a PublicKeyCredentialRequestOptions JSON, or null when it names none. */
+internal fun passkeyRpId(requestJson: String): String? =
+  runCatching { Json.parseToJsonElement(requestJson).jsonObject["rpId"]?.jsonPrimitive?.contentOrNull }
+    .getOrNull()
+    ?.takeIf { it.isNotBlank() }
+
 /**
  * A password manager (Bitwarden, Play Services for security keys, ...) refuses
- * the app when Google's Digital Asset Links check of the server's
+ * the app when Google's Digital Asset Links check of the RP ID's
  * assetlinks.json fails, which on a self-hosted server is a setup problem the
- * provider's own message does not name.
+ * provider's own message does not name. Google fetches the file from the RP ID,
+ * which `WEBAUTHN_RP_ID` can set to a parent domain of the server host.
  */
-internal fun passkeyErrorMessage(e: GetCredentialException, serverUrl: String): String {
+internal fun passkeyLoginError(e: GetCredentialException, rpId: String?, serverUrl: String): PasskeyLoginResult.Error {
   val base = e.message?.takeIf { it.isNotBlank() } ?: "Passkey unavailable"
   when (e) {
-    is GetCredentialCancellationException, is GetCredentialInterruptedException, is NoCredentialException -> return base
+    is GetCredentialCancellationException,
+    is GetCredentialInterruptedException,
+    is NoCredentialException,
+    is GetCredentialProviderConfigurationException,
+    is GetCredentialUnsupportedException -> return PasskeyLoginResult.Error(base)
   }
   val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: serverUrl
-  return "$base\n\nIf $host is a self-hosted server: password managers only accept this app when " +
-    "https://$host/.well-known/assetlinks.json lists it and Google can fetch that file from the internet. " +
-    "The server needs Aurboda 1.0.4172 or newer. See $PASSKEY_DOCS_URL"
+  val assetLinksHost = rpId ?: host
+  return PasskeyLoginResult.Error(
+    message = "$base\n\nIf $host is a self-hosted server: password managers only accept this app when " +
+      "https://$assetLinksHost/.well-known/assetlinks.json lists it and Google can fetch that file from the internet. " +
+      "The server needs Aurboda 1.0.4172 or newer.",
+    helpUrl = PASSKEY_DOCS_URL,
+  )
 }
 
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
-  data class Error(val message: String) : PasskeyLoginResult()
+  data class Error(val message: String, val helpUrl: String? = null) : PasskeyLoginResult()
 }
 
 /**
@@ -69,6 +90,7 @@ class PasskeyApi(
   suspend fun login(context: Context, serverUrl: String): PasskeyLoginResult {
     val base = serverUrl.trimEnd('/')
     Log.d(TAG, "Passkey login to: $base")
+    var rpId: String? = null
     return try {
       // /auth/options expects an empty body — see schema (always discoverable).
       val optionsResp = httpClient.post("$base/api/webauthn/auth/options") {
@@ -77,6 +99,7 @@ class PasskeyApi(
       }.body<WebAuthnAuthOptionsResponse>()
 
       val requestJson = optionsResp.optionsJson
+      rpId = passkeyRpId(requestJson)
 
       val credentialManager = credentialManagerFactory(context)
       val getRequest = GetCredentialRequest(
@@ -102,7 +125,7 @@ class PasskeyApi(
       }
     } catch (e: GetCredentialException) {
       Log.e(TAG, "Credential Manager error: ${e.message}", e)
-      PasskeyLoginResult.Error(passkeyErrorMessage(e, base))
+      passkeyLoginError(e, rpId, base)
     } catch (e: Exception) {
       Log.e(TAG, "Passkey login failed: ${e.message}", e)
       PasskeyLoginResult.Error(e.message ?: "Passkey login failed")

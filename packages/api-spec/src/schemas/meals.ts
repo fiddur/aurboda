@@ -396,3 +396,45 @@ export const frequentFoodItemsResponseSchema = createDataArrayResponseSchema(fre
 })
 
 export type FrequentFoodItemsResponse = z.infer<typeof frequentFoodItemsResponseSchema>
+
+/** Under the 10 MB request body limit once the CSV's quotes are escaped as JSON. */
+export const CRONOMETER_IMPORT_MAX_TEXT_LENGTH = 6_000_000
+
+export const importCronometerBodySchema = z
+  .object({
+    daily_summary_csv: z.string().max(1_000_000).optional().meta({
+      description:
+        "Optional: the text of Cronometer's Daily Nutrition export (dailysummary.csv). The days it has as Completed are marked as completely logged",
+    }),
+    servings_csv: z.string().min(1).max(CRONOMETER_IMPORT_MAX_TEXT_LENGTH).meta({
+      description:
+        "The text of Cronometer's Food & Recipe Entries export (servings.csv): one row per food, with Day, Group, Food Name, Amount and one column per nutrient",
+    }),
+  })
+  .meta({
+    description:
+      "Import meals from a Cronometer CSV export. The foods of one diary group on one day are one meal, with the totals and micronutrients summed from its foods, at 07:00 for Breakfast, 12:00 for Lunch, 15:00 for Snacks, 18:00 for Dinner and 12:00 for any other group, in the user's time zone. Importing an export again replaces the meals it imported before rather than adding them twice",
+    id: 'ImportCronometerBody',
+  })
+
+export type ImportCronometerBody = z.infer<typeof importCronometerBodySchema>
+
+export const importCronometerResultSchema = z
+  .object({
+    days: z.number().int().meta({ description: 'Diary days the meals are on' }),
+    days_completed: z.number().int().meta({ description: 'Days marked as completely logged' }),
+    errors: z
+      .array(z.string())
+      .meta({ description: 'Meals that could not be stored, each with why; the others are stored' }),
+    food_items: z.number().int().meta({ description: 'Food rows read' }),
+    meals: z.number().int().meta({ description: 'Meals stored (added, or replaced from an earlier import)' }),
+  })
+  .meta({ id: 'ImportCronometerResult' })
+
+export type ImportCronometerResult = z.infer<typeof importCronometerResultSchema>
+
+export const importCronometerResponseSchema = createDataResponseSchema(importCronometerResultSchema).meta({
+  id: 'ImportCronometerResponse',
+})
+
+export type ImportCronometerResponse = z.infer<typeof importCronometerResponseSchema>

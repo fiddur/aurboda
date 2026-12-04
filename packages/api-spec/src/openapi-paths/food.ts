@@ -11,6 +11,8 @@ import {
   frequentMealsQuerySchema,
   frequentMealsResponseSchema,
   mealLogCompletedPathSchema,
+  importCronometerBodySchema,
+  importCronometerResponseSchema,
   mealResponseSchema,
   mealsQuerySchema,
   mealsResponseSchema,
@@ -118,6 +120,23 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'List frequent food items',
+      tags: ['Food items'],
+    },
+  },
+  '/meals/import/cronometer': {
+    post: {
+      description:
+        "Import meals from a Cronometer CSV export, the files' text in a JSON body. The foods of one diary group on one day become one meal with source `cronometer`, its macros and micronutrients summed from its foods, at 07:00 for Breakfast, 12:00 for Lunch, 15:00 for Snacks, 18:00 for Dinner and 12:00 for other groups, in the user's time zone (`device_timezone` in the user settings). Each food is matched or added by name as `POST /meals` does. Each meal's ID comes from its day and group, so importing an export again replaces the meals it imported before. With `daily_summary_csv`, the days it has as Completed are marked as completely logged (`PUT /meals/log-completed/{date}`). Rows without a day or food name, and meals that cannot be stored, are listed in `errors` while the rest import.",
+      requestBody: { content: { 'application/json': { schema: importCronometerBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: importCronometerResponseSchema } },
+          description: 'What was imported',
+        },
+        400: errorResponse('Invalid body, or a file that is not the Cronometer export it should be'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Import meals from Cronometer',
       tags: ['Food items'],
     },
   },

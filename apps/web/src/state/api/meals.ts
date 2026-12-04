@@ -11,6 +11,9 @@ import type {
   FrequentFoodItemsResponse,
   FrequentMeal,
   FrequentMealsResponse,
+  ImportCronometerBody,
+  ImportCronometerResponse,
+  ImportCronometerResult,
   JournalEntryRef,
   MealResponse,
   MealsQuery,
@@ -88,6 +91,14 @@ export const deleteMealApi = async (id: string): Promise<void> => {
   await axios.delete(`${API_URL}/meals/${id}`, {
     headers: { Authorization: `Bearer ${token}` },
   })
+}
+
+export const importCronometerApi = async (body: ImportCronometerBody): Promise<ImportCronometerResult> => {
+  const { token } = auth.value
+  const response = await axios.post<ImportCronometerResponse>(`${API_URL}/meals/import/cronometer`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data.data!
 }
 
 export const setMealLogCompletedApi = async (date: string): Promise<void> => {

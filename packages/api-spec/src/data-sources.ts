@@ -95,6 +95,15 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Download your data at account.polar.com',
   },
   {
+    name: 'Activity files',
+    doc: 'data-import.md#activity-files',
+    provides:
+      'Workouts from any device or app (Suunto, Coros, Wahoo, Zwift, bike computers): heart rate, cadence, power, speed, elevation, GPS routes',
+    how: 'Archive import of FIT, GPX and TCX files (gzipped or in ZIPs)',
+    adminSetup: 'None',
+    userSetup: 'Export the files from the device or app',
+  },
+  {
     name: 'Gravl',
     homepage: 'https://gravl.ai/',
     doc: 'gravl.md',
@@ -176,10 +185,11 @@ export const dataSources: DataSourceInfo[] = [
   {
     name: 'Cronometer',
     homepage: 'https://cronometer.com/',
-    provides: 'Meals with full per-item macros and ~50 micronutrients',
-    how: 'CSV import',
+    doc: 'features/meals.md#cronometer',
+    provides: 'Meals with their macros and ~50 micronutrients, and the days logged completely',
+    how: 'CSV import (Import section, REST or MCP)',
     adminSetup: 'None',
-    userSetup: 'Export CSV from Cronometer',
+    userSetup: 'Export the CSV from Cronometer and import it under Data sources → Import',
   },
   {
     name: 'Livsmedelsverket',
