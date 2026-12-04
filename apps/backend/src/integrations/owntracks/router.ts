@@ -90,84 +90,90 @@ const checkCredentials = async (
 export function createOwnTracksRouter(deps: OwnTracksDeps): TypedRouter {
   const router = typedRouter()
 
-  router.post<Record<string, never>, AccountReadOnlyResponse | BaseResponse | OwnTracksResponse>('/', async (req, res) => {
-    const credentials = parseBasicAuth(req.headers.authorization)
-    if (!credentials) {
-      res.status(401).set('WWW-Authenticate', 'Basic realm="OwnTracks"').json({ error: 'Unauthorized', success: false })
-      return
-    }
-
-    // Usernames are lowercase, and a phone keyboard capitalises the first letter of a field.
-    const user = credentials.username.toLowerCase()
-    const attempt = deps.failedLogins.begin(req, user)
-    if (!attempt.allowed) {
-      const wait = attempt.retry_after_seconds
-      return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
-    }
-
-    const verdict = await checkCredentials(deps, user, credentials.password).catch((error: unknown) => {
-      console.error('OwnTracks error:', error)
-      return 'unknown' as const
-    })
-    if (verdict === 'unknown') {
-      attempt.inconclusive()
-      res.status(500).json({ error: 'Internal server error', success: false })
-      return
-    }
-    if (verdict === 'refused') {
-      res
-        .status(401)
-        .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
-        .json({ error: 'Invalid credentials', success: false })
-      return
-    }
-    // A token says nothing about the password, so it clears no failed guesses at it.
-    if (verdict === 'password') attempt.succeeded()
-    else attempt.inconclusive()
-
-    try {
-      const refusal = await deps.readOnlyRefusal?.(user)
-      if (refusal) {
-        res.status(402).json({ ...refusal, success: false })
+  router.post<Record<string, never>, AccountReadOnlyResponse | BaseResponse | OwnTracksResponse>(
+    '/',
+    async (req, res) => {
+      const credentials = parseBasicAuth(req.headers.authorization)
+      if (!credentials) {
+        res
+          .status(401)
+          .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
+          .json({ error: 'Unauthorized', success: false })
         return
       }
 
-      const { _type: type } = req.body
-
-      if (type === 'status') {
-        // Status messages are informational, no storage needed
-      } else if (type === 'waypoint') {
-        const { lat, lon, desc, rad, rid } = req.body
-        await deps.insertPlace(user, {
-          externalId: rid,
-          lat,
-          lon,
-          name: desc,
-          radius: rad,
-          source: 'owntracks',
-        })
-      } else if (type === 'location') {
-        const { lat, lon, tst, inregions, acc, alt, vel } = req.body
-        const time = new Date(tst * 1000)
-        await deps.insertLocation(user, {
-          accuracy: acc,
-          altitude: alt,
-          lat,
-          lon,
-          regions: inregions,
-          source: 'owntracks',
-          time,
-          velocity: vel,
-        })
-        deps.onLocationInserted?.(user, time)
+      // Usernames are lowercase, and a phone keyboard capitalises the first letter of a field.
+      const user = credentials.username.toLowerCase()
+      const attempt = deps.failedLogins.begin(req, user)
+      if (!attempt.allowed) {
+        const wait = attempt.retry_after_seconds
+        return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
       }
 
-      res.json([])
-    } catch (error) {
-      console.error('OwnTracks error:', error)
-      res.status(500).json({ error: 'Internal server error', success: false })
-    }
-  })
+      const verdict = await checkCredentials(deps, user, credentials.password).catch((error: unknown) => {
+        console.error('OwnTracks error:', error)
+        return 'unknown' as const
+      })
+      if (verdict === 'unknown') {
+        attempt.inconclusive()
+        res.status(500).json({ error: 'Internal server error', success: false })
+        return
+      }
+      if (verdict === 'refused') {
+        res
+          .status(401)
+          .set('WWW-Authenticate', 'Basic realm="OwnTracks"')
+          .json({ error: 'Invalid credentials', success: false })
+        return
+      }
+      // A token says nothing about the password, so it clears no failed guesses at it.
+      if (verdict === 'password') attempt.succeeded()
+      else attempt.inconclusive()
+
+      try {
+        const refusal = await deps.readOnlyRefusal?.(user)
+        if (refusal) {
+          res.status(402).json({ ...refusal, success: false })
+          return
+        }
+
+        const { _type: type } = req.body
+
+        if (type === 'status') {
+          // Status messages are informational, no storage needed
+        } else if (type === 'waypoint') {
+          const { lat, lon, desc, rad, rid } = req.body
+          await deps.insertPlace(user, {
+            externalId: rid,
+            lat,
+            lon,
+            name: desc,
+            radius: rad,
+            source: 'owntracks',
+          })
+        } else if (type === 'location') {
+          const { lat, lon, tst, inregions, acc, alt, vel } = req.body
+          const time = new Date(tst * 1000)
+          await deps.insertLocation(user, {
+            accuracy: acc,
+            altitude: alt,
+            lat,
+            lon,
+            regions: inregions,
+            source: 'owntracks',
+            time,
+            velocity: vel,
+          })
+          deps.onLocationInserted?.(user, time)
+        }
+
+        res.json([])
+      } catch (error) {
+        console.error('OwnTracks error:', error)
+        res.status(500).json({ error: 'Internal server error', success: false })
+      }
+    },
+  )
 
   return router
 }
