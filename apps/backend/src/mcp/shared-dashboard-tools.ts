@@ -1,7 +1,8 @@
 /**
  * CRUD for the user's published dashboards (the same capability as the
- * `/shared-dashboards` REST endpoints), and the resolved widget data of the
- * home dashboard or a shared one (`/dashboard/data`, `/shared-dashboards/:id/data`).
+ * `/shared-dashboards` REST endpoints), the home dashboard's layout (`/dashboard`),
+ * and the resolved widget data of the home dashboard or a shared one
+ * (`/dashboard/data`, `/shared-dashboards/:id/data`).
  * Public viewing is web-only and has no MCP tool. Responses include the `slug`
  * so a URL can be constructed; the absolute share URL is provided by the REST layer.
  */
@@ -9,8 +10,8 @@ import {
   createSharedDashboardBodySchema,
   dashboardDataQuerySchema,
   dataPresenceQuerySchema,
-  defaultDashboardConfig,
   tzSchema,
+  updateDashboardInputSchema,
   updateSharedDashboardBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
@@ -25,6 +26,7 @@ import {
   updateSharedDashboard,
 } from '../db/index.ts'
 import { dashboardConfigError } from '../services/dashboard-config.ts'
+import { getDashboardLayout, resetDashboardLayout, setDashboardLayout } from '../services/dashboard-layout.ts'
 import { resolvePresetConfig } from '../services/dashboard-presets.ts'
 import { queryDataPresence } from '../services/data-presence.ts'
 import {
@@ -34,7 +36,7 @@ import {
   validatePeriodLock,
 } from '../services/period-lock.ts'
 import { PeriodError } from '../services/periods.ts'
-import { getSettings, getUserTimezone } from '../services/settings.ts'
+import { getUserTimezone } from '../services/settings.ts'
 import { resolveDashboardView } from '../services/shared-dashboard-data.ts'
 import { dashboardVisibilityOf, dashboardVisibilityToFlags } from '../services/visibility.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
@@ -64,6 +66,40 @@ export const registerSharedDashboardTools = (server: McpServer, user: string) =>
       const records = await listSharedDashboards(user)
       return jsonResponse(records.map(serialize))
     },
+  )
+
+  server.tool(
+    'get_shared_dashboard',
+    'Get one of the user’s shared dashboards by ID: its slug, name, visibility, period lock and config.',
+    { id: z.string().uuid().describe('The shared dashboard ID') },
+    async ({ id }) => {
+      const record = await getSharedDashboardById(user, id)
+      return record ? jsonResponse(serialize(record)) : errorResponse('Shared dashboard not found')
+    },
+  )
+
+  server.tool(
+    'get_dashboard_layout',
+    'Get the layout of the user’s home dashboard: its config (version, sections and their widgets, and the calendar period of a period dashboard). The default layout when the user never changed it. get_dashboard_data answers what the widgets show.',
+    {},
+    async () => jsonResponse(await getDashboardLayout(user)),
+  )
+
+  server.tool(
+    'set_dashboard_layout',
+    'Replace the layout of the user’s home dashboard with a whole config: read it with get_dashboard_layout, change it and send all of it back. A chart the chart tools refuse is refused, and nothing is saved. Returns the stored layout.',
+    { ...updateDashboardInputSchema.shape },
+    async (config) => {
+      const result = await setDashboardLayout(user, config)
+      return 'error' in result ? errorResponse(result.error) : jsonResponse(result.dashboard)
+    },
+  )
+
+  server.tool(
+    'reset_dashboard_layout',
+    'Bring back the default layout of the user’s home dashboard, forgetting the stored one. Returns the default layout.',
+    {},
+    async () => jsonResponse(await resetDashboardLayout(user)),
   )
 
   server.tool(
@@ -130,7 +166,7 @@ export const registerSharedDashboardTools = (server: McpServer, user: string) =>
     async ({ dashboard_id, period, tz }) => {
       const config =
         dashboard_id === undefined
-          ? ((await getSettings(user)).dashboard ?? defaultDashboardConfig)
+          ? await getDashboardLayout(user)
           : (await getSharedDashboardById(user, dashboard_id))?.config
       if (!config) return errorResponse('Shared dashboard not found')
       try {
