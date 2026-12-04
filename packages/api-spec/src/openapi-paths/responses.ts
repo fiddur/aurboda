@@ -4,7 +4,11 @@ import { z } from 'zod'
 
 export const errorResponseSchema = z
   .object({
-    error: z.string(),
+    details: z.record(z.string(), z.array(z.string())).optional().meta({
+      description:
+        'A validation error (400) only: the messages per invalid field, with those about the request as a whole under `_errors`. `error` names the first few.',
+    }),
+    error: z.string().meta({ description: 'What went wrong, as a message to show' }),
     success: z.boolean().meta({ description: 'Always false for error responses' }),
   })
   .meta({ id: 'ErrorResponse' })

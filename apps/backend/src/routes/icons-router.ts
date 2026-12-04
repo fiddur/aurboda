@@ -1,8 +1,9 @@
+import type { BaseResponse, UploadIconResponse } from '@aurboda/api-spec'
 import type { RequestHandler } from 'express'
 
 import { singleUpload } from '../api/upload.ts'
 import { getIcon } from '../db/icons.ts'
-import { isAllowedContentType, processAndStoreIcon, removeIcon } from '../services/icons.ts'
+import { isAllowedContentType, isIconError, processAndStoreIcon, removeIcon } from '../services/icons.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
 import { UUID_RE } from '../utils.ts'
 
@@ -32,52 +33,50 @@ export const createIconsRouter = (authMiddleware: RequestHandler): TypedRouter =
     },
   )
 
-  router.post<Record<string, never>, { success: boolean; id?: string; url?: string; error?: string }>(
-    '/',
-    authMiddleware,
-    upload,
-    async (req, res) => {
-      const user = req.user!
-      const file = req.file
-      if (!file) {
-        res.status(400).json({ error: 'No file uploaded', success: false })
-        return
-      }
+  router.post<Record<string, never>, UploadIconResponse>('/', authMiddleware, upload, async (req, res) => {
+    const user = req.user!
+    const file = req.file
+    if (!file) {
+      res.status(400).json({ error: 'No file uploaded', success: false })
+      return
+    }
 
-      if (!isAllowedContentType(file.mimetype)) {
-        res.status(400).json({
-          error: `Unsupported file type: ${file.mimetype}. Allowed: PNG, JPEG, WebP, GIF, SVG`,
-          success: false,
-        })
-        return
-      }
+    if (!isAllowedContentType(file.mimetype)) {
+      res.status(400).json({
+        error: `Unsupported file type: ${file.mimetype}. Allowed: PNG, JPEG, WebP, GIF, SVG`,
+        success: false,
+      })
+      return
+    }
 
-      const id = await processAndStoreIcon(user, file.buffer, file.mimetype)
-      const url = `/api/icons/${user}/${id}`
-      res.status(201).json({ id, success: true, url })
-    },
-  )
+    let id: string
+    try {
+      id = await processAndStoreIcon(user, file.buffer, file.mimetype)
+    } catch (err) {
+      if (!isIconError(err)) throw err
+      res.status(err.icon_refusal === 'too_large' ? 413 : 400).json({ error: err.message, success: false })
+      return
+    }
+    const url = `/api/icons/${user}/${id}`
+    res.status(201).json({ id, success: true, url })
+  })
 
-  router.delete<{ id: string }, { success: boolean; error?: string }>(
-    '/:id',
-    authMiddleware,
-    async (req, res) => {
-      const user = req.user!
-      const { id } = req.params
-      if (!UUID_RE.test(id)) {
-        res.status(400).json({ error: 'Invalid icon ID', success: false })
-        return
-      }
+  router.delete<{ id: string }, BaseResponse>('/:id', authMiddleware, async (req, res) => {
+    const user = req.user!
+    const { id } = req.params
+    if (!UUID_RE.test(id)) {
+      res.status(400).json({ error: 'Invalid icon ID', success: false })
+      return
+    }
 
-      const deleted = await removeIcon(user, id)
-      if (!deleted) {
-        res.status(404).json({ error: 'Icon not found', success: false })
-        return
-      }
+    const deleted = await removeIcon(user, id)
+    if (!deleted) {
+      res.status(404).json({ error: 'Icon not found', success: false })
+      return
+    }
 
-      res.json({ success: true })
-    },
-  )
+    res.json({ success: true })
+  })
 
   return router
 }

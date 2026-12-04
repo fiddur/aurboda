@@ -115,3 +115,16 @@ describe('DELETE /sensitivity-flags/:id', () => {
     expect(res.status).toBe(404)
   })
 })
+
+describe('/sensitivity-flags/:id with a malformed id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each(['patch', 'delete'] as const)('%s answers 404 before reading the database', async (method) => {
+    const res = await supertest(buildApp())[method]('/sensitivity-flags/not-a-uuid').send({ name: 'x' })
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Not found', success: false })
+    expect(dbBarrel.updateSensitivityFlag).not.toHaveBeenCalled()
+    expect(dbBarrel.deleteSensitivityFlag).not.toHaveBeenCalled()
+  })
+})

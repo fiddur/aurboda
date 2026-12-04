@@ -4,6 +4,7 @@ import {
   baseResponseSchema,
   createDataArrayResponseSchema,
   createDataResponseSchema,
+  dateOnlySchema,
   iso8601DateTimeSchema,
 } from './common.ts'
 import { journalEntryRefsSchema } from './notes.ts'
@@ -274,6 +275,10 @@ export const mealsResponseSchema = createDataArrayResponseSchema(mealSchema)
   .meta({ id: 'MealsResponse' })
 
 export type MealsResponse = z.infer<typeof mealsResponseSchema>
+
+export const mealLogCompletedPathSchema = z.object({
+  date: dateOnlySchema.meta({ description: 'Local date (YYYY-MM-DD)' }),
+})
 
 export const deleteMealResponseSchema = baseResponseSchema.meta({ id: 'DeleteMealResponse' })
 

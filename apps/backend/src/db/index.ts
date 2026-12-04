@@ -1037,6 +1037,7 @@ export {
 export {
   deleteItemValueAlias,
   deleteItemValueAliasesByAlias,
+  getItemValueAlias,
   type ItemValueAliasRow,
   listItemValueAliases,
   repointItemValueAliases,

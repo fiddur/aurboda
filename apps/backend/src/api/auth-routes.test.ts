@@ -450,7 +450,8 @@ describe('POST /signup', () => {
       .send({ email: 'not-an-email', password: 'secret', username: 'ada' })
 
     expect(response.status).toBe(400)
-    expect(response.body.error).toEqual({ email: ['Not a valid email address'] })
+    expect(response.body.details).toEqual({ email: ['Not a valid email address'] })
+    expect(response.body.error).toBe('Invalid request: email: Not a valid email address')
     expect(db.makeNewUserDb).not.toHaveBeenCalled()
   })
 
@@ -465,7 +466,7 @@ describe('POST /signup', () => {
       .send({ display_name, password: 'secret', username: 'ada' })
 
     expect(response.status).toBe(400)
-    expect(response.body.error).toEqual({
+    expect(response.body.details).toEqual({
       display_name: ['Display name must not contain control or bidirectional formatting characters'],
     })
     expect(db.makeNewUserDb).not.toHaveBeenCalled()
@@ -477,7 +478,7 @@ describe('POST /signup', () => {
       .send({ username: 'ada' })
 
     expect(response.status).toBe(400)
-    expect(response.body.error).toHaveProperty('password')
+    expect(response.body.details).toHaveProperty('password')
     expect(db.makeNewUserDb).not.toHaveBeenCalled()
   })
 

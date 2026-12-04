@@ -188,37 +188,48 @@ export const deleteActivityTypeDefinition = async (
   return { success: true }
 }
 
+/** Why a rename was refused: a request that can never work, no such type, or a name already taken. */
+export type RenameActivityTypeErrorCode = 'invalid' | 'not_found' | 'conflict'
+
 export interface RenameActivityTypeResult {
   success: boolean
   error?: string
+  error_code?: RenameActivityTypeErrorCode
   data?: ActivityTypeDefinition
   activities_updated?: number
   deduction_rules_updated?: number
 }
+
+const renameRefused = (error_code: RenameActivityTypeErrorCode, error: string): RenameActivityTypeResult => ({
+  error,
+  error_code,
+  success: false,
+})
 
 export const renameActivityTypeDefinition = async (
   user: string,
   oldName: string,
   newName: string,
 ): Promise<RenameActivityTypeResult> => {
-  if (oldName === newName) {
-    return { error: 'New name is the same as the current name.', success: false }
-  }
+  if (oldName === newName) return renameRefused('invalid', 'New name is the same as the current name.')
 
-  if (await isBuiltin(user, oldName)) {
-    return { error: `Cannot rename built-in activity type "${oldName}".`, success: false }
+  const [source, target] = await Promise.all([dbGet(user, oldName), dbGet(user, newName)])
+  if (source?.is_builtin) {
+    return renameRefused('invalid', `Cannot rename built-in activity type "${oldName}".`)
   }
-
-  if (await isBuiltin(user, newName)) {
-    return { error: `Cannot rename to built-in activity type name "${newName}".`, success: false }
+  if (target?.is_builtin) {
+    return renameRefused('invalid', `Cannot rename to built-in activity type name "${newName}".`)
   }
+  if (!source) return renameRefused('not_found', `Activity type "${oldName}" not found.`)
+  if (target) return renameRefused('conflict', `Activity type "${newName}" already exists.`)
 
   const result = await trackWorkoutTypeChanges(user, () => dbRename(user, oldName, newName), {
     from: oldName,
     to: newName,
   })
+  // The checks above passed, so the type was renamed or deleted, or the name taken, meanwhile.
   if (!result) {
-    return { error: `Activity type "${oldName}" not found or "${newName}" already exists.`, success: false }
+    return renameRefused('conflict', `Activity type "${oldName}" changed while renaming it; try again.`)
   }
 
   return {

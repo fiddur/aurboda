@@ -79,6 +79,7 @@ export const createScreentimeCategoriesRouter = (authMiddleware: RequestHandler)
       const user = req.user!
       const category = await createCategory(user, {
         color: req.body.color,
+        exclude_from_screentime: req.body.exclude_from_screentime,
         ignore_case: req.body.ignore_case ?? true,
         name: req.body.name,
         rule_regex: req.body.rule_regex,
