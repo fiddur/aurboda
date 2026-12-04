@@ -18,12 +18,23 @@ if (Test-Path -LiteralPath $keyPath) {
     throw 'Invalid local ActivityWatch API key. Reconfigure the key using the installer.'
   }
 }
-$stateFile = Join-Path $dir 'coverage-v2.json'
+$config.url = $config.url.TrimEnd('/')
+$identity = ConvertTo-Json -InputObject @($awUrl, $config.url, $config.device_name, $config.token) -Compress
+$sha = [Security.Cryptography.SHA256]::Create()
+try {
+  $scope = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').ToLowerInvariant()
+} finally { $sha.Dispose() }
+$stateFile = Join-Path $dir "coverage-v2-$scope.json"
+$legacyStateFile = Join-Path $dir 'coverage-v2.json'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
 $batchSize = 250
 $invariant = [Globalization.CultureInfo]::InvariantCulture
+if ($env:AW_SYNC_FROM) {
+  $rewind = [datetimeoffset]::ParseExact($env:AW_SYNC_FROM, "yyyy-MM-dd'T'HH:mm:ss'Z'", $invariant,
+    [Globalization.DateTimeStyles]::AssumeUniversal).ToUnixTimeMilliseconds()
+}
 $stats = @{ confirmed = 0 }
 
 function Format-Time([long]$ms) {
@@ -183,9 +194,25 @@ function Invoke-Upload {
     return
   }
   $coverage = @{}
+  if (-not (Test-Path -LiteralPath $stateFile) -and (Test-Path -LiteralPath $legacyStateFile)) {
+    # The unscoped file is taken to belong to the first configuration that runs after the upgrade.
+    [IO.File]::Move($legacyStateFile, $stateFile)
+  }
   if (Test-Path -LiteralPath $stateFile) {
-    $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json
-    foreach ($item in $saved.PSObject.Properties) { $coverage[$item.Name] = [long]$item.Value }
+    try { $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { $saved = $null }
+    $valid = $saved -is [Management.Automation.PSCustomObject]
+    if ($valid) {
+      foreach ($item in $saved.PSObject.Properties) {
+        if ($item.Value -isnot [int] -and $item.Value -isnot [long]) { $valid = $false; break }
+        $cursor = [long]$item.Value
+        $coverage[$item.Name] = if ($env:AW_SYNC_FROM) { [math]::Min($cursor, $rewind) } else { $cursor }
+      }
+    }
+    if (-not $valid) {
+      # Left in place: the next checkpoint replaces it.
+      $coverage = @{}
+      [Console]::Error.WriteLine("Ignoring unreadable checkpoint file $stateFile; reading the history again")
+    }
   }
   $end = [datetimeoffset]::UtcNow.ToUnixTimeMilliseconds() - 300000
   $recent = $end - 3600000
