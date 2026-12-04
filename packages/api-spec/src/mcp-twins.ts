@@ -333,6 +333,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   set_notification_preference: ['PUT /notifications/types/{type}'],
   set_nutrient_recommendation: ['PUT /nutrient-recommendations/{nutrient_name}'],
   set_shared_food_item_override: ['PUT /food-items/{id}/override'],
+  set_tag_mapping: ['PUT /user/tag-mappings/{tag_key}'],
   set_user_plan: ['PATCH /admin/users/{username}/plan'],
   share_activity: ['POST /feed/activities/{id}/share'],
   share_challenge: ['POST /feed/challenges'],
@@ -392,6 +393,4 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
 /** Tools with no REST twin, each with the reason. A parity gap names the issue that tracks it. */
 export const MCP_WITHOUT_TWIN: Readonly<Record<string, string>> = {
   describe_tools: 'MCP discovery plumbing: the REST equivalent is the OpenAPI document',
-  set_tag_mapping:
-    'No REST route maps a tag key and moves the activities carrying it to the new type; PATCH /user/settings only writes tag_mappings (#2121)',
 }

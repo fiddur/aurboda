@@ -5,6 +5,9 @@ import {
   type GoalHistoryResponse,
   type GoalsProgressResponse,
   type GoalStreaksResponse,
+  type PutTagMappingBody,
+  putTagMappingBodySchema,
+  type SetTagMappingResponse,
   type UpdateSettingsInput,
   updateSettingsInputSchema,
   type UserSettingsResponse,
@@ -18,6 +21,7 @@ import {
   getSettingsResponse,
   type HrSettingsChanged,
   type ProfileChanged,
+  setTagMapping,
   validateAndUpdateSettings,
 } from '../services/settings.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
@@ -53,6 +57,16 @@ export const createSettingsRouter = (
         return res.status(400).json(result)
       }
       res.json(result)
+    },
+  )
+
+  router.put<{ tag_key: string }, SetTagMappingResponse, PutTagMappingBody>(
+    '/user/tag-mappings/:tag_key',
+    authMiddleware,
+    validateBody(putTagMappingBodySchema),
+    async (req, res) => {
+      const mapping = await setTagMapping(req.user!, req.params.tag_key, req.body.name, req.body.icon)
+      res.json({ mapping, success: true })
     },
   )
 
