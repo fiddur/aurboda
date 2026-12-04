@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 444        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 445        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -1124,6 +1124,7 @@ bearer token, so a proxy sees only that path.
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                  |
 | `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                |
+| `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                            |
 | `set_user_plan`                     | PATCH  | `/api/admin/users/{username}/plan`                          | Change a user's plan                         |
 | `share_activity`                    | POST   | `/api/feed/activities/{id}/share`                           | Share an activity                            |
 | `share_challenge`                   | POST   | `/api/feed/challenges`                                      | Share a challenge                            |

@@ -6,6 +6,7 @@ import { auditLogQuerySchema, auditLogResponseSchema } from '../schemas/audit-lo
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import { profileAvatarResponseSchema } from '../schemas/profile.ts'
 import { uploadIconResponseSchema } from '../schemas/settings.ts'
+import { putTagMappingBodySchema, setTagMappingResponseSchema } from '../schemas/tag-mappings.ts'
 import { errorResponse } from './responses.ts'
 
 const binary = { schema: z.string().meta({ format: 'binary' }) }
@@ -13,6 +14,30 @@ const binary = { schema: z.string().meta({ format: 'binary' }) }
 const iconIdSchema = z.string().uuid().meta({ description: 'Icon ID' })
 
 export const paths: ZodOpenApiPathsObject = {
+  '/user/tag-mappings/{tag_key}': {
+    put: {
+      description:
+        'Give a programmatic tag key (an Oura tag UUID, a `tag_*` key and the like) a display name and optionally an icon, and move every activity carrying that tag key to the activity type of that name. An empty `icon` clears the icon. `PATCH /user/settings` can write `tag_mappings` too, but does not move the activities.',
+      requestBody: {
+        content: { 'application/json': { schema: putTagMappingBodySchema } },
+      },
+      requestParams: {
+        path: z.object({
+          tag_key: z.string().min(1).meta({ description: 'The programmatic tag identifier to map' }),
+        }),
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: setTagMappingResponseSchema } },
+          description: 'The tag mappings after the change',
+        },
+        400: errorResponse('Invalid body'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Set a tag mapping',
+      tags: ['Settings'],
+    },
+  },
   '/events/stream': {
     get: {
       description:
