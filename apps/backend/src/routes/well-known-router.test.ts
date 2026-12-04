@@ -17,22 +17,43 @@ const buildApp = (config: Pick<WellKnownConfig, 'androidPackageName' | 'androidF
 }
 
 describe('resolveAndroidFingerprints', () => {
+  const custom =
+    'AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89:AB:CD:EF:01:23:45:67:89'
+
   test('lists the official APK key for the official package with nothing configured', () => {
-    expect(resolveAndroidFingerprints('net.aurboda', '')).toEqual([OFFICIAL_ANDROID_FINGERPRINT])
+    expect(resolveAndroidFingerprints('net.aurboda', '')).toEqual({
+      fingerprints: [OFFICIAL_ANDROID_FINGERPRINT],
+      invalid: [],
+    })
   })
 
-  test('appends configured keys after the official one, once each', () => {
+  test('appends configured keys after the official one, once each, upper-cased', () => {
     expect(
       resolveAndroidFingerprints(
         'net.aurboda',
-        ` aa:bb , ${OFFICIAL_ANDROID_FINGERPRINT.toLowerCase()},AA:BB`,
+        ` ${custom.toLowerCase()} , ${OFFICIAL_ANDROID_FINGERPRINT.toLowerCase()},${custom}`,
       ),
-    ).toEqual([OFFICIAL_ANDROID_FINGERPRINT, 'AA:BB'])
+    ).toEqual({ fingerprints: [OFFICIAL_ANDROID_FINGERPRINT, custom], invalid: [] })
   })
 
   test('lists only the configured keys for a renamed package', () => {
-    expect(resolveAndroidFingerprints('org.example.health', '')).toEqual([])
-    expect(resolveAndroidFingerprints('org.example.health', 'AA:BB')).toEqual(['AA:BB'])
+    expect(resolveAndroidFingerprints('org.example.health', '')).toEqual({ fingerprints: [], invalid: [] })
+    expect(resolveAndroidFingerprints('org.example.health', custom)).toEqual({
+      fingerprints: [custom],
+      invalid: [],
+    })
+  })
+
+  test('drops and reports entries that are not 32 colon-separated hex bytes, keeping the official key', () => {
+    const tooShort = custom.slice(0, -3)
+    const nonHex = `${custom.slice(0, -2)}G9`
+    const noColons = custom.replaceAll(':', '')
+    expect(
+      resolveAndroidFingerprints('net.aurboda', `${tooShort}, ${custom},${nonHex} ,${noColons},${custom}:00`),
+    ).toEqual({
+      fingerprints: [OFFICIAL_ANDROID_FINGERPRINT, custom],
+      invalid: [tooShort, nonHex, noColons, `${custom}:00`],
+    })
   })
 })
 

@@ -407,10 +407,14 @@ const main = async () => {
   const rpID = process.env.WEBAUTHN_RP_ID ?? deriveHost(webHost, 'WEB_HOST')
   const rpName = process.env.WEBAUTHN_RP_NAME ?? 'Aurboda'
   const androidPackageName = process.env.ANDROID_APP_PACKAGE ?? OFFICIAL_ANDROID_PACKAGE
-  const androidFingerprints = resolveAndroidFingerprints(
-    androidPackageName,
-    process.env.ANDROID_APP_FINGERPRINTS ?? '',
-  )
+  const { fingerprints: androidFingerprints, invalid: invalidAndroidFingerprints } =
+    resolveAndroidFingerprints(androidPackageName, process.env.ANDROID_APP_FINGERPRINTS ?? '')
+  if (invalidAndroidFingerprints.length > 0) {
+    console.warn(
+      `⚠️ Skipping malformed ANDROID_APP_FINGERPRINTS entries (want 32 colon-separated hex bytes): ` +
+        invalidAndroidFingerprints.join(', '),
+    )
+  }
   const expectedOrigins = [
     ...(process.env.WEBAUTHN_ORIGINS ?? webHost)
       .split(',')
