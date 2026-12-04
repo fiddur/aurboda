@@ -3,7 +3,7 @@ import type { ScreentimeCategory } from '@aurboda/api-spec'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { buildTree, flattenTree } from '../../components/ScreentimeCategoriesSettings'
+import { buildCategoryTree, flattenTree } from '../../components/ScreentimeCategoriesSettings/categoryTree'
 import {
   apiErrorMessage,
   createScreentimeCategory,
@@ -38,7 +38,7 @@ export function CategorizeDialog({
   onCancel: () => void
 }) {
   const queryClient = useQueryClient()
-  const ordered = flattenTree(buildTree(categories)).map((node) => node.category)
+  const ordered = flattenTree(buildCategoryTree(categories)).flatMap((node) => node.category ?? [])
   const titleKeyword = app.title ? suggestTitleKeyword(app.title) : undefined
   const [customTerm, setCustomTerm] = useState('')
   const [selectedOption, setSelectedOption] = useState<'app' | 'title' | 'custom'>(
