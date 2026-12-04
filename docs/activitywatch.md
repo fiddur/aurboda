@@ -32,7 +32,17 @@ Each record contains:
 | `device_name`             | Hostname or configured device name                       |
 | `source`                  | Always `activitywatch`                                   |
 
-Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
+The agent sends foreground window titles and uses browser context to enrich the same
+foreground interval. Install the ActivityWatch browser extension on desktop for tab
+changes, tab group and audible state when available. A native window-watcher URL
+also works without the extension. Aurboda receives hostname and path; URL
+credentials, queries and fragments stay on the device. Private tabs suppress
+browser details. When a foreground event contains only private observations, a
+replay keeps its title and browser details cleared while still updating its duration.
+Background tabs do not add screen time.
+
+Category regexes can match each browser interval’s hostname and path. Screen-time views
+such as Top Apps omit intervals in excluded categories.
 
 An event whose app name is longer than 255 characters is stored with the name cut to 255, and
 NUL characters are removed from app names and titles, so such an event cannot block the upload.
@@ -57,6 +67,7 @@ the desktop agent says so and exits without an error.
   Android can add events with older timestamps later. **History checked through** can advance
   across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
   Android keeps history checkpoints separately for each Aurboda server and account.
+- The first run with browser capture revisits earlier uploads to add tab details still available on the device.
 
 ### AFK Filtering
 
@@ -104,7 +115,7 @@ files and keeps a single schedule.
 - installs the [push agent](#create-the-script) as `~/.local/bin/aw-to-aurboda.sh` and its
   settings (`AURBODA_URL`, `AURBODA_TOKEN`, `DEVICE_NAME`) in `~/.config/aw-aurboda/env`, mode 600 —
   the key is never written into a unit file or crontab; the agent keeps its progress in
-  `~/.local/state/aw-aurboda/coverage-v2.json`;
+  `~/.local/state/aw-aurboda/coverage-browser-v1.json`;
 - runs it every 5 minutes: on Linux a systemd user timer (`aw-aurboda.timer`), or a crontab
   entry marked `# aw-aurboda` where `systemctl --user` is unavailable; on macOS a launch agent,
   `~/Library/LaunchAgents/net.aurboda.aw-push.plist` (`StartInterval` 300, logging to
@@ -120,7 +131,7 @@ curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --uninst
 
 **Windows** (`activitywatch.ps1`, no administrator rights): installs a PowerShell port of the
 agent (same bucket discovery, AFK filtering, paging and payload; progress in
-`coverage-v2.json` beside its settings) as
+`coverage-browser-v1.json` beside its settings) as
 `%LOCALAPPDATA%\aw-aurboda\aw-to-aurboda.ps1` with its settings in `config.json` beside it, and
 registers the scheduled task **Aurboda ActivityWatch push** for the current user, every 5 minutes
 in a hidden window. Set `$env:AURBODA_DEVICE` to name the computer (default: its computer name)
@@ -152,7 +163,7 @@ twin: they are scripts for a shell, like the OpenAPI document.
 
 For an ActivityWatch server that requires a local API key, the runner reads the key from
 `~/.config/aw-aurboda/aw-api-key` (or the file `AW_API_KEY_FILE` names) and sends it only to a
-loopback ActivityWatch URL. It keeps its progress in `$XDG_STATE_HOME/aw-aurboda/coverage-v2.json`
+loopback ActivityWatch URL. It keeps its progress in `$XDG_STATE_HOME/aw-aurboda/coverage-browser-v1.json`
 (default `~/.local/state/aw-aurboda/`). The runner no longer reads a `last_sync` left there by
 an earlier agent; that file can be deleted.
 To set up an agent by hand:
@@ -293,6 +304,8 @@ Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minut
 - Events are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
 - The `device_name` is set to the Android device model name automatically.
 - Each bucket has its own history checkpoint, so an initial backfill can take multiple sync runs.
+- When ActivityWatch records a web bucket on this device, the uploader matches tab observations to the foreground browser package and time interval. An app-only observation is still uploaded when no tab matches.
+- Open a productivity record in Aurboda to see its sites and paths. URL credentials, queries and fragments are stripped on the device.
 
 ## Upload acknowledgement
 

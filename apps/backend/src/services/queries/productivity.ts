@@ -31,8 +31,19 @@ type MergeRecord = ProductivityRecord & { source_ids: string[] }
 // eslint-disable-next-line complexity -- two-phase merge algorithm is inherently branchy
 export function mergeProductivitySpans(
   records: ProductivityRecord[],
+  byCategory = false,
 ): (ProductivityRecord & { source_ids: string[] })[] {
   if (records.length === 0) return []
+
+  const mergeKey = (record: ProductivityRecord) =>
+    byCategory
+      ? JSON.stringify([
+          record.activity,
+          record.is_mobile ?? false,
+          record.device_name,
+          record.resolved_category,
+        ])
+      : `${record.activity}|${record.is_mobile ?? false}`
 
   const phase1: MergeRecord[] = [{ ...records[0]!, source_ids: records[0]!.id ? [records[0]!.id] : [] }]
 
@@ -40,12 +51,15 @@ export function mergeProductivitySpans(
     const current = records[i]!
     const prev = phase1[phase1.length - 1]!
 
-    const sameActivity = current.activity === prev.activity
-    const sameMobile = (current.is_mobile ?? false) === (prev.is_mobile ?? false)
+    // Browser offsets belong to the original foreground event.
+    const canMerge =
+      current.browser_segments === undefined &&
+      prev.browser_segments === undefined &&
+      mergeKey(current) === mergeKey(prev)
     const gap = current.start_time.getTime() - prev.end_time.getTime()
     const closeEnough = gap >= 0 && gap <= MERGE_GAP_MS
 
-    if (sameActivity && sameMobile && closeEnough) {
+    if (canMerge && closeEnough) {
       prev.end_time = current.end_time
       prev.duration_sec += current.duration_sec
       if (current.id) prev.source_ids.push(current.id)
@@ -58,11 +72,14 @@ export function mergeProductivitySpans(
   // activity ended within MERGE_GAP_MS. If so, extend that earlier span and
   // drop the current one from the output.
   const phase2: MergeRecord[] = []
-  // Maps "activity|is_mobile" -> index in phase2 of the last span for that key
   const lastIndexFor = new Map<string, number>()
 
   for (const span of phase1) {
-    const key = `${span.activity}|${span.is_mobile ?? false}`
+    if (span.browser_segments !== undefined) {
+      phase2.push(span)
+      continue
+    }
+    const key = mergeKey(span)
     const prevIdx = lastIndexFor.get(key)
 
     if (prevIdx !== undefined) {
@@ -289,15 +306,21 @@ export async function queryProductivity(
     void sync.syncRescueTimeIfNeeded(user)
   }
 
-  const productivity = await getProductivity(user, start, end)
-  const merged = mergeProductivitySpans(productivity)
-
   if (mergeBy === 'category') {
-    const categories = await getScreentimeCategories(user)
-    const { categoriesMap, results } = mergeByCategorySpans(merged, mergeGapMs ?? MERGE_GAP_MS, categories)
+    const [productivity, categories] = await Promise.all([
+      getProductivity(user, start, end, true),
+      getScreentimeCategories(user),
+    ])
+    const { categoriesMap, results } = mergeByCategorySpans(
+      mergeProductivitySpans(productivity, true),
+      mergeGapMs ?? MERGE_GAP_MS,
+      categories,
+    )
     return { categories: categoriesMap, data: results }
   }
 
+  const productivity = await getProductivity(user, start, end)
+  const merged = mergeProductivitySpans(productivity)
   const allIds = merged.flatMap((p) => (p.source_ids.length > 0 ? p.source_ids : p.id ? [p.id] : []))
   const commentsMap = await getCommentsMap(user, 'productivity', allIds)
   return {
@@ -305,8 +328,10 @@ export async function queryProductivity(
       const comments = p.source_ids.flatMap((sid) => commentsMap.get(sid) ?? [])
       return {
         activity: p.activity,
+        browser_segments: p.browser_segments,
         category: p.category,
         comments,
+        device_name: p.device_name,
         duration_sec: p.duration_sec,
         end_time: p.end_time.toISOString(),
         id: p.id,

@@ -8,6 +8,7 @@ export const productivityTables: Record<string, string> = {
       end_time        TIMESTAMPTZ NOT NULL,
       activity        VARCHAR(255) NOT NULL,
       title           TEXT,
+      browser_segments JSONB,
       category        VARCHAR(100),
       productivity    SMALLINT,
       duration_sec    INTEGER NOT NULL,
@@ -17,6 +18,37 @@ export const productivityTables: Record<string, string> = {
       deleted_at      TIMESTAMPTZ,
       CONSTRAINT unique_productivity UNIQUE (source, start_time, activity, device_name)
     )
+  `,
+  // The original event owns the duration. Project its boundaries into disjoint intervals
+  // for category totals, keeping uncovered time under the original app/title rule.
+  productivity_intervals: `
+    CREATE OR REPLACE VIEW productivity_intervals AS
+    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name,
+           p.deleted_at, p.title, p.resolved_category, p.start_time, p.end_time, p.duration_sec, false AS browser_interval
+      FROM productivity p
+     WHERE COALESCE(jsonb_array_length(p.browser_segments), 0) = 0
+    UNION ALL
+    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name,
+           p.deleted_at, COALESCE(s.detail->>'title', p.title),
+           CASE WHEN s.detail IS NULL THEN p.resolved_category
+                WHEN s.detail ? 'resolved_category' THEN ARRAY(SELECT jsonb_array_elements_text(s.detail->'resolved_category'))
+           END,
+           p.start_time + s.lo * INTERVAL '1 second', p.start_time + s.hi * INTERVAL '1 second', s.hi - s.lo, true AS browser_interval
+      FROM productivity p
+      CROSS JOIN LATERAL (
+        WITH tabs AS (
+          SELECT entry AS detail, LEAST(p.duration_sec, ROUND((entry->>'offset_sec')::numeric)::int) AS lo,
+                 LEAST(p.duration_sec, ROUND((entry->>'offset_sec')::numeric + (entry->>'duration_sec')::numeric)::int) AS hi
+            FROM jsonb_array_elements(p.browser_segments) entry
+        ), bounds AS (
+          SELECT 0 AS edge UNION SELECT p.duration_sec UNION SELECT lo FROM tabs UNION SELECT hi FROM tabs
+        ), intervals AS (
+          SELECT edge AS lo, lead(edge) OVER (ORDER BY edge) AS hi FROM bounds
+        )
+        SELECT i.lo, i.hi, t.detail FROM intervals i LEFT JOIN tabs t ON i.lo >= t.lo AND i.lo < t.hi
+         WHERE i.hi > i.lo
+      ) s
+     WHERE jsonb_array_length(p.browser_segments) > 0
   `,
   productivity_indexes: `
     CREATE INDEX IF NOT EXISTS idx_aw_device_time ON productivity (device_name, start_time)

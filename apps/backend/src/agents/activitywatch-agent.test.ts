@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net'
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -136,7 +136,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
   })
 
   const keyFile = join('config', 'aw-api-key')
-  const stateFile = () => join(root, 'state', 'aw-aurboda', 'coverage-v2.json')
+  const checkpoints = () => globSync(join(root, 'state', 'aw-aurboda', 'coverage-*.json'))
 
   const writeKey = (content: string) => {
     mkdirSync(join(root, 'config'), { recursive: true })
@@ -204,7 +204,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     )
     expect(aw.requests.every((r) => r.authorization === `Bearer ${KEY}`)).toBe(true)
     expectUploaded(aurboda.requests)
-    expect(existsSync(stateFile())).toBe(true)
+    expect(checkpoints()).toHaveLength(1)
   })
 
   test('stops with access denied when the AFK read is refused', async () => {
@@ -219,7 +219,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain(DENIED)
     expect(aurboda.requests).toHaveLength(0)
-    expect(existsSync(stateFile())).toBe(false)
+    expect(checkpoints()).toHaveLength(0)
   })
 
   test.each([
