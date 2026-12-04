@@ -17,8 +17,8 @@ export const signupProfileFields = ({
 }
 
 /**
- * An API error as text. Most routes answer `{ error: 'message' }`, but body validation answers the
- * field errors, `{ error: { email: ['Not a valid email address'] } }`.
+ * An API error as text: the answer's `error` message, or field errors given as an object joined into
+ * one line.
  */
 export const apiErrorText = (error: unknown, fallback: string): string => {
   if (typeof error === 'string' && error) return error

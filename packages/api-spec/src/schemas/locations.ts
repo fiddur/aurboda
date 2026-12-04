@@ -91,6 +91,14 @@ export const rawLocationsResponseSchema = createDataArrayResponseSchema(rawLocat
 
 export type RawLocationsResponse = z.infer<typeof rawLocationsResponseSchema>
 
+export const ownTracksResponseSchema = z.array(z.unknown()).meta({
+  description: 'The messages the OwnTracks app gets back: always none',
+  example: [],
+  id: 'OwnTracksResponse',
+})
+
+export type OwnTracksResponse = z.infer<typeof ownTracksResponseSchema>
+
 export const locationsQuerySchema = timeRangeQuerySchema
   .extend({
     last_known_hours: z.coerce.number().min(0).max(24).optional().meta({

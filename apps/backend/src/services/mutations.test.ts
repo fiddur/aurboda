@@ -2343,7 +2343,7 @@ describe('deleteMetricData', () => {
 
     expect(result.success).toBe(true)
     expect(result.metric).toBe('weight')
-    expect(result.deletedCount).toBe(3)
+    expect(result.deleted_count).toBe(3)
     expect(db.deleteTimeSeriesMetric).toHaveBeenCalledWith('testuser', 'weight')
     expect(db.enqueueOutboundSyncDeletes).toHaveBeenCalledTimes(1)
     expect(db.enqueueOutboundSyncDeletes).toHaveBeenCalledWith('testuser', 'time_series', [
@@ -2358,7 +2358,7 @@ describe('deleteMetricData', () => {
     const result = await deleteMetricData('testuser', 'heart_rate')
 
     expect(result.success).toBe(true)
-    expect(result.deletedCount).toBe(0)
+    expect(result.deleted_count).toBe(0)
     expect(db.enqueueOutboundSyncDeletes).not.toHaveBeenCalled()
   })
 
@@ -2370,7 +2370,7 @@ describe('deleteMetricData', () => {
 
     const result = await deleteMetricData('testuser', 'weight')
 
-    expect(result).toMatchObject({ deletedCount: 1, success: true })
+    expect(result).toMatchObject({ deleted_count: 1, success: true })
   })
 })
 
@@ -2617,7 +2617,7 @@ describe('computed metrics', () => {
       time: time.toISOString(),
     })
     expect(await deleteMetricData('testuser', 'strength_score_back')).toEqual({
-      deletedCount: 0,
+      deleted_count: 0,
       error: '"strength_score_back" is calculated by Aurboda and cannot be deleted.',
       metric: 'strength_score_back',
       success: false,

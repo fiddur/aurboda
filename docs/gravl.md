@@ -91,7 +91,7 @@ A sign-in started in the Android app consents in the phone's browser, so it fini
 - **REST:** `POST /api/sync/gravl` — `{ "full_resync": true, "start_date": "YYYY-MM-DD" }` optional. The result counts `workouts_processed` (real workouts seen), `activities_enriched` (Health Connect sessions that gained their sets) and `activities_created`; a re-processed Gravl row counts only as processed.
 - **MCP:** `sync_gravl()`
 - **Status:** `GET /api/sync/gravl/status`, `get_sync_status(provider: "gravl")`
-- **Reset:** `DELETE /api/sync/gravl/state`
+- **Reset:** `DELETE /api/sync/gravl/state`, `reset_sync_state(provider: "gravl")`. Both set the sync state idle, clearing an error, and keep the last sync time, so the next sync continues from it.
 
 A run lists workouts in a window, removes Aurboda's own copy of the `External` ones (unless sets were logged onto them in Gravl, see [What is deliberately not imported](#what-is-deliberately-not-imported)) and the empty import of those without a logged set, fetches each real workout's detail (the list has no sets) and stores it. The window is 90 days on the first run or a full resync, otherwise from **two days before the last successful sync** — Gravl workouts get edited after the fact, and re-processing is idempotent.
 

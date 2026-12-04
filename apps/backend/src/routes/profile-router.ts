@@ -1,4 +1,5 @@
 /** The public read side lives in public-avatar-router (`/u/:username/avatar.png`). */
+import type { BaseResponse, ProfileAvatarResponse } from '@aurboda/api-spec'
 import type { RequestHandler } from 'express'
 
 import { singleUpload } from '../api/upload.ts'
@@ -21,7 +22,7 @@ export const createProfileRouter = (
 ): TypedRouter => {
   const router = typedRouter()
 
-  router.post<Record<string, never>, { success: boolean; url?: string; error?: string }>(
+  router.post<Record<string, never>, ProfileAvatarResponse>(
     '/avatar',
     authMiddleware,
     upload,
@@ -50,7 +51,7 @@ export const createProfileRouter = (
     },
   )
 
-  router.delete<Record<string, never>, { success: boolean }>('/avatar', authMiddleware, async (req, res) => {
+  router.delete<Record<string, never>, BaseResponse>('/avatar', authMiddleware, async (req, res) => {
     if (await deleteProfileAvatar(req.user!)) onAvatarChanged?.(req.user!)
     res.json({ success: true })
   })

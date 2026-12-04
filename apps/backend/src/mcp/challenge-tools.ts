@@ -3,6 +3,7 @@ import {
   challengeCommentBodySchema,
   challengePostFollowBodySchema,
   challengePreviewQuerySchema,
+  challengeStandingsQuerySchema,
   challengeThreadHideBodySchema,
   challengeThreadQuerySchema,
   createChallengeBodySchema,
@@ -21,10 +22,11 @@ import {
   deleteChallengeBanner,
   getChallengeById,
   listChallenges,
+  removeChallengeMember,
   upsertChallengeMember,
 } from '../db/index.ts'
 import { bannerUrlFor } from '../services/challenge-banner.ts'
-import { joinChallenge, previewChallenge } from '../services/challenge-federation.ts'
+import { joinChallenge, leaveChallenge, previewChallenge } from '../services/challenge-federation.ts'
 import { listParticipationsFresh } from '../services/challenge-participation-sync.ts'
 import { announcementPending } from '../services/challenge-results.ts'
 import { serializeParticipation, specToApi, toSpecFields } from '../services/challenge-spec.ts'
@@ -36,6 +38,7 @@ import {
   setChallengeThreadEntryHidden,
 } from '../services/challenge-thread.ts'
 import { LOCKED_MESSAGES, updateHostedChallenge } from '../services/challenge-update.ts'
+import { getHostedChallengeMembers, getHostedChallengeStandings } from '../services/hosted-challenge.ts'
 import {
   createJoinedChallengeDeps,
   getJoinedChallenge,
@@ -98,6 +101,51 @@ export const registerChallengeTools = (
     async () => {
       const records = await listChallenges(user)
       return jsonResponse(records.map((r) => serialize(r, deps.webHost, user)))
+    },
+  )
+
+  server.tool(
+    'get_challenge',
+    'Get a challenge you host by ID: name, spec, date range, visibility, share URL and banner.',
+    { id: z.string().uuid().describe('Challenge ID') },
+    async ({ id }) => {
+      const record = await getChallengeById(user, id)
+      return record
+        ? jsonResponse(serialize(record, deps.webHost, user))
+        : errorResponse('Challenge not found')
+    },
+  )
+
+  server.tool(
+    'get_challenge_standings',
+    "The standings of a challenge you host: each member's series per bucket and score (the cumulative total, or the best bucket for a max challenge), with the bucket size the series were aggregated with. Remote members come from a cache of up to five minutes, flagged stale when the last fetch failed; refresh fetches every one of them again.",
+    { id: z.string().uuid().describe('Challenge ID'), ...challengeStandingsQuerySchema.shape },
+    async ({ id, refresh }) => {
+      const standings = await getHostedChallengeStandings(user, id, { refresh })
+      return standings ? jsonResponse(standings) : errorResponse('Challenge not found')
+    },
+  )
+
+  server.tool(
+    'get_challenge_members',
+    'The members of a challenge you host, on this and other instances: id, display name, profile URL and whether they are active or withdrew. Remove one with remove_challenge_member.',
+    { id: z.string().uuid().describe('Challenge ID') },
+    async ({ id }) => {
+      const members = await getHostedChallengeMembers(user, id)
+      return members ? jsonResponse(members) : errorResponse('Challenge not found')
+    },
+  )
+
+  server.tool(
+    'remove_challenge_member',
+    'Remove a member from a challenge you host, by the member id from get_challenge_members.',
+    {
+      id: z.string().uuid().describe('Challenge ID'),
+      member_id: z.string().uuid().describe('Member ID'),
+    },
+    async ({ id, member_id }) => {
+      const removed = await removeChallengeMember(user, id, member_id)
+      return removed ? jsonResponse({ id: member_id, removed: true }) : errorResponse('Member not found')
     },
   )
 
@@ -208,6 +256,24 @@ export const registerChallengeTools = (
       } catch (error) {
         return errorResponse(error instanceof Error ? error.message : 'Failed to join challenge')
       }
+    },
+  )
+
+  server.tool(
+    'leave_challenge',
+    'Leave a challenge you joined, by its participation id (from list_joined_challenges). On a challenge hosted on this instance you are removed from its members; a QuantPub host elsewhere is told, best effort.',
+    { participation_id: z.string().uuid().describe('Participation ID') },
+    async ({ participation_id }) => {
+      if (!deps.webHost || !deps.apiBaseUrl) {
+        return errorResponse('Federation is not configured on this server')
+      }
+      const left = await leaveChallenge(user, participation_id, {
+        apiBaseUrl: deps.apiBaseUrl,
+        webHost: deps.webHost,
+      })
+      return left
+        ? jsonResponse({ id: participation_id, left: true })
+        : errorResponse('Participation not found')
     },
   )
 
