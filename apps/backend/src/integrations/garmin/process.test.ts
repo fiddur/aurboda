@@ -2291,6 +2291,19 @@ describe('processActivityFit', () => {
     })
   })
 
+  test('the raw record takes the id it is given instead', async () => {
+    await processActivityFit(
+      user,
+      { fit, garminActivityId: 4242, rawExternalId: 'garmin-file-1-2' },
+      { activityStart: start, deps: mockDeps },
+    )
+
+    expect(mockDeps.insertRawRecord).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({ external_id: 'garmin-file-1-2', record_type: 'garmin_activity_fit' }),
+    )
+  })
+
   test('writes no track without an activity id', async () => {
     await processActivityFit(user, { fit, garminActivityId: 4242 }, { activityStart: start, deps: mockDeps })
 

@@ -40,7 +40,7 @@ type this user can receive.
 | `reminder`             | Reminders    | A [reminder](reminders.md) you set up is due (once per occurrence; its earlier unread ones are marked read)                                                                                                                                                                                                                                                                                                | The reminder's owner                                              |
 | `check_in_due`         | Reminders    | A slot of a [check-in](check-ins.md) form you scheduled is due (once per slot, within an hour of its time; marked read when a check-in does or skips the slot); a routine's lists its items and offers Done and Skip                                                                                                                                                                                       | The form's owner                                                  |
 | `important_date`       | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                           | The person's owner                                                |
-| `goal_streak`          | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                     |
+| `goal_streak`          | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                     | The goal's owner                                                  |
 | `release`              | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                        | Every user                                                        |
 | `admin_signup`         | Admin        | An account is created (password, passkey or single sign-on signup), or a single sign-on signup could not be finished nor rolled back                                                                                                                                                                                                                                                                       | Every admin except the new account itself                         |
 
@@ -162,8 +162,9 @@ click in the bell does, and drops the parameter from the address.
 `goal_streak` nudges a [goal streak](goals.md#streaks) that is short today, so that it is not lost
 by forgetting. The reminder scheduler (every five minutes) raises it at two local times, the user
 setting `goal_streak_reminders: { morning, last_call }` (`HH:MM` in five-minute steps, or null for
-none; default 07:00 and 18:00), set in Settings → **Notifications** under **Goals** or through
-`PATCH /api/user/settings` and `update_user_settings`. A time is due for three hours after it passes.
+none; default 07:00 and 18:00; the morning earlier than the last call when both are set), set in
+Settings → **Notifications** under **Goals** or through `PATCH /api/user/settings` and
+`update_user_settings`. A time is due for three hours after it passes.
 
 - **Morning plan**: the streaks that are open today, each with what it still needs ("Zone 2: 33
   more minutes today for an 11-day streak"; several goals are one notification, "2 streaks to keep
@@ -180,11 +181,14 @@ none; default 07:00 and 18:00), set in Settings → **Notifications** under **Go
 - **Milestones**: at 7, 14, 30, 60 and 100 finished days, and the first morning the run is one
   longer than the longest earlier run in two years (when that one was at least three days), a note
   of its own ("Zone 2: 16 days on target in a row, a new best"), once per goal and day. It comes
-  with the morning plan, or with the last call when the morning plan is off.
+  with the morning plan, or with the last call when the morning plan is off or was missed (the
+  server down through its three hours).
 
-Nothing is stored besides the notifications: which slot was handled lives in memory, and every
-notification has a dedupe key (`goal_streak:<day>:<slot>`, `goal_streak:milestone:<goal>:<day>`), so
-a restart can at worst recompute, never notify twice. The pure parts are in
+Nothing is stored besides the notifications: which slot was handled lives in memory, as does each
+running streak's earlier best (two years of history are read for it on a milestone, for a goal in
+the morning plan, and otherwise once per run), and every notification has a dedupe key
+(`goal_streak:<day>:<slot>`, `goal_streak:milestone:<goal>:<day>`), so a restart can at worst
+recompute, never notify twice. The pure parts are in
 `apps/backend/src/services/goal-streak-nudges.ts`, the tick in `goal-streak-notifications.ts`.
 
 ## API

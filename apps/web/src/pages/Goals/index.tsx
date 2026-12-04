@@ -8,7 +8,8 @@ import { GoalHistoryPanel } from '../../components/GoalHistoryPanel'
 import { goalFromQuery } from '../../components/goalPrefill'
 import { GoalsSettings } from '../../components/GoalsSettings'
 import { GoalStreakBar } from '../../components/GoalStreakBar'
-import { fetchGoalsProgress, fetchGoalStreaks, fetchUserSettings, type Goal } from '../../state/api'
+import { useGoalStreaks } from '../../components/useGoalStreaks'
+import { fetchGoalsProgress, fetchUserSettings, type Goal } from '../../state/api'
 import { auth } from '../../state/auth'
 import { newId } from '../../utils/uuid'
 import './style.css'
@@ -47,12 +48,9 @@ export function Goals() {
     refetchInterval: 60000, // Refresh every minute
   })
 
-  const { data: goalStreaks } = useQuery({
+  const { data: goalStreaks } = useGoalStreaks({
     enabled: !!isLoggedIn && !!userSettings?.goals?.length,
-    queryFn: fetchGoalStreaks,
-    queryKey: ['goalStreaks'],
     refetchInterval: 5 * 60_000,
-    staleTime: 5 * 60_000,
   })
 
   if (!isLoggedIn) {

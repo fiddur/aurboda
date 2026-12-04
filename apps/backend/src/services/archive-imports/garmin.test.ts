@@ -151,6 +151,43 @@ describe('Garmin export import: check', () => {
       outcome: 'skipped',
     })
   })
+
+  test('a file an earlier completed run found no activity in is settled the same way and left out', async () => {
+    const monitoring = `${UPLOADS}/someone_100.fit`
+    const broken = `${UPLOADS}/someone_101.fit`
+    const { fake, run } = await startWithIndex()
+    await send(fake, run.id, monitoring, encodeMonitoringFit(RUN_START))
+    await send(fake, run.id, broken, new Uint8Array([0x1f, 0x8b, 1, 2, 3]))
+    unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+
+    const { run: next } = await startWithIndex(fake)
+    const { needed } = unwrap(
+      await checkArchiveImportPaths(USER, next.id, [monitoring, broken, SLEEP], fake.deps),
+    )
+
+    expect(needed).toEqual([broken, SLEEP])
+    expect(itemOf(fake, next.id, monitoring)).toMatchObject({
+      message: `No activity in ${monitoring}`,
+      outcome: 'skipped',
+    })
+    expect(itemOf(fake, next.id, broken)).toBeUndefined()
+
+    unwrap(await completeArchiveImport(USER, next.id, fake.deps))
+    const { run: third } = await startWithIndex(fake)
+    expect(unwrap(await checkArchiveImportPaths(USER, third.id, [monitoring], fake.deps)).needed).toEqual([])
+  })
+
+  test('a file a run that did not complete found no activity in is needed again', async () => {
+    const monitoring = `${UPLOADS}/someone_100.fit`
+    const { fake, run } = await startWithIndex()
+    await send(fake, run.id, monitoring, encodeMonitoringFit(RUN_START))
+
+    const { run: next } = await startWithIndex(fake)
+
+    expect(unwrap(await checkArchiveImportPaths(USER, next.id, [monitoring], fake.deps)).needed).toEqual([
+      monitoring,
+    ])
+  })
 })
 
 describe('Garmin export import: activity files', () => {
@@ -271,7 +308,9 @@ describe('Garmin export import: activity files', () => {
       title: 'trail_running',
     })
     expect(fake.activities[0].data).not.toHaveProperty('garmin_activity_id')
-    expect(fake.rawRecords.map((r) => r.external_id)).toEqual([`garmin-activity-fit-${created}`])
+    expect(fake.rawRecords.map((r) => [r.record_type, r.external_id])).toEqual([
+      ['garmin_activity_fit', `garmin-file-3456789012-${created}`],
+    ])
     expect(fake.tracks).toHaveLength(1)
     expect(fake.audits).toContainEqual({
       level: 'warn',

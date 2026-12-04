@@ -73,6 +73,7 @@ CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 | `heart_rate` | bpm | health_connect, oura, garmin |
 | `resting_heart_rate` | bpm | oura, garmin |
 | `hrv_rmssd` | ms | health_connect, oura |
+| `hrv_sdnn` | ms | apple_health |
 | `weight` | kg | health_connect, manual |
 | `body_fat` | percent | health_connect |
 | `steps` | count | health_connect, garmin |

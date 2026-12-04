@@ -37,13 +37,10 @@ export interface GoalStreakNotificationDeps {
   now: () => Date
   getTimes: (user: string) => Promise<GoalStreakReminders>
   getTimezone: (user: string) => Promise<string>
-  /** False when both switches of the type are off. */
   isEnabled: (user: string) => Promise<boolean>
   getStreaks: (user: string) => Promise<{ progress: GoalProgress[]; streaks: GoalStreakEntry[] }>
   getProgress: (user: string) => Promise<GoalProgress[]>
-  /** Two years of days, cut at the goal's first day with data. */
   getHistoryDays: (user: string, goalId: string) => Promise<GoalHistoryDay[]>
-  /** The unread `goal_streak` notifications. */
   listUnread: (user: string) => Promise<NotificationRecord[]>
   raise: Notifier['raise']
   revise: Notifier['revise']
@@ -51,6 +48,11 @@ export interface GoalStreakNotificationDeps {
   handledSlots: Map<string, string>
   /** user -> ms of the last settle that computed progress. */
   settledAt: Map<string, number>
+  /**
+   * `${user}:${goalId}` -> the longest run before the current one, which starts on `runStart`;
+   * the earlier runs cannot change while that run goes on.
+   */
+  bestStreaks: Map<string, { best: number; runStart: string }>
 }
 
 interface NudgeData {
@@ -103,6 +105,28 @@ const settle = async (
 
 const goalLink = (id: string): string => `/goals?history=${id}`
 
+/** Undefined when the history fails: one goal's failure must not cost the whole slot. */
+const previousBest = async (
+  deps: GoalStreakNotificationDeps,
+  user: string,
+  entry: GoalStreakEntry,
+  day: string,
+  fresh: boolean,
+): Promise<number | undefined> => {
+  const key = `${user}:${entry.id}`
+  const runStart = shiftDayKey(day, -entry.completed_days)
+  const remembered = deps.bestStreaks.get(key)
+  if (!fresh && remembered?.runStart === runStart) return remembered.best
+  try {
+    const best = previousBestStreak(await deps.getHistoryDays(user, entry.id), entry.completed_days)
+    deps.bestStreaks.set(key, { best, runStart })
+    return best
+  } catch (error) {
+    console.warn(`Goal streak history of ${entry.id} failed; going on without its best`, error)
+    return undefined
+  }
+}
+
 const celebrate = async (
   deps: GoalStreakNotificationDeps,
   user: string,
@@ -116,17 +140,18 @@ const celebrate = async (
     (entry) => entry.completed_days >= STREAK_NUDGE_MIN_DAYS + 1 || nudged.has(entry.id),
   )
   for (const entry of candidates) {
-    const best = previousBestStreak(await deps.getHistoryDays(user, entry.id), entry.completed_days)
-    bests.set(entry.id, best)
+    const days = entry.completed_days
+    const milestone = STREAK_MILESTONES.includes(days)
+    const best = await previousBest(deps, user, entry, day, milestone || nudged.has(entry.id))
+    if (best !== undefined) bests.set(entry.id, best)
     const goalProgress = progress.find((p) => p.id === entry.id)
     if (!goalProgress) continue
-    const days = entry.completed_days
-    const newBest = best >= STREAK_NUDGE_MIN_DAYS && days === best + 1
-    if (!newBest && !STREAK_MILESTONES.includes(days)) continue
+    const newBest = best !== undefined && best >= STREAK_NUDGE_MIN_DAYS && days === best + 1
+    if (!newBest && !milestone) continue
     const text = streakMilestoneText(
       toWidgetProgress(goalProgress).title,
       days,
-      best > 0 ? best : undefined,
+      best !== undefined && best > 0 ? best : undefined,
       newBest,
     )
     await deps.raise(user, {
@@ -169,10 +194,14 @@ export const raiseGoalStreakNotifications = async (
 
   const { progress, streaks } = await deps.getStreaks(user)
   const goals = nudgeGoals(progress, streaks)
-  const firstSlot = slot === 'morning' || times.morning === null
-  const bests = firstSlot
-    ? await celebrate(deps, user, progress, streaks, new Set(goals.map((g) => g.progress.id)), day)
-    : new Map<string, number>()
+  // The milestones come with the morning plan, or with the last call when no morning was handled
+  // today: off, missed, or before a restart (the dedupe keys keep a recompute from raising twice).
+  // Only the morning text shows a nudged goal's best.
+  const morningHandled = deps.handledSlots.get(user) === `${day}:morning`
+  const nudged = new Set(slot === 'morning' ? goals.map((g) => g.progress.id) : [])
+  const bests = morningHandled
+    ? new Map<string, number>()
+    : await celebrate(deps, user, progress, streaks, nudged, day)
 
   if (slot === 'last_call') await deps.revise(user, streakNudgeDedupeKey(day, 'morning'), { mark_read: true })
   if (goals.length > 0) {
@@ -208,6 +237,7 @@ const historyDays = async (user: string, goalId: string): Promise<GoalHistoryDay
 }
 
 export const defaultGoalStreakNotificationDeps = (): GoalStreakNotificationDeps => ({
+  bestStreaks: new Map(),
   getHistoryDays: historyDays,
   getProgress: (user) => getGoalsProgress(user),
   getStreaks: (user) => getGoalsProgressWithStreaks(user),
