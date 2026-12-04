@@ -1,7 +1,7 @@
 import type { AddressInfo } from 'node:net'
 
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 const hasCommand = (name: string): boolean => spawnSync('sh', ['-c', `command -v ${name}`]).status === 0
 
 const RUNNER = fileURLToPath(new URL('./activitywatch-agent.py', import.meta.url))
+const SHELL_RUNNER = fileURLToPath(new URL('./activitywatch-agent.sh', import.meta.url))
 const FIXTURE = fileURLToPath(new URL('../../test/activitywatch_desktop.py', import.meta.url))
 const KEY = 'aw-local-key_123'
 const TOKEN = 'aurboda-token-456'
@@ -136,7 +137,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
   })
 
   const keyFile = join('config', 'aw-api-key')
-  const stateFile = () => join(root, 'state', 'aw-aurboda', 'coverage-v2.json')
+  const checkpoints = () => globSync(join(root, 'state', 'aw-aurboda', 'coverage-*.json'))
 
   const writeKey = (content: string) => {
     mkdirSync(join(root, 'config'), { recursive: true })
@@ -204,7 +205,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     )
     expect(aw.requests.every((r) => r.authorization === `Bearer ${KEY}`)).toBe(true)
     expectUploaded(aurboda.requests)
-    expect(existsSync(stateFile())).toBe(true)
+    expect(checkpoints()).toHaveLength(1)
   })
 
   test('stops with access denied when the AFK read is refused', async () => {
@@ -219,7 +220,7 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     expect(result.status).toBe(1)
     expect(result.stderr).toContain(DENIED)
     expect(aurboda.requests).toHaveLength(0)
-    expect(existsSync(stateFile())).toBe(false)
+    expect(checkpoints()).toHaveLength(0)
   })
 
   test.each([
@@ -261,6 +262,46 @@ describe.skipIf(!hasCommand('python3'))('activitywatch-agent.py', () => {
     expect(result.status).toBe(0)
     expect(result.stderr).toContain('No aw-watcher-window bucket found')
     expect(aw.requests).toHaveLength(1)
+  })
+})
+
+const PRINT_SETTINGS =
+  'import os\nprint(*(os.environ[k] for k in ("AURBODA_URL", "DEVICE_NAME", "AURBODA_TOKEN")), sep="|")'
+
+describe.skipIf(!hasCommand('bash') || !hasCommand('python3'))('activitywatch-agent.sh', () => {
+  let root: string
+
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'aw-shell-'))
+  })
+
+  afterEach(() => {
+    rmSync(root, { force: true, recursive: true })
+  })
+
+  const runShell = (env: Record<string, string>) =>
+    spawnSync('bash', [], {
+      encoding: 'utf8',
+      env: { HOME: root, PATH: process.env.PATH ?? '/usr/bin:/bin', ...env },
+      input: readFileSync(SHELL_RUNNER, 'utf8').replace('__AW_PYTHON_SOURCE__', PRINT_SETTINGS),
+    })
+
+  test('defaults the server to aurboda.net without a settings file', () => {
+    const result = runShell({ AURBODA_TOKEN: TOKEN })
+
+    expect(result.stderr).toBe('')
+    expect(result.status).toBe(0)
+    const host = spawnSync('hostname', { encoding: 'utf8' }).stdout.trim()
+    expect(result.stdout.trim()).toBe(`https://aurboda.net/api|${host}|${TOKEN}`)
+  })
+
+  test('asks for a token, not a settings file, when only the URL is set', () => {
+    const result = runShell({ AURBODA_URL: 'https://example.invalid/api' })
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('AURBODA_TOKEN is required')
+    expect(result.stderr).not.toContain('explicit AURBODA_TOKEN')
+    expect(result.stdout).toBe('')
   })
 })
 
