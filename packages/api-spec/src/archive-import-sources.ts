@@ -135,6 +135,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Oura',
     nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
     split_json_paths: [`${NOT_MAC_METADATA}.*\\.json$`],
+    split_xml_paths: [],
   },
   {
     archive_name: 'FIT, GPX or TCX files',
