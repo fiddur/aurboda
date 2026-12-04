@@ -7,6 +7,8 @@ const GOOGLE_HEALTH_ACTIVITY = '(?:^|/)Google Health/Physical Activity_GoogleDat
 const GOOGLE_FIT_DATA = '(?:^|/)Fit/All Data'
 /** Leaves out what macOS adds to a ZIP: `__MACOSX/` and `._<name>` files, which hold no activity. */
 const NOT_MAC_METADATA = '^(?!(?:.*/)?__MACOSX/)(?!(?:.*/)?\\._)'
+/** `export.xml`, named in the phone's language, at the root or in one folder; not the clinical `export_cda.xml`. */
+const APPLE_HEALTH_XML = '^(?:[^/]+/)?(?![^/]*_cda\\.xml$)[^/]+\\.xml$'
 
 export const archiveImportSources: ArchiveImportSourceInfo[] = [
   {
@@ -23,6 +25,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Strava',
     nested_zip_paths: [],
     split_json_paths: [],
+    split_xml_paths: [],
   },
   {
     archive_name: 'Garmin Connect data export',
@@ -42,6 +45,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Garmin Connect',
     nested_zip_paths: ['(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip$'],
     split_json_paths: [],
+    split_xml_paths: [],
   },
   {
     archive_name: 'Google Takeout export',
@@ -77,6 +81,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Google (Fit and Health)',
     nested_zip_paths: [],
     split_json_paths: [`${GOOGLE_FIT_DATA}/[^/]*\\.json$`],
+    split_xml_paths: [],
   },
   {
     archive_name: 'Polar Flow data export',
@@ -97,6 +102,23 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Polar Flow',
     nested_zip_paths: [],
     split_json_paths: [],
+    split_xml_paths: [],
+  },
+  {
+    archive_name: 'Apple Health export',
+    how_to_export: [
+      'On the iPhone, open the Health app and tap your picture or initials at the top right.',
+      'Tap "Export All Health Data", then Export. Preparing it can take a while.',
+      'Get the file, export.zip, to this computer (AirDrop, Files or iCloud Drive), or open this page on the iPhone.',
+      'Choose export.zip here. It is read in your browser: only the health records, workouts and workout routes are sent, in parts. You can leave out the data of apps and devices that also reach Aurboda another way.',
+    ],
+    id: 'apple_health',
+    index_paths: [],
+    item_paths: [APPLE_HEALTH_XML, '^(?:[^/]+/)?workout-routes/[^/]+\\.gpx$'],
+    name: 'Apple Health',
+    nested_zip_paths: [],
+    split_json_paths: [],
+    split_xml_paths: [APPLE_HEALTH_XML],
   },
   {
     archive_name: 'Oura data export',
@@ -113,6 +135,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Oura',
     nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
     split_json_paths: [`${NOT_MAC_METADATA}.*\\.json$`],
+    split_xml_paths: [],
   },
   {
     archive_name: 'FIT, GPX or TCX files',
@@ -127,6 +150,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     name: 'Activity files',
     nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
     split_json_paths: [],
+    split_xml_paths: [],
   },
 ]
 
@@ -168,3 +192,9 @@ export const archiveItemRank = (info: ArchiveImportSourceInfo, path: string): nu
 
 export const isSplitJsonPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
   matchesAny(info.split_json_paths, archivePartBasePath(path))
+
+export const isSplitXmlPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
+  matchesAny(info.split_xml_paths, archivePartBasePath(path))
+
+/** The path of part `k` (from 1) of a file sent in parts as XML: `<path>#<k>`, the number zero-padded to five digits. */
+export const xmlPartPath = (path: string, k: number): string => `${path}#${String(k).padStart(5, '0')}`

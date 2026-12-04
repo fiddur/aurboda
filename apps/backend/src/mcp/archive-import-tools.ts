@@ -10,6 +10,7 @@ import {
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
+import { MAX_XML_PART_BYTES } from '../services/archive-imports/apple-health.ts'
 import {
   type ArchiveImportDeps,
   type ArchiveImportResult,
@@ -42,7 +43,7 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
 
   server.tool(
     'start_archive_import',
-    `Start importing a data export, e.g. a Strava account archive unpacked on disk, FIT, GPX and TCX files from any device or app (source activity_files), or the JSON and CSV files of the Oura data export (source oura). Sources without index files (activity_files, oura) start with check_archive_import_paths, then send each file. An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are, except that a Strava activity stored without the samples of its file, or whose route is only a coarse outline, gets them from its file, and one without a route gets it from an activity file.`,
+    `Start importing a data export, e.g. a Strava account archive unpacked on disk, FIT, GPX and TCX files from any device or app (source activity_files), the Apple Health export (source apple_health), or the JSON and CSV files of the Oura data export (source oura). Sources without index files (activity_files, apple_health, oura) start with check_archive_import_paths, then send each file. An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are, except that a Strava activity stored without the samples of its file, or whose route is only a coarse outline, gets them from its file, and one without a route gets it from an activity file.`,
     { ...startArchiveImportBodySchema.shape },
     async ({ source }) => jsonResponse({ data: await startArchiveImport(user, source, deps), success: true }),
   )
@@ -56,7 +57,7 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
 
   server.tool(
     'import_archive_file',
-    `Send one file of the archive to an open import: path as inside the archive, content_base64 its bytes in base64, optionally gzipped first (encoding gzip). At most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} base64 characters, but an MCP request is capped at 4 MB, so over MCP gzip larger files and keep each request under that. Answers the file's outcome (indexed, imported, updated, duplicate, skipped or failed, with a message) and the import's counts after it. Sending a file again does not import it twice.`,
+    `Send one file of the archive to an open import: path as inside the archive, content_base64 its bytes in base64, optionally gzipped first (encoding gzip). At most ${ARCHIVE_IMPORT_MAX_BASE64_LENGTH} base64 characters, but an MCP request is capped at 4 MB, so over MCP gzip larger files and keep each request under that. A file of the source's split_json_paths or split_xml_paths may be sent in parts as <path>#<k>. Apple Health's export.xml (gigabytes) is sent that way: part k as export.xml#<k> zero-padded to five digits (export.xml#00001), each at most ${MAX_XML_PART_BYTES / 1024 / 1024} MB of whole Record, Workout and ActivitySummary elements, in document order, wrapped in <HealthData>…</HealthData>; its workout-routes/*.gpx go after every part has been answered, as they are matched to the workouts by time. Answers the file's outcome (indexed, imported, updated, duplicate, skipped or failed, with a message) and the import's counts after it. Sending a file again does not import it twice.`,
     { ...idParam, ...importArchiveFileBodySchema.shape },
     async ({ id, ...body }) => answer(await importArchiveFile(user, id, body, deps)),
   )

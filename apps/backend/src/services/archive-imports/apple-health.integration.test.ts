@@ -1,0 +1,213 @@
+import { afterAll, beforeAll, describe, expect, test } from 'vitest'
+
+import { insertLocations } from '../../db/index.ts'
+import {
+  cleanTestDb,
+  getTestDbClient,
+  getTestUser,
+  startTestDb,
+  stopTestDb,
+} from '../../test/db-test-helper.ts'
+import {
+  checkArchiveImportPaths,
+  completeArchiveImport,
+  defaultArchiveImportDeps,
+  importArchiveFile,
+  listArchiveImportItems,
+  startArchiveImport,
+} from './index.ts'
+
+const CONTAINER_TIMEOUT = 120_000
+
+const XML = 'apple_health_export/export.xml'
+const PART = `${XML}#00001`
+const ROUTE = 'apple_health_export/workout-routes/route_2025-06-01_9.00am.gpx'
+const Q = 'HKQuantityTypeIdentifier'
+const SLEEP = 'HKCategoryTypeIdentifierSleepAnalysis'
+const V = 'HKCategoryValueSleepAnalysis'
+
+const time = (iso: string) => iso.replace('T', ' ').replace('Z', ' +0000')
+
+const rec = (type: string, start: string, end: string, value: string, unit = '') =>
+  `<Record type="${type}" sourceName="Watch" unit="${unit}" startDate="${time(start)}" endDate="${time(end)}" value="${value}"/>`
+
+const EXPORT = `<HealthData>
+${rec(`${Q}HeartRate`, '2025-06-01T07:01:00Z', '2025-06-01T07:01:00Z', '140', 'count/min')}
+${rec(`${Q}HeartRate`, '2025-06-01T07:05:00Z', '2025-06-01T07:05:00Z', '152', 'count/min')}
+${rec(`${Q}StepCount`, '2025-06-01T07:00:00Z', '2025-06-01T07:02:00Z', '300', 'count')}
+${rec(SLEEP, '2025-05-31T21:00:00Z', '2025-05-31T23:00:00Z', `${V}AsleepCore`)}
+${rec(SLEEP, '2025-05-31T23:00:00Z', '2025-05-31T23:30:00Z', `${V}Awake`)}
+${rec(SLEEP, '2025-05-31T23:30:00Z', '2025-06-01T05:00:00Z', `${V}AsleepDeep`)}
+<Workout workoutActivityType="HKWorkoutActivityTypeRunning" totalDistance="2.5" totalDistanceUnit="km" sourceName="Watch" startDate="${time('2025-06-01T07:00:00Z')}" endDate="${time('2025-06-01T07:20:00Z')}">
+ <WorkoutStatistics type="${Q}HeartRate" startDate="${time('2025-06-01T07:00:00Z')}" endDate="${time('2025-06-01T07:20:00Z')}" average="146" maximum="160" unit="count/min"/>
+ <WorkoutRoute sourceName="Watch"><FileReference path="/workout-routes/route_2025-06-01_9.00am.gpx"/></WorkoutRoute>
+</Workout>
+</HealthData>
+`
+
+const GPX = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Apple Health Export" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>Route</name><trkseg>
+${[0, 1, 2, 3]
+  .map(
+    (minute) =>
+      `<trkpt lon="11.9" lat="${57.7 + minute / 1000}"><ele>${12 + minute}</ele><time>2025-06-01T07:0${minute}:10Z</time></trkpt>`,
+  )
+  .join('\n')}
+</trkseg></trk></gpx>`
+
+const unwrap = <T>(result: { ok: true; value: T } | { ok: false; error: string }): T => {
+  if (!result.ok) throw new Error(result.error)
+  return result.value
+}
+
+const activities = async () =>
+  (
+    await getTestDbClient().query<{
+      id: string
+      source: string
+      external_id: string
+      activity_type: string
+      start_time: Date
+      end_time: Date
+      data: Record<string, unknown>
+    }>(
+      `SELECT id, source, external_id, activity_type, start_time, end_time, data FROM activities
+        WHERE deleted_at IS NULL ORDER BY start_time`,
+    )
+  ).rows
+
+const series = async () =>
+  (
+    await getTestDbClient().query<{ metric: string; source: string; time: Date; value: number }>(
+      `SELECT metric, source, time, value FROM time_series WHERE deleted_at IS NULL ORDER BY metric, time`,
+    )
+  ).rows.map(
+    (row) =>
+      `${row.source} ${row.metric} ${new Date(row.time).toISOString().slice(11, 16)} ${Number(row.value)}`,
+  )
+
+const tracks = async (activityId: string) =>
+  (
+    await getTestDbClient().query<{ source: string; point_count: number; full_resolution: boolean }>(
+      `SELECT source, point_count, full_resolution FROM activity_tracks WHERE activity_id = $1`,
+      [activityId],
+    )
+  ).rows
+
+const liveLocations = async () =>
+  (
+    await getTestDbClient().query<{ source: string; time: Date }>(
+      `SELECT source, time FROM locations WHERE deleted_at IS NULL ORDER BY time, source`,
+    )
+  ).rows.map((row) => `${row.source} ${new Date(row.time).toISOString().slice(11, 16)}`)
+
+describe('Apple Health import through the database', () => {
+  const user = getTestUser()
+  const deps = defaultArchiveImportDeps({})
+
+  const startRun = async () => {
+    const run = await startArchiveImport(user, 'apple_health', deps)
+    const send = async (path: string, text: string) => {
+      const result = unwrap(
+        await importArchiveFile(
+          user,
+          run.id,
+          { content_base64: Buffer.from(text).toString('base64'), path },
+          deps,
+        ),
+      )
+      return { activity_id: result.activity_id, message: result.message, outcome: result.outcome }
+    }
+    const check = async (paths: string[]) => unwrap(await checkArchiveImportPaths(user, run.id, paths, deps))
+    const complete = async () => unwrap(await completeArchiveImport(user, run.id, deps))
+    const items = async () => unwrap(await listArchiveImportItems(user, run.id, { limit: 100 }, deps))
+    return { check, complete, items, send }
+  }
+
+  beforeAll(async () => {
+    await startTestDb()
+    await cleanTestDb()
+    await insertLocations(user, [
+      { lat: 57.7, lon: 11.9, source: 'owntracks', time: new Date('2025-06-01T07:01:30Z') },
+      { lat: 57.7, lon: 11.9, source: 'owntracks', time: new Date('2025-06-01T09:00:00Z') },
+    ])
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  test('stores the samples, the workout with its route and the night, and a second run finds them all', async () => {
+    const first = await startRun()
+    expect(await first.check([XML, ROUTE])).toEqual({ needed: [XML, ROUTE] })
+
+    expect(await first.send(PART, EXPORT)).toEqual({
+      activity_id: undefined,
+      message: [
+        '2 heart rate samples imported, 0 already in Aurboda',
+        '2 minutes of steps imported, 0 already in Aurboda',
+        '1 workouts imported, 0 already in Aurboda',
+        '1 sleep periods listed, stored at the end',
+      ].join('; '),
+      outcome: 'imported',
+    })
+    const route = await first.send(ROUTE, GPX)
+    expect(route).toMatchObject({ message: 'Route of Running imported; 4 locations', outcome: 'imported' })
+    expect(await first.complete()).toMatchObject({ counts: { imported: 4, indexed: 0 }, status: 'completed' })
+
+    const stored = await activities()
+    expect(stored.map((a) => [a.source, a.activity_type])).toEqual([
+      ['apple_health', 'sleep'],
+      ['apple_health', 'running'],
+    ])
+    const [sleep, run] = stored
+    expect(sleep).toMatchObject({
+      data: { minutes_asleep: 450, minutes_awake: 30, source_name: 'Watch' },
+      end_time: new Date('2025-06-01T05:00:00Z'),
+      start_time: new Date('2025-05-31T21:00:00Z'),
+    })
+    expect((sleep.data.stages as unknown[]).length).toBe(3)
+    expect(run).toMatchObject({
+      data: { average_hr: 146, distance: 2500, max_hr: 160, source_name: 'Watch' },
+      id: route.activity_id,
+    })
+    expect(await tracks(run.id)).toEqual([{ full_resolution: true, point_count: 4, source: 'apple_health' }])
+    expect(await series()).toEqual([
+      'apple_health heart_rate 07:01 140',
+      'apple_health heart_rate 07:05 152',
+      'apple_health steps 07:00 150',
+      'apple_health steps 07:01 150',
+    ])
+    expect(await liveLocations()).toEqual([
+      'apple_health 07:00',
+      'apple_health 07:01',
+      'apple_health 07:02',
+      'apple_health 07:03',
+      'owntracks 09:00',
+    ])
+
+    const second = await startRun()
+    expect(await second.send(PART, EXPORT)).toMatchObject({
+      message: [
+        '0 heart rate samples imported, 2 already in Aurboda',
+        '0 minutes of steps imported, 2 already in Aurboda',
+        '0 workouts imported, 1 already in Aurboda',
+        '1 sleep periods listed, stored at the end',
+      ].join('; '),
+      outcome: 'duplicate',
+    })
+    expect(await second.send(ROUTE, GPX)).toMatchObject({
+      message: 'Route already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(await second.complete()).toMatchObject({
+      counts: { duplicate: 4, imported: 0, indexed: 0 },
+      status: 'completed',
+    })
+    expect((await second.items()).find((item) => item.key.startsWith('sleep:'))).toMatchObject({
+      message: 'Already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(await activities()).toHaveLength(2)
+  })
+})

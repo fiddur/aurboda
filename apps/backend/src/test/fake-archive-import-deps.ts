@@ -206,10 +206,23 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     return { ...run, counts }
   }
 
+  const findLiveNear: ArchiveImportDeps['garmin']['findLiveActivityNear'] = async (
+    _user,
+    source,
+    time,
+    toleranceMs,
+  ) =>
+    fake.activities
+      .filter((a) => a.source === source && live(a))
+      .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
+      .filter(({ distance }) => distance <= toleranceMs)
+      .sort((x, y) => x.distance - y.distance)[0]?.a ?? null
+  const hasTrack: ArchiveImportDeps['activityFiles']['activityHasTrack'] = async (_user, ids) =>
+    fake.tracks.some((t) => (Array.isArray(ids) ? ids : [ids]).includes(t.activity_id))
+
   const deps: ArchiveImportDeps = {
     activityFiles: {
-      activityHasTrack: async (_user, ids) =>
-        fake.tracks.some((t) => (Array.isArray(ids) ? ids : [ids]).includes(t.activity_id)),
+      activityHasTrack: hasTrack,
       findEquivalentActivity: findEquivalent,
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
@@ -217,6 +230,19 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       onTrackWritten: () => {},
       softDeleteSupersededLocations: async () => 0,
       upsertActivityTrack: upsertTrack,
+    },
+    appleHealth: {
+      activityHasTrack: hasTrack,
+      findEquivalentActivity: findEquivalent,
+      findLiveActivityNear: findLiveNear,
+      getUserTimezone: async () => userTimezone,
+      insertActivity: insertNew,
+      insertLocations: insertNewLocations,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      onTrackWritten: () => {},
+      softDeleteSupersededLocations: async () => 0,
+      upsertActivityTrack: upsertTrack,
+      writeCumulativeImport: writeCumulative,
     },
     db: {
       createRun: async (_user, source) => {
@@ -355,12 +381,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     },
     garmin: {
       findActivityByExternalId: findLive,
-      findLiveActivityNear: async (_user, source, time, toleranceMs) =>
-        fake.activities
-          .filter((a) => a.source === source && live(a))
-          .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
-          .filter(({ distance }) => distance <= toleranceMs)
-          .sort((x, y) => x.distance - y.distance)[0]?.a ?? null,
+      findLiveActivityNear: findLiveNear,
       findRawRecordExternalIds: findRawIds,
       markActivityDetailSynced: async (_user, id) => {
         fake.detailSynced.push(id)

@@ -95,6 +95,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Download your data at account.polar.com',
   },
   {
+    name: 'Apple Health',
+    homepage: 'https://www.apple.com/health/',
+    doc: 'data-import.md#apple-health',
+    provides:
+      'iPhone and Apple Watch history: heart rate, HRV, steps, distance, body measurements, blood pressure, SpO2, sleep stages, workouts with routes, mindful sessions',
+    how: 'Archive import (the Health app export)',
+    adminSetup: 'None',
+    userSetup: 'Export All Health Data in the Health app',
+  },
+  {
     name: 'Activity files',
     doc: 'data-import.md#activity-files',
     provides:
