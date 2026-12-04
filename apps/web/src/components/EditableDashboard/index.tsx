@@ -529,7 +529,7 @@ function AddSectionForm({
             onInput={(e) => setTitle((e.target as HTMLInputElement).value)}
             placeholder="Section title"
             style={{
-              border: '1px solid #d1d5db',
+              border: '1px solid var(--gray-300)',
               borderRadius: '6px',
               fontSize: '0.875rem',
               padding: '0.5rem',
@@ -543,7 +543,7 @@ function AddSectionForm({
             value={type}
             onChange={(e) => setType((e.target as HTMLSelectElement).value as SectionType)}
             style={{
-              border: '1px solid #d1d5db',
+              border: '1px solid var(--gray-300)',
               borderRadius: '6px',
               fontSize: '0.875rem',
               padding: '0.5rem',

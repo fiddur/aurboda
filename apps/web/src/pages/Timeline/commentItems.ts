@@ -2,7 +2,7 @@ import type { EntityType, Note } from '@aurboda/api-spec'
 
 import type { ChartItem } from './types'
 
-import { COMMENT_COLOR } from './colors'
+import { TIMELINE_COLORS } from '../../theme'
 import { formatTime } from './formatting'
 
 /** The glyph the comments track is drawn with, in both orientations. */
@@ -63,7 +63,7 @@ export const buildCommentItems = (notes: Note[]): ChartItem[] =>
 
     return [
       {
-        color: COMMENT_COLOR,
+        color: TIMELINE_COLORS.comment,
         column: 'Comments',
         comment_id: note.id,
         end,

@@ -3,8 +3,9 @@ import { useEffect, useRef } from 'preact/hooks'
 
 import type { StackedDays } from './admin-users-utils'
 
-import { BreakdownLegend, SERIES_COLORS } from '../../components/charts/breakdown'
+import { BreakdownLegend } from '../../components/charts/breakdown'
 import { renderTimeAxis, timeAxisLayout } from '../../components/charts/time-axis'
+import { SERIES_COLORS } from '../../theme'
 import '../../components/charts/BarChart.css'
 
 const DAY_MS = 86_400_000

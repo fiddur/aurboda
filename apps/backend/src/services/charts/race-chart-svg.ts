@@ -53,9 +53,9 @@ const MIN_DRAWABLE_POINTS = 2
 const BARE_PAD = 6
 
 /**
- * The web's `MEMBER_COLORS` order and lighten rule
- * (`apps/web/src/pages/Challenges/member-colors.ts`, mirrored by Android's
- * `challengeMemberColor` in `ChallengeWidgetModel.kt`): change all three together.
+ * The web's `CHALLENGE_MEMBER_COLORS` order (`apps/web/src/theme.ts`) and lighten rule
+ * (`apps/web/src/pages/Challenges/member-colors.ts`), mirrored by Android's
+ * `challengeMemberColor` in `ChallengeWidgetModel.kt`: change all three together.
  */
 const MEMBER_COLORS = ['#2b9ea7', '#f59e0b', '#a855f7', '#e11d48', '#84cc16', '#f472b6', '#3b82f6', '#a16207']
 const LIGHTEN_PERCENT = 35

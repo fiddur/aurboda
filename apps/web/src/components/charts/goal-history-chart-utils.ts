@@ -1,15 +1,11 @@
 import type { GoalDayStatus, GoalHistoryDay, GoalHistoryMonth } from '@aurboda/api-spec'
 
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, GOAL_STATUS_COLORS, GOAL_TARGET_BAND_COLOR } from '../../theme'
 
-export const statusColor: Record<GoalDayStatus, string> = {
-  below: '#757575',
-  met: '#4caf50',
-  over: '#f44336',
-}
+export const statusColor = GOAL_STATUS_COLORS
 
 export const trendLineColor = CHART_PRIMARY
-export const targetBandColor = 'rgba(76,175,80,0.15)'
+export const targetBandColor = GOAL_TARGET_BAND_COLOR
 
 const statusLabels: Record<GoalDayStatus, string> = {
   below: 'below target',

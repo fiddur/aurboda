@@ -11,12 +11,12 @@ import type { HrZoneThresholds } from '../../state/api'
 
 import { fetchPeriodSummary, fetchUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
+import { HR_ZONE_COLORS } from '../../theme'
 import {
   defaultHrZoneThresholds,
   findMetricTimeSeconds,
   formatBpmRange,
   formatZoneTime,
-  hrZoneColors,
   hrZoneWeeklyTargetMinutes,
 } from '../../utils/hrZones'
 import { HEAVY_QUERY_OPTIONS } from './heavyQuery'
@@ -78,7 +78,7 @@ export function HrZonesView({ config, data, loading = false, periodLabel }: HrZo
           const timeSeconds = secondsByMetric.get(`hr_zone_${zoneIndex}_sec`) ?? 0
           const targetMinutes = hrZoneWeeklyTargetMinutes[zoneIndex]
           const progress = targetMinutes > 0 ? Math.min((timeSeconds / 60 / targetMinutes) * 100, 100) : 0
-          const color = hrZoneColors[zoneIndex]
+          const color = HR_ZONE_COLORS[zoneIndex]
 
           return (
             <div key={zoneIndex} class="hr-zones-widget-bar">

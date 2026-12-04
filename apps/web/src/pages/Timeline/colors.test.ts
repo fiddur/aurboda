@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest'
 
 import type { Activity } from '../../state/api'
 
+import { TAG_SOURCE_COLORS } from '../../theme'
 import {
   getActivityColor,
   getExerciseColor,
   getPlaceColor,
   getProductivityColor,
   resolveCategoryIcon,
-  tagSourceColors,
 } from './colors'
 
 const makeActivity = (overrides: Partial<Activity> = {}): Activity =>
@@ -70,15 +70,15 @@ describe('getExerciseColor', () => {
 
 describe('getActivityColor', () => {
   it('returns calendar color for calendar source', () => {
-    expect(getActivityColor(makeActivity({ source: 'calendar' }))).toBe(tagSourceColors.calendar)
+    expect(getActivityColor(makeActivity({ source: 'calendar' }))).toBe(TAG_SOURCE_COLORS.calendar)
   })
 
   it('returns default color when no source', () => {
-    expect(getActivityColor(makeActivity({ source: undefined }))).toBe(tagSourceColors.default)
+    expect(getActivityColor(makeActivity({ source: undefined }))).toBe(TAG_SOURCE_COLORS.default)
   })
 
   it('returns default color for unknown source', () => {
-    expect(getActivityColor(makeActivity({ source: 'unknown_source' }))).toBe(tagSourceColors.default)
+    expect(getActivityColor(makeActivity({ source: 'unknown_source' }))).toBe(TAG_SOURCE_COLORS.default)
   })
 })
 
