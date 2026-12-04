@@ -16,7 +16,7 @@ import {
 import { auth } from '../../../state/auth'
 import { LoginRequired } from '../shared'
 import { type ArchiveListing, openArchive } from './archiveSource'
-import { looseFilesArchive } from './looseFiles'
+import { looseFileChoice, looseFilesArchive } from './looseFiles'
 import {
   type ArchiveImportApi,
   type ImportProgress,
@@ -47,10 +47,6 @@ const ARCHIVE_TYPES = [
   'application/x-gzip',
   'application/x-tar',
 ].join(',')
-
-const LOOSE_FILE_TYPES = ['.fit', '.gpx', '.tcx', '.gz', '.zip', 'application/zip', 'application/gzip'].join(
-  ',',
-)
 
 const PHASE_TEXT: Record<ImportProgress['phase'], string> = {
   checking: 'Checking which activities are new…',
@@ -163,14 +159,16 @@ const listingError = (info: ArchiveImportSourceInfo, listing: ArchiveListing): s
 }
 
 function DropZone({
-  looseFiles,
+  info,
   busy,
   onChosen,
 }: {
-  looseFiles: boolean
+  info: ArchiveImportSourceInfo
   busy: boolean
   onChosen: (files: FileList | null | undefined) => void
 }) {
+  const looseFiles = info.loose_files === true
+  const choice = looseFiles ? looseFileChoice(info.id) : undefined
   return (
     <label
       class={`archive-import-drop${busy ? ' disabled' : ''}`}
@@ -181,13 +179,11 @@ function DropZone({
       }}
     >
       <span class="field-description">
-        {looseFiles
-          ? 'Choose the files (.fit, .gpx, .tcx, gzipped or not) or ZIPs of them, or drop them here.'
-          : 'Choose the export (.zip or .tgz), or drop it here.'}
+        {choice ? choice.text : 'Choose the export (.zip or .tgz), or drop it here.'}
       </span>
       <input
         type="file"
-        accept={looseFiles ? LOOSE_FILE_TYPES : ARCHIVE_TYPES}
+        accept={choice ? choice.accept : ARCHIVE_TYPES}
         multiple={looseFiles}
         disabled={busy}
         onChange={(e) => {
@@ -287,7 +283,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
 
         <section class="settings-section">
           <h2>Import it</h2>
-          <DropZone looseFiles={info.loose_files === true} busy={busy} onChosen={chosen} />
+          <DropZone info={info} busy={busy} onChosen={chosen} />
           {status === 'reading' && <ReadingArchive read={read} />}
           {progress && status !== 'done' && <Progress progress={progress} />}
           {busy && (

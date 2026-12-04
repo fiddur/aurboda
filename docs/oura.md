@@ -128,6 +128,13 @@ The `state` parameter is signed with the Oura client secret and expires after te
 
 A sign-in started in the Android app consents in the phone's browser, so it finishes in that browser, which must be signed in to the same Aurboda account. Without a login there the page offers **Log in to finish connecting Oura**, which comes back to the page after the login.
 
+## Data Export Import
+
+Without an Oura membership, which the API needs, the history can still come in from the data export of the Oura
+membership hub: **Data sources → Import → Oura**, linked from the Oura Ring page. It stores the same records the
+sync stores, through the same processing, and skips those already synced. See
+[data-import.md](data-import.md#oura).
+
 ## Pull-Based Sync
 
 Manually trigger a sync to fetch the latest data:

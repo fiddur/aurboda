@@ -19,10 +19,10 @@ export const ARCHIVE_IMPORT_ITEMS_MAX_LIMIT = 500
 export const ARCHIVE_IMPORT_COMPLETE_BATCH = 200
 
 export const archiveImportSourceSchema = z
-  .enum(['strava', 'garmin', 'google', 'polar', 'activity_files'])
+  .enum(['strava', 'garmin', 'google', 'polar', 'oura', 'activity_files'])
   .meta({
     description:
-      'The service whose data export is imported; activity_files: FIT, GPX and TCX files from any device or app',
+      'The service whose data export is imported; oura: the JSON or CSV files of the Oura data export; activity_files: FIT, GPX and TCX files from any device or app',
     id: 'ArchiveImportSource',
   })
 
