@@ -56,7 +56,9 @@ Defaults are appended to existing categories, not replacing them.
 
 ### Import from ActivityWatch
 
-If you run ActivityWatch locally, enter its URL (default `http://localhost:5600`) to import its category configuration. Categories are converted from ActivityWatch format and inserted. Optionally replace all existing categories.
+Enter the URL of an ActivityWatch server to import its category configuration. Categories are converted from ActivityWatch format and inserted. Optionally replace all existing categories.
+
+The Aurboda server fetches that URL, not your browser, so by default only public addresses work. The default `http://localhost:5600` is the Aurboda server itself: it only works when Aurboda and ActivityWatch run on the same machine and the server admin has set `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true` ([docker.md](../docker.md)), which also allows addresses on the local network.
 
 ## Category Detail Page
 
