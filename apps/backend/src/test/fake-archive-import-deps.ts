@@ -39,7 +39,7 @@ export interface FakeArchiveImport {
 
 type StoredRun = Omit<ArchiveImportRunRecord, 'counts'>
 
-/** An in-memory stand-in for the archive import tables and what the Strava, Garmin, Google and Polar imports write. */
+/** An in-memory stand-in for the archive import tables and what the imports of each source write. */
 export const fakeArchiveImport = (): FakeArchiveImport => {
   const runs = new Map<string, StoredRun>()
   const items = new Map<string, Map<string, ArchiveImportItemRecord>>()
@@ -148,7 +148,14 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         a.end_time !== undefined &&
         Math.abs(a.end_time.getTime() - activity.end_time.getTime()) <= toleranceMs,
     )
-    return found?.id ? { id: found.id, source: found.source } : null
+    return found?.id ? { id: found.id, source: found.source, start_time: found.start_time } : null
+  }
+  const upsertTrack = async (_user: string, input: ActivityTrackInput) => {
+    const existing = fake.tracks.findIndex(
+      (t) => t.activity_id === input.activity_id && t.source === input.source,
+    )
+    if (existing >= 0) fake.tracks[existing] = input
+    else fake.tracks.push(input)
   }
   const writeCumulative: ArchiveImportDeps['google']['writeCumulativeImport'] = async (
     _user,
@@ -174,6 +181,17 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
   }
 
   const deps: ArchiveImportDeps = {
+    activityFiles: {
+      activityHasTrack: async (_user, ids) =>
+        fake.tracks.some((t) => (Array.isArray(ids) ? ids : [ids]).includes(t.activity_id)),
+      findEquivalentActivity: findEquivalent,
+      insertActivity: insertNew,
+      insertLocations: insertNewLocations,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      onTrackWritten: () => {},
+      softDeleteSupersededLocations: async () => 0,
+      upsertActivityTrack: upsertTrack,
+    },
     db: {
       createRun: async (_user, source) => {
         for (const run of runs.values()) {
@@ -384,13 +402,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       onTrackWritten: () => {},
       softDeleteSupersededLocations: async () => 0,
-      upsertActivityTrack: async (_user, input) => {
-        const existing = fake.tracks.findIndex(
-          (t) => t.activity_id === input.activity_id && t.source === input.source,
-        )
-        if (existing >= 0) fake.tracks[existing] = input
-        else fake.tracks.push(input)
-      },
+      upsertActivityTrack: upsertTrack,
       writeCumulativeImport: writeCumulative,
     },
     strava: {

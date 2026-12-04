@@ -430,11 +430,11 @@ export const findEquivalentActivity = async (
   user: string,
   activity: { activity_type: string; start_time: Date; end_time: Date },
   toleranceMs = 60_000,
-): Promise<{ id: string; source: string } | null> => {
+): Promise<{ id: string; source: string; start_time: Date } | null> => {
   const { activity_type: type, end_time: end, start_time: start } = activity
-  const result = await query<{ id: string; source: string }>(
+  const result = await query<{ id: string; source: string; start_time: Date }>(
     user,
-    `SELECT id, source FROM activities
+    `SELECT id, source, start_time FROM activities
       WHERE deleted_at IS NULL
         AND start_time BETWEEN $1::timestamptz - $3::float8 * interval '1 millisecond'
                            AND $1::timestamptz + $3::float8 * interval '1 millisecond'

@@ -42,7 +42,7 @@ export const registerArchiveImportTools = (server: McpServer, user: string, deps
 
   server.tool(
     'start_archive_import',
-    `Start importing a data export, e.g. a Strava account archive unpacked on disk. An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are, except that a Strava activity whose route is only a coarse outline gets the full-resolution route from its file.`,
+    `Start importing a data export, e.g. a Strava account archive unpacked on disk, or FIT, GPX and TCX files from any device or app (source activity_files: it has no index files, so check the file paths, then send each). An import of the same source still open is abandoned. ${FLOW} Activities already in Aurboda (from the API sync, or an earlier import) are left as they are, except that a Strava activity whose route is only a coarse outline gets the full-resolution route from its file, and one without a route gets it from an activity file.`,
     { ...startArchiveImportBodySchema.shape },
     async ({ source }) => jsonResponse({ data: await startArchiveImport(user, source, deps), success: true }),
   )

@@ -2155,7 +2155,7 @@ describe('Activities Integration Tests', () => {
           end_time: at('08:00:50'),
           start_time: at('06:59:20'),
         }),
-      ).toEqual({ id, source: 'oura' })
+      ).toEqual({ id, source: 'oura', start_time: at('07:00:00') })
       expect(
         await findEquivalentActivity(user, {
           activity_type: 'running',
@@ -2169,7 +2169,7 @@ describe('Activities Integration Tests', () => {
           { activity_type: 'running', end_time: at('08:01:30'), start_time: at('07:00:00') },
           120_000,
         ),
-      ).toEqual({ id, source: 'oura' })
+      ).toEqual({ id, source: 'oura', start_time: at('07:00:00') })
     })
 
     test('matches the same type, or a generic workout with any workout, and a sleep only with a sleep', async () => {
@@ -2197,18 +2197,19 @@ describe('Activities Integration Tests', () => {
 
       expect(
         await findEquivalentActivity(user, { activity_type: 'walking', ...span('07:00:00', '08:00:00') }),
-      ).toEqual({ id: walk, source: 'oura' })
+      ).toEqual({ id: walk, source: 'oura', start_time: at('07:00:00') })
       expect(
         await findEquivalentActivity(user, { activity_type: 'running', ...span('07:00:00', '08:00:00') }),
       ).toBeNull()
       expect(
         await findEquivalentActivity(user, { activity_type: 'exercise', ...span('07:00:00', '08:00:00') }),
-      ).toEqual({ id: walk, source: 'oura' })
+      ).toEqual({ id: walk, source: 'oura', start_time: at('07:00:00') })
       expect(
         await findEquivalentActivity(user, { activity_type: 'yoga', ...span('10:00:00', '11:00:00') }),
       ).toEqual({
         id: generic,
         source: 'oura',
+        start_time: at('10:00:00'),
       })
       expect(
         await findEquivalentActivity(user, {
@@ -2227,6 +2228,7 @@ describe('Activities Integration Tests', () => {
       ).toEqual({
         id: sleep,
         source: 'oura',
+        start_time: at('20:00:00'),
       })
     })
 
@@ -2260,7 +2262,7 @@ describe('Activities Integration Tests', () => {
           end_time: at('08:00:00'),
           start_time: at('07:00:00'),
         }),
-      ).toEqual({ id: closest, source: 'garmin' })
+      ).toEqual({ id: closest, source: 'garmin', start_time: at('07:00:00') })
     })
   })
 

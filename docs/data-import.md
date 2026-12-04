@@ -7,9 +7,15 @@ a service's API is paid or closed, and it can be run again on a newer export: wh
 Aurboda is left as it is, apart from [coarse Strava routes](#coarse-routes), which it upgrades.
 
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
-Google Health, from Google Takeout) and [Polar Flow](#polar-flow). Each source is one entry in
-`archiveImportSources` (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
+Google Health, from Google Takeout), [Polar Flow](#polar-flow), and [activity files](#activity-files) (FIT,
+GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
+(`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
+
+The Import section also links to the other ways history comes in: [Cronometer](./features/meals.md#cronometer)
+(a CSV export of meals), lab reports from a spreadsheet (the Reports page's import), ActivityWatch categories
+(the Screen time categories page) and, for admins, the Livsmedelsverket food library. Those cards are
+listed once, in `apps/web/src/pages/DataSources/Import/importLinks.ts`.
 
 ## How it works
 
@@ -84,7 +90,8 @@ Garmin and from Strava) are handled as for any two sources, by marking the lesse
 An export that mirrors data Aurboda gets from elsewhere (Google Fit holds copies of what Oura, Garmin,
 Strava and others wrote to it) also skips what is already in Aurboda **from any source**, with three
 shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the database functions it uses
-(the [Google](#google) and [Polar Flow](#polar-flow) imports use them; Strava and Garmin keep the rule above):
+(the [Google](#google), [Polar Flow](#polar-flow) and [activity files](#activity-files) imports use them;
+Strava and Garmin keep the rule above):
 
 - **Time series** (`insertTimeSeriesSkippingEqual`): a point is not written when a live point of the same
   metric from another source lies within a second of it and its value is at most 0.5 (or 0.5 %) away. Of
@@ -460,6 +467,54 @@ targets and favourites, sport profiles, planned routes, the daily METs, calories
 summaries, devices, the account and profile picture. The export this import was built from holds no Nightly
 Recharge, HRV or Sleep Plus Stages: their sleep stage names are mapped above, but no other file of newer
 devices is read.
+
+## Activity files
+
+### Getting the files
+
+Any number of activity files, from any device or app: Suunto, Coros, Wahoo, Zwift, bike computers, and the
+per-activity export most apps have. In Aurboda, open **Data sources → Import → Activity files** (the Add page
+links there too) and choose the files, or drop them on the page. They can be:
+
+- FIT, GPX or TCX files, gzipped (`.fit.gz`, `.gpx.gz`, `.tcx.gz`) or not. The format is told by the content,
+  as for [Strava](#what-is-read);
+- ZIP files of them, at any depth of folders, and ZIPs inside those. What macOS adds to a ZIP (`__MACOSX/`,
+  `._<name>`) is left out.
+
+There is no index: a loose file is sent with its name as its path (a second file of the same name as
+`(2) <name>`), a file in a ZIP as `<ZIP name>/<path in the ZIP>`. Check has nothing to look up before a file
+arrives, so every file is sent.
+
+### What is imported
+
+Each file is one item, keyed on its content (`sha256:<hex>` of the file, inflated when gzipped): the same
+file sent twice in a run, under another name or gzipped, answers its first outcome. As the key names no
+file, every message starts with the path. A file with an activity becomes, as `POST /activities/upload-fit`
+stores one (`source: aurboda`, `data.source_detail` `fit_import`, `gpx_import` or `tcx_import`):
+
+- the activity, `external_id: activity-file-<hex>`, typed by the file's sport as the FIT upload types it
+  (running, cycling as `biking`, walking, hiking, swimming, rowing, yoga and so on; a treadmill run as
+  `running_treadmill`, an indoor or virtual ride, e.g. from Zwift, as `biking_stationary`; TCX's `Biking` as
+  `biking`; anything else as `exercise`), titled by the file's name (GPX) or by the type and duration
+  (`Running 45min`), from its start to its end, with `distance` (m) and `calories` when the file has them;
+- its samples as time series, through the cross-source rule above: `heart_rate` and `cadence` without zeros,
+  `power`, `speed` and `elevation`;
+- its positions as locations, one a minute, which take [precedence](./data-sources.md#gps-precedence) over
+  passive tracking in the activity's span, and as its full-resolution GPS track.
+
+A FIT file with several sessions (a multisport file) is imported as its first. A file without an activity (a
+monitoring or settings FIT file) is skipped (`No activity in the file`).
+
+**Duplicates.** A file whose activity was imported before is a duplicate (`Already in Aurboda`), or skipped when
+deleted here (`Deleted in Aurboda`). A session Aurboda has from any source is found by start time and overlap
+(`findEquivalentActivity`: start and end each within a minute, the same type or a workout and a generic one) and
+is a duplicate, `Already in Aurboda from <source>`, with nothing written; one of those without a track gets the
+file's positions as its locations and track (times counted from its stored start), and the outcome is `updated`,
+`Already in Aurboda from <source>; route added from the file`. An activity uploaded before with
+`POST /activities/upload-fit` is found that way too.
+
+`POST /activities/upload-fit` (one FIT file as `multipart/form-data`) still works for API clients, but is
+deprecated in favour of this import; the Add page links here instead.
 
 ## REST API and MCP
 

@@ -21,6 +21,7 @@ import type { ActivityNotifier } from '../deduction-queue.ts'
 import type { ArchiveImportAdapter, ArchiveImportContext, ArchiveImportDeps } from './types.ts'
 
 import {
+  activityHasTrack,
   createArchiveImportRun,
   findActivityByExternalId,
   findActivityStatesByExternalIds,
@@ -55,6 +56,7 @@ import { defaultGarminProcessDeps } from '../../integrations/garmin/process.ts'
 import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { auditInfo } from '../audit-log.ts'
 import { getUserTimezone } from '../settings.ts'
+import { activityFilesAdapter } from './activity-files.ts'
 import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
@@ -64,6 +66,7 @@ import { stravaAdapter } from './strava.ts'
 export type { ArchiveImportDeps } from './types.ts'
 
 const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
+  activity_files: activityFilesAdapter,
   garmin: garminAdapter,
   google: googleAdapter,
   polar: polarAdapter,
@@ -268,6 +271,16 @@ export const defaultArchiveImportDeps = ({
     upsertActivityTrack: (...args) => upsertActivityTrack(...args),
   }
   return {
+    activityFiles: {
+      activityHasTrack: (...args) => activityHasTrack(...args),
+      findEquivalentActivity: (...args) => findEquivalentActivity(...args),
+      insertActivity: (...args) => insertActivity(...args),
+      insertLocations: (...args) => insertLocations(...args),
+      insertTimeSeriesSkippingEqual: (...args) => insertTimeSeriesSkippingEqual(...args),
+      onTrackWritten,
+      softDeleteSupersededLocations: (...args) => softDeleteSupersededLocations(...args),
+      upsertActivityTrack: (...args) => upsertActivityTrack(...args),
+    },
     db: {
       createRun: (...args) => createArchiveImportRun(...args),
       findActivityStates: (...args) => findActivityStatesByExternalIds(...args),
