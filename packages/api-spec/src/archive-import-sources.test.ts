@@ -8,6 +8,8 @@ import {
   archivePartNumber,
   classifyArchivePath,
   isSplitJsonPath,
+  isSplitXmlPath,
+  xmlPartPath,
 } from './archive-import-sources.ts'
 
 describe('classifyArchivePath (strava)', () => {
@@ -200,6 +202,45 @@ describe('classifyArchivePath (polar)', () => {
   })
 })
 
+describe('classifyArchivePath (apple health)', () => {
+  const apple = archiveImportSourceInfo('apple_health')
+
+  it('has no index, and reads export.xml (in any language) and the workout routes as items, in that order', () => {
+    assert.deepEqual(apple.index_paths, [])
+    const xml = ['apple_health_export/export.xml', 'apple_health_export/eksport.xml', 'export.xml']
+    const routes = [
+      'apple_health_export/workout-routes/route_2024-05-01_7.12am.gpx',
+      'workout-routes/route_2024-05-01_7.12am.GPX',
+    ]
+    for (const path of [...xml, ...routes]) assert.equal(classifyArchivePath(apple, path), 'item', path)
+    for (const path of xml) assert.equal(archiveItemRank(apple, path), 0, path)
+    for (const path of routes) assert.equal(archiveItemRank(apple, path), 1, path)
+  })
+
+  it('sends export.xml in parts, each classified as the file', () => {
+    const part = xmlPartPath('apple_health_export/export.xml', 7)
+    assert.equal(part, 'apple_health_export/export.xml#00007')
+    assert.equal(archivePartBasePath(part), 'apple_health_export/export.xml')
+    assert.equal(archivePartNumber(part), 7)
+    assert.equal(classifyArchivePath(apple, part), 'item')
+    assert.equal(isSplitXmlPath(apple, part), true)
+    assert.equal(isSplitXmlPath(apple, 'apple_health_export/workout-routes/route_1.gpx'), false)
+    assert.equal(isSplitJsonPath(apple, part), false)
+  })
+
+  it('ignores the clinical document, electrocardiograms and anything deeper', () => {
+    for (const path of [
+      'apple_health_export/export_cda.xml',
+      'apple_health_export/electrocardiograms/ecg_2024-05-01.csv',
+      'apple_health_export/clinical-records/a.json',
+      'a/b/export.xml',
+      'apple_health_export/workout-routes/route_1.gpx.txt',
+    ]) {
+      assert.equal(classifyArchivePath(apple, path), null, path)
+    }
+  })
+})
+
 describe('classifyArchivePath (activity files)', () => {
   const files = archiveImportSourceInfo('activity_files')
   const nested = (path: string) => files.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))
@@ -258,5 +299,6 @@ describe('parts and ordering', () => {
 
   it('knows which files may be split', () => {
     assert.equal(isSplitJsonPath(garmin, 'DI-Connect-Aggregator/UDSFile_1.json'), false)
+    assert.equal(isSplitXmlPath(garmin, 'DI-Connect-Aggregator/UDSFile_1.json'), false)
   })
 })

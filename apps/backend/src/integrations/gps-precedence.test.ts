@@ -8,7 +8,7 @@ describe('activityTrackSources', () => {
   test('holds every source that contributes a per-activity GPS track', () => {
     // Kept in sync by hand with the integrations that write locations from an
     // activity; a new one missing here would have its track deleted by the others.
-    expect(activityTrackSources).toEqual(['garmin', 'polar', 'strava'])
+    expect(activityTrackSources).toEqual(['apple_health', 'garmin', 'polar', 'strava'])
   })
 })
 

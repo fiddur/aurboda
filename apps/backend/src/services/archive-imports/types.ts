@@ -88,6 +88,21 @@ export interface PolarArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Apple Health export import writes with. */
+export interface AppleHealthArchiveImportDeps {
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesSkippingEqual: typeof insertTimeSeriesSkippingEqual
+  writeCumulativeImport: typeof writeCumulativeImport
+  insertActivity: typeof insertActivity
+  findEquivalentActivity: typeof findEquivalentActivity
+  findLiveActivityNear: typeof findLiveActivityNear
+  activityHasTrack: typeof activityHasTrack
+  insertLocations: typeof insertLocations
+  softDeleteSupersededLocations: typeof softDeleteSupersededLocations
+  upsertActivityTrack: typeof upsertActivityTrack
+  onTrackWritten?: (user: string, activityId: string) => void
+}
+
 /** What the activity files import writes with. */
 export interface ActivityFilesArchiveImportDeps {
   insertActivity: typeof insertActivity
@@ -106,6 +121,7 @@ export interface ArchiveImportDeps {
   garmin: GarminArchiveImportDeps
   google: GoogleArchiveImportDeps
   polar: PolarArchiveImportDeps
+  appleHealth: AppleHealthArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }

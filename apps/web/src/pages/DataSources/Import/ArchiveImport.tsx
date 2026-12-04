@@ -1,6 +1,6 @@
 import type { ArchiveImportOutcome, ArchiveImportRun, ArchiveImportSourceInfo } from '@aurboda/api-spec'
 
-import { archiveImportSources } from '@aurboda/api-spec'
+import { archiveImportSources, isSplitXmlPath } from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 import { useRef, useState } from 'preact/hooks'
@@ -15,7 +15,7 @@ import {
 } from '../../../state/api'
 import { auth } from '../../../state/auth'
 import { LoginRequired } from '../shared'
-import { type ArchiveListing, openArchive } from './archiveSource'
+import { type ArchiveListing, type ArchiveSource, openArchive } from './archiveSource'
 import { looseFilesArchive } from './looseFiles'
 import {
   type ArchiveImportApi,
@@ -23,6 +23,8 @@ import {
   type LocalOutcome,
   percentRead,
   runArchiveImport,
+  scanXmlSources,
+  type SourceCount,
 } from './runArchiveImport'
 import { runSummary } from './runSummary'
 import '../style.css'
@@ -35,7 +37,7 @@ const api: ArchiveImportApi = {
   start: startArchiveImport,
 }
 
-type Status = 'idle' | 'reading' | 'running' | 'done' | 'cancelled' | 'error'
+type Status = 'idle' | 'reading' | 'scanning' | 'choosing' | 'running' | 'done' | 'cancelled' | 'error'
 
 const ARCHIVE_TYPES = [
   '.zip',
@@ -125,19 +127,33 @@ function LocalOutcomes({ local }: { local: LocalOutcome[] }) {
   )
 }
 
+const fileName = (path: string): string => path.slice(path.lastIndexOf('/') + 1)
+
 function Progress({ progress }: { progress: ImportProgress }) {
   const counts = progress.run?.counts
   const localSkipped = progress.local.filter((l) => l.outcome === 'skipped').length
   const localFailed = progress.local.length - localSkipped
+  const { splitting } = progress
   return (
     <div class="archive-import-progress">
-      <p>
-        {PHASE_TEXT[progress.phase]} {progress.total > 0 && `${progress.sent} of ${progress.total} files`}
-        {progress.read !== undefined &&
-          progress.phase === 'items' &&
-          ` (${progress.read}% of the archive read)`}
-      </p>
-      <progress max={Math.max(progress.total, 1)} value={progress.sent} />
+      {splitting ? (
+        <p>
+          Sending {fileName(splitting.path)} in parts: {splitting.read}% of it read, {progress.sent} parts and
+          files sent
+        </p>
+      ) : (
+        <p>
+          {PHASE_TEXT[progress.phase]} {progress.total > 0 && `${progress.sent} of ${progress.total} files`}
+          {progress.read !== undefined &&
+            progress.phase === 'items' &&
+            ` (${progress.read}% of the archive read)`}
+        </p>
+      )}
+      {splitting ? (
+        <progress max={100} value={splitting.read} />
+      ) : (
+        <progress max={Math.max(progress.total, 1)} value={progress.sent} />
+      )}
       {counts && (
         <p class="field-description">
           {counts.imported} imported, {counts.updated} updated, {counts.duplicate} already in Aurboda,{' '}
@@ -153,12 +169,69 @@ function ReadingArchive({ read }: { read: number | null }) {
   return <p class="field-description">Reading the archive…{read !== null && ` ${read}%`}</p>
 }
 
+function ScanningSources({ read }: { read: number | null }) {
+  return (
+    <p class="field-description">
+      Finding the apps and devices the data comes from…{read !== null && ` ${read}%`}
+    </p>
+  )
+}
+
+function SourcePicker({
+  sources,
+  leftOut,
+  onToggle,
+  onImport,
+  onCancel,
+}: {
+  sources: SourceCount[]
+  leftOut: ReadonlySet<string>
+  onToggle: (name: string) => void
+  onImport: () => void
+  onCancel: () => void
+}) {
+  return (
+    <div class="archive-import-sources">
+      <p class="field-description">
+        The apps and devices the data comes from. Untick those whose data reaches Aurboda another way already,
+        such as a Garmin or Oura that also writes to Apple Health.
+      </p>
+      <ul>
+        {sources.map(({ count, name }) => (
+          <li key={name}>
+            <label>
+              <input type="checkbox" checked={!leftOut.has(name)} onChange={() => onToggle(name)} /> {name}{' '}
+              <span class="field-description">({count.toLocaleString()} entries)</span>
+            </label>
+          </li>
+        ))}
+      </ul>
+      <div class="archive-import-actions">
+        <button
+          type="button"
+          class="connect-button"
+          disabled={sources.every((source) => leftOut.has(source.name))}
+          onClick={onImport}
+        >
+          Import
+        </button>
+        <button type="button" class="connect-button disconnect-button" onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </div>
+  )
+}
+
 /** Why a listing holds nothing to import, if it does not. */
 const listingError = (info: ArchiveImportSourceInfo, listing: ArchiveListing): string | undefined => {
   if (info.index_paths.length > 0 && listing.index.length === 0) {
     return `This archive holds no activity list. Is it the ${info.archive_name}?`
   }
   if (info.loose_files && listing.items.length === 0) return `No ${info.archive_name} among the files chosen.`
+  if (info.split_xml_paths.length > 0 && !listing.items.some((item) => isSplitXmlPath(info, item.path))) {
+    return `This archive holds no export.xml. Is it the ${info.archive_name}?`
+  }
   return undefined
 }
 
@@ -200,52 +273,81 @@ function DropZone({
   )
 }
 
+function ImportOutcome({
+  status,
+  error,
+  progress,
+}: {
+  status: Status
+  error: string
+  progress: ImportProgress | null
+}) {
+  if (status === 'cancelled') {
+    return (
+      <p class="field-description warning">
+        Cancelled. What was sent is kept; choose the same again to go on where it stopped.
+      </p>
+    )
+  }
+  if (status === 'error') return <p class="field-description warning">{error}</p>
+  const finished = status === 'done' ? progress?.run : undefined
+  if (!finished || !progress) return null
+  return (
+    <div class="archive-import-summary">
+      <p>
+        <strong>Import finished:</strong> {runSummary(finished)}.
+      </p>
+      <LocalOutcomes local={progress.local} />
+      <RunDetails run={finished} open />
+    </div>
+  )
+}
+
 function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   const queryClient = useQueryClient()
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState<ImportProgress | null>(null)
   const [read, setRead] = useState<number | null>(null)
   const [error, setError] = useState('')
+  const [sources, setSources] = useState<SourceCount[]>([])
+  const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set())
   const controller = useRef<AbortController | null>(null)
+  const chosenArchive = useRef<{ archive: ArchiveSource; listing: ArchiveListing } | null>(null)
 
   const runsQuery = useQuery({
     queryFn: () => fetchArchiveImports({ limit: 10, source: info.id }),
     queryKey: ['archiveImports', info.id],
   })
 
-  const busy = status === 'reading' || status === 'running'
+  const busy = status === 'reading' || status === 'scanning' || status === 'running'
 
-  const importFiles = async (files: File[]) => {
+  const runImport = async (
+    archive: ArchiveSource,
+    listing: ArchiveListing,
+    excludedSources: ReadonlySet<string>,
+    signal: AbortSignal,
+  ) => {
+    setStatus('running')
+    setProgress(
+      await runArchiveImport({
+        api,
+        archive,
+        excludedSources,
+        info,
+        listing,
+        onProgress: setProgress,
+        signal,
+      }),
+    )
+    setStatus('done')
+  }
+
+  const guarded = async (work: (signal: AbortSignal) => Promise<void>) => {
     const abort = new AbortController()
     controller.current = abort
     setError('')
-    setProgress(null)
-    setRead(null)
-    setStatus('reading')
     try {
-      const archive = info.loose_files ? looseFilesArchive(files) : await openArchive(files[0])
-      const listing = await archive.list(info, {
-        onProgress: (bytes, size) => setRead(percentRead(bytes, size)),
-        signal: abort.signal,
-      })
-      const nothingToImport = listingError(info, listing)
-      if (nothingToImport) {
-        setStatus('error')
-        setError(nothingToImport)
-        return
-      }
-      setStatus('running')
-      setProgress(
-        await runArchiveImport({
-          api,
-          archive,
-          info,
-          listing,
-          onProgress: setProgress,
-          signal: abort.signal,
-        }),
-      )
-      setStatus('done')
+      await work(abort.signal)
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
         setStatus('cancelled')
@@ -259,7 +361,53 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
     }
   }
 
-  const finished = status === 'done' ? progress?.run : undefined
+  const importFiles = (files: File[]) =>
+    guarded(async (signal) => {
+      chosenArchive.current = null
+      setProgress(null)
+      setRead(null)
+      setStatus('reading')
+      const archive = info.loose_files ? looseFilesArchive(files) : await openArchive(files[0])
+      const listing = await archive.list(info, {
+        onProgress: (bytes, size) => setRead(percentRead(bytes, size)),
+        signal,
+      })
+      const nothingToImport = listingError(info, listing)
+      if (nothingToImport) {
+        setStatus('error')
+        setError(nothingToImport)
+        return
+      }
+      if (info.split_xml_paths.length > 0) {
+        setRead(null)
+        setStatus('scanning')
+        const found = await scanXmlSources(info, archive, listing, {
+          onProgress: (bytes, size) => setRead(percentRead(bytes, size)),
+          signal,
+        })
+        if (found.length > 1) {
+          chosenArchive.current = { archive, listing }
+          setSources(found)
+          setLeftOut(new Set())
+          setStatus('choosing')
+          return
+        }
+      }
+      await runImport(archive, listing, new Set(), signal)
+    })
+
+  const importChosen = () => {
+    const chosen = chosenArchive.current
+    if (!chosen) return
+    chosenArchive.current = null
+    void guarded((signal) => runImport(chosen.archive, chosen.listing, leftOut, signal))
+  }
+
+  const toggleSource = (name: string) => {
+    const next = new Set(leftOut)
+    if (!next.delete(name)) next.add(name)
+    setLeftOut(next)
+  }
 
   const chosen = (list: FileList | null | undefined) => {
     const files = Array.from(list ?? [])
@@ -289,6 +437,19 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
           <h2>Import it</h2>
           <DropZone looseFiles={info.loose_files === true} busy={busy} onChosen={chosen} />
           {status === 'reading' && <ReadingArchive read={read} />}
+          {status === 'scanning' && <ScanningSources read={read} />}
+          {status === 'choosing' && (
+            <SourcePicker
+              sources={sources}
+              leftOut={leftOut}
+              onToggle={toggleSource}
+              onImport={importChosen}
+              onCancel={() => {
+                chosenArchive.current = null
+                setStatus('idle')
+              }}
+            />
+          )}
           {progress && status !== 'done' && <Progress progress={progress} />}
           {busy && (
             <button
@@ -299,21 +460,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
               Cancel
             </button>
           )}
-          {status === 'cancelled' && (
-            <p class="field-description warning">
-              Cancelled. What was sent is kept; choose the same again to go on where it stopped.
-            </p>
-          )}
-          {status === 'error' && <p class="field-description warning">{error}</p>}
-          {finished && (
-            <div class="archive-import-summary">
-              <p>
-                <strong>Import finished:</strong> {runSummary(finished)}.
-              </p>
-              {progress && <LocalOutcomes local={progress.local} />}
-              <RunDetails run={finished} open />
-            </div>
-          )}
+          <ImportOutcome status={status} error={error} progress={progress} />
         </section>
 
         {(runsQuery.data?.length ?? 0) > 0 && (

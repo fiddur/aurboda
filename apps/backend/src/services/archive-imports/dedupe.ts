@@ -14,6 +14,7 @@ import { dayEndInTz, dayKey, dayStartInTz } from '../day-keys.ts'
 export const cumulativeImportSources = [
   'google_health',
   'polar',
+  'apple_health',
   'google_fit',
 ] as const satisfies DataSource[]
 

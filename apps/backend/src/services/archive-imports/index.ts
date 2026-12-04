@@ -57,6 +57,7 @@ import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.t
 import { auditInfo } from '../audit-log.ts'
 import { getUserTimezone } from '../settings.ts'
 import { activityFilesAdapter } from './activity-files.ts'
+import { appleHealthAdapter } from './apple-health.ts'
 import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
@@ -67,6 +68,7 @@ export type { ArchiveImportDeps } from './types.ts'
 
 const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   activity_files: activityFilesAdapter,
+  apple_health: appleHealthAdapter,
   garmin: garminAdapter,
   google: googleAdapter,
   polar: polarAdapter,
@@ -280,6 +282,19 @@ export const defaultArchiveImportDeps = ({
       onTrackWritten,
       softDeleteSupersededLocations: (...args) => softDeleteSupersededLocations(...args),
       upsertActivityTrack: (...args) => upsertActivityTrack(...args),
+    },
+    appleHealth: {
+      activityHasTrack: (...args) => activityHasTrack(...args),
+      findEquivalentActivity: (...args) => findEquivalentActivity(...args),
+      findLiveActivityNear: (...args) => findLiveActivityNear(...args),
+      getUserTimezone: (...args) => getUserTimezone(...args),
+      insertActivity: (...args) => insertActivity(...args),
+      insertLocations: (...args) => insertLocations(...args),
+      insertTimeSeriesSkippingEqual: (...args) => insertTimeSeriesSkippingEqual(...args),
+      onTrackWritten,
+      softDeleteSupersededLocations: (...args) => softDeleteSupersededLocations(...args),
+      upsertActivityTrack: (...args) => upsertActivityTrack(...args),
+      writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
     db: {
       createRun: (...args) => createArchiveImportRun(...args),

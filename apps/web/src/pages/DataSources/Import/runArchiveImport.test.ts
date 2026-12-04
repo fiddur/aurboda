@@ -15,6 +15,8 @@ import {
   isTransientError,
   RETRY_DELAYS_MS,
   runArchiveImport,
+  scanXmlSources,
+  sourceCounts,
   toBase64,
 } from './runArchiveImport'
 
@@ -507,6 +509,226 @@ describe('runArchiveImport', () => {
     ])
     expect(api.sent.map((body) => body.path)).toEqual(['activities/fine.fit'])
     expect(result).toMatchObject({ sent: 3, total: 3 })
+  })
+
+  describe('a file the source splits as XML', () => {
+    const appleHealth = archiveImportSourceInfo('apple_health')
+    const xmlPath = 'apple_health_export/export.xml'
+    const routePath = 'apple_health_export/workout-routes/route_2025-06-01_9.00am.gpx'
+    const record = (source: string, value: number) =>
+      `<Record type="HKQuantityTypeIdentifierHeartRate" sourceName="${source}" unit="count/min" startDate="2025-06-01 09:00:00 +0200" endDate="2025-06-01 09:00:00 +0200" value="${value}"/>`
+    const records = [record('Watch', 60), record('iPhone', 61), record('Watch', 62), record('Watch', 63)]
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<HealthData locale="en_SE">\n <ExportDate value="2025-06-02 08:00:00 +0200"/>\n ${records.join('\n ')}\n</HealthData>\n`
+    const decoded = (body: ImportArchiveFileBody) =>
+      new TextDecoder().decode(Uint8Array.from(atob(body.content_base64), (c) => c.charCodeAt(0)))
+
+    /** A file the archive streams in pieces of `size` bytes and will not read whole. */
+    const streamed = (path: string, text: string, size = 50, length = text.length): ArchiveFile => {
+      const bytes = new TextEncoder().encode(text)
+      return {
+        path,
+        read: async () => {
+          throw new Error('read whole')
+        },
+        size: length,
+        stream: () =>
+          new ReadableStream({
+            start: (controller) => {
+              for (let i = 0; i < bytes.length; i += size) controller.enqueue(bytes.slice(i, i + size))
+              controller.close()
+            },
+          }),
+      }
+    }
+
+    /** Logs when each send starts and ends. */
+    const logged = (api: FakeApi) => {
+      const events: string[] = []
+      const sendFile = api.sendFile
+      api.sendFile = async (runId, body, signal) => {
+        events.push(`start ${body.path}`)
+        const result = await sendFile(runId, body, signal)
+        events.push(`end ${body.path}`)
+        return result
+      }
+      return events
+    }
+
+    test('is checked as <path>, sent in parts of whole elements, and the items after it once every part is answered', async () => {
+      const api = fakeApi()
+      const events = logged(api)
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        info: appleHealth,
+        xmlParts: { maxElements: 1 },
+        ...archiveOf([], [streamed(xmlPath, xml), file(routePath)]),
+      })
+
+      expect(api.checks).toEqual([[xmlPath, routePath]])
+      const parts = [1, 2, 3, 4].map((k) => `${xmlPath}#0000${k}`)
+      expect(api.sent.map((body) => body.path).sort()).toEqual([...parts, routePath])
+      expect(
+        api.sent
+          .filter((body) => body.path !== routePath)
+          .map(decoded)
+          .sort(),
+      ).toEqual(records.map((text) => `<HealthData>\n${text}\n</HealthData>\n`).sort())
+      expect(api.maxInFlight).toBeGreaterThan(1)
+      const routeStart = events.indexOf(`start ${routePath}`)
+      expect(parts.every((part) => events.indexOf(`end ${part}`) < routeStart)).toBe(true)
+      expect(result).toMatchObject({ sent: 5, splitting: undefined, total: 5 })
+    })
+
+    test('leaves out the sources not chosen, and reports how much of the file is read', async () => {
+      const api = fakeApi()
+      const updates: ImportProgress[] = []
+
+      await runArchiveImport({
+        api,
+        encode: identity,
+        excludedSources: new Set(['iPhone']),
+        info: appleHealth,
+        onProgress: (progress) => updates.push(progress),
+        ...archiveOf([], [streamed(xmlPath, xml, 100)]),
+      })
+
+      expect(api.sent.map(decoded)).toEqual([
+        `<HealthData>\n${[records[0], records[2], records[3]].join('\n')}\n</HealthData>\n`,
+      ])
+      const read = updates.map((update) => update.splitting?.read)
+      expect(read.filter((percent, i) => percent !== read[i - 1])).toEqual([
+        0,
+        ...Array.from({ length: Math.ceil(xml.length / 100) - 1 }, (_, i) =>
+          Math.floor(((i + 1) * 100 * 100) / xml.length),
+        ),
+        100,
+        undefined,
+      ])
+    })
+
+    test('streams a file however large, and counts one with nothing to send as skipped here', async () => {
+      const api = fakeApi()
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        excludedSources: new Set(['Watch', 'iPhone']),
+        info: appleHealth,
+        ...archiveOf([], [streamed(xmlPath, xml, 50, MAX_READ_BYTES + 1), file(routePath)]),
+      })
+
+      expect(api.sent.map((body) => body.path)).toEqual([routePath])
+      expect(result.local).toEqual([
+        { message: 'Nothing in it to send from the sources chosen', outcome: 'skipped', path: xmlPath },
+      ])
+      expect(result).toMatchObject({ sent: 2, total: 2 })
+    })
+
+    test('a file that cannot be read whole is too large where the archive cannot stream it', async () => {
+      const api = fakeApi()
+      const { stream: _stream, ...unstreamed } = streamed(xmlPath, xml, 50, MAX_READ_BYTES + 1)
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        info: appleHealth,
+        ...archiveOf([], [unstreamed]),
+      })
+
+      expect(result.local).toEqual([{ message: TOO_LARGE_TO_READ, outcome: 'skipped', path: xmlPath }])
+      expect(api.sent).toEqual([])
+    })
+
+    test('a file that ends in the middle of an element fails here, after the parts cut before it', async () => {
+      const api = fakeApi()
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        info: appleHealth,
+        xmlParts: { maxElements: 1 },
+        ...archiveOf([], [streamed(xmlPath, xml.slice(0, xml.indexOf(records[3]) + 20)), file(routePath)]),
+      })
+
+      expect(api.sent.map((body) => body.path).sort()).toEqual([
+        `${xmlPath}#00001`,
+        `${xmlPath}#00002`,
+        `${xmlPath}#00003`,
+        routePath,
+      ])
+      expect(result.local).toEqual([
+        { message: 'The XML ends in the middle of an element', outcome: 'failed', path: xmlPath },
+      ])
+      expect(result).toMatchObject({ sent: 5, total: 5 })
+    })
+
+    test('aborting stops the reading where it is', async () => {
+      const api = fakeApi()
+      const controller = new AbortController()
+
+      const running = runArchiveImport({
+        api,
+        concurrency: 1,
+        encode: identity,
+        info: appleHealth,
+        onProgress: (progress) => {
+          if (progress.sent === 2) controller.abort()
+        },
+        signal: controller.signal,
+        xmlParts: { maxElements: 1 },
+        ...archiveOf([], [streamed(xmlPath, xml), file(routePath)]),
+      })
+
+      await expect(running).rejects.toMatchObject({ name: 'AbortError' })
+      expect(api.sent.map((body) => body.path)).toEqual([`${xmlPath}#00001`, `${xmlPath}#00002`])
+      expect(api.completed).toBe(0)
+    })
+
+    test('scanXmlSources counts the elements of each source, the most first, reporting what it has read', async () => {
+      const reads: [number, number][] = []
+      const { archive, listing } = archiveOf(
+        [],
+        [streamed(xmlPath, xml), streamed('other/export.xml', xml), file(routePath)],
+      )
+
+      const sources = await scanXmlSources(appleHealth, archive, listing, {
+        onProgress: (read, size) => reads.push([read, size]),
+      })
+
+      expect(sources).toEqual([
+        { count: 6, name: 'Watch' },
+        { count: 2, name: 'iPhone' },
+      ])
+      expect(reads.at(-1)).toEqual([xml.length * 2, xml.length * 2])
+    })
+
+    test('scanXmlSources stops when aborted', async () => {
+      const controller = new AbortController()
+      controller.abort()
+      const { archive, listing } = archiveOf([], [streamed(xmlPath, xml)])
+
+      await expect(
+        scanXmlSources(appleHealth, archive, listing, { signal: controller.signal }),
+      ).rejects.toMatchObject({ name: 'AbortError' })
+    })
+
+    test('sourceCounts puts the source with the most elements first, then by name', () => {
+      expect(
+        sourceCounts(
+          new Map([
+            ['b', 1],
+            ['a', 1],
+            ['c', 5],
+          ]),
+        ),
+      ).toEqual([
+        { count: 5, name: 'c' },
+        { count: 1, name: 'a' },
+        { count: 1, name: 'b' },
+      ])
+    })
   })
 
   test('reports how much of the archive is read, in whole percent', async () => {
