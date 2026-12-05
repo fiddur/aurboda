@@ -24,7 +24,7 @@ import kotlin.math.roundToLong
 
 /**
  * Member line colours, in leaderboard order — the same palette (and order) as the
- * web race chart / leaderboard (`apps/web/src/pages/Challenges/member-colors.ts`),
+ * web race chart / leaderboard (`CHALLENGE_MEMBER_COLORS` in `apps/web/src/theme.ts`),
  * so a member has the same colour on the phone as on the web page.
  */
 val CHALLENGE_MEMBER_COLORS: IntArray =

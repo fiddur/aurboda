@@ -25,6 +25,7 @@ import {
   selectItemIcons,
 } from '../../state/api'
 import { browserTz } from '../../state/api/client'
+import { BUILTIN_ACTIVITY_COLORS } from '../../theme'
 import { parseBucketedResponse } from '../../utils/chart'
 import { packLanes } from '../../utils/lanePacking'
 import { recomputePollMs } from '../../utils/trainingLoad'
@@ -43,7 +44,7 @@ import {
   categorizeScreentimeActivities,
   uniqueNamedPlaces,
 } from './categorize'
-import { activityColors, getExerciseColor } from './colors'
+import { getExerciseColor } from './colors'
 import { buildCommentItems } from './commentItems'
 import {
   dailyPointsFromBuckets,
@@ -395,7 +396,7 @@ export const useTimelineData = ({
         activities,
         secondaryActivities,
         itemIcons,
-        activityColors,
+        BUILTIN_ACTIVITY_COLORS,
         getExerciseColor,
         getExerciseTypeName,
         sleepMetricsByDate,

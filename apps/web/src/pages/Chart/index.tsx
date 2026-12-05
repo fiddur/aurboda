@@ -32,7 +32,7 @@ import type { ChartOrigin } from '../../utils/chart-url'
 import { ActivityTypePicker } from '../../components/ActivityTypePicker'
 import { BreakdownMaskPicker, JournalFiltersNote } from '../../components/AddToDashboardModal'
 import { BarChart, type BarClickInfo } from '../../components/charts/BarChart'
-import { BreakdownLegend, SERIES_COLORS } from '../../components/charts/breakdown'
+import { BreakdownLegend } from '../../components/charts/breakdown'
 import { ChartMenu } from '../../components/charts/ChartMenu'
 import {
   buildLegend,
@@ -78,7 +78,7 @@ import {
   updateSharedDashboard,
 } from '../../state/api'
 import { auth } from '../../state/auth'
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, SERIES_COLORS } from '../../theme'
 import {
   chartRange,
   isAllTime,

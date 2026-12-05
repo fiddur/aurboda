@@ -13,16 +13,6 @@ export const defaultHrZoneThresholds: HrZoneThresholds = {
 // Based on Galpin/Huberman recommendations
 export const hrZoneWeeklyTargetMinutes = [0, 60, 200, 60, 30, 10]
 
-// HR Zone colors (matching Android app)
-export const hrZoneColors = [
-  '#9E9E9E', // Zone 0: Gray - Below threshold
-  '#64B5F6', // Zone 1: Light Blue - Warm-up
-  '#4CAF50', // Zone 2: Green - Aerobic
-  '#FFC107', // Zone 3: Amber - Tempo
-  '#FF9800', // Zone 4: Orange - Threshold
-  '#F44336', // Zone 5: Red - Max effort
-]
-
 export const formatZoneTime = (seconds: number): string => {
   const totalMinutes = Math.floor(seconds / 60)
   if (totalMinutes >= 60) {

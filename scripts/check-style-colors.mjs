@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// Fails when a web style sheet holds a colour literal outside apps/web/src/styles/_tokens.scss.
-// See docs/web-theme.md, "Styles".
+// Fails when a web style sheet holds a colour literal outside apps/web/src/styles/_tokens.scss, or a web
+// .ts/.tsx file (other than tests) holds one outside apps/web/src/theme.ts. See docs/web-theme.md, "Styles".
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import ts from 'typescript'
 
 const repo = fileURLToPath(new URL('..', import.meta.url))
 const srcDir = join(repo, 'apps/web/src')
 const tokensFile = 'styles/_tokens.scss'
+const themeFile = 'theme.ts'
 
 const namedColours = new Set(
   (
@@ -33,11 +35,11 @@ const namedColours = new Set(
 const nonColourProperties =
   /^(font|font-family|content|animation|animation-name|transition|transition-property|will-change|grid-area|grid-template-areas|counter-reset|counter-increment|list-style|list-style-type|quotes)$/i
 
-const styleFiles = (dir) =>
+const filesUnder = (dir, pattern) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name)
-    if (entry.isDirectory()) return styleFiles(path)
-    return /\.s?css$/.test(entry.name) ? [path] : []
+    if (entry.isDirectory()) return filesUnder(path, pattern)
+    return pattern.test(entry.name) ? [path] : []
   })
 
 const blank = (text) => text.replace(/[^\n]/g, ' ')
@@ -52,19 +54,26 @@ const strip = (text, isScss) => {
   return out
 }
 
-const literalsIn = (prop, value) => {
+// `&#9679;` is an HTML character reference and `url(#id)` an element reference, not colours.
+const hexAndFunctionsIn = (text) => {
+  const value = text.replace(/\burl\([^)]*\)/gi, 'url()')
   const found = []
-  for (const m of value.matchAll(/#[0-9a-f]+(?![\w-])/gi))
+  for (const m of value.matchAll(/(?<![&\w])#[0-9a-f]+(?![\w-])/gi))
     if ([4, 5, 7, 9].includes(m[0].length)) found.push(m[0])
   for (const m of value.matchAll(/\b(?:rgba?|hsla?)\(/gi)) found.push(m[0])
-  if (!nonColourProperties.test(prop) && !prop.startsWith('$')) {
-    for (const token of value.split(/[\s,()/]+/)) if (namedColours.has(token.toLowerCase())) found.push(token)
-  }
   return found
 }
 
+const namesIn = (value) => value.split(/[\s,()/]+/).filter((token) => namedColours.has(token.toLowerCase()))
+
+const literalsIn = (prop, value) => [
+  ...hexAndFunctionsIn(value),
+  ...(nonColourProperties.test(prop) || prop.startsWith('$') ? [] : namesIn(value)),
+]
+
 const offenders = []
-for (const path of styleFiles(srcDir)) {
+
+for (const path of filesUnder(srcDir, /\.s?css$/)) {
   const file = relative(srcDir, path).split('\\').join('/')
   if (file === tokensFile) continue
   const text = strip(readFileSync(path, 'utf8'), file.endsWith('.scss'))
@@ -76,11 +85,66 @@ for (const path of styleFiles(srcDir)) {
   }
 }
 
+const cssOffenders = offenders.length
+
+// In code, a colour name only counts in a colour position: a JSX attribute, an object property, or the
+// value of a d3 `.attr()` / `.style()` call, whose name says colour.
+const colourProperty = /colou?r|fill|stroke|background|border|outline|shadow/i
+
+const nameOf = (node) =>
+  node && (ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isJsxNamespacedName?.(node))
+    ? node.getText().replace(/^['"`]|['"`]$/g, '')
+    : undefined
+
+const colourPositionOf = (node) => {
+  const parent = node.parent
+  if (ts.isJsxAttribute(parent)) return nameOf(parent.name)
+  if (ts.isPropertyAssignment(parent) && parent.initializer === node) return nameOf(parent.name)
+  if (ts.isCallExpression(parent) && parent.arguments[1] === node) {
+    const callee = parent.expression
+    if (ts.isPropertyAccessExpression(callee) && ['attr', 'style'].includes(callee.name.text))
+      return nameOf(parent.arguments[0])
+  }
+  return undefined
+}
+
+const isStringPart = (node) =>
+  ts.isStringLiteralLike(node) ||
+  ts.isTemplateHead(node) ||
+  ts.isTemplateMiddle(node) ||
+  ts.isTemplateTail(node)
+
+for (const path of filesUnder(srcDir, /\.tsx?$/)) {
+  const file = relative(srcDir, path).split('\\').join('/')
+  if (file === themeFile || /\.test\.tsx?$/.test(file) || file.endsWith('.d.ts')) continue
+  const source = ts.createSourceFile(file, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true)
+  const visit = (node) => {
+    if (isStringPart(node)) {
+      const prop = colourPositionOf(node)
+      const found = [
+        ...hexAndFunctionsIn(node.text),
+        ...(prop && colourProperty.test(prop) && !nonColourProperties.test(prop) ? namesIn(node.text) : []),
+      ]
+      const line = source.getLineAndCharacterOfPosition(node.getStart()).line + 1
+      for (const literal of found) offenders.push(`apps/web/src/${file}:${line}: ${literal}`)
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(source)
+}
+
 if (offenders.length) {
   console.error(offenders.join('\n'))
-  console.error(
-    `\n${offenders.length} colour literal(s) outside apps/web/src/${tokensFile}. Use a --color-* token or a palette ` +
-      'property from that file (see docs/web-theme.md, "Styles").',
-  )
+  if (cssOffenders)
+    console.error(
+      `\n${cssOffenders} colour literal(s) in style sheets outside apps/web/src/${tokensFile}. Use a --color-* ` +
+        'token or a palette property from that file (see docs/web-theme.md, "Styles").',
+    )
+  if (offenders.length > cssOffenders)
+    console.error(
+      `\n${offenders.length - cssOffenders} colour literal(s) in .ts/.tsx outside apps/web/src/${themeFile}. Use ` +
+        `var(--…) from apps/web/src/${tokensFile} where the colour ends up in CSS, else a constant from ` +
+        `apps/web/src/${themeFile} (see docs/web-theme.md, "Styles").`,
+    )
   process.exit(1)
 }

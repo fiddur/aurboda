@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import type { Activity, Meal, Place } from '../../state/api'
 import type { ChartItem, Column } from './types'
 
+import { TIMELINE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
 import { formatCollapsedTypesLine, restatesOwnType } from './activityMerge'
@@ -85,7 +86,7 @@ export const categorizeMeals = (meals: Meal[], itemIcons: Record<string, string>
     const foodItemIcons = (m.food_items ?? []).filter((fi) => fi.icon).map((fi) => fi.icon!)
     if (foodItemIcons.length > 0) {
       return foodItemIcons.map((fiIcon) => ({
-        color: '#f59e0b',
+        color: TIMELINE_COLORS.meal,
         column: 'Activity' as Column,
         end,
         entity_id: m.id,
@@ -104,7 +105,7 @@ export const categorizeMeals = (meals: Meal[], itemIcons: Record<string, string>
     }
 
     return {
-      color: '#f59e0b',
+      color: TIMELINE_COLORS.meal,
       column: 'Activity' as Column,
       end,
       entity_id: m.id,

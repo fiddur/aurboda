@@ -1,62 +1,22 @@
 import type { Activity } from '../../state/api'
 
-export const MUSIC_COLOR = '#ec4899'
-export const TAG_COLOR = '#8b5cf6'
-export const NOW_COLOR = '#ef4444'
-export const COMMENT_COLOR = '#64748b'
-
-export const activityColors: Record<string, string> = {
-  meditation: '#a855f7',
-  nap: '#60a5fa',
-  rest: '#86efac',
-  sleep: '#3b82f6',
-}
-
-export const hrZoneColors: Record<number, string> = {
-  0: '#22c55e',
-  1: '#22c55e',
-  2: '#3b82f6',
-  3: '#f59e0b',
-  4: '#f97316',
-  5: '#ef4444',
-}
-
-export const tagSourceColors: Record<string, string> = {
-  calendar: '#f59e0b',
-  default: TAG_COLOR,
-  lastfm: '#ec4899',
-  manual: TAG_COLOR,
-  oura: TAG_COLOR,
-}
-
-export const productivityColors: Record<number, string> = {
-  '-1': '#f97316',
-  '-2': '#ef4444',
-  0: '#9ca3af',
-  1: '#3b82f6',
-  2: '#22c55e',
-}
-
-export const placeColorPalette = [
-  '#f59e0b',
-  '#10b981',
-  '#8b5cf6',
-  '#ec4899',
-  '#06b6d4',
-  '#f97316',
-  '#84cc16',
-  '#6366f1',
-]
+import {
+  EXERCISE_ZONE_COLORS,
+  OTHER_COLOR,
+  PLACE_COLORS,
+  PRODUCTIVITY_COLORS,
+  TAG_SOURCE_COLORS,
+} from '../../theme'
 
 export const getPlaceColor = (name: string, allNames: string[]): string => {
-  if (!name || name === 'Travel' || name === 'Unknown') return '#9ca3af'
+  if (!name || name === 'Travel' || name === 'Unknown') return OTHER_COLOR
   const index = allNames.indexOf(name)
-  return placeColorPalette[index % placeColorPalette.length]!
+  return PLACE_COLORS[index % PLACE_COLORS.length]!
 }
 
 export const getExerciseColor = (activity: Activity): string => {
   const zones = activity.hr_zone_secs
-  if (!zones) return hrZoneColors[0]!
+  if (!zones) return EXERCISE_ZONE_COLORS[0]!
   let maxZone = 0
   let maxSecs = 0
   for (let z = 0; z <= 5; z++) {
@@ -66,14 +26,14 @@ export const getExerciseColor = (activity: Activity): string => {
       maxZone = z
     }
   }
-  return hrZoneColors[maxZone] ?? hrZoneColors[0]!
+  return EXERCISE_ZONE_COLORS[maxZone] ?? EXERCISE_ZONE_COLORS[0]!
 }
 
 export const getActivityColor = (activity: Activity): string =>
-  tagSourceColors[activity.source ?? 'default'] ?? tagSourceColors.default!
+  TAG_SOURCE_COLORS[activity.source ?? 'default'] ?? TAG_SOURCE_COLORS.default!
 
 export const getProductivityColor = (score: number | undefined): string =>
-  productivityColors[score ?? 0] ?? productivityColors[0]!
+  PRODUCTIVITY_COLORS[score ?? 0] ?? PRODUCTIVITY_COLORS[0]!
 
 export const resolveCategoryIcon = (
   resolvedCategory: string[] | undefined,

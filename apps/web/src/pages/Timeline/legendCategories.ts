@@ -1,8 +1,8 @@
 import type { ActivityTypeDefinition } from '../../state/api'
 import type { ChartItem, Column } from './types'
 
+import { TAG_SOURCE_COLORS } from '../../theme'
 import { rootTypeOf } from './activityMerge'
-import { tagSourceColors } from './colors'
 
 /**
  * The Activity-side legend has a curated layer (sleep_rest / meditation /
@@ -63,7 +63,7 @@ const STATIC_CATEGORY_MATCHERS: Record<
   (item: ChartItem) => boolean
 > = {
   activity: (item) => item.column === 'Activity' || item.column === 'Screen Time',
-  calendar: (item) => item.column === 'Activity' && item.color === tagSourceColors.calendar,
+  calendar: (item) => item.column === 'Activity' && item.color === TAG_SOURCE_COLORS.calendar,
   calories: () => false, // metrics sub-toggles handled at draw level
   comments: (item) => item.column === 'Comments',
   important_dates: () => false, // all-day markers, filtered where they are built
@@ -85,7 +85,7 @@ const STATIC_CATEGORY_MATCHERS: Record<
   other: (item) =>
     item.column === 'Activity' &&
     item.entity_type === 'activity' &&
-    item.color !== tagSourceColors.calendar &&
+    item.color !== TAG_SOURCE_COLORS.calendar &&
     !item.activity_type,
   screen_time_h: () => false, // screentime bars controlled at draw level
   training_load: () => false,

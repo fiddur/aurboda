@@ -7,6 +7,7 @@ import * as d3 from 'd3'
 import { format } from 'date-fns'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { METRIC_LINE_COLORS, METRIC_LINE_FALLBACK_COLORS, OTHER_COLOR, SLEEP_STAGE_COLORS } from '../../theme'
 import {
   assignAxes,
   chartRightMargin,
@@ -16,7 +17,7 @@ import {
   fitTicks,
   MAX_RIGHT_AXES,
 } from './chart-utils'
-import { STAGE_COLORS, STAGE_LABELS, STAGE_Y_ORDER, type SleepStage } from './sleep-utils'
+import { STAGE_LABELS, STAGE_Y_ORDER, type SleepStage } from './sleep-utils'
 import { barWidth, type BarChartStyle, METRIC_CHART_STYLES } from './stress-bands'
 import './CombinedMetricChart.css'
 
@@ -56,27 +57,9 @@ const HYPNOGRAM_Y_VALUES = [0, 1, 2, 3]
 type GSelection = d3.Selection<SVGGElement, unknown, null, undefined>
 type TimeSeries = [Date, number][]
 
-const KNOWN_METRIC_COLORS: Record<string, string> = {
-  body_battery: '#a855f7',
-  heart_rate: '#ef4444',
-  hrv_rmssd: '#14b8a6',
-  respiratory_rate: '#6366f1',
-  spo2: '#0ea5e9',
-  stress_level: '#f97316',
-}
-const FALLBACK_COLORS = [
-  '#8b5cf6',
-  '#ec4899',
-  '#06b6d4',
-  '#84cc16',
-  '#f43f5e',
-  '#0891b2',
-  '#d946ef',
-  '#eab308',
-]
-
 const getMetricColor = (metric: string, fallbackIndex: number): string =>
-  KNOWN_METRIC_COLORS[metric] ?? FALLBACK_COLORS[fallbackIndex % FALLBACK_COLORS.length]!
+  METRIC_LINE_COLORS[metric] ??
+  METRIC_LINE_FALLBACK_COLORS[fallbackIndex % METRIC_LINE_FALLBACK_COLORS.length]!
 
 const formatMetricLabel = (metric: string): string =>
   metric.replaceAll('_', ' ').replaceAll(/\b\w/g, (c) => c.toUpperCase())
@@ -99,7 +82,7 @@ const drawStageBackdrop = (
       .attr('y', 0)
       .attr('width', Math.max(ex - sx, 1))
       .attr('height', innerHeight)
-      .attr('fill', STAGE_COLORS[stage.stage] ?? '#9ca3af')
+      .attr('fill', SLEEP_STAGE_COLORS[stage.stage] ?? OTHER_COLOR)
       .attr('opacity', 0.14)
       .attr('pointer-events', 'none')
   }
@@ -149,7 +132,7 @@ const drawHypnogram = (
       .attr('y', yScale(yVal) - bandHeight / 2)
       .attr('width', Math.max(ex - sx, 1))
       .attr('height', bandHeight)
-      .attr('fill', STAGE_COLORS[stage.stage] ?? '#9ca3af')
+      .attr('fill', SLEEP_STAGE_COLORS[stage.stage] ?? OTHER_COLOR)
       .attr('opacity', 0.7)
       .append('title')
       .text(
@@ -576,7 +559,7 @@ export const CombinedMetricChart = ({
     const map = new Map<string, string>()
     let fallbackIdx = 0
     for (const s of series) {
-      map.set(s.metric, KNOWN_METRIC_COLORS[s.metric] ?? getMetricColor(s.metric, fallbackIdx++))
+      map.set(s.metric, METRIC_LINE_COLORS[s.metric] ?? getMetricColor(s.metric, fallbackIdx++))
     }
     return map
   }, [series])
@@ -594,7 +577,7 @@ export const CombinedMetricChart = ({
       if (!enabled.has(s.metric)) continue
       if (!hasData(s.data)) continue
       built.push({
-        color: colorByMetric.get(s.metric) ?? FALLBACK_COLORS[0]!,
+        color: colorByMetric.get(s.metric) ?? METRIC_LINE_FALLBACK_COLORS[0]!,
         data: s.data,
         metric: s.metric,
         showAxis: withAxes.has(s.metric),
@@ -633,7 +616,7 @@ export const CombinedMetricChart = ({
         {series.map((s) => (
           <ChartToggle
             key={s.metric}
-            color={colorByMetric.get(s.metric) ?? FALLBACK_COLORS[0]!}
+            color={colorByMetric.get(s.metric) ?? METRIC_LINE_FALLBACK_COLORS[0]!}
             label={formatMetricLabel(s.metric)}
             active={enabledMetrics.has(s.metric)}
             onToggle={() => toggleMetric(s.metric)}

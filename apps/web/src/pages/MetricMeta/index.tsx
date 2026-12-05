@@ -24,6 +24,7 @@ import {
   type FetchTrendParams,
   type MetricDataPointWithSource,
 } from '../../state/api'
+import { TREND_COLORS } from '../../theme'
 import { buildChartUrl } from '../../utils/chart-url'
 import {
   METRIC_BETTER_OPTIONS,
@@ -109,7 +110,7 @@ function SourceFilteredChart({ metric, unit, lookback }: { metric: string; unit:
           )
         })}
       </div>
-      {chartData.length >= 2 && <MiniTrendChart data={chartData} color="#2563eb" />}
+      {chartData.length >= 2 && <MiniTrendChart data={chartData} color={TREND_COLORS.metric} />}
       {chartData.length < 2 && chartData.length > 0 && (
         <p class="metric-meta-empty">
           {formatValue(chartData[0].value)} {unit} ({chartData[0].date})
@@ -578,7 +579,7 @@ export function MetricMeta() {
               href={`/chart?source_type=metric&pattern=${encodeURIComponent(metricName)}&lookback_days=${lookback}&aggregation=${trendAggregation}`}
               style={{ display: 'block' }}
             >
-              <MiniTrendChart data={trendQuery.data.history} color="#2563eb" />
+              <MiniTrendChart data={trendQuery.data.history} color={TREND_COLORS.metric} />
             </a>
           </>
         )}

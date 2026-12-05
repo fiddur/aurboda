@@ -18,7 +18,7 @@ import {
   fetchCorrelationSelectors,
   fetchGenericCorrelation,
 } from '../../state/api'
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, CORRELATION_COLORS } from '../../theme'
 import { correlationErrorText } from './correlationError'
 import { comparisonsNote, SIGNIFICANCE_LEVEL } from './effects'
 import { eventTriggerLabel, toTriggerCondition } from './eventTrigger'
@@ -224,7 +224,14 @@ function RrBars({ perLag }: { perLag: LagExposureResultData[] }) {
         Relative risk (95% CI)
       </text>
       {/* RR=1 reference line — no effect / base rate */}
-      <line x1={pad.left} y1={sy(1)} x2={w - pad.right} y2={sy(1)} stroke="#999" stroke-dasharray="4 3" />
+      <line
+        x1={pad.left}
+        y1={sy(1)}
+        x2={w - pad.right}
+        y2={sy(1)}
+        stroke="var(--neutral-l60)"
+        stroke-dasharray="4 3"
+      />
       <text x={w - pad.right} y={sy(1) - 3} text-anchor="end" class="axis-label">
         RR=1
       </text>
@@ -234,9 +241,14 @@ function RrBars({ perLag }: { perLag: LagExposureResultData[] }) {
         return (
           <g>
             {l.ci_low !== null && l.ci_high !== null && (
-              <line x1={cx} y1={sy(l.ci_low)} x2={cx} y2={sy(l.ci_high)} stroke="#555" />
+              <line x1={cx} y1={sy(l.ci_low)} x2={cx} y2={sy(l.ci_high)} stroke="var(--neutral-l33)" />
             )}
-            <circle cx={cx} cy={sy(l.relative_risk!)} r={4} fill={sig ? '#2e7d32' : CHART_PRIMARY} />
+            <circle
+              cx={cx}
+              cy={sy(l.relative_risk!)}
+              r={4}
+              fill={sig ? CORRELATION_COLORS.significant : CHART_PRIMARY}
+            />
             <text x={cx} y={h - 10} text-anchor="middle" class="axis-label">
               {l.lag}
             </text>
@@ -382,14 +394,14 @@ function ScatterPlot({ data, selectors }: ContinuousProps) {
         y1={CHART_H - CHART_PAD.bottom}
         x2={CHART_W - CHART_PAD.right}
         y2={CHART_H - CHART_PAD.bottom}
-        stroke="#ccc"
+        stroke="var(--neutral-l80)"
       />
       <line
         x1={CHART_PAD.left}
         y1={CHART_PAD.top}
         x2={CHART_PAD.left}
         y2={CHART_H - CHART_PAD.bottom}
-        stroke="#ccc"
+        stroke="var(--neutral-l80)"
       />
       {points.map((p) => (
         <circle cx={sx(p.trigger)} cy={sy(p.outcome)} r={3} fill={CHART_PRIMARY} opacity={0.45} />
@@ -400,7 +412,7 @@ function ScatterPlot({ data, selectors }: ContinuousProps) {
           y1={sy(reg.slope * xMin + reg.intercept)}
           x2={sx(xMax)}
           y2={sy(reg.slope * xMax + reg.intercept)}
-          stroke="#e0457b"
+          stroke={CORRELATION_COLORS.regression}
           stroke-width={2}
         />
       )}
@@ -431,7 +443,7 @@ function BoxPlot({ data, selectors }: ContinuousProps) {
   const gc = data.group_comparison
   const boxes = [
     {
-      color: '#9aa0a6',
+      color: CORRELATION_COLORS.absent,
       label: `Absent (n=${gc?.n_without ?? withoutVals.length})`,
       s: absent,
       x: CHART_W * 0.34,
@@ -452,7 +464,7 @@ function BoxPlot({ data, selectors }: ContinuousProps) {
         y1={CHART_PAD.top}
         x2={CHART_PAD.left}
         y2={CHART_H - CHART_PAD.bottom}
-        stroke="#ccc"
+        stroke="var(--neutral-l80)"
       />
       {boxes.map((g) => (
         <g>
