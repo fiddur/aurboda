@@ -19,8 +19,14 @@ import {
   type TrendGoal,
 } from '@aurboda/api-spec'
 
-import { getDailyAggregates, getDailyAggregateValues, getHrZoneSecs, getRawDailySums } from '../db/index.ts'
-import { getChartFirstDay } from './chart-first-day.ts'
+import {
+  getDailyAggregates,
+  getDailyAggregateValues,
+  getFirstMetricDay,
+  getHrZoneSecs,
+  getRawDailySums,
+} from '../db/index.ts'
+import { type ChartFirstDaySource, getChartFirstDay } from './chart-first-day.ts'
 import { getCustomMetrics } from './custom-metrics.ts'
 import { dayKey, dayKeysEndingAt, dayStartInTz, shiftDayKey } from './day-keys.ts'
 import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
@@ -79,7 +85,6 @@ export const longestStreak = (days: GoalHistoryDay[]): GoalLongestStreak | undef
   return best
 }
 
-/** Counts every day in `days`; the longest streak only among `streakDays` (by default the same). */
 export const summarize = (
   days: GoalHistoryDay[],
   streakDays: GoalHistoryDay[] = days,
@@ -96,13 +101,32 @@ export const summarize = (
  */
 export type GoalFirstDay = string | null | undefined
 
-export const goalFirstDay = async (user: string, goal: Goal, tz: string): Promise<GoalFirstDay> => {
+export interface GoalFirstDayDeps {
+  getChartFirstDay: (user: string, source: ChartFirstDaySource) => Promise<string | undefined>
+  getFirstMetricDay: typeof getFirstMetricDay
+}
+
+const goalFirstDayDeps: GoalFirstDayDeps = {
+  getChartFirstDay: (user, source) => getChartFirstDay(user, source),
+  getFirstMetricDay: (...args) => getFirstMetricDay(...args),
+}
+
+export const goalFirstDay = async (
+  user: string,
+  goal: Goal,
+  tz: string,
+  deps: GoalFirstDayDeps = goalFirstDayDeps,
+): Promise<GoalFirstDay> => {
   if (goal.goal_type === 'trend') return undefined
   const source =
     goal.goal_type === 'metric'
       ? { pattern: goal.metric, source_type: 'metric' as const, tz }
       : { pattern: goal.activity_type, source_type: 'activity_type' as const, tz }
-  return (await getChartFirstDay(user, source)) ?? null
+  const first = await deps.getChartFirstDay(user, source)
+  if (first !== undefined) return first
+  if (goal.goal_type !== 'metric' || !cumulativeMetrics.includes(goal.metric)) return null
+  // Every source, as getDailyMetricSums falls back to raw sums: the cut has to agree with the series.
+  return (await deps.getFirstMetricDay(user, goal.metric, null, tz)) ?? null
 }
 
 /** The days a streak may count: from the first day with data on, none when there is no data. */

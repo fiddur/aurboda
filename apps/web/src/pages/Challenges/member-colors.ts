@@ -1,18 +1,4 @@
-/**
- * Member line colours, in leaderboard order. Mirrored by `challengeMemberColor` in
- * `apps/android/.../widget/ChallengeWidgetModel.kt` so a member has the same colour on
- * the phone as on the web page — change both together.
- */
-export const MEMBER_COLORS = [
-  '#2b9ea7',
-  '#f59e0b',
-  '#a855f7',
-  '#e11d48',
-  '#84cc16',
-  '#f472b6',
-  '#3b82f6',
-  '#a16207',
-] as const
+import { CHALLENGE_MEMBER_COLORS } from '../../theme'
 
 const LIGHTEN_PERCENT = 35
 
@@ -27,9 +13,10 @@ const lighten = (color: string): string =>
 
 /**
  * The palette, then the same hues lightened for the next round of members, then
- * around again, so a ninth member does not share the first one's colour.
+ * around again, so a ninth member does not share the first one's colour. Mirrored by
+ * `challengeMemberColor` in `apps/android/.../widget/ChallengeWidgetModel.kt` — change both together.
  */
 export const memberColor = (index: number): string => {
-  const base = MEMBER_COLORS[index % MEMBER_COLORS.length]
-  return Math.floor(index / MEMBER_COLORS.length) % 2 === 1 ? lighten(base) : base
+  const base = CHALLENGE_MEMBER_COLORS[index % CHALLENGE_MEMBER_COLORS.length]
+  return Math.floor(index / CHALLENGE_MEMBER_COLORS.length) % 2 === 1 ? lighten(base) : base
 }

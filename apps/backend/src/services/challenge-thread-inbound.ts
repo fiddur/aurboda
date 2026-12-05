@@ -242,6 +242,7 @@ const closedToOutsider = (
   return !(existing?.actor_uri === actorUri && existing.audience === 'participants')
 }
 
+/** A failed follow check is not the thread speaking: the timeline still raises a mention of `me`. */
 const notifiedByThread = async (
   deps: InboundThreadDeps,
   host: string,
@@ -253,7 +254,7 @@ const notifiedByThread = async (
     return await threadNotifies(deps, host, members, entry, me)
   } catch (error) {
     console.warn(`⚠️ challenge thread follow check failed for ${entry.object_uri}:`, error)
-    return true
+    return false
   }
 }
 

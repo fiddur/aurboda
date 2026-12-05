@@ -19,7 +19,7 @@ import {
   previewDeductionRuleResponseSchema,
   updateDeductionRuleBodySchema,
 } from '../schemas/deduction-rules.ts'
-import { errorResponse } from './responses.ts'
+import { errorResponse, unknownPeopleErrorResponse } from './responses.ts'
 
 const ruleIdPathSchema = z.object({ id: z.string().uuid().meta({ description: 'Rule ID' }) })
 
@@ -128,7 +128,9 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: deductionRuleResponseSchema } },
           description: 'The new rule',
         },
-        400: errorResponse('Invalid body, an unknown output activity type, or an unknown person'),
+        400: unknownPeopleErrorResponse(
+          'Invalid body, an unknown output activity type, or an unknown person',
+        ),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Add a deduction rule',
@@ -160,7 +162,7 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: previewDeductionRuleResponseSchema } },
           description: 'Successful response',
         },
-        400: errorResponse('Invalid body or rule'),
+        400: unknownPeopleErrorResponse('Invalid body or rule, or an unknown person'),
         404: errorResponse('The rule given as rule_id was not found'),
       },
       security: [{ bearerAuth: [] }],
@@ -193,7 +195,9 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: deductionRuleResponseSchema } },
           description: 'The updated rule',
         },
-        400: errorResponse('Invalid body, an unknown output activity type, or an unknown person'),
+        400: unknownPeopleErrorResponse(
+          'Invalid body, an unknown output activity type, or an unknown person',
+        ),
         404: errorResponse('Deduction rule not found'),
       },
       security: [{ bearerAuth: [] }],

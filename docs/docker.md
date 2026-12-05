@@ -64,9 +64,10 @@ This mounts your source code and watches for changes.
 | `WEBAUTHN_ORIGINS`                       | Comma-separated list of allowed web origins for assertions; the Android app's origins are added from the `assetlinks.json` keys                                                                                                                                 | `WEB_HOST`                      |
 | `OIDC_ALLOW_HTTP_ISSUER`                 | Accept plain-`http` OpenID Connect issuers ([sso.md](sso.md)); for a local test provider only, never in production                                                                                                                                              | `false`                         |
 | `ANDROID_APP_PACKAGE`                    | Android app package name in `assetlinks.json`                                                                                                                                                                                                                   | `net.aurboda`                   |
-| `ANDROID_APP_FINGERPRINTS`               | Comma-separated SHA-256 cert fingerprints (colon-separated hex) of further Android APKs you trust, listed after the official release key ([passkeys.md](passkeys.md))                                                                                           | (none — only the official key)  |
+| `ANDROID_APP_FINGERPRINTS`               | Comma-separated SHA-256 cert fingerprints (32 colon-separated hex bytes) of further Android APKs you trust, listed after the official release key; malformed entries are skipped with a warning ([passkeys.md](passkeys.md))                                    | (none — only the official key)  |
 | `HOME_ASSISTANT_ALLOW_PRIVATE_ADDRESSES` | `true` lets users' [Home Assistant](./home-assistant.md) URLs point at private/loopback addresses and plain `http` (for a server on the same LAN as Home Assistant)                                                                                             | `false` (public https only)     |
 | `CALENDAR_ALLOW_PRIVATE_ADDRESSES`       | `true` lets users' [calendar ICS](./calendars.md) URLs point at private/loopback addresses (for a server on the same LAN as the calendar server)                                                                                                                | `false` (public addresses only) |
+| `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`  | `true` lets the [ActivityWatch category import](./features/screentime-categories.md#import-from-activitywatch) fetch from private/loopback addresses, `http://localhost:5600` included (for a server on the same machine or LAN as ActivityWatch)               | `false` (public addresses only) |
 | `TRUST_PROXY`                            | Proxies whose `X-Forwarded-For` the backend trusts, in Express `trust proxy` form ([Behind your own proxy](#behind-your-own-proxy))                                                                                                                             | `loopback` (the bundled nginx)  |
 
 ### Generating a Session Secret
@@ -340,10 +341,11 @@ docker run --rm \
 ### Per-user export
 
 Each user can download their own database as a gzipped SQL dump from Settings and restore it into
-another installation; see [Exporting all your data](data-export.md). The image runs the PostgreSQL 16
-`pg_dump` for it, which matches the `postgis/postgis:16` server in `docker-compose.yml` and works against
-older servers too. Against a newer server (17+) the export answers `503` until the image's client is
-raised to match.
+another installation; see [Exporting all your data](data-export.md). The image runs the PostgreSQL 17
+`pg_dump` for it, which works against the `postgis/postgis:16` server in `docker-compose.yml` and older
+servers too. Its dump sets `transaction_timeout`, which a PostgreSQL 16 target does not know; the
+[restore steps](data-export.md#restoring-into-another-aurboda-installation) drop that line. Against a
+newer server (18+) the export answers `503` until the image's client is raised to match.
 
 ## Database connections and tuning
 
@@ -480,3 +482,9 @@ nginx sends `Referrer-Policy: same-origin` on every response, so an address neve
 in a `Referer` header. The Garmin, Oura, Strava and Gravl sign-ins hand a one-time code to the data
 source page in its address until the page removes it. A reverse proxy in front of the container
 should keep that header (or set the same policy).
+
+The web app's pages (`index.html`, and the welcome, `/u/` and `/blog` pages the backend renders)
+also carry `Content-Security-Policy: frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN`, so
+no other site can frame them and have a click land on a button underneath, such as **Allow** on the
+MCP consent page. Nothing in the app is meant to be embedded on another site. A reverse proxy should
+pass these through too.

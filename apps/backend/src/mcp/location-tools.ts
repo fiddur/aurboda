@@ -1,6 +1,7 @@
 import {
   addNamedLocationBodySchema,
   promoteDetectedLocationBodySchema,
+  rawLocationsQuerySchema,
   timeRangeQuerySchema,
   tzSchema,
   updateNamedLocationBodySchema,
@@ -12,6 +13,7 @@ import {
   deleteNamedLocation,
   getDetectedLocations,
   getNamedLocations,
+  getRawLocationPoints,
   insertNamedLocation,
   type NamedLocationsChanged,
   updateNamedLocation,
@@ -49,6 +51,16 @@ export const registerLocationTools = (
       })
 
       return tzJsonResponse({ data: detected, success: true }, tz)
+    },
+  )
+
+  server.tool(
+    'get_raw_locations',
+    'Get the raw GPS points recorded in a time range, earliest first: lat, lon and time of each, from every source or only `source` (e.g. owntracks, home_assistant, garmin). Set `limit` on a long range: every point is answered by default.',
+    { ...rawLocationsQuerySchema.shape, tz: tzSchema },
+    async ({ end, limit, source, start, tz }) => {
+      const points = await getRawLocationPoints(user, new Date(start), new Date(end), { limit, source })
+      return tzJsonResponse({ data: points, success: true }, tz)
     },
   )
 

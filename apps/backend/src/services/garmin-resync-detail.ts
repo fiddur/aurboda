@@ -1,4 +1,4 @@
-import type { ResyncActivityDetailResponse } from '@aurboda/api-spec'
+import { type ResyncActivityDetailResponse, UUID_RE } from '@aurboda/api-spec'
 
 import type { ResyncActivityDetailFn, ResyncDetailResult } from '../integrations/garmin/sync.ts'
 
@@ -22,7 +22,7 @@ export const resyncGarminActivityDetail = async (
   resync: ResyncActivityDetailFn | undefined,
 ): Promise<ResyncGarminActivityDetailOutcome> => {
   if (!resync) return { status: 'not_configured' }
-  const activity = await getActivityById(user, id)
+  const activity = UUID_RE.test(id) ? await getActivityById(user, id) : null
   if (!activity) return { status: 'not_found' }
 
   let source = activity

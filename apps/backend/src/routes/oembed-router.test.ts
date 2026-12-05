@@ -23,7 +23,9 @@ const get = (app: express.Express, url: string) =>
 
 describe('GET /oembed', () => {
   test('400 when url is missing', async () => {
-    expect((await supertest(buildApp()).get('/oembed')).status).toBe(400)
+    const res = await supertest(buildApp()).get('/oembed')
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Missing url parameter', success: false })
   })
 
   test('501 for a non-json format', async () => {
@@ -31,10 +33,13 @@ describe('GET /oembed', () => {
       `/oembed?url=${encodeURIComponent('https://aurboda.net/u/fiddur/abc')}&format=xml`,
     )
     expect(res.status).toBe(501)
+    expect(res.body).toEqual({ error: 'Only json format is supported', success: false })
   })
 
   test('404 for a non-share URL', async () => {
-    expect((await get(buildApp(), 'https://aurboda.net/dashboard')).status).toBe(404)
+    const res = await get(buildApp(), 'https://aurboda.net/dashboard')
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Not an oEmbed-able resource', success: false })
   })
 
   test('returns an oEmbed link for a public dashboard', async () => {

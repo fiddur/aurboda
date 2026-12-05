@@ -2,7 +2,10 @@ import { randomUUID } from 'node:crypto'
 
 import type { ArchiveImportItemRecord, ArchiveImportRunRecord, ActivityTrackInput } from '../db/index.ts'
 import type { Activity, Location, RawRecord, TimeSeriesPoint } from '../db/types.ts'
+import type { OuraDataType } from '../integrations/oura/process.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
+
+import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
 
 export interface FakeArchiveImport {
   deps: ArchiveImportDeps
@@ -15,7 +18,8 @@ export interface FakeArchiveImport {
   mutated: { user: string; type: string; start: Date; end: Date }[]
   /**
    * Whether each external id is stored, live or deleted, by external id. The track states take the row's id,
-   * times and tracks from `activities` and `tracks`.
+   * times and tracks from `activities` and `tracks`, and its detail from `detailSynced` and `timeSeries`; a state
+   * with no row in `activities` stands for an activity stored whole, its detail read.
    */
   states: Map<string, 'live' | 'deleted'>
   /** External ids whose insert hits a soft-deleted row, as `insertActivity` does without an id. */
@@ -34,12 +38,16 @@ export interface FakeArchiveImport {
   }[]
   /** What `getUserTimezone` answers. */
   timezone: string
+  /** The calls to the Oura sync's processing; each also stores the raw records it would. */
+  ouraProcessed: { type: OuraDataType; data: unknown[] }[]
+  /** What the Oura import reads as the user's tag mappings. */
+  tagMappings?: Record<string, string>
   items: (runId: string) => ArchiveImportItemRecord[]
 }
 
 type StoredRun = Omit<ArchiveImportRunRecord, 'counts'>
 
-/** An in-memory stand-in for the archive import tables and what the Strava, Garmin, Google and Polar imports write. */
+/** An in-memory stand-in for the archive import tables and what the imports of each source write. */
 export const fakeArchiveImport = (): FakeArchiveImport => {
   const runs = new Map<string, StoredRun>()
   const items = new Map<string, Map<string, ArchiveImportItemRecord>>()
@@ -59,6 +67,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     ]),
     locations: [] as Location[],
     mutated: [] as FakeArchiveImport['mutated'],
+    ouraProcessed: [] as FakeArchiveImport['ouraProcessed'],
     rawRecords: [] as RawRecord[],
     states: new Map<string, 'live' | 'deleted'>(),
     timeSeries: [] as TimeSeriesPoint[],
@@ -67,6 +76,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
   }
   let clock = Date.parse('2026-11-29T12:00:00Z')
   let userTimezone = 'UTC'
+  let tagMappings: Record<string, string> | undefined
   const now = () => new Date((clock += 1000))
 
   const itemsOf = (runId: string) => {
@@ -148,7 +158,14 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         a.end_time !== undefined &&
         Math.abs(a.end_time.getTime() - activity.end_time.getTime()) <= toleranceMs,
     )
-    return found?.id ? { id: found.id, source: found.source } : null
+    return found?.id ? { id: found.id, source: found.source, start_time: found.start_time } : null
+  }
+  const upsertTrack = async (_user: string, input: ActivityTrackInput) => {
+    const existing = fake.tracks.findIndex(
+      (t) => t.activity_id === input.activity_id && t.source === input.source,
+    )
+    if (existing >= 0) fake.tracks[existing] = input
+    else fake.tracks.push(input)
   }
   const writeCumulative: ArchiveImportDeps['google']['writeCumulativeImport'] = async (
     _user,
@@ -161,6 +178,22 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     fake.timeSeries.push(...points)
     return { already: 0, written: points.length }
   }
+  const findRawIds: ArchiveImportDeps['garmin']['findRawRecordExternalIds'] = async (
+    _user,
+    source,
+    recordType,
+    externalIds,
+  ) =>
+    new Set(
+      externalIds.filter((id) =>
+        fake.rawRecords.some(
+          (r) => r.source === source && r.record_type === recordType && r.external_id === id,
+        ),
+      ),
+    )
+  const ouraRecordTypes = Object.fromEntries(
+    Object.entries(ouraWebhookDataTypeMap).map(([recordType, dataType]) => [dataType, recordType]),
+  ) as Record<OuraDataType, string>
   const audit =
     (level: FakeArchiveImport['audits'][number]['level']) =>
     async (_user: string, _category: string, message: string) => {
@@ -173,7 +206,44 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     return { ...run, counts }
   }
 
+  const findLiveNear: ArchiveImportDeps['garmin']['findLiveActivityNear'] = async (
+    _user,
+    source,
+    time,
+    toleranceMs,
+  ) =>
+    fake.activities
+      .filter((a) => a.source === source && live(a))
+      .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
+      .filter(({ distance }) => distance <= toleranceMs)
+      .sort((x, y) => x.distance - y.distance)[0]?.a ?? null
+  const hasTrack: ArchiveImportDeps['activityFiles']['activityHasTrack'] = async (_user, ids) =>
+    fake.tracks.some((t) => (Array.isArray(ids) ? ids : [ids]).includes(t.activity_id))
+
   const deps: ArchiveImportDeps = {
+    activityFiles: {
+      activityHasTrack: hasTrack,
+      findEquivalentActivity: findEquivalent,
+      insertActivity: insertNew,
+      insertLocations: insertNewLocations,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      onTrackWritten: () => {},
+      softDeleteSupersededLocations: async () => 0,
+      upsertActivityTrack: upsertTrack,
+    },
+    appleHealth: {
+      activityHasTrack: hasTrack,
+      findEquivalentActivity: findEquivalent,
+      findLiveActivityNear: findLiveNear,
+      getUserTimezone: async () => userTimezone,
+      insertActivity: insertNew,
+      insertLocations: insertNewLocations,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      onTrackWritten: () => {},
+      softDeleteSupersededLocations: async () => 0,
+      upsertActivityTrack: upsertTrack,
+      writeCumulativeImport: writeCumulative,
+    },
     db: {
       createRun: async (_user, source) => {
         for (const run of runs.values()) {
@@ -192,10 +262,18 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         runs.set(run.id, run)
         return withCounts(run)
       },
-      findItemsInRange: async (_user, runId, field, min, max) =>
+      findCompletedItems: async (_user, source, keys) =>
+        keys.flatMap((key) => {
+          const settled = [...runs.values()]
+            .filter((run) => run.source === source && run.status === 'completed')
+            .flatMap((run) => itemsOf(run.id).get(key) ?? [])
+            .toSorted((a, b) => b.updated_at.getTime() - a.updated_at.getTime())
+          return settled.slice(0, 1)
+        }),
+      findItemsInRange: async (_user, runId, min, max) =>
         [...itemsOf(runId).values()]
           .filter((item) => {
-            const value = (item.data as Record<string, unknown> | null)?.[field]
+            const value = (item.data as Record<string, unknown> | null)?.start_ms
             return typeof value === 'number' && value >= min && value <= max
           })
           .sort((a, b) => a.key.localeCompare(b.key)),
@@ -212,12 +290,22 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
             const tracks = fake.tracks.filter((t) => t.activity_id === activity?.id)
             const track =
               tracks.length === 0 ? 'none' : tracks.some((t) => t.full_resolution) ? 'full' : 'approximate'
+            const detail =
+              !activity?.id ||
+              fake.detailSynced.includes(activity.id) ||
+              fake.timeSeries.some(
+                (p) =>
+                  p.source === source &&
+                  p.time >= activity.start_time &&
+                  p.time <= (activity.end_time ?? activity.start_time),
+              )
             return [
               [
                 externalId,
                 {
                   activity_id: activity?.id ?? externalId,
                   deleted: state === 'deleted',
+                  detail,
                   end_time: activity?.end_time ?? null,
                   start_time: activity?.start_time ?? new Date(0),
                   track,
@@ -252,6 +340,9 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
             updated_at: now(),
           })
         }
+      },
+      markActivityDetailSynced: async (_user, id) => {
+        fake.detailSynced.push(id)
       },
       listRuns: async (_user, { limit, source }) =>
         [...runs.values()]
@@ -298,20 +389,8 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     },
     garmin: {
       findActivityByExternalId: findLive,
-      findLiveActivityNear: async (_user, source, time, toleranceMs) =>
-        fake.activities
-          .filter((a) => a.source === source && live(a))
-          .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
-          .filter(({ distance }) => distance <= toleranceMs)
-          .sort((x, y) => x.distance - y.distance)[0]?.a ?? null,
-      findRawRecordExternalIds: async (_user, source, recordType, externalIds) =>
-        new Set(
-          externalIds.filter((id) =>
-            fake.rawRecords.some(
-              (r) => r.source === source && r.record_type === recordType && r.external_id === id,
-            ),
-          ),
-        ),
+      findLiveActivityNear: findLiveNear,
+      findRawRecordExternalIds: findRawIds,
       markActivityDetailSynced: async (_user, id) => {
         fake.detailSynced.push(id)
       },
@@ -376,6 +455,23 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       writeCumulativeImport: writeCumulative,
     },
     onActivityMutated: (user, type, start, end) => fake.mutated.push({ end, start, type, user }),
+    oura: {
+      findRawRecordExternalIds: findRawIds,
+      getTagMappings: async () => tagMappings,
+      getUserTimezone: async () => userTimezone,
+      process: async (_user, type, data) => {
+        fake.ouraProcessed.push({ data, type })
+        for (const record of data as Record<string, unknown>[]) {
+          fake.rawRecords.push({
+            data: record,
+            external_id: String(record.external_id ?? record.id),
+            record_type: ouraRecordTypes[type],
+            recorded_at: new Date(0),
+            source: 'oura',
+          })
+        }
+      },
+    },
     polar: {
       findEquivalentActivity: findEquivalent,
       getUserTimezone: async () => userTimezone,
@@ -384,13 +480,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       onTrackWritten: () => {},
       softDeleteSupersededLocations: async () => 0,
-      upsertActivityTrack: async (_user, input) => {
-        const existing = fake.tracks.findIndex(
-          (t) => t.activity_id === input.activity_id && t.source === input.source,
-        )
-        if (existing >= 0) fake.tracks[existing] = input
-        else fake.tracks.push(input)
-      },
+      upsertActivityTrack: upsertTrack,
       writeCumulativeImport: writeCumulative,
     },
     strava: {
@@ -413,6 +503,13 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         fake.tracks.push(input)
       },
     },
+    withings: {
+      findEquivalentActivity: findEquivalent,
+      getUserTimezone: async () => userTimezone,
+      insertActivity: insertNew,
+      insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      writeCumulativeImport: writeCumulative,
+    },
   }
 
   return {
@@ -424,6 +521,12 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     },
     set timezone(value) {
       userTimezone = value
+    },
+    get tagMappings() {
+      return tagMappings
+    },
+    set tagMappings(value) {
+      tagMappings = value
     },
   }
 }

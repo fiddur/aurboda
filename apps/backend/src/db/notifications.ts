@@ -318,22 +318,41 @@ export interface NotificationPreferencePatch {
   push?: boolean
 }
 
-/** A side left out keeps its stored value, or the default (on) for a new row. */
+/** Where a new row's left-out sides come from: `from_type`'s stored row when it has one, else `defaults`. */
+export interface NotificationPreferenceStart {
+  defaults: { in_app: boolean; push: boolean }
+  from_type?: string
+}
+
+/**
+ * A side left out keeps its stored value, or starts from `start` for a new row. One statement, so two
+ * concurrent updates of different sides both land.
+ */
 export const upsertNotificationPreference = async (
   user: string,
   type: string,
   patch: NotificationPreferencePatch,
+  start: NotificationPreferenceStart = { defaults: { in_app: true, push: true } },
 ): Promise<NotificationPreferenceRecord> => {
   const result = await query<NotificationPreferenceRecord>(
     user,
     `INSERT INTO notification_preferences (type, in_app, push)
-     VALUES ($1, COALESCE($2::boolean, true), COALESCE($3::boolean, true))
+     SELECT $1, COALESCE($2::boolean, f.in_app, $5::boolean), COALESCE($3::boolean, f.push, $6::boolean)
+       FROM (VALUES (1)) AS one (x)
+       LEFT JOIN notification_preferences f ON f.type = $4::text
      ON CONFLICT (type) DO UPDATE SET
        in_app = COALESCE($2::boolean, notification_preferences.in_app),
        push = COALESCE($3::boolean, notification_preferences.push),
        updated_at = NOW()
      RETURNING type, in_app, push, updated_at`,
-    [type, patch.in_app ?? null, patch.push ?? null],
+    [
+      type,
+      patch.in_app ?? null,
+      patch.push ?? null,
+      start.from_type ?? null,
+      start.defaults.in_app,
+      start.defaults.push,
+    ],
   )
   return result.rows[0]!
 }

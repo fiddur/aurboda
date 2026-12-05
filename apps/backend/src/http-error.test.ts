@@ -73,7 +73,37 @@ describe('errorResponseBody', () => {
     expect(errorResponseBody(err, err.status)).toEqual({ error: 'Activity not found', success: false })
   })
 
+  it("sends a 4xx HttpError's details beside its message, but never over error or success", () => {
+    const err = httpError(400, 'Unknown people: x', {
+      error: 'other',
+      error_code: 'unknown_people',
+      success: true,
+    })
+    expect(errorResponseBody(err, err.status)).toEqual({
+      error: 'Unknown people: x',
+      error_code: 'unknown_people',
+      success: false,
+    })
+    expect(errorResponseBody(httpError(500, 'boom', { error_code: 'x' }), 500)).toEqual({
+      error: 'boom',
+      success: false,
+    })
+  })
+
   it('keeps a plain Error message', () => {
     expect(errorResponseBody(new Error('boom'), 500)).toEqual({ error: 'boom', success: false })
+  })
+
+  it.each([
+    ['TypeError', new TypeError("Cannot destructure property 'username' of 'req.body' as it is undefined.")],
+    ['ReferenceError', new ReferenceError('handler is not defined')],
+    ['RangeError', new RangeError('Invalid array length')],
+  ])('hides the message of a %s behind a generic one', (_name, err) => {
+    expect(errorResponseBody(err, 500)).toEqual({ error: 'Internal server error', success: false })
+  })
+
+  it('keeps the message of a programming error answered below 500', () => {
+    const err = Object.assign(new TypeError('Invalid URL'), { status: 400 })
+    expect(errorResponseBody(err, 400)).toEqual({ error: 'Invalid URL', success: false })
   })
 })

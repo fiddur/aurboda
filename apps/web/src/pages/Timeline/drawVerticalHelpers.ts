@@ -4,7 +4,7 @@ import { formatISO } from 'date-fns'
 
 import type { ChartItem, Column } from './types'
 
-import { NOW_COLOR } from './colors'
+import { TIMELINE_COLORS } from '../../theme'
 import { attachHoverHandlers, attachItemClick, drawItemIcon, getDetailUrl, truncateLabel } from './drawItems'
 import { formatTime } from './formatting'
 
@@ -216,7 +216,7 @@ export const drawBlockOverlay = (
       .append('text')
       .attr('x', x + 4)
       .attr('y', y1 + 14)
-      .attr('fill', 'white')
+      .attr('fill', 'var(--white)')
       .attr('font-size', fontSize)
       .attr('font-weight', '500')
       .attr('pointer-events', 'none')
@@ -360,7 +360,7 @@ export const drawNowLine = (
     .attr('x2', chartWidth)
     .attr('y1', nowY)
     .attr('y2', nowY)
-    .attr('stroke', NOW_COLOR)
+    .attr('stroke', TIMELINE_COLORS.now)
     .attr('stroke-width', 1.5)
     .attr('stroke-dasharray', '6,3')
   chartGroup
@@ -368,7 +368,7 @@ export const drawNowLine = (
     .attr('x', chartWidth + 4)
     .attr('y', nowY)
     .attr('dy', '0.35em')
-    .attr('fill', NOW_COLOR)
+    .attr('fill', TIMELINE_COLORS.now)
     .attr('font-size', '0.65rem')
     .attr('font-weight', '600')
     .text('Now')
@@ -390,7 +390,7 @@ export const drawHorizontalNowLine = (
     .attr('x2', nowX)
     .attr('y1', 0)
     .attr('y2', chartHeight)
-    .attr('stroke', NOW_COLOR)
+    .attr('stroke', TIMELINE_COLORS.now)
     .attr('stroke-width', 1.5)
     .attr('stroke-dasharray', '6,3')
   chartGroup
@@ -398,7 +398,7 @@ export const drawHorizontalNowLine = (
     .attr('x', nowX)
     .attr('y', -4)
     .attr('text-anchor', 'middle')
-    .attr('fill', NOW_COLOR)
+    .attr('fill', TIMELINE_COLORS.now)
     .attr('font-size', '0.65rem')
     .attr('font-weight', '600')
     .text('Now')

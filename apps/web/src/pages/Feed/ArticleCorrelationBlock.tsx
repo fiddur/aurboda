@@ -20,7 +20,7 @@ import {
   fetchPeople,
   PEOPLE_KEY,
 } from '../../state/api'
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, CORRELATION_COLORS } from '../../theme'
 import { correlationErrorText } from '../Correlations/correlationError'
 import { describeSelectorAxis, linearRegression } from '../Correlations/exploreCharts'
 
@@ -28,7 +28,7 @@ const W = 520
 const H = 300
 const PAD = { bottom: 44, left: 52, right: 16, top: 16 }
 const POINT_COLOR = CHART_PRIMARY
-const REG_COLOR = '#e0457b'
+const REG_COLOR = CORRELATION_COLORS.regression
 
 const fmt = (value: number | null | undefined, digits = 2): string =>
   value == null ? '—' : value.toFixed(digits)
@@ -84,8 +84,14 @@ export const CorrelationScatterSvg = ({ data }: { data: CorrelationScatterData }
 
   return (
     <svg viewBox={`0 0 ${W} ${H}`} class="article-scatter" role="img" aria-label={label}>
-      <line x1={PAD.left} y1={H - PAD.bottom} x2={W - PAD.right} y2={H - PAD.bottom} stroke="#ccc" />
-      <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={H - PAD.bottom} stroke="#ccc" />
+      <line
+        x1={PAD.left}
+        y1={H - PAD.bottom}
+        x2={W - PAD.right}
+        y2={H - PAD.bottom}
+        stroke="var(--neutral-l80)"
+      />
+      <line x1={PAD.left} y1={PAD.top} x2={PAD.left} y2={H - PAD.bottom} stroke="var(--neutral-l80)" />
       {data.series.map((p) => (
         <circle key={p.date} cx={sx(p.trigger)} cy={sy(p.outcome)} r={3} fill={POINT_COLOR} opacity={0.45} />
       ))}
@@ -177,7 +183,7 @@ export const ArticleCorrelationBlock = ({
         <p class="article-chart-note">Loading correlation…</p>
       ) : isError ? (
         <p class="article-chart-note">
-          {correlationErrorText(apiErrorMessage(error, "Couldn't load this correlation."))}
+          {correlationErrorText(error, apiErrorMessage(error, "Couldn't load this correlation."))}
         </p>
       ) : !data || data.n < 3 ? (
         <p class="article-chart-note">Not enough overlapping data in this window.</p>

@@ -146,7 +146,7 @@ describe('Strava archive import', () => {
       outcome: 'duplicate',
     })
     expect(byKey.get('activities/14000000004.bin.gz')).toMatchObject({
-      message: 'Imported from activities.csv; its file was not in the archive',
+      message: 'Imported from activities.csv without its file; choose the archive again to add it',
       outcome: 'imported',
     })
     const unsent = fake.activities.find((a) => a.external_id === 'strava-activity-12345678904')
@@ -298,12 +298,15 @@ describe('Strava archive import over activities synced with a coarse route', () 
   const RUN_END = new Date('2025-05-12T09:17:50Z')
   const COARSE = 'SRID=4326;LINESTRING ZM(18.06 59.33 0 0, 18.0603 59.3302 0 10)'
 
-  /** A Strava activity synced through the API, with a track of that quality (none without one). */
+  /**
+   * A Strava activity synced through the API, with a track of that quality (none without one) and, with
+   * `samples`, a time series from its streams.
+   */
   const stored = (
     fake: ReturnType<typeof fakeArchiveImport>,
     stravaId: string,
     track: 'full' | 'approximate' | 'none',
-    state: 'live' | 'deleted' = 'live',
+    { samples = false, state = 'live' }: { samples?: boolean; state?: 'live' | 'deleted' } = {},
   ) => {
     const id = randomUUID()
     const externalId = `strava-activity-${stravaId}`
@@ -320,6 +323,15 @@ describe('Strava archive import over activities synced with a coarse route', () 
     fake.states.set(externalId, state)
     if (track !== 'none') {
       fake.tracks.push({ activity_id: id, ewkt: COARSE, full_resolution: track === 'full', source: 'strava' })
+    }
+    if (samples) {
+      fake.timeSeries.push({
+        metric: 'heart_rate',
+        source: 'strava',
+        time: new Date(RUN_START.getTime() + 60_000),
+        unit: 'bpm',
+        value: 130,
+      })
     }
     return id
   }
@@ -381,17 +393,22 @@ describe('Strava archive import over activities synced with a coarse route', () 
   })
 
   test.each([
-    ['a full-resolution route', 'full', 'live', { message: 'Already in Aurboda', outcome: 'duplicate' }],
-    ['no route', 'none', 'live', { message: 'Already in Aurboda', outcome: 'duplicate' }],
+    ['a full-resolution route', 'full', {}, { message: 'Already in Aurboda', outcome: 'duplicate' }],
+    [
+      'no route and its samples',
+      'none',
+      { samples: true },
+      { message: 'Already in Aurboda', outcome: 'duplicate' },
+    ],
     [
       'an approximate route, deleted',
       'approximate',
-      'deleted',
+      { state: 'deleted' },
       { message: 'Deleted in Aurboda', outcome: 'skipped' },
     ],
-  ] as const)('one with %s is settled at check and not needed', async (_, track, state, outcome) => {
+  ] as const)('one with %s is settled at check and not needed', async (_, track, options, outcome) => {
     const fake = fakeArchiveImport()
-    stored(fake, '12345678901', track, state)
+    stored(fake, '12345678901', track, options)
     const { run } = await startWithIndex(fake)
 
     const check = unwrap(
@@ -405,9 +422,9 @@ describe('Strava archive import over activities synced with a coarse route', () 
     expect(fake.tracks).toHaveLength(track === 'none' ? 0 : 1)
   })
 
-  test('one with an approximate route whose file has no positions stays as it is', async () => {
+  test('one with an approximate route and its samples, whose file has no positions, stays as it is', async () => {
     const fake = fakeArchiveImport()
-    stored(fake, '12345678906', 'approximate')
+    stored(fake, '12345678906', 'approximate', { samples: true })
     const { run } = await startWithIndex(fake)
 
     const result = await send(
@@ -419,9 +436,96 @@ describe('Strava archive import over activities synced with a coarse route', () 
 
     expect(result).toMatchObject({ message: 'The file has no route either', outcome: 'duplicate' })
     expect(fake.tracks).toHaveLength(1)
-    expect(fake.timeSeries).toEqual([])
+    expect(fake.timeSeries).toHaveLength(1)
     expect(fake.mutated).toEqual([])
   })
+
+  test('one with an approximate route and no samples gets the samples of a file without positions', async () => {
+    const fake = fakeArchiveImport()
+    const id = stored(fake, '12345678906', 'approximate')
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(
+      fake,
+      run.id,
+      'activities/14000000006.tcx.gz',
+      fileBase64('weight-training.tcx', true),
+    )
+
+    expect(result).toMatchObject({
+      activity_id: id,
+      message: 'Samples added from its file in the archive',
+      outcome: 'updated',
+    })
+    expect(fake.tracks).toHaveLength(1)
+    expect(fake.timeSeries.map((p) => p.value)).toEqual([71, 74, 90])
+    expect(fake.detailSynced).toEqual([id])
+  })
+
+  /** A file of the row 12345678906 with two samples, only the first of them positioned: no line to draw. */
+  const onePosition = () =>
+    gzipSync(`<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities>
+<Activity Sport="Running"><Id>2025-05-12T08:54:00Z</Id><Lap StartTime="2025-05-12T08:54:00Z"><Track>
+<Trackpoint><Time>2025-05-12T08:54:01Z</Time><Position><LatitudeDegrees>59.33</LatitudeDegrees>
+<LongitudeDegrees>18.06</LongitudeDegrees></Position><HeartRateBpm><Value>100</Value></HeartRateBpm></Trackpoint>
+<Trackpoint><Time>2025-05-12T08:55:01Z</Time><HeartRateBpm><Value>110</Value></HeartRateBpm></Trackpoint>
+</Track></Lap></Activity></Activities></TrainingCenterDatabase>`).toString('base64')
+
+  test('one with an approximate route and its samples, whose file makes no route, stays a duplicate', async () => {
+    const fake = fakeArchiveImport()
+    stored(fake, '12345678906', 'approximate', { samples: true })
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(fake, run.id, 'activities/14000000006.tcx.gz', onePosition())
+
+    expect(result).toMatchObject({ message: 'The file has no route either', outcome: 'duplicate' })
+    expect(result.run.counts).toMatchObject({ duplicate: 1, updated: 0 })
+    expect(fake.tracks).toEqual([expect.objectContaining({ ewkt: COARSE, full_resolution: false })])
+  })
+
+  test('one with an approximate route and no samples, whose file makes no route, gets the samples only', async () => {
+    const fake = fakeArchiveImport()
+    const id = stored(fake, '12345678906', 'approximate')
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(fake, run.id, 'activities/14000000006.tcx.gz', onePosition())
+
+    expect(result).toMatchObject({
+      activity_id: id,
+      message: 'Samples added from its file in the archive',
+      outcome: 'updated',
+    })
+    expect(fake.tracks).toEqual([expect.objectContaining({ ewkt: COARSE, full_resolution: false })])
+    expect(fake.timeSeries.filter((p) => p.metric === 'heart_rate').map((p) => p.value)).toEqual([100, 110])
+    expect(fake.detailSynced).toEqual([id])
+  })
+
+  test.each([
+    ['its samples', { samples: true }],
+    ['no samples', {}],
+  ] as const)(
+    'one with an approximate route and %s, whose file holds no activity, is skipped as on an insert',
+    async (_, options) => {
+      const fake = fakeArchiveImport()
+      stored(fake, '12345678901', 'approximate', options)
+      const { run } = await startWithIndex(fake)
+
+      const result = await send(
+        fake,
+        run.id,
+        'activities/14000000001.gpx',
+        Buffer.from('hello').toString('base64'),
+      )
+
+      expect(result).toMatchObject({
+        message: 'No activity in activities/14000000001.gpx',
+        outcome: 'skipped',
+      })
+      expect(fake.tracks).toHaveLength(1)
+      expect(fake.mutated).toEqual([])
+    },
+  )
 
   test('one with an approximate route whose file was not sent is a duplicate at complete', async () => {
     const fake = fakeArchiveImport()
@@ -435,6 +539,121 @@ describe('Strava archive import over activities synced with a coarse route', () 
       outcome: 'duplicate',
     })
     expect(fake.tracks).toHaveLength(1)
+  })
+})
+
+describe('Strava archive import over activities imported without their file', () => {
+  const GPX = 'export_1/activities/14000000001.gpx'
+  const TCX = 'export_1/activities/14000000006.tcx.gz'
+
+  const check = async (fake: ReturnType<typeof fakeArchiveImport>, runId: string, paths: string[]) =>
+    unwrap(await checkArchiveImportPaths(USER, runId, paths, fake.deps)).needed
+  const itemOf = (fake: ReturnType<typeof fakeArchiveImport>, runId: string, key: string) =>
+    fake.items(runId).find((item) => item.key === key)
+  const idOf = (fake: ReturnType<typeof fakeArchiveImport>, stravaId: string) =>
+    fake.activities.find((a) => a.external_id === `strava-activity-${stravaId}`)?.id
+
+  /** A run whose files all fail to arrive, so that complete imports every row from activities.csv alone. */
+  const listOnly = async () => {
+    const { fake, run } = await startWithIndex()
+    expect(await check(fake, run.id, [GPX, TCX])).toEqual([GPX, TCX])
+    unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+    return { fake, run }
+  }
+
+  test('a later run asks for their files and adds the samples, with and without a route', async () => {
+    const { fake, run } = await listOnly()
+    expect(itemOf(fake, run.id, 'activities/14000000001.gpx')).toMatchObject({
+      message: 'Imported from activities.csv without its file; choose the archive again to add it',
+      outcome: 'imported',
+    })
+    const imported = fake.activities.length
+    const mutated = fake.mutated.length
+    expect(fake.timeSeries).toEqual([])
+    expect(fake.tracks).toEqual([])
+
+    const { run: next } = await startWithIndex(fake)
+    expect(await check(fake, next.id, [GPX, TCX])).toEqual([GPX, TCX])
+
+    const outdoor = await send(fake, next.id, GPX, fileBase64('strava-run.gpx'))
+    const indoor = await send(fake, next.id, TCX, fileBase64('weight-training.tcx', true))
+
+    const runId = idOf(fake, '12345678901')
+    const strengthId = idOf(fake, '12345678906')
+    expect(outdoor).toMatchObject({
+      activity_id: runId,
+      message: 'Samples added from its file in the archive',
+      outcome: 'updated',
+    })
+    expect(indoor).toMatchObject({
+      activity_id: strengthId,
+      message: 'Samples added from its file in the archive',
+      outcome: 'updated',
+    })
+    expect(fake.activities).toHaveLength(imported)
+    expect(fake.timeSeries.filter((p) => p.metric === 'heart_rate').map((p) => p.value)).toEqual([
+      100, 112, 121, 71, 74, 90,
+    ])
+    expect(fake.tracks).toMatchObject([{ activity_id: runId, full_resolution: true, source: 'strava' }])
+    expect(fake.locations).toHaveLength(1)
+    expect(fake.mutated.slice(mutated)).toEqual([
+      {
+        end: new Date('2025-05-12T09:17:50Z'),
+        start: new Date('2025-05-12T08:54:00Z'),
+        type: '*',
+        user: USER,
+      },
+      {
+        end: new Date('2026-01-28T09:44:37Z'),
+        start: new Date('2026-01-28T08:40:10Z'),
+        type: '*',
+        user: USER,
+      },
+    ])
+
+    const completed = unwrap(await completeArchiveImport(USER, next.id, fake.deps))
+    expect(completed.counts).toMatchObject({ imported: 0, updated: 2 })
+
+    const { run: third } = await startWithIndex(fake)
+    expect(await check(fake, third.id, [GPX, TCX])).toEqual([])
+    expect(itemOf(fake, third.id, 'activities/14000000006.tcx.gz')).toMatchObject({
+      message: 'Already in Aurboda',
+      outcome: 'duplicate',
+    })
+  })
+
+  test('a file with no samples is settled as a duplicate and not asked for again', async () => {
+    const { fake } = await listOnly()
+    const mutated = fake.mutated.length
+    const { run: next } = await startWithIndex(fake)
+    expect(await check(fake, next.id, [TCX])).toEqual([TCX])
+    const timesOnly = `<?xml version="1.0" encoding="UTF-8"?>
+<TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities>
+<Activity Sport="Other"><Id>2026-01-28T08:40:10Z</Id><Lap StartTime="2026-01-28T08:40:10Z"><Track>
+<Trackpoint><Time>2026-01-28T08:40:11Z</Time></Trackpoint><Trackpoint><Time>2026-01-28T08:41:11Z</Time></Trackpoint>
+</Track></Lap></Activity></Activities></TrainingCenterDatabase>`
+
+    const result = await send(fake, next.id, TCX, gzipSync(timesOnly).toString('base64'))
+
+    expect(result).toMatchObject({ message: 'The file has no samples either', outcome: 'duplicate' })
+    expect(fake.timeSeries).toEqual([])
+    expect(fake.mutated).toHaveLength(mutated)
+    const { run: third } = await startWithIndex(fake)
+    expect(await check(fake, third.id, [TCX])).toEqual([])
+  })
+
+  test('one imported with its file is not asked for by a later run', async () => {
+    const { fake, run } = await startWithIndex()
+    await send(fake, run.id, GPX, fileBase64('strava-run.gpx'))
+    unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+
+    const { run: next } = await startWithIndex(fake)
+
+    expect(await check(fake, next.id, [GPX, TCX])).toEqual([TCX])
+    expect(itemOf(fake, next.id, 'activities/14000000001.gpx')).toMatchObject({
+      message: 'Already in Aurboda',
+      outcome: 'duplicate',
+    })
   })
 })
 
@@ -505,7 +724,8 @@ describe('stravaStreamsFromSamples', () => {
     expect(streams.altitude.data).toEqual([null, 12, null])
   })
 
-  test('is null without samples', () => {
+  test('is null without samples, or when none has a value or a position', () => {
     expect(stravaStreamsFromSamples(start, [])).toBeNull()
+    expect(stravaStreamsFromSamples(start, [{ time: at(0) }, { time: at(1) }])).toBeNull()
   })
 })

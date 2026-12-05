@@ -14,12 +14,10 @@ import type { Activity, Scrobble } from '../../state/api'
 import type { ChartItem, Column } from './types'
 
 import {
-  fetchActivities,
   fetchActivityTypeDefinitions,
   fetchBucketedMetrics,
   fetchCommentsInRange,
   fetchMeals,
-  fetchPlaces,
   fetchScreentimeCategories,
   fetchScreentimeBucketed,
   fetchTrainingLoad,
@@ -27,6 +25,7 @@ import {
   selectItemIcons,
 } from '../../state/api'
 import { browserTz } from '../../state/api/client'
+import { BUILTIN_ACTIVITY_COLORS } from '../../theme'
 import { parseBucketedResponse } from '../../utils/chart'
 import { packLanes } from '../../utils/lanePacking'
 import { recomputePollMs } from '../../utils/trainingLoad'
@@ -43,8 +42,9 @@ import {
   categorizeMeals,
   categorizeOtherActivities,
   categorizeScreentimeActivities,
+  uniqueNamedPlaces,
 } from './categorize'
-import { activityColors, getExerciseColor } from './colors'
+import { getExerciseColor } from './colors'
 import { buildCommentItems } from './commentItems'
 import {
   dailyPointsFromBuckets,
@@ -62,15 +62,8 @@ import {
   type ScreentimeSubEntry,
 } from './legendCategories'
 import { TIMELINE_METRICS, TIMELINE_SLEEP_METRICS } from './timelineMetrics'
+import { fetchLocationLane, fetchTimelineActivities } from './timelineSources'
 import { buildSleepDetails, type SleepMetricsByDate } from './tooltipBuilder'
-
-/**
- * The Location lane draws every place visit from `/locations`, the source the
- * Places page reads, not `location_visit` activities: those exist only for
- * named locations opted in with `auto_create_activity`, so a user who never
- * ticked it saw an empty lane.
- */
-const TIMELINE_EXCLUDED_ACTIVITY_TYPES: string[] = ['location_visit']
 
 export interface TimelineData {
   activities: Activity[]
@@ -142,7 +135,7 @@ export const useTimelineData = ({
   const activitiesQuery = useQuery({
     enabled: !hiddenCategories.has('activity'),
     placeholderData: keepPreviousData,
-    queryFn: () => fetchActivities(paddedStart, paddedEnd, undefined, TIMELINE_EXCLUDED_ACTIVITY_TYPES),
+    queryFn: () => fetchTimelineActivities(paddedStart, paddedEnd),
     queryKey: ['timeline-activities', fromDateKey, toDateKey],
     staleTime: 5 * 60 * 1000,
   })
@@ -150,7 +143,7 @@ export const useTimelineData = ({
   const placesQuery = useQuery({
     enabled: !hiddenCategories.has('location'),
     placeholderData: keepPreviousData,
-    queryFn: () => fetchPlaces(paddedStart, paddedEnd),
+    queryFn: () => fetchLocationLane(paddedStart, paddedEnd),
     queryKey: ['timeline-places', fromDateKey, toDateKey],
     staleTime: 5 * 60 * 1000,
   })
@@ -301,7 +294,7 @@ export const useTimelineData = ({
   }, [allActivities, categoryByType, collapseDepth, typeDefsMap, mergeGapMs, splitAbutting])
   // Anything that's neither a primary Activity-lane type, nor a screentime
   // type (legacy umbrella `screentime` + per-category derived types), nor a
-  // music_scrobble / location_visit (own columns) goes here. Excluding
+  // music_scrobble (own column) goes here. Excluding
   // screentime-derived types prevents them from double-rendering as
   // untoggleable bars in the Activity lane (regression introduced when #722
   // started routing derived types as `display_category='productivity'`).
@@ -394,10 +387,7 @@ export const useTimelineData = ({
     }))
   }, [dailyTracksOn, dailyMetrics, dailyMetricsQuery.data, activitiesQuery.data])
 
-  const uniquePlaceNames = useMemo(
-    () => [...new Set(places.map((p) => p.region))].filter(Boolean).sort(),
-    [places],
-  )
+  const uniquePlaceNames = useMemo(() => uniqueNamedPlaces(places), [places])
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars -- UI temporarily commented out, will be redesigned
   const { items: activityItems, overlaps: overlapWarnings } = useMemo(
@@ -406,7 +396,7 @@ export const useTimelineData = ({
         activities,
         secondaryActivities,
         itemIcons,
-        activityColors,
+        BUILTIN_ACTIVITY_COLORS,
         getExerciseColor,
         getExerciseTypeName,
         sleepMetricsByDate,

@@ -22,25 +22,12 @@ import {
   type ProductivityRecord,
   type Report,
 } from '../../state/api'
+import { ACTIVITY_FALLBACK_COLOR, DATA_ACTIVITY_COLORS, DATA_ITEM_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { MEAL_LOCATION_WINDOW_MS } from '../EntityDetail/LocationInfo'
 import { formatTime } from './formatTime'
-import { MEDIA_COLOR, mediaToItem } from './mediaToItem'
+import { mediaToItem } from './mediaToItem'
 import './style.css'
-
-const ACTIVITY_COLORS: Record<string, string> = {
-  exercise: '#10b981',
-  meditation: '#a855f7',
-  nap: '#60a5fa',
-  rest: '#86efac',
-  sleep: '#3b82f6',
-}
-
-const LOCATION_COLOR = '#6366f1'
-const MEAL_COLOR = '#ef4444'
-const METRIC_COLOR = '#f59e0b'
-const REPORT_COLOR = '#14b8a6'
-const SCREENTIME_COLOR = '#8b5cf6'
 
 const formatDuration = (start: Date, end: Date): string => {
   const ms = end.getTime() - start.getTime()
@@ -73,7 +60,7 @@ const activityToItem = (a: Activity, places: Place[], multiDay: boolean): DataIt
     ? `${formatTime(a.start_time, multiDay)} – ${formatTime(a.end_time, multiDay)} · ${formatDuration(a.start_time, a.end_time)}`
     : formatTime(a.start_time, multiDay)
   return {
-    color: ACTIVITY_COLORS[a.activity_type] ?? '#6b7280',
+    color: DATA_ACTIVITY_COLORS[a.activity_type] ?? ACTIVITY_FALLBACK_COLOR,
     detail: location ? `${timeStr} · @ ${location}` : timeStr,
     end: a.end_time,
     href: a.id ? `/detail/activity/${encodeURIComponent(a.id)}` : undefined,
@@ -84,7 +71,7 @@ const activityToItem = (a: Activity, places: Place[], multiDay: boolean): DataIt
 }
 
 const placeToItem = (p: Place, dateStr: string, multiDay: boolean): DataItem => ({
-  color: LOCATION_COLOR,
+  color: DATA_ITEM_COLORS.location,
   detail: `${formatTime(p.start_time, multiDay)} – ${formatTime(p.end_time, multiDay)} · ${formatDuration(p.start_time, p.end_time)}`,
   end: p.end_time,
   href: `/places?date=${dateStr}&name=${encodeURIComponent(p.region)}`,
@@ -100,7 +87,7 @@ const mealToItem = (m: Meal, places: Place[], multiDay: boolean): DataItem => {
   const location = findPrimaryPlace(m.time, new Date(m.time.getTime() + MEAL_LOCATION_WINDOW_MS), places)
   if (location) parts.push(`@ ${location}`)
   return {
-    color: MEAL_COLOR,
+    color: DATA_ITEM_COLORS.meal,
     detail: parts.join(' · '),
     href: `/meals/${m.id}`,
     label: m.name ?? m.meal_type ?? 'Meal',
@@ -110,7 +97,7 @@ const mealToItem = (m: Meal, places: Place[], multiDay: boolean): DataItem => {
 }
 
 const reportToItem = (r: Report, multiDay: boolean): DataItem => ({
-  color: REPORT_COLOR,
+  color: DATA_ITEM_COLORS.report,
   detail: `${formatTime(r.date, multiDay)} · ${r.entries?.length ?? 0} entries`,
   href: `/reports/${r.id}`,
   label: r.report_type,
@@ -163,7 +150,7 @@ const metricsToItems = (
       }
 
       items.push({
-        color: METRIC_COLOR,
+        color: DATA_ITEM_COLORS.metric,
         detail: parts.join(' · '),
         end: stats.count > 1 ? last : undefined,
         href: `/chart?source_type=metric&pattern=${encodeURIComponent(metric)}&lookback_days=1`,
@@ -184,7 +171,7 @@ const productivityToItem = (p: ProductivityRecord, places: Place[], multiDay: bo
   if (category) parts.push(category)
   if (location) parts.push(`@ ${location}`)
   return {
-    color: SCREENTIME_COLOR,
+    color: DATA_ITEM_COLORS.screentime,
     detail: parts.join(' · '),
     end: p.end_time,
     href: p.id ? `/detail/productivity/${encodeURIComponent(p.id)}` : undefined,
@@ -207,13 +194,8 @@ const TYPE_LABELS: Record<ItemType, string> = {
 }
 
 const TYPE_COLORS: Record<ItemType, string> = {
-  activity: ACTIVITY_COLORS.sleep!,
-  location: LOCATION_COLOR,
-  meal: MEAL_COLOR,
-  media: MEDIA_COLOR,
-  metric: METRIC_COLOR,
-  report: REPORT_COLOR,
-  screentime: SCREENTIME_COLOR,
+  activity: DATA_ACTIVITY_COLORS.sleep!,
+  ...DATA_ITEM_COLORS,
 }
 
 const buildItems = (
@@ -503,7 +485,7 @@ export const Data = () => {
             >
               <span
                 class="data-type-dot"
-                style={{ background: activeTypes.has(t) ? TYPE_COLORS[t] : '#d1d5db' }}
+                style={{ background: activeTypes.has(t) ? TYPE_COLORS[t] : 'var(--gray-300)' }}
               />
               {TYPE_LABELS[t]}
             </button>

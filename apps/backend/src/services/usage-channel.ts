@@ -34,6 +34,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'hide_',
   'import_',
   'join_',
+  'leave_',
   'like_',
   'mark_',
   'merge_',

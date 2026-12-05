@@ -7,6 +7,19 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-05
+
+- **Import Apple Health, Oura and Withings exports.** Years of history from each app's export, without doubling what another source already brought in. [Read more](docs/data-import.md)
+- **Import FIT, GPX and TCX files from any device.** Loose or zipped; an activity already here from another source gets the file's route instead of a copy. [Read more](docs/data-import.md#activity-files)
+- **Cronometer import in the Import section.** Importing the same CSV again no longer duplicates meals. [Read more](docs/features/meals.md#cronometer)
+- **Imports retry what they missed.** A Strava activity imported without its file gets it on a later run, and a Garmin re-run skips the files with no activity in them. [Read more](docs/data-import.md#activities-without-their-file)
+- **Merged people carry through your analyses.** A correlation, people trigger or article that names someone merged away reads as the person kept. [Read more](docs/features/people.md#merging)
+- **Steadier ActivityWatch uploads.** A new server, account or device name gets the whole history, and a damaged checkpoint no longer stops the desktop uploader. Thanks to strazto. [Read more](docs/activitywatch.md#history-and-progress)
+- **Screen-time categories: suggested defaults load again.** A category whose parent has no category of its own now shows under a group row. [Read more](docs/features/screentime-categories.md)
+- **No more half copies of a place visit.** Visits cut at a day's edge are no longer stored twice, the existing copies are cleaned up, and unnamed stays show grey on the Timeline. [Read more](docs/features/timeline.md#location)
+- **Signing up while connecting an AI assistant returns to its consent screen.** [Read more](docs/mcp-server.md)
+- **Smaller fixes.** The activity chart leaves out the hourly weather, which its Weather row already shows, and goal streaks roll over at midnight.
+
 ## 2026-12-03.2
 
 - **What's new in Aurboda, with a notification for each release.** Help & support gains What's new and Blog tabs, and a new release now shows up in your notifications. [Read more](docs/features/changelog.md)

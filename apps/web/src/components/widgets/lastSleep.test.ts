@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { STAGE_COLORS } from '../charts/sleep-utils'
+import { SLEEP_STAGE_COLORS } from '../../theme'
 import { delta, formatDelta, stageBreakdown, stageStripSegments } from './lastSleep'
 
 describe('stageStripSegments', () => {
@@ -14,8 +14,8 @@ describe('stageStripSegments', () => {
       start_time: '2026-09-25T00:00:00Z',
     })
     expect(segments.map(({ color, left, width }) => ({ color, left, width }))).toEqual([
-      { color: STAGE_COLORS[4], left: 0, width: 25 },
-      { color: STAGE_COLORS[5], left: 50, width: 50 },
+      { color: SLEEP_STAGE_COLORS[4], left: 0, width: 25 },
+      { color: SLEEP_STAGE_COLORS[5], left: 50, width: 50 },
     ])
     expect(segments[0].title).toMatch(/^Light /)
   })

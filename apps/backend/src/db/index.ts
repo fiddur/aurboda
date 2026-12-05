@@ -183,6 +183,8 @@ export {
   deleteActivity,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
+  softDeleteActivitiesCoveredBy,
+  type CoveringActivityKey,
   softDeleteActivityByExternalId,
   findActivityByExternalId,
   findAdjacentActivity,
@@ -294,9 +296,11 @@ export {
   getScreentimeCategories,
   getScreentimeCategoryById,
   insertScreentimeCategory,
+  isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  withRecategorizationLock,
 } from './screentime-categories.ts'
 
 export {
@@ -905,6 +909,7 @@ export {
   type ArchiveImportRunRecord,
   createArchiveImportRun,
   findArchiveImportItemsInRange,
+  findCompletedArchiveImportItems,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
@@ -1037,6 +1042,7 @@ export {
 export {
   deleteItemValueAlias,
   deleteItemValueAliasesByAlias,
+  getItemValueAlias,
   type ItemValueAliasRow,
   listItemValueAliases,
   repointItemValueAliases,
@@ -1063,6 +1069,7 @@ export {
   type NotificationCursor,
   type NotificationInsert,
   type NotificationPreferencePatch,
+  type NotificationPreferenceStart,
   type NotificationRevisionPatch,
   type NotificationTarget,
   pruneNotifications,
@@ -1170,6 +1177,7 @@ export {
   type PersonRestoreResult,
   pruneDeletedPeople,
   purgePerson,
+  resolveLivePersonIds,
   restorePerson,
   setActivityGroupPeople,
   setActivityPeople,

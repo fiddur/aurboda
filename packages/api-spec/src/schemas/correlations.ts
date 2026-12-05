@@ -909,7 +909,7 @@ export const triggerConditionSchema = z
     }),
     person_id: z.string().uuid().optional().meta({
       description:
-        "Person to use when type is 'people'; omit for time with anyone. An unknown or deleted person is refused.",
+        "Person to use when type is 'people'; omit for time with anyone. A person merged into another reads as the one kept; an unknown or deleted person is refused.",
     }),
     threshold: thresholdSpecSchema.optional().meta({
       description:
@@ -1419,7 +1419,7 @@ export const selectorSchema = z
       kind: z.literal('people'),
       person_id: z.string().uuid().optional().meta({
         description:
-          'Person id (see list_correlation_selectors people); absent for the time with anyone. An unknown or deleted person is refused',
+          'Person id (see list_correlation_selectors people); absent for the time with anyone. A person merged into another reads as the one kept; an unknown or deleted person is refused',
       }),
       threshold: thresholdSpecSchema.optional(),
     }),

@@ -327,6 +327,8 @@ export const widgetGoalsProgressResponseSchema = baseResponseSchema
   })
   .meta({ id: 'WidgetGoalsProgressResponse' })
 
+export type WidgetGoalsProgressResponse = z.infer<typeof widgetGoalsProgressResponseSchema>
+
 export const goalHistoryBucketSchema = z
   .enum(['day', 'month'])
   .meta({ description: 'History granularity: one entry per day, or per month', id: 'GoalHistoryBucket' })

@@ -59,6 +59,21 @@ describe('Strava webhook router', () => {
       })
 
       expect(res.status).toBe(403)
+      expect(res.body).toEqual({ error: 'Invalid verification', success: false })
+    })
+
+    test.each([
+      ['a mode other than subscribe', { 'hub.challenge': 'abc', 'hub.mode': 'unsubscribe' }],
+      ['no challenge', { 'hub.mode': 'subscribe' }],
+    ])('responds 400 to %s', async (_label, query) => {
+      const app = createApp(createDeps())
+
+      const res = await request(app)
+        .get('/webhooks/strava')
+        .query({ ...query, 'hub.verify_token': 'test-verify-token' })
+
+      expect(res.status).toBe(400)
+      expect(res.body.success).toBe(false)
     })
   })
 

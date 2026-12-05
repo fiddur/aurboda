@@ -141,7 +141,7 @@ export const createOuraWebhookManager = (deps: OuraWebhookManagerDeps): OuraWebh
 
   const handleWebhookRequest = (req: Request, res: Response, next: NextFunction): void => {
     if (!enabled || !webhookRouter) {
-      res.status(404).json({ error: 'Oura webhook not enabled' })
+      res.status(404).json({ error: 'Oura webhook not enabled', success: false })
       return
     }
     webhookRouter(req, res, next)

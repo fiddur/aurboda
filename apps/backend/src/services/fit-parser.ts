@@ -6,6 +6,8 @@ import type { ExerciseTypeName } from '@aurboda/api-spec'
 
 import FitParser from 'fit-file-parser'
 
+import { fitEnumKey } from '../integrations/garmin/fit.ts'
+
 export interface FitActivity {
   activity_type: ExerciseTypeName | 'exercise'
   start_time: Date
@@ -16,8 +18,9 @@ export interface FitActivity {
   timeSeries: { metric: string; time: Date; value: number }[]
 }
 
-/** Map FIT sport names to our exercise type names. */
+/** Map FIT sport names (and TCX's `Biking`) to our exercise type names. */
 const sportMap: Record<string, ExerciseTypeName> = {
+  biking: 'biking',
   cycling: 'biking',
   e_biking: 'biking',
   fitness_equipment: 'other_workout',
@@ -38,10 +41,16 @@ const subSportMap: Record<string, ExerciseTypeName> = {
   indoor_rowing: 'rowing_machine',
   open_water: 'swimming_open_water',
   treadmill: 'running_treadmill',
-  virtual_activity: 'running_treadmill',
+}
+
+/** `virtual_activity` (Zwift, QZ) is indoors on a machine; which one the sport says, a treadmill when it does not. */
+const virtualSportMap: Record<string, ExerciseTypeName> = {
+  cycling: 'biking_stationary',
+  rowing: 'rowing_machine',
 }
 
 const mapSport = (sport?: string, subSport?: string): ExerciseTypeName => {
+  if (subSport === 'virtual_activity') return virtualSportMap[sport ?? ''] ?? 'running_treadmill'
   if (subSport && subSportMap[subSport]) return subSportMap[subSport]
   if (sport && sportMap[sport]) return sportMap[sport]
   return 'other_workout'
@@ -57,6 +66,32 @@ const formatDuration = (seconds: number): string => {
 
 const prettySport = (exerciseType: ExerciseTypeName): string =>
   exerciseType.replaceAll('_', ' ').replaceAll(/\b\w/g, (c) => c.toUpperCase())
+
+/** `indoorCycling` (FIT SDK), `indoor_cycling` (fit-file-parser), `Biking` (TCX), `mountain biking` (GPX): snake case. */
+const sportKey = (name: string | undefined): string | undefined =>
+  name ? fitEnumKey(name.trim()).replaceAll(/[\s-]+/g, '_') : undefined
+
+export interface SportActivity {
+  activity_type: ExerciseTypeName | 'exercise'
+  title: string
+}
+
+/**
+ * The type and default title of an activity of a FIT, TCX or GPX sport (and FIT sub sport) lasting `seconds`.
+ * `other_workout` is FIT's catch-all for unmapped sports: it surfaces as the generic `exercise` rather than a
+ * misleadingly specific type.
+ */
+export const sportActivity = (
+  sport: string | undefined,
+  subSport: string | undefined,
+  seconds: number,
+): SportActivity => {
+  const exerciseType = mapSport(sportKey(sport), sportKey(subSport))
+  return {
+    activity_type: exerciseType === 'other_workout' ? 'exercise' : exerciseType,
+    title: `${prettySport(exerciseType)} ${formatDuration(seconds)}`,
+  }
+}
 
 type FitRecord = Record<string, unknown>
 
@@ -112,11 +147,6 @@ export const parseFitBuffer = async (buffer: ArrayBuffer | Buffer<ArrayBuffer>):
   const records = data.records as FitRecord[] | undefined
 
   return sessions.map((session) => {
-    const exerciseType = mapSport(
-      session.sport as string | undefined,
-      session.sub_sport as string | undefined,
-    )
-
     const startTime = new Date(session.start_time as string)
     const totalElapsed = session.total_elapsed_time as number | undefined
     const endTime = computeEndTime(session, startTime, totalElapsed, records)
@@ -128,12 +158,11 @@ export const parseFitBuffer = async (buffer: ArrayBuffer | Buffer<ArrayBuffer>):
     if (session.total_distance !== undefined) summaryData.distance_meters = session.total_distance
 
     const duration = totalElapsed ?? (endTime.getTime() - startTime.getTime()) / 1000
-    const title = `${prettySport(exerciseType)} ${formatDuration(duration)}`
-
-    // 'other_workout' is FIT's catch-all for unmapped sports — surface as the
-    // generic 'exercise' activity_type rather than a misleadingly specific one.
-    const activityType: ExerciseTypeName | 'exercise' =
-      exerciseType === 'other_workout' ? 'exercise' : exerciseType
+    const { activity_type: activityType, title } = sportActivity(
+      session.sport as string | undefined,
+      session.sub_sport as string | undefined,
+      duration,
+    )
 
     return {
       activity_type: activityType,

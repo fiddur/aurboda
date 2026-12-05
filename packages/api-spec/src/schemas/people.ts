@@ -513,3 +513,21 @@ export const personActivitiesResponseSchema = baseResponseSchema
   .meta({ id: 'PersonActivitiesResponse' })
 
 export type PersonActivitiesResponse = z.infer<typeof personActivitiesResponseSchema>
+
+export const unknownPeopleErrorSchema = z
+  .object({
+    error: z
+      .string()
+      .meta({ description: 'Names the ids, for a person to read; key on `error_code` instead' }),
+    error_code: z.literal('unknown_people'),
+    success: z.boolean().meta({ description: 'Always false' }),
+    unknown_ids: z.array(z.string()).meta({
+      description: 'The person ids given that name no live person: unknown, deleted, or not a uuid',
+    }),
+  })
+  .meta({
+    description: 'A person id in the request names no live person: nothing was done',
+    id: 'UnknownPeopleError',
+  })
+
+export type UnknownPeopleError = z.infer<typeof unknownPeopleErrorSchema>

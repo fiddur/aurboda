@@ -2,7 +2,7 @@ import type { ActivitySession, ActivitySessionGroup } from '@aurboda/api-spec'
 
 import { describe, expect, it } from 'vitest'
 
-import { SERIES_COLORS } from './breakdown'
+import { OTHER_COLOR, SERIES_COLORS } from '../../theme'
 import {
   buildLegend,
   buildSessionPoints,
@@ -13,7 +13,6 @@ import {
   median,
   missingCaption,
   NONE_KEY,
-  OTHER_COLOR,
   OTHER_KEY,
   parseScatterY,
   type ScatterPoint,

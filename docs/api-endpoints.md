@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 443        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 445        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -311,7 +311,6 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/activities`                                           | `user`   | Add activity                                 |
 | POST   | `/api/activities/merge`                                     | `user`   | Merge activities                             |
 | GET    | `/api/activities/recent`                                    | `user`   | Get the latest activities                    |
-| POST   | `/api/activities/upload-fit`                                | `user`   | Upload FIT file                              |
 | DELETE | `/api/activities/{id}`                                      | `user`   | Delete activity                              |
 | GET    | `/api/activities/{id}`                                      | `user`   | Get activity                                 |
 | PATCH  | `/api/activities/{id}`                                      | `user`   | Update activity                              |
@@ -549,6 +548,7 @@ Which endpoints each client calls, found in its source.
 | PUT    | `/api/meals`                                                | `user`   | Add or replace meal                          |
 | GET    | `/api/meals/frequent`                                       | `user`   | List frequent meals                          |
 | GET    | `/api/meals/frequent-food-items`                            | `user`   | List frequent food items                     |
+| POST   | `/api/meals/import/cronometer`                              | `user`   | Import meals from Cronometer                 |
 | DELETE | `/api/meals/log-completed/{date}`                           | `user`   | Unmark day as logged                         |
 | PUT    | `/api/meals/log-completed/{date}`                           | `user`   | Mark day as logged                           |
 | GET    | `/api/meals/period-summary`                                 | `user`   | Get meal period summary                      |
@@ -885,6 +885,9 @@ bearer token, so a proxy sees only that path.
 | `get_archive_import`                | GET    | `/api/archive-imports/{id}`                                 | Get archive import                           |
 | `get_article_draft`                 | GET    | `/api/feed/article-drafts/{id}`                             | Get an article draft                         |
 | `get_baseline`                      | GET    | `/api/correlations/baseline`                                | Get physiological baseline                   |
+| `get_challenge`                     | GET    | `/api/challenges/{id}`                                      | Get a hosted challenge                       |
+| `get_challenge_members`             | GET    | `/api/challenges/{id}/members`                              | List challenge members                       |
+| `get_challenge_standings`           | GET    | `/api/challenges/{id}/standings`                            | Get challenge standings                      |
 | `get_challenge_thread`              | GET    | `/api/challenges/thread`                                    | Read a challenge's comment thread            |
 | `get_changelog`                     | GET    | `/api/changelog`                                            | Get the changelog                            |
 | `get_chart_first_day`               | GET    | `/api/chart-data/first-day`                                 | Get the first day of a chart source          |
@@ -893,6 +896,7 @@ bearer token, so a proxy sees only that path.
 | `get_daily_summary`                 | GET    | `/api/daily-summary`                                        | Get daily summary                            |
 | `get_dashboard_data`                | GET    | `/api/dashboard/data`                                       | Get dashboard data                           |
 | `get_dashboard_data`                | GET    | `/api/shared-dashboards/{id}/data`                          | Get shared dashboard data                    |
+| `get_dashboard_layout`              | GET    | `/api/dashboard`                                            | Get dashboard configuration                  |
 | `get_data_presence`                 | GET    | `/api/dashboard/data-presence`                              | Get data presence                            |
 | `get_data_sources_overview`         | GET    | `/api/data-sources/overview`                                | Get the data sources overview                |
 | `get_detected_locations`            | GET    | `/api/locations/detected`                                   | Get detected locations                       |
@@ -933,10 +937,12 @@ bearer token, so a proxy sees only that path.
 | `get_outbound_sync_history`         | GET    | `/api/sync/outbound/history`                                | Get outbound sync history                    |
 | `get_person`                        | GET    | `/api/people/{id}`                                          | Get a person                                 |
 | `get_places_summary`                | GET    | `/api/locations/places-summary`                             | Places summary                               |
+| `get_raw_locations`                 | GET    | `/api/locations/raw`                                        | Get raw location points                      |
 | `get_recent_activities`             | GET    | `/api/activities/recent`                                    | Get the latest activities                    |
 | `get_report`                        | GET    | `/api/reports/{id}`                                         | Get report                                   |
 | `get_route`                         | GET    | `/api/routes/{id}`                                          | Get route                                    |
 | `get_segment`                       | GET    | `/api/segments/{id}`                                        | Get segment                                  |
+| `get_shared_dashboard`              | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                       |
 | `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                        |
 | `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                               |
 | `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                |
@@ -956,8 +962,10 @@ bearer token, so a proxy sees only that path.
 | `hide_public_tag_post`              | DELETE | `/api/admin/public-tag-posts/{id}`                          | Hide a tag page post                         |
 | `import_activitywatch_categories`   | POST   | `/api/screentime-categories/import-activitywatch`           | Import ActivityWatch categories              |
 | `import_archive_file`               | POST   | `/api/archive-imports/{id}/files`                           | Import archive file                          |
+| `import_cronometer`                 | POST   | `/api/meals/import/cronometer`                              | Import meals from Cronometer                 |
 | `import_reports`                    | POST   | `/api/reports/import`                                       | Import reports                               |
 | `join_challenge`                    | POST   | `/api/challenges/join`                                      | Join a challenge by URL                      |
+| `leave_challenge`                   | DELETE | `/api/challenges/participations/{id}`                       | Leave a challenge                            |
 | `like_timeline_post`                | POST   | `/api/feed/timeline/{id}/like`                              | Like a timeline post                         |
 | `list_activity_field_values`        | GET    | `/api/activity-types/{name}/field-values`                   | List activity field values                   |
 | `list_activity_type_catalog`        | GET    | `/api/activity-type-catalog`                                | List built-in activity type catalogue        |
@@ -1069,6 +1077,7 @@ bearer token, so a proxy sees only that path.
 | `recategorize_screentime`           | POST   | `/api/screentime-categories/recategorize`                   | Recategorize screen time                     |
 | `reject_follower`                   | DELETE | `/api/feed/followers/{id}`                                  | Reject or remove a follower                  |
 | `remove_challenge_banner`           | DELETE | `/api/challenges/{id}/banner`                               | Remove a challenge banner                    |
+| `remove_challenge_member`           | DELETE | `/api/challenges/{id}/members/{memberId}`                   | Remove a challenge member                    |
 | `remove_public_tag_block`           | DELETE | `/api/admin/public-tag-blocks/{id}`                         | Remove a tag page block                      |
 | `remove_relay`                      | DELETE | `/api/admin/relays/{id}`                                    | Remove a relay                               |
 | `rename_activity_type`              | POST   | `/api/activity-types/{name}/rename`                         | Rename activity type                         |
@@ -1076,8 +1085,10 @@ bearer token, so a proxy sees only that path.
 | `reprocess_garmin_pushes`           | POST   | `/api/sync/garmin/reprocess-pushes`                         | Process Garmin pushes again                  |
 | `requeue_outbound_sync`             | POST   | `/api/sync/outbound/requeue`                                | Re-queue an outbound sync entry              |
 | `resend_post_updates`               | POST   | `/api/admin/federation/resend-post-updates`                 | Re-send post Updates                         |
+| `reset_dashboard_layout`            | POST   | `/api/dashboard/reset`                                      | Reset dashboard configuration                |
 | `reset_sync_state`                  | DELETE | `/api/sync/calendars/state`                                 | Reset calendar sync state                    |
 | `reset_sync_state`                  | DELETE | `/api/sync/garmin/state`                                    | Reset Garmin sync state                      |
+| `reset_sync_state`                  | DELETE | `/api/sync/gravl/state`                                     | Reset Gravl sync state                       |
 | `reset_sync_state`                  | DELETE | `/api/sync/home-assistant/state`                            | Reset Home Assistant sync state              |
 | `reset_sync_state`                  | DELETE | `/api/sync/lastfm/state`                                    | Reset Last.fm sync state                     |
 | `reset_sync_state`                  | DELETE | `/api/sync/oura/state`                                      | Reset Oura sync state                        |
@@ -1101,6 +1112,7 @@ bearer token, so a proxy sees only that path.
 | `send_email_verification`           | POST   | `/api/account/email/verification`                           | Resend my email verification link            |
 | `send_test_push`                    | POST   | `/api/notifications/push/test`                              | Send a test push                             |
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post    |
+| `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                 |
 | `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                |
 | `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                    |
 | `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                              |
@@ -1112,6 +1124,7 @@ bearer token, so a proxy sees only that path.
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                  |
 | `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                |
+| `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                            |
 | `set_user_plan`                     | PATCH  | `/api/admin/users/{username}/plan`                          | Change a user's plan                         |
 | `share_activity`                    | POST   | `/api/feed/activities/{id}/share`                           | Share an activity                            |
 | `share_challenge`                   | POST   | `/api/feed/challenges`                                      | Share a challenge                            |

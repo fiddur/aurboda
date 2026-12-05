@@ -6,27 +6,12 @@ import { format } from 'date-fns'
 import type { ScreentimeBucketParsed } from '../../state/api'
 
 import { stressBandColor } from '../../components/charts/stress-bands'
+import { TIMELINE_METRIC_COLORS, TRAINING_LOAD_COLORS } from '../../theme'
 import { BAR_BUCKET_NOMINAL_MS, type BarBucketSize } from '../../utils/barWindows'
 import { type MetricBucketParsed, aggregateBuckets, aggregateBucketsAligned } from '../../utils/chart'
 import { type BarLayoutResult, slotPixels } from './barLayout'
 import { buildScreentimeTooltipHtml, findScreentimeBucket } from './drawScreentimeTrack'
-import {
-  ACTIVITY_IMPULSE_COLOR,
-  ATL_COLOR,
-  CTL_COLOR,
-  findNearbyWorkouts,
-  findTrainingLoadPoint,
-  inferBucketDuration,
-  TRAINING_IMPULSE_COLOR,
-  TSB_FATIGUED_COLOR,
-  TSB_FRESH_COLOR,
-} from './drawTrainingLoadTrack'
-
-export const HR_COLOR = '#ef4444'
-export const HRV_COLOR = '#10b981'
-export const STEPS_COLOR = '#9ca3af'
-export const CALORIES_COLOR = '#f59e0b'
-export const STRESS_COLOR = '#f97316'
+import { findNearbyWorkouts, findTrainingLoadPoint, inferBucketDuration } from './drawTrainingLoadTrack'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<any, unknown, null, undefined>
@@ -234,19 +219,19 @@ const buildTrainingLoadSection = (
   const point = findTrainingLoadPoint(points, bucketMid, toleranceMs)
   if (!point) return ''
 
-  let html = `<div class="tooltip-separator" style="border-top:1px solid rgba(128,128,128,0.3);margin:4px 0"></div>`
-  html += `<div class="tooltip-detail" style="color:${CTL_COLOR}">Fitness (CTL): ${point.ctl.toFixed(1)}</div>`
-  html += `<div class="tooltip-detail" style="color:${ATL_COLOR}">Fatigue (ATL): ${point.atl.toFixed(1)}</div>`
+  let html = `<div class="tooltip-separator" style="border-top:1px solid var(--neutral-l50-a30);margin:4px 0"></div>`
+  html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.ctl}">Fitness (CTL): ${point.ctl.toFixed(1)}</div>`
+  html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.atl}">Fatigue (ATL): ${point.atl.toFixed(1)}</div>`
 
-  const tsbColor = point.tsb >= 0 ? TSB_FRESH_COLOR : TSB_FATIGUED_COLOR
+  const tsbColor = point.tsb >= 0 ? TRAINING_LOAD_COLORS.tsbFresh : TRAINING_LOAD_COLORS.tsbFatigued
   const tsbLabel = point.tsb >= 0 ? 'Fresh' : 'Fatigued'
   html += `<div class="tooltip-detail" style="color:${tsbColor}">Form (TSB): ${point.tsb >= 0 ? '+' : ''}${point.tsb.toFixed(1)} — ${tsbLabel}</div>`
 
   if (point.training_impulse > 0) {
-    html += `<div class="tooltip-detail" style="color:${TRAINING_IMPULSE_COLOR}">Training: ${point.training_impulse.toFixed(1)}</div>`
+    html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.trainingImpulse}">Training: ${point.training_impulse.toFixed(1)}</div>`
   }
   if (point.activity_impulse > 0) {
-    html += `<div class="tooltip-detail" style="color:${ACTIVITY_IMPULSE_COLOR}">Activity: ${point.activity_impulse.toFixed(1)}</div>`
+    html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.activityImpulse}">Activity: ${point.activity_impulse.toFixed(1)}</div>`
   }
 
   if (zones) {
@@ -307,7 +292,7 @@ const buildMetricsTooltipHtml = (
       key: 'heart_rate',
       icon: '❤',
       label: 'HR',
-      color: HR_COLOR,
+      color: TIMELINE_METRIC_COLORS.hr,
       fmt: (m) => `${Math.round(m.avg)} bpm (${Math.round(m.min)}–${Math.round(m.max)})`,
     },
     {
@@ -315,7 +300,7 @@ const buildMetricsTooltipHtml = (
       key: 'hrv_rmssd',
       icon: '♥',
       label: 'HRV',
-      color: HRV_COLOR,
+      color: TIMELINE_METRIC_COLORS.hrv,
       fmt: (m) => `${Math.round(m.avg)} ms (${Math.round(m.min)}–${Math.round(m.max)})`,
     },
     {
@@ -323,7 +308,7 @@ const buildMetricsTooltipHtml = (
       key: 'stress_level',
       icon: '😰',
       label: 'Stress',
-      color: STRESS_COLOR,
+      color: TIMELINE_METRIC_COLORS.stress,
       fmt: (m) => `${Math.round(m.avg)} (${Math.round(m.min)}–${Math.round(m.max)})`,
     },
     {
@@ -331,7 +316,7 @@ const buildMetricsTooltipHtml = (
       key: 'steps',
       icon: '🚶',
       label: 'Steps',
-      color: STEPS_COLOR,
+      color: TIMELINE_METRIC_COLORS.steps,
       fmt: (m) => `${m.avg.toFixed(1)}/min`,
     },
     {
@@ -339,7 +324,7 @@ const buildMetricsTooltipHtml = (
       key: 'calories_active',
       icon: '🔥',
       label: 'Calories',
-      color: CALORIES_COLOR,
+      color: TIMELINE_METRIC_COLORS.calories,
       fmt: (m) => `${m.avg.toFixed(1)} kcal/min`,
     },
   ]
@@ -480,14 +465,14 @@ export const drawMetricsYAxes = (
     .attr('class', 'metrics-y-axis')
     .call(d3.axisLeft(yScales.yHr).ticks(4))
     .selectAll('text')
-    .style('fill', HR_COLOR)
+    .style('fill', TIMELINE_METRIC_COLORS.hr)
   container
     .append('g')
     .attr('class', 'metrics-y-axis')
     .attr('transform', `translate(${chartWidth},0)`)
     .call(d3.axisRight(yScales.yHrv).ticks(4))
     .selectAll('text')
-    .style('fill', HRV_COLOR)
+    .style('fill', TIMELINE_METRIC_COLORS.hrv)
 }
 
 /** Binary search for the bucket containing the given timestamp. */
@@ -659,7 +644,7 @@ const drawBarAndBandCharts = (
       xScale,
       ySteps,
       trackBottom,
-      STEPS_COLOR,
+      TIMELINE_METRIC_COLORS.steps,
       0.25,
       barLayout,
       stepsSlotId,
@@ -673,7 +658,7 @@ const drawBarAndBandCharts = (
       xScale,
       yCal,
       trackBottom,
-      CALORIES_COLOR,
+      TIMELINE_METRIC_COLORS.calories,
       0.2,
       barLayout,
       caloriesSlotId,
@@ -686,11 +671,11 @@ const drawBarAndBandCharts = (
 
   if (showHR) {
     const hrBand = extractBandData(lineBuckets, 'heart_rate')
-    if (hrBand.length > 1) drawBandChart(chartGroup, hrBand, xScale, yHr, HR_COLOR)
+    if (hrBand.length > 1) drawBandChart(chartGroup, hrBand, xScale, yHr, TIMELINE_METRIC_COLORS.hr)
   }
   if (showHRV) {
     const hrvBand = extractBandData(lineBuckets, 'hrv_rmssd')
-    if (hrvBand.length > 1) drawBandChart(chartGroup, hrvBand, xScale, yHrv, HRV_COLOR)
+    if (hrvBand.length > 1) drawBandChart(chartGroup, hrvBand, xScale, yHrv, TIMELINE_METRIC_COLORS.hrv)
   }
 }
 

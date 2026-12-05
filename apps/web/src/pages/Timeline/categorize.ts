@@ -5,18 +5,27 @@ import { format } from 'date-fns'
 import type { Activity, Meal, Place } from '../../state/api'
 import type { ChartItem, Column } from './types'
 
+import { TIMELINE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
 import { formatCollapsedTypesLine, restatesOwnType } from './activityMerge'
 import { getActivityColor, getPlaceColor, getProductivityColor, resolveCategoryIcon } from './colors'
 import { formatDuration, formatTime } from './formatting'
 
+/** A stay no known place or address explains ("Somewhere") is drawn grey and links to the day alone. */
+const isUnnamedPlace = (p: Place): boolean => p.source === 'unknown' || !p.region
+
+export const uniqueNamedPlaces = (places: Place[]): string[] =>
+  [...new Set(places.filter((p) => !isUnnamedPlace(p)).map((p) => p.region))].sort()
+
 export const categorizeLocations = (places: Place[], uniquePlaceNames: string[]): ChartItem[] =>
   places.map((p) => ({
-    color: getPlaceColor(p.region, uniquePlaceNames),
+    color: getPlaceColor(isUnnamedPlace(p) ? '' : p.region, uniquePlaceNames),
     column: 'Location' as Column,
     end: p.end_time,
-    href: `/places?date=${format(p.start_time, 'yyyy-MM-dd')}&name=${encodeURIComponent(p.region || '')}`,
+    href: isUnnamedPlace(p)
+      ? `/places?date=${format(p.start_time, 'yyyy-MM-dd')}`
+      : `/places?date=${format(p.start_time, 'yyyy-MM-dd')}&name=${encodeURIComponent(p.region)}`,
     isPoint: false,
     label: p.region || 'Unknown',
     start: p.start_time,
@@ -77,7 +86,7 @@ export const categorizeMeals = (meals: Meal[], itemIcons: Record<string, string>
     const foodItemIcons = (m.food_items ?? []).filter((fi) => fi.icon).map((fi) => fi.icon!)
     if (foodItemIcons.length > 0) {
       return foodItemIcons.map((fiIcon) => ({
-        color: '#f59e0b',
+        color: TIMELINE_COLORS.meal,
         column: 'Activity' as Column,
         end,
         entity_id: m.id,
@@ -96,7 +105,7 @@ export const categorizeMeals = (meals: Meal[], itemIcons: Record<string, string>
     }
 
     return {
-      color: '#f59e0b',
+      color: TIMELINE_COLORS.meal,
       column: 'Activity' as Column,
       end,
       entity_id: m.id,

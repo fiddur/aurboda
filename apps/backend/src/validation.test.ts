@@ -4,7 +4,15 @@ import { addActivityBodySchema, createSharedDashboardBodySchema } from '@aurboda
 import { describe, expect, test, vi } from 'vitest'
 import { z } from 'zod'
 
-import { validateBody, validateQuery, validateQueryOneOf, validationErrors } from './validation.ts'
+import {
+  requireUuidParam,
+  validateBody,
+  validateParams,
+  validateQuery,
+  validateQueryOneOf,
+  validationErrors,
+  validationMessage,
+} from './validation.ts'
 
 vi.mock('./services/audit-log.ts', () => ({
   auditWarn: vi.fn(),
@@ -107,7 +115,8 @@ describe('validateBody', () => {
 
     expect(res.status).toHaveBeenCalledWith(400)
     expect(res.json).toHaveBeenCalledWith({
-      error: { _errors: ['Give exactly one of a or b'] },
+      details: { _errors: ['Give exactly one of a or b'] },
+      error: 'Invalid request: Give exactly one of a or b',
       success: false,
     })
     expect(next).not.toHaveBeenCalled()
@@ -120,7 +129,11 @@ describe('validateBody', () => {
 
     validateBody(schema)(req, res, next)
 
-    expect(res.json).toHaveBeenCalledWith({ error: { name: [expect.any(String)] }, success: false })
+    expect(res.json).toHaveBeenCalledWith({
+      details: { name: [expect.any(String)] },
+      error: expect.stringMatching(/^Invalid request: name: /),
+      success: false,
+    })
   })
 
   test('logs to audit log for authenticated user on validation failure', () => {
@@ -195,7 +208,8 @@ describe('validateQuery', () => {
 
     expect(res.status).toHaveBeenCalledWith(400)
     expect(res.json).toHaveBeenCalledWith({
-      error: { _errors: ['Give exactly one of a or b'] },
+      details: { _errors: ['Give exactly one of a or b'] },
+      error: 'Invalid request: Give exactly one of a or b',
       success: false,
     })
     expect(next).not.toHaveBeenCalled()
@@ -208,7 +222,11 @@ describe('validateQuery', () => {
 
     validateQuery(schema)(req, res, next)
 
-    expect(res.json).toHaveBeenCalledWith({ error: { page: [expect.any(String)] }, success: false })
+    expect(res.json).toHaveBeenCalledWith({
+      details: { page: [expect.any(String)] },
+      error: expect.stringMatching(/^Invalid request: page: /),
+      success: false,
+    })
   })
 
   test('logs to audit log for authenticated user on validation failure', () => {
@@ -269,7 +287,11 @@ describe('validateQueryOneOf', () => {
     middleware(req, res, next)
 
     expect(res.status).toHaveBeenCalledWith(400)
-    expect(res.json).toHaveBeenCalledWith({ error: { to: [expect.any(String)] }, success: false })
+    expect(res.json).toHaveBeenCalledWith({
+      details: { to: [expect.any(String)] },
+      error: expect.stringMatching(/^Invalid request: to: /),
+      success: false,
+    })
     expect(next).not.toHaveBeenCalled()
   })
 
@@ -281,5 +303,90 @@ describe('validateQueryOneOf', () => {
 
     expect(next).toHaveBeenCalled()
     expect(req.query).toEqual({ id: 'x' })
+  })
+})
+
+describe('validationMessage', () => {
+  test('names each field with its message', () => {
+    expect(validationMessage({ limit: ['Too big'], name: ['Required'] })).toBe(
+      'Invalid request: limit: Too big; name: Required',
+    )
+  })
+
+  test('gives an object-level message without a field', () => {
+    expect(validationMessage({ _errors: ['Give exactly one of a or b'] })).toBe(
+      'Invalid request: Give exactly one of a or b',
+    )
+  })
+
+  test('lists the first three messages and counts the rest', () => {
+    expect(validationMessage({ a: ['1', '2'], b: ['3'], c: ['4'], d: ['5'] })).toBe(
+      'Invalid request: a: 1; a: 2; b: 3 (and 2 more)',
+    )
+  })
+
+  test('falls back to a bare message without errors', () => {
+    expect(validationMessage({})).toBe('Invalid request')
+  })
+})
+
+describe('validateParams', () => {
+  const middleware = validateParams(z.object({ date: z.iso.date() }))
+
+  test('passes valid params on', () => {
+    const req = createMockReq({ params: { date: '2026-03-01' } })
+    const next = vi.fn() as unknown as NextFunction
+
+    middleware(req, createMockRes(), next)
+
+    expect(next).toHaveBeenCalled()
+  })
+
+  test('answers 400 with the field errors', () => {
+    const req = createMockReq({ params: { date: 'yesterday' } })
+    const res = createMockRes()
+    const next = vi.fn() as unknown as NextFunction
+
+    middleware(req, res, next)
+
+    expect(res.status).toHaveBeenCalledWith(400)
+    expect(res.json).toHaveBeenCalledWith({
+      details: { date: [expect.any(String)] },
+      error: expect.stringMatching(/^Invalid request: date: /),
+      success: false,
+    })
+    expect(next).not.toHaveBeenCalled()
+  })
+})
+
+describe('requireUuidParam', () => {
+  const uuid = '0d6c8a3e-5b1f-4c2a-9e7d-1f2a3b4c5d6e'
+
+  test('passes a uuid on', () => {
+    const next = vi.fn() as unknown as NextFunction
+
+    requireUuidParam()(createMockReq({ params: { id: uuid } }), createMockRes(), next)
+
+    expect(next).toHaveBeenCalled()
+  })
+
+  test.each(['nope', '', `${uuid}x`, `merged:${uuid}`])('answers 404 for %j', (id) => {
+    const res = createMockRes()
+    const next = vi.fn() as unknown as NextFunction
+
+    requireUuidParam()(createMockReq({ params: { id } }), res, next)
+
+    expect(res.status).toHaveBeenCalledWith(404)
+    expect(res.json).toHaveBeenCalledWith({ error: 'Not found', success: false })
+    expect(next).not.toHaveBeenCalled()
+  })
+
+  test('reads the named param through toUuid', () => {
+    const middleware = requireUuidParam('postId', (raw) => raw.replace(/^merged:/, ''))
+    const next = vi.fn() as unknown as NextFunction
+
+    middleware(createMockReq({ params: { postId: `merged:${uuid}` } }), createMockRes(), next)
+
+    expect(next).toHaveBeenCalled()
   })
 })
