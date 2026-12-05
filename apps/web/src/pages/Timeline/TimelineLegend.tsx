@@ -5,19 +5,17 @@ import type { LegendCategory, ScreentimeSubEntry } from './legendCategories'
 import type { Orientation } from './types'
 
 import {
-  activityColors,
-  COMMENT_COLOR,
-  hrZoneColors,
-  MUSIC_COLOR,
-  placeColorPalette,
-  productivityColors,
-  TAG_COLOR,
-  tagSourceColors,
-} from './colors'
+  BUILTIN_ACTIVITY_COLORS,
+  EXERCISE_ZONE_COLORS,
+  PLACE_COLORS,
+  PRODUCTIVITY_COLORS,
+  SCREENTIME_COLORS,
+  TAG_SOURCE_COLORS,
+  TIMELINE_COLORS,
+  TIMELINE_METRIC_COLORS,
+  TRAINING_LOAD_COLORS,
+} from '../../theme'
 import { DAILY_METRIC_SPECS } from './drawDailyMetricTracks'
-import { CALORIES_COLOR, HR_COLOR, HRV_COLOR, STEPS_COLOR, STRESS_COLOR } from './drawMetricsTrack'
-import { SCREENTIME_COLOR } from './drawScreentimeTrack'
-import { CTL_COLOR } from './drawTrainingLoadTrack'
 
 interface DailyPickerProps {
   shown: boolean
@@ -120,7 +118,7 @@ export const TimelineLegend: FunctionComponent<TimelineLegendProps> = ({
                 onClick={() => toggleCategory('music')}
                 type="button"
               >
-                <span class="legend-dot" style={{ background: MUSIC_COLOR }} />
+                <span class="legend-dot" style={{ background: TIMELINE_COLORS.music }} />
                 Music
               </button>
               <span class="legend-separator" />
@@ -134,15 +132,23 @@ export const TimelineLegend: FunctionComponent<TimelineLegendProps> = ({
               onClick={() => toggleCategory('activity')}
               type="button"
             >
-              <span class="legend-dot" style={{ background: activityColors.sleep! }} />
+              <span class="legend-dot" style={{ background: BUILTIN_ACTIVITY_COLORS.sleep! }} />
               Activity
             </button>
             {[
-              { cat: 'sleep_rest' as LegendCategory, color: activityColors.sleep!, label: 'Sleep/Nap/Rest' },
-              { cat: 'meditation' as LegendCategory, color: activityColors.meditation!, label: 'Meditation' },
-              { cat: 'exercise' as LegendCategory, color: hrZoneColors[2]!, label: 'Exercise' },
-              { cat: 'other' as LegendCategory, color: TAG_COLOR, label: 'Other' },
-              { cat: 'calendar' as LegendCategory, color: tagSourceColors.calendar!, label: 'Calendar' },
+              {
+                cat: 'sleep_rest' as LegendCategory,
+                color: BUILTIN_ACTIVITY_COLORS.sleep!,
+                label: 'Sleep/Nap/Rest',
+              },
+              {
+                cat: 'meditation' as LegendCategory,
+                color: BUILTIN_ACTIVITY_COLORS.meditation!,
+                label: 'Meditation',
+              },
+              { cat: 'exercise' as LegendCategory, color: EXERCISE_ZONE_COLORS[2]!, label: 'Exercise' },
+              { cat: 'other' as LegendCategory, color: TIMELINE_COLORS.tag, label: 'Other' },
+              { cat: 'calendar' as LegendCategory, color: TAG_SOURCE_COLORS.calendar!, label: 'Calendar' },
               // Screen time blocks are drawn only in the horizontal Activity lane; vertically,
               // screen time is the Metrics bars alone. One sub-toggle per top-level screentime
               // category (#718) hides that category's blocks with its descendants.
@@ -150,7 +156,7 @@ export const TimelineLegend: FunctionComponent<TimelineLegendProps> = ({
                 ? [
                     {
                       cat: 'screentime' as LegendCategory,
-                      color: productivityColors[1]!,
+                      color: PRODUCTIVITY_COLORS[1]!,
                       label: 'Screen Time',
                     },
                     ...screentimeSubEntries.map((e) => ({
@@ -182,19 +188,33 @@ export const TimelineLegend: FunctionComponent<TimelineLegendProps> = ({
               onClick={() => toggleCategory('metrics')}
               type="button"
             >
-              <span class="legend-dot" style={{ background: HR_COLOR }} />
+              <span class="legend-dot" style={{ background: TIMELINE_METRIC_COLORS.hr }} />
               Metrics
             </button>
             {[
-              { cat: 'hr' as LegendCategory, color: HR_COLOR, label: 'HR' },
-              { cat: 'hrv' as LegendCategory, color: HRV_COLOR, label: 'HRV' },
-              { cat: 'stress' as LegendCategory, color: STRESS_COLOR, label: 'Stress' },
-              { cat: 'steps' as LegendCategory, color: STEPS_COLOR, label: 'Steps' },
-              { cat: 'calories' as LegendCategory, color: CALORIES_COLOR, label: 'Calories' },
+              { cat: 'hr' as LegendCategory, color: TIMELINE_METRIC_COLORS.hr, label: 'HR' },
+              { cat: 'hrv' as LegendCategory, color: TIMELINE_METRIC_COLORS.hrv, label: 'HRV' },
+              { cat: 'stress' as LegendCategory, color: TIMELINE_METRIC_COLORS.stress, label: 'Stress' },
+              { cat: 'steps' as LegendCategory, color: TIMELINE_METRIC_COLORS.steps, label: 'Steps' },
+              {
+                cat: 'calories' as LegendCategory,
+                color: TIMELINE_METRIC_COLORS.calories,
+                label: 'Calories',
+              },
               ...(orientation === 'horizontal'
-                ? [{ cat: 'training_load' as LegendCategory, color: CTL_COLOR, label: 'Training Load' }]
+                ? [
+                    {
+                      cat: 'training_load' as LegendCategory,
+                      color: TRAINING_LOAD_COLORS.ctl,
+                      label: 'Training Load',
+                    },
+                  ]
                 : []),
-              { cat: 'screen_time_h' as LegendCategory, color: SCREENTIME_COLOR, label: 'Screen Time' },
+              {
+                cat: 'screen_time_h' as LegendCategory,
+                color: SCREENTIME_COLORS.default,
+                label: 'Screen Time',
+              },
             ].map(({ cat, color, label }) => (
               <button
                 key={cat}
@@ -220,7 +240,7 @@ export const TimelineLegend: FunctionComponent<TimelineLegendProps> = ({
             onClick={() => toggleCategory('location')}
             type="button"
           >
-            <span class="legend-dot" style={{ background: placeColorPalette[0]! }} />
+            <span class="legend-dot" style={{ background: PLACE_COLORS[0]! }} />
             Location
           </button>
 
@@ -232,7 +252,7 @@ export const TimelineLegend: FunctionComponent<TimelineLegendProps> = ({
             onClick={() => toggleCategory('comments')}
             type="button"
           >
-            <span class="legend-dot" style={{ background: COMMENT_COLOR }} />💬 Comments
+            <span class="legend-dot" style={{ background: TIMELINE_COLORS.comment }} />💬 Comments
           </button>
 
           <ImportantDatesToggle hidden={hiddenCategories.has('important_dates')} toggle={toggleCategory} />

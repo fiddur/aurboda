@@ -26,7 +26,7 @@ import {
   upsertScreentimeCategory,
 } from '../../state/api'
 import { auth } from '../../state/auth'
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, UNSET_COLOR_INPUT } from '../../theme'
 import { isEmoji, suggestEmoji } from '../../utils/emojiLookup'
 import { markRecategorizing, useOptimisticUntilRefetched } from './recategorization'
 import { RecategorizingNotice } from './RecategorizingNotice'
@@ -169,7 +169,7 @@ function AutoSaveColor({
         <div class="auto-save-color-row">
           <input
             type="color"
-            value={value || '#888888'}
+            value={value || UNSET_COLOR_INPUT}
             onInput={(e) => onSave((e.target as HTMLInputElement).value)}
             class="auto-save-color-input"
           />

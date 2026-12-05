@@ -200,7 +200,7 @@ function attachTooltip(
     .append('circle')
     .attr('r', 4)
     .attr('fill', color)
-    .attr('stroke', '#fff')
+    .attr('stroke', 'var(--white)')
     .attr('stroke-width', 2)
     .attr('pointer-events', 'none')
     .style('display', 'none')
@@ -273,7 +273,7 @@ function attachMultiSeriesTooltip(
       .append('circle')
       .attr('r', 4)
       .attr('fill', s.color)
-      .attr('stroke', '#fff')
+      .attr('stroke', 'var(--white)')
       .attr('stroke-width', 2)
       .attr('pointer-events', 'none')
       .style('display', 'none'),

@@ -8,7 +8,7 @@ import type {
 
 import { describe, expect, test } from 'vitest'
 
-import { SERIES_COLORS } from '../../components/charts/breakdown'
+import { SERIES_COLORS } from '../../theme'
 import {
   allGroupsSeries,
   averageLabel,

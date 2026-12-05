@@ -11,7 +11,7 @@ import { MiniTrendChart } from '../../components/MiniTrendChart'
 import { SaveStatusIndicator, useSaveStatus } from '../../components/SaveStatusIndicator'
 import { deleteRoute, fetchRoute, fetchRoutes, mergeRoutes, updateRoute } from '../../state/api'
 import { auth } from '../../state/auth'
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, TREND_COLORS } from '../../theme'
 import {
   clampStartKm,
   cumulativeDistancesM,
@@ -185,7 +185,7 @@ function Trends({ efforts }: { efforts: RouteEffort[] }) {
       {hr.length >= MIN_TREND_POINTS && (
         <>
           <h3>Average heart rate</h3>
-          <MiniTrendChart data={hr} color="#ef4444" />
+          <MiniTrendChart data={hr} color={TREND_COLORS.heartRate} />
         </>
       )}
     </section>

@@ -1,9 +1,8 @@
 import type { MediaPlay } from '../../state/api'
 import type { DataItem } from './dataItem'
 
+import { DATA_ITEM_COLORS } from '../../theme'
 import { formatTime } from './formatTime'
-
-export const MEDIA_COLOR = '#ec4899'
 
 const formatPlayedSecs = (secs: number): string => {
   if (secs < 60) return `${Math.round(secs)}s`
@@ -21,7 +20,7 @@ const playedDetail = (play: MediaPlay): string | undefined => {
 }
 
 export const mediaToItem = (play: MediaPlay, multiDay: boolean): DataItem => ({
-  color: MEDIA_COLOR,
+  color: DATA_ITEM_COLORS.media,
   detail: [formatTime(play.started_at, multiDay), play.artist, playedDetail(play), play.player]
     .filter(Boolean)
     .join(' · '),

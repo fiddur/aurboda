@@ -9,12 +9,12 @@ import * as d3 from 'd3'
 import { useEffect, useRef } from 'preact/hooks'
 
 import { fetchActivityImpact } from '../../state/api'
-import { CHART_PRIMARY } from '../../theme'
+import { IMPACT_PHASE_COLORS } from '../../theme'
 import { correlationTitle } from './correlationTitle'
 import { HEAVY_QUERY_OPTIONS } from './heavyQuery'
 
 interface PhaseData {
-  phase: string
+  phase: keyof typeof IMPACT_PHASE_COLORS
   avgHrv: number | null
 }
 
@@ -67,13 +67,13 @@ function ImpactChart({
       .attr('transform', `translate(0,${innerHeight})`)
       .call(d3.axisBottom(x))
       .selectAll('text')
-      .attr('fill', '#9ca3af')
+      .attr('fill', 'var(--gray-400)')
       .style('font-size', '10px')
 
     g.append('g')
       .call(d3.axisLeft(y).ticks(4))
       .selectAll('text')
-      .attr('fill', '#9ca3af')
+      .attr('fill', 'var(--gray-400)')
       .style('font-size', '10px')
 
     g.selectAll('.hrv-bar')
@@ -85,11 +85,7 @@ function ImpactChart({
       .attr('y', (d) => (d.avgHrv !== null ? y(d.avgHrv) : innerHeight))
       .attr('width', x.bandwidth())
       .attr('height', (d) => (d.avgHrv !== null ? innerHeight - y(d.avgHrv) : 0))
-      .attr('fill', (d) => {
-        if (d.phase === 'before') return '#9ca3af'
-        if (d.phase === 'during') return CHART_PRIMARY
-        return '#10b981'
-      })
+      .attr('fill', (d) => IMPACT_PHASE_COLORS[d.phase])
       .attr('rx', 4)
 
     g.selectAll('.value-label')
@@ -100,7 +96,7 @@ function ImpactChart({
       .attr('x', (d) => (x(d.phase) ?? 0) + x.bandwidth() / 2)
       .attr('y', (d) => (d.avgHrv !== null ? y(d.avgHrv) - 5 : innerHeight))
       .attr('text-anchor', 'middle')
-      .attr('fill', '#374151')
+      .attr('fill', 'var(--gray-700)')
       .style('font-size', '10px')
       .style('font-weight', '600')
       .text((d) => (d.avgHrv !== null ? d.avgHrv.toFixed(0) : ''))

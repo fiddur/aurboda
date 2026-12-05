@@ -21,15 +21,6 @@ export const STAGE_LABELS: Record<number, string> = {
 /** Stages that count as actual sleep time. */
 const SLEEP_STAGES = new Set([2, 4, 5, 6])
 
-export const STAGE_COLORS: Record<number, string> = {
-  1: '#f59e0b', // Awake - amber
-  2: '#94a3b8', // Sleeping/Unknown - slate gray
-  3: '#9ca3af', // Out of bed - gray
-  4: '#93c5fd', // Light - light blue
-  5: '#4338ca', // Deep - indigo
-  6: '#7c3aed', // REM - purple
-}
-
 /**
  * Y-axis positions for standard hypnogram ordering (top to bottom):
  * Awake (top) -> REM -> Light -> Deep (bottom)

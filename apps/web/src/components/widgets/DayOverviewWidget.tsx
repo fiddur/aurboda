@@ -7,9 +7,13 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import type { Activity, ActivityTypeDefinition } from '../../state/api'
 
-import { DURATION_ACTIVITY_COLORS } from '../../pages/Timeline/activityMerge'
 import { buildViewHash, getDefaultOrientation } from '../../pages/Timeline/viewHash'
 import { fetchActivities, fetchActivityTypeDefinitions, fetchBucketedMetrics } from '../../state/api'
+import {
+  DAY_OVERVIEW_LINE_COLOR,
+  DURATION_ACTIVITY_COLORS,
+  DURATION_ACTIVITY_DEFAULT_COLOR,
+} from '../../theme'
 import { parseBucketedResponse } from '../../utils/chart'
 import { toDisplayName } from '../../utils/displayName'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
@@ -45,8 +49,6 @@ const ICON_Y = 108
 const ICON_R = 9
 const AXIS_Y = 134
 const HEIGHT = 140
-const LINE_COLOR = '#0ea5e9'
-const DEFAULT_ICON_COLOR = '#f59e0b'
 
 interface DayIcon {
   x: number
@@ -184,7 +186,12 @@ function DayOverviewPlot({ width, range, barMetric, bars, lineMetric, line, slee
         />
       ))}
       {runs.map((run, i) => (
-        <path key={`area-${i}`} class="day-overview-area" d={areaPath(run) ?? ''} fill={LINE_COLOR} />
+        <path
+          key={`area-${i}`}
+          class="day-overview-area"
+          d={areaPath(run) ?? ''}
+          fill={DAY_OVERVIEW_LINE_COLOR}
+        />
       ))}
       {bars.map((b) => {
         const x0 = x(b.start)
@@ -202,7 +209,12 @@ function DayOverviewPlot({ width, range, barMetric, bars, lineMetric, line, slee
         )
       })}
       {runs.map((run, i) => (
-        <path key={`line-${i}`} class="day-overview-line" d={linePath(run) ?? ''} stroke={LINE_COLOR} />
+        <path
+          key={`line-${i}`}
+          class="day-overview-line"
+          d={linePath(run) ?? ''}
+          stroke={DAY_OVERVIEW_LINE_COLOR}
+        />
       ))}
       <line class="day-overview-baseline" x1={0} x2={width} y1={PLOT_BOTTOM} y2={PLOT_BOTTOM} />
       {groups.map((g) => {
@@ -266,7 +278,7 @@ const useNow = () => {
 }
 
 const iconColor = (color: string | undefined, activityType: string) =>
-  color ?? DURATION_ACTIVITY_COLORS[activityType] ?? DEFAULT_ICON_COLOR
+  color ?? DURATION_ACTIVITY_COLORS[activityType] ?? DURATION_ACTIVITY_DEFAULT_COLOR
 
 const iconOf = (activity: Activity, defs: ReadonlyMap<string, ActivityTypeDefinition>): DayIconInput => {
   const def = defs.get(activity.activity_type)
@@ -354,7 +366,7 @@ function DayFigures({
     <p class="day-overview-figures">
       {lineMetric && latestLine !== undefined && (
         <span>
-          <span class="day-overview-swatch" style={{ background: LINE_COLOR }} />
+          <span class="day-overview-swatch" style={{ background: DAY_OVERVIEW_LINE_COLOR }} />
           {getMetricDisplayName(lineMetric)} <strong>{latestLine}</strong>
         </span>
       )}

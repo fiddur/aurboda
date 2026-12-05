@@ -22,6 +22,7 @@ import {
   promoteDetectedLocation,
   updateNamedLocation,
 } from '../../state/api'
+import { PLACE_SOURCE_COLORS } from '../../theme'
 import { namedPlaceUpdateBody } from './namedPlaces'
 import { NamedPlacesSection } from './NamedPlacesSection'
 
@@ -328,20 +329,8 @@ export const Places = () => {
     return acc
   }, [])
 
-  const getSourceColor = (source: string): string => {
-    switch (source) {
-      case 'named':
-        return '#22c55e'
-      case 'detected':
-        return '#f97316'
-      case 'owntracks':
-        return '#3b82f6'
-      case 'home_assistant':
-        return '#a855f7'
-      default:
-        return '#9ca3af'
-    }
-  }
+  const getSourceColor = (source: string): string =>
+    PLACE_SOURCE_COLORS[source] ?? PLACE_SOURCE_COLORS.unknown
 
   const isPending = promoteMutation.isPending || addNamedMutation.isPending || updateNamedMutation.isPending
 
@@ -368,7 +357,7 @@ export const Places = () => {
         <div class="places-list">
           <div class="places-list-scroll">
             {placesWithTransit.length === 0 && !isLoading && (
-              <div style={{ color: '#6b7280', padding: '1rem' }}>No places visited on this day</div>
+              <div style={{ color: 'var(--gray-500)', padding: '1rem' }}>No places visited on this day</div>
             )}
 
             {placesWithTransit.map((item, index) => {
@@ -419,11 +408,11 @@ export const Places = () => {
           </div>
 
           <div class="places-list-footer">
-            <span style={{ color: '#22c55e' }}>Named</span> |{' '}
-            <span style={{ color: '#f97316' }}>Detected</span> |{' '}
-            <span style={{ color: '#3b82f6' }}>OwnTracks</span> |{' '}
-            <span style={{ color: '#a855f7' }}>Home Assistant</span> |{' '}
-            <span style={{ color: '#9ca3af' }}>Unknown</span>
+            <span style={{ color: PLACE_SOURCE_COLORS.named }}>Named</span> |{' '}
+            <span style={{ color: PLACE_SOURCE_COLORS.detected }}>Detected</span> |{' '}
+            <span style={{ color: PLACE_SOURCE_COLORS.owntracks }}>OwnTracks</span> |{' '}
+            <span style={{ color: PLACE_SOURCE_COLORS.home_assistant }}>Home Assistant</span> |{' '}
+            <span style={{ color: PLACE_SOURCE_COLORS.unknown }}>Unknown</span>
           </div>
         </div>
 

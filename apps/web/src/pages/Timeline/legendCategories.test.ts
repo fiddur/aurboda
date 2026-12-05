@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { ActivityTypeDefinition } from '../../state/api'
 import type { ChartItem } from './types'
 
-import { tagSourceColors } from './colors'
+import { TAG_SOURCE_COLORS } from '../../theme'
 import {
   buildCategoryMatchers,
   buildScreentimeSubEntries,
@@ -98,7 +98,7 @@ describe('static CATEGORY_MATCHERS (built without screentime sub-entries)', () =
   })
 
   it('calendar matches Activity column with calendar color', () => {
-    expect(m.calendar(makeItem({ color: tagSourceColors.calendar }))).toBe(true)
+    expect(m.calendar(makeItem({ color: TAG_SOURCE_COLORS.calendar }))).toBe(true)
     expect(m.calendar(makeItem({ color: '#000' }))).toBe(false)
   })
 
@@ -109,7 +109,7 @@ describe('static CATEGORY_MATCHERS (built without screentime sub-entries)', () =
 
   it('other matches Activity items without activity_type and not calendar', () => {
     expect(m.other(makeItem({ entity_type: 'activity' }))).toBe(true)
-    expect(m.other(makeItem({ color: tagSourceColors.calendar, entity_type: 'activity' }))).toBe(false)
+    expect(m.other(makeItem({ color: TAG_SOURCE_COLORS.calendar, entity_type: 'activity' }))).toBe(false)
     expect(m.other(makeItem({ activity_type: 'exercise', entity_type: 'activity' }))).toBe(false)
   })
 
