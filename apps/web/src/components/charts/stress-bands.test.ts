@@ -1,12 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import {
-  barWidth,
-  METRIC_CHART_STYLES,
-  STRESS_BAND_COLORS,
-  stressBand,
-  stressBandColor,
-} from './stress-bands'
+import { STRESS_BAND_COLORS } from '../../theme'
+import { barWidth, METRIC_CHART_STYLES, stressBand, stressBandColor } from './stress-bands'
 
 describe('stressBand', () => {
   it('uses Garmin band edges', () => {

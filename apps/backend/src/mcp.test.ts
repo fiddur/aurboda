@@ -2230,35 +2230,68 @@ describe('MCP Server', () => {
     }
 
     test('resets all data types when data_type is omitted', async () => {
-      const resetSpy = vi.mocked(db.resetSyncState).mockResolvedValue(undefined)
+      const resetSpy = vi.mocked(db.resetSyncState).mockClear().mockResolvedValue(undefined)
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
-      const { response, toolResult } = await callResetSyncState(app, token, { provider: 'strava' })
+      const { response, toolResult } = await callResetSyncState(app, token, { provider: 'oura' })
 
       expect(response.status).toBe(200)
       expect(toolResult).toEqual({
         data_type: 'all',
-        provider: 'strava',
+        provider: 'oura',
         reset: true,
         success: true,
       })
-      expect(resetSpy).toHaveBeenCalledWith('testuser', 'strava', undefined)
+      expect(resetSpy).toHaveBeenCalledWith('testuser', 'oura', undefined)
     })
 
     test('resets specific data_type when provided', async () => {
-      const resetSpy = vi.mocked(db.resetSyncState).mockResolvedValue(undefined)
+      const resetSpy = vi.mocked(db.resetSyncState).mockClear().mockResolvedValue(undefined)
       const app = createTestApp()
       const token = auth.createToken('testuser')
 
       const { response, toolResult } = await callResetSyncState(app, token, {
+        data_type: 'sleep',
+        provider: 'oura',
+      })
+
+      expect(response.status).toBe(200)
+      expect(toolResult.data_type).toBe('sleep')
+      expect(resetSpy).toHaveBeenCalledWith('testuser', 'oura', 'sleep')
+    })
+
+    test('sets Strava idle and keeps its last sync time, as the REST reset does', async () => {
+      const resetSpy = vi.mocked(db.resetSyncState).mockClear()
+      const upsertSpy = vi.mocked(db.upsertSyncState).mockClear().mockResolvedValue(undefined)
+
+      const { toolResult } = await callResetSyncState(createTestApp(), auth.createToken('testuser'), {
         data_type: 'activities',
         provider: 'strava',
       })
 
-      expect(response.status).toBe(200)
-      expect(toolResult.data_type).toBe('activities')
-      expect(resetSpy).toHaveBeenCalledWith('testuser', 'strava', 'activities')
+      expect(toolResult).toMatchObject({ data_type: 'activities', provider: 'strava', reset: true })
+      expect(resetSpy).not.toHaveBeenCalled()
+      expect(upsertSpy).toHaveBeenCalledWith(
+        'testuser',
+        expect.objectContaining({ data_type: 'activities', provider: 'strava', status: 'idle' }),
+      )
+    })
+
+    test('resets Gravl through its own reset', async () => {
+      const resetSpy = vi.mocked(db.resetSyncState).mockClear()
+      const upsertSpy = vi.mocked(db.upsertSyncState).mockClear().mockResolvedValue(undefined)
+
+      const { toolResult } = await callResetSyncState(createTestApp(), auth.createToken('testuser'), {
+        provider: 'gravl',
+      })
+
+      expect(toolResult).toMatchObject({ provider: 'gravl', reset: true, success: true })
+      expect(resetSpy).not.toHaveBeenCalled()
+      expect(upsertSpy).toHaveBeenCalledWith(
+        'testuser',
+        expect.objectContaining({ data_type: 'workouts', provider: 'gravl', status: 'idle' }),
+      )
     })
 
     test('rejects invalid provider', async () => {

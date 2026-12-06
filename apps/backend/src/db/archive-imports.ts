@@ -6,6 +6,7 @@ import type {
 } from '@aurboda/api-spec'
 import type { QueryResultRow } from 'pg'
 
+import { archiveImportItemHasStartMs, archiveImportItemStartMs } from '../schema/archive-imports.ts'
 import { query } from './connection.ts'
 
 export interface ArchiveImportRunRecord {
@@ -219,21 +220,42 @@ export const getArchiveImportItems = async (
   return result.rows.map(mapItem)
 }
 
-/** The items whose data has a number under `field` between `min` and `max` (inclusive), in key order. */
+/** @internal Exported for testing that the index on the items' start applies. */
+export const _ITEMS_IN_RANGE_SQL = `
+  SELECT ${ITEM_COLUMNS} FROM archive_import_items
+   WHERE run_id = $1
+     AND ${archiveImportItemHasStartMs}
+     AND ${archiveImportItemStartMs} BETWEEN $2 AND $3
+   ORDER BY item_key`
+
+/** The items whose data has a number `start_ms` between `min` and `max` (inclusive), in key order. */
 export const findArchiveImportItemsInRange = async (
   user: string,
   runId: string,
-  field: string,
   min: number,
   max: number,
 ): Promise<ArchiveImportItemRecord[]> => {
+  const result = await query(user, _ITEMS_IN_RANGE_SQL, [runId, min, max])
+  return result.rows.map(mapItem)
+}
+
+/**
+ * Each of these keys' item in the completed runs of the source, the one settled last where several runs have it; a
+ * key no completed run has is left out.
+ */
+export const findCompletedArchiveImportItems = async (
+  user: string,
+  source: ArchiveImportSource,
+  keys: string[],
+): Promise<ArchiveImportItemRecord[]> => {
+  if (keys.length === 0) return []
   const result = await query(
     user,
-    `SELECT ${ITEM_COLUMNS} FROM archive_import_items
-      WHERE run_id = $1
-        AND CASE WHEN jsonb_typeof(data -> $2) = 'number' THEN (data ->> $2)::numeric END BETWEEN $3 AND $4
-      ORDER BY item_key`,
-    [runId, field, min, max],
+    `SELECT DISTINCT ON (item_key) ${ITEM_COLUMNS} FROM archive_import_items
+      WHERE run_id IN (SELECT id FROM archive_import_runs WHERE source = $1 AND status = 'completed')
+        AND item_key = ANY($2::text[])
+      ORDER BY item_key, updated_at DESC`,
+    [source, keys],
   )
   return result.rows.map(mapItem)
 }

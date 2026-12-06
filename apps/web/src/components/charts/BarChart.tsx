@@ -5,7 +5,7 @@
 import * as d3 from 'd3'
 import { useEffect, useRef } from 'preact/hooks'
 
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, SERIES_COLORS } from '../../theme'
 import {
   type BarChartLine,
   type BarLinePoint,
@@ -16,7 +16,6 @@ import {
   type StackSegment,
   stackBuckets,
 } from './bar-chart-utils'
-import { SERIES_COLORS } from './breakdown'
 import { renderTimeAxis, renderYearBreaks, type TimeAxisLayout, timeAxisLayout } from './time-axis'
 import './BarChart.css'
 import { useMeasuredWidth } from './useMeasuredWidth'

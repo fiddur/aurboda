@@ -149,6 +149,8 @@ fun LoginScreen(
   var isLoading by remember { mutableStateOf(false) }
   var isPasskeyLoading by remember { mutableStateOf(false) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
+  // Its help link shows only while errorMessage is still its message, so a later error from another route drops it.
+  var passkeyError by remember { mutableStateOf<PasskeyLoginResult.Error?>(null) }
   var emailEnabled by remember { mutableStateOf(false) }
   var oidcProviders by remember { mutableStateOf<List<OidcPublicProvider>>(emptyList()) }
   var oidcLoadingId by remember { mutableStateOf<String?>(null) }
@@ -281,6 +283,7 @@ fun LoginScreen(
               onLoginSuccess()
             }
             is PasskeyLoginResult.Error -> {
+              passkeyError = result
               errorMessage = result.message
             }
           }
@@ -382,6 +385,12 @@ fun LoginScreen(
         color = MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
       )
+      val helpUrl = passkeyError?.takeIf { it.message == errorMessage }?.helpUrl
+      if (helpUrl != null) {
+        TextButton(onClick = { uriHandler.openUri(helpUrl) }) {
+          Text("Passkey setup for self-hosted servers")
+        }
+      }
     }
 
     Spacer(modifier = Modifier.height(24.dp))

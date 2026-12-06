@@ -40,9 +40,9 @@ import {
   softDeleteActivity,
   updateActivity,
 } from '../../state/api'
+import { HR_ZONE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
-import { hrZoneColors } from '../../utils/hrZones'
 import { renderMarkdown } from '../../utils/markdown'
 import { ActivityCheckIns } from '../CheckIns/ActivityCheckIns'
 import { garminConnectionFlags } from '../DataSources/garminConnection'
@@ -150,7 +150,7 @@ const HrZoneBar = ({ zones }: { zones: Record<number, number> }) => {
             <span
               key={z}
               class="hr-zone-segment"
-              style={{ background: hrZoneColors[z], width: `${pct}%` }}
+              style={{ background: HR_ZONE_COLORS[z], width: `${pct}%` }}
               title={`${hrZoneLabels[z]}: ${Math.round(secs / 60)}m`}
             />
           )
@@ -162,7 +162,7 @@ const HrZoneBar = ({ zones }: { zones: Record<number, number> }) => {
           if (secs <= 0) return null
           return (
             <span key={z} class="hr-zone-entry">
-              <span class="hr-zone-dot" style={{ background: hrZoneColors[z] }} />
+              <span class="hr-zone-dot" style={{ background: HR_ZONE_COLORS[z] }} />
               {hrZoneLabels[z]}: {Math.round(secs / 60)}m
             </span>
           )

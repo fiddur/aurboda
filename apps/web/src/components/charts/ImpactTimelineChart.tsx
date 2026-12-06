@@ -6,6 +6,7 @@ import { useEffect, useRef } from 'preact/hooks'
 
 import type { BaselineData } from '../../state/api'
 
+import { IMPACT_METRIC_COLORS } from '../../theme'
 import {
   extraMetricColor,
   type ImpactAxisSide,
@@ -29,9 +30,9 @@ export const paddedDomain = (values: (number | null)[]): [number, number] => {
 const OUTER_AXIS_WIDTH = 45
 
 const AXES: Record<ImpactMetric, { color: string; label: string }> = {
-  hr: { color: '#ef4444', label: 'HR (bpm)' },
-  hrv: { color: '#10b981', label: 'HRV (ms)' },
-  stress: { color: '#f59e0b', label: 'Stress' },
+  hr: { color: IMPACT_METRIC_COLORS.hr, label: 'HR (bpm)' },
+  hrv: { color: IMPACT_METRIC_COLORS.hrv, label: 'HRV (ms)' },
+  stress: { color: IMPACT_METRIC_COLORS.stress, label: 'Stress' },
 }
 
 const drawAxis = (
@@ -87,7 +88,7 @@ export const drawSeries = (
         .attr('cy', y(d))
         .attr('r', 5)
         .attr('fill', color)
-        .attr('stroke', 'white')
+        .attr('stroke', 'var(--white)')
         .attr('stroke-width', 2)
     }
   })
@@ -188,7 +189,7 @@ export function ImpactTimelineChart({
         .attr('y', 0)
         .attr('width', zoneWidth)
         .attr('height', innerHeight)
-        .attr('fill', '#3b82f6')
+        .attr('fill', 'var(--blue-500)')
         .attr('fill-opacity', 0.1)
     }
 

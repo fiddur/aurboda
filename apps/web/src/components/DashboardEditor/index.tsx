@@ -10,6 +10,7 @@ import { useState } from 'preact/hooks'
 
 import { tagList } from '../../pages/Journal/journal-list'
 import { fetchCorrelationSelectors } from '../../state/api'
+import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
@@ -107,7 +108,7 @@ const widgetTemplates: WidgetTemplate[] = [
   {
     allowedSections: ['metrics'],
     defaultConfig: () => ({
-      color: '#3b82f6',
+      color: SPARKLINE_DEFAULT_COLOR,
       lookback_days: 30,
       metric: 'sleep_score',
     }),
@@ -465,7 +466,7 @@ export function DashboardEditor({
               <label>Color</label>
               <input
                 type="color"
-                value={(configValues.color as string) ?? '#3b82f6'}
+                value={(configValues.color as string) ?? SPARKLINE_DEFAULT_COLOR}
                 onChange={(e) => updateConfig('color', (e.target as HTMLInputElement).value)}
               />
             </div>

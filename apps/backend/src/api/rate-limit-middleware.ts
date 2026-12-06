@@ -2,6 +2,7 @@ import type { Express, Request, RequestHandler, Response } from 'express'
 
 import type { BearerUser } from '../services/bearer-user.ts'
 
+import { httpError } from '../http-error.ts'
 import {
   createFailureBackoff,
   createTokenBucketLimiter,
@@ -71,7 +72,10 @@ export const limitBy =
     }
     const key = keyOf(req)
     if (key instanceof Promise) {
-      key.then(decide, next)
+      key.then(decide, (err: unknown) => {
+        console.error('Could not tell whose request this is, to rate-limit it:', err)
+        next(httpError(503, 'Service unavailable'))
+      })
       return
     }
     decide(key)

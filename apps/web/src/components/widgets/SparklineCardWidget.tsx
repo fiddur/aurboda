@@ -20,6 +20,7 @@ import {
   periodStatsValue,
   type PeriodMetricStats,
 } from '../../state/api'
+import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { SparklineChart } from '../SparklineChart'
 import { HEAVY_QUERY_OPTIONS } from './heavyQuery'
 import { widgetMetricBetter } from './trend'
@@ -63,7 +64,7 @@ interface SparklineCardViewProps {
 
 // eslint-disable-next-line complexity -- TODO: refactor
 export function SparklineCardView({ config, data, loading = false, better }: SparklineCardViewProps) {
-  const { metric, title: configTitle, color = '#3b82f6' } = config
+  const { metric, title: configTitle, color = SPARKLINE_DEFAULT_COLOR } = config
   const title = configTitle ?? metricTitles[metric] ?? metric
 
   const value = data?.value ?? null

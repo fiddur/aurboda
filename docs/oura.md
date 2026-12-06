@@ -128,6 +128,13 @@ The `state` parameter is signed with the Oura client secret and expires after te
 
 A sign-in started in the Android app consents in the phone's browser, so it finishes in that browser, which must be signed in to the same Aurboda account. Without a login there the page offers **Log in to finish connecting Oura**, which comes back to the page after the login.
 
+## Data Export Import
+
+Without an Oura membership, which the API needs, the history can still come in from the data export of the Oura
+membership hub: **Data sources → Import → Oura**, linked from the Oura Ring page. It stores the same records the
+sync stores, through the same processing, and skips those already synced. See
+[data-import.md](data-import.md#oura).
+
 ## Pull-Based Sync
 
 Manually trigger a sync to fetch the latest data:
@@ -141,6 +148,10 @@ Options:
 - `start_date: "YYYY-MM-DD"` -- Start date for full resync
 
 The sync fetches all 7 data types sequentially. Each type tracks its own sync state, so only new data since the last sync is fetched during incremental syncs.
+
+Reset: `DELETE /api/sync/oura/state` (optionally `?data_type=sleep`) or
+`reset_sync_state(provider: "oura", data_type?)`. Both forget the sync state of that data type, or of
+every one, so the next sync is a first sync. Stored data is kept.
 
 Rate limiting (HTTP 429) is handled automatically with exponential backoff (1, 5, 15, 60 minutes).
 
@@ -161,7 +172,9 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
 - **14 subscriptions** are created (7 data types x 2 event types: create, update)
 - Subscriptions expire after ~30 days
 - A renewal timer runs every 12 hours and renews subscriptions expiring within 24 hours
-- A verification token is auto-generated and stored server-side to validate incoming webhooks
+- A verification token is auto-generated and stored server-side to validate incoming webhooks: a
+  notification carrying another token is refused (`403`), and so is Oura's subscription check
+  (`GET /webhooks/oura?challenge=…&verification_token=…`, `401`) once a token exists
 
 ### Per-User Behavior
 

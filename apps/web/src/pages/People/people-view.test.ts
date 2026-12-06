@@ -302,12 +302,15 @@ describe('merging', () => {
       3,
     )
     expect(mergeSummary(kept, other).moves).toEqual([
-      '12 activities together',
+      '12 activities together (once each, where Anna is on them too)',
       '1 date',
       '1 journal entry',
       '3 notes',
     ])
     expect(mergeSummary(other, kept).moves).toEqual([])
+    expect(mergeSummary(kept, side('Bo', { activity_count: 1 })).moves).toEqual([
+      '1 activity together (once, if Anna is on it too)',
+    ])
   })
 
   test('fills the empty fields and names what is dropped', () => {

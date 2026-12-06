@@ -237,7 +237,7 @@ const renderMonths = (
       .attr('width', x.bandwidth())
       .attr('y', y(month.days_total))
       .attr('height', innerHeight - y(month.days_total))
-      .attr('fill', '#d1d5db')
+      .attr('fill', 'var(--gray-300)')
       .attr('fill-opacity', opacity)
       .attr('rx', 2)
     wrapper

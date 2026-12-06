@@ -40,10 +40,12 @@ import {
   restoreSetlessTombstone,
   setGarminActivityFitSets,
   setGarminActivitySets,
+  softDeleteActivitiesCoveredBy,
   softDeleteActivityByExternalId,
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
+import { insertTimeSeries } from './time-series.ts'
 import { upsertActivityTrack } from './tracks.ts'
 
 // Increase timeout for container startup
@@ -2069,6 +2071,7 @@ describe('Activities Integration Tests', () => {
       expect(states.get('strava-activity-1')).toEqual({
         activity_id: expect.any(String),
         deleted: false,
+        detail: false,
         end_time: new Date(at(1).getTime() + 3600_000),
         start_time: at(1),
         track: 'none',
@@ -2089,6 +2092,42 @@ describe('Activities Integration Tests', () => {
         track: 'approximate',
       })
       expect((await findActivityTrackStatesByExternalIds(user, 'strava', [])).size).toBe(0)
+    })
+
+    test('tells whether its detail was read: marked so, or time series of its source inside its window', async () => {
+      const user = getTestUser()
+      const at = (d: number) => new Date(Date.UTC(2026, 4, d, 7))
+      const ids = [1, 2, 3, 4, 5].map((n) => `strava-activity-${n}`)
+      const rowIds = []
+      for (const [i, externalId] of ids.entries()) {
+        rowIds.push(
+          await insertActivity(user, {
+            activity_type: 'running',
+            data: { strava_activity_id: String(i + 1) },
+            end_time: new Date(at(i + 1).getTime() + 3600_000),
+            external_id: externalId,
+            source: 'strava',
+            start_time: at(i + 1),
+          }),
+        )
+      }
+      await markActivityDetailSynced(user, rowIds[1])
+      const heartRate = (day: number, offsetMs: number, source: 'garmin' | 'strava') => ({
+        metric: 'heart_rate',
+        source,
+        time: new Date(at(day).getTime() + offsetMs),
+        unit: 'bpm',
+        value: 120,
+      })
+      await insertTimeSeries(user, [
+        heartRate(3, 600_000, 'strava'),
+        heartRate(4, 600_000, 'garmin'),
+        heartRate(5, 3600_000 + 1000, 'strava'),
+      ])
+
+      const states = await findActivityTrackStatesByExternalIds(user, 'strava', ids)
+
+      expect(ids.map((id) => states.get(id)?.detail)).toEqual([false, true, true, false, false])
     })
   })
 
@@ -2155,7 +2194,7 @@ describe('Activities Integration Tests', () => {
           end_time: at('08:00:50'),
           start_time: at('06:59:20'),
         }),
-      ).toEqual({ id, source: 'oura' })
+      ).toEqual({ id, source: 'oura', start_time: at('07:00:00') })
       expect(
         await findEquivalentActivity(user, {
           activity_type: 'running',
@@ -2169,7 +2208,7 @@ describe('Activities Integration Tests', () => {
           { activity_type: 'running', end_time: at('08:01:30'), start_time: at('07:00:00') },
           120_000,
         ),
-      ).toEqual({ id, source: 'oura' })
+      ).toEqual({ id, source: 'oura', start_time: at('07:00:00') })
     })
 
     test('matches the same type, or a generic workout with any workout, and a sleep only with a sleep', async () => {
@@ -2197,18 +2236,19 @@ describe('Activities Integration Tests', () => {
 
       expect(
         await findEquivalentActivity(user, { activity_type: 'walking', ...span('07:00:00', '08:00:00') }),
-      ).toEqual({ id: walk, source: 'oura' })
+      ).toEqual({ id: walk, source: 'oura', start_time: at('07:00:00') })
       expect(
         await findEquivalentActivity(user, { activity_type: 'running', ...span('07:00:00', '08:00:00') }),
       ).toBeNull()
       expect(
         await findEquivalentActivity(user, { activity_type: 'exercise', ...span('07:00:00', '08:00:00') }),
-      ).toEqual({ id: walk, source: 'oura' })
+      ).toEqual({ id: walk, source: 'oura', start_time: at('07:00:00') })
       expect(
         await findEquivalentActivity(user, { activity_type: 'yoga', ...span('10:00:00', '11:00:00') }),
       ).toEqual({
         id: generic,
         source: 'oura',
+        start_time: at('10:00:00'),
       })
       expect(
         await findEquivalentActivity(user, {
@@ -2227,6 +2267,7 @@ describe('Activities Integration Tests', () => {
       ).toEqual({
         id: sleep,
         source: 'oura',
+        start_time: at('20:00:00'),
       })
     })
 
@@ -2260,7 +2301,7 @@ describe('Activities Integration Tests', () => {
           end_time: at('08:00:00'),
           start_time: at('07:00:00'),
         }),
-      ).toEqual({ id: closest, source: 'garmin' })
+      ).toEqual({ id: closest, source: 'garmin', start_time: at('07:00:00') })
     })
   })
 
@@ -2294,6 +2335,58 @@ describe('Activities Integration Tests', () => {
       const tombstone = await getActivityById(user, id, true)
       expect(tombstone).toMatchObject({ activity_type: 'strength_training', title: 'External round-trip' })
       expect(tombstone?.deleted_at).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('softDeleteActivitiesCoveredBy', () => {
+    const visitAt = (
+      external_id: string,
+      start: string,
+      end: string,
+      source: Activity['source'] = 'location-detection',
+    ) =>
+      insertActivity(getTestUser(), {
+        activity_type: 'location_visit',
+        end_time: new Date(`2026-04-19T${end}:00Z`),
+        external_id,
+        source,
+        start_time: new Date(`2026-04-19T${start}:00Z`),
+      })
+    const covering = [{ external_id: 'locvisit_home_1', external_id_prefix: 'locvisit_home_' }]
+
+    test('removes the rows of the same prefix inside a covering row, for good', async () => {
+      const user = getTestUser()
+      const full = await visitAt('locvisit_home_1', '08:00', '20:00')
+      const inside = await visitAt('locvisit_home_2', '10:00', '15:00')
+      const atEnd = await visitAt('locvisit_home_3', '12:00', '20:00')
+      const overhanging = await visitAt('locvisit_home_4', '19:00', '21:00')
+      const otherPlace = await visitAt('locvisit_home2_5', '10:00', '15:00')
+      const otherSource = await visitAt('locvisit_home_6', '10:00', '15:00', 'manual')
+
+      expect(await softDeleteActivitiesCoveredBy(user, 'location-detection', covering)).toBe(2)
+
+      expect(await getActivityById(user, inside)).toBeNull()
+      expect(await getActivityById(user, atEnd)).toBeNull()
+      for (const id of [full, overhanging, otherPlace, otherSource]) {
+        expect(await getActivityById(user, id)).not.toBeNull()
+      }
+
+      await visitAt('locvisit_home_2', '10:00', '15:00')
+      expect(await getActivityById(user, inside)).toBeNull()
+    })
+
+    test('a covering row that is deleted removes nothing', async () => {
+      const user = getTestUser()
+      const full = await visitAt('locvisit_home_1', '08:00', '20:00')
+      const inside = await visitAt('locvisit_home_2', '10:00', '15:00')
+      await deleteActivity(user, full)
+
+      expect(await softDeleteActivitiesCoveredBy(user, 'location-detection', covering)).toBe(0)
+      expect(await getActivityById(user, inside)).not.toBeNull()
+    })
+
+    test('nothing to cover removes nothing', async () => {
+      expect(await softDeleteActivitiesCoveredBy(getTestUser(), 'location-detection', [])).toBe(0)
     })
   })
 

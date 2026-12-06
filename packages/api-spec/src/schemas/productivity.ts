@@ -105,6 +105,17 @@ export const distinctAppSchema = z
 
 export type DistinctApp = z.infer<typeof distinctAppSchema>
 
+export const distinctAppsQuerySchema = z
+  .object({
+    category_id: z.string().uuid().optional().meta({
+      description:
+        'Screentime category ID: only the apps resolved to this category or one of its subcategories',
+    }),
+  })
+  .meta({ id: 'DistinctAppsQuery' })
+
+export type DistinctAppsQuery = z.infer<typeof distinctAppsQuerySchema>
+
 export const distinctAppsResponseSchema = createDataArrayResponseSchema(distinctAppSchema).meta({
   id: 'DistinctAppsResponse',
 })

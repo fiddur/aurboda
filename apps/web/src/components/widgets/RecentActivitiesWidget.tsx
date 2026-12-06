@@ -2,9 +2,9 @@ import type { RecentActivitiesData, RecentActivity } from '@aurboda/api-spec'
 
 import { useQuery } from '@tanstack/react-query'
 
-import { DURATION_ACTIVITY_COLORS } from '../../pages/Timeline/activityMerge'
 import { fetchRecentActivities } from '../../state/api'
 import { browserTz } from '../../state/api/client'
+import { DURATION_ACTIVITY_COLORS, DURATION_ACTIVITY_DEFAULT_COLOR } from '../../theme'
 import { isEmoji, isIconPath, isUrl } from '../../utils/emojiLookup'
 import {
   emptyMessage,
@@ -18,15 +18,14 @@ import {
 } from './recentActivities'
 import './RecentActivitiesWidget.css'
 
-const DEFAULT_BADGE_COLOR = '#f59e0b'
-
 function RecentActivitiesFallback({ activity }: { activity: RecentActivity }) {
   const glyph = fallbackGlyph(activity)
   return <span class={isEmoji(glyph) ? 'recent-activities-emoji' : 'recent-activities-initial'}>{glyph}</span>
 }
 
 function Badge({ activity }: { activity: RecentActivity }) {
-  const color = activity.color ?? DURATION_ACTIVITY_COLORS[activity.activity_type] ?? DEFAULT_BADGE_COLOR
+  const color =
+    activity.color ?? DURATION_ACTIVITY_COLORS[activity.activity_type] ?? DURATION_ACTIVITY_DEFAULT_COLOR
   const { icon } = activity
   const glyph =
     icon && isEmoji(icon) ? (

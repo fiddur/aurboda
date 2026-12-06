@@ -2,13 +2,13 @@ import { describe, expect, test } from 'vitest'
 
 import type { HrZoneThresholds, PeriodMetricStats } from '../state/api'
 
+import { HR_ZONE_COLORS } from '../theme'
 import {
   defaultHrZoneThresholds,
   findMetricTimeSeconds,
   formatBpmRange,
   formatZoneTime,
   getWeekDateRange,
-  hrZoneColors,
   hrZoneWeeklyTargetMinutes,
 } from './hrZones'
 
@@ -159,9 +159,9 @@ describe('constants', () => {
     expect(hrZoneWeeklyTargetMinutes[5]).toBe(10) // Zone 5 target
   })
 
-  test('hrZoneColors has 6 colors', () => {
-    expect(hrZoneColors).toHaveLength(6)
-    hrZoneColors.forEach((color) => {
+  test('HR_ZONE_COLORS has 6 colors', () => {
+    expect(HR_ZONE_COLORS).toHaveLength(6)
+    HR_ZONE_COLORS.forEach((color) => {
       expect(color).toMatch(/^#[0-9A-Fa-f]{6}$/)
     })
   })

@@ -2,8 +2,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
+  _ITEMS_IN_RANGE_SQL,
   createArchiveImportRun,
   findArchiveImportItemsInRange,
+  findCompletedArchiveImportItems,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
@@ -16,6 +18,7 @@ import {
   updateArchiveImportRun,
   upsertArchiveImportIndexItems,
 } from './archive-imports.ts'
+import { withUserTransaction } from './connection.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 const ACTIVITY_ID = '1b4e28ba-2fa1-41d2-883f-0016d3cca427'
@@ -209,13 +212,73 @@ describe('archive imports', () => {
     await upsertArchiveImportIndexItems(user, other.id, [{ data: { start_ms: 1500 }, key: 'g' }])
     await setArchiveImportItemOutcome(user, run.id, { key: 'a', outcome: 'imported' })
 
-    const found = await findArchiveImportItemsInRange(user, run.id, 'start_ms', 1000, 2000)
+    const found = await findArchiveImportItemsInRange(user, run.id, 1000, 2000)
 
     expect(found.map((item) => ({ key: item.key, outcome: item.outcome }))).toEqual([
       { key: 'a', outcome: 'imported' },
       { key: 'b', outcome: 'indexed' },
     ])
-    expect(await findArchiveImportItemsInRange(user, run.id, 'start_ms', 3000, 4000)).toEqual([])
+    expect(await findArchiveImportItemsInRange(user, run.id, 3000, 4000)).toEqual([])
+  })
+
+  test('an item whose start_ms is not a number is stored, and the start query uses its index', async () => {
+    const user = getTestUser()
+    const run = await createArchiveImportRun(user, 'garmin')
+    await upsertArchiveImportIndexItems(user, run.id, [
+      { data: { start_ms: 'not a number' }, key: 'a' },
+      { data: { start_ms: 1500 }, key: 'b' },
+    ])
+
+    expect((await findArchiveImportItemsInRange(user, run.id, 1000, 2000)).map((item) => item.key)).toEqual([
+      'b',
+    ])
+    const plan = await withUserTransaction(user, async (tx) => {
+      await tx.query('SET LOCAL enable_seqscan = off')
+      const result = await tx.query(`EXPLAIN ${_ITEMS_IN_RANGE_SQL}`, [run.id, 1000, 2000])
+      return result.rows.map((row) => row['QUERY PLAN']).join('\n')
+    })
+    expect(plan).toContain('idx_archive_import_items_start_ms')
+  })
+
+  test('finds the item each key last had in a completed run of the source', async () => {
+    const user = getTestUser()
+    const first = await createArchiveImportRun(user, 'garmin')
+    await setArchiveImportItemOutcomes(user, first.id, [
+      { key: 'a.fit', message: 'No activity in a.fit', outcome: 'skipped' },
+      { key: 'b.fit', message: 'No activity in b.fit', outcome: 'skipped' },
+    ])
+    await updateArchiveImportRun(user, first.id, { status: 'completed' })
+    const second = await createArchiveImportRun(user, 'garmin')
+    await setArchiveImportItemOutcomes(user, second.id, [
+      { key: 'b.fit', message: 'boom', outcome: 'failed' },
+      { key: 'c.fit', message: 'No activity in c.fit', outcome: 'skipped' },
+    ])
+    await updateArchiveImportRun(user, second.id, { status: 'completed' })
+    const open = await createArchiveImportRun(user, 'garmin')
+    await setArchiveImportItemOutcomes(user, open.id, [
+      { key: 'd.fit', message: 'No activity in d.fit', outcome: 'skipped' },
+    ])
+    const strava = await createArchiveImportRun(user, 'strava')
+    await setArchiveImportItemOutcomes(user, strava.id, [
+      { key: 'e.fit', message: 'No activity in e.fit', outcome: 'skipped' },
+    ])
+    await updateArchiveImportRun(user, strava.id, { status: 'completed' })
+
+    const found = await findCompletedArchiveImportItems(user, 'garmin', [
+      'a.fit',
+      'b.fit',
+      'c.fit',
+      'd.fit',
+      'e.fit',
+      'f.fit',
+    ])
+
+    expect(found.map(({ key, message, outcome, run_id }) => ({ key, message, outcome, run_id }))).toEqual([
+      { key: 'a.fit', message: 'No activity in a.fit', outcome: 'skipped', run_id: first.id },
+      { key: 'b.fit', message: 'boom', outcome: 'failed', run_id: second.id },
+      { key: 'c.fit', message: 'No activity in c.fit', outcome: 'skipped', run_id: second.id },
+    ])
+    expect(await findCompletedArchiveImportItems(user, 'garmin', [])).toEqual([])
   })
 
   test('merges data into index items from several files, keeping an outcome already set', async () => {

@@ -8,6 +8,11 @@ import { format } from 'date-fns'
 import type { Activity } from '../../state/api'
 import type { ChartItem } from './types'
 
+import {
+  BUILTIN_ACTIVITY_COLORS,
+  DURATION_ACTIVITY_COLORS,
+  DURATION_ACTIVITY_DEFAULT_COLOR,
+} from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
 
@@ -88,18 +93,6 @@ const formatDuration = (start: Date, end: Date): string => {
   return m > 0 ? `${h}h ${m}m` : `${h}h`
 }
 
-export const DURATION_ACTIVITY_COLORS: Record<string, string> = {
-  breathwork: '#a855f7',
-  holosync: '#8b5cf6',
-  hot_bath: '#f97316',
-  sauna: '#ef4444',
-  sex: '#ec4899',
-  vocal_training: '#06b6d4',
-  yin_yoga: '#a855f7',
-}
-
-const DURATION_ACTIVITY_DEFAULT_COLOR = '#f59e0b'
-
 /** Also records overlaps with existing items into `overlaps`. */
 export const createDurationActivityItem = (
   activity: Activity,
@@ -163,10 +156,10 @@ type ActivityMeta = {
 }
 
 const BUILTIN_DEFAULTS: Record<string, { color: string; label: string }> = {
-  meditation: { color: '#a855f7', label: 'Meditation' },
-  nap: { color: '#60a5fa', label: 'Nap' },
-  rest: { color: '#86efac', label: 'Rest' },
-  sleep: { color: '#3b82f6', label: 'Sleep' },
+  meditation: { color: BUILTIN_ACTIVITY_COLORS.meditation, label: 'Meditation' },
+  nap: { color: BUILTIN_ACTIVITY_COLORS.nap, label: 'Nap' },
+  rest: { color: BUILTIN_ACTIVITY_COLORS.rest, label: 'Rest' },
+  sleep: { color: BUILTIN_ACTIVITY_COLORS.sleep, label: 'Sleep' },
 }
 
 /** Returns null for unknown activity types. */

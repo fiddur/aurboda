@@ -6,7 +6,11 @@ import {
   completeOAuthBodySchema,
   type ConnectGarminPersonalKeyBody,
   connectGarminPersonalKeyBodySchema,
+  type GarminLoginBody,
+  garminLoginBodySchema,
   type GarminLoginResponse,
+  type GarminMfaBody,
+  garminMfaBodySchema,
   type OAuthConnectUrlResponse,
 } from '@aurboda/api-spec'
 
@@ -121,18 +125,13 @@ export const registerOAuthRoutes = ({
   )
 
   // Garmin Connect (login with credentials, tokens-only stored)
-  httpd.post<Record<string, never>, GarminLoginResponse>(
+  httpd.post<Record<string, never>, GarminLoginResponse, GarminLoginBody>(
     '/auth/garmin/login',
     authMiddleware,
+    validateBody(garminLoginBodySchema),
     async (req, res) => {
       const user = req.user!
-      const { email: rawEmail, password } = req.body ?? {}
-      const email = typeof rawEmail === 'string' ? rawEmail.trim() : rawEmail
-
-      if (!email || !password) {
-        res.status(400).json({ error: 'Email and password are required', success: false })
-        return
-      }
+      const { email, password } = req.body
 
       try {
         const result = await garmin.login(user, email, password)
@@ -142,28 +141,22 @@ export const registerOAuthRoutes = ({
           res.json({ success: true })
         }
       } catch (error) {
-        const secret = typeof password === 'string' ? password : ''
         auditError(user, 'auth', 'Garmin login endpoint error', {
-          error: redactSecret(String(error), secret),
+          error: redactSecret(String(error), password),
         })
-        const message = error instanceof Error ? redactSecret(error.message, secret) : 'Login failed'
+        const message = error instanceof Error ? redactSecret(error.message, password) : 'Login failed'
         res.status(401).json({ error: message, success: false })
       }
     },
   )
 
-  httpd.post<Record<string, never>, AuthActionResponse>(
+  httpd.post<Record<string, never>, AuthActionResponse, GarminMfaBody>(
     '/auth/garmin/mfa',
     authMiddleware,
+    validateBody(garminMfaBodySchema),
     async (req, res) => {
       const user = req.user!
-      const { mfa_code: rawMfaCode } = req.body ?? {}
-      const mfa_code = typeof rawMfaCode === 'string' ? rawMfaCode.trim() : rawMfaCode
-
-      if (!mfa_code) {
-        res.status(400).json({ error: 'MFA code is required', success: false })
-        return
-      }
+      const { mfa_code } = req.body
 
       try {
         await garmin.verifyMfa(user, mfa_code)

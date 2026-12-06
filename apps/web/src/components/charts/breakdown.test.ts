@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
-import { breakdownBarSeries, SERIES_COLORS } from './breakdown'
+import { SERIES_COLORS } from '../../theme'
+import { breakdownBarSeries } from './breakdown'
 
 describe('breakdownBarSeries', () => {
   test('one coloured series per name, missing buckets at 0', () => {

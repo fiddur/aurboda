@@ -41,6 +41,7 @@ import {
   timelineQuerySchema,
   type TimelineRepliesResponse,
   type TimelineResponse,
+  type UnknownPeopleError,
   type UpdateArticleBody,
   updateArticleBodySchema,
   type UpdateArticleDraftBody,
@@ -72,6 +73,7 @@ import {
   updateArticleDraft,
   updateFeedPost,
 } from '../db/index.ts'
+import { refusalBody } from '../services/activity-people.ts'
 import { isPubliclyVisible } from '../services/activitypub/object.ts'
 import { REPLIES_TIMEOUT_MS } from '../services/activitypub/remote-replies.ts'
 import {
@@ -468,7 +470,7 @@ export const createFeedRouter = (
     },
   )
 
-  router.post<{ id: string }, FeedPostResponse, ShareActivityBody>(
+  router.post<{ id: string }, FeedPostResponse | UnknownPeopleError, ShareActivityBody>(
     '/activities/:id/share',
     authMiddleware,
     validateBody(shareActivityBodySchema),
@@ -479,7 +481,7 @@ export const createFeedRouter = (
         return res.status(404).json({ error: 'Activity not found', success: false })
       }
       const mentioned = await resolvePostMentions(user, activity, req.body.mention_people ?? [])
-      if (!mentioned.ok) return res.status(400).json({ error: mentioned.error, success: false })
+      if (!mentioned.ok) return res.status(400).json(refusalBody(mentioned))
       const message = normalizeFeedMessage(req.body.message) ?? null
       const record = await createFeedPost(user, {
         activity_id: activity.id ?? req.params.id,
@@ -510,7 +512,7 @@ export const createFeedRouter = (
 
   // Live share preview (#902): what would this selection federate? Resolves the
   // exact content/scalars the share would produce, creates nothing.
-  router.post<{ id: string }, SharePreviewResponse, ShareActivityBody>(
+  router.post<{ id: string }, SharePreviewResponse | UnknownPeopleError, ShareActivityBody>(
     '/activities/:id/preview',
     authMiddleware,
     validateBody(shareActivityBodySchema),
@@ -521,7 +523,7 @@ export const createFeedRouter = (
         return res.status(404).json({ error: 'Activity not found', success: false })
       }
       const mentioned = await resolvePostMentions(user, activity, req.body.mention_people ?? [])
-      if (!mentioned.ok) return res.status(400).json({ error: mentioned.error, success: false })
+      if (!mentioned.ok) return res.status(400).json(refusalBody(mentioned))
       const preview = await previewActivityShare(
         user,
         activity,
@@ -773,7 +775,7 @@ export const createFeedRouter = (
     res.json({ post, success: true })
   })
 
-  router.patch<{ postId: string }, FeedPostResponse, UpdateFeedPostBody>(
+  router.patch<{ postId: string }, FeedPostResponse | UnknownPeopleError, UpdateFeedPostBody>(
     '/:postId',
     authMiddleware,
     validateBody(updateFeedPostBodySchema),
@@ -789,7 +791,7 @@ export const createFeedRouter = (
         req.body.mention_people === undefined
           ? undefined
           : await resolveEditedPostMentions(user, existing.activity_id, req.body.mention_people)
-      if (mentioned && !mentioned.ok) return res.status(400).json({ error: mentioned.error, success: false })
+      if (mentioned && !mentioned.ok) return res.status(400).json(refusalBody(mentioned))
       const retag = await loadEditedPostTags(user, req.params.postId, { message, tags: req.body.tags })
       if (!retag.found) return res.status(404).json({ error: 'Feed post not found', success: false })
       const record = await updateFeedPost(user, req.params.postId, {

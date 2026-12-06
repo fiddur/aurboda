@@ -26,11 +26,11 @@ import {
   upsertScreentimeCategory,
 } from '../../state/api'
 import { auth } from '../../state/auth'
-import { CHART_PRIMARY } from '../../theme'
+import { CHART_PRIMARY, UNSET_COLOR_INPUT } from '../../theme'
 import { isEmoji, suggestEmoji } from '../../utils/emojiLookup'
-import { markRecategorizing, useOnRecategorized } from './recategorization'
+import { markRecategorizing, useOptimisticUntilRefetched } from './recategorization'
 import { RecategorizingNotice } from './RecategorizingNotice'
-import { removeRuleTerm } from './rules'
+import { removeRuleTerm, type RuleMatch, ruleMatchForApp } from './rules'
 import { UncategorizedApps } from './UncategorizedApps'
 import { formatDuration } from './uncategorizedModel'
 import '../../components/page-layout.css'
@@ -169,7 +169,7 @@ function AutoSaveColor({
         <div class="auto-save-color-row">
           <input
             type="color"
-            value={value || '#888888'}
+            value={value || UNSET_COLOR_INPUT}
             onInput={(e) => onSave((e.target as HTMLInputElement).value)}
             class="auto-save-color-input"
           />
@@ -383,26 +383,39 @@ interface AggregatedApp {
   total_duration_sec: number
   record_count: number
   title_count: number
+  titles: string[]
 }
 
 const aggregateByAppName = (apps: DistinctApp[]): AggregatedApp[] => {
   const map = new Map<string, AggregatedApp>()
   for (const app of apps) {
+    const titles = app.title ? [app.title] : []
     const existing = map.get(app.activity)
     if (existing) {
       existing.total_duration_sec += app.total_duration_sec
       existing.record_count += app.record_count
       existing.title_count += 1
+      existing.titles.push(...titles)
     } else {
       map.set(app.activity, {
         activity: app.activity,
         record_count: app.record_count,
         title_count: 1,
+        titles,
         total_duration_sec: app.total_duration_sec,
       })
     }
   }
   return [...map.values()].sort((a, b) => b.total_duration_sec - a.total_duration_sec)
+}
+
+function MatchedBy({ match }: { match: RuleMatch }) {
+  return (
+    <span class="app-matched-by">
+      {match.by === 'title' ? 'matched by title: ' : 'matched by '}
+      <code>{match.term}</code>
+    </span>
+  )
 }
 
 function MatchedAppList({
@@ -416,14 +429,15 @@ function MatchedAppList({
 }) {
   const queryClient = useQueryClient()
   const [removingApp, setRemovingApp] = useState<string | null>(null)
-  const [removedApps, setRemovedApps] = useState<string[]>([])
-  useOnRecategorized(() => setRemovedApps([]))
+  const [removedApps, markRemoved] = useOptimisticUntilRefetched<string>(['productivity-apps'])
   const aggregated = aggregateByAppName(apps).filter((app) => !removedApps.includes(app.activity))
 
   const removeMutation = useMutation({
-    mutationFn: async (appName: string) => {
+    mutationFn: async (appName: string): Promise<string | undefined> => {
       setRemovingApp(appName)
-      const newRegex = removeRuleTerm(category.rule_regex ?? '', appName)
+      const rule = category.rule_regex ?? ''
+      const newRegex = removeRuleTerm(rule, appName)
+      if (newRegex === rule) return undefined
       await updateScreentimeCategory(category.id, {
         rule_regex: newRegex,
         rule_type: newRegex ? 'regex' : 'none',
@@ -432,7 +446,8 @@ function MatchedAppList({
     },
     onSuccess: (appName) => {
       setRemovingApp(null)
-      setRemovedApps((removed) => [...removed, appName])
+      if (!appName) return
+      markRemoved(appName)
       onAppRemoved()
       queryClient.invalidateQueries({ queryKey: ['screentime-categories'] })
       markRecategorizing(queryClient)
@@ -448,28 +463,32 @@ function MatchedAppList({
         Matched apps <span class="count-badge">{aggregated.length}</span>
       </h3>
       <div class="app-list">
-        {aggregated.map((app) => (
-          <div key={app.activity} class="app-row">
-            <span class="app-name">{app.activity}</span>
-            <div class="app-row-right">
-              <span class="app-stats">
-                {formatDuration(app.total_duration_sec)} &middot; {app.record_count} records
-                {app.title_count > 1 && ` · ${app.title_count} titles`}
-              </span>
-              {category.rule_regex && (
-                <button
-                  type="button"
-                  class="app-action-btn danger"
-                  onClick={() => removeMutation.mutate(app.activity)}
-                  disabled={removingApp === app.activity}
-                  title={`Remove "${app.activity}" from this category`}
-                >
-                  {removingApp === app.activity ? '...' : 'Remove'}
-                </button>
-              )}
+        {aggregated.map((app) => {
+          const match = ruleMatchForApp(category, app)
+          return (
+            <div key={app.activity} class="app-row">
+              <span class="app-name">{app.activity}</span>
+              <div class="app-row-right">
+                <span class="app-stats">
+                  {formatDuration(app.total_duration_sec)} &middot; {app.record_count} records
+                  {app.title_count > 1 && ` · ${app.title_count} titles`}
+                </span>
+                {match?.by === 'name' && (
+                  <button
+                    type="button"
+                    class="app-action-btn danger"
+                    onClick={() => removeMutation.mutate(app.activity)}
+                    disabled={removingApp === app.activity}
+                    title={`Remove "${app.activity}" from this category`}
+                  >
+                    {removingApp === app.activity ? '...' : 'Remove'}
+                  </button>
+                )}
+                {match && match.by !== 'name' && <MatchedBy match={match} />}
+              </div>
             </div>
-          </div>
-        ))}
+          )
+        })}
       </div>
     </div>
   )
@@ -523,7 +542,7 @@ function RecentEntries({ categoryPath }: { categoryPath: string[] }) {
                 {' · '}
                 {formatDuration(entry.duration_sec)}
                 {entry.resolved_category && entry.resolved_category.length > categoryPath.length && (
-                  <span style={{ color: 'var(--text-muted)', marginLeft: '4px' }}>
+                  <span class="category-app-subcategory">
                     {entry.resolved_category.slice(categoryPath.length).join(' > ')}
                   </span>
                 )}
@@ -767,8 +786,8 @@ export function CategoryDetail() {
 
   const { data: distinctApps = [] } = useQuery({
     enabled: !!isLoggedIn && !!category,
-    queryFn: fetchDistinctApps,
-    queryKey: ['productivity-apps'],
+    queryFn: () => fetchDistinctApps({ category_id: categoryId }),
+    queryKey: ['productivity-apps', categoryId],
     staleTime: 5 * 60 * 1000,
   })
 

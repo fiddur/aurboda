@@ -2,7 +2,7 @@ import type { ZodOpenApiPathsObject, ZodOpenApiResponsesObject } from 'zod-opena
 
 import { z } from 'zod'
 
-import { baseResponseSchemaMeta, dateOnlySchema } from '../schemas/common.ts'
+import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import {
   addMealBodySchema,
   deleteMealResponseSchema,
@@ -10,6 +10,9 @@ import {
   frequentFoodItemsResponseSchema,
   frequentMealsQuerySchema,
   frequentMealsResponseSchema,
+  mealLogCompletedPathSchema,
+  importCronometerBodySchema,
+  importCronometerResponseSchema,
   mealResponseSchema,
   mealsQuerySchema,
   mealsResponseSchema,
@@ -34,10 +37,6 @@ import {
 import { errorResponse } from './responses.ts'
 
 const mealIdPathSchema = z.object({ id: z.string().uuid().meta({ description: 'Meal ID' }) })
-
-const logCompletedPathSchema = z.object({
-  date: dateOnlySchema.meta({ description: 'Local date (YYYY-MM-DD)' }),
-})
 
 const nutrientNamePathSchema = z.object({ nutrient_name: nutrientNameSchema })
 
@@ -124,15 +123,33 @@ export const paths: ZodOpenApiPathsObject = {
       tags: ['Food items'],
     },
   },
+  '/meals/import/cronometer': {
+    post: {
+      description:
+        "Import meals from a Cronometer CSV export, the files' text in a JSON body. The foods of one diary group on one day become one meal with source `cronometer`, its macros and micronutrients summed from its foods, at 07:00 for Breakfast, 12:00 for Lunch, 15:00 for Snacks, 18:00 for Dinner and 12:00 for other groups, in the user's time zone (`device_timezone` in the user settings). Each food is matched or added by name as `POST /meals` does. Each meal's ID comes from its day and group, so importing an export again replaces the meals it imported before. With `daily_summary_csv`, the days it has as Completed are marked as completely logged (`PUT /meals/log-completed/{date}`). Rows without a day or food name, and meals that cannot be stored, are listed in `errors` while the rest import.",
+      requestBody: { content: { 'application/json': { schema: importCronometerBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: importCronometerResponseSchema } },
+          description: 'What was imported',
+        },
+        400: errorResponse('Invalid body, or a file that is not the Cronometer export it should be'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Import meals from Cronometer',
+      tags: ['Food items'],
+    },
+  },
   '/meals/log-completed/{date}': {
     delete: {
       description: 'Unmark a local date as completely logged.',
-      requestParams: { path: logCompletedPathSchema },
+      requestParams: { path: mealLogCompletedPathSchema },
       responses: {
         200: {
           content: { 'application/json': { schema: baseResponseSchemaMeta } },
           description: 'Unmarked',
         },
+        400: errorResponse('A date that is not YYYY-MM-DD'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Unmark day as logged',
@@ -141,12 +158,13 @@ export const paths: ZodOpenApiPathsObject = {
     put: {
       description:
         'Mark a local date as completely logged, so the meal period summary can count only completed days (`count_only_completed`).',
-      requestParams: { path: logCompletedPathSchema },
+      requestParams: { path: mealLogCompletedPathSchema },
       responses: {
         200: {
           content: { 'application/json': { schema: baseResponseSchemaMeta } },
           description: 'Marked',
         },
+        400: errorResponse('A date that is not YYYY-MM-DD'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Mark day as logged',

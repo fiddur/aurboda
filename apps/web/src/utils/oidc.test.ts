@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  authPageHref,
   codeFromHash,
   isLastLoginMethod,
   isUnauthorized,
   linkPageForRetry,
   loginReturningTo,
+  nextFromQuery,
   oidcErrorMessage,
   parseEmailDomains,
   rememberLoginNext,
@@ -156,6 +158,35 @@ describe('loginReturningTo', () => {
     expect(new URL(href, 'https://example.org').searchParams.get('next')).toBe(
       '/settings/oidc-link?x=1#code=abc',
     )
+  })
+})
+
+describe('nextFromQuery and authPageHref', () => {
+  const consent = '/oauth/authorize?client_id=c&redirect_uri=https%3A%2F%2Fclient.test%2Fcb&state=s'
+
+  test('an internal next is kept, anything else goes to the start page', () => {
+    expect(nextFromQuery(consent)).toBe(consent)
+    for (const next of [undefined, '', '//evil.test/x', 'https://evil.test/', 'relative']) {
+      expect(nextFromQuery(next)).toBe('/')
+    }
+  })
+
+  test('the sign-up link carries next, and sign-up goes on to it', () => {
+    const href = authPageHref('/signup', consent)
+    expect(href).toBe(`/signup?next=${encodeURIComponent(consent)}`)
+    const query = new URL(href, 'https://example.org').searchParams
+    expect(nextFromQuery(query.get('next') ?? undefined)).toBe(consent)
+  })
+
+  test('the way back to login keeps next too', () => {
+    const href = authPageHref('/login', consent)
+    expect(new URL(href, 'https://example.org').pathname).toBe('/login')
+    expect(new URL(href, 'https://example.org').searchParams.get('next')).toBe(consent)
+  })
+
+  test('the start page needs no next', () => {
+    expect(authPageHref('/signup', '/')).toBe('/signup')
+    expect(authPageHref('/login', '/')).toBe('/login')
   })
 })
 

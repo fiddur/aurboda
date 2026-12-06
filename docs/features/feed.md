@@ -331,8 +331,9 @@ A person is named the same way (#1895). A correlation block with a `people` sele
 person (time with [people](people.md)) shows readers the person's name and how much time the
 author spent with them on each day of the window, so it warns: "Readers see <name> by name, and how
 much time you spent with them on each day of the window." The person is stored by id and named at
-render time from the author's People (an archived person still reads by name; a deleted or unknown
-one reads "a person", with no time, as in Explore), in the same places as a flag's name, the
+render time from the author's People (an archived person still reads by name; one merged into
+another reads as the person kept, by name and time; a deleted or unknown one reads "a person", with
+no time, as in Explore), in the same places as a flag's name, the
 structured payload's `person_names` included. Only the names of the people the article's blocks
 name leave the server. The public caches key on the author's live people's names too, so a rename
 or a deletion shows at once. The time with anyone (a `people` selector without `person_id`) names

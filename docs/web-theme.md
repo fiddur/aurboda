@@ -40,9 +40,16 @@ that white text cannot be read on.
 - Categorical data colours are separate and stay literal: a palette where a hue means a
   category or a series (timeline tags, activity and screen-time categories, HR zones,
   multi-series palettes, challenge member colours) is not the brand.
-- Charts drawn on canvas or SVG take their colours from TypeScript, where CSS variables do not
-  reach: `apps/web/src/theme.ts` has `CHART_PRIMARY` (the logo teal, `#2b9ea7`, for a
-  single-series or default line, bar or area).
+- Colours used from code (`.ts`, `.tsx`) live in one of two places:
+  - `apps/web/src/theme.ts` holds the series and category colours, and any colour the code
+    needs as a value (colour arithmetic, a d3 colour scale, an `<input type="color">`, an SVG
+    in a data URI), as constants grouped by role: `CHART_PRIMARY` (the logo teal, `#2b9ea7`,
+    for a single-series or default line, bar or area), `SERIES_COLORS` (multi-series charts),
+    `HR_ZONE_COLORS`, `SLEEP_STAGE_COLORS`, `PLACE_SOURCE_COLORS`, `TRAINING_LOAD_COLORS`,
+    `TIMELINE_COLORS` and so on.
+  - Chrome drawn from code (axes, grid and reference lines, label text, borders, white
+    outlines) goes into an inline style or an SVG attribute as `var(--…)` of a palette
+    property or token from `_tokens.scss`, like any style sheet.
 - The images the backend renders (share cards, feed charts, route maps) use the same palette as
   literals: navy `#0f2a4f` for backgrounds, teal `#2b9ea7` for the main series, orange
   `#f9ab33` for a highlight.
@@ -97,8 +104,13 @@ its values match today.
 `rgb()`, `rgba()`, `hsl()`, `hsla()` or a CSS colour name) in any `.css` or `.scss` file under
 `apps/web/src` other than `_tokens.scss`. It ignores comments, quoted strings, `url(...)`
 arguments, and names in font, animation, transition and grid-area values; `transparent`,
-`currentColor` and the CSS-wide keywords are not colour literals. Colours in `.ts` and `.tsx`
-files (charts, canvas, inline styles) are not checked.
+`currentColor` and the CSS-wide keywords are not colour literals. The same script checks the
+`.ts` and `.tsx` files under `apps/web/src` other than tests and `theme.ts`: it fails on a hex
+colour, `rgb()`, `rgba()`, `hsl()` or `hsla()` in a string or template literal, and on a CSS
+colour name in a colour position (a JSX attribute, an object property, or a d3 `.attr()` or
+`.style()` value, whose name holds `color`, `fill`, `stroke`, `background`, `border`, `outline`
+or `shadow`). It ignores comments, JSX text, HTML character references (`&#9679;`) and
+`url(#id)` references; a colour name anywhere else in code is not checked.
 
 ### Page layout
 

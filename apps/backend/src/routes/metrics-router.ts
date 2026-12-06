@@ -12,6 +12,7 @@ import {
   type DailySummaryQuery,
   dailySummaryQuerySchema,
   type DailySummaryResponse,
+  type DeleteMetricDataResponse,
   type DeleteMetricQuery,
   deleteMetricQuerySchema,
   type DeleteMetricResponse,
@@ -30,6 +31,7 @@ import {
   queryMetricsQuerySchema,
   type QueryMetricsResponse,
   type RecalculateCaloriesBody,
+  recalculateCaloriesBodySchema,
   type RecalculateCaloriesResponse,
   type SleepDebtQuery,
   sleepDebtQuerySchema,
@@ -181,9 +183,10 @@ export const createMetricsRouter = (
   )
 
   // With start/end: synchronous range recompute. Without: async full recompute.
-  router.post<Record<string, never>, RecalculateCaloriesResponse, Partial<RecalculateCaloriesBody>>(
+  router.post<Record<string, never>, RecalculateCaloriesResponse, RecalculateCaloriesBody>(
     '/metrics/recalculate-calories',
     authMiddleware,
+    validateBody(recalculateCaloriesBodySchema),
     async (req, res) => {
       const { start, end } = req.body
       const user = req.user!
@@ -248,15 +251,13 @@ export const createMetricsRouter = (
     },
   )
 
-  router.delete<{ metric: string }, { success: boolean; deleted?: number; error?: string }>(
+  router.delete<{ metric: string }, DeleteMetricDataResponse>(
     '/metrics/:metric/data',
     authMiddleware,
     async (req, res) => {
-      const { metric } = req.params
-      const user = req.user!
-      const result = await deleteMetricData(user, metric)
+      const result = await deleteMetricData(req.user!, req.params.metric)
       if (result.error) return res.status(400).json({ error: result.error, success: false })
-      res.json({ ...result, success: true })
+      res.json({ deleted_count: result.deleted_count, metric: result.metric, success: true })
     },
   )
 

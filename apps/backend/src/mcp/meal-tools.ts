@@ -2,12 +2,14 @@ import {
   addMealBodySchema,
   frequentFoodItemsQuerySchema,
   frequentMealsQuerySchema,
+  importCronometerBodySchema,
   mealsQuerySchema,
   tzSchema,
   updateMealBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
+import { importCronometer } from '../services/cronometer-import.ts'
 import {
   addMeal,
   deleteMealById,
@@ -31,6 +33,17 @@ export const registerMealTools = (server: McpServer, user: string) => {
     async ({ tz, ...params }) => {
       const result = await addMeal(user, { ...params })
       return tzJsonResponse(result, tz)
+    },
+  )
+
+  server.tool(
+    'import_cronometer',
+    "Import meals from a Cronometer CSV export given as text: servings_csv is the Food & Recipe Entries export (servings.csv), daily_summary_csv optionally the Daily Nutrition export (dailysummary.csv), whose Completed days are marked as completely logged. The foods of one diary group on one day become one meal (source cronometer) at 07:00 for Breakfast, 12:00 for Lunch, 15:00 for Snacks, 18:00 for Dinner and 12:00 for other groups, in the user's time zone, with macros and micronutrients summed from its foods; each food is matched or added by name as add_meal does. Importing an export again replaces the meals it imported before. Rows without a day or food name, and meals that cannot be stored, are listed in errors; the rest import.",
+    { ...importCronometerBodySchema.shape },
+    async (params) => {
+      const result = await importCronometer(user, params)
+      if ('error' in result) return errorResponse(result.error)
+      return jsonResponse({ data: result.data, success: true })
     },
   )
 

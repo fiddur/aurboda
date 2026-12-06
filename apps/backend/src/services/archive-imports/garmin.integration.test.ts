@@ -7,7 +7,7 @@ import {
   startTestDb,
   stopTestDb,
 } from '../../test/db-test-helper.ts'
-import { encodeActivityFit } from './__fixtures__/garmin-fit.ts'
+import { encodeActivityFit, encodeMonitoringFit } from './__fixtures__/garmin-fit.ts'
 import {
   checkArchiveImportPaths,
   completeArchiveImport,
@@ -20,6 +20,7 @@ const CONTAINER_TIMEOUT = 120_000
 
 const INDEX_PATH = 'DI_CONNECT/DI-Connect-Fitness/someone@example.com_0_summarizedActivities.json'
 const FIT_PATH = 'DI_CONNECT/DI-Connect-Uploaded-Files/UploadedFiles_0-_Part1.zip/someone_12345678901.fit'
+const MONITORING_PATH = 'DI_CONNECT/DI-Connect-Uploaded-Files/UploadedFiles_0-_Part1.zip/someone_100.fit'
 const SLEEP_PATH = 'DI_CONNECT/DI-Connect-Wellness/2026-08-01_2026-11-09_1_sleepData.json'
 const UDS_PATH = 'DI_CONNECT/DI-Connect-Aggregator/UDSFile_2026-08-01_2026-11-09.json'
 
@@ -49,6 +50,7 @@ const archiveFiles = () => [
     path: INDEX_PATH,
   },
   { content: Buffer.from(encodeActivityFit({ start: RUN_START })), path: FIT_PATH },
+  { content: Buffer.from(encodeMonitoringFit(RUN_START)), path: MONITORING_PATH },
   {
     content: Buffer.from(
       JSON.stringify([
@@ -138,7 +140,7 @@ describe('Garmin export import through the database', () => {
       ),
     )
     const { needed } = unwrap(
-      await checkArchiveImportPaths(user, run.id, [FIT_PATH, SLEEP_PATH, UDS_PATH], deps),
+      await checkArchiveImportPaths(user, run.id, [FIT_PATH, MONITORING_PATH, SLEEP_PATH, UDS_PATH], deps),
     )
     const sent = []
     for (const { content, path } of files.filter((file) => needed.includes(file.path))) {
@@ -165,14 +167,15 @@ describe('Garmin export import through the database', () => {
     const first = await runImport()
 
     expect(first.index).toMatchObject({ message: '2 activities listed', outcome: 'indexed' })
-    expect(first.needed).toEqual([FIT_PATH, SLEEP_PATH, UDS_PATH])
+    expect(first.needed).toEqual([FIT_PATH, MONITORING_PATH, SLEEP_PATH, UDS_PATH])
     expect(first.sent.map(({ message, outcome }) => ({ message, outcome }))).toEqual([
       { message: undefined, outcome: 'imported' },
+      { message: `No activity in ${MONITORING_PATH}`, outcome: 'skipped' },
       { message: '1 nights imported, 0 already there, 0 skipped', outcome: 'imported' },
       { message: '1 days imported, 0 already there, 0 skipped', outcome: 'imported' },
     ])
     expect(first.completed).toMatchObject({
-      counts: { duplicate: 0, failed: 0, imported: 3, indexed: 0, skipped: 1 },
+      counts: { duplicate: 0, failed: 0, imported: 3, indexed: 0, skipped: 2 },
       status: 'completed',
     })
 
@@ -222,7 +225,7 @@ describe('Garmin export import through the database', () => {
       { message: '0 days imported, 1 already there, 0 skipped', outcome: 'duplicate' },
     ])
     expect(second.completed).toMatchObject({
-      counts: { duplicate: 3, failed: 0, imported: 0, indexed: 0, skipped: 1 },
+      counts: { duplicate: 3, failed: 0, imported: 0, indexed: 0, skipped: 2 },
       status: 'completed',
     })
     expect(await garminActivities()).toEqual(activities)

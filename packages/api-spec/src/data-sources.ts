@@ -50,9 +50,9 @@ export const dataSources: DataSourceInfo[] = [
     doc: 'oura.md',
     provides:
       'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags',
-    how: 'Pull (API) + Push (webhooks)',
+    how: 'Pull (API) + Push (webhooks); export import',
     adminSetup: 'OAuth credentials (env vars)',
-    userSetup: 'OAuth connect',
+    userSetup: 'OAuth connect, or the data export from the Oura membership hub',
   },
   {
     name: 'Garmin Connect',
@@ -93,6 +93,35 @@ export const dataSources: DataSourceInfo[] = [
     how: 'Archive import (Polar Flow data export)',
     adminSetup: 'None',
     userSetup: 'Download your data at account.polar.com',
+  },
+  {
+    name: 'Apple Health',
+    homepage: 'https://www.apple.com/health/',
+    doc: 'data-import.md#apple-health',
+    provides:
+      'iPhone and Apple Watch history: heart rate, HRV, steps, distance, body measurements, blood pressure, SpO2, sleep stages, workouts with routes, mindful sessions',
+    how: 'Archive import (the Health app export)',
+    adminSetup: 'None',
+    userSetup: 'Export All Health Data in the Health app',
+  },
+  {
+    name: 'Withings',
+    homepage: 'https://www.withings.com/',
+    doc: 'data-import.md#withings',
+    provides:
+      'Weight and body composition, blood pressure, temperature, SpO2, sleep with stage durations, daily steps and distance, heart rate',
+    how: 'Archive import (Withings data export)',
+    adminSetup: 'None',
+    userSetup: 'Download your data in the Withings app',
+  },
+  {
+    name: 'Activity files',
+    doc: 'data-import.md#activity-files',
+    provides:
+      'Workouts from any device or app (Suunto, Coros, Wahoo, Zwift, bike computers): heart rate, cadence, power, speed, elevation, GPS routes',
+    how: 'Archive import of FIT, GPX and TCX files (gzipped or in ZIPs)',
+    adminSetup: 'None',
+    userSetup: 'Export the files from the device or app',
   },
   {
     name: 'Gravl',
@@ -176,10 +205,11 @@ export const dataSources: DataSourceInfo[] = [
   {
     name: 'Cronometer',
     homepage: 'https://cronometer.com/',
-    provides: 'Meals with full per-item macros and ~50 micronutrients',
-    how: 'CSV import',
+    doc: 'features/meals.md#cronometer',
+    provides: 'Meals with their macros and ~50 micronutrients, and the days logged completely',
+    how: 'CSV import (Import section, REST or MCP)',
     adminSetup: 'None',
-    userSetup: 'Export CSV from Cronometer',
+    userSetup: 'Export the CSV from Cronometer and import it under Data sources → Import',
   },
   {
     name: 'Livsmedelsverket',
