@@ -442,6 +442,11 @@
   flex-shrink: 0;
 }
 
+.timeline-view .running-activities {
+  flex-shrink: 0;
+  margin-bottom: 0.5rem;
+}
+
 .timeline-view .loading,
 .timeline-view .error {
   text-align: center;

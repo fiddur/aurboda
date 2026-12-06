@@ -9,6 +9,7 @@ import { definitionOrCatalogEntry } from '../../components/activityTypeCatalog'
 import { ActivityTypePicker } from '../../components/ActivityTypePicker'
 import { ListFieldEditor } from '../../components/ListFieldEditor'
 import { MetricPicker } from '../../components/MetricPicker'
+import { invalidateRunningViews } from '../../components/RunningActivities/queries'
 import { enumValueLabel, fieldLabel, listFields, scalarFields } from '../../components/sessions/sessionView'
 import { WithPicker } from '../../components/WithPicker'
 import {
@@ -21,6 +22,7 @@ import {
   fetchActivityTypeDefinitions,
   fetchCustomMetrics,
   fetchMetricCatalog,
+  startActivity,
   type ActivityType,
 } from '../../state/api'
 import { buildActivityData, newTypeToCreate } from './activityData'
@@ -123,6 +125,40 @@ const SchemaFieldInput = ({
   )
 }
 
+type ActivitySubmitMode = 'add' | 'start'
+
+const ActivityFormActions = ({
+  canAdd,
+  canStart,
+  onSubmit,
+  pending,
+}: {
+  canAdd: boolean
+  canStart: boolean
+  onSubmit: (mode: ActivitySubmitMode) => void
+  pending?: ActivitySubmitMode
+}) => (
+  <div class="add-form-actions">
+    <button
+      class="btn-primary"
+      onClick={() => onSubmit('add')}
+      disabled={pending !== undefined || !canAdd}
+      type="button"
+    >
+      {pending === 'add' ? 'Adding...' : 'Add Activity'}
+    </button>
+    <button
+      class="btn-secondary"
+      onClick={() => onSubmit('start')}
+      disabled={pending !== undefined || !canStart}
+      title="Start now, with no end: stop it from the dashboard, the timeline or the activity"
+      type="button"
+    >
+      {pending === 'start' ? 'Starting...' : 'Start timer'}
+    </button>
+  </div>
+)
+
 const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
   const queryClient = useQueryClient()
   const [activityType, setActivityType] = useState<ActivityType>('')
@@ -157,20 +193,26 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
   const showExerciseNotesHint = activityType === 'exercise' && dataLists.length === 0
 
   const mutation = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (mode: ActivitySubmitMode) => {
       if (!activityType) throw new Error('Please select an activity type')
       const data = buildActivityData(dataSchema?.fields ?? [], structuredData, listData)
       const newType = newTypeToCreate(activityType, typeDefs, catalogEntries)
       if (newType) await addActivityTypeDefinition({ ...newType, separate_type: true })
-      const result = await addActivity({
+      const body = {
         activity_type: activityType,
         ...(data ? { data } : {}),
-        ...(hasEndTime ? { end_time: new Date(endTime).toISOString() } : {}),
         ...(notes ? { notes } : {}),
         ...(people.length > 0 ? { people } : {}),
-        start_time: new Date(startTime).toISOString(),
         ...(title ? { title } : {}),
-      })
+      }
+      const result =
+        mode === 'start'
+          ? await startActivity(body)
+          : await addActivity({
+              ...body,
+              ...(hasEndTime ? { end_time: new Date(endTime).toISOString() } : {}),
+              start_time: new Date(startTime).toISOString(),
+            })
       if (comment.trim() && result.data?.id) {
         try {
           await addEntityComment('activity', result.data.id, comment.trim())
@@ -184,13 +226,14 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
       setError(err.message)
       setSuccess('')
     },
-    onSuccess: (result) => {
+    onSuccess: (result, mode) => {
       queryClient.invalidateQueries({ queryKey: ['dayview-activities'] })
       queryClient.invalidateQueries({ queryKey: ['recent-activities'] })
       queryClient.invalidateQueries({ queryKey: ['activityTypeDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['activityTypeCatalog'] })
+      if (mode === 'start') void invalidateRunningViews(queryClient)
       if (onCreated('activity', result.data?.id)) return
-      setSuccess('Activity added')
+      setSuccess(mode === 'start' ? 'Timer started' : 'Activity added')
       setError('')
       setTitle('')
       setNotes('')
@@ -320,16 +363,12 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
         />
       </div>
 
-      <div class="add-form-actions">
-        <button
-          class="btn-primary"
-          onClick={() => mutation.mutate()}
-          disabled={mutation.isPending || !startTime || !endTime}
-          type="button"
-        >
-          {mutation.isPending ? 'Adding...' : 'Add Activity'}
-        </button>
-      </div>
+      <ActivityFormActions
+        canAdd={Boolean(startTime && endTime)}
+        canStart={Boolean(activityType)}
+        onSubmit={(mode) => mutation.mutate(mode)}
+        pending={mutation.isPending ? mutation.variables : undefined}
+      />
     </div>
   )
 }

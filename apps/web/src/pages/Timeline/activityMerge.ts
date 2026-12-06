@@ -84,6 +84,10 @@ export interface OverlapWarning {
 
 const formatTime = (d: Date) => format(d, 'HH:mm')
 
+/** A running activity is drawn up to now, so its tooltip says so rather than naming an end. */
+const endLabel = (activity: Activity, end: Date): string =>
+  activity.running ? 'now (running)' : formatTime(end)
+
 const formatDuration = (start: Date, end: Date): string => {
   const ms = end.getTime() - start.getTime()
   const totalMin = Math.round(ms / 60000)
@@ -143,7 +147,7 @@ export const createDurationActivityItem = (
         ...(overlapWarning ? [overlapWarning] : []),
         ...[formatWithPeopleLine(activity.people)].filter((line) => line !== undefined),
       ],
-      time: `${formatTime(activity.start_time)} – ${formatTime(actEnd)}`,
+      time: `${formatTime(activity.start_time)} – ${endLabel(activity, actEnd)}`,
       title: displayName,
     },
   }
@@ -546,7 +550,7 @@ export const buildActivityColumnItems = (
       start: a.start_time,
       tooltip: {
         details,
-        time: `${formatTime(a.start_time)} – ${formatTime(end)}`,
+        time: `${formatTime(a.start_time)} – ${endLabel(a, end)}`,
         title: meta.label,
       },
     })

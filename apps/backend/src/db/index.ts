@@ -220,6 +220,7 @@ export {
   fetchCategoryMap,
   getOverlappingActivities,
   getOverrideForActivity,
+  getRunningActivities,
   getSleepSessions,
   hardDeleteActivitiesByExternalIdPrefix,
   hardDeleteActivitiesBySource,

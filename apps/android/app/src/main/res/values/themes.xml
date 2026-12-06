@@ -11,4 +11,7 @@
       the light Theme.Aurboda above.
     -->
     <style name="Theme.Aurboda.WebView" parent="android:Theme.DeviceDefault.DayNight" />
+
+    <!-- No window of its own: the activity timer widget's trampoline (ActivityTimerTapActivity). -->
+    <style name="Theme.Aurboda.Translucent" parent="android:Theme.Translucent.NoTitleBar" />
 </resources>

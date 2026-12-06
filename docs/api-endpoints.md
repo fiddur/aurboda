@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 445        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 448        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -311,6 +311,8 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/activities`                                           | `user`   | Add activity                                 |
 | POST   | `/api/activities/merge`                                     | `user`   | Merge activities                             |
 | GET    | `/api/activities/recent`                                    | `user`   | Get the latest activities                    |
+| GET    | `/api/activities/running`                                   | `user`   | List running activities                      |
+| POST   | `/api/activities/start`                                     | `user`   | Start activity timer                         |
 | DELETE | `/api/activities/{id}`                                      | `user`   | Delete activity                              |
 | GET    | `/api/activities/{id}`                                      | `user`   | Get activity                                 |
 | PATCH  | `/api/activities/{id}`                                      | `user`   | Update activity                              |
@@ -319,6 +321,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/activities/{id}/neighbors`                            | `user`   | Get activity neighbors                       |
 | POST   | `/api/activities/{id}/restore`                              | `user`   | Restore activity                             |
 | POST   | `/api/activities/{id}/resync-detail`                        | `user`   | Re-sync Garmin activity detail               |
+| POST   | `/api/activities/{id}/stop`                                 | `user`   | Stop activity timer                          |
 | GET    | `/api/activities/{id}/track`                                | `user`   | Get activity track                           |
 | GET    | `/api/activity-type-catalog`                                | `user`   | List built-in activity type catalogue        |
 | GET    | `/api/activity-types`                                       | `user`   | List activity types                          |
@@ -741,7 +744,12 @@ endpoints too.
 | Method | Path                                      | Audience     | Summary                                  |
 | ------ | ----------------------------------------- | ------------ | ---------------------------------------- |
 | GET    | `/.well-known/aurboda`                    | `federation` | Discover this Aurboda instance           |
+| GET    | `/api/activities`                         | `user`       | Get activities                           |
 | POST   | `/api/activities`                         | `user`       | Add activity                             |
+| GET    | `/api/activities/running`                 | `user`       | List running activities                  |
+| POST   | `/api/activities/start`                   | `user`       | Start activity timer                     |
+| DELETE | `/api/activities/{id}`                    | `user`       | Delete activity                          |
+| POST   | `/api/activities/{id}/stop`               | `user`       | Stop activity timer                      |
 | GET    | `/api/activity-type-catalog`              | `user`       | List built-in activity type catalogue    |
 | GET    | `/api/activity-types`                     | `user`       | List activity types                      |
 | POST   | `/api/auth/oidc/exchange`                 | `login`      | Finish a provider login                  |
@@ -1016,6 +1024,7 @@ bearer token, so a proxy sees only that path.
 | `list_relays`                       | GET    | `/api/admin/relays`                                         | List relays                                  |
 | `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                               |
 | `list_routes`                       | GET    | `/api/routes`                                               | List routes                                  |
+| `list_running_activities`           | GET    | `/api/activities/running`                                   | List running activities                      |
 | `list_screentime_categories`        | GET    | `/api/screentime-categories`                                | List screentime categories                   |
 | `list_segments`                     | GET    | `/api/segments`                                             | List segments                                |
 | `list_sensitivity_flags`            | GET    | `/api/sensitivity-flags`                                    | List sensitivity flags                       |
@@ -1131,8 +1140,10 @@ bearer token, so a proxy sees only that path.
 | `share_dashboard_period`            | POST   | `/api/feed/dashboards`                                      | Share a dashboard period                     |
 | `share_exercise`                    | POST   | `/api/feed/exercises`                                       | Share an exercise                            |
 | `skip_autoshare`                    | POST   | `/api/autoshare-rules/skips`                                | Skip auto-sharing an activity                |
+| `start_activity`                    | POST   | `/api/activities/start`                                     | Start activity timer                         |
 | `start_archive_import`              | POST   | `/api/archive-imports`                                      | Start archive import                         |
 | `start_livsmedelsverket_import`     | POST   | `/api/admin/imports/livsmedelsverket`                       | Start a Livsmedelsverket import              |
+| `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                          |
 | `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                            |
 | `sync_calendars`                    | POST   | `/api/sync/calendars`                                       | Sync calendars                               |
 | `sync_garmin`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                             |

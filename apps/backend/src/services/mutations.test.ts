@@ -193,6 +193,64 @@ describe('addActivity', () => {
     expect(result).toMatchObject({ id: 'existing-id', success: true })
   })
 
+  describe('with a client-chosen id', () => {
+    const ID = '6f1c3b2a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
+    const start_time = new Date('2024-03-15T10:30:00Z')
+
+    test('stores the activity under that id when it is free', async () => {
+      vi.mocked(db.getActivityById).mockResolvedValue(null)
+      vi.mocked(db.upsertActivity).mockResolvedValue({ changed: true, id: ID })
+
+      const result = await addActivity('testuser', { activity_type: 'exercise', id: ID, start_time })
+
+      expect(db.getActivityById).toHaveBeenCalledWith('testuser', ID, true)
+      expect(vi.mocked(db.upsertActivity).mock.calls[0]?.[1]).toMatchObject({ id: ID })
+      expect(result).toMatchObject({ id: ID, success: true })
+    })
+
+    test('answers the activity already stored under it, unchanged', async () => {
+      vi.mocked(db.getActivityById).mockResolvedValue({
+        activity_type: 'meditation',
+        id: ID,
+        source: 'aurboda',
+        start_time,
+        title: 'Sit',
+      })
+
+      const result = await addActivity('testuser', {
+        activity_type: 'exercise',
+        end_time: new Date('2024-03-15T11:00:00Z'),
+        id: ID,
+        start_time: new Date('2024-03-15T10:45:00Z'),
+      })
+
+      expect(result).toEqual({
+        activity_type: 'meditation',
+        end_time: undefined,
+        id: ID,
+        start_time: start_time.toISOString(),
+        success: true,
+        title: 'Sit',
+      })
+      expect(db.upsertActivity).not.toHaveBeenCalled()
+    })
+
+    test('refuses an id whose activity was deleted with activity_deleted', async () => {
+      vi.mocked(db.getActivityById).mockResolvedValue({
+        activity_type: 'exercise',
+        deleted_at: new Date('2024-03-15T12:00:00Z'),
+        id: ID,
+        source: 'aurboda',
+        start_time,
+      })
+
+      const result = await addActivity('testuser', { activity_type: 'exercise', id: ID, start_time })
+
+      expect(result).toMatchObject({ error_code: 'activity_deleted', success: false })
+      expect(db.upsertActivity).not.toHaveBeenCalled()
+    })
+  })
+
   test('fails when nothing was stored', async () => {
     vi.mocked(db.upsertActivity).mockResolvedValue({ changed: false, id: undefined })
 

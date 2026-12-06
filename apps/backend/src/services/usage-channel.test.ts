@@ -54,6 +54,8 @@ describe('isMutatingMcpTool', () => {
     'remove_challenge_member',
     'reset_dashboard_layout',
     'set_dashboard_layout',
+    'start_activity',
+    'stop_activity',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -74,6 +76,7 @@ describe('isMutatingMcpTool', () => {
     'get_archive_import',
     'get_challenge_members',
     'get_dashboard_layout',
+    'list_running_activities',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

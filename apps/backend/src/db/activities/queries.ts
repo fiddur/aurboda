@@ -83,6 +83,22 @@ export const getActivityById = async (
   return mapActivityRow(result.rows[0])
 }
 
+/** Live activities still running (no end, `data.in_progress` true), whatever their start; newest first. */
+export const getRunningActivities = async (user: string, limit = 50): Promise<Activity[]> => {
+  const result = await query(
+    user,
+    `SELECT ${ACTIVITY_COLUMNS_BARE}
+     FROM activities
+     WHERE deleted_at IS NULL
+       AND end_time IS NULL
+       AND data->>'in_progress' = 'true'
+     ORDER BY start_time DESC
+     LIMIT $1`,
+    [limit],
+  )
+  return result.rows.map(mapActivityRow)
+}
+
 /**
  * Fetch the `source` for each given activity id (deleted rows included).
  * Lightweight lookup used by services to validate override-target shape
