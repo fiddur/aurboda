@@ -37,6 +37,8 @@ When items overlap in time, the Timeline automatically packs them into parallel 
 
 Meals you log appear in the Activity track as icons at the meal's time: the icons of its food items, or 🍽️. Clicking one opens the meal.
 
+A [running activity](activity-timers.md) (a timer, or a live strength session: no end yet and `in_progress: true`) is drawn up to now and grows each minute, rather than as a one-hour bar or a point; its tooltip ends in "now (running)". Above the controls, the running strip lists what is running with **Stop** and **Discard**.
+
 **Data sources:** Oura, Garmin, Strava, Gravl, Health Connect, calendars, manual entry, promoted tags, meals.
 
 ### Location

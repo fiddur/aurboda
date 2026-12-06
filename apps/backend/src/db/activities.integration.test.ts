@@ -30,6 +30,7 @@ import {
   getNonSleepActivitiesMerged,
   getOverlappingActivities,
   getOverrideForActivity,
+  getRunningActivities,
   getSleepSessions,
   insertActivities,
   insertActivity,
@@ -865,6 +866,45 @@ describe('Activities Integration Tests', () => {
 
     test('returns null for an id that is not a uuid, without reaching Postgres (#1536)', async () => {
       expect(await getActivityById(getTestUser(), 'null')).toBeNull()
+    })
+  })
+
+  describe('getRunningActivities', () => {
+    const insertRunning = (user: string, start_time: Date, data: Record<string, unknown>, end_time?: Date) =>
+      insertActivity(user, {
+        activity_type: 'meditation',
+        data,
+        end_time,
+        id: randomUUID(),
+        source: 'aurboda',
+        start_time,
+      })
+
+    test('returns only the live activities with no end and in_progress true, newest first', async () => {
+      const user = getTestUser()
+      const old = await insertRunning(user, new Date(Date.now() - 3 * 24 * 60 * 60 * 1000), {
+        in_progress: true,
+      })
+      const recent = await insertRunning(user, new Date(Date.now() - 10 * 60 * 1000), { in_progress: true })
+      await insertRunning(
+        user,
+        new Date(Date.now() - 60 * 60 * 1000),
+        { in_progress: false },
+        new Date(Date.now() - 30 * 60 * 1000),
+      )
+      await insertRunning(user, new Date(Date.now() - 20 * 60 * 1000), {})
+      const deleted = await insertRunning(user, new Date(Date.now() - 5 * 60 * 1000), { in_progress: true })
+      await deleteActivity(user, deleted)
+
+      expect((await getRunningActivities(user)).map((a) => a.id)).toEqual([recent, old])
+    })
+
+    test('caps the list at the limit', async () => {
+      const user = getTestUser()
+      await insertRunning(user, new Date('2026-01-01T10:00:00Z'), { in_progress: true })
+      const newest = await insertRunning(user, new Date('2026-01-02T10:00:00Z'), { in_progress: true })
+
+      expect((await getRunningActivities(user, 1)).map((a) => a.id)).toEqual([newest])
     })
   })
 

@@ -98,6 +98,18 @@ See [Activity types -- sessions overview](features/activity-types.md#sessions-ov
 | `get_muscle_recovery`         | [Muscle recovery](features/muscle-recovery.md) at `at` (default now, or later for the recovery to come): per muscle group 100 × (1 − fatigue), the fatigue of the working sets of the last 10 days by recruitment weight and effort, halving every 24 or 36 hours; 80 and above is ready, `ready_at` says when a group gets there, `sources` the sessions that still tire it                                                                                                      |
 | `get_muscle_recovery_history` | Muscle recovery of every group at `end` (default now, may lie ahead) and every `step_hours` (default 6) before it down to `start` (default 14 days before `end`), oldest first; at most 1000 points                                                                                                                                                                                                                                                                               |
 
+### Activity timer tools
+
+See [Activity timers](features/activity-timers.md).
+
+| Tool                      | What it does                                                                                                                                                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_activity`          | Start a timer for an activity now (or at `start_time`): stored running, with no end and `data.in_progress: true`, until `stop_activity`; `delete_activity` discards it. An `id` (a UUID you choose) makes a retry safe |
+| `stop_activity`           | Stop a running activity: its end is `end_time`, by default now and never before its start, `data` is merged in and `in_progress` set false; one already stopped is answered unchanged                                  |
+| `list_running_activities` | The running activities, live strength sessions included, newest first, at most 50                                                                                                                                      |
+
+`add_activity` takes the same optional `id`: an activity already stored under it is answered unchanged, and one that was deleted is refused.
+
 ### Strength plan tools
 
 See [Strength plans](features/strength-plans.md).

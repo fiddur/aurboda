@@ -1,0 +1,38 @@
+import { format, isSameDay } from 'date-fns'
+
+import { STRENGTH_TYPE, sessionUrl } from '../../pages/Strength/constants'
+import { formatClock } from '../../pages/Strength/restTimer'
+
+export const RUNNING_QUERY_KEY = ['running-activities'] as const
+
+/** A discard of a run longer than this asks first. */
+export const DISCARD_CONFIRM_MS = 30 * 60 * 1000
+
+interface RunningLike {
+  activity_type: string
+  data?: Record<string, unknown>
+  end_time?: Date
+  id?: string
+}
+
+/** The server's running marker: `data.in_progress` true and no end yet. */
+export const isRunningActivity = (activity: Pick<RunningLike, 'data' | 'end_time'>): boolean =>
+  activity.data?.in_progress === true && !activity.end_time
+
+/** `H:MM:SS`, or `M:SS` under an hour, since `start`. */
+export const elapsedLabel = (start: Date, now: number): string => formatClock((now - start.getTime()) / 1000)
+
+/** `since HH:mm`, with the day when it started on another one. */
+export const sinceLabel = (start: Date, now: Date): string =>
+  isSameDay(start, now) ? `since ${format(start, 'HH:mm')}` : `since ${format(start, 'EEE d MMM HH:mm')}`
+
+export type RunningAction = { href: string; kind: 'continue' } | { kind: 'stop' }
+
+/** A strength session is finished on its live page; any other timer is stopped or discarded in place. */
+export const runningAction = (activity: Pick<RunningLike, 'activity_type' | 'id'>): RunningAction =>
+  activity.activity_type === STRENGTH_TYPE && activity.id
+    ? { href: sessionUrl(activity.id), kind: 'continue' }
+    : { kind: 'stop' }
+
+export const discardNeedsConfirm = (start: Date, now: number): boolean =>
+  now - start.getTime() > DISCARD_CONFIRM_MS
