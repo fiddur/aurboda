@@ -206,6 +206,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   display_name: true,
   feed_default_tags: true,
   feed_type_tag: true,
+  ffmi_ignored_sources: true,
   food_sensitivity_map: true,
   garmin_disabled_data_types: true,
   goal_streak_reminders: true,

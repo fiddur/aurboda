@@ -77,6 +77,8 @@ export const validMetrics = [
   'strength_score_quadriceps',
   'strength_score_hamstrings',
   'strength_score_glutes',
+  'ffmi',
+  'ffmi_normalized',
   'weather_code',
   'weather_temperature',
   'weather_precipitation',
@@ -107,11 +109,14 @@ export const strengthScoreMetrics = [
   'strength_score_glutes',
 ] as const satisfies readonly MetricType[]
 
+/** Fat-free mass index and its height-normalized form, stored once per local day that has a fat-free mass. */
+export const ffmiMetrics = ['ffmi', 'ffmi_normalized'] as const satisfies readonly MetricType[]
+
 /**
  * Metrics Aurboda calculates and stores itself. A recalculation replaces their rows, so they are never accepted from a
  * client: no write, delete or merge into them.
  */
-export const computedMetrics: readonly MetricType[] = strengthScoreMetrics
+export const computedMetrics: readonly MetricType[] = [...strengthScoreMetrics, ...ffmiMetrics]
 
 export const isComputedMetric = (metric: string): boolean =>
   (computedMetrics as readonly string[]).includes(metric)
@@ -318,6 +323,8 @@ export const metricUnits: Record<MetricType, string> = {
   strength_score_quadriceps: 'points',
   strength_score_hamstrings: 'points',
   strength_score_glutes: 'points',
+  ffmi: 'kg/m²',
+  ffmi_normalized: 'kg/m²',
   weather_code: 'wmo',
   weather_temperature: 'celsius',
   weather_precipitation: 'mm',
@@ -500,6 +507,8 @@ export const metricLabels: Record<string, string> = {
   strength_score_quadriceps: 'Strength Score (Quadriceps)',
   strength_score_hamstrings: 'Strength Score (Hamstrings)',
   strength_score_glutes: 'Strength Score (Glutes)',
+  ffmi: 'Fat-Free Mass Index',
+  ffmi_normalized: 'Fat-Free Mass Index (Normalized)',
   weather_code: 'Weather Code (WMO)',
   weather_temperature: 'Outdoor Temperature',
   weather_precipitation: 'Precipitation',

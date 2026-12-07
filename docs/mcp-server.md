@@ -465,47 +465,52 @@ All these authentication methods are supported simultaneously. Each MCP session 
 
 The following metrics are available for querying and manual entry:
 
-| Metric                     | Unit        | Description                    |
-| -------------------------- | ----------- | ------------------------------ |
-| `heart_rate`               | bpm         | Heart rate in beats per minute |
-| `resting_heart_rate`       | bpm         | Resting heart rate             |
-| `hrv_rmssd`                | ms          | Heart rate variability (RMSSD) |
-| `hrv_sdnn`                 | ms          | Heart rate variability (SDNN)  |
-| `weight`                   | kg          | Body weight                    |
-| `body_fat`                 | percent     | Body fat percentage            |
-| `bone_mass`                | kg          | Bone mass                      |
-| `lean_body_mass`           | kg          | Lean body mass                 |
-| `body_water_mass`          | kg          | Body water mass                |
-| `height`                   | m           | Height in meters               |
-| `steps`                    | count       | Step count                     |
-| `distance`                 | m           | Distance traveled              |
-| `floors_climbed`           | count       | Floors climbed                 |
-| `calories_active`          | kcal        | Active calories burned         |
-| `calories_total`           | kcal        | Total calories burned          |
-| `calories_basal`           | kcal        | Basal metabolic calories       |
-| `spo2`                     | percent     | Blood oxygen saturation        |
-| `respiratory_rate`         | breaths/min | Respiratory rate               |
-| `body_temperature`         | celsius     | Body temperature               |
-| `basal_body_temperature`   | celsius     | Basal body temperature         |
-| `blood_glucose`            | mmol/L      | Blood glucose level            |
-| `blood_pressure_systolic`  | mmHg        | Systolic blood pressure        |
-| `blood_pressure_diastolic` | mmHg        | Diastolic blood pressure       |
-| `vo2_max`                  | mL/kg/min   | VO2 max                        |
-| `readiness_score`          | score       | Readiness score (0-100)        |
-| `resilience_score`         | score       | Resilience score (0-100)       |
-| `productivity_score`       | score       | Productivity score (0-100)     |
-| `weather_code`             | wmo         | WMO weather code (Open-Meteo)  |
-| `weather_temperature`      | celsius     | Outdoor temperature at 2 m     |
-| `weather_precipitation`    | mm          | Precipitation per hour         |
-| `weather_wind_speed`       | m/s         | Wind speed at 10 m             |
-| `strength_score`           | points      | Strength score (read only)     |
-| `strength_score_<group>`   | points      | Strength score of one group    |
+| Metric                     | Unit        | Description                               |
+| -------------------------- | ----------- | ----------------------------------------- |
+| `heart_rate`               | bpm         | Heart rate in beats per minute            |
+| `resting_heart_rate`       | bpm         | Resting heart rate                        |
+| `hrv_rmssd`                | ms          | Heart rate variability (RMSSD)            |
+| `hrv_sdnn`                 | ms          | Heart rate variability (SDNN)             |
+| `weight`                   | kg          | Body weight                               |
+| `body_fat`                 | percent     | Body fat percentage                       |
+| `bone_mass`                | kg          | Bone mass                                 |
+| `lean_body_mass`           | kg          | Lean body mass                            |
+| `body_water_mass`          | kg          | Body water mass                           |
+| `height`                   | m           | Height in meters                          |
+| `steps`                    | count       | Step count                                |
+| `distance`                 | m           | Distance traveled                         |
+| `floors_climbed`           | count       | Floors climbed                            |
+| `calories_active`          | kcal        | Active calories burned                    |
+| `calories_total`           | kcal        | Total calories burned                     |
+| `calories_basal`           | kcal        | Basal metabolic calories                  |
+| `spo2`                     | percent     | Blood oxygen saturation                   |
+| `respiratory_rate`         | breaths/min | Respiratory rate                          |
+| `body_temperature`         | celsius     | Body temperature                          |
+| `basal_body_temperature`   | celsius     | Basal body temperature                    |
+| `blood_glucose`            | mmol/L      | Blood glucose level                       |
+| `blood_pressure_systolic`  | mmHg        | Systolic blood pressure                   |
+| `blood_pressure_diastolic` | mmHg        | Diastolic blood pressure                  |
+| `vo2_max`                  | mL/kg/min   | VO2 max                                   |
+| `readiness_score`          | score       | Readiness score (0-100)                   |
+| `resilience_score`         | score       | Resilience score (0-100)                  |
+| `productivity_score`       | score       | Productivity score (0-100)                |
+| `weather_code`             | wmo         | WMO weather code (Open-Meteo)             |
+| `weather_temperature`      | celsius     | Outdoor temperature at 2 m                |
+| `weather_precipitation`    | mm          | Precipitation per hour                    |
+| `weather_wind_speed`       | m/s         | Wind speed at 10 m                        |
+| `strength_score`           | points      | Strength score (read only)                |
+| `strength_score_<group>`   | points      | Strength score of one group               |
+| `ffmi`                     | kg/m²       | Fat-free mass index (read only)           |
+| `ffmi_normalized`          | kg/m²       | Fat-free mass index, normalized to 1.80 m |
 
 The weather metrics are hourly rows with source `open_meteo`, written by the [weather sync](open-meteo.md).
 
 The strength score metrics are calculated by Aurboda and cannot be written or deleted; the groups
 are chest, shoulders, back, biceps, triceps, quadriceps, hamstrings and glutes (see
 [Strength score](features/strength-score.md#stored-as-daily-metrics)).
+
+The fat-free mass index metrics are calculated by Aurboda from weight, body fat, lean body mass and
+height, and cannot be written or deleted either (see [Fat-free mass index](features/fat-free-mass-index.md)).
 
 ## Connecting with Claude Desktop
 
