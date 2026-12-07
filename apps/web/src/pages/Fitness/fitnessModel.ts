@@ -10,7 +10,6 @@ import { isSameDay } from 'date-fns'
 import { formatDay } from '../../components/RecordCard'
 import { formatSetCount } from '../../utils/measures'
 
-/** The points bar runs from 0 to this many points. */
 export const BAR_MAX_POINTS = 150
 
 /** A unit as shown next to a value: `sec` as "s", none when empty. */

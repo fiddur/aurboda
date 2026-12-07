@@ -176,7 +176,6 @@ export const createScorecardService = (deps: ScorecardServiceDeps = defaultScore
     return { data: await compute(user, record, deps.now()), success: true }
   }
 
-  /** True when the user has no scorecard and a deleted one can be restored. */
   const restorable = async (user: string): Promise<boolean> =>
     !(await deps.store.get(user)) && (await deps.store.hasDeleted(user))
 
