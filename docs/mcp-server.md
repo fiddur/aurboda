@@ -122,6 +122,18 @@ See [Strength plans](features/strength-plans.md).
 | `update_strength_plan` | Change a plan: fields left out stay, an empty `planned_for` or `note` clears it, `sets` replaces the list                                                                                                                                     |
 | `delete_strength_plan` | Delete a plan; sessions started from it are kept                                                                                                                                                                                              |
 
+### Fitness scorecard tools
+
+See [Fitness scorecard](features/fitness-scorecard.md).
+
+| Tool                       | What it does                                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_scorecard`            | The user's scorecard at `at` (default now): each row's value from existing metrics and strength sets, its points, area scores and the fitness score; `null` without one |
+| `set_scorecard`            | Create or replace the scorecard: `name` and `areas` of `rows` (`source`, `paired_source`, `window_months`, `better`, `reference`, `minimum`, `zero_at`)                 |
+| `delete_scorecard`         | Delete the scorecard                                                                                                                                                    |
+| `restore_scorecard`        | Restore the last deleted scorecard while there is none                                                                                                                  |
+| `list_scorecard_templates` | The built-in templates (Galpin's fitness assessment); send one's `name` and `areas` to `set_scorecard`                                                                  |
+
 ### Activity track tools
 
 See [Routes and segments](features/routes-and-segments.md).

@@ -1211,3 +1211,12 @@ export {
   type StrengthPlanSessionRecord,
   updateStrengthPlan,
 } from './strength-plans.ts'
+
+export {
+  deleteScorecard,
+  getScorecard,
+  restoreScorecard,
+  saveScorecard,
+  type ScorecardInput,
+  type ScorecardRecord,
+} from './scorecards.ts'

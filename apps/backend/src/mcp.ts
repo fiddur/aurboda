@@ -92,6 +92,7 @@ import { registerReminderTools } from './mcp/reminder-tools.ts'
 import { registerReportTools } from './mcp/report-tools.ts'
 import { mcpRequestBudgetError } from './mcp/request-budget.ts'
 import { registerRouteTools } from './mcp/route-tools.ts'
+import { registerScorecardTools } from './mcp/scorecard-tools.ts'
 import { registerScreentimeCategoryTools } from './mcp/screentime-category-tools.ts'
 import { registerSegmentTools } from './mcp/segment-tools.ts'
 import { registerSensitivityTools } from './mcp/sensitivity-tools.ts'
@@ -311,6 +312,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   registerSharedExerciseTools(server, user, deps.webHost)
   registerExerciseCatalogTools(server)
   registerStrengthPlanTools(server, user)
+  registerScorecardTools(server, user)
   registerFeedTools(server, user, {
     apiBaseUrl: deps.apiBaseUrl,
     articleMentions: deps.articleMentions,

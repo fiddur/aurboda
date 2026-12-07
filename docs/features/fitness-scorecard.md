@@ -1,0 +1,126 @@
+# Fitness scorecard
+
+The fitness scorecard gathers the results of a set of fitness tests, such as a jump, a grip, a hang
+or a VO2 max, into one place and scores each against a reference: 100 points means "reasonably fit"
+for that test. The tests are grouped into areas (power, strength, aerobic capacity, ...); an area's
+score is the mean of its tests, the fitness score the mean of the areas.
+
+A scorecard holds no results of its own. Each row reads a result Aurboda already has, a metric
+sample or a logged strength set, so a test is "taken" by logging it the usual way: a broad jump as a
+`broad_jump` sample, a dead hang as a timed set of the Dead Hang exercise. The scorecard is computed
+on read, so it always follows the data as it is now.
+
+A user has one scorecard. It can be written from scratch or started from a [template](#the-template).
+
+## A row
+
+| Field           | What it does                                                                             |
+| --------------- | ---------------------------------------------------------------------------------------- |
+| `source`        | Where the value comes from: a metric, or a strength record (see below)                   |
+| `paired_source` | The right side of a left/right test (`source` is the left), of the same kind             |
+| `window_months` | How many calendar months back a result counts, 1 to 60 (default 12)                      |
+| `better`        | `higher` (default) or `lower`                                                            |
+| `reference`     | The value that scores 100 points; without one the row shows its value and scores nothing |
+| `minimum`       | A mark shown on the row (`below_minimum`); never part of the score                       |
+| `zero_at`       | The value that scores 0 points                                                           |
+
+**Sources.** A **metric** source names any metric (built-in, custom or from the [metric
+catalogue](metric-catalog.md)) and picks the `latest` sample in the window (default) or the `best`
+one (highest, or lowest when lower is better; the later on a tie); `sources` limits it to some data
+sources. A **record** source reads the logged sets of `strength_training` and its sub-types: the
+best `e1rm` (Epley, `weight × (1 + reps / 30)`, no rep cap), `max_weight`, `max_time` (seconds) or
+`max_reps` over the working sets (warm-ups are out) of one exercise, the later session on a tie. The
+exercise is an `exercise_key` of the [exercise catalogue](exercise-catalog.md), which counts every
+logged name that resolves to that entry through the user's [exercise
+identities](activity-types.md#exercise-identities), or an `exercise_name` for an exercise the
+catalogue lacks, matched ignoring case. A record is always the highest, whatever `better` says.
+
+**Window.** A result counts from its time (the sample's, or the session's start) for `window_months`
+calendar months (`expires_at`). With nothing in the window, the row has no value and shows the
+latest (or best) older result as `expired`.
+
+**Levels.** A `reference` or `minimum` is a `value`, or a `female` and/or `male` level used by the
+user's sex setting (falling back to `value`), optionally `per` height (multiplied by the height in
+cm) or `per` bodyweight (by the bodyweight in kg), each the latest sample at or before the moment
+scored. A level that needs a sex, a height or a weight the user has not given is not resolved, and
+the row lists it under `missing`.
+
+**Points**, with a value and a resolved reference `r`:
+
+- with `zero_at` `z`: `100 × (value − z) ÷ (r − z)`, a straight line through both, either way;
+- otherwise, higher is better: `100 × value ÷ r`;
+- otherwise, lower is better: `100 × r ÷ value`.
+
+Points are clamped to 0..200 and whole.
+
+**Pairing.** Both sides are valued the same way and the row takes the weaker one; `sides` lists
+those that have a value, and `side_difference_percent` the difference between them as a share of
+the larger.
+
+## The score
+
+An area's score is the mean of its rows' points, each counted with at most 125, so one outstanding
+test cannot carry an area. Rows without points (no value, no reference, a level missing) are left
+out; an area with none has no score. The fitness score is the mean of the area scores there are
+(`areas_scored` of `areas_total`, the areas that have a row), `null` when there are none. Means are
+taken over unrounded scores and rounded at the end.
+
+## The template
+
+`galpin`, "Galpin's fitness assessment": the tests of the yearly assessment Andy Galpin describes on
+the Huberman Lab guest series (episode 1, 2023) that Aurboda can read today. Every row looks back 12
+months.
+
+| Area               | Test                                 | Source                                            | Reference (100 points)  | Minimum   |
+| ------------------ | ------------------------------------ | ------------------------------------------------- | ----------------------- | --------- |
+| Power              | Broad jump                           | `broad_jump`, best                                | Your height             |           |
+| Power              | Vertical jump                        | `vertical_jump`, best                             | Men 61 cm, women 52 cm  |           |
+| Strength           | Grip strength                        | `grip_strength_left` / `_right`, best, the weaker | Men 60 kg, women 35 kg  | Men 40 kg |
+| Strength           | Dead hang                            | Longest Dead Hang                                 | 60 s                    | 30 s      |
+| Strength           | Leg extension                        | Best e1RM of the seated leg extension machine     | Your bodyweight         |           |
+| Strength           | Goblet squat hold at half bodyweight | Longest Goblet Squat Hold                         | 45 s                    |           |
+| Muscle mass        | Fat-free mass index                  | `ffmi_normalized`, latest                         | Men 20, women 18        |           |
+| Muscular endurance | Push-ups                             | Most push-ups in a set                            | Men 25, women 15        | Men 10    |
+| Muscular endurance | Front plank                          | Longest plank                                     | 60 s                    |           |
+| Muscular endurance | Side plank                           | Longest side bridge                               | 45 s                    |           |
+| Anaerobic capacity | Heart rate recovery, 1 min           | `heart_rate_recovery`, latest                     | 30 bpm                  |           |
+| Aerobic capacity   | VO2 max                              | `vo2_max`, latest                                 | Men 50, women 30        | Men 35    |
+| Aerobic capacity   | Resting heart rate                   | `resting_heart_rate`, latest, lower is better     | 60 bpm, 0 points at 100 |           |
+
+Where the levels come from: where Galpin names both a minimum and a better level, 100 points sits on
+the better one and the minimum is the mark. For women he gives only a minimum for grip strength and
+VO2 max, so that is their reference. The leg extension, the planks and the women's push-up number
+come from summaries of the episode, not from its notes. Every level can be changed: the template is
+copied into the user's scorecard, not linked.
+
+The [fat-free mass index](fat-free-mass-index.md) is a stored metric; the jumps, grip and heart rate
+recovery are [metric catalogue](metric-catalog.md) metrics, logged by hand or by a check-in.
+
+## REST and MCP
+
+| REST                       | MCP                        | Does                                                                             |
+| -------------------------- | -------------------------- | -------------------------------------------------------------------------------- |
+| `GET /scorecard?at=`       | `get_scorecard`            | The scorecard computed at `at` (default now); `scorecard` is `null` without one  |
+| `PUT /scorecard`           | `set_scorecard`            | Create or replace it (`name`, `areas`); answers it computed                      |
+| `DELETE /scorecard`        | `delete_scorecard`         | Delete it (soft); 404 without one                                                |
+| `POST /scorecard/restore`  | `restore_scorecard`        | Restore the last deleted one; 404 without one, 409 while there is a scorecard    |
+| `GET /scorecard-templates` | `list_scorecard_templates` | The built-in templates; send a template's `name` and `areas` to `PUT /scorecard` |
+
+`PUT` refuses (400) an area id used twice, a row id used twice anywhere in the scorecard, an
+`exercise_key` not in the catalogue, a record source with both or neither of `exercise_key` and
+`exercise_name`, a `paired_source` of another kind than `source`, and a `zero_at` equal to the
+reference. Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
+
+Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `expired`, `sides`,
+`side_difference_percent`, `reference_value`, `minimum_value`, `below_minimum`, `points` and
+`missing`, where they apply.
+
+## Limits
+
+- One scorecard per user.
+- No stored history of the score yet: it is computed at the moment asked for (`at` reads the past).
+- No adjustment for age.
+- Movement skill, speed and long steady endurance have no test yet.
+- A reference per height or bodyweight assumes the height in cm and the weight in kg.
+
+See also [Strength score](strength-score.md).

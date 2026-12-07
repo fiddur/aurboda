@@ -1,0 +1,169 @@
+import { scorecardDefinitionSchema } from '@aurboda/api-spec'
+import { describe, expect, test, vi } from 'vitest'
+
+import {
+  definition,
+  fakeScorecardService,
+  memoryScorecardStore,
+  SCORECARD_NOW as NOW,
+} from '../../test/fake-scorecard-deps.ts'
+import { loadExerciseCatalog } from '../exercise-catalog.ts'
+import { definitionError } from './index.ts'
+
+const withRow = (row: Record<string, unknown>) =>
+  definition({ areas: [{ id: 'a', name: 'A', rows: [{ id: 'r', name: 'R', ...row }] }] })
+
+const metricSource = { metric: 'vo2_max', type: 'metric' }
+
+describe('definitionError', () => {
+  const catalog = loadExerciseCatalog()
+
+  test('a valid definition passes', () => {
+    expect(definitionError(definition(), catalog)).toBeNull()
+  })
+
+  test('duplicate area ids, and row ids across areas', () => {
+    const row = { id: 'r', name: 'R', source: metricSource }
+    expect(
+      definitionError(
+        definition({
+          areas: [
+            { id: 'a', name: 'A', rows: [] },
+            { id: 'a', name: 'B', rows: [] },
+          ],
+        }),
+        catalog,
+      ),
+    ).toBe('Duplicate area id "a"')
+    expect(
+      definitionError(
+        definition({
+          areas: [
+            { id: 'a', name: 'A', rows: [row] },
+            { id: 'b', name: 'B', rows: [row] },
+          ],
+        }),
+        catalog,
+      ),
+    ).toBe('Duplicate row id "r"')
+  })
+
+  test('an unknown exercise_key, also on the paired side', () => {
+    expect(
+      definitionError(
+        withRow({ source: { exercise_key: 'nope', measure: 'max_time', type: 'record' } }),
+        catalog,
+      ),
+    ).toContain('unknown exercise catalogue key "nope"')
+    expect(
+      definitionError(
+        withRow({
+          paired_source: { exercise_key: 'nope', measure: 'max_time', type: 'record' },
+          source: { exercise_key: 'plank', measure: 'max_time', type: 'record' },
+        }),
+        catalog,
+      ),
+    ).toContain('"nope"')
+  })
+
+  test('a paired source of another type', () => {
+    expect(
+      definitionError(
+        withRow({
+          paired_source: { exercise_key: 'plank', measure: 'max_time', type: 'record' },
+          source: metricSource,
+        }),
+        catalog,
+      ),
+    ).toContain('same type')
+  })
+
+  test('zero_at equal to the reference', () => {
+    expect(
+      definitionError(withRow({ reference: { value: 60 }, source: metricSource, zero_at: 60 }), catalog),
+    ).toContain('zero_at')
+    expect(
+      definitionError(
+        withRow({ reference: { female: 52, male: 61 }, source: metricSource, zero_at: 52 }),
+        catalog,
+      ),
+    ).toContain('zero_at')
+    expect(
+      definitionError(withRow({ reference: { value: 60 }, source: metricSource, zero_at: 100 }), catalog),
+    ).toBeNull()
+  })
+
+  test('the schema wants exactly one of exercise_key and exercise_name', () => {
+    const parse = (source: Record<string, unknown>) =>
+      scorecardDefinitionSchema.safeParse({
+        areas: [{ id: 'a', name: 'A', rows: [{ id: 'r', name: 'R', source }] }],
+        name: 'X',
+      }).success
+    expect(parse({ measure: 'max_time', type: 'record' })).toBe(false)
+    expect(
+      parse({ exercise_key: 'plank', exercise_name: 'Plank', measure: 'max_time', type: 'record' }),
+    ).toBe(false)
+    expect(parse({ exercise_name: 'Plank', measure: 'max_time', type: 'record' })).toBe(true)
+  })
+})
+
+describe('scorecard service', () => {
+  test('none until set; set answers the computed scorecard', async () => {
+    const service = fakeScorecardService()
+    expect(await service.get('alice')).toBeNull()
+    const result = await service.set('alice', definition())
+    expect(result.success).toBe(true)
+    if (!result.success) return
+    expect(result.data).toMatchObject({
+      areas: [
+        {
+          id: 'aerobic',
+          rows: [{ points: 90, reference_value: 50, unit: 'mL/kg/min', value: 45 }],
+          score: 90,
+        },
+      ],
+      areas_scored: 1,
+      areas_total: 1,
+      at: NOW.toISOString(),
+      name: 'Mine',
+      score: 90,
+    })
+    expect(await service.get('alice')).toEqual(result.data)
+  })
+
+  test('get evaluates at the given moment', async () => {
+    const service = fakeScorecardService()
+    await service.set('alice', definition())
+    const at = new Date('2026-05-02T00:00:00Z')
+    expect((await service.get('alice', at))?.at).toBe(at.toISOString())
+  })
+
+  test('set refuses an invalid definition with 400 and stores nothing', async () => {
+    const store = memoryScorecardStore()
+    const save = vi.spyOn(store, 'save')
+    const result = await fakeScorecardService(store).set(
+      'alice',
+      definition({
+        areas: [
+          { id: 'a', name: 'A', rows: [] },
+          { id: 'a', name: 'B', rows: [] },
+        ],
+      }),
+    )
+    expect(result).toEqual({ error: 'Duplicate area id "a"', status: 400, success: false })
+    expect(save).not.toHaveBeenCalled()
+  })
+
+  test('delete 404s without a scorecard; restore 404s without a deleted one and 409s with a live one', async () => {
+    const service = fakeScorecardService()
+    expect(await service.remove('alice')).toMatchObject({ status: 404, success: false })
+    expect(await service.restore('alice')).toMatchObject({ status: 404, success: false })
+    await service.set('alice', definition())
+    expect(await service.restore('alice')).toMatchObject({ status: 409, success: false })
+    expect(await service.remove('alice')).toEqual({ data: null, success: true })
+    expect(await service.get('alice')).toBeNull()
+    const restored = await service.restore('alice')
+    expect(restored).toMatchObject({ data: { name: 'Mine' }, success: true })
+    expect(await service.get('alice')).not.toBeNull()
+  })
+})
