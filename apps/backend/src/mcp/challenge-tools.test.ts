@@ -186,6 +186,7 @@ describe('hosted challenge read tools', () => {
           buckets: [],
           display_name: 'bob',
           identity_base_url: 'https://aurboda.test/u/bob',
+          join_order: 0,
           last_updated: null,
           stale: false,
           status: 'withdrawn',
