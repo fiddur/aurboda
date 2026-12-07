@@ -36,6 +36,28 @@ describe('scorecard templates', () => {
     }
   })
 
+  test('the Galpin template reads the longest steady effort after aerobic capacity', () => {
+    const galpin = scorecardTemplates.find((t) => t.id === 'galpin')
+    const ids = galpin?.areas.map((a) => a.id) ?? []
+    expect(ids.indexOf('long_endurance')).toBe(ids.indexOf('aerobic_capacity') + 1)
+    expect(galpin?.areas.find((a) => a.id === 'long_endurance')?.rows).toEqual([
+      expect.objectContaining({
+        id: 'longest_steady_effort',
+        reference: { value: 20 },
+        source: { metric: 'longest_steady_effort', pick: 'best', type: 'metric' },
+      }),
+    ])
+  })
+
+  test('the Galpin template counts the best heart rate recovery of the window', () => {
+    const rows = scorecardTemplates.find((t) => t.id === 'galpin')?.areas.flatMap((a) => a.rows) ?? []
+    expect(rows.find((r) => r.id === 'heart_rate_recovery')?.source).toEqual({
+      metric: 'heart_rate_recovery',
+      pick: 'best',
+      type: 'metric',
+    })
+  })
+
   test('ids are unique', () => {
     expect(new Set(scorecardTemplates.map((t) => t.id)).size).toBe(scorecardTemplates.length)
   })

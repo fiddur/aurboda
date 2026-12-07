@@ -259,6 +259,11 @@ describe('lookup and search', () => {
   test('finds fitness tests by their aliases', () => {
     expect(findCatalogMetric(catalog, 'Standing long jump')?.name).toBe('broad_jump')
     expect(findCatalogMetric(catalog, 'HRR')?.name).toBe('heart_rate_recovery')
+    expect(findCatalogMetric(catalog, 'Steady state effort')?.name).toBe('longest_steady_effort')
+  })
+
+  test('the longest steady effort is a fitness test in minutes', () => {
+    expect(entry('longest_steady_effort')).toMatchObject({ group: 'fitness_tests', unit: 'min', units: [] })
   })
 
   test('searching knee finds the two knee to wall entries', () => {

@@ -15,20 +15,20 @@ one you made yourself. The link between your metric and the catalogue is the met
 
 ## The groups
 
-| Group               | Examples                                                                                      |
-| ------------------- | --------------------------------------------------------------------------------------------- |
-| `lipids`            | total, LDL, HDL and non-HDL cholesterol, triglycerides, ApoB, ApoA1, Lp(a)                    |
-| `glucose`           | HbA1c, fasting glucose, fasting insulin, C-peptide                                            |
-| `blood_count`       | ferritin, iron, transferrin, hemoglobin, hematocrit, red and white cells, platelets, MCV      |
-| `vitamins_minerals` | vitamin D, B12, folate, homocysteine, magnesium, calcium, zinc, sodium, potassium, omega-3    |
-| `thyroid`           | TSH, free T4, free T3, TPO antibodies                                                         |
-| `hormones`          | testosterone, SHBG, estradiol, progesterone, LH, FSH, prolactin, cortisol, DHEA-S, IGF-1      |
-| `organ_function`    | ALT, AST, GGT, ALP, creatine kinase, bilirubin, albumin, creatinine, eGFR, urea, BUN          |
-| `inflammation`      | CRP, ESR                                                                                      |
-| `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept)  |
-| `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density         |
-| `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery |
-| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided)       |
+| Group               | Examples                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `lipids`            | total, LDL, HDL and non-HDL cholesterol, triglycerides, ApoB, ApoA1, Lp(a)                                           |
+| `glucose`           | HbA1c, fasting glucose, fasting insulin, C-peptide                                                                   |
+| `blood_count`       | ferritin, iron, transferrin, hemoglobin, hematocrit, red and white cells, platelets, MCV                             |
+| `vitamins_minerals` | vitamin D, B12, folate, homocysteine, magnesium, calcium, zinc, sodium, potassium, omega-3                           |
+| `thyroid`           | TSH, free T4, free T3, TPO antibodies                                                                                |
+| `hormones`          | testosterone, SHBG, estradiol, progesterone, LH, FSH, prolactin, cortisol, DHEA-S, IGF-1                             |
+| `organ_function`    | ALT, AST, GGT, ALP, creatine kinase, bilirubin, albumin, creatinine, eGFR, urea, BUN                                 |
+| `inflammation`      | CRP, ESR                                                                                                             |
+| `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept)                         |
+| `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                |
+| `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort |
+| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided)                              |
 
 `GET /metric-catalog` (`list_metric_catalog`) lists every entry. Names are snake_case
 (`ldl_cholesterol`); aliases are the other names a lab prints (`LDL`, `LDL-C`). A name, display
@@ -47,6 +47,8 @@ weights in kg and accept lb.
   hands are measured.
 - **Heart rate recovery (1 min)**: the drop in heart rate, in bpm, during the first minute after a
   hard effort ends.
+- **Longest steady effort**: the longest stretch at or above heart rate zone 2 without a break, in
+  minutes.
 - **Knee to wall**: the distance from the big toe to the wall when the knee still touches the wall
   with the heel on the floor, per leg.
 - **Sit and reach**: how far the fingertips pass the toes, sitting with straight legs; negative when
@@ -55,6 +57,9 @@ weights in kg and accept lb.
   shoulder; negative for a gap.
 - **Heel to buttock**: the gap between heel and buttock when the knee is bent lying prone, per leg; 0
   when they touch.
+
+Heart rate recovery and the longest steady effort are also read from the heart rate of your
+workouts, which adopts them on the first value; see [Workout efforts](workout-efforts.md).
 
 ## Adoption on first use
 
@@ -155,7 +160,7 @@ Adoption itself has no endpoint or tool of its own; it happens through the write
 
 ## Versioning
 
-The catalogue has a `version` (`2026.12.1`). A new version only affects metrics adopted after it: a
+The catalogue has a `version` (`2026.12.2`). A new version only affects metrics adopted after it: a
 metric you already have is yours, and a later catalogue change never rewrites it.
 
 ## Left out

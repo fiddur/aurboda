@@ -229,6 +229,7 @@ export const dataSourceSchema = z
     'mpris',
     'location-detection',
     'open_meteo',
+    'workout_heart_rate',
   ])
   .meta({
     description: 'Source of the data',
