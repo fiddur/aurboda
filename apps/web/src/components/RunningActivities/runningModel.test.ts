@@ -5,6 +5,7 @@ import {
   elapsedLabel,
   isRunningActivity,
   runningAction,
+  runningWindowEnd,
   sinceLabel,
 } from './runningModel'
 
@@ -65,5 +66,17 @@ describe('discardNeedsConfirm', () => {
   test('only past half an hour', () => {
     expect(discardNeedsConfirm(START, START.getTime() + 30 * 60 * 1000)).toBe(false)
     expect(discardNeedsConfirm(START, START.getTime() + 30 * 60 * 1000 + 1)).toBe(true)
+  })
+})
+
+describe('runningWindowEnd', () => {
+  test('ends at the current minute', () => {
+    expect(runningWindowEnd(START, new Date(2026, 11, 6, 9, 47, 31).getTime())).toEqual(
+      new Date(2026, 11, 6, 9, 47, 0),
+    )
+  })
+
+  test('never ends before the start', () => {
+    expect(runningWindowEnd(START, new Date(2026, 11, 6, 9, 5, 20).getTime())).toEqual(START)
   })
 })
