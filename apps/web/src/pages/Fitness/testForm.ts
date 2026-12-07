@@ -1,6 +1,9 @@
 import {
+  defaultScorecardRemindDays,
   fitnessScoreMetrics,
   SCORECARD_DEFAULT_WINDOW_MONTHS,
+  SCORECARD_REMIND_DAYS_DEFAULT,
+  SCORECARD_REMIND_DAYS_MAX,
   type ScorecardLevel,
   type ScorecardRecordMeasure,
   type ScorecardRow,
@@ -39,6 +42,9 @@ export interface TestForm {
   per: LevelPer
   pick: 'latest' | 'best'
   reference: LevelForm
+  remind: boolean
+  /** Empty means the default lead. */
+  remind_days_before: string
   right: SideForm
   sources: string[]
   window_months: string
@@ -60,6 +66,8 @@ export const emptyForm = (): TestForm => ({
   per: 'none',
   pick: 'latest',
   reference: emptyLevel(),
+  remind: true,
+  remind_days_before: '',
   right: emptySide(),
   sources: [],
   window_months: String(SCORECARD_DEFAULT_WINDOW_MONTHS),
@@ -108,6 +116,8 @@ export const formOf = (row: ScorecardRow): TestForm => {
     per,
     pick: row.source.type === 'metric' ? row.source.pick : 'latest',
     reference: levelOf(row.reference, bySex),
+    remind: row.remind !== false,
+    remind_days_before: text(row.remind_days_before),
     right: sideOf(row.paired_source),
     sources: row.source.type === 'metric' ? [...(row.source.sources ?? [])] : [],
     window_months: String(row.window_months),
@@ -160,7 +170,15 @@ export const sourceOptions = (observed: readonly string[], chosen: readonly stri
 export const withSource = (sources: readonly string[], source: string, checked: boolean): string[] =>
   checked ? [...new Set([...sources, source])] : sources.filter((s) => s !== source)
 
-export type ErrorField = 'name' | 'left' | 'right' | 'window_months' | 'reference' | 'minimum' | 'zero_at'
+export type ErrorField =
+  | 'name'
+  | 'left'
+  | 'right'
+  | 'window_months'
+  | 'remind_days_before'
+  | 'reference'
+  | 'minimum'
+  | 'zero_at'
 
 export type FormErrors = Partial<Record<ErrorField, string>>
 
@@ -168,6 +186,8 @@ const levelInputs = (level: LevelForm, bySex: boolean): string[] =>
   bySex ? [level.female, level.male] : [level.value]
 
 const filled = (s: string): boolean => s.trim() !== ''
+
+const DAYS_PER_MONTH = 30
 
 const isFitnessScore = (metric: string): boolean =>
   (fitnessScoreMetrics as readonly string[]).includes(metric)
@@ -192,6 +212,28 @@ const monthsError = (months: string): string | undefined => {
   return n !== undefined && Number.isInteger(n) && n >= 1 && n <= 60
     ? undefined
     : 'A whole number of months, 1 to 60.'
+}
+
+/** The typed lead in days, or undefined when it is empty or not a whole number in range. */
+const typedRemindDays = (form: Pick<TestForm, 'remind_days_before'>): number | undefined => {
+  if (!filled(form.remind_days_before)) return undefined
+  const n = parseNumber(form.remind_days_before)
+  return n !== undefined && Number.isInteger(n) && n >= 1 && n <= SCORECARD_REMIND_DAYS_MAX ? n : undefined
+}
+
+/** The lead an empty field means for the form's window: 30 while the months are not a valid number. */
+export const defaultRemindDaysOf = (form: Pick<TestForm, 'window_months'>): number =>
+  monthsError(form.window_months)
+    ? SCORECARD_REMIND_DAYS_DEFAULT
+    : defaultScorecardRemindDays(parseNumber(form.window_months) ?? SCORECARD_DEFAULT_WINDOW_MONTHS)
+
+const remindDaysError = (form: TestForm): string | undefined => {
+  if (!form.remind || !filled(form.remind_days_before)) return undefined
+  const days = typedRemindDays(form)
+  if (days === undefined) return `A whole number of days, 1 to ${SCORECARD_REMIND_DAYS_MAX}.`
+  if (monthsError(form.window_months)) return undefined
+  const months = parseNumber(form.window_months) ?? SCORECARD_DEFAULT_WINDOW_MONTHS
+  return days < months * DAYS_PER_MONTH ? undefined : 'Must be shorter than the window.'
 }
 
 /** Higher is better for a record, whatever the form holds. */
@@ -224,6 +266,7 @@ export const formErrors = (form: TestForm): FormErrors => {
     minimum: levelError(form.minimum, form.by_sex),
     name: form.name.trim() === '' ? 'Give the test a name.' : undefined,
     reference: levelError(form.reference, form.by_sex),
+    remind_days_before: remindDaysError(form),
     right: form.paired ? sideError(form, form.right) : undefined,
     window_months: monthsError(form.window_months),
     zero_at: zeroAtError(form),
@@ -266,6 +309,9 @@ export const rowOf = (form: TestForm, id: string): ScorecardRow => {
   const reference = levelFrom(form.reference, form)
   const minimum = levelFrom(form.minimum, form)
   const zeroAt = filled(form.zero_at) ? parseNumber(form.zero_at) : undefined
+  const days = typedRemindDays(form)
+  const months = parseNumber(form.window_months) ?? SCORECARD_DEFAULT_WINDOW_MONTHS
+  const keepDays = days !== undefined && days < months * DAYS_PER_MONTH
   return {
     better: betterOf(form),
     id,
@@ -276,5 +322,7 @@ export const rowOf = (form: TestForm, id: string): ScorecardRow => {
     ...(reference ? { reference } : {}),
     ...(minimum ? { minimum } : {}),
     ...(zeroAt === undefined ? {} : { zero_at: zeroAt }),
+    ...(form.remind ? {} : { remind: false }),
+    ...(keepDays ? { remind_days_before: days } : {}),
   }
 }

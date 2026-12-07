@@ -109,6 +109,16 @@ describe('definitionError', () => {
     expect(definitionError(row({ reference: { per: 'height', value: 1 }, zero_at: 100 }), catalog)).toBeNull()
   })
 
+  test('remind_days_before not shorter than the window', () => {
+    const row = (extra: Record<string, unknown>) => withRow({ source: metricSource, ...extra })
+    expect(definitionError(row({ remind_days_before: 30, window_months: 1 }), catalog)).toBe(
+      'Row "r": remind_days_before must be shorter than the window',
+    )
+    expect(definitionError(row({ remind_days_before: 29, window_months: 1 }), catalog)).toBeNull()
+    expect(definitionError(row({ window_months: 1 }), catalog)).toBeNull()
+    expect(definitionError(row({ remind_days_before: 180, window_months: 12 }), catalog)).toBeNull()
+  })
+
   test('a record row where lower is better', () => {
     const source = { exercise_key: 'dead_hang', measure: 'max_time', type: 'record' }
     expect(definitionError(withRow({ better: 'lower', source }), catalog)).toBe(

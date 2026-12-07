@@ -111,12 +111,16 @@ const rowError = (row: ScorecardRow, catalog: StoredExerciseCatalog): string | n
     const error = sourceError(source, catalog)
     if (error) return error
   }
+  if (row.remind_days_before !== undefined && row.remind_days_before >= row.window_months * 30) {
+    return 'remind_days_before must be shorter than the window'
+  }
   return zeroAtError(row)
 }
 
 /**
  * Why a definition cannot be saved, or null: duplicate ids, unknown catalogue keys, mismatched pairs, a row reading the
- * fitness score itself, a record row where lower is better, a zero point on the better side of the reference.
+ * fitness score itself, a record row where lower is better, a reminder lead not shorter than the window, a zero point
+ * on the better side of the reference.
  */
 export const definitionError = (
   definition: ScorecardDefinition,

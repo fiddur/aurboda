@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   canSave,
+  defaultRemindDaysOf,
   emptyForm,
   formErrors,
   formOf,
@@ -350,5 +351,68 @@ describe('sideLabel', () => {
     expect(sideLabel({ kind: 'record', paired: true }, 'right')).toBe('Right')
     expect(sideLabel({ kind: 'metric', paired: false }, 'left')).toBe('Metric')
     expect(sideLabel({ kind: 'record', paired: false }, 'left')).toBe('Exercise')
+  })
+})
+
+describe('reminders', () => {
+  test('a new form reminds with an empty lead, and the row leaves both out', () => {
+    expect(emptyForm()).toMatchObject({ remind: true, remind_days_before: '' })
+    const r = rowOf(metricForm(), 'v')
+    expect('remind' in r).toBe(false)
+    expect('remind_days_before' in r).toBe(false)
+  })
+
+  test('remind false and a stored lead round-trip; a row without a lead shows an empty field', () => {
+    const off = row({ id: 'v', name: 'VO2', remind: false, source: latest('vo2_max') })
+    expect(formOf(off)).toMatchObject({ remind: false, remind_days_before: '' })
+    expect(rowOf(formOf(off), 'v')).toEqual(off)
+    const custom = row({ id: 'v', name: 'VO2', remind_days_before: 14, source: latest('vo2_max') })
+    expect(formOf(custom).remind_days_before).toBe('14')
+    expect(rowOf(formOf(custom), 'v')).toEqual(custom)
+  })
+
+  test('a typed 30 is stored as typed', () => {
+    expect(rowOf(metricForm({ remind_days_before: '30' }), 'v').remind_days_before).toBe(30)
+  })
+
+  test('an empty lead means the default for the window', () => {
+    const form = metricForm({ remind_days_before: '', window_months: '1' })
+    expect(formErrors(form)).toEqual({})
+    expect('remind_days_before' in rowOf(form, 'v')).toBe(false)
+  })
+
+  test('the default an empty field means follows the window', () => {
+    expect(defaultRemindDaysOf({ window_months: '1' })).toBe(7)
+    expect(defaultRemindDaysOf({ window_months: '3' })).toBe(22)
+    expect(defaultRemindDaysOf({ window_months: '12' })).toBe(30)
+    expect(defaultRemindDaysOf({ window_months: 'x' })).toBe(30)
+    expect(defaultRemindDaysOf({ window_months: '0' })).toBe(30)
+  })
+
+  test('the lead is a whole number of days, 1 to 180, shorter than the window', () => {
+    for (const days of ['0', '181', '2.5', 'x']) {
+      expect(formErrors(metricForm({ remind_days_before: days })).remind_days_before).toBe(
+        'A whole number of days, 1 to 180.',
+      )
+    }
+    expect(formErrors(metricForm({ remind_days_before: '180' }))).toEqual({})
+    expect(formErrors(metricForm({ remind_days_before: '90', window_months: '3' })).remind_days_before).toBe(
+      'Must be shorter than the window.',
+    )
+    expect(formErrors(metricForm({ remind_days_before: '89', window_months: '3' }))).toEqual({})
+  })
+
+  test('while reminders are off the lead is not checked, and one not valid or not shorter than the window is dropped', () => {
+    expect(formErrors(metricForm({ remind: false, remind_days_before: '0' }))).toEqual({})
+    expect(rowOf(metricForm({ remind: false, remind_days_before: '0' }), 'v')).not.toHaveProperty(
+      'remind_days_before',
+    )
+    expect(
+      rowOf(metricForm({ remind: false, remind_days_before: '40', window_months: '1' }), 'v'),
+    ).not.toHaveProperty('remind_days_before')
+    expect(rowOf(metricForm({ remind: false, remind_days_before: '20' }), 'v')).toMatchObject({
+      remind: false,
+      remind_days_before: 20,
+    })
   })
 })

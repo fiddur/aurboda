@@ -24,6 +24,7 @@ export const notificationTypes = [
   'reminder',
   'check_in_due',
   'important_date',
+  'scorecard_retest',
   'goal_streak',
   'release',
 ] as const
@@ -162,6 +163,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'A birthday or another date you asked to be reminded of is coming up',
     group: 'reminders',
     label: 'Important dates',
+  },
+  scorecard_retest: {
+    admin_only: false,
+    description: 'A result your fitness scorecard stands on is about to leave its window',
+    group: 'reminders',
+    label: 'Fitness scorecard',
   },
   goal_streak: {
     admin_only: false,

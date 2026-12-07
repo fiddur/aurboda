@@ -11,6 +11,8 @@ export const SCORECARD_DEFAULT_WINDOW_MONTHS = 12
 export const SCORECARD_MAX_POINTS = 200
 /** A row counts towards its area's score with at most this many points. */
 export const SCORECARD_AREA_POINTS_CAP = 125
+export const SCORECARD_REMIND_DAYS_DEFAULT = 30
+export const SCORECARD_REMIND_DAYS_MAX = 180
 
 const idSchema = z
   .string()
@@ -123,6 +125,18 @@ export const scorecardRowSchema = z
     reference: scorecardLevelSchema.optional().meta({
       description: 'The value that scores 100 points; without one the row shows its value and scores nothing',
     }),
+    remind: z.boolean().optional().meta({
+      description: 'Notify before the result this test stands on leaves its window (default true)',
+    }),
+    remind_days_before: z
+      .number()
+      .int()
+      .min(1)
+      .max(SCORECARD_REMIND_DAYS_MAX)
+      .optional()
+      .meta({
+        description: `How many days before the result leaves its window the notification comes (default ${SCORECARD_REMIND_DAYS_DEFAULT}, or a quarter of the window when that is shorter)`,
+      }),
     source: scorecardSourceSchema,
     window_months: z
       .number()
@@ -142,6 +156,14 @@ export const scorecardRowSchema = z
   })
 
 export type ScorecardRow = z.infer<typeof scorecardRowSchema>
+
+/** The lead a row without `remind_days_before` gets: 30 days, or a quarter of the window when that is shorter. */
+export const defaultScorecardRemindDays = (window_months: number): number =>
+  Math.max(1, Math.min(SCORECARD_REMIND_DAYS_DEFAULT, Math.floor((window_months * 30) / 4)))
+
+export const scorecardRemindDays = (
+  row: Pick<ScorecardRow, 'remind_days_before' | 'window_months'>,
+): number => row.remind_days_before ?? defaultScorecardRemindDays(row.window_months)
 
 export const scorecardAreaSchema = z
   .object({
