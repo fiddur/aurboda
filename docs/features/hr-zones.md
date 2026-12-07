@@ -103,6 +103,10 @@ A "Zone 2 (Weekly)" metric card can be added to the Dashboard to track your Zone
 
 The Android home screen widget shows goal progress including zone targets. It updates every 15 minutes and after each background sync. Each goal row shows the current value, a progress bar (green when met, gray when below target), and how much time will drop off the rolling window tomorrow.
 
+### Workout Efforts
+
+The heart rate recovery and the longest steady effort that Aurboda reads from your workouts use the lower bounds of Zone 4 ("hard") and Zone 2 ("steady"). Changing your zones recalculates both for every workout, newest first. See [Workout efforts](workout-efforts.md).
+
 ## What Data It Needs
 
 HR zone tracking requires **heart rate data during exercise**. This can come from:
