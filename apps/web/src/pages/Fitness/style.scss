@@ -270,3 +270,270 @@ a.fitness-pill--action:hover {
 .fitness-actions {
   margin-top: 1.5rem;
 }
+
+.fitness-page .error {
+  color: var(--color-danger-text);
+}
+
+.fitness-back {
+  margin: 0 0 0.5rem;
+}
+
+.fitness-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.fitness-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+.fitness-empty p {
+  margin: 0;
+}
+
+.fitness-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.625rem;
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+}
+
+.fitness-input--short {
+  max-width: 8rem;
+}
+
+.fitness-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.fitness-label {
+  padding: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.fitness-sublabel {
+  display: block;
+  margin-bottom: 0.125rem;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.fitness-page .fitness-field-error {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+.fitness-link-btn {
+  align-self: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.fitness-link-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.fitness-icon-btn {
+  min-width: 2.25rem;
+  padding-inline: 0.5rem;
+}
+
+.fitness-edit-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.fitness-edit-head .fitness-name-input {
+  flex: 1 1 auto;
+  font-weight: 600;
+}
+
+.fitness-edit-buttons {
+  display: flex;
+  flex-shrink: 0;
+  gap: 0.25rem;
+}
+
+.fitness-edit-tests {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+}
+
+.fitness-edit-test {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.fitness-edit-test-text {
+  min-width: 0;
+}
+
+.fitness-edit-test-text a {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.fitness-edit-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.fitness-edit-area .error,
+.fitness-edit-name .error,
+.fitness-edit-add .error,
+.fitness-edit-template .error {
+  margin: 0.5rem 0 0;
+}
+
+.fitness-edit-add h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1rem;
+}
+
+.fitness-edit-add-row {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.fitness-edit-templates summary,
+.fitness-details summary {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.fitness-edit-template {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.375rem;
+  margin-top: 0.75rem;
+}
+
+.fitness-test-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.fitness-choice--2 .add-when-options {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.fitness-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.fitness-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.fitness-exercise-chosen {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 600;
+}
+
+.fitness-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1rem 0 0;
+  border: none;
+  border-top: 1px solid var(--color-border);
+  min-width: 0;
+}
+
+.fitness-group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.fitness-group-head h2 {
+  font-size: 1rem;
+}
+
+.fitness-levels,
+.fitness-sex-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.fitness-details > :not(summary) {
+  margin-top: 0.5rem;
+}
+
+.fitness-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.fitness-form-actions .btn-primary {
+  margin-left: auto;
+}
+
+.fitness-edit-add-row .btn-primary {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.fitness-page a.btn-primary,
+.fitness-page a.btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+
+.fitness-unit {
+  font-weight: normal;
+  color: var(--color-text-muted);
+}

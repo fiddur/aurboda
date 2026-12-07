@@ -465,6 +465,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/due`                                                  | `user`   | List due check-ins                           |
 | GET    | `/api/events/stream`                                        | `user`   | Stream live update events                    |
 | GET    | `/api/exercise-catalog`                                     | `user`   | Search exercise catalogue                    |
+| GET    | `/api/exercise-catalog/{key}`                               | `user`   | Get exercise catalogue entry                 |
 | POST   | `/api/export/dump-link`                                     | `user`   | Create a database export link                |
 | GET    | `/api/feed`                                                 | `user`   | List my posts                                |
 | POST   | `/api/feed/activities/{id}/preview`                         | `user`   | Preview sharing an activity                  |

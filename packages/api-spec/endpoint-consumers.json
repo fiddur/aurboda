@@ -176,6 +176,7 @@
     "GET /due",
     "GET /events/stream",
     "GET /exercise-catalog",
+    "GET /exercise-catalog/{key}",
     "GET /feed",
     "GET /feed/article-drafts",
     "GET /feed/articles/{postId}/export",
