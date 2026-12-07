@@ -62,7 +62,7 @@ export const fakeScorecardService = (store: ScorecardStore = memoryScorecardStor
         ]),
         records: new Map(),
       },
-      subject: { sex: 'male' },
+      subjectAt: () => ({ sex: 'male' }),
       unitOf: () => 'mL/kg/min',
     }),
     now: () => SCORECARD_NOW,

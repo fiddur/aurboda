@@ -92,15 +92,61 @@ describe('metric, latest', () => {
     ])
     expect(sourceValue({ ...latest, sources: ['garmin'] }, 'higher', 12, inputs, AT).value).toBe(44)
   })
+
+  test('a newest sample from a source the row does not allow is passed over for the allowed one before it', () => {
+    const inputs = metricInputs('vo2_max', [
+      ['2024-01-01T00:00:00Z', 40, 'garmin'],
+      ['2026-04-01T00:00:00Z', 44, 'garmin'],
+      ['2026-05-01T00:00:00Z', 50, 'oura'],
+      ['2026-06-01T00:00:00Z', 51, 'oura'],
+    ])
+    expect(sourceValue({ ...latest, sources: ['garmin'] }, 'higher', 12, inputs, AT)).toEqual({
+      at: d('2026-04-01T00:00:00Z'),
+      expires_at: d('2027-04-01T00:00:00Z'),
+      value: 44,
+    })
+    expect(sourceValue({ ...latest, sources: ['garmin'] }, 'higher', 1, inputs, AT)).toEqual({
+      expired: { at: d('2026-04-01T00:00:00Z'), value: 44 },
+    })
+    expect(sourceValue({ ...latest, sources: ['polar'] }, 'higher', 12, inputs, AT)).toEqual({})
+  })
+
+  test('of samples sharing a timestamp, the one later in the list wins', () => {
+    const inputs = metricInputs('vo2_max', [
+      ['2026-05-01T00:00:00Z', 44, 'garmin'],
+      ['2026-05-01T00:00:00Z', 46, 'oura'],
+    ])
+    expect(sourceValue(latest, 'higher', 12, inputs, AT).value).toBe(46)
+    expect(sourceValue({ ...latest, sources: ['garmin'] }, 'higher', 12, inputs, AT).value).toBe(44)
+  })
+
+  test('`at` before the first sample gives nothing', () => {
+    const inputs = metricInputs('vo2_max', [['2026-07-01T00:00:00Z', 50]])
+    expect(sourceValue(latest, 'higher', 12, inputs, AT)).toEqual({})
+    expect(sourceValue(best, 'higher', 12, inputs, AT)).toEqual({})
+  })
+
+  test('a sample exactly at the window start is outside it, one exactly at `at` inside', () => {
+    const start = '2025-06-15T12:00:00Z'
+    const onStart = metricInputs('vo2_max', [[start, 40]])
+    expect(sourceValue(latest, 'higher', 12, onStart, AT)).toEqual({ expired: { at: d(start), value: 40 } })
+    expect(sourceValue(best, 'higher', 12, onStart, AT)).toEqual({ expired: { at: d(start), value: 40 } })
+    const both = metricInputs('vo2_max', [
+      [start, 60],
+      [AT.toISOString(), 41],
+    ])
+    expect(sourceValue(latest, 'higher', 12, both, AT).value).toBe(41)
+    expect(sourceValue(best, 'higher', 12, both, AT).value).toBe(41)
+  })
 })
 
 describe('metric, best', () => {
   test('the highest in the window, the later one on a tie', () => {
     const inputs = metricInputs('vo2_max', [
+      ['2024-05-01T00:00:00Z', 60],
       ['2026-02-01T00:00:00Z', 48],
       ['2026-03-01T00:00:00Z', 48],
       ['2026-05-01T00:00:00Z', 44],
-      ['2024-05-01T00:00:00Z', 60],
     ])
     expect(sourceValue(best, 'higher', 12, inputs, AT)).toMatchObject({
       at: d('2026-03-01T00:00:00Z'),
@@ -151,6 +197,18 @@ describe('record', () => {
     ])
     expect(sourceValue(hang, 'higher', 12, inputs, AT)).toEqual({
       expired: { at: d('2024-02-01T00:00:00Z'), value: 70 },
+    })
+  })
+
+  test('a candidate exactly at the window start is outside it, one exactly at `at` inside', () => {
+    const start = '2025-06-15T12:00:00Z'
+    const inputs = recordInputs(hang, [
+      [start, 90],
+      [AT.toISOString(), 30],
+    ])
+    expect(sourceValue(hang, 'higher', 12, inputs, AT).value).toBe(30)
+    expect(sourceValue(hang, 'higher', 12, recordInputs(hang, [[start, 90]]), AT)).toEqual({
+      expired: { at: d(start), value: 90 },
     })
   })
 

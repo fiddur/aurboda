@@ -78,6 +78,16 @@ describe('definitionError', () => {
     ).toContain('same type')
   })
 
+  test('a row reading the fitness score itself, also on the paired side', () => {
+    const fitness = { metric: 'fitness_score', type: 'metric' }
+    expect(definitionError(withRow({ source: fitness }), catalog)).toBe(
+      'Row "r": a row cannot read the fitness score itself',
+    )
+    expect(definitionError(withRow({ paired_source: fitness, source: metricSource }), catalog)).toBe(
+      'Row "r": a row cannot read the fitness score itself',
+    )
+  })
+
   test('zero_at equal to the reference', () => {
     expect(
       definitionError(withRow({ reference: { value: 60 }, source: metricSource, zero_at: 60 }), catalog),

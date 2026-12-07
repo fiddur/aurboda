@@ -41,7 +41,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     put: {
       description:
-        "Create or replace the user's one fitness scorecard. Area ids must be unique among areas and row ids across the scorecard; an `exercise_key` must be a key of the exercise catalogue; `zero_at` must differ from the reference. To use a template, send its `name` and `areas` from GET /scorecard-templates. Answers the computed scorecard.",
+        "Create or replace the user's one fitness scorecard. Area ids must be unique among areas and row ids across the scorecard; an `exercise_key` must be a key of the exercise catalogue; `zero_at` must differ from the reference; no row may read the `fitness_score` metric, which is the scorecard's own stored score. To use a template, send its `name` and `areas` from GET /scorecard-templates. Answers the computed scorecard.",
       requestBody: { content: { 'application/json': { schema: scorecardDefinitionSchema } } },
       responses: {
         200: {
@@ -49,7 +49,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The saved scorecard, computed now',
         },
         400: errorResponse(
-          'Invalid body, a duplicate id, an unknown exercise_key or zero_at at the reference',
+          'Invalid body, a duplicate id, an unknown exercise_key, zero_at at the reference or a row reading fitness_score',
         ),
       },
       security: [{ bearerAuth: [] }],

@@ -2,6 +2,7 @@ import {
   builtinDashboardMetrics,
   computedMetrics,
   ffmiMetrics,
+  fitnessScoreMetrics,
   getMetricAggregation,
   isComputedMetric,
   isValidMetric,
@@ -40,8 +41,8 @@ describe('strength score metrics', () => {
     expect(metricLabels.strength_score_chest).toBe('Strength Score (Chest)')
   })
 
-  test('are computed, as only they and the fat-free mass index metrics are', () => {
-    expect(computedMetrics).toEqual([...strengthScoreMetrics, ...ffmiMetrics])
+  test('are computed, as only they, the fat-free mass index and the fitness score metrics are', () => {
+    expect(computedMetrics).toEqual([...strengthScoreMetrics, ...ffmiMetrics, ...fitnessScoreMetrics])
     for (const metric of strengthScoreMetrics) expect(isComputedMetric(metric)).toBe(true)
     expect(isComputedMetric('weight')).toBe(false)
     expect(isComputedMetric('training_impulse')).toBe(false)
@@ -71,5 +72,22 @@ describe('fat-free mass index metrics', () => {
       expect(isComputedMetric(metric)).toBe(true)
       expect(isHealthConnectSyncableMetric(metric)).toBe(false)
     }
+  })
+})
+
+describe('fitness score metric', () => {
+  test('is a built-in level metric in points, higher is better, with a dashboard entry', () => {
+    expect(fitnessScoreMetrics).toEqual(['fitness_score'])
+    expect(isValidMetric('fitness_score')).toBe(true)
+    expect(metricUnits.fitness_score).toBe('points')
+    expect(metricLabels.fitness_score).toBe('Fitness Score')
+    expect(metricBetterDirections.fitness_score).toBe('higher')
+    expect(getMetricAggregation('fitness_score')).toBe('avg')
+    expect(builtinDashboardMetrics).toContain('fitness_score')
+  })
+
+  test('is computed and never synced to Health Connect', () => {
+    expect(isComputedMetric('fitness_score')).toBe(true)
+    expect(isHealthConnectSyncableMetric('fitness_score')).toBe(false)
   })
 })

@@ -1,15 +1,16 @@
-import type {
-  Scorecard,
-  ScorecardArea,
-  ScorecardDefinition,
-  ScorecardRow,
-  ScorecardSource,
-  ScorecardTemplate,
-  StoredExerciseCatalog,
+import {
+  fitnessScoreMetrics,
+  type Scorecard,
+  type ScorecardArea,
+  type ScorecardDefinition,
+  type ScorecardRow,
+  type ScorecardSource,
+  type ScorecardTemplate,
+  type StoredExerciseCatalog,
 } from '@aurboda/api-spec'
 
 import type { ScorecardRecord } from '../../db/index.ts'
-import type { LoadedScorecard } from './load.ts'
+import type { LoadedScorecard, ScorecardLoadDeps } from './load.ts'
 
 import {
   deleteScorecard,
@@ -49,16 +50,17 @@ export interface ScorecardServiceDeps {
 export const NO_SCORECARD = 'No scorecard'
 
 // Bound lazily, so a test that mocks the db module without these functions can still load this one.
+export const defaultScorecardLoadDeps = (): ScorecardLoadDeps => ({
+  getCustomMetricDefinitions: (...args) => getCustomMetricDefinitions(...args),
+  getTimeSeriesWithSource: (...args) => getTimeSeriesWithSource(...args),
+  getUserSettings: (...args) => getUserSettings(...args),
+  loadSessions: (...args) => loadSessions(...args),
+  metricCatalog: loadMetricCatalog,
+})
+
 export const defaultScorecardDeps = (): ScorecardServiceDeps => ({
   exerciseCatalog: loadExerciseCatalog,
-  load: (user, areas, at, now) =>
-    loadScorecardInputs(user, areas, at, now, {
-      getCustomMetricDefinitions: (...args) => getCustomMetricDefinitions(...args),
-      getTimeSeriesWithSource: (...args) => getTimeSeriesWithSource(...args),
-      getUserSettings: (...args) => getUserSettings(...args),
-      loadSessions: (...args) => loadSessions(...args),
-      metricCatalog: loadMetricCatalog,
-    }),
+  load: (user, areas, at, now) => loadScorecardInputs(user, areas, at, now, defaultScorecardLoadDeps()),
   now: () => new Date(),
   store: {
     delete: (...args) => deleteScorecard(...args),
@@ -69,10 +71,26 @@ export const defaultScorecardDeps = (): ScorecardServiceDeps => ({
   templates: () => scorecardTemplates,
 })
 
+const isFitnessScoreMetric = (metric: string): boolean =>
+  (fitnessScoreMetrics as readonly string[]).includes(metric)
+
 const sourcesOf = (row: ScorecardRow): ScorecardSource[] =>
   row.paired_source ? [row.source, row.paired_source] : [row.source]
 
-/** Why a definition cannot be saved, or null: duplicate ids, unknown catalogue keys, mismatched pairs, a zero at the reference. */
+const sourceError = (source: ScorecardSource, catalog: StoredExerciseCatalog): string | null => {
+  if (source.type === 'metric') {
+    return isFitnessScoreMetric(source.metric) ? 'a row cannot read the fitness score itself' : null
+  }
+  if (source.exercise_key !== undefined && !getExerciseByKey(catalog, source.exercise_key)) {
+    return `unknown exercise catalogue key "${source.exercise_key}"`
+  }
+  return null
+}
+
+/**
+ * Why a definition cannot be saved, or null: duplicate ids, unknown catalogue keys, mismatched pairs, a row reading the
+ * fitness score itself, a zero at the reference.
+ */
 export const definitionError = (
   definition: ScorecardDefinition,
   catalog: StoredExerciseCatalog,
@@ -89,11 +107,8 @@ export const definitionError = (
         return `Row "${row.id}": paired_source must have the same type as source`
       }
       for (const source of sourcesOf(row)) {
-        if (source.type === 'record' && source.exercise_key !== undefined) {
-          if (!getExerciseByKey(catalog, source.exercise_key)) {
-            return `Row "${row.id}": unknown exercise catalogue key "${source.exercise_key}"`
-          }
-        }
+        const error = sourceError(source, catalog)
+        if (error) return `Row "${row.id}": ${error}`
       }
       const { reference, zero_at } = row
       if (zero_at !== undefined && reference && reference.per === undefined) {
@@ -112,7 +127,7 @@ export const createScorecardService = (deps: ScorecardServiceDeps = defaultScore
   const compute = async (user: string, record: ScorecardRecord, at: Date): Promise<Scorecard> => {
     const loaded = await deps.load(user, record.areas, at, deps.now())
     return {
-      ...computeScorecard(record, loaded.inputs, loaded.subject, at, loaded.unitOf),
+      ...computeScorecard(record, loaded.inputs, loaded.subjectAt(at), at, loaded.unitOf),
       at: at.toISOString(),
       created_at: record.created_at.toISOString(),
       id: record.id,

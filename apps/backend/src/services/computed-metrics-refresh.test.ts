@@ -3,25 +3,37 @@ import { describe, expect, test } from 'vitest'
 import { refreshComputedMetrics } from './computed-metrics-refresh.ts'
 
 describe('refreshComputedMetrics', () => {
-  test('runs every refresher; one that throws is audited and the others still run', async () => {
+  test('runs the refreshers in the order given; one that throws is audited and the others still run', async () => {
     const ran: string[] = []
     const audited: unknown[][] = []
     const refresh = refreshComputedMetrics(
-      {
-        'First metrics': async (user) => {
-          ran.push(`first:${user}`)
-          throw new Error('boom')
+      [
+        {
+          label: 'Zeta metrics',
+          refresh: async (user) => {
+            ran.push(`zeta:${user}`)
+          },
         },
-        'Second metrics': async (user) => {
-          ran.push(`second:${user}`)
+        {
+          label: 'Beta metrics',
+          refresh: async (user) => {
+            ran.push(`beta:${user}`)
+            throw new Error('boom')
+          },
         },
-      },
+        {
+          label: 'Alpha metrics',
+          refresh: async (user) => {
+            ran.push(`alpha:${user}`)
+          },
+        },
+      ],
       (...args) => audited.push(args),
     )
 
     await refresh('alice')
 
-    expect(ran).toEqual(['first:alice', 'second:alice'])
-    expect(audited).toEqual([['alice', 'data', 'First metrics refresh failed', { error: 'Error: boom' }]])
+    expect(ran).toEqual(['zeta:alice', 'beta:alice', 'alpha:alice'])
+    expect(audited).toEqual([['alice', 'data', 'Beta metrics refresh failed', { error: 'Error: boom' }]])
   })
 })

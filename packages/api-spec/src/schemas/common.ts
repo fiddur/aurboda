@@ -79,6 +79,7 @@ export const validMetrics = [
   'strength_score_glutes',
   'ffmi',
   'ffmi_normalized',
+  'fitness_score',
   'weather_code',
   'weather_temperature',
   'weather_precipitation',
@@ -112,11 +113,18 @@ export const strengthScoreMetrics = [
 /** Fat-free mass index and its height-normalized form, stored once per local day that has a fat-free mass. */
 export const ffmiMetrics = ['ffmi', 'ffmi_normalized'] as const satisfies readonly MetricType[]
 
+/** The overall score of the user's fitness scorecard, stored once per local day that has one. */
+export const fitnessScoreMetrics = ['fitness_score'] as const satisfies readonly MetricType[]
+
 /**
  * Metrics Aurboda calculates and stores itself. A recalculation replaces their rows, so they are never accepted from a
  * client: no write, delete or merge into them.
  */
-export const computedMetrics: readonly MetricType[] = [...strengthScoreMetrics, ...ffmiMetrics]
+export const computedMetrics: readonly MetricType[] = [
+  ...strengthScoreMetrics,
+  ...ffmiMetrics,
+  ...fitnessScoreMetrics,
+]
 
 export const isComputedMetric = (metric: string): boolean =>
   (computedMetrics as readonly string[]).includes(metric)
@@ -325,6 +333,7 @@ export const metricUnits: Record<MetricType, string> = {
   strength_score_glutes: 'points',
   ffmi: 'kg/m²',
   ffmi_normalized: 'kg/m²',
+  fitness_score: 'points',
   weather_code: 'wmo',
   weather_temperature: 'celsius',
   weather_precipitation: 'mm',
@@ -376,6 +385,7 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   strength_score_quadriceps: 'higher',
   strength_score_hamstrings: 'higher',
   strength_score_glutes: 'higher',
+  fitness_score: 'higher',
 }
 
 export const customMetricDefinitionSchema = z
@@ -509,6 +519,7 @@ export const metricLabels: Record<string, string> = {
   strength_score_glutes: 'Strength Score (Glutes)',
   ffmi: 'Fat-Free Mass Index',
   ffmi_normalized: 'Fat-Free Mass Index (Normalized)',
+  fitness_score: 'Fitness Score',
   weather_code: 'Weather Code (WMO)',
   weather_temperature: 'Outdoor Temperature',
   weather_precipitation: 'Precipitation',

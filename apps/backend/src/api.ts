@@ -220,6 +220,8 @@ import { configureStructuredChallenge } from './services/feed-structured-challen
 import { expandFeedActivityWindow, resolveFeedActivity } from './services/feed.ts'
 import { defaultFfmiMetricsDeps } from './services/ffmi-metrics/deps.ts'
 import { refreshFfmiMetrics } from './services/ffmi-metrics/refresh.ts'
+import { defaultFitnessScoreMetricDeps } from './services/fitness-score-metrics/deps.ts'
+import { refreshFitnessScoreMetric } from './services/fitness-score-metrics/refresh.ts'
 import {
   approveFollower,
   type FollowerActions,
@@ -1235,13 +1237,25 @@ const main = async () => {
     try {
       const strengthScoreMetricsDeps = defaultStrengthScoreMetricsDeps()
       const ffmiMetricsDeps = defaultFfmiMetricsDeps()
+      const fitnessScoreMetricDeps = defaultFitnessScoreMetricDeps()
       strengthScoreQueue = await createStrengthScoreQueue(boss, {
         isReadOnly,
         listUsers: () => listUserNames(userDb),
-        refresh: refreshComputedMetrics({
-          'Fat-free mass index metrics': (user) => refreshFfmiMetrics(user, ffmiMetricsDeps),
-          'Strength score metrics': (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
-        }),
+        // The fitness score goes last: its scorecard rows may read the metrics the others store.
+        refresh: refreshComputedMetrics([
+          {
+            label: 'Fat-free mass index metrics',
+            refresh: (user) => refreshFfmiMetrics(user, ffmiMetricsDeps),
+          },
+          {
+            label: 'Strength score metrics',
+            refresh: (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
+          },
+          {
+            label: 'Fitness score metric',
+            refresh: (user) => refreshFitnessScoreMetric(user, fitnessScoreMetricDeps),
+          },
+        ]),
       })
     } catch (error) {
       console.error('Failed to initialize strength score metrics queue:', error)
