@@ -7,6 +7,17 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-07
+
+- **A fitness scorecard, scored like the strength score.** Start from Galpin's assessment on the new Fitness page, adjust its areas, tests and levels, and follow the score daily or on a dashboard card. [Read more](docs/features/fitness-scorecard.md)
+- **A mobility battery to log in one go.** A check-in form for knee to wall, sit and reach, deep squat and more, scored in the scorecard's Mobility area. [Read more](docs/features/mobility-battery.md)
+- **Heart rate recovery and longest steady effort, read from your workouts.** Both fill the scorecard's cardio rows without a separate test. [Read more](docs/features/workout-efforts.md)
+- **A reminder before a test result goes stale.** The scorecard tells you when a result is about to leave its window, so you know when a retest counts. [Read more](docs/features/fitness-scorecard.md#reminders)
+- **Fat-free mass index from your body composition.** Stored daily, and a source with jumpy body fat readings can be left out. [Read more](docs/features/fat-free-mass-index.md)
+- **A clearer Add page.** Choose Starting now, Earlier or A moment and the form asks only for the times that need, on the web and in the Android app. [Read more](docs/features/activity-timers.md#on-the-web)
+- **An Activity timers card for dashboards.** Start and stop up to four timers with one tap from Home, on the web and in the Android app. [Read more](docs/features/dashboard.md#activity-timers)
+- **Smaller fixes.** A running activity's page shows its metrics up to now, each challenge member keeps one chart colour, and admins find Admin in the Android app's menu.
+
 ## 2026-12-06
 
 - **Activity timers: start and stop an activity with one tap.** Android widgets for one type or up to four, working offline, with a one-tap mode for things like medication; on the web, a Running list with Stop. Thanks to FxMorin. [Read more](docs/features/activity-timers.md)
