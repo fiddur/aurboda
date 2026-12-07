@@ -65,6 +65,18 @@ describe('hidden_pages through the settings MCP tools', () => {
   })
 })
 
+describe('ffmi_ignored_sources through the settings MCP tools', () => {
+  test('get lists none until set; update stores the list and get reads it back', async () => {
+    const call = setup()
+    expect((await call('get_user_settings')).ffmi_ignored_sources).toEqual([])
+
+    const updated = await call('update_user_settings', { ffmi_ignored_sources: ['withings'] })
+    expect(updated.success).toBe(true)
+    expect(updated.ffmi_ignored_sources).toEqual(['withings'])
+    expect((await call('get_user_settings')).ffmi_ignored_sources).toEqual(['withings'])
+  })
+})
+
 describe('journal_strip_metadata through the settings MCP tools', () => {
   test('is false until set, true once set, and null resets it', async () => {
     const call = setup()

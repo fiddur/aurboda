@@ -98,6 +98,36 @@ describe('hidden_pages over GET/PATCH /user/settings', () => {
   })
 })
 
+describe('ffmi_ignored_sources over GET/PATCH /user/settings', () => {
+  test('is an empty list until set, stores the sources and reads them back', async () => {
+    expect((await supertest(app()).get('/user/settings')).body.ffmi_ignored_sources).toEqual([])
+
+    const patched = await supertest(app())
+      .patch('/user/settings')
+      .send({ ffmi_ignored_sources: ['health_connect', 'withings'] })
+    expect(patched.status).toBe(200)
+    expect(patched.body.ffmi_ignored_sources).toEqual(['health_connect', 'withings'])
+    expect((await supertest(app()).get('/user/settings')).body.ffmi_ignored_sources).toEqual([
+      'health_connect',
+      'withings',
+    ])
+
+    const cleared = await supertest(app()).patch('/user/settings').send({ ffmi_ignored_sources: null })
+    expect(cleared.body.ffmi_ignored_sources).toEqual([])
+    expect(store.settings).not.toHaveProperty('ffmi_ignored_sources')
+  })
+
+  test.each([
+    ['an empty source', ['']],
+    ['a source over 50 characters', ['a'.repeat(51)]],
+    ['more than 20 sources', Array.from({ length: 21 }, (_, i) => `s${i}`)],
+  ])('refuses %s', async (_label, value) => {
+    const res = await supertest(app()).patch('/user/settings').send({ ffmi_ignored_sources: value })
+    expect(res.status).toBe(400)
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('journal_strip_metadata over GET/PATCH /user/settings', () => {
   test('is false until set, and reads back what was stored', async () => {
     expect((await supertest(app()).get('/user/settings')).body.journal_strip_metadata).toBe(false)

@@ -33,7 +33,7 @@ export const refreshUsers = async (users: readonly string[], deps: StrengthScore
       if (await deps.isReadOnly(user)) continue
       await deps.refresh(user)
     } catch (err) {
-      auditError(user, 'data', 'Strength score metrics refresh failed', { error: String(err) })
+      auditError(user, 'data', 'Computed metrics refresh failed', { error: String(err) })
     }
   }
 }
@@ -65,14 +65,14 @@ export const createStrengthScoreQueue = async (
     await runStrengthScoreSweep(deps)
   })
 
-  console.info(`💪 Strength score metrics queue ready (sweep ${STRENGTH_SCORE_SWEEP_CRON})`)
+  console.info(`💪 Computed metrics queue ready (sweep ${STRENGTH_SCORE_SWEEP_CRON})`)
 
   return {
     enqueueRefresh: async (user: string): Promise<void> => {
       try {
         await boss.send(REFRESH_QUEUE, { user }, { retryLimit: 1, startAfter: REFRESH_DELAY_SECONDS })
       } catch (err) {
-        auditError(user, 'data', 'Failed to enqueue strength score metrics refresh', { error: String(err) })
+        auditError(user, 'data', 'Failed to enqueue computed metrics refresh', { error: String(err) })
       }
     },
   }
