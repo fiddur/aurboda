@@ -1,14 +1,20 @@
-import type { CustomMetricDefinition, DataFieldDefinition, MetricCatalogEntry } from '@aurboda/api-spec'
+import type {
+  ActivityTypeCatalogEntry,
+  CustomMetricDefinition,
+  DataFieldDefinition,
+  MetricCatalogEntry,
+} from '@aurboda/api-spec'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { useLocation } from 'preact-iso'
-import { useCallback, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { definitionOrCatalogEntry } from '../../components/activityTypeCatalog'
 import { ActivityTypePicker } from '../../components/ActivityTypePicker'
+import { IconPreview } from '../../components/IconPreview'
 import { ListFieldEditor } from '../../components/ListFieldEditor'
 import { MetricPicker } from '../../components/MetricPicker'
+import { RunningActivities } from '../../components/RunningActivities'
 import { invalidateRunningViews } from '../../components/RunningActivities/queries'
 import { enumValueLabel, fieldLabel, listFields, scalarFields } from '../../components/sessions/sessionView'
 import { WithPicker } from '../../components/WithPicker'
@@ -22,50 +28,86 @@ import {
   fetchActivityTypeDefinitions,
   fetchCustomMetrics,
   fetchMetricCatalog,
+  fetchRecentActivities,
   startActivity,
   type ActivityType,
+  type ActivityTypeDefinition,
 } from '../../state/api'
+import { toDisplayName } from '../../utils/displayName'
 import { buildActivityData, newTypeToCreate } from './activityData'
 import { catalogUnitOptions, chosenCatalogUnit, metricLabel, plainMetricUnit } from './metricUnit'
+import { distinctRecentTypes, recentTypesParams } from './recentTypes'
+import {
+  activityTimes,
+  endsBeforeStart,
+  initialTimes,
+  initialWhen,
+  lengthLabel,
+  startForLength,
+  submitLabel,
+  type WhenMode,
+  type WhenTimes,
+} from './when'
 import './style.css'
 
 type Tab = 'activity' | 'metric'
 
-const STORAGE_KEY = 'addData.addMore'
-const getAddMore = (): boolean => localStorage.getItem(STORAGE_KEY) !== 'false'
-const setAddMore = (value: boolean): void => localStorage.setItem(STORAGE_KEY, String(value))
-
-const nowLocal = () => format(new Date(), "yyyy-MM-dd'T'HH:mm")
-
-/**
- * `?time=<iso>` prefill (the Timeline's right-click "Add activity/metric" menu
- * sends the picked moment this way). An unparseable value is ignored rather
- * than blowing up the form.
- */
-const parsePrefillTime = (value: string | undefined): string | undefined => {
-  if (!value) return undefined
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? undefined : format(date, "yyyy-MM-dd'T'HH:mm")
+interface Success {
+  text: string
+  href?: string
 }
 
-/** Seed for a form's time field: the `?time=` prefill when there is one, else now. */
-const seedTime = (initialTime: string | undefined): string => initialTime ?? nowLocal()
+const TYPE_INPUT_ID = 'add-activity-type'
 
-interface FormProps {
-  /** Called after successful creation. If it returns true, the form was navigated away. */
-  onCreated: (entityType: string, entityId: string | undefined) => boolean
-  /** `yyyy-MM-ddTHH:mm` seed for the form's time fields, from `?time=`. */
-  initialTime?: string
-}
-
-const ActivityFilesLink = () => (
-  <a href="/data-sources/import/activity_files" class="activity-files-link">
-    <span class="activity-files-link-label">Import activity files</span>
-    <span class="activity-files-link-hint">
-      FIT, GPX or TCX, from Garmin, Suunto, Coros, Wahoo, Zwift, QZ, etc.
-    </span>
-  </a>
+const SuccessBox = ({ success }: { success: Success }) => (
+  <div class="add-success" role="status">
+    {success.text}
+    {success.href && (
+      <>
+        {' '}
+        <a href={success.href}>Open it</a>
+      </>
+    )}
+  </div>
 )
+
+const CommentField = ({
+  open,
+  value,
+  onOpen,
+  onChange,
+}: {
+  open: boolean
+  value: string
+  onOpen: () => void
+  onChange: (value: string) => void
+}) => {
+  const ref = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    if (open) ref.current?.focus()
+  }, [open])
+
+  if (!open) {
+    return (
+      <button type="button" class="add-comment-toggle" onClick={onOpen}>
+        Add a comment
+      </button>
+    )
+  }
+  return (
+    <div class="form-field">
+      <label for="add-comment">Comment</label>
+      <textarea
+        id="add-comment"
+        ref={ref}
+        value={value}
+        onInput={(e) => onChange((e.target as HTMLTextAreaElement).value)}
+        placeholder="Optional comment"
+        rows={2}
+      />
+    </div>
+  )
+}
 
 const SchemaFieldInput = ({
   field,
@@ -125,60 +167,246 @@ const SchemaFieldInput = ({
   )
 }
 
-type ActivitySubmitMode = 'add' | 'start'
-
-const ActivityFormActions = ({
-  canAdd,
-  canStart,
-  onSubmit,
-  pending,
+const RecentTypeChips = ({
+  catalogEntries,
+  onPick,
+  selected,
+  typeDefs,
+  typeDefsLoaded,
 }: {
-  canAdd: boolean
-  canStart: boolean
-  onSubmit: (mode: ActivitySubmitMode) => void
-  pending?: ActivitySubmitMode
+  catalogEntries: ActivityTypeCatalogEntry[]
+  onPick: (type: string) => void
+  selected: string
+  typeDefs: ActivityTypeDefinition[]
+  typeDefsLoaded: boolean
+}) => {
+  const params = recentTypesParams(typeDefs)
+  const { data: recentTypes = [] } = useQuery({
+    enabled: typeDefsLoaded,
+    queryFn: () => fetchRecentActivities(params),
+    queryKey: ['recent-activities', 'add-data', params.types],
+    select: (data) => distinctRecentTypes(data?.activities ?? []),
+    staleTime: 60 * 1000,
+  })
+  if (recentTypes.length === 0) return null
+
+  return (
+    <div class="add-recent-types">
+      <span class="add-recent-label">Recent</span>
+      {recentTypes.map((name) => {
+        const def = definitionOrCatalogEntry(name, typeDefs, catalogEntries)
+        return (
+          <button
+            key={name}
+            type="button"
+            class="add-recent-chip"
+            aria-pressed={name === selected}
+            onClick={() => onPick(name)}
+          >
+            {def?.icon && <IconPreview icon={def.icon} size={16} />}
+            {def?.display_name || toDisplayName(name)}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+const WHEN_OPTIONS: { mode: WhenMode; label: string }[] = [
+  { label: 'Starting now', mode: 'now' },
+  { label: 'Earlier', mode: 'earlier' },
+  { label: 'A moment', mode: 'moment' },
+]
+
+const WhenControl = ({ mode, onChange }: { mode: WhenMode; onChange: (mode: WhenMode) => void }) => (
+  <fieldset class="add-when">
+    <legend>When</legend>
+    <div class="add-when-options">
+      {WHEN_OPTIONS.map((option) => (
+        <label key={option.mode} class={`add-when-option${option.mode === mode ? ' selected' : ''}`}>
+          <input
+            type="radio"
+            name="add-when"
+            value={option.mode}
+            checked={option.mode === mode}
+            onChange={() => onChange(option.mode)}
+          />
+          {option.label}
+        </label>
+      ))}
+    </div>
+  </fieldset>
+)
+
+const QUICK_LENGTHS: { label: string; minutes: number }[] = [
+  { label: '15 min', minutes: 15 },
+  { label: '30 min', minutes: 30 },
+  { label: '1 h', minutes: 60 },
+]
+
+const TimeInput = ({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  onChange: (value: string) => void
 }) => (
-  <div class="add-form-actions">
-    <button
-      class="btn-primary"
-      onClick={() => onSubmit('add')}
-      disabled={pending !== undefined || !canAdd}
-      type="button"
-    >
-      {pending === 'add' ? 'Adding...' : 'Add Activity'}
-    </button>
-    <button
-      class="btn-secondary"
-      onClick={() => onSubmit('start')}
-      disabled={pending !== undefined || !canStart}
-      title="Start now, with no end: stop it from the dashboard, the timeline or the activity"
-      type="button"
-    >
-      {pending === 'start' ? 'Starting...' : 'Start timer'}
-    </button>
+  <div class="form-field">
+    <label for={id}>{label}</label>
+    <input
+      id={id}
+      type="datetime-local"
+      value={value}
+      onInput={(e) => onChange((e.target as HTMLInputElement).value)}
+    />
   </div>
 )
 
-const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
+const EarlierFields = ({ times, onChange }: { times: WhenTimes; onChange: (times: WhenTimes) => void }) => {
+  const reversed = endsBeforeStart(times.start, times.end)
+  const length = lengthLabel(times.start, times.end)
+  return (
+    <>
+      <div class="form-row">
+        <TimeInput
+          id="add-activity-start"
+          label="Started"
+          value={times.start}
+          onChange={(start) => onChange({ ...times, start })}
+        />
+        <TimeInput
+          id="add-activity-end"
+          label="Ended"
+          value={times.end}
+          onChange={(end) => onChange({ ...times, end })}
+        />
+      </div>
+      <div class="add-length-line">
+        {reversed ? (
+          <span class="add-length-error" role="alert">
+            The end is before the start.
+          </span>
+        ) : (
+          length && <span class="add-length">{length}</span>
+        )}
+        <span class="add-length-quick">
+          {QUICK_LENGTHS.map((quick) => (
+            <button
+              key={quick.minutes}
+              type="button"
+              class="add-length-button"
+              onClick={() => onChange({ ...times, start: startForLength(times.end, quick.minutes) })}
+            >
+              {quick.label}
+            </button>
+          ))}
+        </span>
+      </div>
+    </>
+  )
+}
+
+const WhenFields = ({
+  mode,
+  times,
+  onChange,
+}: {
+  mode: WhenMode
+  times: WhenTimes
+  onChange: (times: WhenTimes) => void
+}) => {
+  if (mode === 'now') {
+    return (
+      <p class="form-hint add-when-hint">
+        A timer starts when you press the button. Stop it here, on the dashboard or on the timeline.
+      </p>
+    )
+  }
+  if (mode === 'earlier') return <EarlierFields times={times} onChange={onChange} />
+  return (
+    <>
+      <TimeInput
+        id="add-activity-moment"
+        label="Time"
+        value={times.moment}
+        onChange={(moment) => onChange({ ...times, moment })}
+      />
+      <p class="form-hint add-when-hint">Something with no length, like a coffee or a pill.</p>
+    </>
+  )
+}
+
+const ActivityTypeField = ({
+  activityType,
+  catalogEntries,
+  missing,
+  onPick,
+  typeDefs,
+  typeDefsLoaded,
+}: {
+  activityType: string
+  catalogEntries: ActivityTypeCatalogEntry[]
+  missing: boolean
+  onPick: (type: string) => void
+  typeDefs: ActivityTypeDefinition[]
+  typeDefsLoaded: boolean
+}) => (
+  <div class="form-field">
+    <label for={TYPE_INPUT_ID}>Activity type</label>
+    {missing && (
+      <span class="add-field-error" role="alert">
+        Choose what you are doing first.
+      </span>
+    )}
+    <ActivityTypePicker
+      id={TYPE_INPUT_ID}
+      includeCatalog
+      invalid={missing}
+      value={activityType}
+      onChange={onPick}
+    />
+    <RecentTypeChips
+      catalogEntries={catalogEntries}
+      onPick={onPick}
+      selected={activityType}
+      typeDefs={typeDefs}
+      typeDefsLoaded={typeDefsLoaded}
+    />
+  </div>
+)
+
+const ImportLine = () => (
+  <p class="add-import-line">
+    Have a FIT, GPX or TCX file? <a href="/data-sources/import/activity_files">Import it</a>
+  </p>
+)
+
+const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const queryClient = useQueryClient()
   const [activityType, setActivityType] = useState<ActivityType>('')
+  const [typeMissing, setTypeMissing] = useState(false)
+  const [when, setWhen] = useState<WhenMode>(() => initialWhen(prefill))
+  const [times, setTimes] = useState<WhenTimes>(() => initialTimes(prefill, new Date()))
   const [title, setTitle] = useState('')
-  const [startTime, setStartTime] = useState(seedTime(initialTime))
-  const [endTime, setEndTime] = useState(seedTime(initialTime))
-  const [hasEndTime, setHasEndTime] = useState(true)
   const [notes, setNotes] = useState('')
   const [comment, setComment] = useState('')
+  const [commentOpen, setCommentOpen] = useState(false)
   const [people, setPeople] = useState<string[]>([])
   const [structuredData, setStructuredData] = useState<Record<string, string>>({})
   const [listData, setListData] = useState<Record<string, Record<string, unknown>[]>>({})
-  const [success, setSuccess] = useState('')
+  const [success, setSuccess] = useState<Success>()
   const [error, setError] = useState('')
 
-  const { data: typeDefs = [] } = useQuery({
+  const typeDefsQuery = useQuery({
     queryFn: fetchActivityTypeDefinitions,
     queryKey: ['activityTypeDefinitions'],
     staleTime: 30 * 60 * 1000,
   })
+  const typeDefs = typeDefsQuery.data ?? []
   const { data: catalogEntries = [] } = useQuery({
     queryFn: fetchActivityTypeCatalog,
     queryKey: ['activityTypeCatalog'],
@@ -192,9 +420,15 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
   const dataLists = listFields(dataSchema)
   const showExerciseNotesHint = activityType === 'exercise' && dataLists.length === 0
 
+  const pickType = (type: string) => {
+    setActivityType(type)
+    setTypeMissing(false)
+    setStructuredData({})
+    setListData({})
+  }
+
   const mutation = useMutation({
-    mutationFn: async (mode: ActivitySubmitMode) => {
-      if (!activityType) throw new Error('Please select an activity type')
+    mutationFn: async (mode: WhenMode) => {
       const data = buildActivityData(dataSchema?.fields ?? [], structuredData, listData)
       const newType = newTypeToCreate(activityType, typeDefs, catalogEntries)
       if (newType) await addActivityTypeDefinition({ ...newType, separate_type: true })
@@ -206,13 +440,9 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
         ...(title ? { title } : {}),
       }
       const result =
-        mode === 'start'
+        mode === 'now'
           ? await startActivity(body)
-          : await addActivity({
-              ...body,
-              ...(hasEndTime ? { end_time: new Date(endTime).toISOString() } : {}),
-              start_time: new Date(startTime).toISOString(),
-            })
+          : await addActivity({ ...body, ...activityTimes(mode, times) })
       if (comment.trim() && result.data?.id) {
         try {
           await addEntityComment('activity', result.data.id, comment.trim())
@@ -224,86 +454,69 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
     },
     onError: (err: Error) => {
       setError(err.message)
-      setSuccess('')
+      setSuccess(undefined)
     },
     onSuccess: (result, mode) => {
       queryClient.invalidateQueries({ queryKey: ['dayview-activities'] })
       queryClient.invalidateQueries({ queryKey: ['recent-activities'] })
       queryClient.invalidateQueries({ queryKey: ['activityTypeDefinitions'] })
       queryClient.invalidateQueries({ queryKey: ['activityTypeCatalog'] })
-      if (mode === 'start') void invalidateRunningViews(queryClient)
-      if (onCreated('activity', result.data?.id)) return
-      setSuccess(mode === 'start' ? 'Timer started' : 'Activity added')
+      if (mode === 'now') void invalidateRunningViews(queryClient)
+      const id = result.data?.id
+      setSuccess(
+        mode === 'now'
+          ? { text: 'Timer started.' }
+          : { text: 'Activity added.', ...(id ? { href: `/detail/activity/${id}` } : {}) },
+      )
       setError('')
       setTitle('')
       setNotes('')
       setComment('')
+      setCommentOpen(false)
       setPeople([])
       setStructuredData({})
       setListData({})
-      setStartTime(nowLocal())
-      setEndTime(nowLocal())
-      setHasEndTime(true)
+      setTimes(initialTimes(undefined, new Date()))
     },
   })
 
+  const submit = () => {
+    if (!activityType) {
+      setTypeMissing(true)
+      document.getElementById(TYPE_INPUT_ID)?.focus()
+      return
+    }
+    if (when === 'earlier' && endsBeforeStart(times.start, times.end)) return
+    mutation.mutate(when)
+  }
+
   return (
     <div class="add-form">
-      {success && <div class="add-success">{success}</div>}
+      {success && <SuccessBox success={success} />}
       {error && <div class="add-error">{error}</div>}
 
-      <div class="form-field">
-        <label>Activity Type</label>
-        <ActivityTypePicker
-          includeCatalog
-          value={activityType}
-          onChange={(type) => {
-            setActivityType(type)
-            setStructuredData({})
-            setListData({})
-          }}
-        />
-      </div>
+      <ActivityTypeField
+        activityType={activityType}
+        catalogEntries={catalogEntries}
+        missing={typeMissing}
+        onPick={pickType}
+        typeDefs={typeDefs}
+        typeDefsLoaded={typeDefsQuery.isSuccess}
+      />
+
+      <WhenControl mode={when} onChange={setWhen} />
+      <WhenFields mode={when} times={times} onChange={setTimes} />
 
       <div class="form-field">
-        <label>Title</label>
+        <label for="add-activity-title">Title</label>
         <input
+          id="add-activity-title"
           type="text"
           value={title}
           onInput={(e) => setTitle((e.target as HTMLInputElement).value)}
           placeholder={activityType === 'exercise' ? 'e.g. Morning run' : 'Optional title'}
         />
       </div>
-
-      <div class="form-field">
-        <label>Start</label>
-        <input
-          type="datetime-local"
-          value={startTime}
-          onInput={(e) => setStartTime((e.target as HTMLInputElement).value)}
-        />
-      </div>
-
-      <div class="form-check">
-        <input
-          type="checkbox"
-          id="has-end-time-activity"
-          checked={hasEndTime}
-          onChange={(e) => setHasEndTime((e.target as HTMLInputElement).checked)}
-        />
-        <label for="has-end-time-activity">Has end time</label>
-      </div>
-
-      {hasEndTime && (
-        <div class="form-field">
-          <label>End</label>
-          <input
-            type="datetime-local"
-            value={endTime}
-            onInput={(e) => setEndTime((e.target as HTMLInputElement).value)}
-          />
-        </div>
-      )}
 
       <div class="form-field">
         <label for="add-activity-with">With</label>
@@ -339,8 +552,9 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
       ))}
 
       <div class="form-field">
-        <label>Notes</label>
+        <label for="add-activity-notes">Notes</label>
         <textarea
+          id="add-activity-notes"
           value={notes}
           onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)}
           placeholder={
@@ -353,22 +567,18 @@ const AddActivityForm = ({ onCreated, initialTime }: FormProps) => {
         )}
       </div>
 
-      <div class="form-field">
-        <label>Comment</label>
-        <textarea
-          value={comment}
-          onInput={(e) => setComment((e.target as HTMLTextAreaElement).value)}
-          placeholder="Optional comment"
-          rows={2}
-        />
-      </div>
-
-      <ActivityFormActions
-        canAdd={Boolean(startTime && endTime)}
-        canStart={Boolean(activityType)}
-        onSubmit={(mode) => mutation.mutate(mode)}
-        pending={mutation.isPending ? mutation.variables : undefined}
+      <CommentField
+        open={commentOpen}
+        value={comment}
+        onOpen={() => setCommentOpen(true)}
+        onChange={setComment}
       />
+
+      <button class="btn-primary add-submit" onClick={submit} disabled={mutation.isPending} type="button">
+        {submitLabel(mutation.isPending ? (mutation.variables ?? when) : when, mutation.isPending)}
+      </button>
+
+      <ImportLine />
     </div>
   )
 }
@@ -403,14 +613,15 @@ const MetricUnit = ({ catalogEntry, customMetrics, metric, onChange, unit }: Met
   return plainUnit ? <span class="value-unit">{plainUnit}</span> : null
 }
 
-const AddMetricForm = ({ onCreated, initialTime }: FormProps) => {
+const AddMetricForm = ({ prefill }: { prefill: string | undefined }) => {
   const queryClient = useQueryClient()
   const [metric, setMetric] = useState('')
   const [value, setValue] = useState('')
   const [unitChoice, setUnitChoice] = useState<{ metric: string; unit: string }>()
-  const [time, setTime] = useState(seedTime(initialTime))
+  const [time, setTime] = useState(() => initialTimes(prefill, new Date()).moment)
   const [comment, setComment] = useState('')
-  const [success, setSuccess] = useState('')
+  const [commentOpen, setCommentOpen] = useState(false)
+  const [success, setSuccess] = useState<Success>()
   const [error, setError] = useState('')
 
   const { data: customMetrics } = useQuery({
@@ -447,26 +658,29 @@ const AddMetricForm = ({ onCreated, initialTime }: FormProps) => {
     },
     onError: (err: Error) => {
       setError(apiErrorMessage(err, err.message))
-      setSuccess('')
+      setSuccess(undefined)
     },
     onSuccess: (result) => {
       if (catalogEntry) {
         void queryClient.invalidateQueries({ queryKey: ['customMetrics'] })
         void queryClient.invalidateQueries({ queryKey: ['metricCatalog'] })
       }
-      if (onCreated('metric', result.entity_id)) return
       const label = metricLabel(result.metric ?? metric, customMetrics ?? [], catalogEntries)
-      setSuccess(`Metric "${label}" recorded: ${result.value} ${result.unit ?? ''}`.trimEnd())
+      setSuccess({
+        text: `Metric "${label}" recorded: ${result.value} ${result.unit ?? ''}`.trimEnd(),
+        ...(result.entity_id ? { href: `/detail/metric/${result.entity_id}` } : {}),
+      })
       setError('')
       setValue('')
       setComment('')
-      setTime(nowLocal())
+      setCommentOpen(false)
+      setTime(initialTimes(undefined, new Date()).moment)
     },
   })
 
   return (
     <div class="add-form">
-      {success && <div class="add-success">{success}</div>}
+      {success && <SuccessBox success={success} />}
       {error && <div class="add-error">{error}</div>}
 
       <div class="form-field">
@@ -504,21 +718,25 @@ const AddMetricForm = ({ onCreated, initialTime }: FormProps) => {
         </div>
       </div>
 
-      <div class="form-field">
-        <label>Comment</label>
-        <textarea
-          value={comment}
-          onInput={(e) => setComment((e.target as HTMLTextAreaElement).value)}
-          placeholder="Optional comment"
-          rows={2}
-        />
-      </div>
+      <CommentField
+        open={commentOpen}
+        value={comment}
+        onOpen={() => setCommentOpen(true)}
+        onChange={setComment}
+      />
 
       <div class="add-form-actions">
         <button
           class="btn-primary"
-          onClick={() => mutation.mutate()}
-          disabled={mutation.isPending || !metric || !value}
+          onClick={() => {
+            if (!metric || !value) {
+              setSuccess(undefined)
+              setError(metric ? 'Enter a value first.' : 'Choose a metric first.')
+              return
+            }
+            mutation.mutate()
+          }}
+          disabled={mutation.isPending}
           type="button"
         >
           {mutation.isPending ? 'Adding...' : 'Add Metric'}
@@ -529,65 +747,29 @@ const AddMetricForm = ({ onCreated, initialTime }: FormProps) => {
 }
 
 export const AddData = () => {
-  const { query, route } = useLocation()
+  const { query } = useLocation()
   // Read once on mount: `?tab=` picks the initial tab and `?time=` seeds the
   // time fields. Later edits to the form must not be clobbered by the URL.
-  const [initialTime] = useState(() => parsePrefillTime(query.time))
+  const [prefill] = useState(() => query.time)
   const [activeTab, setActiveTab] = useState<Tab>(() => (query.tab === 'metric' ? 'metric' : 'activity'))
-  const [addMore, setAddMoreState] = useState(getAddMore)
-
-  const handleTabClick = useCallback((tab: Tab) => {
-    setActiveTab(tab)
-  }, [])
-
-  const toggleAddMore = useCallback(() => {
-    setAddMoreState((prev) => {
-      const next = !prev
-      setAddMore(next)
-      return next
-    })
-  }, [])
-
-  /**
-   * Called after successful creation.
-   * Returns true if navigation happened (form should not reset).
-   */
-  const handleCreated = useCallback(
-    (entityType: string, entityId: string | undefined): boolean => {
-      if (addMore) return false
-      if (!entityId) {
-        route('/timeline')
-        return true
-      }
-      route(`/detail/${entityType}/${entityId}`)
-      return true
-    },
-    [addMore, route],
-  )
 
   return (
-    <div class="page page--full add-data-page">
+    <div class="page page--narrow add-data-page">
       <div class="add-data-header">
         <h1>Add Data</h1>
-        <label class="add-more-toggle" title="Keep form open to add more data">
-          <span class="add-more-label">Add more</span>
-          <span class={`toggle-switch ${addMore ? 'active' : ''}`} onClick={toggleAddMore}>
-            <span class="toggle-knob" />
-          </span>
-        </label>
       </div>
 
       <div class="add-data-tabs">
         <button
           class={`add-data-tab ${activeTab === 'activity' ? 'active' : ''}`}
-          onClick={() => handleTabClick('activity')}
+          onClick={() => setActiveTab('activity')}
           type="button"
         >
           Activity
         </button>
         <button
           class={`add-data-tab ${activeTab === 'metric' ? 'active' : ''}`}
-          onClick={() => handleTabClick('metric')}
+          onClick={() => setActiveTab('metric')}
           type="button"
         >
           Metric
@@ -596,12 +778,11 @@ export const AddData = () => {
 
       {activeTab === 'activity' && (
         <>
-          <ActivityFilesLink />
-          <div class="form-divider">or enter manually</div>
-          <AddActivityForm onCreated={handleCreated} initialTime={initialTime} />
+          <RunningActivities />
+          <AddActivityForm prefill={prefill} />
         </>
       )}
-      {activeTab === 'metric' && <AddMetricForm onCreated={handleCreated} initialTime={initialTime} />}
+      {activeTab === 'metric' && <AddMetricForm prefill={prefill} />}
     </div>
   )
 }
