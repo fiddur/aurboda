@@ -16,6 +16,7 @@ import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
 import { ActivityTimerConfigForm } from './ActivityTimerConfigForm'
 import { type ConfigValues, editConfigValues, withConfigValue } from './configValues'
+import { FitnessScorecardConfigForm } from './FitnessScorecardConfigForm'
 import { offeredWidgetTypes } from './periodWidgets'
 import { RecentActivitiesConfigForm } from './RecentActivitiesConfigForm'
 import { blankRequiredFields } from './requiredConfig'
@@ -214,6 +215,13 @@ const widgetTemplates: WidgetTemplate[] = [
     description: "Your latest activities: today's, or the most recent ones",
     label: 'Latest activities',
     type: 'recent_activities',
+  },
+  {
+    allowedSections: ['metrics', 'charts'],
+    defaultConfig: () => ({ show: 'areas' }),
+    description: 'Your fitness score, its areas and, if you like, each test.',
+    label: 'Fitness scorecard',
+    type: 'fitness_scorecard',
   },
   {
     allowedSections: ['charts'],
@@ -906,6 +914,15 @@ export function DashboardEditor({
 
       case 'activity_timer':
         return <ActivityTimerConfigForm configValues={configValues} setConfigValues={setConfigValues} />
+
+      case 'fitness_scorecard':
+        return (
+          <FitnessScorecardConfigForm
+            configValues={configValues}
+            setConfigValues={setConfigValues}
+            sharedBoard={sharedBoard}
+          />
+        )
 
       case 'quick_link':
         return (

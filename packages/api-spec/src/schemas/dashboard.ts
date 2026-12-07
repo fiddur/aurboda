@@ -566,6 +566,33 @@ export const recentActivitiesConfigSchema = z
 
 export type RecentActivitiesConfig = z.infer<typeof recentActivitiesConfigSchema>
 
+export const fitnessScorecardShows = ['score', 'areas', 'tests'] as const
+
+export const fitnessScorecardShowSchema = z.enum(fitnessScorecardShows).meta({
+  description:
+    "What the card shows: `score` the fitness score only, `areas` (default) also each area's score, `tests` also each test with its value and points",
+  id: 'FitnessScorecardShow',
+})
+
+export type FitnessScorecardShow = z.infer<typeof fitnessScorecardShowSchema>
+
+export const fitnessScorecardConfigSchema = z
+  .object({
+    show: fitnessScorecardShowSchema.default('areas'),
+    title: z.string().optional().meta({ description: "Card title (default: the scorecard's name)" }),
+    visible_to_visitors: z.boolean().optional().meta({
+      description:
+        "Show the card to visitors of a shared dashboard (default: false, only the owner sees it). Visitors then see the fitness score and, by `show`, the area scores and each test's value and points",
+    }),
+  })
+  .meta({
+    description:
+      "The fitness scorecard: the fitness score, its areas and, by `show`, each test. On a period dashboard, the scorecard as it stood at the period's end. Shown to visitors of a shared dashboard only with visible_to_visitors",
+    id: 'FitnessScorecardConfig',
+  })
+
+export type FitnessScorecardConfig = z.infer<typeof fitnessScorecardConfigSchema>
+
 export const ACTIVITY_TIMER_MAX_TYPES = 4
 
 export const activityTimerConfigSchema = z
@@ -652,6 +679,7 @@ export const widgetTypeSchema = z.enum([
   'day_overview',
   'recent_activities',
   'activity_timer',
+  'fitness_scorecard',
 ])
 
 export type WidgetType = z.infer<typeof widgetTypeSchema>
@@ -751,6 +779,11 @@ export const dashboardWidgetSchema = z.discriminatedUnion('type', [
     config: activityTimerConfigSchema,
     id: z.string().min(1).meta({ description: 'Unique widget ID' }),
     type: z.literal('activity_timer'),
+  }),
+  z.object({
+    config: fitnessScorecardConfigSchema,
+    id: z.string().min(1).meta({ description: 'Unique widget ID' }),
+    type: z.literal('fitness_scorecard'),
   }),
 ])
 

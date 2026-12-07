@@ -2,7 +2,7 @@ import type { DashboardConfig } from '@aurboda/api-spec'
 
 import { describe, expect, it } from 'vitest'
 
-import { setVisibleToVisitors } from './visibleToVisitors'
+import { fitnessScorecardVisitorWarning, setVisibleToVisitors } from './visibleToVisitors'
 
 const config: DashboardConfig = {
   sections: [
@@ -14,6 +14,7 @@ const config: DashboardConfig = {
         { config: { metrics: ['stress_level'], window: 'today' }, id: 'day', type: 'day_overview' },
         { config: { metric: 'hrv_7day', title: 'HRV' }, id: 'mc', type: 'metric_card' },
         { config: { limit: 5, window: 'today' }, id: 'recent', type: 'recent_activities' },
+        { config: { show: 'tests' }, id: 'fit', type: 'fitness_scorecard' },
       ],
     },
   ],
@@ -43,7 +44,28 @@ describe('setVisibleToVisitors', () => {
     })
   })
 
+  it('sets the switch on a fitness scorecard card', () => {
+    expect(setVisibleToVisitors(config, 'fit', true).sections[0]?.widgets[3]).toEqual({
+      config: { show: 'tests', visible_to_visitors: true },
+      id: 'fit',
+      type: 'fitness_scorecard',
+    })
+  })
+
   it('leaves other widgets alone', () => {
     expect(setVisibleToVisitors(config, 'mc', true)).toEqual(config)
+  })
+})
+
+describe('fitnessScorecardVisitorWarning', () => {
+  it('names what visitors see by show', () => {
+    expect(fitnessScorecardVisitorWarning('score')).toBe('Visitors will see your fitness score.')
+    expect(fitnessScorecardVisitorWarning('areas')).toBe(
+      'Visitors will see your fitness score, your area scores.',
+    )
+    expect(fitnessScorecardVisitorWarning('tests')).toBe(
+      "Visitors will see your fitness score, your area scores and every test's value.",
+    )
+    expect(fitnessScorecardVisitorWarning()).toBe(fitnessScorecardVisitorWarning('areas'))
   })
 })
