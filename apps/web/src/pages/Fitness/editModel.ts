@@ -74,8 +74,9 @@ export const newAreaId = (definition: ScorecardDefinition, name: string): string
     'area',
   )
 
+/** `new` is taken by the route of the new-test page, `/fitness/test/new`. */
 export const newTestId = (definition: ScorecardDefinition, name: string): string =>
-  uniqueId(name, allRowIds(definition), 'test')
+  uniqueId(name, [...allRowIds(definition), 'new'], 'test')
 
 const move = <T>(items: readonly T[], index: number, delta: -1 | 1): T[] => {
   const to = index + delta

@@ -7,6 +7,7 @@ import { BarChartWidget } from './BarChartWidget'
 import { CombinedChartWidget } from './CombinedChartWidget'
 import { CorrelationWidget } from './CorrelationWidget'
 import { DayOverviewWidget } from './DayOverviewWidget'
+import { FitnessScorecardWidget } from './FitnessScorecardWidget'
 import { GoalProgressWidget } from './GoalProgressWidget'
 import { HrZonesWidget } from './HrZonesWidget'
 import { LastSleepWidget } from './LastSleepWidget'
@@ -84,6 +85,13 @@ export function WidgetRenderer({ widget, isEditing, onRemove, boardId, sectionId
         )
       case 'activity_timer':
         return <ActivityTimerWidget config={widget.config} note={ownerOnlyNote(false)} />
+      case 'fitness_scorecard':
+        return (
+          <FitnessScorecardWidget
+            config={widget.config}
+            note={ownerOnlyNote(widget.config.visible_to_visitors)}
+          />
+        )
       default:
         return <div class="widget-unknown">Unknown widget type</div>
     }
