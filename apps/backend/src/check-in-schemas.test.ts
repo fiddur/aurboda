@@ -319,6 +319,27 @@ describe('routine items', () => {
     ).toBe('')
   })
 
+  test('presetLine shows a preset of no or 0 that is logged', () => {
+    const headache: CheckInQuestion = {
+      default: false,
+      key: 'headache',
+      logs_to: { log_zero: true, metric: 'headache' },
+      prompt: 'Headache',
+      required: false,
+      type: 'yes_no',
+    }
+    const gap: CheckInQuestion = {
+      default: 0,
+      key: 'gap',
+      logs_to: { log_zero: true, metric: 'heel_to_buttock_left' },
+      prompt: 'Gap',
+      required: false,
+      type: 'number',
+      unit: 'cm',
+    }
+    expect(presetLine([headache, gap])).toBe('Headache: no, Gap 0 cm')
+  })
+
   test('presetItem labels choices, and is null for an answer not taken', () => {
     expect(presetItem(feel, 'ok')).toBe('Feel: OK')
     expect(presetItem(tags, ['a', 'b'])).toBe('Tags: A, B')

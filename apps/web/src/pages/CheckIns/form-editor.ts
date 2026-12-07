@@ -75,7 +75,6 @@ export interface QuestionDraft {
   logs: boolean
   log_as: LogAs
   metric: string
-  /** Metric logging: an answer of 0 or no is logged too. */
   log_zero: boolean
   activity_type: string
   activity_fields: ActivityFieldDraft[]
