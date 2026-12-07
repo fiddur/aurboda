@@ -481,6 +481,7 @@ export const widgetDataSchema = z
     z.object({ data: placesCardDataSchema.nullable(), type: z.literal('places_card') }),
     z.object({ data: dayOverviewDataSchema.nullable(), type: z.literal('day_overview') }),
     z.object({ data: recentActivitiesDataSchema.nullable(), type: z.literal('recent_activities') }),
+    z.object({ data: z.null(), type: z.literal('activity_timer') }),
   ])
   .meta({ id: 'WidgetData' })
 

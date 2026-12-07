@@ -1191,6 +1191,21 @@ describe('resolveDashboardData: recent_activities', () => {
   })
 })
 
+describe('resolveDashboardData: activity_timer', () => {
+  const timer: DashboardWidget = {
+    config: { activity_types: ['meditation', 'reading'] },
+    id: 'timer',
+    type: 'activity_timer',
+  }
+
+  test('neither a visitor nor the owner gets an entry for it', async () => {
+    const now = new Date('2026-03-15T10:00:00.000Z')
+
+    expect(await resolveDashboardData('alice', board(timer), { now })).toEqual({})
+    expect(await resolveDashboardData('alice', board(timer), { now, viewer: 'owner' })).toEqual({})
+  })
+})
+
 describe('dayOverviewSpan', () => {
   const now = new Date('2026-03-15T10:00:00.000Z')
 

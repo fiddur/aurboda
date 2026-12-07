@@ -25,4 +25,10 @@ describe('offeredWidgetTypes', () => {
     expect(offeredWidgetTypes(withDay, false)).toEqual(withDay)
     expect(offeredWidgetTypes(withDay, true)).toEqual([{ type: 'metric_card' }])
   })
+
+  it('offers activity timers on a rolling dashboard only', () => {
+    const withTimer = [{ type: 'metric_card' as const }, { type: 'activity_timer' as const }]
+    expect(offeredWidgetTypes(withTimer, false)).toEqual(withTimer)
+    expect(offeredWidgetTypes(withTimer, true)).toEqual([{ type: 'metric_card' }])
+  })
 })

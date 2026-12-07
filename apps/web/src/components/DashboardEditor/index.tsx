@@ -14,6 +14,7 @@ import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
+import { ActivityTimerConfigForm } from './ActivityTimerConfigForm'
 import { type ConfigValues, editConfigValues, withConfigValue } from './configValues'
 import { offeredWidgetTypes } from './periodWidgets'
 import { RecentActivitiesConfigForm } from './RecentActivitiesConfigForm'
@@ -268,6 +269,13 @@ const widgetTemplates: WidgetTemplate[] = [
     description: 'Navigation card to another page',
     label: 'Quick Link',
     type: 'quick_link',
+  },
+  {
+    allowedSections: ['metrics', 'links'],
+    defaultConfig: () => ({ activity_types: [] }),
+    description: 'Start and stop a timer for your activities with one tap',
+    label: 'Activity timers',
+    type: 'activity_timer',
   },
 ]
 
@@ -895,6 +903,9 @@ export function DashboardEditor({
             sharedBoard={sharedBoard}
           />
         )
+
+      case 'activity_timer':
+        return <ActivityTimerConfigForm configValues={configValues} setConfigValues={setConfigValues} />
 
       case 'quick_link':
         return (

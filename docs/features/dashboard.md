@@ -305,6 +305,36 @@ optional `visible_to_visitors` (default false).
   your setting when absent); MCP: `get_recent_activities`. On a period dashboard, and for visitors,
   it is resolved with the rest of the dashboard's data.
 
+### Activity Timers
+
+Start and stop a timer with one tap, like the Android [activity timer widgets](activity-timers.md#android-widgets):
+one tile per chosen type, in the chosen order, two across on a phone and up to four across when wide. A tile
+shows the type's icon and name and, once the type has finished time today, "Today 12 min" under it. An idle
+tile has a round play button that starts the type now (a built-in [catalogue](activity-type-catalog.md) type
+or a new name is added to your types first, as on the Add page). Starting a type while another type of the
+card runs stops that one first; timers of types not on the card are left alone. A running tile is outlined in
+the accent colour and shows the ticking time, "since HH:MM", **Stop** and **Discard** (asking first once it
+has run for more than 30 minutes); a live strength session gets **Continue** instead. A stop under 30 seconds
+after the start is a mis-tap: the activity is deleted and the tile says "Under 30 s, not saved". After a stop
+the tile says "Saved · 35 min" with **Add details**, linking to the activity, until its next tap. The running
+state comes from the server, shared with the running strip, so a timer started elsewhere shows here too.
+
+**Configuration:** `activity_types`, one to four type names (required); optional `single_tap`, with exactly
+one type (the editor's **Log with one tap**): each tap logs a point-in-time activity instead of running a
+timer, and the tile says "Logged 14:05" with **Undo** (for 10 minutes) and **Add details**; optional
+`open_after_stop` (**Open the activity after stopping**): open the activity's page after a stop or a logged
+tap. The editor lists the chosen types with a picker that offers your types and the built-in ones, and
+refuses to save the card without a type. It is offered in metric and link sections, not on a period
+dashboard.
+
+- **Never shown to visitors.** The card changes your data, so a shared dashboard leaves it out for
+  visitors whatever its settings, as does a dashboard shared to your feed; on a dashboard other than home
+  it carries the note "Only you see this card". It has no server-resolved data.
+- **API.** No endpoint of its own: `POST /activities/start`, `POST /activities/{id}/stop`,
+  `DELETE /activities/{id}`, `POST /activities`, `GET /activities/running` and `GET /activities`
+  (MCP: `start_activity`, `stop_activity`, `delete_activity`, `add_activity`,
+  `list_running_activities`, `query_activities`).
+
 ### Correlation Impact
 
 Shows how a specific activity, tag, or location affects your HRV. Displays three bars: "before" (baseline), "during" (the activity), and "after" (recovery), showing the average HRV in each phase. Includes an occurrence count so you can judge the statistical weight.
@@ -397,6 +427,7 @@ widget renders against that one window, ignoring the lookbacks in its configurat
 - **Widgets that do not apply.** **Last night**, **Sleep debt** and **Goal progress** have no meaning for a past
   period: the widget palette hides them, and existing ones show "Not available for a period".
   **Latest activities** does apply: it lists the latest activities that overlap the period.
+  **Activity timers** are not offered either, and an existing one is not drawn on a period dashboard.
 - **API.** `GET /dashboard/data?period=2026-10` (the home dashboard) and
   `GET /shared-dashboards/:id/data?period=2026-10` (a shared one) return `period`, `window`
   (`start`/`end`, ISO) and `widget_data`; without `period` they answer the latest finished one, and

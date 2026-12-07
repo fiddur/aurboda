@@ -499,6 +499,9 @@ anything else opens the More hub.
 
 ### Activity timer widgets
 
+The web counterpart is the dashboard's [Activity timers card](features/dashboard.md#activity-timers), which the
+Home tab shows through the embedded dashboard.
+
 Two providers share one renderer (`ActivityTimerWidgetRenderer.kt`); every decision about what they show is in
 the pure, unit-tested `ActivityTimerModel.kt`.
 

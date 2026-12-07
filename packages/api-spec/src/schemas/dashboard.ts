@@ -563,6 +563,31 @@ export const recentActivitiesConfigSchema = z
 
 export type RecentActivitiesConfig = z.infer<typeof recentActivitiesConfigSchema>
 
+export const ACTIVITY_TIMER_MAX_TYPES = 4
+
+export const activityTimerConfigSchema = z
+  .object({
+    activity_types: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(ACTIVITY_TIMER_MAX_TYPES)
+      .meta({ description: 'The activity types the card has a start/stop tile for, in order' }),
+    open_after_stop: z.boolean().optional().meta({
+      description: "Open the activity's page after a timer is stopped or a tap is logged",
+    }),
+    single_tap: z.boolean().optional().meta({
+      description:
+        'With exactly one type: each tap logs a point-in-time activity instead of running a timer. Ignored with several types',
+    }),
+  })
+  .meta({
+    description:
+      'Start and stop a timer for one to four activity types with one tap. Changes data, so it is never shown to visitors of a shared dashboard',
+    id: 'ActivityTimerConfig',
+  })
+
+export type ActivityTimerConfig = z.infer<typeof activityTimerConfigSchema>
+
 const typeNameListQuerySchema = z.string().max(4000).optional()
 
 export const recentActivitiesQuerySchema = z
@@ -623,6 +648,7 @@ export const widgetTypeSchema = z.enum([
   'places_card',
   'day_overview',
   'recent_activities',
+  'activity_timer',
 ])
 
 export type WidgetType = z.infer<typeof widgetTypeSchema>
@@ -717,6 +743,11 @@ export const dashboardWidgetSchema = z.discriminatedUnion('type', [
     config: recentActivitiesConfigSchema,
     id: z.string().min(1).meta({ description: 'Unique widget ID' }),
     type: z.literal('recent_activities'),
+  }),
+  z.object({
+    config: activityTimerConfigSchema,
+    id: z.string().min(1).meta({ description: 'Unique widget ID' }),
+    type: z.literal('activity_timer'),
   }),
 ])
 

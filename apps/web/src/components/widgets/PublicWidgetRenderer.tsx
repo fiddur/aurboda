@@ -133,6 +133,8 @@ export function PublicWidgetRenderer({
           note={widget.config.visible_to_visitors === true ? undefined : ownerNote}
         />
       )
+    case 'activity_timer':
+      return null
     default:
       return <div class="widget-unknown">Unknown widget type</div>
   }
