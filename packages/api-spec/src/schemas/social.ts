@@ -22,6 +22,7 @@ import { baseResponseSchema, createDataResponseSchema } from './common.ts'
 import { dashboardConfigSchema, dashboardPresetSchema, periodKeySchema } from './dashboard.ts'
 import { goalProgressSchema } from './goals.ts'
 import { placesSummaryNightsSchema, placesSummarySchema } from './locations.ts'
+import { fitnessScorecardWidgetDataSchema } from './scorecard.ts'
 import { publicExerciseListItemSchema } from './shared-exercises.ts'
 import { latestSleepSchema, sleepDebtSchema } from './sleep.ts'
 import { trendHistoryPointSchema } from './trends.ts'
@@ -482,6 +483,7 @@ export const widgetDataSchema = z
     z.object({ data: dayOverviewDataSchema.nullable(), type: z.literal('day_overview') }),
     z.object({ data: recentActivitiesDataSchema.nullable(), type: z.literal('recent_activities') }),
     z.object({ data: z.null(), type: z.literal('activity_timer') }),
+    z.object({ data: fitnessScorecardWidgetDataSchema.nullable(), type: z.literal('fitness_scorecard') }),
   ])
   .meta({ id: 'WidgetData' })
 

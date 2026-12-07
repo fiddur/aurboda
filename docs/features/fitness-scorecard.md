@@ -172,6 +172,13 @@ scorecard back.
 Editing the tests, areas and levels on the page comes later; until then `PUT /scorecard` or the
 `set_scorecard` MCP tool changes them.
 
+## On a dashboard
+
+The **Fitness scorecard** card puts the score on a dashboard: the score alone, with each area's
+score, or with each test too. On a period dashboard it shows the scorecard as it stood at the
+period's end, and visitors of a shared dashboard see it only when you turn on **Show to visitors**.
+See [Dashboard → Fitness Scorecard](dashboard.md#fitness-scorecard).
+
 ## Limits
 
 - One scorecard per user.

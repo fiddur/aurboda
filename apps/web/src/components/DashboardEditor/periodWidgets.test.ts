@@ -18,6 +18,7 @@ describe('offeredWidgetTypes', () => {
     expect(offeredWidgetTypes(templates, true)).toEqual([{ type: 'metric_card' }])
     expect(appliesToPeriod('activity_summary')).toBe(true)
     expect(appliesToPeriod('recent_activities')).toBe(true)
+    expect(appliesToPeriod('fitness_scorecard')).toBe(true)
   })
 
   it('offers the day overview on every rolling dashboard, not on a period dashboard', () => {
