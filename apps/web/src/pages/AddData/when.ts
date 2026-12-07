@@ -60,6 +60,12 @@ export const endsBeforeStart = (start: string, end: string): boolean => {
   return minutes !== undefined && minutes < 0
 }
 
+export const missingTime = (mode: WhenMode, times: WhenTimes): boolean => {
+  if (mode === 'now') return false
+  if (mode === 'moment') return !parse(times.moment)
+  return !parse(times.start) || !parse(times.end)
+}
+
 export const startForLength = (end: string, minutes: number): string => {
   const to = parse(end)
   return to ? toLocal(new Date(to.getTime() - minutes * 60_000)) : ''
