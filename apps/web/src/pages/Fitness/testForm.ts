@@ -43,7 +43,6 @@ export interface TestForm {
   pick: 'latest' | 'best'
   reference: LevelForm
   remind: boolean
-  /** Empty means the default lead. */
   remind_days_before: string
   right: SideForm
   sources: string[]
