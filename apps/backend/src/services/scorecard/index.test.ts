@@ -78,19 +78,43 @@ describe('definitionError', () => {
     ).toContain('same type')
   })
 
-  test('zero_at equal to the reference', () => {
+  test('a row reading the fitness score itself, also on the paired side', () => {
+    const fitness = { metric: 'fitness_score', type: 'metric' }
+    expect(definitionError(withRow({ source: fitness }), catalog)).toBe(
+      'Row "r": a row cannot read the fitness score itself',
+    )
+    expect(definitionError(withRow({ paired_source: fitness, source: metricSource }), catalog)).toBe(
+      'Row "r": a row cannot read the fitness score itself',
+    )
+  })
+
+  test('zero_at on the better side of a fixed reference, or equal to it', () => {
+    const row = (extra: Record<string, unknown>) => withRow({ source: metricSource, ...extra })
+    expect(definitionError(row({ reference: { value: 60 }, zero_at: 60 }), catalog)).toBe(
+      'Row "r": zero_at must be below the reference',
+    )
+    expect(definitionError(row({ reference: { value: 60 }, zero_at: 100 }), catalog)).toBe(
+      'Row "r": zero_at must be below the reference',
+    )
+    expect(definitionError(row({ reference: { female: 52, male: 61 }, zero_at: 55 }), catalog)).toBe(
+      'Row "r": zero_at must be below the reference',
+    )
+    expect(definitionError(row({ better: 'lower', reference: { value: 60 }, zero_at: 40 }), catalog)).toBe(
+      'Row "r": zero_at must be above the reference',
+    )
+    expect(definitionError(row({ reference: { value: 60 }, zero_at: 20 }), catalog)).toBeNull()
     expect(
-      definitionError(withRow({ reference: { value: 60 }, source: metricSource, zero_at: 60 }), catalog),
-    ).toContain('zero_at')
-    expect(
-      definitionError(
-        withRow({ reference: { female: 52, male: 61 }, source: metricSource, zero_at: 52 }),
-        catalog,
-      ),
-    ).toContain('zero_at')
-    expect(
-      definitionError(withRow({ reference: { value: 60 }, source: metricSource, zero_at: 100 }), catalog),
+      definitionError(row({ better: 'lower', reference: { value: 60 }, zero_at: 100 }), catalog),
     ).toBeNull()
+    expect(definitionError(row({ reference: { per: 'height', value: 1 }, zero_at: 100 }), catalog)).toBeNull()
+  })
+
+  test('a record row where lower is better', () => {
+    const source = { exercise_key: 'dead_hang', measure: 'max_time', type: 'record' }
+    expect(definitionError(withRow({ better: 'lower', source }), catalog)).toBe(
+      'Row "r": a strength record is always the highest, so better must be higher',
+    )
+    expect(definitionError(withRow({ source }), catalog)).toBeNull()
   })
 
   test('the schema wants exactly one of exercise_key and exercise_name', () => {

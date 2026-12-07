@@ -96,6 +96,29 @@ copied into the user's scorecard, not linked.
 The [fat-free mass index](fat-free-mass-index.md) is a stored metric; the jumps, grip and heart rate
 recovery are [metric catalogue](metric-catalog.md) metrics, logged by hand or by a check-in.
 
+## The stored score
+
+The overall fitness score is also stored as a daily metric, `fitness_score` (points, higher is
+better), so it has a history, charts, goals and a dashboard entry like the other metrics. Only the
+overall score is stored; areas are the user's own, so they have no metric.
+
+- **One value per local day** in the user's time zone, from the day of the earliest result any row
+  reads through today, on every day that has a score. A past day's value is the score at the end of
+  that day, today's the score when it was last recalculated. The value is stamped at local noon of
+  its day (today, before noon, at the current minute), as the [strength
+  score](strength-score.md#stored-as-daily-metrics) is.
+- **The current scorecard, applied to all of history.** Every day is scored by the scorecard as it
+  is now, so a changed row, reference or window rewrites the whole history. Height and bodyweight for
+  a level per height or bodyweight are those of each day.
+- **Without a scorecard nothing is stored**: deleting it removes the stored values, restoring it
+  brings them back.
+- **Kept up to date** by the sweep that keeps the strength score current (every five minutes, after
+  the fat-free mass index and the strength score, since a row may read them): a change to the
+  scorecard, to a metric a row reads, to a logged set or to the sex, height or weight a level needs
+  shows within five minutes. Nothing is recalculated while none of that changed.
+- **Read only**, like the other calculated metrics: it cannot be written, deleted or merged into, and
+  is never sent to Health Connect. A scorecard row cannot read it (`PUT /scorecard` refuses that).
+
 ## REST and MCP
 
 | REST                       | MCP                        | Does                                                                             |
@@ -108,8 +131,9 @@ recovery are [metric catalogue](metric-catalog.md) metrics, logged by hand or by
 
 `PUT` refuses (400) an area id used twice, a row id used twice anywhere in the scorecard, an
 `exercise_key` not in the catalogue, a record source with both or neither of `exercise_key` and
-`exercise_name`, a `paired_source` of another kind than `source`, and a `zero_at` equal to the
-reference. Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
+`exercise_name`, a `paired_source` of another kind than `source`, a row whose source (or paired
+source) is the `fitness_score` metric, which is the scorecard's own [stored score](#the-stored-score),
+a strength record row with `better: lower` (a record is always the highest), and a `zero_at` that is not on the worse side of a fixed reference (below it when higher is better, above it when lower is). Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
 
 Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `expired`, `sides`,
 `side_difference_percent`, `reference_value`, `minimum_value`, `below_minimum`, `points` and
@@ -118,7 +142,6 @@ Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `e
 ## Limits
 
 - One scorecard per user.
-- No stored history of the score yet: it is computed at the moment asked for (`at` reads the past).
 - No adjustment for age.
 - Movement skill, speed and long steady endurance have no test yet.
 - A reference per height or bodyweight assumes the height in cm and the weight in kg.

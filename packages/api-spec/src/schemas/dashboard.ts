@@ -49,6 +49,7 @@ export const builtinDashboardMetrics = [
   'strength_score_glutes',
   'ffmi',
   'ffmi_normalized',
+  'fitness_score',
 ] as const
 
 export type BuiltinDashboardMetric = (typeof builtinDashboardMetrics)[number]
