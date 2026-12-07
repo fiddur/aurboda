@@ -34,6 +34,7 @@ import {
   metricKindLabel,
 } from '../../utils/metric-kind'
 import { formatDateTime } from '../EntityDetail/format-utils'
+import { FfmiSourcesSection } from './FfmiSources'
 import './style.css'
 
 const LOOKBACK_OPTIONS = [
@@ -584,6 +585,8 @@ export function MetricMeta() {
           </>
         )}
       </section>
+
+      <FfmiSourcesSection metric={metricName} formatSourceLabel={formatSourceLabel} />
 
       {/* Source-filtered chart (only shown when multiple sources exist) */}
       <SourceFilteredChart metric={metricName} unit={unit} lookback={lookback} />

@@ -231,6 +231,12 @@ export const hiddenPagesSchema = z
     id: 'HiddenPages',
   })
 
+export const ffmiIgnoredSourcesSchema = z.array(z.string().min(1).max(50)).max(20).meta({
+  description:
+    'Sources whose body fat and lean body mass values the fat-free mass index leaves out, e.g. a scale whose body fat estimate jumps from day to day; weight and height count from every source.',
+  id: 'FfmiIgnoredSources',
+})
+
 const streakReminderTimeSchema = z
   .string()
   .regex(reminderTimeOfDayRe, 'Must be HH:MM in five-minute steps')
@@ -308,6 +314,10 @@ export const updateSettingsInputSchema = z
     feed_type_tag: z.boolean().nullable().optional().meta({
       description:
         "Whether a shared activity also gets its type as a hashtag (e.g. `#running`), an exercise share the exercise's name and a challenge share `#challenge` (set to null to reset to the default, true)",
+    }),
+    ffmi_ignored_sources: ffmiIgnoredSourcesSchema.nullable().optional().meta({
+      description:
+        'Sources whose body fat and lean body mass the fat-free mass index leaves out; the whole list is replaced (set to null or [] to use every source)',
     }),
     food_sensitivity_map: foodSensitivityMapSchema.nullable().optional().meta({
       description: 'Food-to-sensitivity mapping (set to null to clear)',
@@ -491,6 +501,10 @@ export const userSettingsResponseSchema = baseResponseSchema
     feed_type_tag: z.boolean().default(true).meta({
       description:
         "Whether a shared activity also gets its type as a hashtag (an exercise share the exercise's name, a challenge share `#challenge`)",
+    }),
+    ffmi_ignored_sources: ffmiIgnoredSourcesSchema.default([]).meta({
+      description:
+        'Sources whose body fat and lean body mass the fat-free mass index leaves out (empty = every source counts)',
     }),
     food_sensitivity_map: foodSensitivityMapSchema
       .default({})

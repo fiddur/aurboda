@@ -192,6 +192,7 @@ import { syncThreadEntryForPost } from './services/challenge-thread.ts'
 import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
+import { refreshComputedMetrics } from './services/computed-metrics-refresh.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { buildFullWindow, evaluateAllRules } from './services/deduction-engine.ts'
 import {
@@ -217,6 +218,8 @@ import {
 } from './services/feed-refresh.ts'
 import { configureStructuredChallenge } from './services/feed-structured-challenge.ts'
 import { expandFeedActivityWindow, resolveFeedActivity } from './services/feed.ts'
+import { defaultFfmiMetricsDeps } from './services/ffmi-metrics/deps.ts'
+import { refreshFfmiMetrics } from './services/ffmi-metrics/refresh.ts'
 import {
   approveFollower,
   type FollowerActions,
@@ -1231,10 +1234,14 @@ const main = async () => {
   if (boss) {
     try {
       const strengthScoreMetricsDeps = defaultStrengthScoreMetricsDeps()
+      const ffmiMetricsDeps = defaultFfmiMetricsDeps()
       strengthScoreQueue = await createStrengthScoreQueue(boss, {
         isReadOnly,
         listUsers: () => listUserNames(userDb),
-        refresh: (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
+        refresh: refreshComputedMetrics({
+          'Fat-free mass index metrics': (user) => refreshFfmiMetrics(user, ffmiMetricsDeps),
+          'Strength score metrics': (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
+        }),
       })
     } catch (error) {
       console.error('Failed to initialize strength score metrics queue:', error)

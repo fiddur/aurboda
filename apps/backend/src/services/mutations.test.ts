@@ -2683,4 +2683,17 @@ describe('computed metrics', () => {
     expect(db.deleteTimeSeriesPoint).not.toHaveBeenCalled()
     expect(db.deleteTimeSeriesMetric).not.toHaveBeenCalled()
   })
+
+  test('a fat-free mass index is refused like a strength score', async () => {
+    expect(await addMetric('testuser', { metric: 'ffmi', time, value: 21 })).toMatchObject({
+      error: '"ffmi" is calculated by Aurboda and cannot be written.',
+      success: false,
+    })
+    expect(await deleteMetricData('testuser', 'ffmi_normalized')).toMatchObject({
+      error: '"ffmi_normalized" is calculated by Aurboda and cannot be deleted.',
+      success: false,
+    })
+    expect(db.insertTimeSeries).not.toHaveBeenCalled()
+    expect(db.deleteTimeSeriesMetric).not.toHaveBeenCalled()
+  })
 })

@@ -123,6 +123,8 @@ export {
 
 export { getDerivedMetricStamp, setDerivedMetricStamp } from './derived-metric-state.ts'
 
+export { type FfmiInputAggregates, getFfmiInputAggregates } from './ffmi-inputs.ts'
+
 export {
   type ChangeAggregate,
   getStrengthScoreInputAggregates,

@@ -487,3 +487,23 @@
     text-align: center;
   }
 }
+
+.ffmi-sources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+}
+
+.ffmi-source {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-text-default-2);
+  cursor: pointer;
+}
+
+.ffmi-sources-hint {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+  color: var(--color-text-muted-2);
+}

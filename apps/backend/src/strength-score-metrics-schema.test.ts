@@ -1,6 +1,7 @@
 import {
   builtinDashboardMetrics,
   computedMetrics,
+  ffmiMetrics,
   getMetricAggregation,
   isComputedMetric,
   isValidMetric,
@@ -39,8 +40,8 @@ describe('strength score metrics', () => {
     expect(metricLabels.strength_score_chest).toBe('Strength Score (Chest)')
   })
 
-  test('are computed, and nothing else is', () => {
-    expect(computedMetrics).toEqual(strengthScoreMetrics)
+  test('are computed, as only they and the fat-free mass index metrics are', () => {
+    expect(computedMetrics).toEqual([...strengthScoreMetrics, ...ffmiMetrics])
     for (const metric of strengthScoreMetrics) expect(isComputedMetric(metric)).toBe(true)
     expect(isComputedMetric('weight')).toBe(false)
     expect(isComputedMetric('training_impulse')).toBe(false)
@@ -49,5 +50,26 @@ describe('strength score metrics', () => {
 
   test('are never synced to Health Connect', () => {
     for (const metric of strengthScoreMetrics) expect(isHealthConnectSyncableMetric(metric)).toBe(false)
+  })
+})
+
+describe('fat-free mass index metrics', () => {
+  test('each is a built-in level metric with a unit, a label, no better direction and a dashboard entry', () => {
+    expect(ffmiMetrics).toEqual(['ffmi', 'ffmi_normalized'])
+    for (const metric of ffmiMetrics) {
+      expect(isValidMetric(metric)).toBe(true)
+      expect(metricUnits[metric]).toBe('kg/m²')
+      expect(metricLabels[metric]).toMatch(/^Fat-Free Mass Index/)
+      expect(metricBetterDirections[metric]).toBeUndefined()
+      expect(getMetricAggregation(metric)).toBe('avg')
+      expect(builtinDashboardMetrics).toContain(metric)
+    }
+  })
+
+  test('are computed and never synced to Health Connect', () => {
+    for (const metric of ffmiMetrics) {
+      expect(isComputedMetric(metric)).toBe(true)
+      expect(isHealthConnectSyncableMetric(metric)).toBe(false)
+    }
   })
 })
