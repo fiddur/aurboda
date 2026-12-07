@@ -26,7 +26,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     get: {
       description:
-        "The user's fitness scorecard evaluated at `at` (default now): each row's value read from the metrics and strength sets Aurboda already has, within the row's window, its points against the reference (100 = reasonably fit), each area's score (the mean of its rows' points, each counted with at most 125) and the fitness score (the mean of the area scores). `scorecard` is null when the user has none.",
+        "The user's fitness scorecard evaluated at `at` (default now): each row's value read from the metrics and strength sets Aurboda already has, within the row's window, its points against the reference (100 = reasonably fit), each area's score (the mean of its rows' points, each counted with at most 125) and the fitness score (the mean of the area scores). `scorecard` is null when the user has none; then `restorable` is true when a deleted one can be restored with POST /scorecard/restore. Each row with both a minimum and a reference also has `minimum_points`, the points the minimum would score.",
       requestParams: { query: scorecardQuerySchema },
       responses: {
         200: {

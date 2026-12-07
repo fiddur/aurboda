@@ -139,11 +139,16 @@ const levelFields = (
     value !== undefined && reference.value !== undefined
       ? pointsFor(value, reference.value, row.better, row.zero_at)
       : undefined
+  const minimumPoints =
+    minimum.value !== undefined && reference.value !== undefined
+      ? pointsFor(minimum.value, reference.value, row.better, row.zero_at)
+      : undefined
   const below =
     value !== undefined && minimum.value !== undefined && isBelow(value, minimum.value, row.better)
   return {
     ...(reference.value !== undefined && { reference_value: round(reference.value, 2) }),
     ...(minimum.value !== undefined && { minimum_value: round(minimum.value, 2) }),
+    ...(minimumPoints !== undefined && { minimum_points: minimumPoints }),
     ...(below && { below_minimum: true }),
     ...(points !== undefined && { points }),
     ...(missing.length > 0 && { missing }),

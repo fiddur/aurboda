@@ -3,7 +3,13 @@ import type { ScorecardArea } from '@aurboda/api-spec'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { deleteScorecard, getScorecard, restoreScorecard, saveScorecard } from './scorecards.ts'
+import {
+  deleteScorecard,
+  getScorecard,
+  hasDeletedScorecard,
+  restoreScorecard,
+  saveScorecard,
+} from './scorecards.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -62,6 +68,17 @@ describe('Scorecards integration', () => {
     expect(await deleteScorecard(user)).toBe(true)
     expect(await getScorecard(user)).toBeNull()
     expect(await deleteScorecard(user)).toBe(false)
+  })
+
+  test('hasDeletedScorecard says whether there is a deleted one', async () => {
+    const user = getTestUser()
+    expect(await hasDeletedScorecard(user)).toBe(false)
+    await saveScorecard(user, { areas, name: 'Mine' })
+    expect(await hasDeletedScorecard(user)).toBe(false)
+    await deleteScorecard(user)
+    expect(await hasDeletedScorecard(user)).toBe(true)
+    await restoreScorecard(user)
+    expect(await hasDeletedScorecard(user)).toBe(false)
   })
 
   test('saving after a delete creates a new scorecard', async () => {

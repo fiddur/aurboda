@@ -3,7 +3,7 @@
 ## How the menu is laid out
 
 The web sidebar and the phone menu (☰) show **Home** and **Add** on top, then five sections that
-open and close: **Log** (Journal, Meals, Check-ins, Reports, People), **Training** (Strength,
+open and close: **Log** (Journal, Meals, Check-ins, Reports, People), **Training** (Strength, Fitness,
 Training load, Routes, Segments), **Explore** (Timeline, Data, Chart, Analyze, Goals, Places),
 **Sharing** (Feed, Dashboards, Challenges) and **Setup** (Data sources, Activity types, Screen time,
 Rules, Reminders, and Admin for admins). At the bottom are Help & support, Settings (with your user name) and Log out.

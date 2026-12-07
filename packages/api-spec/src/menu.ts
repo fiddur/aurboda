@@ -60,6 +60,12 @@ export const NAV_SECTIONS: NavSection[] = [
           'See how each muscle stands, start or plan a workout, and follow your strength score and exercises.',
       },
       {
+        href: '/fitness',
+        label: 'Fitness',
+        description:
+          'Your fitness tests in one place, each scored against a level to reach, and one fitness score.',
+      },
+      {
         href: '/training-load',
         label: 'Training load',
         description: 'Fitness, fatigue and form from your workouts.',

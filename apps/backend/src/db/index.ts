@@ -1217,6 +1217,7 @@ export {
 export {
   deleteScorecard,
   getScorecard,
+  hasDeletedScorecard,
   restoreScorecard,
   saveScorecard,
   type ScorecardInput,
