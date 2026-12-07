@@ -228,11 +228,25 @@ class AppStateNavigationTest {
     fun `hidden pages start empty and a failed fetch keeps the last list`() {
         val state = appState()
         assertEquals(emptyList<String>(), state.hiddenPages)
-        state.setHiddenPagesFrom(listOf("/meals"))
+        state.setMenuSettingsFrom(MenuSettings(listOf("/meals"), isAdmin = null))
         assertEquals(listOf("/meals"), state.hiddenPages)
-        state.setHiddenPagesFrom(null)
+        state.setMenuSettingsFrom(null)
         assertEquals(listOf("/meals"), state.hiddenPages)
-        state.setHiddenPagesFrom(emptyList())
+        state.setMenuSettingsFrom(MenuSettings(emptyList(), isAdmin = null))
         assertEquals(emptyList<String>(), state.hiddenPages)
+    }
+
+    @Test
+    fun `admin is unknown until the server says, and a failed fetch or a server that leaves it out keeps it`() {
+        val state = appState()
+        assertNull(state.isAdmin)
+        state.setMenuSettingsFrom(MenuSettings(emptyList(), isAdmin = true))
+        assertEquals(true, state.isAdmin)
+        state.setMenuSettingsFrom(null)
+        assertEquals(true, state.isAdmin)
+        state.setMenuSettingsFrom(MenuSettings(emptyList(), isAdmin = null))
+        assertEquals(true, state.isAdmin)
+        state.setMenuSettingsFrom(MenuSettings(emptyList(), isAdmin = false))
+        assertEquals(false, state.isAdmin)
     }
 }

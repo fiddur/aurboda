@@ -266,6 +266,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     garminClientId,
     garminClientSecret,
     garminPushStates,
+    isAdmin,
   ] = await Promise.all([
     getSettings(user),
     getOAuthToken(user, 'oura'),
@@ -285,6 +286,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     centralDb.getServerSetting('garmin_client_id'),
     centralDb.getServerSetting('garmin_client_secret'),
     getAllSyncStates(user, GARMIN_PUSH_PROVIDER),
+    centralDb.isAdmin(user),
   ])
   const { zones, source } = hrZonesFromSettings(settings)
   // Mirrors the client's credential order: an OAuth grant wins over a pasted token.
@@ -321,6 +323,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     home_assistant_token_set: !!settings.home_assistant_token,
     hr_zone_start: zones,
     hr_zone_start_source: source,
+    is_admin: isAdmin,
     lastfm_configured: !!lastFmApiKey,
     oura_configured: !!ouraClientId && !!ouraClientSecret,
     oura_connected: ouraToken !== null,

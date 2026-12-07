@@ -32,6 +32,7 @@ vi.mock('../services/central-db.ts', () => ({
   getCentralDb: () => ({
     getLastFmApiKey: async () => null,
     getServerSetting: async () => null,
+    isAdmin: async () => false,
   }),
 }))
 

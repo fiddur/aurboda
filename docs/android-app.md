@@ -72,8 +72,10 @@ Around the sections sit the entries only the app has. On top is **Notifications*
 Setup, as in the web menu (see [Reminders](features/reminders.md)); at the bottom **Help & support** and
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
 the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
-logout). Home and Add are bottom tabs, not hub entries. **Admin** is left out: the app does not know
-whether the user is an admin. Selecting an entry pushes it in place; the system back gesture returns
+logout). Home and Add are bottom tabs, not hub entries. The admin-only entries (**Admin**, under
+Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings`
+(`AppState.isAdmin`, unknown and so hidden until the server has answered) and hands it to embedded
+pages through the auth bridge, where the web admin pages read it. Selecting an entry pushes it in place; the system back gesture returns
 to the hub (after any embedded page has exhausted its own WebView history), and so does tapping
 **More** on the bottom bar again. The pushed sub-page lives in `AppState.moreDestination` rather
 than inside `MoreScreen`, so `selectTab` can clear it — otherwise the hub would be unreachable from
@@ -87,7 +89,8 @@ sources** entry is the web's Data sources overview (`/data-sources`), so it foll
 the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, Add `/add`, Feed
 `/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
 removes the entry: a notification or widget link still opens the page. The app holds the last list
-it fetched in `AppState.hiddenPages`, fetched with `GET /user/settings` when the main screen starts
+it fetched in `AppState.hiddenPages` (and `is_admin` in `AppState.isAdmin`), fetched with
+`GET /user/settings` when the main screen starts
 or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
 are) is closed; a failed fetch keeps the last list, and before the first one nothing is hidden.
 
@@ -292,7 +295,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   navigation. The flag is persisted to `sessionStorage` so it survives
   client-side navigation that drops the query string.
 - **Auth is shared, not re-entered.** The WebView exposes a JavaScript bridge,
-  `window.AurbodaNative.getAuth()`, returning `{ user, token }` JSON. The web app
+  `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
+  once the app knows it, from `GET /user/settings`). The web app
   reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
   falling back to browser-stored credentials when the bridge is absent. This
   works because both the web app (localStorage) and the Android app
