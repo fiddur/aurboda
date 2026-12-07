@@ -26,7 +26,19 @@ field that does not parse, or falls outside the field's `min` and `max` ("Must b
 is marked on the field and nothing is sent. A queued entry whose values are strings (the older queue
 format) is converted with the cached activity types when it is sent.
 
-As on the web form, the Activity form has **With** and **Comment**. **With** opens a checklist of
+As on the web form, a **When** choice under the activity type decides the rest of the form and the
+one button's label. **Starting now** (the default) shows no time fields and its button says **Start
+timer**: it queues an activity that starts at the moment of the tap, has no end and carries
+`in_progress: true` in its data, the same activity `POST /activities/start` would make (see
+[activity timers](features/activity-timers.md)), so a timer starts offline too and is stopped on Home
+or from a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and shows
+the length under them, or "The end is before the start", which then also stops a submit. **A moment**
+asks for one **Time** and sends no end, for something with no length like a coffee or a pill. Both
+say **Add activity**. Pressed with no type, the button says "Choose what you are doing first." After a
+save the When choice stays and the times go back to their defaults.
+
+As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
+**Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
 your [people](features/people.md) (archived ones left out, at most 20), cached so it works offline
 after one successful load; with no people it only says "Add people on the People page", since people
 are created on the web. **Comment** is posted as a comment (a note) on the new activity once it is

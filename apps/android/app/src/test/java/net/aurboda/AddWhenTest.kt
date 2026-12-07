@@ -1,0 +1,85 @@
+package net.aurboda
+
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class AddWhenTest {
+  private val minute = 60_000L
+  private val now = 1_780_000_000_000L
+
+  @Test
+  fun `the button label follows the When choice`() {
+    assertEquals("Start timer", addSubmitLabel(AddWhen.Now, submitting = false))
+    assertEquals("Starting...", addSubmitLabel(AddWhen.Now, submitting = true))
+    assertEquals("Add activity", addSubmitLabel(AddWhen.Earlier, submitting = false))
+    assertEquals("Adding...", addSubmitLabel(AddWhen.Earlier, submitting = true))
+    assertEquals("Add activity", addSubmitLabel(AddWhen.Moment, submitting = false))
+    assertEquals("Adding...", addSubmitLabel(AddWhen.Moment, submitting = true))
+  }
+
+  @Test
+  fun `the length reads in minutes and hours`() {
+    assertEquals("0 min", addLengthLabel(now, now))
+    assertEquals("45 min", addLengthLabel(now, now + 45 * minute))
+    assertEquals("1 h", addLengthLabel(now, now + 60 * minute))
+    assertEquals("1 h 15 min", addLengthLabel(now, now + 75 * minute))
+    assertEquals("26 h 1 min", addLengthLabel(now, now + (26 * 60 + 1) * minute))
+  }
+
+  @Test
+  fun `the length is null when the end is before the start`() {
+    assertNull(addLengthLabel(now, now - minute))
+  }
+
+  @Test
+  fun `the earlier default is an hour`() {
+    assertEquals(60 * minute, ADD_EARLIER_DEFAULT_MILLIS)
+  }
+
+  @Test
+  fun `each When choice sends its own times`() {
+    val start = now - 90 * minute
+    val end = now - 30 * minute
+    val moment = now - 10 * minute
+    assertEquals(now to null, addActivityTimes(AddWhen.Now, now, start, end, moment))
+    assertEquals(start to end, addActivityTimes(AddWhen.Earlier, now, start, end, moment))
+    assertEquals(moment to null, addActivityTimes(AddWhen.Moment, now, start, end, moment))
+  }
+
+  @Test
+  fun `withInProgress marks the data running and keeps what the form had`() {
+    assertEquals(buildJsonObject { put("in_progress", true) }, withInProgress(null))
+    val data = buildJsonObject { put("mood", 3) }
+    assertEquals(
+      buildJsonObject {
+        put("mood", 3)
+        put("in_progress", true)
+      },
+      withInProgress(data),
+    )
+  }
+
+  @Test
+  fun `in_progress survives the request body though no schema declares it`() {
+    val payload = PendingActivityPayload(
+      activity_type = "meditation",
+      start_time = "2026-11-01T08:00:00Z",
+      data = withInProgress(buildJsonObject { put("mood", "3") }),
+    )
+    val types = listOf(
+      ActivityTypeDefinition(
+        name = "meditation",
+        displayName = "Meditation",
+        dataSchema = DataSchemaDefinition(fields =listOf(DataFieldDefinition(name = "mood", type = "number"))),
+      ),
+    )
+    val body = payload.toAddActivityBody(types)
+    assertEquals(JsonPrimitive(true), body.data?.get("in_progress"))
+    assertEquals(JsonPrimitive(3), body.data?.get("mood"))
+    assertNull(body.endTime)
+  }
+}
