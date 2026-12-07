@@ -126,6 +126,10 @@ describe('ids', () => {
   test('test ids are unique across the whole scorecard', () => {
     expect(newTestId(def(), 'B1')).toBe('b1_2')
   })
+
+  test('a test named "New" does not take the id of the new-test page', () => {
+    expect(newTestId(def(), 'New')).toBe('new_2')
+  })
 })
 
 describe('transforms', () => {
