@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.1",
+  "version": "2026.12.1",
   "sources": {
     "bodybuild": {
       "commit": "4d8bbcc5ccea4d6802ee373a0be1aa5f5dcc8dd6",
@@ -7743,6 +7743,24 @@
       }
     },
     {
+      "key": "dead_hang",
+      "name": "Dead Hang",
+      "aliases": [
+        "Bar Hang"
+      ],
+      "search_terms": [
+        "passive hang",
+        "grip"
+      ],
+      "category": "strength",
+      "equipment": [],
+      "muscles": {
+        "wrist_flexors": 1,
+        "lats": 0.25
+      },
+      "same_as": {}
+    },
+    {
       "key": "dead_hang_biceps_curl",
       "name": "Dead-hang Biceps Curl",
       "aliases": [],
@@ -12033,6 +12051,29 @@
           "squat/goblet_squat"
         ]
       }
+    },
+    {
+      "key": "goblet_squat_hold",
+      "name": "Goblet Squat Hold",
+      "aliases": [],
+      "search_terms": [
+        "isometric squat"
+      ],
+      "category": "strength",
+      "equipment": [
+        "kettlebell"
+      ],
+      "muscles": {
+        "glute_max": 1,
+        "quads_vasti": 1,
+        "spinal_erectors": 1,
+        "hamstrings": 0.3,
+        "wrist_extensors": 0.3,
+        "wrist_flexors": 0.3,
+        "abs": 0.25,
+        "obliques": 0.25
+      },
+      "same_as": {}
     },
     {
       "key": "good_morning_off_pins",

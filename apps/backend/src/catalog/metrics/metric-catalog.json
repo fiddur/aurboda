@@ -1,5 +1,5 @@
 {
-  "version": "2026.11.1",
+  "version": "2026.12.1",
   "groups": [
     {
       "key": "lipids",
@@ -40,6 +40,14 @@
     {
       "key": "body_composition",
       "name": "Body composition"
+    },
+    {
+      "key": "fitness_tests",
+      "name": "Fitness tests"
+    },
+    {
+      "key": "mobility",
+      "name": "Mobility"
     }
   ],
   "entries": [
@@ -1509,6 +1517,198 @@
       "aliases": ["bmd", "bone density"],
       "unit_aliases": ["g/cm2", "g/cm^2"],
       "units": []
+    },
+    {
+      "name": "broad_jump",
+      "display_name": "Broad jump",
+      "group": "fitness_tests",
+      "unit": "cm",
+      "aliases": ["standing long jump", "standing broad jump"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        },
+        {
+          "unit": "m",
+          "factor": 100
+        }
+      ]
+    },
+    {
+      "name": "vertical_jump",
+      "display_name": "Vertical jump",
+      "group": "fitness_tests",
+      "unit": "cm",
+      "aliases": ["vertical leap"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        },
+        {
+          "unit": "m",
+          "factor": 100
+        }
+      ]
+    },
+    {
+      "name": "grip_strength",
+      "display_name": "Grip strength",
+      "group": "fitness_tests",
+      "unit": "kg",
+      "aliases": ["hand grip strength", "handgrip strength"],
+      "units": [
+        {
+          "unit": "lb",
+          "factor": 0.45359237,
+          "aliases": ["lbs"]
+        }
+      ]
+    },
+    {
+      "name": "grip_strength_left",
+      "display_name": "Grip strength, left",
+      "group": "fitness_tests",
+      "unit": "kg",
+      "aliases": ["left grip strength", "left hand grip"],
+      "units": [
+        {
+          "unit": "lb",
+          "factor": 0.45359237,
+          "aliases": ["lbs"]
+        }
+      ]
+    },
+    {
+      "name": "grip_strength_right",
+      "display_name": "Grip strength, right",
+      "group": "fitness_tests",
+      "unit": "kg",
+      "aliases": ["right grip strength", "right hand grip"],
+      "units": [
+        {
+          "unit": "lb",
+          "factor": 0.45359237,
+          "aliases": ["lbs"]
+        }
+      ]
+    },
+    {
+      "name": "heart_rate_recovery",
+      "display_name": "Heart rate recovery (1 min)",
+      "group": "fitness_tests",
+      "unit": "bpm",
+      "aliases": ["hrr", "hr recovery", "heart rate drop"],
+      "units": []
+    },
+    {
+      "name": "knee_to_wall_left",
+      "display_name": "Knee to wall, left",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["left knee to wall"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        },
+        {
+          "unit": "mm",
+          "factor": 0.1
+        }
+      ]
+    },
+    {
+      "name": "knee_to_wall_right",
+      "display_name": "Knee to wall, right",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["right knee to wall"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        },
+        {
+          "unit": "mm",
+          "factor": 0.1
+        }
+      ]
+    },
+    {
+      "name": "sit_and_reach",
+      "display_name": "Sit and reach",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["sit and reach test"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        }
+      ]
+    },
+    {
+      "name": "back_scratch_left",
+      "display_name": "Back scratch, left",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["left back scratch"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        }
+      ]
+    },
+    {
+      "name": "back_scratch_right",
+      "display_name": "Back scratch, right",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["right back scratch"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        }
+      ]
+    },
+    {
+      "name": "heel_to_buttock_left",
+      "display_name": "Heel to buttock, left",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["left heel to buttock"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        }
+      ]
+    },
+    {
+      "name": "heel_to_buttock_right",
+      "display_name": "Heel to buttock, right",
+      "group": "mobility",
+      "unit": "cm",
+      "aliases": ["right heel to buttock"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        }
+      ]
     }
   ]
 }

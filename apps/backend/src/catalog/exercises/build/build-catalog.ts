@@ -28,6 +28,18 @@ export interface CatalogLinks {
   wikidata: Record<string, string>
 }
 
+/** Aurboda's own, hand-written entries: exercises none of the outside datasets has. */
+export interface OwnSourceFile {
+  entries: {
+    aliases: string[]
+    category: string
+    equipment: string[]
+    muscles: Record<string, number>
+    name: string
+    search_terms: string[]
+  }[]
+}
+
 export interface GarminLinks {
   entries: Record<
     string,
@@ -258,6 +270,44 @@ const garminLinkProblems = (
   return [...placement, ...unknownFits, ...links, ...variants, ...entries]
 }
 
+const isCategory = (value: string): value is ExerciseCategory =>
+  (exerciseCategories as readonly string[]).includes(value)
+
+const ownEntryProblems = ({
+  category,
+  equipment,
+  muscles,
+  name,
+}: OwnSourceFile['entries'][number]): string[] => [
+  ...(isCategory(category) ? [] : [`'${name}' has unknown category '${category}'`]),
+  ...equipment
+    .filter((value) => !isEquipment(value))
+    .map((value) => `'${name}' has unknown equipment '${value}'`),
+  ...Object.entries(muscles).flatMap(([muscle, weight]) => [
+    ...(isMuscle(muscle) ? [] : [`'${name}' has unknown muscle '${muscle}'`]),
+    ...(weight > 0 && weight <= 1 ? [] : [`'${name}' has weight ${weight} for '${muscle}', not in (0, 1]`]),
+  ]),
+]
+
+const ownEntries = (own: OwnSourceFile, links: CatalogLinks): StoredExerciseCatalogEntry[] => {
+  const problems = own.entries.flatMap(ownEntryProblems)
+  if (problems.length > 0) throw new Error(`aurboda.json:\n${problems.join('\n')}`)
+  return own.entries.map((e) => {
+    const key = deriveKey(e.name)
+    const wikidata = links.wikidata[key]
+    return {
+      key,
+      name: e.name,
+      aliases: unique([...e.aliases, ...(links.aliases[key] ?? [])]),
+      search_terms: unique(e.search_terms),
+      category: isCategory(e.category) ? e.category : 'strength',
+      equipment: equipmentOverride(key, links.equipment[key]) ?? e.equipment.filter(isEquipment),
+      muscles: sortMuscles(e.muscles as Partial<Record<ExerciseMuscle, number>>),
+      same_as: wikidata ? { wikidata } : {},
+    }
+  })
+}
+
 const garminEntry = (
   name: string,
   curated: GarminLinks['entries'][string],
@@ -343,8 +393,12 @@ export const buildCatalog = (
   links: CatalogLinks,
   garmin: GarminSourceFile,
   garminLinks: GarminLinks,
+  own: OwnSourceFile,
 ): StoredExerciseCatalog => {
-  const built = resolveDrafts(bodybuild, free, links).map((draft) => draftEntry(draft, links))
+  const built = [
+    ...resolveDrafts(bodybuild, free, links).map((draft) => draftEntry(draft, links)),
+    ...ownEntries(own, links),
+  ]
   const entries = addGarmin(built, garmin, garminLinks, links).sort(byKey)
   assertUnique(entries)
   assertCuratedKeysExist(entries, links)
@@ -365,6 +419,7 @@ export const buildCatalogFromFiles = (): string =>
       readJson<CatalogLinks>('../links.json'),
       readJson<GarminSourceFile>('../sources/garmin.json'),
       readJson<GarminLinks>('../garmin-links.json'),
+      readJson<OwnSourceFile>('../sources/aurboda.json'),
     ),
   )
 
