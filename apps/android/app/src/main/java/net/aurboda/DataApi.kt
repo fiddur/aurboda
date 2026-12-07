@@ -49,18 +49,21 @@ data class WidgetGoalsProgressResponse(
     @SerialName(value = "goals") val goals: List<WidgetGoalProgress>,
 )
 
+/** What the menus need from the user's settings: the hidden pages and, when the server says, whether the user is an admin. */
+data class MenuSettings(val hiddenPages: List<String>, val isAdmin: Boolean?)
+
 /**
- * The user's `hidden_pages` menu paths, or null when the call failed. The body is not logged: it holds
- * stored keys. The generated model requires the field, so a server from before it existed counts as a
- * failed call.
+ * The user's [MenuSettings], or null when the call failed. The body is not logged: it holds stored keys.
+ * The generated model requires `hidden_pages`, so a server from before it existed counts as a failed call.
  */
-suspend fun fetchHiddenPages(httpClient: HttpClient, apiUrl: String, authToken: String): List<String>? =
+suspend fun fetchMenuSettings(httpClient: HttpClient, apiUrl: String, authToken: String): MenuSettings? =
     try {
         val response = httpClient.get("$apiUrl/user/settings") {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
         }
         if (response.status == HttpStatusCode.OK) {
-            appJson.decodeFromString<UserSettingsResponse>(response.bodyAsText()).hiddenPages
+            val settings = appJson.decodeFromString<UserSettingsResponse>(response.bodyAsText())
+            MenuSettings(settings.hiddenPages, settings.isAdmin)
         } else {
             Log.w("DataApi", "User settings returned ${response.status}")
             null
@@ -68,7 +71,7 @@ suspend fun fetchHiddenPages(httpClient: HttpClient, apiUrl: String, authToken: 
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
-        Log.w("DataApi", "Fetching hidden pages failed: ${e.message}")
+        Log.w("DataApi", "Fetching menu settings failed: ${e.message}")
         null
     }
 
