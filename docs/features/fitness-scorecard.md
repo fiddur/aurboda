@@ -169,8 +169,49 @@ scorecard back.
   add it to a dashboard or make a goal of it;
 - **Delete scorecard**, after which an undo bar brings it back.
 
-Editing the tests, areas and levels on the page comes later; until then `PUT /scorecard` or the
-`set_scorecard` MCP tool changes them.
+Without a scorecard, **Start with an empty scorecard** (under the templates) creates one with no
+areas and opens the editor; a scorecard without tests says so and offers **Add tests**.
+
+### Editing
+
+**Edit**, beside the scorecard's name, opens `/fitness/edit`. Every change there saves at once (each
+sends the whole scorecard to `PUT /scorecard`); there is no draft to save. It has:
+
+- the scorecard's **name**, saved on leaving the field or Enter;
+- one card per **area**: its name, moved up or down, **Remove area** (which asks first when the area
+  has tests), and its tests, each with a summary of where its value comes from and what scores 100,
+  moved up or down within the area or removed. **Add a test** opens the test editor;
+- **Add an area**, which goes last;
+- **Start over from a template**, which replaces the whole scorecard with a template's areas and
+  tests.
+
+Removing a test, removing an area and replacing the scorecard show an undo bar that puts the
+scorecard back as it was. The previous version is kept only while the edit page is open.
+
+A new area or test gets an id from its name (lowercase, `_` for other characters, at most 32, with
+`_2`, `_3`, … when taken); renaming never changes it.
+
+**A test** (`/fitness/test/<id>`, or `/fitness/test/new?area=<id>`) has:
+
+- **Name**;
+- **Value from**: a **Metric** (any metric, built-in, custom, from the metric catalogue or calculated
+  such as the fat-free mass index, but not the fitness score itself), with **Counts** (the latest value,
+  or the best in the window) and **Only from certain sources** (none checked means every source); or a
+  **Strength record**: an exercise from the catalogue, or a name you logged, and the **Measure** (most
+  reps, longest time, heaviest weight or best estimated 1RM);
+- **This test has a left and a right side**: a second metric or exercise for the right side, sharing
+  the rest; the weaker side counts;
+- **Looks back**: how many months a result counts, 1 to 60;
+- **Better is** higher or lower (a metric only; a record is always higher);
+- **Points**: **Compared with** a fixed number, your height or your bodyweight (then the levels are
+  multipliers), optionally **different levels for women and men**, **100 points at** (empty: the test
+  shows its value without points), **Minimum mark at** (only a mark), and under **More**, **0 points
+  at**, for a straight line from there to 100 points (with a fixed number, below the 100 points
+  level, or above it when lower is better). **Reset to the template** puts back the levels,
+  zero point, direction and window of the template test with the same id.
+
+**Save** replaces the test (or adds it last to its area); **Remove test** removes it. A number may be
+typed with a decimal comma.
 
 ## Limits
 
@@ -178,5 +219,9 @@ Editing the tests, areas and levels on the page comes later; until then `PUT /sc
 - No adjustment for age.
 - Movement skill, speed and long steady endurance have no test yet.
 - A reference per height or bodyweight assumes the height in cm and the weight in kg.
+- A test cannot be moved to another area on the page: remove it and add it in the other area.
+- The test editor offers one "compared with" and one choice of levels by sex for both levels, and for
+  a left/right test one "counts", source filter and measure for both sides; a test set otherwise
+  through the API is saved in that shape when it is saved on the page.
 
 See also [Strength score](strength-score.md).

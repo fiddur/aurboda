@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import {
   areaScoreLabel,
   dayLabel,
+  hasTests,
   joinNames,
   leftNotice,
   missingNotices,
@@ -277,4 +278,12 @@ test('templateAreas lists each area with its tests', () => {
       ],
     }),
   ).toEqual([{ name: 'Power', tests: 'Broad jump, Vertical jump' }])
+})
+
+describe('hasTests', () => {
+  test('false without areas or with only empty areas', () => {
+    expect(hasTests({ areas: [] })).toBe(false)
+    expect(hasTests({ areas: [area([])] })).toBe(false)
+    expect(hasTests({ areas: [area([]), area([metricRow()])] })).toBe(true)
+  })
 })
