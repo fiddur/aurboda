@@ -41,11 +41,16 @@ export const dashboardConfigError = (config: DashboardConfig): string | undefine
 /**
  * A day overview and a latest activities card show what the owner did and when, so visitors see them
  * only when the owner opted in; a stored config without the flag keeps them private. The owner's own
- * reads always get the latest activities card, and a day overview only with its flag.
+ * reads always get the latest activities card, and a day overview only with its flag. Activity timers
+ * start and stop the owner's activities, so visitors never get them.
  */
-export const isShownToVisitors = (widget: DashboardWidget): boolean =>
-  (widget.type !== 'day_overview' && widget.type !== 'recent_activities') ||
-  widget.config.visible_to_visitors === true
+export const isShownToVisitors = (widget: DashboardWidget): boolean => {
+  if (widget.type === 'activity_timer') return false
+  if (widget.type === 'day_overview' || widget.type === 'recent_activities') {
+    return widget.config.visible_to_visitors === true
+  }
+  return true
+}
 
 export type DashboardViewer = 'owner' | 'visitor'
 

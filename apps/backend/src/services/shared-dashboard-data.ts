@@ -905,6 +905,8 @@ const resolveWidget = async (
       return resolveDayOverview(user, widget.config, tz, options)
     case 'recent_activities':
       return resolveRecentActivities(user, widget.config, tz, options)
+    case 'activity_timer':
+      return { data: null, type: 'activity_timer' }
   }
 }
 
@@ -947,6 +949,8 @@ const nullData = (type: DashboardWidget['type']): WidgetData => {
     case 'day_overview':
       return { data: null, type }
     case 'recent_activities':
+      return { data: null, type }
+    case 'activity_timer':
       return { data: null, type }
   }
 }

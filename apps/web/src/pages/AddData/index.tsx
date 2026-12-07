@@ -43,6 +43,7 @@ import {
   initialTimes,
   initialWhen,
   lengthLabel,
+  missingTime,
   startForLength,
   submitLabel,
   type WhenMode,
@@ -486,7 +487,12 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
       document.getElementById(TYPE_INPUT_ID)?.focus()
       return
     }
+    if (missingTime(when, times)) {
+      setError(when === 'moment' ? 'Enter the time first.' : 'Enter the start and the end first.')
+      return
+    }
     if (when === 'earlier' && endsBeforeStart(times.start, times.end)) return
+    setError('')
     mutation.mutate(when)
   }
 

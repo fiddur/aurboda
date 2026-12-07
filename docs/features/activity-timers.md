@@ -49,6 +49,10 @@ activity:
   asking first once it has run for more than 30 minutes. A live strength session gets **Continue**,
   to its live page, instead. The name opens the activity. The strip refreshes every minute and when
   the window regains focus, and is not shown when nothing runs.
+- **Dashboard card.** The [Activity timers card](dashboard.md#activity-timers) puts one to four
+  types on a dashboard, each a tile with a play button, Stop and Discard, "Today 12 min", the same
+  30-second mis-tap rule, an optional one-tap log and an optional jump to the activity after a stop. The
+  Android Home tab embeds the dashboard, so the card works there too. Visitors never see it.
 - **Start timer.** On the Add page, the activity form asks **When**: **Starting now**, **Earlier**
   (Started and Ended, with the length and 15 min / 30 min / 1 h buttons) or **A moment** (one time,
   for something with no length). Its one button follows the choice: **Start timer** for Starting

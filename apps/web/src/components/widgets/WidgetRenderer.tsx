@@ -1,6 +1,7 @@
 import type { DashboardWidget } from '@aurboda/api-spec'
 
 import { ActivitySummaryWidget } from './ActivitySummaryWidget'
+import { ActivityTimerWidget } from './ActivityTimerWidget'
 import { ActivityTypeCardWidget } from './ActivityTypeCardWidget'
 import { BarChartWidget } from './BarChartWidget'
 import { CombinedChartWidget } from './CombinedChartWidget'
@@ -81,6 +82,8 @@ export function WidgetRenderer({ widget, isEditing, onRemove, boardId, sectionId
             note={ownerOnlyNote(widget.config.visible_to_visitors)}
           />
         )
+      case 'activity_timer':
+        return <ActivityTimerWidget config={widget.config} note={ownerOnlyNote(false)} />
       default:
         return <div class="widget-unknown">Unknown widget type</div>
     }

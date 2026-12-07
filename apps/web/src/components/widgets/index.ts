@@ -1,4 +1,5 @@
 export { ActivitySummaryView, ActivitySummaryWidget } from './ActivitySummaryWidget'
+export { ActivityTimerWidget } from './ActivityTimerWidget'
 export { ActivityTypeCardView, ActivityTypeCardWidget } from './ActivityTypeCardWidget'
 export { BarChartView, BarChartWidget } from './BarChartWidget'
 export { CombinedChartView, CombinedChartWidget } from './CombinedChartWidget'

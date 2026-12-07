@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
   activityTimes,
   endsBeforeStart,
+  missingTime,
   initialTimes,
   initialWhen,
   lengthLabel,
@@ -114,6 +115,27 @@ describe('endsBeforeStart', () => {
   test('false when either time is unparseable', () => {
     expect(endsBeforeStart('', '2026-12-07T09:00')).toBe(false)
     expect(endsBeforeStart('2026-12-07T10:00', '')).toBe(false)
+  })
+})
+
+describe('missingTime', () => {
+  const times = { end: '2026-12-07T11:00', moment: '2026-12-07T10:30', start: '2026-12-07T10:00' }
+
+  test('never asks for a time when starting now', () => {
+    expect(missingTime('now', { end: '', moment: '', start: '' })).toBe(false)
+  })
+
+  test('needs both ends for an earlier activity', () => {
+    expect(missingTime('earlier', times)).toBe(false)
+    expect(missingTime('earlier', { ...times, start: '' })).toBe(true)
+    expect(missingTime('earlier', { ...times, end: '' })).toBe(true)
+    expect(missingTime('earlier', { ...times, moment: '' })).toBe(false)
+  })
+
+  test('needs the one time for a moment', () => {
+    expect(missingTime('moment', times)).toBe(false)
+    expect(missingTime('moment', { ...times, moment: '' })).toBe(true)
+    expect(missingTime('moment', { ...times, start: '', end: '' })).toBe(false)
   })
 })
 
