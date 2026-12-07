@@ -164,7 +164,8 @@ moment under the pointer:
 - **💬 Add comment** -- opens the panel with an empty comment anchored at that
   moment, with editable start and optional end times.
 - **Add activity** / **Add metric** -- jumps to the Add Data page with that tab
-  selected and the time already filled in.
+  selected and the time already filled in (an activity starts there, as **Earlier**,
+  an hour long but not past now).
 
 Press **Escape**, scroll, or click elsewhere to dismiss the menu.
 

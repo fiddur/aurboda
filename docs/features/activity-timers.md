@@ -49,9 +49,13 @@ activity:
   asking first once it has run for more than 30 minutes. A live strength session gets **Continue**,
   to its live page, instead. The name opens the activity. The strip refreshes every minute and when
   the window regains focus, and is not shown when nothing runs.
-- **Start timer.** On the Add page, the activity form has **Start timer** next to **Add Activity**,
-  once a type is chosen. It starts the type now with the form's title, notes, people and fields,
-  ignoring its times.
+- **Start timer.** On the Add page, the activity form asks **When**: **Starting now**, **Earlier**
+  (Started and Ended, with the length and 15 min / 30 min / 1 h buttons) or **A moment** (one time,
+  for something with no length). Its one button follows the choice: **Start timer** for Starting
+  now, which starts the type now with the form's title, notes, people and fields, else **Add
+  activity**. Starting now is the default, and Earlier when the page is opened from the timeline
+  with a time. Without a type chosen the button asks for one. The running strip is shown at the
+  top of the Add page too, so a timer just started can be stopped there.
 - **Activity page.** A running activity's page shows "Running since HH:MM", the ticking time,
   **Stop** and **Discard** (a live strength session keeps its **Continue** banner instead).
 - **Timeline.** A running activity is drawn up to now, growing each minute, and its tooltip ends in
