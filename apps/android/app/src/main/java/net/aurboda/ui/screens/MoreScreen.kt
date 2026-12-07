@@ -40,7 +40,12 @@ import net.aurboda.api.menu.notificationsLink
 import net.aurboda.api.menu.settingsLink
 import net.aurboda.badgeText
 
-data class MoreItem(val label: String, val destination: MoreDestination, val icon: String? = null)
+data class MoreItem(
+    val label: String,
+    val destination: MoreDestination,
+    val icon: String? = null,
+    val adminOnly: Boolean = false,
+)
 
 data class MoreSection(val id: String, val label: String, val icon: String, val items: List<MoreItem>)
 
@@ -63,15 +68,16 @@ fun embeddedPageUrl(serverUrl: String, path: String, channel: String = BuildConf
     return "$base${separator}embed=1$storeFlag$fragment"
 }
 
-private fun NavLink.toMoreItem(): MoreItem = MoreItem(label, MoreDestination.Web(href), icon)
+private fun NavLink.toMoreItem(): MoreItem = MoreItem(label, MoreDestination.Web(href), icon, adminOnly)
 
 private val NOTIFICATIONS_DESTINATION = MoreDestination.Web(notificationsLink.href)
 
 /**
  * The "More" hub contents: everything not on the bottom bar. The sections are the
  * web menu's, from the shared definition (`packages/api-spec/src/menu.ts`, generated
- * as `net.aurboda.api.menu`), without admin-only pages; around them sit the
- * app's own entries. Web entries open the page embedded; Live and Account stay native.
+ * as `net.aurboda.api.menu`), admin-only pages included ([visibleMoreMenu] drops them
+ * for non-admins); around them sit the app's own entries. Web entries open the page
+ * embedded; Live and Account stay native.
  */
 val moreMenu: MoreMenu = MoreMenu(
     top = listOf(notificationsLink.toMoreItem()),
@@ -80,7 +86,7 @@ val moreMenu: MoreMenu = MoreMenu(
             id = section.id,
             label = section.label,
             icon = section.icon,
-            items = section.links.filterNot { it.adminOnly }.map { it.toMoreItem() },
+            items = section.links.map { it.toMoreItem() },
         )
     },
     bottom = listOf(helpLink.toMoreItem(), settingsLink.toMoreItem()) +
@@ -94,20 +100,24 @@ val moreMenu: MoreMenu = MoreMenu(
 fun isPageHidden(path: String, hiddenPages: Collection<String>): Boolean =
     path !in menuAlwaysShown && !path.startsWith("/admin/") && path in hiddenPages
 
-private fun List<MoreItem>.withoutHidden(hiddenPages: Collection<String>): List<MoreItem> =
+private fun List<MoreItem>.visible(hiddenPages: Collection<String>, isAdmin: Boolean): List<MoreItem> =
     filterNot { item ->
         val destination = item.destination
-        destination is MoreDestination.Web && isPageHidden(destination.path, hiddenPages)
+        (item.adminOnly && !isAdmin) ||
+            (destination is MoreDestination.Web && isPageHidden(destination.path, hiddenPages))
     }
 
-/** [menu] without the web pages in [hiddenPages] and without sections left empty; native screens always stay. */
-fun visibleMoreMenu(menu: MoreMenu, hiddenPages: Collection<String>): MoreMenu =
+/**
+ * [menu] without the web pages in [hiddenPages], without the admin-only pages unless [isAdmin], and
+ * without sections left empty; native screens always stay.
+ */
+fun visibleMoreMenu(menu: MoreMenu, hiddenPages: Collection<String>, isAdmin: Boolean = false): MoreMenu =
     MoreMenu(
-        top = menu.top.withoutHidden(hiddenPages),
+        top = menu.top.visible(hiddenPages, isAdmin),
         sections = menu.sections
-            .map { it.copy(items = it.items.withoutHidden(hiddenPages)) }
+            .map { it.copy(items = it.items.visible(hiddenPages, isAdmin)) }
             .filter { it.items.isNotEmpty() },
-        bottom = menu.bottom.withoutHidden(hiddenPages),
+        bottom = menu.bottom.visible(hiddenPages, isAdmin),
     )
 
 /**
@@ -138,6 +148,7 @@ fun MoreScreen(
     onToggleSection: (String) -> Unit = {},
     unreadNotifications: Int = 0,
     hiddenPages: List<String> = emptyList(),
+    isAdmin: Boolean? = null,
     webPageLinks: Int = 0,
     webPage: @Composable (url: String, modifier: Modifier) -> Unit = { url, pageModifier ->
         EmbeddedWebScreen(
@@ -145,6 +156,7 @@ fun MoreScreen(
             baseUrl = credentials.serverUrl,
             username = credentials.username,
             authToken = credentials.authToken,
+            isAdmin = isAdmin,
             modifier = pageModifier,
         )
     },
@@ -158,6 +170,7 @@ fun MoreScreen(
                 onToggleSection = onToggleSection,
                 unreadNotifications = unreadNotifications,
                 hiddenPages = hiddenPages,
+                isAdmin = isAdmin == true,
                 modifier = modifier,
             )
         else -> {
@@ -192,9 +205,10 @@ private fun MoreHub(
     onToggleSection: (String) -> Unit,
     unreadNotifications: Int,
     hiddenPages: List<String>,
+    isAdmin: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val menu = visibleMoreMenu(moreMenu, hiddenPages)
+    val menu = visibleMoreMenu(moreMenu, hiddenPages, isAdmin)
     val openItem: (MoreItem) -> Unit = { item ->
         val destination = item.destination
         val tab = (destination as? MoreDestination.Web)?.let { mainTabForPath(it.path) }
