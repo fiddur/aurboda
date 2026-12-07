@@ -49,23 +49,32 @@ class MoreScreenTest {
     }
 
     @Test
-    fun `the sections are the web menu's without admin-only links`() {
+    fun `the sections are the web menu's`() {
         assertEquals(navSections.map { it.id }, moreMenu.sections.map { it.id })
         assertEquals(navSections.map { it.label }, moreMenu.sections.map { it.label })
         assertEquals(navSections.map { it.icon }, moreMenu.sections.map { it.icon })
         navSections.zip(moreMenu.sections).forEach { (web, app) ->
-            val links = web.links.filterNot { it.adminOnly }
-            assertEquals(links.map { it.href }, app.items.map { it.path() })
-            assertEquals(links.map { it.label }, app.items.map { it.label })
+            assertEquals(web.links.map { it.href }, app.items.map { it.path() })
+            assertEquals(web.links.map { it.label }, app.items.map { it.label })
+            assertEquals(web.links.map { it.adminOnly }, app.items.map { it.adminOnly })
         }
     }
 
     @Test
-    fun `no section holds an admin-only link`() {
-        assertFalse(webPaths.contains("/admin"))
+    fun `admin-only links show only to admins`() {
         val adminHrefs = navSections.flatMap { s -> s.links.filter { it.adminOnly }.map { it.href } }
-        assertTrue(adminHrefs.isNotEmpty())
-        adminHrefs.forEach { assertFalse(webPaths.contains(it)) }
+        assertTrue(adminHrefs.contains("/admin"))
+        listOf(visibleMoreMenu(moreMenu, emptyList()), visibleMoreMenu(moreMenu, emptyList(), isAdmin = false))
+            .forEach { menu ->
+                val paths = menu.items().mapNotNull { it.path() }
+                adminHrefs.forEach { assertFalse(paths.contains(it)) }
+            }
+
+        val adminMenu = visibleMoreMenu(moreMenu, emptyList(), isAdmin = true)
+        assertTrue(adminMenu.sections.single { it.id == "setup" }.items.any { it.path() == "/admin" })
+        navSections.zip(adminMenu.sections).forEach { (web, app) ->
+            assertEquals(web.links.map { it.href }, app.items.map { it.path() })
+        }
     }
 
     @Test
@@ -91,8 +100,8 @@ class MoreScreenTest {
         visibleMoreMenu(moreMenu, hiddenPages).items().mapNotNull { it.path() }
 
     @Test
-    fun `nothing hidden keeps the whole menu`() {
-        assertEquals(moreMenu, visibleMoreMenu(moreMenu, emptyList()))
+    fun `nothing hidden keeps the whole menu for an admin`() {
+        assertEquals(moreMenu, visibleMoreMenu(moreMenu, emptyList(), isAdmin = true))
     }
 
     @Test
@@ -114,7 +123,7 @@ class MoreScreenTest {
 
     @Test
     fun `protected pages, native screens and unknown paths are never hidden`() {
-        val menu = visibleMoreMenu(moreMenu, menuAlwaysShown + listOf("/no-such-page"))
+        val menu = visibleMoreMenu(moreMenu, menuAlwaysShown + listOf("/no-such-page"), isAdmin = true)
         assertEquals(moreMenu, menu)
         val items = menu.items()
         assertTrue(items.any { it.destination == MoreDestination.Live })

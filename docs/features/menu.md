@@ -66,3 +66,6 @@ still sends one is not turned away and a stale choice cannot linger with no swit
 hideable paths are `HIDEABLE_MENU_PATHS` in `packages/api-spec/src/menu.ts`: the top links, the
 section links and the app-only pages, less the never-hidden ones. A list stored before this rule is
 cleaned at its next save; until then the clients ignore paths they do not know.
+
+The same response carries the read-only `is_admin`, whether you are an admin of the server; the
+Android app shows the admin-only entries by it, as the web does by the login's own `is_admin`.

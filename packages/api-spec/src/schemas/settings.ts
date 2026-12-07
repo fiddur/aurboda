@@ -547,6 +547,9 @@ export const userSettingsResponseSchema = baseResponseSchema
     hr_zone_start_source: hrZoneSourceSchema.default('default').meta({
       description: 'Source of HR zone thresholds',
     }),
+    is_admin: z.boolean().optional().meta({
+      description: 'Whether you are an admin of this server (read-only; the app shows admin pages by it)',
+    }),
     item_icons: itemIconsSchema.default({}).meta({
       description:
         'Unified icon mappings for all timeline items — tags, activities, exercise types (tag key or name -> emoji/URL)',
