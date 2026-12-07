@@ -2,6 +2,7 @@ import type { ChallengeStanding, PublicChallenge, QuantChallengeDocument } from 
 
 import { describe, expect, test } from 'vitest'
 
+import { memberColor } from '../Challenges/member-colors'
 import {
   asStructuredChallenge,
   challengeHost,
@@ -120,7 +121,14 @@ describe('structuredRaceView', () => {
       }),
     )
     expect(view.rows).toEqual([
-      { key: 'https://other.example/u/eva', name: 'eva', rank: 1, stale: true, total: '500 steps' },
+      {
+        color: memberColor(0),
+        key: 'https://other.example/u/eva',
+        name: 'eva',
+        rank: 1,
+        stale: true,
+        total: '500 steps',
+      },
     ])
     expect(view.series).toHaveLength(1)
     expect(view.asOf).toBe('2026-11-03T12:00:00.000Z')
@@ -143,6 +151,27 @@ describe('liveRaceView', () => {
     expect(view.series).toHaveLength(3)
     expect(view.link).toBe('https://qs.example/u/freja/nov')
     expect(view.asOf).toBeUndefined()
+  })
+
+  test('a member keeps the colour of its joining order whatever its rank, on its line and its row', () => {
+    const view = liveRaceView(publicChallenge, [
+      standing('olle', 900, { join_order: 2 }),
+      standing('eva', 500, { join_order: 1 }),
+      standing('freja', 100, { join_order: 0 }),
+    ])
+    const expected = [
+      ['olle', memberColor(2)],
+      ['eva', memberColor(1)],
+      ['freja', memberColor(0)],
+    ]
+    expect(view.rows.map((r) => [r.name, r.color])).toEqual(expected)
+    expect(view.series.map((s) => [s.name, s.color])).toEqual(expected)
+  })
+
+  test('without a joining order (an older host) colours follow the leaderboard position', () => {
+    const view = liveRaceView(publicChallenge, [standing('olle', 900), standing('eva', 500)])
+    expect(view.rows.map((r) => r.color)).toEqual([memberColor(0), memberColor(1)])
+    expect(view.series.map((s) => s.color)).toEqual([memberColor(0), memberColor(1)])
   })
 
   test('no standings yet draws nothing', () => {

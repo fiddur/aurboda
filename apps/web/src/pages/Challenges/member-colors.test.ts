@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import { CHALLENGE_MEMBER_COLORS } from '../../theme'
-import { memberColor } from './member-colors'
+import { memberColor, standingColor } from './member-colors'
 
 const linear = (channel: number): number => {
   const c = channel / 255
@@ -50,5 +50,16 @@ describe('memberColor', () => {
   test('cycles back to the palette after two rounds', () => {
     expect(memberColor(16)).toBe(CHALLENGE_MEMBER_COLORS[0])
     expect(memberColor(24)).toBe(memberColor(8))
+  })
+})
+
+describe('standingColor', () => {
+  test('colours a member by its joining order, not its rank', () => {
+    expect(standingColor({ join_order: 3 }, 0)).toBe(memberColor(3))
+    expect(standingColor({ join_order: 0 }, 5)).toBe(memberColor(0))
+  })
+
+  test('falls back to the rank when the host sent no joining order', () => {
+    expect(standingColor({}, 2)).toBe(memberColor(2))
   })
 })

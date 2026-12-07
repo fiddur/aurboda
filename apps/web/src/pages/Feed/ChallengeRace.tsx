@@ -40,15 +40,11 @@ export const ChallengeRace = ({ view }: { view: ChallengeRaceView }) => (
           </tr>
         </thead>
         <tbody>
-          {view.rows.map((row, i) => (
+          {view.rows.map((row) => (
             <tr key={row.key}>
               <td>{row.rank}</td>
               <td>
-                <span
-                  aria-hidden="true"
-                  class="challenge-member-color"
-                  style={{ background: memberColor(i) }}
-                />
+                <span aria-hidden="true" class="challenge-member-color" style={{ background: row.color }} />
                 {row.name}
                 {row.stale && <span class="challenge-member-updated"> ⚠ stale</span>}
               </td>

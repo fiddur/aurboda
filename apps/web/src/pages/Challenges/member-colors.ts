@@ -20,3 +20,7 @@ export const memberColor = (index: number): string => {
   const base = CHALLENGE_MEMBER_COLORS[index % CHALLENGE_MEMBER_COLORS.length]
   return Math.floor(index / CHALLENGE_MEMBER_COLORS.length) % 2 === 1 ? lighten(base) : base
 }
+
+/** A member keeps one colour as places change: by joining order, or by rank from a host that predates it. */
+export const standingColor = (standing: { join_order?: number }, rankIndex: number): string =>
+  memberColor(standing.join_order ?? rankIndex)

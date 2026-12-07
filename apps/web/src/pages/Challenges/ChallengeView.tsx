@@ -5,7 +5,7 @@ import { useMemo } from 'preact/hooks'
 
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
 import { competitionRanks, podiumMedal } from '../../utils/podium'
-import { memberColor } from './member-colors'
+import { memberColor, standingColor } from './member-colors'
 import { formatChallengeWindow, formatUpdated, toCumulativeSeries } from './race-series'
 import { describeSpec, formatTotal, totalHeader } from './spec-label'
 import './style.css'
@@ -46,7 +46,13 @@ export function ChallengeView({
         .filter((s) => s.status === 'active')
         // Falls back to daily if a cross-version host omits the resolved bucket size.
         .map((s, i) =>
-          toCumulativeSeries(s, memberColor(i), start_ts, effective_bucket_size ?? '1d', spec.aggregation),
+          toCumulativeSeries(
+            s,
+            standingColor(s, i),
+            start_ts,
+            effective_bucket_size ?? '1d',
+            spec.aggregation,
+          ),
         )
         // Keep members with at least one real bucket (the start-line point alone is length 1).
         .filter((s) => s.data.length > 1),
@@ -116,7 +122,7 @@ export function ChallengeView({
                 <span
                   aria-hidden="true"
                   class="challenge-member-color"
-                  style={{ background: memberColor(i) }}
+                  style={{ background: standingColor(s, i) }}
                 />
                 {s.display_name} <span class="challenge-member-host">· {shortHost(s.identity_base_url)}</span>
               </td>
