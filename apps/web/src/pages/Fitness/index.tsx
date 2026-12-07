@@ -6,7 +6,7 @@ import type {
 } from '@aurboda/api-spec'
 
 import { useLocation } from 'preact-iso'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import { ChartMenu } from '../../components/charts/ChartMenu'
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
@@ -188,7 +188,7 @@ const Row = ({ now, row }: { now: Date; row: ScorecardComputedRow }) => {
   const view = rowView(row, now)
   const href = rowNameHref(row)
   return (
-    <li class="fitness-row">
+    <li class="fitness-row" id={`test-${row.id}`}>
       <div class="fitness-row-head">
         <span class="fitness-row-name">{href ? <a href={href}>{row.name}</a> : row.name}</span>
         <span class="fitness-row-end">
@@ -347,6 +347,12 @@ export function Fitness() {
   const restore = useRestoreScorecard()
   const [undo, setUndo] = useState(false)
   const showUndo = undo && !query.data?.scorecard
+  const hasScorecard = Boolean(query.data?.scorecard)
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (!hasScorecard || !id.startsWith('test-')) return
+    document.getElementById(id)?.scrollIntoView({ block: 'start' })
+  }, [hasScorecard])
   return (
     <div class="page fitness-page">
       {showUndo && (
