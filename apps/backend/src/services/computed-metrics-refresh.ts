@@ -1,6 +1,9 @@
 import { auditError } from './audit-log.ts'
 
-export type ComputedMetricRefreshers = Record<string, (user: string) => Promise<unknown>>
+export interface ComputedMetricRefresher {
+  label: string
+  refresh: (user: string) => Promise<unknown>
+}
 
 type AuditError = (
   user: string,
@@ -9,11 +12,11 @@ type AuditError = (
   details: Record<string, unknown>,
 ) => unknown
 
-/** Runs every refresher for the user; one that throws is audited and the others still run. */
+/** Runs the refreshers for the user in the order given; one that throws is audited and the others still run. */
 export const refreshComputedMetrics =
-  (refreshers: ComputedMetricRefreshers, audit: AuditError = auditError) =>
+  (refreshers: readonly ComputedMetricRefresher[], audit: AuditError = auditError) =>
   async (user: string): Promise<void> => {
-    for (const [label, refresh] of Object.entries(refreshers)) {
+    for (const { label, refresh } of refreshers) {
       try {
         await refresh(user)
       } catch (err) {

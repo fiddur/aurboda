@@ -60,43 +60,60 @@ export const addMonths = (date: Date, months: number): Date => {
 /** The start of a row's window ending at `at`; the window is (start, at]. */
 export const windowStart = (at: Date, months: number): Date => addMonths(at, -months)
 
+interface Timed {
+  source?: string
+  time: Date
+  value: number
+}
+
+/** The first index of a time-sorted list whose time is after `t`, or the list's length. */
+const firstAfter = (list: readonly Timed[], t: number): number => {
+  let lo = 0
+  let hi = list.length
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1
+    if ((list[mid] as Timed).time.getTime() > t) hi = mid
+    else lo = mid + 1
+  }
+  return lo
+}
+
+const resultOf = (s: Timed): Result => ({ at: s.time, value: s.value })
+
 /** Whether `a` beats `b` when picking a best: better by `better`, or equal and later. */
-const beats = (a: Result, b: Result, better: Better): boolean =>
+const beats = (a: Timed, b: Timed, better: Better): boolean =>
   a.value === b.value
-    ? a.at.getTime() > b.at.getTime()
+    ? a.time.getTime() > b.time.getTime()
     : better === 'higher'
       ? a.value > b.value
       : a.value < b.value
 
-const bestOf = (results: Result[], better: Better): Result | undefined => {
-  let best: Result | undefined
-  for (const r of results) if (best === undefined || beats(r, best, better)) best = r
-  return best
-}
-
-const latestOf = (results: Result[]): Result | undefined => {
-  let latest: Result | undefined
-  for (const r of results) if (latest === undefined || r.at.getTime() >= latest.at.getTime()) latest = r
-  return latest
-}
-
-const resultsOf = (source: ScorecardSource, inputs: ScorecardInputs, at: Date): Result[] => {
-  if (source.type === 'metric') {
-    const allowed = source.sources ? new Set(source.sources) : undefined
-    return (inputs.metrics.get(source.metric) ?? []).flatMap((s) =>
-      s.time.getTime() <= at.getTime() && (!allowed || allowed.has(s.source))
-        ? [{ at: s.time, value: s.value }]
-        : [],
-    )
+/** The best of `list[from..to)` passing `keep`: better by `better`, the later one on a tie. */
+const bestIn = (
+  list: readonly Timed[],
+  from: number,
+  to: number,
+  better: Better,
+  keep: (s: Timed) => boolean,
+): Result | undefined => {
+  let best: Timed | undefined
+  for (let i = from; i < to; i++) {
+    const s = list[i] as Timed
+    if (keep(s) && (best === undefined || beats(s, best, better))) best = s
   }
-  return (inputs.records.get(recordKey(exerciseRef(source), source.measure)) ?? []).flatMap((c) =>
-    c.time.getTime() <= at.getTime() ? [{ at: c.time, value: c.value }] : [],
-  )
+  return best && resultOf(best)
 }
+
+const found = (r: Result, windowMonths: number): SourceValue => ({
+  at: r.at,
+  expires_at: addMonths(r.at, windowMonths),
+  value: r.value,
+})
 
 /**
  * The value of a source at `at` over a window of `windowMonths`: the latest or best metric sample, or the best record
- * (always highest), in the window. With nothing in the window, the result from before it is `expired`.
+ * (always highest), in the window. With nothing in the window, the result from before it is `expired`. The inputs are
+ * time-sorted, so the window is found by binary search and no list is built per call.
  */
 export const sourceValue = (
   source: ScorecardSource,
@@ -106,17 +123,27 @@ export const sourceValue = (
   at: Date,
 ): SourceValue => {
   const start = windowStart(at, windowMonths).getTime()
-  const results = resultsOf(source, inputs, at)
-  const inside = results.filter((r) => r.at.getTime() > start)
-  const before = results.filter((r) => r.at.getTime() <= start)
-  const pick = (list: Result[]): Result | undefined =>
-    source.type === 'record'
-      ? bestOf(list, 'higher')
-      : source.pick === 'best'
-        ? bestOf(list, better)
-        : latestOf(list)
-  const found = pick(inside)
-  if (found) return { at: found.at, expires_at: addMonths(found.at, windowMonths), value: found.value }
-  const expired = pick(before)
+  const list: readonly Timed[] =
+    source.type === 'metric'
+      ? (inputs.metrics.get(source.metric) ?? [])
+      : (inputs.records.get(recordKey(exerciseRef(source), source.measure)) ?? [])
+  const from = firstAfter(list, start)
+  const to = firstAfter(list, at.getTime())
+  const allowed = source.type === 'metric' && source.sources ? new Set(source.sources) : undefined
+  const keep = (s: Timed): boolean => !allowed || (s.source !== undefined && allowed.has(s.source))
+
+  if (source.type === 'metric' && source.pick !== 'best') {
+    for (let i = to - 1; i >= 0; i--) {
+      const s = list[i] as Timed
+      if (!keep(s)) continue
+      return s.time.getTime() > start ? found(resultOf(s), windowMonths) : { expired: resultOf(s) }
+    }
+    return {}
+  }
+
+  const direction = source.type === 'record' ? 'higher' : better
+  const inside = bestIn(list, from, to, direction, keep)
+  if (inside) return found(inside, windowMonths)
+  const expired = bestIn(list, 0, from, direction, keep)
   return expired ? { expired } : {}
 }

@@ -35,7 +35,8 @@ export interface ScorecardLoadDeps {
 
 export interface LoadedScorecard {
   inputs: ScorecardInputs
-  subject: ScorecardSubject
+  /** The sex setting, with the height and bodyweight latest at or before the moment scored. */
+  subjectAt: (at: Date) => ScorecardSubject
   unitOf: UnitOf
 }
 
@@ -156,8 +157,8 @@ export const loadScorecardInputs = async (
           needed.exercises,
         )
       : new Map<string, RecordCandidate[]>()
-  const heightM = bodyweightLookup(toSeries(heights))(at)
-  const bodyweight = bodyweightLookup(toSeries(weights))(at)
+  const heightAt = bodyweightLookup(toSeries(heights))
+  const bodyweightAt = bodyweightLookup(toSeries(weights))
   const sex = settings?.sex ?? undefined
   const catalog = deps.metricCatalog()
   const unitOf: UnitOf = ({ source }) =>
@@ -166,10 +167,14 @@ export const loadScorecardInputs = async (
       : (getMetricUnit(source.metric, customMetrics) ?? getCatalogMetric(catalog, source.metric)?.unit)
   return {
     inputs: { metrics: new Map(metricSeries), records },
-    subject: {
-      ...(sex !== undefined && { sex }),
-      ...(heightM !== undefined && { height_cm: heightM * 100 }),
-      ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }),
+    subjectAt: (moment) => {
+      const heightM = heightAt(moment)
+      const bodyweight = bodyweightAt(moment)
+      return {
+        ...(sex !== undefined && { sex }),
+        ...(heightM !== undefined && { height_cm: heightM * 100 }),
+        ...(bodyweight !== undefined && { bodyweight_kg: bodyweight }),
+      }
     },
     unitOf,
   }

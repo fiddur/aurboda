@@ -514,6 +514,7 @@ The following metrics are available for querying and manual entry:
 | `strength_score_<group>`   | points      | Strength score of one group               |
 | `ffmi`                     | kg/m²       | Fat-free mass index (read only)           |
 | `ffmi_normalized`          | kg/m²       | Fat-free mass index, normalized to 1.80 m |
+| `fitness_score`            | points      | Fitness scorecard score (read only)       |
 
 The weather metrics are hourly rows with source `open_meteo`, written by the [weather sync](open-meteo.md).
 
@@ -523,6 +524,9 @@ are chest, shoulders, back, biceps, triceps, quadriceps, hamstrings and glutes (
 
 The fat-free mass index metrics are calculated by Aurboda from weight, body fat, lean body mass and
 height, and cannot be written or deleted either (see [Fat-free mass index](features/fat-free-mass-index.md)).
+
+The fitness score metric is calculated by Aurboda from the user's fitness scorecard, and cannot be
+written or deleted either (see [Fitness scorecard](features/fitness-scorecard.md#the-stored-score)).
 
 ## Connecting with Claude Desktop
 

@@ -94,7 +94,7 @@ describe('loadScorecardInputs', () => {
     for (const call of vi.mocked(deps.getTimeSeriesWithSource).mock.calls) expect(call[3]).toEqual(AT)
     expect(deps.loadSessions).not.toHaveBeenCalled()
     expect([...loaded.inputs.metrics.keys()].toSorted()).toEqual(['grip', 'grip_r', 'vo2_max'])
-    expect(loaded.subject).toEqual({ sex: 'male' })
+    expect(loaded.subjectAt(AT)).toEqual({ sex: 'male' })
   })
 
   test('height and weight only when a level is relative to them, height in cm', async () => {
@@ -111,7 +111,29 @@ describe('loadScorecardInputs', () => {
     )
     const calls = vi.mocked(deps.getTimeSeriesWithSource).mock.calls
     expect(calls.find((c) => c[1] === 'height')?.[3]).toEqual(NOW)
-    expect(loaded.subject).toEqual({ bodyweight_kg: 80, height_cm: 180, sex: 'male' })
+    expect(loaded.subjectAt(AT)).toEqual({ bodyweight_kg: 80, height_cm: 180, sex: 'male' })
+  })
+
+  test('height and bodyweight are the latest at or before each moment asked for', async () => {
+    const deps = fakeDeps([], {
+      getTimeSeriesWithSource: vi.fn(async (_user: string, metric: string) =>
+        metric === 'weight'
+          ? [
+              { source: 'manual', time: new Date('2026-01-01T00:00:00Z'), value: 90 },
+              { source: 'manual', time: new Date('2026-05-01T00:00:00Z'), value: 80 },
+            ]
+          : [{ source: 'manual', time: new Date('2026-01-01T00:00:00Z'), value: 1.8 }],
+      ),
+    })
+    const { subjectAt } = await loadScorecardInputs(
+      'alice',
+      areas(row('a', { reference: { per: 'bodyweight', value: 1 } })),
+      AT,
+      NOW,
+      deps,
+    )
+    expect(subjectAt(new Date('2026-03-01T00:00:00Z')).bodyweight_kg).toBe(90)
+    expect(subjectAt(AT).bodyweight_kg).toBe(80)
   })
 
   test('units: built-in, custom, catalogue, record measure', async () => {
