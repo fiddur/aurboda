@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import type { FitnessScorecardShow } from './dashboard.ts'
+
 import { baseResponseSchema } from './common.ts'
 
 export const SCORECARD_MAX_AREAS = 20
@@ -313,3 +315,78 @@ export const scorecardTemplatesResponseSchema = baseResponseSchema
   .meta({ id: 'ScorecardTemplatesResponse' })
 
 export type ScorecardTemplatesResponse = z.infer<typeof scorecardTemplatesResponseSchema>
+
+export const fitnessScorecardWidgetRowSchema = z
+  .object({
+    expired: z
+      .boolean()
+      .optional()
+      .meta({ description: 'True when the only result left its window; no `value` then' }),
+    id: z.string(),
+    name: z.string(),
+    points: z.number().optional(),
+    unit: z.string().optional(),
+    value: z.number().optional(),
+  })
+  .meta({ description: 'A test as the fitness scorecard card shows it', id: 'FitnessScorecardWidgetRow' })
+
+export const fitnessScorecardWidgetAreaSchema = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    rows: z
+      .array(fitnessScorecardWidgetRowSchema)
+      .optional()
+      .meta({ description: 'Its tests; only with show `tests`' }),
+    score: z.number().optional(),
+  })
+  .meta({ id: 'FitnessScorecardWidgetArea' })
+
+export const fitnessScorecardWidgetDataSchema = z
+  .object({
+    areas: z
+      .array(fitnessScorecardWidgetAreaSchema)
+      .optional()
+      .meta({ description: 'The areas; only with show `areas` or `tests`' }),
+    areas_scored: z.number().int(),
+    areas_total: z.number().int(),
+    name: z.string(),
+    score: z.number().nullable(),
+  })
+  .meta({
+    description: 'What the fitness scorecard card shows, and nothing more',
+    id: 'FitnessScorecardWidgetData',
+  })
+
+export type FitnessScorecardWidgetRow = z.infer<typeof fitnessScorecardWidgetRowSchema>
+export type FitnessScorecardWidgetArea = z.infer<typeof fitnessScorecardWidgetAreaSchema>
+export type FitnessScorecardWidgetData = z.infer<typeof fitnessScorecardWidgetDataSchema>
+
+const widgetRow = (row: ScorecardComputedRow): FitnessScorecardWidgetRow => ({
+  id: row.id,
+  name: row.name,
+  ...(row.value !== undefined ? { value: row.value } : {}),
+  ...(row.unit !== undefined ? { unit: row.unit } : {}),
+  ...(row.points !== undefined ? { points: row.points } : {}),
+  ...(row.value === undefined && row.expired ? { expired: true } : {}),
+})
+
+export const fitnessScorecardWidgetData = (
+  scorecard: Scorecard,
+  show: FitnessScorecardShow,
+): FitnessScorecardWidgetData => ({
+  areas_scored: scorecard.areas_scored,
+  areas_total: scorecard.areas_total,
+  name: scorecard.name,
+  score: scorecard.score,
+  ...(show === 'score'
+    ? {}
+    : {
+        areas: scorecard.areas.map((area) => ({
+          id: area.id,
+          name: area.name,
+          ...(area.score !== undefined ? { score: area.score } : {}),
+          ...(show === 'tests' ? { rows: area.rows.map(widgetRow) } : {}),
+        })),
+      }),
+})

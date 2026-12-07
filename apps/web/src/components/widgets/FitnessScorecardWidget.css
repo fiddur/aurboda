@@ -1,0 +1,104 @@
+.fitness-widget .chart-widget-header a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.fitness-widget .chart-widget-header a:hover {
+  text-decoration: underline;
+}
+
+.fitness-widget-note {
+  margin: -0.5rem 0 0.5rem;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.fitness-widget-muted {
+  color: var(--color-text-muted);
+}
+
+.fitness-widget-score {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+}
+
+.fitness-widget-score-value {
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.fitness-widget-score-text {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.85rem;
+}
+
+.fitness-widget-areas,
+.fitness-widget-tests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.fitness-widget-area + .fitness-widget-area {
+  border-top: 1px solid var(--color-border);
+}
+
+.fitness-widget-area-line,
+.fitness-widget-test {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.fitness-widget-area-line {
+  padding: 0.4rem 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.fitness-widget-tests {
+  padding: 0 0 0.4rem 0.75rem;
+}
+
+.fitness-widget-test {
+  padding: 0.15rem 0;
+  font-size: 0.85rem;
+}
+
+.fitness-widget-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.fitness-widget-result {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.fitness-widget-pill {
+  display: inline-block;
+  min-width: 2.25rem;
+  padding: 0.05rem 0.5rem;
+  border: 1px solid var(--color-accent-border);
+  border-radius: 999px;
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-align: center;
+}
+
+.fitness-widget-empty {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.5rem;
+}

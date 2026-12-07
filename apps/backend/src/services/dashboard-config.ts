@@ -39,14 +39,19 @@ export const dashboardConfigError = (config: DashboardConfig): string | undefine
     .find((error) => error !== undefined)
 
 /**
- * A day overview and a latest activities card show what the owner did and when, so visitors see them
- * only when the owner opted in; a stored config without the flag keeps them private. The owner's own
- * reads always get the latest activities card, and a day overview only with its flag. Activity timers
+ * A day overview and a latest activities card show what the owner did and when, and a fitness scorecard
+ * card their fitness, so visitors see them only when the owner opted in; a stored config without the flag
+ * keeps them private. The owner's own reads always get the latest activities and fitness scorecard
+ * cards, and a day overview only with its flag. Activity timers
  * start and stop the owner's activities, so visitors never get them.
  */
 export const isShownToVisitors = (widget: DashboardWidget): boolean => {
   if (widget.type === 'activity_timer') return false
-  if (widget.type === 'day_overview' || widget.type === 'recent_activities') {
+  if (
+    widget.type === 'day_overview' ||
+    widget.type === 'recent_activities' ||
+    widget.type === 'fitness_scorecard'
+  ) {
     return widget.config.visible_to_visitors === true
   }
   return true
@@ -55,7 +60,8 @@ export const isShownToVisitors = (widget: DashboardWidget): boolean => {
 export type DashboardViewer = 'owner' | 'visitor'
 
 export const isResolvedFor = (widget: DashboardWidget, viewer: DashboardViewer): boolean =>
-  isShownToVisitors(widget) || (viewer === 'owner' && widget.type === 'recent_activities')
+  isShownToVisitors(widget) ||
+  (viewer === 'owner' && (widget.type === 'recent_activities' || widget.type === 'fitness_scorecard'))
 
 /**
  * Strip viewer-useless / internal fields from a config before exposing it.

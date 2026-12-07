@@ -13,6 +13,7 @@ import { BarChartView } from './BarChartWidget'
 import { CombinedChartView } from './CombinedChartWidget'
 import { CorrelationView } from './CorrelationWidget'
 import { ResolvedDayOverview } from './DayOverviewWidget'
+import { FitnessScorecardView } from './FitnessScorecardWidget'
 import { GoalProgressView } from './GoalProgressWidget'
 import { HrZonesView } from './HrZonesWidget'
 import { LastSleepView } from './LastSleepWidget'
@@ -37,6 +38,8 @@ interface PublicWidgetRendererProps {
   customMetrics?: CustomMetricDefinition[]
   /** Shown on the cards only the owner sees ("Only you see this card"); the owner's own view passes it. */
   ownerNote?: string
+  /** The owner's own view: owner-only links and prompts are shown. */
+  owner?: boolean
 }
 
 const NotForAPeriod = () => <div class="widget-note">Not available for a period</div>
@@ -48,6 +51,7 @@ export function PublicWidgetRenderer({
   periodLabel,
   customMetrics,
   ownerNote,
+  owner = false,
 }: PublicWidgetRendererProps) {
   switch (widget.type) {
     case 'metric_card':
@@ -135,6 +139,15 @@ export function PublicWidgetRenderer({
       )
     case 'activity_timer':
       return null
+    case 'fitness_scorecard':
+      return (
+        <FitnessScorecardView
+          config={widget.config}
+          data={data?.type === 'fitness_scorecard' ? data.data : null}
+          owner={owner}
+          note={widget.config.visible_to_visitors === true ? undefined : ownerNote}
+        />
+      )
     default:
       return <div class="widget-unknown">Unknown widget type</div>
   }

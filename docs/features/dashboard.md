@@ -305,6 +305,34 @@ optional `visible_to_visitors` (default false).
   your setting when absent); MCP: `get_recent_activities`. On a period dashboard, and for visitors,
   it is resolved with the rest of the dashboard's data.
 
+### Fitness Scorecard
+
+Your [fitness scorecard](fitness-scorecard.md) on a card: its title (the scorecard's name unless you
+give one; for you it links to the [Fitness page](fitness-scorecard.md#the-page)), the fitness score
+large with "Fitness score" and "2 of 4 areas" beside it ("No score yet" while no area has a score),
+then, by `show`, one line per area with its score (or a muted "no score yet") and, under each area,
+its tests: the value with its unit and a points pill, a muted "Retest" for a test whose only result
+left its window, and "–" for a test with no result. Without a scorecard the card says "No scorecard
+yet." with a **Set one up** link to the Fitness page; a visitor's card says "No scorecard."
+
+**Configuration:** `show`, `score` (the fitness score only), `areas` (also each area's score,
+default) or `tests` (also each test with its value and points); optional `title` (default: the
+scorecard's name); optional `visible_to_visitors` (default false). It is offered in metric and chart
+sections and is not on the default home dashboard.
+
+- **Period dashboards.** The card applies to a period: it shows the scorecard as it stood at the
+  period's end (each test's value and window taken at that moment).
+- **Visitors.** Like the [latest activities](#latest-activities) card, visitors of a shared dashboard
+  see it only when you turn on **Show to visitors**, with the warning "Visitors will see your fitness
+  score", plus ", your area scores" or ", your area scores and every test's value" by `show`. The
+  data the server resolves for the card holds only what it draws: the name, the score, the area
+  counts and, by `show`, each area's name and score and each test's name, value, unit, points and
+  whether it expired; no dates, sources, sides or levels. Your own reads of a dashboard's data
+  always answer the card.
+- **API.** Your own card on a rolling dashboard reads `GET /scorecard` (MCP: `get_scorecard`), the
+  same read as the Fitness page. On a period dashboard, and for visitors, it is resolved with the
+  rest of the dashboard's data (`fitness_scorecard` in `widget_data`); it has no endpoint of its own.
+
 ### Activity Timers
 
 Start and stop a timer with one tap, like the Android [activity timer widgets](activity-timers.md#android-widgets):
@@ -427,6 +455,7 @@ widget renders against that one window, ignoring the lookbacks in its configurat
 - **Widgets that do not apply.** **Last night**, **Sleep debt** and **Goal progress** have no meaning for a past
   period: the widget palette hides them, and existing ones show "Not available for a period".
   **Latest activities** does apply: it lists the latest activities that overlap the period.
+  **Fitness scorecard** applies too: it shows the scorecard as it stood at the period's end.
   **Activity timers** are not offered either, and an existing one is not drawn on a period dashboard.
 - **API.** `GET /dashboard/data?period=2026-10` (the home dashboard) and
   `GET /shared-dashboards/:id/data?period=2026-10` (a shared one) return `period`, `window`

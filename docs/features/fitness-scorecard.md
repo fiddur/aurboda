@@ -213,6 +213,13 @@ A new area or test gets an id from its name (lowercase, `_` for other characters
 **Save** replaces the test (or adds it last to its area); **Remove test** removes it. A number may be
 typed with a decimal comma.
 
+## On a dashboard
+
+The **Fitness scorecard** card puts the score on a dashboard: the score alone, with each area's
+score, or with each test too. On a period dashboard it shows the scorecard as it stood at the
+period's end, and visitors of a shared dashboard see it only when you turn on **Show to visitors**.
+See [Dashboard → Fitness Scorecard](dashboard.md#fitness-scorecard).
+
 ## Limits
 
 - One scorecard per user.
