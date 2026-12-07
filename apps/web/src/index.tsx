@@ -141,6 +141,7 @@ const StrengthSessionSummary = lazyPage(
 )
 const StrengthPlanEditor = lazyPage(() => import('./pages/Strength/PlanEditor.jsx'), 'StrengthPlanEditor')
 const StrengthProgress = lazyPage(() => import('./pages/Strength/Progress.jsx'), 'StrengthProgress')
+const Fitness = lazyPage(() => import('./pages/Fitness/index.jsx'), 'Fitness')
 const StrengthExercises = lazyPage(() => import('./pages/Strength/Exercises.jsx'), 'StrengthExercises')
 const StrengthMuscles = lazyPage(() => import('./pages/Strength/Muscles.jsx'), 'StrengthMuscles')
 const StrengthMusclesRedirect = lazyPage(
@@ -231,6 +232,7 @@ function AppShell() {
             <Route path="/strength/muscles" component={StrengthMusclesRedirect} />
             <Route path="/strength" component={StrengthMuscles} />
             <Route path="/sleep" component={Sleep} />
+            <Route path="/fitness" component={Fitness} />
             <Route path="/training-load" component={TrainingLoad} />
             <Route path="/correlations" component={Correlations} />
             <Route path="/chart" component={Chart} />

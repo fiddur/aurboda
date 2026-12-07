@@ -109,6 +109,35 @@ describe('computeRow', () => {
     expect(computeRow(r, inputs({ m: [['2026-05-01T00:00:00Z', 65]] }), {}, AT).below_minimum).toBeUndefined()
   })
 
+  describe('minimum_points', () => {
+    const at = (r: ScorecardRow) => computeRow(r, inputs({ m: [['2026-05-01T00:00:00Z', 50]] }), {}, AT)
+
+    test('higher is better: minimum ÷ reference', () => {
+      expect(at(row({ minimum: { value: 40 }, reference: { value: 60 } })).minimum_points).toBe(67)
+    })
+
+    test('lower is better: reference ÷ minimum', () => {
+      const r = row({ better: 'lower', minimum: { value: 75 }, reference: { value: 60 } })
+      expect(at(r).minimum_points).toBe(80)
+    })
+
+    test('with zero_at, on the line through it and the reference', () => {
+      const r = row({ better: 'lower', minimum: { value: 80 }, reference: { value: 60 }, zero_at: 100 })
+      expect(at(r).minimum_points).toBe(50)
+    })
+
+    test('absent without a reference, and without a value too', () => {
+      expect(at(row({ minimum: { value: 40 } })).minimum_points).toBeUndefined()
+      const noValue = computeRow(
+        row({ minimum: { value: 40 }, reference: { value: 60 } }),
+        inputs({}),
+        {},
+        AT,
+      )
+      expect(noValue.minimum_points).toBe(67)
+    })
+  })
+
   test('reports what the levels lack', () => {
     const computed = computeRow(
       row({ minimum: { male: 40 }, reference: { per: 'bodyweight', value: 1 } }),

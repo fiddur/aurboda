@@ -55,6 +55,15 @@ export const deleteScorecard = async (user: string): Promise<boolean> => {
   return (result.rowCount ?? 0) > 0
 }
 
+/** Whether the user has a deleted scorecard. */
+export const hasDeletedScorecard = async (user: string): Promise<boolean> => {
+  const result = await query<{ exists: boolean }>(
+    user,
+    `SELECT EXISTS (SELECT 1 FROM scorecards WHERE deleted_at IS NOT NULL) AS exists`,
+  )
+  return result.rows[0]?.exists ?? false
+}
+
 /** Restores the most recently deleted scorecard, only while there is no live one; null when nothing was restored. */
 export const restoreScorecard = async (user: string): Promise<ScorecardRecord | null> => {
   const result = await query<ScorecardRecord>(

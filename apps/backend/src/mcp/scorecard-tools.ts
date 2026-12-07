@@ -17,10 +17,14 @@ export const registerScorecardTools = (
 ) => {
   server.tool(
     'get_scorecard',
-    "Get the user's fitness scorecard evaluated at `at` (ISO 8601; defaults to now): each row's value read from existing metrics and strength sets, its points against the reference, each area's score and the overall fitness score. `scorecard` is null when the user has none (see set_scorecard).",
+    "Get the user's fitness scorecard evaluated at `at` (ISO 8601; defaults to now): each row's value read from existing metrics and strength sets, its points against the reference, each area's score and the overall fitness score. `scorecard` is null when the user has none (see set_scorecard); then `restorable` says whether restore_scorecard can bring a deleted one back.",
     { ...scorecardQuerySchema.shape },
-    async ({ at }) =>
-      jsonResponse({ scorecard: await service.get(user, at === undefined ? undefined : new Date(at)) }),
+    async ({ at }) => {
+      const scorecard = await service.get(user, at === undefined ? undefined : new Date(at))
+      return jsonResponse(
+        scorecard ? { scorecard } : { restorable: await service.restorable(user), scorecard: null },
+      )
+    },
   )
 
   server.tool('set_scorecard', SET_DESCRIPTION, { ...scorecardDefinitionSchema.shape }, async (body) => {

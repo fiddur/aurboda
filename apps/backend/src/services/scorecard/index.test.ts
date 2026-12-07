@@ -190,4 +190,15 @@ describe('scorecard service', () => {
     expect(restored).toMatchObject({ data: { name: 'Mine' }, success: true })
     expect(await service.get('alice')).not.toBeNull()
   })
+
+  test('restorable only without a live scorecard and with a deleted one', async () => {
+    const service = fakeScorecardService()
+    expect(await service.restorable('alice')).toBe(false)
+    await service.set('alice', definition())
+    expect(await service.restorable('alice')).toBe(false)
+    await service.remove('alice')
+    expect(await service.restorable('alice')).toBe(true)
+    await service.restore('alice')
+    expect(await service.restorable('alice')).toBe(false)
+  })
 })

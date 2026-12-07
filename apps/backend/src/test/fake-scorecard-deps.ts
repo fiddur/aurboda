@@ -24,6 +24,7 @@ export const memoryScorecardStore = (): ScorecardStore => {
       const current = live()
       return current ? strip(current) : null
     },
+    hasDeleted: async () => rows.some((r) => r.deleted !== null),
     restore: async () => {
       if (live()) return null
       const last = rows.filter((r) => r.deleted !== null).toSorted((a, b) => b.deleted! - a.deleted!)[0]

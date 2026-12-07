@@ -29,6 +29,7 @@ const setup = (overrides: Partial<ScorecardService> = {}) => {
   const service: ScorecardService = {
     get: vi.fn(async () => scorecard),
     remove: vi.fn(async () => ({ data: null, success: true as const })),
+    restorable: vi.fn(async () => false),
     restore: vi.fn(async () => ({ data: scorecard, success: true as const })),
     set: vi.fn(async () => ({ data: scorecard, success: true as const })),
     templates: vi.fn(() => [...scorecardTemplates]),
@@ -66,6 +67,13 @@ describe('scorecard MCP tools', () => {
     expect(service.get).toHaveBeenCalledWith('alice', new Date('2026-05-01T00:00:00Z'))
     await text('get_scorecard')
     expect(service.get).toHaveBeenLastCalledWith('alice', undefined)
+    expect(service.restorable).not.toHaveBeenCalled()
+  })
+
+  test('get_scorecard without one says whether a deleted one can be restored', async () => {
+    const { service, text } = setup({ get: vi.fn(async () => null), restorable: vi.fn(async () => true) })
+    expect(JSON.parse(await text('get_scorecard'))).toEqual({ restorable: true, scorecard: null })
+    expect(service.restorable).toHaveBeenCalledWith('alice')
   })
 
   test('set_scorecard saves for the user and reports a refusal as a tool error', async () => {
