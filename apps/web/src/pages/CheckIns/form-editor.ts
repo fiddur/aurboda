@@ -377,7 +377,8 @@ export const moveQuestion = (
   return next
 }
 
-const parseNumber = (value: string): number | undefined => {
+/** A typed number, a decimal comma accepted: undefined when empty, NaN when not a number. */
+export const parseNumber = (value: string): number | undefined => {
   const trimmed = value.trim().replace(',', '.')
   if (trimmed === '') return undefined
   const parsed = Number(trimmed)

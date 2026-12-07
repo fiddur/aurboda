@@ -33,6 +33,7 @@ import {
   metricBetterOf,
   metricKindLabel,
 } from '../../utils/metric-kind'
+import { formatSourceLabel } from '../../utils/sourceLabel'
 import { formatDateTime } from '../EntityDetail/format-utils'
 import { FfmiSourcesSection } from './FfmiSources'
 import './style.css'
@@ -53,9 +54,6 @@ const formatValue = (value: number): string => {
   if (Number.isInteger(value)) return String(value)
   return value.toFixed(2)
 }
-
-const formatSourceLabel = (source: string): string =>
-  source.replaceAll('_', ' ').replaceAll(/\b\w/g, (c) => c.toUpperCase())
 
 function SourceFilteredChart({ metric, unit, lookback }: { metric: string; unit: string; lookback: number }) {
   const [selectedSource, setSelectedSource] = useState<string | null>(null)

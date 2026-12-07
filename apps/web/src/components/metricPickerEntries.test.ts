@@ -19,3 +19,13 @@ describe('buildMetricEntries', () => {
     for (const metric of computedMetrics) expect(values).toContain(metric)
   })
 })
+
+describe('buildMetricEntries exclude', () => {
+  test('leaves out the excluded metrics and keeps the calculated ones when not writable', () => {
+    const values = buildMetricEntries([], [], { exclude: ['fitness_score'], writable: false }).map(
+      (e) => e.value,
+    )
+    expect(values).not.toContain('fitness_score')
+    expect(values).toContain('ffmi_normalized')
+  })
+})

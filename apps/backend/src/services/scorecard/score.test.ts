@@ -126,7 +126,7 @@ describe('computeRow', () => {
       expect(at(r).minimum_points).toBe(50)
     })
 
-    test('absent without a reference, and without a value too', () => {
+    test('absent without a reference, present even without a value', () => {
       expect(at(row({ minimum: { value: 40 } })).minimum_points).toBeUndefined()
       const noValue = computeRow(
         row({ minimum: { value: 40 }, reference: { value: 60 } }),

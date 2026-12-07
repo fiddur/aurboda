@@ -55,7 +55,6 @@ export const deleteScorecard = async (user: string): Promise<boolean> => {
   return (result.rowCount ?? 0) > 0
 }
 
-/** Whether the user has a deleted scorecard. */
 export const hasDeletedScorecard = async (user: string): Promise<boolean> => {
   const result = await query<{ exists: boolean }>(
     user,

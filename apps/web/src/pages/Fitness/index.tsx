@@ -5,6 +5,7 @@ import type {
   ScorecardTemplate,
 } from '@aurboda/api-spec'
 
+import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
 import { ChartMenu } from '../../components/charts/ChartMenu'
@@ -18,6 +19,7 @@ import { STRENGTH_SCORE_PERIODS } from '../StrengthScore/strengthScoreView'
 import {
   areaScoreLabel,
   type BarView,
+  hasTests,
   leftNotice,
   missingNotices,
   rowNameHref,
@@ -87,6 +89,30 @@ const RestoreCard = () => {
   )
 }
 
+const BuildYourOwn = () => {
+  const save = useSetScorecard()
+  const { route } = useLocation()
+  return (
+    <section class="fitness-card fitness-template">
+      <h2>Or build your own</h2>
+      <button
+        type="button"
+        class="btn-secondary"
+        disabled={save.isPending}
+        onClick={() =>
+          save.mutate(
+            { areas: [], name: 'My fitness scorecard' },
+            { onSuccess: () => route('/fitness/edit') },
+          )
+        }
+      >
+        {save.isPending ? 'Setting up…' : 'Start with an empty scorecard'}
+      </button>
+      {save.isError && <p class="error">{errorText(save.error)}</p>}
+    </section>
+  )
+}
+
 const NoScorecard = ({ restorable }: { restorable: boolean }) => {
   const templates = useScorecardTemplates()
   return (
@@ -99,6 +125,7 @@ const NoScorecard = ({ restorable }: { restorable: boolean }) => {
       {templates.data?.map((t) => (
         <TemplateCard key={t.id} template={t} />
       ))}
+      {templates.isSuccess && <BuildYourOwn />}
     </>
   )
 }
@@ -275,15 +302,31 @@ const WithScorecard = ({ onDeleted, scorecard }: { onDeleted: () => void; scorec
   return (
     <>
       <header class="fitness-header">
-        <h1>{scorecard.name}</h1>
+        <div class="fitness-title-row">
+          <h1>{scorecard.name}</h1>
+          <a href="/fitness/edit" class="btn-secondary">
+            Edit
+          </a>
+        </div>
         <p class="fitness-muted">100 points on a test is the level this scorecard calls reasonably fit.</p>
       </header>
-      <ScoreCard scorecard={scorecard} />
-      <Notices scorecard={scorecard} />
-      {scorecard.areas.map((a) => (
-        <AreaSection key={a.id} area={a} now={now} />
-      ))}
-      <History />
+      {hasTests(scorecard) ? (
+        <>
+          <ScoreCard scorecard={scorecard} />
+          <Notices scorecard={scorecard} />
+          {scorecard.areas.map((a) => (
+            <AreaSection key={a.id} area={a} now={now} />
+          ))}
+          <History />
+        </>
+      ) : (
+        <section class="fitness-card fitness-empty">
+          <p>This scorecard has no tests yet.</p>
+          <a href="/fitness/edit" class="btn-primary">
+            Add tests
+          </a>
+        </section>
+      )}
       <div class="fitness-actions">
         <ConfirmButton
           label="Delete scorecard"

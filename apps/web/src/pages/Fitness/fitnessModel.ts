@@ -10,10 +10,11 @@ import { isSameDay } from 'date-fns'
 import { formatDay } from '../../components/RecordCard'
 import { formatSetCount } from '../../utils/measures'
 
-/** The points bar runs from 0 to this many points. */
 export const BAR_MAX_POINTS = 150
 
-const unitLabel = (unit: string | undefined): string | undefined => (unit === 'sec' ? 's' : unit || undefined)
+/** A unit as shown next to a value: `sec` as "s", none when empty. */
+export const unitLabel = (unit: string | undefined): string | undefined =>
+  unit === 'sec' ? 's' : unit || undefined
 
 /** A number with at most one decimal and no trailing zero, and its unit when there is one. */
 export const valueText = (value: number, unit: string | undefined): string => {
@@ -24,6 +25,9 @@ export const valueText = (value: number, unit: string | undefined): string => {
 /** "Today", else the day as the app writes it elsewhere ("26 Nov 2026"). */
 export const dayLabel = (iso: string, now: Date): string =>
   isSameDay(new Date(iso), now) ? 'Today' : formatDay(iso)
+
+export const hasTests = (scorecard: Pick<Scorecard, 'areas'>): boolean =>
+  scorecard.areas.some((a) => a.rows.length > 0)
 
 export interface ScoreSummary {
   detail: string
