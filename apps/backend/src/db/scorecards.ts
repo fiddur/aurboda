@@ -77,3 +77,19 @@ export const restoreScorecard = async (user: string): Promise<ScorecardRecord | 
   )
   return result.rows[0] ?? null
 }
+
+/** The live scorecard's map of row id to the `at` of the result last reminded about; `{}` without a scorecard. */
+export const getScorecardReminded = async (user: string): Promise<Record<string, string>> => {
+  const result = await query<{ reminded: Record<string, string> }>(
+    user,
+    `SELECT reminded FROM scorecards WHERE id = (${LIVE})`,
+  )
+  return result.rows[0]?.reminded ?? {}
+}
+
+/** Replaces the live scorecard's reminded map; does nothing without a scorecard. */
+export const setScorecardReminded = async (user: string, reminded: Record<string, string>): Promise<void> => {
+  await query(user, `UPDATE scorecards SET reminded = $1::jsonb WHERE id = (${LIVE})`, [
+    JSON.stringify(reminded),
+  ])
+}

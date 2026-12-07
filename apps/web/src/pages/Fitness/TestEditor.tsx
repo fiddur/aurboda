@@ -1,5 +1,6 @@
 import {
   fitnessScoreMetrics,
+  SCORECARD_REMIND_DAYS_MAX,
   type ScorecardDefinition,
   type ScorecardRecordMeasure,
   type ScorecardRow,
@@ -32,6 +33,7 @@ import {
 } from './queries'
 import './style.scss'
 import {
+  defaultRemindDaysOf,
   type ErrorField,
   emptyForm,
   formErrors,
@@ -509,6 +511,34 @@ const TestFormView = ({
         <span class="fitness-muted">A result counts for this long.</span>
         <FieldError message={shown.window_months} />
       </label>
+
+      <div class="fitness-field">
+        <label class="fitness-check">
+          <input
+            type="checkbox"
+            checked={form.remind}
+            onChange={(e) => set({ remind: (e.target as HTMLInputElement).checked })}
+          />
+          <span>Remind me before the result leaves the scorecard</span>
+        </label>
+      </div>
+      {form.remind && (
+        <label class="fitness-field">
+          <span class="fitness-label">Days before</span>
+          <input
+            type="number"
+            class="fitness-input fitness-input--short"
+            min={1}
+            max={SCORECARD_REMIND_DAYS_MAX}
+            step={1}
+            placeholder={String(defaultRemindDaysOf(form))}
+            value={form.remind_days_before}
+            onInput={(e) => set({ remind_days_before: (e.target as HTMLInputElement).value })}
+          />
+          <span class="fitness-muted">Empty means {defaultRemindDaysOf(form)} days.</span>
+          <FieldError message={shown.remind_days_before} />
+        </label>
+      )}
 
       {form.kind === 'metric' && (
         <Choice

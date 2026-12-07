@@ -14,15 +14,17 @@ A user has one scorecard. It can be written from scratch or started from a [temp
 
 ## A row
 
-| Field           | What it does                                                                             |
-| --------------- | ---------------------------------------------------------------------------------------- |
-| `source`        | Where the value comes from: a metric, or a strength record (see below)                   |
-| `paired_source` | The right side of a left/right test (`source` is the left), of the same kind             |
-| `window_months` | How many calendar months back a result counts, 1 to 60 (default 12)                      |
-| `better`        | `higher` (default) or `lower`                                                            |
-| `reference`     | The value that scores 100 points; without one the row shows its value and scores nothing |
-| `minimum`       | A mark shown on the row (`below_minimum`); never part of the score                       |
-| `zero_at`       | The value that scores 0 points                                                           |
+| Field                | What it does                                                                                                                  |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `source`             | Where the value comes from: a metric, or a strength record (see below)                                                        |
+| `paired_source`      | The right side of a left/right test (`source` is the left), of the same kind                                                  |
+| `window_months`      | How many calendar months back a result counts, 1 to 60 (default 12)                                                           |
+| `better`             | `higher` (default) or `lower`                                                                                                 |
+| `reference`          | The value that scores 100 points; without one the row shows its value and scores nothing                                      |
+| `minimum`            | A mark shown on the row (`below_minimum`); never part of the score                                                            |
+| `zero_at`            | The value that scores 0 points                                                                                                |
+| `remind`             | Notify before the result the row stands on leaves its window (default true); see [Reminders](#reminders)                      |
+| `remind_days_before` | How many days before that the notification comes, 1 to 180 (default 30 days, or a quarter of the window when that is shorter) |
 
 **Sources.** A **metric** source names any metric (built-in, custom or from the [metric
 catalogue](metric-catalog.md)) and picks the `latest` sample in the window (default) or the `best`
@@ -56,6 +58,30 @@ Points are clamped to 0..200 and whole.
 **Pairing.** Both sides are valued the same way and the row takes the weaker one; `sides` lists
 those that have a value, and `side_difference_percent` the difference between them as a share of
 the larger.
+
+## Reminders
+
+A row stands on one result for `window_months`; when that result leaves its window the row's points
+drop (or the row has no value at all). That is when a retest is worth it, and the only time Aurboda
+notifies: improving in ordinary sessions never does, since the row then stands on the newer result.
+
+- **When.** A `scorecard_retest` [notification](notifications.md#fitness-scorecard) comes
+  `remind_days_before` days (default 30 days, or a quarter of the window when that is shorter: 7 days
+  for a 1-month window, 15 for 2 months, 22 for 3) before the `expires_at` of the result the row stands on,
+  whether the row counts the latest value or the best of the window (for a left/right test, the side
+  it stands on). It comes once per result: a row reminded about a result is not reminded about it
+  again, and is reminded anew once it stands on another result that comes due.
+- **Folded.** When one row is due, every other row whose reminder falls within the next 7 days comes
+  in the same notification, so the tests due in one week are one notification, the earliest first.
+- **The fallback.** A one-test notification says what the row falls back to after the result leaves:
+  the next best result still inside the window, or that the test then has no result. A latest-value
+  row always has none.
+- **A retest answers it.** An unread retest notification is marked read by itself once none of its
+  rows stands on the result it named any more (a newer result, the test removed, or no value).
+- **Once a day from 08:00** in the user's time zone, checked by the reminder scheduler.
+- **Turning it off.** Per test, uncheck **Remind me before the result leaves the scorecard** in the
+  test editor (`remind: false`); as a whole, turn off **Fitness scorecard** under Reminders in the
+  notification settings.
 
 ## The score
 
@@ -133,7 +159,8 @@ overall score is stored; areas are the user's own, so they have no metric.
 `exercise_key` not in the catalogue, a record source with both or neither of `exercise_key` and
 `exercise_name`, a `paired_source` of another kind than `source`, a row whose source (or paired
 source) is the `fitness_score` metric, which is the scorecard's own [stored score](#the-stored-score),
-a strength record row with `better: lower` (a record is always the highest), and a `zero_at` that is not on the worse side of a fixed reference (below it when higher is better, above it when lower is). Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
+a strength record row with `better: lower` (a record is always the highest), a `remind_days_before`
+not shorter than the window (`window_months` × 30 days), and a `zero_at` that is not on the worse side of a fixed reference (below it when higher is better, above it when lower is). Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
 
 Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `expired`, `sides`,
 `side_difference_percent`, `reference_value`, `minimum_value`, `minimum_points`, `below_minimum`,
@@ -202,6 +229,9 @@ A new area or test gets an id from its name (lowercase, `_` for other characters
 - **This test has a left and a right side**: a second metric or exercise for the right side, sharing
   the rest; the weaker side counts;
 - **Looks back**: how many months a result counts, 1 to 60;
+- **Remind me before the result leaves the scorecard** (checked by default) and, while checked,
+  **Days before**: 1 to 180 and shorter than the window; empty means 30 days, or a quarter of the window when that is
+  shorter, which the field shows under it. See [Reminders](#reminders);
 - **Better is** higher or lower (a metric only; a record is always higher);
 - **Points**: **Compared with** a fixed number, your height or your bodyweight (then the levels are
   multipliers), optionally **different levels for women and men**, **100 points at** (empty: the test

@@ -428,4 +428,7 @@ export const activitiesTables: Record<string, string> = {
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `,
+  scorecards_reminded: `
+    ALTER TABLE scorecards ADD COLUMN IF NOT EXISTS reminded JSONB NOT NULL DEFAULT '{}'
+  `,
 }

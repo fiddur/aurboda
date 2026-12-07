@@ -41,7 +41,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     put: {
       description:
-        "Create or replace the user's one fitness scorecard. Area ids must be unique among areas and row ids across the scorecard; an `exercise_key` must be a key of the exercise catalogue; `zero_at` must be on the worse side of a fixed reference; a strength record row cannot have `better: lower`; no row may read the `fitness_score` metric, which is the scorecard's own stored score. To use a template, send its `name` and `areas` from GET /scorecard-templates. Answers the computed scorecard.",
+        "Create or replace the user's one fitness scorecard. Area ids must be unique among areas and row ids across the scorecard; an `exercise_key` must be a key of the exercise catalogue; `zero_at` must be on the worse side of a fixed reference; a strength record row cannot have `better: lower`; a `remind_days_before` must be shorter than the row's window (`window_months` × 30 days); no row may read the `fitness_score` metric, which is the scorecard's own stored score. To use a template, send its `name` and `areas` from GET /scorecard-templates. Answers the computed scorecard.",
       requestBody: { content: { 'application/json': { schema: scorecardDefinitionSchema } } },
       responses: {
         200: {
@@ -49,7 +49,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The saved scorecard, computed now',
         },
         400: errorResponse(
-          'Invalid body, a duplicate id, an unknown exercise_key, zero_at not on the worse side of the reference, a record row where lower is better or a row reading fitness_score',
+          'Invalid body, a duplicate id, an unknown exercise_key, zero_at not on the worse side of the reference, a record row where lower is better, a remind_days_before not shorter than the window or a row reading fitness_score',
         ),
       },
       security: [{ bearerAuth: [] }],

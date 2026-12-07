@@ -292,6 +292,7 @@ import {
 import { createReminderScheduler } from './services/reminder-scheduler.ts'
 import { raiseDueReminders, reminderDeps } from './services/reminders.ts'
 import { safeFetchGet } from './services/safe-fetch.ts'
+import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
 import {
   closeHttpServer,
@@ -1283,6 +1284,7 @@ const main = async () => {
 
   if (boss) {
     const goalStreakDeps = defaultGoalStreakNotificationDeps()
+    const scorecardReminderDeps = defaultScorecardReminderDeps()
     try {
       await createReminderScheduler(boss, {
         listUsers: () => listUserNames(userDb),
@@ -1290,6 +1292,7 @@ const main = async () => {
         raiseDueCheckIns: (user) => raiseDueCheckIns(checkInServiceDeps, user),
         raiseGoalStreaks: (user) => raiseGoalStreakNotifications(goalStreakDeps, user),
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
+        raiseScorecardRetests: (user) => raiseScorecardRetests(scorecardReminderDeps, user),
       })
     } catch (error) {
       console.error('Failed to initialize reminder scheduler:', error)
