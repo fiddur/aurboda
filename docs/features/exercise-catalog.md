@@ -170,7 +170,9 @@ Aurboda's own entries (`sources/aurboda.json`) are written by hand for exercises
 has: Dead Hang (alias Bar Hang) and Goblet Squat Hold, the timed holds of a fitness assessment. Each
 has a name, aliases, search terms, a category, equipment and muscles, like a Garmin-only entry; its
 key is derived from its name and its `same_as` is empty.
-`apps/backend/src/catalog/exercises/NOTICE.md` has the attribution and what was changed.
+
+`apps/backend/src/catalog/exercises/NOTICE.md` has the attribution of the three datasets and what
+was changed.
 
 ## Files and rebuilding
 

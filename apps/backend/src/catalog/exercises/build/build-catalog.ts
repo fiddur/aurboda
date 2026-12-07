@@ -300,8 +300,8 @@ const ownEntries = (own: OwnSourceFile, links: CatalogLinks): StoredExerciseCata
       name: e.name,
       aliases: unique([...e.aliases, ...(links.aliases[key] ?? [])]),
       search_terms: unique(e.search_terms),
-      category: isCategory(e.category) ? e.category : 'strength',
-      equipment: equipmentOverride(key, links.equipment[key]) ?? e.equipment.filter(isEquipment),
+      category: e.category as ExerciseCategory,
+      equipment: equipmentOverride(key, links.equipment[key]) ?? (e.equipment as ExerciseEquipment[]),
       muscles: sortMuscles(e.muscles as Partial<Record<ExerciseMuscle, number>>),
       same_as: wikidata ? { wikidata } : {},
     }
