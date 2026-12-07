@@ -6,9 +6,11 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import {
   deleteScorecard,
   getScorecard,
+  getScorecardReminded,
   hasDeletedScorecard,
   restoreScorecard,
   saveScorecard,
+  setScorecardReminded,
 } from './scorecards.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -103,5 +105,36 @@ describe('Scorecards integration', () => {
     await deleteScorecard(user)
     expect((await restoreScorecard(user))?.id).toBe(second.id)
     expect(first.id).not.toBe(second.id)
+  })
+
+  test('reminded is empty without a scorecard, and setting it then does nothing', async () => {
+    const user = getTestUser()
+    expect(await getScorecardReminded(user)).toEqual({})
+    await setScorecardReminded(user, { vo2_max: '2026-01-01T00:00:00.000Z' })
+    expect(await getScorecardReminded(user)).toEqual({})
+  })
+
+  test('reminded round-trips, survives an edit, and travels through delete and restore', async () => {
+    const user = getTestUser()
+    await saveScorecard(user, { areas, name: 'Mine' })
+    expect(await getScorecardReminded(user)).toEqual({})
+    const reminded = { vo2_max: '2026-01-01T00:00:00.000Z' }
+    await setScorecardReminded(user, reminded)
+    expect(await getScorecardReminded(user)).toEqual(reminded)
+    await saveScorecard(user, { areas, name: 'Renamed' })
+    expect(await getScorecardReminded(user)).toEqual(reminded)
+    await deleteScorecard(user)
+    expect(await getScorecardReminded(user)).toEqual({})
+    await restoreScorecard(user)
+    expect(await getScorecardReminded(user)).toEqual(reminded)
+  })
+
+  test('a scorecard saved after a delete starts with nothing reminded', async () => {
+    const user = getTestUser()
+    await saveScorecard(user, { areas, name: 'Old' })
+    await setScorecardReminded(user, { vo2_max: '2026-01-01T00:00:00.000Z' })
+    await deleteScorecard(user)
+    await saveScorecard(user, { areas, name: 'New' })
+    expect(await getScorecardReminded(user)).toEqual({})
   })
 })

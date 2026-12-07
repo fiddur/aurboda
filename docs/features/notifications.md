@@ -40,6 +40,7 @@ type this user can receive.
 | `reminder`             | Reminders    | A [reminder](reminders.md) you set up is due (once per occurrence; its earlier unread ones are marked read)                                                                                                                                                                                                                                                                                                | The reminder's owner                                              |
 | `check_in_due`         | Reminders    | A slot of a [check-in](check-ins.md) form you scheduled is due (once per slot, within an hour of its time; marked read when a check-in does or skips the slot); a routine's lists its items and offers Done and Skip                                                                                                                                                                                       | The form's owner                                                  |
 | `important_date`       | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                           | The person's owner                                                |
+| `scorecard_retest`     | Reminders    | A result a [fitness scorecard](fitness-scorecard.md#reminders) test stands on leaves its window within the test's lead (default 30 days, or a quarter of the window when that is shorter), from 08:00 local time, once per result; see [Fitness scorecard](#fitness-scorecard)                                                                                                                             | The scorecard's owner                                             |
 | `goal_streak`          | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                     | The goal's owner                                                  |
 | `release`              | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                        | Every user                                                        |
 | `admin_signup`         | Admin        | An account is created (password, passkey or single sign-on signup), or a single sign-on signup could not be finished nor rolled back                                                                                                                                                                                                                                                                       | Every admin except the new account itself                         |
@@ -190,6 +191,22 @@ the morning plan, and otherwise once per run), and every notification has a dedu
 (`goal_streak:<day>:<slot>`, `goal_streak:milestone:<goal>:<day>`), so a restart can at worst
 recompute, never notify twice. The pure parts are in
 `apps/backend/src/services/goal-streak-nudges.ts`, the tick in `goal-streak-notifications.ts`.
+
+## Fitness scorecard
+
+`scorecard_retest` says when a result the [fitness scorecard](fitness-scorecard.md#reminders) stands
+on is about to leave its window, so the test is retested before its points drop. Each test sets it
+with `remind` (default on) and `remind_days_before` (default 30 days, or a quarter of the window when that is shorter). The reminder scheduler looks once a
+day per user, from 08:00 local time: when a test is due, one notification covers it and every test
+due within the next 7 days ("VO2 max: time to retest", or "3 tests to retest on your fitness
+scorecard"), linking to the test (`/fitness#test-<id>`) or to `/fitness`. A one-test notification
+says what the test falls back to afterwards. An unread one is marked read once none of its tests
+stands on the result it named any more, which is what a retest does.
+
+Which result each test was reminded about is stored with the scorecard (`reminded`, a row id to the
+result's time), so a result is reminded about once; the dedupe key
+`scorecard_retest:<first row id>:<its result's time>` keeps a restart from raising it twice, and
+which day was handled lives in memory. The service is `apps/backend/src/services/scorecard/reminders.ts`.
 
 ## API
 

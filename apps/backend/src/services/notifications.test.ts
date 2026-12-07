@@ -580,6 +580,7 @@ describe('listNotificationTypeSettings', () => {
       'reminder',
       'check_in_due',
       'important_date',
+      'scorecard_retest',
       'goal_streak',
       'release',
       'admin_signup',
@@ -610,6 +611,13 @@ describe('listNotificationTypeSettings', () => {
       admin_only: false,
       group: 'reminders',
       label: 'Important dates',
+    })
+    expect(settings.find((setting) => setting.type === 'scorecard_retest')).toMatchObject({
+      admin_only: false,
+      group: 'reminders',
+      in_app: true,
+      label: 'Fitness scorecard',
+      push: true,
     })
   })
 })

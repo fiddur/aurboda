@@ -1217,9 +1217,11 @@ export {
 export {
   deleteScorecard,
   getScorecard,
+  getScorecardReminded,
   hasDeletedScorecard,
   restoreScorecard,
   saveScorecard,
   type ScorecardInput,
   type ScorecardRecord,
+  setScorecardReminded,
 } from './scorecards.ts'

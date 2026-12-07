@@ -125,6 +125,7 @@ export const tableCreationOrder = [
   'strength_plans',
   'strength_plans_indexes',
   'scorecards',
+  'scorecards_reminded',
   'meals',
   'meals_indexes',
   'meal_log_completed',
