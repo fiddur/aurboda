@@ -32,6 +32,7 @@ describe('NAV_TOP_LINKS and NAV_SECTIONS', () => {
   test('list Strength first under Training', () => {
     expect(sectionLinks('training').map((l) => l.href)).toEqual([
       '/strength',
+      '/fitness',
       '/training-load',
       '/routes',
       '/segments',

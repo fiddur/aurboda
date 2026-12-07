@@ -121,13 +121,13 @@ overall score is stored; areas are the user's own, so they have no metric.
 
 ## REST and MCP
 
-| REST                       | MCP                        | Does                                                                             |
-| -------------------------- | -------------------------- | -------------------------------------------------------------------------------- |
-| `GET /scorecard?at=`       | `get_scorecard`            | The scorecard computed at `at` (default now); `scorecard` is `null` without one  |
-| `PUT /scorecard`           | `set_scorecard`            | Create or replace it (`name`, `areas`); answers it computed                      |
-| `DELETE /scorecard`        | `delete_scorecard`         | Delete it (soft); 404 without one                                                |
-| `POST /scorecard/restore`  | `restore_scorecard`        | Restore the last deleted one; 404 without one, 409 while there is a scorecard    |
-| `GET /scorecard-templates` | `list_scorecard_templates` | The built-in templates; send a template's `name` and `areas` to `PUT /scorecard` |
+| REST                       | MCP                        | Does                                                                                                                                              |
+| -------------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /scorecard?at=`       | `get_scorecard`            | The scorecard computed at `at` (default now); `scorecard` is `null` without one, and then `restorable` says whether a deleted one can be restored |
+| `PUT /scorecard`           | `set_scorecard`            | Create or replace it (`name`, `areas`); answers it computed                                                                                       |
+| `DELETE /scorecard`        | `delete_scorecard`         | Delete it (soft); 404 without one                                                                                                                 |
+| `POST /scorecard/restore`  | `restore_scorecard`        | Restore the last deleted one; 404 without one, 409 while there is a scorecard                                                                     |
+| `GET /scorecard-templates` | `list_scorecard_templates` | The built-in templates; send a template's `name` and `areas` to `PUT /scorecard`                                                                  |
 
 `PUT` refuses (400) an area id used twice, a row id used twice anywhere in the scorecard, an
 `exercise_key` not in the catalogue, a record source with both or neither of `exercise_key` and
@@ -136,8 +136,41 @@ source) is the `fitness_score` metric, which is the scorecard's own [stored scor
 and a `zero_at` equal to the reference. Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
 
 Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `expired`, `sides`,
-`side_difference_percent`, `reference_value`, `minimum_value`, `below_minimum`, `points` and
-`missing`, where they apply.
+`side_difference_percent`, `reference_value`, `minimum_value`, `minimum_points`, `below_minimum`,
+`points` and `missing`, where they apply. `minimum_points` is the points the minimum would score, by
+the same formula and clamping as the value's, where the minimum mark sits on the 0 to 200 scale; it is
+there when the row has both a resolved minimum and a resolved reference.
+
+## The page
+
+**Fitness** in the menu's Training section (`/fitness`) shows the scorecard.
+
+**Without a scorecard** it says what a scorecard is and lists the templates, each with its
+description, where it comes from and its areas and tests; **Use this scorecard** copies the template
+into the user's scorecard. After a delete it also offers **Restore it**, which brings the deleted
+scorecard back.
+
+**With a scorecard** it shows, in order:
+
+- the scorecard's name, and the fitness score with how many of the areas have a score (or "No score
+  yet" while none has);
+- notices, each only when it applies: a level needs the sex, a height or a weight the user has not
+  given ("Set your sex in Settings to score 2 tests.", with a link to where it is set), and tests whose
+  last result has left the score because it is older than the row's window;
+- one card per area, with its score and its tests. A test with a result shows the value, its points,
+  the day it was taken, whether it is the latest or the best of the window and until when a best
+  result counts, "counts as 125" above the cap, and "below the minimum" under the minimum mark; for a
+  left/right test both sides and how far apart they are; and a bar from 0 to 150 points with marks at
+  100 (the reference) and at the minimum. A result that left the window shows muted with **Retest**. A
+  test without any result says what scores 100 and offers **Add** (a metric, opening the Add page with
+  that metric chosen; **Add left** and **Add right** for a left/right test) or **Log** (a strength
+  record, opening the strength sessions);
+- the fitness score over time, the stored `fitness_score` metric, with the chart menu to explore it,
+  add it to a dashboard or make a goal of it;
+- **Delete scorecard**, after which an undo bar brings it back.
+
+Editing the tests, areas and levels on the page comes later; until then `PUT /scorecard` or the
+`set_scorecard` MCP tool changes them.
 
 ## Limits
 

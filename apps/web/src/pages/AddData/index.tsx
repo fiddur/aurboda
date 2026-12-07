@@ -619,9 +619,15 @@ const MetricUnit = ({ catalogEntry, customMetrics, metric, onChange, unit }: Met
   return plainUnit ? <span class="value-unit">{plainUnit}</span> : null
 }
 
-const AddMetricForm = ({ prefill }: { prefill: string | undefined }) => {
+const AddMetricForm = ({
+  initialMetric,
+  prefill,
+}: {
+  initialMetric: string | undefined
+  prefill: string | undefined
+}) => {
   const queryClient = useQueryClient()
-  const [metric, setMetric] = useState('')
+  const [metric, setMetric] = useState(initialMetric ?? '')
   const [value, setValue] = useState('')
   const [unitChoice, setUnitChoice] = useState<{ metric: string; unit: string }>()
   const [time, setTime] = useState(() => initialTimes(prefill, new Date()).moment)
@@ -754,9 +760,11 @@ const AddMetricForm = ({ prefill }: { prefill: string | undefined }) => {
 
 export const AddData = () => {
   const { query } = useLocation()
-  // Read once on mount: `?tab=` picks the initial tab and `?time=` seeds the
-  // time fields. Later edits to the form must not be clobbered by the URL.
+  // Read once on mount: `?tab=` picks the initial tab, `?time=` seeds the
+  // time fields and `?metric=` the metric form's metric. Later edits to the
+  // form must not be clobbered by the URL.
   const [prefill] = useState(() => query.time)
+  const [initialMetric] = useState(() => (query.tab === 'metric' ? query.metric : undefined))
   const [activeTab, setActiveTab] = useState<Tab>(() => (query.tab === 'metric' ? 'metric' : 'activity'))
 
   return (
@@ -788,7 +796,7 @@ export const AddData = () => {
           <AddActivityForm prefill={prefill} />
         </>
       )}
-      {activeTab === 'metric' && <AddMetricForm prefill={prefill} />}
+      {activeTab === 'metric' && <AddMetricForm initialMetric={initialMetric} prefill={prefill} />}
     </div>
   )
 }

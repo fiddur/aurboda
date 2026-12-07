@@ -39,7 +39,7 @@ const body = {
 describe('scorecard router', () => {
   test('GET answers null before a scorecard is set', async () => {
     const res = await buildApp().get('/scorecard').expect(200)
-    expect(res.body).toEqual({ scorecard: null, success: true })
+    expect(res.body).toEqual({ restorable: false, scorecard: null, success: true })
   })
 
   test('PUT saves with the defaults applied and answers the computed scorecard; GET reads it at `at`', async () => {
@@ -80,7 +80,11 @@ describe('scorecard router', () => {
     await request.put('/scorecard').send(definition()).expect(200)
     await request.post('/scorecard/restore').expect(409)
     expect((await request.delete('/scorecard').expect(200)).body).toEqual({ success: true })
-    expect((await request.get('/scorecard')).body.scorecard).toBeNull()
+    expect((await request.get('/scorecard')).body).toEqual({
+      restorable: true,
+      scorecard: null,
+      success: true,
+    })
     const restored = await request.post('/scorecard/restore').expect(200)
     expect(restored.body.scorecard).toMatchObject({ name: 'Mine' })
   })

@@ -18,6 +18,7 @@ import {
   getScorecard,
   getTimeSeriesWithSource,
   getUserSettings,
+  hasDeletedScorecard,
   restoreScorecard,
   saveScorecard,
 } from '../../db/index.ts'
@@ -35,6 +36,7 @@ export type ScorecardResult<T> =
 export interface ScorecardStore {
   delete: (user: string) => Promise<boolean>
   get: (user: string) => Promise<ScorecardRecord | null>
+  hasDeleted: (user: string) => Promise<boolean>
   restore: (user: string) => Promise<ScorecardRecord | null>
   save: (user: string, input: ScorecardDefinition) => Promise<ScorecardRecord>
 }
@@ -65,6 +67,7 @@ export const defaultScorecardDeps = (): ScorecardServiceDeps => ({
   store: {
     delete: (...args) => deleteScorecard(...args),
     get: (...args) => getScorecard(...args),
+    hasDeleted: (...args) => hasDeletedScorecard(...args),
     restore: (...args) => restoreScorecard(...args),
     save: (...args) => saveScorecard(...args),
   },
@@ -160,9 +163,13 @@ export const createScorecardService = (deps: ScorecardServiceDeps = defaultScore
     return { data: await compute(user, record, deps.now()), success: true }
   }
 
+  /** True when the user has no scorecard and a deleted one can be restored. */
+  const restorable = async (user: string): Promise<boolean> =>
+    !(await deps.store.get(user)) && (await deps.store.hasDeleted(user))
+
   const templates = (): ScorecardTemplate[] => [...deps.templates()]
 
-  return { get, remove, restore, set, templates }
+  return { get, remove, restorable, restore, set, templates }
 }
 
 export type ScorecardService = ReturnType<typeof createScorecardService>

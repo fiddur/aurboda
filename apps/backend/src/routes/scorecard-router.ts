@@ -24,7 +24,9 @@ export const createScorecardRouter = (
     validateQuery(scorecardQuerySchema),
     async (req, res) => {
       const at = req.query.at === undefined ? undefined : new Date(req.query.at)
-      res.json({ scorecard: await service.get(req.user!, at), success: true })
+      const scorecard = await service.get(req.user!, at)
+      if (scorecard) return res.json({ scorecard, success: true })
+      res.json({ restorable: await service.restorable(req.user!), scorecard: null, success: true })
     },
   )
 

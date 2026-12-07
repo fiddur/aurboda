@@ -665,6 +665,11 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/routes/{id}`                                          | `user`   | Get route                                    |
 | PATCH  | `/api/routes/{id}`                                          | `user`   | Update route                                 |
 | POST   | `/api/routes/{id}/merge`                                    | `user`   | Merge routes                                 |
+| DELETE | `/api/scorecard`                                            | `user`   | Delete fitness scorecard                     |
+| GET    | `/api/scorecard`                                            | `user`   | Get fitness scorecard                        |
+| PUT    | `/api/scorecard`                                            | `user`   | Set fitness scorecard                        |
+| GET    | `/api/scorecard-templates`                                  | `user`   | List fitness scorecard templates             |
+| POST   | `/api/scorecard/restore`                                    | `user`   | Restore fitness scorecard                    |
 | GET    | `/api/screentime-categories`                                | `user`   | List screentime categories                   |
 | POST   | `/api/screentime-categories`                                | `user`   | Add a screentime category                    |
 | GET    | `/api/screentime-categories/defaults`                       | `user`   | List default screentime categories           |

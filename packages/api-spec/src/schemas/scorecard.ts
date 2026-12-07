@@ -208,6 +208,10 @@ export const scorecardComputedRowSchema = scorecardRowSchema
       .optional()
       .meta({ description: 'With no value in the window: the result from before it that no longer counts' }),
     expires_at: valueFields.expires_at.optional(),
+    minimum_points: z.number().optional().meta({
+      description:
+        'The points the minimum would score: where the minimum mark sits on a 0 to 200 points scale',
+    }),
     minimum_value: z.number().optional().meta({ description: 'The resolved minimum' }),
     missing: z.array(scorecardMissingSchema).optional(),
     points: z
@@ -275,6 +279,10 @@ export type Scorecard = z.infer<typeof scorecardSchema>
 
 export const scorecardResponseSchema = baseResponseSchema
   .extend({
+    restorable: z
+      .boolean()
+      .optional()
+      .meta({ description: 'True when the user has no scorecard and a deleted one can be restored' }),
     scorecard: scorecardSchema
       .nullable()
       .optional()
