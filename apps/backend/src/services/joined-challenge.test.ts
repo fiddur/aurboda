@@ -44,6 +44,7 @@ const standing: ChallengeStanding = {
   buckets: [],
   display_name: 'Freja',
   identity_base_url: `${HOST}/u/freja`,
+  join_order: 3,
   last_updated: null,
   stale: false,
   status: 'active',
