@@ -13,6 +13,8 @@ export const metricCatalogGroups = [
   'inflammation',
   'body_measurements',
   'body_composition',
+  'fitness_tests',
+  'mobility',
 ] as const
 
 export const metricCatalogGroupSchema = z.enum(metricCatalogGroups).meta({

@@ -35,16 +35,21 @@ export const buildTimeRows = ({
   displayStart,
   displayEnd,
   durationLabel,
-}: Pick<BuildActivityStatRowsInput, 'displayStart' | 'displayEnd' | 'durationLabel'>): ActivityStatRow[] => {
+  running = false,
+}: Pick<BuildActivityStatRowsInput, 'displayStart' | 'displayEnd' | 'durationLabel'> & {
+  running?: boolean
+}): ActivityStatRow[] => {
+  const endLabel = displayEnd && (running ? 'now' : formatTime(displayEnd))
   const rows: ActivityStatRow[] = [
     {
       label: 'Time',
-      value: displayEnd
-        ? `${formatDateTime(displayStart)} – ${formatTime(displayEnd)}`
-        : formatDateTime(displayStart),
+      value: endLabel ? `${formatDateTime(displayStart)} – ${endLabel}` : formatDateTime(displayStart),
     },
   ]
-  if (displayEnd) rows.push({ label: durationLabel, value: formatDuration(displayStart, displayEnd) })
+  if (displayEnd) {
+    const duration = formatDuration(displayStart, displayEnd)
+    rows.push({ label: durationLabel, value: running ? `${duration} so far` : duration })
+  }
   return rows
 }
 

@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 448        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 453        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -465,6 +465,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/due`                                                  | `user`   | List due check-ins                           |
 | GET    | `/api/events/stream`                                        | `user`   | Stream live update events                    |
 | GET    | `/api/exercise-catalog`                                     | `user`   | Search exercise catalogue                    |
+| GET    | `/api/exercise-catalog/{key}`                               | `user`   | Get exercise catalogue entry                 |
 | POST   | `/api/export/dump-link`                                     | `user`   | Create a database export link                |
 | GET    | `/api/feed`                                                 | `user`   | List my posts                                |
 | POST   | `/api/feed/activities/{id}/preview`                         | `user`   | Preview sharing an activity                  |
@@ -665,6 +666,11 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/routes/{id}`                                          | `user`   | Get route                                    |
 | PATCH  | `/api/routes/{id}`                                          | `user`   | Update route                                 |
 | POST   | `/api/routes/{id}/merge`                                    | `user`   | Merge routes                                 |
+| DELETE | `/api/scorecard`                                            | `user`   | Delete fitness scorecard                     |
+| GET    | `/api/scorecard`                                            | `user`   | Get fitness scorecard                        |
+| PUT    | `/api/scorecard`                                            | `user`   | Set fitness scorecard                        |
+| GET    | `/api/scorecard-templates`                                  | `user`   | List fitness scorecard templates             |
+| POST   | `/api/scorecard/restore`                                    | `user`   | Restore fitness scorecard                    |
 | GET    | `/api/screentime-categories`                                | `user`   | List screentime categories                   |
 | POST   | `/api/screentime-categories`                                | `user`   | Add a screentime category                    |
 | GET    | `/api/screentime-categories/defaults`                       | `user`   | List default screentime categories           |
@@ -866,6 +872,7 @@ bearer token, so a proxy sees only that path.
 | `delete_reminder`                   | DELETE | `/api/reminders/{id}`                                       | Delete a reminder                            |
 | `delete_report`                     | DELETE | `/api/reports/{id}`                                         | Delete report                                |
 | `delete_route`                      | DELETE | `/api/routes/{id}`                                          | Delete route                                 |
+| `delete_scorecard`                  | DELETE | `/api/scorecard`                                            | Delete fitness scorecard                     |
 | `delete_screentime_category`        | DELETE | `/api/screentime-categories/{id}`                           | Delete a screentime category                 |
 | `delete_segment`                    | DELETE | `/api/segments/{id}`                                        | Delete segment                               |
 | `delete_sensitivity_flag`           | DELETE | `/api/sensitivity-flags/{id}`                               | Delete sensitivity flag                      |
@@ -949,6 +956,7 @@ bearer token, so a proxy sees only that path.
 | `get_recent_activities`             | GET    | `/api/activities/recent`                                    | Get the latest activities                    |
 | `get_report`                        | GET    | `/api/reports/{id}`                                         | Get report                                   |
 | `get_route`                         | GET    | `/api/routes/{id}`                                          | Get route                                    |
+| `get_scorecard`                     | GET    | `/api/scorecard`                                            | Get fitness scorecard                        |
 | `get_segment`                       | GET    | `/api/segments/{id}`                                        | Get segment                                  |
 | `get_shared_dashboard`              | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                       |
 | `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                        |
@@ -1025,6 +1033,7 @@ bearer token, so a proxy sees only that path.
 | `list_reminders`                    | GET    | `/api/reminders`                                            | List reminders                               |
 | `list_routes`                       | GET    | `/api/routes`                                               | List routes                                  |
 | `list_running_activities`           | GET    | `/api/activities/running`                                   | List running activities                      |
+| `list_scorecard_templates`          | GET    | `/api/scorecard-templates`                                  | List fitness scorecard templates             |
 | `list_screentime_categories`        | GET    | `/api/screentime-categories`                                | List screentime categories                   |
 | `list_segments`                     | GET    | `/api/segments`                                             | List segments                                |
 | `list_sensitivity_flags`            | GET    | `/api/sensitivity-flags`                                    | List sensitivity flags                       |
@@ -1112,6 +1121,7 @@ bearer token, so a proxy sees only that path.
 | `restore_note_attachment`           | POST   | `/api/notes/{id}/attachments/{attachment_id}/restore`       | Restore an entry attachment                  |
 | `restore_note_template`             | POST   | `/api/note-templates/{id}/restore`                          | Restore an entry template                    |
 | `restore_person`                    | POST   | `/api/people/{id}/restore`                                  | Restore a person                             |
+| `restore_scorecard`                 | POST   | `/api/scorecard/restore`                                    | Restore fitness scorecard                    |
 | `resync_garmin_activity_detail`     | POST   | `/api/activities/{id}/resync-detail`                        | Re-sync Garmin activity detail               |
 | `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                    |
 | `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                  |
@@ -1132,6 +1142,7 @@ bearer token, so a proxy sees only that path.
 | `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                 |
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                  |
+| `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                        |
 | `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                |
 | `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                            |
 | `set_user_plan`                     | PATCH  | `/api/admin/users/{username}/plan`                          | Change a user's plan                         |

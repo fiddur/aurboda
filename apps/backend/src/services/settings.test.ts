@@ -32,6 +32,7 @@ vi.mock('../db', () => ({
 const central = vi.hoisted(() => ({
   getLastFmApiKey: vi.fn(async (): Promise<string | null> => null),
   getServerSetting: vi.fn(async (_key: string): Promise<string | null> => null),
+  isAdmin: vi.fn(async (_username: string): Promise<boolean> => false),
 }))
 
 vi.mock('./central-db', () => ({
@@ -229,6 +230,18 @@ describe('getSettingsResponse derived fields', () => {
     vi.clearAllMocks()
     central.getServerSetting.mockImplementation(async () => null)
     central.getLastFmApiKey.mockResolvedValue(null)
+    central.isAdmin.mockResolvedValue(false)
+  })
+
+  test('says whether the user is an admin', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    expect((await getSettingsResponse('testuser')).is_admin).toBe(false)
+
+    central.isAdmin.mockResolvedValue(true)
+    expect((await getSettingsResponse('testuser')).is_admin).toBe(true)
+    expect(central.isAdmin).toHaveBeenCalledWith('testuser')
   })
 
   test('derives every connection/config flag from one read of each source', async () => {

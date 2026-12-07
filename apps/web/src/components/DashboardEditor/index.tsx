@@ -14,7 +14,9 @@ import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
+import { ActivityTimerConfigForm } from './ActivityTimerConfigForm'
 import { type ConfigValues, editConfigValues, withConfigValue } from './configValues'
+import { FitnessScorecardConfigForm } from './FitnessScorecardConfigForm'
 import { offeredWidgetTypes } from './periodWidgets'
 import { RecentActivitiesConfigForm } from './RecentActivitiesConfigForm'
 import { blankRequiredFields } from './requiredConfig'
@@ -215,6 +217,13 @@ const widgetTemplates: WidgetTemplate[] = [
     type: 'recent_activities',
   },
   {
+    allowedSections: ['metrics', 'charts'],
+    defaultConfig: () => ({ show: 'areas' }),
+    description: 'Your fitness score, its areas and, if you like, each test.',
+    label: 'Fitness scorecard',
+    type: 'fitness_scorecard',
+  },
+  {
     allowedSections: ['charts'],
     defaultConfig: () => ({
       layers: [
@@ -268,6 +277,13 @@ const widgetTemplates: WidgetTemplate[] = [
     description: 'Navigation card to another page',
     label: 'Quick Link',
     type: 'quick_link',
+  },
+  {
+    allowedSections: ['metrics', 'links'],
+    defaultConfig: () => ({ activity_types: [] }),
+    description: 'Start and stop a timer for your activities with one tap',
+    label: 'Activity timers',
+    type: 'activity_timer',
   },
 ]
 
@@ -891,6 +907,18 @@ export function DashboardEditor({
           <RecentActivitiesConfigForm
             configValues={configValues}
             periodMode={periodMode}
+            setConfigValues={setConfigValues}
+            sharedBoard={sharedBoard}
+          />
+        )
+
+      case 'activity_timer':
+        return <ActivityTimerConfigForm configValues={configValues} setConfigValues={setConfigValues} />
+
+      case 'fitness_scorecard':
+        return (
+          <FitnessScorecardConfigForm
+            configValues={configValues}
             setConfigValues={setConfigValues}
             sharedBoard={sharedBoard}
           />

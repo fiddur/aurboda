@@ -46,6 +46,12 @@ export const loadActivityPoints = async ({
 /** The map's points; one query per activity span, shared by the map and the segment creator. */
 export const useActivityMapPoints = (span: ActivityPointsWindow) =>
   useQuery({
+    // A running activity's end moves each minute: keep its points rather than blank the map.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === span.activityId &&
+      previousQuery?.queryKey[3] === span.start.toISOString()
+        ? previous
+        : undefined,
     queryFn: () => loadActivityPoints(span),
     queryKey: [
       'activity-gps',

@@ -154,7 +154,9 @@ goals, correlations, the Data page, the data export and the MCP metric tools.
   bodyweight that arrived by sync, a changed sex setting, a newly matched exercise or new reference
   numbers, within five minutes (queue `strength-score-sweep`, every five minutes over every user). A user whose
   inputs have not changed since the last run is skipped after a few cheap reads. Only values that
-  changed are rewritten.
+  changed are rewritten. The same sweep keeps the [fat-free mass index](fat-free-mass-index.md),
+  the [workout efforts](workout-efforts.md) and the [fitness score](fitness-scorecard.md#the-stored-score)
+  current.
 - **Read only.** They cannot be added, imported, logged by a check-in, deleted or merged into by
   hand, through REST or MCP: such a write is refused (REST answers 400) with `"<metric>" is calculated by Aurboda and
 cannot be written.` (or `… cannot be deleted.`). The Add data form does not offer them. They are
@@ -170,3 +172,6 @@ stored metrics are a derived copy.
   counts with an added weight).
 - No score for the abdominals, calves, forearms or neck.
 - No adjustment for age.
+
+See also the [fitness scorecard](fitness-scorecard.md), which scores tests such as a dead hang or a
+grip against references.

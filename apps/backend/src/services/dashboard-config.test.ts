@@ -151,6 +151,63 @@ describe('latest activities visibility', () => {
   })
 })
 
+describe('fitness scorecard visibility', () => {
+  const card = (id: string, visible_to_visitors?: boolean): DashboardWidget => ({
+    config: { show: 'tests', ...(visible_to_visitors === undefined ? {} : { visible_to_visitors }) },
+    id,
+    type: 'fitness_scorecard',
+  })
+
+  test('is shown to visitors only with visible_to_visitors', () => {
+    expect(isShownToVisitors(card('unset'))).toBe(false)
+    expect(isShownToVisitors(card('off', false))).toBe(false)
+    expect(isShownToVisitors(card('on', true))).toBe(true)
+  })
+
+  test('is always resolved for the owner', () => {
+    expect(isResolvedFor(card('unset'), 'owner')).toBe(true)
+    expect(isResolvedFor(card('unset'), 'visitor')).toBe(false)
+    expect(isResolvedFor(card('on', true), 'visitor')).toBe(true)
+  })
+
+  test('sanitizeConfig leaves the card out unless shown to visitors', () => {
+    const config: DashboardConfig = {
+      sections: [{ id: 's1', title: 'x', type: 'charts', widgets: [card('unset'), card('on', true)] }],
+      version: 1,
+    }
+    expect(sanitizeConfig(config).sections[0].widgets.map((w) => w.id)).toEqual(['on'])
+  })
+})
+
+describe('activity timer visibility', () => {
+  const timer: DashboardWidget = {
+    config: { activity_types: ['meditation'], open_after_stop: true, single_tap: true },
+    id: 'timer',
+    type: 'activity_timer',
+  }
+  const metric: DashboardWidget = {
+    config: { metric: 'hrv_7day', title: 'HRV' },
+    id: 'mc',
+    type: 'metric_card',
+  }
+  const config: DashboardConfig = {
+    sections: [{ id: 's1', title: 'Today', type: 'links', widgets: [timer, metric] }],
+    version: 1,
+  }
+
+  test('is never shown to visitors, whatever its config', () => {
+    expect(isShownToVisitors(timer)).toBe(false)
+    expect(isResolvedFor(timer, 'visitor')).toBe(false)
+    expect(isResolvedFor(timer, 'owner')).toBe(false)
+  })
+
+  test("sanitizeConfig drops it and leaves the owner's stored config as it was", () => {
+    expect(sanitizeConfig(config).sections[0].widgets.map((w) => w.id)).toEqual(['mc'])
+    expect(config.sections[0].widgets.map((w) => w.id)).toEqual(['timer', 'mc'])
+    expect(dashboardConfigError(config)).toBeUndefined()
+  })
+})
+
 describe('dashboardConfigError', () => {
   const muscleBars: BarChartConfig = {
     bucket_size: '1w',

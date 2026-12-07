@@ -19,7 +19,7 @@ import { dropBlankListRows } from '../../components/listFieldRows'
 import { stillUploading } from '../../components/MarkdownEditor/image-upload'
 import { invalidateRunningViews } from '../../components/RunningActivities/queries'
 import { RunningBanner } from '../../components/RunningActivities/RunningBanner'
-import { isRunningActivity } from '../../components/RunningActivities/runningModel'
+import { isRunningActivity, runningWindowEnd } from '../../components/RunningActivities/runningModel'
 import {
   categoricalFields,
   categoricalItemFields,
@@ -27,6 +27,7 @@ import {
   fieldLabel,
   itemPath,
 } from '../../components/sessions/sessionView'
+import { useNow } from '../../components/useNow'
 import { WithLine } from '../../components/WithPicker'
 import {
   fetchActivityById,
@@ -332,7 +333,14 @@ const ActivityDetailContent = ({
   runCategoriesError?: string
 }) => {
   const displayStart = activity.merged_start_time ?? activity.start_time
-  const realEnd = activity.merged_end_time ?? activity.end_time
+  const running = !activity.deleted_at && isRunningActivity(activity)
+  const now = useNow(60_000, running)
+  // Memoised like `stages` below: a fresh Date on every hover re-render would redraw the chart.
+  const runningEnd = useMemo(
+    () => (running ? runningWindowEnd(displayStart, now) : undefined),
+    [running, displayStart, now],
+  )
+  const realEnd = activity.merged_end_time ?? activity.end_time ?? runningEnd
   const displayEnd = realEnd ?? new Date(activity.start_time.getTime() + 60 * 60000)
   const musicStart = displayStart
   const musicEnd = displayEnd
@@ -494,6 +502,7 @@ const ActivityDetailContent = ({
                 displayEnd: realEnd,
                 displayStart,
                 durationLabel: hasSleepStages ? 'In Bed' : 'Duration',
+                running,
               })}
               metricRows={buildMetricRows({
                 activity,

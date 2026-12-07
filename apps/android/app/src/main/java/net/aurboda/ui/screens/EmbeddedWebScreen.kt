@@ -60,6 +60,17 @@ private class AuthBridge(private val authJson: String) {
 }
 
 /**
+ * What [getAuth][AuthBridge.getAuth] hands the web app: the user and token, and `is_admin` only when
+ * the server has said (so the web app keeps it unknown otherwise).
+ */
+internal fun nativeAuthJson(username: String, authToken: String, isAdmin: Boolean?): String =
+    JSONObject()
+        .put("user", username)
+        .put("token", authToken)
+        .apply { if (isAdmin != null) put("is_admin", isAdmin) }
+        .toString()
+
+/**
  * Pins the app-shell height to `window.innerHeight`. Android WebView can resolve
  * CSS viewport units (`100vh`) and the `%` height chain to 0 even when the
  * viewport is sized correctly, which collapses full-height pages (the timeline).
@@ -148,6 +159,8 @@ private fun startDownload(
  * @param url the web page to load (already carrying `?embed=1`)
  * @param baseUrl the server origin, used to decide which links are external and
  *   whether [url] is trusted with the auth bridge
+ * @param isAdmin whether the user is an admin, passed through the auth bridge when known
+ *   (the web admin pages need it); null leaves it out
  */
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @SuppressLint("SetJavaScriptEnabled")
@@ -157,6 +170,7 @@ fun EmbeddedWebScreen(
     baseUrl: String,
     username: String,
     authToken: String,
+    isAdmin: Boolean? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -167,9 +181,7 @@ fun EmbeddedWebScreen(
     val showFileChooser = rememberWebFileChooser()
     val cameraPermission = rememberWebCameraPermission(baseUrl)
 
-    val authJson = remember(username, authToken) {
-        JSONObject().put("user", username).put("token", authToken).toString()
-    }
+    val authJson = remember(username, authToken, isAdmin) { nativeAuthJson(username, authToken, isAdmin) }
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
 

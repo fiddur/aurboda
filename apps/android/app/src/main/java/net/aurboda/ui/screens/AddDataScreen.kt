@@ -5,6 +5,7 @@ package net.aurboda.ui.screens
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import io.ktor.client.HttpClient
@@ -52,9 +55,11 @@ import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.launch
+import net.aurboda.ADD_EARLIER_DEFAULT_MILLIS
 import net.aurboda.ActivityDataInput
 import net.aurboda.ActivityTypeDefinition
 import net.aurboda.ACTIVITY_PEOPLE_MAX
+import net.aurboda.AddWhen
 import net.aurboda.CatalogActivityType
 import net.aurboda.CatalogMetric
 import net.aurboda.CustomMetricDefinition
@@ -66,7 +71,10 @@ import net.aurboda.PendingEntry
 import net.aurboda.PendingMetricPayload
 import net.aurboda.PendingPayload
 import net.aurboda.PersonOption
+import net.aurboda.addActivityTimes
+import net.aurboda.addLengthLabel
 import net.aurboda.addPendingEntry
+import net.aurboda.addSubmitLabel
 import net.aurboda.api.models.AddMetricBody
 import net.aurboda.appJson
 import net.aurboda.buildActivityData
@@ -102,6 +110,7 @@ import net.aurboda.removePendingEntry
 import net.aurboda.resolveActivityType
 import net.aurboda.sendPendingActivity
 import net.aurboda.updatePendingEntry
+import net.aurboda.withInProgress
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -958,6 +967,60 @@ private fun PendingEntriesSection(
     }
 }
 
+private const val ADD_END_BEFORE_START = "The end is before the start"
+
+// Three labels share a phone's width: the default 24 dp side padding would wrap "Starting now".
+private val addWhenPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)
+
+private val addWhenOptions = listOf(
+    AddWhen.Now to "Starting now",
+    AddWhen.Earlier to "Earlier",
+    AddWhen.Moment to "A moment",
+)
+
+@Composable
+private fun AddHelperText(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.outline,
+    )
+}
+
+@Composable
+private fun AddWhenChoice(
+    selected: AddWhen,
+    onSelected: (AddWhen) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("When", style = MaterialTheme.typography.labelMedium)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            addWhenOptions.forEach { (option, label) ->
+                val isSelected = option == selected
+                val buttonModifier = Modifier
+                    .weight(1f)
+                    .semantics { this.selected = isSelected }
+                if (isSelected) {
+                    Button(
+                        onClick = { onSelected(option) },
+                        modifier = buttonModifier,
+                        contentPadding = addWhenPadding,
+                    ) { Text(label, maxLines = 1) }
+                } else {
+                    OutlinedButton(
+                        onClick = { onSelected(option) },
+                        modifier = buttonModifier,
+                        contentPadding = addWhenPadding,
+                    ) { Text(label, maxLines = 1) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun AddActivityTab(
     apiUrl: String,
@@ -972,11 +1035,13 @@ private fun AddActivityTab(
     var activityTypeCatalog by remember { mutableStateOf(getCachedActivityTypeCatalog(context)) }
     var selectedType by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
-    var startTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
+    var whenMode by remember { mutableStateOf(AddWhen.Now) }
+    var startTimeMillis by remember { mutableLongStateOf(nowEpochMillis() - ADD_EARLIER_DEFAULT_MILLIS) }
     var endTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
-    var hasEndTime by remember { mutableStateOf(true) }
+    var momentMillis by remember { mutableLongStateOf(nowEpochMillis()) }
     var notes by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
+    var showComment by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf(getCachedPeople(context)) }
     var withPeople by remember { mutableStateOf<List<String>>(emptyList()) }
     var structuredData by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
@@ -1054,6 +1119,42 @@ private fun AddActivityTab(
             },
         )
 
+        AddWhenChoice(selected = whenMode, onSelected = { whenMode = it })
+
+        when (whenMode) {
+            AddWhen.Now -> AddHelperText("A timer starts when you press the button. Stop it on Home or from a timer widget.")
+            AddWhen.Earlier -> {
+                DateTimePickerField(
+                    label = "Started",
+                    epochMillis = startTimeMillis,
+                    onChanged = { startTimeMillis = it },
+                )
+                DateTimePickerField(
+                    label = "Ended",
+                    epochMillis = endTimeMillis,
+                    onChanged = { endTimeMillis = it },
+                )
+                val length = addLengthLabel(startTimeMillis, endTimeMillis)
+                if (length != null) {
+                    AddHelperText(length)
+                } else {
+                    Text(
+                        ADD_END_BEFORE_START,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            AddWhen.Moment -> {
+                DateTimePickerField(
+                    label = "Time",
+                    epochMillis = momentMillis,
+                    onChanged = { momentMillis = it },
+                )
+                AddHelperText("Something with no length, like a coffee or a pill.")
+            }
+        }
+
         if (dataFields.isNotEmpty()) {
             SchemaDataFields(
                 fields = dataFields,
@@ -1073,28 +1174,6 @@ private fun AddActivityTab(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
         )
-
-        DateTimePickerField(
-            label = "Start Time",
-            epochMillis = startTimeMillis,
-            onChanged = {
-                startTimeMillis = it
-                endTimeMillis = it + 5 * 60 * 1000
-            },
-        )
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = hasEndTime, onCheckedChange = { hasEndTime = it })
-            Text("Has end time", modifier = Modifier.clickable { hasEndTime = !hasEndTime })
-        }
-
-        if (hasEndTime) {
-            DateTimePickerField(
-                label = "End Time",
-                epochMillis = endTimeMillis,
-                onChanged = { endTimeMillis = it },
-            )
-        }
 
         WithPickerField(
             people = people,
@@ -1117,15 +1196,19 @@ private fun AddActivityTab(
             maxLines = 5,
         )
 
-        OutlinedTextField(
-            value = comment,
-            onValueChange = { comment = it },
-            label = { Text("Comment") },
-            placeholder = { Text("Optional comment") },
-            modifier = Modifier.fillMaxWidth(),
-            minLines = 2,
-            maxLines = 5,
-        )
+        if (showComment) {
+            OutlinedTextField(
+                value = comment,
+                onValueChange = { comment = it },
+                label = { Text("Comment") },
+                placeholder = { Text("Optional comment") },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 5,
+            )
+        } else {
+            TextButton(onClick = { showComment = true }) { Text("Add a comment") }
+        }
 
         val pendingCount = pendingEntryCount(context)
         if (pendingCount > 0) {
@@ -1139,8 +1222,9 @@ private fun AddActivityTab(
         Button(
             onClick = {
                 if (selectedType.isBlank()) {
-                    message = "Please select an activity type"
+                    message = "Choose what you are doing first."
                     isError = true
+                    scope.launch { scrollState.animateScrollTo(0) }
                     return@Button
                 }
                 val activityData = when (dataInput) {
@@ -1151,19 +1235,30 @@ private fun AddActivityTab(
                         return@Button
                     }
                 }
+                if (whenMode == AddWhen.Earlier && addLengthLabel(startTimeMillis, endTimeMillis) == null) {
+                    message = ADD_END_BEFORE_START
+                    isError = true
+                    return@Button
+                }
+                val startsTimer = whenMode == AddWhen.Now
                 submitting = true
                 message = ""
 
-                val startIso = epochMillisToIso(startTimeMillis)
-                val endIso = if (hasEndTime) epochMillisToIso(endTimeMillis) else null
+                val (startMillis, endMillis) = addActivityTimes(
+                    whenMode = whenMode,
+                    nowMillis = nowEpochMillis(),
+                    startMillis = startTimeMillis,
+                    endMillis = endTimeMillis,
+                    momentMillis = momentMillis,
+                )
 
                 val payload = PendingActivityPayload(
                     activity_type = selectedType,
-                    start_time = startIso,
-                    end_time = endIso,
+                    start_time = epochMillisToIso(startMillis),
+                    end_time = endMillis?.let { epochMillisToIso(it) },
                     title = title.trim().ifBlank { null },
                     notes = notes.trim().ifBlank { null },
-                    data = activityData,
+                    data = if (startsTimer) withInProgress(activityData) else activityData,
                     people = withPeople.ifEmpty { null },
                     comment = comment.trim().ifBlank { null },
                 )
@@ -1209,27 +1304,33 @@ private fun AddActivityTab(
                                 }
                             } else {
                                 removePendingEntry(context, pendingEntry.id)
-                                message = "Activity added!"
+                                message = if (startsTimer) {
+                                    "Timer started. Stop it on Home or from a timer widget."
+                                } else {
+                                    "Activity added!"
+                                }
                             }
                             if (adoptsCatalogType) loadActivityTypes()
                             isError = false
                             selectedType = ""
                             title = ""
-                            startTimeMillis = nowEpochMillis()
-                            endTimeMillis = nowEpochMillis()
-                            hasEndTime = true
+                            val resetAt = nowEpochMillis()
+                            startTimeMillis = resetAt - ADD_EARLIER_DEFAULT_MILLIS
+                            endTimeMillis = resetAt
+                            momentMillis = resetAt
                             notes = ""
                             comment = ""
+                            showComment = false
                             withPeople = emptyList()
                             structuredData = emptyMap()
                         }
                     }
                 }
             },
-            enabled = !submitting && selectedType.isNotBlank(),
+            enabled = !submitting,
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text(if (submitting) "Adding..." else "Add Activity")
+            Text(addSubmitLabel(whenMode, submitting))
         }
 
         PendingEntriesSection(apiUrl = apiUrl, authToken = authToken)

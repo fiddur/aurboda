@@ -19,6 +19,7 @@ const config: DashboardConfig = {
       widgets: [
         { config: { metric: 'steps', title: 'Steps' }, id: 'w1', type: 'metric_card' },
         { config: { href: '/settings', label: 'Settings' }, id: 'w2', type: 'quick_link' },
+        { config: { activity_types: ['meditation'] }, id: 'w3', type: 'activity_timer' },
       ],
     },
   ],

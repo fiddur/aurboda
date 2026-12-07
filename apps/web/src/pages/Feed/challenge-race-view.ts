@@ -17,13 +17,14 @@ import type {
 import type { LineSeriesData } from '../../components/charts/TrendLineChart'
 
 import { competitionRanks } from '../../utils/podium'
-import { memberColor } from '../Challenges/member-colors'
+import { memberColor, standingColor } from '../Challenges/member-colors'
 import { toCumulativeSeries } from '../Challenges/race-series'
 import { describeSpec, formatTotal, totalHeader } from '../Challenges/spec-label'
 import { challengeLink, formatStandingTotal, standingsRaceSeries } from './timeline-challenge'
 
 export interface ChallengeRaceRow {
   key: string
+  color: string
   rank: number
   name: string
   total: string
@@ -56,7 +57,8 @@ export const structuredRaceView = (structured: FeedStructuredChallenge): Challen
   return {
     link: challengeLink(challenge.url),
     name: challenge.name,
-    rows: (standings?.members ?? []).map((member) => ({
+    rows: (standings?.members ?? []).map((member, i) => ({
+      color: memberColor(i),
       key: member.url,
       name: member.name,
       rank: member.rank,
@@ -89,6 +91,7 @@ export const liveRaceView = (
     link: challengeLink(challenge.share_url),
     name: challenge.name,
     rows: active.map((s, i) => ({
+      color: standingColor(s, i),
       key: s.identity_base_url,
       name: s.display_name,
       rank: ranks[i],
@@ -99,7 +102,7 @@ export const liveRaceView = (
       .map((s, i) =>
         toCumulativeSeries(
           s,
-          memberColor(i),
+          standingColor(s, i),
           challenge.start_ts,
           challenge.effective_bucket_size ?? '1d',
           spec.aggregation,

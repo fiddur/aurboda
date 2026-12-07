@@ -123,6 +123,7 @@ import { createRawRecordsRouter } from '../routes/raw-records-router.ts'
 import { createRemindersRouter } from '../routes/reminders-router.ts'
 import { createReportsRouter } from '../routes/reports-router.ts'
 import { createRoutesRouter } from '../routes/routes-router.ts'
+import { createScorecardRouter } from '../routes/scorecard-router.ts'
 import { createScreentimeCategoriesRouter } from '../routes/screentime-categories-router.ts'
 import { createSegmentsRouter } from '../routes/segments-router.ts'
 import { createSensitivityFlagsRouter } from '../routes/sensitivity-flags-router.ts'
@@ -399,6 +400,7 @@ export const mountRestRouters = ({
   httpd.use('/activity-type-catalog', createActivityTypeCatalogRouter(authMiddleware))
   httpd.use('/exercise-catalog', createExerciseCatalogRouter(authMiddleware))
   httpd.use('/strength-plans', createStrengthPlansRouter(authMiddleware))
+  httpd.use(createScorecardRouter(authMiddleware))
   httpd.use('/metric-catalog', createMetricCatalogRouter(authMiddleware))
   httpd.use('/changelog', createChangelogRouter(changelog))
   httpd.use('/profile', createProfileRouter(authMiddleware, webHost, onProfileChanged))

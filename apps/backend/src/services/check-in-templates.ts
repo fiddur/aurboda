@@ -1,4 +1,4 @@
-import type { CheckInTemplate } from '@aurboda/api-spec'
+import type { CheckInQuestion, CheckInTemplate } from '@aurboda/api-spec'
 
 const OWN_TEMPLATE = {
   licence: 'Written for Aurboda; free to use and change',
@@ -21,6 +21,31 @@ const WHO_5_STATEMENTS = [
   ['rested', 'I woke up feeling fresh and rested'],
   ['interested', 'My daily life has been filled with things that interest me'],
 ] as const
+
+const centimetres = (
+  key: string,
+  prompt: string,
+  min: number,
+  max: number,
+): Extract<CheckInQuestion, { type: 'number' }> => ({
+  key,
+  logs_to: { log_zero: true, metric: key },
+  max,
+  min,
+  prompt,
+  required: false,
+  step: 0.5,
+  type: 'number',
+  unit: 'cm',
+})
+
+const sides = (
+  key: string,
+  prompt: (side: 'left' | 'right') => string,
+  min: number,
+  max: number,
+): Extract<CheckInQuestion, { type: 'number' }>[] =>
+  (['left', 'right'] as const).map((side) => centimetres(`${key}_${side}`, prompt(side), min, max))
 
 export const checkInTemplates: readonly CheckInTemplate[] = [
   {
@@ -128,6 +153,59 @@ export const checkInTemplates: readonly CheckInTemplate[] = [
     })),
     score: { factor: 4, metric: 'who_5', questions: WHO_5_STATEMENTS.map(([key]) => key) },
     source: 'World Health Organization: The World Health Organization-Five Well-Being Index (WHO-5), 2024',
+  },
+  {
+    ...OWN_TEMPLATE,
+    description:
+      'Range-of-motion tests to take together a couple of times a year. Warm up first, measure in centimetres, and log the better of two tries. Every answer is optional: skip a test you do not do. The values feed the Mobility area of the fitness scorecard.',
+    id: 'mobility_battery',
+    name: 'Mobility battery',
+    questions: [
+      ...sides(
+        'knee_to_wall',
+        (side) =>
+          `Knee to wall, ${side}: the furthest the big toe can be from the wall with the knee touching it and the heel flat`,
+        0,
+        30,
+      ),
+      centimetres(
+        'sit_and_reach',
+        'Sit and reach: sitting with straight legs, how far the fingertips pass the toes (negative when they stop short)',
+        -60,
+        40,
+      ),
+      ...sides(
+        'back_scratch',
+        (side) =>
+          `Back scratch, ${side} arm over the shoulder: how far the middle fingers overlap behind the back (negative for a gap)`,
+        -60,
+        30,
+      ),
+      ...sides(
+        'heel_to_buttock',
+        (side) =>
+          `Heel to buttock, ${side}: lying face down, the gap between heel and buttock when the knee is bent (0 when they touch)`,
+        0,
+        60,
+      ),
+      {
+        key: 'deep_squat',
+        logs_to: { log_zero: true, metric: 'deep_squat_score' },
+        options: [
+          { key: 'clean', label: 'Clean: heels flat, hips below the knees, torso upright', value: 3 },
+          { key: 'heels_raised', label: 'Only with the heels raised', value: 2 },
+          { key: 'cannot', label: 'Not even with the heels raised', value: 1 },
+          { key: 'pain', label: 'It hurts', value: 0 },
+        ],
+        prompt: 'Deep squat with the arms straight overhead: how does it go?',
+        required: false,
+        type: 'choice',
+      },
+      { key: 'notes', prompt: 'Anything to note?', required: false, type: 'text' },
+    ],
+    score: null,
+    source:
+      'Aurboda; protocols after McBride et al. 2026 (knee to wall), the Canadian Health Measures Survey (sit and reach), the Senior Fitness Test (back scratch) and the Functional Movement Screen (deep squat)',
   },
 ]
 

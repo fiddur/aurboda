@@ -1,6 +1,6 @@
 # Exercise catalogue: sources and attribution
 
-`exercise-catalog.json` is built from two open datasets and Garmin Connect's exercise list by the scripts in `build/`. See
+`exercise-catalog.json` is built from two open datasets, Garmin Connect's exercise list and a few entries of Aurboda's own by the scripts in `build/`. See
 [docs/features/exercise-catalog.md](../../../../../docs/features/exercise-catalog.md) for how.
 
 ## body.build
@@ -50,3 +50,11 @@
   the entry of the unweighted exercise; two names overridden (`crunch/flutter_kicks` to "Supine
   Flutter Kicks", `sled/pull` to "Sled Pull"); muscles and equipment of the Garmin-only entries
   assigned by Aurboda (`garmin-links.json`).
+
+## Aurboda's own entries
+
+- File: `sources/aurboda.json`, written by hand for Aurboda; no outside source, so no attribution is
+  owed and the catalogue's `sources` does not list it.
+- Entries: Dead Hang (alias Bar Hang) and Goblet Squat Hold, the timed holds of a yearly fitness
+  assessment, which none of the three datasets has. Dead Hang works the wrist flexors (1) and lats
+  (0.25); Goblet Squat Hold takes the muscles of the built Goblet Squat entry.

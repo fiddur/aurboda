@@ -25,4 +25,10 @@ describe('blankRequiredFields', () => {
     expect(blankRequiredFields('trend_chart', { source_type: 'activity_type' })).toEqual(['pattern'])
     expect(blankRequiredFields('trend_chart', { source_type: 'journal' })).toEqual([])
   })
+
+  it('requires at least one activity type of an activity timer card', () => {
+    expect(blankRequiredFields('activity_timer', { activity_types: [] })).toEqual(['activity_types'])
+    expect(blankRequiredFields('activity_timer', {})).toEqual(['activity_types'])
+    expect(blankRequiredFields('activity_timer', { activity_types: ['reading'] })).toEqual([])
+  })
 })

@@ -804,7 +804,7 @@ keys it holds. To report a mismatch, open an issue on GitHub with those messages
 
 Any number of activity files, from any device or app: Suunto, Coros, Wahoo, Zwift, bike computers, and the
 per-activity export most apps have. In Aurboda, open **Data sources → Import → Activity files** (the Add page
-links there too) and choose the files, or drop them on the page. They can be:
+links there too, under its activity form) and choose the files, or drop them on the page. They can be:
 
 - FIT, GPX or TCX files, gzipped (`.fit.gz`, `.gpx.gz`, `.tcx.gz`) or not. The format is told by the content,
   as for [Strava](#what-is-read);

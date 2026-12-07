@@ -28,6 +28,7 @@ vi.mock('../services/central-db.ts', () => ({
   getCentralDb: () => ({
     getLastFmApiKey: async () => null,
     getServerSetting: async () => null,
+    isAdmin: async () => false,
   }),
 }))
 
@@ -62,6 +63,18 @@ describe('hidden_pages through the settings MCP tools', () => {
 
     await call('update_user_settings', { hidden_pages: [] })
     expect((await call('get_user_settings')).hidden_pages).toEqual([])
+  })
+})
+
+describe('ffmi_ignored_sources through the settings MCP tools', () => {
+  test('get lists none until set; update stores the list and get reads it back', async () => {
+    const call = setup()
+    expect((await call('get_user_settings')).ffmi_ignored_sources).toEqual([])
+
+    const updated = await call('update_user_settings', { ffmi_ignored_sources: ['withings'] })
+    expect(updated.success).toBe(true)
+    expect(updated.ffmi_ignored_sources).toEqual(['withings'])
+    expect((await call('get_user_settings')).ffmi_ignored_sources).toEqual(['withings'])
   })
 })
 

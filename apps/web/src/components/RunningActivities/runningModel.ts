@@ -19,6 +19,13 @@ interface RunningLike {
 export const isRunningActivity = (activity: Pick<RunningLike, 'data' | 'end_time'>): boolean =>
   activity.data?.in_progress === true && !activity.end_time
 
+/**
+ * Where a running activity's metric window ends: now, floored to the minute so the page's
+ * queries change key once a minute rather than on every render, and never before `start`.
+ */
+export const runningWindowEnd = (start: Date, now: number): Date =>
+  new Date(Math.max(start.getTime(), Math.floor(now / 60_000) * 60_000))
+
 /** `H:MM:SS`, or `M:SS` under an hour, since `start`. */
 export const elapsedLabel = (start: Date, now: number): string => formatClock((now - start.getTime()) / 1000)
 

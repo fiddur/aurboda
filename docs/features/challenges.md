@@ -671,7 +671,10 @@ the backend directly need no extra config.
   followed instance couldn't be reached.
 - **View** at `/u/<username>/<slug>`: a cumulative **race chart** (one line per
   member) + a **leaderboard** (rank, colour dot matching the member's chart line,
-  `@member · host`, total, freshness), under the host's banner when one is set. This is
+  `@member · host`, total, freshness), under the host's banner when one is set. A
+  member's colour follows the order of joining (the standings' `join_order`), so it
+  stays put as places change; from a host that predates `join_order` it follows the
+  leaderboard position. This is
   the same `/u/:username/:slug` page as shared dashboards — the server returns a
   `type` and the page renders the right view.
 - **Join buttons:** logged-in users on the host instance get a one-click **Join**;

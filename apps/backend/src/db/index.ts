@@ -121,7 +121,15 @@ export {
   withTimeSeriesImportLock,
 } from './time-series.ts'
 
-export { getDerivedMetricStamp, setDerivedMetricStamp } from './derived-metric-state.ts'
+export {
+  getDerivedMetricStamp,
+  mutateDerivedMetricStamp,
+  setDerivedMetricStamp,
+} from './derived-metric-state.ts'
+
+export { type FfmiInputAggregates, getFfmiInputAggregates } from './ffmi-inputs.ts'
+
+export { getMetricChangeAggregates, type MetricChangeAggregate } from './metric-change-aggregates.ts'
 
 export {
   type ChangeAggregate,
@@ -1209,3 +1217,15 @@ export {
   type StrengthPlanSessionRecord,
   updateStrengthPlan,
 } from './strength-plans.ts'
+
+export {
+  deleteScorecard,
+  getScorecard,
+  getScorecardReminded,
+  hasDeletedScorecard,
+  restoreScorecard,
+  saveScorecard,
+  type ScorecardInput,
+  type ScorecardRecord,
+  setScorecardReminded,
+} from './scorecards.ts'

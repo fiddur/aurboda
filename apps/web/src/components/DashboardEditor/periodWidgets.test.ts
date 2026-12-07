@@ -18,11 +18,18 @@ describe('offeredWidgetTypes', () => {
     expect(offeredWidgetTypes(templates, true)).toEqual([{ type: 'metric_card' }])
     expect(appliesToPeriod('activity_summary')).toBe(true)
     expect(appliesToPeriod('recent_activities')).toBe(true)
+    expect(appliesToPeriod('fitness_scorecard')).toBe(true)
   })
 
   it('offers the day overview on every rolling dashboard, not on a period dashboard', () => {
     const withDay = [{ type: 'metric_card' as const }, { type: 'day_overview' as const }]
     expect(offeredWidgetTypes(withDay, false)).toEqual(withDay)
     expect(offeredWidgetTypes(withDay, true)).toEqual([{ type: 'metric_card' }])
+  })
+
+  it('offers activity timers on a rolling dashboard only', () => {
+    const withTimer = [{ type: 'metric_card' as const }, { type: 'activity_timer' as const }]
+    expect(offeredWidgetTypes(withTimer, false)).toEqual(withTimer)
+    expect(offeredWidgetTypes(withTimer, true)).toEqual([{ type: 'metric_card' }])
   })
 })
