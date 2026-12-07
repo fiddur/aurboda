@@ -2,7 +2,9 @@
 
 Aurboda ships a built-in, versioned catalogue of strength, stretching and plyometric exercises: names, aliases, the equipment
 each uses and the muscles it works. It is data in the repository, the same on every server, and read
-only. Each exercise has a stable **key** such as `dumbbell_bench_press`.
+only. Each exercise has a stable **key** such as `dumbbell_bench_press`. It is built from three
+outside datasets (body.build, free-exercise-db and Garmin Connect, see [Sources](#sources)) plus a
+few entries of Aurboda's own for exercises none of them has.
 
 Logged exercise names stay free text on the sets; each name resolves to a catalogue key on read,
 automatically or by the user's own mapping. See
@@ -44,15 +46,15 @@ and **No muscle group** for entries without muscle data (91 of the Garmin-only e
 
 ## Entries
 
-| Field       | Meaning                                                                                                                                                                                                                                                     |
-| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `key`       | Stable identifier, `[a-z][a-z0-9_]*`. Once released a key is never renamed and never reused                                                                                                                                                                 |
-| `name`      | Display name                                                                                                                                                                                                                                                |
-| `aliases`   | Other names that identify exactly this exercise                                                                                                                                                                                                             |
-| `category`  | `strength`, `stretching` or `plyometrics`                                                                                                                                                                                                                   |
-| `equipment` | `[{ key, name, category }]`, the equipment category one of `free_weights`, `machines`, `cables`, `other`                                                                                                                                                    |
-| `muscles`   | `[{ key, name, group, weight }]`, by weight (highest first), then key                                                                                                                                                                                       |
-| `same_as`   | The same exercise elsewhere: `bodybuild` (its id), `free_exercise_db` (its id), `fit`, `wikidata` (a Q id). `fit` is the sorted list of Garmin FIT exercises (`<category>/<name>`, lower case) the entry stands for; each FIT exercise is on one entry only |
+| Field       | Meaning                                                                                                                                                                                                                                                                                      |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `key`       | Stable identifier, `[a-z][a-z0-9_]*`. Once released a key is never renamed and never reused                                                                                                                                                                                                  |
+| `name`      | Display name                                                                                                                                                                                                                                                                                 |
+| `aliases`   | Other names that identify exactly this exercise                                                                                                                                                                                                                                              |
+| `category`  | `strength`, `stretching` or `plyometrics`                                                                                                                                                                                                                                                    |
+| `equipment` | `[{ key, name, category }]`, the equipment category one of `free_weights`, `machines`, `cables`, `other`                                                                                                                                                                                     |
+| `muscles`   | `[{ key, name, group, weight }]`, by weight (highest first), then key                                                                                                                                                                                                                        |
+| `same_as`   | The same exercise elsewhere: `bodybuild` (its id), `free_exercise_db` (its id), `fit`, `wikidata` (a Q id). `fit` is the sorted list of Garmin FIT exercises (`<category>/<name>`, lower case) the entry stands for; each FIT exercise is on one entry only. Empty for Aurboda's own entries |
 
 The **recruitment weight** is in (0, 1]: how much the exercise works the muscle. From body.build it is
 the number of the exercise's volume assignment for that muscle, overlaid with the default option of
@@ -108,8 +110,8 @@ Search parameters:
   first, together with the names or aliases that are `q` plus only the words of the entry's own free
   weight (`Barbell Squat` for `squat`, `Dumbbell Bench Press` for `bench press`); then the entries
   whose name contains every word; then the rest. Within each of those, with `similar_to`, the
-  entries closer to that name go first; then the entries that come from
-  body.build (hand-picked gym exercises) go first, then those from free-exercise-db, then the
+  entries closer to that name go first; then the hand-picked entries go first (those that come from
+  body.build's gym exercises, and Aurboda's own), then those from free-exercise-db, then the
   Garmin-only entries; then the exact match before the free-weight names, and names starting with
   `q` before the other name matches; ties go to the shorter name. So `squat` leads with Barbell
   Squat, ahead of Garmin's generic Squat and of Belt Squat.
@@ -163,6 +165,11 @@ are Aurboda's own, assigned by movement at muscle-group level (primary 1, second
 whole-body or conditioning exercises (burpees, battle rope, sled, ladder) have none. The Garmin sync names the
 sets it imports from strength activities, through the login or from the activity's FIT file, through this FIT lookup (see
 [Garmin → Strength sets](../garmin.md#strength-sets)).
+
+Aurboda's own entries (`sources/aurboda.json`) are written by hand for exercises none of the three
+has: Dead Hang (alias Bar Hang) and Goblet Squat Hold, the timed holds of a fitness assessment. Each
+has a name, aliases, search terms, a category, equipment and muscles, like a Garmin-only entry; its
+key is derived from its name and its `same_as` is empty.
 `apps/backend/src/catalog/exercises/NOTICE.md` has the attribution and what was changed.
 
 ## Files and rebuilding
@@ -177,6 +184,7 @@ Everything lives in `apps/backend/src/catalog/exercises/`:
 | `sources/bodybuild.json`        | Converted from body.build's Dart files                                       |
 | `sources/free-exercise-db.json` | Trimmed copy of free-exercise-db                                             |
 | `sources/garmin.json`           | Garmin's FIT keys and display names, trimmed from the exercise list          |
+| `sources/aurboda.json`          | Hand-written: Aurboda's own entries                                          |
 | `build/`                        | The converter, the trimmer and the builder, with their tests                 |
 
 Rebuild after changing `links.json` or a source file:
@@ -214,6 +222,11 @@ replaces the Garmin name of an `entries` FIT key. `aliases`, `equipment` and `wi
 offender, on a FIT key that is in no section or in two, on a key that is not in the source, on a
 link to an unknown entry, a variant of a variant, or unknown vocabulary. So after refreshing
 `sources/garmin.json`, the build fails until every new FIT key is curated.
+
+`sources/aurboda.json` lists Aurboda's own entries, each with `name`, `aliases`, `search_terms`,
+`category`, `equipment` and `muscles` (weights in (0, 1]). The build fails, naming every offender,
+on unknown vocabulary or a weight out of range, and on a name or alias that another entry has.
+`aliases`, `equipment` and `wikidata` in `links.json` apply to them by their key too.
 
 To add or correct an entry: edit `links.json` (or a source file), rebuild, and bump `version` in
 `links.json`. The tests check that the committed catalogue is exactly what the committed sources and
