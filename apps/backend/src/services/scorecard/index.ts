@@ -1,0 +1,153 @@
+import type {
+  Scorecard,
+  ScorecardArea,
+  ScorecardDefinition,
+  ScorecardRow,
+  ScorecardSource,
+  ScorecardTemplate,
+  StoredExerciseCatalog,
+} from '@aurboda/api-spec'
+
+import type { ScorecardRecord } from '../../db/index.ts'
+import type { LoadedScorecard } from './load.ts'
+
+import {
+  deleteScorecard,
+  getCustomMetricDefinitions,
+  getScorecard,
+  getTimeSeriesWithSource,
+  getUserSettings,
+  restoreScorecard,
+  saveScorecard,
+} from '../../db/index.ts'
+import { getExerciseByKey, loadExerciseCatalog } from '../exercise-catalog.ts'
+import { loadMetricCatalog } from '../metric-catalog.ts'
+import { loadSessions } from '../queries/muscle-group-history.ts'
+import { loadScorecardInputs } from './load.ts'
+import { computeScorecard } from './score.ts'
+import { scorecardTemplates } from './templates.ts'
+
+export type ScorecardResult<T> =
+  | { success: true; data: T }
+  | { success: false; error: string; status: 400 | 404 | 409 }
+
+export interface ScorecardStore {
+  delete: (user: string) => Promise<boolean>
+  get: (user: string) => Promise<ScorecardRecord | null>
+  restore: (user: string) => Promise<ScorecardRecord | null>
+  save: (user: string, input: ScorecardDefinition) => Promise<ScorecardRecord>
+}
+
+export interface ScorecardServiceDeps {
+  exerciseCatalog: () => StoredExerciseCatalog
+  load: (user: string, areas: ScorecardArea[], at: Date, now: Date) => Promise<LoadedScorecard>
+  now: () => Date
+  store: ScorecardStore
+  templates: () => readonly ScorecardTemplate[]
+}
+
+export const NO_SCORECARD = 'No scorecard'
+
+// Bound lazily, so a test that mocks the db module without these functions can still load this one.
+export const defaultScorecardDeps = (): ScorecardServiceDeps => ({
+  exerciseCatalog: loadExerciseCatalog,
+  load: (user, areas, at, now) =>
+    loadScorecardInputs(user, areas, at, now, {
+      getCustomMetricDefinitions: (...args) => getCustomMetricDefinitions(...args),
+      getTimeSeriesWithSource: (...args) => getTimeSeriesWithSource(...args),
+      getUserSettings: (...args) => getUserSettings(...args),
+      loadSessions: (...args) => loadSessions(...args),
+      metricCatalog: loadMetricCatalog,
+    }),
+  now: () => new Date(),
+  store: {
+    delete: (...args) => deleteScorecard(...args),
+    get: (...args) => getScorecard(...args),
+    restore: (...args) => restoreScorecard(...args),
+    save: (...args) => saveScorecard(...args),
+  },
+  templates: () => scorecardTemplates,
+})
+
+const sourcesOf = (row: ScorecardRow): ScorecardSource[] =>
+  row.paired_source ? [row.source, row.paired_source] : [row.source]
+
+/** Why a definition cannot be saved, or null: duplicate ids, unknown catalogue keys, mismatched pairs, a zero at the reference. */
+export const definitionError = (
+  definition: ScorecardDefinition,
+  catalog: StoredExerciseCatalog,
+): string | null => {
+  const areaIds = new Set<string>()
+  const rowIds = new Set<string>()
+  for (const area of definition.areas) {
+    if (areaIds.has(area.id)) return `Duplicate area id "${area.id}"`
+    areaIds.add(area.id)
+    for (const row of area.rows) {
+      if (rowIds.has(row.id)) return `Duplicate row id "${row.id}"`
+      rowIds.add(row.id)
+      if (row.paired_source && row.paired_source.type !== row.source.type) {
+        return `Row "${row.id}": paired_source must have the same type as source`
+      }
+      for (const source of sourcesOf(row)) {
+        if (source.type === 'record' && source.exercise_key !== undefined) {
+          if (!getExerciseByKey(catalog, source.exercise_key)) {
+            return `Row "${row.id}": unknown exercise catalogue key "${source.exercise_key}"`
+          }
+        }
+      }
+      const { reference, zero_at } = row
+      if (zero_at !== undefined && reference && reference.per === undefined) {
+        if ([reference.value, reference.female, reference.male].includes(zero_at)) {
+          return `Row "${row.id}": zero_at must differ from the reference`
+        }
+      }
+    }
+  }
+  return null
+}
+
+const notFound = { error: NO_SCORECARD, status: 404, success: false } as const
+
+export const createScorecardService = (deps: ScorecardServiceDeps = defaultScorecardDeps()) => {
+  const compute = async (user: string, record: ScorecardRecord, at: Date): Promise<Scorecard> => {
+    const loaded = await deps.load(user, record.areas, at, deps.now())
+    return {
+      ...computeScorecard(record, loaded.inputs, loaded.subject, at, loaded.unitOf),
+      at: at.toISOString(),
+      created_at: record.created_at.toISOString(),
+      id: record.id,
+      name: record.name,
+      updated_at: record.updated_at.toISOString(),
+    }
+  }
+
+  const get = async (user: string, at?: Date): Promise<Scorecard | null> => {
+    const record = await deps.store.get(user)
+    return record ? compute(user, record, at ?? deps.now()) : null
+  }
+
+  const set = async (user: string, definition: ScorecardDefinition): Promise<ScorecardResult<Scorecard>> => {
+    const error = definitionError(definition, deps.exerciseCatalog())
+    if (error) return { error, status: 400, success: false }
+    const record = await deps.store.save(user, { areas: definition.areas, name: definition.name })
+    return { data: await compute(user, record, deps.now()), success: true }
+  }
+
+  const remove = async (user: string): Promise<ScorecardResult<null>> =>
+    (await deps.store.delete(user)) ? { data: null, success: true } : notFound
+
+  const restore = async (user: string): Promise<ScorecardResult<Scorecard>> => {
+    if (await deps.store.get(user)) {
+      return { error: 'A scorecard exists; delete it before restoring', status: 409, success: false }
+    }
+    const record = await deps.store.restore(user)
+    if (!record) return { error: 'No deleted scorecard', status: 404, success: false }
+    return { data: await compute(user, record, deps.now()), success: true }
+  }
+
+  const templates = (): ScorecardTemplate[] => [...deps.templates()]
+
+  return { get, remove, restore, set, templates }
+}
+
+export type ScorecardService = ReturnType<typeof createScorecardService>

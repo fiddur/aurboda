@@ -26,6 +26,7 @@ function FfmiSources({ formatSourceLabel }: { formatSourceLabel: (source: string
           end,
         )
       },
+      // The key of the metric page's "All time" query, which fetches the same days, so the two share a cache entry.
       queryKey: ['metric-with-source', metric, CHART_ALL_TIME_LOOKBACK_DAYS],
       staleTime: 5 * 60 * 1000,
     })),

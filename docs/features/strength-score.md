@@ -171,3 +171,6 @@ stored metrics are a derived copy.
   counts with an added weight).
 - No score for the abdominals, calves, forearms or neck.
 - No adjustment for age.
+
+See also the [fitness scorecard](fitness-scorecard.md), which scores tests such as a dead hang or a
+grip against references.
