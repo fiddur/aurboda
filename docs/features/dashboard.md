@@ -320,8 +320,9 @@ default) or `tests` (also each test with its value and points); optional `title`
 scorecard's name); optional `visible_to_visitors` (default false). It is offered in metric and chart
 sections and is not on the default home dashboard.
 
-- **Period dashboards.** The card applies to a period: it shows the scorecard as it stood at the
-  period's end (each test's value and window taken at that moment).
+- **Period dashboards.** The card applies to a period: it shows today's scorecard with each test's
+  value and window taken at the period's end. The areas, tests and levels are the ones you have now,
+  so a test added since then shows without a value where it had no result yet.
 - **Visitors.** Like the [latest activities](#latest-activities) card, visitors of a shared dashboard
   see it only when you turn on **Show to visitors**, with the warning "Visitors will see your fitness
   score", plus ", your area scores" or ", your area scores and every test's value" by `show`. The
