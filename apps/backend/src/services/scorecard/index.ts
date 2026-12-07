@@ -87,9 +87,33 @@ const sourceError = (source: ScorecardSource, catalog: StoredExerciseCatalog): s
   return null
 }
 
+/** A zero point must be on the worse side of every fixed reference level, or a better value would score fewer points. */
+const zeroAtError = ({ better, reference, zero_at }: ScorecardRow): string | null => {
+  if (zero_at === undefined || !reference || reference.per !== undefined) return null
+  const levels = [reference.value, reference.female, reference.male].filter((level) => level !== undefined)
+  const worse = (level: number): boolean => (better === 'higher' ? zero_at < level : zero_at > level)
+  return levels.every(worse)
+    ? null
+    : `zero_at must be ${better === 'higher' ? 'below' : 'above'} the reference`
+}
+
+const rowError = (row: ScorecardRow, catalog: StoredExerciseCatalog): string | null => {
+  if (row.paired_source && row.paired_source.type !== row.source.type) {
+    return 'paired_source must have the same type as source'
+  }
+  if (row.source.type === 'record' && row.better === 'lower') {
+    return 'a strength record is always the highest, so better must be higher'
+  }
+  for (const source of sourcesOf(row)) {
+    const error = sourceError(source, catalog)
+    if (error) return error
+  }
+  return zeroAtError(row)
+}
+
 /**
  * Why a definition cannot be saved, or null: duplicate ids, unknown catalogue keys, mismatched pairs, a row reading the
- * fitness score itself, a zero at the reference.
+ * fitness score itself, a record row where lower is better, a zero point on the better side of the reference.
  */
 export const definitionError = (
   definition: ScorecardDefinition,
@@ -103,19 +127,8 @@ export const definitionError = (
     for (const row of area.rows) {
       if (rowIds.has(row.id)) return `Duplicate row id "${row.id}"`
       rowIds.add(row.id)
-      if (row.paired_source && row.paired_source.type !== row.source.type) {
-        return `Row "${row.id}": paired_source must have the same type as source`
-      }
-      for (const source of sourcesOf(row)) {
-        const error = sourceError(source, catalog)
-        if (error) return `Row "${row.id}": ${error}`
-      }
-      const { reference, zero_at } = row
-      if (zero_at !== undefined && reference && reference.per === undefined) {
-        if ([reference.value, reference.female, reference.male].includes(zero_at)) {
-          return `Row "${row.id}": zero_at must differ from the reference`
-        }
-      }
+      const error = rowError(row, catalog)
+      if (error) return `Row "${row.id}": ${error}`
     }
   }
   return null

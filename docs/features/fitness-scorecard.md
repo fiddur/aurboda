@@ -133,7 +133,7 @@ overall score is stored; areas are the user's own, so they have no metric.
 `exercise_key` not in the catalogue, a record source with both or neither of `exercise_key` and
 `exercise_name`, a `paired_source` of another kind than `source`, a row whose source (or paired
 source) is the `fitness_score` metric, which is the scorecard's own [stored score](#the-stored-score),
-and a `zero_at` equal to the reference. Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
+a strength record row with `better: lower` (a record is always the highest), and a `zero_at` that is not on the worse side of a fixed reference (below it when higher is better, above it when lower is). Ids are chosen by the client: lowercase letters, digits, `_` and `-`, at most 40.
 
 Each computed row is its definition plus `value`, `unit`, `at`, `expires_at`, `expired`, `sides`,
 `side_difference_percent`, `reference_value`, `minimum_value`, `below_minimum`, `points` and
