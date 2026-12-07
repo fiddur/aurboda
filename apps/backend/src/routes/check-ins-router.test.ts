@@ -84,6 +84,7 @@ describe('check-in forms', () => {
       'mood_energy',
       'morning_supplements',
       'who_5',
+      'mobility_battery',
     ])
     const copied = await api.post('/check-in-forms').send({ template: 'mood_energy' })
     expect(copied.body.form.name).toBe('Mood and energy')

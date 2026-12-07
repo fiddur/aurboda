@@ -215,8 +215,16 @@ describe('logs_to', () => {
     [{}],
     [{ activity_type: 'supplement', metric: 'dose_mg' }],
     [{ fields: { substance: 'zinc' }, metric: 'dose_mg' }],
+    [{ activity_type: 'supplement', log_zero: true }],
   ])('refuses %j', (logsTo) => {
     expect(parse(question(logsTo)).success).toBe(false)
+  })
+
+  test('log_zero goes with a metric only', () => {
+    expect(parse(question({ log_zero: true, metric: 'dose_mg' })).success).toBe(true)
+    expect(messages(parse(question({ activity_type: 'supplement', log_zero: false })))).toContain(
+      'log_zero goes with metric',
+    )
   })
 
   test('an activity is logged from number, scale and yes/no only; yes/no has no answer_field', () => {
@@ -311,6 +319,27 @@ describe('routine items', () => {
     ).toBe('')
   })
 
+  test('presetLine shows a preset of no or 0 that is logged', () => {
+    const headache: CheckInQuestion = {
+      default: false,
+      key: 'headache',
+      logs_to: { log_zero: true, metric: 'headache' },
+      prompt: 'Headache',
+      required: false,
+      type: 'yes_no',
+    }
+    const gap: CheckInQuestion = {
+      default: 0,
+      key: 'gap',
+      logs_to: { log_zero: true, metric: 'heel_to_buttock_left' },
+      prompt: 'Gap',
+      required: false,
+      type: 'number',
+      unit: 'cm',
+    }
+    expect(presetLine([headache, gap])).toBe('Headache: no, Gap 0 cm')
+  })
+
   test('presetItem labels choices, and is null for an answer not taken', () => {
     expect(presetItem(feel, 'ok')).toBe('Feel: OK')
     expect(presetItem(tags, ['a', 'b'])).toBe('Tags: A, B')
@@ -326,6 +355,32 @@ describe('routine items', () => {
     expect(isTakenAnswer(vitaminD, undefined)).toBe(false)
     expect(isTakenAnswer(vitaminD, 25)).toBe(true)
     expect(isTakenAnswer(tags, [])).toBe(false)
+  })
+
+  test('isTakenAnswer: 0 and no count when the question logs them to a metric', () => {
+    const gap: CheckInQuestion = {
+      key: 'gap',
+      logs_to: { log_zero: true, metric: 'heel_to_buttock_left' },
+      prompt: 'Heel to buttock, left',
+      required: false,
+      type: 'number',
+      unit: 'cm',
+    }
+    const stretched: CheckInQuestion = {
+      key: 'stretched',
+      logs_to: { log_zero: true, metric: 'stretched' },
+      prompt: 'Stretched',
+      required: false,
+      type: 'yes_no',
+    }
+    expect(isTakenAnswer(gap, 0)).toBe(true)
+    expect(isTakenAnswer(gap, undefined)).toBe(false)
+    expect(isTakenAnswer({ ...gap, logs_to: { metric: 'heel_to_buttock_left' } }, 0)).toBe(false)
+    expect(isTakenAnswer(stretched, false)).toBe(true)
+    expect(isTakenAnswer({ ...rested, logs_to: { log_zero: true, metric: 'rested' } }, 0)).toBe(true)
+    expect(presetItem(gap, 0)).toBe('Heel to buttock, left 0 cm')
+    expect(presetItem(stretched, false)).toBe('Stretched: no')
+    expect(presetItem(stretched, true)).toBe('Stretched')
   })
 })
 

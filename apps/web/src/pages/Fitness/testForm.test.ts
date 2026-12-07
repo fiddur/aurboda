@@ -118,6 +118,21 @@ const GALPIN_ROWS: ScorecardRow[] = [
     source: latest('resting_heart_rate'),
     zero_at: 100,
   }),
+  row({
+    id: 'sit_and_reach',
+    minimum: { female: -4, male: -10.5 },
+    name: 'Sit and reach',
+    reference: { female: 5, male: -1.5 },
+    source: latest('sit_and_reach'),
+    zero_at: -26,
+  }),
+  row({
+    better: 'lower',
+    id: 'heel_to_buttock',
+    name: 'Heel to buttock',
+    paired_source: latest('heel_to_buttock_right'),
+    source: latest('heel_to_buttock_left'),
+  }),
 ]
 
 const metricForm = (overrides: Partial<TestForm> = {}): TestForm => ({

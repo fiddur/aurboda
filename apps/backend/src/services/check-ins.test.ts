@@ -322,6 +322,43 @@ describe('editing, deleting and restoring check-ins', () => {
   })
 })
 
+describe('a 0 logged through log_zero', () => {
+  test('is written, replaced on an edit, removed on a delete and written again on a restore', async () => {
+    const fake = fakeCheckInDeps()
+    const gap: CheckInQuestion = {
+      key: 'gap',
+      logs_to: { log_zero: true, metric: 'heel_to_buttock_left' },
+      prompt: 'Heel to buttock, left',
+      required: false,
+      type: 'number',
+      unit: 'cm',
+    }
+    const form = await addForm(fake.deps, { questions: [gap] })
+    const checkIn = unwrap(
+      await submitCheckIn(fake.deps, USER, {
+        answered_at: '2026-11-20T07:00:00.000Z',
+        answers: { gap: 0 },
+        form_id: form.id,
+      }),
+    )
+    expect(fake.points).toEqual([
+      { metric: 'heel_to_buttock_left', time: '2026-11-20T07:00:00.000Z', unit: 'cm', value: 0 },
+    ])
+    expect(Object.keys(checkIn.logged)).toEqual(['gap'])
+    unwrap(await updateCheckInById(fake.deps, USER, checkIn.id, { answers: { gap: 3 } }))
+    expect(fake.points).toEqual([
+      { metric: 'heel_to_buttock_left', time: '2026-11-20T07:00:00.000Z', unit: 'cm', value: 3 },
+    ])
+    unwrap(await updateCheckInById(fake.deps, USER, checkIn.id, { answers: { gap: 0 } }))
+    expect(fake.points.map((point) => point.value)).toEqual([0])
+    await deleteCheckInById(fake.deps, USER, checkIn.id)
+    expect(fake.points).toEqual([])
+    const restored = unwrap(await restoreCheckInById(fake.deps, USER, checkIn.id))
+    expect(fake.points.map((point) => point.value)).toEqual([0])
+    expect(Object.keys(restored.logged)).toEqual(['gap'])
+  })
+})
+
 describe('Health Connect forgets the points a check-in no longer has', () => {
   const submit = async (fake: ReturnType<typeof fakeCheckInDeps>) => {
     const form = await addForm(fake.deps)

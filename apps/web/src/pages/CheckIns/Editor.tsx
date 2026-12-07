@@ -362,6 +362,19 @@ function SaveAnswerAs({
           </small>
         </label>
       )}
+      {saveAs === 'metric' && (
+        <>
+          <label class="checkin-check">
+            <input
+              type="checkbox"
+              checked={question.log_zero}
+              onChange={(e) => set({ log_zero: e.currentTarget.checked })}
+            />
+            Log an answer of 0 too
+          </label>
+          <p class="checkins-muted checkin-small">Without this, 0 means nothing to log.</p>
+        </>
+      )}
       {saveAs === 'activity' && (
         <ActivityLogEditor question={question} activityTypes={activityTypes} set={set} />
       )}

@@ -72,6 +72,11 @@ describe('answersLine', () => {
       'Stretched, Note: slept well',
     )
   })
+
+  test('keeps a 0 the question logs', () => {
+    const logged = { ...magnesium, logs_to: { log_zero: true, metric: 'magnesium_mg' } }
+    expect(answersLine([logged], { magnesium: 0 })).toBe('Magnesium 0 mg')
+  })
 })
 
 describe('asNeededRoutines', () => {

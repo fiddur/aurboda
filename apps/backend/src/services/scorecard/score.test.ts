@@ -4,7 +4,15 @@ import { describe, expect, test } from 'vitest'
 
 import type { MetricSample, ScorecardInputs } from './values.ts'
 
-import { areaScore, computeRow, computeScorecard, pointsFor, resolveLevel } from './score.ts'
+import {
+  areaScore,
+  computeRow,
+  computeScorecard,
+  pointsFor,
+  resolveLevel,
+  type ScorecardSubject,
+} from './score.ts'
+import { scorecardTemplates } from './templates.ts'
 
 const AT = new Date('2026-06-15T12:00:00Z')
 
@@ -286,5 +294,84 @@ describe('scores', () => {
   test('no area score gives a null score', () => {
     const computed = computeScorecard({ areas: [{ id: 'a', name: 'A', rows: [row()] }] }, inputs({}), {}, AT)
     expect(computed).toMatchObject({ areas_scored: 0, areas_total: 1, score: null })
+  })
+})
+
+describe('the mobility area of the Galpin template', () => {
+  const mobility = scorecardTemplates.find((t) => t.id === 'galpin')!.areas.find((a) => a.id === 'mobility')!
+  const mobilityRow = (id: string): ScorecardRow => mobility.rows.find((r) => r.id === id)!
+  const T = '2026-06-01T08:00:00Z'
+  const one = (id: string, series: Record<string, number>, subject: ScorecardSubject = { sex: 'male' }) =>
+    computeRow(
+      mobilityRow(id),
+      inputs(Object.fromEntries(Object.entries(series).map(([metric, value]) => [metric, [[T, value]]]))),
+      subject,
+      AT,
+    )
+
+  test('sit and reach: the table score as a share of the median, by sex', () => {
+    expect(one('sit_and_reach', { sit_and_reach: -1.5 }).points).toBe(100)
+    expect(one('sit_and_reach', { sit_and_reach: -13 })).toMatchObject({ below_minimum: true, points: 53 })
+    expect(one('sit_and_reach', { sit_and_reach: 11 }).points).toBe(151)
+    expect(one('sit_and_reach', { sit_and_reach: 5 }, { sex: 'female' }).points).toBe(100)
+    expect(one('sit_and_reach', { sit_and_reach: -8 }).below_minimum).toBeUndefined()
+    expect(one('sit_and_reach', { sit_and_reach: -5 }, { sex: 'female' }).below_minimum).toBe(true)
+    const unknown = one('sit_and_reach', { sit_and_reach: -1.5 }, {})
+    expect(unknown.missing).toEqual(['sex'])
+    expect(unknown.points).toBeUndefined()
+  })
+
+  test('knee to wall: the weaker side, with the difference shown', () => {
+    const knee = one('knee_to_wall', { knee_to_wall_left: 12, knee_to_wall_right: 9 })
+    expect(knee).toMatchObject({ points: 82, side_difference_percent: 25, value: 9 })
+    expect(knee.sides?.map((s) => s.side)).toEqual(['left', 'right'])
+    expect(knee.below_minimum).toBeUndefined()
+    expect(one('knee_to_wall', { knee_to_wall_left: 6.5 }).below_minimum).toBe(true)
+  })
+
+  test('deep squat: 3 is the reference, below 2 is below the minimum, and 0 counts', () => {
+    expect(one('deep_squat', { deep_squat_score: 2 })).toMatchObject({ points: 67 })
+    expect(one('deep_squat', { deep_squat_score: 2 }).below_minimum).toBeUndefined()
+    expect(one('deep_squat', { deep_squat_score: 1 })).toMatchObject({ below_minimum: true, points: 33 })
+    expect(one('deep_squat', { deep_squat_score: 0 })).toMatchObject({
+      below_minimum: true,
+      points: 0,
+      value: 0,
+    })
+  })
+
+  test('back scratch and heel to buttock show a value and score nothing', () => {
+    const scratch = one('back_scratch', { back_scratch_left: -4, back_scratch_right: 2 })
+    expect(scratch.value).toBe(-4)
+    expect(scratch.points).toBeUndefined()
+    const heel = one('heel_to_buttock', { heel_to_buttock_left: 0, heel_to_buttock_right: 5 })
+    expect(heel.value).toBe(5)
+    expect(heel.points).toBeUndefined()
+  })
+
+  test('no percent difference when a side is 0 or negative', () => {
+    const scratch = one('back_scratch', { back_scratch_left: -4, back_scratch_right: 2 })
+    expect(scratch.sides).toHaveLength(2)
+    expect(scratch.side_difference_percent).toBeUndefined()
+    const heel = one('heel_to_buttock', { heel_to_buttock_left: 0, heel_to_buttock_right: 5 })
+    expect(heel.side_difference_percent).toBeUndefined()
+  })
+
+  test('the area is the mean of the scored rows; rows without points do not pull it down', () => {
+    const scored = computeScorecard(
+      { areas: [mobility] },
+      inputs({
+        back_scratch_left: [[T, -10]],
+        deep_squat_score: [[T, 0]],
+        heel_to_buttock_left: [[T, 20]],
+        knee_to_wall_left: [[T, 12]],
+        knee_to_wall_right: [[T, 9]],
+        sit_and_reach: [[T, -1.5]],
+      }),
+      { sex: 'male' },
+      AT,
+    )
+    expect(scored.areas[0]?.score).toBe(61)
+    expect(scored.score).toBe(61)
   })
 })
