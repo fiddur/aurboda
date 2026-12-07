@@ -12,9 +12,9 @@ import { formatSetCount } from '../../utils/measures'
 
 export const BAR_MAX_POINTS = 150
 
-/** A unit as shown next to a value: `sec` as "s", none when empty. */
+/** A unit as shown next to a value: `sec` as "s", none when empty or `score`. */
 export const unitLabel = (unit: string | undefined): string | undefined =>
-  unit === 'sec' ? 's' : unit || undefined
+  unit === 'sec' ? 's' : unit === 'score' ? undefined : unit || undefined
 
 /** A number with at most one decimal and no trailing zero, and its unit when there is one. */
 export const valueText = (value: number, unit: string | undefined): string => {

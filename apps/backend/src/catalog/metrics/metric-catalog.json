@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.2",
+  "version": "2026.12.3",
   "groups": [
     {
       "key": "lipids",
@@ -1717,6 +1717,14 @@
           "aliases": ["inch", "inches"]
         }
       ]
+    },
+    {
+      "name": "deep_squat_score",
+      "display_name": "Deep squat score",
+      "group": "mobility",
+      "unit": "score",
+      "aliases": ["deep squat", "overhead squat score"],
+      "units": []
     }
   ]
 }

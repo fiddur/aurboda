@@ -236,6 +236,72 @@ describe('bodies', () => {
   })
 })
 
+describe('logging an answer of 0', () => {
+  const zeroForm: CheckInForm = {
+    ...savedForm,
+    questions: [
+      {
+        key: 'gap',
+        logs_to: { log_zero: true, metric: 'heel_to_buttock_left' },
+        prompt: 'Heel to buttock, left',
+        required: false,
+        type: 'number',
+        unit: 'cm',
+      },
+      savedForm.questions[1],
+    ],
+  }
+
+  test('a new question does not log 0, and a saved form without log_zero round-trips unchanged', () => {
+    expect(newQuestion('number').log_zero).toBe(false)
+    expect(draftFromForm(savedForm).questions[0].log_zero).toBe(false)
+    const built = buildForm(draftFromForm(savedForm))
+    expect(built.ok && built.value.questions[0].logs_to).toEqual({ metric: 'rested' })
+  })
+
+  test('log_zero is read and written back when the question logs to a metric', () => {
+    const loaded = draftFromForm(zeroForm)
+    expect(loaded.questions[0].log_zero).toBe(true)
+    const built = buildForm(loaded)
+    if (!built.ok) throw new Error(built.errors.join())
+    expect(built.value.questions[0].logs_to).toEqual({ log_zero: true, metric: 'heel_to_buttock_left' })
+    expect(toUpdateBody(zeroForm, built.value)).toEqual({})
+  })
+
+  test('ticking it changes the version; it is dropped when the answer is not saved as a metric', () => {
+    const ticked = buildForm(
+      draft({ questions: [question({ log_zero: true, logs: true, metric: 'rested', prompt: 'Rested' })] }),
+    )
+    expect(ticked.ok && ticked.value.questions[0].logs_to).toEqual({ log_zero: true, metric: 'rested' })
+    expect(
+      startsNewVersion(savedForm, {
+        questions: [
+          { ...savedForm.questions[0], logs_to: { log_zero: true, metric: 'rested' } },
+          savedForm.questions[1],
+        ],
+        score: null,
+      }),
+    ).toBe(true)
+    const notLogged = buildForm(draft({ questions: [question({ log_zero: true, prompt: 'Rested' })] }))
+    expect(notLogged.ok && notLogged.value.questions[0].logs_to).toBeUndefined()
+    const asActivity = buildForm(
+      draft({
+        questions: [
+          question({
+            activity_type: 'supplement',
+            log_as: 'activity',
+            log_zero: true,
+            logs: true,
+            prompt: 'Zinc',
+            type: 'number',
+          }),
+        ],
+      }),
+    )
+    expect(asActivity.ok && asActivity.value.questions[0].logs_to).toEqual({ activity_type: 'supplement' })
+  })
+})
+
 describe('startsNewVersion', () => {
   test('a reorder or rename keeps the version; a changed prompt does not', () => {
     const reversed = { questions: [...savedForm.questions].reverse(), score: null }

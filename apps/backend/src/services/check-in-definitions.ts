@@ -182,8 +182,8 @@ export interface CheckInMetricPoint {
 }
 
 /**
- * The metric points a check-in's answers make. An answer of 0, no, or none logs nothing; the score
- * is a total, so a score of 0 is logged.
+ * The metric points a check-in's answers make. An answer of 0 or no logs nothing unless its question
+ * has `log_zero`, and none never logs; the score is a total, so a score of 0 is logged.
  */
 export const metricPointsFor = (
   questions: readonly CheckInQuestion[],
@@ -195,7 +195,7 @@ export const metricPointsFor = (
     const metric = question.logs_to?.metric
     if (metric === undefined) continue
     const value = numericAnswer(question, answers[question.key])
-    if (value === undefined || value === 0) continue
+    if (value === undefined || (value === 0 && question.logs_to?.log_zero !== true)) continue
     const unit = question.type === 'number' ? question.unit : undefined
     points.push({ key: question.key, metric, value, ...(unit ? { unit } : {}) })
   }

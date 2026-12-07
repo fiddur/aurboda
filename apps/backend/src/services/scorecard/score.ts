@@ -79,10 +79,8 @@ const sideOf = (side: ScorecardSide['side'], v: SourceValue): ScorecardSide[] =>
     ? []
     : [{ at: v.at.toISOString(), expires_at: v.expires_at.toISOString(), side, value: v.value }]
 
-const differencePercent = (left: number, right: number): number | undefined => {
-  const larger = Math.max(Math.abs(left), Math.abs(right))
-  return larger === 0 ? undefined : round((Math.abs(left - right) / larger) * 100, 1)
-}
+const differencePercent = (left: number, right: number): number | undefined =>
+  left > 0 && right > 0 ? round((Math.abs(left - right) / Math.max(left, right)) * 100, 1) : undefined
 
 /** Of two sides, the weaker value; with only one, that one. Expired results are compared the same way. */
 const pairValue = (left: SourceValue, right: SourceValue, better: Better): RowValue => {

@@ -47,6 +47,10 @@ describe('valueText and dayLabel', () => {
     expect(valueText(20.5, undefined)).toBe('20.5')
   })
 
+  test('a score has no unit to show', () => {
+    expect(valueText(3, 'score')).toBe('3')
+  })
+
   test('today, else the day', () => {
     expect(dayLabel('2026-12-07T08:00:00', NOW)).toBe('Today')
     expect(dayLabel('2026-11-26T08:00:00', NOW)).toBe('26 Nov 2026')
@@ -285,5 +289,41 @@ describe('hasTests', () => {
     expect(hasTests({ areas: [] })).toBe(false)
     expect(hasTests({ areas: [area([])] })).toBe(false)
     expect(hasTests({ areas: [area([]), area([metricRow()])] })).toBe(true)
+  })
+})
+
+describe('a row with negative values', () => {
+  test('sit and reach short of the toes shows its value, levels and bar', () => {
+    const row = metricRow({
+      at: '2026-12-01T08:00:00',
+      below_minimum: true,
+      minimum_points: 63,
+      minimum_value: -10.5,
+      name: 'Sit and reach',
+      points: 53,
+      reference_value: -1.5,
+      source: { metric: 'sit_and_reach', pick: 'latest', type: 'metric' },
+      unit: 'cm',
+      value: -13,
+      zero_at: -26,
+    })
+    const view = rowView(row, NOW)
+    expect(view).toMatchObject({
+      kind: 'value',
+      line: '1 Dec 2026 · latest · below the minimum of -10.5 cm',
+      pill: { text: '53', warning: true },
+      value: '-13 cm',
+    })
+    expect(rowBar(row)).toEqual({
+      fillPercent: (53 / 150) * 100,
+      ticks: [
+        { kind: 'reference', label: '-1.5 cm', percent: (100 / 150) * 100 },
+        { kind: 'minimum', label: '-10.5 cm', percent: (63 / 150) * 100 },
+      ],
+    })
+    expect(rowView({ ...row, at: undefined, points: undefined, value: undefined }, NOW)).toMatchObject({
+      kind: 'empty',
+      line: '100 points at -1.5 cm, minimum -10.5 cm',
+    })
   })
 })

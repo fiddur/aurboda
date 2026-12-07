@@ -28,7 +28,7 @@ one you made yourself. The link between your metric and the catalogue is the met
 | `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept)                         |
 | `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                |
 | `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort |
-| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided)                              |
+| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score            |
 
 `GET /metric-catalog` (`list_metric_catalog`) lists every entry. Names are snake_case
 (`ldl_cholesterol`); aliases are the other names a lab prints (`LDL`, `LDL-C`). A name, display
@@ -52,11 +52,17 @@ weights in kg and accept lb.
 - **Knee to wall**: the distance from the big toe to the wall when the knee still touches the wall
   with the heel on the floor, per leg.
 - **Sit and reach**: how far the fingertips pass the toes, sitting with straight legs; negative when
-  they stop short.
+  they stop short. The zero is at the toes: a sit-and-reach box puts the toes at 26 cm on its scale
+  (some at 23 cm), so subtract that from the box's reading before logging it.
 - **Back scratch**: the overlap of the fingers behind the back, named for the arm that goes over the
   shoulder; negative for a gap.
 - **Heel to buttock**: the gap between heel and buttock when the knee is bent lying prone, per leg; 0
   when they touch.
+- **Deep squat score**: the Functional Movement Screen's deep squat, 0 to 3, stored as a `score`. 3: a
+  clean squat, heels flat, hips below the knees, torso upright, arms overhead; 2: the same only with
+  the heels raised; 1: not even with the heels raised; 0: it hurts.
+
+The [mobility battery](mobility-battery.md) check-in form logs the mobility tests together.
 
 Heart rate recovery and the longest steady effort are also read from the heart rate of your
 workouts, which adopts them on the first value; see [Workout efforts](workout-efforts.md).

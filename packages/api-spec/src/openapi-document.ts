@@ -5247,7 +5247,7 @@ export const openApiDocument = createDocument({
       '/check-in-forms/{id}/adherence': {
         get: {
           description:
-            "How a form was kept up from `from` to `to` (local days, at most 366, default the last 30): its slots counted `done`, `skipped`, `missed` and `upcoming` (today's still open), per day and in total, read against the form's current schedule; and per question how many answered check-ins answered it with something other than 0 or no.",
+            "How a form was kept up from `from` to `to` (local days, at most 366, default the last 30): its slots counted `done`, `skipped`, `missed` and `upcoming` (today's still open), per day and in total, read against the form's current schedule; and per question how many answered check-ins answered it with something other than 0 or no (or with 0 or no too, when the question has `log_zero`).",
           requestParams: {
             path: z.object({ id: z.string().uuid().meta({ description: 'Check-in form ID' }) }),
             query: checkInAdherenceQuerySchema,
@@ -5324,7 +5324,7 @@ export const openApiDocument = createDocument({
         },
         post: {
           description:
-            "Save a check-in against the form's current version. Answers to questions with `logs_to` are logged as metric points or activities at `answered_at` with data source `check_in`; 0, no, or no answer logs nothing. `use_defaults` saves a routine's preset answers. `status: skipped` records the slot `scheduled_for` as skipped; answering a skipped slot later replaces the skip. The due notification of a slot it does or skips is marked read and its actions cleared.",
+            "Save a check-in against the form's current version. Answers to questions with `logs_to` are logged as metric points or activities at `answered_at` with data source `check_in`; 0, no, or no answer logs nothing, except that a metric question with `log_zero` logs 0 or no as 0. `use_defaults` saves a routine's preset answers. `status: skipped` records the slot `scheduled_for` as skipped; answering a skipped slot later replaces the skip. The due notification of a slot it does or skips is marked read and its actions cleared.",
           requestBody: { content: { 'application/json': { schema: submitCheckInBodySchema } } },
           responses: {
             200: {

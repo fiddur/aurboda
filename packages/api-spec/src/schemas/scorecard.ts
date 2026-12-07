@@ -247,7 +247,7 @@ export const scorecardComputedRowSchema = scorecardRowSchema
       .optional()
       .meta({ description: 'The resolved reference: the value that scores 100' }),
     side_difference_percent: z.number().optional().meta({
-      description: '|left − right| ÷ the larger of the two × 100, when both sides have a value',
+      description: '|left − right| ÷ the larger of the two × 100, when both sides have a value above 0',
     }),
     sides: z
       .array(scorecardSideSchema)
