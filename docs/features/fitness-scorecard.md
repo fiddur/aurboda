@@ -97,21 +97,22 @@ taken over unrounded scores and rounded at the end.
 the Huberman Lab guest series (episode 1, 2023) that Aurboda can read today. Every row looks back 12
 months.
 
-| Area               | Test                                 | Source                                            | Reference (100 points)  | Minimum   |
-| ------------------ | ------------------------------------ | ------------------------------------------------- | ----------------------- | --------- |
-| Power              | Broad jump                           | `broad_jump`, best                                | Your height             |           |
-| Power              | Vertical jump                        | `vertical_jump`, best                             | Men 61 cm, women 52 cm  |           |
-| Strength           | Grip strength                        | `grip_strength_left` / `_right`, best, the weaker | Men 60 kg, women 35 kg  | Men 40 kg |
-| Strength           | Dead hang                            | Longest Dead Hang                                 | 60 s                    | 30 s      |
-| Strength           | Leg extension                        | Best e1RM of the seated leg extension machine     | Your bodyweight         |           |
-| Strength           | Goblet squat hold at half bodyweight | Longest Goblet Squat Hold                         | 45 s                    |           |
-| Muscle mass        | Fat-free mass index                  | `ffmi_normalized`, latest                         | Men 20, women 18        |           |
-| Muscular endurance | Push-ups                             | Most push-ups in a set                            | Men 25, women 15        | Men 10    |
-| Muscular endurance | Front plank                          | Longest plank                                     | 60 s                    |           |
-| Muscular endurance | Side plank                           | Longest side bridge                               | 45 s                    |           |
-| Anaerobic capacity | Heart rate recovery, 1 min           | `heart_rate_recovery`, latest                     | 30 bpm                  |           |
-| Aerobic capacity   | VO2 max                              | `vo2_max`, latest                                 | Men 50, women 30        | Men 35    |
-| Aerobic capacity   | Resting heart rate                   | `resting_heart_rate`, latest, lower is better     | 60 bpm, 0 points at 100 |           |
+| Area                  | Test                                 | Source                                            | Reference (100 points)  | Minimum   |
+| --------------------- | ------------------------------------ | ------------------------------------------------- | ----------------------- | --------- |
+| Power                 | Broad jump                           | `broad_jump`, best                                | Your height             |           |
+| Power                 | Vertical jump                        | `vertical_jump`, best                             | Men 61 cm, women 52 cm  |           |
+| Strength              | Grip strength                        | `grip_strength_left` / `_right`, best, the weaker | Men 60 kg, women 35 kg  | Men 40 kg |
+| Strength              | Dead hang                            | Longest Dead Hang                                 | 60 s                    | 30 s      |
+| Strength              | Leg extension                        | Best e1RM of the seated leg extension machine     | Your bodyweight         |           |
+| Strength              | Goblet squat hold at half bodyweight | Longest Goblet Squat Hold                         | 45 s                    |           |
+| Muscle mass           | Fat-free mass index                  | `ffmi_normalized`, latest                         | Men 20, women 18        |           |
+| Muscular endurance    | Push-ups                             | Most push-ups in a set                            | Men 25, women 15        | Men 10    |
+| Muscular endurance    | Front plank                          | Longest plank                                     | 60 s                    |           |
+| Muscular endurance    | Side plank                           | Longest side bridge                               | 45 s                    |           |
+| Anaerobic capacity    | Heart rate recovery, 1 min           | `heart_rate_recovery`, best                       | 30 bpm                  |           |
+| Aerobic capacity      | VO2 max                              | `vo2_max`, latest                                 | Men 50, women 30        | Men 35    |
+| Aerobic capacity      | Resting heart rate                   | `resting_heart_rate`, latest, lower is better     | 60 bpm, 0 points at 100 |           |
+| Long steady endurance | Longest steady effort                | `longest_steady_effort`, best                     | 20 min                  |           |
 
 Where the levels come from: where Galpin names both a minimum and a better level, 100 points sits on
 the better one and the minimum is the mark. For women he gives only a minimum for grip strength and
@@ -119,8 +120,12 @@ VO2 max, so that is their reference. The leg extension, the planks and the women
 come from summaries of the episode, not from its notes. Every level can be changed: the template is
 copied into the user's scorecard, not linked.
 
-The [fat-free mass index](fat-free-mass-index.md) is a stored metric; the jumps, grip and heart rate
-recovery are [metric catalogue](metric-catalog.md) metrics, logged by hand or by a check-in.
+The [fat-free mass index](fat-free-mass-index.md) is a stored metric; the jumps, grip, heart rate
+recovery and longest steady effort are [metric catalogue](metric-catalog.md) metrics, logged by hand
+or by a check-in. Heart rate recovery and the longest steady effort are also read from the heart rate
+of your workouts (see [Workout efforts](workout-efforts.md)), so they can be typed or left to
+Aurboda; the values read from workouts have the source `workout_heart_rate`, so a test can be
+limited to them or to the typed ones (`aurboda`).
 
 ## The stored score
 
@@ -254,7 +259,7 @@ See [Dashboard → Fitness Scorecard](dashboard.md#fitness-scorecard).
 
 - One scorecard per user.
 - No adjustment for age.
-- Movement skill, speed and long steady endurance have no test yet.
+- Movement skill and speed have no test yet.
 - A reference per height or bodyweight assumes the height in cm and the weight in kg.
 - A test cannot be moved to another area on the page: remove it and add it in the other area.
 - The test editor offers one "compared with" and one choice of levels by sex for both levels, and for

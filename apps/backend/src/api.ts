@@ -333,6 +333,8 @@ import {
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
+import { defaultWorkoutEffortsDeps } from './services/workout-efforts/deps.ts'
+import { refreshWorkoutEfforts } from './services/workout-efforts/refresh.ts'
 import { baseUrlSetting } from './utils.ts'
 
 declare global {
@@ -1239,6 +1241,7 @@ const main = async () => {
       const strengthScoreMetricsDeps = defaultStrengthScoreMetricsDeps()
       const ffmiMetricsDeps = defaultFfmiMetricsDeps()
       const fitnessScoreMetricDeps = defaultFitnessScoreMetricDeps()
+      const workoutEffortsDeps = defaultWorkoutEffortsDeps()
       strengthScoreQueue = await createStrengthScoreQueue(boss, {
         isReadOnly,
         listUsers: () => listUserNames(userDb),
@@ -1251,6 +1254,10 @@ const main = async () => {
           {
             label: 'Strength score metrics',
             refresh: (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
+          },
+          {
+            label: 'Workout effort metrics',
+            refresh: (user) => refreshWorkoutEfforts(user, workoutEffortsDeps),
           },
           {
             label: 'Fitness score metric',

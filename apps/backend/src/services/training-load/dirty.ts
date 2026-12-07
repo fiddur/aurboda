@@ -6,6 +6,7 @@ import {
   mutateTrainingLoadSettings,
 } from '../../db/index.ts'
 import { auditError } from '../audit-log.ts'
+import { markWorkoutEffortsDirty } from '../workout-efforts/refresh.ts'
 import { workoutTypeNames, type WorkoutTypeDefinition } from '../workout-types.ts'
 import { floorToHour } from './banister.ts'
 import { withDirtyMark } from './state.ts'
@@ -35,10 +36,21 @@ export interface WorkoutDirtyDeps {
   markImpulsesDirty: (user: string, from: Date) => Promise<unknown>
 }
 
+type DirtyMark = (user: string, from: Date) => Promise<unknown>
+
+/** Runs every mark, each whatever the others do; the first failure is rethrown once all have run. */
+export const markAllDirty =
+  (marks: readonly DirtyMark[]): DirtyMark =>
+  async (user, from) => {
+    const results = await Promise.allSettled(marks.map((mark) => mark(user, from)))
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected')
+    if (failed) throw failed.reason
+  }
+
 const defaultDeps: WorkoutDirtyDeps = {
   getActivityTypeDefinitions: (user) => getActivityTypeDefinitions(user),
   getEarliestActivityStart: (user, activityTypes) => getEarliestActivityStart(user, activityTypes),
-  markImpulsesDirty,
+  markImpulsesDirty: markAllDirty([markImpulsesDirty, (user, from) => markWorkoutEffortsDirty(user, from)]),
 }
 
 /**
@@ -57,7 +69,9 @@ export const markWorkoutHoursDirty = async (
     const from = earliestWorkoutHour(await deps.getActivityTypeDefinitions(user), present)
     if (from) await deps.markImpulsesDirty(user, from)
   } catch (err) {
-    auditError(user, 'data', 'Failed to mark training load hours dirty', { error: String(err) })
+    auditError(user, 'data', 'Failed to mark workouts dirty for training load and workout efforts', {
+      error: String(err),
+    })
   }
 }
 
@@ -102,7 +116,9 @@ export const trackWorkoutTypeChanges = async <T>(
     const earliest = changed.length > 0 ? await deps.getEarliestActivityStart(user, changed) : undefined
     if (earliest) await deps.markImpulsesDirty(user, floorToHour(earliest))
   } catch (err) {
-    auditError(user, 'data', 'Failed to mark training load hours dirty', { error: String(err) })
+    auditError(user, 'data', 'Failed to mark workouts dirty for training load and workout efforts', {
+      error: String(err),
+    })
   }
   return result
 }

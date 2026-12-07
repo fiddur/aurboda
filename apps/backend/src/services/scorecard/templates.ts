@@ -110,7 +110,7 @@ const galpin: ScorecardTemplate = {
           id: 'heart_rate_recovery',
           name: 'Heart rate recovery, 1 min',
           reference: { value: 30 },
-          source: latestMetric('heart_rate_recovery'),
+          source: bestMetric('heart_rate_recovery'),
         }),
       ],
     },
@@ -132,6 +132,18 @@ const galpin: ScorecardTemplate = {
           reference: { value: 60 },
           source: latestMetric('resting_heart_rate'),
           zero_at: 100,
+        }),
+      ],
+    },
+    {
+      id: 'long_endurance',
+      name: 'Long steady endurance',
+      rows: [
+        row({
+          id: 'longest_steady_effort',
+          name: 'Longest steady effort',
+          reference: { value: 20 },
+          source: bestMetric('longest_steady_effort'),
         }),
       ],
     },

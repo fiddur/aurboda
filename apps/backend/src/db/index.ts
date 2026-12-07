@@ -121,7 +121,11 @@ export {
   withTimeSeriesImportLock,
 } from './time-series.ts'
 
-export { getDerivedMetricStamp, setDerivedMetricStamp } from './derived-metric-state.ts'
+export {
+  getDerivedMetricStamp,
+  mutateDerivedMetricStamp,
+  setDerivedMetricStamp,
+} from './derived-metric-state.ts'
 
 export { type FfmiInputAggregates, getFfmiInputAggregates } from './ffmi-inputs.ts'
 
