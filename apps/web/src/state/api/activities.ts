@@ -11,6 +11,9 @@ import {
   type AddActivityResponse,
   type ActivityTrackResponse,
   type ResyncActivityDetailResponse,
+  type RunningActivitiesResponse,
+  type StartActivityBody,
+  type StopActivityBody,
   type UpdateActivityBody,
   type UpdateActivityResponse,
 } from '@aurboda/api-spec'
@@ -182,6 +185,40 @@ export const addActivity = async (body: AddActivityBody): Promise<AddActivityRes
   const response = await axios.post<AddActivityResponse>(`${API_URL}/activities`, body, {
     headers: { Authorization: `Bearer ${token}` },
   })
+  return response.data
+}
+
+/** Activities still running (no end, `data.in_progress` true), newest first. */
+export const fetchRunningActivities = async (): Promise<Activity[]> => {
+  const { token } = auth.value
+  const response = await axios.get<RunningActivitiesResponse>(`${API_URL}/activities/running`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return (response.data.data ?? []).map((activity) => ({
+    ...activity,
+    end_time: activity.end_time ? new Date(activity.end_time) : undefined,
+    start_time: new Date(activity.start_time),
+  }))
+}
+
+export const startActivity = async (body: StartActivityBody): Promise<AddActivityResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<AddActivityResponse>(`${API_URL}/activities/start`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const stopActivity = async (
+  id: string,
+  body: StopActivityBody = {},
+): Promise<UpdateActivityResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<UpdateActivityResponse>(
+    `${API_URL}/activities/${encodeURIComponent(id)}/stop`,
+    body,
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
   return response.data
 }
 

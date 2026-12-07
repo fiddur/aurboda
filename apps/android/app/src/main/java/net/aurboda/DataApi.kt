@@ -2,15 +2,19 @@ package net.aurboda
 
 import android.util.Log
 import io.ktor.client.HttpClient
+import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.headers
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import kotlinx.coroutines.CancellationException
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -116,6 +120,8 @@ data class AddActivityBody(
     val notes: String? = null,
     val data: JsonObject? = null,
     val people: List<String>? = null,
+    /** A client-chosen UUID: a retried create with the same id returns the activity instead of adding another. */
+    val id: String? = null,
 )
 
 /** `ACTIVITY_PEOPLE_MAX` in `packages/api-spec/src/schemas/activities.ts`. */
@@ -504,3 +510,160 @@ suspend fun fetchMetricCatalog(
         DataResult.Error(e.message ?: "Unknown error")
     }
 }
+
+@Serializable
+data class TimerStartBody(
+    val id: String,
+    @SerialName("activity_type") val activityType: String,
+    @SerialName("start_time") val startTime: String,
+)
+
+@Serializable
+data class TimerStopBody(
+    @SerialName("end_time") val endTime: String,
+)
+
+/** The fields of an activity the timer widgets use. */
+@Serializable
+data class TimerActivity(
+    val id: String? = null,
+    @SerialName("activity_type") val activityType: String,
+    @SerialName("start_time") val startTime: String,
+    @SerialName("end_time") val endTime: String? = null,
+    val title: String? = null,
+)
+
+@Serializable
+data class TimerActivityResponse(
+    val success: Boolean,
+    val data: TimerActivity? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class TimerActivitiesResponse(
+    val success: Boolean,
+    val data: List<TimerActivity> = emptyList(),
+)
+
+suspend fun startTimerActivity(
+    httpClient: HttpClient,
+    apiUrl: String,
+    authToken: String,
+    body: TimerStartBody,
+): DataResult<TimerActivity> =
+    timerActivityWrite("start activity") {
+        httpClient.post("$apiUrl/activities/start") {
+            headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
+            contentType(ContentType.Application.Json)
+            setBody(appJson.encodeToString(TimerStartBody.serializer(), body))
+        }
+    }
+
+suspend fun stopTimerActivity(
+    httpClient: HttpClient,
+    apiUrl: String,
+    authToken: String,
+    id: String,
+    body: TimerStopBody,
+): DataResult<TimerActivity> =
+    timerActivityWrite("stop activity") {
+        httpClient.post("$apiUrl/activities/${urlEncode(id)}/stop") {
+            headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
+            contentType(ContentType.Application.Json)
+            setBody(appJson.encodeToString(TimerStopBody.serializer(), body))
+        }
+    }
+
+suspend fun deleteActivityById(
+    httpClient: HttpClient,
+    apiUrl: String,
+    authToken: String,
+    id: String,
+): DataResult<Unit> =
+    try {
+        val response =
+            httpClient.delete("$apiUrl/activities/${urlEncode(id)}") {
+                headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
+            }
+        if (response.status.isSuccess()) {
+            DataResult.Success(Unit)
+        } else {
+            val errorBody = response.bodyAsText()
+            Log.e("DataApi", "Delete activity error: ${response.status} - $errorBody")
+            writeError(response.status, errorBody)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("DataApi", "Error deleting activity", e)
+        DataResult.Error(e.message ?: "Unknown error")
+    }
+
+suspend fun fetchRunningActivities(
+    httpClient: HttpClient,
+    apiUrl: String,
+    authToken: String,
+): DataResult<List<TimerActivity>> =
+    timerActivitiesRead("running activities") {
+        httpClient.get("$apiUrl/activities/running") {
+            headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
+        }
+    }
+
+suspend fun fetchActivitiesInRange(
+    httpClient: HttpClient,
+    apiUrl: String,
+    authToken: String,
+    start: String,
+    end: String,
+    types: List<String>,
+): DataResult<List<TimerActivity>> =
+    timerActivitiesRead("activities") {
+        httpClient.get("$apiUrl/activities") {
+            headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
+            parameter("start", start)
+            parameter("end", end)
+            if (types.isNotEmpty()) parameter("types", types.joinToString(","))
+        }
+    }
+
+private suspend fun timerActivityWrite(
+    what: String,
+    send: suspend () -> HttpResponse,
+): DataResult<TimerActivity> =
+    try {
+        val response = send()
+        val body = response.bodyAsText()
+        if (response.status.isSuccess()) {
+            val data = appJson.decodeFromString<TimerActivityResponse>(body).data
+            if (data?.id != null) DataResult.Success(data) else DataResult.Error("No activity in the answer", response.status.value)
+        } else {
+            Log.e("DataApi", "Timer $what error: ${response.status} - $body")
+            writeError(response.status, body)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("DataApi", "Error on timer $what", e)
+        DataResult.Error(e.message ?: "Unknown error")
+    }
+
+private suspend fun timerActivitiesRead(
+    what: String,
+    send: suspend () -> HttpResponse,
+): DataResult<List<TimerActivity>> =
+    try {
+        val response = send()
+        if (response.status == HttpStatusCode.OK) {
+            DataResult.Success(appJson.decodeFromString<TimerActivitiesResponse>(response.bodyAsText()).data)
+        } else {
+            Log.e("DataApi", "Timer $what error: ${response.status}")
+            DataResult.Error("Server returned ${response.status}", response.status.value)
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.e("DataApi", "Error fetching timer $what", e)
+        DataResult.Error(e.message ?: "Unknown error")
+    }

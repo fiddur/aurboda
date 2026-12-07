@@ -1,0 +1,158 @@
+package net.aurboda.widget
+
+import android.content.Context
+import android.util.Log
+import androidx.work.BackoffPolicy
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.Worker
+import androidx.work.WorkerParameters
+import io.ktor.client.HttpClient
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import net.aurboda.AddActivityBody
+import net.aurboda.CredentialsManager
+import net.aurboda.DataResult
+import net.aurboda.TimerActivity
+import net.aurboda.TimerStartBody
+import net.aurboda.TimerStopBody
+import net.aurboda.deleteActivityById
+import net.aurboda.fetchActivitiesInRange
+import net.aurboda.fetchRunningActivities
+import net.aurboda.forgetRefusedToken
+import net.aurboda.postActivity
+import net.aurboda.startTimerActivity
+import net.aurboda.stopTimerActivity
+import net.aurboda.syncHttpClient
+import java.time.ZoneId
+import java.util.concurrent.TimeUnit
+
+private const val TAG = "ActivityTimerSync"
+
+/**
+ * Brings the timer records to the server ([syncTimers]), then compares with the server's running activities
+ * and refreshes today's and yesterday's totals, and re-renders the widgets and notifications. Every request is
+ * idempotent, so a new tap replaces a run that is waiting or backing off.
+ */
+class ActivityTimerSyncWorker(
+    context: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(context, params) {
+    override suspend fun doWork(): Result {
+        val retry = runActivityTimerSync(applicationContext, reconcile = true)
+        renderActivityTimers(applicationContext)
+        return if (retry) Result.retry() else Result.success()
+    }
+
+    companion object {
+        private const val WORK_NAME = "activity_timer_sync"
+
+        fun enqueue(context: Context) {
+            val request =
+                OneTimeWorkRequestBuilder<ActivityTimerSyncWorker>()
+                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}
+
+/** Re-renders the timer widgets once a single-tap log can no longer be undone, so its Undo goes away. */
+class ActivityTimerRenderWorker(
+    context: Context,
+    params: WorkerParameters,
+) : Worker(context, params) {
+    override fun doWork(): Result {
+        renderActivityTimers(applicationContext)
+        return Result.success()
+    }
+
+    companion object {
+        fun scheduleUndoExpiry(context: Context, widgetId: Int) {
+            val request =
+                OneTimeWorkRequestBuilder<ActivityTimerRenderWorker>()
+                    .setInitialDelay(TIMER_UNDO_MILLIS + 2_000, TimeUnit.MILLISECONDS)
+                    .build()
+            WorkManager.getInstance(context).enqueueUniqueWork("activity_timer_undo_$widgetId", ExistingWorkPolicy.REPLACE, request)
+        }
+    }
+}
+
+/**
+ * One sync of the timer records, storing each step as it happens; with [reconcile], also the running list and
+ * the totals, best-effort. True when a transient failure wants a retry. Without credentials it does nothing.
+ */
+suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean {
+    val credentials = CredentialsManager.getCredentials(context) ?: return false
+    val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it) })
+    try {
+        val api = timerApiOf(httpClient, credentials)
+        val result = syncTimers(ActivityTimerStore.records(context), api) { ActivityTimerStore.applySyncStep(context, it) }
+        result.stop?.let {
+            Log.w(TAG, "Timer sync stopped: ${it.message}")
+            return false
+        }
+        if (result.retry) return true
+        if (reconcile) {
+            try {
+                reconcileWithServer(context, api)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "Comparing timers with the server failed: ${e.message}")
+            }
+        }
+        return false
+    } finally {
+        httpClient.close()
+    }
+}
+
+private suspend fun reconcileWithServer(context: Context, api: TimerApi) {
+    val configs = timerWidgetIds(context).mapNotNull { ActivityTimerStore.config(context, it) }
+    val startedBefore = startedTimerIds(ActivityTimerStore.records(context))
+    when (val running = api.running()) {
+        is DataResult.Success ->
+            ActivityTimerStore.applyReconcile(context) { records, lasts ->
+                reconcileTimers(records, lasts.values, configs, running.data, startedBefore)
+            }
+        is DataResult.Error -> Log.w(TAG, "Running activities: ${running.message}")
+    }
+    val types = configs.flatMap { it.activity_types }.distinct()
+    if (types.isEmpty()) return
+    val now = System.currentTimeMillis()
+    val zone = ZoneId.systemDefault()
+    when (val range = api.activitiesInRange(timerIso(timerTotalsWindowStart(zone, now)), timerIso(now), types)) {
+        is DataResult.Success -> ActivityTimerStore.saveTotals(context, sumTimerTotals(timerSpans(range.data), zone, now))
+        is DataResult.Error -> Log.w(TAG, "Timer totals: ${range.message}")
+    }
+}
+
+private fun timerApiOf(httpClient: HttpClient, credentials: CredentialsManager.Credentials): TimerApi {
+    val apiUrl = credentials.apiUrl
+    val token = credentials.authToken
+    return TimerApi(
+        start = { id, type, start -> startTimerActivity(httpClient, apiUrl, token, TimerStartBody(id, type, start)) },
+        create = { id, type, start, end ->
+            val result = postActivity(httpClient, apiUrl, token, AddActivityBody(activityType = type, startTime = start, endTime = end, id = id))
+            // postActivity turns a cancellation into an error result; a cancelled run must not count it as a failure.
+            currentCoroutineContext().ensureActive()
+            when (result) {
+                is DataResult.Error -> result
+                is DataResult.Success ->
+                    result.data.data?.let { DataResult.Success(TimerActivity(it.id, it.activityType, it.startTime, it.endTime, it.title)) }
+                        ?: DataResult.Error(result.data.error ?: "No activity in the answer")
+            }
+        },
+        stop = { id, end -> stopTimerActivity(httpClient, apiUrl, token, id, TimerStopBody(end)) },
+        delete = { id -> deleteActivityById(httpClient, apiUrl, token, id) },
+        running = { fetchRunningActivities(httpClient, apiUrl, token) },
+        activitiesInRange = { start, end, types -> fetchActivitiesInRange(httpClient, apiUrl, token, start, end, types) },
+    )
+}

@@ -13,6 +13,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import net.aurboda.widget.ActivityTimerSyncWorker
 import net.aurboda.widget.ChallengeWidgetProvider
 import net.aurboda.widget.HrZoneWidgetProvider
 import java.time.Instant
@@ -162,6 +163,7 @@ class SyncWorker(
 
       HrZoneWidgetProvider.triggerUpdate(applicationContext)
       ChallengeWidgetProvider.triggerUpdate(applicationContext)
+      ActivityTimerSyncWorker.enqueue(applicationContext)
       reporter.end()
       NotificationWorker.checkSoon(applicationContext)
       finishAttempt(attemptAt, BackgroundSyncResult.Success)

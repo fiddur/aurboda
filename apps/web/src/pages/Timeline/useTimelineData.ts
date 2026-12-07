@@ -13,6 +13,8 @@ import { useCallback, useMemo } from 'preact/hooks'
 import type { Activity, Scrobble } from '../../state/api'
 import type { ChartItem, Column } from './types'
 
+import { isRunningActivity } from '../../components/RunningActivities/runningModel'
+import { useNow } from '../../components/useNow'
 import {
   fetchActivityTypeDefinitions,
   fetchBucketedMetrics,
@@ -61,9 +63,13 @@ import {
   type LegendCategory,
   type ScreentimeSubEntry,
 } from './legendCategories'
+import { withRunningEnd } from './runningEnd'
 import { TIMELINE_METRICS, TIMELINE_SLEEP_METRICS } from './timelineMetrics'
 import { fetchLocationLane, fetchTimelineActivities } from './timelineSources'
 import { buildSleepDetails, type SleepMetricsByDate } from './tooltipBuilder'
+
+/** How often a running activity's bar is redrawn to reach now. */
+const RUNNING_REDRAW_MS = 60_000
 
 export interface TimelineData {
   activities: Activity[]
@@ -277,9 +283,17 @@ export const useTimelineData = ({
     [typeDefsMap, screentimeSubEntries],
   )
 
+  const anyRunning = useMemo(
+    () => (activitiesQuery.data ?? []).some(isRunningActivity),
+    [activitiesQuery.data],
+  )
+  const now = useNow(RUNNING_REDRAW_MS, anyRunning)
   const allActivities = useMemo(
-    () => (activitiesQuery.data ?? []).filter((a) => !hiddenTypes.has(a.activity_type ?? '')),
-    [activitiesQuery.data, hiddenTypes],
+    () =>
+      (activitiesQuery.data ?? [])
+        .filter((a) => !hiddenTypes.has(a.activity_type ?? ''))
+        .map((a) => withRunningEnd(a, now)),
+    [activitiesQuery.data, hiddenTypes, now],
   )
   // Merge same-type adjacent activities within the zoom-graded gap. When zoomed
   // in the caller passes shouldCollapseHierarchy=false so warmup_run and

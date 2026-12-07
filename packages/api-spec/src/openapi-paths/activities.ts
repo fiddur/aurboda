@@ -3,6 +3,7 @@ import type { ZodOpenApiPathsObject, ZodOpenApiResponseObject } from 'zod-openap
 import { z } from 'zod'
 
 import {
+  activityConflictErrorSchema,
   activityDetailResponseSchema,
   activityFullDetailQuerySchema,
   activityFullDetailResponseSchema,
@@ -14,6 +15,9 @@ import {
   nearbyActivitiesQuerySchema,
   nearbyActivitiesResponseSchema,
   resyncActivityDetailResponseSchema,
+  runningActivitiesResponseSchema,
+  startActivityBodySchema,
+  stopActivityBodySchema,
   updateActivityBodySchema,
   updateActivityResponseSchema,
   uploadFitResponseSchema,
@@ -56,6 +60,11 @@ const resyncRefusal = (description: string): ZodOpenApiResponseObject => ({
   description,
 })
 
+const activityConflict = (description: string): ZodOpenApiResponseObject => ({
+  content: { 'application/json': { schema: activityConflictErrorSchema } },
+  description,
+})
+
 const activityIdPathSchema = z.object({ id: z.string().uuid().meta({ description: 'Activity ID' }) })
 
 const activityViewIdPathSchema = z.object({
@@ -76,16 +85,17 @@ export const paths: ZodOpenApiPathsObject = {
   '/activities': {
     post: {
       description:
-        'Add an activity session (an exercise type such as yoga, running or strength_training, meditation, nap, rest, …). Structured fields go in `data`, who it was with in `people` (IDs from `GET /people`). activity_type may also be a built-in catalogue type not used yet (`GET /activity-type-catalog`), which is added on first use.',
+        'Add an activity session (an exercise type such as yoga, running or strength_training, meditation, nap, rest, …). Structured fields go in `data`, who it was with in `people` (IDs from `GET /people`). activity_type may also be a built-in catalogue type not used yet (`GET /activity-type-catalog`), which is added on first use. A client-chosen `id` makes the create safe to retry: an activity with that id is answered unchanged, and one that was deleted is refused with 409 `activity_deleted`.',
       requestBody: { content: { 'application/json': { schema: addActivityBodySchema } } },
       responses: {
         200: {
           content: { 'application/json': { schema: addActivityResponseSchema } },
-          description: 'The added activity',
+          description: 'The added activity, or the one already stored under the given id',
         },
         400: unknownPeopleErrorResponse(
           'Invalid body or data, an unknown activity type or person, or an end_time before start_time',
         ),
+        409: activityConflict('The given id names a deleted activity (`activity_deleted`)'),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Add activity',
@@ -106,6 +116,39 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Merge activities',
+      tags: ['Activities'],
+    },
+  },
+  '/activities/running': {
+    get: {
+      description:
+        'The running activities (timers): those with no end_time and `data.in_progress: true`, whatever their start, newest first, at most 50. A strength session logged live is one of them.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: runningActivitiesResponseSchema } },
+          description: 'The running activities',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List running activities',
+      tags: ['Activities'],
+    },
+  },
+  '/activities/start': {
+    post: {
+      description:
+        'Start a timer: add an activity stored running (no end_time, `data.in_progress: true`) from start_time, by default now, until `POST /activities/{id}/stop`; `DELETE /activities/{id}` discards it. A running activity is not synced to Health Connect and not merged with others. A client-chosen `id` makes the start safe to retry: an activity with that id is answered unchanged, and one that was deleted is refused with 409 `activity_deleted`.',
+      requestBody: { content: { 'application/json': { schema: startActivityBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: addActivityResponseSchema } },
+          description: 'The started activity, or the one already stored under the given id',
+        },
+        400: unknownPeopleErrorResponse('Invalid body or data, or an unknown activity type or person'),
+        409: activityConflict('The given id names a deleted activity (`activity_deleted`)'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Start activity timer',
       tags: ['Activities'],
     },
   },
@@ -292,6 +335,26 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Re-sync Garmin activity detail',
+      tags: ['Activities'],
+    },
+  },
+  '/activities/{id}/stop': {
+    post: {
+      description:
+        'Stop a running activity: set its end_time (by default now, never before its start), merge `data` into its data and set `data.in_progress` false, after which it syncs to Health Connect like any other. Safe to retry: an activity already stopped is answered unchanged.',
+      requestBody: { content: { 'application/json': { schema: stopActivityBodySchema } } },
+      requestParams: { path: activityIdPathSchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: updateActivityResponseSchema } },
+          description: 'The stopped activity',
+        },
+        400: errorResponse('Invalid body or data'),
+        404: errorResponse('Activity not found, or deleted'),
+        409: activityConflict('The activity is a point in time, not a timer (`not_running`)'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Stop activity timer',
       tags: ['Activities'],
     },
   },

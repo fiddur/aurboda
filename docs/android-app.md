@@ -399,7 +399,7 @@ setting throughout.
 
 ## Home-screen widgets
 
-Two `AppWidgetProvider`s live in `widget/`:
+These `AppWidgetProvider`s live in `widget/`:
 
 - **HR Zones** (`HrZoneWidgetProvider` + `GoalsWidgetService`): the goal
   progress bars from `GET /goals/progress/widget`, one row per goal in the web
@@ -465,6 +465,9 @@ Two `AppWidgetProvider`s live in `widget/`:
   falling back to the finished challenge's final standings when there is none,
   or to "No open challenges — tap to pick one" (opens the picker) when there
   isn't even that.
+- **Activity timer** and **Activity timers**: tap to start a timer for an
+  activity, tap again to stop it and save the activity. See
+  [Activity timer widgets](#activity-timer-widgets).
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they
@@ -481,6 +484,96 @@ Because the activity is exported, any app can send these extras, so `deepLinkFro
 keeps a `more_path` only when it is a site path (`/…`, not `//…`) or an http(s)
 URL of a challenge the user configured a widget for (`challengeWidgetUrls`);
 anything else opens the More hub.
+
+### Activity timer widgets
+
+Two providers share one renderer (`ActivityTimerWidgetRenderer.kt`); every decision about what they show is in
+the pure, unit-tested `ActivityTimerModel.kt`.
+
+- **Activity timer** (`ActivityTimerWidgetProvider`, 2×1 when placed, resizable from 1×1 to well past 4×1): one
+  activity type. At 1×1 it shows the type's icon (its emoji on a circle of its colour) and its name, or the
+  running chronometer. At 2×1 it shows the name and "Today 12 min", or a big chronometer, "since 08:27" and a ✕
+  that discards the timer. From about four cells wide it adds yesterday's total ("Today 0 min · yesterday 45
+  min") and a round play or stop button. Which of the three is drawn follows the launcher's sizes
+  (`timerBucket`).
+- **Activity timers** (`ActivityTimersWidgetProvider`, 4×1, horizontally resizable down to three cells): 2–4
+  types in equal slots. Tapping a type starts its timer, tapping another stops the running one and starts that
+  one, and tapping the running one stops it. The running slot is tinted and outlined in its type's colour and
+  has its own ✕.
+
+A widget runs at most one timer; several widgets can run at once. A timer stopped under 30 seconds is a
+mis-tap: it is discarded, and the widget (and a toast) says "Under 30 s, not saved" until the next tap. While a
+timer runs, the widget is outlined and tinted in the type's colour. Once the server has a finished run the widget
+shows "Saved · 35 min", "08:27–09:02" and an **Add details ›** pill that opens `/detail/activity/<id>` in the
+More tab, until the next start; before that it shows "⟳ sends when online". A run the server refused shows "Not
+saved" and the server's reason until the next tap. Neither the widgets nor the notification update once a
+second: their chronometers are Android's own.
+
+**Single tap.** With **Log with one tap** the single widget has no timer: each tap logs a point-in-time activity
+at once and shows "Logged 14:05" with **Undo ✕** and **Add details ›**. Undo works for 10 minutes; a delayed
+`ActivityTimerRenderWorker` then re-renders the widget, which shows "Last 14:05" and, when wide, a round **+**.
+
+**The picker.** Placing either widget, or reconfiguring it, opens `ActivityTimerConfigActivity` (Compose,
+`ActivityTimerConfigScreen`). **Your types** lists the cached activity types, refreshed from the server when it
+opens and still there offline; **Built-in** lists the [catalogue](features/activity-type-catalog.md) types not in
+use yet, "Added to your types on first use". The single widget takes one type, the multi widget 2–4, numbered
+in the order they were tapped. The switches are **Log with one tap** (single widget only), **Notification while
+running** (not with single tap; it asks for `POST_NOTIFICATIONS` and turns itself off when that is refused) and
+**Open the activity after stopping** ("after logging" with single tap). Signed out, it only says to sign in
+first. A timer still running when its widget is switched to another type keeps showing its own type, and the
+next tap stops it.
+
+**Open the activity after stopping.** With that switch on, a tap that stops a timer or logs goes through
+`ActivityTimerTapActivity`, a translucent trampoline with no UI. It makes the same change, sends it at once (for
+up to five seconds) and opens the activity's page, or, when it could not be sent, the app with "Saved on the
+phone; it will be sent when online". A tap that starts a timer is always a broadcast.
+
+**Offline first.** Every tap goes to `ActivityTimerActionReceiver`, which changes the stored state, re-renders at
+once and enqueues `ActivityTimerSyncWorker`; it never waits for the network. The sync is a state machine over the
+stored records, not a queue of calls (`syncTimers` in `ActivityTimerSync.kt`). A record gets a UUID on the tap,
+which the server takes as the activity's `id`, so every request is idempotent and a retry never adds a second
+activity:
+
+- running, never sent: `POST /activities/start` (a 409 means it was discarded elsewhere, and it is dropped);
+- stopped, never sent: one `POST /activities` with its start and end;
+- stopped, started on the server: `POST /activities/{id}/stop` (a 404 means it was deleted elsewhere, and it is
+  dropped);
+- a single-tap log: `POST /activities` without an end;
+- discarded: `DELETE /activities/{id}` if a create was ever attempted and not refused (a 404, or any other
+  permanent refusal of the delete, counts as done), else just dropped.
+
+`create_attempted` is stored before the first create goes out, so a discard after a lost answer still deletes on
+the server, and a stop after a lost start is sent as a stop once the create answers with the running activity.
+The id in the server's answer is stored and used for stop, delete and the detail link. A network failure or a
+5xx ends the pass and the worker retries with exponential backoff from 30 s. A refused token or a read-only
+account (401, 402) ends it without a retry, as the background sync does. Any other refusal marks the record "Not
+saved", and the next tap on that widget clears it.
+
+The worker is one-time work that needs a network, enqueued with `REPLACE` so a new tap never waits behind a
+backed-off run. It is enqueued on every tap, by the providers' `onUpdate` (every 30 minutes, and after a reboot,
+when the render also rebuilds each chronometer and posts the notifications again), after the background sync,
+and when the app resumes. It needs no Health Connect permission and does nothing when signed out.
+
+**Reconciling with the server.** After a pass with nothing left to retry, the worker fetches
+`GET /activities/running`. A local running timer the server no longer lists, stopped or discarded on the web or
+another device, is cleared; only timers the server had started before that fetch can be, so a start that lands
+meanwhile stays. An idle timer widget adopts the newest running activity of one of its types that no
+local record tracks, so a timer started on the web can be stopped from the widget. Then one
+`GET /activities?start=<yesterday 00:00>&end=<now>&types=…` gives each configured type's finished time today and
+yesterday, clipped to local days, cached with the date. Both are best-effort: a failure there does not fail the
+sync.
+
+**The notification.** With **Notification while running** on, each running timer has an ongoing, silent
+notification in the low-importance "Activity timers" channel: "📖 Reading", "Started 08:27", Android's
+chronometer, and **Stop and save** and **Discard**, which go to the same receiver. It is removed when the timer is
+stopped, discarded or cleared by the server.
+
+**Storage.** The `activity_timers` SharedPreferences hold JSON (`ActivityTimerStore.kt`): `config_<widgetId>`
+(its types and switches), `timers` (the records the server does not have in their final state yet),
+`last_<widgetId>` (the widget's latest finished record, for the Saved, Logged and Undo display) and `totals`.
+Every read-modify-write holds one lock and commits. Removing a widget drops its config and last result and
+discards its running timer; its finished runs still waiting to be sent are still sent. The timers do not use the
+Add tab's pending queue.
 
 ## Update channels
 

@@ -17,6 +17,9 @@ import {
 } from '../../components/charts/sleep-utils'
 import { dropBlankListRows } from '../../components/listFieldRows'
 import { stillUploading } from '../../components/MarkdownEditor/image-upload'
+import { invalidateRunningViews } from '../../components/RunningActivities/queries'
+import { RunningBanner } from '../../components/RunningActivities/RunningBanner'
+import { isRunningActivity } from '../../components/RunningActivities/runningModel'
 import {
   categoricalFields,
   categoricalItemFields,
@@ -36,8 +39,10 @@ import {
   fetchMetricTimeSeries,
   fetchProductivityById,
   fetchScreentimeCategories,
+  apiErrorMessage,
   resyncActivityDetail,
   softDeleteActivity,
+  stopActivity,
   updateActivity,
 } from '../../state/api'
 import { HR_ZONE_COLORS } from '../../theme'
@@ -750,6 +755,11 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
     onSuccess: () => invalidate(),
   })
 
+  const timerMutation = useMutation<unknown, Error, 'discard' | 'stop'>({
+    mutationFn: (kind) => (kind === 'stop' ? stopActivity(rawEntityId) : softDeleteActivity(rawEntityId)),
+    onSuccess: () => Promise.all([invalidate(), invalidateRunningViews(queryClient)]),
+  })
+
   const saveMutation = useMutation<{ id: string | undefined } | null, Error, ActivityDraft | void>({
     // eslint-disable-next-line complexity -- linear field-by-field diff against orig draft
     mutationFn: async (edited) => {
@@ -853,6 +863,7 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
   const showSiblings = !isEditing && !activity.deleted_at
   const isStrength = activity.activity_type === 'strength_training' && !activity.deleted_at
   const strengthInProgress = isStrength && activity.data?.in_progress === true
+  const timerRunning = !isStrength && !activity.deleted_at && isRunningActivity(activity)
   const editSetsId = editableSetsRowId(activity, isMerged || isMergedActivity, setsMember)
   const editSetsBack = isMerged || isMergedActivity ? `?back=${encodeURIComponent(url)}` : ''
 
@@ -874,6 +885,19 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
             Continue
           </a>
         </div>
+      )}
+      {timerRunning && (
+        <RunningBanner
+          start={activity.start_time}
+          pending={timerMutation.isPending ? timerMutation.variables : undefined}
+          error={
+            timerMutation.isError
+              ? apiErrorMessage(timerMutation.error, 'Could not update the timer')
+              : undefined
+          }
+          onStop={() => timerMutation.mutate('stop')}
+          onDiscard={() => timerMutation.mutate('discard')}
+        />
       )}
       <EntityActions
         entityType="activity"

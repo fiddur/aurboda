@@ -7,6 +7,11 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-06
+
+- **Activity timers: start and stop an activity with one tap.** Android widgets for one type or up to four, working offline, with a one-tap mode for things like medication; on the web, a Running list with Stop. Thanks to FxMorin. [Read more](docs/features/activity-timers.md)
+- **VeryFit sleep scores reach Aurboda.** The score and sleep stages the IDR01 ring's app writes into Health Connect now show up as your sleep score and stage minutes. [Read more](docs/health-connect.md#veryfit-sleep-results)
+
 ## 2026-12-05
 
 - **Import Apple Health, Oura and Withings exports.** Years of history from each app's export, without doubling what another source already brought in. [Read more](docs/data-import.md)

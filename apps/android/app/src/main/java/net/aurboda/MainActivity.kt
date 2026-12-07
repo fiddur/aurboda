@@ -301,6 +301,7 @@ fun AurbodaApp(
             scope.launch { verifyStoredToken(context, ktorHttpClient) }
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
             scope.launch { appState.refreshHiddenPages(ktorHttpClient) }
+            net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)

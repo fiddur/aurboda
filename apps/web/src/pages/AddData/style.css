@@ -187,6 +187,11 @@
   cursor: not-allowed;
 }
 
+.add-form-actions .btn-secondary {
+  padding: 0.5rem 1.5rem;
+  font-size: 0.9rem;
+}
+
 .add-form .form-hint {
   font-size: 0.8rem;
   color: var(--color-text-faint);

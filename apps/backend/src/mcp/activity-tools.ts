@@ -1,6 +1,8 @@
 import {
   addActivityBodySchema,
   deleteActivityParamsSchema,
+  startActivityBodySchema,
+  stopActivityBodySchema,
   tzSchema,
   updateActivityBodySchema,
 } from '@aurboda/api-spec'
@@ -8,6 +10,7 @@ import { z } from 'zod'
 
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 
+import { listRunningActivities, startActivity, stopActivity } from '../services/activity-timers.ts'
 import {
   addActivity,
   deleteActivity,
@@ -30,7 +33,7 @@ export const registerActivityTools = (
       ...addActivityBodySchema.shape,
       tz: tzSchema,
     },
-    async ({ activity_type, data, end_time, notes, people, start_time, title, tz }) => {
+    async ({ activity_type, data, end_time, id, notes, people, start_time, title, tz }) => {
       const startDate = new Date(start_time)
       const endDate = end_time ? new Date(end_time) : undefined
 
@@ -40,6 +43,7 @@ export const registerActivityTools = (
           activity_type,
           data,
           end_time: endDate,
+          id,
           notes,
           people,
           start_time: startDate,
@@ -54,6 +58,65 @@ export const registerActivityTools = (
 
       return tzJsonResponse(result, tz)
     },
+  )
+
+  server.tool(
+    'start_activity',
+    'Start a timer for an activity now (or at start_time): it is stored running (no end, `data.in_progress: true`) until stop_activity; discard it with delete_activity. Pass `id` (a UUID you choose) to make a retry safe.',
+    {
+      ...startActivityBodySchema.shape,
+      tz: tzSchema,
+    },
+    async ({ activity_type, data, id, notes, people, start_time, title, tz }) => {
+      const result = await startActivity(
+        user,
+        {
+          activity_type,
+          data,
+          id,
+          notes,
+          people,
+          start_time: start_time ? new Date(start_time) : undefined,
+          title,
+        },
+        onActivityMutated,
+      )
+
+      if (!result.success) {
+        return errorResponse(result.error ?? 'Failed to start activity')
+      }
+
+      return tzJsonResponse(result, tz)
+    },
+  )
+
+  server.tool(
+    'stop_activity',
+    'Stop a running activity (one started with start_activity, or a strength session logged live): its end is set to end_time, by default now and never before its start, `data` is merged in and `data.in_progress` set false. Stopping one already stopped answers it unchanged.',
+    {
+      id: z.string().uuid().describe('The ID of the running activity'),
+      ...stopActivityBodySchema.shape,
+      tz: tzSchema,
+    },
+    async ({ id, data, end_time, tz }) => {
+      const result = await stopActivity(
+        user,
+        id,
+        { data, end_time: end_time ? new Date(end_time) : undefined },
+        onActivityMutated,
+      )
+
+      if (!result.success) return errorResponse(result.error)
+
+      return tzJsonResponse(result.activity, tz)
+    },
+  )
+
+  server.tool(
+    'list_running_activities',
+    'List the running activities (timers): those with no end and `data.in_progress: true`, whatever their start, newest first, at most 50. Includes strength sessions logged live.',
+    { tz: tzSchema },
+    async ({ tz }) => tzJsonResponse({ activities: await listRunningActivities(user) }, tz),
   )
 
   server.tool(

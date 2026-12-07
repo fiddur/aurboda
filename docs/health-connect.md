@@ -54,7 +54,7 @@ until a zone is chosen by hand in Settings → Time zone or set over the API (se
 | ------------------------ | ------------------------------------------------------------------------------------------------------------- |
 | ExerciseSessionRecord    | `exercise` (with exercise type, title, notes, GPS route)                                                      |
 | MindfulnessSessionRecord | `meditation` (with title, session type and notes; merged with an overlapping Garmin meditation at query time) |
-| SleepSessionRecord       | `sleep` (with sleep stage breakdowns)                                                                         |
+| SleepSessionRecord       | `sleep` (with sleep stage breakdowns; VeryFit's sleep score from the notes, see below)                        |
 
 An exercise session is stored under the activity type of its Health Connect exercise type
 (`running`, `strength_training`, `yoga`, ...); the other-workout type stays the generic
@@ -153,6 +153,28 @@ An `ExerciseSessionRecord` carries no step count. When an activity that came thr
 - Outbound HC sync (aurboda activity → Health Connect) only serializes user-authored notes into the HC record's `notes` field, joined with newlines. HC-sourced notes are deliberately skipped so a round-tripped record doesn't echo its own note back as "user input".
 - Re-syncing an HC record is idempotent: the same `(entity_id, source='health_connect')` row is upserted, not duplicated.
 - An empty `notes` value, or the literal string `"null"` (which Waking Up writes for a session without notes), is not stored as a note.
+
+#### VeryFit sleep results
+
+Health Connect has no sleep score field, so VeryFit (the IDR01 ring's app) writes its sleep result into
+a sleep session's `notes` as `key=value;` segments, for example
+`totalSeconds=27060;fallAsleep=2026-12-05 02:06:00;deep=6600;light=16800;awake=300;rem=3360;breathQuality=70;avgRespirRate=14;score=77;nap=0;`
+([#2229](https://github.com/fiddur/aurboda/issues/2229)). A sleep note is read this way when it has at
+least two `key=value` segments and a `score` from 0 to 100, whichever app wrote it:
+
+- `score` becomes the activity's `sleep_score` and a `sleep_score` metric point (source
+  `health_connect`) at the session's end, the wake-up instant, so the Sleep page's score trend has a
+  source.
+- `deep`, `light`, `rem` and `awake` become `deep_sleep_seconds`, `light_sleep_seconds`,
+  `rem_sleep_seconds` and `awake_seconds`, and `avgRespirRate` becomes `avg_respiration_rate`: the
+  names Garmin's sleep rows use. They stay on the activity; no respiration metric is written, since
+  VeryFit may also write respiratory-rate records.
+- Every other key (`totalSeconds`, `fallAsleep`, `wakeUp`, `breathQuality`, `nap`, ...) is kept
+  under `data.veryfit` in snake_case. `nap` does not change the activity's type.
+- When every segment parsed, no note is stored. Text that is not `key=value` is kept as the note.
+
+The raw record keeps the notes as written. Sleep rows synced before this are re-parsed once at
+startup (the `veryfit_sleep_notes_v1` migration); a note that already has replies is kept.
 
 ### Write-back of metric points
 
