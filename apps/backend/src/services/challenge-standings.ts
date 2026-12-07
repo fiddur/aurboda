@@ -25,10 +25,11 @@ export const getChallengeStandings = async (
 
   const standings = await Promise.all(
     // eslint-disable-next-line complexity -- one branch per member kind/cache state
-    members.map(async (member): Promise<ChallengeStanding> => {
+    members.map(async (member, joinOrder): Promise<ChallengeStanding> => {
       const base = {
         display_name: member.display_name,
         identity_base_url: member.identity_base_url,
+        join_order: joinOrder,
         status: member.status,
       }
 

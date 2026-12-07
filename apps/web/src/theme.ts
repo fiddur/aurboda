@@ -265,7 +265,7 @@ export const CORRELATION_COLORS = {
 }
 
 /**
- * Challenge member lines, in leaderboard order. Mirrored by `CHALLENGE_MEMBER_COLORS` in
+ * Challenge member lines, in order of joining. Mirrored by `CHALLENGE_MEMBER_COLORS` in
  * `apps/android/.../widget/ChallengeWidgetModel.kt` so a member has the same colour on
  * the phone as on the web page — change both together.
  */
