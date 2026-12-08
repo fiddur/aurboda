@@ -482,6 +482,46 @@ describe('Strava archive import over activities synced with a coarse route', () 
     expect(result).toMatchObject({ message: 'The file has no route either', outcome: 'duplicate' })
     expect(result.run.counts).toMatchObject({ duplicate: 1, updated: 0 })
     expect(fake.tracks).toEqual([expect.objectContaining({ ewkt: COARSE, full_resolution: false })])
+    expect(fake.activities[0].data).toMatchObject({ distance: 4200, route_checked: true })
+  })
+
+  test.each([
+    ['its samples', { samples: true }],
+    ['no samples', {}],
+  ] as const)(
+    'one with an approximate route and %s, whose file made no route, is not asked for again',
+    async (_, options) => {
+      const path = 'activities/14000000006.tcx.gz'
+      const fake = fakeArchiveImport()
+      stored(fake, '12345678906', 'approximate', options)
+      const { run } = await startWithIndex(fake)
+      expect(unwrap(await checkArchiveImportPaths(USER, run.id, [path], fake.deps)).needed).toEqual([path])
+      await send(fake, run.id, path, onePosition())
+      unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+
+      const { run: next } = await startWithIndex(fake)
+      const check = unwrap(await checkArchiveImportPaths(USER, next.id, [path], fake.deps))
+
+      expect(check.needed).toEqual([])
+      expect(fake.items(next.id).find((item) => item.key === path)).toMatchObject({
+        message: 'Already in Aurboda',
+        outcome: 'duplicate',
+      })
+    },
+  )
+
+  test('one with an approximate route whose file holds no activity is asked for again', async () => {
+    const path = 'activities/14000000001.gpx'
+    const fake = fakeArchiveImport()
+    stored(fake, '12345678901', 'approximate', { samples: true })
+    const { run } = await startWithIndex(fake)
+    await send(fake, run.id, path, Buffer.from('hello').toString('base64'))
+    unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+
+    const { run: next } = await startWithIndex(fake)
+
+    expect(unwrap(await checkArchiveImportPaths(USER, next.id, [path], fake.deps)).needed).toEqual([path])
+    expect(fake.activities[0].data).not.toHaveProperty('route_checked')
   })
 
   test('one with an approximate route and no samples, whose file makes no route, gets the samples only', async () => {

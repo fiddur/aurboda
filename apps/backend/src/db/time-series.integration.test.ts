@@ -22,6 +22,7 @@ import {
   hasTimeSeries,
   insertTimeSeries,
   insertTimeSeriesCounted,
+  insertTimeSeriesKeepingGreater,
   insertTimeSeriesSkippingEqual,
   reconcileTimeSeries,
   replaceTimeSeriesInWindow,
@@ -1454,6 +1455,32 @@ describe('Time Series Integration Tests', () => {
       expect(
         await getTimeSeriesBySource(user, 'steps', 'google_health', time, new Date('2024-03-01T11:00:00Z')),
       ).toHaveLength(3)
+    })
+  })
+
+  describe('insertTimeSeriesKeepingGreater', () => {
+    test('raises a stored point to a greater value only, the greatest of a batch winning', async () => {
+      const user = getTestUser()
+      const at = (minute: number) => new Date(`2024-03-01T10:0${minute}:00Z`)
+      const point = (minute: number, value: number) => ({
+        metric: 'steps' as const,
+        source: 'apple_health' as const,
+        time: at(minute),
+        value,
+      })
+      await insertTimeSeries(user, [point(0, 30), point(1, 50), point(2, 40)])
+
+      const counts = await insertTimeSeriesKeepingGreater(user, [
+        point(0, 50),
+        point(1, 30),
+        point(2, 40),
+        point(3, 9),
+        point(3, 12),
+      ])
+
+      expect(counts).toEqual({ already: 2, written: 2 })
+      const stored = await getTimeSeriesBySource(user, 'steps', 'apple_health', at(0), at(5))
+      expect(stored.map(([, value]) => Number(value))).toEqual([50, 50, 40, 12])
     })
   })
 

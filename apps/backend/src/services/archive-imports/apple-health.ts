@@ -142,7 +142,7 @@ const writeSeries = async (ctx: ArchiveImportContext, content: PartContent): Pro
       const points = cumulativeMinutePoints(samples.map((sample) => ({ ...sample, metric: spec.metric })))
       tallies.push({
         label: spec.label,
-        ...(await deps.writeCumulativeImport(ctx.user, SOURCE, points, timezone)),
+        ...(await deps.writeCumulativeImport(ctx.user, SOURCE, points, timezone, { keep_greater: true })),
       })
     } else {
       const points = samples.map(
@@ -324,15 +324,18 @@ const routeWorkout = async (
   ctx: ArchiveImportContext,
   route: { start_time: Date; end_time: Date },
 ): Promise<RouteWorkout | null> => {
-  const workout = await ctx.deps.appleHealth.findLiveActivityNear(
+  const candidates = await ctx.deps.appleHealth.findLiveActivitiesNear(
     ctx.user,
     SOURCE,
     route.start_time,
     ROUTE_MATCH_MS,
   )
-  if (!workout?.id || !workout.end_time || !isExerciseActivityType(workout.activity_type)) return null
-  if (workout.start_time > route.end_time || workout.end_time < route.start_time) return null
-  return { ...workout, end_time: workout.end_time, id: workout.id }
+  for (const { end_time: end, id, ...activity } of candidates) {
+    if (!id || !end || !isExerciseActivityType(activity.activity_type)) continue
+    if (activity.start_time > route.end_time || end < route.start_time) continue
+    return { ...activity, end_time: end, id }
+  }
+  return null
 }
 
 /** A route file attached as the track of the workout it belongs to: the Apple Health workout starting nearest it. */

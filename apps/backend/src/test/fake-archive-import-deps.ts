@@ -217,6 +217,18 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
       .filter(({ distance }) => distance <= toleranceMs)
       .sort((x, y) => x.distance - y.distance)[0]?.a ?? null
+  const findLiveNearAll: ArchiveImportDeps['appleHealth']['findLiveActivitiesNear'] = async (
+    _user,
+    source,
+    time,
+    toleranceMs,
+  ) =>
+    fake.activities
+      .filter((a) => a.source === source && live(a))
+      .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
+      .filter(({ distance }) => distance <= toleranceMs)
+      .sort((x, y) => x.distance - y.distance)
+      .map(({ a }) => a)
   const hasTrack: ArchiveImportDeps['activityFiles']['activityHasTrack'] = async (_user, ids) =>
     fake.tracks.some((t) => (Array.isArray(ids) ? ids : [ids]).includes(t.activity_id))
 
@@ -234,7 +246,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     appleHealth: {
       activityHasTrack: hasTrack,
       findEquivalentActivity: findEquivalent,
-      findLiveActivityNear: findLiveNear,
+      findLiveActivitiesNear: findLiveNearAll,
       getUserTimezone: async () => userTimezone,
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
@@ -307,6 +319,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
                   deleted: state === 'deleted',
                   detail,
                   end_time: activity?.end_time ?? null,
+                  route_checked: activity?.data?.route_checked === true,
                   start_time: activity?.start_time ?? new Date(0),
                   track,
                 },
@@ -343,6 +356,10 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       },
       markActivityDetailSynced: async (_user, id) => {
         fake.detailSynced.push(id)
+      },
+      mergeActivityData: async (_user, id, patch) => {
+        const activity = fake.activities.find((a) => a.id === id)
+        if (activity) activity.data = { ...activity.data, ...patch }
       },
       listRuns: async (_user, { limit, source }) =>
         [...runs.values()]
@@ -390,7 +407,31 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     garmin: {
       findActivityByExternalId: findLive,
       findLiveActivityNear: findLiveNear,
+      findRawRecordDataInRange: async (_user, source, recordType, start, end) =>
+        fake.rawRecords
+          .filter(
+            (r) =>
+              r.source === source &&
+              r.record_type === recordType &&
+              r.recorded_at >= start &&
+              r.recorded_at < end,
+          )
+          .map((r) => r.data),
       findRawRecordExternalIds: findRawIds,
+      getUserTimezone: async () => userTimezone,
+      insertTimeSeriesCounted: async (_db, points) => {
+        let written = 0
+        for (const p of points) {
+          const at = fake.timeSeries.findIndex(
+            (s) => s.metric === p.metric && s.source === p.source && s.time.getTime() === p.time.getTime(),
+          )
+          if (at >= 0 && fake.timeSeries[at].value === p.value) continue
+          if (at >= 0) fake.timeSeries[at] = p
+          else fake.timeSeries.push(p)
+          written++
+        }
+        return { already: points.length - written, written }
+      },
       markActivityDetailSynced: async (_user, id) => {
         fake.detailSynced.push(id)
       },

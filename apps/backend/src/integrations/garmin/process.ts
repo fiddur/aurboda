@@ -1161,15 +1161,17 @@ const jsonDetailWindow = async (
 
 /**
  * The activity's original FIT file in place of the JSON detail: the full recording. The raw
- * record keeps only its summary, under its own type, so the JSON detail's stays apart.
+ * record keeps only its summary, under its own type, so the JSON detail's stays apart. `label`
+ * names the activity in audits.
  */
 export const processActivityFit = async (
   user: string,
   {
     fit,
     garminActivityId,
+    label = `Garmin activity ${garminActivityId}`,
     rawExternalId = `garmin-activity-fit-${garminActivityId}`,
-  }: { fit: FitActivity; garminActivityId: number; rawExternalId?: string },
+  }: { fit: FitActivity; garminActivityId: number; label?: string; rawExternalId?: string },
   options: ProcessActivityDetailOptions = {},
 ): Promise<number> => {
   const { gpsPoints, points, recordedAt, summary, trackPoints } = fitToDetail(
@@ -1188,7 +1190,7 @@ export const processActivityFit = async (
     },
     options,
   )
-  if (options.activityId) await storeFitSets(user, fit, garminActivityId, options.activityId, options.deps)
+  if (options.activityId) await storeFitSets(user, fit, label, options.activityId, options.deps)
   return count
 }
 
@@ -1199,7 +1201,7 @@ export const processActivityFit = async (
 const storeFitSets = async (
   user: string,
   fit: FitActivity,
-  garminActivityId: number,
+  label: string,
   activityId: string,
   deps: GarminProcessDeps = defaultDeps,
 ): Promise<void> => {
@@ -1211,20 +1213,16 @@ const storeFitSets = async (
     if (built.length === 0) return
     const named = await nameGarminSets(user, built, catalog, setDeps)
     if ('error' in named) {
-      deps.auditError(user, 'sync', `Could not name the FIT sets of Garmin activity ${garminActivityId}`, {
+      deps.auditError(user, 'sync', `Could not name the FIT sets of ${label}`, {
         error: named.error,
       })
       return
     }
     if (await setDeps.setGarminActivityFitSets(user, activityId, named.sets)) {
-      deps.auditInfo(
-        user,
-        'sync',
-        `🏋️ Synced ${named.sets.length} sets for Garmin activity ${garminActivityId} from its FIT file`,
-      )
+      deps.auditInfo(user, 'sync', `🏋️ Synced ${named.sets.length} sets for ${label} from its FIT file`)
     }
   } catch (error) {
-    deps.auditError(user, 'sync', `Failed to store the FIT sets of Garmin activity ${garminActivityId}`, {
+    deps.auditError(user, 'sync', `Failed to store the FIT sets of ${label}`, {
       error: error instanceof Error ? error.message : String(error),
     })
   }

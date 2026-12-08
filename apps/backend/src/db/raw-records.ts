@@ -203,6 +203,24 @@ export const getRawRecordsByExternalIds = async (
   return new Map(result.rows.map((row) => [row.external_id, row.data]))
 }
 
+/** The stored data of the records of one type recorded in `[start, end)`, oldest first. */
+export const findRawRecordDataInRange = async (
+  user: string,
+  source: string,
+  recordType: string,
+  start: Date,
+  end: Date,
+): Promise<Record<string, unknown>[]> => {
+  const result = await query<{ data: Record<string, unknown> }>(
+    user,
+    `SELECT data FROM raw_records
+     WHERE source = $1 AND record_type = $2 AND recorded_at >= $3 AND recorded_at < $4
+     ORDER BY recorded_at, id`,
+    [source, recordType, start, end],
+  )
+  return result.rows.map((row) => row.data)
+}
+
 const likePrefix = (prefix: string): string => `${prefix.replaceAll(/[\\%_]/g, (c) => `\\${c}`)}%`
 
 /** The keys of the records whose type starts with the prefix, stored or updated since the time, oldest first. */
