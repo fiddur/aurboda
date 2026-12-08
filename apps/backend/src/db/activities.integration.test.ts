@@ -43,6 +43,7 @@ import {
   setGarminActivitySets,
   softDeleteActivitiesCoveredBy,
   softDeleteActivityByExternalId,
+  softDeleteSourceActivitiesAt,
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
@@ -2375,6 +2376,42 @@ describe('Activities Integration Tests', () => {
       const tombstone = await getActivityById(user, id, true)
       expect(tombstone).toMatchObject({ activity_type: 'strength_training', title: 'External round-trip' })
       expect(tombstone?.deleted_at).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('softDeleteSourceActivitiesAt', () => {
+    test('removes the live rows of the source without an external id at that start, of the types given, for good', async () => {
+      const user = getTestUser()
+      const start = new Date('2026-04-19T23:00:00Z')
+      const at = (
+        source: Activity['source'],
+        activity_type: string,
+        startTime = start,
+        external_id?: string,
+      ) =>
+        insertActivity(user, {
+          activity_type,
+          end_time: new Date(startTime.getTime() + 8 * 3600_000),
+          external_id,
+          source,
+          start_time: startTime,
+        })
+      const sleep = await at('oura', 'sleep')
+      const otherType = await at('oura', 'exercise')
+      const otherSource = await at('garmin', 'sleep')
+      const otherStart = await at('oura', 'sleep', new Date('2026-04-18T23:00:00Z'))
+      const withId = await at('oura', 'nap', start, 'oura-nap-1')
+
+      expect(await softDeleteSourceActivitiesAt(user, 'oura', start, ['sleep', 'nap'])).toBe(1)
+
+      expect(await getActivityById(user, sleep)).toBeNull()
+      for (const id of [otherType, otherSource, otherStart, withId]) {
+        expect(await getActivityById(user, id)).not.toBeNull()
+      }
+
+      await at('oura', 'sleep')
+      expect(await getActivityById(user, sleep)).toBeNull()
+      expect(await softDeleteSourceActivitiesAt(user, 'oura', start, ['sleep'])).toBe(0)
     })
   })
 

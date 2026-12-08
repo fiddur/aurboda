@@ -748,7 +748,8 @@ A file's records are read as the [Oura API v2](https://cloud.ouraring.com/v2/doc
 
 The category comes from the file (or key) name, lower-cased with everything but letters and digits removed, a
 trailing `s` allowed: `dailysleep`, `sleep` (also `sleepmodel`, `sleepperiod`), `dailyreadiness` (`readiness`),
-`dailyresilience` (`resilience`), `dailycardiovascularage`, `session`, `enhancedtag` (`tag`). In a file with
+`dailyresilience` (`resilience`), `dailycardiovascularage`, `dailyactivity`, `dailyspo2`, `dailystress`,
+`workout`, `heartrate`, `session`, `enhancedtag` (`tag`). In a file with
 another name each record is told by its fields: `bedtime_start` and `bedtime_end` make a sleep period,
 `vascular_age` a cardiovascular age, `start_datetime` and `end_datetime` a session (a workout with `activity`),
 a readiness contributor or `temperature_deviation` a readiness day, a sleep contributor a daily sleep score, and
@@ -769,6 +770,11 @@ it, as source `oura`, with its raw record under the API's id:
 | Daily readiness    | `readiness_score`                                                                                     |
 | Daily resilience   | `resilience_score`                                                                                    |
 | Cardiovascular age | `cardiovascular_age`                                                                                  |
+| Daily activity     | `activity_score`, and `steps` for days no other trusted source has (see [Oura: Steps](./oura.md))     |
+| Daily SpO2         | `spo2` (the day's average)                                                                            |
+| Daily stress       | `stress_high_sec` and `recovery_high_sec`                                                             |
+| Workouts           | activities typed from Oura's `activity`, merged with the same workout from another source             |
+| Heart rate         | `heart_rate` points, with no raw record                                                               |
 | Sessions           | meditation activities with their heart rate and HRV                                                   |
 | Enhanced tags      | activities, typed by your tag mappings as the sync types them                                         |
 
@@ -780,15 +786,17 @@ end, a tag's start) is left out and counted, and a score or contributor that is 
 left out of the record rather than written as a point. The message of a file says, per category,
 `<n> <what> imported, <m> already in Aurboda`; it is a duplicate when nothing in it was new.
 
+Heart rate samples have no raw record, so every sample is written each time (an upsert on its time, so a file
+sent again changes nothing) and counted as imported.
+
 **Large files.** A JSON file in the API's page shape is sent in parts of at most 4 MB (see
 [How it works](#how-it-works)), each an item of its own. A CSV file or a JSON list is sent whole, and the page
 skips one still over the request limit after gzip as too large.
 
 ### Not imported yet
 
-Heart rate (`heartrate`), daily activity, workouts, daily SpO2 and daily stress: the Oura sync does not store
-them either. A file of only those is skipped (`Nothing imported: not imported yet: heart rate …`). Any other
-file (personal info, ring configuration, …) is skipped with the columns or keys it holds. Calories are not
+Personal info, ring configuration, VO2 max, sleep time recommendations, rest mode periods and any other file
+are skipped with the columns or keys they hold. Calories are not
 computed after the import, as they are after a sync of sleep or sessions.
 
 ### Not yet verified

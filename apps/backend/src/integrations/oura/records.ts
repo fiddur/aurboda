@@ -5,6 +5,9 @@
 
 import type { OuraTagWithComment } from './client.ts'
 
+/** The longest heart rate window asked for at once; a window Oura refuses with a 400 is asked for in two halves. */
+export const HEART_RATE_WINDOW_DAYS = 30
+
 /** An enhanced tag as `/v2/usercollection/enhanced_tag` answers it. */
 export type OuraTag = {
   id: string

@@ -1,19 +1,57 @@
-import { addMinutes, isFuture, subDays } from 'date-fns'
+import { addDays, addMinutes, isAfter, isFuture, max, subDays, subHours, subMinutes } from 'date-fns'
 
-import type { ouraClient } from './client.ts'
+import type { ouraClient, OuraPageHandler } from './client.ts'
 
 import {
+  getAllSyncStates,
+  getEarliestRawRecordTime,
   getOAuthToken,
   getSyncState,
   getUserSettings,
+  setSyncHistory,
   type SyncState,
   upsertSyncState,
 } from '../../db/index.ts'
 import { triggerCalorieComputation } from '../../services/calorie-computation.ts'
 import { type OuraDataType, processOuraData } from './process.ts'
+import { HEART_RATE_WINDOW_DAYS } from './records.ts'
 
 // Re-export for consumers that import from oura-sync
 export { computeSleepMinutes, convertOuraSleepPhases, processOuraData, type OuraDataType } from './process.ts'
+
+/**
+ * Bumped when a change to what the sync stores means every data type must read its whole history again; a data type
+ * whose sync state is below it runs one history pass.
+ */
+export const OURA_HISTORY_VERSION = 1
+
+/** Oura holds nothing older: a history pass asks from here. */
+export const OURA_HISTORY_START = new Date('2015-01-01T00:00:00Z')
+
+export const OURA_FORBIDDEN_MESSAGE =
+  'Oura did not allow this data: it is not shared with Aurboda, or the Oura membership has ended. Reconnect Oura to share it.'
+
+/** Every Oura data type in sync order: heart rate last, since its history pass stops at the oldest data the others found. */
+export const OURA_SYNC_ORDER: OuraDataType[] = [
+  'dailyActivity',
+  'dailyCardiovascularAge',
+  'dailyReadiness',
+  'dailyResilience',
+  'dailySleep',
+  'dailySpo2',
+  'dailyStress',
+  'sessions',
+  'sleep',
+  'tags',
+  'workouts',
+  'heartRate',
+]
+
+/** A sync still marked `syncing` this recently is taken to be running in another process. */
+const RUNNING_SYNC_FRESHNESS_MINUTES = 15
+
+/** A history pass that failed is tried again after this long, so a data type Oura refuses is not asked for at every tick. */
+const HISTORY_RETRY_HOURS = 6
 
 /** Default start date for historical sync (90 days back) */
 const DEFAULT_SYNC_HISTORY_DAYS = 90
@@ -55,7 +93,163 @@ export interface SyncResult {
   retry_after?: Date
 }
 
-/* eslint-disable complexity -- switch over 7 Oura data types + error handling is inherently branchy */
+export const needsHistoryPass = (syncState: SyncState | null): boolean =>
+  (syncState?.history_version ?? 0) < OURA_HISTORY_VERSION
+
+/**
+ * Heart rate's history pass walks back to the oldest data the other types brought, so it waits for theirs. A type whose
+ * pass failed does not hold it back: Oura may refuse that type for good.
+ */
+export const heartRateHistoryMustWait = (states: SyncState[]): boolean => {
+  const byType = new Map(states.map((state) => [state.data_type, state]))
+  return OURA_SYNC_ORDER.some((dataType) => {
+    if (dataType === 'heartRate') return false
+    const state = byType.get(dataType) ?? null
+    return needsHistoryPass(state) && state?.status !== 'error'
+  })
+}
+
+/**
+ * The data type whose history pass the scheduler runs next: the first in sync order that still needs one and did not
+ * fail in the last hours. None while Oura is rate limiting the user.
+ */
+export const nextOuraHistoryPass = (states: SyncState[], now: Date): OuraDataType | null => {
+  if (states.some(isRateLimited)) return null
+  const byType = new Map(states.map((state) => [state.data_type, state]))
+  const retryFrom = subHours(now, HISTORY_RETRY_HOURS)
+  return (
+    OURA_SYNC_ORDER.find((dataType) => {
+      const state = byType.get(dataType) ?? null
+      if (!needsHistoryPass(state)) return false
+      const failedLately =
+        state?.status === 'error' && state.updated_at !== undefined && isAfter(state.updated_at, retryFrom)
+      return !failedLately
+    }) ?? null
+  )
+}
+
+const runningHistoryPasses = new Set<string>()
+
+const historyPassRunningElsewhere = (syncState: SyncState | null, now: Date): boolean =>
+  syncState?.status === 'syncing' &&
+  syncState.updated_at !== undefined &&
+  isAfter(syncState.updated_at, subMinutes(now, RUNNING_SYNC_FRESHNESS_MINUTES))
+
+/** The span of the activities a page of sleep periods or sessions becomes, for the calorie computation. */
+const activitySpanOf = (dataType: OuraDataType, records: unknown[]): { start: Date; end: Date } | null => {
+  const times =
+    dataType === 'sleep'
+      ? (records as { bedtime_start: string; bedtime_end: string }[]).flatMap((r) => [
+          new Date(r.bedtime_start),
+          new Date(r.bedtime_end),
+        ])
+      : dataType === 'sessions'
+        ? (records as { startTime: Date; endTime: Date }[]).flatMap((r) => [r.startTime, r.endTime])
+        : []
+  const valid = times.filter((time) => !Number.isNaN(time.getTime())).map((time) => time.getTime())
+  if (valid.length === 0) return null
+  return { end: new Date(Math.max(...valid)), start: new Date(Math.min(...valid)) }
+}
+
+const statusOf = (error: unknown): number | undefined =>
+  (error as { response?: { status?: number } })?.response?.status
+
+interface PassContext {
+  user: string
+  oura: ReturnType<typeof ouraClient>
+  dataType: OuraDataType
+  accessToken: string
+  onPage: OuraPageHandler
+}
+
+const fetchRange = async (
+  { user, oura, dataType, accessToken, onPage }: PassContext,
+  start: Date,
+  end: Date,
+) => {
+  if (dataType === 'heartRate') return oura.forEachHeartRatePage(start, end, accessToken, onPage)
+  const tagMappings = dataType === 'tags' ? (await getUserSettings(user))?.tag_mappings : undefined
+  return oura.forEachPage(dataType, start, end, accessToken, onPage, { tagMappings })
+}
+
+/**
+ * Heart rate's history walks back from now in windows of 30 days, saving how far it has come after each, so a pass cut
+ * short continues where it stopped. It stops at the user's oldest Oura data (never before 2015), or after one 90-day
+ * window when there is none.
+ */
+const heartRateHistoryPass = async (ctx: PassContext, syncState: SyncState | null, end: Date) => {
+  const earliest = await getEarliestRawRecordTime(ctx.user, 'oura')
+  const floor = earliest ? max([earliest, OURA_HISTORY_START]) : subDays(end, DEFAULT_SYNC_HISTORY_DAYS)
+  let cursor = syncState?.history_cursor ?? end
+  while (isAfter(cursor, floor)) {
+    const windowStart = max([addDays(cursor, -HEART_RATE_WINDOW_DAYS), floor])
+    await fetchRange(ctx, windowStart, cursor)
+    cursor = windowStart
+    await setSyncHistory(ctx.user, 'oura', ctx.dataType, {
+      cursor,
+      version: syncState?.history_version ?? null,
+    })
+  }
+}
+
+const syncStart = (
+  history: boolean,
+  syncState: SyncState | null,
+  options: { fullResync?: boolean; startDate?: Date },
+  end: Date,
+): Date => {
+  if (history) return OURA_HISTORY_START
+  if (options.fullResync || !syncState?.last_sync_time) {
+    return options.startDate || subDays(end, DEFAULT_SYNC_HISTORY_DAYS)
+  }
+  // Add overlap buffer to catch retroactive edits in Oura
+  return subDays(syncState.last_sync_time, INCREMENTAL_SYNC_OVERLAP_DAYS)
+}
+
+/** A 429 leaves the rate-limit state for the next sync to wait out; any other failure ends the data type in error. */
+const failedSync = async (user: string, dataType: OuraDataType, error: unknown): Promise<SyncResult> => {
+  const axiosError = error as { response?: { status?: number; headers?: Record<string, string> } }
+
+  if (axiosError.response?.status === 429) {
+    const retryAfter = calculateRetryAfter(axiosError.response.headers?.['retry-after'])
+    await upsertSyncState(user, {
+      data_type: dataType,
+      error_message: 'Rate limited by Oura API',
+      provider: 'oura',
+      retry_after: retryAfter,
+      status: 'rate_limited',
+    })
+
+    return {
+      data_type: dataType,
+      records_processed: 0,
+      retry_after: retryAfter,
+      status: 'rate_limited',
+    }
+  }
+
+  const status = statusOf(error)
+  const errorMessage =
+    status === 401 || status === 403
+      ? OURA_FORBIDDEN_MESSAGE
+      : error instanceof Error
+        ? error.message
+        : 'Unknown error'
+  await upsertSyncState(user, {
+    data_type: dataType,
+    error_message: errorMessage,
+    provider: 'oura',
+    status: 'error',
+  })
+
+  return {
+    data_type: dataType,
+    error: errorMessage,
+    records_processed: 0,
+    status: 'error',
+  }
+}
+
 export const syncOuraDataType = async (
   user: string,
   oura: ReturnType<typeof ouraClient>,
@@ -75,56 +269,40 @@ export const syncOuraDataType = async (
   }
 
   const end = new Date()
-  let start: Date
-
-  if (options.fullResync || !syncState?.last_sync_time) {
-    start = options.startDate || subDays(end, DEFAULT_SYNC_HISTORY_DAYS)
-  } else {
-    // Add overlap buffer to catch retroactive edits in Oura
-    start = subDays(syncState.last_sync_time, INCREMENTAL_SYNC_OVERLAP_DAYS)
+  const history =
+    needsHistoryPass(syncState) &&
+    !(dataType === 'heartRate' && heartRateHistoryMustWait(await getAllSyncStates(user, 'oura')))
+  const passKey = `${user}:${dataType}`
+  if (history && (runningHistoryPasses.has(passKey) || historyPassRunningElsewhere(syncState, end))) {
+    return { data_type: dataType, records_processed: 0, status: 'skipped' }
   }
+  const start = syncStart(history, syncState, options, end)
 
-  await upsertSyncState(user, {
-    data_type: dataType,
-    provider: 'oura',
-    status: 'syncing',
-    sync_start_date: start,
-  })
-
+  if (history) runningHistoryPasses.add(passKey)
   try {
-    let data: unknown[]
+    await upsertSyncState(user, {
+      data_type: dataType,
+      provider: 'oura',
+      status: 'syncing',
+      sync_start_date: start,
+    })
 
-    switch (dataType) {
-      case 'dailyCardiovascularAge':
-        data = await oura.getDailyCardiovascularAge(start, end, accessToken)
-        break
-      case 'dailyReadiness':
-        data = await oura.getDailyReadiness(start, end, accessToken)
-        break
-      case 'dailyResilience':
-        data = await oura.getDailyResilience(start, end, accessToken)
-        break
-      case 'dailySleep':
-        data = await oura.getDailySleep(start, end, accessToken)
-        break
-      case 'sessions':
-        data = await oura.getSessions(start, end, accessToken)
-        break
-      case 'sleep':
-        data = await oura.getSleep(start, end, accessToken)
-        break
-      case 'tags': {
-        const settings = await getUserSettings(user)
-        data = await oura.getTags(start, end, accessToken, settings?.tag_mappings)
-        break
-      }
+    let recordsProcessed = 0
+    const ctx: PassContext = {
+      accessToken,
+      dataType,
+      onPage: async (records) => {
+        await processOuraData(user, dataType, records)
+        recordsProcessed += records.length
+        const span = activitySpanOf(dataType, records)
+        if (span) await triggerCalorieComputation(user, span.start, span.end)
+      },
+      oura,
+      user,
     }
 
-    await processOuraData(user, dataType, data)
-
-    if ((dataType === 'sleep' || dataType === 'sessions') && data.length > 0) {
-      await triggerCalorieComputation(user, start, end)
-    }
+    if (history && dataType === 'heartRate') await heartRateHistoryPass(ctx, syncState, end)
+    else await fetchRange(ctx, start, end)
 
     await upsertSyncState(user, {
       data_type: dataType,
@@ -132,50 +310,19 @@ export const syncOuraDataType = async (
       provider: 'oura',
       status: 'idle',
     })
+    if (history) await setSyncHistory(user, 'oura', dataType, { cursor: null, version: OURA_HISTORY_VERSION })
 
     return {
       data_type: dataType,
-      records_processed: data.length,
+      records_processed: recordsProcessed,
       status: 'success',
     }
   } catch (error: unknown) {
-    const axiosError = error as { response?: { status?: number; headers?: Record<string, string> } }
-
-    if (axiosError.response?.status === 429) {
-      const retryAfter = calculateRetryAfter(axiosError.response.headers?.['retry-after'])
-      await upsertSyncState(user, {
-        data_type: dataType,
-        error_message: 'Rate limited by Oura API',
-        provider: 'oura',
-        retry_after: retryAfter,
-        status: 'rate_limited',
-      })
-
-      return {
-        data_type: dataType,
-        records_processed: 0,
-        retry_after: retryAfter,
-        status: 'rate_limited',
-      }
-    }
-
-    const errorMessage = error instanceof Error ? error.message : 'Unknown error'
-    await upsertSyncState(user, {
-      data_type: dataType,
-      error_message: errorMessage,
-      provider: 'oura',
-      status: 'error',
-    })
-
-    return {
-      data_type: dataType,
-      error: errorMessage,
-      records_processed: 0,
-      status: 'error',
-    }
+    return failedSync(user, dataType, error)
+  } finally {
+    if (history) runningHistoryPasses.delete(passKey)
   }
 }
-/* eslint-enable complexity */
 
 export const syncAllOuraData = async (
   user: string,
@@ -183,26 +330,15 @@ export const syncAllOuraData = async (
   options: { fullResync?: boolean; startDate?: Date } = {},
 ): Promise<SyncResult[]> => {
   const accessToken = await oura.getAccessToken(user)
-  const dataTypes: OuraDataType[] = [
-    'dailyCardiovascularAge',
-    'dailyReadiness',
-    'dailyResilience',
-    'dailySleep',
-    'sessions',
-    'sleep',
-    'tags',
-  ]
-
   const results: SyncResult[] = []
 
-  for (const dataType of dataTypes) {
+  for (const [index, dataType] of OURA_SYNC_ORDER.entries()) {
     const result = await syncOuraDataType(user, oura, dataType, accessToken, options)
     results.push(result)
 
     // Stop if we hit rate limiting to avoid more 429s
     if (result.status === 'rate_limited') {
-      const remaining = dataTypes.slice(dataTypes.indexOf(dataType) + 1)
-      for (const remainingType of remaining) {
+      for (const remainingType of OURA_SYNC_ORDER.slice(index + 1)) {
         results.push({
           data_type: remainingType,
           records_processed: 0,

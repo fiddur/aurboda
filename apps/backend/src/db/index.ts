@@ -68,6 +68,7 @@ export {
   getAllScrobbles,
   getHealthConnectStepRecords,
   findRawRecordExternalIds,
+  getEarliestRawRecordTime,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -195,6 +196,7 @@ export {
   softDeleteActivitiesCoveredBy,
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
+  softDeleteSourceActivitiesAt,
   findActivityByExternalId,
   findAdjacentActivity,
   type ActivityFieldValueRow,
@@ -810,7 +812,13 @@ export {
   upsertOAuthToken,
 } from './oauth.ts'
 
-export { getAllSyncStates, getSyncState, resetSyncState, upsertSyncState } from './sync-state.ts'
+export {
+  getAllSyncStates,
+  getSyncState,
+  resetSyncState,
+  setSyncHistory,
+  upsertSyncState,
+} from './sync-state.ts'
 
 export {
   deleteHealthConnectRecords,

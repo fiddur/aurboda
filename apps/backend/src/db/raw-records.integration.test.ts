@@ -5,6 +5,7 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import { query } from './connection.ts'
 import {
   findRawRecordExternalIds,
+  getEarliestRawRecordTime,
   getHealthConnectStepRecords,
   getRawRecordsByExternalIds,
   getScrobbles,
@@ -352,6 +353,31 @@ describe('Raw Records Integration Tests', () => {
       const found = await getRawRecordsByExternalIds(user, 'garmin', 'garmin_push_dailies', ['a', 'missing'])
       expect([...found]).toEqual([['a', { n: 1 }]])
       expect(await getRawRecordsByExternalIds(user, 'garmin', 'garmin_push_dailies', [])).toEqual(new Map())
+    })
+  })
+
+  describe('getEarliestRawRecordTime', () => {
+    test("answers the source's oldest record of any type, and null for a source without any", async () => {
+      const user = getTestUser()
+      const raw = (
+        record_type: string,
+        external_id: string,
+        iso: string,
+        source: 'oura' | 'lastfm' = 'oura',
+      ) =>
+        insertRawRecord(user, {
+          data: {},
+          external_id,
+          record_type,
+          recorded_at: new Date(iso),
+          source,
+        })
+      await raw('daily_sleep', 'ds-1', '2021-05-02T00:00:00Z')
+      await raw('sleep', 'sl-1', '2019-07-01T22:00:00Z')
+      await raw('scrobble', 'sc-1', '2010-01-01T00:00:00Z', 'lastfm')
+
+      expect(await getEarliestRawRecordTime(user, 'oura')).toEqual(new Date('2019-07-01T22:00:00Z'))
+      expect(await getEarliestRawRecordTime(user, 'garmin')).toBeNull()
     })
   })
 

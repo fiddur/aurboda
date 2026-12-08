@@ -4,15 +4,30 @@
 
 ## Data Synced
 
-| Oura Data Type           | Stored As              | Details                                                                                                                                                                                                         |
-| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Daily Sleep              | time_series            | `sleep_score`, `sleep_deep_score`, `sleep_efficiency`, `sleep_latency`, `sleep_rem_score`, `sleep_restfulness`, `sleep_timing`, `sleep_total_score`                                                             |
-| Daily Readiness          | time_series            | `readiness_score`                                                                                                                                                                                               |
-| Daily Resilience         | time_series            | `resilience_score` (mapped: exceptional=100, strong=75, solid=50, limited=25)                                                                                                                                   |
-| Daily Cardiovascular Age | time_series            | `cardiovascular_age`                                                                                                                                                                                            |
-| Sleep Periods            | activity + time_series | Individual sleep periods: `long_sleep` stored as `sleep`, short sleep as `nap`, rest as `meditation`. Sleep phases converted to Health Connect stage format. HR and HRV interval data extracted as time series. |
-| Sessions (meditation)    | activity + time_series | Activities with type `meditation`; HR and HRV interval data extracted as time series                                                                                                                            |
-| Enhanced Tags            | tags                   | User tags from Oura, with optional custom names via tag mappings                                                                                                                                                |
+| Oura Data Type           | Stored As              | Details                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Daily Sleep              | time_series            | `sleep_score`, `sleep_deep_score`, `sleep_efficiency`, `sleep_latency`, `sleep_rem_score`, `sleep_restfulness`, `sleep_timing`, `sleep_total_score`                                                                                                                                                                                                       |
+| Daily Readiness          | time_series            | `readiness_score`                                                                                                                                                                                                                                                                                                                                         |
+| Daily Resilience         | time_series            | `resilience_score`, Oura's level mapped in its order: limited=20, adequate=40, solid=60, strong=80, exceptional=100                                                                                                                                                                                                                                       |
+| Daily Cardiovascular Age | time_series            | `cardiovascular_age`                                                                                                                                                                                                                                                                                                                                      |
+| Daily Activity           | time_series            | `activity_score`, and the day's `steps` as an `oura` daily total at local midnight (see [Steps](#steps)). Calories and the equivalent walking distance stay in the raw record: Aurboda computes calories itself.                                                                                                                                          |
+| Daily SpO2               | time_series            | `spo2`: the night's average percentage. The breathing disturbance index stays in the raw record.                                                                                                                                                                                                                                                          |
+| Daily Stress             | time_series            | `stress_high_sec` and `recovery_high_sec`: seconds of the day in Oura's high stress and high recovery zones. The day summary stays in the raw record.                                                                                                                                                                                                     |
+| Heart Rate               | time_series            | `heart_rate`, every sample Oura has (awake, rest, sleep, workout, live, session). No raw record per sample.                                                                                                                                                                                                                                               |
+| Sleep Periods            | activity + time_series | Individual sleep periods: `long_sleep` stored as `sleep`, short sleep as `nap`, rest as `meditation`. Sleep phases converted to Health Connect stage format. HR (`heart_rate`) and HRV (`hrv`, as `hrv_rmssd`) samples extracted as time series, each from its own start time. A period Oura has deleted removes the activity an earlier sync made of it. |
+| Sessions (meditation)    | activity + time_series | Activities with type `meditation`; HR and HRV interval data extracted as time series                                                                                                                                                                                                                                                                      |
+| Workouts                 | activity               | An exercise activity under the workout's Oura id, typed from Oura's `activity` name (as the Strava sync maps its sport types), titled by its label, with `calories`, `distance`, `intensity` and `oura_source` in its data. A workout Garmin, Strava or Health Connect also has merges with theirs, so it shows once.                                     |
+| Enhanced Tags            | tags                   | User tags from Oura, with optional custom names via tag mappings                                                                                                                                                                                                                                                                                          |
+
+The day-level records are stamped at their `timestamp` when they have one, else at their `day` at UTC midnight.
+A record's raw record is written after its data, so a record whose writes failed is read again by the next sync (the
+sync keeps its window open) and by the data export import.
+
+### Steps
+
+Oura's daily step total is one of the trusted cumulative sources, ranked last: a day that a Health Connect daily
+total, Google Health, Polar, Withings, Apple Health or Google Fit already covers keeps that total, and Oura's steps
+count only for the days nobody else has. A Health Connect daily total that arrives later takes the day over.
 
 All data is also preserved as raw JSON in the `raw_records` table.
 
@@ -151,10 +166,38 @@ Manually trigger a sync to fetch the latest data:
 
 Options:
 
-- `full_resync: true` -- Re-fetch all historical data (default: last 90 days)
+- `full_resync: true` -- Re-fetch the last 90 days (a data type whose history pass has not run yet runs it instead)
 - `start_date: "YYYY-MM-DD"` -- Start date for full resync
 
-The sync fetches all 7 data types sequentially. Each type tracks its own sync state, so only new data since the last sync is fetched during incremental syncs.
+The sync fetches all 12 data types sequentially, heart rate last. Each type tracks its own sync state, so only new
+data since the last sync is fetched during incremental syncs (with two days of overlap for Oura's late edits). The
+scheduled sync polls tags, sessions and heart rate; the other types come by webhook and by **Sync now**.
+
+Every request sends a `User-Agent` naming Aurboda and its version, which Oura requires, and follows Oura's
+`next_token` through every page of an answer.
+
+When Oura refuses a data type with `401` or `403` (it is not shared with Aurboda, or the Oura membership has ended),
+that type ends in error with "Oura did not allow this data: it is not shared with Aurboda, or the Oura membership has
+ended. Reconnect Oura to share it." and the other types go on.
+
+### History
+
+The first sync of a data type reads the whole history Oura has, from 2015 on, a page at a time. So does every
+data type once after an upgrade that changes what is stored, which is how connections made before Aurboda stored
+daily activity, SpO2, stress, workouts and heart rate get their history, and how sleep HRV, resilience and
+cardiovascular age (which earlier versions failed to store) are repaired. After that the type syncs incrementally.
+
+- Heart rate walks back from now in 30-day windows (a window Oura refuses with `400` is asked for in two halves)
+  and stops at your oldest Oura data, or after 90 days when there is none. It saves how far it has come, so a pass
+  cut short by a rate limit or a restart continues where it stopped.
+  It waits until the other data types have had their history pass, since those bring the oldest data; a type Oura
+  refuses does not hold it back.
+- The background scheduler runs the passes that are due, one data type per tick (every 5 minutes), so a connection
+  gets its history without a webhook or a manual sync. A pass that failed is tried again after 6 hours.
+- A pass cut short is run again by the next sync; everything it writes is an upsert, so a replay changes nothing.
+- One history pass per user and data type runs at a time.
+- The calorie computation runs for the span of each page of sleep periods and sessions, not for the whole history
+  at once.
 
 Reset: `DELETE /api/sync/oura/state` (optionally `?data_type=sleep`) or
 `reset_sync_state(provider: "oura", data_type?)`. Both forget the sync state of that data type, or of
@@ -176,7 +219,13 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
 
 ### Subscription Lifecycle
 
-- **14 subscriptions** are created (7 data types x 2 event types: create, update)
+- **22 subscriptions** are created (11 data types x 2 event types: create, update): `daily_activity`,
+  `daily_cardiovascular_age`, `daily_readiness`, `daily_resilience`, `daily_sleep`, `daily_spo2`, `daily_stress`,
+  `session`, `sleep`, `enhanced_tag` and `workout`. A server that already had subscriptions creates the missing ones
+  when webhooks are enabled at startup.
+- Oura has no heart rate webhook: a `daily_activity` notification also syncs heart rate for that user, and the
+  scheduled sync covers the rest
+- The notification is answered at once; the sync runs afterwards
 - Subscriptions expire after ~30 days
 - A renewal timer runs every 12 hours and renews subscriptions expiring within 24 hours
 - A verification token is auto-generated and stored server-side to validate incoming webhooks: a

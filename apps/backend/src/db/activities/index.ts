@@ -34,6 +34,7 @@ export {
   softDeleteActivitiesCoveredBy,
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
+  softDeleteSourceActivitiesAt,
   updateActivity,
   updateActivityEndTimeByExternalId,
   updateActivityTypeByTagKey,

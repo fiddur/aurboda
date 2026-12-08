@@ -43,6 +43,7 @@ describe('oura-webhook-api', () => {
       expect(result).toEqual(subscriptions)
       expect(mockedAxios.get).toHaveBeenCalledWith('https://api.ouraring.com/v2/webhook/subscription', {
         headers: {
+          'User-Agent': expect.stringMatching(/^Aurboda\//),
           'x-client-id': 'test-client-id',
           'x-client-secret': 'test-client-secret',
         },
@@ -76,6 +77,7 @@ describe('oura-webhook-api', () => {
         },
         {
           headers: {
+            'User-Agent': expect.stringMatching(/^Aurboda\//),
             'x-client-id': 'test-client-id',
             'x-client-secret': 'test-client-secret',
           },
@@ -101,6 +103,7 @@ describe('oura-webhook-api', () => {
         undefined,
         {
           headers: {
+            'User-Agent': expect.stringMatching(/^Aurboda\//),
             'x-client-id': 'test-client-id',
             'x-client-secret': 'test-client-secret',
           },
@@ -120,6 +123,7 @@ describe('oura-webhook-api', () => {
         'https://api.ouraring.com/v2/webhook/subscription/sub-1',
         {
           headers: {
+            'User-Agent': expect.stringMatching(/^Aurboda\//),
             'x-client-id': 'test-client-id',
             'x-client-secret': 'test-client-secret',
           },
@@ -131,13 +135,17 @@ describe('oura-webhook-api', () => {
   describe('constants', () => {
     test('OURA_DATA_TYPES contains all expected types', () => {
       expect(OURA_DATA_TYPES).toEqual([
+        'daily_activity',
         'daily_cardiovascular_age',
         'daily_readiness',
         'daily_resilience',
         'daily_sleep',
+        'daily_spo2',
+        'daily_stress',
         'session',
         'sleep',
         'enhanced_tag',
+        'workout',
       ])
     })
 

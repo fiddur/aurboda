@@ -8,12 +8,11 @@ import {
   ouraSessionRecord,
   ouraTagWithComment,
 } from '../../integrations/oura/records.ts'
-import { ouraWebhookDataTypeMap } from '../../integrations/oura/webhook-api.ts'
 import {
-  isImportedCategory,
+  ouraCategoryDataTypes,
   ouraCategoryLabels,
   ouraDocuments,
-  type OuraImportedCategory,
+  type OuraExportCategory,
   readOuraExportFile,
 } from './oura-export.ts'
 import { attempt, settle, type Tally, tallied, unchanged } from './outcomes.ts'
@@ -30,7 +29,7 @@ const itemKey = (path: string, bytes: Uint8Array): string =>
 
 /** What the sync's processing takes: sessions and tags as its client maps them, the rest as the API answers. */
 const processingInput = (
-  category: OuraImportedCategory,
+  category: OuraExportCategory,
   documents: JsonObject[],
   tagMappings: Record<string, string> | undefined,
 ): unknown[] => {
@@ -41,15 +40,16 @@ const processingInput = (
   return documents
 }
 
-const ACTIVITY_TIMES: Partial<Record<OuraImportedCategory, [string, string]>> = {
+const ACTIVITY_TIMES: Partial<Record<OuraExportCategory, [string, string]>> = {
   enhanced_tag: ['start_time', 'end_time'],
   session: ['start_datetime', 'end_datetime'],
   sleep: ['bedtime_start', 'bedtime_end'],
+  workout: ['start_datetime', 'end_datetime'],
 }
 
 /** The span of the activities the documents become, if they become any. */
 const activitySpan = (
-  category: OuraImportedCategory,
+  category: OuraExportCategory,
   documents: JsonObject[],
 ): { start: Date; end: Date } | null => {
   const fields = ACTIVITY_TIMES[category]
@@ -61,15 +61,35 @@ const activitySpan = (
 }
 
 /**
+ * Heart rate has no raw records to tell what is there already: every row goes through the processing, which upserts
+ * its point, so a file sent again changes nothing.
+ */
+const importHeartRate = async (
+  ctx: ArchiveImportContext,
+  records: JsonObject[],
+  timezone: string,
+): Promise<Tally> => {
+  const { documents, left_out } = ouraDocuments('heartrate', records, timezone)
+  if (documents.length > 0) await ctx.deps.oura.process(ctx.user, 'heartRate', documents)
+  return {
+    already: 0,
+    label: ouraCategoryLabels.heartrate,
+    note: left_out > 0 ? `${left_out} without a time left out` : undefined,
+    written: documents.length,
+  }
+}
+
+/**
  * The records Aurboda has no raw record of go through the Oura sync's processing, which writes what the sync writes;
  * the others (synced, or imported before) are left as they are.
  */
 const importSection = async (
   ctx: ArchiveImportContext,
-  category: OuraImportedCategory,
+  category: OuraExportCategory,
   records: JsonObject[],
   timezone: string,
 ): Promise<Tally> => {
+  if (category === 'heartrate') return importHeartRate(ctx, records, timezone)
   const deps = ctx.deps.oura
   const { documents, left_out } = ouraDocuments(category, records, timezone)
   const byId = new Map(documents.map((doc) => [doc.id as string, doc]))
@@ -79,7 +99,7 @@ const importSection = async (
     const tagMappings = category === 'enhanced_tag' ? await deps.getTagMappings(ctx.user) : undefined
     await deps.process(
       ctx.user,
-      ouraWebhookDataTypeMap[category],
+      ouraCategoryDataTypes[category],
       processingInput(category, fresh, tagMappings),
     )
     const span = activitySpan(category, fresh)
@@ -99,18 +119,8 @@ const importFile = async (
   bytes: Uint8Array,
 ): Promise<FileOutcome> => {
   const file = readOuraExportFile(path, bytes)
-  const imported = file.sections.flatMap(({ category, records }) =>
-    isImportedCategory(category) ? [{ category, records }] : [],
-  )
-  const notImported = file.sections.flatMap(({ category }) =>
-    isImportedCategory(category) ? [] : [ouraCategoryLabels[category]],
-  )
-  const notImportedNote =
-    notImported.length > 0
-      ? `not imported yet: ${notImported.join(', ')} (the Oura sync does not store ${notImported.length > 1 ? 'them' : 'it'} either)`
-      : undefined
+  const imported = file.sections
   if (imported.length === 0) {
-    if (notImportedNote) return { message: `Nothing imported: ${notImportedNote}`, outcome: 'skipped' }
     return {
       message: `${fileNameOf(path)} is not an Oura export file this import reads (${file.description})`,
       outcome: 'skipped',
@@ -127,8 +137,7 @@ const importFile = async (
   const outcome = tallied(tallies)
   const unrecognised =
     file.unrecognised > 0 ? `${file.unrecognised} records of no known category left out` : undefined
-  const notes = [notImportedNote, unrecognised].filter((note) => note !== undefined)
-  return notes.length > 0 ? { ...outcome, message: [outcome.message, ...notes].join('; ') } : outcome
+  return unrecognised ? { ...outcome, message: [outcome.message, unrecognised].join('; ') } : outcome
 }
 
 export const ouraAdapter: ArchiveImportAdapter = {

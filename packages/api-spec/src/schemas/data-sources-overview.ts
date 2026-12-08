@@ -138,7 +138,7 @@ export const connectableSources: readonly ConnectableSource[] = [
   {
     group: 'health',
     id: 'oura',
-    kinds: ['sleep', 'heart_rate', 'readiness', 'steps'],
+    kinds: ['sleep', 'heart_rate', 'readiness', 'steps', 'workouts'],
     name: 'Oura Ring',
     path: '/data-sources/oura',
   },

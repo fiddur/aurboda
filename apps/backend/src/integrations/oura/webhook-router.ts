@@ -104,6 +104,8 @@ export const createOuraWebhookRouter = (deps: OuraWebhookRouterDeps): OuraWebhoo
 
       auditInfo(username, 'sync', `Oura webhook: ${event_type} ${data_type}, scheduling sync`)
       scheduleDebouncedSync(username, ourDataType)
+      // Oura has no heart rate webhook; new daily activity means the ring has synced the day's heart rate too.
+      if (data_type === 'daily_activity') scheduleDebouncedSync(username, 'heartRate')
 
       res.json({ status: 'ok' })
     },
