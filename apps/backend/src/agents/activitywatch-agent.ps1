@@ -24,7 +24,13 @@ $sha = [Security.Cryptography.SHA256]::Create()
 try {
   $scope = [BitConverter]::ToString($sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity))).Replace('-', '').ToLowerInvariant()
 } finally { $sha.Dispose() }
-$stateFile = Join-Path $dir "coverage-browser-v1-$scope.json"
+$captureTabs = $config.browser -eq $true
+if ($captureTabs) {
+  $stateFile = Join-Path $dir "coverage-browser-v1-$scope.json"
+} else {
+  $stateFile = Join-Path $dir "coverage-v2-$scope.json"
+}
+$legacyStateFile = Join-Path $dir 'coverage-v2.json'
 $epoch = [datetimeoffset]'1970-01-01T00:00:00Z'
 $begin = [long]-9223372036854
 $pageSize = 500
@@ -167,8 +173,8 @@ function Get-Site($data) {
 }
 
 function Add-BrowserContext($record, $window, [object[]]$tabs) {
-  $record.title = Get-SafeText $record.title
   $native = $window.raw.data
+  if ((Get-BrowserFamily $record.app) -or (Get-Site $native)) { $record.title = Get-SafeText $record.title }
   if ($native.incognito -eq $true) { $record.title = ''; $record.browser_segments = @(); return }
   $family = Get-BrowserFamily $record.app
   $hits = @($tabs | Where-Object { $family -and $_.family -eq $family -and $_.start -lt $window.stop -and $_.stop -gt $window.start })
@@ -227,7 +233,11 @@ function Get-Records([string]$windowBucket, [object[]]$windowRows) {
   $highTime = [long]::MinValue
   $timed = foreach ($row in $windowRows) {
     $ms = Get-Millis $row.timestamp
-    $endMs = $ms + [long][math]::Floor($row.duration * 1000 + 1e-8)
+    if ($captureTabs) {
+      $endMs = $ms + [long][math]::Floor($row.duration * 1000 + 1e-8)
+    } else {
+      $endMs = $ms + [long][math]::Round($row.duration * 1000)
+    }
     $lowTime = [math]::Min($lowTime, $ms)
     $highTime = [math]::Max($highTime, $endMs)
     [pscustomobject]@{ raw = $row; start = $ms; stop = $endMs }
@@ -239,7 +249,7 @@ function Get-Records([string]$windowBucket, [object[]]$windowRows) {
     }
   }
   $tabs = @()
-  if ($machine -and $machine -ine 'unknown' -and ($timed | Where-Object { Get-BrowserFamily $_.raw.data.app } | Select-Object -First 1)) {
+  if ($captureTabs -and $machine -and $machine -ine 'unknown' -and ($timed | Where-Object { Get-BrowserFamily $_.raw.data.app } | Select-Object -First 1)) {
     $tabs = @(foreach ($ctx in (Get-Context 'web.tab.current' $machine $lowTime ($highTime + 1))) {
       $raw = $ctx.event
       $browser = $raw.data.browser
@@ -261,7 +271,7 @@ function Get-Records([string]$windowBucket, [object[]]$windowRows) {
     if ($idle) { continue }
     $record = [ordered]@{ timestamp = Format-Time $window.start; duration = $window.raw.duration
       app = $window.raw.data.app; title = [string]$window.raw.data.title }
-    Add-BrowserContext $record $window $tabs
+    if ($captureTabs) { Add-BrowserContext $record $window $tabs }
     $record
   }
 }
@@ -299,6 +309,10 @@ function Invoke-Upload {
     return
   }
   $coverage = @{}
+  if (-not $captureTabs -and -not (Test-Path -LiteralPath $stateFile) -and (Test-Path -LiteralPath $legacyStateFile)) {
+    # The unscoped file is taken to belong to the first configuration that runs after the upgrade.
+    [IO.File]::Move($legacyStateFile, $stateFile)
+  }
   if (Test-Path -LiteralPath $stateFile) {
     try { $saved = Get-Content -LiteralPath $stateFile -Raw | ConvertFrom-Json } catch { $saved = $null }
     $valid = $saved -is [Management.Automation.PSCustomObject]

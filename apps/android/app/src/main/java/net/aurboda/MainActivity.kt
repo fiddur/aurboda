@@ -1115,6 +1115,7 @@ fun HealthConnectScreen(
 
           if (awSyncEnabled) {
             ActivityWatchKeySetting()
+            ActivityWatchBrowserSetting()
             val result = awSyncResult
             val awStatusText =
               when {

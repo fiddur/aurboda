@@ -168,7 +168,8 @@ def tab_fields(data):
 
 
 def browser_context(record, native, start, length, tabs):
-    record["title"] = clean_text(record["title"])
+    if browser_family(record["app"]) or site(native):
+        record["title"] = clean_text(record["title"])
     if native.get("incognito") is True:
         record["title"] = ""
         record["browser_segments"] = []
@@ -222,15 +223,23 @@ def read_coverage(path):
 
 
 class Upload:
-    def __init__(self, aw_url, aw_key, api_url, device, token, folder):
+    def __init__(self, aw_url, aw_key, api_url, device, token, folder, browser=False):
         self.aw_url = aw_url.rstrip("/")
         self.aw_key = aw_key
         self.api_url = api_url.rstrip("/")
         self.device = device
         self.token = token
+        self.browser = browser
         identity = [self.aw_url, self.api_url, device, token]
         scope = hashlib.sha256(json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
-        self.path = folder / f"coverage-browser-v1-{scope}.json"
+        if browser:
+            self.path = folder / f"coverage-browser-v1-{scope}.json"
+        else:
+            self.path = folder / f"coverage-v2-{scope}.json"
+            legacy = folder / "coverage-v2.json"
+            if not self.path.exists() and legacy.exists():
+                # The unscoped file is taken to belong to the first configuration that runs after the upgrade.
+                legacy.replace(self.path)
         self.state = read_coverage(self.path)
         rewind = os.getenv("AW_SYNC_FROM")
         if rewind:
@@ -306,7 +315,7 @@ class Upload:
                 start = millis(raw["timestamp"])
                 away.append((start, start + round(float(raw["duration"]) * 1000)))
         tabs = []
-        if host and host.lower() != "unknown" and any(browser_family(e["data"].get("app")) for e in rows):
+        if self.browser and host and host.lower() != "unknown" and any(browser_family(e["data"].get("app")) for e in rows):
             for (bucket_id, event_id), raw in self.context("web.tab.current", host, low, high + 1).items():
                 label = bucket_id.split("_", 1)[0]
                 family = browser_family(raw["data"].get("browser") or re.sub(r"^aw-watcher-web-", "", label))
@@ -321,7 +330,8 @@ class Upload:
                 continue
             record = {"timestamp": iso(start), "duration": row["duration"], "app": app,
                       "title": row["data"].get("title", "")}
-            browser_context(record, row["data"], start, int(float(row["duration"]) * 1000 + 1e-8), tabs)
+            if self.browser:
+                browser_context(record, row["data"], start, int(float(row["duration"]) * 1000 + 1e-8), tabs)
             result.append(record)
         return result
 
@@ -381,7 +391,7 @@ def main():
             return
         upload = Upload(aw_url, aw_key,
                         os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
-                        folder)
+                        folder, os.getenv("AW_BROWSER") == "1")
         upload.run(time.time_ns() // 1000000)
 
 
