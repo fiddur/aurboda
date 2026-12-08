@@ -72,7 +72,14 @@
 
 .fitness-widget-name {
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
+.fitness-widget-area-line > strong,
+.fitness-widget-area-line > .fitness-widget-muted,
+.fitness-widget-test > .fitness-widget-muted {
+  white-space: nowrap;
 }
 
 .fitness-widget-result {
