@@ -72,6 +72,25 @@ describe('withDirtyMark', () => {
     expect(withDirtyMark(complete, at('2025-06-01T00:00:00Z')).complete).toBeUndefined()
   })
 
+  test('a mark in the hour of the earliest workout keeps the fill complete and recomputes that workout', () => {
+    const complete = state({
+      complete: true,
+      computed_from: '2026-01-01T10:37:00.000Z',
+      rechecked_at: now.toISOString(),
+    })
+    const marked = withDirtyMark(complete, at('2026-01-01T10:00:00Z'))
+    expect(marked).toMatchObject({ complete: true, watermark: '2026-01-01T10:00:00.000Z' })
+    const start = forwardStart(marked, now)
+    expect(start).toEqual(at('2026-01-01T10:00:00Z'))
+    expect(start! <= at('2026-01-01T10:37:00Z')).toBe(true)
+  })
+
+  test('a mark an hour or more before the computed range still reopens the fill', () => {
+    const complete = state({ complete: true, computed_from: '2026-01-01T10:37:00.000Z' })
+    expect(withDirtyMark(complete, at('2026-01-01T09:59:59Z')).complete).toBeUndefined()
+    expect(withDirtyMark(complete, at('2026-01-01T09:00:00Z')).complete).toBeUndefined()
+  })
+
   test('marks a missing state', () => {
     expect(withDirtyMark(undefined, at('2026-06-01T00:00:00Z'))).toEqual({
       dirty_rev: 1,

@@ -11,6 +11,7 @@ import { query } from './connection.ts'
 import {
   deleteTimeSeriesPoint,
   getBinnedTimeSeries,
+  getDensestSourceBucketedAvgForWindows,
   getHrZoneSecs,
   getHrZoneSecsForWindows,
   getLatestTimeSeriesValue,
@@ -462,6 +463,72 @@ describe('Time series SQL aggregates', () => {
       expect(await getTimeSeriesBucketedAvgForWindows(getTestUser(), 'heart_rate', [], '5 minutes')).toEqual(
         [],
       )
+    })
+  })
+
+  describe('getDensestSourceBucketedAvgForWindows', () => {
+    const window = (start: string, end: string) => ({ end: new Date(end), start: new Date(start) })
+    const morning = window('2024-01-15T10:00:00Z', '2024-01-15T10:01:00Z')
+    const evening = window('2024-01-15T18:00:00Z', '2024-01-15T18:01:00Z')
+
+    test('a window with two sources reads only the one with the most samples', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        hr('2024-01-15T10:00:00Z', 170, 'polar'),
+        hr('2024-01-15T10:00:05Z', 174, 'polar'),
+        hr('2024-01-15T10:00:10Z', 150, 'polar'),
+        hr('2024-01-15T10:00:02Z', 120, 'garmin'),
+        hr('2024-01-15T10:00:12Z', 110, 'garmin'),
+      ])
+
+      expect(
+        await getDensestSourceBucketedAvgForWindows(user, 'heart_rate', [morning], '10 seconds'),
+      ).toEqual([
+        [
+          [new Date('2024-01-15T10:00:00Z'), 172],
+          [new Date('2024-01-15T10:00:10Z'), 150],
+        ],
+      ])
+    })
+
+    test('each window gets its own densest source, ties to the alphabetically first', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        hr('2024-01-15T10:00:00Z', 170, 'polar'),
+        hr('2024-01-15T10:00:05Z', 174, 'polar'),
+        hr('2024-01-15T10:00:02Z', 120, 'garmin'),
+        hr('2024-01-15T18:00:00Z', 90, 'garmin'),
+        hr('2024-01-15T18:00:05Z', 94, 'garmin'),
+        hr('2024-01-15T18:00:01Z', 60, 'polar'),
+        hr('2024-01-15T18:00:20Z', 100, 'health_connect'),
+        hr('2024-01-15T18:00:25Z', 100, 'health_connect'),
+      ])
+
+      expect(
+        await getDensestSourceBucketedAvgForWindows(user, 'heart_rate', [morning, evening], '10 seconds'),
+      ).toEqual([[[new Date('2024-01-15T10:00:00Z'), 172]], [[new Date('2024-01-15T18:00:00Z'), 92]]])
+    })
+
+    test('a window with one source equals getTimeSeriesBucketedAvgForWindows', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, irregularSeries('2024-01-15T09:58:00Z', 200))
+      const windows = [
+        window('2024-01-15T10:00:00Z', '2024-01-15T11:00:00Z'),
+        window('2024-01-16T00:00:00Z', '2024-01-16T01:00:00Z'),
+      ]
+
+      const actual = await getDensestSourceBucketedAvgForWindows(user, 'heart_rate', windows, '10 seconds')
+
+      expect(actual[0]!.length).toBeGreaterThan(0)
+      expect(actual).toEqual(
+        await getTimeSeriesBucketedAvgForWindows(user, 'heart_rate', windows, '10 seconds'),
+      )
+    })
+
+    test('no windows → no series', async () => {
+      expect(
+        await getDensestSourceBucketedAvgForWindows(getTestUser(), 'heart_rate', [], '10 seconds'),
+      ).toEqual([])
     })
   })
 

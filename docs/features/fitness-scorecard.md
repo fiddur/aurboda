@@ -279,6 +279,8 @@ See [Dashboard → Fitness Scorecard](dashboard.md#fitness-scorecard).
 - No adjustment for age.
 - Movement skill and speed have no test yet.
 - A reference per height or bodyweight assumes the height in cm and the weight in kg.
+- The stored daily point is recomputed when an input changes and once a day; a test whose window ends
+  during the day leaves the stored point until the next day.
 - A test cannot be moved to another area on the page: remove it and add it in the other area.
 - The test editor offers one "compared with" and one choice of levels by sex for both levels, and for
   a left/right test one "counts", source filter and measure for both sides; a test set otherwise

@@ -172,6 +172,8 @@ stored metrics are a derived copy.
   counts with an added weight).
 - No score for the abdominals, calves, forearms or neck.
 - No adjustment for age.
+- The stored daily point is recomputed when an input changes and once a day; a best set whose 90
+  days end during the day leaves the stored point until the next day.
 
 See also the [fitness scorecard](fitness-scorecard.md), which scores tests such as a dead hang or a
 grip against references.

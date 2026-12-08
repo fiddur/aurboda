@@ -20,8 +20,10 @@ unit, Aurboda writes nothing to it.
 Every session of a workout type (see [Activity types](activity-types.md)), as the activity lists
 show it: after merges across sources, your overrides and your [deduction rules](deduction-rules.md).
 A session needs an end; one longer than 12 hours is read for its first 12. The heart rate is read
-from the start of the session to 90 seconds after its end, from every source, averaged in
-10-second steps. A step whose average is below 30 or above 230 bpm counts as missing. When two
+from the start of the session to 90 seconds after its end, averaged in 10-second steps, from one
+source: the one with the most samples in that span (on a tie, the first by name). A chest strap and
+a watch recording the same session are not averaged into each other, which would pull a hard step
+below zone 4. A step whose average is below 30 or above 230 bpm counts as missing. When two
 sessions start at the same moment, the larger value counts.
 
 "Hard" and "steady" come from your [heart rate zones](hr-zones.md): hard is the lower bound of zone
