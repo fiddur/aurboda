@@ -69,7 +69,38 @@ describe('GET /trends journal source', () => {
     expect(filtered.body.error).toBe('journal_* filters need source_type journal')
     const noPattern = await supertest(app).get('/trends?source_type=metric')
     expect(noPattern.status).toBe(400)
-    expect(noPattern.body.error).toBe('Either pattern or tag_definition_id is required')
+    expect(noPattern.body.error).toBe('Either pattern or activity_type_id is required')
+    expect(getTrend).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /trends activity_type_id', () => {
+  const TYPE_ID = '00000000-0000-4000-8000-000000000001'
+
+  beforeEach(() => {
+    vi.mocked(getTrend).mockReset()
+    vi.mocked(getTrend).mockResolvedValue(trendResult)
+  })
+
+  test('takes activity_type_id alone in place of a pattern', async () => {
+    const res = await supertest(app).get(`/trends?source_type=tag&activity_type_id=${TYPE_ID}`)
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getTrend).mock.calls[0]?.[1]).toMatchObject({ activity_type_id: TYPE_ID })
+  })
+
+  test('passes activity_type_id on together with a pattern', async () => {
+    const res = await supertest(app).get(`/trends?source_type=tag&activity_type_id=${TYPE_ID}&pattern=coffee`)
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getTrend).mock.calls[0]?.[1]).toMatchObject({
+      activity_type_id: TYPE_ID,
+      pattern: 'coffee',
+    })
+  })
+
+  test('400s without a pattern or an id', async () => {
+    const res = await supertest(app).get('/trends?source_type=tag')
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Either pattern or activity_type_id is required', success: false })
     expect(getTrend).not.toHaveBeenCalled()
   })
 })

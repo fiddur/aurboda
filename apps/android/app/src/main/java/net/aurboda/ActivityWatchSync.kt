@@ -1,6 +1,7 @@
 package net.aurboda
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
@@ -153,9 +154,9 @@ private suspend fun listBuckets(local: AwLocalApi): List<AwBucket> {
     .filterNot { it.id.contains("-synced-from-") }
 }
 
-private suspend fun bucketPage(local: AwLocalApi, id: String, start: Instant, end: Instant): AwPage {
+private suspend fun bucketPage(local: AwLocalApi, id: String, range: AwBisection): AwPage {
   val path = "buckets/${id.encodeURLPathPart()}/events"
-  return readAwPage(start, end, fetch = { from, until, limit ->
+  return readAwPage(range, fetch = { from, until, limit ->
     val query = buildMap {
       put("start", from.toString())
       put("end", until.toString())
@@ -229,6 +230,101 @@ suspend fun processActivityWatchSync(
 
 private class UploadFailure(val stop: SyncStop?, message: String) : Exception(message)
 
+private class AwUpload(
+  val httpClient: HttpClient,
+  val apiUrl: String,
+  val authToken: String,
+  val local: AwLocalApi,
+  val prefs: SharedPreferences,
+  val confirmedKey: String,
+  var confirmed: Instant?,
+) {
+  var fetched = 0
+  var pushed = 0
+}
+
+private class AwBucketUpload(
+  val id: String,
+  val webBucketIds: List<String>,
+  val acknowledgedKey: String,
+  var acknowledged: AwEventIdentity?,
+) {
+  var newestStart: Instant? = null
+}
+
+private suspend fun sendAwPage(upload: AwUpload, bucket: AwBucketUpload, range: AwBisection): AwBisection {
+  val page = bucketPage(upload.local, bucket.id, range)
+  upload.fetched += page.events.size
+  page.events.maxOfOrNull { it.startInstant() }?.let { newest ->
+    bucket.newestStart = bucket.newestStart?.let { maxOf(it, newest) } ?: newest
+  }
+  val tabs = mutableListOf<AwEvent>()
+  if (bucket.webBucketIds.isNotEmpty() && page.events.isNotEmpty()) {
+    val from = page.events.minOf { it.startInstant() }
+    val until = page.events.maxOf { it.endInstant() }
+    for (watcherId in bucket.webBucketIds) {
+      var remaining = awBisection(from, until)
+      while (!remaining.done) {
+        val next = bucketPage(upload.local, watcherId, remaining)
+        tabs.addAll(next.events)
+        remaining = next.rest
+      }
+    }
+  }
+  val tabsByApp = tabs.distinct().groupBy { it.field("browser") }
+  val acknowledged = bucket.acknowledged
+  val events = page.events.mapNotNull { event ->
+    val enriched = enrichAwEvent(event, tabsByApp[event.packageName()].orEmpty()) ?: return@mapNotNull null
+    // Tab details can arrive after the foreground event was acknowledged.
+    if (enriched.browser_segments == null && awAlreadyAcknowledged(event, acknowledged)) return@mapNotNull null
+    event to enriched
+  }
+  for (chunk in events.chunked(500)) {
+    val response = pushEventsToAurboda(
+      upload.httpClient, upload.apiUrl, upload.authToken, chunk.map { it.second }, android.os.Build.MODEL,
+    )
+    val rejected = response.rejection()
+    if (rejected != null) throw UploadFailure(response.stop, rejected)
+    upload.pushed += chunk.size
+    val now = Instant.now()
+    upload.confirmed = now
+    val newest = awNewestAcknowledged(bucket.acknowledged, chunk.map { it.first })
+    bucket.acknowledged = newest
+    upload.prefs.edit()
+      .putString(upload.confirmedKey, now.toString())
+      .putString(bucket.acknowledgedKey, newest?.encoded())
+      .apply()
+  }
+  return page.rest
+}
+
+private suspend fun syncAwBucket(
+  upload: AwUpload,
+  bucketId: String,
+  webBucketIds: List<String>,
+  prefix: String,
+  recent: Instant,
+  until: Instant,
+): Instant {
+  val acknowledgedKey = "${prefix}newest/$bucketId"
+  val acknowledged = awEventIdentityOf(upload.prefs.getString(acknowledgedKey, null))
+  val bucket = AwBucketUpload(bucketId, webBucketIds, acknowledgedKey, acknowledged)
+  val key = "${prefix}cursor/$bucketId"
+  val runStart = awStartCursor(upload.prefs.getString(key, null))
+  // Refresh recent heartbeats even while an older import is catching up.
+  var live = awBisection(recent, until)
+  while (!live.done) live = sendAwPage(upload, bucket, live)
+  var history = awBisection(runStart, recent)
+  var pages = 0
+  while (!history.done && pages++ < HISTORY_PAGES_PER_RUN) {
+    history = sendAwPage(upload, bucket, history)
+    upload.prefs.edit().putString(key, history.start.toString()).apply()
+  }
+  val cursor = awCursorAfterRun(history.start, recent, bucket.newestStart, runStart)
+  upload.prefs.edit().putString(key, cursor.toString()).apply()
+  return cursor
+}
+
 private suspend fun syncActivityWatch(
   apiUrl: String,
   authToken: String,
@@ -243,14 +339,15 @@ private suspend fun syncActivityWatch(
   }
   val prefix = "$AW_HISTORY_PREFIX$apiUrl/${credentials.username}/"
   val confirmedKey = "${prefix}last_confirmed"
-  var confirmed = prefs.getString(confirmedKey, null)?.let(Instant::parse)
-  var fetched = 0
-  var pushed = 0
+  val upload = AwUpload(
+    httpClient, apiUrl, authToken, local, prefs, confirmedKey,
+    confirmed = prefs.getString(confirmedKey, null)?.let(Instant::parse),
+  )
   var bucketCount = 0
   var historyThrough: Instant? = null
   fun result(error: String? = null, stop: SyncStop? = null) = ActivityWatchSyncResult(
-    available = true, bucketsFound = bucketCount, eventsFetched = fetched, eventsPushed = pushed,
-    historyThrough = historyThrough, lastConfirmed = confirmed, error = error, stop = stop,
+    available = true, bucketsFound = bucketCount, eventsFetched = upload.fetched, eventsPushed = upload.pushed,
+    historyThrough = historyThrough, lastConfirmed = upload.confirmed, error = error, stop = stop,
   )
 
   try {
@@ -270,51 +367,8 @@ private suspend fun syncActivityWatch(
     val until = Instant.now().minusSeconds(30)
     val recent = until.minusSeconds(30 * 60)
     for (bucket in apps) {
-      var newestStart: Instant? = null
-      val web = buckets.filter { it.type == "web.tab.current" && it.hostname == bucket.hostname }
-      suspend fun sendPage(start: Instant, end: Instant): Instant {
-        val page = bucketPage(local, bucket.id, start, end)
-        fetched += page.events.size
-        page.events.maxOfOrNull { it.startInstant() }?.let { newest -> newestStart = maxOf(newestStart ?: newest, newest) }
-        val tabs = mutableListOf<AwEvent>()
-        if (web.isNotEmpty() && page.events.isNotEmpty()) {
-          val from = page.events.minOf { it.startInstant() }
-          val to = page.events.maxOf { it.endInstant() }
-          for (watcher in web) {
-            var at = from
-            while (at < to) {
-              val next = bucketPage(local, watcher.id, at, to)
-              tabs.addAll(next.events)
-              at = next.end
-            }
-          }
-        }
-        val tabsByApp = tabs.distinct().groupBy { it.field("browser") }
-        val events = page.events.mapNotNull { event -> enrichAwEvent(event, tabsByApp[event.packageName()].orEmpty()) }
-        for (chunk in events.chunked(500)) {
-          val response = pushEventsToAurboda(httpClient, apiUrl, authToken, chunk, android.os.Build.MODEL)
-          val rejected = response.rejection()
-          if (rejected != null) throw UploadFailure(response.stop, rejected)
-          pushed += chunk.size
-          confirmed = Instant.now()
-          prefs.edit().putString(confirmedKey, confirmed.toString()).apply()
-        }
-        return page.end
-      }
-
-      val key = "${prefix}cursor/${bucket.id}"
-      val runStart = awStartCursor(prefs.getString(key, null))
-      var cursor = runStart
-      // Refresh recent heartbeats even while an older import is catching up.
-      var live = recent
-      while (live < until) live = sendPage(live, until)
-      var pages = 0
-      while (cursor < recent && pages++ < HISTORY_PAGES_PER_RUN) {
-        cursor = sendPage(cursor, recent)
-        prefs.edit().putString(key, cursor.toString()).apply()
-      }
-      cursor = awCursorAfterRun(cursor, recent, newestStart, runStart)
-      prefs.edit().putString(key, cursor.toString()).apply()
+      val webBucketIds = buckets.filter { it.type == "web.tab.current" && it.hostname == bucket.hostname }.map { it.id }
+      val cursor = syncAwBucket(upload, bucket.id, webBucketIds, prefix, recent, until)
       historyThrough = historyThrough?.let { minOf(it, cursor) } ?: cursor
     }
     return result()

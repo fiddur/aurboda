@@ -1,7 +1,8 @@
-import { type QueryClient, useQuery } from '@tanstack/react-query'
-import { useEffect, useRef } from 'preact/hooks'
+import { type QueryClient, type QueryKey, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useRef, useState } from 'preact/hooks'
 
 import { fetchRecategorizationStatus } from '../../state/api'
+import { afterRefetch } from './refetch'
 
 export const RECATEGORIZATION_KEY = ['screentime-recategorization']
 
@@ -30,4 +31,24 @@ export const useOnRecategorized = (onFinished: () => void): boolean => {
     wasRunning.current = running
   }, [running])
   return running
+}
+
+/**
+ * What the user just changed, shown as done until a finished recategorization and the refetch of
+ * `queryKey` after it bring the rows that already have it. An item added after the run finished
+ * waits for the next run.
+ */
+export const useOptimisticUntilRefetched = <T>(queryKey: QueryKey): [T[], (item: T) => void] => {
+  const queryClient = useQueryClient()
+  const [items, setItems] = useState<T[]>([])
+  const latest = useRef(items)
+  latest.current = items
+  useOnRecategorized(() => {
+    const covered = latest.current
+    void afterRefetch(queryClient, queryKey).then(() =>
+      setItems((shown) => shown.filter((item) => !covered.includes(item))),
+    )
+  })
+  const add = useCallback((item: T) => setItems((shown) => [...shown, item]), [])
+  return [items, add]
 }

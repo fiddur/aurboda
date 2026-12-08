@@ -3,6 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { WorkoutTypeDefinition } from '../workout-types.ts'
 
 import {
+  markAllDirty,
   markWorkoutHoursDirty,
   trackWorkoutTypeChanges,
   type WorkoutDirtyDeps,
@@ -156,5 +157,38 @@ describe('settleChunk', () => {
   test('at the current hour, a mark after the chunk is left as stored', () => {
     const marked = withDirtyMark({ impulse_dirty_rev: 2 }, at('2026-11-18T12:30:00Z'))
     expect(settleChunk(marked, 2, currentHour, currentHour)).toEqual({ next: currentHour, settings: marked })
+  })
+})
+
+describe('markAllDirty', () => {
+  test('runs every mark with the same hour', async () => {
+    const calls: string[] = []
+    const mark = markAllDirty([
+      async (user, from) => calls.push(`impulses ${user} ${from.toISOString()}`),
+      async (user, from) => calls.push(`efforts ${user} ${from.toISOString()}`),
+    ])
+    await mark('u', at('2026-11-01T10:00:00Z'))
+    expect(calls).toEqual(['impulses u 2026-11-01T10:00:00.000Z', 'efforts u 2026-11-01T10:00:00.000Z'])
+  })
+
+  test('one failing does not stop the other, and the failure is rethrown', async () => {
+    const calls: string[] = []
+    const mark = markAllDirty([
+      async () => {
+        throw new Error('impulses down')
+      },
+      async () => calls.push('efforts'),
+    ])
+    await expect(mark('u', at('2026-11-01T10:00:00Z'))).rejects.toThrow('impulses down')
+    expect(calls).toEqual(['efforts'])
+
+    const other = markAllDirty([
+      async () => calls.push('impulses'),
+      async () => {
+        throw new Error('efforts down')
+      },
+    ])
+    await expect(other('u', at('2026-11-01T10:00:00Z'))).rejects.toThrow('efforts down')
+    expect(calls).toEqual(['efforts', 'impulses'])
   })
 })

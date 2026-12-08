@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { LegendCategory } from './legendCategories'
 import type { ChartItem, Orientation } from './types'
 
+import { RunningActivities } from '../../components/RunningActivities'
 import { fetchImportantDates, updateUserSettings } from '../../state/api'
 import { packLanes } from '../../utils/lanePacking'
 import {
@@ -1045,7 +1046,7 @@ export const Timeline = () => {
               .append('text')
               .attr('x', labelX)
               .attr('y', laneY + Math.min(laneH * 0.6, 14))
-              .attr('fill', 'white')
+              .attr('fill', 'var(--white)')
               .attr('font-size', '0.65rem')
               .attr('pointer-events', 'none')
               .text(truncateLabel(item.label, labelWidth))
@@ -1083,7 +1084,7 @@ export const Timeline = () => {
               .attr('x', labelX)
               .attr('y', trackPlaces + LOCATION_TRACK_HEIGHT / 2)
               .attr('dy', '0.35em')
-              .attr('fill', 'white')
+              .attr('fill', 'var(--white)')
               .attr('font-size', '0.6rem')
               .attr('pointer-events', 'none')
               .text(truncateLabel(place.label, labelWidth))
@@ -1186,6 +1187,7 @@ export const Timeline = () => {
 
   return (
     <div class={`page page--full timeline-view${isFullscreen ? ' timeline-fullscreen' : ''}`}>
+      {!isFullscreen && <RunningActivities />}
       <TimelineControls
         orientation={orientation}
         setOrientation={setOrientation}

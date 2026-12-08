@@ -37,11 +37,13 @@ When items overlap in time, the Timeline automatically packs them into parallel 
 
 Meals you log appear in the Activity track as icons at the meal's time: the icons of its food items, or 🍽️. Clicking one opens the meal.
 
+A [running activity](activity-timers.md) (a timer, or a live strength session: no end yet and `in_progress: true`) is drawn up to now and grows each minute, rather than as a one-hour bar or a point; its tooltip ends in "now (running)". Above the controls, the running strip lists what is running with **Stop** and **Discard**.
+
 **Data sources:** Oura, Garmin, Strava, Gravl, Health Connect, calendars, manual entry, promoted tags, meals.
 
 ### Location
 
-Shows named place visits as colored blocks. Each place gets a consistent color from a rotating palette. Unnamed gaps appear as gray "Travel" or "Unknown" blocks. Hovering shows the place name, time range, and duration. Clicking a place opens the Places page for that date and location.
+Shows the day's place visits as the [Places](places.md) page resolves them, as colored blocks: named locations, OwnTracks regions and Home Assistant zones by their name, and detected locations by their geocoded address. Each place gets a consistent color from a rotating palette. A stay no known place explains is a gray "Somewhere" block. Hovering shows the place name, time range, and duration. Clicking a place opens the Places page for that date and location (a "Somewhere" block opens the date alone).
 
 **Data source:** OwnTracks or Home Assistant.
 
@@ -162,7 +164,8 @@ moment under the pointer:
 - **💬 Add comment** -- opens the panel with an empty comment anchored at that
   moment, with editable start and optional end times.
 - **Add activity** / **Add metric** -- jumps to the Add Data page with that tab
-  selected and the time already filled in.
+  selected and the time already filled in (an activity starts there, as **Earlier**,
+  an hour long but not past now).
 
 Press **Escape**, scroll, or click elsewhere to dismiss the menu.
 

@@ -175,9 +175,12 @@ const implementWords = (entry: StoredExerciseCatalogEntry): Set<string> =>
       .flatMap((key) => canonicalWords(exerciseEquipmentInfo[key].name)),
   )
 
-/** Within a tier: body.build's hand-picked gym exercises, then free-exercise-db, then Garmin-only entries. */
-const curatedFirst = ({ same_as }: StoredExerciseCatalogEntry): number =>
-  same_as.bodybuild !== undefined ? 0 : same_as.free_exercise_db !== undefined ? 1 : 2
+/** Within a tier: hand-picked entries (body.build's and Aurboda's own), then free-exercise-db, then Garmin-only. */
+const curatedFirst = ({ same_as }: StoredExerciseCatalogEntry): number => {
+  if (same_as.bodybuild !== undefined) return 0
+  if (same_as.free_exercise_db !== undefined) return 1
+  return same_as.fit !== undefined ? 2 : 0
+}
 
 const startsAnyIn = (pool: Set<string>, word: string): boolean => {
   for (const poolWord of pool) if (poolWord.startsWith(word)) return true

@@ -1,3 +1,6 @@
+import type { AxiosRequestConfig } from 'axios'
+
+import { AxiosError, AxiosHeaders } from 'axios'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { ScreentimeCategory } from '../db/types.ts'
@@ -6,14 +9,22 @@ import {
   batchUpdateResolvedCategory,
   getAllProductivityForCategorization,
   getScreentimeCategories,
+  isRecategorizationLockHeld,
+  withRecategorizationLock,
 } from '../db/index.ts'
 import { rebuildScreentimeSpans } from './rebuild-screentime-spans.ts'
+import { SafeFetchError } from './safe-fetch.ts'
 import { getScoreForCategory } from './screentime-activities.ts'
 import {
+  activityWatchAllowsPrivateAddresses,
+  AwCategoryFetchError,
+  type AwSettingsHttp,
   compileRules,
   convertAwCategories,
+  createFetchAwCategories,
   getColorForCategory,
   isRecategorizing,
+  PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE,
   recategorizeAll,
   resolveCategory,
 } from './screentime-categories.ts'
@@ -22,6 +33,8 @@ vi.mock('../db/index.ts', () => ({
   batchUpdateResolvedCategory: vi.fn(),
   getAllProductivityForCategorization: vi.fn(),
   getScreentimeCategories: vi.fn(),
+  isRecategorizationLockHeld: vi.fn(async () => false),
+  withRecategorizationLock: vi.fn((_user: string, fn: () => Promise<unknown>) => fn()),
 }))
 
 vi.mock('./rebuild-screentime-spans.ts', () => ({
@@ -352,6 +365,25 @@ describe('recategorizeAll', () => {
     expect(result).toEqual({ records_updated: 0, spans })
     expect(rebuildScreentimeSpans).toHaveBeenCalledWith('user')
   })
+
+  test("runs inside the user's recategorization lock", async () => {
+    const order: string[] = []
+    vi.mocked(withRecategorizationLock).mockImplementationOnce(async (_user, fn) => {
+      order.push('locked')
+      const result = await fn()
+      order.push('unlocked')
+      return result
+    })
+    vi.mocked(getAllProductivityForCategorization).mockImplementationOnce(async () => {
+      order.push('read')
+      return []
+    })
+
+    await recategorizeAll('locking')
+
+    expect(withRecategorizationLock).toHaveBeenCalledWith('locking', expect.any(Function))
+    expect(order).toEqual(['locked', 'read', 'unlocked'])
+  })
 })
 
 describe('recategorizeAll, one run at a time per user', () => {
@@ -417,28 +449,28 @@ describe('recategorizeAll, one run at a time per user', () => {
   })
 
   test('isRecategorizing is true while running or waiting, and false after, also after a failure', async () => {
-    expect(isRecategorizing('status')).toBe(false)
+    expect(await isRecategorizing('status')).toBe(false)
     const first = recategorizeAll('status')
-    expect(isRecategorizing('status')).toBe(true)
+    expect(await isRecategorizing('status')).toBe(true)
     const second = recategorizeAll('status')
     await flush()
 
     held[0].reject(new Error('boom'))
     await expect(first).rejects.toThrow('boom')
     await flush()
-    expect(isRecategorizing('status')).toBe(true)
+    expect(await isRecategorizing('status')).toBe(true)
 
     held[1].resolve([])
     expect(await second).toEqual({ records_updated: 0 })
     await flush()
-    expect(isRecategorizing('status')).toBe(false)
+    expect(await isRecategorizing('status')).toBe(false)
 
     const failing = recategorizeAll('status')
     await flush()
     held[2].reject(new Error('again'))
     await expect(failing).rejects.toThrow('again')
     await flush()
-    expect(isRecategorizing('status')).toBe(false)
+    expect(await isRecategorizing('status')).toBe(false)
 
     const next = recategorizeAll('status')
     await flush()
@@ -446,21 +478,204 @@ describe('recategorizeAll, one run at a time per user', () => {
     expect(await next).toEqual({ records_updated: 0 })
   })
 
+  test('isRecategorizing asks the database whether a run holds the lock on another process', async () => {
+    vi.mocked(isRecategorizationLockHeld).mockResolvedValueOnce(true)
+
+    expect(await isRecategorizing('elsewhere')).toBe(true)
+    expect(isRecategorizationLockHeld).toHaveBeenCalledWith('elsewhere')
+    expect(await isRecategorizing('elsewhere')).toBe(false)
+  })
+
+  test('isRecategorizing does not ask the database while this process runs one', async () => {
+    vi.mocked(isRecategorizationLockHeld).mockClear()
+    const run = recategorizeAll('here')
+
+    expect(await isRecategorizing('here')).toBe(true)
+    expect(isRecategorizationLockHeld).not.toHaveBeenCalled()
+
+    await flush()
+    held[0].resolve([])
+    await run
+  })
+
   test("runs another user's recategorization independently", async () => {
     const mine = recategorizeAll('alice')
     const theirs = recategorizeAll('bob')
     await flush()
     expect(held).toHaveLength(2)
-    expect(isRecategorizing('alice')).toBe(true)
-    expect(isRecategorizing('bob')).toBe(true)
+    expect(await isRecategorizing('alice')).toBe(true)
+    expect(await isRecategorizing('bob')).toBe(true)
 
     held[1].resolve([])
     await theirs
     await flush()
-    expect(isRecategorizing('bob')).toBe(false)
-    expect(isRecategorizing('alice')).toBe(true)
+    expect(await isRecategorizing('bob')).toBe(false)
+    expect(await isRecategorizing('alice')).toBe(true)
 
     held[0].resolve([])
     await mine
+  })
+})
+
+describe('createFetchAwCategories', () => {
+  const classes = [{ name: ['Work'], rule: { regex: 'code', type: 'regex' } }]
+
+  const recording = (reply: () => Promise<{ data: unknown }>) => {
+    const calls: { url: string; config: AxiosRequestConfig }[] = []
+    const http: AwSettingsHttp = async (url, config) => {
+      calls.push({ config, url })
+      return reply()
+    }
+    return { calls, http }
+  }
+
+  const publicOnly = async (url: string) => {
+    const host = new URL(url).hostname
+    if (host === 'localhost' || host.startsWith('192.168.')) {
+      throw new SafeFetchError(`Refusing to fetch a private address (${host})`, 'private_address')
+    }
+  }
+
+  const failureOf = async (promise: Promise<unknown>): Promise<AwCategoryFetchError> => {
+    try {
+      await promise
+    } catch (error) {
+      expect(error).toBeInstanceOf(AwCategoryFetchError)
+      return error as AwCategoryFetchError
+    }
+    throw new Error('expected a rejection')
+  }
+
+  const axiosFailure = (code: string, status?: number, statusText = '') => {
+    const config = { headers: new AxiosHeaders() }
+    const response = status === undefined ? undefined : { config, data: '', headers: {}, status, statusText }
+    return new AxiosError('request failed', code, config, undefined, response)
+  }
+
+  test("returns the settings' classes from a public address, pinned to checked addresses", async () => {
+    const { calls, http } = recording(async () => ({ data: { classes, theme: 'dark' } }))
+    const fetchAw = createFetchAwCategories({ allowPrivate: false, assertPublic: publicOnly, http })
+
+    expect(await fetchAw('https://aw.example.org/')).toEqual(classes)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].url).toBe('https://aw.example.org/api/0/settings')
+    expect(calls[0].config.maxRedirects).toBe(0)
+    expect(calls[0].config.timeout).toBeGreaterThan(0)
+    expect(calls[0].config.maxContentLength).toBeGreaterThan(0)
+    expect(calls[0].config.httpAgent?.options.lookup).toBeTypeOf('function')
+    expect(calls[0].config.httpsAgent?.options.lookup).toBeTypeOf('function')
+  })
+
+  test('refuses a private address with 400 and names the admin setting, without a request', async () => {
+    const { calls, http } = recording(async () => ({ data: { classes } }))
+    const fetchAw = createFetchAwCategories({ allowPrivate: false, assertPublic: publicOnly, http })
+
+    const failure = await failureOf(fetchAw('http://localhost:5600'))
+
+    expect(failure.status).toBe(400)
+    expect(failure.message).toBe(PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE)
+    expect(failure.message).toContain('ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true')
+    expect(calls).toHaveLength(0)
+  })
+
+  test('refuses with 400 when the pinned connection lands on a private address', async () => {
+    const { http } = recording(async () => {
+      throw axiosFailure('private_address')
+    })
+    const fetchAw = createFetchAwCategories({ allowPrivate: false, assertPublic: async () => {}, http })
+
+    const failure = await failureOf(fetchAw('https://rebinding.example.org'))
+
+    expect(failure.status).toBe(400)
+    expect(failure.message).toBe(PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE)
+  })
+
+  test('with private addresses allowed, skips the guard and the pinned agents', async () => {
+    const assertPublic = vi.fn(publicOnly)
+    const { calls, http } = recording(async () => ({ data: { classes } }))
+    const fetchAw = createFetchAwCategories({ allowPrivate: true, assertPublic, http })
+
+    expect(await fetchAw('http://localhost:5600')).toEqual(classes)
+    expect(assertPublic).not.toHaveBeenCalled()
+    expect(calls[0].url).toBe('http://localhost:5600/api/0/settings')
+    expect(calls[0].config.httpAgent).toBeUndefined()
+    expect(calls[0].config.httpsAgent).toBeUndefined()
+    expect(calls[0].config.maxRedirects).toBe(0)
+  })
+
+  test('answers 502 with the upstream status when ActivityWatch answers non-2xx', async () => {
+    const { http } = recording(async () => {
+      throw axiosFailure('ERR_BAD_RESPONSE', 503, 'Service Unavailable')
+    })
+    const fetchAw = createFetchAwCategories({ allowPrivate: false, assertPublic: publicOnly, http })
+
+    const failure = await failureOf(fetchAw('https://aw.example.org'))
+
+    expect(failure.status).toBe(502)
+    expect(failure.message).toBe('ActivityWatch answered 503 Service Unavailable')
+  })
+
+  test('answers 502 naming the origin and the code when ActivityWatch cannot be reached', async () => {
+    const { http } = recording(async () => {
+      throw axiosFailure('ECONNREFUSED')
+    })
+    const fetchAw = createFetchAwCategories({ allowPrivate: true, http })
+
+    const failure = await failureOf(fetchAw('http://aw.lan:5600/'))
+
+    expect(failure.status).toBe(502)
+    expect(failure.message).toBe('Could not reach ActivityWatch at http://aw.lan:5600 (ECONNREFUSED)')
+  })
+
+  test('answers 502 when the host does not resolve', async () => {
+    const { http } = recording(async () => ({ data: { classes } }))
+    const notFound = Object.assign(new Error('getaddrinfo ENOTFOUND aw.invalid'), { code: 'ENOTFOUND' })
+    const fetchAw = createFetchAwCategories({
+      allowPrivate: false,
+      assertPublic: async () => {
+        throw notFound
+      },
+      http,
+    })
+
+    const failure = await failureOf(fetchAw('https://aw.invalid'))
+
+    expect(failure.status).toBe(502)
+    expect(failure.message).toBe('Could not reach ActivityWatch at https://aw.invalid (ENOTFOUND)')
+  })
+
+  test.each([{ theme: 'dark' }, { classes: 'nope' }, '<html></html>', null])(
+    'answers 502 when the settings hold no categories (%j)',
+    async (data) => {
+      const { http } = recording(async () => ({ data }))
+      const fetchAw = createFetchAwCategories({ allowPrivate: false, assertPublic: publicOnly, http })
+
+      const failure = await failureOf(fetchAw('https://aw.example.org'))
+
+      expect(failure.status).toBe(502)
+      expect(failure.message).toBe('No categories found in ActivityWatch settings')
+    },
+  )
+
+  test.each(['not a url', 'ftp://aw.example.org', 'file:///etc/passwd'])(
+    'answers 400 for %s, without a request',
+    async (serverUrl) => {
+      const { calls, http } = recording(async () => ({ data: { classes } }))
+      const fetchAw = createFetchAwCategories({ allowPrivate: true, http })
+
+      const failure = await failureOf(fetchAw(serverUrl))
+
+      expect(failure.status).toBe(400)
+      expect(failure.message).toBe('The ActivityWatch URL is not a valid http(s) URL')
+      expect(calls).toHaveLength(0)
+    },
+  )
+})
+
+describe('activityWatchAllowsPrivateAddresses', () => {
+  test('only the exact value true allows private addresses', () => {
+    expect(activityWatchAllowsPrivateAddresses({ ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES: 'true' })).toBe(true)
+    expect(activityWatchAllowsPrivateAddresses({ ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES: '1' })).toBe(false)
+    expect(activityWatchAllowsPrivateAddresses({})).toBe(false)
   })
 })

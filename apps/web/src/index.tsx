@@ -65,6 +65,10 @@ const HomeAssistantSource = lazyPage(
 const DataSources = lazyPage(() => import('./pages/DataSources/index.jsx'), 'DataSources')
 const ImportIndex = lazyPage(() => import('./pages/DataSources/Import/ImportIndex.jsx'), 'ImportIndex')
 const ArchiveImport = lazyPage(() => import('./pages/DataSources/Import/ArchiveImport.jsx'), 'ArchiveImport')
+const CronometerImport = lazyPage(
+  () => import('./pages/DataSources/Import/CronometerImport.jsx'),
+  'CronometerImport',
+)
 const LastFmSource = lazyPage(() => import('./pages/DataSources/LastFmSource.jsx'), 'LastFmSource')
 const OuraSource = lazyPage(() => import('./pages/DataSources/OuraSource.jsx'), 'OuraSource')
 const OwnTracksSource = lazyPage(() => import('./pages/DataSources/OwnTracksSource.jsx'), 'OwnTracksSource')
@@ -137,6 +141,9 @@ const StrengthSessionSummary = lazyPage(
 )
 const StrengthPlanEditor = lazyPage(() => import('./pages/Strength/PlanEditor.jsx'), 'StrengthPlanEditor')
 const StrengthProgress = lazyPage(() => import('./pages/Strength/Progress.jsx'), 'StrengthProgress')
+const Fitness = lazyPage(() => import('./pages/Fitness/index.jsx'), 'Fitness')
+const FitnessEdit = lazyPage(() => import('./pages/Fitness/Edit.jsx'), 'FitnessEdit')
+const FitnessTestEditor = lazyPage(() => import('./pages/Fitness/TestEditor.jsx'), 'FitnessTestEditor')
 const StrengthExercises = lazyPage(() => import('./pages/Strength/Exercises.jsx'), 'StrengthExercises')
 const StrengthMuscles = lazyPage(() => import('./pages/Strength/Muscles.jsx'), 'StrengthMuscles')
 const StrengthMusclesRedirect = lazyPage(
@@ -227,6 +234,10 @@ function AppShell() {
             <Route path="/strength/muscles" component={StrengthMusclesRedirect} />
             <Route path="/strength" component={StrengthMuscles} />
             <Route path="/sleep" component={Sleep} />
+            <Route path="/fitness/edit" component={FitnessEdit} />
+            <Route path="/fitness/test/new" component={FitnessTestEditor} />
+            <Route path="/fitness/test/:id" component={FitnessTestEditor} />
+            <Route path="/fitness" component={Fitness} />
             <Route path="/training-load" component={TrainingLoad} />
             <Route path="/correlations" component={Correlations} />
             <Route path="/chart" component={Chart} />
@@ -251,6 +262,7 @@ function AppShell() {
             <Route path="/data-sources/weather" component={WeatherSource} />
             <Route path="/data-sources/calendars" component={CalendarsSource} />
             <Route path="/data-sources/import" component={ImportIndex} />
+            <Route path="/data-sources/import/cronometer" component={CronometerImport} />
             <Route path="/data-sources/import/:source" component={ArchiveImport} />
             <Route path="/activity-types" component={ActivityTypes} />
             <Route path="/deduction-rules/:id" component={DeductionRuleDetail} />

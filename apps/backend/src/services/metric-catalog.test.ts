@@ -181,6 +181,18 @@ describe('convertCatalogValue', () => {
     expect(convertCatalogValue(entry('waist_circumference'), 34, 'inches', 'cm')).toBe(86.36)
   })
 
+  test('broad jump 100 in is 254 cm', () => {
+    expect(convertCatalogValue(entry('broad_jump'), 100, 'in', 'cm')).toBe(254)
+  })
+
+  test('grip strength 100 lb is 45.3592 kg', () => {
+    expect(convertCatalogValue(entry('grip_strength_left'), 100, 'lb', 'kg')).toBe(45.3592)
+  })
+
+  test('a negative value converts: sit and reach -2 in is -5.08 cm', () => {
+    expect(convertCatalogValue(entry('sit_and_reach'), -2, 'in', 'cm')).toBe(-5.08)
+  })
+
   test('converts between two non-stored units through the stored unit', () => {
     expect(convertCatalogValue(entry('hemoglobin'), 14, 'g/dL', 'mmol/L')).toBe(
       Number((140 / 16.11).toPrecision(6)),
@@ -242,6 +254,23 @@ describe('lookup and search', () => {
     expect(findCatalogMetric(catalog, 'LDL cholesterol')?.name).toBe('ldl_cholesterol')
     expect(findCatalogMetric(catalog, 'LDL')?.name).toBe('ldl_cholesterol')
     expect(findCatalogMetric(catalog, 'nothing like it')).toBeUndefined()
+  })
+
+  test('finds fitness tests by their aliases', () => {
+    expect(findCatalogMetric(catalog, 'Standing long jump')?.name).toBe('broad_jump')
+    expect(findCatalogMetric(catalog, 'HRR')?.name).toBe('heart_rate_recovery')
+    expect(findCatalogMetric(catalog, 'Steady state effort')?.name).toBe('longest_steady_effort')
+  })
+
+  test('the longest steady effort is a fitness test in minutes', () => {
+    expect(entry('longest_steady_effort')).toMatchObject({ group: 'fitness_tests', unit: 'min', units: [] })
+  })
+
+  test('searching knee finds the two knee to wall entries', () => {
+    expect(searchMetricCatalog(catalog, 'knee').map((e) => e.name)).toEqual([
+      'knee_to_wall_left',
+      'knee_to_wall_right',
+    ])
   })
 
   test('getCatalogMetric takes only the name', () => {

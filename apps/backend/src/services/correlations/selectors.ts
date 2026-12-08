@@ -22,6 +22,7 @@ import {
   getTimeSeries,
   listActivityIntervalsWithPeople,
 } from '../../db/index.ts'
+import { livePersonIdForRead } from '../activity-people.ts'
 import { getUserTimezone } from '../settings.ts'
 import { localDate } from '../sleep-debt.ts'
 import { sampleMean } from '../time-weighted-mean.ts'
@@ -313,14 +314,19 @@ export const unionMinutesPerDay = (
   return daily
 }
 
-/** Minutes per day with people (or one person); absence of company is a known 0, so every day is known. */
+/**
+ * Minutes per day with people (or one person, read through a merge as the person it ended in);
+ * absence of company is a known 0, so every day is known.
+ */
 const resolvePeople = async (
   user: string,
   selector: PeopleSelector,
   start: Date,
   end: Date,
 ): Promise<ResolvedSeries> => {
-  const intervals = await listActivityIntervalsWithPeople(user, start, end, selector.person_id)
+  const personId =
+    selector.person_id === undefined ? undefined : await livePersonIdForRead(user, selector.person_id)
+  const intervals = await listActivityIntervalsWithPeople(user, start, end, personId)
   return fromDailyValues(
     unionMinutesPerDay(intervals, start, end),
     enumerateDays(start, end),

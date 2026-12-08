@@ -32,6 +32,7 @@ vi.mock('../db', () => ({
 const central = vi.hoisted(() => ({
   getLastFmApiKey: vi.fn(async (): Promise<string | null> => null),
   getServerSetting: vi.fn(async (_key: string): Promise<string | null> => null),
+  isAdmin: vi.fn(async (_username: string): Promise<boolean> => false),
 }))
 
 vi.mock('./central-db', () => ({
@@ -147,6 +148,17 @@ describe('getSettingsResponse', () => {
     expect(result.goal_streak_reminders).toEqual({ last_call: null, morning: '06:30' })
   })
 
+  test('still reads a pair stored in reverse order', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      goal_streak_reminders: { last_call: '18:00', morning: '19:00' },
+    })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '19:00' })
+  })
+
   test('passes a stored maf_hr through', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ maf_hr: 142 })
     vi.mocked(db.getOAuthToken).mockResolvedValue(null)
@@ -218,6 +230,18 @@ describe('getSettingsResponse derived fields', () => {
     vi.clearAllMocks()
     central.getServerSetting.mockImplementation(async () => null)
     central.getLastFmApiKey.mockResolvedValue(null)
+    central.isAdmin.mockResolvedValue(false)
+  })
+
+  test('says whether the user is an admin', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    expect((await getSettingsResponse('testuser')).is_admin).toBe(false)
+
+    central.isAdmin.mockResolvedValue(true)
+    expect((await getSettingsResponse('testuser')).is_admin).toBe(true)
+    expect(central.isAdmin).toHaveBeenCalledWith('testuser')
   })
 
   test('derives every connection/config flag from one read of each source', async () => {
@@ -856,6 +880,19 @@ describe('validateAndUpdateSettings', () => {
     })
 
     expect(result.success).toBe(false)
+  })
+
+  test('rejects a morning plan at or after the last call', async () => {
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', {
+      goal_streak_reminders: { last_call: '18:00', morning: '18:00' },
+    })
+
+    expect(result).toMatchObject({
+      error: 'The morning plan must be earlier than the last call',
+      success: false,
+    })
   })
 
   test.each([120, 800, 450.5])('rejects a sleep_need_minutes of %s', async (value) => {

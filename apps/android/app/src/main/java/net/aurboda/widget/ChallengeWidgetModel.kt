@@ -23,8 +23,8 @@ import kotlin.math.roundToLong
  */
 
 /**
- * Member line colours, in leaderboard order — the same palette (and order) as the
- * web race chart / leaderboard (`apps/web/src/pages/Challenges/member-colors.ts`),
+ * Member line colours, in order of joining — the same palette (and order) as the
+ * web race chart / leaderboard (`CHALLENGE_MEMBER_COLORS` in `apps/web/src/theme.ts`),
  * so a member has the same colour on the phone as on the web page.
  */
 val CHALLENGE_MEMBER_COLORS: IntArray =
@@ -60,6 +60,10 @@ fun challengeMemberColor(index: Int): Int {
     val base = CHALLENGE_MEMBER_COLORS[index % CHALLENGE_MEMBER_COLORS.size]
     return if ((index / CHALLENGE_MEMBER_COLORS.size) % 2 == 1) lightenColor(base) else base
 }
+
+/** A member keeps one colour as places change: by joining order, or by rank from a host that predates it. */
+fun standingColor(standing: ChallengeStanding, rankIndex: Int): Int =
+    challengeMemberColor(standing.joinOrder ?: rankIndex)
 
 const val DAY_MILLIS: Long = 24L * 60 * 60 * 1000
 
@@ -284,7 +288,7 @@ data class LeaderboardRow(
 )
 
 /**
- * Active members in leaderboard order, each with its palette colour and
+ * Active members in leaderboard order, each with its member colour and
  * competition rank: equal totals share a rank and the next rank skips (1, 1, 3),
  * so a tie for first is two winners — the same ranking the host's completion
  * post uses.
@@ -296,7 +300,7 @@ fun leaderboard(standings: List<ChallengeStanding>, myIdentityUrl: String?): Lis
         LeaderboardRow(
             rank = 1 + active.count { it.total > s.total },
             name = s.displayName,
-            color = challengeMemberColor(i),
+            color = standingColor(s, i),
             total = s.total,
             isMe = me != null && s.identityBaseUrl.trimEnd('/') == me,
         )

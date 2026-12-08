@@ -110,7 +110,7 @@ export const registerCheckInTools = (server: McpServer, user: string, deps: Chec
 
   server.tool(
     'get_check_in_adherence',
-    "How a check-in form was kept up from `from` to `to` (local dates, at most 366 days, default the last 30): its slots counted `done`, `skipped`, `missed` and `upcoming` (today's still open), per day and in total, read against the form's current schedule; and per question how many answered check-ins answered it with something other than 0 or no (for a routine, how often each item was taken).",
+    "How a check-in form was kept up from `from` to `to` (local dates, at most 366 days, default the last 30): its slots counted `done`, `skipped`, `missed` and `upcoming` (today's still open), per day and in total, read against the form's current schedule; and per question how many answered check-ins answered it with something other than 0 or no, or with 0 or no too when the question has `log_zero` (for a routine, how often each item was taken).",
     { id: z.string().describe('The form ID'), ...checkInAdherenceQuerySchema.shape },
     async ({ id, ...fields }) => {
       const parsed = checkInAdherenceQuerySchema.safeParse(fields)
@@ -128,7 +128,7 @@ export const registerCheckInTools = (server: McpServer, user: string, deps: Chec
 
   server.tool(
     'submit_check_in',
-    'Save a check-in: `answers` to the form\'s current questions, keyed by question key. `use_defaults: true` saves a routine\'s preset answers (`answers` given alongside win per key). Answers whose question has `logs_to` are logged as metric points or activities at `answered_at` (data source `check_in`); 0, no, or no answer logs nothing. Pass `scheduled_for` (from list_due) to answer a particular slot, or with `status: "skipped"` to record it as skipped. `entity_type: "activity"` and `entity_id` tie the check-in to an activity.',
+    'Save a check-in: `answers` to the form\'s current questions, keyed by question key. `use_defaults: true` saves a routine\'s preset answers (`answers` given alongside win per key). Answers whose question has `logs_to` are logged as metric points or activities at `answered_at` (data source `check_in`); 0, no, or no answer logs nothing, except that a metric question with `log_zero` logs 0 or no as 0. Pass `scheduled_for` (from list_due) to answer a particular slot, or with `status: "skipped"` to record it as skipped. `entity_type: "activity"` and `entity_id` tie the check-in to an activity.',
     { ...submitCheckInBodySchema.shape },
     async (params) => {
       const parsed = submitCheckInBodySchema.safeParse(params)

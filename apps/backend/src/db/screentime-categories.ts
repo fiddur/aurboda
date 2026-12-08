@@ -1,7 +1,36 @@
 import type { Queryable } from './pool.ts'
 import type { ScreentimeCategory, ScreentimeCategoryInput } from './types.ts'
 
-import { query } from './connection.ts'
+import { query, withUserTransaction } from './connection.ts'
+
+const RECATEGORIZATION_LOCK = 'aurboda:screentime:recategorization'
+
+/**
+ * Runs `fn` holding the user's recategorization lock, waiting for a run on any process to let go
+ * first. The transaction only carries the lock: `fn`'s statements run on other pooled connections.
+ * The lock goes with its connection, so a process that dies leaves no run behind.
+ */
+export const withRecategorizationLock = <T>(user: string, fn: () => Promise<T>): Promise<T> =>
+  withUserTransaction(user, async (tx) => {
+    await query(tx, 'SELECT pg_advisory_xact_lock(hashtext($1))', [RECATEGORIZATION_LOCK])
+    return fn()
+  })
+
+/** A one-number advisory key shows in `pg_locks` split into its high (`classid`) and low (`objid`) halves. */
+export const isRecategorizationLockHeld = async (user: string): Promise<boolean> => {
+  const result = await query<{ held: boolean }>(
+    user,
+    `SELECT EXISTS (
+       SELECT 1 FROM pg_locks
+       WHERE locktype = 'advisory'
+         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+         AND objsubid = 1
+         AND ((classid::bigint << 32) | objid::bigint) = hashtext($1)::bigint
+     ) AS held`,
+    [RECATEGORIZATION_LOCK],
+  )
+  return result.rows[0]?.held ?? false
+}
 
 const mapRow = (row: Record<string, unknown>): ScreentimeCategory => ({
   color: (row.color as string) || undefined,

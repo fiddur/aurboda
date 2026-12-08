@@ -183,7 +183,13 @@ describe('streakNudgeText', () => {
     const body = (best: number) => streakNudgeText([nudge(zoneGoal, 10, 1961, best)], 'morning').body
     expect(body(15)).toBe('On target 10 days in a row. Best: 15.')
     expect(body(11)).toBe('On target 10 days in a row. Today ties your best of 11.')
-    expect(body(7)).toBe('On target 10 days in a row. Today makes it your longest.')
+    expect(body(10)).toBe('On target 10 days in a row. Today makes it your longest.')
+  })
+
+  test('the longest only on the first morning past the best, not every morning after', () => {
+    const body = (best: number) => streakNudgeText([nudge(zoneGoal, 10, 1961, best)], 'morning').body
+    expect(body(9)).toBe('On target 10 days in a row.')
+    expect(body(3)).toBe('On target 10 days in a row.')
   })
 
   test('morning, several goals', () => {

@@ -45,8 +45,9 @@ again, and reconnect integrations whose tokens belong to the old server's OAuth 
 One export per user runs at a time (a second answers `409`). The link's single use and that limit
 are kept in the backend process's memory, so with more than one backend process (an overlapping
 deploy, say) a link could be used once on each. The server needs `pg_dump` at least as
-new as its PostgreSQL server; the Docker image ships a PostgreSQL 16 client to match the
-`postgis/postgis:16` database in `docker-compose.yml`. Without it the export answers `503` and says why.
+new as its PostgreSQL server; the Docker image ships a PostgreSQL 17 client, which covers the
+`postgis/postgis:16` database in `docker-compose.yml` (Alpine 3.25, the image's base, has no 16 client).
+Without it the export answers `503` and says why.
 
 ## Restoring into another Aurboda installation
 

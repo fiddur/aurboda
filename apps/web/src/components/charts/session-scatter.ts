@@ -3,8 +3,8 @@ import type { ActivitySession, ActivitySessionGroup } from '@aurboda/api-spec'
 import * as d3 from 'd3'
 import { format } from 'date-fns'
 
+import { OTHER_COLOR, SERIES_COLORS } from '../../theme'
 import { formatMinutes, hardMinutes } from '../sessions/sessionView'
-import { SERIES_COLORS } from './breakdown'
 
 export type ScatterY = 'z3_minutes' | 'avg_hr'
 
@@ -24,7 +24,6 @@ export const parseScatterY = (raw: string | undefined): ScatterY =>
   raw === 'avg_hr' ? 'avg_hr' : 'z3_minutes'
 
 export const OTHER_KEY = '\u0000other'
-export const OTHER_COLOR = '#9ca3af'
 export const LEGEND_MAX = SERIES_COLORS.length
 
 export interface ScatterPoint {

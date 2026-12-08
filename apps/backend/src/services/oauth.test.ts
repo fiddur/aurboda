@@ -5,7 +5,6 @@ import type { CentralDb, OAuthAuthorizationCode, OAuthClient, OAuthToken } from 
 
 import {
   authorizeClient,
-  createAuthorizationCode,
   exchangeAuthorizationCode,
   getClientInfo,
   isOAuthAccessToken,
@@ -68,92 +67,6 @@ describe('oauth service', () => {
     })
   })
 
-  describe('createAuthorizationCode', () => {
-    test('generates code for valid client and redirect_uri', async () => {
-      const client: OAuthClient = {
-        client_id: 'aur_test',
-        client_name: 'Test',
-        redirect_uris: ['https://example.com/cb'],
-        token_endpoint_auth_method: 'none',
-        created_at: new Date(),
-      }
-      mockDb.getOAuthClient.mockResolvedValue(client)
-
-      const pkce = makePkce()
-      const code = await createAuthorizationCode(deps, {
-        client_id: 'aur_test',
-        username: 'testuser',
-        redirect_uri: 'https://example.com/cb',
-        code_challenge: pkce.challenge,
-        code_challenge_method: 'S256',
-      })
-
-      expect(typeof code).toBe('string')
-      expect(code.length).toBeGreaterThan(20)
-      expect(mockDb.saveAuthorizationCode).toHaveBeenCalledWith(
-        expect.objectContaining({
-          client_id: 'aur_test',
-          username: 'testuser',
-          code_challenge: pkce.challenge,
-        }),
-      )
-    })
-
-    test('rejects unknown client_id', async () => {
-      mockDb.getOAuthClient.mockResolvedValue(null)
-
-      await expect(
-        createAuthorizationCode(deps, {
-          client_id: 'unknown',
-          username: 'testuser',
-          redirect_uri: 'https://example.com/cb',
-          code_challenge: 'abc',
-          code_challenge_method: 'S256',
-        }),
-      ).rejects.toThrow('Unknown client_id')
-    })
-
-    test('rejects invalid redirect_uri', async () => {
-      mockDb.getOAuthClient.mockResolvedValue({
-        client_id: 'aur_test',
-        client_name: 'Test',
-        redirect_uris: ['https://example.com/cb'],
-        token_endpoint_auth_method: 'none',
-        created_at: new Date(),
-      })
-
-      await expect(
-        createAuthorizationCode(deps, {
-          client_id: 'aur_test',
-          username: 'testuser',
-          redirect_uri: 'https://evil.com/cb',
-          code_challenge: 'abc',
-          code_challenge_method: 'S256',
-        }),
-      ).rejects.toThrow('Invalid redirect_uri')
-    })
-
-    test('rejects non-S256 code_challenge_method', async () => {
-      mockDb.getOAuthClient.mockResolvedValue({
-        client_id: 'aur_test',
-        client_name: 'Test',
-        redirect_uris: ['https://example.com/cb'],
-        token_endpoint_auth_method: 'none',
-        created_at: new Date(),
-      })
-
-      await expect(
-        createAuthorizationCode(deps, {
-          client_id: 'aur_test',
-          username: 'testuser',
-          redirect_uri: 'https://example.com/cb',
-          code_challenge: 'abc',
-          code_challenge_method: 'plain',
-        }),
-      ).rejects.toThrow('Only S256')
-    })
-  })
-
   describe('authorizeClient', () => {
     const client: OAuthClient = {
       client_id: 'aur_test',
@@ -180,7 +93,12 @@ describe('oauth service', () => {
       expect(url.searchParams.get('keep')).toBe('1')
       expect(url.searchParams.get('state')).toBe('s1')
       expect(mockDb.saveAuthorizationCode).toHaveBeenCalledWith(
-        expect.objectContaining({ code: url.searchParams.get('code'), username: 'testuser' }),
+        expect.objectContaining({
+          client_id: 'aur_test',
+          code: url.searchParams.get('code'),
+          code_challenge: 'challenge',
+          username: 'testuser',
+        }),
       )
     })
 

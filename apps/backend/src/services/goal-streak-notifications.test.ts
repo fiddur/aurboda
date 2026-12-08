@@ -1,6 +1,6 @@
 import type { GoalHistoryDay, GoalProgress, GoalStreakEntry, GoalStreakReminders } from '@aurboda/api-spec'
 
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { NotificationRecord } from '../db/types.ts'
 import type { RaiseNotificationInput } from './notifications.ts'
@@ -74,6 +74,7 @@ interface Fake {
   revised: string[]
   calls: string[]
   setNow: (iso: string) => void
+  setStreaks: (streaks: GoalStreakEntry[]) => void
 }
 
 const fake = (
@@ -84,17 +85,21 @@ const fake = (
     streaks?: GoalStreakEntry[]
     unread?: NotificationRecord[]
     history?: Record<string, GoalHistoryDay[]>
+    historyError?: Error
     streaksError?: Error
   } = {},
 ): Fake => {
   let now = new Date('2026-05-04T07:05:00Z')
+  let streaks = overrides.streaks ?? [openZone, lockedSteps]
   const raised: RaiseNotificationInput[] = []
   const revised: string[] = []
   const calls: string[] = []
   const progress = overrides.progress ?? [zoneGoal, stepsGoal]
   const deps: GoalStreakNotificationDeps = {
+    bestStreaks: new Map(),
     getHistoryDays: async (_user, id) => {
       calls.push(`history:${id}`)
+      if (overrides.historyError) throw overrides.historyError
       return overrides.history?.[id] ?? []
     },
     getProgress: async () => {
@@ -104,7 +109,7 @@ const fake = (
     getStreaks: async () => {
       calls.push('streaks')
       if (overrides.streaksError) throw overrides.streaksError
-      return { progress, streaks: overrides.streaks ?? [openZone, lockedSteps] }
+      return { progress, streaks }
     },
     getTimes: async () => overrides.times ?? { last_call: '18:00', morning: '07:00' },
     getTimezone: async () => 'UTC',
@@ -122,8 +127,17 @@ const fake = (
     },
     settledAt: new Map(),
   }
-  return { calls, deps, raised, revised, setNow: (iso) => (now = new Date(iso)) }
+  return {
+    calls,
+    deps,
+    raised,
+    revised,
+    setNow: (iso) => (now = new Date(iso)),
+    setStreaks: (next) => (streaks = next),
+  }
 }
+
+const historyCalls = (f: Fake): string[] => f.calls.filter((c) => c.startsWith('history'))
 
 describe('raiseGoalStreakNotifications', () => {
   test('the morning raises one nudge with its key, data and link', async () => {
@@ -191,6 +205,9 @@ describe('raiseGoalStreakNotifications', () => {
 
   test('the last call marks the morning one read and raises its own', async () => {
     const f = fake()
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    f.raised.length = 0
+    f.calls.length = 0
     f.setNow('2026-05-04T18:05:00Z')
     await raiseGoalStreakNotifications(f.deps, 'alice')
     expect(f.revised).toEqual(['goal_streak:2026-05-04:morning'])
@@ -201,7 +218,7 @@ describe('raiseGoalStreakNotifications', () => {
         title: 'Zone 2: 33 more minutes before midnight for day 11',
       }),
     ])
-    expect(f.calls.filter((c) => c.startsWith('history'))).toEqual([])
+    expect(historyCalls(f)).toEqual([])
   })
 
   test('the last call with nothing short only marks the morning one read', async () => {
@@ -274,17 +291,39 @@ describe('raiseGoalStreakNotifications', () => {
     expect(f.raised.map((r) => r.title)).toEqual(['Steps: 14 days on target in a row, a new best'])
   })
 
-  test('no milestone in the last call when the morning is on', async () => {
+  test('no milestone in the last call after the morning plan', async () => {
     const atFourteen: GoalStreakEntry = {
       completed_days: 14,
       id: stepsId,
       streak: { days: 15, state: 'locked' },
     }
     const f = fake({ streaks: [atFourteen] })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => r.title)).toEqual(['Steps: 14 days on target in a row'])
+    f.raised.length = 0
+    f.calls.length = 0
     f.setNow('2026-05-04T18:05:00Z')
     await raiseGoalStreakNotifications(f.deps, 'alice')
     expect(f.raised).toEqual([])
-    expect(f.calls.filter((c) => c.startsWith('history'))).toEqual([])
+    expect(historyCalls(f)).toEqual([])
+  })
+
+  test('a morning plan missed entirely: the milestone comes with the last call', async () => {
+    const atFourteen: GoalStreakEntry = {
+      completed_days: 14,
+      id: stepsId,
+      streak: { days: 15, state: 'locked' },
+    }
+    const f = fake({ streaks: [atFourteen] })
+    f.deps.handledSlots.set('alice', '2026-05-03:last_call')
+    f.setNow('2026-05-04T18:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised).toEqual([
+      expect.objectContaining({
+        dedupe_key: `goal_streak:milestone:${stepsId}:2026-05-03`,
+        title: 'Steps: 14 days on target in a row',
+      }),
+    ])
   })
 
   test('the milestone comes with the last call when the morning is off', async () => {
@@ -297,6 +336,90 @@ describe('raiseGoalStreakNotifications', () => {
     f.setNow('2026-05-04T18:05:00Z')
     await raiseGoalStreakNotifications(f.deps, 'alice')
     expect(f.raised.map((r) => r.title)).toEqual(['Steps: 14 days on target in a row'])
+  })
+})
+
+describe('reading the history for the bests', () => {
+  const locked = (completed_days: number): GoalStreakEntry => ({
+    completed_days,
+    id: stepsId,
+    streak: { days: completed_days + 1, state: 'locked' },
+  })
+
+  test('a goal neither nudged nor at a milestone reads it once per run, then uses the best it found', async () => {
+    const f = fake({
+      history: { [stepsId]: history('mmmmmb' + 'm'.repeat(5)) },
+      streaks: [locked(5)],
+    })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(historyCalls(f)).toEqual([`history:${stepsId}`])
+    expect(f.raised).toEqual([])
+
+    f.calls.length = 0
+    f.setStreaks([locked(6)])
+    f.setNow('2026-05-05T07:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(historyCalls(f)).toEqual([])
+    expect(f.raised).toEqual([
+      expect.objectContaining({
+        body: 'Your previous best was 5.',
+        dedupe_key: `goal_streak:milestone:${stepsId}:2026-05-04`,
+        title: 'Steps: 6 days on target in a row, a new best',
+      }),
+    ])
+  })
+
+  test('a new run reads it again', async () => {
+    const f = fake({ history: { [stepsId]: history('mmmmmb' + 'm'.repeat(5)) }, streaks: [locked(5)] })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    f.calls.length = 0
+    f.setStreaks([locked(5)])
+    f.setNow('2026-05-05T07:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(historyCalls(f)).toEqual([`history:${stepsId}`])
+  })
+
+  test('a milestone and a nudged goal read it even with a best remembered', async () => {
+    const f = fake({ streaks: [openZone, locked(6)] })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(historyCalls(f)).toEqual([`history:${zoneId}`, `history:${stepsId}`])
+
+    f.calls.length = 0
+    const openZoneNextDay: GoalStreakEntry = {
+      completed_days: 11,
+      id: zoneId,
+      streak: { days: 12, needed_today: 1980, state: 'open' },
+    }
+    f.setStreaks([openZoneNextDay, locked(7)])
+    f.setNow('2026-05-05T07:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(historyCalls(f)).toEqual([`history:${zoneId}`, `history:${stepsId}`])
+  })
+
+  test('the last call with the morning off reads none for the nudged goal of a short run', async () => {
+    const openSteps: GoalStreakEntry = { completed_days: 3, id: stepsId, streak: { days: 4, state: 'open' } }
+    const f = fake({
+      progress: [zoneGoal, { ...stepsGoal, current: 60000 }],
+      streaks: [openSteps],
+      times: { last_call: '18:00', morning: null },
+    })
+    f.setNow('2026-05-04T18:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(historyCalls(f)).toEqual([])
+    expect(f.raised.map((r) => r.dedupe_key)).toEqual(['goal_streak:2026-05-04:last_call'])
+  })
+
+  test('a failed history leaves that goal without a best; the nudge and the milestone still go out', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const f = fake({ historyError: new Error('history gone'), streaks: [openZone, locked(14)] })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => [r.title, r.body])).toEqual([
+      ['Steps: 14 days on target in a row', undefined],
+      ['Zone 2: 33 more minutes today for an 11-day streak', 'On target 10 days in a row.'],
+    ])
+    expect(f.deps.handledSlots.get('alice')).toBe('2026-05-04:morning')
+    expect(warn).toHaveBeenCalledTimes(2)
+    warn.mockRestore()
   })
 })
 

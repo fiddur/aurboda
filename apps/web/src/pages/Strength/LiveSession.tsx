@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { formatMeasure } from '../../utils/measures'
 import { sessionUrl, summaryUrl } from './constants'
@@ -84,15 +85,6 @@ const isLivePath = (path: string): boolean =>
   path.startsWith('/strength/session/') || path === '/strength/live'
 
 type Closing = 'finishing' | 'discarding'
-
-const useNow = (ms: number): number => {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), ms)
-    return () => clearInterval(timer)
-  }, [ms])
-  return now
-}
 
 const useWakeLock = () => {
   useEffect(() => {

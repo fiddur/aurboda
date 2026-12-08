@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchArchiveImports } from '../../../state/api'
 import { auth } from '../../../state/auth'
 import { LoginRequired } from '../shared'
+import { ImportLinkCards } from './ImportLinkCards'
 import { runSummary } from './runSummary'
 import '../style.css'
 import './import.css'
@@ -41,7 +42,7 @@ export function ImportIndex() {
       <div class="page-header">
         <h1>Import</h1>
         <p class="page-subtitle">
-          Bring in history from a data export. Activities already synced are skipped, so an archive can be
+          Bring in history from a data export. What is already in Aurboda is skipped, so an export can be
           imported again safely.
         </p>
       </div>
@@ -56,6 +57,7 @@ export function ImportIndex() {
             latest={runsQuery.data?.find((run) => run.source === source.id)}
           />
         ))}
+        <ImportLinkCards />
       </div>
     </div>
   )

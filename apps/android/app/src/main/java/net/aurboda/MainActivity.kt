@@ -300,7 +300,8 @@ fun AurbodaApp(
           if (event == Lifecycle.Event.ON_RESUME) {
             scope.launch { verifyStoredToken(context, ktorHttpClient) }
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
-            scope.launch { appState.refreshHiddenPages(ktorHttpClient) }
+            scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
+            net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)
@@ -333,7 +334,7 @@ fun AurbodaApp(
                 appState.selectTab(tab)
                 if (tab == MainTab.More) {
                   scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
-                  scope.launch { appState.refreshHiddenPages(ktorHttpClient) }
+                  scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
                 }
               }
             },
@@ -346,6 +347,7 @@ fun AurbodaApp(
                   baseUrl = credentials.serverUrl,
                   username = credentials.username,
                   authToken = credentials.authToken,
+                  isAdmin = appState.isAdmin,
                   modifier = modifier,
                 )
               }
@@ -377,6 +379,7 @@ fun AurbodaApp(
                   baseUrl = credentials.serverUrl,
                   username = credentials.username,
                   authToken = credentials.authToken,
+                  isAdmin = appState.isAdmin,
                   modifier = modifier,
                 )
               }
@@ -390,7 +393,7 @@ fun AurbodaApp(
                   guarded {
                     appState.closeMoreDestination()
                     scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
-                    scope.launch { appState.refreshHiddenPages(ktorHttpClient) }
+                    scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
                   }
                 },
                 onOpenWebPage = { path -> appState.openMoreDestination(MoreDestination.Web(path)) },
@@ -399,6 +402,7 @@ fun AurbodaApp(
                 onToggleSection = { id -> appState.toggleMenuSection(id) },
                 unreadNotifications = appState.unreadNotifications,
                 hiddenPages = appState.hiddenPages,
+                isAdmin = appState.isAdmin,
                 webPageLinks = appState.morePageLinks,
                 onServerUrlChange = { newUrl -> appState.changeServerUrl(newUrl) },
                 onLogout = { appState.logout() },

@@ -15,6 +15,7 @@ import {
   type CatalogLinks,
   deriveKey,
   type GarminLinks,
+  type OwnSourceFile,
 } from './build-catalog.ts'
 
 const source = { commit: 'c', license: 'l', url: 'u' }
@@ -49,7 +50,8 @@ const build = (
   catalogLinks: CatalogLinks,
   garmin: GarminSourceFile = garminSource(),
   curated: GarminLinks = garminLinks(),
-) => buildCatalog(bb, fe, catalogLinks, garmin, curated)
+  own: OwnSourceFile = { entries: [] },
+) => buildCatalog(bb, fe, catalogLinks, garmin, curated, own)
 
 const bbBench = {
   equipment: ['dumbbell' as const],
@@ -365,6 +367,55 @@ describe('buildCatalog with Garmin exercises', () => {
   })
 })
 
+describe("buildCatalog with Aurboda's own entries", () => {
+  const deadHang: OwnSourceFile['entries'][number] = {
+    aliases: ['Bar Hang'],
+    category: 'strength',
+    equipment: [],
+    muscles: { lats: 0.25, wrist_flexors: 1 },
+    name: 'Dead Hang',
+    search_terms: ['grip'],
+  }
+  const withOwn = (entries: OwnSourceFile['entries'], catalogLinks = links()) =>
+    build(bodybuild([bbBench]), free([]), catalogLinks, garminSource(), garminLinks(), { entries })
+
+  test('an own entry gets its derived key, empty same_as and sorted muscles', () => {
+    expect(withOwn([deadHang]).entries.find((e) => e.key === 'dead_hang')).toEqual({
+      key: 'dead_hang',
+      name: 'Dead Hang',
+      aliases: ['Bar Hang'],
+      search_terms: ['grip'],
+      category: 'strength',
+      equipment: [],
+      muscles: { wrist_flexors: 1, lats: 0.25 },
+      same_as: {},
+    })
+  })
+
+  test('a curated wikidata id reaches an own entry', () => {
+    const [entry] = withOwn([deadHang], links({ wikidata: { dead_hang: 'Q3' } })).entries.filter(
+      (e) => e.key === 'dead_hang',
+    )
+    expect(entry?.same_as).toEqual({ wikidata: 'Q3' })
+  })
+
+  test.each([
+    [{ ...deadHang, category: 'cardio' }, "unknown category 'cardio'"],
+    [{ ...deadHang, equipment: ['spaceship'] }, "unknown equipment 'spaceship'"],
+    [{ ...deadHang, muscles: { wings: 1 } }, "unknown muscle 'wings'"],
+    [{ ...deadHang, muscles: { lats: 0 } }, "weight 0 for 'lats'"],
+    [{ ...deadHang, muscles: { lats: 1.5 } }, "weight 1.5 for 'lats'"],
+  ])('an invalid own entry fails naming it: %j', (invalid, message) => {
+    expect(() => withOwn([invalid])).toThrow(`aurboda.json:\n'Dead Hang' has ${message}`)
+  })
+
+  test('an own entry whose name collides with a built entry fails', () => {
+    expect(() => withOwn([{ ...deadHang, aliases: [], name: 'Dumbbell Bench Press' }])).toThrow(
+      "key 'dumbbell_bench_press'",
+    )
+  })
+})
+
 describe('the committed catalogue', () => {
   const committed = readFileSync(CATALOG_FILE, 'utf8')
   const catalog = storedExerciseCatalogSchema.parse(JSON.parse(committed))
@@ -377,6 +428,9 @@ describe('the committed catalogue', () => {
   const curatedGarmin = JSON.parse(
     readFileSync(new URL('../garmin-links.json', import.meta.url), 'utf8'),
   ) as GarminLinks
+  const ownSource = JSON.parse(
+    readFileSync(new URL('../sources/aurboda.json', import.meta.url), 'utf8'),
+  ) as OwnSourceFile
 
   test('is exactly what the committed sources and links build', () => {
     expect(buildCatalogFromFiles()).toBe(committed)
@@ -406,9 +460,12 @@ describe('the committed catalogue', () => {
     expect(fits.toSorted()).toEqual(garminFile.entries.map((e) => e.fit))
   })
 
-  test('the entries from neither body.build nor free-exercise-db are the Garmin-only entries', () => {
+  test('the entries from neither body.build nor free-exercise-db but Garmin are the Garmin-only entries', () => {
     const garminOnly = catalog.entries.filter(
-      (e) => e.same_as.bodybuild === undefined && e.same_as.free_exercise_db === undefined,
+      (e) =>
+        e.same_as.bodybuild === undefined &&
+        e.same_as.free_exercise_db === undefined &&
+        e.same_as.fit !== undefined,
     )
     expect(
       garminOnly
@@ -416,5 +473,18 @@ describe('the committed catalogue', () => {
         .toSorted(),
     ).toEqual(Object.keys(curatedGarmin.entries).toSorted())
     expect(garminOnly).toHaveLength(Object.keys(curatedGarmin.entries).length)
+  })
+
+  test("the entries from no outside source are exactly Aurboda's own", () => {
+    const own = catalog.entries.filter(
+      (e) =>
+        e.same_as.bodybuild === undefined &&
+        e.same_as.free_exercise_db === undefined &&
+        e.same_as.fit === undefined,
+    )
+    expect(own.map((e) => e.key).toSorted()).toEqual(
+      ownSource.entries.map((e) => deriveKey(e.name)).toSorted(),
+    )
+    expect(own.map((e) => e.key)).toEqual(expect.arrayContaining(['dead_hang', 'goblet_squat_hold']))
   })
 })

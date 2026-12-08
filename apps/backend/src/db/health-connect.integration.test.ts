@@ -1043,4 +1043,100 @@ describe('Health Connect Integration Tests', () => {
       expect(new Set([loserId, winnerId])).toEqual(new Set([garminId, hcId]))
     })
   })
+
+  describe('VeryFit sleep notes (#2229)', () => {
+    const VERYFIT_NOTES =
+      'totalSeconds=27060;fallAsleep=2026-12-05 02:06:00;wakeUp=2026-12-05 09:37:00;deep=6600;light=16800;awake=300;rem=3360;breathQuality=70;avgRespirRate=14;score=77;nap=0;'
+
+    const sleepSession = (overrides: Record<string, unknown> = {}) => ({
+      endTime: '2026-12-05T08:37:00Z',
+      metadata: { dataOrigin: 'com.veryfit.ring', id: 'hc-sleep-veryfit' },
+      notes: VERYFIT_NOTES,
+      stages: [],
+      startTime: '2026-12-05T01:06:00Z',
+      ...overrides,
+    })
+
+    const sleepRow = async (user: string) => {
+      const rows = await query(user, `SELECT id, data FROM activities WHERE deleted_at IS NULL`)
+      expect(rows.rows).toHaveLength(1)
+      return rows.rows[0] as { id: string; data: Record<string, unknown> }
+    }
+
+    const noteContents = async (user: string, id: string) =>
+      (
+        await query(user, `SELECT content FROM notes WHERE entity_type = 'activity' AND entity_id = $1`, [id])
+      ).rows.map((r) => r.content as string)
+
+    const sleepScores = async (user: string) =>
+      (
+        await query(
+          user,
+          `SELECT time, value, source FROM time_series WHERE metric = 'sleep_score' ORDER BY time`,
+        )
+      ).rows.map((r) => ({ source: r.source, time: (r.time as Date).toISOString(), value: Number(r.value) }))
+
+    test('a batch parses the notes into data and a sleep score, and stores no note', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [sleepSession()])
+
+      const row = await sleepRow(user)
+      expect(row.data).toMatchObject({
+        avg_respiration_rate: 14,
+        awake_seconds: 300,
+        deep_sleep_seconds: 6600,
+        light_sleep_seconds: 16800,
+        rem_sleep_seconds: 3360,
+        sleep_score: 77,
+        veryfit: { breath_quality: 70, nap: 0, total_seconds: 27060 },
+      })
+      expect(row.data).not.toHaveProperty('notes')
+      expect(await noteContents(user, row.id)).toEqual([])
+      expect(await sleepScores(user)).toEqual([
+        { source: 'health_connect', time: '2026-12-05T08:37:00.000Z', value: 77 },
+      ])
+      const raw = await query(user, `SELECT data FROM raw_records WHERE record_type = 'SleepSessionRecord'`)
+      expect(raw.rows[0].data.notes).toBe(VERYFIT_NOTES)
+    })
+
+    test('free text beside the VeryFit values is kept as the note', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        sleepSession({ notes: `${VERYFIT_NOTES}Woke up once` }),
+      ])
+
+      const row = await sleepRow(user)
+      expect(row.data).toMatchObject({ notes: 'Woke up once', sleep_score: 77 })
+      expect(await noteContents(user, row.id)).toEqual(['Woke up once'])
+    })
+
+    test('a sleep note that is not VeryFit is stored as before', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [sleepSession({ notes: 'Slept well' })])
+
+      const row = await sleepRow(user)
+      expect(row.data.notes).toBe('Slept well')
+      expect(row.data).not.toHaveProperty('sleep_score')
+      expect(await noteContents(user, row.id)).toEqual(['Slept well'])
+      expect(await sleepScores(user)).toEqual([])
+    })
+
+    test('the single-record path parses the notes too', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectData(user, 'SleepSessionRecord', sleepSession())
+      await processHealthConnectData(user, 'SleepSessionRecord', sleepSession())
+
+      const row = await sleepRow(user)
+      expect(row.data).toMatchObject({ deep_sleep_seconds: 6600, sleep_score: 77 })
+      expect(row.data).not.toHaveProperty('notes')
+      expect(await noteContents(user, row.id)).toEqual([])
+      expect(await sleepScores(user)).toEqual([
+        { source: 'health_connect', time: '2026-12-05T08:37:00.000Z', value: 77 },
+      ])
+    })
+  })
 })

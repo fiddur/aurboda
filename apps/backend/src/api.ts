@@ -74,6 +74,7 @@ import {
   markTimelineEntryReplyChecked,
   setTimelineEntryReplyInfo,
   setTimelineEntryStructured,
+  softDeleteActivitiesCoveredBy,
   softDeleteSupersededLocations,
   spendUploadUrl,
   updateDetectedLocation,
@@ -191,6 +192,7 @@ import { syncThreadEntryForPost } from './services/challenge-thread.ts'
 import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
+import { refreshComputedMetrics } from './services/computed-metrics-refresh.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { buildFullWindow, evaluateAllRules } from './services/deduction-engine.ts'
 import {
@@ -216,6 +218,10 @@ import {
 } from './services/feed-refresh.ts'
 import { configureStructuredChallenge } from './services/feed-structured-challenge.ts'
 import { expandFeedActivityWindow, resolveFeedActivity } from './services/feed.ts'
+import { defaultFfmiMetricsDeps } from './services/ffmi-metrics/deps.ts'
+import { refreshFfmiMetrics } from './services/ffmi-metrics/refresh.ts'
+import { defaultFitnessScoreMetricDeps } from './services/fitness-score-metrics/deps.ts'
+import { refreshFitnessScoreMetric } from './services/fitness-score-metrics/refresh.ts'
 import {
   approveFollower,
   type FollowerActions,
@@ -243,7 +249,7 @@ import {
 } from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createLiveHub } from './services/live-hub.ts'
-import { getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
+import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
@@ -286,6 +292,7 @@ import {
 import { createReminderScheduler } from './services/reminder-scheduler.ts'
 import { raiseDueReminders, reminderDeps } from './services/reminders.ts'
 import { safeFetchGet } from './services/safe-fetch.ts'
+import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
 import {
   closeHttpServer,
@@ -326,6 +333,9 @@ import {
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
+import { defaultWorkoutEffortsDeps } from './services/workout-efforts/deps.ts'
+import { refreshWorkoutEfforts } from './services/workout-efforts/refresh.ts'
+import { baseUrlSetting } from './utils.ts'
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -374,8 +384,8 @@ const main = async () => {
   // DSN is read from server_settings (configured via Admin Settings).
   await initSentry(centralDb)
 
-  const webHost = process.env.WEB_HOST ?? 'http://localhost:5173'
-  const apiBaseUrl = process.env.API_BASE_URL ?? 'http://localhost:3000'
+  const webHost = baseUrlSetting(process.env.WEB_HOST, 'http://localhost:5173')
+  const apiBaseUrl = baseUrlSetting(process.env.API_BASE_URL, 'http://localhost:3000')
   console.info(`🌐 WEB_HOST=${webHost} API_BASE_URL=${apiBaseUrl}`)
   configureStructuredChallenge({ apiBaseUrl, webHost })
   const dumpExporter = createDumpExporter()
@@ -407,10 +417,14 @@ const main = async () => {
   const rpID = process.env.WEBAUTHN_RP_ID ?? deriveHost(webHost, 'WEB_HOST')
   const rpName = process.env.WEBAUTHN_RP_NAME ?? 'Aurboda'
   const androidPackageName = process.env.ANDROID_APP_PACKAGE ?? OFFICIAL_ANDROID_PACKAGE
-  const androidFingerprints = resolveAndroidFingerprints(
-    androidPackageName,
-    process.env.ANDROID_APP_FINGERPRINTS ?? '',
-  )
+  const { fingerprints: androidFingerprints, invalid: invalidAndroidFingerprints } =
+    resolveAndroidFingerprints(androidPackageName, process.env.ANDROID_APP_FINGERPRINTS ?? '')
+  if (invalidAndroidFingerprints.length > 0) {
+    console.warn(
+      `⚠️ Skipping malformed ANDROID_APP_FINGERPRINTS entries (want 32 colon-separated hex bytes): ` +
+        invalidAndroidFingerprints.join(', '),
+    )
+  }
   const expectedOrigins = [
     ...(process.env.WEBAUTHN_ORIGINS ?? webHost)
       .split(',')
@@ -1225,10 +1239,31 @@ const main = async () => {
   if (boss) {
     try {
       const strengthScoreMetricsDeps = defaultStrengthScoreMetricsDeps()
+      const ffmiMetricsDeps = defaultFfmiMetricsDeps()
+      const fitnessScoreMetricDeps = defaultFitnessScoreMetricDeps()
+      const workoutEffortsDeps = defaultWorkoutEffortsDeps()
       strengthScoreQueue = await createStrengthScoreQueue(boss, {
         isReadOnly,
         listUsers: () => listUserNames(userDb),
-        refresh: (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
+        // The fitness score goes last: its scorecard rows may read the metrics the others store.
+        refresh: refreshComputedMetrics([
+          {
+            label: 'Fat-free mass index metrics',
+            refresh: (user) => refreshFfmiMetrics(user, ffmiMetricsDeps),
+          },
+          {
+            label: 'Strength score metrics',
+            refresh: (user) => refreshStrengthScoreMetrics(user, strengthScoreMetricsDeps),
+          },
+          {
+            label: 'Workout effort metrics',
+            refresh: (user) => refreshWorkoutEfforts(user, workoutEffortsDeps),
+          },
+          {
+            label: 'Fitness score metric',
+            refresh: (user) => refreshFitnessScoreMetric(user, fitnessScoreMetricDeps),
+          },
+        ]),
       })
     } catch (error) {
       console.error('Failed to initialize strength score metrics queue:', error)
@@ -1256,6 +1291,7 @@ const main = async () => {
 
   if (boss) {
     const goalStreakDeps = defaultGoalStreakNotificationDeps()
+    const scorecardReminderDeps = defaultScorecardReminderDeps()
     try {
       await createReminderScheduler(boss, {
         listUsers: () => listUserNames(userDb),
@@ -1263,6 +1299,7 @@ const main = async () => {
         raiseDueCheckIns: (user) => raiseDueCheckIns(checkInServiceDeps, user),
         raiseGoalStreaks: (user) => raiseGoalStreakNotifications(goalStreakDeps, user),
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
+        raiseScorecardRetests: (user) => raiseScorecardRetests(scorecardReminderDeps, user),
       })
     } catch (error) {
       console.error('Failed to initialize reminder scheduler:', error)
@@ -1605,16 +1642,19 @@ const main = async () => {
   const detectionTrigger: DetectionTrigger = createDetectionTrigger({
     geocodeQueue,
     getDetectedLocationById,
+    getLastFixBefore,
     getNamedLocations,
     getPlaceVisits,
     insertActivities,
     runDetectionForUser,
+    softDeleteActivitiesCoveredBy,
   })
   triggerDetectionForUser = (user) => detectionTrigger.triggerDetectionForUser(user)
 
   httpd.use(
     '/ownTracks',
     createOwnTracksRouter({
+      failedLogins: rateLimits.failedLogins,
       insertLocation,
       insertPlace,
       loginToUserDb,

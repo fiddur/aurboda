@@ -1,6 +1,7 @@
 """Scheduled desktop uploader. The shell installer embeds this file for offline runs."""
 import datetime as dt
 import fcntl
+import hashlib
 import ipaddress
 import json
 import os
@@ -206,15 +207,37 @@ def browser_context(record, native, start, length, tabs):
         ]
 
 
+def read_coverage(path):
+    if not path.exists():
+        return {}
+    try:
+        state = json.loads(path.read_text())
+    except (OSError, ValueError):
+        state = None
+    if isinstance(state, dict) and all(type(cursor) is int for cursor in state.values()):
+        return state
+    # Left in place: the next checkpoint replaces it atomically.
+    print(f"Ignoring unreadable checkpoint file {path}; reading the history again", file=sys.stderr)
+    return {}
+
+
 class Upload:
-    def __init__(self, aw_url, aw_key, api_url, device, token, state_path):
+    def __init__(self, aw_url, aw_key, api_url, device, token, folder):
         self.aw_url = aw_url.rstrip("/")
         self.aw_key = aw_key
         self.api_url = api_url.rstrip("/")
         self.device = device
         self.token = token
-        self.path = state_path
-        self.state = json.loads(state_path.read_text()) if state_path.exists() else {}
+        identity = [self.aw_url, self.api_url, device, token]
+        scope = hashlib.sha256(json.dumps(identity, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        self.path = folder / f"coverage-browser-v1-{scope}.json"
+        self.state = read_coverage(self.path)
+        rewind = os.getenv("AW_SYNC_FROM")
+        if rewind:
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", rewind):
+                raise ValueError("AW_SYNC_FROM must be a UTC timestamp in YYYY-MM-DDTHH:MM:SSZ format.")
+            start = millis(rewind)
+            self.state = {bucket: min(cursor, start) for bucket, cursor in self.state.items()}
         self.buckets = {}
         self.confirmed = 0
 
@@ -358,7 +381,7 @@ def main():
             return
         upload = Upload(aw_url, aw_key,
                         os.environ["AURBODA_URL"], os.environ["DEVICE_NAME"], os.environ["AURBODA_TOKEN"],
-                        folder / "coverage-browser-v1.json")
+                        folder)
         upload.run(time.time_ns() // 1000000)
 
 

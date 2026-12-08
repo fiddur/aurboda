@@ -231,6 +231,12 @@ export const hiddenPagesSchema = z
     id: 'HiddenPages',
   })
 
+export const ffmiIgnoredSourcesSchema = z.array(z.string().min(1).max(50)).max(20).meta({
+  description:
+    'Sources whose body fat and lean body mass values the fat-free mass index leaves out, e.g. a scale whose body fat estimate jumps from day to day; weight and height count from every source.',
+  id: 'FfmiIgnoredSources',
+})
+
 const streakReminderTimeSchema = z
   .string()
   .regex(reminderTimeOfDayRe, 'Must be HH:MM in five-minute steps')
@@ -262,6 +268,12 @@ export const defaultGoalStreakReminders = {
   morning: '07:00',
 } as const satisfies GoalStreakReminders
 
+/** Only on the update: a pair stored in reverse order before this check must still read. */
+const goalStreakRemindersInputSchema = goalStreakRemindersSchema.refine(
+  ({ last_call, morning }) => morning === null || last_call === null || morning < last_call,
+  { message: 'The morning plan must be earlier than the last call' },
+)
+
 export const updateSettingsInputSchema = z
   .object({
     birth_date: birthDateSchema.nullable().optional().meta({
@@ -280,9 +292,9 @@ export const updateSettingsInputSchema = z
     goals: goalsSchema.nullable().optional().meta({
       description: 'Goals (set to null to reset to defaults, empty array to clear all)',
     }),
-    goal_streak_reminders: goalStreakRemindersSchema.nullable().optional().meta({
+    goal_streak_reminders: goalStreakRemindersInputSchema.nullable().optional().meta({
       description:
-        'When the goal streak notifications come: `morning` and `last_call` local times, each null for none (set to null to reset to 07:00 and 18:00)',
+        'When the goal streak notifications come: `morning` and `last_call` local times, each null for none, `morning` earlier than `last_call` when both are set (set to null to reset to 07:00 and 18:00)',
     }),
     hidden_pages: hiddenPagesSchema.nullable().optional().meta({
       description:
@@ -302,6 +314,10 @@ export const updateSettingsInputSchema = z
     feed_type_tag: z.boolean().nullable().optional().meta({
       description:
         "Whether a shared activity also gets its type as a hashtag (e.g. `#running`), an exercise share the exercise's name and a challenge share `#challenge` (set to null to reset to the default, true)",
+    }),
+    ffmi_ignored_sources: ffmiIgnoredSourcesSchema.nullable().optional().meta({
+      description:
+        'Sources whose body fat and lean body mass the fat-free mass index leaves out; the whole list is replaced (set to null or [] to use every source)',
     }),
     food_sensitivity_map: foodSensitivityMapSchema.nullable().optional().meta({
       description: 'Food-to-sensitivity mapping (set to null to clear)',
@@ -486,6 +502,10 @@ export const userSettingsResponseSchema = baseResponseSchema
       description:
         "Whether a shared activity also gets its type as a hashtag (an exercise share the exercise's name, a challenge share `#challenge`)",
     }),
+    ffmi_ignored_sources: ffmiIgnoredSourcesSchema.default([]).meta({
+      description:
+        'Sources whose body fat and lean body mass the fat-free mass index leaves out (empty = every source counts)',
+    }),
     food_sensitivity_map: foodSensitivityMapSchema
       .default({})
       .meta({ description: 'Food-to-sensitivity mapping' }),
@@ -526,6 +546,9 @@ export const userSettingsResponseSchema = baseResponseSchema
     hr_zone_start: hrZoneThresholdsSchema.meta({ description: 'Effective HR zone thresholds' }),
     hr_zone_start_source: hrZoneSourceSchema.default('default').meta({
       description: 'Source of HR zone thresholds',
+    }),
+    is_admin: z.boolean().optional().meta({
+      description: 'Whether you are an admin of this server (read-only; the app shows admin pages by it)',
     }),
     item_icons: itemIconsSchema.default({}).meta({
       description:

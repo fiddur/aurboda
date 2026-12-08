@@ -9,13 +9,6 @@ export const SEVERITY_LABELS: Record<SleepDebtSeverity, string> = {
   severe: 'Severe',
 }
 
-export const SEVERITY_COLORS: Record<SleepDebtSeverity, string> = {
-  mild: '#eab308',
-  moderate: '#f97316',
-  none: '#22c55e',
-  severe: '#ef4444',
-}
-
 export const formatDebt = (minutes: number): string => (minutes === 0 ? '0m' : formatMinutesAsHM(minutes))
 
 /** Debt per date at local noon, for a time axis. */

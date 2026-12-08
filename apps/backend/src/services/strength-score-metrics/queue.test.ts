@@ -32,7 +32,7 @@ describe('runStrengthScoreSweep', () => {
 
     expect(visited).toBe(4)
     expect(refresh.mock.calls.map(([user]) => user)).toEqual(['alice', 'bob', 'carol'])
-    expect(auditError).toHaveBeenCalledWith('bob', 'data', 'Strength score metrics refresh failed', {
+    expect(auditError).toHaveBeenCalledWith('bob', 'data', 'Computed metrics refresh failed', {
       error: 'Error: boom',
     })
   })

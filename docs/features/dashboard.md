@@ -305,6 +305,65 @@ optional `visible_to_visitors` (default false).
   your setting when absent); MCP: `get_recent_activities`. On a period dashboard, and for visitors,
   it is resolved with the rest of the dashboard's data.
 
+### Fitness Scorecard
+
+Your [fitness scorecard](fitness-scorecard.md) on a card: its title (the scorecard's name unless you
+give one; for you it links to the [Fitness page](fitness-scorecard.md#the-page)), the fitness score
+large with "Fitness score" and "2 of 4 areas" beside it ("No score yet" while no area has a score),
+then, by `show`, one line per area with its score (or a muted "no score yet") and, under each area,
+its tests: the value with its unit and a points pill, a muted "Retest" for a test whose only result
+left its window, and "–" for a test with no result. Without a scorecard the card says "No scorecard
+yet." with a **Set one up** link to the Fitness page; a visitor's card says "No scorecard."
+
+**Configuration:** `show`, `score` (the fitness score only), `areas` (also each area's score,
+default) or `tests` (also each test with its value and points); optional `title` (default: the
+scorecard's name); optional `visible_to_visitors` (default false). It is offered in metric and chart
+sections and is not on the default home dashboard.
+
+- **Period dashboards.** The card applies to a period: it shows today's scorecard with each test's
+  value and window taken at the period's end. The areas, tests and levels are the ones you have now,
+  so a test added since then shows without a value where it had no result yet.
+- **Visitors.** Like the [latest activities](#latest-activities) card, visitors of a shared dashboard
+  see it only when you turn on **Show to visitors**, with the warning "Visitors will see your fitness
+  score", plus ", your area scores" or ", your area scores and every test's value" by `show`. The
+  data the server resolves for the card holds only what it draws: the name, the score, the area
+  counts and, by `show`, each area's name and score and each test's name, value, unit, points and
+  whether it expired; no dates, sources, sides or levels. Your own reads of a dashboard's data
+  always answer the card.
+- **API.** Your own card on a rolling dashboard reads `GET /scorecard` (MCP: `get_scorecard`), the
+  same read as the Fitness page. On a period dashboard, and for visitors, it is resolved with the
+  rest of the dashboard's data (`fitness_scorecard` in `widget_data`); it has no endpoint of its own.
+
+### Activity Timers
+
+Start and stop a timer with one tap, like the Android [activity timer widgets](activity-timers.md#android-widgets):
+one tile per chosen type, in the chosen order, two across on a phone and up to four across when wide. A tile
+shows the type's icon and name and, once the type has finished time today, "Today 12 min" under it. An idle
+tile has a round play button that starts the type now (a built-in [catalogue](activity-type-catalog.md) type
+or a new name is added to your types first, as on the Add page). Starting a type while another type of the
+card runs stops that one first; timers of types not on the card are left alone. A running tile is outlined in
+the accent colour and shows the ticking time, "since HH:MM", **Stop** and **Discard** (asking first once it
+has run for more than 30 minutes); a live strength session gets **Continue** instead. A stop under 30 seconds
+after the start is a mis-tap: the activity is deleted and the tile says "Under 30 s, not saved". After a stop
+the tile says "Saved · 35 min" with **Add details**, linking to the activity, until its next tap. The running
+state comes from the server, shared with the running strip, so a timer started elsewhere shows here too.
+
+**Configuration:** `activity_types`, one to four type names (required); optional `single_tap`, with exactly
+one type (the editor's **Log with one tap**): each tap logs a point-in-time activity instead of running a
+timer, and the tile says "Logged 14:05" with **Undo** (for 10 minutes) and **Add details**; optional
+`open_after_stop` (**Open the activity after stopping**): open the activity's page after a stop or a logged
+tap. The editor lists the chosen types with a picker that offers your types and the built-in ones, and
+refuses to save the card without a type. It is offered in metric and link sections, not on a period
+dashboard.
+
+- **Never shown to visitors.** The card changes your data, so a shared dashboard leaves it out for
+  visitors whatever its settings, as does a dashboard shared to your feed; on a dashboard other than home
+  it carries the note "Only you see this card". It has no server-resolved data.
+- **API.** No endpoint of its own: `POST /activities/start`, `POST /activities/{id}/stop`,
+  `DELETE /activities/{id}`, `POST /activities`, `GET /activities/running` and `GET /activities`
+  (MCP: `start_activity`, `stop_activity`, `delete_activity`, `add_activity`,
+  `list_running_activities`, `query_activities`).
+
 ### Correlation Impact
 
 Shows how a specific activity, tag, or location affects your HRV. Displays three bars: "before" (baseline), "during" (the activity), and "after" (recovery), showing the average HRV in each phase. Includes an occurrence count so you can judge the statistical weight.
@@ -397,6 +456,8 @@ widget renders against that one window, ignoring the lookbacks in its configurat
 - **Widgets that do not apply.** **Last night**, **Sleep debt** and **Goal progress** have no meaning for a past
   period: the widget palette hides them, and existing ones show "Not available for a period".
   **Latest activities** does apply: it lists the latest activities that overlap the period.
+  **Fitness scorecard** applies too: it shows the scorecard as it stood at the period's end.
+  **Activity timers** are not offered either, and an existing one is not drawn on a period dashboard.
 - **API.** `GET /dashboard/data?period=2026-10` (the home dashboard) and
   `GET /shared-dashboards/:id/data?period=2026-10` (a shared one) return `period`, `window`
   (`start`/`end`, ISO) and `widget_data`; without `period` they answer the latest finished one, and
@@ -438,6 +499,10 @@ Click the pencil icon next to the "Dashboard" title to enter edit mode.
 - **Reset to defaults**: Click "Reset to Default" to restore the original 4-section layout. Your customizations will be lost.
 
 Every change saves immediately -- there is no separate "Save" button. Click "Done Editing" to exit edit mode.
+
+The layout is also read and replaced as a whole through `GET` and `PUT /dashboard` and reset with
+`POST /dashboard/reset`; MCP has the same as `get_dashboard_layout`, `set_dashboard_layout` and
+`reset_dashboard_layout`. A chart the chart endpoints refuse is refused there too, and nothing is saved.
 
 ### Updating a chart from the chart explorer
 
@@ -533,6 +598,4 @@ widgets render.
 
 - On touch devices widgets can only be reordered within a section, with the arrow buttons;
   moving one to another section needs a mouse or trackpad.
-- The dashboard layout is managed through the web UI only; MCP can read its data
-  (`get_dashboard_data`) but not edit the home dashboard.
 - Sparkline cards fetch up to 365 days of time-series data, which may be slow for very high-frequency metrics like heart rate. Use metric cards for those.

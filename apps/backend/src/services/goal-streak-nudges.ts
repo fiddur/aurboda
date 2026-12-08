@@ -48,7 +48,6 @@ export interface StreakNudgeGoal {
   best?: number
 }
 
-/** Goals to nudge: streak state `open` and completed_days >= STREAK_NUDGE_MIN_DAYS, in goal order. */
 export const nudgeGoals = (
   progress: GoalProgress[],
   streaks: GoalStreakEntry[],
@@ -103,7 +102,7 @@ const bestText = (best: number | undefined, days: number): string => {
   if (best === undefined) return ''
   if (best > days) return ` Best: ${best}.`
   if (best === days) return ` Today ties your best of ${best}.`
-  return ' Today makes it your longest.'
+  return days === best + 1 ? ' Today makes it your longest.' : ''
 }
 
 export const streakNudgeText = (

@@ -60,3 +60,38 @@
 .archive-import-item-message {
   color: var(--color-text-muted-2);
 }
+
+.archive-import-sources ul {
+  list-style: none;
+  margin: 0.5rem 0;
+  padding: 0;
+  max-height: 20rem;
+  overflow-y: auto;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.archive-import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.archive-import-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 1rem;
+  border: 2px dashed var(--gray-300);
+  border-radius: 8px;
+}
+
+.archive-import-drop.disabled {
+  opacity: 0.6;
+}
+
+@media (prefers-color-scheme: dark) {
+  .archive-import-drop {
+    border-color: var(--gray-600);
+  }
+}

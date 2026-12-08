@@ -38,6 +38,7 @@ import type { PersonRecord, SensitivityFlag } from '../db/index.ts'
 
 import { isValidUsername } from '../api/auth-routes.ts'
 import { isMissingDatabase, listPeople, listSensitivityFlags } from '../db/index.ts'
+import { resolvePersonIdsForRead } from './activity-people.ts'
 import { isPubliclyVisible } from './activitypub/object.ts'
 import { configuredStructuredChallengeDeps } from './feed-structured-challenge.ts'
 
@@ -49,22 +50,33 @@ export type ArticleSelectorNames = SelectorNames
 export interface ArticleSelectorNamesDeps {
   flags?: (user: string) => Promise<Pick<SensitivityFlag, 'id' | 'name'>[]>
   people?: (user: string) => Promise<Pick<PersonRecord, 'id' | 'name'>[]>
+  /** Each of the person ids that reads as a live person, with that person's id. */
+  livePersonIds?: (user: string, ids: string[]) => Promise<Map<string, string>>
 }
 
 const namesOf = async (
   ids: Set<string>,
   load: () => Promise<{ id: string; name: string }[]>,
+  liveIds: () => Promise<Map<string, string>> = async () => new Map([...ids].map((id) => [id, id])),
 ): Promise<Record<string, string> | undefined> => {
   if (ids.size === 0) return undefined
-  const names = Object.fromEntries((await load()).filter((r) => ids.has(r.id)).map((r) => [r.id, r.name]))
+  const [records, live] = await Promise.all([load(), liveIds()])
+  const byId = new Map(records.map((r) => [r.id, r.name]))
+  const names = Object.fromEntries(
+    [...ids].flatMap((id) => {
+      const name = byId.get(live.get(id) ?? '')
+      return name === undefined ? [] : [[id, name]]
+    }),
+  )
   return Object.keys(names).length > 0 ? names : undefined
 }
 
 /**
  * The names of the sensitivity flags and the people an article's blocks name, by id: resolved at
  * render time, never stored in the article, and only those the blocks name. A deleted flag or
- * person is left out (an archived person still resolves). Nothing is looked up for a kind the
- * blocks do not use.
+ * person is left out (an archived person still resolves), except a person merged into another,
+ * who reads by the name of the person the merge kept. Nothing is looked up for a kind the blocks do
+ * not use.
  */
 export const articleSelectorNames = async (
   user: string,
@@ -72,11 +84,17 @@ export const articleSelectorNames = async (
   {
     flags = listSensitivityFlags,
     people = (u) => listPeople(u, { include_archived: true }),
+    livePersonIds = async (u, ids) => (await resolvePersonIdsForRead(u, ids)).resolved,
   }: ArticleSelectorNamesDeps = {},
 ): Promise<ArticleSelectorNames> => {
+  const personIds = new Set(articlePersonIds(blocks))
   const [flag_names, person_names] = await Promise.all([
     namesOf(new Set(articleSensitivityFlagIds(blocks)), () => flags(user)),
-    namesOf(new Set(articlePersonIds(blocks)), () => people(user)),
+    namesOf(
+      personIds,
+      () => people(user),
+      () => livePersonIds(user, [...personIds]),
+    ),
   ])
   return { ...(flag_names ? { flag_names } : {}), ...(person_names ? { person_names } : {}) }
 }

@@ -95,6 +95,8 @@ describe('getChallengeStandings integration', () => {
     expect(standings.map((s) => s.display_name)).toEqual(['remote-bob', user])
     expect(standings[0].total).toBe(300)
     expect(standings[1].total).toBe(110)
+    // The local member joined first, so it keeps join_order 0 though it ranks second.
+    expect(standings.map((s) => s.join_order)).toEqual([1, 0])
     // last_updated reflects when each member's own data last changed, not the
     // request time. Remote: the reported value. Local: the points were written
     // moments ago, so their `updated_at` — not the 2026 sample times — is it.

@@ -8,7 +8,7 @@ import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 import { useEffect, useRef } from 'preact/hooks'
 
 import { formatMinutesAsHM } from '../../components/charts/sleep-utils'
-import { formatDebt, hasNights, SEVERITY_COLORS, SEVERITY_LABELS } from '../../components/widgets/sleepDebt'
+import { formatDebt, hasNights, SEVERITY_LABELS } from '../../components/widgets/sleepDebt'
 import { TrendIndicator } from '../../components/widgets/TrendIndicator'
 import {
   fetchActivities,
@@ -17,6 +17,7 @@ import {
   fetchSleepScores,
   type Activity,
 } from '../../state/api'
+import { SLEEP_DEBT_COLORS, SLEEP_DURATION_COLORS, SLEEP_SCORE_COLOR } from '../../theme'
 import { sleepCardValues } from './cardValues'
 import { getSleepScoreEmptyState } from './emptyState'
 import './style.css'
@@ -71,8 +72,16 @@ function SleepScoreChart({
       .attr('x2', '0%')
       .attr('y2', '100%')
 
-    gradient.append('stop').attr('offset', '0%').attr('stop-color', '#3b82f6').attr('stop-opacity', 0.3)
-    gradient.append('stop').attr('offset', '100%').attr('stop-color', '#3b82f6').attr('stop-opacity', 0.05)
+    gradient
+      .append('stop')
+      .attr('offset', '0%')
+      .attr('stop-color', SLEEP_SCORE_COLOR)
+      .attr('stop-opacity', 0.3)
+    gradient
+      .append('stop')
+      .attr('offset', '100%')
+      .attr('stop-color', SLEEP_SCORE_COLOR)
+      .attr('stop-opacity', 0.05)
 
     const area = d3
       .area<[Date, number]>()
@@ -92,7 +101,7 @@ function SleepScoreChart({
     g.append('path')
       .datum(data)
       .attr('fill', 'none')
-      .attr('stroke', '#3b82f6')
+      .attr('stroke', SLEEP_SCORE_COLOR)
       .attr('stroke-width', 2)
       .attr('d', line)
 
@@ -104,8 +113,8 @@ function SleepScoreChart({
       .attr('cx', (d) => x(d[0]))
       .attr('cy', (d) => y(d[1]))
       .attr('r', 3)
-      .attr('fill', '#3b82f6')
-      .attr('stroke', 'white')
+      .attr('fill', SLEEP_SCORE_COLOR)
+      .attr('stroke', 'var(--white)')
       .attr('stroke-width', 1)
 
     const avgScore = d3.mean(data, (d) => d[1])
@@ -115,7 +124,7 @@ function SleepScoreChart({
         .attr('y1', y(avgScore))
         .attr('x2', innerWidth)
         .attr('y2', y(avgScore))
-        .attr('stroke', '#94a3b8')
+        .attr('stroke', 'var(--slate-400)')
         .attr('stroke-width', 1)
         .attr('stroke-dasharray', '4,4')
 
@@ -123,7 +132,7 @@ function SleepScoreChart({
         .attr('x', innerWidth - 5)
         .attr('y', y(avgScore) - 5)
         .attr('text-anchor', 'end')
-        .attr('fill', '#64748b')
+        .attr('fill', 'var(--slate-500)')
         .attr('font-size', '11px')
         .text(`Avg: ${avgScore.toFixed(0)}`)
     }
@@ -218,7 +227,7 @@ function SleepDurationChart({ sleepSessions, height = 180 }: { sleepSessions: Ac
       .attr('y', y(9))
       .attr('width', innerWidth)
       .attr('height', y(7) - y(9))
-      .attr('fill', '#22c55e')
+      .attr('fill', SLEEP_DURATION_COLORS.optimal)
       .attr('fill-opacity', 0.1)
 
     g.selectAll('.bar')
@@ -230,7 +239,13 @@ function SleepDurationChart({ sleepSessions, height = 180 }: { sleepSessions: Ac
       .attr('y', (d) => y(d.hours))
       .attr('width', x.bandwidth())
       .attr('height', (d) => innerHeight - y(d.hours))
-      .attr('fill', (d) => (d.hours >= 7 && d.hours <= 9 ? '#22c55e' : d.hours < 6 ? '#ef4444' : '#f59e0b'))
+      .attr('fill', (d) =>
+        d.hours >= 7 && d.hours <= 9
+          ? SLEEP_DURATION_COLORS.optimal
+          : d.hours < 6
+            ? SLEEP_DURATION_COLORS.short
+            : SLEEP_DURATION_COLORS.near,
+      )
       .attr('rx', 2)
 
     const avgDuration = d3.mean(durationData, (d) => d.hours)
@@ -240,7 +255,7 @@ function SleepDurationChart({ sleepSessions, height = 180 }: { sleepSessions: Ac
         .attr('y1', y(avgDuration))
         .attr('x2', innerWidth)
         .attr('y2', y(avgDuration))
-        .attr('stroke', '#64748b')
+        .attr('stroke', 'var(--slate-500)')
         .attr('stroke-width', 1)
         .attr('stroke-dasharray', '4,4')
 
@@ -248,7 +263,7 @@ function SleepDurationChart({ sleepSessions, height = 180 }: { sleepSessions: Ac
         .attr('x', innerWidth - 5)
         .attr('y', y(avgDuration) - 5)
         .attr('text-anchor', 'end')
-        .attr('fill', '#64748b')
+        .attr('fill', 'var(--slate-500)')
         .attr('font-size', '11px')
         .text(`Avg: ${avgDuration.toFixed(1)}h`)
     }
@@ -340,7 +355,7 @@ function SleepDebtChart({
       .attr('y', (d) => y(hours(d.debt_minutes)))
       .attr('width', x.bandwidth())
       .attr('height', (d) => innerHeight - y(hours(d.debt_minutes)))
-      .attr('fill', (d) => SEVERITY_COLORS[d.severity])
+      .attr('fill', (d) => SLEEP_DEBT_COLORS[d.severity])
       .attr('fill-opacity', (d) => (d.slept_minutes === null ? 0.4 : 1))
       .attr('rx', 2)
       .append('title')
@@ -354,7 +369,7 @@ function SleepDebtChart({
       .attr('y1', y(hours(needMinutes)))
       .attr('x2', innerWidth)
       .attr('y2', y(hours(needMinutes)))
-      .attr('stroke', '#64748b')
+      .attr('stroke', 'var(--slate-500)')
       .attr('stroke-width', 1)
       .attr('stroke-dasharray', '4,4')
 
@@ -362,7 +377,7 @@ function SleepDebtChart({
       .attr('x', innerWidth - 5)
       .attr('y', y(hours(needMinutes)) - 5)
       .attr('text-anchor', 'end')
-      .attr('fill', '#64748b')
+      .attr('fill', 'var(--slate-500)')
       .attr('font-size', '11px')
       .text('One night')
 
@@ -424,7 +439,7 @@ function SleepDebtSection({ debt }: { debt: SleepDebt | undefined }) {
         <div class="stat-card">
           <div class="stat-label">Severity</div>
           <div class="stat-value">
-            <span class="sleep-debt-severity" style={{ background: SEVERITY_COLORS[debt.severity] }}>
+            <span class="sleep-debt-severity" style={{ background: SLEEP_DEBT_COLORS[debt.severity] }}>
               {SEVERITY_LABELS[debt.severity]}
             </span>
           </div>

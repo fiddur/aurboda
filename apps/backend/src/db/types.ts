@@ -477,6 +477,7 @@ export interface UserSettings {
   display_name?: string // Name shown on the profile, posts and federated actor
   feed_default_tags?: string[] // Hashtags every feed post gets automatically (lowercase, no `#`)
   feed_type_tag?: boolean // Whether a share also gets its activity type / exercise / `challenge` as a hashtag
+  ffmi_ignored_sources?: string[] // Sources whose body fat and lean body mass the fat-free mass index leaves out
   goal_streak_reminders?: GoalStreakReminders // Local times of the goal streak morning plan and last call (null = off)
   hidden_pages?: string[] // Menu paths left out of the menus
   hr_zone_start?: { 1: number; 2: number; 3: number; 4: number; 5: number }

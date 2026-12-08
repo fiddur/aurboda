@@ -472,7 +472,7 @@ export const listChallengeMembers = async (
 ): Promise<ChallengeMemberRecord[]> => {
   const result = await query<MemberRow>(
     user,
-    `SELECT ${MEMBER_COLUMNS} FROM challenge_members WHERE challenge_id = $1 ORDER BY joined_at ASC`,
+    `SELECT ${MEMBER_COLUMNS} FROM challenge_members WHERE challenge_id = $1 ORDER BY joined_at ASC, id ASC`,
     [challengeId],
   )
   return result.rows.map(mapMember)

@@ -24,7 +24,7 @@ import {
   type ActivityTypeDefinition,
   type FetchTrendParams,
 } from '../../state/api'
-import { CHART_PRIMARY } from '../../theme'
+import { ACTIVITY_FALLBACK_COLOR, CHART_PRIMARY, TREND_COLORS } from '../../theme'
 import { displayCategoryOptions } from '../../utils/displayCategories'
 import { toDisplayName } from '../../utils/displayName'
 import { suggestEmoji } from '../../utils/emojiLookup'
@@ -92,7 +92,10 @@ function ActivityTypeTrendSection({
         <span class="activity-type-meta-trend-unit">{trendQuery.data.display_unit}</span>
       </div>
       <a href={chartUrl} style={{ display: 'block' }}>
-        <MiniTrendChart data={trendQuery.data.history} color={isDuration ? '#f97316' : CHART_PRIMARY} />
+        <MiniTrendChart
+          data={trendQuery.data.history}
+          color={isDuration ? TREND_COLORS.durationActivity : CHART_PRIMARY}
+        />
       </a>
     </>
   )
@@ -709,7 +712,7 @@ function DataSchemaSection({
 function resolveTypeDef(typeDef: ActivityTypeDefinition | undefined, name: string) {
   const displayName = typeDef?.display_name ?? toDisplayName(name)
   const icon = typeDef?.icon ?? ''
-  const color = typeDef?.color ?? '#6b7280'
+  const color = typeDef?.color ?? ACTIVITY_FALLBACK_COLOR
   const category = typeDef?.display_category ?? 'other'
   const showOnTimeline = typeDef?.show_on_timeline ?? true
   const isDuration = DURATION_CATEGORIES.has(category)

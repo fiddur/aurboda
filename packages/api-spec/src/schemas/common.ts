@@ -7,6 +7,7 @@ export const validMetrics = [
   'heart_rate',
   'resting_heart_rate',
   'hrv_rmssd',
+  'hrv_sdnn',
   'hrv_sleep',
   'hrv_activity',
   'hrv_awake',
@@ -76,6 +77,9 @@ export const validMetrics = [
   'strength_score_quadriceps',
   'strength_score_hamstrings',
   'strength_score_glutes',
+  'ffmi',
+  'ffmi_normalized',
+  'fitness_score',
   'weather_code',
   'weather_temperature',
   'weather_precipitation',
@@ -106,11 +110,21 @@ export const strengthScoreMetrics = [
   'strength_score_glutes',
 ] as const satisfies readonly MetricType[]
 
+/** Fat-free mass index and its height-normalized form, stored once per local day that has a fat-free mass. */
+export const ffmiMetrics = ['ffmi', 'ffmi_normalized'] as const satisfies readonly MetricType[]
+
+/** The overall score of the user's fitness scorecard, stored once per local day that has one. */
+export const fitnessScoreMetrics = ['fitness_score'] as const satisfies readonly MetricType[]
+
 /**
  * Metrics Aurboda calculates and stores itself. A recalculation replaces their rows, so they are never accepted from a
  * client: no write, delete or merge into them.
  */
-export const computedMetrics: readonly MetricType[] = strengthScoreMetrics
+export const computedMetrics: readonly MetricType[] = [
+  ...strengthScoreMetrics,
+  ...ffmiMetrics,
+  ...fitnessScoreMetrics,
+]
 
 export const isComputedMetric = (metric: string): boolean =>
   (computedMetrics as readonly string[]).includes(metric)
@@ -200,6 +214,8 @@ export const dataSourceSchema = z
     'google_fit',
     'google_health',
     'polar',
+    'apple_health',
+    'withings',
     'gravl',
     'home_assistant',
     'rescuetime',
@@ -213,6 +229,7 @@ export const dataSourceSchema = z
     'mpris',
     'location-detection',
     'open_meteo',
+    'workout_heart_rate',
   ])
   .meta({
     description: 'Source of the data',
@@ -269,6 +286,7 @@ export const metricUnits: Record<MetricType, string> = {
   hrv_activity: 'ms',
   hrv_awake: 'ms',
   hrv_rmssd: 'ms',
+  hrv_sdnn: 'ms',
   hrv_sleep: 'ms',
   lean_body_mass: 'kg',
   productivity_score: 'score',
@@ -314,6 +332,9 @@ export const metricUnits: Record<MetricType, string> = {
   strength_score_quadriceps: 'points',
   strength_score_hamstrings: 'points',
   strength_score_glutes: 'points',
+  ffmi: 'kg/m²',
+  ffmi_normalized: 'kg/m²',
+  fitness_score: 'points',
   weather_code: 'wmo',
   weather_temperature: 'celsius',
   weather_precipitation: 'mm',
@@ -342,6 +363,7 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   hrv_activity: 'higher',
   hrv_awake: 'higher',
   hrv_rmssd: 'higher',
+  hrv_sdnn: 'higher',
   hrv_sleep: 'higher',
   readiness_score: 'higher',
   resting_heart_rate: 'lower',
@@ -364,6 +386,7 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   strength_score_quadriceps: 'higher',
   strength_score_hamstrings: 'higher',
   strength_score_glutes: 'higher',
+  fitness_score: 'higher',
 }
 
 export const customMetricDefinitionSchema = z
@@ -458,6 +481,7 @@ export const metricLabels: Record<string, string> = {
   hrv_7day: 'HRV (7-day)',
   hrv_30day: 'HRV (30-day)',
   hrv_rmssd: 'HRV (RMSSD)',
+  hrv_sdnn: 'HRV (SDNN)',
   readiness_score: 'Readiness Score',
   resilience_score: 'Resilience Score',
   resting_heart_rate: 'Resting HR',
@@ -494,6 +518,9 @@ export const metricLabels: Record<string, string> = {
   strength_score_quadriceps: 'Strength Score (Quadriceps)',
   strength_score_hamstrings: 'Strength Score (Hamstrings)',
   strength_score_glutes: 'Strength Score (Glutes)',
+  ffmi: 'Fat-Free Mass Index',
+  ffmi_normalized: 'Fat-Free Mass Index (Normalized)',
+  fitness_score: 'Fitness Score',
   weather_code: 'Weather Code (WMO)',
   weather_temperature: 'Outdoor Temperature',
   weather_precipitation: 'Precipitation',
@@ -553,12 +580,18 @@ export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggreg
 
 /**
  * Trusted cumulative sources that hold per-sample deltas, summed per day: the archive imports (Fitbit
- * history from Google Takeout, Polar Flow's per-minute steps, Google Fit's merged deltas), the preferred
- * first. An import writes them only for days no daily-total source and no preferred import source covers,
- * taking a day over from a less preferred one; a Health Connect daily total that arrives later retires
- * them for its day. So a day is counted from one of them only.
+ * history from Google Takeout, Polar Flow's per-minute steps, Withings' daily totals, Apple Health's samples,
+ * Google Fit's merged deltas), the preferred first. An import writes them only for days no daily-total source
+ * and no preferred import source covers, taking a day over from a less preferred one; a Health Connect daily
+ * total that arrives later retires them for its day. So a day is counted from one of them only.
  */
-export const importCumulativeSources: DataSource[] = ['google_health', 'polar', 'google_fit']
+export const importCumulativeSources: DataSource[] = [
+  'google_health',
+  'polar',
+  'withings',
+  'apple_health',
+  'google_fit',
+]
 
 /** Trusted sources for cumulative metrics. */
 export const cumulativeSources: DataSource[] = [...dailyTotalCumulativeSources, ...importCumulativeSources]

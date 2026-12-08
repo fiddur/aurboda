@@ -49,12 +49,13 @@ its description, reordering the questions, or changing its schedule or `notify` 
 `POST /check-in-forms { "template": "<id>" }`; any other field given overrides the template's own.
 Each template records its source and licence.
 
-| ID                    | Form                          | What it asks                                                                                                                          |
-| --------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `morning`             | Morning check-in              | How rested you feel, 1 to 5, logged to `rested`                                                                                       |
-| `mood_energy`         | Mood and energy               | Mood and energy, 1 to 5 each, logged to `mood` and `energy`, and an optional note                                                     |
-| `morning_supplements` | Morning supplements (example) | A routine: vitamin D 50 µg and magnesium 200 mg, each logged as a `supplement` activity; change them to your own                      |
-| `who_5`               | WHO-5 Well-Being Index        | Five statements about the last two weeks, each from "At no time" (0) to "All of the time" (5); the score, 0 to 100, logged to `who_5` |
+| ID                    | Form                          | What it asks                                                                                                                                          |
+| --------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `morning`             | Morning check-in              | How rested you feel, 1 to 5, logged to `rested`                                                                                                       |
+| `mood_energy`         | Mood and energy               | Mood and energy, 1 to 5 each, logged to `mood` and `energy`, and an optional note                                                                     |
+| `morning_supplements` | Morning supplements (example) | A routine: vitamin D 50 µg and magnesium 200 mg, each logged as a `supplement` activity; change them to your own                                      |
+| `who_5`               | WHO-5 Well-Being Index        | Five statements about the last two weeks, each from "At no time" (0) to "All of the time" (5); the score, 0 to 100, logged to `who_5`                 |
+| `mobility_battery`    | Mobility battery              | Range-of-motion tests in cm, each logged to its [metric catalogue](metric-catalog.md) metric, 0 included; see [Mobility battery](mobility-battery.md) |
 
 The WHO-5 Well-Being Index is included on the owner's decision, in WHO's wording unchanged, with
 its source (World Health Organization, 2024) and licence (CC BY-NC-SA 3.0 IGO) recorded on the
@@ -88,7 +89,11 @@ calories) cannot be logged to, and a number question's unit must be one the metr
 form is refused otherwise. A form logs each metric at most once.
 
 Each logged answer is one point at the check-in's `answered_at`, data source `check_in`, written
-through the same service as `add_metric`. **An answer of 0, no, or no answer logs nothing.** The
+through the same service as `add_metric`. **An answer of 0, no, or no answer logs nothing**, unless
+the question has `logs_to: { "metric": "<name>", "log_zero": true }`: then 0 and no are logged as a
+point of 0, for a test where 0 is a result (the heel touches the buttock, say). No answer still logs
+nothing. `log_zero` goes with `metric` only, and a 0 it logs counts as answered in the adherence
+counts. In the form editor it is the "Log an answer of 0 too" box under the metric name. The
 check-in remembers what it wrote in `logged` (per question key the metric and time), so:
 
 - editing its answers or time replaces exactly those points,
@@ -240,8 +245,8 @@ most 366 days; default the 30 days up to the form's current day):
 - `days`: each day of the window with its slots counted `done`, `skipped`, `missed` and `upcoming`
   (today's slots still open, due or not), for a simple chart, and `totals` for the window,
 - `questions`: per question of the current version, how many of the answered check-ins in the
-  window (`answered_check_ins`, scheduled or not) answered it with something other than 0 or no;
-  for a routine, how often each item was taken.
+  window (`answered_check_ins`, scheduled or not) answered it with something other than 0 or no
+  (or with 0 or no too, when the question has `log_zero`); for a routine, how often each item was taken.
 
 Schedules are not versioned: past days are read against the form's **current** schedule, so a
 changed schedule changes how earlier days count. Slots before the form was created count only when

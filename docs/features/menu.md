@@ -3,7 +3,7 @@
 ## How the menu is laid out
 
 The web sidebar and the phone menu (☰) show **Home** and **Add** on top, then five sections that
-open and close: **Log** (Journal, Meals, Check-ins, Reports, People), **Training** (Strength,
+open and close: **Log** (Journal, Meals, Check-ins, Reports, People), **Training** (Strength, Fitness,
 Training load, Routes, Segments), **Explore** (Timeline, Data, Chart, Analyze, Goals, Places),
 **Sharing** (Feed, Dashboards, Challenges) and **Setup** (Data sources, Activity types, Screen time,
 Rules, Reminders, and Admin for admins). At the bottom are Help & support, Settings (with your user name) and Log out.
@@ -66,3 +66,6 @@ still sends one is not turned away and a stale choice cannot linger with no swit
 hideable paths are `HIDEABLE_MENU_PATHS` in `packages/api-spec/src/menu.ts`: the top links, the
 section links and the app-only pages, less the never-hidden ones. A list stored before this rule is
 cleaned at its next save; until then the clients ignore paths they do not know.
+
+The same response carries the read-only `is_admin`, whether you are an admin of the server; the
+Android app shows the admin-only entries by it, as the web does by the login's own `is_admin`.

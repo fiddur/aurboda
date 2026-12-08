@@ -12,5 +12,7 @@ and the catalogue tests recompute the molar-mass factors and check them within 0
 - HbA1c converts between NGSP (%) and IFCC (mmol/mol) with the IFCC/NGSP master equation.
 - Prolactin uses 21.2 mIU/L per µg/L (WHO 3rd International Standard 84/500).
 - Insulin in pmol/L is not converted, because the published factors disagree (6.945 and 6.0).
+- The inch (2.54 cm) and pound (0.45359237 kg) factors are the exact definitions of those units. The
+  fitness test and mobility descriptions are Aurboda's own.
 - `blood_urea_nitrogen` is kept apart from `urea`, because the same unit, mg/dL, means a different
   amount for the two: BUN counts the nitrogen only.

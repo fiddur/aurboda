@@ -1,8 +1,9 @@
 # Metric catalogue
 
-Aurboda ships a built-in, versioned catalogue of metrics for the values you get from a lab or a tape
-measure rather than from a watch: lab values (lipids, glucose, blood count, vitamins, hormones, liver
-and kidney markers, inflammation), circumferences and body composition. Each entry has a name, a
+Aurboda ships a built-in, versioned catalogue of metrics for the values you get from a lab, a tape
+measure or a fitness test rather than from a watch: lab values (lipids, glucose, blood count,
+vitamins, hormones, liver and kidney markers, inflammation), circumferences, body composition, fitness
+tests and mobility measures. Each entry has a name, a
 display name, aliases, the one unit it is stored in and the other units it accepts, each with its
 conversion to the stored unit. The catalogue is data in the repository
 (`apps/backend/src/catalog/metrics/`), the same on every server, and read only.
@@ -14,23 +15,57 @@ one you made yourself. The link between your metric and the catalogue is the met
 
 ## The groups
 
-| Group               | Examples                                                                                     |
-| ------------------- | -------------------------------------------------------------------------------------------- |
-| `lipids`            | total, LDL, HDL and non-HDL cholesterol, triglycerides, ApoB, ApoA1, Lp(a)                   |
-| `glucose`           | HbA1c, fasting glucose, fasting insulin, C-peptide                                           |
-| `blood_count`       | ferritin, iron, transferrin, hemoglobin, hematocrit, red and white cells, platelets, MCV     |
-| `vitamins_minerals` | vitamin D, B12, folate, homocysteine, magnesium, calcium, zinc, sodium, potassium, omega-3   |
-| `thyroid`           | TSH, free T4, free T3, TPO antibodies                                                        |
-| `hormones`          | testosterone, SHBG, estradiol, progesterone, LH, FSH, prolactin, cortisol, DHEA-S, IGF-1     |
-| `organ_function`    | ALT, AST, GGT, ALP, creatine kinase, bilirubin, albumin, creatinine, eGFR, urea, BUN         |
-| `inflammation`      | CRP, ESR                                                                                     |
-| `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept) |
-| `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density        |
+| Group               | Examples                                                                                                             |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `lipids`            | total, LDL, HDL and non-HDL cholesterol, triglycerides, ApoB, ApoA1, Lp(a)                                           |
+| `glucose`           | HbA1c, fasting glucose, fasting insulin, C-peptide                                                                   |
+| `blood_count`       | ferritin, iron, transferrin, hemoglobin, hematocrit, red and white cells, platelets, MCV                             |
+| `vitamins_minerals` | vitamin D, B12, folate, homocysteine, magnesium, calcium, zinc, sodium, potassium, omega-3                           |
+| `thyroid`           | TSH, free T4, free T3, TPO antibodies                                                                                |
+| `hormones`          | testosterone, SHBG, estradiol, progesterone, LH, FSH, prolactin, cortisol, DHEA-S, IGF-1                             |
+| `organ_function`    | ALT, AST, GGT, ALP, creatine kinase, bilirubin, albumin, creatinine, eGFR, urea, BUN                                 |
+| `inflammation`      | CRP, ESR                                                                                                             |
+| `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept)                         |
+| `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                |
+| `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort |
+| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score            |
 
 `GET /metric-catalog` (`list_metric_catalog`) lists every entry. Names are snake_case
 (`ldl_cholesterol`); aliases are the other names a lab prints (`LDL`, `LDL-C`). A name, display
 name or alias is matched ignoring case and punctuation. No catalogue name or alias is the name of a
 built-in metric such as `weight` or `body_fat`.
+
+## Fitness tests and mobility
+
+The `fitness_tests` and `mobility` groups hold the results of a fitness assessment, each logged as a
+value like any other metric. Lengths are stored in cm and accept in (and m or mm where it fits),
+weights in kg and accept lb.
+
+- **Broad jump** and **vertical jump**: the distance jumped from standing, in cm.
+- **Grip strength**: the force of a hand-grip dynamometer, in kg. Use `grip_strength` for one number
+  (the best of either hand), or the `grip_strength_left` and `grip_strength_right` pair when both
+  hands are measured.
+- **Heart rate recovery (1 min)**: the drop in heart rate, in bpm, during the first minute after a
+  hard effort ends.
+- **Longest steady effort**: the longest stretch at or above heart rate zone 2 without a break, in
+  minutes.
+- **Knee to wall**: the distance from the big toe to the wall when the knee still touches the wall
+  with the heel on the floor, per leg.
+- **Sit and reach**: how far the fingertips pass the toes, sitting with straight legs; negative when
+  they stop short. The zero is at the toes: a sit-and-reach box puts the toes at 26 cm on its scale
+  (some at 23 cm), so subtract that from the box's reading before logging it.
+- **Back scratch**: the overlap of the fingers behind the back, named for the arm that goes over the
+  shoulder; negative for a gap.
+- **Heel to buttock**: the gap between heel and buttock when the knee is bent lying prone, per leg; 0
+  when they touch.
+- **Deep squat score**: the Functional Movement Screen's deep squat, 0 to 3, stored as a `score`. 3: a
+  clean squat, heels flat, hips below the knees, torso upright, arms overhead; 2: the same only with
+  the heels raised; 1: not even with the heels raised; 0: it hurts.
+
+The [mobility battery](mobility-battery.md) check-in form logs the mobility tests together.
+
+Heart rate recovery and the longest steady effort are also read from the heart rate of your
+workouts, which adopts them on the first value; see [Workout efforts](workout-efforts.md).
 
 ## Adoption on first use
 
@@ -131,7 +166,7 @@ Adoption itself has no endpoint or tool of its own; it happens through the write
 
 ## Versioning
 
-The catalogue has a `version` (`2026.11.1`). A new version only affects metrics adopted after it: a
+The catalogue has a `version` (`2026.12.2`). A new version only affects metrics adopted after it: a
 metric you already have is yours, and a later catalogue change never rewrites it.
 
 ## Left out

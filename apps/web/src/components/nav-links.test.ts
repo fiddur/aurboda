@@ -32,6 +32,7 @@ describe('NAV_TOP_LINKS and NAV_SECTIONS', () => {
   test('list Strength first under Training', () => {
     expect(sectionLinks('training').map((l) => l.href)).toEqual([
       '/strength',
+      '/fitness',
       '/training-load',
       '/routes',
       '/segments',
@@ -88,6 +89,14 @@ describe('isLinkActive', () => {
     expect(isLinkActive('/', '/')).toBe(true)
     expect(isLinkActive('/', '/?x=1')).toBe(true)
     expect(isLinkActive('/', '/meals')).toBe(false)
+  })
+
+  test('counts the Help & support tabs as Help & support', () => {
+    expect(isLinkActive('/help', '/changelog')).toBe(true)
+    expect(isLinkActive('/help', '/changelog?before=2026-11-01&embed=1')).toBe(true)
+    expect(isLinkActive('/help', '/blog')).toBe(true)
+    expect(isLinkActive('/help', '/blog/a-post')).toBe(true)
+    expect(isLinkActive('/help', '/blogroll')).toBe(false)
   })
 
   test('counts the shared dashboards as Dashboards', () => {

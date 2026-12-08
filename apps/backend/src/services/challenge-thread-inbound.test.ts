@@ -542,6 +542,15 @@ describe('admitInboundThreadNote', () => {
     ])
   })
 
+  test('a failed follow check leaves a mention to the timeline', async () => {
+    const root = 'https://remote.example/notes/0'
+    const fake = fakeDeps({ entries: { [`alice:${root}`]: storedEntry(entryInput(root, CAROL), 'e1') } })
+    fake.deps.listRepliers = async () => {
+      throw new Error('db down')
+    }
+    expect(await admit(fake, note({ target: root }))).toMatchObject({ notify_mention: true, quiet: true })
+  })
+
   test('quiet for the host and a member, not for a visitor or the author', async () => {
     expect((await admit(fakeDeps(), note(), { me: 'alice' }))?.quiet).toBe(true)
     expect((await admit(fakeDeps(), note(), { me: 'bob' }))?.quiet).toBe(true)

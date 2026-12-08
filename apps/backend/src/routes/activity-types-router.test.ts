@@ -891,7 +891,7 @@ describe('DELETE /activity-types/:name/item-values/aliases/:id', () => {
     )
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ success: true })
-    expect(aliases.deleteAlias).toHaveBeenCalledWith('tester', id)
+    expect(aliases.deleteAlias).toHaveBeenCalledWith('tester', id, 'strength_training')
   })
 
   test('404s on an unknown alias', async () => {
@@ -900,6 +900,58 @@ describe('DELETE /activity-types/:name/item-values/aliases/:id', () => {
       `/activity-types/strength_training/item-values/aliases/${id}`,
     )
     expect(res.status).toBe(404)
+  })
+})
+
+describe('POST /activity-types/:name/rename', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const rename = () =>
+    supertest(buildApp()).post('/activity-types/sauna/rename').send({ new_name: 'hot_sauna' })
+
+  test.each([
+    ['not_found', 404],
+    ['conflict', 409],
+    ['invalid', 400],
+  ] as const)('answers a %s refusal with %i', async (error_code, status) => {
+    vi.mocked(service.renameActivityTypeDefinition).mockResolvedValue({
+      error: 'Refused',
+      error_code,
+      success: false,
+    })
+
+    const res = await rename()
+
+    expect(res.status).toBe(status)
+    expect(res.body).toEqual({ error: 'Refused', success: false })
+    expect(service.renameActivityTypeDefinition).toHaveBeenCalledWith('tester', 'sauna', 'hot_sauna')
+  })
+
+  test('answers the renamed type', async () => {
+    const definition = {
+      color: '#ef4444',
+      display_category: 'wellness' as const,
+      display_name: 'Sauna',
+      is_builtin: false,
+      name: 'hot_sauna',
+      show_on_timeline: true,
+    }
+    vi.mocked(service.renameActivityTypeDefinition).mockResolvedValue({
+      activities_updated: 2,
+      data: definition,
+      deduction_rules_updated: 1,
+      success: true,
+    })
+
+    const res = await rename()
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({
+      activities_updated: 2,
+      data: definition,
+      deduction_rules_updated: 1,
+      success: true,
+    })
   })
 })
 

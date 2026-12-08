@@ -167,7 +167,7 @@ export const registerAuthRoutes = ({
   )
 
   httpd.post<Record<string, never>, LoginResponse>('/login', async (req, res, next) => {
-    const { username, password } = req.body
+    const { username, password } = req.body ?? {}
     const user = typeof username === 'string' ? username.trim() : username
     // An empty password must be rejected here, not passed down: `pg` treats
     // '' as unset and falls back to the service role's PGPASSWORD from the

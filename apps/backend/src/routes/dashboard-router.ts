@@ -9,16 +9,13 @@ import {
   type DataPresenceQuery,
   dataPresenceQuerySchema,
   type DataPresenceResponse,
-  defaultDashboardConfig,
   type UpdateDashboardInput,
   updateDashboardInputSchema,
 } from '@aurboda/api-spec'
 
-import { upsertUserSettings } from '../db/index.ts'
-import { dashboardConfigError } from '../services/dashboard-config.ts'
+import { getDashboardLayout, resetDashboardLayout, setDashboardLayout } from '../services/dashboard-layout.ts'
 import { queryDataPresence } from '../services/data-presence.ts'
 import { PeriodError } from '../services/periods.ts'
-import { getSettings } from '../services/settings.ts'
 import { resolveDashboardView } from '../services/shared-dashboard-data.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
@@ -26,9 +23,7 @@ import { validateBody, validateQuery } from '../validation.ts'
 export const createDashboardRouter = (authMiddleware: RequestHandler): TypedRouter => {
   const router = typedRouter()
   router.get<Record<string, never>, DashboardResponse>('/', authMiddleware, async (req, res) => {
-    const settings = await getSettings(req.user!)
-    const dashboard = settings.dashboard ?? defaultDashboardConfig
-    res.json({ dashboard, success: true })
+    res.json({ dashboard: await getDashboardLayout(req.user!), success: true })
   })
 
   router.get<Record<string, never>, DashboardDataResponse, unknown, DashboardDataQuery>(
@@ -37,14 +32,9 @@ export const createDashboardRouter = (authMiddleware: RequestHandler): TypedRout
     validateQuery(dashboardDataQuerySchema),
     async (req, res) => {
       const user = req.user!
-      const settings = await getSettings(user)
+      const dashboard = await getDashboardLayout(user)
       try {
-        const view = await resolveDashboardView(
-          user,
-          settings.dashboard ?? defaultDashboardConfig,
-          req.query.period,
-          'owner',
-        )
+        const view = await resolveDashboardView(user, dashboard, req.query.period, 'owner')
         res.json({ ...view, success: true })
       } catch (error) {
         if (error instanceof PeriodError) {
@@ -69,18 +59,14 @@ export const createDashboardRouter = (authMiddleware: RequestHandler): TypedRout
     authMiddleware,
     validateBody(updateDashboardInputSchema),
     async (req, res) => {
-      const user = req.user!
-      const configError = dashboardConfigError(req.body)
-      if (configError) return res.status(400).json({ error: configError, success: false })
-      await upsertUserSettings(user, { dashboard: req.body })
-      res.json({ dashboard: req.body, success: true })
+      const result = await setDashboardLayout(req.user!, req.body)
+      if ('error' in result) return res.status(400).json({ error: result.error, success: false })
+      res.json({ ...result, success: true })
     },
   )
 
   router.post<Record<string, never>, DashboardResponse>('/reset', authMiddleware, async (req, res) => {
-    const user = req.user!
-    await upsertUserSettings(user, {}, ['dashboard'])
-    res.json({ dashboard: defaultDashboardConfig, success: true })
+    res.json({ dashboard: await resetDashboardLayout(req.user!), success: true })
   })
 
   return router

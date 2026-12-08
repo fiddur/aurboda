@@ -14,6 +14,7 @@ import {
 } from '../schema.ts'
 import { dayKey, dayStartInTz, shiftDayKey } from '../services/day-keys.ts'
 import { singleLiftExerciseName, singleLiftTypeForHealthConnect } from '../services/single-lift-types.ts'
+import { applyVeryFitSleepNotes } from '../services/veryfit-sleep-notes.ts'
 
 const EXERCISE_TYPE_OTHER_WORKOUT = 0
 
@@ -50,6 +51,21 @@ export const healthConnectNotes = (data: Record<string, unknown>): string | unde
   const trimmed = notes.trim()
   return trimmed === '' || trimmed === 'null' ? undefined : notes
 }
+
+/** A sleep session's notes may be VeryFit's sleep result (#2229): parsed into data, a score, and leftover text. */
+const recordNotes = (
+  recordType: string,
+  data: Record<string, unknown>,
+): { data: Record<string, unknown>; notes: string | undefined; score: number | undefined } => {
+  const notes = healthConnectNotes(data)
+  const veryfit = recordType === 'SleepSessionRecord' ? applyVeryFitSleepNotes(data, notes) : undefined
+  return veryfit ?? { data, notes, score: undefined }
+}
+
+const sleepScorePoints = (score: number | undefined, endTime: Date | undefined): TimeSeriesPoint[] =>
+  score !== undefined && endTime
+    ? [{ metric: 'sleep_score', source: 'health_connect', time: endTime, value: score }]
+    : []
 
 /**
  * Claim a legacy row for a session that maps to a synced provider (#1080), so
@@ -108,11 +124,12 @@ const storeHealthConnectActivity = async (
   const endTime = data.endTime ? new Date(data.endTime as string) : undefined
   const identity = resolveHealthConnectIdentity(recordType, data)
   if (identity) await adoptForIdentity(user, identity, activityType, startTime)
+  const parsed = recordNotes(recordType, data)
   const activityId = await insertActivity(
     user,
     {
       activity_type: activityType,
-      data: { ...stripExerciseTypeFromData(data), ...singleLiftSets(data), ...identity?.data },
+      data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
       end_time: endTime,
       external_id: identity?.external_id,
       source: identity?.source ?? 'health_connect',
@@ -125,10 +142,10 @@ const storeHealthConnectActivity = async (
   // (source='health_connect') so it round-trips cleanly: outbound HC sync
   // only includes user-authored (source IS NULL) notes, so this row never
   // gets echoed back as user input.
-  const hcNotes = healthConnectNotes(data)
-  if (activityId && hcNotes) {
-    await upsertSyncedNote(user, 'activity', activityId, 'health_connect', hcNotes, startTime, endTime)
+  if (activityId && parsed.notes) {
+    await upsertSyncedNote(user, 'activity', activityId, 'health_connect', parsed.notes, startTime, endTime)
   }
+  await insertTimeSeries(user, sleepScorePoints(parsed.score, endTime))
   return identity ? [toArrival(identity)] : []
 }
 
@@ -259,20 +276,21 @@ export const processHealthConnectBatch = async (
       const endTime = data.endTime ? new Date(data.endTime as string) : undefined
       const identity = resolveHealthConnectIdentity(recordType, data)
       if (identity) identified.push({ activityType: resolvedType, identity, startTime })
+      const parsed = recordNotes(recordType, data)
+      pushAll(allTimeSeriesPoints, sleepScorePoints(parsed.score, endTime))
       activities.push({
         activity_type: resolvedType,
-        data: { ...stripExerciseTypeFromData(data), ...singleLiftSets(data), ...identity?.data },
+        data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
         end_time: endTime,
         external_id: identity?.external_id,
         source: identity?.source ?? 'health_connect',
         start_time: startTime,
         title: data.title as string | undefined,
       })
-      const noteContent = healthConnectNotes(data)
-      if (noteContent) {
+      if (parsed.notes) {
         activityNotes.push({
           activityType: resolvedType,
-          content: noteContent,
+          content: parsed.notes,
           endTime,
           externalId: identity?.external_id,
           startTime,

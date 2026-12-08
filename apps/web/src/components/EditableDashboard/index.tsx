@@ -26,7 +26,7 @@ import { PublicWidgetRenderer, WidgetRenderer } from '../widgets'
 import { useCustomMetricDefinitions } from '../widgets/useMetricBetter'
 import { dropWidget, type DropTarget, moveSection, moveWidget, replaceWidget } from './moveWidget'
 import { useVisibleSections } from './useWaitingWidgets'
-import { setVisibleToVisitors } from './visibleToVisitors'
+import { fitnessScorecardVisitorWarning, setVisibleToVisitors } from './visibleToVisitors'
 
 const generateSectionId = () => `section-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
 
@@ -182,6 +182,25 @@ export const withPeriod = (config: DashboardConfig, granularity: '' | PeriodGran
   return granularity ? { ...rest, period: { granularity } } : rest
 }
 
+const visitorOptIn = (widget: DashboardWidget): { checked: boolean; warning: string } | null => {
+  switch (widget.type) {
+    case 'day_overview':
+      return { checked: widget.config.visible_to_visitors === true, warning: DAY_OVERVIEW_VISITOR_WARNING }
+    case 'recent_activities':
+      return {
+        checked: widget.config.visible_to_visitors === true,
+        warning: RECENT_ACTIVITIES_VISITOR_WARNING,
+      }
+    case 'fitness_scorecard':
+      return {
+        checked: widget.config.visible_to_visitors === true,
+        warning: fitnessScorecardVisitorWarning(widget.config.show),
+      }
+    default:
+      return null
+  }
+}
+
 function VisitorSwitch({
   onChange,
   widget,
@@ -189,16 +208,9 @@ function VisitorSwitch({
   onChange: (visible: boolean) => void
   widget: DashboardWidget
 }) {
-  if (widget.type !== 'day_overview' && widget.type !== 'recent_activities') return null
-  return (
-    <VisibleToVisitorsField
-      checked={widget.config.visible_to_visitors === true}
-      onChange={onChange}
-      warning={
-        widget.type === 'day_overview' ? DAY_OVERVIEW_VISITOR_WARNING : RECENT_ACTIVITIES_VISITOR_WARNING
-      }
-    />
-  )
+  const visitor = visitorOptIn(widget)
+  if (!visitor) return null
+  return <VisibleToVisitorsField checked={visitor.checked} onChange={onChange} warning={visitor.warning} />
 }
 
 function EditSettingsButton({
@@ -477,6 +489,7 @@ function DashboardSectionComponent({
                   periodLabel={periodLabel}
                   customMetrics={customMetrics}
                   ownerNote={boardId !== 'home' ? 'Only you see this card' : undefined}
+                  owner
                 />
               ) : (
                 <WidgetRenderer widget={widget} boardId={boardId} sectionId={section.id} />
@@ -529,7 +542,7 @@ function AddSectionForm({
             onInput={(e) => setTitle((e.target as HTMLInputElement).value)}
             placeholder="Section title"
             style={{
-              border: '1px solid #d1d5db',
+              border: '1px solid var(--gray-300)',
               borderRadius: '6px',
               fontSize: '0.875rem',
               padding: '0.5rem',
@@ -543,7 +556,7 @@ function AddSectionForm({
             value={type}
             onChange={(e) => setType((e.target as HTMLSelectElement).value as SectionType)}
             style={{
-              border: '1px solid #d1d5db',
+              border: '1px solid var(--gray-300)',
               borderRadius: '6px',
               fontSize: '0.875rem',
               padding: '0.5rem',

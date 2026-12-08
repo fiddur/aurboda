@@ -318,6 +318,7 @@ describe("removing a rule's activities marks the training load hours dirty", () 
   })
 
   test('deleting the rule', async () => {
+    vi.mocked(db.getDeductionRule).mockResolvedValue(rule())
     vi.mocked(db.deleteDeductionRule).mockResolvedValue(true)
     const res = await supertest(buildApp()).delete(`/${RULE_ID}`)
     expect(res.status).toBe(200)
@@ -332,6 +333,33 @@ describe("removing a rule's activities marks the training load hours dirty", () 
     expect(res.status).toBe(200)
     expect(markWorkoutHoursDirty).toHaveBeenCalledExactlyOnceWith('tester', earliest_by_type)
   })
+})
+
+describe('DELETE /:id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('404s an unknown rule without removing any activities', async () => {
+    vi.mocked(db.getDeductionRule).mockResolvedValue(null)
+
+    const res = await supertest(buildApp()).delete(`/${RULE_ID}`)
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Deduction rule not found', success: false })
+    expect(db.deleteRuleActivities).not.toHaveBeenCalled()
+    expect(db.deleteDeductionRule).not.toHaveBeenCalled()
+  })
+
+  test.each(['delete', 'patch'] as const)(
+    '%s 404s a malformed id before reading the database',
+    async (method) => {
+      const res = await supertest(buildApp())[method]('/not-a-uuid').send({ enabled: false })
+
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ error: 'Not found', success: false })
+      expect(db.getDeductionRule).not.toHaveBeenCalled()
+      expect(db.deleteRuleActivities).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('output_people', () => {
@@ -360,7 +388,12 @@ describe('output_people', () => {
       .post('/')
       .send(peopleBody([ANNA, GONE]))
     expect(res.status).toBe(400)
-    expect(res.body.error).toBe(`Unknown people: ${GONE}`)
+    expect(res.body).toEqual({
+      error: `Unknown people: ${GONE}`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [GONE],
+    })
     expect(db.insertDeductionRule).not.toHaveBeenCalled()
   })
 
@@ -370,7 +403,22 @@ describe('output_people', () => {
       .patch(`/${RULE_ID}`)
       .send({ output_people: [GONE] })
     expect(res.status).toBe(400)
+    expect(res.body).toMatchObject({ error_code: 'unknown_people', unknown_ids: [GONE] })
     expect(db.updateDeductionRule).not.toHaveBeenCalled()
+  })
+
+  test('a preview with an unknown person is a 400 with the code and the ids', async () => {
+    const res = await supertest(buildApp())
+      .post('/preview')
+      .send(peopleBody([GONE]))
+    expect(res.status).toBe(400)
+    expect(res.body).toMatchObject({
+      error: `Unknown people: ${GONE}`,
+      error_code: 'unknown_people',
+      success: false,
+      unknown_ids: [GONE],
+    })
+    expect(evaluateAllRules).not.toHaveBeenCalled()
   })
 
   test('null clears them', async () => {

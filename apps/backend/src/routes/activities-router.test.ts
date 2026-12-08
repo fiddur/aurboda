@@ -3,6 +3,7 @@ import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type * as MergeModule from '../db/activities/merge.ts'
+import type * as ActivityPeopleModule from '../services/activity-people.ts'
 
 import { createActivitiesRouter } from './activities-router.ts'
 
@@ -15,6 +16,7 @@ vi.mock('../db/index.ts', async () => ({
   getDeductionRule: vi.fn().mockResolvedValue(null),
   getOverlappingActivities: vi.fn().mockResolvedValue([]),
   getAllActivityTypeNames: vi.fn().mockResolvedValue(['running']),
+  getNearbyActivities: vi.fn(),
   getRouteForActivity: vi.fn().mockResolvedValue(null),
   pickOverrideWinner: (await vi.importActual<typeof MergeModule>('../db/activities/merge.ts'))
     .pickOverrideWinner,
@@ -29,7 +31,10 @@ vi.mock('../services/queries/index.ts', () => ({
   queryActivityItemHistory: vi.fn(),
   getCommentsMap: vi.fn(),
   getRecentActivities: vi.fn(),
-  parseActivityId: vi.fn(),
+  parseActivityId: vi.fn((raw: string) => ({
+    id: raw.replace(/^merged:/, ''),
+    isMerged: raw.startsWith('merged:'),
+  })),
   parseDataFilter: vi.fn(),
   parseMetricsParam: vi.fn(),
   queryActivities: vi.fn(),
@@ -44,13 +49,22 @@ vi.mock('../services/mutations.ts', () => ({
   updateActivity: vi.fn(),
 }))
 
+vi.mock('../services/activity-timers.ts', () => ({
+  listRunningActivities: vi.fn(),
+  startActivity: vi.fn(),
+  stopActivity: vi.fn(),
+}))
+
 vi.mock('../services/fit-parser.ts', () => ({ parseFitBuffer: vi.fn() }))
 
 vi.mock('../services/activity-features.ts', () => ({ firstActivityFeatures: vi.fn() }))
 
 vi.mock('../services/segments.ts', () => ({ activitySegmentEfforts: vi.fn() }))
 
-vi.mock('../services/activity-people.ts', () => ({ activityPeopleOf: vi.fn().mockResolvedValue(undefined) }))
+vi.mock('../services/activity-people.ts', async (importOriginal) => ({
+  ...(await importOriginal<typeof ActivityPeopleModule>()),
+  activityPeopleOf: vi.fn().mockResolvedValue(undefined),
+}))
 
 vi.mock('../services/notes.ts', () => ({ listJournalEntryRefs: vi.fn().mockResolvedValue([]) }))
 
@@ -58,6 +72,8 @@ vi.mock('../services/settings.ts', () => ({ getUserTimezone: vi.fn().mockResolve
 
 const db = await import('../db/index.ts')
 const queries = await import('../services/queries/index.ts')
+const mutations = await import('../services/mutations.ts')
+const timers = await import('../services/activity-timers.ts')
 const activityFeatures = await import('../services/activity-features.ts')
 const segments = await import('../services/segments.ts')
 const notes = await import('../services/notes.ts')
@@ -397,7 +413,6 @@ describe('journal entries on the activity detail', () => {
 
   test('the full detail carries them too', async () => {
     vi.mocked(db.getActivityById).mockResolvedValue(activityRow())
-    vi.mocked(queries.parseActivityId).mockReturnValue({ id: ACTIVITY_ID, isMerged: false })
     vi.mocked(queries.resolveActivityWindow).mockResolvedValue({
       start_time: new Date('2026-06-08T10:00:00Z'),
     })
@@ -579,14 +594,234 @@ describe('GET /activities', () => {
   })
 })
 
-describe('GET /activities/:id/track', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(queries.parseActivityId).mockImplementation((raw: string) => ({
-      id: raw.replace(/^merged:/, ''),
-      isMerged: raw.startsWith('merged:'),
-    }))
+describe('an unknown person in an added or updated activity', () => {
+  const GONE = '22222222-2222-4222-8222-222222222222'
+  const refusal = {
+    error: `Unknown people: ${GONE}`,
+    error_code: 'unknown_people' as const,
+    success: false,
+    unknown_ids: [GONE],
+  }
+
+  test('is a 400 with the code and the ids', async () => {
+    vi.mocked(mutations.addActivity).mockResolvedValue(refusal)
+    vi.mocked(mutations.updateActivity).mockResolvedValue({ ...refusal, id: ACTIVITY_ID })
+
+    const added = await supertest(buildApp())
+      .post('/activities')
+      .send({ activity_type: 'running', people: [GONE], start_time: '2026-06-08T10:00:00Z' })
+    expect(added.status).toBe(400)
+    expect(added.body).toEqual(refusal)
+
+    const updated = await supertest(buildApp())
+      .patch(`/activities/${ACTIVITY_ID}`)
+      .send({ people: [GONE] })
+    expect(updated.status).toBe(400)
+    expect(updated.body).toEqual(refusal)
   })
+
+  test('any other refusal is its text alone', async () => {
+    vi.mocked(mutations.updateActivity).mockResolvedValue({ error: 'Activity not found', success: false })
+    const res = await supertest(buildApp()).patch(`/activities/${ACTIVITY_ID}`).send({ title: 'x' })
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Activity not found', success: false })
+  })
+})
+
+describe('activity timers', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  const added = {
+    activity_type: 'meditation',
+    id: ACTIVITY_ID,
+    start_time: '2026-12-06T09:00:00.000Z',
+    success: true,
+  }
+
+  test('GET /activities/running lists the running activities, not taken for an id', async () => {
+    const running = [
+      {
+        activity_type: 'meditation',
+        data: { in_progress: true },
+        id: ACTIVITY_ID,
+        start_time: added.start_time,
+      },
+    ]
+    vi.mocked(timers.listRunningActivities).mockResolvedValue(running)
+
+    const res = await supertest(buildApp()).get('/activities/running')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ data: running, success: true })
+    expect(timers.listRunningActivities).toHaveBeenCalledWith('tester')
+    expect(db.getActivityById).not.toHaveBeenCalled()
+  })
+
+  test('POST /activities/start starts a timer and answers the activity', async () => {
+    vi.mocked(timers.startActivity).mockResolvedValue(added)
+
+    const res = await supertest(buildApp())
+      .post('/activities/start')
+      .send({ activity_type: 'meditation', id: ACTIVITY_ID, title: 'Sit' })
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({
+      data: { activity_type: 'meditation', id: ACTIVITY_ID, start_time: added.start_time },
+      success: true,
+    })
+    expect(timers.startActivity).toHaveBeenCalledWith(
+      'tester',
+      {
+        activity_type: 'meditation',
+        data: undefined,
+        id: ACTIVITY_ID,
+        notes: undefined,
+        people: undefined,
+        start_time: undefined,
+        title: 'Sit',
+      },
+      undefined,
+    )
+  })
+
+  test('POST /activities/start passes a given start time', async () => {
+    vi.mocked(timers.startActivity).mockResolvedValue(added)
+
+    await supertest(buildApp())
+      .post('/activities/start')
+      .send({ activity_type: 'meditation', start_time: '2026-12-06T09:00:00Z' })
+
+    expect(vi.mocked(timers.startActivity).mock.calls[0]?.[1].start_time).toEqual(
+      new Date('2026-12-06T09:00:00Z'),
+    )
+  })
+
+  test('POST /activities/start answers 409 activity_deleted for the id of a deleted activity', async () => {
+    vi.mocked(timers.startActivity).mockResolvedValue({
+      error: 'An activity with this id was deleted',
+      error_code: 'activity_deleted',
+      success: false,
+    })
+
+    const res = await supertest(buildApp())
+      .post('/activities/start')
+      .send({ activity_type: 'meditation', id: ACTIVITY_ID })
+
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({
+      error: 'An activity with this id was deleted',
+      error_code: 'activity_deleted',
+      success: false,
+    })
+  })
+
+  test('POST /activities/start answers any other refusal with 400', async () => {
+    vi.mocked(timers.startActivity).mockResolvedValue({ error: 'Unknown activity type: "x"', success: false })
+
+    const res = await supertest(buildApp()).post('/activities/start').send({ activity_type: 'x' })
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'Unknown activity type: "x"', success: false })
+  })
+
+  test('POST /activities/start rejects an id that is not a uuid', async () => {
+    const res = await supertest(buildApp())
+      .post('/activities/start')
+      .send({ activity_type: 'meditation', id: 'nope' })
+
+    expect(res.status).toBe(400)
+    expect(timers.startActivity).not.toHaveBeenCalled()
+  })
+
+  test('POST /activities passes the client-chosen id and answers 409 for a deleted one', async () => {
+    vi.mocked(mutations.addActivity).mockResolvedValue({
+      error: 'An activity with this id was deleted',
+      error_code: 'activity_deleted',
+      success: false,
+    })
+
+    const res = await supertest(buildApp())
+      .post('/activities')
+      .send({ activity_type: 'meditation', id: ACTIVITY_ID, start_time: '2026-12-06T09:00:00Z' })
+
+    expect(res.status).toBe(409)
+    expect(res.body.error_code).toBe('activity_deleted')
+    expect(vi.mocked(mutations.addActivity).mock.calls[0]?.[1]).toMatchObject({ id: ACTIVITY_ID })
+  })
+
+  test('POST /activities/:id/stop stops the activity and answers it', async () => {
+    const activity = {
+      activity_type: 'meditation',
+      end_time: '2026-12-06T09:20:00.000Z',
+      id: ACTIVITY_ID,
+      start_time: added.start_time,
+    }
+    vi.mocked(timers.stopActivity).mockResolvedValue({ activity, success: true })
+
+    const res = await supertest(buildApp())
+      .post(`/activities/${ACTIVITY_ID}/stop`)
+      .send({ data: { mood: 4 }, end_time: '2026-12-06T09:20:00Z' })
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ data: activity, success: true })
+    expect(timers.stopActivity).toHaveBeenCalledWith(
+      'tester',
+      ACTIVITY_ID,
+      { data: { mood: 4 }, end_time: new Date('2026-12-06T09:20:00Z') },
+      undefined,
+    )
+  })
+
+  test('POST /activities/:id/stop takes an empty body', async () => {
+    vi.mocked(timers.stopActivity).mockResolvedValue({
+      activity: { activity_type: 'meditation', id: ACTIVITY_ID, start_time: added.start_time },
+      success: true,
+    })
+
+    const res = await supertest(buildApp()).post(`/activities/${ACTIVITY_ID}/stop`).send({})
+
+    expect(res.status).toBe(200)
+    expect(vi.mocked(timers.stopActivity).mock.calls[0]?.[2]).toEqual({
+      data: undefined,
+      end_time: undefined,
+    })
+  })
+
+  test('POST /activities/:id/stop answers 404 and 409 as the service says', async () => {
+    vi.mocked(timers.stopActivity).mockResolvedValueOnce({
+      error: 'Activity not found',
+      status: 404,
+      success: false,
+    })
+    const missing = await supertest(buildApp()).post(`/activities/${ACTIVITY_ID}/stop`).send({})
+    expect(missing.status).toBe(404)
+    expect(missing.body).toEqual({ error: 'Activity not found', success: false })
+
+    vi.mocked(timers.stopActivity).mockResolvedValueOnce({
+      error: 'The activity is a point in time, not a running timer',
+      error_code: 'not_running',
+      status: 409,
+      success: false,
+    })
+    const point = await supertest(buildApp()).post(`/activities/${ACTIVITY_ID}/stop`).send({})
+    expect(point.status).toBe(409)
+    expect(point.body).toEqual({
+      error: 'The activity is a point in time, not a running timer',
+      error_code: 'not_running',
+      success: false,
+    })
+  })
+
+  test('POST /activities/:id/stop answers 404 for an id that is not a uuid', async () => {
+    const res = await supertest(buildApp()).post('/activities/nope/stop').send({})
+
+    expect(res.status).toBe(404)
+    expect(timers.stopActivity).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /activities/:id/track', () => {
+  beforeEach(() => vi.clearAllMocks())
 
   test("returns the track of a row a moved override wraps, with that row's id and start, for a merged id too", async () => {
     vi.mocked(db.getActivityById).mockResolvedValue(activityRow({ override_target_ids: [TARGET_ID] }))
@@ -647,7 +882,6 @@ describe('GET /activities/:id/track', () => {
 describe('GET /activities/:id/full', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(queries.parseActivityId).mockReturnValue({ id: ACTIVITY_ID, isMerged: false })
     vi.mocked(db.getActivityById).mockResolvedValue(activityRow())
     vi.mocked(queries.resolveActivityWindow).mockResolvedValue({
       data: {},
@@ -744,6 +978,27 @@ describe('POST /activities/:id/resync-detail', () => {
       { end: new Date('2026-06-08T11:30:00Z'), start: new Date('2026-06-08T11:00:00Z') },
       new Date('2026-06-08T11:00:00Z'),
     )
+  })
+
+  test('takes a merged id to the activity it wraps', async () => {
+    vi.mocked(db.getActivityById).mockResolvedValue(activityRow({ data: { garmin_activity_id: 999 } }))
+    const resync = vi.fn().mockResolvedValue({ points: 3, status: 'synced' })
+
+    const res = await supertest(buildApp(resync)).post(`/activities/merged:${ACTIVITY_ID}/resync-detail`)
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ points: 3, success: true })
+    expect(db.getActivityById).toHaveBeenCalledWith('tester', ACTIVITY_ID)
+  })
+
+  test('404s a malformed id without reading the activity', async () => {
+    const resync = vi.fn()
+
+    const res = await supertest(buildApp(resync)).post('/activities/not-a-uuid/resync-detail')
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Activity not found', points: 0, success: false })
+    expect(db.getActivityById).not.toHaveBeenCalled()
   })
 
   test('passes a null span when the activity has no end_time', async () => {
@@ -850,5 +1105,85 @@ describe('GET /activities/:id/item-history', () => {
     ).toBe(404)
     expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/item-history`)).status).toBe(400)
     expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/item-history?field=sets`)).status).toBe(400)
+  })
+})
+
+describe('GET /activities/:id/nearby', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('reads hours from the query, 6 by default', async () => {
+    vi.mocked(db.getActivityById).mockResolvedValue(activityRow())
+    vi.mocked(db.getNearbyActivities).mockResolvedValue([])
+    const app = buildApp()
+
+    expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/nearby?hours=3`)).status).toBe(200)
+    expect((await supertest(app).get(`/activities/${ACTIVITY_ID}/nearby`)).status).toBe(200)
+
+    expect(vi.mocked(db.getNearbyActivities).mock.calls.map((call) => call[5])).toEqual([3, 6])
+  })
+
+  test.each(['0', '-1', '169'])('400s on hours=%s, outside (0, 168]', async (hours) => {
+    const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}/nearby?hours=${hours}`)
+
+    expect(res.status).toBe(400)
+    expect(vi.mocked(db.getNearbyActivities)).not.toHaveBeenCalled()
+  })
+
+  test('400s on hours that are not a number', async () => {
+    const res = await supertest(buildApp()).get(`/activities/${ACTIVITY_ID}/nearby?hours=many`)
+
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({
+      details: { hours: [expect.any(String)] },
+      error: expect.stringMatching(/^Invalid request: hours: /),
+      success: false,
+    })
+    expect(db.getActivityById).not.toHaveBeenCalled()
+  })
+})
+
+describe('a malformed activity id', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test.each([
+    ['get', '/activities/nope'],
+    ['get', '/activities/merged:nope'],
+    ['patch', '/activities/nope'],
+    ['delete', '/activities/nope'],
+    ['delete', `/activities/merged:${ACTIVITY_ID}`],
+    ['get', '/activities/nope/full'],
+    ['get', '/activities/nope/track'],
+    ['get', '/activities/nope/nearby'],
+    ['get', '/activities/nope/neighbors'],
+    ['get', '/activities/nope/item-history?field=sets.exercise'],
+    ['post', '/activities/nope/restore'],
+  ] as const)('%s %s answers 404 before reading the database', async (method, path) => {
+    const res = await supertest(buildApp())[method](path).send({ title: 'x' })
+
+    expect(res.status).toBe(404)
+    expect(res.body).toEqual({ error: 'Not found', success: false })
+    expect(db.getActivityById).not.toHaveBeenCalled()
+    expect(queries.getActivityNeighbors).not.toHaveBeenCalled()
+    expect(queries.queryActivityItemHistory).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /activities/:id/restore', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  test('answers success, and 404 for an activity that is not deleted', async () => {
+    const { restoreActivity } = await import('../services/mutations.ts')
+    vi.mocked(restoreActivity).mockResolvedValueOnce({ success: true } as Awaited<
+      ReturnType<typeof restoreActivity>
+    >)
+    vi.mocked(restoreActivity).mockResolvedValueOnce({ success: false } as Awaited<
+      ReturnType<typeof restoreActivity>
+    >)
+    const app = buildApp()
+
+    expect((await supertest(app).post(`/activities/${ACTIVITY_ID}/restore`)).body).toEqual({ success: true })
+    const missing = await supertest(app).post(`/activities/${ACTIVITY_ID}/restore`)
+    expect(missing.status).toBe(404)
+    expect(missing.body).toEqual({ error: 'Activity not found or not deleted', success: false })
   })
 })

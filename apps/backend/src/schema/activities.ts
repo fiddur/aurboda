@@ -417,4 +417,18 @@ export const activitiesTables: Record<string, string> = {
   strength_plans_indexes: `
     CREATE INDEX IF NOT EXISTS idx_activities_plan_id ON activities ((data->>'plan_id')) WHERE data ? 'plan_id'
   `,
+
+  scorecards: `
+    CREATE TABLE IF NOT EXISTS scorecards (
+      id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      name       TEXT NOT NULL,
+      areas      JSONB NOT NULL,
+      deleted_at TIMESTAMPTZ,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  scorecards_reminded: `
+    ALTER TABLE scorecards ADD COLUMN IF NOT EXISTS reminded JSONB NOT NULL DEFAULT '{}'
+  `,
 }

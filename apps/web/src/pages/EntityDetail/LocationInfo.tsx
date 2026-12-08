@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { format, isSameDay } from 'date-fns'
 
 import { fetchPlaceVisits, type PlaceVisit } from '../../state/api'
+import { PLACE_SOURCE_COLORS } from '../../theme'
 
 /** How far after a meal's time to look for location data (meals have no end_time). */
 export const MEAL_LOCATION_WINDOW_MS = 60 * 60_000 // 1 hour
@@ -10,14 +11,6 @@ const LOCATION_STALE_TIME_MS = 5 * 60_000 // 5 minutes
 
 /** A phone at rest reports no fixes, so a stay may only show up as the last fix before it. */
 const LAST_KNOWN_HOURS = 6
-
-const SOURCE_COLORS: Record<string, string> = {
-  detected: '#f97316',
-  home_assistant: '#a855f7',
-  named: '#22c55e',
-  owntracks: '#3b82f6',
-  unknown: '#9ca3af',
-}
 
 const formatDuration = (minutes: number): string => {
   if (minutes < 60) return `${Math.round(minutes)}m`
@@ -46,7 +39,7 @@ const PlaceEntry = ({ place }: { place: PlaceVisit }) => (
   <a href={placeHref(place)} class="location-entry" title={place.address ?? undefined}>
     <span
       class="location-dot"
-      style={{ backgroundColor: SOURCE_COLORS[place.source] ?? SOURCE_COLORS.unknown }}
+      style={{ backgroundColor: PLACE_SOURCE_COLORS[place.source] ?? PLACE_SOURCE_COLORS.unknown }}
     />
     <span class="location-name">{placeName(place)}</span>
     {place.inferred_from ? (
@@ -62,7 +55,7 @@ const SinglePlace = ({ place }: { place: PlaceVisit }) => (
     <a href={placeHref(place)} class="location-link" title={place.address ?? undefined}>
       <span
         class="location-dot"
-        style={{ backgroundColor: SOURCE_COLORS[place.source] ?? SOURCE_COLORS.unknown }}
+        style={{ backgroundColor: PLACE_SOURCE_COLORS[place.source] ?? PLACE_SOURCE_COLORS.unknown }}
       />
       {placeName(place)}
     </a>

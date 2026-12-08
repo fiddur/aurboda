@@ -193,6 +193,7 @@ export const cleanTestDb = async (): Promise<void> => {
     'item_value_aliases',
     'item_value_identities',
     'strength_plans',
+    'scorecards',
   ]
 
   for (const table of tables) {

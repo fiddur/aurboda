@@ -5,24 +5,8 @@ import { format } from 'date-fns'
 
 import type { BarLayoutResult } from './barLayout'
 
+import { TRAINING_LOAD_COLORS } from '../../theme'
 import { RECOVERY_ZONE_LABELS, recoveryZone } from '../../utils/trainingLoad'
-
-export const CTL_COLOR = '#3b82f6' // blue (fitness)
-export const ATL_COLOR = '#f97316' // orange (fatigue)
-export const TSB_FRESH_COLOR = '#22c55e' // green (TSB > 0)
-export const TSB_FATIGUED_COLOR = '#ef4444' // red (TSB < 0)
-export const TRAINING_IMPULSE_COLOR = '#8b5cf6' // purple (exercise TRIMP)
-export const ACTIVITY_IMPULSE_COLOR = '#60a5fa' // light blue (activity calories)
-
-// ATL bar gradient: low → mid → high fatigue
-const ATL_BAR_LOW_COLOR = '#93c5fd' // light blue (low fatigue)
-const ATL_BAR_MID_COLOR = '#f97316' // orange (moderate fatigue)
-const ATL_BAR_HIGH_COLOR = '#dc2626' // red (high fatigue)
-
-const ZONE_UNDERTRAINED_COLOR = 'rgba(59, 130, 246, 0.06)' // light blue tint
-const ZONE_BALANCED_COLOR = 'rgba(34, 197, 94, 0.06)' // light green tint
-const ZONE_STRAINED_COLOR = 'rgba(249, 115, 22, 0.06)' // light orange tint
-const ZONE_VERY_STRAINED_COLOR = 'rgba(239, 68, 68, 0.06)' // light red tint
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<any, unknown, null, undefined>
@@ -175,7 +159,7 @@ const drawZoneBands = (
     .attr('y', undertrainedTop)
     .attr('width', bandWidth)
     .attr('height', trackBottom - undertrainedTop)
-    .attr('fill', ZONE_UNDERTRAINED_COLOR)
+    .attr('fill', TRAINING_LOAD_COLORS.zoneUndertrained)
     .attr('pointer-events', 'none')
 
   // Balanced: balanced_min to balanced_max
@@ -187,7 +171,7 @@ const drawZoneBands = (
     .attr('y', balancedTop)
     .attr('width', bandWidth)
     .attr('height', balancedBottom - balancedTop)
-    .attr('fill', ZONE_BALANCED_COLOR)
+    .attr('fill', TRAINING_LOAD_COLORS.zoneBalanced)
     .attr('pointer-events', 'none')
 
   // Strained: balanced_max to strained_max
@@ -199,7 +183,7 @@ const drawZoneBands = (
     .attr('y', strainedTop)
     .attr('width', bandWidth)
     .attr('height', strainedBottom - strainedTop)
-    .attr('fill', ZONE_STRAINED_COLOR)
+    .attr('fill', TRAINING_LOAD_COLORS.zoneStrained)
     .attr('pointer-events', 'none')
 
   // Very Strained: above strained_max
@@ -210,7 +194,7 @@ const drawZoneBands = (
     .attr('y', trackY)
     .attr('width', bandWidth)
     .attr('height', veryStrainedBottom - trackY)
-    .attr('fill', ZONE_VERY_STRAINED_COLOR)
+    .attr('fill', TRAINING_LOAD_COLORS.zoneVeryStrained)
     .attr('pointer-events', 'none')
 
   // Zone labels on right edge
@@ -280,7 +264,7 @@ const drawFatigueBars = (
   const colorScale = d3
     .scaleLinear<string>()
     .domain([0, maxAtl * 0.5, maxAtl])
-    .range([ATL_BAR_LOW_COLOR, ATL_BAR_MID_COLOR, ATL_BAR_HIGH_COLOR])
+    .range([TRAINING_LOAD_COLORS.atlBarLow, TRAINING_LOAD_COLORS.atlBarMid, TRAINING_LOAD_COLORS.atlBarHigh])
     .clamp(true)
 
   for (const p of points) {
@@ -340,7 +324,7 @@ const drawImpulseBars = (
           .attr('y', barTop)
           .attr('width', barWidth)
           .attr('height', barHeight)
-          .attr('fill', ACTIVITY_IMPULSE_COLOR)
+          .attr('fill', TRAINING_LOAD_COLORS.activityImpulse)
           .attr('opacity', 0.5)
           .attr('pointer-events', 'none')
       }
@@ -358,7 +342,7 @@ const drawImpulseBars = (
           .attr('y', barTop)
           .attr('width', barWidth)
           .attr('height', barHeight)
-          .attr('fill', TRAINING_IMPULSE_COLOR)
+          .attr('fill', TRAINING_LOAD_COLORS.trainingImpulse)
           .attr('opacity', 0.5)
           .attr('pointer-events', 'none')
       }
@@ -392,7 +376,7 @@ const drawLoadCurves = (
     .append('path')
     .datum(points)
     .attr('d', ctlArea)
-    .attr('fill', CTL_COLOR)
+    .attr('fill', TRAINING_LOAD_COLORS.ctl)
     .attr('fill-opacity', bootstrapping ? 0.06 : 0.12)
     .attr('pointer-events', 'none')
 
@@ -407,7 +391,7 @@ const drawLoadCurves = (
     .datum(points)
     .attr('d', ctlLine)
     .attr('fill', 'none')
-    .attr('stroke', CTL_COLOR)
+    .attr('stroke', TRAINING_LOAD_COLORS.ctl)
     .attr('stroke-width', 1.5)
     .attr('stroke-opacity', bootstrapping ? 0.4 : 0.8)
     .attr('pointer-events', 'none')
@@ -443,7 +427,7 @@ const drawTsbLine = (
   for (let i = 1; i < points.length; i++) {
     const prev = points[i - 1]!
     const curr = points[i]!
-    const color = curr.tsb >= 0 ? TSB_FRESH_COLOR : TSB_FATIGUED_COLOR
+    const color = curr.tsb >= 0 ? TRAINING_LOAD_COLORS.tsbFresh : TRAINING_LOAD_COLORS.tsbFatigued
 
     group
       .append('line')
@@ -468,18 +452,18 @@ export const buildTrainingLoadTooltipHtml = (
 
   let html = `<div class="tooltip-title">Training Load</div>`
   html += `<div class="tooltip-time">${dateStr}</div>`
-  html += `<div class="tooltip-detail" style="color:${CTL_COLOR}">Fitness (CTL): ${point.ctl.toFixed(1)}</div>`
-  html += `<div class="tooltip-detail" style="color:${ATL_COLOR}">Fatigue (ATL): ${point.atl.toFixed(1)}</div>`
+  html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.ctl}">Fitness (CTL): ${point.ctl.toFixed(1)}</div>`
+  html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.atl}">Fatigue (ATL): ${point.atl.toFixed(1)}</div>`
 
-  const tsbColor = point.tsb >= 0 ? TSB_FRESH_COLOR : TSB_FATIGUED_COLOR
+  const tsbColor = point.tsb >= 0 ? TRAINING_LOAD_COLORS.tsbFresh : TRAINING_LOAD_COLORS.tsbFatigued
   const tsbLabel = point.tsb >= 0 ? 'Fresh' : 'Fatigued'
   html += `<div class="tooltip-detail" style="color:${tsbColor}">Form (TSB): ${point.tsb >= 0 ? '+' : ''}${point.tsb.toFixed(1)} — ${tsbLabel}</div>`
 
   if (point.training_impulse > 0) {
-    html += `<div class="tooltip-detail" style="color:${TRAINING_IMPULSE_COLOR}">Training: ${point.training_impulse.toFixed(1)}</div>`
+    html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.trainingImpulse}">Training: ${point.training_impulse.toFixed(1)}</div>`
   }
   if (point.activity_impulse > 0) {
-    html += `<div class="tooltip-detail" style="color:${ACTIVITY_IMPULSE_COLOR}">Activity: ${point.activity_impulse.toFixed(1)}</div>`
+    html += `<div class="tooltip-detail" style="color:${TRAINING_LOAD_COLORS.activityImpulse}">Activity: ${point.activity_impulse.toFixed(1)}</div>`
   }
 
   if (zones) {

@@ -3,7 +3,7 @@ import type { TrainingLoadPoint } from '@aurboda/api-spec'
 import * as d3 from 'd3'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { ATL_COLOR, CTL_COLOR, TSB_FATIGUED_COLOR, TSB_FRESH_COLOR } from '../Timeline/drawTrainingLoadTrack'
+import { TRAINING_LOAD_COLORS } from '../../theme'
 
 const HEIGHT = 260
 const MARGIN = { bottom: 28, left: 36, right: 8, top: 10 }
@@ -77,7 +77,7 @@ export function TrainingLoadChart({ points, bootstrapping, onHover }: Props) {
       .curve(d3.curveMonotoneX)
     g.append('path')
       .datum(points)
-      .attr('fill', CTL_COLOR)
+      .attr('fill', TRAINING_LOAD_COLORS.ctl)
       .attr('fill-opacity', bootstrapping ? 0.08 : 0.18)
       .attr('d', ctlArea)
 
@@ -91,7 +91,7 @@ export function TrainingLoadChart({ points, bootstrapping, onHover }: Props) {
     g.append('path')
       .datum(points)
       .attr('fill', 'none')
-      .attr('stroke', CTL_COLOR)
+      .attr('stroke', TRAINING_LOAD_COLORS.ctl)
       .attr('stroke-width', 2)
       .attr('stroke-dasharray', bootstrapping ? '5,4' : null)
       .attr(
@@ -102,7 +102,7 @@ export function TrainingLoadChart({ points, bootstrapping, onHover }: Props) {
     g.append('path')
       .datum(points)
       .attr('fill', 'none')
-      .attr('stroke', ATL_COLOR)
+      .attr('stroke', TRAINING_LOAD_COLORS.atl)
       .attr('stroke-width', 1.5)
       .attr(
         'd',
@@ -119,8 +119,8 @@ export function TrainingLoadChart({ points, bootstrapping, onHover }: Props) {
       .attr('x2', 0)
       .attr('y1', 0)
       .attr('y2', innerHeight)
-    gradient.append('stop').attr('offset', zeroOffset).attr('stop-color', TSB_FRESH_COLOR)
-    gradient.append('stop').attr('offset', zeroOffset).attr('stop-color', TSB_FATIGUED_COLOR)
+    gradient.append('stop').attr('offset', zeroOffset).attr('stop-color', TRAINING_LOAD_COLORS.tsbFresh)
+    gradient.append('stop').attr('offset', zeroOffset).attr('stop-color', TRAINING_LOAD_COLORS.tsbFatigued)
 
     g.append('line')
       .attr('class', 'tl-zero')

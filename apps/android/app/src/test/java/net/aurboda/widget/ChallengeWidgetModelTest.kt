@@ -63,10 +63,12 @@ class ChallengeWidgetModelTest {
         identity: String,
         buckets: List<Pair<String, Double>>,
         status: ChallengeStanding.Status = ChallengeStanding.Status.active,
+        joinOrder: Int? = null,
     ) = ChallengeStanding(
         buckets = buckets.map { (start, v) -> ChartDataBucket(bucketStart = start, value = v) },
         displayName = name,
         identityBaseUrl = identity,
+        joinOrder = joinOrder,
         lastUpdated = null,
         stale = false,
         status = status,
@@ -398,6 +400,32 @@ class ChallengeWidgetModelTest {
 
     private fun row(rank: Int, name: String, total: Double, isMe: Boolean = false) =
         LeaderboardRow(rank = rank, name = name, color = challengeMemberColor(rank - 1), total = total, isMe = isMe)
+
+    @Test
+    fun `leaderboard colours a member by its joining order, and by position from a host that sends none`() {
+        val byJoinOrder =
+            leaderboard(
+                listOf(
+                    standing("a", "https://x/u/a", listOf("2026-08-01T00:00:00Z" to 300.0), joinOrder = 2),
+                    standing("b", "https://x/u/b", listOf("2026-08-01T00:00:00Z" to 200.0), joinOrder = 0),
+                    standing("c", "https://x/u/c", listOf("2026-08-01T00:00:00Z" to 100.0), joinOrder = 1),
+                ),
+                null,
+            )
+        assertEquals(
+            listOf(challengeMemberColor(2), challengeMemberColor(0), challengeMemberColor(1)),
+            byJoinOrder.map { it.color },
+        )
+        val byPosition =
+            leaderboard(
+                listOf(
+                    standing("a", "https://x/u/a", listOf("2026-08-01T00:00:00Z" to 300.0)),
+                    standing("b", "https://x/u/b", listOf("2026-08-01T00:00:00Z" to 200.0)),
+                ),
+                null,
+            )
+        assertEquals(listOf(challengeMemberColor(0), challengeMemberColor(1)), byPosition.map { it.color })
+    }
 
     @Test
     fun `leaderboard shares a rank on equal totals and skips the next one`() {

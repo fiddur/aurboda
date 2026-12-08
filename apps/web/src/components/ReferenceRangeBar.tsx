@@ -1,5 +1,6 @@
 import type { ReportFlag } from '@aurboda/api-spec'
 
+import { REFERENCE_FLAG_COLORS, REFERENCE_UNFLAGGED_COLOR } from '../theme'
 import './ReferenceRangeBar.css'
 
 export interface RangeMarker {
@@ -20,14 +21,6 @@ interface ReferenceRangeBarProps {
   markers?: RangeMarker[]
   reference_low?: number
   reference_high?: number
-}
-
-const FLAG_COLORS: Record<string, string> = {
-  critical_high: '#dc2626',
-  critical_low: '#dc2626',
-  high: '#f59e0b',
-  low: '#f59e0b',
-  normal: '#22c55e',
 }
 
 interface DisplayRange {
@@ -148,7 +141,9 @@ export function ReferenceRangeBar({
         />
         {resolved.map((m, i) => {
           const pct = clampPct(((m.value - displayMin) / displaySpan) * 100)
-          const color = m.flag ? (FLAG_COLORS[m.flag] ?? '#6b7280') : '#6b7280'
+          const color = m.flag
+            ? (REFERENCE_FLAG_COLORS[m.flag] ?? REFERENCE_UNFLAGGED_COLOR)
+            : REFERENCE_UNFLAGGED_COLOR
           return (
             <div
               key={m.label ?? i}

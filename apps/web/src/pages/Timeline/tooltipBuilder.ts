@@ -3,7 +3,7 @@ import { format } from 'date-fns'
 import type { Activity } from '../../state/api'
 import type { ChartItem } from './types'
 
-import { hrZoneColors } from './colors'
+import { EXERCISE_ZONE_COLORS } from '../../theme'
 import { escapeHtml, formatDuration } from './formatting'
 
 export type SleepMetrics = Record<string, number>
@@ -45,7 +45,7 @@ export const buildHrZoneBarHtml = (zones: Record<number, number>): string => {
   for (let z = 0; z <= 5; z++) {
     const pct = ((zones[z] ?? 0) / total) * 100
     if (pct > 0) {
-      html += `<span style="width:${pct}%;background:${hrZoneColors[z]}"></span>`
+      html += `<span style="width:${pct}%;background:${EXERCISE_ZONE_COLORS[z]}"></span>`
     }
   }
   return html + '</div>'

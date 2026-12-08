@@ -17,6 +17,9 @@ import {
 } from '../../components/charts/sleep-utils'
 import { dropBlankListRows } from '../../components/listFieldRows'
 import { stillUploading } from '../../components/MarkdownEditor/image-upload'
+import { invalidateRunningViews } from '../../components/RunningActivities/queries'
+import { RunningBanner } from '../../components/RunningActivities/RunningBanner'
+import { isRunningActivity, runningWindowEnd } from '../../components/RunningActivities/runningModel'
 import {
   categoricalFields,
   categoricalItemFields,
@@ -24,6 +27,7 @@ import {
   fieldLabel,
   itemPath,
 } from '../../components/sessions/sessionView'
+import { useNow } from '../../components/useNow'
 import { WithLine } from '../../components/WithPicker'
 import {
   fetchActivityById,
@@ -36,13 +40,15 @@ import {
   fetchMetricTimeSeries,
   fetchProductivityById,
   fetchScreentimeCategories,
+  apiErrorMessage,
   resyncActivityDetail,
   softDeleteActivity,
+  stopActivity,
   updateActivity,
 } from '../../state/api'
+import { HR_ZONE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
-import { hrZoneColors } from '../../utils/hrZones'
 import { renderMarkdown } from '../../utils/markdown'
 import { ActivityCheckIns } from '../CheckIns/ActivityCheckIns'
 import { garminConnectionFlags } from '../DataSources/garminConnection'
@@ -150,7 +156,7 @@ const HrZoneBar = ({ zones }: { zones: Record<number, number> }) => {
             <span
               key={z}
               class="hr-zone-segment"
-              style={{ background: hrZoneColors[z], width: `${pct}%` }}
+              style={{ background: HR_ZONE_COLORS[z], width: `${pct}%` }}
               title={`${hrZoneLabels[z]}: ${Math.round(secs / 60)}m`}
             />
           )
@@ -162,7 +168,7 @@ const HrZoneBar = ({ zones }: { zones: Record<number, number> }) => {
           if (secs <= 0) return null
           return (
             <span key={z} class="hr-zone-entry">
-              <span class="hr-zone-dot" style={{ background: hrZoneColors[z] }} />
+              <span class="hr-zone-dot" style={{ background: HR_ZONE_COLORS[z] }} />
               {hrZoneLabels[z]}: {Math.round(secs / 60)}m
             </span>
           )
@@ -327,7 +333,14 @@ const ActivityDetailContent = ({
   runCategoriesError?: string
 }) => {
   const displayStart = activity.merged_start_time ?? activity.start_time
-  const realEnd = activity.merged_end_time ?? activity.end_time
+  const running = !activity.deleted_at && isRunningActivity(activity)
+  const now = useNow(60_000, running)
+  // Memoised like `stages` below: a fresh Date on every hover re-render would redraw the chart.
+  const runningEnd = useMemo(
+    () => (running ? runningWindowEnd(displayStart, now) : undefined),
+    [running, displayStart, now],
+  )
+  const realEnd = activity.merged_end_time ?? activity.end_time ?? runningEnd
   const displayEnd = realEnd ?? new Date(activity.start_time.getTime() + 60 * 60000)
   const musicStart = displayStart
   const musicEnd = displayEnd
@@ -489,6 +502,7 @@ const ActivityDetailContent = ({
                 displayEnd: realEnd,
                 displayStart,
                 durationLabel: hasSleepStages ? 'In Bed' : 'Duration',
+                running,
               })}
               metricRows={buildMetricRows({
                 activity,
@@ -750,6 +764,11 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
     onSuccess: () => invalidate(),
   })
 
+  const timerMutation = useMutation<unknown, Error, 'discard' | 'stop'>({
+    mutationFn: (kind) => (kind === 'stop' ? stopActivity(rawEntityId) : softDeleteActivity(rawEntityId)),
+    onSuccess: () => Promise.all([invalidate(), invalidateRunningViews(queryClient)]),
+  })
+
   const saveMutation = useMutation<{ id: string | undefined } | null, Error, ActivityDraft | void>({
     // eslint-disable-next-line complexity -- linear field-by-field diff against orig draft
     mutationFn: async (edited) => {
@@ -853,6 +872,7 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
   const showSiblings = !isEditing && !activity.deleted_at
   const isStrength = activity.activity_type === 'strength_training' && !activity.deleted_at
   const strengthInProgress = isStrength && activity.data?.in_progress === true
+  const timerRunning = !isStrength && !activity.deleted_at && isRunningActivity(activity)
   const editSetsId = editableSetsRowId(activity, isMerged || isMergedActivity, setsMember)
   const editSetsBack = isMerged || isMergedActivity ? `?back=${encodeURIComponent(url)}` : ''
 
@@ -874,6 +894,19 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
             Continue
           </a>
         </div>
+      )}
+      {timerRunning && (
+        <RunningBanner
+          start={activity.start_time}
+          pending={timerMutation.isPending ? timerMutation.variables : undefined}
+          error={
+            timerMutation.isError
+              ? apiErrorMessage(timerMutation.error, 'Could not update the timer')
+              : undefined
+          }
+          onStop={() => timerMutation.mutate('stop')}
+          onDiscard={() => timerMutation.mutate('discard')}
+        />
       )}
       <EntityActions
         entityType="activity"

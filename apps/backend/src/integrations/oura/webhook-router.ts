@@ -3,27 +3,39 @@
  * then triggers a debounced sync for the affected user and data type.
  */
 
-import { Router } from 'express'
+import {
+  type BaseResponse,
+  type OuraWebhookBody,
+  ouraWebhookBodySchema,
+  type OuraWebhookChallengeQuery,
+  ouraWebhookChallengeQuerySchema,
+  type OuraWebhookChallengeResponse,
+  type WebhookOk,
+} from '@aurboda/api-spec'
 
 import type { OuraDataType } from './sync.ts'
 
 import { auditError, auditInfo } from '../../services/audit-log.ts'
-import { ouraWebhookDataTypeMap, type OuraWebhookDataType } from './webhook-api.ts'
+import { type TypedRouter, typedRouter } from '../../typed-router.ts'
+import { validateBody, validateQuery } from '../../validation.ts'
+import { OURA_DATA_TYPES, ouraWebhookDataTypeMap, type OuraWebhookDataType } from './webhook-api.ts'
 
 const DEBOUNCE_MS = 5000
 
 export interface OuraWebhookRouterDeps {
+  /** The token the subscriptions were made with; empty when none is configured, and then a verification request is not checked. */
   verificationToken: string
   getUsernameByOuraUserId: (ouraUserId: string) => Promise<string | null>
   syncOuraDataTypeForUser: (username: string, dataType: OuraDataType) => Promise<void>
 }
 
-export interface OuraWebhookRouter extends Router {
-  clearPendingWebhookSyncs: () => void
-}
+export type OuraWebhookRouter = TypedRouter & { clearPendingWebhookSyncs: () => void }
+
+const isOuraWebhookDataType = (value: string): value is OuraWebhookDataType =>
+  (OURA_DATA_TYPES as readonly string[]).includes(value)
 
 export const createOuraWebhookRouter = (deps: OuraWebhookRouterDeps): OuraWebhookRouter => {
-  const router = Router() as OuraWebhookRouter
+  const router = typedRouter() as OuraWebhookRouter
   const pendingSyncs = new Map<string, NodeJS.Timeout>()
 
   const scheduleDebouncedSync = (username: string, dataType: OuraDataType): void => {
@@ -53,40 +65,49 @@ export const createOuraWebhookRouter = (deps: OuraWebhookRouterDeps): OuraWebhoo
     pendingSyncs.clear()
   }
 
-  router.get('/', (req, res) => {
-    const { challenge } = req.query
-    if (typeof challenge !== 'string') {
-      res.status(400).json({ error: 'Missing challenge' })
+  router.get<
+    Record<string, never>,
+    OuraWebhookChallengeResponse | BaseResponse,
+    unknown,
+    OuraWebhookChallengeQuery
+  >('/', validateQuery(ouraWebhookChallengeQuerySchema), (req, res) => {
+    const { challenge, verification_token } = req.query
+    if (deps.verificationToken && verification_token !== deps.verificationToken) {
+      res.status(401).json({ error: 'Invalid verification token', success: false })
       return
     }
     res.json({ challenge })
   })
 
-  router.post('/', async (req, res) => {
-    const { data_type, event_type, user_id, verification_token } = req.body ?? {}
+  router.post<Record<string, never>, WebhookOk | BaseResponse, OuraWebhookBody>(
+    '/',
+    validateBody(ouraWebhookBodySchema),
+    async (req, res) => {
+      const { data_type, event_type, user_id, verification_token } = req.body
 
-    if (verification_token !== deps.verificationToken) {
-      res.status(403).json({ error: 'Invalid verification token' })
-      return
-    }
+      if (verification_token !== deps.verificationToken) {
+        res.status(403).json({ error: 'Invalid verification token', success: false })
+        return
+      }
 
-    const ourDataType = ouraWebhookDataTypeMap[data_type as OuraWebhookDataType]
-    if (!ourDataType) {
+      if (!isOuraWebhookDataType(data_type)) {
+        res.json({ status: 'ok' })
+        return
+      }
+      const ourDataType = ouraWebhookDataTypeMap[data_type]
+
+      const username = await deps.getUsernameByOuraUserId(user_id)
+      if (!username) {
+        res.json({ status: 'ok' })
+        return
+      }
+
+      auditInfo(username, 'sync', `Oura webhook: ${event_type} ${data_type}, scheduling sync`)
+      scheduleDebouncedSync(username, ourDataType)
+
       res.json({ status: 'ok' })
-      return
-    }
-
-    const username = await deps.getUsernameByOuraUserId(user_id)
-    if (!username) {
-      res.json({ status: 'ok' })
-      return
-    }
-
-    auditInfo(username, 'sync', `Oura webhook: ${event_type} ${data_type}, scheduling sync`)
-    scheduleDebouncedSync(username, ourDataType)
-
-    res.json({ status: 'ok' })
-  })
+    },
+  )
 
   return router
 }

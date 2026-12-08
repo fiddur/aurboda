@@ -70,8 +70,9 @@ Without the API connection, or for history the API sync has not reached, the Str
 sources → Import → Strava**, or from the Strava page's link to it. Activities are stored exactly as the
 API sync stores them (`strava-activity-<id>`), so ones already synced are skipped and a later API sync
 does not duplicate them. An activity synced with only the coarse `map.polyline` route (see GPS
-downsampling below) gets its full-resolution route from the archive's file instead. See
-[Data import](./data-import.md#strava).
+downsampling below) gets its full-resolution route from the archive's file instead, and one stored
+without its samples (synced without streams, or imported from the archive's list because its file did not
+arrive) gets them from the file. See [Data import](./data-import.md#strava).
 
 ## Sync
 
@@ -83,6 +84,10 @@ Manually trigger a sync:
 Options:
 
 - `full_resync: true` -- Re-fetch all historical activities
+
+Reset: `DELETE /api/sync/strava/state` (optionally `?data_type=activities` or `activity_details`) or
+`reset_sync_state(provider: "strava", data_type?)`. Both set the state idle, clearing an error and a
+rate-limit wait, and keep the last sync time, so the next sync continues from it.
 
 ### How Sync Works
 

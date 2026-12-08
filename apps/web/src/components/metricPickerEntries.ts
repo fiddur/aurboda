@@ -13,11 +13,14 @@ export interface MetricEntry {
   keywords?: string[]
 }
 
-/** The picker's entries. Where a value is entered (`writable`), the metrics Aurboda calculates are left out. */
+/**
+ * The picker's entries. Where a value is entered (`writable`), the metrics Aurboda calculates are left out;
+ * `exclude` leaves out those metrics too.
+ */
 export const buildMetricEntries = (
   customMetrics: CustomMetricDefinition[],
   catalogEntries: MetricCatalogEntry[],
-  { writable }: { writable: boolean },
+  { exclude = [], writable }: { exclude?: readonly string[]; writable: boolean },
 ): MetricEntry[] => {
   const builtin: MetricEntry[] = builtinDashboardMetricOptions
     .filter((m) => !(writable && isComputedMetric(m.value)))
@@ -38,5 +41,5 @@ export const buildMetricEntries = (
       value: entry.name,
     }))
 
-  return [...builtin, ...custom, ...catalog]
+  return [...builtin, ...custom, ...catalog].filter((e) => !exclude.includes(e.value))
 }

@@ -67,10 +67,13 @@ describe('personActivitySummary', () => {
       { activity_type: 'walking', count: 4 },
     ],
     countGroups: unused,
-    expandTypes: async (_user, [type]) => (type === 'running' ? ['running', 'trail_running'] : [type!]),
+    expandTypes: unused,
     listGroups: unused,
     members: unused,
-    typeNames: async () => new Map([['running', 'Running']]),
+    typeDefinitions: async () => [
+      { display_name: 'Running', name: 'running' },
+      { display_name: 'Trail Running', name: 'trail_running', parent_type: 'running' },
+    ],
   }
 
   test("a type's count includes its subtypes; the total counts each activity once", async () => {
@@ -82,5 +85,29 @@ describe('personActivitySummary', () => {
         { activity_type: 'trail_running', count: 3, type_name: 'Trail Running' },
       ],
     })
+  })
+
+  test('a count reaches through every level of subtypes, with the definitions read once', async () => {
+    let reads = 0
+    const summary = await personActivitySummary('user', ID_A, {
+      ...deps,
+      countByType: async () => [
+        { activity_type: 'ultra_running', count: 2 },
+        { activity_type: 'running', count: 1 },
+      ],
+      typeDefinitions: async () => {
+        reads += 1
+        return [
+          { display_name: 'Running', name: 'running' },
+          { display_name: 'Trail Running', name: 'trail_running', parent_type: 'running' },
+          { display_name: 'Ultra', name: 'ultra_running', parent_type: 'trail_running' },
+        ]
+      },
+    })
+    expect(summary.activity_types.map((t) => [t.activity_type, t.count])).toEqual([
+      ['running', 3],
+      ['ultra_running', 2],
+    ])
+    expect(reads).toBe(1)
   })
 })

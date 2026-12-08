@@ -204,6 +204,11 @@ const activityPeopleInputSchema = z
     description: `IDs of the people the activity was with (at most ${ACTIVITY_PEOPLE_MAX}). Private: never shared.`,
   })
 
+const activityClientIdSchema = z.string().uuid().optional().meta({
+  description:
+    'Client-chosen ID that makes the create safe to retry: if an activity with this ID exists it is returned unchanged; if it was deleted the request is refused with 409',
+})
+
 export const activitySchema = activityComputedMetricsSchema
   .extend({
     activity_type: z.string().meta({ description: 'Activity type' }),
@@ -308,7 +313,7 @@ export const activitiesQuerySchema = timeRangeQuerySchema
     }),
     person_id: z.string().optional().meta({
       description:
-        'Filter to the activities the person was with (any row of a merged activity linked counts). An unknown or deleted person is a 400.',
+        'Filter to the activities the person was with (any row of a merged activity linked counts). A person merged into another reads as the one kept; an unknown or deleted person is a 400.',
     }),
   })
   .meta({ id: 'ActivitiesQuery' })
@@ -329,11 +334,12 @@ export const addActivityBodySchema = z
     }),
     data: z.record(z.string(), z.unknown()).optional().meta({
       description:
-        "Structured data for this activity: the fields the type's data_schema declares (a `list` field is an array of objects, e.g. strength_training's `sets`), plus any extra keys. A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. `in_progress: true` marks a session still being logged (no end_time yet): it is not synced to Health Connect until a later update clears it",
+        "Structured data for this activity: the fields the type's data_schema declares (a `list` field is an array of objects, e.g. strength_training's `sets`), plus any extra keys. A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. `in_progress: true` marks a session still being logged (no end_time yet): it is not synced to Health Connect until a later update clears it; `POST /activities/start` and `POST /activities/{id}/stop` set and clear it for a timer",
     }),
     end_time: iso8601DateTimeSchema.optional().meta({
       description: 'End time (omit for point-in-time activities)',
     }),
+    id: activityClientIdSchema,
     merge_span: z.number().int().positive().max(3600).optional().meta({
       description:
         'If provided, merge with existing activity of same type if its end_time is within this many seconds of new start_time. Max 3600.',
@@ -352,6 +358,66 @@ export const addActivityBodySchema = z
   .meta({ id: 'AddActivityBody' })
 
 export type AddActivityBody = z.infer<typeof addActivityBodySchema>
+
+export const startActivityBodySchema = z
+  .object({
+    activity_type: addActivityBodySchema.shape.activity_type,
+    data: z.record(z.string(), z.unknown()).optional().meta({
+      description:
+        'Structured data for this activity, as for `POST /activities`; `in_progress` is set by the server',
+    }),
+    id: activityClientIdSchema,
+    notes: z.string().optional().meta({ description: 'Activity notes' }),
+    people: activityPeopleInputSchema.optional(),
+    start_time: iso8601DateTimeSchema
+      .optional()
+      .meta({ description: 'When the timer started; defaults to now' }),
+    title: z.string().optional().meta({ description: 'Activity title' }),
+  })
+  .meta({
+    description: 'Start a timer: an activity stored running (no end_time, `data.in_progress: true`)',
+    id: 'StartActivityBody',
+  })
+
+export type StartActivityBody = z.infer<typeof startActivityBodySchema>
+
+export const stopActivityBodySchema = z
+  .object({
+    data: z.record(z.string(), z.unknown()).optional().meta({
+      description: "Structured data merged into the activity's data",
+    }),
+    end_time: iso8601DateTimeSchema.optional().meta({
+      description: 'When the timer stopped; defaults to now, and is never before the start',
+    }),
+  })
+  .meta({ description: 'Stop a running activity', id: 'StopActivityBody' })
+
+export type StopActivityBody = z.infer<typeof stopActivityBodySchema>
+
+export const activityConflictErrorSchema = z
+  .object({
+    error: z
+      .string()
+      .meta({ description: 'What went wrong, for a person to read; key on `error_code` instead' }),
+    error_code: z.enum(['activity_deleted', 'not_running']).meta({
+      description:
+        '`activity_deleted`: the client-chosen id names an activity that was deleted; `not_running`: the activity is a point in time, not a timer',
+    }),
+    success: z.boolean().meta({ description: 'Always false' }),
+  })
+  .meta({
+    description: 'The request conflicts with the state of the activity: nothing was done',
+    id: 'ActivityConflictError',
+  })
+
+export type ActivityConflictError = z.infer<typeof activityConflictErrorSchema>
+
+export const runningActivitiesResponseSchema = createDataArrayResponseSchema(activitySchema).meta({
+  description: 'The running activities, newest first',
+  id: 'RunningActivitiesResponse',
+})
+
+export type RunningActivitiesResponse = z.infer<typeof runningActivitiesResponseSchema>
 
 const addedActivitySchema = z.object({
   activity_type: activityTypeSchema,
@@ -402,7 +468,7 @@ export const updateActivityBodySchema = z
     }),
     data: z.record(z.string(), z.unknown()).optional().meta({
       description:
-        'Updated structured data fields (merged with existing data). A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. Set `in_progress: false` (with end_time) to finish a session logged live; while the stored data has `in_progress: true` the activity is not synced to Health Connect',
+        'Updated structured data fields (merged with existing data). A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. Set `in_progress: false` (with end_time) to finish a session logged live, as `POST /activities/{id}/stop` does; while the stored data has `in_progress: true` the activity is not synced to Health Connect',
     }),
     end_time: iso8601DateTimeSchema
       .nullable()
@@ -464,9 +530,11 @@ export const nearbyActivitiesQuerySchema = z
   .object({
     hours: z.coerce
       .number()
+      .positive()
+      .max(168)
       .optional()
       .default(6)
-      .meta({ description: 'Hours before/after to search for nearby activities' }),
+      .meta({ description: 'Hours before/after to search for nearby activities, up to a week' }),
   })
   .meta({ id: 'NearbyActivitiesQuery' })
 

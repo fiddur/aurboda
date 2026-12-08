@@ -5,6 +5,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import { UndoBar } from '../../components/UndoBar'
 import {
   addCheckInForm,
   fetchCheckInForms,
@@ -28,7 +29,6 @@ import {
 import { checkInKeys, useRefreshCheckIns } from './queries'
 import { type Quick, type QuickAction, sameAction, useQuickCheckIn } from './quick'
 import { asNeededRoutines } from './routines'
-import { UndoBar } from './UndoBar'
 import './style.css'
 
 const RECENT_LIMIT = 200

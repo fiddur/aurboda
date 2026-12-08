@@ -169,7 +169,7 @@ export const registerCorrelationTools = (server: McpServer, user: string, sync?:
 - Multiple trigger conditions with AND logic (e.g., "exercise 3x AND fatcoffee 5x in a week")
 - Different outcome types: activity types, metrics (weight, body_fat, etc.), or productivity time
 - Rolling windows for trigger counting
-- Daily-value triggers, which need an "event" outcome: nutrition (a nutrient's daily total) and people (minutes per UTC day with person_id, or with anyone when it is omitted, overlapping activities counted once); threshold turns the value into a trigger day (default > 0, e.g. { op: "gte", value: 60 } for at least an hour with them). An unknown or deleted person_id is refused.
+- Daily-value triggers, which need an "event" outcome: nutrition (a nutrient's daily total) and people (minutes per UTC day with person_id, or with anyone when it is omitted, overlapping activities counted once); threshold turns the value into a trigger day (default > 0, e.g. { op: "gte", value: 60 } for at least an hour with them). An unknown or deleted person_id is refused; one merged into another reads as the person kept.
 For a metric outcome, sample_count counts the raw samples; ${timeWeightedAveragesNote} Their mean and stddev are taken over the bins, counted in bin_count.
 For an event outcome, event_outcome.per_lag[] has p_value (raw, for that lag alone) and p_value_adjusted (Benjamini–Hochberg over the event_outcome.comparisons lags); call a lag notable only from p_value_adjusted < 0.05.
 Examples:
@@ -193,7 +193,7 @@ ${flaggedWindowsNote} Activities, app time and samples in a flagged window are d
         triggers as TriggerCondition[],
         outcome as OutcomeConfig,
       )
-      if (triggersError) return errorResponse(triggersError)
+      if (triggersError) return errorResponse(triggersError.error)
       const result = await getGenericCorrelation(
         user,
         triggers as TriggerCondition[],
@@ -215,7 +215,7 @@ a tag/activity, a productivity category/app, or a sensitivity flag ({kind:"sensi
 meals that day carrying the flag; known on days with a meal or marked meal log completed, other days
 unknown), or time with people ({kind:"people"} for anyone, {kind:"people", person_id:<person id>} for one
 person: minutes per day of activities with them, overlapping activities counted once, every day known; an
-unknown or deleted person_id is refused).
+unknown or deleted person_id is refused, one merged into another reads as the person kept).
 Aligns only on days where both sides are known.
 A night's sleep metrics (sleep_score, the sleep hrv_rmssd) are stamped on the day the night ends, so
 lag_days: 1 pairs a day with the night that follows it.
@@ -237,7 +237,7 @@ ${flaggedWindowsNote} Here a day overlapping a flagged window is left out on eit
       tz,
     }) => {
       const selectorsError = await continuousSelectorsError(user, [trigger as Selector, outcome as Selector])
-      if (selectorsError) return errorResponse(selectorsError)
+      if (selectorsError) return errorResponse(selectorsError.error)
       const result = await getContinuousCorrelation(
         user,
         {

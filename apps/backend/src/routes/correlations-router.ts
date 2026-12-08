@@ -28,10 +28,12 @@ import {
   parseImpactBucketLimits,
   parseImpactFilters,
   parseImpactMetricsParam,
+  type UnknownPeopleError,
 } from '@aurboda/api-spec'
 
 import type { SyncProvider } from '../services/queries/index.ts'
 
+import { refusalBody } from '../services/activity-people.ts'
 import {
   continuousSelectorsError,
   genericTriggersError,
@@ -193,7 +195,7 @@ export const createCorrelationsRouter = (
     },
   )
 
-  router.post<Record<string, never>, GenericCorrelationResponse, GenericCorrelationBody>(
+  router.post<Record<string, never>, GenericCorrelationResponse | UnknownPeopleError, GenericCorrelationBody>(
     '/generic',
     authMiddleware,
     validateBody(genericCorrelationBodySchema),
@@ -210,7 +212,7 @@ export const createCorrelationsRouter = (
       } = req.body
       const user = req.user!
       const triggersError = await genericTriggersError(user, triggers, outcome)
-      if (triggersError) return res.status(400).json({ error: triggersError, success: false })
+      if (triggersError) return res.status(400).json(refusalBody(triggersError))
 
       const result = await getGenericCorrelation(
         user,
@@ -225,42 +227,41 @@ export const createCorrelationsRouter = (
     },
   )
 
-  router.post<Record<string, never>, ContinuousCorrelationResponse, ContinuousCorrelationBody>(
-    '/continuous',
-    authMiddleware,
-    validateBody(continuousCorrelationBodySchema),
-    async (req, res) => {
-      const {
-        trigger,
-        outcome,
-        include_flagged,
-        lag_days,
-        period_days,
-        period_start,
-        period_end,
-        nutrition_completeness,
-      } = req.body
-      const user = req.user!
-      const selectorsError = await continuousSelectorsError(user, [trigger, outcome])
-      if (selectorsError) return res.status(400).json({ error: selectorsError, success: false })
+  router.post<
+    Record<string, never>,
+    ContinuousCorrelationResponse | UnknownPeopleError,
+    ContinuousCorrelationBody
+  >('/continuous', authMiddleware, validateBody(continuousCorrelationBodySchema), async (req, res) => {
+    const {
+      trigger,
+      outcome,
+      include_flagged,
+      lag_days,
+      period_days,
+      period_start,
+      period_end,
+      nutrition_completeness,
+    } = req.body
+    const user = req.user!
+    const selectorsError = await continuousSelectorsError(user, [trigger, outcome])
+    if (selectorsError) return res.status(400).json(selectorsError)
 
-      const result = await getContinuousCorrelation(
-        user,
-        {
-          excludeFlagged: !include_flagged,
-          lagDays: lag_days,
-          nutritionCompleteness: nutrition_completeness,
-          outcome,
-          periodDays: period_days,
-          periodEnd: period_end,
-          periodStart: period_start,
-          trigger,
-        },
-        syncProvider,
-      )
-      res.json({ data: result, success: true })
-    },
-  )
+    const result = await getContinuousCorrelation(
+      user,
+      {
+        excludeFlagged: !include_flagged,
+        lagDays: lag_days,
+        nutritionCompleteness: nutrition_completeness,
+        outcome,
+        periodDays: period_days,
+        periodEnd: period_end,
+        periodStart: period_start,
+        trigger,
+      },
+      syncProvider,
+    )
+    res.json({ data: result, success: true })
+  })
 
   router.get<Record<string, never>, CorrelationSelectorsResponse>(
     '/selectors',
