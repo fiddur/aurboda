@@ -4309,7 +4309,7 @@ export const openApiDocument = createDocument({
       '/sync/oura': {
         post: {
           description:
-            'Sync data from Oura Ring API. Fetches cardiovascular age, readiness, resilience, sleep scores, meditation sessions, and tags.',
+            'Sync data from Oura Ring API. Fetches daily activity (steps, activity score), cardiovascular age, readiness, resilience, sleep scores, SpO2, stress, meditation sessions, sleep periods, tags, workouts and heart rate through the day. Each data type reads its whole history once (also once after an upgrade that changes what is stored); after that it syncs incrementally.',
           requestBody: {
             content: { 'application/json': { schema: syncOuraBodySchema } },
           },

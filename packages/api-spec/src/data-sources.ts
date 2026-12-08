@@ -49,7 +49,7 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://ouraring.com/',
     doc: 'oura.md',
     provides:
-      'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags',
+      'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate through the day, steps, activity score, SpO2, stress, workouts, meditation, tags',
     how: 'Pull (API) + Push (webhooks); export import',
     adminSetup: 'OAuth credentials (env vars)',
     userSetup: 'OAuth connect, or the data export from the Oura membership hub',

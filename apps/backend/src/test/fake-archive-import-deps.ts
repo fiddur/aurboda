@@ -461,6 +461,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       getUserTimezone: async () => userTimezone,
       process: async (_user, type, data) => {
         fake.ouraProcessed.push({ data, type })
+        if (type === 'heartRate') return
         for (const record of data as Record<string, unknown>[]) {
           fake.rawRecords.push({
             data: record,

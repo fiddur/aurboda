@@ -75,7 +75,9 @@ export const dedupeCommentsForIds = (
  * Provider for auto-syncing data from external sources before queries.
  */
 export interface SyncProvider {
-  syncOuraIfNeeded: (user: string, dataType: 'tags' | 'sessions') => Promise<void>
+  syncOuraIfNeeded: (user: string, dataType: 'tags' | 'sessions' | 'heartRate') => Promise<void>
+  /** Runs one Oura data type's whole-history import, when one is still due. */
+  syncOuraHistoryIfNeeded: (user: string) => Promise<void>
   syncGarminIfNeeded: (user: string, dataType: string) => Promise<void>
   syncRescueTimeIfNeeded: (user: string) => Promise<void>
   syncCalendarsIfNeeded: (user: string) => Promise<void>

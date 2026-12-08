@@ -47,6 +47,9 @@ const READINESS_CSV = [
 
 const HEART_RATE_CSV = 'bpm;source;timestamp\n60;awake;2025-01-16T10:00:00+00:00\n'
 
+const DAILY_ACTIVITY_CSV =
+  'id,day,score,steps,active_calories,timestamp\nda-1,2025-01-16,77,8500,420,2025-01-16T00:00:00+00:00\n'
+
 const series = async (metric: string) =>
   (
     await getTestDbClient().query<{ time: Date; value: number; source: string }>(
@@ -121,11 +124,15 @@ describe('Oura export import through the database', () => {
       outcome: 'imported',
     })
     expect(await first.send('oura.zip/heartrate.csv', HEART_RATE_CSV)).toEqual({
-      message: 'Nothing imported: not imported yet: heart rate (the Oura sync does not store it either)',
-      outcome: 'skipped',
+      message: '1 heart rate imported, 0 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(await first.send('oura.zip/dailyactivity.csv', DAILY_ACTIVITY_CSV)).toEqual({
+      message: '1 daily activity imported, 0 already in Aurboda',
+      outcome: 'imported',
     })
     expect(await first.complete()).toMatchObject({
-      counts: { duplicate: 0, imported: 2, skipped: 1 },
+      counts: { duplicate: 0, imported: 4 },
       status: 'completed',
     })
 
@@ -133,12 +140,20 @@ describe('Oura export import through the database', () => {
     expect(await series('heart_rate')).toEqual([
       'oura 2025-01-15T22:05:00.000Z 52',
       'oura 2025-01-15T22:10:00.000Z 50',
+      'oura 2025-01-16T10:00:00.000Z 60',
     ])
+    expect(await series('steps')).toEqual(['oura 2025-01-16T00:00:00.000Z 8500'])
+    expect(await series('activity_score')).toEqual(['oura 2025-01-16T00:00:00.000Z 77'])
     expect(await series('readiness_score')).toEqual([
       'oura 2025-01-16T00:00:00.000Z 66',
       'oura 2025-01-17T00:00:00.000Z 71',
     ])
-    expect(await rawRecords()).toEqual(['daily_readiness rd-1', 'daily_readiness rd-2', 'sleep sl-1'])
+    expect(await rawRecords()).toEqual([
+      'daily_activity da-1',
+      'daily_readiness rd-1',
+      'daily_readiness rd-2',
+      'sleep sl-1',
+    ])
 
     const second = await startRun()
     expect(await second.send('oura.zip/sleepmodel.json', JSON.stringify(SLEEP_PERIODS))).toEqual({
@@ -154,6 +169,6 @@ describe('Oura export import through the database', () => {
       status: 'completed',
     })
     expect(await activities()).toHaveLength(1)
-    expect(await series('heart_rate')).toHaveLength(2)
+    expect(await series('heart_rate')).toHaveLength(3)
   })
 })

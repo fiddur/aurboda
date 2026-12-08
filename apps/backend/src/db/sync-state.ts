@@ -11,7 +11,8 @@ export const getSyncState = async (
 ): Promise<SyncState | null> => {
   const result = await query(
     user,
-    `SELECT id, provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at
+    `SELECT id, provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at,
+            history_version, history_cursor
      FROM sync_state
      WHERE provider = $1 AND data_type = $2`,
     [provider, dataType],
@@ -46,10 +47,29 @@ export const upsertSyncState = async (user: string | Queryable, state: SyncState
   )
 }
 
+/**
+ * Sets how far the data type's history import has come: the version it finished at (null while unfinished) and where
+ * a resumable one stopped (null when there is nothing to resume). The row must exist (`upsertSyncState` makes it).
+ */
+export const setSyncHistory = async (
+  user: string,
+  provider: string,
+  dataType: string,
+  history: { version: number | null; cursor: Date | null },
+) => {
+  await query(
+    user,
+    `UPDATE sync_state SET history_version = $3, history_cursor = $4, updated_at = NOW()
+      WHERE provider = $1 AND data_type = $2`,
+    [provider, dataType, history.version, history.cursor],
+  )
+}
+
 export const getAllSyncStates = async (user: string, provider: string): Promise<SyncState[]> => {
   const result = await query(
     user,
-    `SELECT id, provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at
+    `SELECT id, provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at,
+            history_version, history_cursor
      FROM sync_state
      WHERE provider = $1
      ORDER BY data_type`,

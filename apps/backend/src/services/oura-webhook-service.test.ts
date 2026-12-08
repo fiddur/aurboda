@@ -70,6 +70,45 @@ describe('oura-webhook-service', () => {
       expect(deps.upsertLocalSubscription).toHaveBeenCalledTimes(DESIRED_SUBSCRIPTIONS_COUNT)
     })
 
+    test('an install subscribed to the earlier data types subscribes to the new ones at startup', async () => {
+      const deps = createDeps()
+      const earlier = [
+        'daily_cardiovascular_age',
+        'daily_readiness',
+        'daily_resilience',
+        'daily_sleep',
+        'session',
+        'sleep',
+        'enhanced_tag',
+      ]
+      vi.mocked(deps.listRemoteSubscriptions).mockResolvedValue(
+        earlier.flatMap((data_type) =>
+          ['create', 'update'].map((event_type) => ({
+            callback_url: 'https://example.com/webhooks/oura',
+            data_type,
+            event_type,
+            expiration_time: '2026-03-15T00:00:00Z',
+            id: `${data_type}-${event_type}`,
+            verification_token: 'token',
+          })),
+        ),
+      )
+      const service = createOuraWebhookService(deps)
+
+      await service.initSubscriptions()
+
+      expect(vi.mocked(deps.createSubscription).mock.calls).toEqual([
+        ['daily_activity', 'create'],
+        ['daily_activity', 'update'],
+        ['daily_spo2', 'create'],
+        ['daily_spo2', 'update'],
+        ['daily_stress', 'create'],
+        ['daily_stress', 'update'],
+        ['workout', 'create'],
+        ['workout', 'update'],
+      ])
+    })
+
     test('handles API errors gracefully during creation', async () => {
       const deps = createDeps()
       vi.mocked(deps.createSubscription).mockRejectedValue(new Error('API error'))

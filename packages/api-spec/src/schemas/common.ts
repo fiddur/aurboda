@@ -34,6 +34,7 @@ export const validMetrics = [
   'vo2_max',
   'readiness_score',
   'resilience_score',
+  'activity_score',
   'productivity_score',
   'cardiovascular_age',
   'sleep_score',
@@ -53,6 +54,8 @@ export const validMetrics = [
   'training_impulse',
   'activity_impulse',
   'stress_level',
+  'stress_high_sec',
+  'recovery_high_sec',
   'body_battery',
   'training_readiness',
   'intensity_minutes',
@@ -260,6 +263,7 @@ export const dateOnlySchema = z.iso.date().meta({
 
 export const metricUnits: Record<MetricType, string> = {
   activity_impulse: 'impulse',
+  activity_score: 'score',
   basal_body_temperature: 'celsius',
   basal_metabolic_rate: 'kcal',
   blood_glucose: 'mmol/L',
@@ -291,6 +295,7 @@ export const metricUnits: Record<MetricType, string> = {
   lean_body_mass: 'kg',
   productivity_score: 'score',
   readiness_score: 'score',
+  recovery_high_sec: 'sec',
   resilience_score: 'score',
   respiratory_rate: 'brpm',
   resting_heart_rate: 'bpm',
@@ -306,6 +311,7 @@ export const metricUnits: Record<MetricType, string> = {
   steps: 'count',
   training_impulse: 'TRIMP',
   stress_level: 'score',
+  stress_high_sec: 'sec',
   body_battery: 'score',
   training_readiness: 'score',
   intensity_minutes: 'min',
@@ -359,6 +365,7 @@ export type MetricBetter = z.infer<typeof metricBetterSchema>
 
 /** Built-in metrics whose change has a better direction; every other built-in metric is neutral. */
 export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBetter, 'neutral'>>> = {
+  activity_score: 'higher',
   body_fat: 'lower',
   hrv_activity: 'higher',
   hrv_awake: 'higher',
@@ -366,6 +373,7 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   hrv_sdnn: 'higher',
   hrv_sleep: 'higher',
   readiness_score: 'higher',
+  recovery_high_sec: 'higher',
   resting_heart_rate: 'lower',
   sleep_deep_score: 'higher',
   sleep_efficiency: 'higher',
@@ -377,6 +385,7 @@ export const metricBetterDirections: Partial<Record<MetricType, Exclude<MetricBe
   sleep_total_score: 'higher',
   steps: 'higher',
   stress_level: 'lower',
+  stress_high_sec: 'lower',
   strength_score: 'higher',
   strength_score_chest: 'higher',
   strength_score_shoulders: 'higher',
@@ -465,6 +474,7 @@ export const getMetricBetter = (metric: string, customMetrics: CustomMetricDefin
  * back to the raw metric name for anything not listed (e.g. custom metrics).
  */
 export const metricLabels: Record<string, string> = {
+  activity_score: 'Activity Score',
   body_fat: 'Body Fat',
   calories_active: 'Active Calories',
   calories_basal: 'Basal Calories',
@@ -483,6 +493,7 @@ export const metricLabels: Record<string, string> = {
   hrv_rmssd: 'HRV (RMSSD)',
   hrv_sdnn: 'HRV (SDNN)',
   readiness_score: 'Readiness Score',
+  recovery_high_sec: 'High Recovery Time',
   resilience_score: 'Resilience Score',
   resting_heart_rate: 'Resting HR',
   rhr_7day: 'Resting HR (7-day)',
@@ -494,6 +505,7 @@ export const metricLabels: Record<string, string> = {
   weight: 'Weight',
   zone2_weekly: 'Zone 2 (Weekly)',
   stress_level: 'Stress Level',
+  stress_high_sec: 'High Stress Time',
   body_battery: 'Body Battery',
   training_readiness: 'Training Readiness',
   intensity_minutes: 'Intensity Minutes',
@@ -547,6 +559,8 @@ export const sumMetrics: MetricType[] = [
   'hr_zone_3_sec',
   'hr_zone_4_sec',
   'hr_zone_5_sec',
+  'stress_high_sec',
+  'recovery_high_sec',
   'training_impulse',
   'activity_impulse',
   'weather_precipitation',
@@ -581,7 +595,8 @@ export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggreg
 /**
  * Trusted cumulative sources that hold per-sample deltas, summed per day: the archive imports (Fitbit
  * history from Google Takeout, Polar Flow's per-minute steps, Withings' daily totals, Apple Health's samples,
- * Google Fit's merged deltas), the preferred first. An import writes them only for days no daily-total source
+ * Google Fit's merged deltas) and the Oura sync's daily step totals, the preferred first. Oura is last, so it
+ * only fills days no other trusted source has. An import writes them only for days no daily-total source
  * and no preferred import source covers, taking a day over from a less preferred one; a Health Connect daily
  * total that arrives later retires them for its day. So a day is counted from one of them only.
  */
@@ -591,6 +606,7 @@ export const importCumulativeSources: DataSource[] = [
   'withings',
   'apple_health',
   'google_fit',
+  'oura',
 ]
 
 /** Trusted sources for cumulative metrics. */

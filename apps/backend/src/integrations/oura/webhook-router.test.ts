@@ -208,13 +208,17 @@ describe('oura-webhook-router', () => {
       const app = createApp(deps)
 
       const dataTypeMappings: Array<[string, string]> = [
+        ['daily_activity', 'dailyActivity'],
         ['daily_cardiovascular_age', 'dailyCardiovascularAge'],
         ['daily_readiness', 'dailyReadiness'],
         ['daily_resilience', 'dailyResilience'],
         ['daily_sleep', 'dailySleep'],
+        ['daily_spo2', 'dailySpo2'],
+        ['daily_stress', 'dailyStress'],
         ['session', 'sessions'],
         ['sleep', 'sleep'],
         ['enhanced_tag', 'tags'],
+        ['workout', 'workouts'],
       ]
 
       for (const [ouraType, expectedType] of dataTypeMappings) {
@@ -234,6 +238,40 @@ describe('oura-webhook-router', () => {
         expect(deps.syncOuraDataTypeForUser).toHaveBeenCalledWith('testuser', expectedType)
       }
     })
+  })
+
+  test('a daily_activity notification also syncs heart rate, which has no webhook of its own', async () => {
+    const deps = createDeps()
+    const app = createApp(deps)
+
+    await request(app).post('/webhooks/oura').send({
+      data_type: 'daily_activity',
+      event_type: 'update',
+      user_id: 'oura-user-123',
+      verification_token: 'test-verification-token',
+    })
+    await vi.advanceTimersByTimeAsync(5000)
+
+    expect(vi.mocked(deps.syncOuraDataTypeForUser).mock.calls).toEqual([
+      ['testuser', 'dailyActivity'],
+      ['testuser', 'heartRate'],
+    ])
+  })
+
+  test('the response does not wait for the sync it schedules', async () => {
+    const deps = createDeps()
+    vi.mocked(deps.syncOuraDataTypeForUser).mockReturnValue(new Promise(() => {}))
+    const app = createApp(deps)
+
+    const response = await request(app).post('/webhooks/oura').send({
+      data_type: 'workout',
+      event_type: 'create',
+      user_id: 'oura-user-123',
+      verification_token: 'test-verification-token',
+    })
+
+    expect(response.status).toBe(200)
+    expect(deps.syncOuraDataTypeForUser).not.toHaveBeenCalled()
   })
 
   describe('cleanup', () => {

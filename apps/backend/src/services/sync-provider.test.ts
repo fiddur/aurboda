@@ -6,6 +6,7 @@ import * as dbIndex from '../db/index.ts'
 // at module load) and override only what the providers read.
 vi.mock('../db/index.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof dbIndex>()),
+  getAllSyncStates: vi.fn(),
   getOAuthToken: vi.fn(),
   getSyncState: vi.fn(),
 }))
@@ -51,6 +52,7 @@ vi.mock('../integrations/garmin/sync.ts', () => {
 
 vi.mock('../integrations/oura/sync.ts', () => ({
   isRateLimited: vi.fn().mockReturnValue(false),
+  nextOuraHistoryPass: vi.fn(),
   syncOuraDataType: vi.fn(),
 }))
 
@@ -71,7 +73,7 @@ import type { GravlClient } from '../integrations/gravl/client.ts'
 import { hasGarminConnection, syncGarminDataType } from '../integrations/garmin/sync.ts'
 import { syncGravlWorkouts } from '../integrations/gravl/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
-import { syncOuraDataType } from '../integrations/oura/sync.ts'
+import { nextOuraHistoryPass, syncOuraDataType } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
 import { auditError, auditInfo } from './audit-log.ts'
 import { getSettings } from './settings.ts'
@@ -326,6 +328,48 @@ describe('createSyncProvider › syncOuraIfNeeded', () => {
     await provider.syncOuraIfNeeded('alice', 'sessions')
 
     expect(onActivitySynced).not.toHaveBeenCalled()
+  })
+})
+
+describe('createSyncProvider › syncOuraHistoryIfNeeded', () => {
+  const oura = { getAccessToken: vi.fn().mockResolvedValue('token') } as never
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(dbIndex.getAllSyncStates).mockResolvedValue([])
+    vi.mocked(dbIndex.getOAuthToken).mockResolvedValue({ access_token: 'token', provider: 'oura' })
+  })
+
+  test('runs the history pass that is due next', async () => {
+    vi.mocked(nextOuraHistoryPass).mockReturnValue('dailyStress')
+    const provider = createSyncProvider({ oura })
+
+    await provider.syncOuraHistoryIfNeeded('alice')
+
+    expect(syncOuraDataType).toHaveBeenCalledWith('alice', oura, 'dailyStress', 'token')
+  })
+
+  test('does nothing when no history pass is due, or without an Oura grant', async () => {
+    vi.mocked(nextOuraHistoryPass).mockReturnValue(null)
+    await createSyncProvider({ oura }).syncOuraHistoryIfNeeded('alice')
+
+    vi.mocked(nextOuraHistoryPass).mockReturnValue('sleep')
+    vi.mocked(dbIndex.getOAuthToken).mockResolvedValue(null)
+    await createSyncProvider({ oura }).syncOuraHistoryIfNeeded('alice')
+
+    expect(syncOuraDataType).not.toHaveBeenCalled()
+    expect(auditError).not.toHaveBeenCalled()
+  })
+
+  test('audits a failure and does not reject', async () => {
+    vi.mocked(nextOuraHistoryPass).mockReturnValue('sleep')
+    vi.mocked(syncOuraDataType).mockRejectedValueOnce(new Error('boom'))
+
+    await expect(createSyncProvider({ oura }).syncOuraHistoryIfNeeded('alice')).resolves.toBeUndefined()
+
+    expect(auditError).toHaveBeenCalledWith('alice', 'sync', 'Failed to import Oura history', {
+      error: 'Error: boom',
+    })
   })
 })
 

@@ -9,7 +9,7 @@ import type { ouraClient } from '../integrations/oura/client.ts'
 import type { ActivityNotifier } from './deduction-queue.ts'
 import type { SyncProvider } from './queries/index.ts'
 
-import { getOAuthToken, getSyncState } from '../db/index.ts'
+import { getAllSyncStates, getOAuthToken, getSyncState } from '../db/index.ts'
 import {
   type DetailSyncedCallback,
   type TrackWrittenCallback,
@@ -38,6 +38,7 @@ import {
 } from '../integrations/open-meteo/sync.ts'
 import {
   isRateLimited as isOuraRateLimited,
+  nextOuraHistoryPass,
   type OuraDataType,
   syncOuraDataType,
 } from '../integrations/oura/sync.ts'
@@ -333,9 +334,25 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
       }
     }),
 
+    syncOuraHistoryIfNeeded: debounced('syncOuraHistoryIfNeeded', async (user: string): Promise<void> => {
+      if (!config.oura) return
+      if (!(await getOAuthToken(user, 'oura'))) return
+
+      try {
+        const dataType = nextOuraHistoryPass(await getAllSyncStates(user, 'oura'), new Date())
+        if (!dataType) return
+
+        auditInfo(user, 'sync', `Importing Oura ${dataType} history`)
+        const accessToken = await config.oura.getAccessToken(user)
+        await syncOuraDataType(user, config.oura, dataType, accessToken)
+      } catch (error) {
+        auditError(user, 'sync', 'Failed to import Oura history', { error: String(error) })
+      }
+    }),
+
     syncOuraIfNeeded: debounced(
       'syncOuraIfNeeded',
-      async (user: string, dataType: 'tags' | 'sessions'): Promise<void> => {
+      async (user: string, dataType: 'tags' | 'sessions' | 'heartRate'): Promise<void> => {
         if (!config.oura) return
         if (!(await getOAuthToken(user, 'oura'))) return
 

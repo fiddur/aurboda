@@ -201,6 +201,7 @@ describe('getHrvActivitiesCorrelation', () => {
       syncLastFmIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncGravlIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncHomeAssistantIfNeeded: vi.fn().mockResolvedValue(undefined),
+      syncOuraHistoryIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncOuraIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncRescueTimeIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncWeatherIfNeeded: vi.fn().mockResolvedValue(undefined),
