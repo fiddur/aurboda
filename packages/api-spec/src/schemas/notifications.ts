@@ -21,6 +21,7 @@ export const notificationTypes = [
   'challenge_reply',
   'autoshare_pending',
   'garmin_key_expiring',
+  'garmin_history',
   'reminder',
   'check_in_due',
   'important_date',
@@ -145,6 +146,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Your Garmin Personal API key is about to expire, has expired, or was refused by Garmin',
     group: 'data_sources',
     label: 'Garmin key renewal',
+  },
+  garmin_history: {
+    admin_only: false,
+    description: 'Garmin did not send all of your history through Connect with Garmin',
+    group: 'data_sources',
+    label: 'Garmin history',
   },
   reminder: {
     admin_only: false,

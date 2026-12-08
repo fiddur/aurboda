@@ -25,7 +25,9 @@ describe('runScheduledSyncs', () => {
     const sync = makeSync()
     const remindGarminKey = vi.fn().mockResolvedValue(undefined)
     const keepGarminOAuthFresh = vi.fn().mockResolvedValue(undefined)
+    const backfillGarminHistory = vi.fn().mockResolvedValue(undefined)
     const visited = await runScheduledSyncs({
+      backfillGarminHistory,
       garminDataTypes: ['sleep', 'activities'],
       keepGarminOAuthFresh,
       listUsers: async () => ['alice', 'bob'],
@@ -56,6 +58,9 @@ describe('runScheduledSyncs', () => {
     expect(keepGarminOAuthFresh).toHaveBeenCalledTimes(2)
     expect(keepGarminOAuthFresh).toHaveBeenCalledWith('alice')
     expect(keepGarminOAuthFresh).toHaveBeenCalledWith('bob')
+    expect(backfillGarminHistory).toHaveBeenCalledTimes(2)
+    expect(backfillGarminHistory).toHaveBeenCalledWith('alice')
+    expect(backfillGarminHistory).toHaveBeenCalledWith('bob')
   })
 
   it('a throwing Garmin OAuth upkeep does not stop the tick for other users', async () => {
@@ -64,6 +69,7 @@ describe('runScheduledSyncs', () => {
       if (user === 'alice') throw new Error('refresh failed')
     })
     const visited = await runScheduledSyncs({
+      backfillGarminHistory: vi.fn().mockResolvedValue(undefined),
       garminDataTypes: [],
       keepGarminOAuthFresh,
       listUsers: async () => ['alice', 'bob'],
@@ -85,6 +91,7 @@ describe('runScheduledSyncs', () => {
       if (user === 'alice') throw new Error('reminder failed')
     })
     const visited = await runScheduledSyncs({
+      backfillGarminHistory: vi.fn().mockResolvedValue(undefined),
       garminDataTypes: [],
       keepGarminOAuthFresh: vi.fn().mockResolvedValue(undefined),
       listUsers: async () => ['alice', 'bob'],
@@ -107,6 +114,7 @@ describe('runScheduledSyncs', () => {
       }),
     })
     const visited = await runScheduledSyncs({
+      backfillGarminHistory: vi.fn().mockResolvedValue(undefined),
       garminDataTypes: [],
       keepGarminOAuthFresh: vi.fn().mockResolvedValue(undefined),
       listUsers: async () => ['alice', 'bob'],
@@ -124,6 +132,7 @@ describe('runScheduledSyncs', () => {
     const sync = makeSync()
     expect(
       await runScheduledSyncs({
+        backfillGarminHistory: vi.fn(),
         garminDataTypes: [],
         keepGarminOAuthFresh: vi.fn(),
         listUsers: async () => [],

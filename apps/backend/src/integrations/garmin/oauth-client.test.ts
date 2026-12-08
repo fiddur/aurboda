@@ -17,6 +17,7 @@ import {
   garminOAuthStatusFromToken,
   parseGarminPermissions,
 } from './oauth-client.ts'
+import { GARMIN_BACKFILL_PROVIDER } from './oauth-status.ts'
 
 const NOW = new Date('2026-11-10T10:00:00Z')
 const SECRET = 'fake-client-secret'
@@ -328,6 +329,31 @@ describe('complete', () => {
     })
     expect(answer).toEqual({ ok: true })
     expect(everythingSaid([auditInfo])).not.toContain(GARMIN_USER_ID)
+  })
+
+  it('restarts the history requests for the new connection', async () => {
+    const { client, resetSyncState } = makeClient()
+    await client.complete('alice', 'fake-code', sealedFor('alice'))
+    expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_BACKFILL_PROVIDER)
+  })
+
+  it('still connects when the history requests cannot be reset, and audits that', async () => {
+    const { auditWarn, client, resetSyncState } = makeClient()
+    resetSyncState.mockRejectedValueOnce(new Error('db down'))
+    expect(await client.complete('alice', 'fake-code', sealedFor('alice'))).toEqual({ ok: true })
+    expect(auditWarn).toHaveBeenCalledWith(
+      'alice',
+      'sync',
+      'Garmin history: could not restart the history requests',
+      { error: 'db down' },
+    )
+  })
+
+  it('does not reset the history requests when the connection fails', async () => {
+    const post = vi.fn().mockRejectedValue(axiosFailure(400, { error: 'invalid_grant' }))
+    const { client, resetSyncState } = makeClient({ http: { post } })
+    await client.complete('alice', 'fake-code', sealedFor('alice'))
+    expect(resetSyncState).not.toHaveBeenCalled()
   })
 
   it('stores nothing when the exchange fails, and audits no secret', async () => {
@@ -733,10 +759,11 @@ describe('disconnect', () => {
     expect(auditInfo).toHaveBeenCalledWith('alice', 'auth', 'Garmin OAuth disconnected')
   })
 
-  it('resets the push sync states', async () => {
+  it('resets the push and the history sync states', async () => {
     const { client, resetSyncState } = makeClient({ grant: liveGrant })
     await client.disconnect('alice')
     expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_PUSH_PROVIDER)
+    expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_BACKFILL_PROVIDER)
   })
 
   it('clears the row and the mapping also when the DELETE fails', async () => {
@@ -774,6 +801,7 @@ describe('forget', () => {
     expect(deleteOAuthToken).toHaveBeenCalledWith('alice', GARMIN_OAUTH_PROVIDER)
     expect(deleteGarminUserMappingByUsername).toHaveBeenCalledWith('alice')
     expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_PUSH_PROVIDER)
+    expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_BACKFILL_PROVIDER)
   })
 })
 

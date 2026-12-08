@@ -390,6 +390,7 @@ describe('getSettingsResponse derived fields', () => {
       available: false,
       connected: true,
       delivers: [],
+      history: { requested_back_to: null, status: 'not_started' },
       last_received_at: null,
       needs_reconnect: true,
       permissions: [],
@@ -429,6 +430,88 @@ describe('getSettingsResponse derived fields', () => {
     const result = await getSettingsResponse('testuser')
 
     expect(result.garmin_oauth.delivers).toEqual(['sleep'])
+  })
+
+  test('reports how the Garmin history requests stand, from the garmin_backfill sync states', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+    vi.mocked(db.getOAuthToken).mockImplementation(async (_user, provider) =>
+      provider === 'garmin_oauth' ? ({ access_token: 'fake-access', provider, scopes: [] } as never) : null,
+    )
+    const provider = 'garmin_backfill'
+    vi.mocked(db.getAllSyncStates).mockImplementation(async (_user, which) =>
+      which === provider
+        ? [
+            {
+              data_type: 'connection',
+              provider,
+              status: 'idle',
+              sync_start_date: new Date('2026-11-01T00:00:00Z'),
+            },
+            {
+              data_type: 'dailies',
+              history_cursor: new Date('2026-10-02T00:00:00Z'),
+              provider,
+              status: 'idle',
+            },
+          ]
+        : [],
+    )
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(db.getAllSyncStates).toHaveBeenCalledWith('testuser', provider)
+    expect(result.garmin_oauth.history).toEqual({
+      requested_back_to: '2026-10-02T00:00:00.000Z',
+      status: 'requesting',
+    })
+    vi.mocked(db.getAllSyncStates).mockImplementation(async () => [])
+  })
+
+  test('reports nothing_arrived once the history requests recorded it', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+    vi.mocked(db.getOAuthToken).mockImplementation(async (_user, provider) =>
+      provider === 'garmin_oauth' ? ({ access_token: 'fake-access', provider, scopes: [] } as never) : null,
+    )
+    const provider = 'garmin_backfill'
+    const done = {
+      history_cursor: new Date('2021-11-02T00:00:00Z'),
+      history_version: 1,
+      provider,
+      status: 'idle' as const,
+    }
+    vi.mocked(db.getAllSyncStates).mockImplementation(async (_user, which) =>
+      which === provider
+        ? [
+            { data_type: 'connection', error_message: 'nothing_arrived', provider, status: 'idle' },
+            ...[
+              'dailies',
+              'epochs',
+              'sleeps',
+              'bodyComps',
+              'stressDetails',
+              'userMetrics',
+              'pulseOx',
+              'respiration',
+              'healthSnapshot',
+              'hrv',
+              'bloodPressures',
+              'skinTemp',
+              'activities',
+              'activityDetails',
+              'moveiq',
+              'mct',
+            ].map((data_type) => ({ ...done, data_type })),
+          ]
+        : [],
+    )
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.garmin_oauth.history).toEqual({
+      requested_back_to: '2021-11-02T00:00:00.000Z',
+      status: 'nothing_arrived',
+    })
+    vi.mocked(db.getAllSyncStates).mockImplementation(async () => [])
   })
 
   test('reports no Gravl connection without a grant or a pasted token', async () => {
@@ -946,6 +1029,7 @@ describe('validateAndUpdateSettings', () => {
       available: true,
       connected: false,
       delivers: [],
+      history: { requested_back_to: null, status: 'not_started' },
       last_received_at: null,
       needs_reconnect: false,
       permissions: [],

@@ -1,4 +1,5 @@
 import { integrateFederation } from '@fedify/express'
+import axios from 'axios'
 import cors from 'cors'
 import express, { json, type NextFunction, type Request, type Response } from 'express'
 import { Client } from 'pg'
@@ -37,6 +38,10 @@ import {
   expandAncestorTypes,
   getDeductionRulesByIds,
   getDetectedLocationById,
+  getAllSyncStates,
+  getEarliestRawRecordTime,
+  getOAuthToken,
+  setSyncHistory,
   getEnabledDeductionRules,
   getFeedTombstone,
   getNamedLocations,
@@ -82,6 +87,7 @@ import {
   upsertSyncState,
 } from './db/index.ts'
 import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
+import { garminBackfill } from './integrations/garmin/backfill.ts'
 import { garminClient } from './integrations/garmin/client.ts'
 import { defaultGarminKeyReminderDeps, remindGarminKey } from './integrations/garmin/key-reminder.ts'
 import { garminOAuthClient } from './integrations/garmin/oauth-client.ts'
@@ -169,7 +175,7 @@ import { resolveApiToken } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { createArticlePreviewer } from './services/article-preview.ts'
 import { createAuditLogPruneQueue } from './services/audit-log-prune-queue.ts'
-import { auditError, auditInfo, pruneAuditLog } from './services/audit-log.ts'
+import { auditError, auditInfo, auditWarn, pruneAuditLog } from './services/audit-log.ts'
 import { autoshareSkipDeps, createAutoshareDeps } from './services/autoshare-deps.ts'
 import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-queue.ts'
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
@@ -513,6 +519,20 @@ const main = async () => {
     getGarminUserIdByUsername: (username) => centralDb.getGarminUserIdByUsername(username),
     upsertGarminUserMapping: (garminUserId, username) =>
       centralDb.upsertGarminUserMapping(garminUserId, username),
+  })
+  const garminHistory = garminBackfill({
+    auditInfo,
+    auditWarn,
+    getAccessToken: (user) => garminOAuth.getAccessToken(user),
+    getAllSyncStates: (user, provider) => getAllSyncStates(user, provider),
+    getEarliestRawRecordTime: (user, source) => getEarliestRawRecordTime(user, source),
+    getOAuthToken: (user, provider) => getOAuthToken(user, provider),
+    http: axios.create({ headers: { Accept: 'application/json' } }),
+    now: () => new Date(),
+    raiseBestEffort: notifier.raiseBestEffort,
+    setSyncHistory: (user, provider, dataType, history) => setSyncHistory(user, provider, dataType, history),
+    upsertSyncState: (user, state) => upsertSyncState(user, state),
+    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   })
 
   // Deduction queue is assigned once pg-boss is up (below). The notifier closes
@@ -1278,6 +1298,7 @@ const main = async () => {
   if (boss) {
     try {
       await createSyncScheduler(boss, {
+        backfillGarminHistory: (user) => garminHistory.step(user),
         garminDataTypes,
         keepGarminOAuthFresh: (user) => garminOAuth.keepFresh(user),
         listUsers: () => listUserNames(userDb),
