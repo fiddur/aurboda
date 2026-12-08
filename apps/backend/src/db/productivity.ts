@@ -140,11 +140,12 @@ export const getProductivity = async (
   user: string,
   start: Date,
   end: Date,
+  intervals = false,
 ): Promise<ProductivityRecord[]> => {
   const result = await query(
     user,
-    `SELECT id, source, start_time, end_time, activity, title, browser_segments, category, productivity, duration_sec, is_mobile, device_name, resolved_category
-     FROM productivity
+    `SELECT id, source, start_time, end_time, activity, title, ${intervals ? 'NULL AS browser_segments' : 'browser_segments'}, category, productivity, duration_sec, is_mobile, device_name, resolved_category
+     FROM ${intervals ? 'productivity_intervals' : 'productivity'}
      WHERE start_time >= $1 AND start_time <= $2
        AND deleted_at IS NULL
      ORDER BY start_time`,
@@ -244,7 +245,8 @@ export const batchUpdateResolvedCategory = async (
  *
  * Groups by (activity, title, resolved_category) so that e.g. "firefox" opened to
  * a Netflix page appears separately from "firefox" opened to GitHub — making it
- * clear why a browser app shows up under a particular category.
+ * clear why a browser app shows up under a particular category. Browser time a
+ * device reports by tab is listed by site instead of title.
  *
  * Useful for category management UI: shows what's matched and what isn't, with
  * enough context to understand why.
@@ -264,14 +266,14 @@ export const getDistinctApps = async (
 > => {
   const result = await query(
     user,
-    `SELECT activity, title, resolved_category,
+    `SELECT activity, COALESCE(context, title) AS title, resolved_category,
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
-     FROM productivity
+     FROM productivity_intervals
      WHERE deleted_at IS NULL
        ${categoryPath ? 'AND resolved_category[1:cardinality($1::text[])] = $1::text[]' : ''}
-     GROUP BY activity, title, resolved_category
+     GROUP BY activity, COALESCE(context, title), resolved_category
      ORDER BY MAX(start_time) DESC`,
     categoryPath ? [categoryPath] : [],
   )
@@ -301,14 +303,14 @@ export const getUncategorizedAppTitles = async (
 > => {
   const result = await query(
     user,
-    `SELECT activity, title,
+    `SELECT activity, COALESCE(context, title) AS title,
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
-     FROM productivity
+     FROM productivity_intervals
      WHERE deleted_at IS NULL AND resolved_category IS NULL
        AND start_time >= $1 AND start_time <= $2
-     GROUP BY activity, title`,
+     GROUP BY activity, COALESCE(context, title)`,
     [start, end],
   )
 
@@ -347,7 +349,7 @@ export const getProductivityBucketed = async (
        resolved_category,
        SUM(duration_sec)::int AS total_sec,
        COUNT(*)::int AS record_count
-     FROM productivity
+     FROM productivity_intervals
      WHERE start_time >= $1 AND start_time < $2 AND deleted_at IS NULL
      GROUP BY bucket_start, resolved_category
      ORDER BY bucket_start`,
@@ -362,17 +364,27 @@ export const getProductivityBucketed = async (
   }))
 }
 
-/** Returns only id, activity, and title to minimize memory usage. */
+/** Returns only what categorization needs, to minimize memory usage. */
 export const getAllProductivityForCategorization = async (
   user: string,
-): Promise<Array<{ id: string; activity: string; title?: string; resolved_category: string[] | null }>> => {
+): Promise<
+  Array<{
+    id: string
+    activity: string
+    title?: string
+    has_segments: boolean
+    resolved_category: string[] | null
+  }>
+> => {
   const result = await query(
     user,
-    `SELECT id, activity, title, resolved_category FROM productivity WHERE deleted_at IS NULL`,
+    `SELECT id, activity, title, browser_segments IS NOT NULL AS has_segments, resolved_category
+       FROM productivity WHERE deleted_at IS NULL`,
   )
 
   return result.rows.map((row) => ({
     activity: row.activity,
+    has_segments: row.has_segments,
     id: row.id,
     resolved_category: row.resolved_category ?? null,
     title: row.title || undefined,

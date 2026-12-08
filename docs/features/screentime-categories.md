@@ -7,7 +7,7 @@ Screentime Categories let you organize your screen time data into a meaningful h
 Each category has:
 
 - A **hierarchical name** (e.g., "Work > Programming > IDE"). The path determines the parent-child relationship.
-- A **regex pattern** that matches against app names and window titles. For example, `GitHub|Stack Overflow|vscode` matches any of those.
+- A **regex pattern** that matches against app names and window titles, and for [browser time by site](#browser-time-by-site) also the site and path. For example, `GitHub|Stack Overflow|vscode` matches any of those.
 - A **productivity score** from -2 (Very Distracting) to +2 (Very Productive). Children inherit their parent's score unless overridden.
 - A **color** for display on the Timeline and elsewhere. Also inherited from parent if not set.
 - An optional **exclude from screentime** flag that hides matched records from the Timeline and summaries (useful for system processes like window managers).
@@ -15,6 +15,12 @@ Each category has:
 When a screen time record comes in, it's tested against all category regex patterns. If multiple match, the **deepest** (most specific) category wins. A record matching both "Work" and "Work > Programming" is categorized as "Work > Programming".
 
 Categories with no regex pattern serve as grouping containers -- they organize subcategories but don't match anything directly.
+
+### Browser time by site
+
+On a device that [captures browser tabs](../activitywatch.md#browser-tabs), one foreground browser event can hold several sites: an hour in Firefox may be 15 minutes on one site and 45 on another. Each tab's stretch of the event is categorized on its own. A rule is tested against the app name, the tab's title (or the window title when the tab has none), the site's hostname, its path, and hostname and path together (`github.com/aurboda`); the time no tab covers stays with the window title. The deepest matching category wins, so a site category nested under the browser's category (`Browsing > Code` for `github\.com` under `Browsing` for `Firefox`) beats it; on the same depth the first category wins.
+
+These stretches are stored next to the records (`productivity_segments`, derived from each record's tabs and the rules). They are written when a device uploads the event and rebuilt by [recategorization](#background-recategorization), which is also what builds them for browser time stored before this existed; until then such an event counts as a whole. The category charts, Top Apps, the screen time spans and the lists of uncategorized and matched apps read them, so those lists show the site (`github.com`) under the browser for that time instead of the window title, and **Categorize** on it adds the site as a term.
 
 ## Managing Categories
 
@@ -77,7 +83,7 @@ Categorized screen time is stored as activity spans: consecutive records in the 
 
 Older screen time spans were stored under a single `screentime` activity type. On the first login after the upgrade they are retyped, once, to the activity type of the category whose path they carry; a span that already has a per-category twin is soft-deleted instead, and spans whose category no longer exists, or sits under an excluded category, stay `screentime`. Deleting a category keeps its activity type; its spans are re-derived on the next rebuild under whatever category the records now resolve to.
 
-Changing a rule recategorizes the raw records **and rebuilds the screen time activities** (spans) from them: spans are upserted from the records' new categories (a soft-deleted span the records produce again comes back), and spans no record produces any more are soft-deleted, including those of a deleted category. Spans are derived data: to get rid of one for good, delete the underlying records. Only the records whose category changed are written, and the recategorize call reports their number as `records_updated`. The rebuild runs when some record's category changed, when a category's exclusion or score was edited, and always for the explicit recategorize call (`POST /api/screentime-categories/recategorize` and the `recategorize_screentime` MCP tool, which report the counts as `spans_upserted`, `spans_removed` and `spans_deduplicated`), so it also repairs span state on demand. Rebuilds run one at a time per user. Retyped legacy spans still carry their old identity (source, start and category path); the first rebuild folds them into the per-category identity, soft-deleting any that already have a per-category twin.
+Changing a rule recategorizes the raw records **and rebuilds the screen time activities** (spans) from them: spans are upserted from the records' new categories (a soft-deleted span the records produce again comes back), and spans no record produces any more are soft-deleted, including those of a deleted category. Spans are derived data: to get rid of one for good, delete the underlying records. Only the records whose category, or the category of one of their [sites](#browser-time-by-site), changed are written, and the recategorize call reports their number as `records_updated`. The rebuild runs when some record's category changed, when a category's exclusion or score was edited, and always for the explicit recategorize call (`POST /api/screentime-categories/recategorize` and the `recategorize_screentime` MCP tool, which report the counts as `spans_upserted`, `spans_removed` and `spans_deduplicated`), so it also repairs span state on demand. Rebuilds run one at a time per user. Retyped legacy spans still carry their old identity (source, start and category path); the first rebuild folds them into the per-category identity, soft-deleting any that already have a per-category twin.
 
 ### Background recategorization
 
@@ -104,7 +110,8 @@ sub-categories, are left out; uncategorized records count. It is behind the dash
 (records with no resolved category) by app: `total_duration_sec` and `distinct_apps` for all of it, and
 `items`, most time first, cut to `limit`. Each item has `activity`, `total_duration_sec`, `record_count`,
 `last_seen`, `title_count` (its distinct window titles in the range) and `titles`, its `titles` most used
-window titles (`title`, `total_duration_sec`, `record_count`, `last_seen`), most time first. The
+window titles (`title`, `total_duration_sec`, `record_count`, `last_seen`), most time first. For
+[browser time by site](#browser-time-by-site) the title is the site. The
 [uncategorized apps](#uncategorized-apps) section reads it.
 
 ### Timeline

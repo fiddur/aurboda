@@ -49,7 +49,7 @@ describe('getTopApps', () => {
       ],
       total_hours: 3.2,
     })
-    expect(d.getProductivity).toHaveBeenCalledWith('u', window.start, window.end)
+    expect(d.getProductivity).toHaveBeenCalledWith('u', window.start, window.end, true)
   })
 
   test('leaves out records in an excluded category and its subcategories', async () => {

@@ -300,6 +300,14 @@ export {
   supersedeClippedProductivity,
   type UploadedInterval,
 } from './productivity.ts'
+export {
+  getProductivitySegments,
+  getProductivitySegmentSources,
+  getSegmentedProductivityIds,
+  type ProductivitySegmentRow,
+  type ProductivitySegmentSource,
+  replaceProductivitySegments,
+} from './productivity-segments.ts'
 
 export {
   bulkInsertScreentimeCategories,

@@ -22,7 +22,7 @@ export const getTopApps = async (
   deps: TopAppsDeps = { getProductivity, getScreentimeCategories },
 ): Promise<TopApps> => {
   const [records, categories] = await Promise.all([
-    deps.getProductivity(user, window.start, window.end),
+    deps.getProductivity(user, window.start, window.end, true),
     deps.getScreentimeCategories(user),
   ])
   const excludedPaths = new Set(
