@@ -2,6 +2,7 @@ import { useLocation } from 'preact-iso'
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks'
 
 import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { headerAuthHrefs } from '../utils/oidc'
 import {
   HELP_LINK,
   isLinkActive,
@@ -212,12 +213,20 @@ function LoggedInNav(props: { url: string; collapsed: boolean }) {
 
 function LoggedOutNav(props: { url: string; collapsed: boolean }) {
   const { url, collapsed } = props
+  const { query } = useLocation()
+  const hrefs = headerAuthHrefs(query.next)
   return (
     <>
-      <SidebarLink href="/login" label="Login" icon="🔑" active={url === '/login'} collapsed={collapsed} />
+      <SidebarLink
+        href={hrefs.login}
+        label="Login"
+        icon="🔑"
+        active={url === '/login'}
+        collapsed={collapsed}
+      />
       {signupMode.value === 'open' && (
         <SidebarLink
-          href="/signup"
+          href={hrefs.signup}
           label="Sign up"
           icon="✨"
           active={url === '/signup'}

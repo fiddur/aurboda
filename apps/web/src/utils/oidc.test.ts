@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest'
 import {
   authPageHref,
   codeFromHash,
+  headerAuthHrefs,
   isLastLoginMethod,
   isUnauthorized,
   linkPageForRetry,
@@ -187,6 +188,23 @@ describe('nextFromQuery and authPageHref', () => {
   test('the start page needs no next', () => {
     expect(authPageHref('/signup', '/')).toBe('/signup')
     expect(authPageHref('/login', '/')).toBe('/login')
+  })
+})
+
+describe('headerAuthHrefs', () => {
+  const consent = '/oauth/authorize?client_id=c&redirect_uri=https%3A%2F%2Fclient.test%2Fcb&state=s'
+
+  test('with a consent next both links carry it, encoded once', () => {
+    const { login, signup } = headerAuthHrefs(consent)
+    expect(login).toBe(`/login?next=${encodeURIComponent(consent)}`)
+    expect(signup).toBe(`/signup?next=${encodeURIComponent(consent)}`)
+    expect(new URL(signup, 'https://example.org').searchParams.get('next')).toBe(consent)
+  })
+
+  test('without a next, or with an external one, they are bare', () => {
+    for (const next of [undefined, '', '//evil.test/x', 'https://evil.test/']) {
+      expect(headerAuthHrefs(next)).toEqual({ login: '/login', signup: '/signup' })
+    }
   })
 })
 
