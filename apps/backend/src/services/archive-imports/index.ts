@@ -30,6 +30,7 @@ import {
   findArchiveImportItemsInRange,
   findCompletedArchiveImportItems,
   findEquivalentActivity,
+  findLiveActivitiesNear,
   findLiveActivityNear,
   findRawRecordExternalIds,
   getArchiveImportItem,
@@ -293,7 +294,7 @@ export const defaultArchiveImportDeps = ({
     appleHealth: {
       activityHasTrack: (...args) => activityHasTrack(...args),
       findEquivalentActivity: (...args) => findEquivalentActivity(...args),
-      findLiveActivityNear: (...args) => findLiveActivityNear(...args),
+      findLiveActivitiesNear: (...args) => findLiveActivitiesNear(...args),
       getUserTimezone: (...args) => getUserTimezone(...args),
       insertActivity: (...args) => insertActivity(...args),
       insertLocations: (...args) => insertLocations(...args),

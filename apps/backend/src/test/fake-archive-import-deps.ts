@@ -217,6 +217,18 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
       .filter(({ distance }) => distance <= toleranceMs)
       .sort((x, y) => x.distance - y.distance)[0]?.a ?? null
+  const findLiveNearAll: ArchiveImportDeps['appleHealth']['findLiveActivitiesNear'] = async (
+    _user,
+    source,
+    time,
+    toleranceMs,
+  ) =>
+    fake.activities
+      .filter((a) => a.source === source && live(a))
+      .map((a) => ({ a, distance: Math.abs(a.start_time.getTime() - time.getTime()) }))
+      .filter(({ distance }) => distance <= toleranceMs)
+      .sort((x, y) => x.distance - y.distance)
+      .map(({ a }) => a)
   const hasTrack: ArchiveImportDeps['activityFiles']['activityHasTrack'] = async (_user, ids) =>
     fake.tracks.some((t) => (Array.isArray(ids) ? ids : [ids]).includes(t.activity_id))
 
@@ -234,7 +246,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     appleHealth: {
       activityHasTrack: hasTrack,
       findEquivalentActivity: findEquivalent,
-      findLiveActivityNear: findLiveNear,
+      findLiveActivitiesNear: findLiveNearAll,
       getUserTimezone: async () => userTimezone,
       insertActivity: insertNew,
       insertLocations: insertNewLocations,

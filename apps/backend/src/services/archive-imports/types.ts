@@ -11,6 +11,7 @@ import type {
   findArchiveImportItemsInRange,
   findCompletedArchiveImportItems,
   findEquivalentActivity,
+  findLiveActivitiesNear,
   findLiveActivityNear,
   findRawRecordExternalIds,
   getArchiveImportItem,
@@ -108,7 +109,7 @@ export interface AppleHealthArchiveImportDeps {
   writeCumulativeImport: typeof writeCumulativeImport
   insertActivity: typeof insertActivity
   findEquivalentActivity: typeof findEquivalentActivity
-  findLiveActivityNear: typeof findLiveActivityNear
+  findLiveActivitiesNear: typeof findLiveActivitiesNear
   activityHasTrack: typeof activityHasTrack
   insertLocations: typeof insertLocations
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations

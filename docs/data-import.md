@@ -666,8 +666,11 @@ carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
   a day, or of no length, at its start minute). Within a source the minutes add up; where several sources
   count the same minute (the iPhone in a pocket and the Watch on the wrist count the same steps) the largest
   one is kept, so a walk is not counted twice. The minutes are written by the daily rule above, between Polar
-  and Google Fit. This happens within a part: a minute that samples in two parts both cover (rare, as the
-  parts follow the document's order) gets the later part's value.
+  and Google Fit. The largest count holds across the whole export too: a minute already stored from
+  Apple Health keeps its count unless a part brings a larger one, so whichever order the parts arrive in, each
+  minute ends at its largest device's count, and importing the same export again changes nothing. One limit
+  remains: a device's samples of a single minute that fall in two parts count as the larger of the two shares,
+  not their sum (at most one minute per device at each part boundary).
 - **Workouts**: an activity, `external_id: apple-health-workout-<hash of source, type, start and end>`, typed
   from `workoutActivityType` (`HKWorkoutActivityTypeRunning` → `running`, `Cycling` → `biking`,
   `TraditionalStrengthTraining` → `weightlifting`, `HighIntensityIntervalTraining` →
@@ -680,7 +683,8 @@ carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
   (m, `HKElevationAscended`), `indoor`, `workout_type` (the HealthKit name) and `source_name`. Each workout is
   an item of its own, `workout:<start>:<type>:<source>`.
 - **Routes**: each `workout-routes/*.gpx` goes through the shared GPX parser and becomes the track of the
-  Apple Health workout of a workout type that starts within 10 minutes of the route and overlaps it: its
+  Apple Health workout of a workout type that starts nearest the route, within 10 minutes of it, and overlaps
+  it (a mindful session or sleep that starts nearer is passed over): its
   positions as locations, one a minute, which take [precedence](./data-sources.md#gps-precedence) over
   passive tracking in the workout's span, and its full-resolution GPS track. A route without such a workout is
   skipped (`No workout for this route`): its workout was left out, was not in the export, or is in Aurboda
@@ -695,6 +699,10 @@ apple-health-sleep-<hash of source and start>`, titled "Sleep", from the first s
   complete joins those of a source that touch across parts into the night, so a night cut between two parts
   is one sleep. `InBed` samples are left out: in bed is not asleep, and the sleep stages already span the
   night. A night with only awake time is skipped (`Only awake time, no sleep`).
+  Sleep from two sources overlaps: the iPhone's sleep schedule writes "Asleep" for the night and the Watch
+  its staged sleep, and the two become two sleep activities unless they are recognised as the same night.
+  Unticking one of them in the list of apps and devices (see [Choosing the sources](#choosing-the-sources))
+  keeps only the other.
 - **Mindful sessions** (`HKCategoryTypeIdentifierMindfulSession`): a `meditation` activity titled
   "Mindful session", `external_id: apple-health-mindful-<hash>`, each an item of its own.
 

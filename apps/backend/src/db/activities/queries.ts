@@ -448,6 +448,24 @@ export const findLiveActivityNear = async (
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
 }
 
+/** The live activities of the source starting within `toleranceMs` of `time` either way, the closest start first. */
+export const findLiveActivitiesNear = async (
+  user: string,
+  source: string,
+  time: Date,
+  toleranceMs: number,
+): Promise<Activity[]> => {
+  const result = await query(
+    user,
+    `SELECT ${ACTIVITY_COLUMNS_BARE}
+     FROM activities
+     WHERE source = $1 AND deleted_at IS NULL AND start_time BETWEEN $2 AND $3
+     ORDER BY ABS(EXTRACT(EPOCH FROM (start_time - $4::timestamptz))), id`,
+    [source, new Date(time.getTime() - toleranceMs), new Date(time.getTime() + toleranceMs), time],
+  )
+  return result.rows.map(mapActivityRow)
+}
+
 const GENERIC_EXERCISE_TYPES = ['other_workout', 'exercise']
 const EXERCISE_TYPES = ['exercise', ...exerciseTypeNames]
 
