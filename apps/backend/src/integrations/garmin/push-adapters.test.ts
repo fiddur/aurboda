@@ -18,11 +18,15 @@ const DAY_START = 1736899200
 const recordingDeps = () => {
   const deps = {
     activityTypeExists: vi.fn(async () => true),
+    addMeal: vi.fn(async () => ({ success: true })),
     adoptLegacyActivity: vi.fn(async () => null),
     auditError: vi.fn(),
     auditInfo: vi.fn(),
     auditWarn: vi.fn(),
     deleteGarminActivityWithWrongType: vi.fn(),
+    deleteMeal: vi.fn(async () => ({ success: true })),
+    ensureActivityType: vi.fn(async () => true),
+    getUserTimezone: vi.fn(async () => 'UTC'),
     insertActivity: vi.fn(),
     insertLocations: vi.fn(),
     insertRawRecord: vi.fn(),
@@ -332,10 +336,10 @@ describe('sleeps', () => {
 })
 
 describe('hrv', () => {
-  test('writes the last-night average at noon of the day', async () => {
+  test('writes the last-night average at noon of the day and each reading at its time', async () => {
     const { points } = await runThroughProcessors('hrv', {
       calendarDate: '2025-01-15',
-      hrvValues: { '300': 40 },
+      hrvValues: { '300': 40, '600': 0 },
       lastNightAvg: 44,
       startTimeInSeconds: DAY_START,
     })
@@ -347,7 +351,25 @@ describe('hrv', () => {
         unit: 'ms',
         value: 44,
       },
+      {
+        metric: 'hrv_rmssd',
+        source: 'garmin',
+        time: new Date((DAY_START + 300) * 1000),
+        unit: 'ms',
+        value: 40,
+      },
     ])
+  })
+
+  test('passes the readings on as the pull answer carries them', () => {
+    const [hrv] = adaptGarminPushItem('hrv', {
+      calendarDate: '2025-01-15',
+      hrvValues: { '300': 40 },
+      startTimeInSeconds: DAY_START,
+    }).garmin
+    expect(hrv.data).toMatchObject({
+      hrvReadings: [{ hrvValue: 40, readingTimeGMT: new Date((DAY_START + 300) * 1000).toISOString() }],
+    })
   })
 
   test.each(garbled)('answers nothing for %j', async (item) => {
@@ -441,19 +463,29 @@ describe('direct points', () => {
     },
   )
 
-  test('userMetrics vo2Max at noon of the day', () => {
+  test('userMetrics vo2Max and fitness age at noon of the day', () => {
+    const noon = new Date('2025-01-15T12:00:00Z')
     expect(
       adaptGarminPushItem('userMetrics', { calendarDate: '2025-01-15', fitnessAge: 30, vo2Max: 51 }).points,
     ).toEqual([
-      {
-        metric: 'vo2_max',
-        source: 'garmin',
-        time: new Date('2025-01-15T12:00:00Z'),
-        unit: 'mL/kg/min',
-        value: 51,
-      },
+      { metric: 'vo2_max', source: 'garmin', time: noon, unit: 'mL/kg/min', value: 51 },
+      { metric: 'fitness_age', source: 'garmin', time: noon, unit: 'years', value: 30 },
     ])
     expect(adaptGarminPushItem('userMetrics', { calendarDate: '2025-01-15', vo2Max: 0 }).points).toEqual([])
+  })
+
+  test('userMetrics fitness age without a VO2 max', () => {
+    expect(adaptGarminPushItem('userMetrics', { calendarDate: '2025-01-15', fitnessAge: 33 }).points).toEqual(
+      [
+        {
+          metric: 'fitness_age',
+          source: 'garmin',
+          time: new Date('2025-01-15T12:00:00Z'),
+          unit: 'years',
+          value: 33,
+        },
+      ],
+    )
   })
 
   test('bodyComps weight, body fat and bone mass at the measurement time', () => {

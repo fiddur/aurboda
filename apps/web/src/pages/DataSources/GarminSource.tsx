@@ -21,6 +21,7 @@ import {
 import { auth } from '../../state/auth'
 import {
   garminConnectionFlags,
+  garminDataTypeListed,
   garminDataTypeNote,
   garminDataTypeSourceNote,
   garminLoginOnlyData,
@@ -47,6 +48,8 @@ interface GarminDataTypeInfo {
   href?: string
   hc_note?: string // Health Connect overlap note (undefined = Garmin only)
   key_note?: string
+  /** Only the Personal API key serves it. */
+  needs_key?: boolean
   push_note?: string
 }
 
@@ -63,7 +66,7 @@ const GARMIN_DATA_TYPES: GarminDataTypeInfo[] = [
     href: '/metric/heart_rate',
     hc_note: 'Also available via Health Connect',
   },
-  { type: 'hrv', label: 'HRV (last night average)', href: '/metric/hrv_rmssd' },
+  { type: 'hrv', label: 'HRV (last night average and 5-minute readings)', href: '/metric/hrv_rmssd' },
   {
     type: 'sleep',
     label: 'Sleep (duration, stages, score)',
@@ -80,8 +83,13 @@ const GARMIN_DATA_TYPES: GarminDataTypeInfo[] = [
     key_note: 'Per-second detail, GPS and strength sets from the FIT file',
     push_note: 'Per-second detail, GPS and strength sets from the FIT file',
   },
-  { type: 'spo2', label: 'SpO2 (blood oxygen)', href: '/metric/spo2' },
-  { type: 'respiration', label: 'Respiration rate', href: '/metric/respiratory_rate' },
+  { type: 'spo2', label: 'SpO2 (blood oxygen: daily average and readings)', href: '/metric/spo2' },
+  {
+    type: 'respiration',
+    label: 'Respiration rate (daily average and readings)',
+    href: '/metric/respiratory_rate',
+    key_note: 'Daily average only',
+  },
   {
     type: 'trainingReadiness',
     label: 'Training readiness',
@@ -90,10 +98,18 @@ const GARMIN_DATA_TYPES: GarminDataTypeInfo[] = [
     push_note: 'Needs the Garmin login',
   },
   { type: 'intensityMinutes', label: 'Intensity minutes', href: '/metric/intensity_minutes' },
+  { type: 'weight', label: 'Weight and body composition', href: '/metric/weight', needs_key: true },
+  { type: 'hydration', label: 'Hydration', href: '/metric/hydration', needs_key: true },
+  { type: 'fitnessAge', label: 'Fitness age', href: '/metric/fitness_age', needs_key: true },
+  { type: 'heartRateZones', label: 'Heart rate zones (kept as Garmin sends them)', needs_key: true },
+  { type: 'nutrition', label: 'Nutrition (logged meals)', href: '/meals', needs_key: true },
+  {
+    type: 'menstrualCycle',
+    label: 'Menstrual cycle (periods)',
+    href: '/activity-type/menstruation',
+    needs_key: true,
+  },
 ]
-
-// Static list for when not connected (no toggles)
-const DATA_TYPES: DataTypeItem[] = GARMIN_DATA_TYPES.map(({ label, href }) => ({ label, href }))
 
 type LoginStatus = 'idle' | 'loading' | 'mfa' | 'mfa_loading' | 'error'
 
@@ -260,13 +276,17 @@ function GarminDataTypeRow({
 }
 
 function GarminDataTypeToggles({
+  types,
   disabledTypes,
+  hasKey,
   keyOnly,
   pushOnly,
   sources,
   onToggle,
 }: {
+  types: GarminDataTypeInfo[]
   disabledTypes: GarminDataType[]
+  hasKey: boolean
   keyOnly: boolean
   pushOnly: boolean
   sources: GarminDataSources | undefined
@@ -309,12 +329,12 @@ function GarminDataTypeToggles({
         that are already synced via Health Connect to avoid duplicates.
       </p>
       <div class="garmin-data-types-grid">
-        {GARMIN_DATA_TYPES.map((dt) => (
+        {types.map((dt) => (
           <GarminDataTypeRow
             key={dt.type}
             dt={dt}
             enabled={!disabledSet.has(dt.type)}
-            note={garminDataTypeNote(dt, { keyOnly, pushOnly })}
+            note={garminDataTypeNote(dt, { hasKey, keyOnly, pushOnly })}
             sourceNote={garminDataTypeSourceNote(dt.type, sources)}
             onToggle={() => handleToggle(dt.type)}
           />
@@ -327,6 +347,7 @@ function GarminDataTypeToggles({
 function GarminDataTypesSection({
   isConnected,
   keyOnly,
+  personalKey,
   pushOnly,
   sources,
   disabledTypes,
@@ -334,16 +355,22 @@ function GarminDataTypesSection({
 }: {
   isConnected: boolean
   keyOnly: boolean
+  personalKey: GarminPersonalKeyStatus | undefined
   pushOnly: boolean
   sources: GarminDataSources | undefined
   disabledTypes: GarminDataType[]
   queryClient: ReturnType<typeof useQueryClient>
 }) {
-  if (!isConnected) return <DataTypesList types={DATA_TYPES} />
+  const listed = GARMIN_DATA_TYPES.filter((dt) => garminDataTypeListed(dt, personalKey))
+  if (!isConnected) {
+    return <DataTypesList types={listed.map(({ href, label }): DataTypeItem => ({ href, label }))} />
+  }
 
   return (
     <GarminDataTypeToggles
+      types={listed}
       disabledTypes={disabledTypes}
+      hasKey={personalKey?.connected ?? false}
       keyOnly={keyOnly}
       pushOnly={pushOnly}
       sources={sources}
@@ -688,6 +715,7 @@ export function GarminSource() {
         <GarminDataTypesSection
           isConnected={isConnected}
           keyOnly={keyOnly}
+          personalKey={personalKey}
           pushOnly={oauth.connected && !canPull}
           sources={userSettings?.garmin_data_sources}
           disabledTypes={userSettings?.garmin_disabled_data_types ?? []}

@@ -14,6 +14,7 @@ import {
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { importActivityExerciseSets } from './exercise-sets.ts'
 import { parseActivityFit } from './fit.ts'
+import { type GarminKeyOnlyDataType, isGarminKeyOnlyDataType } from './key-only-types.ts'
 import {
   type GarminDataType,
   garminDataTypes,
@@ -21,6 +22,7 @@ import {
   processActivityFit,
   type ProcessActivityDetailOptions,
   processGarminData,
+  undatedDataTypes,
 } from './process.ts'
 import { hasGarminConnection } from './source.ts'
 
@@ -70,6 +72,11 @@ const syncDateRange = async (
   startDate: Date,
   endDate: Date,
 ): Promise<{ totalRecords: number; dayErrors: number }> => {
+  if (undatedDataTypes.has(dataType)) {
+    const result = await fetchAndProcess(user, garmin, dataType, endDate)
+    return { dayErrors: result.error ? 1 : 0, totalRecords: result.records }
+  }
+
   let totalRecords = 0
   let dayErrors = 0
 
@@ -579,12 +586,25 @@ const fetchAndProcess = async (
   }
 }
 
+const keyOnlyFetchers: Record<
+  GarminKeyOnlyDataType,
+  (garmin: GarminClient, user: string, date: Date) => Promise<unknown>
+> = {
+  fitnessAge: (garmin, user, date) => garmin.getFitnessAge(user, date),
+  heartRateZones: (garmin, user) => garmin.getHeartRateZones(user),
+  hydration: (garmin, user, date) => garmin.getHydration(user, date),
+  menstrualCycle: (garmin, user, date) => garmin.getMenstrualCycle(user, date),
+  nutrition: (garmin, user, date) => garmin.getNutrition(user, date),
+  weight: (garmin, user, date) => garmin.getWeight(user, date),
+}
+
 const fetchDataType = async (
   garmin: GarminClient,
   user: string,
   dataType: GarminDataType,
   date: Date,
 ): Promise<unknown> => {
+  if (isGarminKeyOnlyDataType(dataType)) return keyOnlyFetchers[dataType](garmin, user, date)
   switch (dataType) {
     case 'dailySummary':
       return garmin.getDailySummary(user, date)

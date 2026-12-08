@@ -438,11 +438,15 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       onTrackWritten: () => {},
       process: {
         activityTypeExists: async (_user, name) => fake.knownTypes.has(name),
+        addMeal: async () => ({ success: true }),
         adoptLegacyActivity: async () => null,
         auditError: audit('error'),
         auditInfo: audit('info'),
         auditWarn: audit('warn'),
         deleteGarminActivityWithWrongType: async () => null,
+        deleteMeal: async () => ({ success: true }),
+        ensureActivityType: async (_user, name) => fake.knownTypes.has(name),
+        getUserTimezone: async () => 'UTC',
         findActivityByExternalId: findLive,
         insertActivity: upsertActivity,
         insertLocations: async (_user, locations) => {

@@ -10,6 +10,14 @@ export const parseGarminGmt = (ts: string | null | undefined): Date | null => {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+/** A Garmin time as epoch milliseconds: a number as it is, a string of digits, or a GMT string. */
+export const toEpochMs = (value: unknown): number | null => {
+  if (typeof value === 'number') return value
+  if (typeof value !== 'string' || value === '') return null
+  if (/^\d+$/.test(value)) return Number(value)
+  return parseGarminGmt(value)?.getTime() ?? null
+}
+
 export interface SleepStage {
   startTime: string
   endTime: string

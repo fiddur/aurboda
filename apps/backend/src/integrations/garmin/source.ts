@@ -7,6 +7,7 @@ import type { GarminPersonalClient } from './personal-client.ts'
 import type { GarminDataType } from './process.ts'
 
 import { getOAuthToken } from '../../db/index.ts'
+import { garminKeyOnlyDataTypes } from './key-only-types.ts'
 import { getGarminPushDelivered } from './push-coverage.ts'
 
 /** The oauth_tokens provider of a Personal API key: the key in refresh_token, the cached JWT in access_token. */
@@ -47,6 +48,10 @@ const keyUsable = ({ personal_key: key }: GarminConnections, now: Date): boolean
   !garminKeyExpired(key.expires_at, now) &&
   (!key.refused || (key.refusal_checked_at !== null && refusedKeyRetryDue(key.refusal_checked_at, now)))
 
+export const personalKeyOnlyDataTypes: ReadonlySet<GarminDataType> = new Set<GarminDataType>(
+  garminKeyOnlyDataTypes,
+)
+
 /** The data types Garmin's Personal API serves. */
 export const personalKeyDataTypes: ReadonlySet<GarminDataType> = new Set<GarminDataType>([
   'activities',
@@ -58,6 +63,7 @@ export const personalKeyDataTypes: ReadonlySet<GarminDataType> = new Set<GarminD
   'respiration',
   'sleep',
   'spo2',
+  ...personalKeyOnlyDataTypes,
 ])
 
 /**
@@ -65,6 +71,7 @@ export const personalKeyDataTypes: ReadonlySet<GarminDataType> = new Set<GarminD
  * exists: only the session's answer carries the stage timeline. The activity
  * detail comes from the key whenever it is usable: its FIT file is the full
  * recording, where the session's JSON is a chart downsampled to 10000 points.
+ * A type only the key serves is skipped without a usable key, session or not.
  * Anything else needs the session, and is skipped without one.
  */
 export const chooseGarminSource = (
@@ -73,6 +80,9 @@ export const chooseGarminSource = (
   now: Date = new Date(),
 ): GarminSource | null => {
   if (target === 'activityDetail' && keyUsable(connections, now)) return 'personal_key'
+  if (target !== 'activityDetail' && target !== 'activitySession' && personalKeyOnlyDataTypes.has(target)) {
+    return keyUsable(connections, now) ? 'personal_key' : null
+  }
   if (
     target !== 'activityDetail' &&
     target !== 'activitySession' &&
@@ -181,16 +191,21 @@ export const garminRoutedClient = ({
       (await usesKey(user, 'dailySummary'))
         ? personal.getDailySummary(user, date)
         : session.getDailySummary(user, date),
+    getFitnessAge: personal.getFitnessAge,
     getHeartRate: async (user: string, date: Date) =>
       (await usesKey(user, 'heartRate'))
         ? personal.getHeartRate(user, date)
         : session.getHeartRate(user, date),
+    getHeartRateZones: personal.getHeartRateZones,
     getHrv: async (user: string, date: Date) =>
       (await usesKey(user, 'hrv')) ? personal.getHrv(user, date) : session.getHrv(user, date),
+    getHydration: personal.getHydration,
     getIntensityMinutes: async (user: string, date: Date) =>
       (await usesKey(user, 'intensityMinutes'))
         ? personal.getIntensityMinutes(user, date)
         : session.getIntensityMinutes(user, date),
+    getMenstrualCycle: personal.getMenstrualCycle,
+    getNutrition: personal.getNutrition,
     getRespiration: async (user: string, date: Date) =>
       (await usesKey(user, 'respiration'))
         ? personal.getRespiration(user, date)
@@ -201,6 +216,7 @@ export const garminRoutedClient = ({
       (await usesKey(user, 'spo2')) ? personal.getSpo2(user, date) : session.getSpo2(user, date),
     getStress: session.getStress,
     getTrainingReadiness: session.getTrainingReadiness,
+    getWeight: personal.getWeight,
     login: session.login,
     pushDelivers: async (user: string, dataType: GarminDataType): Promise<boolean> =>
       (await getPushDelivered(user)).includes(dataType),

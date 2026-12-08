@@ -508,6 +508,8 @@ The following metrics are available for querying and manual entry:
 | `activity_score`           | score       | Activity score (0-100)                    |
 | `stress_high_sec`          | sec         | Time in high stress per day               |
 | `recovery_high_sec`        | sec         | Time in high recovery per day             |
+| `hydration`                | mL          | Water drunk per day                       |
+| `fitness_age`              | years       | Garmin fitness age                        |
 | `productivity_score`       | score       | Productivity score (0-100)                |
 | `weather_code`             | wmo         | WMO weather code (Open-Meteo)             |
 | `weather_temperature`      | celsius     | Outdoor temperature at 2 m                |

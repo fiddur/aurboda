@@ -416,6 +416,12 @@ export const garminDataTypeSchema = z
     'respiration',
     'trainingReadiness',
     'intensityMinutes',
+    'weight',
+    'hydration',
+    'fitnessAge',
+    'heartRateZones',
+    'nutrition',
+    'menstrualCycle',
   ])
   .meta({
     description: 'Garmin data type',

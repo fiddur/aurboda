@@ -50,6 +50,14 @@ const keyTypes: GarminDataType[] = [
   'activities',
 ]
 const sessionOnly: GarminSourceTarget[] = ['stress', 'trainingReadiness', 'activitySession']
+const keyOnly: GarminDataType[] = [
+  'weight',
+  'hydration',
+  'fitnessAge',
+  'heartRateZones',
+  'nutrition',
+  'menstrualCycle',
+]
 
 describe('chooseGarminSource', () => {
   test.each(keyTypes)('%s comes from the key when one is usable, with or without a session', (type) => {
@@ -78,6 +86,17 @@ describe('chooseGarminSource', () => {
   test.each(sessionOnly)('%s needs the session and is skipped with a key alone', (target) => {
     expect(chooseGarminSource(target, connections({ key: true, session: true }))).toBe('session')
     expect(chooseGarminSource(target, connections({ key: true }))).toBeNull()
+  })
+
+  test.each(keyOnly)('%s comes from a usable key, and from nothing else, also with a session', (type) => {
+    expect(chooseGarminSource(type, connections({ key: true }))).toBe('personal_key')
+    expect(chooseGarminSource(type, connections({ key: true, session: true }))).toBe('personal_key')
+    expect(chooseGarminSource(type, connections({ session: true }))).toBeNull()
+    expect(chooseGarminSource(type, connections({ key: true, refused: true, session: true }), NOW)).toBeNull()
+    expect(
+      chooseGarminSource(type, connections({ expiresAt: new Date('2026-11-13T00:00:00Z'), key: true }), NOW),
+    ).toBeNull()
+    expect(chooseGarminSource(type, connections({}))).toBeNull()
   })
 
   test.each([...keyTypes, 'sleep' as const])(
@@ -196,6 +215,8 @@ describe('garminRoutedClient', () => {
     getActivityExerciseSets: vi.fn(async () => label),
     getActivityFile: vi.fn(async () => label),
     getHrv: vi.fn(async () => label),
+    getNutrition: vi.fn(async () => label),
+    getWeight: vi.fn(async () => label),
     getSleep: vi.fn(async () => label),
     getStress: vi.fn(async () => label),
   })
@@ -217,6 +238,8 @@ describe('garminRoutedClient', () => {
     expect(await garmin.getActivityDetail('alice', 1)).toBe('session')
     expect(await garmin.getActivityExerciseSets('alice', 1)).toBe('session')
     expect(await garmin.getActivityFile('alice', 1)).toBe('personal')
+    expect(await garmin.getWeight('alice', day)).toBe('personal')
+    expect(await garmin.getNutrition('alice', day)).toBe('personal')
     expect(await garmin.sourceFor('alice', 'stress')).toBe('session')
   })
 
@@ -259,14 +282,20 @@ describe('garminDataSources', () => {
       activities: 'personal_key',
       bodyBattery: 'personal_key',
       dailySummary: 'push',
+      fitnessAge: 'personal_key',
       heartRate: 'personal_key',
+      heartRateZones: 'personal_key',
       hrv: 'personal_key',
+      hydration: 'personal_key',
       intensityMinutes: 'personal_key',
+      menstrualCycle: 'personal_key',
+      nutrition: 'personal_key',
       respiration: 'personal_key',
       sleep: 'push',
       spo2: 'personal_key',
       stress: 'session',
       trainingReadiness: 'session',
+      weight: 'personal_key',
     })
   })
 
@@ -275,6 +304,7 @@ describe('garminDataSources', () => {
     expect(sources).not.toHaveProperty('stress')
     expect(sources).not.toHaveProperty('trainingReadiness')
     expect(sources.hrv).toBe('personal_key')
+    expect(garminDataSources([], connections({ session: true }), NOW)).not.toHaveProperty('weight')
     expect(garminDataSources([], connections({}), NOW)).toEqual({})
   })
 })
