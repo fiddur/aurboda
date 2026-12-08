@@ -7,6 +7,17 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-08
+
+- **Oura brings activity, SpO2, stress, workouts and heart rate.** Your whole Oura history is imported, also on existing connections, and sleep HRV, resilience and cardiovascular age fill in. [Read more](docs/oura.md#history)
+- **Connect with Garmin asks Garmin for your earlier data.** Share historical data on Garmin's page when you connect; Aurboda tells you when Garmin does not send it, and the Garmin export fills the gap. [Read more](docs/garmin.md#history-backfill)
+- **A Garmin Personal API key syncs everything it offers.** Weight, hydration, fitness age, nutrition logs and menstrual cycle arrive next to what the key already brought. [Read more](docs/garmin.md#personal-api-key)
+- **A Garmin export fills in all-day heart rate and stress.** Activities the export only lists are created from the list, and Apple Health steps are no longer counted twice across export parts. [Read more](docs/data-import.md#garmin-connect)
+- **Browser time by website, from ActivityWatch.** A device you opt in reports its browser tabs, and screen time categories can sort the time by site. Thanks to strazto. [Read more](docs/features/screentime-categories.md#browser-time-by-site)
+- **Auto-shared posts now carry the activity's description.** Check your rules if you write descriptions that are not meant for followers. [Read more](docs/features/auto-share-rules.md)
+- **How to measure, on the metric page.** Mobility tests show how to do the test and where to read more. [Read more](docs/features/metric-catalog.md#how-to-measure)
+- **Smaller fixes.** Mapping an Oura tag to a new activity name works, signing up during an MCP sign-in ends where it should, and the scorecard card has room for its areas.
+
 ## 2026-12-07
 
 - **A fitness scorecard, scored like the strength score.** Start from Galpin's assessment on the new Fitness page, adjust its areas, tests and levels, and follow the score daily or on a dashboard card. [Read more](docs/features/fitness-scorecard.md)
