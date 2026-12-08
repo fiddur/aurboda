@@ -387,6 +387,8 @@ export interface ActivityTrackState {
    * stored before that mark, its source has time series inside its window.
    */
   detail: boolean
+  /** Marked `route_checked`: its file was read and makes no route, so it cannot replace a coarse one. */
+  route_checked: boolean
 }
 
 /**
@@ -406,7 +408,8 @@ export const findActivityTrackStatesByExternalIds = async (
               SELECT 1 FROM time_series s
                WHERE s.source = a.source
                  AND s.time BETWEEN a.start_time AND COALESCE(a.end_time, a.start_time)
-            ) AS detail
+            ) AS detail,
+            COALESCE(a.data @> '{"route_checked": true}'::jsonb, false) AS route_checked
        FROM activities a
        LEFT JOIN LATERAL (
          SELECT bool_or(full_resolution) AS full FROM activity_tracks WHERE activity_id = a.id
@@ -422,6 +425,7 @@ export const findActivityTrackStatesByExternalIds = async (
         deleted: row.deleted as boolean,
         detail: row.detail === true,
         end_time: (row.end_time as Date | null) ?? null,
+        route_checked: row.route_checked === true,
         start_time: row.start_time as Date,
         track: row.full === null ? 'none' : row.full ? 'full' : 'approximate',
       },

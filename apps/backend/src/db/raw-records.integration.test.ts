@@ -4,6 +4,7 @@ import { createUsageRecorder, installUsageRecorder, type UsageRow } from '../ser
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
 import {
+  findRawRecordDataInRange,
   findRawRecordExternalIds,
   getHealthConnectStepRecords,
   getRawRecordsByExternalIds,
@@ -375,6 +376,42 @@ describe('Raw Records Integration Tests', () => {
         new Set(['a']),
       )
       expect(await findRawRecordExternalIds(user, 'garmin', 'garmin_sleep', [])).toEqual(new Set())
+    })
+  })
+
+  describe('findRawRecordDataInRange', () => {
+    test('returns the data of the source and type recorded in the half-open range, oldest first', async () => {
+      const user = getTestUser()
+      const record = (
+        external_id: string,
+        at: string,
+        record_type = 'garmin_push_dailies',
+        source: 'garmin' | 'oura' = 'garmin',
+      ) => ({
+        data: { name: external_id },
+        external_id,
+        record_type,
+        recorded_at: new Date(at),
+        source,
+      })
+      await insertRawRecords(user, [
+        record('later', '2026-11-16T12:00:00Z'),
+        record('first', '2026-11-15T00:00:00Z'),
+        record('at-end', '2026-11-17T00:00:00Z'),
+        record('before', '2026-11-14T23:59:59Z'),
+        record('other-type', '2026-11-16T00:00:00Z', 'garmin_push_stress_details'),
+        record('other-source', '2026-11-16T00:00:00Z', 'garmin_push_dailies', 'oura'),
+      ])
+
+      expect(
+        await findRawRecordDataInRange(
+          user,
+          'garmin',
+          'garmin_push_dailies',
+          new Date('2026-11-15T00:00:00Z'),
+          new Date('2026-11-17T00:00:00Z'),
+        ),
+      ).toEqual([{ name: 'first' }, { name: 'later' }])
     })
   })
 

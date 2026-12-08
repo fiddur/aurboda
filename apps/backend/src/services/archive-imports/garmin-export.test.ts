@@ -56,7 +56,22 @@ describe('garminIndexEntry', () => {
         duration: 3600000,
         name: '  ',
       }),
-    ).toEqual({ activity_id: 987654, start_ms: 1700000000123, type_key: 'strength_training' })
+    ).toEqual({
+      activity_id: 987654,
+      duration_ms: 3600000,
+      start_ms: 1700000000123,
+      type_key: 'strength_training',
+    })
+  })
+
+  test('carries a positive duration in milliseconds and leaves out any other', () => {
+    for (const duration of [0, -1000, Number.NaN, Number.POSITIVE_INFINITY, '3600000', null]) {
+      expect(garminIndexEntry({ activityId: 1, duration })).toEqual({ activity_id: 1 })
+    }
+    expect(garminIndexEntry({ activityId: 1, duration: 1801234.5 })).toEqual({
+      activity_id: 1,
+      duration_ms: 1801234.5,
+    })
   })
 })
 

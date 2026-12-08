@@ -74,6 +74,8 @@ const startWithIndex = async (
   return { fake, indexed, run }
 }
 
+const DAY = 86_400_000
+
 const itemOf = (fake: ReturnType<typeof fakeArchiveImport>, runId: string, key: string) =>
   fake.items(runId).find((item) => item.key === key)
 
@@ -152,29 +154,69 @@ describe('Garmin export import: check', () => {
     })
   })
 
-  test('a file an earlier completed run found no activity in is settled the same way and left out', async () => {
+  test('a file an earlier completed run read as monitoring or found nothing in is settled and left out', async () => {
     const monitoring = `${UPLOADS}/someone_100.fit`
+    const again = `${UPLOADS}/someone_102.fit`
+    const empty = `${UPLOADS}/someone_103.fit`
+    const internal = `${UPLOADS}/someone_104.fit`
     const broken = `${UPLOADS}/someone_101.fit`
+    const paths = [monitoring, again, empty, internal, broken, SLEEP]
+    const samples = { heartRates: [{ time: RUN_START, value: 61 }] }
     const { fake, run } = await startWithIndex()
-    await send(fake, run.id, monitoring, encodeMonitoringFit(RUN_START))
+    await send(fake, run.id, monitoring, encodeMonitoringFit(RUN_START, samples))
+    await send(fake, run.id, again, encodeMonitoringFit(RUN_START, samples))
+    await send(fake, run.id, empty, encodeMonitoringFit(RUN_START))
+    await send(fake, run.id, internal, encodeMonitoringFit(RUN_START, { type: 44 }))
     await send(fake, run.id, broken, new Uint8Array([0x1f, 0x8b, 1, 2, 3]))
+    expect(
+      fake
+        .items(run.id)
+        .filter((item) => item.key.endsWith('.fit'))
+        .map((i) => i.outcome),
+    ).toEqual(['imported', 'duplicate', 'skipped', 'skipped', 'failed'])
     unwrap(await completeArchiveImport(USER, run.id, fake.deps))
 
     const { run: next } = await startWithIndex(fake)
-    const { needed } = unwrap(
-      await checkArchiveImportPaths(USER, next.id, [monitoring, broken, SLEEP], fake.deps),
-    )
+    const { needed } = unwrap(await checkArchiveImportPaths(USER, next.id, paths, fake.deps))
 
     expect(needed).toEqual([broken, SLEEP])
-    expect(itemOf(fake, next.id, monitoring)).toMatchObject({
-      message: `No activity in ${monitoring}`,
-      outcome: 'skipped',
-    })
+    for (const path of [monitoring, again]) {
+      expect(itemOf(fake, next.id, path)).toMatchObject({
+        message: 'Its monitoring data was read by an earlier import',
+        outcome: 'duplicate',
+      })
+    }
+    for (const path of [empty, internal]) {
+      expect(itemOf(fake, next.id, path)).toMatchObject({
+        message: 'Read by an earlier import, which found no activity or monitoring data in it',
+        outcome: 'skipped',
+      })
+    }
     expect(itemOf(fake, next.id, broken)).toBeUndefined()
 
     unwrap(await completeArchiveImport(USER, next.id, fake.deps))
     const { run: third } = await startWithIndex(fake)
-    expect(unwrap(await checkArchiveImportPaths(USER, third.id, [monitoring], fake.deps)).needed).toEqual([])
+    expect(unwrap(await checkArchiveImportPaths(USER, third.id, paths, fake.deps)).needed).toEqual([
+      broken,
+      SLEEP,
+    ])
+  })
+
+  test('a file only a run from before monitoring files were read found no activity in is needed again', async () => {
+    const monitoring = `${UPLOADS}/someone_100.fit`
+    const settings = `${UPLOADS}/someone_101.fit`
+    const { fake, run } = await startWithIndex()
+    await fake.deps.db.setItemOutcomes(USER, run.id, [
+      { key: monitoring, message: `No activity in ${monitoring}`, outcome: 'skipped' },
+      { key: settings, message: `No activity in ${settings}`, outcome: 'skipped' },
+    ])
+    unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+
+    const { run: next } = await startWithIndex(fake)
+
+    expect(
+      unwrap(await checkArchiveImportPaths(USER, next.id, [monitoring, settings], fake.deps)).needed,
+    ).toEqual([monitoring, settings])
   })
 
   test('a file a run that did not complete found no activity in is needed again', async () => {
@@ -386,17 +428,180 @@ describe('Garmin export import: activity files', () => {
     expect(fake.detailSynced).toEqual([])
   })
 
-  test('a FIT file without an activity is skipped; one that cannot be read fails', async () => {
+  test('a FIT file without an activity or monitoring samples is skipped; one that cannot be read fails', async () => {
     const { fake, run } = await startWithIndex()
     const monitoring = `${UPLOADS}/someone_12345678901_monitoring.fit`
+    const sleep = `${UPLOADS}/someone_200.fit`
 
     const empty = await send(fake, run.id, monitoring, encodeMonitoringFit(RUN_START))
+    const internal = await send(fake, run.id, sleep, encodeMonitoringFit(RUN_START, { type: 49 }))
     const broken = await send(fake, run.id, `${UPLOADS}/b.fit`, new Uint8Array([0x1f, 0x8b, 1, 2, 3]))
 
-    expect(empty).toMatchObject({ message: `No activity in ${monitoring}`, outcome: 'skipped' })
+    expect(empty).toMatchObject({ message: `No monitoring samples in ${monitoring}`, outcome: 'skipped' })
+    expect(internal).toMatchObject({
+      message: `No activity or monitoring data in ${sleep}`,
+      outcome: 'skipped',
+    })
     expect(broken.outcome).toBe('failed')
     expect(itemOf(fake, run.id, 'activity:12345678901')?.outcome).toBe('indexed')
     expect(fake.activities).toEqual([])
+  })
+})
+
+describe('Garmin export import: monitoring files', () => {
+  const MONITORING = `${UPLOADS}/someone_300.fit`
+  const at = (iso: string) => new Date(iso)
+  const day1 = (time: string) => at(`2026-09-01T${time}Z`)
+  const day2 = (time: string) => at(`2026-09-02T${time}Z`)
+  const file = () =>
+    encodeMonitoringFit(day1('00:00:00'), {
+      heartRates: [
+        { time: day1('10:00:00'), value: 58 },
+        { short: true, time: day1('10:01:00'), value: 0 },
+        { short: true, time: day1('10:02:00'), value: 60 },
+        { time: day2('10:00:00'), value: 62 },
+      ],
+      stress: [
+        { time: day1('10:00:00'), value: 20 },
+        { time: day1('10:03:00'), value: -1 },
+        { time: day2('10:00:00'), value: 30 },
+      ],
+    })
+  const points = (fake: ReturnType<typeof fakeArchiveImport>, metric: string) =>
+    fake.timeSeries.filter((p) => p.metric === metric).map((p) => [p.time.toISOString(), p.value, p.unit])
+
+  test('imports all-day heart rate and stress; the same file again is a duplicate', async () => {
+    const { fake, run } = await startWithIndex()
+
+    const result = await send(fake, run.id, MONITORING, file())
+
+    expect(result).toMatchObject({
+      message: '3 heart rate and 2 stress samples imported',
+      outcome: 'imported',
+    })
+    expect(points(fake, 'heart_rate')).toEqual([
+      ['2026-09-01T10:00:00.000Z', 58, 'bpm'],
+      ['2026-09-01T10:02:00.000Z', 60, 'bpm'],
+      ['2026-09-02T10:00:00.000Z', 62, 'bpm'],
+    ])
+    expect(points(fake, 'stress_level')).toEqual([
+      ['2026-09-01T10:00:00.000Z', 20, 'score'],
+      ['2026-09-02T10:00:00.000Z', 30, 'score'],
+    ])
+    expect(fake.timeSeries.every((p) => p.source === 'garmin')).toBe(true)
+    expect(fake.mutated).toEqual([{ end: day2('10:00:00'), start: day1('10:00:00'), type: '*', user: USER }])
+    expect(fake.rawRecords).toEqual([])
+    expect(itemOf(fake, run.id, MONITORING)).toMatchObject({ outcome: 'imported' })
+
+    const again = await send(fake, run.id, MONITORING, file())
+    expect(again).toMatchObject({ message: 'Monitoring data already in Aurboda', outcome: 'duplicate' })
+    expect(fake.timeSeries).toHaveLength(5)
+  })
+
+  test("a day the Garmin sync has a metric of keeps only the sync's samples of it", async () => {
+    const fake = fakeArchiveImport()
+    await fake.deps.garmin.process.insertRawRecord(USER, {
+      data: {},
+      external_id: 'garmin-hr-2026-09-01',
+      record_type: 'garmin_heart_rate',
+      recorded_at: day1('12:00:00'),
+      source: 'garmin',
+    })
+    await fake.deps.garmin.process.insertRawRecord(USER, {
+      data: {
+        calendarDate: '2026-09-02',
+        startTimeInSeconds: day2('00:00:00').getTime() / 1000,
+        timeOffsetStressLevelValues: { '0': 25 },
+      },
+      external_id: 'summary-1',
+      record_type: 'garmin_push_stress_details',
+      recorded_at: day2('00:00:00'),
+      source: 'garmin',
+    })
+    await fake.deps.garmin.process.insertRawRecord(USER, {
+      data: { calendarDate: '2026-09-02', startTimeInSeconds: day2('00:00:00').getTime() / 1000 },
+      external_id: 'summary-2',
+      record_type: 'garmin_push_dailies',
+      recorded_at: day2('00:00:00'),
+      source: 'garmin',
+    })
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(fake, run.id, MONITORING, file())
+
+    expect(result).toMatchObject({
+      message: '1 heart rate and 1 stress samples imported, 3 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(points(fake, 'heart_rate')).toEqual([['2026-09-02T10:00:00.000Z', 62, 'bpm']])
+    expect(points(fake, 'stress_level')).toEqual([['2026-09-01T10:00:00.000Z', 20, 'score']])
+  })
+
+  test("the day of a sample is the user's calendar day", async () => {
+    const fake = fakeArchiveImport()
+    fake.timezone = 'Europe/Stockholm'
+    await fake.deps.garmin.process.insertRawRecord(USER, {
+      data: {},
+      external_id: 'garmin-hr-2026-09-02',
+      record_type: 'garmin_heart_rate',
+      recorded_at: day2('12:00:00'),
+      source: 'garmin',
+    })
+    const { run } = await startWithIndex(fake)
+
+    const result = await send(
+      fake,
+      run.id,
+      MONITORING,
+      encodeMonitoringFit(day1('00:00:00'), {
+        heartRates: [
+          { time: day1('21:30:00'), value: 55 },
+          { time: day1('22:30:00'), value: 56 },
+        ],
+      }),
+    )
+
+    expect(result).toMatchObject({
+      message: '1 heart rate samples imported, 1 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(points(fake, 'heart_rate')).toEqual([['2026-09-01T21:30:00.000Z', 55, 'bpm']])
+  })
+
+  test('respiration and SpO2 readings are imported too; a file whose every day is covered is a duplicate', async () => {
+    const fake = fakeArchiveImport()
+    const { run } = await startWithIndex(fake)
+    const bytes = encodeMonitoringFit(day1('00:00:00'), {
+      respiration: [{ time: day1('03:00:00'), value: 13.5 }],
+      spo2: [{ time: day1('03:00:00'), value: 95 }],
+    })
+
+    expect(await send(fake, run.id, MONITORING, bytes)).toMatchObject({
+      message: '1 respiration and 1 SpO2 samples imported',
+      outcome: 'imported',
+    })
+    expect(points(fake, 'respiratory_rate')).toEqual([['2026-09-01T03:00:00.000Z', 13.5, 'brpm']])
+    expect(points(fake, 'spo2')).toEqual([['2026-09-01T03:00:00.000Z', 95, 'percent']])
+
+    const covered = fakeArchiveImport()
+    for (const [record_type, external_id] of [
+      ['garmin_respiration', 'garmin-resp-2026-09-01'],
+      ['garmin_spo2', 'garmin-spo2-2026-09-01'],
+    ]) {
+      await covered.deps.garmin.process.insertRawRecord(USER, {
+        data: {},
+        external_id,
+        record_type,
+        recorded_at: day1('12:00:00'),
+        source: 'garmin',
+      })
+    }
+    const { run: other } = await startWithIndex(covered)
+    expect(await send(covered, other.id, MONITORING, bytes)).toMatchObject({
+      message: 'Monitoring data already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(covered.timeSeries).toEqual([])
   })
 })
 
@@ -605,10 +810,71 @@ describe('Garmin export import: complete', () => {
       outcome: 'skipped',
     })
     expect(itemOf(fake, run.id, 'activity:55555555555')).toMatchObject({
-      message: 'No original file in the export',
+      message: 'No original file in the export, and the list has no start or duration',
       outcome: 'skipped',
     })
     expect(fake.activities).toHaveLength(1)
+  })
+
+  test("creates a listed activity without a file from the list's start, duration, name and type", async () => {
+    const start = Date.parse('2026-08-05T07:00:00Z')
+    const listed = [
+      {
+        activityId: 77777777777,
+        activityType: 'walking',
+        duration: 1_800_000,
+        name: 'Walk',
+        startTimeGmt: start,
+      },
+      { activityId: 88888888888, activityType: 'running', beginTimestamp: start + DAY, duration: 600_500 },
+      { activityId: 99999999999, activityType: 'yoga', duration: 0, startTimeGmt: start + 2 * DAY },
+      { activityId: 11111111111, activityType: 'yoga', duration: 900_000 },
+    ]
+    const fake = fakeArchiveImport()
+    fake.states.set('garmin-activity-88888888888', 'deleted')
+    const { run } = await startWithIndex(fake, [{ summarizedActivitiesExport: listed }])
+
+    const completed = unwrap(await completeArchiveImport(USER, run.id, fake.deps))
+
+    expect(completed.counts).toMatchObject({ imported: 1, indexed: 0, skipped: 3 })
+    const created = itemOf(fake, run.id, 'activity:77777777777')
+    expect(created).toMatchObject({
+      message: "Created from the export's list (no original file)",
+      outcome: 'imported',
+    })
+    expect(fake.activities).toEqual([
+      expect.objectContaining({
+        activity_type: 'walking',
+        end_time: new Date(start + 1_800_000),
+        external_id: 'garmin-activity-77777777777',
+        id: created?.activity_id,
+        source: 'garmin',
+        start_time: new Date(start),
+        title: 'Walk',
+      }),
+    ])
+    expect(fake.activities[0].data).toMatchObject({ garmin_activity_id: 77777777777 })
+    expect(fake.activities[0].data).not.toHaveProperty('detail_synced')
+    expect(fake.detailSynced).toEqual([])
+    expect(fake.rawRecords).toEqual([
+      expect.objectContaining({
+        data: expect.objectContaining({ archive_import: true }),
+        record_type: 'garmin_activity',
+      }),
+    ])
+    expect(fake.mutated).toEqual([
+      expect.objectContaining({ end: new Date(start + 1_800_000), start: new Date(start) }),
+    ])
+    expect(itemOf(fake, run.id, 'activity:88888888888')).toMatchObject({
+      message: 'Deleted in Aurboda',
+      outcome: 'skipped',
+    })
+    for (const id of [99999999999, 11111111111]) {
+      expect(itemOf(fake, run.id, `activity:${id}`)).toMatchObject({
+        message: 'No original file in the export, and the list has no start or duration',
+        outcome: 'skipped',
+      })
+    }
   })
 
   test('settles at most a batch per call, the import staying open while more remain', async () => {

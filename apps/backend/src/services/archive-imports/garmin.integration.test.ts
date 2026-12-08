@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
+import { insertRawRecord, insertTimeSeries } from '../../db/index.ts'
 import {
   cleanTestDb,
   getTestDbClient,
@@ -170,7 +171,7 @@ describe('Garmin export import through the database', () => {
     expect(first.needed).toEqual([FIT_PATH, MONITORING_PATH, SLEEP_PATH, UDS_PATH])
     expect(first.sent.map(({ message, outcome }) => ({ message, outcome }))).toEqual([
       { message: undefined, outcome: 'imported' },
-      { message: `No activity in ${MONITORING_PATH}`, outcome: 'skipped' },
+      { message: `No monitoring samples in ${MONITORING_PATH}`, outcome: 'skipped' },
       { message: '1 nights imported, 0 already there, 0 skipped', outcome: 'imported' },
       { message: '1 days imported, 0 already there, 0 skipped', outcome: 'imported' },
     ])
@@ -230,5 +231,100 @@ describe('Garmin export import through the database', () => {
     })
     expect(await garminActivities()).toEqual(activities)
     expect(await series('steps', '2026-09-02T00:00:00Z', '2026-09-02T23:59:59Z')).toEqual([10234])
+  })
+
+  const sendOne = async (path: string, bytes: Uint8Array) => {
+    const run = await startArchiveImport(user, 'garmin', deps)
+    return unwrap(
+      await importArchiveFile(
+        user,
+        run.id,
+        { content_base64: Buffer.from(bytes).toString('base64'), path },
+        deps,
+      ),
+    )
+  }
+
+  test("a monitoring file's samples are stored on days the Garmin sync has none of, once", async () => {
+    await insertRawRecord(user, {
+      data: {},
+      external_id: 'garmin-hr-2026-10-05',
+      record_type: 'garmin_heart_rate',
+      recorded_at: new Date('2026-10-05T12:00:00Z'),
+      source: 'garmin',
+    })
+    await insertTimeSeries(user, [
+      {
+        metric: 'heart_rate',
+        source: 'garmin',
+        time: new Date('2026-10-05T08:00:00Z'),
+        unit: 'bpm',
+        value: 70,
+      },
+    ])
+    const bytes = encodeMonitoringFit(new Date('2026-10-05T00:00:00Z'), {
+      heartRates: [
+        { time: new Date('2026-10-05T08:00:00Z'), value: 58 },
+        { short: true, time: new Date('2026-10-05T08:01:00Z'), value: 59 },
+        { time: new Date('2026-10-06T08:00:00Z'), value: 60 },
+        { short: true, time: new Date('2026-10-06T08:01:00Z'), value: 61 },
+      ],
+      stress: [{ time: new Date('2026-10-05T08:00:00Z'), value: 22 }],
+    })
+
+    const first = await sendOne(MONITORING_PATH, bytes)
+
+    expect(first).toMatchObject({
+      message: '2 heart rate and 1 stress samples imported, 2 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(await series('heart_rate', '2026-10-05T00:00:00Z', '2026-10-05T23:59:59Z')).toEqual([70])
+    expect(await series('heart_rate', '2026-10-06T00:00:00Z', '2026-10-06T23:59:59Z')).toEqual([60, 61])
+    expect(await series('stress_level', '2026-10-05T00:00:00Z', '2026-10-05T23:59:59Z')).toEqual([22])
+
+    const again = await sendOne(MONITORING_PATH, bytes)
+
+    expect(again).toMatchObject({ message: 'Monitoring data already in Aurboda', outcome: 'duplicate' })
+    expect(await series('heart_rate', '2026-10-06T00:00:00Z', '2026-10-06T23:59:59Z')).toEqual([60, 61])
+  })
+
+  test('a listed activity without a file is created from the list, without its detail', async () => {
+    const start = Date.parse('2026-10-10T07:00:00Z')
+    const run = await startArchiveImport(user, 'garmin', deps)
+    const index = [
+      {
+        summarizedActivitiesExport: [
+          {
+            activityId: 70000000001,
+            activityType: 'walking',
+            duration: 1_800_000,
+            name: 'Walk',
+            startTimeGmt: start,
+          },
+        ],
+      },
+    ]
+    unwrap(
+      await importArchiveFile(
+        user,
+        run.id,
+        { content_base64: Buffer.from(JSON.stringify(index)).toString('base64'), path: INDEX_PATH },
+        deps,
+      ),
+    )
+
+    const completed = unwrap(await completeArchiveImport(user, run.id, deps))
+
+    expect(completed.counts).toMatchObject({ imported: 1, indexed: 0 })
+    const walk = (await garminActivities()).find((a) => a.external_id === 'garmin-activity-70000000001')
+    expect(walk).toMatchObject({
+      activity_type: 'walking',
+      end_time: new Date(start + 1_800_000),
+      start_time: new Date(start),
+      title: 'Walk',
+    })
+    expect(walk?.data).toMatchObject({ garmin_activity_id: 70000000001 })
+    expect(walk?.data).not.toHaveProperty('detail_synced')
+    expect(walk?.data).not.toHaveProperty('distance')
   })
 })

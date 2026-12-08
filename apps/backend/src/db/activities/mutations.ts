@@ -722,6 +722,18 @@ export const markActivityDetailSynced = async (user: string, id: string): Promis
   ])
 }
 
+/** Merge keys into an activity's `data`, keeping the others. */
+export const mergeActivityData = async (
+  user: string,
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<void> => {
+  await query(user, `UPDATE activities SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb WHERE id = $1`, [
+    id,
+    JSON.stringify(patch),
+  ])
+}
+
 /**
  * Store the exercise sets read from Garmin. An earlier import's `sets` and `sets_source` go first,
  * so a re-read that finds none clears them.

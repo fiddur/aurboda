@@ -2376,6 +2376,22 @@ describe('processActivityFit', () => {
       )
     })
 
+    test('names the activity in its audits by the label given', async () => {
+      const fitSets = setDeps()
+
+      await processActivityFit(
+        user,
+        { fit: strengthFit, garminActivityId: 1_788_220_800, label: 'Garmin file garmin-file-123-456' },
+        { activityId: 'act-1', activityStart: start, deps: { ...mockDeps, fitSets } },
+      )
+
+      expect(mockDeps.auditInfo).toHaveBeenCalledWith(
+        user,
+        'sync',
+        '🏋️ Synced 2 sets for Garmin file garmin-file-123-456 from its FIT file',
+      )
+    })
+
     test('audits nothing when the row refused the sets', async () => {
       const fitSets = setDeps({ setGarminActivityFitSets: vi.fn().mockResolvedValue(false) })
 

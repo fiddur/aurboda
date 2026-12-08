@@ -17,6 +17,8 @@ export interface GarminIndexEntry {
   /** Garmin's activity typeKey, e.g. `running`. */
   type_key?: string
   start_ms?: number
+  /** `duration`, which the export gives in milliseconds. */
+  duration_ms?: number
 }
 
 export interface SummarizedActivities {
@@ -177,7 +179,7 @@ const typeKeyOf = (value: unknown): string | undefined => {
 const nameOf = (value: unknown): string | undefined =>
   typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 
-/** An activity of the summarized list: its id, name, typeKey and start only; null without an id. */
+/** An activity of the summarized list: its id, name, typeKey, start and duration only; null without an id. */
 export const garminIndexEntry = (record: unknown): GarminIndexEntry | null => {
   if (!isObject(record)) return null
   const activityId = activityIdOf(record.activityId)
@@ -185,6 +187,7 @@ export const garminIndexEntry = (record: unknown): GarminIndexEntry | null => {
   const start = firstTimestamp(record, ['startTimeGmt', 'beginTimestamp'])
   return definedOnly({
     activity_id: activityId,
+    duration_ms: positive(record.duration),
     name: nameOf(record.name),
     start_ms: start === null ? undefined : Math.round(start),
     type_key: typeKeyOf(record.activityType),
