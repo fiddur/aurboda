@@ -15,8 +15,8 @@ import { differenceInCalendarDays, endOfDay, startOfDay, subDays } from 'date-fn
 
 import type { LineSeriesData } from '../../components/charts/TrendLineChart'
 
-import { SERIES_COLORS } from '../../components/charts/breakdown'
 import { formatDay } from '../../components/RecordCard'
+import { SERIES_COLORS } from '../../theme'
 import { formatMeasure } from '../../utils/measures'
 
 const DAY_MS = 86_400_000

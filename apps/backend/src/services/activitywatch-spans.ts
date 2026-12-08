@@ -4,6 +4,7 @@ import type { Queryable } from '../db/pool.ts'
 import type { Activity, ProductivityRecord, ScreentimeCategory } from '../db/types.ts'
 
 import { query } from '../db/connection.ts'
+import { maxOf, minOf } from './numeric-extremes.ts'
 import {
   buildScreentimeActivitySpans,
   MERGE_GAP_MS,
@@ -11,7 +12,7 @@ import {
   spansToActivities,
 } from './screentime-activities.ts'
 
-type Window = { start: Date; end: Date }
+export type SpanWindow = { start: Date; end: Date }
 interface StoredSpan {
   id: string
   external_id: string
@@ -23,6 +24,7 @@ interface StoredSpan {
   device_name: string
   deleted: boolean
   protected: boolean
+  annotated: boolean
 }
 
 const derived = "source = 'activitywatch' AND external_id IS NOT NULL AND data ? 'category_path'"
@@ -57,7 +59,7 @@ const adoptLegacyDevices = (tx: Queryable) =>
 // Expand to a genuine break in observations on either side. Existing materialized
 // spans shortcut long chains. Raw records alone may bridge a boundary before they
 // reach the minimum duration needed to have an activity at all.
-const completeWindow = async (tx: Queryable, device: string, initial: Window): Promise<Window> => {
+const completeWindow = async (tx: Queryable, device: string, initial: SpanWindow): Promise<SpanWindow> => {
   let bounds = initial
   for (;;) {
     const from = new Date(bounds.start.getTime() - MERGE_GAP_MS)
@@ -82,7 +84,7 @@ const completeWindow = async (tx: Queryable, device: string, initial: Window): P
   }
 }
 
-const storedSpans = async (tx: Queryable, device: string, bounds?: Window): Promise<StoredSpan[]> => {
+const storedSpans = async (tx: Queryable, device: string, bounds?: SpanWindow): Promise<StoredSpan[]> => {
   const result = await query<StoredSpan>(
     tx,
     `
@@ -91,11 +93,14 @@ const storedSpans = async (tx: Queryable, device: string, bounds?: Window): Prom
            data->>'device_name' AS device_name, deleted_at IS NOT NULL AS deleted,
            CASE WHEN deleted_at IS NOT NULL
              THEN data->>'aw_retired_at' IS DISTINCT FROM extract(epoch FROM deleted_at)::text
-             ELSE EXISTS (SELECT 1 FROM activity_override_targets WHERE target_id = a.id)
+             ELSE n.annotated
+           END AS protected, n.annotated
+      FROM activities a CROSS JOIN LATERAL (SELECT
+             EXISTS (SELECT 1 FROM activity_override_targets WHERE target_id = a.id)
                OR EXISTS (SELECT 1 FROM notes WHERE entity_type = 'activity' AND entity_id = a.id::text)
                OR EXISTS (SELECT 1 FROM note_links WHERE entity_type = 'activity' AND entity_id = a.id)
-           END AS protected
-      FROM activities a WHERE ${derived} AND data->>'device_name' = $1
+             AS annotated) n
+     WHERE ${derived} AND data->>'device_name' = $1
         ${bounds ? 'AND start_time <= $3 AND end_time >= $2' : ''}
       ORDER BY start_time, id FOR UPDATE OF a`,
     bounds ? [device, bounds.start, bounds.end] : [device],
@@ -103,7 +108,7 @@ const storedSpans = async (tx: Queryable, device: string, bounds?: Window): Prom
   return result.rows
 }
 
-const loadRecords = async (tx: Queryable, device: string, bounds?: Window) => {
+const loadRecords = async (tx: Queryable, device: string, bounds?: SpanWindow) => {
   const result = await query<ProductivityRecord>(
     tx,
     `
@@ -136,8 +141,8 @@ const uncovered = (
   barriers: StoredSpan[],
   matchesCategory: (row: StoredSpan) => boolean,
   produced: Set<string>,
-): Window[] => {
-  const parts: Window[] = []
+): SpanWindow[] => {
+  const parts: SpanWindow[] = []
   let start = span.start_time
   for (const row of barriers) {
     if (!intersect(span, row) || !matchesCategory(row)) continue
@@ -204,8 +209,15 @@ const desiredSpans = (
 }
 
 type Interval = { start_time: Date; end_time: Date }
+type WrittenRow = Interval & { id: string }
 type MatchableSpan = Interval & { external_id: string; data: { category_path: string } }
-type MatchableRow = Interval & { id: string; external_id: string; category_path: string; deleted: boolean }
+type MatchableRow = Interval & {
+  id: string
+  external_id: string
+  category_path: string
+  deleted: boolean
+  annotated: boolean
+}
 
 const groupBy = <T>(items: T[], key: (item: T) => string) => {
   const groups = new Map<string, T[]>()
@@ -217,20 +229,13 @@ const groupBy = <T>(items: T[], key: (item: T) => string) => {
   return groups
 }
 
-// An exact key wins (deleted or live); otherwise the first live, unclaimed row
-// of the same category that intersects. Rows arrive ordered by start_time.
-export const matchStoredSpans = <R extends MatchableRow>(spans: MatchableSpan[], available: R[]) => {
-  const byKey = new Map(available.map((r) => [r.external_id, r]))
-  const claimed = new Set<string>()
-  const matches: (R | undefined)[] = spans.map((span) => {
-    const exact = byKey.get(span.external_id)
-    if (exact) claimed.add(exact.id)
-    return exact
-  })
-  const rowsByCategory = groupBy(
-    available.filter((r) => !r.deleted),
-    (r) => r.category_path,
-  )
+const claimIntersecting = <R extends MatchableRow>(
+  spans: MatchableSpan[],
+  candidates: R[],
+  matches: (R | undefined)[],
+  claimed: Set<string>,
+) => {
+  const rowsByCategory = groupBy(candidates, (r) => r.category_path)
   const unmatched = spans.flatMap((span, index) => (matches[index] ? [] : [{ index, span }]))
   for (const [category, pending] of groupBy(unmatched, ({ span }) => span.data.category_path)) {
     const rows = rowsByCategory.get(category) ?? []
@@ -252,7 +257,49 @@ export const matchStoredSpans = <R extends MatchableRow>(spans: MatchableSpan[],
       }
     }
   }
+}
+
+// An exact key wins (deleted or live); then the first unclaimed retired row of
+// the same category that intersects and carries a note or an override, so the
+// annotation is revived rather than left on a tombstone; then the first live,
+// unclaimed row of the same category that intersects. Rows arrive ordered by
+// start_time.
+export const matchStoredSpans = <R extends MatchableRow>(spans: MatchableSpan[], available: R[]) => {
+  const byKey = new Map(available.map((r) => [r.external_id, r]))
+  const claimed = new Set<string>()
+  const matches: (R | undefined)[] = spans.map((span) => {
+    const exact = byKey.get(span.external_id)
+    if (exact) claimed.add(exact.id)
+    return exact
+  })
+  claimIntersecting(
+    spans,
+    available.filter((r) => r.deleted && r.annotated),
+    matches,
+    claimed,
+  )
+  claimIntersecting(
+    spans,
+    available.filter((r) => !r.deleted),
+    matches,
+    claimed,
+  )
   return { claimed, matches }
+}
+
+const extent = (windows: SpanWindow[]): SpanWindow | undefined => {
+  const start = minOf(windows.map((w) => +w.start))
+  const end = maxOf(windows.map((w) => +w.end))
+  return start === undefined || end === undefined ? undefined : { end: new Date(end), start: new Date(start) }
+}
+
+export interface ReconcileResult {
+  // Every span row inserted, updated (old and new extents) or retired lies inside it.
+  changed: SpanWindow | undefined
+  deduplicated: number
+  legacy_pending: boolean
+  removed: number
+  upserted: number
 }
 
 const writeSpans = async (
@@ -264,11 +311,12 @@ const writeSpans = async (
   const available = stored.filter((r) => !r.protected)
   const { claimed, matches } = matchStoredSpans(spans, available)
   const writes = spans.map((span, index) => ({ span, existing: matches[index] }))
+  let written: WrittenRow[] = []
   if (writes.length) {
     // Re-key an existing UUID when backfill moves the start earlier. Notes and
     // other references remain attached. Preserve other providers' data keys.
     // A protected legacy span can still own an old key after moving to another device.
-    await query(
+    const result = await query<WrittenRow>(
       tx,
       `
       INSERT INTO activities AS a (id, source, external_id, activity_type, start_time, end_time, data)
@@ -285,19 +333,21 @@ const writeSpans = async (
         data = (a.data - 'aw_retired_at' - 'category_id' - 'score') || EXCLUDED.data
       WHERE (a.external_id, a.activity_type, a.start_time, a.end_time, a.deleted_at, a.data) IS DISTINCT FROM
             (EXCLUDED.external_id, EXCLUDED.activity_type, EXCLUDED.start_time, EXCLUDED.end_time, NULL::timestamptz,
-             (a.data - 'aw_retired_at' - 'category_id' - 'score') || EXCLUDED.data)`,
+             (a.data - 'aw_retired_at' - 'category_id' - 'score') || EXCLUDED.data)
+      RETURNING id, start_time, end_time`,
       [JSON.stringify(writes.map(({ span, existing }) => ({ ...span, id: existing?.id })))],
     )
+    written = result.rows
   }
   // A protected span stays frozen only while the records still produce it;
   // otherwise its minutes would also be counted by the span that replaced it.
   const stale = stored.filter((r) => !r.deleted && (r.protected ? !produced.has(r.id) : !claimed.has(r.id)))
-  const retired = await query<{ id: string }>(
+  const retired = await query<WrittenRow>(
     tx,
     `
     UPDATE activities SET deleted_at = now(),
       data = data || jsonb_build_object('aw_retired_at', extract(epoch FROM now())::text)
-    WHERE id = ANY($1::uuid[]) RETURNING id`,
+    WHERE id = ANY($1::uuid[]) RETURNING id, start_time, end_time`,
     [stale.map((r) => r.id)],
   )
   const ids = new Set(retired.rows.map((r) => r.id))
@@ -306,7 +356,15 @@ const writeSpans = async (
   const deduplicated = stale.filter(
     (row) => ids.has(row.id) && desired.has(spanKey(row.start_time, row.category_path)),
   ).length
-  return { deduplicated, removed: ids.size - deduplicated, upserted: writes.length }
+  const before = new Map(stored.map((row) => [row.id, row]))
+  const previous = written.flatMap((row) => {
+    const prior = before.get(row.id)
+    return prior ? [prior] : []
+  })
+  const changed = extent(
+    [...written, ...previous, ...retired.rows].map((row) => ({ end: row.end_time, start: row.start_time })),
+  )
+  return { changed, deduplicated, removed: ids.size - deduplicated, upserted: writes.length }
 }
 
 // A scoped call (an upload) never adopts legacy spans: adoption rebuilds every
@@ -314,9 +372,15 @@ const writeSpans = async (
 export const reconcileActivityWatchSpans = async (
   tx: Queryable,
   categories: ScreentimeCategory[],
-  scope?: { device: string; bounds: Window | undefined },
-) => {
-  const total = { deduplicated: 0, legacy_pending: false, removed: 0, upserted: 0 }
+  scope?: { device: string; bounds: SpanWindow | undefined },
+): Promise<ReconcileResult> => {
+  const total: ReconcileResult = {
+    changed: undefined,
+    deduplicated: 0,
+    legacy_pending: false,
+    removed: 0,
+    upserted: 0,
+  }
   if (scope) {
     if (await hasLegacyActivityWatchSpans(tx)) return { ...total, legacy_pending: true }
     if (!scope.bounds) return total
@@ -334,6 +398,7 @@ export const reconcileActivityWatchSpans = async (
     UNION SELECT DISTINCT data->>'device_name' AS device FROM activities WHERE ${derived} ORDER BY device`,
         )
       ).rows.map((r) => r.device)
+  const changes: SpanWindow[] = []
   for (const device of devices) {
     const bounds = scope?.bounds ? await completeWindow(tx, device, scope.bounds) : undefined
     const stored = await storedSpans(tx, device, bounds)
@@ -348,6 +413,7 @@ export const reconcileActivityWatchSpans = async (
     total.deduplicated += result.deduplicated
     total.removed += result.removed
     total.upserted += result.upserted
+    if (result.changed) changes.push(result.changed)
   }
-  return total
+  return { ...total, changed: extent(changes) }
 }

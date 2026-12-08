@@ -33,6 +33,7 @@ import {
   mergePeople,
   pruneDeletedPeople,
   purgePerson,
+  resolveLivePersonIds,
   restorePerson,
   setActivityGroupPeople,
   setActivityPeople,
@@ -194,6 +195,55 @@ describe('People Integration Tests', () => {
     await softDeletePerson(user, bo.id)
     expect(await listLivePersonIds(user, [anna.id, bo.id, MISSING])).toEqual([anna.id])
     expect(await listLivePersonIds(user, [])).toEqual([])
+  })
+
+  test('resolveLivePersonIds reads a merged-away person as the live one it was merged into', async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    const bo = await insertPerson(user, { name: 'Bo' })
+    const cy = await insertPerson(user, { name: 'Cy' })
+    const gone = await insertPerson(user, { name: 'Gone' })
+    const purged = await insertPerson(user, { name: 'Purged' })
+    const intoDeleted = await insertPerson(user, { name: 'Into deleted' })
+    const deletedTarget = await insertPerson(user, { name: 'Deleted target' })
+    await softDeletePerson(user, gone.id)
+    await mergePeople(user, anna.id, bo.id)
+    await mergePeople(user, bo.id, cy.id)
+    await mergePeople(user, purged.id, cy.id)
+    await purgePerson(user, purged.id)
+    await mergePeople(user, intoDeleted.id, deletedTarget.id)
+    await softDeletePerson(user, deletedTarget.id)
+    const byId = (rows: { id: string; live_id: string }[]) =>
+      rows.toSorted((a, b) => a.id.localeCompare(b.id))
+
+    expect(
+      byId(
+        await resolveLivePersonIds(user, [
+          anna.id,
+          bo.id,
+          cy.id,
+          gone.id,
+          purged.id,
+          intoDeleted.id,
+          MISSING,
+        ]),
+      ),
+    ).toEqual(
+      byId([
+        { id: anna.id, live_id: cy.id },
+        { id: bo.id, live_id: cy.id },
+        { id: cy.id, live_id: cy.id },
+      ]),
+    )
+    expect(await resolveLivePersonIds(user, [])).toEqual([])
+
+    await restorePerson(user, bo.id)
+    expect(byId(await resolveLivePersonIds(user, [anna.id, bo.id]))).toEqual(
+      byId([
+        { id: anna.id, live_id: bo.id },
+        { id: bo.id, live_id: bo.id },
+      ]),
+    )
   })
 
   test('dates: insert, list, get, update and delete, scoped to the person', async () => {
@@ -879,6 +929,34 @@ describe('People Integration Tests', () => {
         birthday_notify_days_before: null,
         pronouns: 'she/her',
         relationship: 'friend',
+      })
+    })
+
+    test('the undo that clears a filled birthday clears the reminder the merge filled with it, even changed', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const bo = await insertPerson(user, {
+        birth_day: 12,
+        birth_month: 4,
+        birthday_notify_days_before: 3,
+        name: 'Bo',
+      })
+      await mergePeople(user, bo.id, anna.id)
+      await updatePerson(user, anna.id, { birthday_notify_days_before: 7 })
+      await restorePerson(user, bo.id)
+      expect(await getPerson(user, anna.id)).toMatchObject({
+        birth_day: null,
+        birth_month: null,
+        birthday_notify_days_before: null,
+      })
+
+      await mergePeople(user, bo.id, anna.id)
+      await updatePerson(user, anna.id, { birth_day: 13, birthday_notify_days_before: 7 })
+      await restorePerson(user, bo.id)
+      expect(await getPerson(user, anna.id)).toMatchObject({
+        birth_day: 13,
+        birth_month: 4,
+        birthday_notify_days_before: 7,
       })
     })
 

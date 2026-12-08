@@ -357,7 +357,7 @@ private fun challengeViews(
             .mapIndexed { i, s ->
                 cumulativeSeries(
                     s,
-                    challengeMemberColor(i),
+                    standingColor(s, i),
                     data.summary.startMillis,
                     bestBucket = data.summary.aggregation == ChallengeAggregation.max,
                     bucketEnd = bucketEnd,

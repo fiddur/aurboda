@@ -1,8 +1,7 @@
 import { isSleepType } from '@aurboda/api-spec'
 import { describe, expect, it } from 'vitest'
 
-import { CHART_PRIMARY } from '../../theme'
-import { STRESS_BAND_COLORS } from '../charts/stress-bands'
+import { CHART_PRIMARY, STRESS_BAND_COLORS } from '../../theme'
 import {
   averageValue,
   barColor,

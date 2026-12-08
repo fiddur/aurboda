@@ -47,6 +47,9 @@ export const builtinDashboardMetrics = [
   'strength_score_quadriceps',
   'strength_score_hamstrings',
   'strength_score_glutes',
+  'ffmi',
+  'ffmi_normalized',
+  'fitness_score',
 ] as const
 
 export type BuiltinDashboardMetric = (typeof builtinDashboardMetrics)[number]
@@ -563,6 +566,58 @@ export const recentActivitiesConfigSchema = z
 
 export type RecentActivitiesConfig = z.infer<typeof recentActivitiesConfigSchema>
 
+export const fitnessScorecardShows = ['score', 'areas', 'tests'] as const
+
+export const fitnessScorecardShowSchema = z.enum(fitnessScorecardShows).meta({
+  description:
+    "What the card shows: `score` the fitness score only, `areas` (default) also each area's score, `tests` also each test with its value and points",
+  id: 'FitnessScorecardShow',
+})
+
+export type FitnessScorecardShow = z.infer<typeof fitnessScorecardShowSchema>
+
+export const fitnessScorecardConfigSchema = z
+  .object({
+    show: fitnessScorecardShowSchema.default('areas'),
+    title: z.string().optional().meta({ description: "Card title (default: the scorecard's name)" }),
+    visible_to_visitors: z.boolean().optional().meta({
+      description:
+        "Show the card to visitors of a shared dashboard (default: false, only the owner sees it). Visitors then see the fitness score and, by `show`, the area scores and each test's value and points",
+    }),
+  })
+  .meta({
+    description:
+      "The fitness scorecard: the fitness score, its areas and, by `show`, each test. On a period dashboard, the scorecard as it stood at the period's end. Shown to visitors of a shared dashboard only with visible_to_visitors",
+    id: 'FitnessScorecardConfig',
+  })
+
+export type FitnessScorecardConfig = z.infer<typeof fitnessScorecardConfigSchema>
+
+export const ACTIVITY_TIMER_MAX_TYPES = 4
+
+export const activityTimerConfigSchema = z
+  .object({
+    activity_types: z
+      .array(z.string().min(1))
+      .min(1)
+      .max(ACTIVITY_TIMER_MAX_TYPES)
+      .meta({ description: 'The activity types the card has a start/stop tile for, in order' }),
+    open_after_stop: z.boolean().optional().meta({
+      description: "Open the activity's page after a timer is stopped or a tap is logged",
+    }),
+    single_tap: z.boolean().optional().meta({
+      description:
+        'With exactly one type: each tap logs a point-in-time activity instead of running a timer. Ignored with several types',
+    }),
+  })
+  .meta({
+    description:
+      'Start and stop a timer for one to four activity types with one tap. Changes data, so it is never shown to visitors of a shared dashboard',
+    id: 'ActivityTimerConfig',
+  })
+
+export type ActivityTimerConfig = z.infer<typeof activityTimerConfigSchema>
+
 const typeNameListQuerySchema = z.string().max(4000).optional()
 
 export const recentActivitiesQuerySchema = z
@@ -623,6 +678,8 @@ export const widgetTypeSchema = z.enum([
   'places_card',
   'day_overview',
   'recent_activities',
+  'activity_timer',
+  'fitness_scorecard',
 ])
 
 export type WidgetType = z.infer<typeof widgetTypeSchema>
@@ -717,6 +774,16 @@ export const dashboardWidgetSchema = z.discriminatedUnion('type', [
     config: recentActivitiesConfigSchema,
     id: z.string().min(1).meta({ description: 'Unique widget ID' }),
     type: z.literal('recent_activities'),
+  }),
+  z.object({
+    config: activityTimerConfigSchema,
+    id: z.string().min(1).meta({ description: 'Unique widget ID' }),
+    type: z.literal('activity_timer'),
+  }),
+  z.object({
+    config: fitnessScorecardConfigSchema,
+    id: z.string().min(1).meta({ description: 'Unique widget ID' }),
+    type: z.literal('fitness_scorecard'),
   }),
 ])
 

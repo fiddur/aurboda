@@ -7,6 +7,7 @@ import { useState } from 'preact/hooks'
 
 import { fetchTrainingLoad } from '../../state/api'
 import { auth } from '../../state/auth'
+import { TRAINING_LOAD_COLORS } from '../../theme'
 import {
   formState,
   newestFirst,
@@ -17,7 +18,6 @@ import {
   recoveryZone,
   zoneSegments,
 } from '../../utils/trainingLoad'
-import { ATL_COLOR, CTL_COLOR, TSB_FATIGUED_COLOR, TSB_FRESH_COLOR } from '../Timeline/drawTrainingLoadTrack'
 import { TrainingLoadChart } from './TrainingLoadChart'
 import './style.css'
 
@@ -57,13 +57,13 @@ function FormSummary({ point, zones }: { point: TrainingLoadPoint; zones?: Recov
       <div class="tl-stats">
         <div class="tl-stat">
           <div class="tl-stat-label">Fitness (CTL)</div>
-          <div class="tl-stat-value" style={{ color: CTL_COLOR }}>
+          <div class="tl-stat-value" style={{ color: TRAINING_LOAD_COLORS.ctl }}>
             {point.ctl.toFixed(1)}
           </div>
         </div>
         <div class="tl-stat">
           <div class="tl-stat-label">Fatigue (ATL)</div>
-          <div class="tl-stat-value" style={{ color: ATL_COLOR }}>
+          <div class="tl-stat-value" style={{ color: TRAINING_LOAD_COLORS.atl }}>
             {point.atl.toFixed(1)}
           </div>
         </div>
@@ -71,7 +71,9 @@ function FormSummary({ point, zones }: { point: TrainingLoadPoint; zones?: Recov
           <div class="tl-stat-label">Form (TSB)</div>
           <div
             class="tl-stat-value"
-            style={{ color: form === 'fresh' ? TSB_FRESH_COLOR : TSB_FATIGUED_COLOR }}
+            style={{
+              color: form === 'fresh' ? TRAINING_LOAD_COLORS.tsbFresh : TRAINING_LOAD_COLORS.tsbFatigued,
+            }}
           >
             {signed(point.tsb)}
           </div>
@@ -229,14 +231,14 @@ function LoadOverview({ data }: { data: TrainingLoadResult }) {
         <h2>Fitness, fatigue and form</h2>
         <div class="tl-legend">
           <span class="tl-legend-item">
-            <span class="tl-swatch" style={{ background: CTL_COLOR }} /> Fitness (CTL)
+            <span class="tl-swatch" style={{ background: TRAINING_LOAD_COLORS.ctl }} /> Fitness (CTL)
           </span>
           <span class="tl-legend-item">
-            <span class="tl-swatch" style={{ background: ATL_COLOR }} /> Fatigue (ATL)
+            <span class="tl-swatch" style={{ background: TRAINING_LOAD_COLORS.atl }} /> Fatigue (ATL)
           </span>
           <span class="tl-legend-item">
-            <span class="tl-swatch" style={{ background: TSB_FRESH_COLOR }} />
-            <span class="tl-swatch" style={{ background: TSB_FATIGUED_COLOR }} /> Form (TSB)
+            <span class="tl-swatch" style={{ background: TRAINING_LOAD_COLORS.tsbFresh }} />
+            <span class="tl-swatch" style={{ background: TRAINING_LOAD_COLORS.tsbFatigued }} /> Form (TSB)
           </span>
         </div>
         <TrainingLoadChart points={points} bootstrapping={data.bootstrapping} onHover={setHoverIndex} />

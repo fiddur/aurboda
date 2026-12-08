@@ -89,6 +89,7 @@ import {
   type NotesSearchCursor,
 } from '../db/index.ts'
 import { UUID_RE } from '../utils.ts'
+import { livePersonIdForRead } from './activity-people.ts'
 import { toNoteAttachmentData } from './note-attachments.ts'
 import { getUserTimezone } from './settings.ts'
 
@@ -857,6 +858,12 @@ export const decodeNotesCursor = (raw: string): NotesSearchCursor | null => {
 
 const searchInvalid = (error: string): NotesSearchResult => ({ error, errorCode: 'invalid', success: false })
 
+/** A relation to a person read through a merge, as the person it ended in; any other as it is. */
+export const relatedForRead = async (user: string, related: NoteLinkInput): Promise<NoteLinkInput> =>
+  related.entity_type === 'person'
+    ? { ...related, entity_id: await livePersonIdForRead(user, related.entity_id) }
+    : related
+
 /**
  * Search and list comment thread roots, newest first, replies nested. Without filters it lists
  * the free-standing entries, which is what the journal reads.
@@ -896,7 +903,7 @@ export async function searchNotesForUser(user: string, input: NotesSearchInput):
     related:
       input.related_type === undefined || input.related_id === undefined
         ? undefined
-        : { entity_id: input.related_id, entity_type: input.related_type },
+        : await relatedForRead(user, { entity_id: input.related_id, entity_type: input.related_type }),
     tags,
     text: input.q === undefined ? undefined : splitSearchText(input.q),
     needs_text: input.needs_text,

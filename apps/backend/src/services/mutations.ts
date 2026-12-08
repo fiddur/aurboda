@@ -51,7 +51,7 @@ import {
   isValidMetric,
   metricToHealthConnectType,
 } from '../schema.ts'
-import { activityPeopleError } from './activity-people.ts'
+import { activityPeopleError, type Refusal } from './activity-people.ts'
 import {
   catalogVariantHint,
   getCatalogActivityType,
@@ -96,6 +96,8 @@ export interface AddMetricResult {
 }
 
 export interface AddActivityInput {
+  /** Client-chosen id: a create retried with it answers the activity already stored under it. */
+  id?: string
   activity_type: ActivityType
   start_time: Date
   end_time?: Date
@@ -109,14 +111,14 @@ export interface AddActivityInput {
   people?: string[]
 }
 
-export interface AddActivityResult {
+export interface AddActivityResult extends Omit<Refusal, 'error_code'> {
+  error_code?: Refusal['error_code'] | 'activity_deleted'
   success: boolean
   id?: string
   activity_type?: ActivityType
   start_time?: string
   end_time?: string
   title?: string
-  error?: string
 }
 
 export interface BulkMetricItem {
@@ -162,14 +164,13 @@ export interface UpdateActivityInput {
   people?: string[]
 }
 
-export interface UpdateActivityResult {
+export interface UpdateActivityResult extends Refusal {
   success: boolean
   id?: string
   activity_type?: ActivityType
   start_time?: string
   end_time?: string
   title?: string
-  error?: string
 }
 
 function validateCustomMetricRange(
@@ -265,7 +266,7 @@ export async function deleteMetric(
 /** Soft-deletes all user-created measurements of a metric. */
 export async function deleteMetricData(user: string, metric: string): Promise<DeleteMetricDataResult> {
   const computedError = computedMetricDeleteError(metric)
-  if (computedError) return { deletedCount: 0, error: computedError, metric, success: false }
+  if (computedError) return { deleted_count: 0, error: computedError, metric, success: false }
   const deleted = await deleteTimeSeriesMetric(user, metric)
   await enqueueMetricOutboundDelete(
     user,
@@ -273,7 +274,7 @@ export async function deleteMetricData(user: string, metric: string): Promise<De
   )
 
   return {
-    deletedCount: deleted.length,
+    deleted_count: deleted.length,
     metric,
     success: true,
   }
@@ -528,14 +529,33 @@ const sameInstantWrite = async (
   return { external_id: `manual:${randomUUID()}` }
 }
 
+/** A create retried with a client-chosen id answers the activity stored under it, or refuses a deleted one. */
+const answerForStoredId = async (user: string, id: string): Promise<AddActivityResult | undefined> => {
+  const stored = await dbGetActivityById(user, id, true)
+  if (!stored) return undefined
+  if (stored.deleted_at) {
+    return { error: 'An activity with this id was deleted', error_code: 'activity_deleted', success: false }
+  }
+  return {
+    activity_type: stored.activity_type,
+    end_time: stored.end_time?.toISOString(),
+    id: stored.id!,
+    start_time: stored.start_time.toISOString(),
+    success: true,
+    title: stored.title ?? undefined,
+  }
+}
+
 // eslint-disable-next-line complexity -- notification callbacks add branches
 export async function addActivity(
   user: string,
   input: AddActivityInput,
   onMutated?: ActivityNotifier,
 ): Promise<AddActivityResult> {
+  const retried = input.id ? await answerForStoredId(user, input.id) : undefined
+  if (retried) return retried
   const peopleError = await activityPeopleError(user, input.people)
-  if (peopleError) return { error: peopleError, success: false }
+  if (peopleError) return peopleError
   const writeTarget = await resolveWriteTarget(user, input.activity_type)
   if (!writeTarget) return { error: unknownActivityTypeError(input.activity_type), success: false }
 
@@ -604,7 +624,7 @@ export async function addActivity(
     data,
     end_time: input.end_time,
     ...(externalId ? { external_id: externalId } : {}),
-    id: randomUUID(),
+    id: input.id ?? randomUUID(),
     source: input.source ?? 'aurboda',
     start_time: input.start_time,
     title: input.title,
@@ -787,7 +807,7 @@ export async function updateActivity(
   const createsOverride = isSyncedTarget && !existingOverride
 
   const peopleError = await activityPeopleError(user, input.people)
-  if (peopleError) return { error: peopleError, id, success: false }
+  if (peopleError) return { ...peopleError, id }
   if (input.people !== undefined && changesOnlyPeople(input)) {
     await setActivityGroupPeople(user, target.id!, editRow.id!, input.people)
     return {

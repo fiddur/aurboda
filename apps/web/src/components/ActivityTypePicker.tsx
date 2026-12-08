@@ -17,6 +17,8 @@ interface ActivityTypePickerProps {
   onChange: (activityType: string) => void
   placeholder?: string
   includeCatalog?: boolean
+  id?: string
+  invalid?: boolean
 }
 
 function DropdownItems({
@@ -98,6 +100,8 @@ export function ActivityTypePicker({
   onChange,
   placeholder = 'Search or type new...',
   includeCatalog = false,
+  id,
+  invalid = false,
 }: ActivityTypePickerProps) {
   const [inputValue, setInputValue] = useState('')
   const [isOpen, setIsOpen] = useState(false)
@@ -193,7 +197,9 @@ export function ActivityTypePicker({
     <div class="metric-picker" ref={containerRef}>
       <input
         type="text"
-        class="metric-picker-input"
+        id={id}
+        class={`metric-picker-input${invalid ? ' metric-picker-input--invalid' : ''}`}
+        aria-invalid={invalid || undefined}
         value={shownValue}
         onInput={(e) => {
           setInputValue((e.target as HTMLInputElement).value)

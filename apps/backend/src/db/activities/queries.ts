@@ -83,6 +83,22 @@ export const getActivityById = async (
   return mapActivityRow(result.rows[0])
 }
 
+/** Live activities still running (no end, `data.in_progress` true), whatever their start; newest first. */
+export const getRunningActivities = async (user: string, limit = 50): Promise<Activity[]> => {
+  const result = await query(
+    user,
+    `SELECT ${ACTIVITY_COLUMNS_BARE}
+     FROM activities
+     WHERE deleted_at IS NULL
+       AND end_time IS NULL
+       AND data->>'in_progress' = 'true'
+     ORDER BY start_time DESC
+     LIMIT $1`,
+    [limit],
+  )
+  return result.rows.map(mapActivityRow)
+}
+
 /**
  * Fetch the `source` for each given activity id (deleted rows included).
  * Lightweight lookup used by services to validate override-target shape
@@ -366,9 +382,17 @@ export interface ActivityTrackState {
   end_time: Date | null
   /** Of its best track (any source): full resolution, a simplified outline only, or no track. */
   track: 'full' | 'approximate' | 'none'
+  /**
+   * Whether its detail (the samples of its file or streams) was read: marked `detail_synced`, or, for a row
+   * stored before that mark, its source has time series inside its window.
+   */
+  detail: boolean
 }
 
-/** Each stored external id's row, whether it was deleted here, and how good its track is; an id never stored is absent. */
+/**
+ * Each stored external id's row, whether it was deleted here, how good its track is and whether its detail was
+ * read; an id never stored is absent.
+ */
 export const findActivityTrackStatesByExternalIds = async (
   user: string,
   source: string,
@@ -377,7 +401,12 @@ export const findActivityTrackStatesByExternalIds = async (
   if (externalIds.length === 0) return new Map()
   const result = await query(
     user,
-    `SELECT a.external_id, a.id, a.deleted_at IS NOT NULL AS deleted, a.start_time, a.end_time, t.full
+    `SELECT a.external_id, a.id, a.deleted_at IS NOT NULL AS deleted, a.start_time, a.end_time, t.full,
+            COALESCE(a.data @> '{"detail_synced": true}'::jsonb, false) OR EXISTS (
+              SELECT 1 FROM time_series s
+               WHERE s.source = a.source
+                 AND s.time BETWEEN a.start_time AND COALESCE(a.end_time, a.start_time)
+            ) AS detail
        FROM activities a
        LEFT JOIN LATERAL (
          SELECT bool_or(full_resolution) AS full FROM activity_tracks WHERE activity_id = a.id
@@ -391,6 +420,7 @@ export const findActivityTrackStatesByExternalIds = async (
       {
         activity_id: row.id as string,
         deleted: row.deleted as boolean,
+        detail: row.detail === true,
         end_time: (row.end_time as Date | null) ?? null,
         start_time: row.start_time as Date,
         track: row.full === null ? 'none' : row.full ? 'full' : 'approximate',
@@ -430,11 +460,11 @@ export const findEquivalentActivity = async (
   user: string,
   activity: { activity_type: string; start_time: Date; end_time: Date },
   toleranceMs = 60_000,
-): Promise<{ id: string; source: string } | null> => {
+): Promise<{ id: string; source: string; start_time: Date } | null> => {
   const { activity_type: type, end_time: end, start_time: start } = activity
-  const result = await query<{ id: string; source: string }>(
+  const result = await query<{ id: string; source: string; start_time: Date }>(
     user,
-    `SELECT id, source FROM activities
+    `SELECT id, source, start_time FROM activities
       WHERE deleted_at IS NULL
         AND start_time BETWEEN $1::timestamptz - $3::float8 * interval '1 millisecond'
                            AND $1::timestamptz + $3::float8 * interval '1 millisecond'

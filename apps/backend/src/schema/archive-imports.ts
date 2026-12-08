@@ -1,3 +1,10 @@
+/**
+ * An item's `data.start_ms` when it is a number. The guard keeps the cast from failing on other data; the index
+ * below and the query that matches files to items by their start both use exactly this expression.
+ */
+export const archiveImportItemHasStartMs = `jsonb_typeof(data -> 'start_ms') = 'number'`
+export const archiveImportItemStartMs = `CASE WHEN ${archiveImportItemHasStartMs} THEN (data ->> 'start_ms')::numeric END`
+
 /** Imports of another service's data export (`/archive-imports`): one run per import, one item per entry. */
 export const archiveImportsTables: Record<string, string> = {
   archive_import_runs: `
@@ -27,6 +34,9 @@ export const archiveImportsTables: Record<string, string> = {
     )
   `,
   archive_import_items_indexes: `
-    CREATE INDEX IF NOT EXISTS idx_archive_import_items_outcome ON archive_import_items (run_id, outcome)
+    CREATE INDEX IF NOT EXISTS idx_archive_import_items_outcome ON archive_import_items (run_id, outcome);
+    CREATE INDEX IF NOT EXISTS idx_archive_import_items_start_ms ON archive_import_items
+      (run_id, (${archiveImportItemStartMs}))
+      WHERE ${archiveImportItemHasStartMs}
   `,
 }

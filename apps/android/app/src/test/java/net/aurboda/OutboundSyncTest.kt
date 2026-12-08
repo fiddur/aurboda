@@ -24,26 +24,9 @@ class OutboundSyncTest {
         )
     }
 
-    // The record types writeUpsertRecord writes.
-    private val writtenRecordTypes = listOf(
-        "ActiveCaloriesBurnedRecord",
-        "WeightRecord",
-        "HeightRecord",
-        "BodyFatRecord",
-        "LeanBodyMassRecord",
-        "BoneMassRecord",
-        "BodyWaterMassRecord",
-        "RestingHeartRateRecord",
-        "StepsRecord",
-        "HeartRateRecord",
-        "HeartRateVariabilityRmssdRecord",
-        "ExerciseSessionRecord",
-        "SleepSessionRecord",
-    )
-
     @Test
     fun `every written record type maps to a class for deletes`() {
-        for (typeName in writtenRecordTypes) {
+        for (typeName in writableRecordTypes.map { it.simpleName!! }) {
             val recordClass = hcRecordTypeToClass(typeName)
             assertNotNull("$typeName has no class for deletes", recordClass)
             assertEquals(typeName, recordClass!!.simpleName)

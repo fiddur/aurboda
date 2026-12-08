@@ -46,6 +46,10 @@ interface MetricPickerProps {
   /** Also offer the catalogue metrics the user has not used yet; only where a value is written, since
    *  such a metric has no data. */
   includeCatalog?: boolean
+  /** Whether the metrics Aurboda calculates are left out, as where a value is entered; default `includeCatalog`. */
+  writable?: boolean
+  /** Metrics never offered. */
+  exclude?: readonly string[]
   /** Offer a button that clears the value (`onChange('')`), where no metric is a valid choice. */
   clearable?: boolean
 }
@@ -69,12 +73,45 @@ const ClearButton = ({ shown, onClear }: { shown: boolean; onClear: () => void }
     </button>
   ) : null
 
+const useMetricEntries = ({
+  builtinOnly,
+  exclude,
+  includeCatalog,
+  writable,
+}: {
+  builtinOnly: boolean
+  exclude: readonly string[] | undefined
+  includeCatalog: boolean
+  writable: boolean
+}) => {
+  const withCatalog = includeCatalog && !builtinOnly
+  const { data: customMetrics } = useQuery({
+    queryFn: fetchCustomMetrics,
+    queryKey: ['customMetrics'],
+    staleTime: 5 * 60 * 1000,
+  })
+  const { data: metricCatalog } = useQuery({
+    enabled: withCatalog,
+    queryFn: fetchMetricCatalog,
+    queryKey: ['metricCatalog'],
+    staleTime: 30 * 60 * 1000,
+  })
+  const catalogEntries = withCatalog ? (metricCatalog?.entries ?? []) : []
+  const entries = buildMetricEntries(builtinOnly ? [] : (customMetrics ?? []), catalogEntries, {
+    exclude,
+    writable,
+  })
+  return { catalogEntries, customMetrics, entries }
+}
+
 export function MetricPicker({
   value,
   onChange,
   placeholder = 'Search metrics...',
   builtinOnly = false,
   includeCatalog = false,
+  writable,
+  exclude,
   clearable,
 }: MetricPickerProps) {
   const [inputValue, setInputValue] = useState('')
@@ -83,22 +120,11 @@ export function MetricPicker({
   const containerRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
 
-  const { data: customMetrics } = useQuery({
-    queryFn: fetchCustomMetrics,
-    queryKey: ['customMetrics'],
-    staleTime: 5 * 60 * 1000,
-  })
-
-  const { data: metricCatalog } = useQuery({
-    enabled: includeCatalog && !builtinOnly,
-    queryFn: fetchMetricCatalog,
-    queryKey: ['metricCatalog'],
-    staleTime: 30 * 60 * 1000,
-  })
-  const catalogEntries = includeCatalog && !builtinOnly ? (metricCatalog?.entries ?? []) : []
-
-  const entries = buildMetricEntries(builtinOnly ? [] : (customMetrics ?? []), catalogEntries, {
-    writable: includeCatalog,
+  const { catalogEntries, customMetrics, entries } = useMetricEntries({
+    builtinOnly,
+    exclude,
+    includeCatalog,
+    writable: writable ?? includeCatalog,
   })
 
   const filtered = matchMetricEntries(entries, inputValue)

@@ -4,9 +4,9 @@ import type { JSX } from 'preact'
 import { useMutation } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
+import { UndoBar } from '../../components/UndoBar'
 import { deleteCheckIn, submitCheckIn } from '../../state/api'
 import { useRefreshCheckIns } from './queries'
-import { UndoBar } from './UndoBar'
 
 const LOGGED_UNDO_MS = 10_000
 

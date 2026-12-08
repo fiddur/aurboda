@@ -5,8 +5,7 @@ import { format, startOfDay } from 'date-fns'
 
 import type { MetricBucketParsed } from '../../utils/chart'
 
-import { activityColors } from './colors'
-import { HR_COLOR, HRV_COLOR, STEPS_COLOR } from './drawMetricsTrack'
+import { BUILTIN_ACTIVITY_COLORS, TIMELINE_METRIC_COLORS } from '../../theme'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<any, unknown, null, undefined>
@@ -38,11 +37,19 @@ export const DAILY_METRIC_SPECS: Record<
   TimelineDailyMetric,
   { label: string; color: string; format: (value: number) => string }
 > = {
-  hrv_rmssd: { color: HRV_COLOR, format: (v) => `${Math.round(v)} ms`, label: 'HRV' },
-  resting_heart_rate: { color: HR_COLOR, format: (v) => `${Math.round(v)} bpm`, label: 'Resting HR' },
-  sleep_duration: { color: activityColors.sleep ?? '#6366f1', format: formatMinutes, label: 'Sleep' },
-  steps: { color: STEPS_COLOR, format: (v) => Math.round(v).toLocaleString(), label: 'Steps' },
-  weight: { color: '#0ea5e9', format: (v) => `${v.toFixed(1)} kg`, label: 'Weight' },
+  hrv_rmssd: { color: TIMELINE_METRIC_COLORS.hrv, format: (v) => `${Math.round(v)} ms`, label: 'HRV' },
+  resting_heart_rate: {
+    color: TIMELINE_METRIC_COLORS.hr,
+    format: (v) => `${Math.round(v)} bpm`,
+    label: 'Resting HR',
+  },
+  sleep_duration: { color: BUILTIN_ACTIVITY_COLORS.sleep, format: formatMinutes, label: 'Sleep' },
+  steps: {
+    color: TIMELINE_METRIC_COLORS.steps,
+    format: (v) => Math.round(v).toLocaleString(),
+    label: 'Steps',
+  },
+  weight: { color: TIMELINE_METRIC_COLORS.weight, format: (v) => `${v.toFixed(1)} kg`, label: 'Weight' },
 }
 
 const SUMMED_METRICS: ReadonlySet<TimelineDailyMetric> = new Set(['steps'])

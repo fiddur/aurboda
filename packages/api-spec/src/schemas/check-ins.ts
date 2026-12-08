@@ -62,6 +62,10 @@ export const checkInLogsToSchema = z
         description:
           'Activity logging: the fixed fields of the activity, e.g. `{ "substance": "vitamin D" }`',
       }),
+    log_zero: z.boolean().optional().meta({
+      description:
+        'Metric logging: also log an answer of 0 or no, as a point with the value 0. Default: such an answer logs nothing',
+    }),
     metric: metricNameSchema.optional(),
   })
   .superRefine((logsTo, ctx) => {
@@ -75,10 +79,13 @@ export const checkInLogsToSchema = z
         path: ['fields'],
       })
     }
+    if (logsTo.log_zero !== undefined && logsTo.activity_type !== undefined) {
+      ctx.addIssue({ code: 'custom', message: 'log_zero goes with metric', path: ['log_zero'] })
+    }
   })
   .meta({
     description:
-      'Where an answer is logged, one of: `{ metric }`, one point of the metric at the check-in time (yes as 1, no as 0); or `{ activity_type, fields?, answer_field? }`, an activity of that type at the check-in time with `fields` as its data and the answer in `answer_field`. Data source `check_in`. An answer of 0, no, or none logs nothing.',
+      'Where an answer is logged, one of: `{ metric }`, one point of the metric at the check-in time (yes as 1, no as 0); or `{ activity_type, fields?, answer_field? }`, an activity of that type at the check-in time with `fields` as its data and the answer in `answer_field`. Data source `check_in`. An answer of 0, no, or none logs nothing, except that `log_zero` logs 0 or no to a metric as 0.',
     id: 'CheckInLogsTo',
   })
 
@@ -243,11 +250,14 @@ export const isCheckInRoutine = (questions: readonly CheckInQuestion[]): boolean
   questions.some((question) => hasAnswer(question.default)) &&
   questions.every((question) => !question.required || hasAnswer(question.default))
 
-/** Whether an answer counts as taken: given, and not 0 or no. */
+/** Whether an answer counts as taken: given, and not 0 or no unless the question logs those (`log_zero`). */
 export const isTakenAnswer = (question: CheckInQuestion, value: CheckInAnswerValue | undefined): boolean => {
   if (!hasAnswer(value)) return false
-  if (question.type === 'yes_no') return value === true
-  if (question.type === 'number' || question.type === 'scale') return typeof value === 'number' && value !== 0
+  const zeroTaken = question.logs_to?.metric !== undefined && question.logs_to.log_zero === true
+  if (question.type === 'yes_no') return typeof value === 'boolean' && (value || zeroTaken)
+  if (question.type === 'number' || question.type === 'scale') {
+    return typeof value === 'number' && (value !== 0 || zeroTaken)
+  }
   return true
 }
 
@@ -263,7 +273,7 @@ export const presetItem = (question: CheckInQuestion, value: CheckInAnswerValue)
     case 'scale':
       return `${question.prompt} ${value}`
     case 'yes_no':
-      return question.prompt
+      return value === true ? question.prompt : `${question.prompt}: no`
     case 'choice':
       return `${question.prompt}: ${optionLabel(question, String(value))}`
     case 'multi_choice':
@@ -775,7 +785,7 @@ export const checkInAdherenceQuestionSchema = z
   .object({
     answered: z.number().int().meta({
       description:
-        'Answered check-ins with an answer to it other than 0 or no: for a routine, how often the item was taken',
+        'Answered check-ins with an answer to it other than 0 or no (counted too when the question logs them, `log_zero`): for a routine, how often the item was taken',
     }),
     key: z.string(),
     prompt: z.string().meta({ description: "The question's prompt in the form's current version" }),

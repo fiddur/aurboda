@@ -520,6 +520,35 @@ export const softDeleteActivityByExternalId = async (
   return (result.rowCount ?? 0) > 0
 }
 
+export interface CoveringActivityKey {
+  external_id: string
+  external_id_prefix: string
+}
+
+/**
+ * Soft-delete the live activities of `source` that a live row of one of `covering` takes in:
+ * another external id with the same prefix, and a span inside the covering row's. The tombstone
+ * keeps a later upsert of the same external id from bringing the row back.
+ */
+export const softDeleteActivitiesCoveredBy = async (
+  user: string,
+  source: string,
+  covering: CoveringActivityKey[],
+): Promise<number> => {
+  if (covering.length === 0) return 0
+  const result = await query(
+    user,
+    `UPDATE activities a SET deleted_at = NOW()
+       FROM unnest($2::text[], $3::text[]) AS k(external_id, external_id_prefix)
+       JOIN activities f ON f.source = $1 AND f.external_id = k.external_id AND f.deleted_at IS NULL
+      WHERE a.source = $1 AND a.deleted_at IS NULL
+        AND starts_with(a.external_id, k.external_id_prefix) AND a.external_id <> k.external_id
+        AND a.start_time >= f.start_time AND a.end_time <= f.end_time`,
+    [source, covering.map((c) => c.external_id), covering.map((c) => c.external_id_prefix)],
+  )
+  return result.rowCount ?? 0
+}
+
 /**
  * Undo the retraction of an empty import (`data.sets = []` and no Health
  * Connect `metadata`, the same footprint `retractEmptyGravlImport` matches).

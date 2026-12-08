@@ -6,7 +6,10 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createSettingsRouter } from './settings-router.ts'
 
-const store = vi.hoisted(() => ({ settings: {} as Record<string, unknown> }))
+const store = vi.hoisted(() => ({
+  renamed: [] as { name: string; tagKey: string; user: string }[],
+  settings: {} as Record<string, unknown>,
+}))
 
 vi.mock('../db/index.ts', () => ({
   getAllSyncStates: async () => [],
@@ -14,6 +17,9 @@ vi.mock('../db/index.ts', () => ({
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
   replaceGoals: async () => {},
+  updateActivityTypeByTagKey: async (user: string, tagKey: string, name: string) => {
+    store.renamed.push({ name, tagKey, user })
+  },
   upsertUserSettings: async (_user: string, updates: Record<string, unknown>, clear: string[] = []) => {
     const next = { ...store.settings, ...updates }
     for (const key of clear) delete next[key]
@@ -26,6 +32,7 @@ vi.mock('../services/central-db.ts', () => ({
   getCentralDb: () => ({
     getLastFmApiKey: async () => null,
     getServerSetting: async () => null,
+    isAdmin: async () => false,
   }),
 }))
 
@@ -52,6 +59,7 @@ const auth: RequestHandler = (req, _res, next) => {
 const app = () => express().use(express.json()).use(createSettingsRouter(auth))
 
 beforeEach(() => {
+  store.renamed = []
   store.settings = {}
 })
 
@@ -86,6 +94,36 @@ describe('hidden_pages over GET/PATCH /user/settings', () => {
     const res = await supertest(app())
       .patch('/user/settings')
       .send({ hidden_pages: ['meals'] })
+    expect(res.status).toBe(400)
+    expect(store.settings).toEqual({})
+  })
+})
+
+describe('ffmi_ignored_sources over GET/PATCH /user/settings', () => {
+  test('is an empty list until set, stores the sources and reads them back', async () => {
+    expect((await supertest(app()).get('/user/settings')).body.ffmi_ignored_sources).toEqual([])
+
+    const patched = await supertest(app())
+      .patch('/user/settings')
+      .send({ ffmi_ignored_sources: ['health_connect', 'withings'] })
+    expect(patched.status).toBe(200)
+    expect(patched.body.ffmi_ignored_sources).toEqual(['health_connect', 'withings'])
+    expect((await supertest(app()).get('/user/settings')).body.ffmi_ignored_sources).toEqual([
+      'health_connect',
+      'withings',
+    ])
+
+    const cleared = await supertest(app()).patch('/user/settings').send({ ffmi_ignored_sources: null })
+    expect(cleared.body.ffmi_ignored_sources).toEqual([])
+    expect(store.settings).not.toHaveProperty('ffmi_ignored_sources')
+  })
+
+  test.each([
+    ['an empty source', ['']],
+    ['a source over 50 characters', ['a'.repeat(51)]],
+    ['more than 20 sources', Array.from({ length: 21 }, (_, i) => `s${i}`)],
+  ])('refuses %s', async (_label, value) => {
+    const res = await supertest(app()).patch('/user/settings').send({ ffmi_ignored_sources: value })
     expect(res.status).toBe(400)
     expect(store.settings).toEqual({})
   })
@@ -162,5 +200,22 @@ describe('GET /goals/streaks', () => {
       ],
       success: true,
     })
+  })
+})
+
+describe('PUT /user/tag-mappings/:tag_key', () => {
+  test('maps the tag key, sets its icon and moves the activities carrying it', async () => {
+    store.settings = { tag_mappings: { tag_other: 'Other' } }
+    const res = await supertest(app()).put('/user/tag-mappings/tag_sauna').send({ icon: '🧖', name: 'Sauna' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ mapping: { tag_other: 'Other', tag_sauna: 'Sauna' }, success: true })
+    expect(store.settings.item_icons).toEqual({ Sauna: '🧖' })
+    expect(store.renamed).toEqual([{ name: 'Sauna', tagKey: 'tag_sauna', user: 'tester' }])
+  })
+
+  test('refuses an empty name', async () => {
+    const res = await supertest(app()).put('/user/tag-mappings/tag_sauna').send({ name: '' })
+    expect(res.status).toBe(400)
+    expect(store.renamed).toEqual([])
   })
 })

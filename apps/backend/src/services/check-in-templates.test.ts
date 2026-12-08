@@ -6,15 +6,57 @@ import {
 } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
+import { metricPointsFor } from './check-in-definitions.ts'
 import { checkInTemplates, findCheckInTemplate } from './check-in-templates.ts'
+import { metricTargetProblems } from './check-ins.ts'
+import { getCatalogMetric, loadMetricCatalog } from './metric-catalog.ts'
 
 describe('checkInTemplates', () => {
-  test('are morning, mood and energy, the example routine and the WHO-5', () => {
+  test('are morning, mood and energy, the example routine, the WHO-5 and the mobility battery', () => {
     expect(checkInTemplates.map((template) => template.id)).toEqual([
       'morning',
       'mood_energy',
       'morning_supplements',
       'who_5',
+      'mobility_battery',
+    ])
+  })
+
+  test('the mobility battery logs each test to its catalogue metric, 0 included, in a unit it accepts', () => {
+    const battery = findCheckInTemplate('mobility_battery')!
+    expect(battery.questions.map((question) => [question.key, question.logs_to])).toEqual([
+      ['knee_to_wall_left', { log_zero: true, metric: 'knee_to_wall_left' }],
+      ['knee_to_wall_right', { log_zero: true, metric: 'knee_to_wall_right' }],
+      ['sit_and_reach', { log_zero: true, metric: 'sit_and_reach' }],
+      ['back_scratch_left', { log_zero: true, metric: 'back_scratch_left' }],
+      ['back_scratch_right', { log_zero: true, metric: 'back_scratch_right' }],
+      ['heel_to_buttock_left', { log_zero: true, metric: 'heel_to_buttock_left' }],
+      ['heel_to_buttock_right', { log_zero: true, metric: 'heel_to_buttock_right' }],
+      ['deep_squat', { log_zero: true, metric: 'deep_squat_score' }],
+      ['notes', undefined],
+    ])
+    expect(battery.questions.every((question) => !question.required)).toBe(true)
+    expect(battery.score).toBeNull()
+    const catalog = loadMetricCatalog()
+    for (const question of battery.questions) {
+      const metric = question.logs_to?.metric
+      if (metric !== undefined) expect(getCatalogMetric(catalog, metric)?.name).toBe(metric)
+    }
+    expect(metricTargetProblems(battery.questions, battery.score, [], catalog)).toEqual([])
+  })
+
+  test('the mobility battery logs a 0 and a negative value', () => {
+    const battery = findCheckInTemplate('mobility_battery')!
+    expect(
+      metricPointsFor(battery.questions, null, {
+        deep_squat: 'pain',
+        heel_to_buttock_left: 0,
+        sit_and_reach: -7.5,
+      }),
+    ).toEqual([
+      { key: 'sit_and_reach', metric: 'sit_and_reach', unit: 'cm', value: -7.5 },
+      { key: 'heel_to_buttock_left', metric: 'heel_to_buttock_left', unit: 'cm', value: 0 },
+      { key: 'deep_squat', metric: 'deep_squat_score', value: 0 },
     ])
   })
 

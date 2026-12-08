@@ -5,20 +5,17 @@ import { format } from 'date-fns'
 
 import type { ScreentimeBucketParsed } from '../../state/api'
 
+import { SCREENTIME_COLORS } from '../../theme'
 import { type BarLayoutResult, slotPixels } from './barLayout'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<SVGGElement, unknown, any, any>
 
-export const SCREENTIME_COLOR = '#6366f1' // indigo default
-
-const UNCATEGORIZED_COLOR = '#6b7280' // gray
-
 const getCategoryColor = (topLevel: string, categories: ScreentimeCategory[]): string => {
   for (const cat of categories) {
     if (cat.name[0] === topLevel && cat.color) return cat.color
   }
-  return SCREENTIME_COLOR
+  return SCREENTIME_COLORS.default
 }
 
 interface TopLevelCategory {
@@ -79,7 +76,7 @@ const aggregateToTopLevel = (
   if (uncategorizedSec > 0) {
     map.set('', {
       children: [{ path: [], total_sec: uncategorizedSec }],
-      color: UNCATEGORIZED_COLOR,
+      color: SCREENTIME_COLORS.uncategorized,
       name: 'Uncategorized',
       total_sec: uncategorizedSec,
     })
@@ -194,7 +191,7 @@ export const buildScreentimeTooltipHtml = (
   html += `<div class="tooltip-time">${format(bucket.start, 'HH:mm')} – ${format(bucket.end, 'HH:mm')}</div>`
   html += `<div class="tooltip-detail"><strong>Total</strong> <span>${formatSec(effectiveTotal)}</span>`
   if (bucket.total_sec > effectiveTotal + 60) {
-    html += ` <span style="font-size:11px;color:#9ca3af">(excl. ${formatSec(bucket.total_sec - effectiveTotal)})</span>`
+    html += ` <span style="font-size:11px;color:var(--gray-400)">(excl. ${formatSec(bucket.total_sec - effectiveTotal)})</span>`
   }
   html += '</div>'
 
@@ -207,7 +204,7 @@ export const buildScreentimeTooltipHtml = (
 
     for (const child of children) {
       const label = child.path.slice(1).join(' > ')
-      html += `<div class="tooltip-detail" style="padding-left:24px;font-size:11px;color:#9ca3af">`
+      html += `<div class="tooltip-detail" style="padding-left:24px;font-size:11px;color:var(--gray-400)">`
       html += `${label} <span>${formatSec(child.total_sec)}</span></div>`
     }
   }

@@ -1209,8 +1209,8 @@ const takesSlotOfDay = (
 /**
  * How a form was kept up from `from` to `to` (local days by the schedule's `day_starts_at`): its
  * slots by state under its current schedule, per day and in total, and per question how many of the
- * answered check-ins in the window answered it with something other than 0 or no. Slots before the
- * form was created count only when a check-in took them.
+ * answered check-ins in the window answered it with something other than 0 or no (or with 0 or no too
+ * under `log_zero`). Slots before the form was created count only when a check-in took them.
  */
 export const getCheckInAdherence = async (
   deps: CheckInDeps,

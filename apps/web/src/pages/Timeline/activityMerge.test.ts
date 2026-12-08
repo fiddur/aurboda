@@ -193,6 +193,25 @@ describe('buildActivityColumnItems', () => {
     expect(items[1].tooltip.details).toContain('With Anna')
   })
 
+  it('draws a running activity up to its display end and says it runs to now', () => {
+    const end = new Date('2026-01-01T08:40:00Z')
+    const { items } = buildActivityColumnItems(
+      [makeBuiltinActivity({ end_time: end, running: true })],
+      [makeActivity({ activity_type: 'sauna', end_time: end, id: 'act-2', running: true })],
+      itemIcons,
+      activityColors,
+      exerciseColor,
+      getExerciseTypeName,
+      sleepMetricsByDate,
+      buildSleepDetails,
+      scrobbles,
+    )
+    expect(items.map((item) => item.end)).toEqual([end, end])
+    expect(items.map((item) => item.isPoint)).toEqual([false, false])
+    expect(items[0].tooltip.time).toMatch(/ – now \(running\)$/)
+    expect(items[1].tooltip.time).toMatch(/ – now \(running\)$/)
+  })
+
   it('has no With line for an activity with no one', () => {
     expect(formatWithPeopleLine(undefined)).toBeUndefined()
     expect(formatWithPeopleLine([])).toBeUndefined()

@@ -97,6 +97,10 @@ class AppState(
     var hiddenPages by mutableStateOf<List<String>>(emptyList())
         private set
 
+    /** Whether the server says the user is an admin (`is_admin`); null until it has answered. */
+    var isAdmin by mutableStateOf<Boolean?>(null)
+        private set
+
     /** The More hub's sections the user opened, by id; closed until opened, and remembered. */
     var openMenuSections by mutableStateOf(MenuSectionsStore.load(context))
         private set
@@ -116,6 +120,7 @@ class AppState(
         currentTab = MainTab.Home
         moreDestination = null
         hiddenPages = emptyList()
+        isAdmin = null
         currentScreen = AppScreen.Login
     }
 
@@ -164,14 +169,19 @@ class AppState(
         if (count != null) unreadNotifications = count
     }
 
-    /** A null [pages] (the server could not say) keeps the last known list. */
-    fun setHiddenPagesFrom(pages: List<String>?) {
-        if (pages != null) hiddenPages = pages
+    /**
+     * Null [settings] (the server could not say) keep the last known values, and so does an `is_admin`
+     * the server left out.
+     */
+    fun setMenuSettingsFrom(settings: MenuSettings?) {
+        if (settings == null) return
+        hiddenPages = settings.hiddenPages
+        settings.isAdmin?.let { isAdmin = it }
     }
 
-    suspend fun refreshHiddenPages(httpClient: HttpClient) {
+    suspend fun refreshMenuSettings(httpClient: HttpClient) {
         val creds = credentials ?: return
-        setHiddenPagesFrom(fetchHiddenPages(httpClient, creds.apiUrl, creds.authToken))
+        setMenuSettingsFrom(fetchMenuSettings(httpClient, creds.apiUrl, creds.authToken))
     }
 
     suspend fun refreshUnreadNotifications(httpClient: HttpClient) {

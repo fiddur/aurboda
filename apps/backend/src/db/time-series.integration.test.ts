@@ -946,6 +946,84 @@ describe('Time Series Integration Tests', () => {
       })
       expect(await rows(user)).toEqual([])
     })
+
+    test('with a range, leaves the rows outside it alone', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'heart_rate_recovery', source: 'workout_heart_rate', time: t(1), unit: 'bpm', value: 20 },
+        { metric: 'heart_rate_recovery', source: 'workout_heart_rate', time: t(2), unit: 'bpm', value: 25 },
+        { metric: 'heart_rate_recovery', source: 'workout_heart_rate', time: t(3), unit: 'bpm', value: 30 },
+        { metric: 'heart_rate_recovery', source: 'workout_heart_rate', time: t(5), unit: 'bpm', value: 35 },
+        { metric: 'heart_rate_recovery', source: 'aurboda', time: t(3), unit: 'bpm', value: 33 },
+      ])
+
+      expect(
+        await reconcileTimeSeries(
+          user,
+          'workout_heart_rate',
+          ['heart_rate_recovery'],
+          [
+            {
+              metric: 'heart_rate_recovery',
+              source: 'workout_heart_rate',
+              time: t(4),
+              unit: 'bpm',
+              value: 40,
+            },
+          ],
+          { range: { end: t(5), start: t(2) } },
+        ),
+      ).toEqual({ removed: 2, written: 1 })
+      expect((await rows(user)).map((r) => [r.source, new Date(r.time).getUTCDate(), r.value])).toEqual([
+        ['aurboda', 3, 33],
+        ['workout_heart_rate', 1, 20],
+        ['workout_heart_rate', 4, 40],
+        ['workout_heart_rate', 5, 35],
+      ])
+    })
+
+    test('with keep_deleted, a deleted row that is wanted stays deleted and one that is not is removed', async () => {
+      const user = getTestUser()
+      const point = (day: number, value: number) => ({
+        metric: 'heart_rate_recovery',
+        source: 'workout_heart_rate' as const,
+        time: t(day),
+        unit: 'bpm',
+        value,
+      })
+      await insertTimeSeries(user, [point(1, 20), point(2, 25), point(3, 30)])
+      await deleteTimeSeriesPoint(user, 'heart_rate_recovery', t(1), 'workout_heart_rate')
+      await deleteTimeSeriesPoint(user, 'heart_rate_recovery', t(2), 'workout_heart_rate')
+
+      expect(
+        await reconcileTimeSeries(
+          user,
+          'workout_heart_rate',
+          ['heart_rate_recovery'],
+          [point(1, 21), point(3, 30)],
+          {
+            keep_deleted: true,
+          },
+        ),
+      ).toEqual({ removed: 1, written: 0 })
+      expect((await rows(user)).map((r) => [new Date(r.time).getUTCDate(), r.value, r.deleted])).toEqual([
+        [1, 20, true],
+        [3, 30, false],
+      ])
+
+      expect(
+        await reconcileTimeSeries(
+          user,
+          'workout_heart_rate',
+          ['heart_rate_recovery'],
+          [point(1, 21), point(3, 30)],
+        ),
+      ).toEqual({ removed: 1, written: 1 })
+      expect((await rows(user)).map((r) => [new Date(r.time).getUTCDate(), r.value, r.deleted])).toEqual([
+        [1, 21, false],
+        [3, 30, false],
+      ])
+    })
   })
 
   describe('deleteTimeSeriesBySource', () => {

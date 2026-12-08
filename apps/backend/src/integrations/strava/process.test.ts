@@ -401,16 +401,18 @@ describe('processStravaActivity', () => {
 })
 
 describe('writeStravaStreams', () => {
+  const start = new Date('2024-06-15T07:00:00Z')
+  const span = { activityId: 'existing', end: new Date('2024-06-15T08:00:00Z'), start }
+  const stream = (type: string, data: StravaStream['data']): StravaStream => ({
+    data,
+    original_size: data.length,
+    resolution: 'high',
+    series_type: 'time',
+    type,
+  })
+
   test("writes an existing activity's streams with the given start as the origin, inserting no activity", async () => {
     const deps = { ...createMockDeps(), onTrackWritten: vi.fn() }
-    const start = new Date('2024-06-15T07:00:00Z')
-    const stream = (type: string, data: StravaStream['data']): StravaStream => ({
-      data,
-      original_size: data.length,
-      resolution: 'high',
-      series_type: 'time',
-      type,
-    })
     const streams: StravaStreamsResponse = {
       heartrate: stream('heartrate', [120, 125, 130]),
       latlng: stream('latlng', [
@@ -421,14 +423,9 @@ describe('writeStravaStreams', () => {
       time: stream('time', [0, 5, 10]),
     }
 
-    const count = await writeStravaStreams(
-      'testuser',
-      { activityId: 'existing', end: new Date('2024-06-15T08:00:00Z'), start },
-      streams,
-      deps,
-    )
+    const written = await writeStravaStreams('testuser', span, streams, deps)
 
-    expect(count).toBe(3)
+    expect(written).toEqual({ points: 3, track: true })
     expect(deps.insertActivity).not.toHaveBeenCalled()
     expect(deps.insertRawRecord).not.toHaveBeenCalled()
     expect(vi.mocked(deps.insertTimeSeries).mock.calls[0][1].map((p) => p.time)).toEqual([
@@ -440,5 +437,34 @@ describe('writeStravaStreams', () => {
     expect(input).toMatchObject({ activity_id: 'existing', full_resolution: true, source: 'strava' })
     expect(input.ewkt).toBe('SRID=4326;LINESTRING ZM(18.06 59.32 0 0, 18.061 59.321 0 5, 18.062 59.322 0 10)')
     expect(deps.onTrackWritten).toHaveBeenCalledWith('testuser', 'existing')
+  })
+
+  test('says no track was written when the positions make no line, or there is no row', async () => {
+    const deps = { ...createMockDeps(), onTrackWritten: vi.fn() }
+    const streams: StravaStreamsResponse = {
+      heartrate: stream('heartrate', [120, 125]),
+      latlng: stream('latlng', [[59.32, 18.06], null] as unknown as [number, number][]),
+      time: stream('time', [0, 5]),
+    }
+
+    expect(await writeStravaStreams('testuser', span, streams, deps)).toEqual({ points: 2, track: false })
+    expect(deps.upsertActivityTrack).not.toHaveBeenCalled()
+    expect(deps.onTrackWritten).not.toHaveBeenCalled()
+    expect(deps.insertLocations).toHaveBeenCalled()
+
+    const twoPositions = {
+      ...streams,
+      latlng: stream('latlng', [
+        [59.32, 18.06],
+        [59.321, 18.061],
+      ]),
+    }
+    expect(
+      await writeStravaStreams('testuser', { ...span, activityId: undefined }, twoPositions, deps),
+    ).toEqual({ points: 2, track: false })
+    expect(await writeStravaStreams('testuser', span, { heartrate: streams.heartrate }, deps)).toEqual({
+      points: 0,
+      track: false,
+    })
   })
 })

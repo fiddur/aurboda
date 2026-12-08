@@ -4,8 +4,8 @@ import { impactBucketLabel } from '@aurboda/api-spec'
 import * as d3 from 'd3'
 import { useEffect, useRef } from 'preact/hooks'
 
-import { SERIES_COLORS } from '../../components/charts/breakdown'
 import { drawSeries, paddedDomain } from '../../components/charts/ImpactTimelineChart'
+import { SERIES_COLORS } from '../../theme'
 import '../../components/charts/ImpactFigure.css'
 import { metricAccessors } from './slicing'
 
@@ -72,7 +72,7 @@ export function GroupImpactChart({
         .attr('y', 0)
         .attr('width', zoneWidth)
         .attr('height', innerHeight)
-        .attr('fill', '#3b82f6')
+        .attr('fill', 'var(--blue-500)')
         .attr('fill-opacity', 0.1)
     }
 

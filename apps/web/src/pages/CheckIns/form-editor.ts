@@ -75,6 +75,7 @@ export interface QuestionDraft {
   logs: boolean
   log_as: LogAs
   metric: string
+  log_zero: boolean
   activity_type: string
   activity_fields: ActivityFieldDraft[]
   answer_field: string
@@ -131,6 +132,7 @@ export const newQuestion = (type: CheckInQuestionType = 'scale'): QuestionDraft 
   id: localId(),
   key: null,
   log_as: 'metric',
+  log_zero: false,
   logs: false,
   max: type === 'scale' ? '5' : '',
   max_label: '',
@@ -240,7 +242,7 @@ const logsDraft = (logsTo: CheckInLogsTo | undefined): Partial<QuestionDraft> =>
       logs: true,
     }
   }
-  return { log_as: 'metric', logs: true, metric: logsTo.metric ?? '' }
+  return { log_as: 'metric', log_zero: logsTo.log_zero === true, logs: true, metric: logsTo.metric ?? '' }
 }
 
 const presetDraft = (question: CheckInQuestion): string => {
@@ -377,7 +379,8 @@ export const moveQuestion = (
   return next
 }
 
-const parseNumber = (value: string): number | undefined => {
+/** A typed number, a decimal comma accepted: undefined when empty, NaN when not a number. */
+export const parseNumber = (value: string): number | undefined => {
   const trimmed = value.trim().replace(',', '.')
   if (trimmed === '') return undefined
   const parsed = Number(trimmed)
@@ -524,7 +527,7 @@ const buildLogsTo = (question: QuestionDraft, label: string): Built<CheckInLogsT
   const metric = question.metric.trim()
   return {
     errors: METRIC_NAME_RE.test(metric) ? [] : [`${label}: ${METRIC_NAME_PROBLEM}`],
-    value: { metric },
+    value: { metric, ...(question.log_zero ? { log_zero: true } : {}) },
   }
 }
 

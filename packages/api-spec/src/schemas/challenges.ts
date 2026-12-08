@@ -16,7 +16,7 @@ import { z } from 'zod'
 
 import { activityMeasureSchema } from './activity-measures.ts'
 import { chartDataBucketSchema } from './chart-data.ts'
-import { baseResponseSchema, dataFieldPathSchema } from './common.ts'
+import { baseResponseSchema, dataFieldPathSchema, queryBooleanSchema } from './common.ts'
 import { shareVisibilitySchema } from './visibility.ts'
 
 /** What a challenge measures. v1: one built-in metric or activity type, summed. */
@@ -216,6 +216,10 @@ export const challengeStandingSchema = z
     buckets: z.array(chartDataBucketSchema).meta({ description: 'Per-bucket values over the window' }),
     display_name: z.string(),
     identity_base_url: z.string(),
+    join_order: z.number().int().min(0).optional().meta({
+      description:
+        "The member's place in joining order (0 for the first to join, withdrawn members included); it does not change as places change (only when the host removes an earlier member), so clients colour a member by it rather than by leaderboard position. Absent from hosts that predate it.",
+    }),
     last_updated: z.string().nullable().meta({ description: lastUpdatedDescription }),
     stale: z.boolean().meta({ description: 'True if the latest fetch failed (showing last-known data)' }),
     status: z.enum(['active', 'withdrawn']),
@@ -238,6 +242,22 @@ export const challengeStandingsResponseSchema = baseResponseSchema
   .meta({ id: 'ChallengeStandingsResponse' })
 
 export type ChallengeStandingsResponse = z.infer<typeof challengeStandingsResponseSchema>
+
+export const challengeStandingsQuerySchema = z
+  .object({
+    refresh: queryBooleanSchema.optional().meta({
+      description: 'Fetch every remote member again instead of using the cache (`1` or `true`)',
+    }),
+  })
+  .meta({ id: 'ChallengeStandingsQuery' })
+
+export type ChallengeStandingsQuery = z.infer<typeof challengeStandingsQuerySchema>
+
+export const challengeBannerUploadBodySchema = z
+  .object({
+    banner: z.string().meta({ description: 'The picture file', format: 'binary' }),
+  })
+  .meta({ description: 'A banner picture for a hosted challenge', id: 'ChallengeBannerUploadBody' })
 
 export const challengeResultEntrySchema = z
   .object({

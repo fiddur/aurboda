@@ -7,6 +7,35 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-07
+
+- **A fitness scorecard, scored like the strength score.** Start from Galpin's assessment on the new Fitness page, adjust its areas, tests and levels, and follow the score daily or on a dashboard card. [Read more](docs/features/fitness-scorecard.md)
+- **A mobility battery to log in one go.** A check-in form for knee to wall, sit and reach, deep squat and more, scored in the scorecard's Mobility area. [Read more](docs/features/mobility-battery.md)
+- **Heart rate recovery and longest steady effort, read from your workouts.** Both fill the scorecard's cardio rows without a separate test. [Read more](docs/features/workout-efforts.md)
+- **A reminder before a test result goes stale.** The scorecard tells you when a result is about to leave its window, so you know when a retest counts. [Read more](docs/features/fitness-scorecard.md#reminders)
+- **Fat-free mass index from your body composition.** Stored daily, and a source with jumpy body fat readings can be left out. [Read more](docs/features/fat-free-mass-index.md)
+- **A clearer Add page.** Choose Starting now, Earlier or A moment and the form asks only for the times that need, on the web and in the Android app. [Read more](docs/features/activity-timers.md#on-the-web)
+- **An Activity timers card for dashboards.** Start and stop up to four timers with one tap from Home, on the web and in the Android app. [Read more](docs/features/dashboard.md#activity-timers)
+- **Smaller fixes.** A running activity's page shows its metrics up to now, each challenge member keeps one chart colour, and admins find Admin in the Android app's menu.
+
+## 2026-12-06
+
+- **Activity timers: start and stop an activity with one tap.** Android widgets for one type or up to four, working offline, with a one-tap mode for things like medication; on the web, a Running list with Stop. Thanks to FxMorin. [Read more](docs/features/activity-timers.md)
+- **VeryFit sleep scores reach Aurboda.** The score and sleep stages the IDR01 ring's app writes into Health Connect now show up as your sleep score and stage minutes. [Read more](docs/health-connect.md#veryfit-sleep-results)
+
+## 2026-12-05
+
+- **Import Apple Health, Oura and Withings exports.** Years of history from each app's export, without doubling what another source already brought in. [Read more](docs/data-import.md)
+- **Import FIT, GPX and TCX files from any device.** Loose or zipped; an activity already here from another source gets the file's route instead of a copy. [Read more](docs/data-import.md#activity-files)
+- **Cronometer import in the Import section.** Importing the same CSV again no longer duplicates meals. [Read more](docs/features/meals.md#cronometer)
+- **Imports retry what they missed.** A Strava activity imported without its file gets it on a later run, and a Garmin re-run skips the files with no activity in them. [Read more](docs/data-import.md#activities-without-their-file)
+- **Merged people carry through your analyses.** A correlation, people trigger or article that names someone merged away reads as the person kept. [Read more](docs/features/people.md#merging)
+- **Steadier ActivityWatch uploads.** A new server, account or device name gets the whole history, and a damaged checkpoint no longer stops the desktop uploader. Thanks to strazto. [Read more](docs/activitywatch.md#history-and-progress)
+- **Screen-time categories: suggested defaults load again.** A category whose parent has no category of its own now shows under a group row. [Read more](docs/features/screentime-categories.md)
+- **No more half copies of a place visit.** Visits cut at a day's edge are no longer stored twice, the existing copies are cleaned up, and unnamed stays show grey on the Timeline. [Read more](docs/features/timeline.md#location)
+- **Signing up while connecting an AI assistant returns to its consent screen.** [Read more](docs/mcp-server.md)
+- **Smaller fixes.** The activity chart leaves out the hourly weather, which its Weather row already shows, and goal streaks roll over at midnight.
+
 ## 2026-12-03.2
 
 - **What's new in Aurboda, with a notification for each release.** Help & support gains What's new and Blog tabs, and a new release now shows up in your notifications. [Read more](docs/features/changelog.md)

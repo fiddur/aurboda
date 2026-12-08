@@ -8,6 +8,7 @@ import { createRolePool, type Queryable, type UserDb, withTransaction } from './
 import { repairGarminSleepStages } from './repair-garmin-sleep-stages.ts'
 import { repairGarminSleepTimes } from './repair-garmin-sleep-times.ts'
 import { preparedPassword, scramSha256Verifier } from './scram.ts'
+import { backfillVeryFitSleepNotes } from './veryfit-sleep-backfill.ts'
 
 const dbByUser = new Map<string, Promise<UserDb>>()
 
@@ -1810,6 +1811,20 @@ export const migrateSchema = async (user: string, opts?: { force?: boolean }): P
       await query(
         tx,
         `INSERT INTO schema_migrations (name) VALUES ('gravl_sets_note_v1') ON CONFLICT DO NOTHING`,
+      )
+    })
+  }
+
+  const veryfitSleepApplied = await query(
+    db,
+    `SELECT 1 FROM schema_migrations WHERE name = 'veryfit_sleep_notes_v1'`,
+  )
+  if (veryfitSleepApplied.rows.length === 0) {
+    await withTransaction(db, async (tx) => {
+      await backfillVeryFitSleepNotes(tx)
+      await query(
+        tx,
+        `INSERT INTO schema_migrations (name) VALUES ('veryfit_sleep_notes_v1') ON CONFLICT DO NOTHING`,
       )
     })
   }

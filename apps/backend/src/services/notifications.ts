@@ -28,6 +28,7 @@ import {
   type NotificationPageRow,
   type NotificationPreferencePatch,
   type NotificationPreferenceRecord,
+  type NotificationPreferenceStart,
   type NotificationRecord,
   type NotificationRevisionPatch,
   type NotificationTarget,
@@ -373,6 +374,7 @@ export interface NotificationStore {
     user: string,
     type: string,
     patch: NotificationPreferencePatch,
+    start: NotificationPreferenceStart,
   ) => Promise<NotificationPreferenceRecord>
 }
 
@@ -429,7 +431,7 @@ export const notificationStore: NotificationStore = withNotificationPing(
     markAllRead: (user) => markAllNotificationsRead(user),
     markRead: (user, id) => markNotificationRead(user, id),
     revise: (user, id, patch) => reviseNotification(user, { id }, patch),
-    upsertPreference: (user, type, patch) => upsertNotificationPreference(user, type, patch),
+    upsertPreference: (user, type, patch, start) => upsertNotificationPreference(user, type, patch, start),
   },
   pingNotificationStreams,
 )
@@ -483,12 +485,9 @@ export const setNotificationTypePreference = async (
   patch: NotificationPreferencePatch,
 ): Promise<NotificationTypeSetting | null> => {
   if (!canConfigureNotificationType(type, isAdmin)) return null
-  const current = listNotificationTypeSettings(isAdmin, await store.listPreferences(user)).find(
-    (setting) => setting.type === type,
-  )
-  const stored = await store.upsertPreference(user, type, {
-    in_app: patch.in_app ?? current?.in_app ?? notificationTypeDefaults(type).in_app,
-    push: patch.push ?? current?.push ?? notificationTypeDefaults(type).push,
+  const stored = await store.upsertPreference(user, type, patch, {
+    defaults: notificationTypeDefaults(type),
+    from_type: fallbackOf(type),
   })
   return listNotificationTypeSettings(isAdmin, [stored]).find((setting) => setting.type === type) ?? null
 }

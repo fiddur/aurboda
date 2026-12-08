@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest'
 
 import type { MediaPlay } from '../../state/api'
 
-import { MEDIA_COLOR, mediaToItem } from './mediaToItem'
+import { DATA_ITEM_COLORS } from '../../theme'
+import { mediaToItem } from './mediaToItem'
 
 const started = new Date(2026, 0, 10, 10, 2)
 const ended = new Date(2026, 0, 10, 10, 32)
@@ -48,7 +49,7 @@ const scrobble: MediaPlay = {
 describe('mediaToItem', () => {
   test('an MPRIS play shows played time, ratio and player, and links to its detail page', () => {
     expect(mediaToItem(mpris(), false)).toEqual({
-      color: MEDIA_COLOR,
+      color: DATA_ITEM_COLORS.media,
       detail: '10:02 · 29m played (99%) · firefox',
       end: ended,
       href: '/detail/media/p1',
@@ -60,7 +61,7 @@ describe('mediaToItem', () => {
 
   test('a Last.fm scrobble reads as time · artist with the track as label and links to its detail page', () => {
     expect(mediaToItem(scrobble, false)).toEqual({
-      color: MEDIA_COLOR,
+      color: DATA_ITEM_COLORS.media,
       detail: '10:02 · Portishead',
       end: undefined,
       href: '/detail/media/s1',

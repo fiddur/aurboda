@@ -26,7 +26,19 @@ field that does not parse, or falls outside the field's `min` and `max` ("Must b
 is marked on the field and nothing is sent. A queued entry whose values are strings (the older queue
 format) is converted with the cached activity types when it is sent.
 
-As on the web form, the Activity form has **With** and **Comment**. **With** opens a checklist of
+As on the web form, a **When** choice under the activity type decides the rest of the form and the
+one button's label. **Starting now** (the default) shows no time fields and its button says **Start
+timer**: it queues an activity that starts at the moment of the tap, has no end and carries
+`in_progress: true` in its data, the same activity `POST /activities/start` would make (see
+[activity timers](features/activity-timers.md)), so a timer starts offline too and is stopped on Home
+or from a timer widget. **Earlier** asks for **Started** (an hour ago) and **Ended** (now) and shows
+the length under them, or "The end is before the start", which then also stops a submit. **A moment**
+asks for one **Time** and sends no end, for something with no length like a coffee or a pill. Both
+say **Add activity**. Pressed with no type, the button says "Choose what you are doing first." After a
+save the When choice stays and the times go back to their defaults.
+
+As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
+**Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
 your [people](features/people.md) (archived ones left out, at most 20), cached so it works offline
 after one successful load; with no people it only says "Add people on the People page", since people
 are created on the web. **Comment** is posted as a comment (a note) on the new activity once it is
@@ -60,8 +72,10 @@ Around the sections sit the entries only the app has. On top is **Notifications*
 Setup, as in the web menu (see [Reminders](features/reminders.md)); at the bottom **Help & support** and
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
 the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
-logout). Home and Add are bottom tabs, not hub entries. **Admin** is left out: the app does not know
-whether the user is an admin. Selecting an entry pushes it in place; the system back gesture returns
+logout). Home and Add are bottom tabs, not hub entries. The admin-only entries (**Admin**, under
+Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings`
+(`AppState.isAdmin`, unknown and so hidden until the server has answered) and hands it to embedded
+pages through the auth bridge, where the web admin pages read it. Selecting an entry pushes it in place; the system back gesture returns
 to the hub (after any embedded page has exhausted its own WebView history), and so does tapping
 **More** on the bottom bar again. The pushed sub-page lives in `AppState.moreDestination` rather
 than inside `MoreScreen`, so `selectTab` can clear it — otherwise the hub would be unreachable from
@@ -75,7 +89,8 @@ sources** entry is the web's Data sources overview (`/data-sources`), so it foll
 the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, Add `/add`, Feed
 `/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
 removes the entry: a notification or widget link still opens the page. The app holds the last list
-it fetched in `AppState.hiddenPages`, fetched with `GET /user/settings` when the main screen starts
+it fetched in `AppState.hiddenPages` (and `is_admin` in `AppState.isAdmin`), fetched with
+`GET /user/settings` when the main screen starts
 or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
 are) is closed; a failed fetch keeps the last list, and before the first one nothing is hidden.
 
@@ -280,7 +295,8 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   navigation. The flag is persisted to `sessionStorage` so it survives
   client-side navigation that drops the query string.
 - **Auth is shared, not re-entered.** The WebView exposes a JavaScript bridge,
-  `window.AurbodaNative.getAuth()`, returning `{ user, token }` JSON. The web app
+  `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
+  once the app knows it, from `GET /user/settings`). The web app
   reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
   falling back to browser-stored credentials when the bridge is absent. This
   works because both the web app (localStorage) and the Android app
@@ -399,7 +415,7 @@ setting throughout.
 
 ## Home-screen widgets
 
-Two `AppWidgetProvider`s live in `widget/`:
+These `AppWidgetProvider`s live in `widget/`:
 
 - **HR Zones** (`HrZoneWidgetProvider` + `GoalsWidgetService`): the goal
   progress bars from `GET /goals/progress/widget`, one row per goal in the web
@@ -465,6 +481,9 @@ Two `AppWidgetProvider`s live in `widget/`:
   falling back to the finished challenge's final standings when there is none,
   or to "No open challenges — tap to pick one" (opens the picker) when there
   isn't even that.
+- **Activity timer** and **Activity timers**: tap to start a timer for an
+  activity, tap again to stop it and save the activity. See
+  [Activity timer widgets](#activity-timer-widgets).
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they
@@ -481,6 +500,99 @@ Because the activity is exported, any app can send these extras, so `deepLinkFro
 keeps a `more_path` only when it is a site path (`/…`, not `//…`) or an http(s)
 URL of a challenge the user configured a widget for (`challengeWidgetUrls`);
 anything else opens the More hub.
+
+### Activity timer widgets
+
+The web counterpart is the dashboard's [Activity timers card](features/dashboard.md#activity-timers), which the
+Home tab shows through the embedded dashboard.
+
+Two providers share one renderer (`ActivityTimerWidgetRenderer.kt`); every decision about what they show is in
+the pure, unit-tested `ActivityTimerModel.kt`.
+
+- **Activity timer** (`ActivityTimerWidgetProvider`, 2×1 when placed, resizable from 1×1 to well past 4×1): one
+  activity type. At 1×1 it shows the type's icon (its emoji on a circle of its colour) and its name, or the
+  running chronometer. At 2×1 it shows the name and "Today 12 min", or a big chronometer, "since 08:27" and a ✕
+  that discards the timer. From about four cells wide it adds yesterday's total ("Today 0 min · yesterday 45
+  min") and a round play or stop button. Which of the three is drawn follows the launcher's sizes
+  (`timerBucket`).
+- **Activity timers** (`ActivityTimersWidgetProvider`, 4×1, horizontally resizable down to three cells): 2–4
+  types in equal slots. Tapping a type starts its timer, tapping another stops the running one and starts that
+  one, and tapping the running one stops it. The running slot is tinted and outlined in its type's colour and
+  has its own ✕.
+
+A widget runs at most one timer; several widgets can run at once. A timer stopped under 30 seconds is a
+mis-tap: it is discarded, and the widget (and a toast) says "Under 30 s, not saved" until the next tap. While a
+timer runs, the widget is outlined and tinted in the type's colour. Once the server has a finished run the widget
+shows "Saved · 35 min", "08:27–09:02" and an **Add details ›** pill that opens `/detail/activity/<id>` in the
+More tab, until the next start; before that it shows "⟳ sends when online". A run the server refused shows "Not
+saved" and the server's reason until the next tap. Neither the widgets nor the notification update once a
+second: their chronometers are Android's own.
+
+**Single tap.** With **Log with one tap** the single widget has no timer: each tap logs a point-in-time activity
+at once and shows "Logged 14:05" with **Undo ✕** and **Add details ›**. Undo works for 10 minutes; a delayed
+`ActivityTimerRenderWorker` then re-renders the widget, which shows "Last 14:05" and, when wide, a round **+**.
+
+**The picker.** Placing either widget, or reconfiguring it, opens `ActivityTimerConfigActivity` (Compose,
+`ActivityTimerConfigScreen`). **Your types** lists the cached activity types, refreshed from the server when it
+opens and still there offline; **Built-in** lists the [catalogue](features/activity-type-catalog.md) types not in
+use yet, "Added to your types on first use". The single widget takes one type, the multi widget 2–4, numbered
+in the order they were tapped. The switches are **Log with one tap** (single widget only), **Notification while
+running** (not with single tap; it asks for `POST_NOTIFICATIONS` and turns itself off when that is refused) and
+**Open the activity after stopping** ("after logging" with single tap). Signed out, it only says to sign in
+first. A timer still running when its widget is switched to another type keeps showing its own type, and the
+next tap stops it.
+
+**Open the activity after stopping.** With that switch on, a tap that stops a timer or logs goes through
+`ActivityTimerTapActivity`, a translucent trampoline with no UI. It makes the same change, sends it at once (for
+up to five seconds) and opens the activity's page, or, when it could not be sent, the app with "Saved on the
+phone; it will be sent when online". A tap that starts a timer is always a broadcast.
+
+**Offline first.** Every tap goes to `ActivityTimerActionReceiver`, which changes the stored state, re-renders at
+once and enqueues `ActivityTimerSyncWorker`; it never waits for the network. The sync is a state machine over the
+stored records, not a queue of calls (`syncTimers` in `ActivityTimerSync.kt`). A record gets a UUID on the tap,
+which the server takes as the activity's `id`, so every request is idempotent and a retry never adds a second
+activity:
+
+- running, never sent: `POST /activities/start` (a 409 means it was discarded elsewhere, and it is dropped);
+- stopped, never sent: one `POST /activities` with its start and end;
+- stopped, started on the server: `POST /activities/{id}/stop` (a 404 means it was deleted elsewhere, and it is
+  dropped);
+- a single-tap log: `POST /activities` without an end;
+- discarded: `DELETE /activities/{id}` if a create was ever attempted and not refused (a 404, or any other
+  permanent refusal of the delete, counts as done), else just dropped.
+
+`create_attempted` is stored before the first create goes out, so a discard after a lost answer still deletes on
+the server, and a stop after a lost start is sent as a stop once the create answers with the running activity.
+The id in the server's answer is stored and used for stop, delete and the detail link. A network failure or a
+5xx ends the pass and the worker retries with exponential backoff from 30 s. A refused token or a read-only
+account (401, 402) ends it without a retry, as the background sync does. Any other refusal marks the record "Not
+saved", and the next tap on that widget clears it.
+
+The worker is one-time work that needs a network, enqueued with `REPLACE` so a new tap never waits behind a
+backed-off run. It is enqueued on every tap, by the providers' `onUpdate` (every 30 minutes, and after a reboot,
+when the render also rebuilds each chronometer and posts the notifications again), after the background sync,
+and when the app resumes. It needs no Health Connect permission and does nothing when signed out.
+
+**Reconciling with the server.** After a pass with nothing left to retry, the worker fetches
+`GET /activities/running`. A local running timer the server no longer lists, stopped or discarded on the web or
+another device, is cleared; only timers the server had started before that fetch can be, so a start that lands
+meanwhile stays. An idle timer widget adopts the newest running activity of one of its types that no
+local record tracks, so a timer started on the web can be stopped from the widget. Then one
+`GET /activities?start=<yesterday 00:00>&end=<now>&types=…` gives each configured type's finished time today and
+yesterday, clipped to local days, cached with the date. Both are best-effort: a failure there does not fail the
+sync.
+
+**The notification.** With **Notification while running** on, each running timer has an ongoing, silent
+notification in the low-importance "Activity timers" channel: "📖 Reading", "Started 08:27", Android's
+chronometer, and **Stop and save** and **Discard**, which go to the same receiver. It is removed when the timer is
+stopped, discarded or cleared by the server.
+
+**Storage.** The `activity_timers` SharedPreferences hold JSON (`ActivityTimerStore.kt`): `config_<widgetId>`
+(its types and switches), `timers` (the records the server does not have in their final state yet),
+`last_<widgetId>` (the widget's latest finished record, for the Saved, Logged and Undo display) and `totals`.
+Every read-modify-write holds one lock and commits. Removing a widget drops its config and last result and
+discards its running timer; its finished runs still waiting to be sent are still sent. The timers do not use the
+Add tab's pending queue.
 
 ## Update channels
 

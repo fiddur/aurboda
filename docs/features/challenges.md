@@ -671,7 +671,10 @@ the backend directly need no extra config.
   followed instance couldn't be reached.
 - **View** at `/u/<username>/<slug>`: a cumulative **race chart** (one line per
   member) + a **leaderboard** (rank, colour dot matching the member's chart line,
-  `@member · host`, total, freshness), under the host's banner when one is set. This is
+  `@member · host`, total, freshness), under the host's banner when one is set. A
+  member's colour follows the order of joining (the standings' `join_order`), so it
+  stays put as places change; from a host that predates `join_order` it follows the
+  leaderboard position. This is
   the same `/u/:username/:slug` page as shared dashboards — the server returns a
   `type` and the page renders the right view.
 - **Join buttons:** logged-in users on the host instance get a one-click **Join**;
@@ -729,8 +732,9 @@ See `docs/android-app.md` → _Home-screen widgets_.
 `GET /challenges/preview?challenge_url=<url>`, `POST /challenges/join`,
 `GET /challenges/participations/:id` (one joined challenge, with the host's challenge
 and standings when they can be read), `DELETE /challenges/participations/:id`. The same
-CRUD + join is available over MCP (`create/list/update/delete_challenge`, `join_challenge`,
-`list_joined_challenges`, `get_joined_challenge`, `discover_challenges`,
+CRUD + join is available over MCP (`create/list/get/update/delete_challenge`,
+`get_challenge_standings`, `get_challenge_members`, `remove_challenge_member`, `join_challenge`,
+`leave_challenge`, `list_joined_challenges`, `get_joined_challenge`, `discover_challenges`,
 `preview_challenge`). The comment thread has its own routes and tools (see _Comment thread_). A preview reads the challenge the way a join would — in-process for
 this instance, else from the host's QuantPub document or Aurboda public resolver — and
 answers its name, host (`host_identity`, `host_handle`), window, timezone and spec without

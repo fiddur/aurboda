@@ -192,6 +192,56 @@
             </intent-filter>
         </activity>
 
+        <!-- Activity timer widgets: one type per widget, or 2–4 types in one row -->
+        <receiver
+            android:name=".widget.ActivityTimerWidgetProvider"
+            android:exported="true"
+            android:label="@string/activity_timer_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/activity_timer_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.ActivityTimersWidgetProvider"
+            android:exported="true"
+            android:label="@string/activity_timers_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/activity_timers_widget_info" />
+        </receiver>
+
+        <!-- Taps on the timer widgets and their notifications -->
+        <receiver
+            android:name=".widget.ActivityTimerActionReceiver"
+            android:exported="false" />
+
+        <!-- Picks a timer widget's activity types and switches -->
+        <activity
+            android:name=".widget.ActivityTimerConfigActivity"
+            android:exported="true"
+            android:label="@string/activity_timer_widget_name"
+            android:theme="@style/Theme.Aurboda">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- A timer widget's stop or log that opens the activity afterwards; no UI of its own -->
+        <activity
+            android:name=".widget.ActivityTimerTapActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Aurboda.Translucent" />
+
         <!-- Widget RemoteViews Service for scrollable goals list -->
         <service
             android:name=".widget.GoalsWidgetService"

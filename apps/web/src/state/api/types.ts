@@ -119,6 +119,11 @@ export interface Activity extends Omit<ApiActivity, 'start_time' | 'end_time'> {
    * tooltip line for hierarchy-collapsed bars.
    */
   collapsed_types?: { type: string; count: number }[]
+  /**
+   * Set only by the timeline on a running activity it draws up to now, whose `end_time` is then
+   * that display end and not a stored one.
+   */
+  running?: boolean
 }
 
 export interface ProductivityRecord extends Omit<ApiProductivityRecord, 'start_time' | 'end_time'> {
@@ -130,6 +135,7 @@ export interface Place {
   region: string
   start_time: Date
   end_time: Date
+  source?: ApiPlaceVisit['source']
 }
 
 export interface PlaceVisit extends Omit<ApiPlaceVisit, 'start_time' | 'end_time' | 'inferred_from'> {

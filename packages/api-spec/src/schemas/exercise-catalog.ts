@@ -296,7 +296,11 @@ export const exerciseCatalogSameAsSchema = z
     free_exercise_db: z.string().optional().meta({ description: 'The free-exercise-db exercise id' }),
     wikidata: z.string().optional().meta({ description: 'The Wikidata item id (Q…)' }),
   })
-  .meta({ description: 'The same exercise in other datasets', id: 'ExerciseCatalogSameAs' })
+  .meta({
+    description:
+      "The same exercise in other datasets; an entry with none of body.build, free-exercise-db and Garmin is one of Aurboda's own",
+    id: 'ExerciseCatalogSameAs',
+  })
 
 export type ExerciseCatalogSameAs = z.infer<typeof exerciseCatalogSameAsSchema>
 
@@ -313,11 +317,6 @@ export const storedExerciseCatalogEntrySchema = z
     same_as: exerciseCatalogSameAsSchema,
     search_terms: z.array(z.string()),
   })
-  .refine(
-    ({ same_as }) =>
-      same_as.bodybuild !== undefined || same_as.free_exercise_db !== undefined || same_as.fit !== undefined,
-    { message: 'An entry comes from body.build, free-exercise-db or Garmin Connect' },
-  )
   .meta({
     description: 'An exercise as stored in the built catalogue file',
     id: 'StoredExerciseCatalogEntry',

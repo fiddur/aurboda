@@ -2,6 +2,7 @@ import express, { type Request } from 'express'
 import supertest from 'supertest'
 import { describe, expect, test } from 'vitest'
 
+import { errorResponseBody, isHttpError } from '../http-error.ts'
 import { createTokenBucketLimiter, RATE_LIMITS } from '../services/rate-limit.ts'
 import {
   bearerAccount,
@@ -238,7 +239,8 @@ describe('limitBy with an asynchronous key', () => {
       },
     )
     app.use((err: Error, _req: Request, res: express.Response, _next: express.NextFunction) => {
-      res.status(500).json({ error: err.message })
+      const status = isHttpError(err) ? err.status : 500
+      res.status(status).json(errorResponseBody(err, status))
     })
     return supertest(app)
   }
@@ -252,13 +254,13 @@ describe('limitBy with an asynchronous key', () => {
     expect((await http.post('/')).status).toBe(200)
   })
 
-  test('a failing key goes to the error handler', async () => {
+  test('a failing key answers 503, as the auth middleware does, without the cause', async () => {
     const http = setup(async () => {
-      throw new Error('central database unavailable')
+      throw new Error('connect ECONNREFUSED central-db:5432')
     })
     const res = await http.post('/')
-    expect(res.status).toBe(500)
-    expect(res.body).toEqual({ error: 'central database unavailable' })
+    expect(res.status).toBe(503)
+    expect(res.body).toEqual({ error: 'Service unavailable', success: false })
   })
 })
 

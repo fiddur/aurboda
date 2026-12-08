@@ -124,6 +124,8 @@ export const tableCreationOrder = [
   'item_value_identities_indexes',
   'strength_plans',
   'strength_plans_indexes',
+  'scorecards',
+  'scorecards_reminded',
   'meals',
   'meals_indexes',
   'meal_log_completed',
@@ -333,7 +335,7 @@ export {
  * data fixes that are not expressed in `createTableStatements`. DDL changes are
  * picked up automatically by the fingerprint below.
  */
-export const MIGRATION_REVISION = 9
+export const MIGRATION_REVISION = 10
 
 /**
  * Hash the inputs a migration is derived from. Split out from

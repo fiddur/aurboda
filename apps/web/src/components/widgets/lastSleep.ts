@@ -2,7 +2,8 @@ import type { LatestSleep, SleepStageMinutes } from '@aurboda/api-spec'
 
 import { format } from 'date-fns'
 
-import { STAGE_COLORS, STAGE_LABELS } from '../charts/sleep-utils'
+import { SLEEP_STAGE_COLORS } from '../../theme'
+import { STAGE_LABELS } from '../charts/sleep-utils'
 
 export const formatClock = (iso: string): string => format(new Date(iso), 'HH:mm')
 
@@ -28,7 +29,7 @@ export const stageStripSegments = (
   const span = to - from
   if (span <= 0) return []
   return sleep.stages.map((s) => ({
-    color: STAGE_COLORS[s.stage] ?? STAGE_COLORS[2],
+    color: SLEEP_STAGE_COLORS[s.stage] ?? SLEEP_STAGE_COLORS[2],
     left: ((ms(s.start_time) - from) / span) * 100,
     title: `${STAGE_LABELS[s.stage] ?? 'Unknown'} ${formatClock(s.start_time)}–${formatClock(s.end_time)}`,
     width: ((ms(s.end_time) - ms(s.start_time)) / span) * 100,
@@ -44,10 +45,10 @@ export interface StageBreakdownItem {
 export const stageBreakdown = (minutes: SleepStageMinutes | undefined): StageBreakdownItem[] =>
   minutes
     ? [
-        { color: STAGE_COLORS[5], label: 'Deep', minutes: minutes.deep },
-        { color: STAGE_COLORS[4], label: 'Light', minutes: minutes.light },
-        { color: STAGE_COLORS[6], label: 'REM', minutes: minutes.rem },
-        { color: STAGE_COLORS[1], label: 'Awake', minutes: minutes.awake },
+        { color: SLEEP_STAGE_COLORS[5], label: 'Deep', minutes: minutes.deep },
+        { color: SLEEP_STAGE_COLORS[4], label: 'Light', minutes: minutes.light },
+        { color: SLEEP_STAGE_COLORS[6], label: 'REM', minutes: minutes.rem },
+        { color: SLEEP_STAGE_COLORS[1], label: 'Awake', minutes: minutes.awake },
       ]
     : []
 

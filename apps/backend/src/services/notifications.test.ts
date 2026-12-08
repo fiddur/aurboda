@@ -4,6 +4,7 @@ import type {
   NotificationInsert,
   NotificationPreferencePatch,
   NotificationPreferenceRecord,
+  NotificationPreferenceStart,
   NotificationRecord,
   NotificationRevisionPatch,
   NotificationTarget,
@@ -579,6 +580,7 @@ describe('listNotificationTypeSettings', () => {
       'reminder',
       'check_in_due',
       'important_date',
+      'scorecard_retest',
       'goal_streak',
       'release',
       'admin_signup',
@@ -610,6 +612,13 @@ describe('listNotificationTypeSettings', () => {
       group: 'reminders',
       label: 'Important dates',
     })
+    expect(settings.find((setting) => setting.type === 'scorecard_retest')).toMatchObject({
+      admin_only: false,
+      group: 'reminders',
+      in_app: true,
+      label: 'Fitness scorecard',
+      push: true,
+    })
   })
 })
 
@@ -632,57 +641,48 @@ describe('listNotificationTypeSettings for a type split off from another', () =>
 })
 
 describe('setNotificationTypePreference', () => {
-  const storeWith = (preferences: NotificationPreferenceRecord[]) => {
-    const upserts: [string, NotificationPreferencePatch][] = []
+  const storeWith = (stored: Pick<NotificationPreferenceRecord, 'in_app' | 'push'>) => {
+    const upserts: [string, NotificationPreferencePatch, NotificationPreferenceStart][] = []
     const store: NotificationStore = {
       countUnread: async () => 0,
       get: async () => null,
       list: async () => [],
-      listPreferences: async () => preferences,
+      listPreferences: async () => [],
       markAllRead: async () => 0,
       markRead: async () => null,
       revise: async () => null,
-      upsertPreference: async (_user, type, patch) => {
-        upserts.push([type, patch])
-        return { in_app: patch.in_app ?? true, push: patch.push ?? true, type, updated_at: NOW }
+      upsertPreference: async (_user, type, patch, start) => {
+        upserts.push([type, patch, start])
+        return { ...stored, type, updated_at: NOW }
       },
     }
     return { store, upserts }
   }
 
-  test("a new type's first switch keeps the other at what it followed from the older type", async () => {
-    const { store, upserts } = storeWith([
-      { in_app: true, push: false, type: 'challenge_comment', updated_at: NOW },
-    ])
+  test("stores only the switch given; a new row starts from the older type's switches", async () => {
+    const { store, upserts } = storeWith({ in_app: false, push: false })
     const setting = await setNotificationTypePreference(store, 'ola', 'challenge_reply', false, {
       in_app: false,
     })
-    expect(upserts).toEqual([['challenge_reply', { in_app: false, push: false }]])
+    expect(upserts).toEqual([
+      [
+        'challenge_reply',
+        { in_app: false },
+        { defaults: { in_app: true, push: true }, from_type: 'challenge_comment' },
+      ],
+    ])
     expect(setting).toMatchObject({ in_app: false, push: false, type: 'challenge_reply' })
   })
 
-  test("a type's own row wins over the older type's, and defaults fill a type with neither", async () => {
-    const own = storeWith([
-      { in_app: true, push: false, type: 'challenge_comment', updated_at: NOW },
-      { in_app: true, push: true, type: 'challenge_reply', updated_at: NOW },
-    ])
-    await setNotificationTypePreference(own.store, 'ola', 'challenge_reply', false, { in_app: false })
-    expect(own.upserts).toEqual([['challenge_reply', { in_app: false, push: true }]])
-
-    const none = storeWith([])
-    await setNotificationTypePreference(none.store, 'ola', 'feed_mention', false, { push: false })
-    expect(none.upserts).toEqual([['feed_mention', { in_app: true, push: false }]])
-  })
-
-  test('keeps push at its default of off when only in_app is set', async () => {
-    const { store, upserts } = storeWith([])
+  test('a type split off from none starts from its own defaults', async () => {
+    const { store, upserts } = storeWith({ in_app: false, push: false })
     const setting = await setNotificationTypePreference(store, 'ola', 'release', false, { in_app: false })
-    expect(upserts).toEqual([['release', { in_app: false, push: false }]])
+    expect(upserts).toEqual([['release', { in_app: false }, { defaults: { in_app: true, push: false } }]])
     expect(setting).toMatchObject({ in_app: false, push: false, type: 'release' })
   })
 
   test('an unknown type stores nothing', async () => {
-    const { store, upserts } = storeWith([])
+    const { store, upserts } = storeWith({ in_app: true, push: true })
     expect(await setNotificationTypePreference(store, 'ola', 'nope', false, { push: false })).toBeNull()
     expect(upserts).toEqual([])
   })

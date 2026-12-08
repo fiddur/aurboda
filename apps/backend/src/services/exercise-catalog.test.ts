@@ -189,6 +189,18 @@ describe('searchExercises', () => {
     ])
   })
 
+  test('within a tier, an own entry goes with body.build, before free-exercise-db', () => {
+    const own = entry({ key: 'bench_press_hold', name: 'Bench Press Hold', same_as: {} })
+    const result = searchExercises({ ...catalog, entries: [...catalog.entries, own] }, { q: 'bench' })
+    expect(keys(result)).toEqual([
+      'bench_press_hold',
+      'bench_press',
+      'barbell_bench_press',
+      'dumbbell_bench_press',
+      'incline_barbell_press',
+    ])
+  })
+
   test('every word must prefix a word of the name, an alias or a search term', () => {
     expect(keys(search({ q: 'db ben' }))).toEqual(['dumbbell_bench_press'])
     expect(keys(search({ q: 'medium gr' }))).toEqual(['barbell_bench_press'])
@@ -503,6 +515,12 @@ describe('the built-in catalogue', () => {
 
   test.each(['hip thrusts', 'lateral raises', 'situp'])('finds %s', (q) => {
     expect(searchExercises(loadExerciseCatalog(), { q }).total).toBeGreaterThan(0)
+  })
+
+  test("finds Aurboda's own entries", () => {
+    const builtIn = loadExerciseCatalog()
+    expect(searchExercises(builtIn, { q: 'dead hang' }).entries[0]?.key).toBe('dead_hang')
+    expect(searchExercises(builtIn, { name: 'Bar Hang' }).entries.map((e) => e.key)).toEqual(['dead_hang'])
   })
 
   test('finds entries by Garmin FIT key', () => {

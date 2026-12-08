@@ -4,6 +4,7 @@ import type {
   DashboardWidget,
   DayOverviewConfig,
   RecentActivitiesConfig,
+  Scorecard,
 } from '@aurboda/api-spec'
 
 import { barChartConfigSchema, percentChange, trendChartConfigSchema } from '@aurboda/api-spec'
@@ -29,6 +30,8 @@ vi.mock('./correlations/baseline.ts', () => ({ getBaseline: vi.fn() }))
 vi.mock('./goals.ts', () => ({ getGoalsProgress: vi.fn() }))
 vi.mock('./latest-sleep.ts', () => ({ getLatestSleep: vi.fn() }))
 vi.mock('./sleep-debt.ts', () => ({ getCurrentSleepDebt: vi.fn() }))
+const { scorecardGet } = vi.hoisted(() => ({ scorecardGet: vi.fn() }))
+vi.mock('./scorecard/index.ts', () => ({ createScorecardService: () => ({ get: scorecardGet }) }))
 vi.mock('./queries/index.ts', () => ({
   getActivityTypeSummary: vi.fn(),
   getPeriodSummary: vi.fn(),
@@ -1188,6 +1191,142 @@ describe('resolveDashboardData: recent_activities', () => {
     const result = await resolvePeriodDashboard('alice', monthly, '2026-02', now, 'owner')
 
     expect(result.widget_data['recent']).toEqual({ data: rows, type: 'recent_activities' })
+  })
+})
+
+describe('resolveDashboardData: fitness_scorecard', () => {
+  const card = (show: 'areas' | 'score' | 'tests', visible_to_visitors?: boolean): DashboardWidget => ({
+    config: { show, ...(visible_to_visitors === undefined ? {} : { visible_to_visitors }) },
+    id: 'fit',
+    type: 'fitness_scorecard',
+  })
+  const now = new Date('2026-03-15T10:00:00.000Z')
+  const scorecard: Scorecard = {
+    areas: [
+      {
+        id: 'cardio',
+        name: 'Cardio',
+        rows: [
+          {
+            at: '2026-03-01T00:00:00.000Z',
+            better: 'higher',
+            expires_at: '2027-03-01T00:00:00.000Z',
+            id: 'vo2',
+            name: 'VO2 max',
+            points: 90,
+            reference_value: 50,
+            source: { metric: 'vo2_max', pick: 'latest', type: 'metric' },
+            unit: 'ml/kg/min',
+            value: 45,
+            window_months: 12,
+          },
+        ],
+        score: 90,
+      },
+    ],
+    areas_scored: 1,
+    areas_total: 1,
+    at: now.toISOString(),
+    created_at: now.toISOString(),
+    id: 'sc',
+    name: 'Galpin',
+    score: 90,
+    updated_at: now.toISOString(),
+  }
+
+  beforeEach(() => {
+    scorecardGet.mockReset()
+    scorecardGet.mockResolvedValue(scorecard)
+  })
+
+  test('a visitor gets no entry and no read without visible_to_visitors', async () => {
+    const data = await resolveDashboardData('alice', board(card('areas')), { now })
+
+    expect(data).toEqual({})
+    expect(scorecardGet).not.toHaveBeenCalled()
+  })
+
+  test('show score: the score only, evaluated now', async () => {
+    const data = await resolveDashboardData('alice', board(card('score', true)), { now })
+
+    expect(data['fit']).toEqual({
+      data: { areas_scored: 1, areas_total: 1, name: 'Galpin', score: 90 },
+      type: 'fitness_scorecard',
+    })
+    expect(scorecardGet).toHaveBeenCalledWith('alice', now)
+  })
+
+  test('show areas: the area scores', async () => {
+    const data = await resolveDashboardData('alice', board(card('areas')), { now, viewer: 'owner' })
+
+    expect(data['fit']).toEqual({
+      data: {
+        areas: [{ id: 'cardio', name: 'Cardio', score: 90 }],
+        areas_scored: 1,
+        areas_total: 1,
+        name: 'Galpin',
+        score: 90,
+      },
+      type: 'fitness_scorecard',
+    })
+  })
+
+  test('show tests: each test with only its value, unit and points', async () => {
+    const data = await resolveDashboardData('alice', board(card('tests', true)), { now })
+
+    const fit = data['fit']
+    expect(fit?.type === 'fitness_scorecard' ? fit.data?.areas?.[0]?.rows : undefined).toEqual([
+      { id: 'vo2', name: 'VO2 max', points: 90, unit: 'ml/kg/min', value: 45 },
+    ])
+    expect(JSON.stringify(data)).not.toContain('reference_value')
+  })
+
+  test('null data without a scorecard', async () => {
+    scorecardGet.mockResolvedValue(null)
+
+    const data = await resolveDashboardData('alice', board(card('areas')), { now, viewer: 'owner' })
+
+    expect(data['fit']).toEqual({ data: null, type: 'fitness_scorecard' })
+  })
+
+  test("a period dashboard evaluates at the period's end", async () => {
+    const window = { end: new Date('2026-03-01T00:00:00Z'), start: new Date('2026-02-01T00:00:00Z') }
+
+    await resolveDashboardData('alice', board(card('areas')), { now, viewer: 'owner', window })
+
+    expect(scorecardGet).toHaveBeenCalledWith('alice', new Date('2026-02-28T23:59:59.999Z'))
+  })
+
+  test('a period not yet over evaluates now', async () => {
+    const window = { end: new Date('2026-04-01T00:00:00Z'), start: new Date('2026-03-01T00:00:00Z') }
+
+    await resolveDashboardData('alice', board(card('areas')), { now, viewer: 'owner', window })
+
+    expect(scorecardGet).toHaveBeenCalledWith('alice', now)
+  })
+
+  test('a failing read gives null data', async () => {
+    scorecardGet.mockRejectedValue(new Error('boom'))
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+    const data = await resolveDashboardData('alice', board(card('areas')), { now, viewer: 'owner' })
+
+    expect(data['fit']).toEqual({ data: null, type: 'fitness_scorecard' })
+  })
+})
+
+describe('resolveDashboardData: activity_timer', () => {
+  const timer: DashboardWidget = {
+    config: { activity_types: ['meditation', 'reading'] },
+    id: 'timer',
+    type: 'activity_timer',
+  }
+
+  test('neither a visitor nor the owner gets an entry for it', async () => {
+    const now = new Date('2026-03-15T10:00:00.000Z')
+
+    expect(await resolveDashboardData('alice', board(timer), { now })).toEqual({})
+    expect(await resolveDashboardData('alice', board(timer), { now, viewer: 'owner' })).toEqual({})
   })
 })
 

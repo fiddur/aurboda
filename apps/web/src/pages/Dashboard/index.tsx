@@ -8,6 +8,7 @@ import { DueTodayCard } from '../../components/DueTodayCard'
 import { EditableDashboard } from '../../components/EditableDashboard'
 import { GetStartedGuide } from '../../components/GetStartedGuide'
 import { PeriodDashboardBar } from '../../components/PeriodSwitcher'
+import { RunningActivities } from '../../components/RunningActivities'
 import { ShareDashboardPeriodDialog } from '../../components/ShareDashboardPeriodDialog'
 import { useDashboardDraft } from '../../components/useDashboardDraft'
 import { usePeriodDashboard } from '../../components/usePeriodDashboard'
@@ -112,6 +113,7 @@ export function Dashboard() {
 
       {!isEditing && (
         <>
+          <RunningActivities />
           <GetStartedGuide />
           <DueTodayCard />
         </>

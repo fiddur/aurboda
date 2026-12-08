@@ -16,7 +16,7 @@ const isBlank = (value: CheckInAnswerValue | undefined): boolean =>
   (typeof value === 'string' && value.trim() === '') ||
   (Array.isArray(value) && value.length === 0)
 
-/** The answers taken, in a line: "Vitamin D 50 µg, Magnesium 200 mg"; 0, no and blanks left out. */
+/** The answers taken, in a line: "Vitamin D 50 µg, Magnesium 200 mg"; blanks, and 0 and no unless logged, left out. */
 export const answersLine = (
   questions: readonly CheckInQuestion[],
   answers: Readonly<Record<string, CheckInAnswerValue | undefined>>,

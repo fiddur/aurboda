@@ -9,6 +9,7 @@ import {
   type PreviewDeductionRuleBody,
   previewDeductionRuleBodySchema,
   type PreviewDeductionRuleResponse,
+  type UnknownPeopleError,
   type UpdateDeductionRuleBody,
   updateDeductionRuleBodySchema,
 } from '@aurboda/api-spec'
@@ -25,13 +26,13 @@ import {
   insertDeductionRule,
   updateDeductionRule,
 } from '../db/index.ts'
-import { activityPeopleError } from '../services/activity-people.ts'
+import { activityPeopleError, refusalBody } from '../services/activity-people.ts'
 import { removeCategoriesOfNonCategorisingRule } from '../services/deduction-category.ts'
 import { removeRuleActivities } from '../services/deduction-rule-activities.ts'
 import { previewDeductionRule } from '../services/deduction-rule-preview.ts'
 import { mergeRuleUpdate, validateRuleShape } from '../services/media-plays.ts'
 import { type TypedRouter, typedRouter } from '../typed-router.ts'
-import { validateBody } from '../validation.ts'
+import { requireUuidParam, validateBody } from '../validation.ts'
 
 export const createDeductionRulesRouter = (
   authMiddleware: RequestHandler,
@@ -39,6 +40,7 @@ export const createDeductionRulesRouter = (
   deductionQueue?: DeductionQueue,
 ): TypedRouter => {
   const router = typedRouter()
+  const ruleId = requireUuidParam()
 
   router.get<Record<string, never>, DeductionRulesResponse>('/', authMiddleware, async (req, res) => {
     const user = req.user!
@@ -46,7 +48,7 @@ export const createDeductionRulesRouter = (
     res.json({ data: rules, success: true })
   })
 
-  router.post<Record<string, never>, DeductionRuleResponse, AddDeductionRuleBody>(
+  router.post<Record<string, never>, DeductionRuleResponse | UnknownPeopleError, AddDeductionRuleBody>(
     '/',
     authMiddleware,
     validateBody(addDeductionRuleBodySchema),
@@ -77,7 +79,7 @@ export const createDeductionRulesRouter = (
       const ruleShapeError = validateRuleShape(req.body)
       if (ruleShapeError) return res.status(400).json({ error: ruleShapeError, success: false })
       const peopleError = await activityPeopleError(user, output_people)
-      if (peopleError) return res.status(400).json({ error: peopleError, success: false })
+      if (peopleError) return res.status(400).json(peopleError)
 
       const rule = await insertDeductionRule(user, {
         conditions,
@@ -104,24 +106,24 @@ export const createDeductionRulesRouter = (
     },
   )
 
-  router.post<Record<string, never>, PreviewDeductionRuleResponse, PreviewDeductionRuleBody>(
-    '/preview',
-    authMiddleware,
-    validateBody(previewDeductionRuleBodySchema),
-    async (req, res) => {
-      const preview = await previewDeductionRule(req.user!, req.body, engineDeps)
-      if (preview.status !== 'ok') {
-        return res
-          .status(preview.status === 'not_found' ? 404 : 400)
-          .json({ error: preview.error, sample_days: 0, success: false, would_affect: 0 })
-      }
-      res.json({ sample_days: preview.sample_days, success: true, would_affect: preview.would_affect })
-    },
-  )
+  router.post<
+    Record<string, never>,
+    PreviewDeductionRuleResponse | UnknownPeopleError,
+    PreviewDeductionRuleBody
+  >('/preview', authMiddleware, validateBody(previewDeductionRuleBodySchema), async (req, res) => {
+    const preview = await previewDeductionRule(req.user!, req.body, engineDeps)
+    if (preview.status !== 'ok') {
+      return res
+        .status(preview.status === 'not_found' ? 404 : 400)
+        .json({ ...refusalBody(preview), sample_days: 0, would_affect: 0 })
+    }
+    res.json({ sample_days: preview.sample_days, success: true, would_affect: preview.would_affect })
+  })
 
-  router.patch<{ id: string }, DeductionRuleResponse, UpdateDeductionRuleBody>(
+  router.patch<{ id: string }, DeductionRuleResponse | UnknownPeopleError, UpdateDeductionRuleBody>(
     '/:id',
     authMiddleware,
+    ruleId,
     validateBody(updateDeductionRuleBodySchema),
     async (req, res) => {
       const { id } = req.params
@@ -140,7 +142,7 @@ export const createDeductionRulesRouter = (
       const ruleShapeError = validateRuleShape(mergeRuleUpdate(existing, req.body))
       if (ruleShapeError) return res.status(400).json({ error: ruleShapeError, success: false })
       const peopleError = await activityPeopleError(user, req.body.output_people ?? undefined)
-      if (peopleError) return res.status(400).json({ error: peopleError, success: false })
+      if (peopleError) return res.status(400).json(peopleError)
 
       const updated = await updateDeductionRule(user, id, req.body)
       if (!updated) {
@@ -164,12 +166,14 @@ export const createDeductionRulesRouter = (
     },
   )
 
-  router.delete<{ id: string }, DeductionRuleResponse>('/:id', authMiddleware, async (req, res) => {
+  router.delete<{ id: string }, DeductionRuleResponse>('/:id', authMiddleware, ruleId, async (req, res) => {
     const { id } = req.params
     const user = req.user!
 
+    if (!(await getDeductionRule(user, id))) {
+      return res.status(404).json({ error: 'Deduction rule not found', success: false })
+    }
     await removeRuleActivities(user, id)
-
     const deleted = await deleteDeductionRule(user, id)
     if (!deleted) {
       return res.status(404).json({ error: 'Deduction rule not found', success: false })

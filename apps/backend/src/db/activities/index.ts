@@ -31,6 +31,8 @@ export {
   rewriteItemValue,
   setGarminActivityFitSets,
   setGarminActivitySets,
+  softDeleteActivitiesCoveredBy,
+  type CoveringActivityKey,
   softDeleteActivityByExternalId,
   updateActivity,
   updateActivityEndTimeByExternalId,
@@ -72,6 +74,7 @@ export {
   getNonSleepActivitiesMerged,
   getOverlappingActivities,
   getOverrideForActivity,
+  getRunningActivities,
   getScreentimeActivities,
   getSleepSessions,
 } from './queries.ts'

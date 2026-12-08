@@ -4,7 +4,7 @@ import { format } from 'date-fns'
 
 import type { Scrobble } from '../../state/api'
 
-import { MUSIC_COLOR } from './colors'
+import { TIMELINE_COLORS } from '../../theme'
 
 const TRACK_DURATION_MS = 3.5 * 60 * 1000 // ~3.5 minutes per scrobble
 
@@ -194,7 +194,7 @@ const drawSimplifiedMusicBars = (
       .attr('y', barY)
       .attr('width', sw)
       .attr('height', barHeight)
-      .attr('fill', MUSIC_COLOR)
+      .attr('fill', TIMELINE_COLORS.music)
       .attr('opacity', 0.5)
       .attr('rx', 2)
       .attr('cursor', 'default')
@@ -382,7 +382,7 @@ export const drawVerticalMusicSessions = (
       .attr('width', width)
       .attr('height', height)
       .attr('rx', 3)
-      .attr('fill', MUSIC_COLOR)
+      .attr('fill', TIMELINE_COLORS.music)
       .attr('opacity', 0.6)
       .attr('cursor', 'default')
       .on('mouseenter', (event: MouseEvent) => showTooltip(event, session))
@@ -397,7 +397,7 @@ export const drawVerticalMusicSessions = (
         .attr('y', y1 + Math.min(height / 2, 10))
         .attr('dy', '0.35em')
         .attr('text-anchor', 'middle')
-        .attr('fill', 'white')
+        .attr('fill', 'var(--white)')
         .attr('font-size', '0.65rem')
         .attr('font-weight', '600')
         .attr('pointer-events', 'none')

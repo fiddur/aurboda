@@ -7,7 +7,8 @@
  * input ever reaches these calls, and each resolver returns only the minimal
  * fields the widget renders (never raw rows with notes or locations). Activity
  * titles reach visitors only through a day overview or a latest activities card
- * the owner opted in to show them.
+ * the owner opted in to show them, and fitness scores only through a fitness
+ * scorecard card the owner opted in to show.
  *
  * The result is keyed by widget id so a public viewer (and, later, a single
  * embeddable chart) can match data to the widget it belongs to.
@@ -32,6 +33,7 @@ import {
   CHART_ALL_TIME_FALLBACK_DAYS,
   CHART_ALL_TIME_LOOKBACK_DAYS,
   dayOverviewDefaultMetrics,
+  fitnessScorecardWidgetData,
   hrZoneMetrics,
   isSleepType,
   journalChartFiltersOf,
@@ -82,6 +84,7 @@ import {
   queryMetrics,
   queryMetricsBucketed,
 } from './queries/index.ts'
+import { createScorecardService } from './scorecard/index.ts'
 import { getEffectiveHrZones, getUserTimezone } from './settings.ts'
 import { getCurrentSleepDebt } from './sleep-debt.ts'
 import { getTrend } from './trends.ts'
@@ -750,6 +753,22 @@ const resolveRecentActivities = async (
   }
 }
 
+/** On a period dashboard, the scorecard as it stood at the period's end (not later than now). */
+const resolveFitnessScorecard = async (
+  user: string,
+  config: Extract<DashboardWidget, { type: 'fitness_scorecard' }>['config'],
+  options: ResolveOptions,
+): Promise<WidgetData> => {
+  const now = options.now ?? new Date()
+  const periodEnd = options.window ? inclusiveRange(options.window).end : undefined
+  const at = periodEnd && periodEnd < now ? periodEnd : now
+  const scorecard = await createScorecardService().get(user, at)
+  return {
+    data: scorecard ? fitnessScorecardWidgetData(scorecard, config.show) : null,
+    type: 'fitness_scorecard',
+  }
+}
+
 interface SummaryVisibility {
   showMeditation: boolean
   showSleep: boolean
@@ -905,6 +924,10 @@ const resolveWidget = async (
       return resolveDayOverview(user, widget.config, tz, options)
     case 'recent_activities':
       return resolveRecentActivities(user, widget.config, tz, options)
+    case 'activity_timer':
+      return { data: null, type: 'activity_timer' }
+    case 'fitness_scorecard':
+      return resolveFitnessScorecard(user, widget.config, options)
   }
 }
 
@@ -947,6 +970,10 @@ const nullData = (type: DashboardWidget['type']): WidgetData => {
     case 'day_overview':
       return { data: null, type }
     case 'recent_activities':
+      return { data: null, type }
+    case 'activity_timer':
+      return { data: null, type }
+    case 'fitness_scorecard':
       return { data: null, type }
   }
 }

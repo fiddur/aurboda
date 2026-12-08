@@ -3,7 +3,7 @@ import type { PreviewDeductionRuleBody } from '@aurboda/api-spec'
 import type { DeductionEngineDeps } from './deduction-engine.ts'
 
 import { activityTypeExists, getDeductionRule } from '../db/index.ts'
-import { activityPeopleError } from './activity-people.ts'
+import { activityPeopleError, type Refusal } from './activity-people.ts'
 import { getCatalogActivityType, loadActivityTypeCatalog } from './activity-type-catalog.ts'
 import { evaluateAllRules } from './deduction-engine.ts'
 import { validateRuleShape } from './media-plays.ts'
@@ -12,7 +12,7 @@ const SAMPLE_DAYS = 90
 
 export type DeductionRulePreview =
   | { status: 'not_found'; error: string }
-  | { status: 'invalid'; error: string }
+  | ({ status: 'invalid'; error: string } & Refusal)
   | { status: 'ok'; sample_days: number; would_affect: number }
 
 /**
@@ -36,7 +36,10 @@ export const previewDeductionRule = async (
   const ruleShapeError = validateRuleShape(body)
   if (ruleShapeError) return { error: ruleShapeError, status: 'invalid' }
   const peopleError = await activityPeopleError(user, body.output_people)
-  if (peopleError) return { error: peopleError, status: 'invalid' }
+  if (peopleError) {
+    const { error, error_code, unknown_ids } = peopleError
+    return { error, error_code, status: 'invalid', unknown_ids }
+  }
 
   const tempRule = {
     conditions: body.conditions,

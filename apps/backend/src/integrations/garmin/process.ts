@@ -1165,7 +1165,11 @@ const jsonDetailWindow = async (
  */
 export const processActivityFit = async (
   user: string,
-  { fit, garminActivityId }: { fit: FitActivity; garminActivityId: number },
+  {
+    fit,
+    garminActivityId,
+    rawExternalId = `garmin-activity-fit-${garminActivityId}`,
+  }: { fit: FitActivity; garminActivityId: number; rawExternalId?: string },
   options: ProcessActivityDetailOptions = {},
 ): Promise<number> => {
   const { gpsPoints, points, recordedAt, summary, trackPoints } = fitToDetail(
@@ -1178,7 +1182,7 @@ export const processActivityFit = async (
       garminActivityId,
       gpsPoints,
       points,
-      raw: makeRaw('garmin_activity_fit', `garmin-activity-fit-${garminActivityId}`, recordedAt, summary),
+      raw: makeRaw('garmin_activity_fit', rawExternalId, recordedAt, summary),
       replaceWindow: await jsonDetailWindow(user, garminActivityId, points, options),
       trackPoints,
     },

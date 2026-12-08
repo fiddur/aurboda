@@ -10,10 +10,13 @@ import { useState } from 'preact/hooks'
 
 import { tagList } from '../../pages/Journal/journal-list'
 import { fetchCorrelationSelectors } from '../../state/api'
+import { SPARKLINE_DEFAULT_COLOR } from '../../theme'
 import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
+import { ActivityTimerConfigForm } from './ActivityTimerConfigForm'
 import { type ConfigValues, editConfigValues, withConfigValue } from './configValues'
+import { FitnessScorecardConfigForm } from './FitnessScorecardConfigForm'
 import { offeredWidgetTypes } from './periodWidgets'
 import { RecentActivitiesConfigForm } from './RecentActivitiesConfigForm'
 import { blankRequiredFields } from './requiredConfig'
@@ -107,7 +110,7 @@ const widgetTemplates: WidgetTemplate[] = [
   {
     allowedSections: ['metrics'],
     defaultConfig: () => ({
-      color: '#3b82f6',
+      color: SPARKLINE_DEFAULT_COLOR,
       lookback_days: 30,
       metric: 'sleep_score',
     }),
@@ -214,6 +217,13 @@ const widgetTemplates: WidgetTemplate[] = [
     type: 'recent_activities',
   },
   {
+    allowedSections: ['metrics', 'charts'],
+    defaultConfig: () => ({ show: 'areas' }),
+    description: 'Your fitness score, its areas and, if you like, each test.',
+    label: 'Fitness scorecard',
+    type: 'fitness_scorecard',
+  },
+  {
     allowedSections: ['charts'],
     defaultConfig: () => ({
       layers: [
@@ -267,6 +277,13 @@ const widgetTemplates: WidgetTemplate[] = [
     description: 'Navigation card to another page',
     label: 'Quick Link',
     type: 'quick_link',
+  },
+  {
+    allowedSections: ['metrics', 'links'],
+    defaultConfig: () => ({ activity_types: [] }),
+    description: 'Start and stop a timer for your activities with one tap',
+    label: 'Activity timers',
+    type: 'activity_timer',
   },
 ]
 
@@ -465,7 +482,7 @@ export function DashboardEditor({
               <label>Color</label>
               <input
                 type="color"
-                value={(configValues.color as string) ?? '#3b82f6'}
+                value={(configValues.color as string) ?? SPARKLINE_DEFAULT_COLOR}
                 onChange={(e) => updateConfig('color', (e.target as HTMLInputElement).value)}
               />
             </div>
@@ -890,6 +907,18 @@ export function DashboardEditor({
           <RecentActivitiesConfigForm
             configValues={configValues}
             periodMode={periodMode}
+            setConfigValues={setConfigValues}
+            sharedBoard={sharedBoard}
+          />
+        )
+
+      case 'activity_timer':
+        return <ActivityTimerConfigForm configValues={configValues} setConfigValues={setConfigValues} />
+
+      case 'fitness_scorecard':
+        return (
+          <FitnessScorecardConfigForm
+            configValues={configValues}
             setConfigValues={setConfigValues}
             sharedBoard={sharedBoard}
           />

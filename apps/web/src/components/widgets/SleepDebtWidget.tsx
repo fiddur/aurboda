@@ -4,9 +4,10 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'preact/hooks'
 
 import { fetchSleepDebt } from '../../state/api'
+import { SLEEP_DEBT_COLORS } from '../../theme'
 import { formatMinutesAsHM } from '../charts/sleep-utils'
 import { SparklineChart } from '../SparklineChart'
-import { debtSeries, formatDebt, hasNights, SEVERITY_COLORS, SEVERITY_LABELS } from './sleepDebt'
+import { debtSeries, formatDebt, hasNights, SEVERITY_LABELS } from './sleepDebt'
 
 interface SleepDebtViewProps {
   config: SleepDebtConfig
@@ -25,7 +26,7 @@ export function SleepDebtView({ config, data, loading = false }: SleepDebtViewPr
       <div class="metric-header">
         <span class="metric-title">{title}</span>
         {shown && (
-          <span class="sleep-debt-severity" style={{ background: SEVERITY_COLORS[shown.severity] }}>
+          <span class="sleep-debt-severity" style={{ background: SLEEP_DEBT_COLORS[shown.severity] }}>
             {SEVERITY_LABELS[shown.severity]}
           </span>
         )}
@@ -43,7 +44,7 @@ export function SleepDebtView({ config, data, loading = false }: SleepDebtViewPr
         <>
           <div class="metric-subtitle">Need {formatMinutesAsHM(shown.sleep_need_minutes)} a night</div>
           <div class="metric-sparkline">
-            <SparklineChart data={series} color={SEVERITY_COLORS[shown.severity]} />
+            <SparklineChart data={series} color={SLEEP_DEBT_COLORS[shown.severity]} />
           </div>
         </>
       )}

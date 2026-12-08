@@ -6,6 +6,7 @@ import { useLocation, useRoute } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
 import { MiniTrendChart } from '../../components/MiniTrendChart'
+import { UndoBar } from '../../components/UndoBar'
 import {
   deleteCheckIn,
   fetchCheckInForm,
@@ -31,7 +32,6 @@ import { checkInSeries, formatAnswer, formatNumber, whenLine } from './check-in-
 import { checkInKeys, useRefreshCheckIns } from './queries'
 import { QuestionInput } from './QuestionInput'
 import { canLeaveOut, routineDraft, routineDrafts, routineItems, unloggedKeys } from './routines'
-import { UndoBar } from './UndoBar'
 import './style.css'
 
 const HISTORY_LIMIT = 100

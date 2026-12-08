@@ -31,6 +31,7 @@ export const registerScreentimeCategoryTools = (server: McpServer, user: string)
     async (params) => {
       const category = await createCategory(user, {
         color: params.color,
+        exclude_from_screentime: params.exclude_from_screentime,
         ignore_case: params.ignore_case ?? true,
         name: params.name,
         rule_regex: params.rule_regex,
@@ -72,10 +73,10 @@ export const registerScreentimeCategoryTools = (server: McpServer, user: string)
     "Import screentime categories from an ActivityWatch server. Fetches the category configuration from AW's settings API and imports them.",
     {
       replace: z.boolean().optional().meta({ description: 'If true, replace all existing categories' }),
-      url: z
-        .string()
-        .optional()
-        .meta({ description: 'ActivityWatch server URL (defaults to http://localhost:5600)' }),
+      url: z.string().optional().meta({
+        description:
+          'ActivityWatch server URL (defaults to http://localhost:5600). The Aurboda server fetches it, so only public addresses work unless the server admin set ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true; localhost is the Aurboda server itself.',
+      }),
     },
     async ({ replace, url }) => {
       try {

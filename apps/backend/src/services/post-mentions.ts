@@ -4,6 +4,7 @@ import type { Activity, PersonRecord } from '../db/index.ts'
 
 import { getActivityById, getOverlappingActivities, getPeopleForActivities, getPerson } from '../db/index.ts'
 import { UUID_RE } from '../utils.ts'
+import { type Refusal, unknownPeopleError } from './activity-people.ts'
 import { defaultPeopleDeps, resolveActors } from './people.ts'
 
 export interface PostMentionDeps {
@@ -27,7 +28,9 @@ export const postMentionDeps: PostMentionDeps = {
   linkedPersonIds,
 }
 
-export type PostMentionsResult = { ok: true; mentions: PostMention[] } | { ok: false; error: string }
+export type PostMentionsResult =
+  | { ok: true; mentions: PostMention[] }
+  | ({ ok: false; error: string } & Refusal)
 
 /**
  * The accounts a share of `activity` mentions for `personIds`: each must be a live person linked to
@@ -43,7 +46,10 @@ export const resolvePostMentions = async (
   if (ids.length === 0) return { mentions: [], ok: true }
   const records = await Promise.all(ids.map((id) => deps.getPerson(user, id)))
   const unknown = ids.filter((_, i) => records[i] === null)
-  if (unknown.length > 0) return { error: `Unknown people: ${unknown.join(', ')}`, ok: false }
+  if (unknown.length > 0) {
+    const { error, error_code, unknown_ids } = unknownPeopleError(unknown)
+    return { error, error_code, ok: false, unknown_ids }
+  }
   const people = records.filter((record): record is PersonRecord => record !== null)
 
   const linked = new Set((await deps.linkedPersonIds(user, activity)).map((id) => id.toLowerCase()))

@@ -133,3 +133,40 @@ describe('runDueReminders with goal streaks', () => {
     expect(errors).toEqual([['alice', boom, 'Goal streak']])
   })
 })
+
+describe('runDueReminders with scorecard retests', () => {
+  test('runs the scorecard retest step for every user after the goal streaks', async () => {
+    const calls: string[] = []
+    await runDueReminders({
+      listUsers: async () => ['alice', 'bob'],
+      raiseDue: async (user) => calls.push(`reminders:${user}`),
+      raiseGoalStreaks: async (user) => calls.push(`streaks:${user}`),
+      raiseScorecardRetests: async (user) => calls.push(`retests:${user}`),
+    })
+    expect(calls).toEqual([
+      'reminders:alice',
+      'streaks:alice',
+      'retests:alice',
+      'reminders:bob',
+      'streaks:bob',
+      'retests:bob',
+    ])
+  })
+
+  test('a failing scorecard retest step is reported under its name and stops no other user', async () => {
+    const errors: [string, unknown, string][] = []
+    const visited: string[] = []
+    const boom = new Error('no scorecard table')
+    await runDueReminders({
+      listUsers: async () => ['alice', 'bob'],
+      onUserError: (user, error, step) => errors.push([user, error, step]),
+      raiseDue: async () => {},
+      raiseScorecardRetests: async (user) => {
+        if (user === 'alice') throw boom
+        visited.push(user)
+      },
+    })
+    expect(errors).toEqual([['alice', boom, 'Scorecard retest']])
+    expect(visited).toEqual(['bob'])
+  })
+})

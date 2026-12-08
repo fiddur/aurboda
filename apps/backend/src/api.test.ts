@@ -1,30 +1,9 @@
-import express, { type RequestHandler } from 'express'
+import express from 'express'
 import request from 'supertest'
 import { describe, expect, test } from 'vitest'
 import { z } from 'zod'
 
-/**
- * This is extracted from api.ts for testing purposes.
- */
-const validateQuery =
-  <T extends z.ZodTypeAny>(schema: T): RequestHandler =>
-  (req, res, next) => {
-    const result = schema.safeParse(req.query)
-    if (!result.success) {
-      res.status(400).json({
-        error: result.error.flatten().fieldErrors,
-        success: false,
-      })
-      return
-    }
-    // Use Object.defineProperty since req.query may be a getter-only property
-    Object.defineProperty(req, 'query', {
-      configurable: true,
-      value: result.data,
-      writable: true,
-    })
-    next()
-  }
+import { validateQuery } from './validation.ts'
 
 describe('validateQuery middleware', () => {
   const testSchema = z.object({
@@ -64,7 +43,8 @@ describe('validateQuery middleware', () => {
 
     expect(response.status).toBe(400)
     expect(response.body.success).toBe(false)
-    expect(response.body.error).toHaveProperty('end')
+    expect(response.body.details).toHaveProperty('end')
+    expect(response.body.error).toMatch(/^Invalid request: end: /)
   })
 
   test('allows optional parameters to be omitted', async () => {

@@ -121,7 +121,15 @@ export {
   withTimeSeriesImportLock,
 } from './time-series.ts'
 
-export { getDerivedMetricStamp, setDerivedMetricStamp } from './derived-metric-state.ts'
+export {
+  getDerivedMetricStamp,
+  mutateDerivedMetricStamp,
+  setDerivedMetricStamp,
+} from './derived-metric-state.ts'
+
+export { type FfmiInputAggregates, getFfmiInputAggregates } from './ffmi-inputs.ts'
+
+export { getMetricChangeAggregates, type MetricChangeAggregate } from './metric-change-aggregates.ts'
 
 export {
   type ChangeAggregate,
@@ -183,6 +191,8 @@ export {
   deleteActivity,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
+  softDeleteActivitiesCoveredBy,
+  type CoveringActivityKey,
   softDeleteActivityByExternalId,
   findActivityByExternalId,
   findAdjacentActivity,
@@ -218,6 +228,7 @@ export {
   fetchCategoryMap,
   getOverlappingActivities,
   getOverrideForActivity,
+  getRunningActivities,
   getSleepSessions,
   hardDeleteActivitiesByExternalIdPrefix,
   hardDeleteActivitiesBySource,
@@ -294,9 +305,11 @@ export {
   getScreentimeCategories,
   getScreentimeCategoryById,
   insertScreentimeCategory,
+  isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  withRecategorizationLock,
 } from './screentime-categories.ts'
 
 export {
@@ -905,6 +918,7 @@ export {
   type ArchiveImportRunRecord,
   createArchiveImportRun,
   findArchiveImportItemsInRange,
+  findCompletedArchiveImportItems,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
@@ -1037,6 +1051,7 @@ export {
 export {
   deleteItemValueAlias,
   deleteItemValueAliasesByAlias,
+  getItemValueAlias,
   type ItemValueAliasRow,
   listItemValueAliases,
   repointItemValueAliases,
@@ -1063,6 +1078,7 @@ export {
   type NotificationCursor,
   type NotificationInsert,
   type NotificationPreferencePatch,
+  type NotificationPreferenceStart,
   type NotificationRevisionPatch,
   type NotificationTarget,
   pruneNotifications,
@@ -1170,6 +1186,7 @@ export {
   type PersonRestoreResult,
   pruneDeletedPeople,
   purgePerson,
+  resolveLivePersonIds,
   restorePerson,
   setActivityGroupPeople,
   setActivityPeople,
@@ -1200,3 +1217,15 @@ export {
   type StrengthPlanSessionRecord,
   updateStrengthPlan,
 } from './strength-plans.ts'
+
+export {
+  deleteScorecard,
+  getScorecard,
+  getScorecardReminded,
+  hasDeletedScorecard,
+  restoreScorecard,
+  saveScorecard,
+  type ScorecardInput,
+  type ScorecardRecord,
+  setScorecardReminded,
+} from './scorecards.ts'

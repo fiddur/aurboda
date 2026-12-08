@@ -1,6 +1,7 @@
 import type { DashboardWidget } from '@aurboda/api-spec'
 
 const periodlessWidgetTypes: ReadonlySet<DashboardWidget['type']> = new Set([
+  'activity_timer',
   'day_overview',
   'goal_progress',
   'last_sleep',

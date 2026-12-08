@@ -8,6 +8,8 @@ import {
   archivePartNumber,
   classifyArchivePath,
   isSplitJsonPath,
+  isSplitXmlPath,
+  xmlPartPath,
 } from './archive-import-sources.ts'
 
 describe('classifyArchivePath (strava)', () => {
@@ -200,6 +202,162 @@ describe('classifyArchivePath (polar)', () => {
   })
 })
 
+describe('classifyArchivePath (withings)', () => {
+  const withings = archiveImportSourceInfo('withings')
+
+  it('has no index, and reads the measurement, sleep, daily total and heart rate files as items', () => {
+    assert.deepEqual(withings.index_paths, [])
+    for (const path of [
+      'weight.csv',
+      'bp.csv',
+      'body_temperature.csv',
+      'temperature.csv',
+      'spo2.csv',
+      'raw_tracker_spo2-auto.csv',
+      'sleep.csv',
+      'aggregates_steps.csv',
+      'aggregates_distance.csv',
+      'raw_hr_hr.csv',
+      'raw_bed_hr.csv',
+    ]) {
+      assert.equal(classifyArchivePath(withings, path), 'item', path)
+      assert.equal(classifyArchivePath(withings, `data_FRE_1234/${path.toUpperCase()}`), 'item', path)
+    }
+  })
+
+  it('ignores everything else', () => {
+    for (const path of [
+      'activities.csv',
+      'height.csv',
+      'signal.csv',
+      'aggregates_calories_earned.csv',
+      'aggregates_elevation.csv',
+      'raw_tracker_steps.csv',
+      'raw_tracker_distance.csv',
+      'raw_hr_rr.csv',
+      'raw_tracker_temperature.csv',
+      'sleep_states.csv',
+      'weight.json',
+    ]) {
+      assert.equal(classifyArchivePath(withings, path), null, path)
+    }
+  })
+})
+
+describe('classifyArchivePath (apple health)', () => {
+  const apple = archiveImportSourceInfo('apple_health')
+
+  it('has no index, and reads export.xml (in any language) and the workout routes as items, in that order', () => {
+    assert.deepEqual(apple.index_paths, [])
+    const xml = ['apple_health_export/export.xml', 'apple_health_export/eksport.xml', 'export.xml']
+    const routes = [
+      'apple_health_export/workout-routes/route_2024-05-01_7.12am.gpx',
+      'workout-routes/route_2024-05-01_7.12am.GPX',
+    ]
+    for (const path of [...xml, ...routes]) assert.equal(classifyArchivePath(apple, path), 'item', path)
+    for (const path of xml) assert.equal(archiveItemRank(apple, path), 0, path)
+    for (const path of routes) assert.equal(archiveItemRank(apple, path), 1, path)
+  })
+
+  it('sends export.xml in parts, each classified as the file', () => {
+    const part = xmlPartPath('apple_health_export/export.xml', 7)
+    assert.equal(part, 'apple_health_export/export.xml#00007')
+    assert.equal(archivePartBasePath(part), 'apple_health_export/export.xml')
+    assert.equal(archivePartNumber(part), 7)
+    assert.equal(classifyArchivePath(apple, part), 'item')
+    assert.equal(isSplitXmlPath(apple, part), true)
+    assert.equal(isSplitXmlPath(apple, 'apple_health_export/workout-routes/route_1.gpx'), false)
+    assert.equal(isSplitJsonPath(apple, part), false)
+  })
+
+  it('ignores the clinical document, electrocardiograms and anything deeper', () => {
+    for (const path of [
+      'apple_health_export/export_cda.xml',
+      'apple_health_export/electrocardiograms/ecg_2024-05-01.csv',
+      'apple_health_export/clinical-records/a.json',
+      'a/b/export.xml',
+      'apple_health_export/workout-routes/route_1.gpx.txt',
+    ]) {
+      assert.equal(classifyArchivePath(apple, path), null, path)
+    }
+  })
+})
+
+describe('classifyArchivePath (oura)', () => {
+  const oura = archiveImportSourceInfo('oura')
+  const nested = (path: string) => oura.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))
+
+  it('takes loose files or a ZIP, and has no index', () => {
+    assert.equal(oura.loose_files, true)
+    assert.deepEqual(oura.index_paths, [])
+    assert.ok(nested('oura-export.zip'))
+    assert.ok(!nested('oura-export.zip/__MACOSX/inner.zip'))
+  })
+
+  it('reads every JSON and CSV file as an item, and may split the JSON files', () => {
+    for (const path of [
+      'dailysleep.csv',
+      'oura-export.zip/sleepmodel.CSV',
+      'oura-export.zip/data/daily_readiness.json',
+      'heartrate.json#2',
+    ]) {
+      assert.equal(classifyArchivePath(oura, path), 'item', path)
+    }
+    assert.equal(isSplitJsonPath(oura, 'oura-export.zip/sleep.json'), true)
+    assert.equal(isSplitJsonPath(oura, 'oura-export.zip/sleepmodel.csv'), false)
+  })
+
+  it('leaves out other files and what macOS adds to a ZIP', () => {
+    for (const path of [
+      'readme.txt',
+      'photo.png',
+      'oura-export.zip/__MACOSX/dailysleep.csv',
+      '._sleep.json',
+    ]) {
+      assert.equal(classifyArchivePath(oura, path), null, path)
+    }
+  })
+})
+
+describe('classifyArchivePath (activity files)', () => {
+  const files = archiveImportSourceInfo('activity_files')
+  const nested = (path: string) => files.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))
+
+  it('takes loose files and has no index', () => {
+    assert.equal(files.loose_files, true)
+    assert.deepEqual(files.index_paths, [])
+  })
+
+  it('reads FIT, GPX and TCX files anywhere, gzipped or not, as items', () => {
+    for (const path of [
+      'Morning_Ride.fit',
+      'ride.FIT.gz',
+      'rides.zip/2024/a.gpx',
+      'b.tcx.gz',
+      'export.zip/inner.zip/c.TCX',
+    ]) {
+      assert.equal(classifyArchivePath(files, path), 'item', path)
+    }
+  })
+
+  it('opens ZIPs, and leaves out other files and what macOS adds to a ZIP', () => {
+    assert.ok(nested('rides.zip'))
+    assert.ok(nested('rides.zip/more.ZIP'))
+    assert.ok(!nested('rides.zip/__MACOSX/more.zip'))
+    for (const path of [
+      'notes.txt',
+      'ride.fit.zip.txt',
+      'photo.jpg',
+      'rides.zip/__MACOSX/a.fit',
+      'rides.zip/__MACOSX/sub/._a.fit',
+      'rides.zip/._a.fit',
+      '._a.gpx',
+    ]) {
+      assert.equal(classifyArchivePath(files, path), null, path)
+    }
+  })
+})
+
 describe('parts and ordering', () => {
   const garmin = archiveImportSourceInfo('garmin')
 
@@ -219,5 +377,6 @@ describe('parts and ordering', () => {
 
   it('knows which files may be split', () => {
     assert.equal(isSplitJsonPath(garmin, 'DI-Connect-Aggregator/UDSFile_1.json'), false)
+    assert.equal(isSplitXmlPath(garmin, 'DI-Connect-Aggregator/UDSFile_1.json'), false)
   })
 })

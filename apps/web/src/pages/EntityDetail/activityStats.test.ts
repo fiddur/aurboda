@@ -9,6 +9,7 @@ import {
   buildFieldRows,
   buildListTables,
   buildMetricRows,
+  buildTimeRows,
   formatListCell,
   garminConnectActivityUrl,
   isSleepType,
@@ -408,5 +409,32 @@ describe('isSleepType', () => {
     expect(isSleepType('nap')).toBe(true)
     expect(isSleepType('running')).toBe(false)
     expect(isSleepType('rest')).toBe(false)
+  })
+})
+
+describe('buildTimeRows', () => {
+  const start = new Date(2026, 11, 7, 12, 33)
+  const end = new Date(2026, 11, 7, 13, 50)
+
+  test('a finished activity shows its end time and duration', () => {
+    expect(buildTimeRows({ displayEnd: end, displayStart: start, durationLabel: 'Duration' })).toEqual([
+      { label: 'Time', value: '2026-12-07 12:33 – 13:50' },
+      { label: 'Duration', value: '1h 17m' },
+    ])
+  })
+
+  test('a running activity ends at now and its duration is so far', () => {
+    expect(
+      buildTimeRows({ displayEnd: end, displayStart: start, durationLabel: 'Duration', running: true }),
+    ).toEqual([
+      { label: 'Time', value: '2026-12-07 12:33 – now' },
+      { label: 'Duration', value: '1h 17m so far' },
+    ])
+  })
+
+  test('without an end only the start shows', () => {
+    expect(buildTimeRows({ displayEnd: undefined, displayStart: start, durationLabel: 'Duration' })).toEqual([
+      { label: 'Time', value: '2026-12-07 12:33' },
+    ])
   })
 })

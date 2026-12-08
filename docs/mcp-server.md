@@ -54,6 +54,9 @@ See [Dashboard](features/dashboard.md#period-dashboards).
 | Tool                        | What it does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_dashboard_data`        | The data each widget renders, keyed by widget id, for the home dashboard or a shared one (`dashboard_id`), the same as `GET /dashboard/data` and `GET /shared-dashboards/:id/data`. A period dashboard answers its latest finished period unless `period` (`2026-10`, `2026-W44`, `2026`) is given, with each figure compared against the previous period. A day overview is answered only with `visible_to_visitors`; a latest activities card always, with each activity's id (visitors get it only with `visible_to_visitors`, without ids) |
+| `get_dashboard_layout`      | The layout of the home dashboard (its config: sections, widgets and the calendar period of a period dashboard), the default one when it was never changed, the same as `GET /dashboard`                                                                                                                                                                                                                                                                                                                                                        |
+| `set_dashboard_layout`      | Replace the home dashboard's layout with a whole config, the same as `PUT /dashboard`; a chart the chart tools refuse is refused and nothing is saved                                                                                                                                                                                                                                                                                                                                                                                          |
+| `reset_dashboard_layout`    | Bring back the default layout, the same as `POST /dashboard/reset`                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `get_data_presence`         | Whether each named metric and activity type (subtypes included) has ever recorded anything, the same as `GET /dashboard/data-presence`; the dashboard leaves out the cards whose sources never have                                                                                                                                                                                                                                                                                                                                            |
 | `get_data_sources_overview` | Which data sources are connected (active, configured or not set up), the kinds of data each brings, which sources feed each kind, and `overlap` where one source is enough (location, computer screen time) and two are active, the same as `GET /data-sources/overview`; the Data sources page shows the same                                                                                                                                                                                                                                 |
 
@@ -95,6 +98,18 @@ See [Activity types -- sessions overview](features/activity-types.md#sessions-ov
 | `get_muscle_recovery`         | [Muscle recovery](features/muscle-recovery.md) at `at` (default now, or later for the recovery to come): per muscle group 100 × (1 − fatigue), the fatigue of the working sets of the last 10 days by recruitment weight and effort, halving every 24 or 36 hours; 80 and above is ready, `ready_at` says when a group gets there, `sources` the sessions that still tire it                                                                                                      |
 | `get_muscle_recovery_history` | Muscle recovery of every group at `end` (default now, may lie ahead) and every `step_hours` (default 6) before it down to `start` (default 14 days before `end`), oldest first; at most 1000 points                                                                                                                                                                                                                                                                               |
 
+### Activity timer tools
+
+See [Activity timers](features/activity-timers.md).
+
+| Tool                      | What it does                                                                                                                                                                                                           |
+| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `start_activity`          | Start a timer for an activity now (or at `start_time`): stored running, with no end and `data.in_progress: true`, until `stop_activity`; `delete_activity` discards it. An `id` (a UUID you choose) makes a retry safe |
+| `stop_activity`           | Stop a running activity: its end is `end_time`, by default now and never before its start, `data` is merged in and `in_progress` set false; one already stopped is answered unchanged                                  |
+| `list_running_activities` | The running activities, live strength sessions included, newest first, at most 50                                                                                                                                      |
+
+`add_activity` takes the same optional `id`: an activity already stored under it is answered unchanged, and one that was deleted is refused.
+
 ### Strength plan tools
 
 See [Strength plans](features/strength-plans.md).
@@ -106,6 +121,18 @@ See [Strength plans](features/strength-plans.md).
 | `create_strength_plan` | Plan a workout: `name`, `sets` in order (`exercise`, `exercise_key`, `reps` or `time`, `weight` in kg, `set_type`, `note`), `planned_for` for a day (left out for a routine), `note`; it shows on the strength start page with a Start button |
 | `update_strength_plan` | Change a plan: fields left out stay, an empty `planned_for` or `note` clears it, `sets` replaces the list                                                                                                                                     |
 | `delete_strength_plan` | Delete a plan; sessions started from it are kept                                                                                                                                                                                              |
+
+### Fitness scorecard tools
+
+See [Fitness scorecard](features/fitness-scorecard.md).
+
+| Tool                       | What it does                                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_scorecard`            | The user's scorecard at `at` (default now): each row's value from existing metrics and strength sets, its points, area scores and the fitness score; `null` without one |
+| `set_scorecard`            | Create or replace the scorecard: `name` and `areas` of `rows` (`source`, `paired_source`, `window_months`, `better`, `reference`, `minimum`, `zero_at`)                 |
+| `delete_scorecard`         | Delete the scorecard                                                                                                                                                    |
+| `restore_scorecard`        | Restore the last deleted scorecard while there is none                                                                                                                  |
+| `list_scorecard_templates` | The built-in templates (Galpin's fitness assessment); send one's `name` and `areas` to `set_scorecard`                                                                  |
 
 ### Activity track tools
 
@@ -394,8 +421,9 @@ Clients register dynamically as public clients: `/register` always answers `toke
 `/authorize` signs no one in itself: it answers `302` to the web app's `/oauth/authorize` page
 carrying `client_id`, `redirect_uri`, `state`, `code_challenge` and `code_challenge_method`. That
 page sends a signed-out browser through the normal login (passkey, password or a linked sign-in
-provider) and back, then asks the user to **Allow** or **Cancel** the connection, naming the client
-and the host it will return to. It uses two bearer-authenticated endpoints:
+provider), or through sign-up for a visitor without an account, and back, then asks the user to
+**Allow** or **Cancel** the connection, naming the client and the host it will return to. It uses
+two bearer-authenticated endpoints:
 
 - `GET /api/oauth/clients/{client_id}` — the client's name and registered redirect URIs, for the
   consent screen (`404` for an unknown client).
@@ -405,7 +433,9 @@ and the host it will return to. It uses two bearer-authenticated endpoints:
   other than `S256`. Allowed for a read-only account.
 
 **Cancel** sends the browser to the redirect URI with `error=access_denied` (and the `state`). The
-page refuses to show its buttons inside a frame.
+page refuses to show its buttons inside a frame, and nginx sends `frame-ancestors 'self'` and
+`X-Frame-Options: SAMEORIGIN` with the web app's pages, so a browser does not frame it on another
+site in the first place.
 
 **Supported grants:** `authorization_code` (with PKCE S256), `refresh_token`
 
@@ -447,46 +477,56 @@ All these authentication methods are supported simultaneously. Each MCP session 
 
 The following metrics are available for querying and manual entry:
 
-| Metric                     | Unit        | Description                    |
-| -------------------------- | ----------- | ------------------------------ |
-| `heart_rate`               | bpm         | Heart rate in beats per minute |
-| `resting_heart_rate`       | bpm         | Resting heart rate             |
-| `hrv_rmssd`                | ms          | Heart rate variability (RMSSD) |
-| `weight`                   | kg          | Body weight                    |
-| `body_fat`                 | percent     | Body fat percentage            |
-| `bone_mass`                | kg          | Bone mass                      |
-| `lean_body_mass`           | kg          | Lean body mass                 |
-| `body_water_mass`          | kg          | Body water mass                |
-| `height`                   | m           | Height in meters               |
-| `steps`                    | count       | Step count                     |
-| `distance`                 | m           | Distance traveled              |
-| `floors_climbed`           | count       | Floors climbed                 |
-| `calories_active`          | kcal        | Active calories burned         |
-| `calories_total`           | kcal        | Total calories burned          |
-| `calories_basal`           | kcal        | Basal metabolic calories       |
-| `spo2`                     | percent     | Blood oxygen saturation        |
-| `respiratory_rate`         | breaths/min | Respiratory rate               |
-| `body_temperature`         | celsius     | Body temperature               |
-| `basal_body_temperature`   | celsius     | Basal body temperature         |
-| `blood_glucose`            | mmol/L      | Blood glucose level            |
-| `blood_pressure_systolic`  | mmHg        | Systolic blood pressure        |
-| `blood_pressure_diastolic` | mmHg        | Diastolic blood pressure       |
-| `vo2_max`                  | mL/kg/min   | VO2 max                        |
-| `readiness_score`          | score       | Readiness score (0-100)        |
-| `resilience_score`         | score       | Resilience score (0-100)       |
-| `productivity_score`       | score       | Productivity score (0-100)     |
-| `weather_code`             | wmo         | WMO weather code (Open-Meteo)  |
-| `weather_temperature`      | celsius     | Outdoor temperature at 2 m     |
-| `weather_precipitation`    | mm          | Precipitation per hour         |
-| `weather_wind_speed`       | m/s         | Wind speed at 10 m             |
-| `strength_score`           | points      | Strength score (read only)     |
-| `strength_score_<group>`   | points      | Strength score of one group    |
+| Metric                     | Unit        | Description                               |
+| -------------------------- | ----------- | ----------------------------------------- |
+| `heart_rate`               | bpm         | Heart rate in beats per minute            |
+| `resting_heart_rate`       | bpm         | Resting heart rate                        |
+| `hrv_rmssd`                | ms          | Heart rate variability (RMSSD)            |
+| `hrv_sdnn`                 | ms          | Heart rate variability (SDNN)             |
+| `weight`                   | kg          | Body weight                               |
+| `body_fat`                 | percent     | Body fat percentage                       |
+| `bone_mass`                | kg          | Bone mass                                 |
+| `lean_body_mass`           | kg          | Lean body mass                            |
+| `body_water_mass`          | kg          | Body water mass                           |
+| `height`                   | m           | Height in meters                          |
+| `steps`                    | count       | Step count                                |
+| `distance`                 | m           | Distance traveled                         |
+| `floors_climbed`           | count       | Floors climbed                            |
+| `calories_active`          | kcal        | Active calories burned                    |
+| `calories_total`           | kcal        | Total calories burned                     |
+| `calories_basal`           | kcal        | Basal metabolic calories                  |
+| `spo2`                     | percent     | Blood oxygen saturation                   |
+| `respiratory_rate`         | breaths/min | Respiratory rate                          |
+| `body_temperature`         | celsius     | Body temperature                          |
+| `basal_body_temperature`   | celsius     | Basal body temperature                    |
+| `blood_glucose`            | mmol/L      | Blood glucose level                       |
+| `blood_pressure_systolic`  | mmHg        | Systolic blood pressure                   |
+| `blood_pressure_diastolic` | mmHg        | Diastolic blood pressure                  |
+| `vo2_max`                  | mL/kg/min   | VO2 max                                   |
+| `readiness_score`          | score       | Readiness score (0-100)                   |
+| `resilience_score`         | score       | Resilience score (0-100)                  |
+| `productivity_score`       | score       | Productivity score (0-100)                |
+| `weather_code`             | wmo         | WMO weather code (Open-Meteo)             |
+| `weather_temperature`      | celsius     | Outdoor temperature at 2 m                |
+| `weather_precipitation`    | mm          | Precipitation per hour                    |
+| `weather_wind_speed`       | m/s         | Wind speed at 10 m                        |
+| `strength_score`           | points      | Strength score (read only)                |
+| `strength_score_<group>`   | points      | Strength score of one group               |
+| `ffmi`                     | kg/m²       | Fat-free mass index (read only)           |
+| `ffmi_normalized`          | kg/m²       | Fat-free mass index, normalized to 1.80 m |
+| `fitness_score`            | points      | Fitness scorecard score (read only)       |
 
 The weather metrics are hourly rows with source `open_meteo`, written by the [weather sync](open-meteo.md).
 
 The strength score metrics are calculated by Aurboda and cannot be written or deleted; the groups
 are chest, shoulders, back, biceps, triceps, quadriceps, hamstrings and glutes (see
 [Strength score](features/strength-score.md#stored-as-daily-metrics)).
+
+The fat-free mass index metrics are calculated by Aurboda from weight, body fat, lean body mass and
+height, and cannot be written or deleted either (see [Fat-free mass index](features/fat-free-mass-index.md)).
+
+The fitness score metric is calculated by Aurboda from the user's fitness scorecard, and cannot be
+written or deleted either (see [Fitness scorecard](features/fitness-scorecard.md#the-stored-score)).
 
 ## Connecting with Claude Desktop
 

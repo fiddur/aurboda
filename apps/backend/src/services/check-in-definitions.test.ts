@@ -80,6 +80,7 @@ describe('definitionChanged', () => {
     ['prompt', { ...rested, prompt: 'How rested are you?' }],
     ['type settings', { ...rested, max: 7 }],
     ['logs_to', { ...rested, logs_to: { metric: 'tiredness' } }],
+    ['log_zero', { ...rested, logs_to: { log_zero: true, metric: 'rested' } }],
     ['required', { ...rested, required: false }],
   ])('a change of %s is a change', (_label, changed) => {
     expect(
@@ -212,6 +213,24 @@ describe('metricPointsFor', () => {
       { key: 'dose', metric: 'ibuprofen_mg', unit: 'mg', value: 400 },
       { key: 'took', metric: 'vitamin_d', value: 1 },
       { key: 'feel', metric: 'feel', value: 2 },
+    ])
+  })
+
+  test('logs 0 and no as 0 when the question has log_zero', () => {
+    const zero = (question: CheckInQuestion): CheckInQuestion => ({
+      ...question,
+      logs_to: { log_zero: true, metric: question.logs_to!.metric! },
+    })
+    expect(
+      metricPointsFor([zero(dose), zero(took), zero(feel), zero(rested)], null, {
+        dose: 0,
+        feel: 'bad',
+        took: false,
+      }),
+    ).toEqual([
+      { key: 'dose', metric: 'ibuprofen_mg', unit: 'mg', value: 0 },
+      { key: 'took', metric: 'vitamin_d', value: 0 },
+      { key: 'feel', metric: 'feel', value: 0 },
     ])
   })
 

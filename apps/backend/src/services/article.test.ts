@@ -639,28 +639,53 @@ describe('people selectors in articles', () => {
     expect(articleBlockLabel(block({ kind: 'people' }))).toBe('Time with people (min) vs sleep_score (score)')
   })
 
+  const asLive =
+    (live: Record<string, string>) =>
+    async (_user: string, ids: string[]): Promise<Map<string, string>> =>
+      new Map(ids.flatMap((id) => (live[id] ? [[id, live[id]] as const] : [])))
+
   test('articleSelectorNames names only the people the blocks name, archived ones included', async () => {
     const people = vi.fn(async () => [
       { id: ANNA, name: 'Anna' },
       { id: BO, name: 'Bo' },
     ])
     const flags = vi.fn(async () => [])
+    const livePersonIds = vi.fn(asLive({ [ANNA]: ANNA, [BO]: BO }))
     expect(
-      await articleSelectorNames('alice', [block({ kind: 'people', person_id: ANNA })], { flags, people }),
+      await articleSelectorNames('alice', [block({ kind: 'people', person_id: ANNA })], {
+        flags,
+        livePersonIds,
+        people,
+      }),
     ).toEqual({ person_names: { [ANNA]: 'Anna' } })
     expect(people).toHaveBeenCalledWith('alice')
+    expect(livePersonIds).toHaveBeenCalledWith('alice', [ANNA])
     expect(flags).not.toHaveBeenCalled()
     people.mockClear()
-    expect(await articleSelectorNames('alice', [block({ kind: 'people' })], { flags, people })).toEqual({})
+    livePersonIds.mockClear()
+    expect(
+      await articleSelectorNames('alice', [block({ kind: 'people' })], { flags, livePersonIds, people }),
+    ).toEqual({})
     expect(people).not.toHaveBeenCalled()
+    expect(livePersonIds).not.toHaveBeenCalled()
   })
 
   test('articleSelectorNames leaves out a deleted or unknown person', async () => {
     expect(
       await articleSelectorNames('alice', [block({ kind: 'people', person_id: ANNA })], {
-        people: async () => [],
+        livePersonIds: asLive({}),
+        people: async () => [{ id: ANNA, name: 'Anna' }],
       }),
     ).toEqual({})
+  })
+
+  test('articleSelectorNames names a person merged into another by the name of the person kept', async () => {
+    expect(
+      await articleSelectorNames('alice', [block({ kind: 'people', person_id: BO })], {
+        livePersonIds: asLive({ [BO]: ANNA }),
+        people: async () => [{ id: ANNA, name: 'Anna' }],
+      }),
+    ).toEqual({ person_names: { [BO]: 'Anna' } })
   })
 
   test('lists each person once, in block order', () => {

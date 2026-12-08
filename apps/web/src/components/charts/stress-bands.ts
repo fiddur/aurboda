@@ -1,10 +1,4 @@
-/** Garmin's stress bands: rest 0–25, low 26–50, medium 51–75, high 76–100. */
-export const STRESS_BAND_COLORS = {
-  high: '#c2410c',
-  low: '#fdba74',
-  medium: '#f97316',
-  rest: '#3b82f6',
-} as const
+import { STRESS_BAND_COLORS } from '../../theme'
 
 export type StressBand = keyof typeof STRESS_BAND_COLORS
 

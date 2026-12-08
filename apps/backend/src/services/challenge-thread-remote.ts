@@ -1142,7 +1142,9 @@ const pushedReplyFollow = async (
  * A comment the host or an attendee pushed into the thread of a challenge `me` joined on another
  * server: stored in the copy, and `challenge_comment` raised once for a top-level post, or
  * `challenge_reply` for a reply under a post `me` follows; under one they do not, `notify_mention`
- * leaves a mention of them to the timeline. An unknown sender is not stored but
+ * leaves a mention of them to the timeline. So does a reply the copy already held (an `Update`, or
+ * one a pull stored first), without the follow lookup: the timeline raises a mention only for a row
+ * it had not stored before. An unknown sender is not stored but
  * marks the copy stale, so the next read pulls the host's current attendees. Null when the Note is
  * for no such thread.
  */
@@ -1167,11 +1169,12 @@ export const admitPushedThreadNote = async (
     if (inserted) await deps.notify?.(input.me, pushedCommentNotification(participation, entry))
     return { notify_mention: false, quiet: true }
   }
+  if (!inserted) return { notify_mention: true, quiet: true }
   const follow = await pushedReplyFollow(deps, input, participation, entry).catch((error: unknown) => {
     console.warn(`⚠️ challenge reply follow check failed for ${entry.object_uri}:`, error)
     return null
   })
-  if (inserted && follow?.follows === true) {
+  if (follow?.follows === true) {
     await deps.notify?.(input.me, pushedCommentNotification(participation, entry, follow.owner))
   }
   return { notify_mention: follow?.follows !== true, quiet: true }
