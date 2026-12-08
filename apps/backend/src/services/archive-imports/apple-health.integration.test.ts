@@ -210,4 +210,32 @@ describe('Apple Health import through the database', () => {
     })
     expect(await activities()).toHaveLength(2)
   })
+
+  test.each([
+    ['iPhone first', '2025-07-01', ['iPhone', 'Watch']],
+    ['Watch first', '2025-07-02', ['Watch', 'iPhone']],
+  ])(
+    'a minute two devices count in different parts keeps the larger count, %s',
+    async (_order, day, devices) => {
+      const counts: Record<string, string> = { iPhone: '30', Watch: '50' }
+      const stepsOf = (device: string) =>
+        `<HealthData>\n<Record type="${Q}StepCount" sourceName="${device}" unit="count" startDate="${time(`${day}T10:00:00Z`)}" endDate="${time(`${day}T10:01:00Z`)}" value="${counts[device]}"/>\n</HealthData>\n`
+      const run = await startRun()
+      for (const [k, device] of devices.entries()) await run.send(`${XML}#0000${k + 1}`, stepsOf(device))
+
+      const stored = await getTestDbClient().query<{ value: number }>(
+        `SELECT value FROM time_series WHERE metric = 'steps' AND deleted_at IS NULL AND time = $1`,
+        [new Date(`${day}T10:00:00Z`)],
+      )
+      expect(stored.rows.map((row) => Number(row.value))).toEqual([50])
+
+      const again = await startRun()
+      for (const [k, device] of devices.entries()) {
+        expect(await again.send(`${XML}#0000${k + 1}`, stepsOf(device))).toMatchObject({
+          message: '0 minutes of steps imported, 1 already in Aurboda',
+          outcome: 'duplicate',
+        })
+      }
+    },
+  )
 })

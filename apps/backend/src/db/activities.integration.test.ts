@@ -16,6 +16,7 @@ import {
   findAdjacentActivity,
   findDeletedActivityByExternalId,
   findEquivalentActivity,
+  findLiveActivitiesNear,
   findLiveActivityNear,
   findSameInstantManualActivities,
   getActivities,
@@ -2211,6 +2212,35 @@ describe('Activities Integration Tests', () => {
       expect((await findLiveActivityNear(user, 'strava', at('07:00:00'), 60_000))?.external_id).toBe(
         'strava-activity-1',
       )
+    })
+  })
+
+  describe('findLiveActivitiesNear', () => {
+    test('lists the live rows of the source starting within the tolerance, the closest first', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2026-05-01T${iso}Z`)
+      const store = (
+        external_id: string,
+        activity_type: string,
+        start: string,
+        source: Activity['source'] = 'apple_health',
+      ) => insertActivity(user, { activity_type, external_id, source, start_time: at(start) })
+      await store('mindful', 'meditation', '07:00:10')
+      await store('run', 'running', '06:59:20')
+      await store('walk', 'walking', '07:01:30')
+      await store('far', 'running', '07:20:00')
+      await store('deleted', 'running', '07:00:05')
+      await softDeleteActivityByExternalId(user, 'apple_health', 'deleted')
+      await store('strava-run', 'running', '07:00:00', 'strava')
+
+      const near = await findLiveActivitiesNear(user, 'apple_health', at('07:00:00'), 120_000)
+
+      expect(near.map((a) => [a.external_id, a.activity_type])).toEqual([
+        ['mindful', 'meditation'],
+        ['run', 'running'],
+        ['walk', 'walking'],
+      ])
+      expect(await findLiveActivitiesNear(user, 'apple_health', at('08:00:00'), 120_000)).toEqual([])
     })
   })
 
