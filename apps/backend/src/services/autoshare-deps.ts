@@ -7,6 +7,8 @@
  * dedupe record). Delivery is injected from `api.ts` (the same `FeedDeliver.
  * created` fan-out a manual share fires).
  */
+import { feedPostMessageMaxLength } from '@aurboda/api-spec'
+
 import type { Activity, AutoshareCandidate, AutoshareRuleRecord, FeedPostRecord, Note } from '../db/index.ts'
 import type { SkipAutoshareDeps } from './autoshare-skip.ts'
 import type { AutoshareDeps } from './autoshare.ts'
@@ -127,13 +129,22 @@ export const groupDescription = (notesByActivity: Map<string, Note[]>, ids: stri
     .join('\n')
 }
 
-/** An auto-created post's message: the activity's description, then the rule's fixed message. */
+/**
+ * An auto-created post's message: the activity's description, then the rule's fixed message. A
+ * description too long for a post is cut, keeping the rule's message whole, so the stored post
+ * still passes `update_feed_post`'s validation.
+ */
 export const autoshareMessage = (
   description: string | undefined,
   ruleMessage: string | null | undefined,
 ): string | null => {
-  const parts = [description, ruleMessage].map((part) => part?.trim() ?? '').filter((part) => part !== '')
-  return parts.length > 0 ? parts.join('\n\n') : null
+  const tail = ruleMessage?.trim() ?? ''
+  const separator = tail === '' ? '' : '\n\n'
+  const room = feedPostMessageMaxLength - tail.length - separator.length
+  let head = description?.trim() ?? ''
+  if (head.length > room) head = room > 1 ? `${head.slice(0, room - 1).trimEnd()}…` : ''
+  if (head === '') return tail === '' ? null : tail
+  return `${head}${separator}${tail}`
 }
 
 export type AutoshareNotifier = Pick<Notifier, 'raise' | 'reviseBestEffort' | 'reviseOpen'>

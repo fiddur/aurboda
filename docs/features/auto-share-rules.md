@@ -47,7 +47,9 @@ A per-user set of rules, each combining a **predicate** and a **share template**
   user-typed notes on any member of its merge group, oldest first, as the activity page
   shows them), followed by the rule's fixed `message` when it has one. It is read when the
   post is created, so a description added while the share waits is included; one edited
-  after the post went out does not change it (edit the post instead).
+  after the post went out does not change it (edit the post instead). A description too long
+  for a post is cut, keeping the rule's message whole. The rule editor and its enable warning
+  say the description is shared.
 - **Tags** (`tags`, nullable): `null` (the default) gives the created posts the owner's
   default tags; a list replaces them for this rule's posts (`[]` for none). The activity
   type tag still follows the owner's `feed_type_tag` setting, and `#tags` in the fixed

@@ -1,3 +1,4 @@
+import { feedPostMessageMaxLength } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import type { Note } from '../db/index.ts'
@@ -44,5 +45,11 @@ describe('autoshareMessage', () => {
     expect(autoshareMessage('Only the description', null)).toBe('Only the description')
     expect(autoshareMessage(undefined, ' #aurboda ')).toBe('#aurboda')
     expect(autoshareMessage(undefined, '  ')).toBeNull()
+  })
+
+  test('cuts a description too long for a post, keeping the rule’s message whole', () => {
+    const message = autoshareMessage('x'.repeat(feedPostMessageMaxLength), '#aurboda')
+    expect(message).toHaveLength(feedPostMessageMaxLength)
+    expect(message!.endsWith('…\n\n#aurboda')).toBe(true)
   })
 })
