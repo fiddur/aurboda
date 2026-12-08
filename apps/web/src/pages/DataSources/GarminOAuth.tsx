@@ -3,7 +3,13 @@ import type { GarminOAuthStatus } from '@aurboda/api-spec'
 import { useCallback, useState } from 'preact/hooks'
 
 import { completeOAuth, disconnectGarminOAuth, getGarminOAuthConnectUrl } from '../../state/api'
-import { garminLastReceivedText, garminPermissionLabel } from './garminConnection'
+import {
+  GARMIN_EXPORT_IMPORT_LINK,
+  GARMIN_EXPORT_PHRASE,
+  garminHistoryText,
+  garminLastReceivedText,
+  garminPermissionLabel,
+} from './garminConnection'
 import { callbackErrorText, useOAuthCompletion } from './oauthReturn'
 import { OAuthFinishLines } from './shared'
 
@@ -16,11 +22,29 @@ const NotConnectedText = ({ hasLogin }: { hasLogin: boolean }) => (
       watch syncs with Garmin Connect. Aurboda never sees your password.
     </p>
     <p class="field-description">
-      Not included: data from before you connect and training readiness.
-      {hasLogin ? ' Your Garmin login below keeps adding those.' : ' Add the Garmin login below for those.'}
+      For your earlier data too, turn on the historical data option on Garmin's page: it is off by default.
+    </p>
+    <p class="field-description">
+      Not included: training readiness.
+      {hasLogin ? ' Your Garmin login below keeps adding it.' : ' Add the Garmin login below for it.'}
     </p>
   </>
 )
+
+const HistoryLine = ({ history }: { history: GarminOAuthStatus['history'] }) => {
+  const [before, after] = garminHistoryText(history).split(GARMIN_EXPORT_PHRASE)
+  return (
+    <p class="field-description">
+      {before}
+      {after !== undefined && (
+        <>
+          <a href={GARMIN_EXPORT_IMPORT_LINK}>{GARMIN_EXPORT_PHRASE}</a>
+          {after}
+        </>
+      )}
+    </p>
+  )
+}
 
 const ConnectedLines = ({ status, hasLogin }: { status: GarminOAuthStatus; hasLogin: boolean }) => (
   <>
@@ -33,11 +57,9 @@ const ConnectedLines = ({ status, hasLogin }: { status: GarminOAuthStatus; hasLo
           : 'Garmin reported no shared data. Change what you share in your Garmin Connect account, under connected apps.'}
     </p>
     <p class="field-description">{garminLastReceivedText(status.last_received_at)}</p>
+    <HistoryLine history={status.history} />
     {!hasLogin && (
-      <p class="field-description">
-        Not included: data from before you connected and training readiness. Add the Garmin login below for
-        those.
-      </p>
+      <p class="field-description">Not included: training readiness. Add the Garmin login below for it.</p>
     )}
   </>
 )
