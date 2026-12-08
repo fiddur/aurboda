@@ -25,8 +25,11 @@ vi.mock('../db', () => ({
   getOAuthToken: vi.fn(),
   getUserSettings: vi.fn(),
   replaceGoals: vi.fn(),
+  resolveOrCreateActivityType: vi.fn(),
   updateActivityTypeByTagKey: vi.fn(),
   upsertUserSettings: vi.fn(),
+  upsertUserSettingsIn: vi.fn(),
+  withUserTransaction: vi.fn(async (_user: string, fn: (tx: unknown) => Promise<unknown>) => fn('tx')),
 }))
 
 const central = vi.hoisted(() => ({
@@ -1124,32 +1127,46 @@ describe('setTagMapping', () => {
     vi.clearAllMocks()
   })
 
-  test('sets mapping and returns new mappings', async () => {
+  test('resolves the type, moves the activities to it and saves the mapping in one transaction', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ tag_mappings: { existing: 'Existing' } })
-    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.resolveOrCreateActivityType).mockResolvedValue('morning_coffee')
+    vi.mocked(db.upsertUserSettingsIn).mockResolvedValue({})
     vi.mocked(db.updateActivityTypeByTagKey).mockResolvedValue(1)
 
-    const result = await setTagMapping('testuser', 'tag_abc', 'Coffee', '☕')
+    const result = await setTagMapping('testuser', 'tag_abc', 'Morning Coffee', '☕')
 
-    expect(result).toEqual({ existing: 'Existing', tag_abc: 'Coffee' })
-    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {
-      item_icons: { Coffee: '☕' },
-      tag_mappings: { existing: 'Existing', tag_abc: 'Coffee' },
+    expect(result).toEqual({ existing: 'Existing', tag_abc: 'Morning Coffee' })
+    expect(db.withUserTransaction).toHaveBeenCalledWith('testuser', expect.any(Function))
+    expect(db.resolveOrCreateActivityType).toHaveBeenCalledWith('tx', 'Morning Coffee')
+    expect(db.updateActivityTypeByTagKey).toHaveBeenCalledWith('tx', 'tag_abc', 'morning_coffee')
+    expect(db.upsertUserSettingsIn).toHaveBeenCalledWith('tx', {
+      item_icons: { 'Morning Coffee': '☕' },
+      tag_mappings: { existing: 'Existing', tag_abc: 'Morning Coffee' },
     })
-    expect(db.updateActivityTypeByTagKey).toHaveBeenCalledWith('testuser', 'tag_abc', 'Coffee')
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
   })
 
   test('sets mapping without icon', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue(null)
-    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.resolveOrCreateActivityType).mockResolvedValue('coffee')
+    vi.mocked(db.upsertUserSettingsIn).mockResolvedValue({})
     vi.mocked(db.updateActivityTypeByTagKey).mockResolvedValue(0)
 
     const result = await setTagMapping('testuser', 'tag_abc', 'Coffee')
 
     expect(result).toEqual({ tag_abc: 'Coffee' })
-    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {
+    expect(db.upsertUserSettingsIn).toHaveBeenCalledWith('tx', {
       tag_mappings: { tag_abc: 'Coffee' },
     })
+  })
+
+  test('saves nothing when the activities cannot be moved', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+    vi.mocked(db.resolveOrCreateActivityType).mockResolvedValue('coffee')
+    vi.mocked(db.updateActivityTypeByTagKey).mockRejectedValue(new Error('boom'))
+
+    await expect(setTagMapping('testuser', 'tag_abc', 'Coffee')).rejects.toThrow('boom')
+    expect(db.upsertUserSettingsIn).not.toHaveBeenCalled()
   })
 })
 

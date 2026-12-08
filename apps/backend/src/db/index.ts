@@ -92,6 +92,7 @@ export {
   getHrZoneSecs,
   getHrZoneSecsForWindows,
   getMetricMeansForWindows,
+  getDensestSourceBucketedAvgForWindows,
   getRawDailySum,
   getRawDailySums,
   getSourceFilter,
@@ -875,6 +876,7 @@ export {
   getUserSettings,
   mutateTrainingLoadSettings,
   upsertUserSettings,
+  upsertUserSettingsIn,
 } from './settings.ts'
 
 export { deleteGoal, getGoals, insertGoal, replaceGoals } from './goals.ts'

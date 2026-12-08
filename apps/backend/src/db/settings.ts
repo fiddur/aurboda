@@ -115,38 +115,42 @@ export const upsertUserSettings = (
   user: string,
   updates: Partial<UserSettings>,
   clear: (keyof UserSettings)[] = [],
-): Promise<UserSettings> =>
-  withUserTransaction(user, async (tx) => {
-    await lockSettings(tx)
-    const current = await query(tx, `SELECT settings FROM user_settings LIMIT 1`)
-    const raw = current.rows[0]?.settings as Record<string, unknown> | undefined
-    const existing = (raw ? (migrateSettingsToSnakeCase(raw) ?? raw) : {}) as UserSettings
+): Promise<UserSettings> => withUserTransaction(user, (tx) => upsertUserSettingsIn(tx, updates, clear))
 
-    // Merge updates into existing settings — only defined values override.
-    // Deprecated: tag_icons merges into item_icons for backwards compatibility.
-    const { tag_icons, ...rest } = updates
-    const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined))
-    const merged: UserSettings = { ...existing, ...defined }
-    if (merged.training_load && rest.training_load !== undefined) {
-      merged.training_load = withStoredInternalFields(merged.training_load, existing.training_load)
-    }
-    for (const key of clear) delete merged[key]
-    const keptLease = clear.includes('training_load')
-      ? clearedTrainingLoad(existing.training_load)
-      : undefined
-    if (keptLease) merged.training_load = keptLease
-    if (tag_icons !== undefined) {
-      merged.item_icons = { ...merged.item_icons, ...tag_icons }
-    }
+/** {@link upsertUserSettings} as part of the caller's transaction. */
+export const upsertUserSettingsIn = async (
+  tx: Queryable,
+  updates: Partial<UserSettings>,
+  clear: (keyof UserSettings)[] = [],
+): Promise<UserSettings> => {
+  await lockSettings(tx)
+  const current = await query(tx, `SELECT settings FROM user_settings LIMIT 1`)
+  const raw = current.rows[0]?.settings as Record<string, unknown> | undefined
+  const existing = (raw ? (migrateSettingsToSnakeCase(raw) ?? raw) : {}) as UserSettings
 
-    if (current.rows.length === 0) {
-      await query(tx, `INSERT INTO user_settings (settings) VALUES ($1)`, [merged])
-    } else {
-      await query(tx, `UPDATE user_settings SET settings = $1, updated_at = NOW()`, [merged])
-    }
+  // Merge updates into existing settings — only defined values override.
+  // Deprecated: tag_icons merges into item_icons for backwards compatibility.
+  const { tag_icons, ...rest } = updates
+  const defined = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined))
+  const merged: UserSettings = { ...existing, ...defined }
+  if (merged.training_load && rest.training_load !== undefined) {
+    merged.training_load = withStoredInternalFields(merged.training_load, existing.training_load)
+  }
+  for (const key of clear) delete merged[key]
+  const keptLease = clear.includes('training_load') ? clearedTrainingLoad(existing.training_load) : undefined
+  if (keptLease) merged.training_load = keptLease
+  if (tag_icons !== undefined) {
+    merged.item_icons = { ...merged.item_icons, ...tag_icons }
+  }
 
-    return merged
-  })
+  if (current.rows.length === 0) {
+    await query(tx, `INSERT INTO user_settings (settings) VALUES ($1)`, [merged])
+  } else {
+    await query(tx, `UPDATE user_settings SET settings = $1, updated_at = NOW()`, [merged])
+  }
+
+  return merged
+}
 
 /**
  * Replaces `training_load` with what `mutate` makes of the stored one, under the settings lock, so

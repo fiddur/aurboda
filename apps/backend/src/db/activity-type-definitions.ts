@@ -40,18 +40,18 @@ export const getActivityTypeDefinitions = async (user: string): Promise<Activity
 }
 
 export const getActivityTypeDefinition = async (
-  user: string,
+  db: Queryable | string,
   name: string,
 ): Promise<ActivityTypeDefinition | null> => {
-  const result = await query(user, `SELECT ${SELECT_COLS} FROM activity_type_definitions WHERE name = $1`, [
+  const result = await query(db, `SELECT ${SELECT_COLS} FROM activity_type_definitions WHERE name = $1`, [
     name,
   ])
   if (result.rows.length === 0) return null
   return mapRow(result.rows[0])
 }
 
-export const activityTypeExists = async (user: string, name: string): Promise<boolean> => {
-  const result = await query(user, `SELECT 1 FROM activity_type_definitions WHERE name = $1 LIMIT 1`, [name])
+export const activityTypeExists = async (db: Queryable | string, name: string): Promise<boolean> => {
+  const result = await query(db, `SELECT 1 FROM activity_type_definitions WHERE name = $1 LIMIT 1`, [name])
   return result.rows.length > 0
 }
 
@@ -163,7 +163,7 @@ export const expandAncestorTypes = async (user: string, types: string[]): Promis
 }
 
 export const insertActivityTypeDefinition = async (
-  user: string,
+  db: Queryable | string,
   def: {
     name: string
     display_name: string
@@ -181,11 +181,11 @@ export const insertActivityTypeDefinition = async (
     if (def.parent_type === def.name) {
       throw new Error('parent_type cannot reference the type itself')
     }
-    const parentExists = await activityTypeExists(user, def.parent_type)
+    const parentExists = await activityTypeExists(db, def.parent_type)
     if (!parentExists) throw new Error(`parent_type "${def.parent_type}" does not exist`)
   }
   const result = await query(
-    user,
+    db,
     `INSERT INTO activity_type_definitions (name, display_name, display_category, color, icon, aliases, show_on_timeline, data_schema, parent_type)
      VALUES ($1, $2, $3, COALESCE($4, '#6b7280'), $5, $6, COALESCE($7, true), $8, $9)
      RETURNING ${SELECT_COLS}`,
@@ -271,10 +271,13 @@ export const updateActivityTypeDefinition = async (
   return mapRow(result.rows[0])
 }
 
-export const resolveActivityTypeByAlias = async (user: string, alias: string): Promise<string | null> => {
+export const resolveActivityTypeByAlias = async (
+  db: Queryable | string,
+  alias: string,
+): Promise<string | null> => {
   const lowerAlias = alias.toLowerCase()
   const result = await query(
-    user,
+    db,
     `SELECT name FROM activity_type_definitions WHERE $1 = ANY(aliases) LIMIT 1`,
     [lowerAlias],
   )
@@ -287,11 +290,11 @@ export const resolveActivityTypeByAlias = async (user: string, alias: string): P
  * catalogue ancestors. Null when neither exists.
  */
 export const adoptCatalogActivityType = async (
-  user: string,
+  db: Queryable | string,
   name: string,
   catalog: StoredActivityTypeCatalog = loadActivityTypeCatalog(),
 ): Promise<ActivityTypeDefinition | null> => {
-  const existing = await getActivityTypeDefinition(user, name)
+  const existing = await getActivityTypeDefinition(db, name)
   if (existing) return existing
   const chain = catalogAdoptionChain(catalog, name)
   if (chain.length === 0) return null
@@ -299,11 +302,11 @@ export const adoptCatalogActivityType = async (
   // the user already has, ancestors included, exactly as it is.
   for (const entry of chain) {
     const parent =
-      entry.parent_type !== undefined && (await activityTypeExists(user, entry.parent_type))
+      entry.parent_type !== undefined && (await activityTypeExists(db, entry.parent_type))
         ? entry.parent_type
         : null
     await query(
-      user,
+      db,
       `INSERT INTO activity_type_definitions (name, display_name, display_category, color, icon, aliases, data_schema, parent_type)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        ON CONFLICT (name) DO NOTHING`,
@@ -319,7 +322,7 @@ export const adoptCatalogActivityType = async (
       ],
     )
   }
-  return getActivityTypeDefinition(user, name)
+  return getActivityTypeDefinition(db, name)
 }
 
 /** True when the user has the type, adopting it from the built-in catalogue when it is a catalogue type not used yet. */
@@ -345,10 +348,13 @@ const activityTypeSafeName = (displayName: string): string => {
 }
 
 /** The user's type a name resolves to, by its snake-cased name or an alias, without creating one. */
-export const findActivityTypeForName = async (user: string, displayName: string): Promise<string | null> => {
-  const existing = await getActivityTypeDefinition(user, activityTypeSafeName(displayName))
+export const findActivityTypeForName = async (
+  db: Queryable | string,
+  displayName: string,
+): Promise<string | null> => {
+  const existing = await getActivityTypeDefinition(db, activityTypeSafeName(displayName))
   if (existing) return existing.name
-  return resolveActivityTypeByAlias(user, displayName)
+  return resolveActivityTypeByAlias(db, displayName)
 }
 
 /**
@@ -356,20 +362,20 @@ export const findActivityTypeForName = async (user: string, displayName: string)
  * matches a catalogue type lands on that type; other imports (Strava's exercises) are never redirected.
  */
 export const resolveOrCreateActivityType = async (
-  user: string,
+  db: Queryable | string,
   displayName: string,
   displayCategory = 'other',
   catalog: StoredActivityTypeCatalog = loadActivityTypeCatalog(),
 ): Promise<string> => {
-  const found = await findActivityTypeForName(user, displayName)
+  const found = await findActivityTypeForName(db, displayName)
   if (found) return found
 
   if (displayCategory === 'other') {
     const entry = findCatalogActivityType(catalog, displayName)
-    if (entry && (await adoptCatalogActivityType(user, entry.name, catalog))) return entry.name
+    if (entry && (await adoptCatalogActivityType(db, entry.name, catalog))) return entry.name
   }
 
-  const created = await insertActivityTypeDefinition(user, {
+  const created = await insertActivityTypeDefinition(db, {
     aliases: [displayName.toLowerCase()],
     display_category: displayCategory,
     display_name: displayName,
