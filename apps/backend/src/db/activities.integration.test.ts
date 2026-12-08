@@ -37,6 +37,7 @@ import {
   insertActivity,
   insertOverride,
   markActivityDetailSynced,
+  mergeActivityData,
   restoreActivity,
   restoreEmptyImportTombstone,
   restoreSetlessTombstone,
@@ -2115,6 +2116,7 @@ describe('Activities Integration Tests', () => {
         deleted: false,
         detail: false,
         end_time: new Date(at(1).getTime() + 3600_000),
+        route_checked: false,
         start_time: at(1),
         track: 'none',
       })
@@ -2170,6 +2172,47 @@ describe('Activities Integration Tests', () => {
       const states = await findActivityTrackStatesByExternalIds(user, 'strava', ids)
 
       expect(ids.map((id) => states.get(id)?.detail)).toEqual([false, true, true, false, false])
+    })
+
+    test('tells whether it is marked route_checked', async () => {
+      const user = getTestUser()
+      const id = await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'strava-activity-1',
+        source: 'strava',
+        start_time: new Date('2026-05-01T07:00:00Z'),
+      })
+      await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'strava-activity-2',
+        source: 'strava',
+        start_time: new Date('2026-05-02T07:00:00Z'),
+      })
+      await mergeActivityData(user, id, { route_checked: true })
+
+      const states = await findActivityTrackStatesByExternalIds(user, 'strava', [
+        'strava-activity-1',
+        'strava-activity-2',
+      ])
+
+      expect(states.get('strava-activity-1')?.route_checked).toBe(true)
+      expect(states.get('strava-activity-2')?.route_checked).toBe(false)
+    })
+  })
+
+  describe('mergeActivityData', () => {
+    test("merges keys into the row's data, keeping the others", async () => {
+      const user = getTestUser()
+      const id = await insertActivity(user, {
+        activity_type: 'running',
+        data: { distance: 5000, route_checked: false },
+        source: 'strava',
+        start_time: new Date('2026-05-01T07:00:00Z'),
+      })
+
+      await mergeActivityData(user, id, { route_checked: true })
+
+      expect((await getActivityById(user, id))?.data).toEqual({ distance: 5000, route_checked: true })
     })
   })
 

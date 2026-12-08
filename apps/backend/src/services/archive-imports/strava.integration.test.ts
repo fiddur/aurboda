@@ -212,6 +212,43 @@ describe('Strava archive import through the database', () => {
     expect(await getActivityTrack(user, id)).toMatchObject({ full_resolution: true, point_count: 3 })
   })
 
+  test('asks once for the file of an activity with a coarse route that the file has no route for', async () => {
+    await cleanTestDb()
+    const id = await insertActivity(user, {
+      activity_type: 'strength_training',
+      data: { detail_synced: true, strava_activity_id: '12345678906' },
+      end_time: new Date('2026-01-28T09:40:00Z'),
+      external_id: 'strava-activity-12345678906',
+      source: 'strava',
+      start_time: new Date('2026-01-28T08:40:00Z'),
+      title: 'Synced Gym',
+    })
+    await upsertActivityTrack(user, {
+      activity_id: id,
+      ewkt: 'SRID=4326;LINESTRING ZM(18.06 59.33 0 0, 18.0603 59.3302 0 10)',
+      full_resolution: false,
+      source: 'strava',
+    })
+
+    const first = await runImport(archiveFiles())
+
+    expect(first.needed).toEqual([CSV_PATH, GPX_PATH, TCX_PATH])
+    expect(first.files[1]).toMatchObject({ message: 'The file has no route either', outcome: 'duplicate' })
+    const data = async () =>
+      (await getTestDbClient().query<{ data: unknown }>(`SELECT data FROM activities WHERE id = $1`, [id]))
+        .rows[0].data
+    expect(await data()).toEqual({
+      detail_synced: true,
+      route_checked: true,
+      strava_activity_id: '12345678906',
+    })
+
+    const second = await runImport(archiveFiles())
+
+    expect(second.needed).toEqual([CSV_PATH])
+    expect(await getActivityTrack(user, id)).toMatchObject({ full_resolution: false })
+  })
+
   test('adds the file of an activity imported from the list alone on a later run, once', async () => {
     await cleanTestDb()
     const strength = ['2026-01-28T08:40:00Z', '2026-01-28T10:00:00Z'] as const

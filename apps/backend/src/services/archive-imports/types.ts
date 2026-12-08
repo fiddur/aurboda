@@ -13,17 +13,20 @@ import type {
   findEquivalentActivity,
   findLiveActivitiesNear,
   findLiveActivityNear,
+  findRawRecordDataInRange,
   findRawRecordExternalIds,
   getArchiveImportItem,
   getArchiveImportItems,
   getArchiveImportRun,
   insertActivity,
   insertLocations,
+  insertTimeSeriesCounted,
   insertTimeSeriesSkippingEqual,
   listArchiveImportItems,
   listArchiveImportRuns,
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
+  mergeActivityData,
   mergeArchiveImportIndexItemData,
   rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
@@ -55,6 +58,7 @@ export interface ArchiveImportDb {
   findActivityStates: typeof findActivityStatesByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
   markActivityDetailSynced: typeof markActivityDetailSynced
+  mergeActivityData: typeof mergeActivityData
 }
 
 /** What the Garmin export import needs beyond the Garmin sync's processing. */
@@ -63,6 +67,9 @@ export interface GarminArchiveImportDeps {
   findActivityByExternalId: typeof findActivityByExternalId
   findLiveActivityNear: typeof findLiveActivityNear
   findRawRecordExternalIds: typeof findRawRecordExternalIds
+  findRawRecordDataInRange: typeof findRawRecordDataInRange
+  getUserTimezone: (user: string) => Promise<string>
+  insertTimeSeriesCounted: typeof insertTimeSeriesCounted
   markActivityDetailSynced: typeof markActivityDetailSynced
   onTrackWritten?: (user: string, activityId: string) => void
 }

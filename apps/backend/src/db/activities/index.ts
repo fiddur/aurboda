@@ -24,6 +24,7 @@ export {
   insertMergedActivity,
   insertOverride,
   markActivityDetailSynced,
+  mergeActivityData,
   migrateExerciseTypes,
   restoreActivity,
   restoreEmptyImportTombstone,

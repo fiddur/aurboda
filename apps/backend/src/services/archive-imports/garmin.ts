@@ -31,6 +31,17 @@ import {
   parseSummarizedActivities,
   recordKeys,
 } from './garmin-export.ts'
+import {
+  localDate,
+  MONITORING_COVERAGE,
+  MONITORING_LABELS,
+  MONITORING_METRICS,
+  MONITORING_UNITS,
+  type MonitoringMetric,
+  type MonitoringSample,
+  pushedSampleDate,
+  readMonitoringFit,
+} from './garmin-monitoring.ts'
 import { errorMessage, existingOutcome, settle, unchanged } from './outcomes.ts'
 
 const SOURCE = 'garmin'
@@ -123,16 +134,41 @@ const unlistedExternalId = (file: ParsedActivityFile): string => {
     : `garmin-file-${Math.floor(file.start_time.getTime() / 1000)}`
 }
 
-const noActivity = (path: string): FileOutcome => ({ message: `No activity in ${path}`, outcome: 'skipped' })
+const noData = (path: string): string => `No activity or monitoring data in ${path}`
+const noSamples = (path: string): string => `No monitoring samples in ${path}`
+const MONITORING_ALREADY = 'Monitoring data already in Aurboda'
+const MONITORING_IMPORTED = /^\d+ .+ samples imported(, \d+ already in Aurboda)?$/
+const READ_EARLIER_SKIPPED = 'Read by an earlier import, which found no activity or monitoring data in it'
+const READ_EARLIER_DUPLICATE = 'Its monitoring data was read by an earlier import'
 
 /**
- * Of these activity files, the ones the latest completed run of the source that had them found no activity in. Only
- * the path ties a file to the earlier one: another export of the same account names its files the same way.
+ * How a file is settled without being sent when an earlier run read it as a monitoring file or as one with neither
+ * activity nor monitoring data; null when it is needed. An older run's `No activity in` settles nothing: monitoring
+ * files were recorded under it before they were read.
  */
-const knownWithoutActivity = async (ctx: ArchiveImportContext, paths: string[]): Promise<string[]> =>
+const settledByEarlierRun = ({ key, message, outcome }: ArchiveImportItemRecord): FileOutcome | null => {
+  const readNothing = [noData(key), noSamples(key), READ_EARLIER_SKIPPED]
+  if (outcome === 'skipped' && message !== null && readNothing.includes(message)) {
+    return { message: READ_EARLIER_SKIPPED, outcome: 'skipped' }
+  }
+  const readSamples =
+    (outcome === 'duplicate' && (message === MONITORING_ALREADY || message === READ_EARLIER_DUPLICATE)) ||
+    (outcome === 'imported' && message !== null && MONITORING_IMPORTED.test(message))
+  return readSamples ? { message: READ_EARLIER_DUPLICATE, outcome: 'duplicate' } : null
+}
+
+/**
+ * Of these activity files, the ones the latest completed run of the source that had them read as monitoring or
+ * empty, with how each is settled now. Only the path ties a file to the earlier one: another export of the same
+ * account names its files the same way.
+ */
+const readByEarlierRun = async (
+  ctx: ArchiveImportContext,
+  paths: string[],
+): Promise<(FileOutcome & { key: string })[]> =>
   (await ctx.deps.db.findCompletedItems(ctx.user, ctx.run.source, paths)).flatMap((item) => {
-    const without = noActivity(item.key)
-    return item.outcome === without.outcome && item.message === without.message ? [item.key] : []
+    const settled = settledByEarlierRun(item)
+    return settled ? [{ key: item.key, ...settled }] : []
   })
 
 const attempt = async (run: () => Promise<FileOutcome>): Promise<FileOutcome> => {
@@ -154,7 +190,7 @@ const writeFitDetail = async (
   ctx: ArchiveImportContext,
   row: StoredActivity,
   file: ParsedActivityFile,
-  identity: { garminActivityId: number; rawExternalId?: string },
+  identity: { garminActivityId: number; rawExternalId?: string; label?: string },
   deps: GarminProcessDeps,
 ): Promise<void> => {
   if (!file.fit) return
@@ -239,14 +275,14 @@ const importUnlisted = async (ctx: ArchiveImportContext, file: ParsedActivityFil
   const id = await process.insertActivity(ctx.user, activity)
   if (!id) return { message: 'Deleted in Aurboda', outcome: 'skipped' }
   const row = { end_time: file.end_time, id, start_time: file.start_time }
-  // The start in epoch seconds stands in for the Garmin activity id the FIT processing names in its audits. It lies
-  // in the range of real Garmin activity ids, so the raw record is keyed by the file's own id instead.
+  // The start in epoch seconds stands in for the Garmin activity id the FIT processing takes. It lies in the range
+  // of real Garmin activity ids, so the raw record is keyed, and the audits name the file, by its own id instead.
   const syntheticId = Math.floor(file.start_time.getTime() / 1000)
   await writeFitDetail(
     ctx,
     row,
     file,
-    { garminActivityId: syntheticId, rawExternalId: externalId },
+    { garminActivityId: syntheticId, label: `Garmin file ${externalId}`, rawExternalId: externalId },
     { ...process, fitReplace: undefined },
   )
   return imported(ctx, row, file.fit ? [UNLISTED] : [UNLISTED, NO_DETAIL])
@@ -286,6 +322,108 @@ const listedItemFor = async (
   return item && entry ? { entry, item } : null
 }
 
+/** Which days of each metric the Garmin sync already has: its raw record of the day, pulled or pushed. */
+const coveredDays = async (
+  ctx: ArchiveImportContext,
+  samples: MonitoringSample[],
+  timezone: string,
+): Promise<Map<MonitoringMetric, Set<string>>> => {
+  const garmin = ctx.deps.garmin
+  const times = samples.map((sample) => sample.time.getTime())
+  // A push summary is recorded at the start of its day, a day either way of UTC at most.
+  const start = new Date((minOf(times) ?? 0) - 2 * DAY_MS)
+  const end = new Date((maxOf(times) ?? 0) + 2 * DAY_MS)
+  const datesOf = (metric: MonitoringMetric) =>
+    new Set(samples.flatMap((s) => (s.metric === metric ? [localDate(s.time, timezone)] : [])))
+  const metrics = MONITORING_METRICS.filter((metric) => samples.some((s) => s.metric === metric))
+  return new Map(
+    await Promise.all(
+      metrics.map(async (metric) => {
+        const coverage = MONITORING_COVERAGE[metric]
+        const dates = [...datesOf(metric)]
+        const [pulled, pushed] = await Promise.all([
+          garmin.findRawRecordExternalIds(
+            ctx.user,
+            SOURCE,
+            coverage.pull_record_type,
+            dates.map((date) => `${coverage.pull_id_prefix}${date}`),
+          ),
+          garmin.findRawRecordDataInRange(ctx.user, SOURCE, coverage.push_record_type, start, end),
+        ])
+        const covered = new Set(dates.filter((date) => pulled.has(`${coverage.pull_id_prefix}${date}`)))
+        for (const data of pushed) {
+          const date = pushedSampleDate(metric, data)
+          if (date) covered.add(date)
+        }
+        return [metric, covered] as const
+      }),
+    ),
+  )
+}
+
+const joinedList = (parts: string[]): string =>
+  parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+
+/**
+ * A monitoring file's samples, each metric left out on the days the Garmin sync covers it: its curve there is the
+ * one Garmin computed. The rest is upserted, so the same file sent again changes nothing.
+ */
+const importMonitoring = async (
+  ctx: ArchiveImportContext,
+  path: string,
+  samples: MonitoringSample[],
+): Promise<FileOutcome> => {
+  if (samples.length === 0) return { message: noSamples(path), outcome: 'skipped' }
+  const garmin = ctx.deps.garmin
+  const timezone = await garmin.getUserTimezone(ctx.user)
+  const covered = await coveredDays(ctx, samples, timezone)
+  const kept = samples.filter((s) => !covered.get(s.metric)?.has(localDate(s.time, timezone)))
+
+  let already = samples.length - kept.length
+  const parts: string[] = []
+  let written = 0
+  for (const metric of MONITORING_METRICS) {
+    if (!samples.some((s) => s.metric === metric)) continue
+    const points = kept.flatMap((s) =>
+      s.metric === metric
+        ? [
+            {
+              metric,
+              source: 'garmin' as const,
+              time: s.time,
+              unit: MONITORING_UNITS[metric],
+              value: s.value,
+            },
+          ]
+        : [],
+    )
+    const counts =
+      points.length > 0 ? await garmin.insertTimeSeriesCounted(ctx.user, points) : { already: 0, written: 0 }
+    already += counts.already
+    written += counts.written
+    parts.push(`${counts.written} ${MONITORING_LABELS[metric]}`)
+  }
+  if (written === 0) return { message: MONITORING_ALREADY, outcome: 'duplicate' }
+
+  const keptTimes = kept.map((s) => s.time.getTime())
+  notifySpan(ctx, keptTimes, keptTimes)
+  return {
+    message: `${joinedList(parts)} samples imported${already > 0 ? `, ${already} already in Aurboda` : ''}`,
+    outcome: 'imported',
+  }
+}
+
+/** A FIT file without an activity: a monitoring file's samples, else nothing. */
+const importNonActivityFile = async (
+  ctx: ArchiveImportContext,
+  path: string,
+  bytes: Uint8Array,
+): Promise<FileOutcome> => {
+  const monitoring = readMonitoringFit(bytes)
+  if (!monitoring) return { message: noData(path), outcome: 'skipped' }
+  return importMonitoring(ctx, path, monitoring.samples)
+}
+
 const importActivityFile = async (
   ctx: ArchiveImportContext,
   path: string,
@@ -297,12 +435,49 @@ const importActivityFile = async (
   } catch (error) {
     return settle(ctx, path, { message: errorMessage(error), outcome: 'failed' })
   }
-  if (!file) return settle(ctx, path, noActivity(path))
+  if (!file) return settle(ctx, path, await attempt(() => importNonActivityFile(ctx, path, bytes)))
   const parsed = file
   const listed = await listedItemFor(ctx, path, parsed)
   if (!listed) return settle(ctx, path, await attempt(() => importUnlisted(ctx, parsed)))
   if (listed.item.outcome !== 'indexed') return unchanged(listed.item)
   return settle(ctx, listed.item.key, await attempt(() => importListed(ctx, listed.entry, parsed)))
+}
+
+const NO_FILE_NO_SPAN = 'No original file in the export, and the list has no start or duration'
+const CREATED_FROM_LIST = "Created from the export's list (no original file)"
+
+const hasListedSpan = (entry: GarminIndexEntry): boolean =>
+  entry.start_ms !== undefined && entry.duration_ms !== undefined
+
+/**
+ * A listed activity without a file, through the Garmin sync's own processing from its entry alone: no distance,
+ * calories, heart rate or elevation, and not marked as having its detail, so a connected sync still fetches it.
+ */
+const importFromList = async (ctx: ArchiveImportContext, entry: GarminIndexEntry): Promise<FileOutcome> => {
+  const start = entry.start_ms ?? 0
+  const seconds = (entry.duration_ms ?? 0) / 1000
+  const activity = {
+    activityId: entry.activity_id,
+    activityName: entry.name ?? '',
+    activityType: { typeKey: entry.type_key ?? 'other' },
+    archive_import: true,
+    beginTimestamp: start,
+    duration: seconds,
+    elapsedDuration: seconds,
+    startTimeGMT: new Date(start).toISOString(),
+  }
+  const externalId = listedExternalId(entry)
+  const stored = await processGarminData(
+    ctx.user,
+    'activities',
+    [activity as unknown as IActivity],
+    ctx.deps.garmin.process,
+  )
+  if (stored === 0) return { message: 'Not stored; the audit log says why', outcome: 'failed' }
+  const row = await ctx.deps.garmin.findActivityByExternalId(ctx.user, SOURCE, externalId)
+  if (!row?.id) return { message: 'Deleted in Aurboda', outcome: 'skipped' }
+  const end = row.end_time ?? new Date(start + seconds * 1000)
+  return imported(ctx, { end_time: end, id: row.id, start_time: row.start_time }, [CREATED_FROM_LIST])
 }
 
 const counted = (unit: string, written: number, already: number, skipped: number): FileOutcome => ({
@@ -386,7 +561,10 @@ const importDailyFile = async (ctx: ArchiveImportContext, bytes: Uint8Array): Pr
 }
 
 export const garminAdapter: ArchiveImportAdapter = {
-  /** A listed activity no file settled is not created from the list, whose units are unverified. */
+  /**
+   * A listed activity no file settled is created from the list with what the list is verified to say: its name,
+   * type, start and duration.
+   */
   complete: async (ctx, limit) => {
     const indexed = await ctx.deps.db.listIndexedItems(ctx.user, ctx.run.id, limit)
     const pending = indexed.flatMap((item) => {
@@ -403,14 +581,16 @@ export const garminAdapter: ArchiveImportAdapter = {
           ? []
           : [{ key: item.key, message: 'Not an activity of the list', outcome: 'skipped' as const }],
       ),
-      ...pending.map(({ entry, key }) => ({
-        key,
-        ...(existingOutcome(states.get(listedExternalId(entry))) ?? {
-          message: 'No original file in the export',
-          outcome: 'skipped' as const,
-        }),
-      })),
+      ...pending.flatMap(({ entry, key }) => {
+        const known = existingOutcome(states.get(listedExternalId(entry)))
+        if (known) return [{ key, ...known }]
+        return hasListedSpan(entry) ? [] : [{ key, message: NO_FILE_NO_SPAN, outcome: 'skipped' as const }]
+      }),
     ])
+    for (const { entry, key } of pending) {
+      if (states.has(listedExternalId(entry)) || !hasListedSpan(entry)) continue
+      await settle(ctx, key, await attempt(() => importFromList(ctx, entry)))
+    }
   },
 
   importItem: async (ctx, path, bytes) => {
@@ -446,8 +626,8 @@ export const garminAdapter: ArchiveImportAdapter = {
 
   /**
    * Sleep and daily summary files are always needed. An activity file is not when its name ends with the id of a
-   * listed activity already in Aurboda (or deleted here), nor when an earlier completed run found no activity in
-   * it; both are settled now.
+   * listed activity already in Aurboda (or deleted here), nor when an earlier completed run read it as a monitoring
+   * file or found neither activity nor monitoring data in it; both are settled now.
    */
   neededItems: async (ctx, paths) => {
     const idByPath = new Map(
@@ -456,9 +636,9 @@ export const garminAdapter: ArchiveImportAdapter = {
         return id === null ? [] : [[path, id] as const]
       }),
     )
-    const [items, withoutActivity] = await Promise.all([
+    const [items, readEarlier] = await Promise.all([
       ctx.deps.db.getItems(ctx.user, ctx.run.id, [...new Set(idByPath.values())].map(garminActivityKey)),
-      knownWithoutActivity(ctx, paths.filter(isActivityFile)),
+      readByEarlierRun(ctx, paths.filter(isActivityFile)),
     ])
     const listed = items.flatMap((item) => {
       const entry = entryOf(item)
@@ -473,12 +653,12 @@ export const garminAdapter: ArchiveImportAdapter = {
         const known = item.outcome === 'indexed' ? existingOutcome(states.get(listedExternalId(entry))) : null
         return known ? [{ key: item.key, ...known }] : []
       }),
-      ...withoutActivity.map((path) => ({ key: path, ...noActivity(path) })),
+      ...readEarlier,
     ])
     const inAurboda = new Set(
       listed.flatMap(({ entry }) => (states.has(listedExternalId(entry)) ? [entry.activity_id] : [])),
     )
-    const settled = new Set(withoutActivity)
+    const settled = new Set(readEarlier.map(({ key }) => key))
     return paths.filter((path) => {
       const id = idByPath.get(path)
       return !settled.has(path) && (id === undefined || !inAurboda.has(id))
