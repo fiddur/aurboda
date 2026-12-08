@@ -19,6 +19,7 @@ AGENTS = Path(__file__).resolve().parents[1] / "src/agents"
 NOW = int(time.time()) - 600
 DAY = 86400
 BUCKET = "aw-watcher-window_Laptop"
+WEB = "aw-watcher-web-chrome_Laptop"
 AFK = "aw-watcher-afk_Laptop"
 KEY = "aw-local-key_123"
 DENIED = "Local ActivityWatch access denied"
@@ -136,7 +137,7 @@ class DesktopSync:
         (self.base / "config.json").write_text(json.dumps({"url":self.url+"/api","token":"server-token","device_name":"Laptop"}))
         identity = [self.url, self.url + "/api", "Laptop", "server-token"]
         scope = hashlib.sha256(json.dumps(identity, separators=(",", ":")).encode()).hexdigest()
-        self.coverage = self.base / f"coverage-v2-{scope}.json"
+        self.coverage = self.base / f"coverage-browser-v1-{scope}.json"
 
     def agent(self, success=True):
         r = subprocess.run(self.command(),capture_output=True,text=True,env=self.env,timeout=240)
@@ -160,6 +161,71 @@ class DesktopSync:
         self.agent(False)
         self.assertEqual(self.server.redirected_requests, 0)
         self.assertFalse(self.coverage.exists())
+
+    def test_browser_and_ack(self):
+        start = NOW - 7200
+        self.server.buckets[BUCKET][2].extend([
+            event(1,start,600,app="Google Chrome",url="https://native.example/start?q=secret",title="Browser"),
+            event(2,NOW,1,app="Editor",title="Notes"),
+            event(3,start + 620,3,app="Idle"),
+            event(5,NOW - 5,1,app="Editor",title="Document [::1]?param=secret-v6"),
+            event(6,NOW - 3,1,app="Editor",title="u:secret-lan@nas/path"),
+            event(4,start+120,1,app="Chrome",title="Private window",url="https://native.example/"),
+        ])
+        addresses = [
+            "homeassistant:8123/lovelace?token=secret#fragment",
+            "u:secret@localhost:8080?token=secret",
+            "u:secret@nas/private",
+            "u:secret@nas",
+            "u:secret@lan.example",
+            "nas/admin?token=secret",
+            "nas?token=secret",
+            "lan.example:9443/admin#secret",
+            "192.168.1.23:8080?token=secret",
+            "[fd00::1]:8123/path?token=secret",
+            "[::1]?token=secret",
+        ]
+        for index, address in enumerate(addresses, start=10):
+            self.server.buckets[BUCKET][2].append(
+                event(index, NOW - 100 - index, 1, app="Editor", title=f"Dashboard · {address}")
+            )
+        self.server.buckets[BUCKET][2].append(
+            event(30, NOW - 130, 1, app="Editor", title="Open/Save · Why?")
+        )
+        self.server.buckets[BUCKET][2].append(
+            event(31, NOW - 131, 1, app="Editor", title="C#11 reference")
+        )
+        self.server.buckets[WEB] = ("Laptop","web.tab.current",[
+            event(1,start+10,100,url="https://u:pw@public.example/path?secret=yes#fragment",title="localhost:8080?param=secret-local",audible=True,tab_group="Work"),
+            event(2,start+110,40,url="https://private.example/x",title="Private",incognito=True),
+        ])
+        self.server.buckets[WEB+"Other"] = ("Other","web.tab.current",[event(1,start+1,500,url="https://other.example/")])
+        self.server.buckets[AFK] = ("Laptop","afkstatus",[event(1,start+610,35,status="afk")])
+        self.server.fail=True
+        self.agent(False)
+        self.assertFalse(self.coverage.exists())
+        self.server.fail=False
+        self.agent()
+        names = {e["app"] for e in self.server.stored}
+        self.assertEqual(names,{"Google Chrome","Chrome","Editor"})
+        private = next(e for e in self.server.stored if e["app"]=="Chrome")
+        self.assertEqual(private["browser_segments"],[])
+        self.assertEqual(private["title"],"")
+        browser = next(e for e in self.server.stored if e["app"]=="Google Chrome")
+        self.assertCountEqual(
+            [r["title"] for r in self.server.stored if r["app"] == "Editor"],
+            ["Notes", "Open/Save · Why?", "C#11 reference"] + [""] * (len(addresses) + 2),
+        )
+        self.assertEqual(browser["duration"],600)
+        self.assertEqual(browser["title"],"")
+        segments = browser["browser_segments"]
+        self.assertEqual([(s["hostname"],s["offset_sec"],s["duration_sec"]) for s in segments],
+                         [("native.example",0,10),("public.example",10,100),("native.example",150,450)])
+        self.assertEqual(segments[1]["path"],"/path")
+        self.assertTrue(segments[1]["audible"])
+        self.assertEqual(segments[1]["tab_group"],"Work")
+        for secret in ["private.example", "other.example", "secret", "fragment", "u:pw"]:
+            self.assertNotIn(secret,json.dumps(self.server.stored))
 
     def test_backfill_equal_timestamps_and_clipped_edges(self):
         # Enough events for the old 10,000 limit and a single unsplittable millisecond.
@@ -195,28 +261,26 @@ class DesktopSync:
         self.assertEqual((self.base / "last_sync").read_text(), stamp)
         self.assertTrue(self.coverage.exists())
 
-    def test_upgrade_adopts_the_unscoped_checkpoint_once(self):
+    def test_browser_upgrade_replays_history_and_preserves_old_checkpoints(self):
         now = int(time.time())
         legacy = now - 5400
-        unscoped = self.base / "coverage-v2.json"
-        unscoped.write_text(json.dumps({BUCKET: legacy * 1000}))
+        old_files = [self.base / "coverage-v2.json", self.base / "coverage-browser-v1.json",
+                     self.coverage.with_name(self.coverage.name.replace("browser-v1", "v2"))]
+        checkpoint = json.dumps({BUCKET: legacy * 1000})
+        for path in old_files:
+            path.write_text(checkpoint)
         self.server.buckets[BUCKET][2].extend([
             event(1, legacy - 3000, 100, app="Before"),
             event(2, legacy + 600, 60, app="After"),
             event(3, now - 1200, 60, app="Recent"),
         ])
         self.agent_until_done()
-        resumed = {("After", iso(legacy + 600), 60), ("Recent", iso(now - 1200), 60)}
-        self.assertEqual(self.stored(), resumed)
-        self.assertEqual(len(self.server.stored), 2)
-        self.assertFalse(unscoped.exists())
+        expected = {("Before", iso(legacy - 3000), 100), ("After", iso(legacy + 600), 60),
+                    ("Recent", iso(now - 1200), 60)}
+        self.assertEqual(self.stored(), expected)
         self.assertTrue(self.coverage.exists())
-        self.server.stored.clear()
-        self.env["DEVICE_NAME"] = "Other"
-        config = self.base / "config.json"
-        config.write_text(json.dumps(dict(json.loads(config.read_text()), device_name="Other")))
-        self.agent_until_done()
-        self.assertEqual(self.stored(), resumed | {("Before", iso(legacy - 3000), 100)})
+        for path in old_files:
+            self.assertEqual(path.read_text(), checkpoint)
 
     def test_rewind_respects_earlier_coverage_and_replays_old_data(self):
         old = NOW - 2 * DAY
@@ -250,7 +314,7 @@ class DesktopSync:
         config.write_text(json.dumps(dict(json.loads(config.read_text()), device_name="Other")))
         self.agent()
         self.assertEqual(self.stored(), {("Old", iso(old), 10)})
-        self.assertEqual(len(list(self.base.glob("coverage-v2-*.json"))), 2)
+        self.assertEqual(len(list(self.base.glob("coverage-browser-v1-*.json"))), 2)
 
     def assert_skipped_quietly(self, output):
         self.assertIn(STOPPED, output)

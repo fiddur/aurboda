@@ -36,7 +36,7 @@ import kotlinx.serialization.json.jsonPrimitive
 private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val AW_SYNC_ENABLED_KEY = "activityWatchSyncEnabled"
-private const val AW_HISTORY_PREFIX = "aw_history_v2_"
+private const val AW_HISTORY_PREFIX = "aw_history_browser_v1_"
 private val syncLock = Mutex()
 private const val AW_URL = "http://localhost:5600"
 private const val HISTORY_PAGES_PER_RUN = 8
@@ -69,6 +69,7 @@ data class AurbodaAwEvent(
   val duration: Double,
   val timestamp: String,
   val title: String? = null,
+  val browser_segments: List<AwBrowserSegment>? = null,
 )
 
 @Serializable
@@ -126,7 +127,7 @@ internal fun ActivityWatchSyncResult.progressMessage(): String = buildString {
 private fun Instant.shortLocal(): String =
   DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT).withZone(ZoneId.systemDefault()).format(this)
 
-private data class AwBucket(val id: String, val type: String)
+private data class AwBucket(val id: String, val type: String, val hostname: String?)
 
 private class AwLocalAuthException :
   IllegalStateException("Local ActivityWatch API key required or rejected. Check the key in ActivityWatch Sync.")
@@ -147,7 +148,9 @@ internal class AwLocalApi(private val client: HttpClient, private val key: Strin
 
 private suspend fun listBuckets(local: AwLocalApi): List<AwBucket> {
   val buckets = appJson.decodeFromString<Map<String, JsonObject>>(local.read("buckets/"))
-  return buckets.map { (id, data) -> AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty()) }
+  return buckets.map { (id, data) ->
+    AwBucket(id, data["type"]?.jsonPrimitive?.contentOrNull.orEmpty(), data["hostname"]?.jsonPrimitive?.contentOrNull)
+  }
     .filterNot { it.id.contains("-synced-from-") }
 }
 
@@ -240,7 +243,12 @@ private class AwUpload(
   var pushed = 0
 }
 
-private class AwBucketUpload(val id: String, val acknowledgedKey: String, var acknowledged: AwEventIdentity?) {
+private class AwBucketUpload(
+  val id: String,
+  val webBucketIds: List<String>,
+  val acknowledgedKey: String,
+  var acknowledged: AwEventIdentity?,
+) {
   var newestStart: Instant? = null
 }
 
@@ -250,10 +258,26 @@ private suspend fun sendAwPage(upload: AwUpload, bucket: AwBucketUpload, range: 
   page.events.maxOfOrNull { it.startInstant() }?.let { newest ->
     bucket.newestStart = bucket.newestStart?.let { maxOf(it, newest) } ?: newest
   }
+  val tabs = mutableListOf<AwEvent>()
+  if (bucket.webBucketIds.isNotEmpty() && page.events.isNotEmpty()) {
+    val from = page.events.minOf { it.startInstant() }
+    val until = page.events.maxOf { it.endInstant() }
+    for (watcherId in bucket.webBucketIds) {
+      var remaining = awBisection(from, until)
+      while (!remaining.done) {
+        val next = bucketPage(upload.local, watcherId, remaining)
+        tabs.addAll(next.events)
+        remaining = next.rest
+      }
+    }
+  }
+  val tabsByApp = tabs.distinct().groupBy { it.field("browser") }
   val acknowledged = bucket.acknowledged
-  val events = page.events.filterNot { awAlreadyAcknowledged(it, acknowledged) }.mapNotNull { event ->
-    val app = event.data["app"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-    event to AurbodaAwEvent(app, event.duration, event.timestamp, event.data["title"]?.jsonPrimitive?.contentOrNull)
+  val events = page.events.mapNotNull { event ->
+    val enriched = enrichAwEvent(event, tabsByApp[event.packageName()].orEmpty()) ?: return@mapNotNull null
+    // Tab details can arrive after the foreground event was acknowledged.
+    if (enriched.browser_segments == null && awAlreadyAcknowledged(event, acknowledged)) return@mapNotNull null
+    event to enriched
   }
   for (chunk in events.chunked(500)) {
     val response = pushEventsToAurboda(
@@ -277,13 +301,14 @@ private suspend fun sendAwPage(upload: AwUpload, bucket: AwBucketUpload, range: 
 private suspend fun syncAwBucket(
   upload: AwUpload,
   bucketId: String,
+  webBucketIds: List<String>,
   prefix: String,
   recent: Instant,
   until: Instant,
 ): Instant {
   val acknowledgedKey = "${prefix}newest/$bucketId"
   val acknowledged = awEventIdentityOf(upload.prefs.getString(acknowledgedKey, null))
-  val bucket = AwBucketUpload(bucketId, acknowledgedKey, acknowledged)
+  val bucket = AwBucketUpload(bucketId, webBucketIds, acknowledgedKey, acknowledged)
   val key = "${prefix}cursor/$bucketId"
   val runStart = awStartCursor(upload.prefs.getString(key, null))
   // Refresh recent heartbeats even while an older import is catching up.
@@ -342,7 +367,8 @@ private suspend fun syncActivityWatch(
     val until = Instant.now().minusSeconds(30)
     val recent = until.minusSeconds(30 * 60)
     for (bucket in apps) {
-      val cursor = syncAwBucket(upload, bucket.id, prefix, recent, until)
+      val webBucketIds = buckets.filter { it.type == "web.tab.current" && it.hostname == bucket.hostname }.map { it.id }
+      val cursor = syncAwBucket(upload, bucket.id, webBucketIds, prefix, recent, until)
       historyThrough = historyThrough?.let { minOf(it, cursor) } ?: cursor
     }
     return result()
