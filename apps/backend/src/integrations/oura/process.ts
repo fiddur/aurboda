@@ -12,6 +12,7 @@ import {
   type RawRecord,
   resolveOrCreateActivityType,
   softDeleteSourceActivitiesAt,
+  softDeleteTimeSeriesInWindows,
   type TimeSeriesPoint,
   upsertSyncedNote,
 } from '../../db/index.ts'
@@ -98,8 +99,16 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 
 const isValidTime = (time: Date): boolean => !Number.isNaN(time.getTime())
 
-/** A day-level record's instant: its `timestamp` when it has one, else its `day` at UTC midnight. */
-const dailyTime = (record: OuraDailyRecord): Date => new Date(record.timestamp || record.day || '')
+const isDay = (day: unknown): day is string => typeof day === 'string' && DAY.test(day)
+
+/**
+ * A day-level record's instant: its `timestamp` when it has one, else the start of its `day` in the user's timezone,
+ * so the value stays on its calendar day west of UTC as well.
+ */
+const dailyTime = (record: OuraDailyRecord, timezone: string): Date => {
+  if (record.timestamp) return new Date(record.timestamp)
+  return isDay(record.day) ? dayStartInTz(record.day, timezone) : new Date(Number.NaN)
+}
 
 const dailyExternalId = (recordType: string, record: OuraDailyRecord): string =>
   record.id || `${recordType}-${record.day}`
@@ -129,28 +138,47 @@ const eachRecord = async <T>(records: T[], write: (record: T) => Promise<void>):
   if (failures.length > 0) throw failures[0]
 }
 
-/** Writes each record's points, then the raw records; a value that is not a number writes no point. */
+interface DailyBatch<T> {
+  records: T[]
+  timezone: string
+}
+
+/**
+ * Writes the points of each record that has a time; a value that is not a number writes no point. A day-only record
+ * was once stamped at UTC midnight: such a point of its metrics gives way to the one at the local day start.
+ */
 const processDailies = async <T extends OuraDailyRecord>(
   user: string,
   data: T[],
   valuesOf: (record: T) => [MetricType, unknown][],
-): Promise<T[]> => {
-  const records = data.filter((record) => isValidTime(dailyTime(record)))
+): Promise<DailyBatch<T>> => {
+  const timezone = await getUserTimezone(user)
+  const records = data.filter((record) => isValidTime(dailyTime(record, timezone)))
   const points: TimeSeriesPoint[] = records.flatMap((record) => {
-    const time = dailyTime(record)
+    const time = dailyTime(record, timezone)
     return valuesOf(record).flatMap(([metric, value]) =>
       finite(value) ? [{ metric, source: 'oura' as const, time, value }] : [],
     )
   })
+  const utcMidnights = records.flatMap((record) => {
+    if (record.timestamp || !isDay(record.day)) return []
+    const utcMidnight = new Date(record.day)
+    return valuesOf(record).map(([metric]) => ({ end: utcMidnight, metric, start: utcMidnight }))
+  })
+  if (utcMidnights.length > 0) await softDeleteTimeSeriesInWindows(user, 'oura', utcMidnights, points)
   if (points.length > 0) await insertTimeSeries(user, points)
-  return records
+  return { records, timezone }
 }
 
-const writeDailyRawRecords = (user: string, recordType: string, records: OuraDailyRecord[]) =>
+const writeDailyRawRecords = (
+  user: string,
+  recordType: string,
+  { records, timezone }: DailyBatch<OuraDailyRecord>,
+) =>
   eachRecord(records, (record) =>
     insertRawRecord(
       user,
-      rawRecord(recordType, dailyExternalId(recordType, record), dailyTime(record), record),
+      rawRecord(recordType, dailyExternalId(recordType, record), dailyTime(record, timezone), record),
     ),
   )
 
@@ -196,13 +224,13 @@ const spo2Average = (record: OuraDailySpo2): unknown =>
  * day another trusted source covers keeps that source's total; the activity score is an ordinary daily point.
  */
 const processDailyActivity = async (user: string, data: OuraDailyActivity[]) => {
-  const records = await processDailies(user, data, (record) => [['activity_score', record.score]])
-  const withSteps = records.filter(
+  const batch = await processDailies(user, data, (record) => [['activity_score', record.score]])
+  const { timezone } = batch
+  const withSteps = batch.records.filter(
     (record): record is OuraDailyActivity & { day: string; steps: number } =>
-      typeof record.day === 'string' && DAY.test(record.day) && finite(record.steps) && record.steps > 0,
+      isDay(record.day) && finite(record.steps) && record.steps > 0,
   )
   if (withSteps.length > 0) {
-    const timezone = await getUserTimezone(user)
     await writeCumulativeImport(
       user,
       'oura',
@@ -216,7 +244,7 @@ const processDailyActivity = async (user: string, data: OuraDailyActivity[]) => 
       { replace_own_days: withSteps.map((record) => record.day) },
     )
   }
-  await writeDailyRawRecords(user, 'daily_activity', records)
+  await writeDailyRawRecords(user, 'daily_activity', batch)
 }
 
 /** Heart rate rows are too many for a raw record each: only the points are written, upserted in batches. */

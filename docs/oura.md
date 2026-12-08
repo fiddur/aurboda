@@ -19,7 +19,9 @@
 | Workouts                 | activity               | An exercise activity under the workout's Oura id, typed from Oura's `activity` name (as the Strava sync maps its sport types), titled by its label, with `calories`, `distance`, `intensity` and `oura_source` in its data. A workout Garmin, Strava or Health Connect also has merges with theirs, so it shows once.                                     |
 | Enhanced Tags            | tags                   | User tags from Oura, with optional custom names via tag mappings                                                                                                                                                                                                                                                                                          |
 
-The day-level records are stamped at their `timestamp` when they have one, else at their `day` at UTC midnight.
+The day-level records are stamped at their `timestamp` when they have one, else at the start of their `day` in your
+timezone, so the value stays on its calendar day wherever you are. Such records were stamped at UTC midnight by data
+export imports before this; a sync or import that reads the record again moves the point to the local day start.
 A record's raw record is written after its data, so a record whose writes failed is read again by the next sync (the
 sync keeps its window open) and by the data export import.
 

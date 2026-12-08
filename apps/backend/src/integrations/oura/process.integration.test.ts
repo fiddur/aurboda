@@ -1,6 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { getDailyAggregateValue, insertActivity, insertTimeSeries } from '../../db/index.ts'
+import {
+  getDailyAggregateValue,
+  insertActivity,
+  insertTimeSeries,
+  upsertUserSettings,
+} from '../../db/index.ts'
 import {
   cleanTestDb,
   getTestDbClient,
@@ -70,6 +75,25 @@ describe('Oura processing through the database', () => {
     expect(await getDailyAggregateValue(user, 'steps', new Date('2025-01-15T12:00:00Z'))).toBe(7000)
     expect(await getDailyAggregateValue(user, 'steps', new Date('2025-01-16T12:00:00Z'))).toBe(11000)
     expect(await rawRecords()).toEqual(['daily_activity da-15', 'daily_activity da-16'])
+  })
+
+  test('a day-only record lands on its local day, replacing a point once stamped at UTC midnight', async () => {
+    await upsertUserSettings(user, { device_timezone: 'America/New_York' })
+    await insertTimeSeries(user, [
+      { metric: 'stress_high_sec', source: 'oura', time: new Date('2025-01-15T00:00:00Z'), value: 1800 },
+    ])
+    const stress = { day: '2025-01-15', id: 'st-1', recovery_high: 3600, stress_high: 1800 }
+
+    await processOuraData(user, 'dailyStress', [stress])
+    await processOuraData(user, 'dailyStress', [stress])
+
+    const points = await getTestDbClient().query<{ metric: string; time: Date }>(
+      `SELECT metric, time FROM time_series WHERE source = 'oura' AND deleted_at IS NULL ORDER BY metric`,
+    )
+    expect(points.rows.map((row) => `${row.metric} ${new Date(row.time).toISOString()}`)).toEqual([
+      'recovery_high_sec 2025-01-15T05:00:00.000Z',
+      'stress_high_sec 2025-01-15T05:00:00.000Z',
+    ])
   })
 
   test('a sleep period Oura has deleted takes away the sleep an earlier sync made of it', async () => {

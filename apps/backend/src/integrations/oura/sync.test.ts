@@ -39,6 +39,7 @@ vi.mock('../../db/index.ts', () => ({
     ),
   setSyncHistory: vi.fn(),
   softDeleteSourceActivitiesAt: vi.fn().mockResolvedValue(1),
+  softDeleteTimeSeriesInWindows: vi.fn().mockResolvedValue(0),
   upsertSyncState: vi.fn(),
   upsertSyncedNote: vi.fn(),
 }))
@@ -292,7 +293,7 @@ describe('processOuraData', () => {
         {
           metric: 'cardiovascular_age',
           source: 'oura',
-          time: new Date('2025-01-02'),
+          time: new Date('2025-01-02T00:00:00+01:00'),
           value: 34,
         },
       ])
@@ -363,7 +364,7 @@ describe('processOuraData', () => {
         [20, 40, 60, 80, 100].map((value, i) => ({
           metric: 'resilience_score',
           source: 'oura',
-          time: new Date(`2025-01-0${i + 1}T00:00:00Z`),
+          time: new Date(`2025-01-0${i + 1}T00:00:00+01:00`),
           value,
         })),
       )
@@ -372,7 +373,7 @@ describe('processOuraData', () => {
         expect.objectContaining({
           external_id: 'rs-limited',
           record_type: 'daily_resilience',
-          recorded_at: new Date('2025-01-01T00:00:00Z'),
+          recorded_at: new Date('2025-01-01T00:00:00+01:00'),
         }),
       )
     })
@@ -619,7 +620,7 @@ describe('processOuraData', () => {
         user,
         expect.objectContaining({
           external_id: 'daily_activity-2025-01-15',
-          recorded_at: new Date('2025-01-15T00:00:00Z'),
+          recorded_at: new Date('2025-01-15T00:00:00+01:00'),
         }),
       )
     })
@@ -632,7 +633,7 @@ describe('processOuraData', () => {
       ])
 
       expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
-        { metric: 'spo2', source: 'oura', time: new Date('2025-01-15T00:00:00Z'), value: 96.5 },
+        { metric: 'spo2', source: 'oura', time: new Date('2025-01-15T00:00:00+01:00'), value: 96.5 },
       ])
       expect(db.insertRawRecord).toHaveBeenCalledWith(
         user,
@@ -645,10 +646,22 @@ describe('processOuraData', () => {
         { day: '2025-01-15', day_summary: 'normal', id: 'st-1', recovery_high: 3600, stress_high: 1800 },
       ])
 
-      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
-        { metric: 'stress_high_sec', source: 'oura', time: new Date('2025-01-15T00:00:00Z'), value: 1800 },
-        { metric: 'recovery_high_sec', source: 'oura', time: new Date('2025-01-15T00:00:00Z'), value: 3600 },
-      ])
+      const localDayStart = new Date('2025-01-15T00:00:00+01:00')
+      const points = [
+        { metric: 'stress_high_sec', source: 'oura', time: localDayStart, value: 1800 },
+        { metric: 'recovery_high_sec', source: 'oura', time: localDayStart, value: 3600 },
+      ]
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, points)
+      const utcMidnight = new Date('2025-01-15T00:00:00Z')
+      expect(db.softDeleteTimeSeriesInWindows).toHaveBeenCalledWith(
+        user,
+        'oura',
+        [
+          { end: utcMidnight, metric: 'stress_high_sec', start: utcMidnight },
+          { end: utcMidnight, metric: 'recovery_high_sec', start: utcMidnight },
+        ],
+        points,
+      )
       expect(db.insertRawRecord).toHaveBeenCalledWith(
         user,
         expect.objectContaining({ external_id: 'st-1', record_type: 'daily_stress' }),
