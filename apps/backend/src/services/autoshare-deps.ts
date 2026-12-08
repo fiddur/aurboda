@@ -7,7 +7,9 @@
  * dedupe record). Delivery is injected from `api.ts` (the same `FeedDeliver.
  * created` fan-out a manual share fires).
  */
-import type { Activity, AutoshareCandidate, AutoshareRuleRecord, FeedPostRecord } from '../db/index.ts'
+import { feedPostMessageMaxLength } from '@aurboda/api-spec'
+
+import type { Activity, AutoshareCandidate, AutoshareRuleRecord, FeedPostRecord, Note } from '../db/index.ts'
 import type { SkipAutoshareDeps } from './autoshare-skip.ts'
 import type { AutoshareDeps } from './autoshare.ts'
 import type { Notifier } from './notifications.ts'
@@ -17,6 +19,7 @@ import {
   getActivityById,
   getActivityIngestTimes,
   getEnabledAutoshareRules,
+  getNotesByEntityIds,
   getOverlappingActivities,
   insertAutoshareSuppressions,
   listAutoshareCandidates,
@@ -108,6 +111,42 @@ export const autoshareTags = (
     texts: [rule.message],
   })
 
+/**
+ * The group's description as the activity page shows it: its members' user-typed notes (no
+ * `source`), each once, oldest first.
+ */
+export const groupDescription = (notesByActivity: Map<string, Note[]>, ids: string[]): string | undefined => {
+  const notes = new Map<string, Note>()
+  for (const id of ids) {
+    for (const note of notesByActivity.get(id) ?? []) {
+      if (note.source == null && note.content.trim() !== '') notes.set(note.id, note)
+    }
+  }
+  if (notes.size === 0) return undefined
+  return [...notes.values()]
+    .toSorted((a, b) => a.created_at.getTime() - b.created_at.getTime())
+    .map((note) => note.content.trim())
+    .join('\n')
+}
+
+/**
+ * An auto-created post's message: the activity's description, then the rule's fixed message. A
+ * description too long for a post is cut, keeping the rule's message whole, so the stored post
+ * still passes `update_feed_post`'s validation.
+ */
+export const autoshareMessage = (
+  description: string | undefined,
+  ruleMessage: string | null | undefined,
+): string | null => {
+  const tail = ruleMessage?.trim() ?? ''
+  const separator = tail === '' ? '' : '\n\n'
+  const room = feedPostMessageMaxLength - tail.length - separator.length
+  let head = description?.trim() ?? ''
+  if (head.length > room) head = room > 1 ? `${head.slice(0, room - 1).trimEnd()}…` : ''
+  if (head === '') return tail === '' ? null : tail
+  return `${head}${separator}${tail}`
+}
+
 export type AutoshareNotifier = Pick<Notifier, 'raise' | 'reviseBestEffort' | 'reviseOpen'>
 
 /**
@@ -130,8 +169,10 @@ export const createAutoshareDeps = (
     if (revised.length > 0) return false
     return (await notifier.raise(user, pendingAutoshareNotification(input))) != null
   },
-  createPost: async (user, anchor, rule, groupIds) =>
-    createFeedPostUnlessSuppressed(
+  createPost: async (user, anchor, rule, groupIds) => {
+    const description = groupDescription(await getNotesByEntityIds(user, 'activity', groupIds), groupIds)
+    const message = autoshareMessage(description, rule.message)
+    return createFeedPostUnlessSuppressed(
       user,
       {
         activity_id: anchor.id,
@@ -141,13 +182,17 @@ export const createAutoshareDeps = (
         include_exercises: rule.include_exercises,
         include_map: rule.include_map,
         included_metrics: rule.included_metrics,
-        message: rule.message,
+        message,
         series_metrics: rule.series_metrics,
-        tags: autoshareTags(await getSettings(user).catch(() => null), anchor.activity_type, rule),
+        tags: autoshareTags(await getSettings(user).catch(() => null), anchor.activity_type, {
+          message,
+          tags: rule.tags,
+        }),
         visibility: rule.visibility,
       },
       groupIds,
-    ),
+    )
+  },
   distanceMeters: windowDistanceMeters,
   getEnabledRules: getEnabledAutoshareRules,
   getGroup: getAutoshareGroup,

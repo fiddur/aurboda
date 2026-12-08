@@ -85,7 +85,8 @@ const autoshareRuleFields = {
     .optional()
     .meta({ description: 'Match only activities at most this long (merged span)' }),
   message: z.string().max(feedPostMessageMaxLength).optional().meta({
-    description: 'Fixed personal message for auto-created posts (plain text); absent shares no text',
+    description:
+      "Fixed personal message for auto-created posts (plain text). A post's message is the activity's description (its user-written notes) followed by this; with neither, the post shares no text",
   }),
   min_distance_meters: z
     .number()
