@@ -47,10 +47,29 @@ export const metricCatalogUnitSchema = z
 
 export type MetricCatalogUnit = z.infer<typeof metricCatalogUnitSchema>
 
+export const metricCatalogLinkSchema = z
+  .object({
+    label: z.string().min(1).max(80).meta({ description: 'What the page is, shown as the link text' }),
+    url: z.url({ protocol: /^https$/ }).meta({ description: 'The page, an https URL' }),
+  })
+  .meta({ description: 'A page with more on how a metric is measured', id: 'MetricCatalogLink' })
+
+export type MetricCatalogLink = z.infer<typeof metricCatalogLinkSchema>
+
 const metricCatalogEntryShape = {
   aliases: z.array(z.string()).meta({ description: 'Other names that identify exactly this metric' }),
   display_name: z.string().min(1).meta({ description: 'Human-readable display name' }),
   group: metricCatalogGroupSchema,
+  instructions: z.string().min(1).max(1200).optional().meta({
+    description:
+      'How to measure it: what to do, whether to warm up, how many tries, what to write down. Plain text; a blank line starts a new paragraph',
+  }),
+  links: z
+    .array(metricCatalogLinkSchema)
+    .min(1)
+    .max(4)
+    .optional()
+    .meta({ description: 'Where to read or watch more, most useful first' }),
   name: z
     .string()
     .regex(/^[a-z][a-z0-9_]*$/)

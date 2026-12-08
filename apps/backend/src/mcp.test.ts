@@ -89,6 +89,7 @@ vi.mock('./db', () => ({
   deleteStaleRuleActivities: vi.fn().mockResolvedValue(0),
   getActivityTypeDefinition: vi.fn().mockResolvedValue(null),
   getActivityTypeDefinitions: vi.fn().mockResolvedValue([]),
+  getCustomMetricDefinitions: vi.fn(),
   getActivityTypeNames: vi.fn().mockResolvedValue(['sleep', 'exercise', 'meditation', 'nap', 'rest']),
   getAllActivityTypeNames: vi.fn().mockResolvedValue(['sleep', 'exercise', 'meditation', 'nap', 'rest']),
   getActivityById: vi.fn().mockResolvedValue(null),
@@ -2406,6 +2407,19 @@ describe('MCP Server', () => {
       expect(byName.has('list_metric_catalog')).toBe(true)
       expect(byName.get('add_metric')?.inputSchema.properties).toHaveProperty('unit')
       expect(byName.get('add_custom_metric')?.inputSchema.properties).toHaveProperty('separate_metric')
+    })
+
+    test('list_metric_catalog serves the instructions and links of an entry', async () => {
+      vi.mocked(db.getCustomMetricDefinitions).mockResolvedValue([])
+
+      const text = await callTool(createTestApp(), 'list_metric_catalog', { q: 'knee to wall left' })
+
+      const entry = JSON.parse(text).entries.find((e: { name: string }) => e.name === 'knee_to_wall_left')
+      expect(entry.instructions).toMatch(/^Barefoot, face a wall/)
+      expect(entry.links[0]).toEqual({
+        label: 'Demonstration (Physiotutors)',
+        url: 'https://www.physiotutors.com/wiki/weight-bearing-lunge-test',
+      })
     })
 
     test('add_custom_metric answers with the refusal of an alias', async () => {

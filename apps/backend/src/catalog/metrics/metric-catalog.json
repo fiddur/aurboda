@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.3",
+  "version": "2026.12.4",
   "groups": [
     {
       "key": "lipids",
@@ -1616,6 +1616,17 @@
       "name": "knee_to_wall_left",
       "display_name": "Knee to wall, left",
       "group": "mobility",
+      "instructions": "Barefoot, face a wall with the left foot pointing straight at it and the other foot behind for balance. Keep the left heel flat on the floor and bend the knee forward until it touches the wall. Move the foot back a little at a time until the knee only just touches with the heel still down, then measure from the tip of the big toe to the wall.\n\nNo warm-up is needed: the reference values were taken without one, after the few tries it takes to find the position. Measure the same way each time, and not straight after a run or calf stretching, which adds range for a while.",
+      "links": [
+        {
+          "label": "Demonstration (Physiotutors)",
+          "url": "https://www.physiotutors.com/wiki/weight-bearing-lunge-test"
+        },
+        {
+          "label": "The reference values, with photos of the position (McBride et al. 2026)",
+          "url": "https://doi.org/10.1016/j.msksp.2026.103525"
+        }
+      ],
       "unit": "cm",
       "aliases": ["left knee to wall"],
       "units": [
@@ -1634,6 +1645,17 @@
       "name": "knee_to_wall_right",
       "display_name": "Knee to wall, right",
       "group": "mobility",
+      "instructions": "Barefoot, face a wall with the right foot pointing straight at it and the other foot behind for balance. Keep the right heel flat on the floor and bend the knee forward until it touches the wall. Move the foot back a little at a time until the knee only just touches with the heel still down, then measure from the tip of the big toe to the wall.\n\nNo warm-up is needed: the reference values were taken without one, after the few tries it takes to find the position. Measure the same way each time, and not straight after a run or calf stretching, which adds range for a while.",
+      "links": [
+        {
+          "label": "Demonstration (Physiotutors)",
+          "url": "https://www.physiotutors.com/wiki/weight-bearing-lunge-test"
+        },
+        {
+          "label": "The reference values, with photos of the position (McBride et al. 2026)",
+          "url": "https://doi.org/10.1016/j.msksp.2026.103525"
+        }
+      ],
       "unit": "cm",
       "aliases": ["right knee to wall"],
       "units": [
@@ -1652,6 +1674,17 @@
       "name": "sit_and_reach",
       "display_name": "Sit and reach",
       "group": "mobility",
+      "instructions": "Take your shoes off and sit with straight legs, the soles flat against a box or a wall. With one hand on top of the other, reach slowly forward along a ruler as far as you can and hold for about two seconds, without bouncing and without bending the knees. Write down how far the fingertips pass the toes, negative when they stop short. Take the better of two tries.\n\nThe reference values were taken after a stretch of the back of each thigh, 20 seconds per leg, twice. Do the same, or at least prepare the same way every time. A box whose scale has the toes at 26 cm (or 23 cm) reads that much higher: subtract it.",
+      "links": [
+        {
+          "label": "The test step by step (Topend Sports)",
+          "url": "https://www.topendsports.com/testing/tests/sit-and-reach.htm"
+        },
+        {
+          "label": "The reference values (Hoffmann et al. 2019)",
+          "url": "https://doi.org/10.25318/82-003-x201901000002-eng"
+        }
+      ],
       "unit": "cm",
       "aliases": ["sit and reach test"],
       "units": [
@@ -1666,6 +1699,13 @@
       "name": "back_scratch_left",
       "display_name": "Back scratch, left",
       "group": "mobility",
+      "instructions": "Standing, reach the left hand over the left shoulder and down the back, palm against the back, and the other hand up the back from below, palm out. Bring the middle fingers towards each other without pulling them together. Have someone measure between the tips of the middle fingers: the overlap as a positive number, 0 when they just touch, the gap as a negative number.\n\nTry twice to find the position, then take the better of two measured tries. Stop if it hurts.",
+      "links": [
+        {
+          "label": "The test step by step (Topend Sports)",
+          "url": "https://www.topendsports.com/testing/tests/back-scratch.htm"
+        }
+      ],
       "unit": "cm",
       "aliases": ["left back scratch"],
       "units": [
@@ -1680,6 +1720,13 @@
       "name": "back_scratch_right",
       "display_name": "Back scratch, right",
       "group": "mobility",
+      "instructions": "Standing, reach the right hand over the right shoulder and down the back, palm against the back, and the other hand up the back from below, palm out. Bring the middle fingers towards each other without pulling them together. Have someone measure between the tips of the middle fingers: the overlap as a positive number, 0 when they just touch, the gap as a negative number.\n\nTry twice to find the position, then take the better of two measured tries. Stop if it hurts.",
+      "links": [
+        {
+          "label": "The test step by step (Topend Sports)",
+          "url": "https://www.topendsports.com/testing/tests/back-scratch.htm"
+        }
+      ],
       "unit": "cm",
       "aliases": ["right back scratch"],
       "units": [
@@ -1694,6 +1741,13 @@
       "name": "heel_to_buttock_left",
       "display_name": "Heel to buttock, left",
       "group": "mobility",
+      "instructions": "Lie face down with straight legs. Bend the left knee and bring the heel towards the buttock, pulling gently with the left hand around the ankle or letting someone push, until the front of the hip starts to lift off the floor or the thigh says stop. Measure the gap between heel and buttock there; 0 when they touch.\n\nThere is no agreed protocol or reference value in centimetres for this test, so what counts is doing it the same way each time: the same surface, and either no warm-up or always the same one.",
+      "links": [
+        {
+          "label": "The clinical version, Ely's test (Physiotutors)",
+          "url": "https://www.physiotutors.com/wiki/elys-test/"
+        }
+      ],
       "unit": "cm",
       "aliases": ["left heel to buttock"],
       "units": [
@@ -1708,6 +1762,13 @@
       "name": "heel_to_buttock_right",
       "display_name": "Heel to buttock, right",
       "group": "mobility",
+      "instructions": "Lie face down with straight legs. Bend the right knee and bring the heel towards the buttock, pulling gently with the right hand around the ankle or letting someone push, until the front of the hip starts to lift off the floor or the thigh says stop. Measure the gap between heel and buttock there; 0 when they touch.\n\nThere is no agreed protocol or reference value in centimetres for this test, so what counts is doing it the same way each time: the same surface, and either no warm-up or always the same one.",
+      "links": [
+        {
+          "label": "The clinical version, Ely's test (Physiotutors)",
+          "url": "https://www.physiotutors.com/wiki/elys-test/"
+        }
+      ],
       "unit": "cm",
       "aliases": ["right heel to buttock"],
       "units": [
@@ -1722,6 +1783,13 @@
       "name": "deep_squat_score",
       "display_name": "Deep squat score",
       "group": "mobility",
+      "instructions": "Stand with the feet about shoulder width apart and the toes pointing forward. Hold a stick overhead with straight arms, squat as deep as you can with the heels on the floor and the chest up, pause, and stand up. You get up to three tries.\n\n3: hips below the knees, heels flat, knees over the feet, torso upright and the stick over the feet. 2: the same only with the heels on a board about 4 cm thick. 1: not even with the board. 0: it hurts. When in doubt, take the lower score. Filming from the side makes it easier to judge.",
+      "links": [
+        {
+          "label": "The screen and its scoring, with photos (Cook et al.)",
+          "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC4060319/"
+        }
+      ],
       "unit": "score",
       "aliases": ["deep squat", "overhead squat score"],
       "units": []
