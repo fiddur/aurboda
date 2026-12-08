@@ -46,6 +46,8 @@ export const runScheduledSyncs = async (deps: SyncSchedulerDeps): Promise<number
     try {
       await deps.sync.syncOuraIfNeeded(user, 'tags')
       await deps.sync.syncOuraIfNeeded(user, 'sessions')
+      await deps.sync.syncOuraIfNeeded(user, 'heartRate')
+      await deps.sync.syncOuraHistoryIfNeeded(user)
       for (const dataType of deps.garminDataTypes) {
         await deps.sync.syncGarminIfNeeded(user, dataType)
       }

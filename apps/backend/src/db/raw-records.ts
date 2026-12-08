@@ -158,6 +158,17 @@ export const hasRawRecord = async (
   return result.rows.length > 0
 }
 
+/** When the source's oldest raw record was recorded, of any type; null when it has none. */
+export const getEarliestRawRecordTime = async (user: string, source: string): Promise<Date | null> => {
+  const result = await query<{ earliest: Date | null }>(
+    user,
+    `SELECT MIN(recorded_at) AS earliest FROM raw_records WHERE source = $1`,
+    [source],
+  )
+  const earliest = result.rows[0]?.earliest
+  return earliest ? new Date(earliest) : null
+}
+
 /** Which of the external ids have a record of this type. */
 export const findRawRecordExternalIds = async (
   user: string,

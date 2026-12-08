@@ -1,19 +1,32 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { OuraDataType } from './process.ts'
+
 import * as db from '../../db/index.ts'
+import { writeCumulativeImport } from '../../services/archive-imports/dedupe.ts'
+import { triggerCalorieComputation } from '../../services/calorie-computation.ts'
 import {
   calculateRetryAfter,
   computeSleepMinutes,
   convertOuraSleepPhases,
   hasOuraToken,
   isRateLimited,
+  OURA_FORBIDDEN_MESSAGE,
+  OURA_HISTORY_START,
+  OURA_HISTORY_VERSION,
+  HEART_RATE_HISTORY_WINDOWS_PER_PASS,
+  nextOuraHistoryPass,
+  OURA_SYNC_ORDER,
   processOuraData,
+  syncAllOuraData,
   syncOuraDataType,
 } from './sync.ts'
 
 vi.mock('../../db/index.ts', () => ({
   ensureActivityType: vi.fn().mockResolvedValue(true),
   findActivityTypeForName: vi.fn().mockResolvedValue(null),
+  getAllSyncStates: vi.fn().mockResolvedValue([]),
+  getEarliestRawRecordTime: vi.fn().mockResolvedValue(null),
   getOAuthToken: vi.fn(),
   getSyncState: vi.fn(),
   getUserSettings: vi.fn(),
@@ -25,9 +38,30 @@ vi.mock('../../db/index.ts', () => ({
     .mockImplementation((_user: string, tagName: string) =>
       Promise.resolve(tagName.toLowerCase().replaceAll(/\s+/g, '_')),
     ),
+  setSyncHistory: vi.fn(),
+  softDeleteSourceActivitiesAt: vi.fn().mockResolvedValue(1),
+  softDeleteTimeSeriesInWindows: vi.fn().mockResolvedValue(0),
   upsertSyncState: vi.fn(),
   upsertSyncedNote: vi.fn(),
 }))
+vi.mock('../../services/archive-imports/dedupe.ts', () => ({
+  writeCumulativeImport: vi.fn().mockResolvedValue({ already: 0, written: 1 }),
+}))
+vi.mock('../../services/settings.ts', () => ({
+  getUserTimezone: vi.fn().mockResolvedValue('Europe/Stockholm'),
+}))
+vi.mock('../../services/calorie-computation.ts', () => ({
+  triggerCalorieComputation: vi.fn(),
+}))
+
+/** The order in which the mocked writes were called, by the names they are given here. */
+const writeOrder = (fns: Record<string, unknown>) =>
+  Object.entries(fns)
+    .flatMap(([name, fn]) =>
+      vi.mocked(fn as () => unknown).mock.invocationCallOrder.map((order) => [order, name] as const),
+    )
+    .sort(([a], [b]) => a - b)
+    .map(([, name]) => name)
 
 describe('calculateRetryAfter', () => {
   beforeEach(() => {
@@ -260,7 +294,7 @@ describe('processOuraData', () => {
         {
           metric: 'cardiovascular_age',
           source: 'oura',
-          time: new Date('2025-01-02'),
+          time: new Date('2025-01-02T00:00:00+01:00'),
           value: 34,
         },
       ])
@@ -312,11 +346,37 @@ describe('processOuraData', () => {
 
       expect(db.insertRawRecord).toHaveBeenCalledTimes(4)
       expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
-        { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-01T00:00:00Z'), value: 75 },
+        { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-01T00:00:00Z'), value: 60 },
         { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-02T00:00:00Z'), value: 100 },
-        { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-03T00:00:00Z'), value: 25 },
-        { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-04T00:00:00Z'), value: 50 },
+        { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-03T00:00:00Z'), value: 20 },
+        { metric: 'resilience_score', source: 'oura', time: new Date('2025-01-04T00:00:00Z'), value: 80 },
       ])
+    })
+
+    test('maps the five levels in Oura order, by the day when the record has no timestamp', async () => {
+      const levels = ['limited', 'adequate', 'solid', 'strong', 'exceptional']
+      await processOuraData(
+        user,
+        'dailyResilience',
+        levels.map((level, i) => ({ day: `2025-01-0${i + 1}`, id: `rs-${level}`, level })),
+      )
+
+      expect(vi.mocked(db.insertTimeSeries).mock.calls[0][1]).toEqual(
+        [20, 40, 60, 80, 100].map((value, i) => ({
+          metric: 'resilience_score',
+          source: 'oura',
+          time: new Date(`2025-01-0${i + 1}T00:00:00+01:00`),
+          value,
+        })),
+      )
+      expect(db.insertRawRecord).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({
+          external_id: 'rs-limited',
+          record_type: 'daily_resilience',
+          recorded_at: new Date('2025-01-01T00:00:00+01:00'),
+        }),
+      )
     })
 
     test('handles unknown resilience level', async () => {
@@ -446,6 +506,28 @@ describe('processOuraData', () => {
       })
     })
 
+    test('skips a null score and null contributors without throwing, and writes the raw record after the points', async () => {
+      const data = [
+        {
+          contributors: { deep_sleep: null, efficiency: 90, rem_sleep: null },
+          id: 'sl-null',
+          score: null,
+          timestamp: '2025-01-04T07:00:00Z',
+        },
+        { id: 'sl-bad-time', score: 70, timestamp: 'not a time' },
+      ]
+
+      await processOuraData(user, 'dailySleep', data)
+
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
+        { metric: 'sleep_efficiency', source: 'oura', time: new Date('2025-01-04T07:00:00Z'), value: 90 },
+      ])
+      expect(db.insertRawRecord).toHaveBeenCalledTimes(1)
+      expect(
+        writeOrder({ insertRawRecord: db.insertRawRecord, insertTimeSeries: db.insertTimeSeries }),
+      ).toEqual(['insertTimeSeries', 'insertRawRecord'])
+    })
+
     test('handles missing contributors gracefully', async () => {
       const data = [
         {
@@ -466,6 +548,231 @@ describe('processOuraData', () => {
           value: 78,
         },
       ])
+    })
+  })
+
+  describe('nulls in the other daily records', () => {
+    test.each([
+      ['dailyReadiness', { id: 'rd', score: null, timestamp: '2025-01-01T06:00:00Z' }],
+      ['dailyCardiovascularAge', { day: '2025-01-01', id: 'cv', vascular_age: null }],
+      ['dailyResilience', { day: '2025-01-01', id: 'rs', level: null }],
+      ['dailyActivity', { day: '2025-01-01', id: 'da', score: null, steps: null, timestamp: null }],
+      ['dailySpo2', { day: '2025-01-01', id: 'sp', spo2_percentage: null }],
+      ['dailyStress', { day: '2025-01-01', id: 'st', recovery_high: null, stress_high: null }],
+    ] as [OuraDataType, Record<string, unknown>][])(
+      '%s writes no point for a null value',
+      async (type, record) => {
+        await processOuraData(user, type, [record])
+
+        expect(db.insertTimeSeries).not.toHaveBeenCalled()
+        expect(writeCumulativeImport).not.toHaveBeenCalled()
+        expect(db.insertRawRecord).toHaveBeenCalledTimes(1)
+      },
+    )
+  })
+
+  describe('dailyActivity', () => {
+    test('writes the activity score, the steps through the cumulative import path, and the raw record last', async () => {
+      const data = [
+        {
+          active_calories: 500,
+          day: '2025-01-15',
+          id: 'da-1',
+          score: 81,
+          steps: 9000,
+          timestamp: '2025-01-15T04:00:00+01:00',
+          total_calories: 2500,
+        },
+      ]
+
+      await processOuraData(user, 'dailyActivity', data)
+
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
+        { metric: 'activity_score', source: 'oura', time: new Date('2025-01-15T03:00:00Z'), value: 81 },
+      ])
+      expect(writeCumulativeImport).toHaveBeenCalledWith(
+        user,
+        'oura',
+        [{ metric: 'steps', source: 'oura', time: new Date('2025-01-14T23:00:00Z'), value: 9000 }],
+        'Europe/Stockholm',
+        { replace_own_days: ['2025-01-15'] },
+      )
+      expect(db.insertRawRecord).toHaveBeenCalledWith(user, {
+        data: data[0],
+        external_id: 'da-1',
+        record_type: 'daily_activity',
+        recorded_at: new Date('2025-01-15T03:00:00Z'),
+        source: 'oura',
+      })
+      expect(
+        writeOrder({
+          insertRawRecord: db.insertRawRecord,
+          insertTimeSeries: db.insertTimeSeries,
+          writeCumulativeImport,
+        }),
+      ).toEqual(['insertTimeSeries', 'writeCumulativeImport', 'insertRawRecord'])
+    })
+
+    test('names a record without an id by its type and day, and writes no steps of zero', async () => {
+      await processOuraData(user, 'dailyActivity', [{ day: '2025-01-15', steps: 0 }])
+
+      expect(writeCumulativeImport).not.toHaveBeenCalled()
+      expect(db.insertRawRecord).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({
+          external_id: 'daily_activity-2025-01-15',
+          recorded_at: new Date('2025-01-15T00:00:00+01:00'),
+        }),
+      )
+    })
+  })
+
+  describe('dailySpo2 and dailyStress', () => {
+    test('SpO2 is the day average', async () => {
+      await processOuraData(user, 'dailySpo2', [
+        { breathing_disturbance_index: 3, day: '2025-01-15', id: 'sp-1', spo2_percentage: { average: 96.5 } },
+      ])
+
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
+        { metric: 'spo2', source: 'oura', time: new Date('2025-01-15T00:00:00+01:00'), value: 96.5 },
+      ])
+      expect(db.insertRawRecord).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({ external_id: 'sp-1', record_type: 'daily_spo2' }),
+      )
+    })
+
+    test('stress writes the seconds in high stress and high recovery', async () => {
+      await processOuraData(user, 'dailyStress', [
+        { day: '2025-01-15', day_summary: 'normal', id: 'st-1', recovery_high: 3600, stress_high: 1800 },
+      ])
+
+      const localDayStart = new Date('2025-01-15T00:00:00+01:00')
+      const points = [
+        { metric: 'stress_high_sec', source: 'oura', time: localDayStart, value: 1800 },
+        { metric: 'recovery_high_sec', source: 'oura', time: localDayStart, value: 3600 },
+      ]
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, points)
+      const utcMidnight = new Date('2025-01-15T00:00:00Z')
+      expect(db.softDeleteTimeSeriesInWindows).toHaveBeenCalledWith(
+        user,
+        'oura',
+        [
+          { end: utcMidnight, metric: 'stress_high_sec', start: utcMidnight },
+          { end: utcMidnight, metric: 'recovery_high_sec', start: utcMidnight },
+        ],
+        points,
+      )
+      expect(db.insertRawRecord).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({ external_id: 'st-1', record_type: 'daily_stress' }),
+      )
+    })
+  })
+
+  describe('heartRate', () => {
+    test('writes every sample as an oura heart rate point and no raw record', async () => {
+      await processOuraData(user, 'heartRate', [
+        { bpm: 61, source: 'awake', timestamp: '2025-01-15T10:00:00+00:00' },
+        { bpm: 55, source: 'sleep', timestamp: '2025-01-15T02:00:00+00:00' },
+        { bpm: 120, source: 'workout', timestamp: '2025-01-15T17:00:00+00:00' },
+        { bpm: null, source: 'live', timestamp: '2025-01-15T18:00:00+00:00' },
+      ])
+
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
+        { metric: 'heart_rate', source: 'oura', time: new Date('2025-01-15T10:00:00Z'), value: 61 },
+        { metric: 'heart_rate', source: 'oura', time: new Date('2025-01-15T02:00:00Z'), value: 55 },
+        { metric: 'heart_rate', source: 'oura', time: new Date('2025-01-15T17:00:00Z'), value: 120 },
+      ])
+      expect(db.insertRawRecord).not.toHaveBeenCalled()
+    })
+
+    test('inserts a large page in batches', async () => {
+      const rows = Array.from({ length: 12_000 }, (_, i) => ({
+        bpm: 60,
+        source: 'awake',
+        timestamp: new Date(Date.UTC(2025, 0, 1) + i * 60_000).toISOString(),
+      }))
+
+      await processOuraData(user, 'heartRate', rows)
+
+      expect(vi.mocked(db.insertTimeSeries).mock.calls.map(([, points]) => points.length)).toEqual([
+        5000, 5000, 2000,
+      ])
+    })
+  })
+
+  describe('workouts', () => {
+    const workout = (overrides: Record<string, unknown> = {}) => ({
+      activity: 'cycling',
+      calories: 300,
+      day: '2025-01-15',
+      distance: 12000,
+      end_datetime: '2025-01-15T18:00:00+01:00',
+      id: 'wo-1',
+      intensity: 'moderate',
+      label: null,
+      source: 'confirmed',
+      start_datetime: '2025-01-15T17:00:00+01:00',
+      ...overrides,
+    })
+
+    test('becomes an exercise activity under its Oura id, the raw record written last', async () => {
+      await processOuraData(user, 'workouts', [workout({ label: 'Commute' })])
+
+      expect(db.resolveOrCreateActivityType).toHaveBeenCalledWith(user, 'biking', 'exercise')
+      expect(db.insertActivity).toHaveBeenCalledWith(user, {
+        activity_type: 'biking',
+        data: { calories: 300, distance: 12000, intensity: 'moderate', oura_source: 'confirmed' },
+        end_time: new Date('2025-01-15T17:00:00Z'),
+        external_id: 'wo-1',
+        source: 'oura',
+        start_time: new Date('2025-01-15T16:00:00Z'),
+        title: 'Commute',
+      })
+      expect(db.insertRawRecord).toHaveBeenCalledWith(user, {
+        data: workout({ label: 'Commute' }),
+        external_id: 'wo-1',
+        record_type: 'workout',
+        recorded_at: new Date('2025-01-15T16:00:00Z'),
+        source: 'oura',
+      })
+      expect(writeOrder({ insertActivity: db.insertActivity, insertRawRecord: db.insertRawRecord })).toEqual([
+        'insertActivity',
+        'insertRawRecord',
+      ])
+    })
+
+    test('leaves nulls out of the data and names an unmapped activity in snake_case', async () => {
+      await processOuraData(user, 'workouts', [
+        workout({ activity: 'stairClimbing', calories: null, distance: null }),
+      ])
+
+      expect(db.resolveOrCreateActivityType).toHaveBeenCalledWith(user, 'stair_climbing', 'exercise')
+      expect(db.insertActivity).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({
+          data: { intensity: 'moderate', oura_source: 'confirmed' },
+          title: undefined,
+        }),
+      )
+    })
+
+    test('skips a zero-length workout', async () => {
+      await processOuraData(user, 'workouts', [workout({ end_datetime: '2025-01-15T17:00:00+01:00' })])
+
+      expect(db.insertActivity).not.toHaveBeenCalled()
+    })
+
+    test('one failing workout does not stop the others, and is thrown after them without its raw record', async () => {
+      vi.mocked(db.insertActivity).mockRejectedValueOnce(new Error('boom'))
+
+      await expect(
+        processOuraData(user, 'workouts', [workout({ id: 'wo-bad' }), workout({ id: 'wo-good' })]),
+      ).rejects.toThrow('boom')
+
+      expect(db.insertActivity).toHaveBeenCalledTimes(2)
+      expect(vi.mocked(db.insertRawRecord).mock.calls.map(([, raw]) => raw.external_id)).toEqual(['wo-good'])
     })
   })
 
@@ -758,7 +1065,50 @@ describe('processOuraData', () => {
       )
     })
 
-    test('extracts HRV interval data to time series', async () => {
+    test('extracts HRV from the hrv sample, each series from its own start time', async () => {
+      await processOuraData(user, 'sleep', [
+        makeSleepRecord({
+          heart_rate: { interval: 300, items: [60], timestamp: '2025-01-15T23:02:00+00:00' },
+          hrv: { interval: 300, items: [45, null, 50], timestamp: '2025-01-15T23:05:00+00:00' },
+        }),
+      ])
+
+      expect(db.insertTimeSeries).toHaveBeenCalledWith(user, [
+        { metric: 'heart_rate', source: 'oura', time: new Date('2025-01-15T23:02:00Z'), value: 60 },
+        { metric: 'hrv_rmssd', source: 'oura', time: new Date('2025-01-15T23:05:00Z'), value: 45 },
+        { metric: 'hrv_rmssd', source: 'oura', time: new Date('2025-01-15T23:15:00Z'), value: 50 },
+      ])
+    })
+
+    test('writes the activity and its series before the raw record', async () => {
+      await processOuraData(user, 'sleep', [makeSleepRecord({ hrv: { interval: 300, items: [45] } })])
+
+      expect(
+        writeOrder({
+          insertActivity: db.insertActivity,
+          insertRawRecord: db.insertRawRecord,
+          insertTimeSeries: db.insertTimeSeries,
+        }),
+      ).toEqual(['insertActivity', 'insertTimeSeries', 'insertRawRecord'])
+    })
+
+    test('a deleted period is no sleep: the earlier activity is soft-deleted', async () => {
+      await processOuraData(user, 'sleep', [makeSleepRecord({ type: 'deleted' })])
+
+      expect(db.insertActivity).not.toHaveBeenCalled()
+      expect(db.softDeleteSourceActivitiesAt).toHaveBeenCalledWith(
+        user,
+        'oura',
+        new Date('2025-01-15T23:00:00Z'),
+        ['sleep', 'nap', 'rest', 'meditation'],
+      )
+      expect(db.insertRawRecord).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({ external_id: 'sleep-1', record_type: 'sleep' }),
+      )
+    })
+
+    test('still reads HRV from records stored in the older heart_rate_variability shape', async () => {
       await processOuraData(user, 'sleep', [
         makeSleepRecord({
           heart_rate_variability: { interval: 300, items: [45, 50] },
@@ -937,19 +1287,28 @@ describe('syncOuraDataType', () => {
   const user = 'testuser'
   const accessToken = 'test-token'
 
-  const createMockOura = () => ({
-    authCb: vi.fn(),
-    getAccessToken: vi.fn(),
-    getDailyCardiovascularAge: vi.fn().mockResolvedValue([]),
-    getDailyReadiness: vi.fn().mockResolvedValue([]),
-    getDailyResilience: vi.fn().mockResolvedValue([]),
-    getDailySleep: vi.fn().mockResolvedValue([]),
-    getPersonalInfo: vi.fn(),
-    getSessions: vi.fn().mockResolvedValue([]),
-    getSleep: vi.fn().mockResolvedValue([]),
-    getTags: vi.fn().mockResolvedValue([]),
-    getUserId: vi.fn(),
-    storeAccessToken: vi.fn(),
+  type PageHandler = (records: unknown[]) => Promise<void>
+
+  /** A client whose collections answer `pages`, a call of the handler each. */
+  const createMockOura = (pages: unknown[][] = []) => ({
+    forEachHeartRatePage: vi.fn(async (_s: Date, _e: Date, _t: string, onPage: PageHandler) => {
+      for (const page of pages) await onPage(page)
+    }),
+    forEachPage: vi.fn(
+      async (_type: OuraDataType, _s: Date, _e: Date, _t: string, onPage: PageHandler, _o?: unknown) => {
+        for (const page of pages) await onPage(page)
+      },
+    ),
+    getAccessToken: vi.fn().mockResolvedValue(accessToken),
+  })
+
+  const done = (dataType: OuraDataType, extra: Record<string, unknown> = {}) => ({
+    data_type: dataType,
+    history_version: OURA_HISTORY_VERSION,
+    last_sync_time: new Date('2025-01-14T10:00:00Z'),
+    provider: 'oura',
+    status: 'idle' as const,
+    ...extra,
   })
 
   beforeEach(() => {
@@ -959,63 +1318,155 @@ describe('syncOuraDataType', () => {
   })
 
   test('incremental sync uses 2-day overlap from last_sync_time', async () => {
-    const lastSyncTime = new Date('2025-01-14T10:00:00Z')
-    vi.mocked(db.getSyncState).mockResolvedValue({
-      data_type: 'dailyReadiness',
-      last_sync_time: lastSyncTime,
-      provider: 'oura',
-      status: 'idle',
-    })
+    vi.mocked(db.getSyncState).mockResolvedValue(done('dailyReadiness'))
 
     const mockOura = createMockOura()
     await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken)
 
-    // Should have been called with start = lastSyncTime - 2 days
-    const expectedStart = new Date('2025-01-12T10:00:00Z')
-    expect(mockOura.getDailyReadiness).toHaveBeenCalledWith(expectedStart, expect.any(Date), accessToken)
+    expect(mockOura.forEachPage).toHaveBeenCalledWith(
+      'dailyReadiness',
+      new Date('2025-01-12T10:00:00Z'),
+      new Date('2025-01-15T12:00:00Z'),
+      accessToken,
+      expect.any(Function),
+      { tagMappings: undefined },
+    )
+    expect(db.setSyncHistory).not.toHaveBeenCalled()
   })
 
-  test('full resync uses 90-day history', async () => {
-    vi.mocked(db.getSyncState).mockResolvedValue({
-      data_type: 'dailyReadiness',
-      last_sync_time: new Date('2025-01-14T10:00:00Z'),
-      provider: 'oura',
-      status: 'idle',
-    })
+  test('full resync uses 90-day history once the history pass is done', async () => {
+    vi.mocked(db.getSyncState).mockResolvedValue(done('dailyReadiness'))
 
     const mockOura = createMockOura()
     await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken, {
       fullResync: true,
     })
 
-    // Should have been called with start ~90 days back from now
-    const [start] = mockOura.getDailyReadiness.mock.calls[0]! as [Date]
-    const daysDiff = (new Date('2025-01-15T12:00:00Z').getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
-    expect(daysDiff).toBeCloseTo(90, 0)
+    expect(mockOura.forEachPage.mock.calls[0][1]).toEqual(new Date('2024-10-17T12:00:00Z'))
   })
 
-  test('first sync (no sync state) uses 90-day history', async () => {
+  test.each([
+    ['no sync state', null],
+    ['a state from before the history pass', { ...done('dailyReadiness'), history_version: undefined }],
+    ['a state of an older history version', done('dailyReadiness', { history_version: 0 })],
+  ])(
+    'with %s, runs the history pass from 2015 and records the version when it finishes',
+    async (_, state) => {
+      vi.mocked(db.getSyncState).mockResolvedValue(state)
+
+      const mockOura = createMockOura([[{ id: 'rd-1', score: 80, timestamp: '2016-03-01T06:00:00Z' }]])
+      const result = await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken, {
+        fullResync: true,
+        startDate: new Date('2024-12-01T00:00:00Z'),
+      })
+
+      expect(result).toEqual({ data_type: 'dailyReadiness', records_processed: 1, status: 'success' })
+      expect(mockOura.forEachPage.mock.calls[0].slice(1, 3)).toEqual([
+        OURA_HISTORY_START,
+        new Date('2025-01-15T12:00:00Z'),
+      ])
+      expect(db.insertTimeSeries).toHaveBeenCalled()
+      expect(db.setSyncHistory).toHaveBeenCalledWith(user, 'oura', 'dailyReadiness', {
+        cursor: null,
+        version: OURA_HISTORY_VERSION,
+      })
+    },
+  )
+
+  test('a 429 in the middle of the history pass leaves the version unset and keeps the rate-limit state', async () => {
     vi.mocked(db.getSyncState).mockResolvedValue(null)
-
     const mockOura = createMockOura()
-    await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken)
+    mockOura.forEachPage.mockImplementation(async (_type, _s, _e, _t, onPage) => {
+      await onPage([{ id: 'rd-1', score: 80, timestamp: '2016-03-01T06:00:00Z' }])
+      throw Object.assign(new Error('429'), { response: { headers: { 'retry-after': '120' }, status: 429 } })
+    })
 
-    // Should have been called with start ~90 days back from now
-    const [start] = mockOura.getDailyReadiness.mock.calls[0]! as [Date]
-    const daysDiff = (new Date('2025-01-15T12:00:00Z').getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
-    expect(daysDiff).toBeCloseTo(90, 0)
+    const result = await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken)
+
+    expect(result).toMatchObject({ retry_after: new Date('2025-01-15T12:02:00Z'), status: 'rate_limited' })
+    expect(db.setSyncHistory).not.toHaveBeenCalled()
+    expect(db.upsertSyncState).toHaveBeenLastCalledWith(user, {
+      data_type: 'dailyReadiness',
+      error_message: 'Rate limited by Oura API',
+      provider: 'oura',
+      retry_after: new Date('2025-01-15T12:02:00Z'),
+      status: 'rate_limited',
+    })
   })
 
-  test('first sync (no sync state) uses 90-day history', async () => {
-    vi.mocked(db.getSyncState).mockResolvedValue(null)
-
+  test.each([401, 403])('a %s ends the data type in error with the reconnect message', async (status) => {
+    vi.mocked(db.getSyncState).mockResolvedValue(done('dailyStress'))
     const mockOura = createMockOura()
-    await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken)
+    mockOura.forEachPage.mockRejectedValue(Object.assign(new Error('nope'), { response: { status } }))
 
-    // Should have been called with start ~90 days back from now
-    const [start] = mockOura.getDailyReadiness.mock.calls[0]! as [Date]
-    const daysDiff = (new Date('2025-01-15T12:00:00Z').getTime() - start.getTime()) / (1000 * 60 * 60 * 24)
-    expect(daysDiff).toBeCloseTo(90, 0)
+    const result = await syncOuraDataType(user, mockOura as never, 'dailyStress', accessToken)
+
+    expect(result).toEqual({
+      data_type: 'dailyStress',
+      error: OURA_FORBIDDEN_MESSAGE,
+      records_processed: 0,
+      status: 'error',
+    })
+    expect(db.upsertSyncState).toHaveBeenLastCalledWith(user, {
+      data_type: 'dailyStress',
+      error_message: OURA_FORBIDDEN_MESSAGE,
+      provider: 'oura',
+      status: 'error',
+    })
+  })
+
+  test('skips a history pass marked as running in the last minutes, and one already running here', async () => {
+    vi.mocked(db.getSyncState).mockResolvedValue({
+      data_type: 'sleep',
+      provider: 'oura',
+      status: 'syncing',
+      updated_at: new Date('2025-01-15T11:55:00Z'),
+    })
+    const mockOura = createMockOura()
+
+    expect(await syncOuraDataType(user, mockOura as never, 'sleep', accessToken)).toMatchObject({
+      status: 'skipped',
+    })
+    expect(mockOura.forEachPage).not.toHaveBeenCalled()
+
+    vi.mocked(db.getSyncState).mockResolvedValue(null)
+    let release = () => {}
+    mockOura.forEachPage.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve
+        }),
+    )
+    const first = syncOuraDataType(user, mockOura as never, 'sleep', accessToken)
+    await vi.waitFor(() => expect(mockOura.forEachPage).toHaveBeenCalledTimes(1))
+    expect(await syncOuraDataType(user, mockOura as never, 'sleep', accessToken)).toMatchObject({
+      status: 'skipped',
+    })
+    release()
+    expect(await first).toMatchObject({ status: 'success' })
+  })
+
+  test('triggers the calorie computation for the span of each page of sleep periods', async () => {
+    vi.mocked(db.getSyncState).mockResolvedValue(null)
+    const sleep = (id: string, start: string, end: string) => ({
+      bedtime_end: end,
+      bedtime_start: start,
+      heart_rate: null,
+      id,
+      sleep_phase_5_min: null,
+      type: 'long_sleep',
+    })
+    const mockOura = createMockOura([
+      [sleep('a', '2016-01-01T23:00:00Z', '2016-01-02T07:00:00Z')],
+      [sleep('b', '2024-01-01T23:00:00Z', '2024-01-02T07:00:00Z')],
+    ])
+
+    await syncOuraDataType(user, mockOura as never, 'sleep', accessToken)
+
+    expect(vi.mocked(triggerCalorieComputation).mock.calls).toEqual([
+      [user, new Date('2016-01-01T23:00:00Z'), new Date('2016-01-02T07:00:00Z')],
+      [user, new Date('2024-01-01T23:00:00Z'), new Date('2024-01-02T07:00:00Z')],
+    ])
   })
 
   test('skips sync when rate limited', async () => {
@@ -1030,19 +1481,13 @@ describe('syncOuraDataType', () => {
     const result = await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken)
 
     expect(result.status).toBe('skipped')
-    expect(mockOura.getDailyReadiness).not.toHaveBeenCalled()
+    expect(mockOura.forEachPage).not.toHaveBeenCalled()
   })
 
   test('updates sync state on success', async () => {
-    vi.mocked(db.getSyncState).mockResolvedValue({
-      data_type: 'dailySleep',
-      last_sync_time: new Date('2025-01-14T10:00:00Z'),
-      provider: 'oura',
-      status: 'idle',
-    })
+    vi.mocked(db.getSyncState).mockResolvedValue(done('dailySleep'))
 
-    const mockOura = createMockOura()
-    mockOura.getDailySleep.mockResolvedValue([{ id: 'sl-1', score: 85, timestamp: '2025-01-15T07:00:00Z' }])
+    const mockOura = createMockOura([[{ id: 'sl-1', score: 85, timestamp: '2025-01-15T07:00:00Z' }]])
 
     const result = await syncOuraDataType(user, mockOura as never, 'dailySleep', accessToken)
 
@@ -1056,5 +1501,256 @@ describe('syncOuraDataType', () => {
       user,
       expect.objectContaining({ last_sync_time: expect.any(Date), status: 'idle' }),
     )
+  })
+
+  describe('heart rate history', () => {
+    const othersDone = OURA_SYNC_ORDER.filter((type) => type !== 'heartRate').map((type) => done(type))
+
+    beforeEach(() => {
+      vi.mocked(db.getAllSyncStates).mockResolvedValue(othersDone)
+    })
+
+    test('waits for the other types: syncs its usual window while one of them still owes its history', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      vi.mocked(db.getAllSyncStates).mockResolvedValue(othersDone.filter((s) => s.data_type !== 'sleep'))
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValue(new Date('2019-05-01T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])).toEqual([
+        [new Date('2024-10-17T12:00:00Z'), new Date('2025-01-15T12:00:00Z')],
+      ])
+      expect(db.setSyncHistory).not.toHaveBeenCalled()
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValue(null)
+    })
+
+    test('does not wait for a type whose history pass failed', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      vi.mocked(db.getAllSyncStates).mockResolvedValue([
+        ...othersDone.filter((s) => s.data_type !== 'dailySpo2'),
+        { data_type: 'dailySpo2', provider: 'oura', status: 'error' },
+      ])
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(vi.mocked(db.setSyncHistory).mock.calls.at(-1)).toEqual([
+        user,
+        'oura',
+        'heartRate',
+        { cursor: null, version: OURA_HISTORY_VERSION },
+      ])
+    })
+
+    test('walks back from now in 30-day windows to the oldest Oura data, saving how far it came', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])).toEqual([
+        [new Date('2024-12-16T12:00:00Z'), new Date('2025-01-15T12:00:00Z')],
+        [new Date('2024-11-20T00:00:00Z'), new Date('2024-12-16T12:00:00Z')],
+      ])
+      expect(vi.mocked(db.setSyncHistory).mock.calls).toEqual([
+        [user, 'oura', 'heartRate', { cursor: new Date('2024-12-16T12:00:00Z'), version: null }],
+        [user, 'oura', 'heartRate', { cursor: new Date('2024-11-20T00:00:00Z'), version: null }],
+        [user, 'oura', 'heartRate', { cursor: null, version: OURA_HISTORY_VERSION }],
+      ])
+    })
+
+    test('a resumed walk first reads the time since it last ran, then goes on from the stored cursor', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'heartRate',
+        history_cursor: new Date('2024-12-01T00:00:00Z'),
+        last_sync_time: new Date('2025-01-05T12:00:00Z'),
+        provider: 'oura',
+        status: 'error',
+      })
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])).toEqual([
+        [new Date('2025-01-03T12:00:00Z'), new Date('2025-01-15T12:00:00Z')],
+        [new Date('2024-11-20T00:00:00Z'), new Date('2024-12-01T00:00:00Z')],
+      ])
+    })
+
+    test('a resumed walk that never recorded a sync reads from its cursor to now', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'heartRate',
+        history_cursor: new Date('2024-12-01T00:00:00Z'),
+        provider: 'oura',
+        status: 'error',
+      })
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(mockOura.forEachHeartRatePage.mock.calls[0].slice(0, 2)).toEqual([
+        new Date('2024-11-29T00:00:00Z'),
+        new Date('2025-01-15T12:00:00Z'),
+      ])
+    })
+
+    test('the recent time counts as synced even when the walk back then fails', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'heartRate',
+        history_cursor: new Date('2024-12-01T00:00:00Z'),
+        last_sync_time: new Date('2025-01-05T12:00:00Z'),
+        provider: 'oura',
+        status: 'error',
+      })
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
+      const mockOura = createMockOura()
+      mockOura.forEachHeartRatePage.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('boom'))
+
+      const result = await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(result.status).toBe('error')
+      expect(db.upsertSyncState).toHaveBeenCalledWith(user, {
+        data_type: 'heartRate',
+        last_sync_time: new Date('2025-01-15T12:00:00Z'),
+        provider: 'oura',
+        status: 'syncing',
+      })
+      expect(db.setSyncHistory).not.toHaveBeenCalled()
+    })
+
+    test('walks a few windows per sync and leaves the rest, with its cursor, for the next', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2019-05-01T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      const result = await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(result.status).toBe('success')
+      expect(mockOura.forEachHeartRatePage).toHaveBeenCalledTimes(HEART_RATE_HISTORY_WINDOWS_PER_PASS)
+      expect(vi.mocked(db.setSyncHistory).mock.calls.at(-1)).toEqual([
+        user,
+        'oura',
+        'heartRate',
+        { cursor: new Date('2024-07-19T12:00:00Z'), version: null },
+      ])
+      expect(db.upsertSyncState).toHaveBeenCalledWith(user, {
+        data_type: 'heartRate',
+        last_sync_time: new Date('2025-01-15T12:00:00Z'),
+        provider: 'oura',
+        status: 'idle',
+      })
+    })
+
+    test('reads 90 days back when there is no Oura data', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      const calls = mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])
+      expect(calls[0]).toEqual([new Date('2024-12-16T12:00:00Z'), new Date('2025-01-15T12:00:00Z')])
+      expect(calls.at(-1)?.[0]).toEqual(new Date('2024-10-17T12:00:00Z'))
+    })
+
+    test('never walks back past 2015', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'heartRate',
+        history_cursor: new Date('2015-01-20T00:00:00Z'),
+        last_sync_time: new Date('2025-01-15T11:00:00Z'),
+        provider: 'oura',
+        status: 'idle',
+      })
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2010-01-01T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e]).at(-1)).toEqual([
+        OURA_HISTORY_START,
+        new Date('2015-01-20T00:00:00Z'),
+      ])
+      expect(vi.mocked(db.setSyncHistory).mock.calls.at(-1)?.[3]).toEqual({
+        cursor: null,
+        version: OURA_HISTORY_VERSION,
+      })
+    })
+
+    test('syncs incrementally once its history is done', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(done('heartRate'))
+      const mockOura = createMockOura([[{ bpm: 60, source: 'awake', timestamp: '2025-01-15T10:00:00Z' }]])
+
+      const result = await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(result.records_processed).toBe(1)
+      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])).toEqual([
+        [new Date('2025-01-12T10:00:00Z'), new Date('2025-01-15T12:00:00Z')],
+      ])
+    })
+  })
+
+  describe('nextOuraHistoryPass', () => {
+    const now = new Date('2025-01-15T12:00:00Z')
+    const allDone = OURA_SYNC_ORDER.map((type) => done(type))
+    const without = (...types: OuraDataType[]) => allDone.filter((s) => !types.includes(s.data_type))
+
+    test('none when every type has its history', () => {
+      expect(nextOuraHistoryPass(allDone, now)).toBeNull()
+    })
+
+    test('the first type in sync order that has no state or an older version', () => {
+      expect(nextOuraHistoryPass(without('dailySpo2', 'workouts'), now)).toBe('dailySpo2')
+      expect(
+        nextOuraHistoryPass([...without('tags'), done('tags', { history_version: undefined })], now),
+      ).toBe('tags')
+      expect(nextOuraHistoryPass([], now)).toBe(OURA_SYNC_ORDER[0])
+    })
+
+    test('passes over a type that failed in the last hours, and takes it again later', () => {
+      const failed = (updatedAt: string) => ({
+        data_type: 'dailySpo2' as const,
+        provider: 'oura',
+        status: 'error' as const,
+        updated_at: new Date(updatedAt),
+      })
+      expect(
+        nextOuraHistoryPass([...without('dailySpo2', 'heartRate'), failed('2025-01-15T09:00:00Z')], now),
+      ).toBe('heartRate')
+      expect(
+        nextOuraHistoryPass([...without('dailySpo2', 'heartRate'), failed('2025-01-15T05:00:00Z')], now),
+      ).toBe('dailySpo2')
+    })
+
+    test('none while Oura is rate limiting the user', () => {
+      const limited = {
+        data_type: 'sleep' as const,
+        provider: 'oura',
+        retry_after: new Date('2025-01-15T12:30:00Z'),
+        status: 'rate_limited' as const,
+      }
+      expect(nextOuraHistoryPass([...without('sleep', 'tags'), limited], now)).toBeNull()
+    })
+  })
+
+  describe('syncAllOuraData', () => {
+    test('syncs every data type with heart rate last, going on past one Oura refuses', async () => {
+      vi.mocked(db.getSyncState).mockImplementation(async (_u, _p, dataType) =>
+        done(dataType as OuraDataType),
+      )
+      const mockOura = createMockOura()
+      mockOura.forEachPage.mockImplementation(async (type) => {
+        if (type === 'dailySpo2') throw Object.assign(new Error('403'), { response: { status: 403 } })
+      })
+
+      const results = await syncAllOuraData(user, mockOura as never)
+
+      expect(results.map((r) => r.data_type)).toEqual(OURA_SYNC_ORDER)
+      expect(OURA_SYNC_ORDER.at(-1)).toBe('heartRate')
+      expect(results.find((r) => r.data_type === 'dailySpo2')?.status).toBe('error')
+      expect(results.filter((r) => r.status === 'success')).toHaveLength(OURA_SYNC_ORDER.length - 1)
+    })
   })
 })

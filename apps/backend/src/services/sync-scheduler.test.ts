@@ -13,6 +13,7 @@ const makeSync = (overrides: Partial<SyncProvider> = {}): SyncProvider => ({
   syncGravlIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncHomeAssistantIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncLastFmIfNeeded: vi.fn().mockResolvedValue(undefined),
+  syncOuraHistoryIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncOuraIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncRescueTimeIfNeeded: vi.fn().mockResolvedValue(undefined),
   syncWeatherIfNeeded: vi.fn().mockResolvedValue(undefined),
@@ -35,6 +36,9 @@ describe('runScheduledSyncs', () => {
     expect(visited).toBe(2)
     expect(sync.syncOuraIfNeeded).toHaveBeenCalledWith('alice', 'tags')
     expect(sync.syncOuraIfNeeded).toHaveBeenCalledWith('alice', 'sessions')
+    expect(sync.syncOuraIfNeeded).toHaveBeenCalledWith('alice', 'heartRate')
+    expect(sync.syncOuraHistoryIfNeeded).toHaveBeenCalledWith('alice')
+    expect(sync.syncOuraHistoryIfNeeded).toHaveBeenCalledTimes(2)
     expect(sync.syncGarminIfNeeded).toHaveBeenCalledWith('bob', 'sleep')
     expect(sync.syncGarminIfNeeded).toHaveBeenCalledWith('bob', 'activities')
     expect(sync.syncGarminIfNeeded).toHaveBeenCalledTimes(4)

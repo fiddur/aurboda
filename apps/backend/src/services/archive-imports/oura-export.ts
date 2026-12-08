@@ -8,20 +8,24 @@
 
 import { archivePartBasePath, parseDelimited, stripBom } from '@aurboda/api-spec'
 
-import { OURA_DATA_TYPES, type OuraWebhookDataType } from '../../integrations/oura/webhook-api.ts'
+import type { OuraDataType } from '../../integrations/oura/process.ts'
+
+import { ouraWebhookDataTypeMap, type OuraWebhookDataType } from '../../integrations/oura/webhook-api.ts'
 import { describeJson } from './garmin-export.ts'
 
 type JsonObject = Record<string, unknown>
 
-/** The categories the Oura sync stores, by their API v2 names; the raw records are stored under the same names. */
-export type OuraImportedCategory = OuraWebhookDataType
+/**
+ * The categories the Oura sync stores, by their API v2 names; the raw records are stored under the same names, except
+ * heart rate, which is stored as points only.
+ */
+export type OuraExportCategory = OuraWebhookDataType | 'heartrate'
 
-const NOT_IMPORTED = ['daily_activity', 'heartrate', 'workout', 'daily_spo2', 'daily_stress'] as const
-
-export type OuraExportCategory = OuraImportedCategory | (typeof NOT_IMPORTED)[number]
-
-export const isImportedCategory = (category: OuraExportCategory): category is OuraImportedCategory =>
-  (OURA_DATA_TYPES as readonly string[]).includes(category)
+/** The sync's data type each category is processed as. */
+export const ouraCategoryDataTypes: Record<OuraExportCategory, OuraDataType> = {
+  ...ouraWebhookDataTypeMap,
+  heartrate: 'heartRate',
+}
 
 export const ouraCategoryLabels: Record<OuraExportCategory, string> = {
   daily_activity: 'daily activity',
@@ -261,11 +265,12 @@ const zoned = (record: JsonObject, timezone: string): JsonObject => {
 }
 
 /** The time a record is keyed on, and without which it is left out. */
-const recordTime = (category: OuraImportedCategory, record: JsonObject): string | undefined => {
+const recordTime = (category: OuraExportCategory, record: JsonObject): string | undefined => {
   switch (category) {
     case 'sleep':
       return nonEmpty(record.bedtime_end) && nonEmpty(record.bedtime_start)
     case 'session':
+    case 'workout':
       return nonEmpty(record.end_datetime) && nonEmpty(record.start_datetime)
     case 'enhanced_tag':
       return nonEmpty(record.start_time)
@@ -288,7 +293,7 @@ const READ_FIELDS: [string, (value: unknown) => boolean][] = [
 ]
 
 /** A null or text where the processing writes a number is left out, so it writes no point. */
-const typed = (category: OuraImportedCategory, record: JsonObject): JsonObject => {
+const typed = (category: OuraExportCategory, record: JsonObject): JsonObject => {
   const out = { ...record }
   for (const [field, valid] of READ_FIELDS) {
     if (field in out && !valid(out[field])) delete out[field]
@@ -308,7 +313,7 @@ const typed = (category: OuraImportedCategory, record: JsonObject): JsonObject =
 }
 
 /** The id the API gives a record, else one made of its category and time, so the same record is found again. */
-const recordId = (category: OuraImportedCategory, record: JsonObject, time: string): string => {
+const recordId = (category: OuraExportCategory, record: JsonObject, time: string): string => {
   if (nonEmpty(record.id)) return record.id as string
   if (finite(record.id)) return String(record.id)
   const what =
@@ -330,7 +335,7 @@ export interface OuraDocuments {
  * where the record has none, and values the processing would write as points left out unless they are numbers.
  */
 export const ouraDocuments = (
-  category: OuraImportedCategory,
+  category: OuraExportCategory,
   records: JsonObject[],
   timezone: string,
 ): OuraDocuments => {

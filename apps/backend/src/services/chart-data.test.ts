@@ -154,6 +154,7 @@ describe('getChartData', () => {
       'withings',
       'apple_health',
       'google_fit',
+      'oura',
     ])
   })
 

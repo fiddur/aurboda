@@ -154,6 +154,8 @@ export const mapDetectedLocationRow = (row: QueryResultRow): DetectedLocation =>
 export const mapSyncStateRow = (row: QueryResultRow): SyncState => ({
   data_type: row.data_type,
   error_message: row.error_message,
+  history_cursor: row.history_cursor ? new Date(row.history_cursor) : undefined,
+  history_version: row.history_version ?? undefined,
   id: row.id,
   last_sync_time: row.last_sync_time ? new Date(row.last_sync_time) : undefined,
   provider: row.provider,

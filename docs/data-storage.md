@@ -76,11 +76,14 @@ CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 | `hrv_sdnn` | ms | apple_health |
 | `weight` | kg | health_connect, manual |
 | `body_fat` | percent | health_connect |
-| `steps` | count | health_connect, garmin |
+| `steps` | count | health_connect, garmin, oura |
 | `calories_active` | kcal | health_connect, garmin |
 | `calories_total` | kcal | health_connect, garmin |
 | `spo2` | percent | health_connect, oura |
 | `respiratory_rate` | brpm | oura |
+| `activity_score` | score | oura |
+| `stress_high_sec` | sec | oura |
+| `recovery_high_sec` | sec | oura |
 | `body_temperature` | celsius | health_connect |
 | `blood_glucose` | mmol/L | health_connect |
 | `blood_pressure_systolic` | mmHg | health_connect |
@@ -740,14 +743,20 @@ Record types mapped to normalized tables:
 
 ### Oura Ring
 
-| Oura Endpoint    | Target Table | Details                    |
-| ---------------- | ------------ | -------------------------- |
-| daily_sleep      | activities   | Sleep sessions with stages |
-| heart_rate       | time_series  | 5-minute HR averages       |
-| daily_readiness  | time_series  | readiness_score            |
-| daily_resilience | time_series  | resilience\_\* metrics     |
-| session          | activities   | Meditation sessions        |
-| enhanced_tag     | tags         | Activity tags              |
+| Oura Endpoint            | Target Table | Details                                                       |
+| ------------------------ | ------------ | ------------------------------------------------------------- |
+| sleep                    | activities   | Sleep sessions with stages, HR and HRV                        |
+| daily_sleep              | time_series  | sleep_score and contributors                                  |
+| heartrate                | time_series  | heart_rate samples                                            |
+| daily_readiness          | time_series  | readiness_score                                               |
+| daily_resilience         | time_series  | resilience_score                                              |
+| daily_cardiovascular_age | time_series  | cardiovascular_age                                            |
+| daily_activity           | time_series  | activity_score, steps (cumulative, fills days without others) |
+| daily_spo2               | time_series  | spo2                                                          |
+| daily_stress             | time_series  | stress_high_sec, recovery_high_sec                            |
+| workout                  | activities   | Workouts, merged with the same workout from other sources     |
+| session                  | activities   | Meditation sessions                                           |
+| enhanced_tag             | activities   | Activity tags, typed by tag mappings                          |
 
 ### RescueTime
 
