@@ -178,6 +178,18 @@ describe('resolveCategory', () => {
   test('handles undefined title', () => {
     expect(resolveCategory('vscode', undefined, compiled)).toEqual(['Work', 'Programming'])
   })
+
+  test('matches the extra texts as well', () => {
+    expect(resolveCategory('firefox', 'Home', compiled, ['www.reddit.com'])).toEqual([
+      'Media',
+      'Social Media',
+    ])
+    expect(resolveCategory('firefox', 'Home', compiled, ['example.org'])).toBeNull()
+  })
+
+  test('the deepest match wins across activity, title and extra texts', () => {
+    expect(resolveCategory('libreoffice', null, compiled, ['github.com'])).toEqual(['Work', 'Programming'])
+  })
 })
 
 describe('getColorForCategory', () => {
@@ -331,8 +343,8 @@ describe('recategorizeAll', () => {
 
   test('rebuilds spans when a record changed category', async () => {
     vi.mocked(getAllProductivityForCategorization).mockResolvedValue([
-      { activity: 'vscode', id: 'r1', resolved_category: ['Work', 'Programming'] },
-      { activity: 'Steam', id: 'r2', resolved_category: ['Work'] },
+      { activity: 'vscode', id: 'r1', resolved_category: ['Work', 'Programming'], has_segments: false },
+      { activity: 'Steam', id: 'r2', resolved_category: ['Work'], has_segments: false },
     ])
 
     const result = await recategorizeAll('user')
@@ -346,8 +358,8 @@ describe('recategorizeAll', () => {
 
   test('skips the rebuild when every record resolves to what it already had', async () => {
     vi.mocked(getAllProductivityForCategorization).mockResolvedValue([
-      { activity: 'vscode', id: 'r1', resolved_category: ['Work', 'Programming'] },
-      { activity: 'unknown-app', id: 'r2', resolved_category: null },
+      { activity: 'vscode', id: 'r1', resolved_category: ['Work', 'Programming'], has_segments: false },
+      { activity: 'unknown-app', id: 'r2', resolved_category: null, has_segments: false },
     ])
 
     const result = await recategorizeAll('user')

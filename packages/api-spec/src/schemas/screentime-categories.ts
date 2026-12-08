@@ -3,7 +3,8 @@
  *
  * Categories follow a hierarchical structure compatible with ActivityWatch:
  * - name is a path array, e.g. ["Work", "Programming"]
- * - rules use regex matching against activity name and window title
+ * - rules use regex matching against activity name, window title and, for browser time a device
+ *   reports, the site's hostname and path
  * - deepest matching subcategory wins
  * - colors and scores inherit from parent if not set
  */
@@ -42,7 +43,8 @@ export const screentimeCategorySchema = z
         example: ['Work', 'Programming'],
       }),
     rule_regex: z.string().optional().meta({
-      description: 'Regex pattern to match against activity name and window title',
+      description:
+        'Regex pattern to match against activity name, window title and the hostname and path of browser time',
       example: 'Visual Studio Code|vscode|GitHub',
     }),
     rule_type: screentimeRuleTypeSchema,

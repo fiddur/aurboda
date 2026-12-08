@@ -103,7 +103,9 @@ export const distinctAppSchema = z
     resolved_category: z.array(z.string()).optional().meta({
       description: 'Resolved category path from screentime rules',
     }),
-    title: z.string().optional().meta({ description: 'Window title' }),
+    title: z.string().optional().meta({
+      description: 'Window title, or the site for browser time a device reports',
+    }),
     total_duration_sec: z.number().int().meta({ description: 'Total duration in seconds' }),
   })
   .meta({ id: 'DistinctApp' })
@@ -236,7 +238,7 @@ export const uncategorizedAppTitleSchema = z
   .object({
     last_seen: iso8601DateTimeSchema.meta({ description: 'Most recent occurrence in the window' }),
     record_count: z.number().int().meta({ description: 'Number of productivity records in the window' }),
-    title: z.string().meta({ description: 'Window title' }),
+    title: z.string().meta({ description: 'Window title, or the site for browser time a device reports' }),
     total_duration_sec: z.number().int().meta({ description: 'Total duration in the window, in seconds' }),
   })
   .meta({ id: 'UncategorizedAppTitle' })
@@ -248,9 +250,12 @@ export const uncategorizedAppSchema = z
     activity: z.string().meta({ description: 'Application or site name' }),
     last_seen: iso8601DateTimeSchema.meta({ description: 'Most recent occurrence in the window' }),
     record_count: z.number().int().meta({ description: 'Number of productivity records in the window' }),
-    title_count: z.number().int().meta({ description: 'Distinct window titles of this app in the window' }),
+    title_count: z
+      .number()
+      .int()
+      .meta({ description: 'Distinct window titles and sites of this app in the window' }),
     titles: z.array(uncategorizedAppTitleSchema).meta({
-      description: 'The most used window titles, most time first, at most `titles` of them',
+      description: 'The most used window titles and sites, most time first, at most `titles` of them',
     }),
     total_duration_sec: z.number().int().meta({ description: 'Total duration in the window, in seconds' }),
   })

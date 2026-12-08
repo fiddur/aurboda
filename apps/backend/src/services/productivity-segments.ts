@@ -1,0 +1,131 @@
+import type { BrowserSegment } from '@aurboda/api-spec'
+
+import type { Queryable } from '../db/pool.ts'
+import type { ProductivitySegmentRow, ProductivitySegmentSource } from '../db/productivity-segments.ts'
+
+import {
+  getProductivitySegments,
+  getProductivitySegmentSources,
+  replaceProductivitySegments,
+} from '../db/productivity-segments.ts'
+import { type CompiledRule, resolveCategory } from './screentime-rules.ts'
+
+export interface RecordPart {
+  offset_sec: number
+  duration_sec: number
+  title?: string
+  context?: string
+  match: string[]
+}
+
+interface PartSource {
+  lo: number
+  hi: number
+  title?: string
+  context?: string
+  match: string[]
+}
+
+// Browser tabs are the only source of parts today; another (an editor's files, say) adds its own
+// branch here.
+const partSources = (segments: BrowserSegment[], durationSec: number): PartSource[] =>
+  segments.map((segment) => ({
+    context: segment.hostname,
+    hi: Math.min(durationSec, Math.round(segment.offset_sec + segment.duration_sec)),
+    lo: Math.min(durationSec, Math.round(segment.offset_sec)),
+    match: [
+      segment.hostname,
+      ...(segment.path ? [segment.path] : []),
+      segment.hostname + (segment.path ?? ''),
+    ],
+    title: segment.title,
+  }))
+
+/** The parts covering a record's whole duration, or [] when it has no segments. */
+export const recordParts = (record: {
+  duration_sec: number
+  title?: string | null
+  browser_segments?: BrowserSegment[] | null
+}): RecordPart[] => {
+  if (!record.browser_segments?.length) return []
+  const sources = partSources(record.browser_segments, record.duration_sec)
+  const edges = [...new Set([0, record.duration_sec, ...sources.flatMap(({ hi, lo }) => [lo, hi])])].sort(
+    (a, b) => a - b,
+  )
+  const recordTitle = record.title ?? undefined
+  return edges.slice(1).flatMap((hi, i) => {
+    const lo = edges[i]
+    if (hi <= lo) return []
+    const source = sources.find((s) => s.lo <= lo && lo < s.hi)
+    return [
+      {
+        duration_sec: hi - lo,
+        offset_sec: lo,
+        ...(source
+          ? {
+              context: source.context,
+              match: source.match,
+              title: source.title ?? recordTitle,
+            }
+          : { match: [], title: recordTitle }),
+      },
+    ]
+  })
+}
+
+export const desiredSegmentRows = (
+  record: ProductivitySegmentSource,
+  compiledRules: CompiledRule[],
+): ProductivitySegmentRow[] =>
+  recordParts(record).map((part) => {
+    const start = new Date(record.start_time.getTime() + part.offset_sec * 1000)
+    return {
+      context: part.context,
+      duration_sec: part.duration_sec,
+      end_time: new Date(start.getTime() + part.duration_sec * 1000),
+      productivity_id: record.id,
+      resolved_category: resolveCategory(record.activity, part.title, compiledRules, part.match),
+      start_time: start,
+      title: part.title,
+    }
+  })
+
+const rowKey = (row: ProductivitySegmentRow) =>
+  JSON.stringify([
+    row.start_time.getTime(),
+    row.end_time.getTime(),
+    row.duration_sec,
+    row.title ?? null,
+    row.context ?? null,
+    row.resolved_category ?? null,
+  ])
+
+export const sameSegmentRows = (a: ProductivitySegmentRow[], b: ProductivitySegmentRow[]): boolean =>
+  a.length === b.length && a.every((row, i) => rowKey(row) === rowKey(b[i]))
+
+/** Rebuilds the stored parts of these records from their current state; returns the ids that changed. */
+export const syncProductivitySegments = async (
+  tx: Queryable,
+  ids: string[],
+  compiledRules: CompiledRule[],
+): Promise<string[]> => {
+  if (ids.length === 0) return []
+  const sources = await getProductivitySegmentSources(tx, ids)
+  const stored = await getProductivitySegments(tx, ids)
+  const storedById = new Map<string, ProductivitySegmentRow[]>()
+  for (const row of stored) {
+    const rows = storedById.get(row.productivity_id) ?? []
+    rows.push(row)
+    storedById.set(row.productivity_id, rows)
+  }
+  const changed: string[] = []
+  const rows: ProductivitySegmentRow[] = []
+  for (const source of sources) {
+    const desired = desiredSegmentRows(source, compiledRules)
+    if (sameSegmentRows(desired, storedById.get(source.id) ?? [])) continue
+    changed.push(source.id)
+    rows.push(...desired)
+  }
+  await replaceProductivitySegments(tx, changed, rows)
+  return changed
+}

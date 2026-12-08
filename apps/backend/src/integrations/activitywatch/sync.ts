@@ -7,6 +7,7 @@ import type { ActivityNotifier } from '../../services/deduction-queue.ts'
 import { withUserTransaction } from '../../db/connection.ts'
 import {
   getScreentimeCategories,
+  getSegmentedProductivityIds,
   insertProductivity,
   supersedeClippedProductivity,
   type UploadedInterval,
@@ -14,6 +15,7 @@ import {
 } from '../../db/index.ts'
 import { lockActivityWatchSpans, reconcileActivityWatchSpans } from '../../services/activitywatch-spans.ts'
 import { adoptLegacyActivityWatchSpans } from '../../services/adopt-legacy-activitywatch-spans.ts'
+import { syncProductivitySegments } from '../../services/productivity-segments.ts'
 import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
 
@@ -98,11 +100,18 @@ export const processActivityWatchEvents = async (
     if (categories.some((c) => !c.activity_type_name)) {
       await ensureAllCategoriesHaveTypes(user, categories, tx)
     }
-    categorizeRecords(records, compileRules(categories))
+    const rules = compileRules(categories)
+    categorizeRecords(records, rules)
     const changed = await insertProductivity(tx, records, true)
     const superseded = await supersedeClippedProductivity(tx, deviceName, intervals)
+    const segmented = await getSegmentedProductivityIds(
+      tx,
+      deviceName,
+      records.map((r) => r.start_time),
+    )
+    const segmentsChanged = await syncProductivitySegments(tx, segmented, rules)
     const bounds =
-      changed || superseded
+      changed || superseded || segmentsChanged.length > 0
         ? records.reduce(
             (range, r) => ({
               start: r.start_time < range.start ? r.start_time : range.start,

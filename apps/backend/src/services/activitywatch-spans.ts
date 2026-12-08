@@ -69,9 +69,11 @@ const completeWindow = async (tx: Queryable, device: string, initial: SpanWindow
       `
       SELECT least($2::timestamptz, min(start_time)) AS start, greatest($3::timestamptz, max(end_time)) AS end
       FROM (
-        SELECT start_time, end_time FROM productivity
+        SELECT start_time, end_time FROM productivity p
           WHERE source = 'activitywatch' AND device_name = $1 AND deleted_at IS NULL
-            AND resolved_category IS NOT NULL AND start_time <= $5 AND end_time >= $4
+            AND (resolved_category IS NOT NULL OR EXISTS (
+              SELECT 1 FROM productivity_segments s WHERE s.productivity_id = p.id
+            )) AND start_time <= $5 AND end_time >= $4
         UNION ALL
         SELECT start_time, end_time FROM activities WHERE ${derived}
           AND data->>'device_name' = $1 AND start_time <= $5 AND end_time >= $4
@@ -112,8 +114,8 @@ const loadRecords = async (tx: Queryable, device: string, bounds?: SpanWindow) =
   const result = await query<ProductivityRecord>(
     tx,
     `
-    SELECT source, start_time, end_time, activity, duration_sec, device_name, resolved_category
-      FROM productivity WHERE source = 'activitywatch' AND device_name = $1 AND deleted_at IS NULL
+    SELECT source, start_time, end_time, activity, duration_sec, device_name, resolved_category, is_segment
+      FROM productivity_intervals WHERE source = 'activitywatch' AND device_name = $1 AND deleted_at IS NULL
         AND resolved_category IS NOT NULL ${bounds ? 'AND start_time <= $3 AND end_time >= $2' : ''}
       ORDER BY start_time`,
     bounds ? [device, bounds.start, bounds.end] : [device],
@@ -394,7 +396,7 @@ export const reconcileActivityWatchSpans = async (
           tx,
           `
     SELECT DISTINCT device_name AS device FROM productivity WHERE source = 'activitywatch'
-      AND resolved_category IS NOT NULL AND deleted_at IS NULL
+      AND (resolved_category IS NOT NULL OR browser_segments IS NOT NULL) AND deleted_at IS NULL
     UNION SELECT DISTINCT data->>'device_name' AS device FROM activities WHERE ${derived} ORDER BY device`,
         )
       ).rows.map((r) => r.device)

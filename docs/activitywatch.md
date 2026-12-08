@@ -64,6 +64,11 @@ To switch it on:
 
 Running the install command again without the option turns it off.
 
+Time in one browser event is split by tab for screen-time categories: each tab's time counts under
+the category its site, path or tab title matches, and the rest of the event under the browser's own
+category (see [Browser time by site](features/screentime-categories.md#browser-time-by-site)). Top
+Apps and the category charts leave out the tabs in excluded categories.
+
 ### History and progress
 
 Each run uploads recent events first (desktop: the last hour; Android: the last 30 minutes),

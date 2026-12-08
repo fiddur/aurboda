@@ -14,7 +14,9 @@ import {
   restoreProductivityRecord,
   supersedeClippedProductivity,
 } from '../db/index.ts'
+import { syncProductivitySegments } from '../services/productivity-segments.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { withUserTransaction } from './connection.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -333,6 +335,26 @@ describe('Productivity Integration Tests', () => {
       expect(records[0]).toHaveProperty('activity', 'vscode')
       expect(records[0]).toHaveProperty('title', 'main.ts')
       expect(records[0]).toHaveProperty('resolved_category', ['Work', 'Programming'])
+      expect(records[0]).toHaveProperty('has_segments', false)
+    })
+
+    test('says which records have or had browser segments', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        makeRecord({
+          activity: 'Firefox',
+          browser_segments: [{ duration_sec: 60, hostname: 'a.example', offset_sec: 0 }],
+        }),
+        makeRecord({ activity: 'Chromium', browser_segments: [] }),
+        makeRecord({ activity: 'vscode' }),
+      ])
+
+      const records = await getAllProductivityForCategorization(user)
+      expect(Object.fromEntries(records.map((r) => [r.activity, r.has_segments]))).toEqual({
+        Chromium: true,
+        Firefox: true,
+        vscode: false,
+      })
     })
 
     test('excludes soft-deleted records', async () => {
@@ -568,6 +590,34 @@ describe('Productivity Integration Tests', () => {
 
       const rows = await getUncategorizedAppTitles(user, start, end)
       expect(rows.map((r) => r.activity)).toEqual(['kept-app'])
+    })
+
+    test('lists the sites of browser time by their parts', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        makeRecord({
+          activity: 'firefox',
+          browser_segments: [{ duration_sec: 100, hostname: 'news.example', offset_sec: 0 }],
+          title: 'Window',
+        }),
+      ])
+      await withUserTransaction(user, async (tx) =>
+        syncProductivitySegments(
+          tx,
+          (await getAllProductivityForCategorization(user)).map((r) => r.id),
+          [],
+        ),
+      )
+
+      const rows = await getUncategorizedAppTitles(user, start, end)
+      expect(rows.map((r) => [r.activity, r.title, r.total_duration_sec]).sort()).toEqual([
+        ['firefox', 'Window', 200],
+        ['firefox', 'news.example', 100],
+      ])
+      expect((await getDistinctApps(user)).map((r) => [r.title, r.total_duration_sec]).sort()).toEqual([
+        ['Window', 200],
+        ['news.example', 100],
+      ])
     })
 
     test('returns a record without a title with title undefined', async () => {
