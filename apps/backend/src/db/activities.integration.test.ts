@@ -16,6 +16,7 @@ import {
   findAdjacentActivity,
   findDeletedActivityByExternalId,
   findEquivalentActivity,
+  findLiveActivitiesNear,
   findLiveActivityNear,
   findSameInstantManualActivities,
   getActivities,
@@ -36,6 +37,7 @@ import {
   insertActivity,
   insertOverride,
   markActivityDetailSynced,
+  mergeActivityData,
   restoreActivity,
   restoreEmptyImportTombstone,
   restoreSetlessTombstone,
@@ -43,6 +45,7 @@ import {
   setGarminActivitySets,
   softDeleteActivitiesCoveredBy,
   softDeleteActivityByExternalId,
+  softDeleteSourceActivitiesAt,
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
@@ -2113,6 +2116,7 @@ describe('Activities Integration Tests', () => {
         deleted: false,
         detail: false,
         end_time: new Date(at(1).getTime() + 3600_000),
+        route_checked: false,
         start_time: at(1),
         track: 'none',
       })
@@ -2169,6 +2173,47 @@ describe('Activities Integration Tests', () => {
 
       expect(ids.map((id) => states.get(id)?.detail)).toEqual([false, true, true, false, false])
     })
+
+    test('tells whether it is marked route_checked', async () => {
+      const user = getTestUser()
+      const id = await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'strava-activity-1',
+        source: 'strava',
+        start_time: new Date('2026-05-01T07:00:00Z'),
+      })
+      await insertActivity(user, {
+        activity_type: 'running',
+        external_id: 'strava-activity-2',
+        source: 'strava',
+        start_time: new Date('2026-05-02T07:00:00Z'),
+      })
+      await mergeActivityData(user, id, { route_checked: true })
+
+      const states = await findActivityTrackStatesByExternalIds(user, 'strava', [
+        'strava-activity-1',
+        'strava-activity-2',
+      ])
+
+      expect(states.get('strava-activity-1')?.route_checked).toBe(true)
+      expect(states.get('strava-activity-2')?.route_checked).toBe(false)
+    })
+  })
+
+  describe('mergeActivityData', () => {
+    test("merges keys into the row's data, keeping the others", async () => {
+      const user = getTestUser()
+      const id = await insertActivity(user, {
+        activity_type: 'running',
+        data: { distance: 5000, route_checked: false },
+        source: 'strava',
+        start_time: new Date('2026-05-01T07:00:00Z'),
+      })
+
+      await mergeActivityData(user, id, { route_checked: true })
+
+      expect((await getActivityById(user, id))?.data).toEqual({ distance: 5000, route_checked: true })
+    })
   })
 
   describe('findLiveActivityNear', () => {
@@ -2211,6 +2256,35 @@ describe('Activities Integration Tests', () => {
       expect((await findLiveActivityNear(user, 'strava', at('07:00:00'), 60_000))?.external_id).toBe(
         'strava-activity-1',
       )
+    })
+  })
+
+  describe('findLiveActivitiesNear', () => {
+    test('lists the live rows of the source starting within the tolerance, the closest first', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2026-05-01T${iso}Z`)
+      const store = (
+        external_id: string,
+        activity_type: string,
+        start: string,
+        source: Activity['source'] = 'apple_health',
+      ) => insertActivity(user, { activity_type, external_id, source, start_time: at(start) })
+      await store('mindful', 'meditation', '07:00:10')
+      await store('run', 'running', '06:59:20')
+      await store('walk', 'walking', '07:01:30')
+      await store('far', 'running', '07:20:00')
+      await store('deleted', 'running', '07:00:05')
+      await softDeleteActivityByExternalId(user, 'apple_health', 'deleted')
+      await store('strava-run', 'running', '07:00:00', 'strava')
+
+      const near = await findLiveActivitiesNear(user, 'apple_health', at('07:00:00'), 120_000)
+
+      expect(near.map((a) => [a.external_id, a.activity_type])).toEqual([
+        ['mindful', 'meditation'],
+        ['run', 'running'],
+        ['walk', 'walking'],
+      ])
+      expect(await findLiveActivitiesNear(user, 'apple_health', at('08:00:00'), 120_000)).toEqual([])
     })
   })
 
@@ -2375,6 +2449,42 @@ describe('Activities Integration Tests', () => {
       const tombstone = await getActivityById(user, id, true)
       expect(tombstone).toMatchObject({ activity_type: 'strength_training', title: 'External round-trip' })
       expect(tombstone?.deleted_at).toBeInstanceOf(Date)
+    })
+  })
+
+  describe('softDeleteSourceActivitiesAt', () => {
+    test('removes the live rows of the source without an external id at that start, of the types given, for good', async () => {
+      const user = getTestUser()
+      const start = new Date('2026-04-19T23:00:00Z')
+      const at = (
+        source: Activity['source'],
+        activity_type: string,
+        startTime = start,
+        external_id?: string,
+      ) =>
+        insertActivity(user, {
+          activity_type,
+          end_time: new Date(startTime.getTime() + 8 * 3600_000),
+          external_id,
+          source,
+          start_time: startTime,
+        })
+      const sleep = await at('oura', 'sleep')
+      const otherType = await at('oura', 'exercise')
+      const otherSource = await at('garmin', 'sleep')
+      const otherStart = await at('oura', 'sleep', new Date('2026-04-18T23:00:00Z'))
+      const withId = await at('oura', 'nap', start, 'oura-nap-1')
+
+      expect(await softDeleteSourceActivitiesAt(user, 'oura', start, ['sleep', 'nap'])).toBe(1)
+
+      expect(await getActivityById(user, sleep)).toBeNull()
+      for (const id of [otherType, otherSource, otherStart, withId]) {
+        expect(await getActivityById(user, id)).not.toBeNull()
+      }
+
+      await at('oura', 'sleep')
+      expect(await getActivityById(user, sleep)).toBeNull()
+      expect(await softDeleteSourceActivitiesAt(user, 'oura', start, ['sleep'])).toBe(0)
     })
   })
 

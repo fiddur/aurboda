@@ -158,6 +158,17 @@ export const hasRawRecord = async (
   return result.rows.length > 0
 }
 
+/** When the source's oldest raw record was recorded, of any type; null when it has none. */
+export const getEarliestRawRecordTime = async (user: string, source: string): Promise<Date | null> => {
+  const result = await query<{ earliest: Date | null }>(
+    user,
+    `SELECT MIN(recorded_at) AS earliest FROM raw_records WHERE source = $1`,
+    [source],
+  )
+  const earliest = result.rows[0]?.earliest
+  return earliest ? new Date(earliest) : null
+}
+
 /** Which of the external ids have a record of this type. */
 export const findRawRecordExternalIds = async (
   user: string,
@@ -190,6 +201,24 @@ export const getRawRecordsByExternalIds = async (
     [source, recordType, externalIds],
   )
   return new Map(result.rows.map((row) => [row.external_id, row.data]))
+}
+
+/** The stored data of the records of one type recorded in `[start, end)`, oldest first. */
+export const findRawRecordDataInRange = async (
+  user: string,
+  source: string,
+  recordType: string,
+  start: Date,
+  end: Date,
+): Promise<Record<string, unknown>[]> => {
+  const result = await query<{ data: Record<string, unknown> }>(
+    user,
+    `SELECT data FROM raw_records
+     WHERE source = $1 AND record_type = $2 AND recorded_at >= $3 AND recorded_at < $4
+     ORDER BY recorded_at, id`,
+    [source, recordType, start, end],
+  )
+  return result.rows.map((row) => row.data)
 }
 
 const likePrefix = (prefix: string): string => `${prefix.replaceAll(/[\\%_]/g, (c) => `\\${c}`)}%`

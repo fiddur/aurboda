@@ -16,6 +16,8 @@ const catalog: StoredMetricCatalog = {
       aliases: ['serum ferritin'],
       display_name: 'Ferritin',
       group: 'blood_count',
+      instructions: 'Fasting, in the morning.\n\nThe same lab each time.',
+      links: [{ label: 'About ferritin', url: 'https://example.org/ferritin' }],
       name: 'ferritin',
       unit: 'µg/L',
       units: [{ factor: 1, unit: 'ng/mL' }],
@@ -63,6 +65,14 @@ describe('GET /metric-catalog', () => {
         version: '2026.11.1',
       },
       success: true,
+    })
+  })
+
+  test('serves the instructions and links of an entry', async () => {
+    const res = await supertest(buildApp()).get('/metric-catalog').query({ q: 'ferritin' })
+    expect(res.body.data.entries[0]).toMatchObject({
+      instructions: 'Fasting, in the morning.\n\nThe same lab each time.',
+      links: [{ label: 'About ferritin', url: 'https://example.org/ferritin' }],
     })
   })
 

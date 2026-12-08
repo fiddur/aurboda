@@ -103,6 +103,14 @@ export const registerOAuthRoutes = ({
     }
   }
 
+  const clearGarminHistoryNotices = async (user: string): Promise<void> => {
+    try {
+      await markReadByType(user, 'garmin_history')
+    } catch (error) {
+      auditError(user, 'auth', 'Could not mark Garmin history notifications read', { error: String(error) })
+    }
+  }
+
   httpd.get('/auth/oura/connect', authMiddleware, oura.getAuthorizeUrl)
   httpd.get('/auth/ouracb', oura.authCb)
   completeRoute('/auth/oura/complete', 'Oura', (user, code, state) => oura.complete(user, code, state))
@@ -244,9 +252,11 @@ export const registerOAuthRoutes = ({
   )
   httpd.get('/auth/garmincb', garminOAuth.authCb)
 
-  completeRoute('/auth/garmin/oauth/complete', 'Garmin', (user, code, state) =>
-    garminOAuth.complete(user, code, state),
-  )
+  completeRoute('/auth/garmin/oauth/complete', 'Garmin', async (user, code, state) => {
+    const completion = await garminOAuth.complete(user, code, state)
+    if (completion.ok) await clearGarminHistoryNotices(user)
+    return completion
+  })
 
   httpd.post<Record<string, never>, AuthActionResponse>(
     '/auth/garmin/oauth/disconnect',
@@ -255,6 +265,7 @@ export const registerOAuthRoutes = ({
       const user = req.user!
       try {
         await garminOAuth.disconnect(user)
+        await clearGarminHistoryNotices(user)
         res.json({ success: true })
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Disconnect failed'

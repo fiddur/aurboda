@@ -1,6 +1,7 @@
 /**
  * Resolution algorithm (matches ActivityWatch):
- * - Each category has a regex rule tested against both activity name and window title
+ * - Each category has a regex rule tested against the activity name, the window title and, for a part
+ *   of a record (a browser tab), the part's own texts
  * - If multiple categories match, the deepest one (longest name path) wins
  * - Categories with rule_type 'none' never match directly (but children can)
  */
@@ -15,7 +16,7 @@ import axios, { isAxiosError } from 'axios'
 
 import type { ScreentimeCategory, ScreentimeCategoryInput } from '../db/types.ts'
 
-import { query } from '../db/connection.ts'
+import { query, withUserTransaction } from '../db/connection.ts'
 import {
   batchUpdateResolvedCategory,
   bulkInsertScreentimeCategories,
@@ -32,7 +33,9 @@ import {
   upsertScreentimeCategory,
   withRecategorizationLock,
 } from '../db/index.ts'
+import { lockActivityWatchSpans } from './activitywatch-spans.ts'
 import { auditError, auditInfo } from './audit-log.ts'
+import { syncProductivitySegments } from './productivity-segments.ts'
 import { rebuildScreentimeSpans, type RebuildScreentimeSpansResult } from './rebuild-screentime-spans.ts'
 import { assertPublicUrl, MAX_RESPONSE_BYTES, publicOnlyAgents, SafeFetchError } from './safe-fetch.ts'
 import {
@@ -41,6 +44,9 @@ import {
   recomputeCategoryParentType,
   syncTypeDefMetadataIfOwned,
 } from './screentime-category-sync.ts'
+import { type CompiledRule, compileRules, resolveCategory } from './screentime-rules.ts'
+
+export { type CompiledRule, compileRules, resolveCategory } from './screentime-rules.ts'
 
 /** "Work > Programming" — the joined-string form stored in `activities.data.category_path`. */
 const joinPath = (name: string[]): string => name.join(' > ')
@@ -118,43 +124,6 @@ const propagateCategoryPath = async (
   }
 }
 
-interface CompiledRule {
-  category: ScreentimeCategory
-  regex: RegExp
-}
-
-export const compileRules = (categories: ScreentimeCategory[]): CompiledRule[] =>
-  categories
-    .filter((c) => c.rule_type === 'regex' && c.rule_regex)
-    .map((c) => ({
-      category: c,
-      regex: new RegExp(c.rule_regex!, (c.ignore_case ? 'i' : '') + 'm'),
-    }))
-
-/**
- * Returns the deepest matching category's name path, or null if no match.
- */
-export const resolveCategory = (
-  activity: string,
-  title: string | undefined | null,
-  compiledRules: CompiledRule[],
-): string[] | null => {
-  const matches = compiledRules.filter(
-    (rule) => rule.regex.test(activity) || (title && rule.regex.test(title)),
-  )
-
-  if (matches.length === 0) return null
-
-  let deepest = matches[0]
-  for (let i = 1; i < matches.length; i++) {
-    if (matches[i].category.name.length > deepest.category.name.length) {
-      deepest = matches[i]
-    }
-  }
-
-  return deepest.category.name
-}
-
 /**
  * Resolve the effective color for a category path by walking up parents.
  * Returns the first color found, or undefined if none set.
@@ -203,7 +172,7 @@ const recategorizeOnce = async (
       : { records_updated: 0 }
   }
 
-  let changed = 0
+  const changed = new Set<string>()
 
   for (let i = 0; i < records.length; i += BATCH_SIZE) {
     const updates = records
@@ -218,11 +187,21 @@ const recategorizeOnce = async (
     if (updates.length === 0) continue
 
     await batchUpdateResolvedCategory(user, updates)
-    changed += updates.length
+    for (const { id } of updates) changed.add(id)
   }
 
-  if (changed === 0 && !rebuildSpans) return { records_updated: 0 }
-  return { records_updated: changed, spans: await rebuildScreentimeSpans(user) }
+  const segmented = records.filter((r) => r.has_segments).map((r) => r.id)
+  for (let i = 0; i < segmented.length; i += BATCH_SIZE) {
+    const ids = segmented.slice(i, i + BATCH_SIZE)
+    const synced = await withUserTransaction(user, async (tx) => {
+      await lockActivityWatchSpans(tx)
+      return syncProductivitySegments(tx, ids, compiledRules)
+    })
+    for (const id of synced) changed.add(id)
+  }
+
+  if (changed.size === 0 && !rebuildSpans) return { records_updated: 0 }
+  return { records_updated: changed.size, spans: await rebuildScreentimeSpans(user) }
 }
 
 interface WaitingRun {

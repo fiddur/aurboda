@@ -49,7 +49,7 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://ouraring.com/',
     doc: 'oura.md',
     provides:
-      'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate, meditation, tags',
+      'Sleep stages/scores, readiness, resilience, cardiovascular age, HRV, heart rate through the day, steps, activity score, SpO2, stress, workouts, meditation, tags',
     how: 'Pull (API) + Push (webhooks); export import',
     adminSetup: 'OAuth credentials (env vars)',
     userSetup: 'OAuth connect, or the data export from the Oura membership hub',
@@ -59,7 +59,7 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://connect.garmin.com/',
     doc: 'garmin.md',
     provides:
-      'Daily summary, HR, HRV, sleep, stress, body battery, activities, strength sets, SpO2, respiration, training readiness',
+      'Daily summary, HR, HRV, sleep, stress, body battery, activities, strength sets, SpO2, respiration, training readiness; with a Personal API key also weight and body composition, hydration, fitness age, heart rate zones, nutrition and menstrual cycle',
     how: 'Pull (login session and/or Personal API key); Connect with Garmin (OAuth) for push; export import',
     adminSetup:
       'None; Developer Program credentials for Connect with Garmin (Personal API keys can be turned off)',

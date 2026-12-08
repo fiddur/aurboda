@@ -74,14 +74,20 @@ const createMockGarmin = () => ({
   getActivityFile: vi.fn().mockResolvedValue(new Uint8Array([1, 2, 3])),
   getBodyBattery: vi.fn().mockResolvedValue([]),
   getDailySummary: vi.fn().mockResolvedValue({}),
+  getFitnessAge: vi.fn().mockResolvedValue([]),
   getHeartRate: vi.fn().mockResolvedValue({}),
+  getHeartRateZones: vi.fn().mockResolvedValue([]),
   getHrv: vi.fn().mockResolvedValue({}),
+  getHydration: vi.fn().mockResolvedValue([]),
   getIntensityMinutes: vi.fn().mockResolvedValue({}),
+  getMenstrualCycle: vi.fn().mockResolvedValue({}),
+  getNutrition: vi.fn().mockResolvedValue({}),
   getRespiration: vi.fn().mockResolvedValue({}),
   getSleep: vi.fn().mockResolvedValue({}),
   getSpo2: vi.fn().mockResolvedValue({}),
   getStress: vi.fn().mockResolvedValue({}),
   getTrainingReadiness: vi.fn().mockResolvedValue({}),
+  getWeight: vi.fn().mockResolvedValue([]),
   login: vi.fn(),
   pushDelivers: vi.fn().mockResolvedValue(false),
   sourceFor: vi.fn().mockResolvedValue('session'),
@@ -228,6 +234,42 @@ describe('syncGarminDataType', () => {
         provider: 'garmin',
       })
     }
+  })
+
+  test('a type only the key serves is skipped with a session alone', async () => {
+    const session = createMockGarmin()
+    const personal = createMockGarmin()
+    const garmin = garminRoutedClient({ personal: personal as never, session: session as never })
+
+    const result = await syncGarminDataType(user, garmin, 'weight')
+
+    expect(result).toEqual({ data_type: 'weight', records_processed: 0, status: 'skipped' })
+    expect(personal.getWeight).not.toHaveBeenCalled()
+    expect(db.upsertSyncState).not.toHaveBeenCalled()
+  })
+
+  test('heart rate zones, which have no date, are fetched once for the whole range', async () => {
+    vi.mocked(db.getSyncState).mockResolvedValue(null)
+    const mockGarmin = createMockGarmin()
+    const zones = [{ sport: 'DEFAULT' }]
+    mockGarmin.getHeartRateZones.mockResolvedValue(zones)
+
+    const result = await syncGarminDataType(user, mockGarmin as never, 'heartRateZones', {
+      fullResync: true,
+      startDate: subDays(new Date(), 5),
+    })
+
+    expect(result.status).toBe('success')
+    expect(mockGarmin.getHeartRateZones).toHaveBeenCalledTimes(1)
+    expect(mockGarmin.getHeartRateZones).toHaveBeenCalledWith(user)
+    expect(processGarminData).toHaveBeenCalledTimes(1)
+    expect(processGarminData).toHaveBeenCalledWith(
+      user,
+      'heartRateZones',
+      zones,
+      undefined,
+      expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+    )
   })
 
   test('with both a session and a key, sleep comes from the session and heart rate from the key', async () => {

@@ -577,6 +577,7 @@ describe('listNotificationTypeSettings', () => {
       'challenge_reply',
       'autoshare_pending',
       'garmin_key_expiring',
+      'garmin_history',
       'reminder',
       'check_in_due',
       'important_date',

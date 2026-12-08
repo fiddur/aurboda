@@ -6,6 +6,8 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
+import type { AddMealInput } from '../../services/meals.ts'
+
 import { query } from '../../db/connection.ts'
 import {
   activityTypeExists,
@@ -20,17 +22,23 @@ import { softDeleteSupersededLocations } from '../../db/locations.ts'
 import { upsertActivityTrack } from '../../db/tracks.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
-import { processGarminData } from './process.ts'
+import { defaultGarminProcessDeps, processGarminData } from './process.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
+const { addMeal, deleteMeal, ensureActivityType, getUserTimezone } = defaultGarminProcessDeps
+
 const realDeps = {
   activityTypeExists,
+  addMeal,
   adoptLegacyActivity,
   auditError,
   auditInfo,
   auditWarn,
   deleteGarminActivityWithWrongType,
+  deleteMeal,
+  ensureActivityType,
+  getUserTimezone,
   insertActivity,
   insertLocations,
   insertRawRecord,
@@ -176,5 +184,90 @@ describe('Garmin training readiness (integration)', () => {
     expect(raw.rows).toEqual([{ data: { entries: data } }])
     const points = await query(user, `SELECT value FROM time_series WHERE metric = 'training_readiness'`, [])
     expect(points.rows.map((row) => Number(row.value))).toEqual([70])
+  })
+})
+
+describe('Garmin data only the Personal API key serves (integration)', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  const nutritionDay = (loggedFoods: unknown[]) => ({
+    mealDate: '2025-01-15',
+    mealDetails: [
+      {
+        loggedFoods,
+        meal: { defaultMealName: 'Breakfast', mealId: 11 },
+        mealNutritionContent: { calories: 250, carbs: 37, fat: 7, protein: 12 },
+      },
+    ],
+  })
+  const foods = [
+    {
+      foodMetaData: { foodName: 'Oats' },
+      mealDateTimeWithOffset: '2025-01-15T07:30:00+01:00',
+      nutritionContent: { calories: 250, fiber: 4, servingUnit: 'g', sodium: 3 },
+      servingQty: 1,
+    },
+  ]
+
+  /** Naming a food looks it up in the central database, which this suite does not have, so the meal goes without its foods. */
+  const mealDeps = {
+    ...realDeps,
+    addMeal: (user: string, input: AddMealInput) => addMeal(user, { ...input, food_items: undefined }),
+  }
+
+  const storedMeals = async (user: string) =>
+    (
+      await query(
+        user,
+        `SELECT name, meal_type, source, calories::float AS calories, time FROM meals ORDER BY time`,
+        [],
+      )
+    ).rows
+
+  test('a nutrition day becomes a meal, the same day again leaves one meal, and emptied it goes', async () => {
+    const user = getTestUser()
+
+    expect(await processGarminData(user, 'nutrition', nutritionDay(foods), mealDeps, '2025-01-15')).toBe(1)
+    expect(await processGarminData(user, 'nutrition', nutritionDay(foods), mealDeps, '2025-01-15')).toBe(1)
+
+    expect(await storedMeals(user)).toEqual([
+      {
+        calories: 250,
+        meal_type: 'breakfast',
+        name: 'Oats',
+        source: 'garmin',
+        time: new Date('2025-01-15T06:30:00Z'),
+      },
+    ])
+
+    expect(await processGarminData(user, 'nutrition', nutritionDay([]), mealDeps, '2025-01-15')).toBe(0)
+    expect(await storedMeals(user)).toEqual([])
+  })
+
+  test('a logged period becomes a menstruation activity, adopting the type from the catalogue', async () => {
+    const user = getTestUser()
+    const day = {
+      daySummary: { periodLength: 5, predictedCycle: false, startDate: '2025-01-13' },
+    }
+
+    expect(await processGarminData(user, 'menstrualCycle', day, realDeps, '2025-01-15')).toBe(1)
+    expect(await processGarminData(user, 'menstrualCycle', day, realDeps, '2025-01-16')).toBe(1)
+
+    const stored = await query(
+      user,
+      `SELECT activity_type, external_id FROM activities WHERE source = 'garmin'`,
+      [],
+    )
+    expect(stored.rows).toEqual([{ activity_type: 'menstruation', external_id: 'garmin-period-2025-01-13' }])
   })
 })

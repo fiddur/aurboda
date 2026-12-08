@@ -19,10 +19,10 @@ export const absoluteApiUrl = (apiUrl: string, origin: string): string => {
   return base.replace(/\/+$/, '')
 }
 
-export const installCommand = (os: InstallOs, apiUrl: string, token: string): string =>
+export const installCommand = (os: InstallOs, apiUrl: string, token: string, browser = false): string =>
   os === 'windows'
-    ? `$env:AURBODA_TOKEN='${token}'; irm ${apiUrl}/agents/activitywatch.ps1 | iex`
-    : `curl -fsSL ${apiUrl}/agents/activitywatch.sh | bash -s -- --token '${token}'`
+    ? `$env:AURBODA_TOKEN='${token}'; ${browser ? "$env:AURBODA_BROWSER='1'; " : ''}irm ${apiUrl}/agents/activitywatch.ps1 | iex`
+    : `curl -fsSL ${apiUrl}/agents/activitywatch.sh | bash -s -- --token '${token}'${browser ? ' --browser' : ''}`
 
 /** Long enough to recognise a key, too short to use one. */
 export const maskToken = (token: string): string => {
@@ -32,5 +32,5 @@ export const maskToken = (token: string): string => {
   return `${token.slice(0, 4)}…${token.slice(-4)}`
 }
 
-export const maskedInstallCommand = (os: InstallOs, apiUrl: string, token: string): string =>
-  installCommand(os, apiUrl, maskToken(token))
+export const maskedInstallCommand = (os: InstallOs, apiUrl: string, token: string, browser = false): string =>
+  installCommand(os, apiUrl, maskToken(token), browser)

@@ -32,6 +32,7 @@ import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oaut
 import { createPkcePair, openState, sealState } from '../../services/oauth-state.ts'
 import { redactSecret } from './client.ts'
 import {
+  GARMIN_BACKFILL_PROVIDER,
   GARMIN_OAUTH_PROVIDER,
   GARMIN_PUSH_PROVIDER,
   isGarminOAuthConnected as isConnected,
@@ -347,6 +348,7 @@ export const garminOAuthClient = (
     await clearGrant(user)
     await deps.deleteGarminUserMappingByUsername(user)
     await deps.resetSyncState(user, GARMIN_PUSH_PROVIDER)
+    await deps.resetSyncState(user, GARMIN_BACKFILL_PROVIDER)
   }
 
   const deregister = async (accessToken: string): Promise<void> => {
@@ -551,6 +553,14 @@ export const garminOAuthClient = (
               },
             )
           }
+        }
+        // A new connection is how the historical data option gets turned on: start a new walk.
+        try {
+          await deps.resetSyncState(user, GARMIN_BACKFILL_PROVIDER)
+        } catch (resetError) {
+          await deps.auditWarn(user, 'sync', 'Garmin history: could not restart the history requests', {
+            error: errorText(resetError),
+          })
         }
         await deps.auditInfo(user, 'auth', 'Garmin connected through OAuth', { permissions })
         return { ok: true }

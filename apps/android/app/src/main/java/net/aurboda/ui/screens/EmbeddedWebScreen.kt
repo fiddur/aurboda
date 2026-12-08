@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -54,10 +56,32 @@ import org.json.JSONObject
  * strips `<iframe>`/`<script>` and external links open in the browser; a
  * third-party page (a challenge on another instance) never gets it.
  */
-private class AuthBridge(private val authJson: String) {
+private class AuthBridge(private val installed: InstalledAuthBridge) {
     @JavascriptInterface
-    fun getAuth(): String = authJson
+    fun getAuth(): String = installed.authJson
 }
+
+/**
+ * What [installAuthBridge] installed, kept so a changed payload can replace it without rebuilding
+ * the WebView: the document-start script's handler, or (fallback) the value [AuthBridge] reads.
+ */
+private class InstalledAuthBridge(@Volatile var authJson: String) {
+    var scriptHandler: ScriptHandler? = null
+}
+
+internal const val NATIVE_AUTH_EVENT = "aurboda-native-auth"
+
+/** The document-start script that defines `window.AurbodaNative` with [authJson] as its payload. */
+internal fun authBridgeScript(authJson: String): String =
+    "window.AurbodaNative={getAuth:function(){return ${JSONObject.quote(authJson)};}};"
+
+/**
+ * Run in the open page when the payload changes: re-defines the bridge where it is a script
+ * ([reassignBridge]), then tells the web app to read it again.
+ */
+internal fun authRefreshScript(authJson: String, reassignBridge: Boolean): String =
+    (if (reassignBridge) authBridgeScript(authJson) else "") +
+        "window.dispatchEvent(new Event('$NATIVE_AUTH_EVENT'));"
 
 /**
  * What [getAuth][AuthBridge.getAuth] hands the web app: the user and token, and `is_admin` only when
@@ -101,15 +125,38 @@ private fun installViewportFix(webView: WebView, origin: String?) {
  * `addJavascriptInterface` (all frames, see [AuthBridge]) when the WebView lacks
  * document-start-script support.
  */
-private fun installAuthBridge(webView: WebView, authJson: String, origin: String?) {
+private fun installAuthBridge(webView: WebView, authJson: String, origin: String?): InstalledAuthBridge {
+    val installed = InstalledAuthBridge(authJson)
     if (origin != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-        val script = "window.AurbodaNative={getAuth:function(){return ${JSONObject.quote(authJson)};}};"
-        val installed = runCatching {
-            WebViewCompat.addDocumentStartJavaScript(webView, script, setOf(origin))
-        }.isSuccess
-        if (installed) return
+        installed.scriptHandler = runCatching {
+            WebViewCompat.addDocumentStartJavaScript(webView, authBridgeScript(authJson), setOf(origin))
+        }.getOrNull()
+        if (installed.scriptHandler != null) return installed
     }
-    webView.addJavascriptInterface(AuthBridge(authJson), "AurbodaNative")
+    webView.addJavascriptInterface(AuthBridge(installed), "AurbodaNative")
+    return installed
+}
+
+/**
+ * Hands a changed [authJson] to a WebView that already has the bridge: later page loads get it (a
+ * new document-start script, or the value [AuthBridge] reads), and the open page is told now.
+ */
+private fun updateAuthBridge(
+    webView: WebView,
+    installed: InstalledAuthBridge,
+    authJson: String,
+    origin: String?,
+) {
+    installed.authJson = authJson
+    val previous = installed.scriptHandler
+    val documentStart = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    if (previous != null && origin != null && documentStart) {
+        runCatching { previous.remove() }
+        installed.scriptHandler = runCatching {
+            WebViewCompat.addDocumentStartJavaScript(webView, authBridgeScript(authJson), setOf(origin))
+        }.getOrNull()
+    }
+    webView.evaluateJavascript(authRefreshScript(authJson, reassignBridge = previous != null), null)
 }
 
 /**
@@ -178,12 +225,23 @@ fun EmbeddedWebScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var canGoBack by remember { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var authBridge by remember { mutableStateOf<InstalledAuthBridge?>(null) }
     val showFileChooser = rememberWebFileChooser()
     val cameraPermission = rememberWebCameraPermission(baseUrl)
 
     val authJson = remember(username, authToken, isAdmin) { nativeAuthJson(username, authToken, isAdmin) }
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
+
+    // The factory installed the bridge with the payload of its time; an `is_admin` learnt later
+    // (the Home and Feed tabs open before `GET /user/settings` answers) reaches the open page here,
+    // without a reload that would lose the page the user is on.
+    LaunchedEffect(authJson, webView, authBridge) {
+        val view = webView ?: return@LaunchedEffect
+        val installed = authBridge ?: return@LaunchedEffect
+        if (!trusted || installed.authJson == authJson) return@LaunchedEffect
+        updateAuthBridge(view, installed, authJson, baseOrigin)
+    }
 
     val leaveGuard = if (trusted) LocalWebLeaveGuard.current else null
     val guardedWebView = webView
@@ -236,7 +294,7 @@ fun EmbeddedWebScreen(
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, true)
                     }
-                    if (trusted) installAuthBridge(this, authJson, baseOrigin)
+                    if (trusted) authBridge = installAuthBridge(this, authJson, baseOrigin)
                     webChromeClient = embeddedWebChromeClient(
                         context,
                         showFileChooser,

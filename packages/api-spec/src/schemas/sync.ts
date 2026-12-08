@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { browserSegmentSchema } from './browser-segment.ts'
 import {
   baseResponseSchema,
   cumulativeMetrics,
@@ -370,13 +371,18 @@ export type SyncResultStatus = z.infer<typeof syncResultStatusSchema>
 
 export const ouraDataTypeSchema = z
   .enum([
+    'dailyActivity',
     'dailyCardiovascularAge',
     'dailyReadiness',
     'dailyResilience',
     'dailySleep',
+    'dailySpo2',
+    'dailyStress',
+    'heartRate',
     'sessions',
     'sleep',
     'tags',
+    'workouts',
   ])
   .meta({
     description: 'Oura data type',
@@ -410,6 +416,12 @@ export const garminDataTypeSchema = z
     'respiration',
     'trainingReadiness',
     'intensityMinutes',
+    'weight',
+    'hydration',
+    'fitnessAge',
+    'heartRateZones',
+    'nutrition',
+    'menstrualCycle',
   ])
   .meta({
     description: 'Garmin data type',
@@ -739,10 +751,26 @@ export type LastFmSyncStatusResponse = z.infer<typeof lastFmSyncStatusResponseSc
 export const activityWatchEventSchema = z
   .object({
     app: z.string().meta({ description: 'Application name' }),
+    browser_segments: z.array(browserSegmentSchema).optional().meta({
+      description:
+        'Browser details within the foreground event. Omit when unavailable. An empty list clears the stored title and details for this event and keeps them cleared on replay.',
+    }),
     duration: z.number().meta({ description: 'Duration in seconds' }),
     timestamp: iso8601DateTimeSchema.meta({ description: 'Event start time (ISO 8601)' }),
     title: z.string().optional().meta({ description: 'Window title' }),
   })
+  .refine(
+    (event) => {
+      let end = 0
+      for (const segment of event.browser_segments ?? []) {
+        if (segment.offset_sec + 0.000001 < end) return false
+        end = segment.offset_sec + segment.duration_sec
+        if (end > event.duration + 0.000001) return false
+      }
+      return true
+    },
+    { message: 'Browser intervals must be ordered, disjoint and inside the foreground event' },
+  )
   .meta({ id: 'ActivityWatchEvent' })
 
 export type ActivityWatchEvent = z.infer<typeof activityWatchEventSchema>

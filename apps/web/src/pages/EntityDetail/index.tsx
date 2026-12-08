@@ -91,6 +91,7 @@ import { ActivityMapWithSegmentCreator } from './SegmentCreator'
 import { SegmentEfforts } from './SegmentEfforts'
 import { ShareActivityButton } from './ShareActivityButton'
 import { WeatherStatRow } from './WeatherInfo'
+import { WorkoutEffortStatRows } from './WorkoutEffortRows'
 import './style.css'
 
 const SourceRecordsSection = ({ records }: { records: SourceRecord[] }) => (
@@ -239,6 +240,7 @@ const ActivityStatsTable = ({
   metricRows,
   location,
   weather,
+  effortStarts,
   people,
   onFill,
 }: {
@@ -247,6 +249,7 @@ const ActivityStatsTable = ({
   metricRows: ActivityStatRow[]
   location?: { start: Date; end: Date }
   weather?: { start: Date; end: Date }
+  effortStarts?: Date[]
   people?: { id: string; name: string }[]
   onFill?: (field: string) => void
 }) => (
@@ -268,6 +271,7 @@ const ActivityStatsTable = ({
       ))}
       {location && <LocationStatRow start={location.start} end={location.end} />}
       {weather && <WeatherStatRow start={weather.start} end={weather.end} />}
+      {effortStarts && <WorkoutEffortStatRows starts={effortStarts} />}
       {metricRows.map((row) => (
         <StatRow key={`metric-${row.label}`} row={row} />
       ))}
@@ -519,6 +523,11 @@ const ActivityDetailContent = ({
                 isSleepType(activity.activity_type) || hasSleepStages
                   ? undefined
                   : { end: realEnd ?? displayStart, start: displayStart }
+              }
+              effortStarts={
+                hasEndTime && !running && !isSleepType(activity.activity_type) && !hasSleepStages
+                  ? [displayStart, activity.start_time]
+                  : undefined
               }
               people={activity.people}
               onFill={activity.deleted_at ? undefined : onFillField}

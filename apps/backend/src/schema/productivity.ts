@@ -8,6 +8,7 @@ export const productivityTables: Record<string, string> = {
       end_time        TIMESTAMPTZ NOT NULL,
       activity        VARCHAR(255) NOT NULL,
       title           TEXT,
+      browser_segments JSONB,
       category        VARCHAR(100),
       productivity    SMALLINT,
       duration_sec    INTEGER NOT NULL,
@@ -17,6 +18,35 @@ export const productivityTables: Record<string, string> = {
       deleted_at      TIMESTAMPTZ,
       CONSTRAINT unique_productivity UNIQUE (source, start_time, activity, device_name)
     )
+  `,
+  // Derived from each record's browser_segments and the category rules: the parts of one record
+  // categorized on their own, covering its whole duration.
+  productivity_segments: `
+    CREATE TABLE IF NOT EXISTS productivity_segments (
+      productivity_id   UUID NOT NULL REFERENCES productivity(id) ON DELETE CASCADE,
+      start_time        TIMESTAMPTZ NOT NULL,
+      end_time          TIMESTAMPTZ NOT NULL,
+      duration_sec      INTEGER NOT NULL,
+      title             TEXT,
+      context           TEXT,
+      resolved_category TEXT[],
+      PRIMARY KEY (productivity_id, start_time)
+    )
+  `,
+  productivity_segments_indexes: `
+    CREATE INDEX IF NOT EXISTS idx_productivity_segments_time ON productivity_segments (start_time)
+  `,
+  productivity_intervals: `
+    CREATE OR REPLACE VIEW productivity_intervals AS
+    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name, p.deleted_at,
+           p.title, NULL::text AS context, p.resolved_category, p.start_time, p.end_time, p.duration_sec,
+           false AS is_segment
+      FROM productivity p
+     WHERE NOT EXISTS (SELECT 1 FROM productivity_segments s WHERE s.productivity_id = p.id)
+    UNION ALL
+    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name, p.deleted_at,
+           s.title, s.context, s.resolved_category, s.start_time, s.end_time, s.duration_sec, true
+      FROM productivity_segments s JOIN productivity p ON p.id = s.productivity_id
   `,
   productivity_indexes: `
     CREATE INDEX IF NOT EXISTS idx_aw_device_time ON productivity (device_name, start_time)

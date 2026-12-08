@@ -269,9 +269,16 @@ const adaptSleeps = (item: Item): GarminPushAdapted => {
 const adaptHrv = (item: Item): GarminPushAdapted => {
   const calendarDate = pushCalendarDate(item)
   if (!calendarDate) return NOTHING
+  const hrvReadings = offsetSamples(item.hrvValues, num(item.startTimeInSeconds)).map(([ms, hrvValue]) => ({
+    hrvValue,
+    readingTimeGMT: new Date(ms).toISOString(),
+  }))
   return {
     garmin: [
-      { data: { hrvSummary: { calendarDate, lastNightAvg: num(item.lastNightAvg) } }, dataType: 'hrv' },
+      {
+        data: { hrvReadings, hrvSummary: { calendarDate, lastNightAvg: num(item.lastNightAvg) } },
+        dataType: 'hrv',
+      },
     ],
     points: [],
   }
@@ -314,10 +321,18 @@ const adaptAllDayRespiration = (item: Item): GarminPushAdapted => ({
 })
 
 const adaptUserMetrics = (item: Item): GarminPushAdapted => {
-  const calendarDate = isCalendarDate(item.calendarDate) ? item.calendarDate : undefined
-  const vo2Max = num(item.vo2Max)
-  if (!calendarDate || vo2Max === undefined || vo2Max <= 0) return NOTHING
-  return { garmin: [], points: [point('vo2_max', noonUtc(calendarDate), vo2Max)] }
+  if (!isCalendarDate(item.calendarDate)) return NOTHING
+  const time = noonUtc(item.calendarDate)
+  const candidates: [MetricType, number | undefined][] = [
+    ['vo2_max', num(item.vo2Max)],
+    ['fitness_age', num(item.fitnessAge)],
+  ]
+  return {
+    garmin: [],
+    points: candidates.flatMap(([metric, value]) =>
+      value !== undefined && value > 0 ? [point(metric, time, value)] : [],
+    ),
+  }
 }
 
 const adaptBodyComps = (item: Item): GarminPushAdapted => {

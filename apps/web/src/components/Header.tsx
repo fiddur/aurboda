@@ -4,6 +4,7 @@ import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 
 import { auth, ensureStatusLoaded, logout, signupMode } from '../state/auth'
+import { headerAuthHrefs } from '../utils/oidc'
 import {
   HELP_LINK,
   isLinkActive,
@@ -122,8 +123,9 @@ function DrawerMenu(props: { url: string; onNavigate: () => void }) {
 }
 
 export function Header() {
-  const { url } = useLocation()
+  const { url, query } = useLocation()
   const isLoggedIn = auth.value.token
+  const authHrefs = headerAuthHrefs(query.next)
   const canSignup = signupMode.value === 'open'
 
   const [drawerOpen, setDrawerOpen] = useState(false)
@@ -167,7 +169,7 @@ export function Header() {
         <span class="spacer" />
         {isLoggedIn && <NotificationBellLink />}
         {!isLoggedIn && canSignup && (
-          <a href="/signup" class={`nav-mobile-home${url === '/signup' ? ' active' : ''}`}>
+          <a href={authHrefs.signup} class={`nav-mobile-home${url === '/signup' ? ' active' : ''}`}>
             Sign up
           </a>
         )}
@@ -186,11 +188,15 @@ export function Header() {
           <DrawerMenu url={url} onNavigate={closeDrawer} />
         ) : (
           <>
-            <a href="/login" class={url === '/login' ? 'active' : undefined} onClick={closeDrawer}>
+            <a href={authHrefs.login} class={url === '/login' ? 'active' : undefined} onClick={closeDrawer}>
               Login
             </a>
             {canSignup && (
-              <a href="/signup" class={url === '/signup' ? 'active' : undefined} onClick={closeDrawer}>
+              <a
+                href={authHrefs.signup}
+                class={url === '/signup' ? 'active' : undefined}
+                onClick={closeDrawer}
+              >
                 Sign up
               </a>
             )}

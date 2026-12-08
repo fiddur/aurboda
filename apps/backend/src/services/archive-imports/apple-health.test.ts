@@ -113,7 +113,11 @@ describe('Apple Health import', () => {
       'apple_health steps 05:01 100',
     ])
     expect(fake.cumulativeWrites).toEqual([
-      expect.objectContaining({ source: 'apple_health', timezone: 'Europe/Stockholm' }),
+      expect.objectContaining({
+        options: { keep_greater: true },
+        source: 'apple_health',
+        timezone: 'Europe/Stockholm',
+      }),
     ])
     expect(items().find((i) => i.outcome === 'indexed')).toMatchObject({
       data: { end_ms: Date.parse('2024-05-01T00:00:00Z'), source_name: 'Watch' },
@@ -196,6 +200,18 @@ describe('Apple Health import', () => {
       message: 'No workout for this route',
       outcome: 'skipped',
     })
+  })
+
+  test('a route goes to the nearest workout, past a mindful session that starts nearer', async () => {
+    const { fake, send } = await start()
+    const mindful = `<Record type="HKCategoryTypeIdentifierMindfulSession" sourceName="Breathe" startDate="${time('2024-05-01T05:00:50Z')}" endDate="${time('2024-05-01T05:05:00Z')}"/>`
+    await send(part(1), wrap(RUN, mindful))
+
+    const route = await send(ROUTE, gpx('2024-05-01T05:00:40Z'))
+
+    const workout = fake.activities.find((a) => a.activity_type === 'running')
+    expect(route).toMatchObject({ activity_id: workout?.id, outcome: 'imported' })
+    expect(fake.tracks).toEqual([expect.objectContaining({ activity_id: workout?.id })])
   })
 
   test('a part sent again answers its first outcome; a new run finds everything there', async () => {

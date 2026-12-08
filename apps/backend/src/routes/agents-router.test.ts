@@ -211,6 +211,22 @@ describe.skipIf(!hasCommand('bash') || !hasCommand('python3') || !hasCommand('cu
       expect(existsSync(join(home, '.config/aw-aurboda'))).toBe(false)
     })
 
+    test('turns browser tab capture on with --browser and off again without it', () => {
+      const env = join(home, '.config/aw-aurboda/env')
+      const install = (...extra: string[]) =>
+        run('--token', 'abc', '--device', 'box', '--url', 'http://127.0.0.1:9', ...extra).status
+
+      expect(install('--browser')).toBe(0)
+      expect(readFileSync(env, 'utf8')).toBe(
+        'AURBODA_URL="http://127.0.0.1:9"\nAURBODA_TOKEN="abc"\nDEVICE_NAME="box"\nAW_BROWSER="1"\n',
+      )
+
+      expect(install()).toBe(0)
+      expect(readFileSync(env, 'utf8')).not.toContain('AW_BROWSER')
+
+      expect(run('--uninstall').status).toBe(0)
+    })
+
     test('refuses to install without a token', () => {
       const result = run('--url', 'http://127.0.0.1:9')
 

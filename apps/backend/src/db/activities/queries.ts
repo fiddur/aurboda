@@ -387,6 +387,8 @@ export interface ActivityTrackState {
    * stored before that mark, its source has time series inside its window.
    */
   detail: boolean
+  /** Marked `route_checked`: its file was read and makes no route, so it cannot replace a coarse one. */
+  route_checked: boolean
 }
 
 /**
@@ -406,7 +408,8 @@ export const findActivityTrackStatesByExternalIds = async (
               SELECT 1 FROM time_series s
                WHERE s.source = a.source
                  AND s.time BETWEEN a.start_time AND COALESCE(a.end_time, a.start_time)
-            ) AS detail
+            ) AS detail,
+            COALESCE(a.data @> '{"route_checked": true}'::jsonb, false) AS route_checked
        FROM activities a
        LEFT JOIN LATERAL (
          SELECT bool_or(full_resolution) AS full FROM activity_tracks WHERE activity_id = a.id
@@ -422,6 +425,7 @@ export const findActivityTrackStatesByExternalIds = async (
         deleted: row.deleted as boolean,
         detail: row.detail === true,
         end_time: (row.end_time as Date | null) ?? null,
+        route_checked: row.route_checked === true,
         start_time: row.start_time as Date,
         track: row.full === null ? 'none' : row.full ? 'full' : 'approximate',
       },
@@ -446,6 +450,24 @@ export const findLiveActivityNear = async (
     [source, new Date(time.getTime() - toleranceMs), new Date(time.getTime() + toleranceMs), time],
   )
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
+}
+
+/** The live activities of the source starting within `toleranceMs` of `time` either way, the closest start first. */
+export const findLiveActivitiesNear = async (
+  user: string,
+  source: string,
+  time: Date,
+  toleranceMs: number,
+): Promise<Activity[]> => {
+  const result = await query(
+    user,
+    `SELECT ${ACTIVITY_COLUMNS_BARE}
+     FROM activities
+     WHERE source = $1 AND deleted_at IS NULL AND start_time BETWEEN $2 AND $3
+     ORDER BY ABS(EXTRACT(EPOCH FROM (start_time - $4::timestamptz))), id`,
+    [source, new Date(time.getTime() - toleranceMs), new Date(time.getTime() + toleranceMs), time],
+  )
+  return result.rows.map(mapActivityRow)
 }
 
 const GENERIC_EXERCISE_TYPES = ['other_workout', 'exercise']

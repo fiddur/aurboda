@@ -27,12 +27,16 @@ const definedActivityTypes = new Set([
 ])
 
 const mockDeps: GarminProcessDeps = {
-  activityTypeExists: vi.fn(async (_user: string, name: string) => definedActivityTypes.has(name)),
+  activityTypeExists: vi.fn(async (_user: unknown, name: string) => definedActivityTypes.has(name)),
+  addMeal: vi.fn().mockResolvedValue({ success: true }),
   auditError: vi.fn(),
   auditInfo: vi.fn(),
   auditWarn: vi.fn(),
   adoptLegacyActivity: vi.fn().mockResolvedValue(null),
   deleteGarminActivityWithWrongType: vi.fn().mockResolvedValue(null),
+  deleteMeal: vi.fn().mockResolvedValue({ success: true }),
+  ensureActivityType: vi.fn().mockResolvedValue(true),
+  getUserTimezone: vi.fn().mockResolvedValue('UTC'),
   insertActivity: vi.fn().mockResolvedValue(undefined),
   insertLocations: vi.fn().mockResolvedValue(undefined),
   insertRawRecord: vi.fn().mockResolvedValue(undefined),
@@ -295,6 +299,43 @@ describe('processGarminData', () => {
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
     })
 
+    test('writes each 5-minute reading at its GMT time next to the nightly average', async () => {
+      const data = {
+        hrvReadings: [
+          {
+            hrvValue: 38,
+            readingTimeGMT: '2025-01-15T01:00:00.0',
+            readingTimeLocal: '2025-01-15T02:00:00.0',
+          },
+          { hrvValue: 0, readingTimeGMT: '2025-01-15T01:05:00.0' },
+          { hrvValue: 45, readingTimeGMT: 'not a time' },
+          { hrvValue: 41, readingTimeGMT: '2025-01-15T01:10:00.0' },
+          null,
+        ],
+        hrvSummary: { calendarDate: '2025-01-15', lastNightAvg: 42 },
+      }
+
+      await processGarminData(user, 'hrv', data, mockDeps)
+
+      expect(mockDeps.insertTimeSeries).toHaveBeenCalledWith(user, [
+        { metric: 'hrv_rmssd', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'ms', value: 42 },
+        {
+          metric: 'hrv_rmssd',
+          source: 'garmin',
+          time: new Date('2025-01-15T01:00:00Z'),
+          unit: 'ms',
+          value: 38,
+        },
+        {
+          metric: 'hrv_rmssd',
+          source: 'garmin',
+          time: new Date('2025-01-15T01:10:00Z'),
+          unit: 'ms',
+          value: 41,
+        },
+      ])
+    })
+
     test('returns 0 for missing calendarDate, warning that the payload was not placed', async () => {
       expect(await processGarminData(user, 'hrv', { lastNightAvg: 42 }, mockDeps)).toBe(0)
       expect(mockDeps.insertRawRecord).not.toHaveBeenCalled()
@@ -364,7 +405,7 @@ describe('processGarminData', () => {
       ).toBe(1)
     })
 
-    test("reads Garmin's nested hrvSummary, storing the whole answer and skipping the readings", async () => {
+    test("reads Garmin's nested hrvSummary, storing the whole answer with its readings", async () => {
       const data = {
         hrvReadings: [{ hrvValue: 50, readingTimeGMT: '2025-01-15T02:00:00.0' }],
         hrvSummary: { calendarDate: '2025-01-15', lastNightAvg: 47, status: 'BALANCED', weeklyAvg: 45 },
@@ -382,6 +423,13 @@ describe('processGarminData', () => {
       expect(mockDeps.insertTimeSeries).toHaveBeenCalledTimes(1)
       expect(mockDeps.insertTimeSeries).toHaveBeenCalledWith(user, [
         { metric: 'hrv_rmssd', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'ms', value: 47 },
+        {
+          metric: 'hrv_rmssd',
+          source: 'garmin',
+          time: new Date('2025-01-15T02:00:00Z'),
+          unit: 'ms',
+          value: 50,
+        },
       ])
     })
 
@@ -1280,6 +1328,90 @@ describe('processGarminData', () => {
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
     })
 
+    const spo2Points = () =>
+      vi
+        .mocked(mockDeps.insertTimeSeries)
+        .mock.calls.flatMap((call) => call[1])
+        .map(({ time, value }) => [time.toISOString(), value])
+
+    test('writes the single readings by the columns their descriptors name', async () => {
+      const data = {
+        averageSpO2: 95,
+        calendarDate: '2025-01-15',
+        spO2SingleValues: [
+          [90, Date.parse('2025-01-15T01:00:00Z'), 96],
+          [80, Date.parse('2025-01-15T01:01:00Z'), 0],
+          [95, Date.parse('2025-01-15T01:02:00Z'), 94],
+        ],
+        spO2SingleValuesDescriptorList: [
+          { spo2ValueDescriptorIndex: 0, spo2ValueDescriptorKey: 'spo2Confidence' },
+          { spo2ValueDescriptorIndex: 1, spo2ValueDescriptorKey: 'timestamp' },
+          { spo2ValueDescriptorIndex: 2, spo2ValueDescriptorKey: 'spo2Reading' },
+        ],
+      }
+
+      await processGarminData(user, 'spo2', data, mockDeps)
+
+      expect(spo2Points()).toEqual([
+        ['2025-01-15T12:00:00.000Z', 95],
+        ['2025-01-15T01:00:00.000Z', 96],
+        ['2025-01-15T01:02:00.000Z', 94],
+      ])
+    })
+
+    test("reads the login answer's descriptor list, spO2ValueDescriptorsDTOList", async () => {
+      const data = {
+        averageSpO2: 0,
+        calendarDate: '2025-01-15',
+        spO2SingleValues: [[96, Date.parse('2025-01-15T01:00:00Z')]],
+        spO2ValueDescriptorsDTOList: [
+          { spo2ValueDescriptorIndex: 0, spo2ValueDescriptorKey: 'spo2Reading' },
+          { spo2ValueDescriptorIndex: 1, spo2ValueDescriptorKey: 'timestamp' },
+        ],
+      }
+
+      await processGarminData(user, 'spo2', data, mockDeps)
+
+      expect(spo2Points()).toEqual([['2025-01-15T01:00:00.000Z', 96]])
+    })
+
+    test('reads columns 0 and 1 without descriptors, seconds and GMT strings as times', async () => {
+      const data = {
+        averageSpO2: 0,
+        calendarDate: '2025-01-15',
+        spO2SingleValues: [
+          [Date.parse('2025-01-15T01:00:00Z') / 1000, 97],
+          ['2025-01-15T01:01:00.0', 98],
+          ['2025-01-15T01:02:00.0', 101],
+        ],
+      }
+
+      await processGarminData(user, 'spo2', data, mockDeps)
+
+      expect(spo2Points()).toEqual([
+        ['2025-01-15T01:00:00.000Z', 97],
+        ['2025-01-15T01:01:00.000Z', 98],
+      ])
+    })
+
+    test('falls back to the hourly averages without single readings', async () => {
+      const data = {
+        averageSpO2: 0,
+        calendarDate: '2025-01-15',
+        spO2HourlyAverages: [[Date.parse('2025-01-15T02:00:00Z'), 3, 93]],
+        spO2HourlyAveragesDescriptorList: [
+          { spo2ValueDescIndex: 0, spo2ValueDescKey: 'timestamp' },
+          { spo2ValueDescIndex: 1, spo2ValueDescKey: 'monitoringEnvironmentLevel' },
+          { spo2ValueDescIndex: 2, spo2ValueDescKey: 'spo2Level' },
+        ],
+        spO2SingleValues: null,
+      }
+
+      await processGarminData(user, 'spo2', data, mockDeps)
+
+      expect(spo2Points()).toEqual([['2025-01-15T02:00:00.000Z', 93]])
+    })
+
     test('returns 0 for missing calendarDate', async () => {
       expect(await processGarminData(user, 'spo2', { averageSpO2: 97 }, mockDeps)).toBe(0)
       expect(mockDeps.insertRawRecord).not.toHaveBeenCalled()
@@ -1329,6 +1461,45 @@ describe('processGarminData', () => {
       await processGarminData(user, 'respiration', data, mockDeps)
 
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
+    })
+
+    test('writes the samples of respirationValuesArray next to the daily average', async () => {
+      const data = {
+        avgWakingRespirationValue: 15.5,
+        calendarDate: '2025-01-15',
+        respirationValuesArray: [
+          [Date.parse('2025-01-15T01:00:00Z'), 14],
+          [Date.parse('2025-01-15T01:02:00Z'), -1],
+          [Date.parse('2025-01-15T01:04:00Z'), 13.5],
+          'garbled',
+        ],
+      }
+
+      await processGarminData(user, 'respiration', data, mockDeps)
+
+      expect(mockDeps.insertTimeSeries).toHaveBeenCalledWith(user, [
+        {
+          metric: 'respiratory_rate',
+          source: 'garmin',
+          time: noonUTC('2025-01-15'),
+          unit: 'brpm',
+          value: 15.5,
+        },
+        {
+          metric: 'respiratory_rate',
+          source: 'garmin',
+          time: new Date('2025-01-15T01:00:00Z'),
+          unit: 'brpm',
+          value: 14,
+        },
+        {
+          metric: 'respiratory_rate',
+          source: 'garmin',
+          time: new Date('2025-01-15T01:04:00Z'),
+          unit: 'brpm',
+          value: 13.5,
+        },
+      ])
     })
 
     test('returns 0 for missing calendarDate', async () => {
@@ -2373,6 +2544,22 @@ describe('processActivityFit', () => {
         user,
         'sync',
         '🏋️ Synced 2 sets for Garmin activity 4242 from its FIT file',
+      )
+    })
+
+    test('names the activity in its audits by the label given', async () => {
+      const fitSets = setDeps()
+
+      await processActivityFit(
+        user,
+        { fit: strengthFit, garminActivityId: 1_788_220_800, label: 'Garmin file garmin-file-123-456' },
+        { activityId: 'act-1', activityStart: start, deps: { ...mockDeps, fitSets } },
+      )
+
+      expect(mockDeps.auditInfo).toHaveBeenCalledWith(
+        user,
+        'sync',
+        '🏋️ Synced 2 sets for Garmin file garmin-file-123-456 from its FIT file',
       )
     })
 

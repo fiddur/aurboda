@@ -211,6 +211,7 @@ describe('gateSyncProvider', () => {
     syncGravlIfNeeded: vi.fn(async () => {}),
     syncHomeAssistantIfNeeded: vi.fn(async () => {}),
     syncLastFmIfNeeded: vi.fn(async () => {}),
+    syncOuraHistoryIfNeeded: vi.fn(async () => {}),
     syncOuraIfNeeded: vi.fn(async () => {}),
     syncRescueTimeIfNeeded: vi.fn(async () => {}),
     syncWeatherIfNeeded: vi.fn(async () => {}),
@@ -222,6 +223,7 @@ describe('gateSyncProvider', () => {
     await sync.syncGravlIfNeeded(user)
     await sync.syncHomeAssistantIfNeeded(user)
     await sync.syncLastFmIfNeeded(user)
+    await sync.syncOuraHistoryIfNeeded(user)
     await sync.syncOuraIfNeeded(user, 'tags')
     await sync.syncRescueTimeIfNeeded(user)
     await sync.syncWeatherIfNeeded(user)

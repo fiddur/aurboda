@@ -1,6 +1,7 @@
 /** Triggers supersession materialization on writes that may change the merge topology. */
 import format from 'pg-format'
 
+import type { Queryable } from '../pool.ts'
 import type { Activity, ActivityUpdate, LegacyMatch } from '../types.ts'
 
 import { normalizeItemValue } from '../../services/activity-measures.ts'
@@ -520,6 +521,26 @@ export const softDeleteActivityByExternalId = async (
   return (result.rowCount ?? 0) > 0
 }
 
+/**
+ * Soft-delete the live rows of `source` without an external id that start at `startTime` as one of `activityTypes`,
+ * e.g. a synced sleep its source has deleted. The tombstone keeps a later upsert of the same slot from reviving it.
+ */
+export const softDeleteSourceActivitiesAt = async (
+  user: string,
+  source: string,
+  startTime: Date,
+  activityTypes: string[],
+): Promise<number> => {
+  const result = await query(
+    user,
+    `UPDATE activities SET deleted_at = NOW()
+      WHERE source = $1 AND external_id IS NULL AND start_time = $2 AND activity_type = ANY($3::text[])
+        AND deleted_at IS NULL`,
+    [source, startTime, activityTypes],
+  )
+  return result.rowCount ?? 0
+}
+
 export interface CoveringActivityKey {
   external_id: string
   external_id_prefix: string
@@ -722,6 +743,18 @@ export const markActivityDetailSynced = async (user: string, id: string): Promis
   ])
 }
 
+/** Merge keys into an activity's `data`, keeping the others. */
+export const mergeActivityData = async (
+  user: string,
+  id: string,
+  patch: Record<string, unknown>,
+): Promise<void> => {
+  await query(user, `UPDATE activities SET data = COALESCE(data, '{}'::jsonb) || $2::jsonb WHERE id = $1`, [
+    id,
+    JSON.stringify(patch),
+  ])
+}
+
 /**
  * Store the exercise sets read from Garmin. An earlier import's `sets` and `sets_source` go first,
  * so a re-read that finds none clears them.
@@ -794,12 +827,12 @@ export const updateActivityEndTimeByExternalId = async (
 
 /** Used when a user renames a programmatic tag via tag mappings. */
 export const updateActivityTypeByTagKey = async (
-  user: string,
+  db: Queryable | string,
   tagKey: string,
   newActivityType: string,
 ): Promise<number> => {
   const result = await query(
-    user,
+    db,
     `UPDATE activities SET activity_type = $1 WHERE data->>'tag_key' = $2 AND deleted_at IS NULL`,
     [newActivityType, tagKey],
   )

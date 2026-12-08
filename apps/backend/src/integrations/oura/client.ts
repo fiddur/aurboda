@@ -1,7 +1,9 @@
 import type { Request, Response } from 'express'
 
 import axios from 'axios'
-import { addDays, addSeconds, formatISO, isAfter, isBefore, isFuture } from 'date-fns'
+import { addDays, addSeconds, formatISO, isAfter, isBefore, isFuture, min } from 'date-fns'
+
+import type { OuraDataType } from './process.ts'
 
 import {
   deleteOAuthToken,
@@ -14,7 +16,14 @@ import { auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
 import { signOAuthState, verifyOAuthState } from '../../services/signed-oauth-state.ts'
 import { redactSecret } from '../garmin/client.ts'
-import { type OuraSession, ouraSessionRecord, type OuraTag, ouraTagWithComment } from './records.ts'
+import {
+  HEART_RATE_WINDOW_DAYS,
+  type OuraSession,
+  ouraSessionRecord,
+  type OuraTag,
+  ouraTagWithComment,
+} from './records.ts'
+import { ouraUserAgent } from './user-agent.ts'
 
 /** Oura tag record used during sync processing (mapped to activities). */
 export interface OuraTagWithComment {
@@ -29,15 +38,20 @@ export interface OuraTagWithComment {
   comment?: string
 }
 
+/** A sampled series as Oura answers it (`PublicSample`): `timestamp` is when the first item was recorded. */
+export type OuraSample = { interval: number; items: (number | null)[]; timestamp?: string }
+
 /** Raw Oura sleep period record from /v2/usercollection/sleep */
 export type OuraSleepPeriodRaw = {
   id: string
-  type: string // 'long_sleep' | 'sleep' | 'rest'
+  type: string // 'long_sleep' | 'sleep' | 'late_nap' | 'rest' | 'deleted'
   bedtime_start: string
   bedtime_end: string
   sleep_phase_5_min: string | null
-  heart_rate: { interval: number; items: (number | null)[] } | null
-  heart_rate_variability: { interval: number; items: (number | null)[] } | null
+  heart_rate: OuraSample | null
+  hrv?: OuraSample | null
+  /** Not in Oura's sleep model; read only from records stored in an older shape. */
+  heart_rate_variability?: OuraSample | null
   average_hrv: number | null
   lowest_heart_rate: number | null
   average_heart_rate: number | null
@@ -46,6 +60,126 @@ export type OuraSleepPeriodRaw = {
 }
 
 const OURA_REVOKE_URL = 'https://api.ouraring.com/oauth/revoke'
+const OURA_COLLECTION_URL = 'https://api.ouraring.com/v2/usercollection'
+
+export const ouraHeaders = (token?: string): Record<string, string> => ({
+  'User-Agent': ouraUserAgent(),
+  ...(token ? { Authorization: `Bearer ${token}` } : {}),
+})
+
+export type OuraPageHandler = (records: unknown[]) => Promise<void>
+
+/** The Oura data types read by date range, as opposed to heart rate, which is read by date-time windows. */
+export type OuraDocumentDataType = Exclude<OuraDataType, 'heartRate'>
+
+const dateParam = (date: Date) => formatISO(date, { representation: 'date' })
+
+const withinTimes =
+  (field: string) =>
+  (records: unknown[], start: Date, end: Date): unknown[] =>
+    (records as Record<string, string>[]).filter(
+      (record) => isBefore(record[field], end) && isAfter(record[field], start),
+    )
+
+/** Records that have only a `day`, kept when the day is one of the range's days. */
+const withinDays = (records: unknown[], start: Date, end: Date): unknown[] => {
+  const first = dateParam(start)
+  const last = dateParam(end)
+  return (records as { day?: unknown }[]).filter(
+    ({ day }) => typeof day === 'string' && day >= first && day <= last,
+  )
+}
+
+const sessionsWithin = (records: unknown[], start: Date, end: Date): unknown[] =>
+  (records as OuraSession[])
+    .map(ouraSessionRecord)
+    .filter(({ startTime, endTime }) => isBefore(startTime, end) && isAfter(endTime, start))
+
+const sleepsWithin = (records: unknown[], start: Date, end: Date): unknown[] =>
+  (records as OuraSleepPeriodRaw[]).filter(
+    ({ bedtime_start, bedtime_end }) => isBefore(bedtime_start, end) && isAfter(bedtime_end, start),
+  )
+
+const workoutsWithin = (records: unknown[], start: Date, end: Date): unknown[] =>
+  (records as { start_datetime: string; end_datetime: string }[]).filter(
+    ({ start_datetime, end_datetime }) => isBefore(start_datetime, end) && isAfter(end_datetime, start),
+  )
+
+const tagsWithin =
+  (tagMappings?: Record<string, string>) =>
+  (records: unknown[], start: Date, end: Date): OuraTagWithComment[] =>
+    (records as OuraTag[])
+      .map((tag) => ouraTagWithComment(tag, tagMappings))
+      .filter(
+        ({ start_time, end_time }) => isBefore(start_time, end) && (!end_time || isAfter(end_time, start)),
+      )
+
+type Selector = (records: unknown[], start: Date, end: Date) => unknown[]
+
+const documentTypes: Record<Exclude<OuraDocumentDataType, 'tags'>, { path: string; select: Selector }> = {
+  dailyActivity: { path: 'daily_activity', select: withinDays },
+  dailyCardiovascularAge: { path: 'daily_cardiovascular_age', select: withinDays },
+  dailyReadiness: { path: 'daily_readiness', select: withinTimes('timestamp') },
+  dailyResilience: { path: 'daily_resilience', select: withinDays },
+  dailySleep: { path: 'daily_sleep', select: withinTimes('timestamp') },
+  dailySpo2: { path: 'daily_spo2', select: withinDays },
+  dailyStress: { path: 'daily_stress', select: withinDays },
+  sessions: { path: 'session', select: sessionsWithin },
+  sleep: { path: 'sleep', select: sleepsWithin },
+  workouts: { path: 'workout', select: workoutsWithin },
+}
+
+/** Every page of a collection, following `next_token` until Oura gives none. */
+const eachPage = async (
+  path: string,
+  params: Record<string, string>,
+  token: string,
+  onPage: OuraPageHandler,
+): Promise<void> => {
+  let nextToken: string | undefined
+  do {
+    const response = await axios.get(`${OURA_COLLECTION_URL}/${path}`, {
+      headers: ouraHeaders(token),
+      params: nextToken ? { ...params, next_token: nextToken } : params,
+    })
+    await onPage((response.data?.data as unknown[] | undefined) ?? [])
+    nextToken = (response.data?.next_token as string | null | undefined) || undefined
+  } while (nextToken)
+}
+
+const statusOf = (error: unknown): number | undefined =>
+  (error as { response?: { status?: number } })?.response?.status
+
+/** `[start, end)` cut into windows of at most `HEART_RATE_WINDOW_DAYS`, oldest first. */
+export const heartRateWindows = (start: Date, end: Date): { start: Date; end: Date }[] => {
+  const windows: { start: Date; end: Date }[] = []
+  for (let from = start; isBefore(from, end); from = addDays(from, HEART_RATE_WINDOW_DAYS)) {
+    windows.push({ end: min([addDays(from, HEART_RATE_WINDOW_DAYS), end]), start: from })
+  }
+  return windows
+}
+
+const heartRateWindow = async (
+  start: Date,
+  end: Date,
+  token: string,
+  onPage: OuraPageHandler,
+  halved = false,
+): Promise<void> => {
+  try {
+    await eachPage(
+      'heartrate',
+      { end_datetime: end.toISOString(), start_datetime: start.toISOString() },
+      token,
+      onPage,
+    )
+  } catch (error) {
+    if (halved || statusOf(error) !== 400) throw error
+    const middle = new Date((start.getTime() + end.getTime()) / 2)
+    await heartRateWindow(start, middle, token, onPage, true)
+    await heartRateWindow(middle, end, token, onPage, true)
+  }
+}
 
 export interface OuraClientOptions {
   onUserAuthenticated?: (ouraUserId: string, username: string) => Promise<void>
@@ -72,18 +206,62 @@ export const ouraClient = (
     }
   }
 
-  const getGeneric = async (type: string, start: Date, end: Date, token: string) => {
-    const response = await axios.get(
-      `https://api.ouraring.com/v2/usercollection/${type}?start_date=${formatISO(start, { representation: 'date' })}&end_date=${formatISO(addDays(end, 1), { representation: 'date' })}`,
-      { headers: { Authorization: `Bearer ${token}` } },
+  /**
+   * The records of `dataType` in the range, a page at a time: as the sync's processing takes them (sessions and tags
+   * mapped), and only those in the range.
+   */
+  const forEachPage = async (
+    dataType: OuraDocumentDataType,
+    start: Date,
+    end: Date,
+    token: string,
+    onPage: OuraPageHandler,
+    { tagMappings }: { tagMappings?: Record<string, string> } = {},
+  ): Promise<void> => {
+    const { path, select } =
+      dataType === 'tags'
+        ? { path: 'enhanced_tag', select: tagsWithin(tagMappings) }
+        : documentTypes[dataType]
+    await eachPage(
+      path,
+      { end_date: dateParam(addDays(end, 1)), start_date: dateParam(start) },
+      token,
+      async (records) => {
+        const selected = select(records, start, end)
+        if (selected.length > 0) await onPage(selected)
+      },
     )
-    return response.data.data
   }
+
+  /** Heart rate rows of `[start, end)`, a page at a time, asked for in windows of at most 30 days. */
+  const forEachHeartRatePage = async (
+    start: Date,
+    end: Date,
+    token: string,
+    onPage: OuraPageHandler,
+  ): Promise<void> => {
+    for (const window of heartRateWindows(start, end)) {
+      await heartRateWindow(window.start, window.end, token, async (records) => {
+        if (records.length > 0) await onPage(records)
+      })
+    }
+  }
+
+  const collect = async (fetch: (onPage: OuraPageHandler) => Promise<void>): Promise<unknown[]> => {
+    const all: unknown[] = []
+    await fetch(async (records) => {
+      all.push(...records)
+    })
+    return all
+  }
+
+  const getAll = (dataType: OuraDocumentDataType, start: Date, end: Date, token: string) =>
+    collect((onPage) => forEachPage(dataType, start, end, token, onPage))
 
   const getPersonalInfo = async (accessToken: string): Promise<{ id: string } | null> => {
     try {
-      const response = await axios.get('https://api.ouraring.com/v2/usercollection/personal_info', {
-        headers: { Authorization: `Bearer ${accessToken}` },
+      const response = await axios.get(`${OURA_COLLECTION_URL}/personal_info`, {
+        headers: ouraHeaders(accessToken),
       })
       return response.data
     } catch (error) {
@@ -109,7 +287,10 @@ export const ouraClient = (
     await audit(user, 'auth', 'Oura OAuth connection failed', { error: messageOf(failure) })
     if (token) {
       try {
-        await axios.post(OURA_REVOKE_URL, undefined, { params: { access_token: token } })
+        await axios.post(OURA_REVOKE_URL, undefined, {
+          headers: ouraHeaders(),
+          params: { access_token: token },
+        })
         if (grant.stored) await deleteOAuthToken(user, 'oura')
         await audit(user, 'auth', 'Oura grant revoked after the connection failed')
       } catch (revokeFailure) {
@@ -163,7 +344,7 @@ export const ouraClient = (
         tokenUrl.searchParams.append('code', code)
         tokenUrl.searchParams.append('redirect_uri', redirectUri)
 
-        const response = await axios.post(tokenUrl.toString())
+        const response = await axios.post(tokenUrl.toString(), undefined, { headers: ouraHeaders() })
         const { access_token, refresh_token, expires_in, scope } = response.data
         grant.token = access_token
 
@@ -197,6 +378,7 @@ export const ouraClient = (
         // A lapsed subscription answers 403 here; the local grant must go regardless.
         try {
           await axios.post(OURA_REVOKE_URL, undefined, {
+            headers: ouraHeaders(),
             params: { access_token: token.access_token },
           })
         } catch (error) {
@@ -226,7 +408,7 @@ export const ouraClient = (
       tokenUrl.searchParams.append('client_id', clientId)
       tokenUrl.searchParams.append('client_secret', clientSecret)
 
-      const response = await axios.post(tokenUrl.toString())
+      const response = await axios.post(tokenUrl.toString(), undefined, { headers: ouraHeaders() })
       const { access_token, refresh_token, expires_in } = response.data
 
       await upsertOAuthToken(user, {
@@ -239,67 +421,46 @@ export const ouraClient = (
       return access_token
     },
 
-    async getDailyCardiovascularAge(start: Date, end: Date, token: string) {
-      return (await getGeneric('daily_cardiovascular_age', start, end, token)).filter(
-        ({ timestamp }: { timestamp: string }) => isBefore(timestamp, end) && isAfter(timestamp, start),
-      )
-    },
+    forEachHeartRatePage,
+    forEachPage,
 
-    async getDailyReadiness(start: Date, end: Date, token: string) {
-      return (await getGeneric('daily_readiness', start, end, token)).filter(
-        ({ timestamp }: { timestamp: string }) => isBefore(timestamp, end) && isAfter(timestamp, start),
-      )
-    },
+    getDailyActivity: (start: Date, end: Date, token: string) => getAll('dailyActivity', start, end, token),
 
-    async getDailyResilience(start: Date, end: Date, token: string) {
-      return (await getGeneric('daily_resilience', start, end, token)).filter(
-        ({ timestamp }: { timestamp: string }) => isBefore(timestamp, end) && isAfter(timestamp, start),
-      )
-    },
+    getDailyCardiovascularAge: (start: Date, end: Date, token: string) =>
+      getAll('dailyCardiovascularAge', start, end, token),
 
-    async getDailySleep(start: Date, end: Date, token: string) {
-      return (await getGeneric('daily_sleep', start, end, token)).filter(
-        ({ timestamp }: { timestamp: string }) => isBefore(timestamp, end) && isAfter(timestamp, start),
-      )
-    },
+    getDailyReadiness: (start: Date, end: Date, token: string) => getAll('dailyReadiness', start, end, token),
 
-    async getSessions(start: Date, end: Date, token: string) {
-      // id: 'ab6b5798-2ecf-41cd-a0dc-7974796e49a4',
-      // day: '2025-09-06',
-      // start_datetime: '2025-09-06T15:49:27+02:00',
-      // end_datetime: '2025-09-06T16:18:45+02:00',
-      // type: 'meditation',
-      // heart_rate: {    interval: 5,    items: [...
-      // heart_rate_variability: {    interval: 5,    items: [
-      // mood: 'good',
-      // motion_count: {    interval: 5,    items: [
-      const sessions = ((await getGeneric('session', start, end, token)) as OuraSession[])
-        .map(ouraSessionRecord)
-        .filter(({ startTime, endTime }) => isBefore(startTime, end) && isAfter(endTime, start))
+    getDailyResilience: (start: Date, end: Date, token: string) =>
+      getAll('dailyResilience', start, end, token),
 
-      return sessions
-    },
+    getDailySleep: (start: Date, end: Date, token: string) => getAll('dailySleep', start, end, token),
 
-    async getSleep(start: Date, end: Date, token: string): Promise<OuraSleepPeriodRaw[]> {
-      const data = (await getGeneric('sleep', start, end, token)) as OuraSleepPeriodRaw[]
-      return data.filter(
-        ({ bedtime_start, bedtime_end }) => isBefore(bedtime_start, end) && isAfter(bedtime_end, start),
-      )
-    },
-    async getTags(
+    getDailySpo2: (start: Date, end: Date, token: string) => getAll('dailySpo2', start, end, token),
+
+    getDailyStress: (start: Date, end: Date, token: string) => getAll('dailyStress', start, end, token),
+
+    getHeartRate: (start: Date, end: Date, token: string) =>
+      collect((onPage) => forEachHeartRatePage(start, end, token, onPage)),
+
+    getSessions: async (start: Date, end: Date, token: string) =>
+      (await getAll('sessions', start, end, token)) as ReturnType<typeof ouraSessionRecord>[],
+
+    getSleep: async (start: Date, end: Date, token: string): Promise<OuraSleepPeriodRaw[]> =>
+      (await getAll('sleep', start, end, token)) as OuraSleepPeriodRaw[],
+
+    getTags: async (
       start: Date,
       end: Date,
       token: string,
       tagMappings?: Record<string, string>,
-    ): Promise<OuraTagWithComment[]> {
-      const data: OuraTag[] = await getGeneric('enhanced_tag', start, end, token)
-      const tags = data
-        .map((tag) => ouraTagWithComment(tag, tagMappings))
-        .filter(
-          ({ start_time, end_time }) => isBefore(start_time, end) && (!end_time || isAfter(end_time, start)),
-        )
-      return tags
-    },
+    ): Promise<OuraTagWithComment[]> =>
+      (await collect((onPage) =>
+        forEachPage('tags', start, end, token, onPage, { tagMappings }),
+      )) as OuraTagWithComment[],
+
+    getWorkouts: (start: Date, end: Date, token: string) => getAll('workouts', start, end, token),
+
     async getAuthorizeUrl(req: Request, res: Response) {
       const user = req.user
       if (!user) {

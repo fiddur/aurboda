@@ -32,6 +32,8 @@ export interface SyncSchedulerDeps {
   remindGarminKey: (user: string) => Promise<void>
   /** Refreshes a due Connect with Garmin grant, so its refresh token does not lapse. Never throws. */
   keepGarminOAuthFresh: (user: string) => Promise<void>
+  /** Asks Garmin for the next windows of the user's history through Connect with Garmin. Never throws. */
+  backfillGarminHistory: (user: string) => Promise<void>
 }
 
 /**
@@ -46,11 +48,14 @@ export const runScheduledSyncs = async (deps: SyncSchedulerDeps): Promise<number
     try {
       await deps.sync.syncOuraIfNeeded(user, 'tags')
       await deps.sync.syncOuraIfNeeded(user, 'sessions')
+      await deps.sync.syncOuraIfNeeded(user, 'heartRate')
+      await deps.sync.syncOuraHistoryIfNeeded(user)
       for (const dataType of deps.garminDataTypes) {
         await deps.sync.syncGarminIfNeeded(user, dataType)
       }
       await deps.remindGarminKey(user)
       await deps.keepGarminOAuthFresh(user)
+      await deps.backfillGarminHistory(user)
       await deps.sync.syncGravlIfNeeded(user)
       await deps.sync.syncHomeAssistantIfNeeded(user)
       await deps.sync.syncWeatherIfNeeded(user)

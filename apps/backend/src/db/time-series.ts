@@ -648,6 +648,23 @@ const firstPerKey = (points: TimeSeriesPoint[]): TimeSeriesPoint[] => [
   ...new Map(points.toReversed().map((p) => [keyOf(p), p])).values(),
 ]
 
+const greatestPerKey = (points: TimeSeriesPoint[]): TimeSeriesPoint[] => {
+  const greatest = new Map<string, TimeSeriesPoint>()
+  for (const p of points) {
+    const existing = greatest.get(keyOf(p))
+    if (!existing || existing.value < p.value) greatest.set(keyOf(p), p)
+  }
+  return [...greatest.values()]
+}
+
+type CountedWriteMode = 'first' | 'upsert' | 'greater'
+
+const uniqueFor: Record<CountedWriteMode, (points: TimeSeriesPoint[]) => TimeSeriesPoint[]> = {
+  first: firstPerKey,
+  greater: greatestPerKey,
+  upsert: lastPerKey,
+}
+
 // A scalar subquery rather than NOT EXISTS: the planner turns NOT EXISTS into an anti-join, which it may hash on the
 // metric alone and so compare every point with every stored point of the metric; this stays one index probe per point.
 const EQUAL_IN_OTHER_SOURCE = `(
@@ -663,17 +680,27 @@ const EQUAL_IN_OTHER_SOURCE = `(
 const UPSERT_CHANGED = `DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
        WHERE time_series.deleted_at IS NULL AND time_series.value IS DISTINCT FROM EXCLUDED.value`
 
+const UPSERT_GREATER = `DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+       WHERE time_series.deleted_at IS NULL AND (time_series.value IS NULL OR time_series.value < EXCLUDED.value)`
+
+const ON_CONFLICT: Record<CountedWriteMode, string> = {
+  first: 'DO NOTHING',
+  greater: UPSERT_GREATER,
+  upsert: UPSERT_CHANGED,
+}
+
 /**
  * `first`: a point its source already has at that time (live or deleted) is left alone, as is one another source
  * has within a second with an equal value. `upsert`: as `insertTimeSeries`, except that a stored row with the same
- * value, or deleted here, is left alone. Either way what is left alone counts as already there.
+ * value, or deleted here, is left alone. `greater`: as `upsert`, except that only a stored row of a lower value is
+ * raised. Either way what is left alone counts as already there.
  */
 const writeTimeSeriesCounted = async (
   db: Queryable | string,
   points: TimeSeriesPoint[],
-  mode: 'first' | 'upsert',
+  mode: CountedWriteMode,
 ): Promise<ImportWriteCounts> => {
-  const unique = mode === 'first' ? firstPerKey(points) : lastPerKey(points)
+  const unique = uniqueFor[mode](points)
   let written = 0
   for (let i = 0; i < unique.length; i += IMPORT_BATCH_SIZE) {
     const batch = unique.slice(i, i + IMPORT_BATCH_SIZE)
@@ -683,7 +710,7 @@ const writeTimeSeriesCounted = async (
        SELECT i.t, i.m, i.v, i.u, i.s
          FROM unnest($1::timestamptz[], $2::text[], $3::float8[], $4::text[], $5::text[]) AS i(t, m, v, u, s)
         WHERE ${mode === 'first' ? EQUAL_IN_OTHER_SOURCE : 'true'}
-       ON CONFLICT (time, metric, source) ${mode === 'first' ? 'DO NOTHING' : UPSERT_CHANGED}
+       ON CONFLICT (time, metric, source) ${ON_CONFLICT[mode]}
        RETURNING 1`,
       [
         batch.map((p) => p.time),
@@ -715,6 +742,15 @@ export const insertTimeSeriesCounted = (
   db: Queryable | string,
   points: TimeSeriesPoint[],
 ): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, 'upsert')
+
+/**
+ * `insertTimeSeriesCounted` where a stored row of the same metric, source and time keeps the greater value, so
+ * points written in any order end the same, and a lower or equal point counts as already there.
+ */
+export const insertTimeSeriesKeepingGreater = (
+  db: Queryable | string,
+  points: TimeSeriesPoint[],
+): Promise<ImportWriteCounts> => writeTimeSeriesCounted(db, points, 'greater')
 
 export interface MetricWindow {
   metric: string
@@ -970,11 +1006,58 @@ export const getTimeSeriesBucketedAvgForWindows = async (
     params,
   )
 
+  return bucketSeries(windows, result.rows)
+}
+
+const bucketSeries = (windows: unknown[], rows: Record<string, unknown>[]): [Date, number][][] => {
   const series: [Date, number][][] = windows.map(() => [])
-  for (const row of result.rows) {
+  for (const row of rows) {
     series[(row.i as number) - 1].push([new Date(row.bucket_start as string), Number(row.avg)])
   }
   return series
+}
+
+/**
+ * `getTimeSeriesBucketedAvgForWindows` from one source per window: the one with the most samples in it (ties to the
+ * alphabetically first), so two devices recording together are not averaged into each other.
+ */
+export const getDensestSourceBucketedAvgForWindows = async (
+  user: string,
+  metric: string,
+  windows: { start: Date; end: Date }[],
+  interval: string,
+): Promise<[Date, number][][]> => {
+  if (windows.length === 0) return []
+
+  const sources = getSourceFilter(metric)
+  const params: unknown[] = [windows.map((w) => w.start), windows.map((w) => w.end), metric, interval]
+  if (sources) params.push(sources)
+
+  const result = await queryWindowSamples(
+    user,
+    `WITH samples AS (
+       SELECT w.i, w.s, ts.time, ts.source, ts.value
+         FROM unnest($1::timestamptz[], $2::timestamptz[]) WITH ORDINALITY AS w(s, e, i)
+         ${samplesPerWindow(`metric = $3 AND time >= w.s AND time < w.e AND deleted_at IS NULL${sources ? ' AND source = ANY($5)' : ''}`)}
+     ),
+     densest AS (
+       SELECT DISTINCT ON (i) i, source
+         FROM samples
+        GROUP BY i, source
+        ORDER BY i, count(*) DESC, source
+     )
+     SELECT s.i::int AS i,
+            date_bin($4::interval, s.time AT TIME ZONE 'UTC', (s.s AT TIME ZONE 'UTC')::timestamp)
+              AT TIME ZONE 'UTC' AS bucket_start,
+            AVG(s.value) AS avg
+       FROM samples s
+       JOIN densest d ON d.i = s.i AND d.source = s.source
+      GROUP BY s.i, bucket_start
+      ORDER BY s.i, bucket_start`,
+    params,
+  )
+
+  return bucketSeries(windows, result.rows)
 }
 
 export type HrZoneBucket = 'none' | '1m' | '5m' | '15m' | '1h' | '1d' | '1w' | '1M'

@@ -1,5 +1,7 @@
+import type { OuraDataType } from '@aurboda/api-spec'
+
 import type { MetricType } from '../../schema.ts'
-import type { OuraSleepPeriodRaw, OuraTagWithComment } from './client.ts'
+import type { OuraSample, OuraSleepPeriodRaw, OuraTagWithComment } from './client.ts'
 
 import {
   ensureActivityType,
@@ -7,65 +9,75 @@ import {
   insertActivity,
   insertRawRecord,
   insertTimeSeries,
+  type RawRecord,
   resolveOrCreateActivityType,
+  softDeleteSourceActivitiesAt,
+  softDeleteTimeSeriesInWindows,
   type TimeSeriesPoint,
   upsertSyncedNote,
 } from '../../db/index.ts'
 import { loadActivityTypeCatalog } from '../../services/activity-type-catalog.ts'
+import { writeCumulativeImport } from '../../services/archive-imports/dedupe.ts'
+import { dayStartInTz } from '../../services/day-keys.ts'
+import { getUserTimezone } from '../../services/settings.ts'
 import { resolveOuraTagLanding } from './tag-targets.ts'
+import { mapOuraWorkoutActivity } from './workout-types.ts'
 
-export type OuraDataType =
-  | 'dailyCardiovascularAge'
-  | 'dailyReadiness'
-  | 'dailyResilience'
-  | 'dailySleep'
-  | 'sessions'
-  | 'sleep'
-  | 'tags'
+export type { OuraDataType }
 
+/** A day-level Oura record: some carry a `timestamp`, the day-only ones (resilience, SpO2, stress…) only a `day`. */
 interface OuraDailyRecord {
-  id: string
-  timestamp?: string
-  day?: string
+  id?: string
+  timestamp?: string | null
+  day?: string | null
 }
 
 interface OuraCardiovascularAge extends OuraDailyRecord {
-  vascular_age: number
+  vascular_age?: number | null
 }
 
 interface OuraReadiness extends OuraDailyRecord {
-  score: number
-  temperature_deviation?: number
-  temperature_trend_deviation?: number
-  contributors?: Record<string, number>
+  score?: number | null
 }
 
 interface OuraResilience extends OuraDailyRecord {
-  level: string
-  contributors?: {
-    sleep_recovery?: number
-    daytime_recovery?: number
-    stress?: number
-  }
+  level?: string | null
 }
 
 interface OuraSleep extends OuraDailyRecord {
-  score: number
-  contributors?: {
-    deep_sleep?: number
-    efficiency?: number
-    latency?: number
-    rem_sleep?: number
-    restfulness?: number
-    timing?: number
-    total_sleep?: number
-  }
+  score?: number | null
+  contributors?: Record<string, number | null> | null
 }
 
-/** Oura interval-based time series data (HR, HRV, motion) */
-interface OuraIntervalData {
-  interval: number // interval in seconds
-  items: (number | null)[]
+interface OuraDailyActivity extends OuraDailyRecord {
+  score?: number | null
+  steps?: number | null
+}
+
+interface OuraDailySpo2 extends OuraDailyRecord {
+  spo2_percentage?: { average?: number | null } | number | null
+}
+
+interface OuraDailyStress extends OuraDailyRecord {
+  stress_high?: number | null
+  recovery_high?: number | null
+}
+
+interface OuraHeartRateRow {
+  timestamp?: string | null
+  bpm?: number | null
+}
+
+interface OuraWorkout {
+  id: string
+  activity?: string | null
+  calories?: number | null
+  distance?: number | null
+  intensity?: string | null
+  label?: string | null
+  source?: string | null
+  start_datetime: string
+  end_datetime: string
 }
 
 interface OuraSession {
@@ -74,102 +86,116 @@ interface OuraSession {
   endTime: Date
   type: string
   mood?: string
-  heartRate?: OuraIntervalData
-  hrv?: OuraIntervalData
+  heartRate?: OuraSample
+  hrv?: OuraSample
   motion?: unknown
 }
 
-const processCardiovascularAge = async (user: string, data: OuraCardiovascularAge[]) => {
-  const points: TimeSeriesPoint[] = []
+const HEART_RATE_BATCH = 5000
 
-  for (const record of data) {
-    const time = new Date(record.timestamp || record.day || '')
+const DAY = /^\d{4}-\d{2}-\d{2}$/
 
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.id,
-      record_type: 'daily_cardiovascular_age',
-      recorded_at: time,
-      source: 'oura',
-    })
+const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
 
-    if (record.vascular_age !== undefined) {
-      points.push({
-        metric: 'cardiovascular_age',
-        source: 'oura',
-        time,
-        value: record.vascular_age,
-      })
-    }
-  }
+const isValidTime = (time: Date): boolean => !Number.isNaN(time.getTime())
 
-  if (points.length > 0) {
-    await insertTimeSeries(user, points)
-  }
+const isDay = (day: unknown): day is string => typeof day === 'string' && DAY.test(day)
+
+/**
+ * A day-level record's instant: its `timestamp` when it has one, else the start of its `day` in the user's timezone,
+ * so the value stays on its calendar day west of UTC as well.
+ */
+const dailyTime = (record: OuraDailyRecord, timezone: string): Date => {
+  if (record.timestamp) return new Date(record.timestamp)
+  return isDay(record.day) ? dayStartInTz(record.day, timezone) : new Date(Number.NaN)
 }
 
-const processReadiness = async (user: string, data: OuraReadiness[]) => {
-  const points: TimeSeriesPoint[] = []
+const dailyExternalId = (recordType: string, record: OuraDailyRecord): string =>
+  record.id || `${recordType}-${record.day}`
 
-  for (const record of data) {
-    const time = new Date(record.timestamp || record.day || '')
+const rawRecord = (recordType: string, externalId: string, recordedAt: Date, data: unknown): RawRecord => ({
+  data: data as Record<string, unknown>,
+  external_id: externalId,
+  record_type: recordType,
+  recorded_at: recordedAt,
+  source: 'oura',
+})
 
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.id,
-      record_type: 'daily_readiness',
-      recorded_at: time,
-      source: 'oura',
-    })
-
-    if (record.score !== undefined) {
-      points.push({
-        metric: 'readiness_score',
-        source: 'oura',
-        time,
-        value: record.score,
-      })
+/**
+ * Runs `write` for every record, the rest still when one fails, and then throws the first failure: the sync keeps its
+ * window (or its history pass) open, so the failed record is read again. Each record's raw record is written last, so
+ * a record whose writes failed has none and the data export import does not take it as imported either.
+ */
+const eachRecord = async <T>(records: T[], write: (record: T) => Promise<void>): Promise<void> => {
+  const failures: unknown[] = []
+  for (const record of records) {
+    try {
+      await write(record)
+    } catch (error) {
+      failures.push(error)
     }
   }
-
-  if (points.length > 0) {
-    await insertTimeSeries(user, points)
-  }
+  if (failures.length > 0) throw failures[0]
 }
 
-const processResilience = async (user: string, data: OuraResilience[]) => {
-  const points: TimeSeriesPoint[] = []
-  const levelToScore: Record<string, number> = {
-    exceptional: 100,
-    limited: 25,
-    solid: 75,
-    strong: 50,
-  }
+interface DailyBatch<T> {
+  records: T[]
+  timezone: string
+}
 
-  for (const record of data) {
-    const time = new Date(record.timestamp || record.day || '')
+/**
+ * Writes the points of each record that has a time; a value that is not a number writes no point. A day-only record
+ * was once stamped at UTC midnight: such a point of its metrics gives way to the one at the local day start.
+ */
+const processDailies = async <T extends OuraDailyRecord>(
+  user: string,
+  data: T[],
+  valuesOf: (record: T) => [MetricType, unknown][],
+): Promise<DailyBatch<T>> => {
+  const timezone = await getUserTimezone(user)
+  const records = data.filter((record) => isValidTime(dailyTime(record, timezone)))
+  const points: TimeSeriesPoint[] = records.flatMap((record) => {
+    const time = dailyTime(record, timezone)
+    return valuesOf(record).flatMap(([metric, value]) =>
+      finite(value) ? [{ metric, source: 'oura' as const, time, value }] : [],
+    )
+  })
+  const utcMidnights = records.flatMap((record) => {
+    if (record.timestamp || !isDay(record.day)) return []
+    const utcMidnight = new Date(record.day)
+    return valuesOf(record).map(([metric]) => ({ end: utcMidnight, metric, start: utcMidnight }))
+  })
+  if (utcMidnights.length > 0) await softDeleteTimeSeriesInWindows(user, 'oura', utcMidnights, points)
+  if (points.length > 0) await insertTimeSeries(user, points)
+  return { records, timezone }
+}
 
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.id,
-      record_type: 'daily_resilience',
-      recorded_at: time,
-      source: 'oura',
-    })
+const writeDailyRawRecords = (
+  user: string,
+  recordType: string,
+  { records, timezone }: DailyBatch<OuraDailyRecord>,
+) =>
+  eachRecord(records, (record) =>
+    insertRawRecord(
+      user,
+      rawRecord(recordType, dailyExternalId(recordType, record), dailyTime(record, timezone), record),
+    ),
+  )
 
-    if (record.level && record.level in levelToScore) {
-      points.push({
-        metric: 'resilience_score',
-        source: 'oura',
-        time,
-        value: levelToScore[record.level],
-      })
-    }
-  }
+const processDailyType = async <T extends OuraDailyRecord>(
+  user: string,
+  recordType: string,
+  data: T[],
+  valuesOf: (record: T) => [MetricType, unknown][],
+) => writeDailyRawRecords(user, recordType, await processDailies(user, data, valuesOf))
 
-  if (points.length > 0) {
-    await insertTimeSeries(user, points)
-  }
+/** Oura's resilience levels, `limited < adequate < solid < strong < exceptional`, as a score. */
+export const RESILIENCE_LEVEL_SCORES: Record<string, number> = {
+  adequate: 40,
+  exceptional: 100,
+  limited: 20,
+  solid: 60,
+  strong: 80,
 }
 
 const sleepContributorMetricMap: Record<string, MetricType> = {
@@ -182,87 +208,89 @@ const sleepContributorMetricMap: Record<string, MetricType> = {
   total_sleep: 'sleep_total_score',
 }
 
-const processDailySleep = async (user: string, data: OuraSleep[]) => {
-  const points: TimeSeriesPoint[] = []
+const dailySleepValues = (record: OuraSleep): [MetricType, unknown][] => [
+  ['sleep_score', record.score],
+  ...Object.entries(record.contributors ?? {}).flatMap(([key, value]): [MetricType, unknown][] => {
+    const metric = sleepContributorMetricMap[key]
+    return metric ? [[metric, value]] : []
+  }),
+]
 
-  for (const record of data) {
-    const time = new Date(record.timestamp || record.day || '')
+const spo2Average = (record: OuraDailySpo2): unknown =>
+  typeof record.spo2_percentage === 'object' ? record.spo2_percentage?.average : record.spo2_percentage
 
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.id,
-      record_type: 'daily_sleep',
-      recorded_at: time,
-      source: 'oura',
-    })
-
-    if (record.score !== undefined) {
-      points.push({
-        metric: 'sleep_score',
+/**
+ * The day's steps go through the cumulative import path as an `oura` daily total at the day's local midnight, so a
+ * day another trusted source covers keeps that source's total; the activity score is an ordinary daily point.
+ */
+const processDailyActivity = async (user: string, data: OuraDailyActivity[]) => {
+  const batch = await processDailies(user, data, (record) => [['activity_score', record.score]])
+  const { timezone } = batch
+  const withSteps = batch.records.filter(
+    (record): record is OuraDailyActivity & { day: string; steps: number } =>
+      isDay(record.day) && finite(record.steps) && record.steps > 0,
+  )
+  if (withSteps.length > 0) {
+    await writeCumulativeImport(
+      user,
+      'oura',
+      withSteps.map((record) => ({
+        metric: 'steps',
         source: 'oura',
-        time,
-        value: record.score,
-      })
-    }
-
-    if (record.contributors) {
-      for (const [key, value] of Object.entries(record.contributors)) {
-        const metric = sleepContributorMetricMap[key]
-        if (metric && value !== undefined) {
-          points.push({
-            metric,
-            source: 'oura',
-            time,
-            value,
-          })
-        }
-      }
-    }
+        time: dayStartInTz(record.day, timezone),
+        value: record.steps,
+      })),
+      timezone,
+      { replace_own_days: withSteps.map((record) => record.day) },
+    )
   }
+  await writeDailyRawRecords(user, 'daily_activity', batch)
+}
 
-  if (points.length > 0) {
-    await insertTimeSeries(user, points)
+/** Heart rate rows are too many for a raw record each: only the points are written, upserted in batches. */
+const processHeartRate = async (user: string, data: OuraHeartRateRow[]) => {
+  const points: TimeSeriesPoint[] = data.flatMap((row) => {
+    const time = new Date(row.timestamp ?? '')
+    return finite(row.bpm) && isValidTime(time)
+      ? [{ metric: 'heart_rate', source: 'oura' as const, time, value: row.bpm }]
+      : []
+  })
+  for (let i = 0; i < points.length; i += HEART_RATE_BATCH) {
+    await insertTimeSeries(user, points.slice(i, i + HEART_RATE_BATCH))
   }
 }
 
+/** The sample's own start when it has one, else `fallback`. */
+const sampleStart = (sample: OuraSample | null | undefined, fallback: Date): Date => {
+  const own = sample?.timestamp ? new Date(sample.timestamp) : null
+  return own && isValidTime(own) ? own : fallback
+}
+
 const extractIntervalPoints = (
-  startTime: Date,
-  intervalData: OuraIntervalData | undefined,
+  fallbackStart: Date,
+  intervalData: OuraSample | null | undefined,
   metric: MetricType,
 ): TimeSeriesPoint[] => {
-  if (!intervalData?.items) return []
+  if (!intervalData?.items || !finite(intervalData.interval)) return []
 
-  const points: TimeSeriesPoint[] = []
+  const startTime = sampleStart(intervalData, fallbackStart)
   const intervalMs = intervalData.interval * 1000
+  return intervalData.items.flatMap((value, i) =>
+    finite(value)
+      ? [{ metric, source: 'oura' as const, time: new Date(startTime.getTime() + i * intervalMs), value }]
+      : [],
+  )
+}
 
-  for (let i = 0; i < intervalData.items.length; i++) {
-    const value = intervalData.items[i]
-    if (value !== null) {
-      points.push({
-        metric,
-        source: 'oura',
-        time: new Date(startTime.getTime() + i * intervalMs),
-        value,
-      })
-    }
-  }
-
-  return points
+const writeSeries = async (user: string, points: TimeSeriesPoint[]) => {
+  if (points.length > 0) await insertTimeSeries(user, points)
 }
 
 /**
  * Process Oura session data (meditation).
  */
-const processSessions = async (user: string, data: OuraSession[]) => {
-  for (const record of data) {
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.id,
-      record_type: 'session',
-      recorded_at: record.startTime,
-      source: 'oura',
-    })
-
+const processSessions = (user: string, data: OuraSession[]) =>
+  eachRecord(data, async (record) => {
     await insertActivity(user, {
       activity_type: 'meditation',
       data: {
@@ -278,15 +306,50 @@ const processSessions = async (user: string, data: OuraSession[]) => {
       title: record.type,
     })
 
-    const hrPoints = extractIntervalPoints(record.startTime, record.heartRate, 'heart_rate')
-    const hrvPoints = extractIntervalPoints(record.startTime, record.hrv, 'hrv_rmssd')
-    const timeSeriesPoints = [...hrPoints, ...hrvPoints]
+    await writeSeries(user, [
+      ...extractIntervalPoints(record.startTime, record.heartRate, 'heart_rate'),
+      ...extractIntervalPoints(record.startTime, record.hrv, 'hrv_rmssd'),
+    ])
 
-    if (timeSeriesPoints.length > 0) {
-      await insertTimeSeries(user, timeSeriesPoints)
+    await insertRawRecord(user, rawRecord('session', record.id, record.startTime, record))
+  })
+
+const withoutNulls = (data: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => value !== null && value !== undefined))
+
+/**
+ * A workout becomes an exercise activity under its Oura id. It goes through `insertActivity` like the other synced
+ * workouts, so the supersession it materializes merges it with the same workout from Garmin, Strava or Health Connect,
+ * where Oura's lower source priority lets the other row win.
+ */
+const processWorkouts = (user: string, data: OuraWorkout[]) =>
+  eachRecord(data, async (record) => {
+    const start = new Date(record.start_datetime)
+    const end = new Date(record.end_datetime)
+    if (!isValidTime(start)) return
+    if (isValidTime(end) && end > start) {
+      const activityType = await resolveOrCreateActivityType(
+        user,
+        mapOuraWorkoutActivity(record.activity),
+        'exercise',
+      )
+      await insertActivity(user, {
+        activity_type: activityType,
+        data: withoutNulls({
+          calories: record.calories,
+          distance: record.distance,
+          intensity: record.intensity,
+          oura_source: record.source,
+        }),
+        end_time: end,
+        external_id: record.id,
+        source: 'oura',
+        start_time: start,
+        title: record.label || undefined,
+      })
     }
-  }
-}
+    await insertRawRecord(user, rawRecord('workout', record.id, start, record))
+  })
 
 /**
  * Mapping from Oura sleep_phase_5_min digits to Health Connect stage numbers.
@@ -378,80 +441,64 @@ const OURA_SLEEP_TYPE_MAP: Record<string, 'sleep' | 'meditation'> = {
   rest: 'meditation',
 }
 
-const processSleep = async (user: string, data: OuraSleepPeriodRaw[]) => {
-  for (const record of data) {
-    const bedtimeStart = new Date(record.bedtime_start)
-    const bedtimeEnd = new Date(record.bedtime_end)
+/** The activity types an Oura sleep period becomes, by `processSleep`'s classification. */
+const OURA_SLEEP_ACTIVITY_TYPES = ['sleep', 'nap', 'rest', 'meditation']
 
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.id,
-      record_type: 'sleep',
-      recorded_at: bedtimeStart,
-      source: 'oura',
-    })
+const sleepActivityType = (record: OuraSleepPeriodRaw, stages: SleepStage[]): string =>
+  record.type === 'sleep'
+    ? computeSleepMinutes(stages) >= NAP_SLEEP_MINUTES_THRESHOLD
+      ? 'nap'
+      : 'rest'
+    : (OURA_SLEEP_TYPE_MAP[record.type] ?? 'sleep')
 
-    const stages = convertOuraSleepPhases(record.sleep_phase_5_min, bedtimeStart)
-
-    // For Oura short sleep (type "sleep"), classify based on actual sleep time:
-    // >= 15 min of sleep stages → nap, otherwise → rest.
-    const activityType =
-      record.type === 'sleep'
-        ? computeSleepMinutes(stages) >= NAP_SLEEP_MINUTES_THRESHOLD
-          ? 'nap'
-          : 'rest'
-        : (OURA_SLEEP_TYPE_MAP[record.type] ?? 'sleep')
-
-    const titleMap: Record<string, string> = {
-      long_sleep: 'Sleep',
-      rest: 'Rest',
-    }
-    const title =
-      record.type === 'sleep'
-        ? activityType === 'nap'
-          ? 'Nap'
-          : 'Rest'
-        : (titleMap[record.type] ?? record.type)
-
-    await insertActivity(user, {
-      activity_type: activityType,
-      data: {
-        averageHeartRate: record.average_heart_rate,
-        averageHrv: record.average_hrv,
-        lowestHeartRate: record.lowest_heart_rate,
-        ouraType: record.type,
-        stages,
-      },
-      end_time: bedtimeEnd,
-      source: 'oura',
-      start_time: bedtimeStart,
-      title,
-    })
-
-    const hrPoints = extractIntervalPoints(bedtimeStart, record.heart_rate ?? undefined, 'heart_rate')
-    const hrvPoints = extractIntervalPoints(
-      bedtimeStart,
-      record.heart_rate_variability ?? undefined,
-      'hrv_rmssd',
-    )
-    const timeSeriesPoints = [...hrPoints, ...hrvPoints]
-
-    if (timeSeriesPoints.length > 0) {
-      await insertTimeSeries(user, timeSeriesPoints)
-    }
-  }
+const sleepTitle = (record: OuraSleepPeriodRaw, activityType: string): string => {
+  if (record.type === 'sleep') return activityType === 'nap' ? 'Nap' : 'Rest'
+  const titleMap: Record<string, string> = { long_sleep: 'Sleep', rest: 'Rest' }
+  return titleMap[record.type] ?? record.type
 }
 
-const processTags = async (user: string, data: OuraTagWithComment[]) => {
-  for (const record of data) {
-    await insertRawRecord(user, {
-      data: record as unknown as Record<string, unknown>,
-      external_id: record.external_id,
-      record_type: 'enhanced_tag',
-      recorded_at: record.start_time,
-      source: 'oura',
-    })
+/**
+ * A period Oura has deleted (`type: 'deleted'`) is no sleep: the activity an earlier sync made of it, keyed on source
+ * and start time, is soft-deleted.
+ */
+const processSleep = (user: string, data: OuraSleepPeriodRaw[]) =>
+  eachRecord(data, async (record) => {
+    const bedtimeStart = new Date(record.bedtime_start)
+    const bedtimeEnd = new Date(record.bedtime_end)
+    if (!isValidTime(bedtimeStart)) return
 
+    if (record.type === 'deleted') {
+      await softDeleteSourceActivitiesAt(user, 'oura', bedtimeStart, OURA_SLEEP_ACTIVITY_TYPES)
+    } else {
+      const stages = convertOuraSleepPhases(record.sleep_phase_5_min, bedtimeStart)
+      const activityType = sleepActivityType(record, stages)
+
+      await insertActivity(user, {
+        activity_type: activityType,
+        data: {
+          averageHeartRate: record.average_heart_rate,
+          averageHrv: record.average_hrv,
+          lowestHeartRate: record.lowest_heart_rate,
+          ouraType: record.type,
+          stages,
+        },
+        end_time: bedtimeEnd,
+        source: 'oura',
+        start_time: bedtimeStart,
+        title: sleepTitle(record, activityType),
+      })
+
+      await writeSeries(user, [
+        ...extractIntervalPoints(bedtimeStart, record.heart_rate, 'heart_rate'),
+        ...extractIntervalPoints(bedtimeStart, record.hrv ?? record.heart_rate_variability, 'hrv_rmssd'),
+      ])
+    }
+
+    await insertRawRecord(user, rawRecord('sleep', record.id, bedtimeStart, record))
+  })
+
+const processTags = (user: string, data: OuraTagWithComment[]) =>
+  eachRecord(data, async (record) => {
     const landing = await resolveOuraTagLanding(
       { ensureActivityType, findActivityTypeForName, resolveOrCreateActivityType },
       user,
@@ -478,8 +525,9 @@ const processTags = async (user: string, data: OuraTagWithComment[]) => {
       record.start_time,
       record.end_time,
     )
-  }
-}
+
+    await insertRawRecord(user, rawRecord('enhanced_tag', record.external_id, record.start_time, record))
+  })
 
 export const processOuraData = async (
   user: string,
@@ -489,26 +537,40 @@ export const processOuraData = async (
   if (!data || data.length === 0) return
 
   switch (dataType) {
+    case 'dailyActivity':
+      return processDailyActivity(user, data as OuraDailyActivity[])
     case 'dailyCardiovascularAge':
-      await processCardiovascularAge(user, data as OuraCardiovascularAge[])
-      break
+      return processDailyType(user, 'daily_cardiovascular_age', data as OuraCardiovascularAge[], (record) => [
+        ['cardiovascular_age', record.vascular_age],
+      ])
     case 'dailyReadiness':
-      await processReadiness(user, data as OuraReadiness[])
-      break
+      return processDailyType(user, 'daily_readiness', data as OuraReadiness[], (record) => [
+        ['readiness_score', record.score],
+      ])
     case 'dailyResilience':
-      await processResilience(user, data as OuraResilience[])
-      break
+      return processDailyType(user, 'daily_resilience', data as OuraResilience[], (record) => [
+        ['resilience_score', record.level ? RESILIENCE_LEVEL_SCORES[record.level] : undefined],
+      ])
     case 'dailySleep':
-      await processDailySleep(user, data as OuraSleep[])
-      break
+      return processDailyType(user, 'daily_sleep', data as OuraSleep[], dailySleepValues)
+    case 'dailySpo2':
+      return processDailyType(user, 'daily_spo2', data as OuraDailySpo2[], (record) => [
+        ['spo2', spo2Average(record)],
+      ])
+    case 'dailyStress':
+      return processDailyType(user, 'daily_stress', data as OuraDailyStress[], (record) => [
+        ['stress_high_sec', record.stress_high],
+        ['recovery_high_sec', record.recovery_high],
+      ])
+    case 'heartRate':
+      return processHeartRate(user, data as OuraHeartRateRow[])
     case 'sessions':
-      await processSessions(user, data as OuraSession[])
-      break
+      return processSessions(user, data as OuraSession[])
     case 'sleep':
-      await processSleep(user, data as OuraSleepPeriodRaw[])
-      break
+      return processSleep(user, data as OuraSleepPeriodRaw[])
     case 'tags':
-      await processTags(user, data as OuraTagWithComment[])
-      break
+      return processTags(user, data as OuraTagWithComment[])
+    case 'workouts':
+      return processWorkouts(user, data as OuraWorkout[])
   }
 }

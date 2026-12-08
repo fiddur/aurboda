@@ -347,6 +347,13 @@ export const systemTables: Record<string, string> = {
     )
   `,
 
+  // How far a provider's one-off history import has come: the rules version it finished at, and where a resumable one
+  // stopped (Oura's heart rate walks back from now).
+  sync_state_history: `
+    ALTER TABLE sync_state ADD COLUMN IF NOT EXISTS history_version INTEGER;
+    ALTER TABLE sync_state ADD COLUMN IF NOT EXISTS history_cursor TIMESTAMPTZ
+  `,
+
   // The "productivity:" prefix can make a valid device name exceed the old VARCHAR(100).
   sync_state_device_names: `
     DO $$ BEGIN

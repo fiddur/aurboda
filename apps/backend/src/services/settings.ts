@@ -20,11 +20,16 @@ import {
   getOAuthToken,
   getUserSettings,
   replaceGoals,
+  resolveOrCreateActivityType,
   updateActivityTypeByTagKey,
   upsertUserSettings,
+  upsertUserSettingsIn,
+  withUserTransaction,
 } from '../db/index.ts'
 import { MAX_GAP_SECONDS, SINGLE_SAMPLE_SECONDS } from '../hr-zone-constants.ts'
+import { garminHistoryOutcome } from '../integrations/garmin/backfill-status.ts'
 import {
+  GARMIN_BACKFILL_PROVIDER,
   GARMIN_OAUTH_PROVIDER,
   GARMIN_PUSH_PROVIDER,
   garminOAuthStatusFromToken,
@@ -172,7 +177,8 @@ export const buildTagMappingUpdates = (
 }
 
 /**
- * Set a tag mapping (display name + optional icon) and rename existing tag records.
+ * Set a tag mapping (display name + optional icon) and move the tag's activities to the type of that name,
+ * creating the type the way the Oura sync does for a mapped tag, so later syncs land on the same type.
  * Used by both REST API and MCP tools.
  */
 export const setTagMapping = async (
@@ -183,8 +189,11 @@ export const setTagMapping = async (
 ): Promise<Record<string, string>> => {
   const settings = await getSettings(user)
   const updates = buildTagMappingUpdates(settings, tagKey, name, icon)
-  await upsertUserSettings(user, updates)
-  await updateActivityTypeByTagKey(user, tagKey, name)
+  await withUserTransaction(user, async (tx) => {
+    const activityType = await resolveOrCreateActivityType(tx, name)
+    await updateActivityTypeByTagKey(tx, tagKey, activityType)
+    await upsertUserSettingsIn(tx, updates)
+  })
   return updates.tag_mappings!
 }
 
@@ -266,6 +275,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     garminClientId,
     garminClientSecret,
     garminPushStates,
+    garminBackfillStates,
     isAdmin,
   ] = await Promise.all([
     getSettings(user),
@@ -286,6 +296,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     centralDb.getServerSetting('garmin_client_id'),
     centralDb.getServerSetting('garmin_client_secret'),
     getAllSyncStates(user, GARMIN_PUSH_PROVIDER),
+    getAllSyncStates(user, GARMIN_BACKFILL_PROVIDER),
     centralDb.isAdmin(user),
   ])
   const { zones, source } = hrZonesFromSettings(settings)
@@ -302,6 +313,7 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     available: !!garminClientId && !!garminClientSecret,
     ...garminOAuthStatusFromToken(garminOAuthToken),
     delivers,
+    history: garminHistoryOutcome(garminOAuthToken, garminBackfillStates),
     last_received_at: garminPushLastReceivedAt(garminPushStates),
   }
 
@@ -367,6 +379,7 @@ const buildErrorSettingsResponse = async (errorMessage: string): Promise<Setting
       available: !!garminClientId && !!garminClientSecret,
       connected: false,
       delivers: [],
+      history: { requested_back_to: null, status: 'not_started' as const },
       last_received_at: null,
       needs_reconnect: false,
       permissions: [],

@@ -3,8 +3,8 @@ import type { WorkoutEffortsDeps } from './refresh.ts'
 import {
   adoptCatalogMetric,
   getCustomMetricDefinitions,
+  getDensestSourceBucketedAvgForWindows,
   getDerivedMetricStamp,
-  getTimeSeriesBucketedAvgForWindows,
   mutateDerivedMetricStamp,
   reconcileTimeSeries,
 } from '../../db/index.ts'
@@ -18,7 +18,7 @@ export const defaultWorkoutEffortsDeps = (): WorkoutEffortsDeps => ({
   getDerivedMetricStamp,
   getEarliestWorkoutStart: (user) => getEarliestWorkoutStart(user),
   getHeartRateBins: (user, windows) =>
-    getTimeSeriesBucketedAvgForWindows(user, 'heart_rate', windows, BIN_INTERVAL),
+    getDensestSourceBucketedAvgForWindows(user, 'heart_rate', windows, BIN_INTERVAL),
   getHrZones: async (user) => hrZonesFromSettings(await getSettings(user)).zones,
   getWorkoutActivities: (user, start, end) => getWorkoutActivities(user, start, end),
   mutateDerivedMetricStamp,

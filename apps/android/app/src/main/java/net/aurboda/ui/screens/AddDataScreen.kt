@@ -131,6 +131,7 @@ private val builtinMetrics = listOf(
     "sleep_score" to "Sleep Score",
     "readiness_score" to "Readiness Score",
     "resilience_score" to "Resilience Score",
+    "activity_score" to "Activity Score",
     "spo2" to "SpO2",
     "vo2_max" to "VO2 Max",
     "calories_active" to "Active Calories",
@@ -138,10 +139,14 @@ private val builtinMetrics = listOf(
     "distance" to "Distance",
     "floors_climbed" to "Floors Climbed",
     "cardiovascular_age" to "Cardiovascular Age",
+    "fitness_age" to "Fitness Age",
     "stress_level" to "Stress Level",
+    "stress_high_sec" to "High Stress Time",
+    "recovery_high_sec" to "High Recovery Time",
     "body_battery" to "Body Battery",
     "training_readiness" to "Training Readiness",
     "intensity_minutes" to "Intensity Minutes",
+    "hydration" to "Hydration",
     "respiratory_rate" to "Respiratory Rate",
 )
 

@@ -159,6 +159,10 @@ const liveness = (state: ActivityTrackState | undefined) =>
 const hasCoarseRoute = (state: ActivityTrackState | undefined): state is ActivityTrackState =>
   state !== undefined && !state.deleted && state.track === 'approximate'
 
+/** A coarse route its file has not been found to lack a route for. */
+const routeReplaceable = (state: ActivityTrackState | undefined): state is ActivityTrackState =>
+  hasCoarseRoute(state) && !state.route_checked
+
 /**
  * A live activity stored without its file's samples, e.g. imported from activities.csv alone because its file
  * did not arrive; its file adds them.
@@ -167,7 +171,7 @@ const lacksSamples = (state: ActivityTrackState | undefined): state is ActivityT
   state !== undefined && !state.deleted && state.track !== 'full' && !state.detail
 
 const improvable = (state: ActivityTrackState | undefined): state is ActivityTrackState =>
-  hasCoarseRoute(state) || lacksSamples(state)
+  routeReplaceable(state) || lacksSamples(state)
 
 /** How a row is settled without its file; null while the file is needed. */
 const settledWithoutFile = (state: ActivityTrackState | undefined): FileOutcome | null =>
@@ -231,8 +235,8 @@ interface ArchiveFile {
 
 /**
  * Writes the file's samples onto the stored activity: all of them where it has none, else only to replace its
- * coarse route. The row itself stays as it is; one that lacked its samples is marked as read, so a file with
- * none is not asked for again.
+ * coarse route. The row itself stays as it is; one that lacked its samples is marked as read, and one whose
+ * coarse route the file could not replace is marked `route_checked`, so the file is not asked for again.
  */
 const upgrade = async (
   ctx: ArchiveImportContext,
@@ -248,6 +252,9 @@ const upgrade = async (
         ? await addSamples(ctx, state, streams)
         : await replaceRoute(ctx, state, streams)
     if (lacksSamples(state)) await ctx.deps.db.markActivityDetailSynced(ctx.user, state.activity_id)
+    if (parsed && hasCoarseRoute(state) && outcome.message !== ROUTE_UPDATED) {
+      await ctx.deps.db.mergeActivityData(ctx.user, state.activity_id, { route_checked: true })
+    }
     return outcome
   } catch (error) {
     return { message: errorMessage(error), outcome: 'failed' }

@@ -64,6 +64,18 @@ weights in kg and accept lb.
 
 The [mobility battery](mobility-battery.md) check-in form logs the mobility tests together.
 
+## How to measure
+
+An entry may also carry `instructions`, how to take the measurement (what to do, whether to warm up,
+how many tries, what to write down; plain text, a blank line between paragraphs, at most 1200
+characters), and `links`, one to four pages to read or watch, each a `label` and an https `url`,
+most useful first. The metric page (`/metric/<name>`) shows them in a **How to measure** section,
+whether or not the metric has values yet, and `GET /metric-catalog` and `list_metric_catalog` return
+them with the entry. So far only the `mobility` entries have them.
+
+They are read from the catalogue when the page is shown, not copied into your metric when it is
+adopted, so a catalogue update reaches metrics already in use.
+
 Heart rate recovery and the longest steady effort are also read from the heart rate of your
 workouts, which adopts them on the first value; see [Workout efforts](workout-efforts.md).
 
@@ -154,7 +166,8 @@ the value in the series. Reference ranges and the derived flag stay in the print
 
 - `GET /metric-catalog?q=` -- The catalogue's version, its groups and its entries in file order,
   each with `in_use` (whether you already have a metric of that name) and, when in use,
-  `in_use_unit` (the unit of your metric, which may differ from the catalogue's). `q` keeps the
+  `in_use_unit` (the unit of your metric, which may differ from the catalogue's), and `instructions`
+  and `links` where the entry has them. `q` keeps the
   entries where every word is the start of a word of the name, display name or an alias.
 - `POST /metrics`, `POST /metrics/bulk` -- `metric` may be a catalogue name or alias; `unit` is
   optional.
@@ -166,8 +179,9 @@ Adoption itself has no endpoint or tool of its own; it happens through the write
 
 ## Versioning
 
-The catalogue has a `version` (`2026.12.2`). A new version only affects metrics adopted after it: a
-metric you already have is yours, and a later catalogue change never rewrites it.
+The catalogue has a `version` (`2026.12.4`). A new version only affects metrics adopted after it: a
+metric you already have is yours, and a later catalogue change never rewrites it. The exception is
+[how to measure](#how-to-measure), which is shown from the catalogue and is not part of your metric.
 
 ## Left out
 

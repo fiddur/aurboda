@@ -14,7 +14,7 @@ import {
 const RENEWAL_INTERVAL_MS = 12 * 60 * 60 * 1000 // 12 hours
 const RENEWAL_THRESHOLD_HOURS = 24
 
-/** Total expected subscriptions: 6 data types * 2 event types */
+/** Total expected subscriptions: every data type for every event type */
 export const DESIRED_SUBSCRIPTIONS_COUNT = OURA_DATA_TYPES.length * OURA_EVENT_TYPES.length
 
 export interface OuraWebhookServiceDeps {

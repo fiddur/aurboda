@@ -5,18 +5,20 @@ import type { ImportWriteCounts, MetricWindow, TimeSeriesPoint } from '../../db/
 import {
   findSourcesInWindows,
   insertTimeSeriesCounted,
+  insertTimeSeriesKeepingGreater,
   softDeleteTimeSeriesInWindows,
   withTimeSeriesImportLock,
 } from '../../db/index.ts'
 import { dayEndInTz, dayKey, dayStartInTz } from '../day-keys.ts'
 
-/** The sources archive imports write cumulative metrics as, the preferred first. */
+/** The sources archive imports (and the Oura sync's daily step totals) write cumulative metrics as, the preferred first. */
 export const cumulativeImportSources = [
   'google_health',
   'polar',
   'withings',
   'apple_health',
   'google_fit',
+  'oura',
 ] as const satisfies DataSource[]
 
 export type CumulativeImportSource = (typeof cumulativeImportSources)[number]
@@ -69,6 +71,11 @@ export interface CumulativeImportOptions {
    * timezone is not counted twice.
    */
   replace_own_days?: string[]
+  /**
+   * A stored point of the source at the same metric and time keeps the greater value rather than taking the new one,
+   * so points of one minute written in several calls end at the largest, whatever the order.
+   */
+  keep_greater?: boolean
 }
 
 /**
@@ -137,7 +144,8 @@ export const writeCumulativeImport = async (
     for (const { source: other, windows } of plan.replace) {
       await softDeleteTimeSeriesInWindows(tx, other, windows, other === source ? plan.write : [])
     }
-    const counts = await insertTimeSeriesCounted(tx, plan.write)
+    const write = options.keep_greater ? insertTimeSeriesKeepingGreater : insertTimeSeriesCounted
+    const counts = await write(tx, plan.write)
     return { already: counts.already + plan.dropped, written: counts.written }
   })
 }

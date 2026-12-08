@@ -104,4 +104,34 @@ describe('backfillVeryFitSleepNotes', () => {
 
     expect(await backfillVeryFitSleepNotes(db)).toBe(0)
   })
+
+  test('keeps a fully parsed note that has an attachment, a link or a revision', async () => {
+    const user = getTestUser()
+    const noteOf = async (activityId: string) =>
+      (await query(user, `SELECT id FROM notes WHERE entity_id = $1`, [activityId])).rows[0].id as string
+    const attached = await sleep(user, 1, VERYFIT_NOTES)
+    await query(
+      user,
+      `INSERT INTO note_attachments (note_id, kind, mime, bytes, size, position)
+       VALUES ($1, 'image', 'image/png', '\\x00'::bytea, 1, 0)`,
+      [await noteOf(attached)],
+    )
+    const linked = await sleep(user, 2, VERYFIT_NOTES)
+    await query(
+      user,
+      `INSERT INTO note_links (note_id, entity_type, entity_id) VALUES ($1, 'activity', $2)`,
+      [await noteOf(linked), attached],
+    )
+    const revised = await sleep(user, 3, VERYFIT_NOTES)
+    await query(user, `INSERT INTO note_revisions (note_id, content) VALUES ($1, 'earlier')`, [
+      await noteOf(revised),
+    ])
+
+    expect(await backfillVeryFitSleepNotes(await getDbForUser(user))).toBe(3)
+
+    for (const id of [attached, linked, revised]) {
+      expect(await activityData(user, id)).toMatchObject({ sleep_score: 77 })
+      expect(await noteContents(user, id)).toEqual([VERYFIT_NOTES])
+    }
+  })
 })

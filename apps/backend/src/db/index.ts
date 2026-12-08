@@ -67,7 +67,9 @@ export { type Queryable, type UserDb } from './pool.ts'
 export {
   getAllScrobbles,
   getHealthConnectStepRecords,
+  findRawRecordDataInRange,
   findRawRecordExternalIds,
+  getEarliestRawRecordTime,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -92,6 +94,7 @@ export {
   getHrZoneSecs,
   getHrZoneSecsForWindows,
   getMetricMeansForWindows,
+  getDensestSourceBucketedAvgForWindows,
   getRawDailySum,
   getRawDailySums,
   getSourceFilter,
@@ -113,6 +116,7 @@ export {
   type ImportWriteCounts,
   insertTimeSeries,
   insertTimeSeriesCounted,
+  insertTimeSeriesKeepingGreater,
   insertTimeSeriesSkippingEqual,
   type MetricWindow,
   reconcileTimeSeries,
@@ -194,6 +198,7 @@ export {
   softDeleteActivitiesCoveredBy,
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
+  softDeleteSourceActivitiesAt,
   findActivityByExternalId,
   findAdjacentActivity,
   type ActivityFieldValueRow,
@@ -205,6 +210,7 @@ export {
   type ActivityTrackState,
   findDeletedActivityByExternalId,
   findEquivalentActivity,
+  findLiveActivitiesNear,
   findLiveActivityNear,
   findMergeableActivity,
   findMergedGroupForActivity,
@@ -237,6 +243,7 @@ export {
   insertMergedActivity,
   insertOverride,
   markActivityDetailSynced,
+  mergeActivityData,
   setGarminActivityFitSets,
   setGarminActivitySets,
   materializeSuperseded,
@@ -297,6 +304,14 @@ export {
   supersedeClippedProductivity,
   type UploadedInterval,
 } from './productivity.ts'
+export {
+  getProductivitySegments,
+  getProductivitySegmentSources,
+  getSegmentedProductivityIds,
+  type ProductivitySegmentRow,
+  type ProductivitySegmentSource,
+  replaceProductivitySegments,
+} from './productivity-segments.ts'
 
 export {
   bulkInsertScreentimeCategories,
@@ -809,7 +824,13 @@ export {
   upsertOAuthToken,
 } from './oauth.ts'
 
-export { getAllSyncStates, getSyncState, resetSyncState, upsertSyncState } from './sync-state.ts'
+export {
+  getAllSyncStates,
+  getSyncState,
+  resetSyncState,
+  setSyncHistory,
+  upsertSyncState,
+} from './sync-state.ts'
 
 export {
   deleteHealthConnectRecords,
@@ -875,6 +896,7 @@ export {
   getUserSettings,
   mutateTrainingLoadSettings,
   upsertUserSettings,
+  upsertUserSettingsIn,
 } from './settings.ts'
 
 export { deleteGoal, getGoals, insertGoal, replaceGoals } from './goals.ts'

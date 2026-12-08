@@ -230,29 +230,95 @@ describe('Oura export import', () => {
     ])
   })
 
-  test('skips what the Oura sync does not store, and says what else a file held', async () => {
+  test('hands daily activity, SpO2, stress and workouts to the processing, and says what else a file held', async () => {
     const { fake, send } = await setup()
-    expect(await send('heartrate.csv', 'bpm,source,timestamp\n60,awake,2025-01-15T10:00:00+00:00\n')).toEqual(
-      {
-        message: 'Nothing imported: not imported yet: heart rate (the Oura sync does not store it either)',
-        outcome: 'skipped',
-      },
-    )
+    fake.timezone = 'Europe/Stockholm'
+
     expect(
       await send(
         'oura.json',
         JSON.stringify({
-          daily_activity: [{ day: '2025-01-15', steps: 9000 }],
-          readiness: [READINESS],
+          daily_activity: [{ day: '2025-01-15', id: 'da-1', score: 80, steps: 9000 }],
+          dailyspo2: [{ day: '2025-01-15', id: 'sp-1', spo2_percentage: { average: 96.5 } }],
+          dailystress: [{ day: '2025-01-15', id: 'st-1', recovery_high: 3600, stress_high: 1800 }],
           x: [{}],
         }),
       ),
     ).toEqual({
       message:
-        '1 daily readiness scores imported, 0 already in Aurboda; not imported yet: daily activity (the Oura sync does not store it either); 1 records of no known category left out',
+        '1 daily activity imported, 0 already in Aurboda; 1 daily SpO2 imported, 0 already in Aurboda; 1 daily stress imported, 0 already in Aurboda; 1 records of no known category left out',
       outcome: 'imported',
     })
-    expect(fake.ouraProcessed.map(({ type }) => type)).toEqual(['dailyReadiness'])
+    expect(
+      await send(
+        'workout.csv',
+        'id,activity,calories,distance,intensity,label,source,start_datetime,end_datetime\nwo-1,cycling,300,12000,moderate,,confirmed,2025-01-15T17:00:00,2025-01-15T18:00:00\n',
+      ),
+    ).toEqual({ message: '1 workouts imported, 0 already in Aurboda', outcome: 'imported' })
+
+    expect(fake.ouraProcessed).toEqual([
+      { data: [{ day: '2025-01-15', id: 'da-1', score: 80, steps: 9000 }], type: 'dailyActivity' },
+      { data: [{ day: '2025-01-15', id: 'sp-1', spo2_percentage: { average: 96.5 } }], type: 'dailySpo2' },
+      {
+        data: [{ day: '2025-01-15', id: 'st-1', recovery_high: 3600, stress_high: 1800 }],
+        type: 'dailyStress',
+      },
+      {
+        data: [
+          {
+            activity: 'cycling',
+            calories: 300,
+            distance: 12000,
+            end_datetime: '2025-01-15T18:00:00+01:00',
+            id: 'wo-1',
+            intensity: 'moderate',
+            source: 'confirmed',
+            start_datetime: '2025-01-15T17:00:00+01:00',
+          },
+        ],
+        type: 'workouts',
+      },
+    ])
+    expect(fake.mutated).toEqual([
+      {
+        end: new Date('2025-01-15T17:00:00Z'),
+        start: new Date('2025-01-15T16:00:00Z'),
+        type: '*',
+        user: USER,
+      },
+    ])
+  })
+
+  test('hands every heart rate row to the processing, each time, since its points are upserted', async () => {
+    const { fake, send } = await setup()
+    const csv =
+      'bpm,source,timestamp\n60,awake,2025-01-15T10:00:00+00:00\n55,sleep,2025-01-15T02:00:00\n,live,\n'
+
+    expect(await send('heartrate.csv', csv)).toEqual({
+      message: '2 heart rate imported, 0 already in Aurboda; 1 without a time left out',
+      outcome: 'imported',
+    })
+    const again = await startArchiveImport(USER, 'oura', fake.deps)
+    expect(await send('heartrate.csv', csv, again.id)).toMatchObject({ outcome: 'imported' })
+
+    expect(fake.ouraProcessed).toHaveLength(2)
+    expect(fake.ouraProcessed[0]).toEqual({
+      data: [
+        {
+          bpm: 60,
+          id: 'heartrate-2025-01-15T10:00:00+00:00',
+          source: 'awake',
+          timestamp: '2025-01-15T10:00:00+00:00',
+        },
+        {
+          bpm: 55,
+          id: 'heartrate-2025-01-15T02:00:00+00:00',
+          source: 'sleep',
+          timestamp: '2025-01-15T02:00:00+00:00',
+        },
+      ],
+      type: 'heartRate',
+    })
   })
 
   test('counts records without a time, and skips a file with no records', async () => {

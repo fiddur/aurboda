@@ -15,7 +15,7 @@ import {
   signOAuthState,
   verifyOAuthState,
 } from '../../services/signed-oauth-state.ts'
-import { ouraClient } from './client.ts'
+import { heartRateWindows, ouraClient } from './client.ts'
 
 vi.mock('axios')
 vi.mock('../../db/index.ts', () => ({
@@ -47,6 +47,7 @@ describe('ouraClient.disconnect', () => {
     await client.disconnect('alice')
 
     expect(mockedAxios.post).toHaveBeenCalledWith('https://api.ouraring.com/oauth/revoke', undefined, {
+      headers: { 'User-Agent': expect.stringMatching(/^Aurboda\//) },
       params: { access_token: 'live-token' },
     })
     expect(deleteOAuthToken).toHaveBeenCalledWith('alice', 'oura')
@@ -124,6 +125,155 @@ describe('ouraClient.getTags', () => {
     })
     expect(byId.neither).toMatchObject({ tag: 'unknown' })
     expect(byId.neither).not.toHaveProperty('tag_from_code')
+  })
+})
+
+describe('ouraClient collections', () => {
+  const start = new Date('2026-01-01T00:00:00Z')
+  const end = new Date('2026-01-03T00:00:00Z')
+  const page = (data: unknown[], next_token?: string) => ({ data: { data, next_token: next_token ?? null } })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  test('follows next_token until Oura gives none, sending a User-Agent and the token', async () => {
+    mockedAxios.get = vi
+      .fn()
+      .mockResolvedValueOnce(page([{ day: '2026-01-01', id: 'a' }], 'next-1'))
+      .mockResolvedValueOnce(page([{ day: '2026-01-02', id: 'b' }]))
+
+    const records = await client.getDailyActivity(start, end, 'token')
+
+    expect(records).toEqual([
+      { day: '2026-01-01', id: 'a' },
+      { day: '2026-01-02', id: 'b' },
+    ])
+    const calls = vi.mocked(mockedAxios.get).mock.calls
+    expect(calls.map(([url]) => url)).toEqual([
+      'https://api.ouraring.com/v2/usercollection/daily_activity',
+      'https://api.ouraring.com/v2/usercollection/daily_activity',
+    ])
+    expect(calls[0][1]).toEqual({
+      headers: { Authorization: 'Bearer token', 'User-Agent': expect.stringMatching(/^Aurboda\//) },
+      params: { end_date: '2026-01-04', start_date: '2026-01-01' },
+    })
+    expect(calls[1][1]?.params).toEqual({
+      end_date: '2026-01-04',
+      next_token: 'next-1',
+      start_date: '2026-01-01',
+    })
+  })
+
+  test('hands each page to the handler as it arrives', async () => {
+    mockedAxios.get = vi
+      .fn()
+      .mockResolvedValueOnce(page([{ day: '2026-01-01', id: 'a' }], 'next-1'))
+      .mockResolvedValueOnce(page([{ day: '2026-01-02', id: 'b' }]))
+    const pages: unknown[][] = []
+
+    await client.forEachPage('dailyStress', start, end, 'token', async (records) => {
+      pages.push(records)
+    })
+
+    expect(pages).toEqual([[{ day: '2026-01-01', id: 'a' }], [{ day: '2026-01-02', id: 'b' }]])
+  })
+
+  test.each([
+    ['getDailyResilience', 'daily_resilience'],
+    ['getDailyCardiovascularAge', 'daily_cardiovascular_age'],
+    ['getDailySpo2', 'daily_spo2'],
+    ['getDailyStress', 'daily_stress'],
+  ] as const)('%s keeps the records of the range by their day, without a timestamp', async (method, path) => {
+    mockedAxios.get = vi
+      .fn()
+      .mockResolvedValue(
+        page([
+          { day: '2025-12-31', id: 'before' },
+          { day: '2026-01-01', id: 'first' },
+          { day: '2026-01-03', id: 'last' },
+          { day: '2026-01-04', id: 'after' },
+          { id: 'no-day' },
+        ]),
+      )
+
+    const records = (await client[method](start, end, 'token')) as { id: string }[]
+
+    expect(records.map(({ id }) => id)).toEqual(['first', 'last'])
+    expect(vi.mocked(mockedAxios.get).mock.calls[0][0]).toBe(
+      `https://api.ouraring.com/v2/usercollection/${path}`,
+    )
+  })
+
+  test('getWorkouts keeps the workouts that overlap the range', async () => {
+    mockedAxios.get = vi.fn().mockResolvedValue(
+      page([
+        { end_datetime: '2025-12-31T10:00:00Z', id: 'before', start_datetime: '2025-12-31T09:00:00Z' },
+        { end_datetime: '2026-01-02T10:00:00Z', id: 'in', start_datetime: '2026-01-02T09:00:00Z' },
+      ]),
+    )
+
+    const records = (await client.getWorkouts(start, end, 'token')) as { id: string }[]
+
+    expect(records.map(({ id }) => id)).toEqual(['in'])
+    expect(vi.mocked(mockedAxios.get).mock.calls[0][0]).toBe(
+      'https://api.ouraring.com/v2/usercollection/workout',
+    )
+  })
+
+  test('heartRateWindows cuts a range into windows of at most 30 days, oldest first', () => {
+    expect(heartRateWindows(new Date('2026-01-01T00:00:00Z'), new Date('2026-03-06T00:00:00Z'))).toEqual([
+      { end: new Date('2026-01-31T00:00:00Z'), start: new Date('2026-01-01T00:00:00Z') },
+      { end: new Date('2026-03-02T00:00:00Z'), start: new Date('2026-01-31T00:00:00Z') },
+      { end: new Date('2026-03-06T00:00:00Z'), start: new Date('2026-03-02T00:00:00Z') },
+    ])
+  })
+
+  test('getHeartRate asks for each window by date-time and follows its pages', async () => {
+    const row = (timestamp: string) => ({ bpm: 60, source: 'awake', timestamp })
+    mockedAxios.get = vi
+      .fn()
+      .mockResolvedValueOnce(page([row('2026-01-05T00:00:00Z')], 'n'))
+      .mockResolvedValueOnce(page([row('2026-01-06T00:00:00Z')]))
+      .mockResolvedValueOnce(page([row('2026-02-05T00:00:00Z')]))
+
+    const rows = await client.getHeartRate(
+      new Date('2026-01-01T00:00:00Z'),
+      new Date('2026-02-10T00:00:00Z'),
+      'token',
+    )
+
+    expect(rows).toHaveLength(3)
+    const params = vi.mocked(mockedAxios.get).mock.calls.map(([, config]) => config?.params)
+    expect(params).toEqual([
+      { end_datetime: '2026-01-31T00:00:00.000Z', start_datetime: '2026-01-01T00:00:00.000Z' },
+      {
+        end_datetime: '2026-01-31T00:00:00.000Z',
+        next_token: 'n',
+        start_datetime: '2026-01-01T00:00:00.000Z',
+      },
+      { end_datetime: '2026-02-10T00:00:00.000Z', start_datetime: '2026-01-31T00:00:00.000Z' },
+    ])
+  })
+
+  test('getHeartRate asks for a window Oura refuses with a 400 in two halves, once', async () => {
+    const refused = Object.assign(new Error('400'), { response: { status: 400 } })
+    mockedAxios.get = vi.fn().mockRejectedValueOnce(refused).mockResolvedValue(page([]))
+
+    await client.getHeartRate(new Date('2026-01-01T00:00:00Z'), new Date('2026-01-11T00:00:00Z'), 'token')
+
+    const params = vi.mocked(mockedAxios.get).mock.calls.map(([, config]) => config?.params)
+    expect(params).toEqual([
+      { end_datetime: '2026-01-11T00:00:00.000Z', start_datetime: '2026-01-01T00:00:00.000Z' },
+      { end_datetime: '2026-01-06T00:00:00.000Z', start_datetime: '2026-01-01T00:00:00.000Z' },
+      { end_datetime: '2026-01-11T00:00:00.000Z', start_datetime: '2026-01-06T00:00:00.000Z' },
+    ])
+
+    mockedAxios.get = vi.fn().mockRejectedValue(refused)
+    await expect(
+      client.getHeartRate(new Date('2026-01-01T00:00:00Z'), new Date('2026-01-11T00:00:00Z'), 'token'),
+    ).rejects.toBe(refused)
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2)
   })
 })
 
@@ -278,6 +428,9 @@ describe('ouraClient OAuth state', () => {
     expect(tokenUrl.origin + tokenUrl.pathname).toBe('https://cloud.ouraring.com/oauth/token')
     expect(tokenUrl.searchParams.get('code')).toBe('the-code')
     expect(tokenUrl.searchParams.get('redirect_uri')).toBe('https://example.com/api/auth/ouracb')
+    expect(vi.mocked(mockedAxios.post).mock.calls[0][2]).toEqual({
+      headers: { 'User-Agent': expect.stringMatching(/^Aurboda\//) },
+    })
     expect(upsertOAuthToken).toHaveBeenCalledWith('alice', {
       access_token: 'access',
       expires_at: new Date('2026-11-17T13:00:00Z'),
@@ -308,7 +461,7 @@ describe('ouraClient OAuth state', () => {
   const revokeCall = [
     'https://api.ouraring.com/oauth/revoke',
     undefined,
-    { params: { access_token: 'access' } },
+    { headers: { 'User-Agent': expect.stringMatching(/^Aurboda\//) }, params: { access_token: 'access' } },
   ]
 
   test('complete revokes the grant at Oura when the token write fails', async () => {

@@ -512,6 +512,52 @@ describe('Connect with Garmin routes', () => {
     expect(deleteGarminUserMappingByUsername).toHaveBeenCalledWith('alice')
   })
 
+  test('POST /auth/garmin/oauth/complete marks the Garmin history notices read on success only', async () => {
+    const markNotificationsReadByType = vi.fn().mockResolvedValue(1)
+    const ok = await supertest(
+      buildApp({
+        garminOAuth: { complete: vi.fn().mockResolvedValue({ ok: true }) },
+        markNotificationsReadByType,
+      }),
+    )
+      .post('/auth/garmin/oauth/complete')
+      .send({ code: 'fake-code', state: 'fake-state' })
+    expect(ok.status).toBe(200)
+    expect(markNotificationsReadByType).toHaveBeenCalledWith('alice', 'garmin_history')
+
+    markNotificationsReadByType.mockClear()
+    const refused = await supertest(
+      buildApp({
+        garminOAuth: { complete: vi.fn().mockResolvedValue({ ok: false, reason: 'auth_failed' }) },
+        markNotificationsReadByType,
+      }),
+    )
+      .post('/auth/garmin/oauth/complete')
+      .send({ code: 'fake-code', state: 'fake-state' })
+    expect(refused.status).toBe(400)
+    expect(markNotificationsReadByType).not.toHaveBeenCalled()
+  })
+
+  test('POST /auth/garmin/oauth/disconnect marks the Garmin history notices read, best effort', async () => {
+    const markNotificationsReadByType = vi.fn().mockRejectedValue(new Error('db down'))
+    const res = await supertest(
+      buildApp({
+        garminOAuth: { disconnect: vi.fn().mockResolvedValue(undefined) },
+        markNotificationsReadByType,
+      }),
+    ).post('/auth/garmin/oauth/disconnect')
+    expect(res.status).toBe(200)
+    expect(markNotificationsReadByType).toHaveBeenCalledWith('alice', 'garmin_history')
+    expect(auditError).toHaveBeenCalledWith(
+      'alice',
+      'auth',
+      'Could not mark Garmin history notifications read',
+      {
+        error: 'Error: db down',
+      },
+    )
+  })
+
   test('POST /auth/garmin/oauth/disconnect answers 500 when the disconnect fails', async () => {
     const app = buildApp({ garminOAuth: { disconnect: vi.fn().mockRejectedValue(new Error('db down')) } })
     const res = await supertest(app).post('/auth/garmin/oauth/disconnect')

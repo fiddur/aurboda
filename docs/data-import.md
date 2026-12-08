@@ -217,7 +217,9 @@ series and the locations, with times counted from the stored start) without touc
 itself: title, type, times and values stay. The outcome is `updated`, `Route updated to full resolution
 from the archive`. A file whose positions make no line (none, or a single one) leaves the route as it was,
 as a `duplicate` with `The file has no route either`, unless the activity had no samples, which the file
-then [adds](#activities-without-their-file).
+then [adds](#activities-without-their-file). Either way the activity is then marked `route_checked` in its
+`data`, so no later run asks for that file again: the archive holds one file per activity, so no later file
+could make the route.
 Activities with a full-resolution track, or with no track at all (indoor sessions) and their samples, stay
 duplicates; one whose file is not sent is settled as a duplicate at complete. The new track is matched
 against routes and segments as any other.
@@ -243,13 +245,28 @@ as a warning on the run or as a skipped or failed item with a message.
 Paths are matched case-insensitively wherever they are in the archive (usually under `DI_CONNECT/`):
 
 - `DI-Connect-Fitness/*summarizedActivities*.json`, one or more: the activity list (the index). Of each
-  activity only `activityId`, `name`, `activityType` (its typeKey, e.g. `running`) and `startTimeGmt`
-  (else `beginTimestamp`, epoch ms) are read. Durations, distances, speeds and calories are not: their
-  units in the export are not verified. The list may be wrapped (`[{ "summarizedActivitiesExport": [...] }]`)
-  or bare.
+  activity only `activityId`, `name`, `activityType` (its typeKey, e.g. `running`), `startTimeGmt` (else
+  `beginTimestamp`, epoch ms) and `duration` (milliseconds) are read. Distances, speeds and calories are
+  not: their units in the export are not verified. The list may be wrapped
+  (`[{ "summarizedActivitiesExport": [...] }]`) or bare.
 - `DI-Connect-Uploaded-Files/*.zip`: ZIPs of the original recordings, opened in the browser. The `.fit`,
-  `.tcx` and `.gpx` files inside are the item files. Many FIT files there are monitoring or settings files
-  without an activity; those are skipped (`No activity in …`).
+  `.tcx` and `.gpx` files inside are the item files. Most FIT files there are not activities:
+  - **Monitoring files** (FIT file type `monitoringB`, also `monitoringA` and `monitoringDaily`) hold the
+    watch's all-day recording. Read from them: heart rate of each `monitoring` message above 0 (one that
+    carries only a 16-bit `timestamp16` is placed against the last full timestamp before it, as the FIT
+    format defines), stress of each `stress_level` message at its `stressLevelTime` (a negative value is no
+    data), and respiration rate and SpO2 of `respiration_rate` and `spo2_data` messages. They are stored as
+    the Garmin sync stores them (`source: garmin`; `heart_rate`, `stress_level`, `respiratory_rate`, `spo2`),
+    except on a calendar day (in the user's time zone) the Garmin sync has its own record of for that metric
+    (the pull's `garmin-hr-<date>`, `garmin-stress-<date>`, `garmin-resp-<date>` or `garmin-spo2-<date>`, or
+    a pushed summary of that day carrying its samples), whose curve is Garmin's own. No raw record is kept
+    per monitoring file: the export stays the archive. The outcome is `imported` with
+    `<n> heart rate and <m> stress samples imported` (and the other metrics found, then
+    `, <k> already in Aurboda` for samples of covered days or already stored), `duplicate` with
+    `Monitoring data already in Aurboda` when nothing was new, or `skipped` with `No monitoring samples in …`
+    for one without any.
+  - **Other FIT files** without an activity (settings, and the Garmin-internal file types of sleep, HRV and
+    the like, which are not in the public FIT profile) are skipped with `No activity or monitoring data in …`.
 - `DI-Connect-Wellness/*sleepData*.json`: per night the calendar date, the start and end
   (`sleepStartTimestampGMT` / `sleepEndTimestampGMT`, ISO without a zone read as UTC, or epoch ms) and the
   seconds of deep, light, REM and awake sleep. A record without a start and end (an unconfirmed sleep
@@ -268,11 +285,15 @@ A file belongs to the listed activity that starts within a minute of it (the clo
 one whose id the file name carries), else to the listed activity whose id its name ends with (the last run
 of six or more digits of the name). The check step goes by the name alone: a file named after a listed
 activity already in Aurboda, or deleted here, is settled right away and not sent. So is a file an earlier
-Garmin import found no activity in (a monitoring or settings FIT file, `No activity in …`), when that
-import completed and is the latest completed one to have the file: it is settled the same way, so running
-the import again sends only the files that can be activities. Only the path ties the file to the earlier
-one; a newer export of the same account names its files the same way, so that is taken to be the same
-file. Every other file, and every sleep and daily summary file, is sent.
+Garmin import read as a monitoring file (`… samples imported`, `Monitoring data already in Aurboda` or
+`No monitoring samples in …`) or found neither activity nor monitoring data in
+(`No activity or monitoring data in …`), when that import completed and is the latest completed one to have
+the file: it is settled as a `duplicate` (`Its monitoring data was read by an earlier import`) or as
+`skipped` (`Read by an earlier import, which found no activity or monitoring data in it`), so running the
+import again sends only the files that can be activities. An import from before monitoring files were read
+recorded them all as `No activity in …`, which settles nothing: those files are sent once more. Only the path ties the file to the
+earlier one; a newer export of the same account names its files the same way, so that is taken to be the
+same file. Every other file, and every sleep and daily summary file, is sent.
 
 ### What is imported
 
@@ -292,8 +313,13 @@ file. Every other file, and every sleep and daily summary file, is sent.
   seconds), without a `garmin_activity_id`, so the sync never asks Garmin for it. The raw record of its FIT
   file (`garmin_activity_fit`) is keyed the same way, not `garmin-activity-fit-<id>`, whose ids a stand-in
   could share with a real Garmin activity; one imported before keeps its `garmin-activity-fit-<start>`.
-- **A listed activity without a file** is not created from the list, whose units are unverified: it is a
-  duplicate when in Aurboda, else skipped (`No original file in the export`).
+- **A listed activity without a file** is a duplicate when in Aurboda (skipped when deleted here). Otherwise
+  it is created from the list through the same processing, under the same `garmin-activity-<activityId>`:
+  its name, typeKey, start and an end of start + `duration`, and nothing else (no distance, calories, heart
+  rate or elevation, whose units in the list are unverified). It is not marked as having its detail, so a
+  connected Garmin sync can still fetch the detail by its id. The outcome is `imported`,
+  `Created from the export's list (no original file)`. An entry without a start or a positive duration is
+  skipped (`No original file in the export, and the list has no start or duration`).
 - **Each night** becomes the sleep activity `garmin-sleep-<date>` with its stages, and its raw record,
   through the sleep processing; **each day** its daily metrics (steps, resting heart rate, stress, distance,
   calories) and its raw record, through the daily summary processing. The raw records keep the export's
@@ -307,15 +333,29 @@ duplicate when nothing in it was new.
 
 ### Not imported yet
 
-All-day heart rate, HRV, stress curves, body battery, training readiness, VO2 max, hydration, weight and
-golf.
+HRV, body battery (not in the public FIT profile), steps per minute and intensity from the monitoring files
+(daily steps come from the `UDSFile` days), the Garmin-internal FIT files (sleep, HRV and the like),
+training readiness, VO2 max, hydration, weight and golf.
 
-### Not yet verified
+### Verified against a real export
 
-Garmin documents none of the export's JSON, and the mapping above follows community descriptions of it: it
-has not been checked against a real export. Anything unrecognised shows up as a warning on the run (list
-records without an `activityId`) or as a skipped item whose message names the keys found, so a real export
-shows what to fix.
+Garmin documents none of the export, so the import was checked against a real one, an export of about 1,100
+activities from 2018 to 2026:
+
+- `summarizedActivities` is `[{ "summarizedActivitiesExport": [...] }]`, split over several files.
+  `activityId` is a number, `activityType` a typeKey string, `startTimeGmt` epoch ms (a float) and
+  `beginTimestamp` epoch ms. `duration` is in milliseconds.
+- The `UploadedFiles_*.zip` FIT files are named `<account>_<number>.fit`, and no number is an activity id.
+  Every activity FIT matched a listed activity by start time within 60 seconds, and every listed activity
+  had its FIT.
+- The other FIT files are not activities: most are monitoring files (file type `monitoringB`), the rest
+  Garmin-internal file types (41, 44, 49 and 68) not in the public FIT profile.
+- `sleepData` and `UDSFile` fields are as read above.
+
+Still unverified: the units of `distance` (absent on indoor activities) and `calories` in the list, which
+are therefore not read, and the reading of the monitoring files, which follows the FIT profile and has not
+yet been run on a real export. Anything unrecognised shows up as a warning on the run (list records without
+an `activityId`) or as a skipped item whose message names the keys found.
 
 ## Google
 
@@ -666,8 +706,11 @@ carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
   a day, or of no length, at its start minute). Within a source the minutes add up; where several sources
   count the same minute (the iPhone in a pocket and the Watch on the wrist count the same steps) the largest
   one is kept, so a walk is not counted twice. The minutes are written by the daily rule above, between Polar
-  and Google Fit. This happens within a part: a minute that samples in two parts both cover (rare, as the
-  parts follow the document's order) gets the later part's value.
+  and Google Fit. The largest count holds across the whole export too: a minute already stored from
+  Apple Health keeps its count unless a part brings a larger one, so whichever order the parts arrive in, each
+  minute ends at its largest device's count, and importing the same export again changes nothing. One limit
+  remains: a device's samples of a single minute that fall in two parts count as the larger of the two shares,
+  not their sum (at most one minute per device at each part boundary).
 - **Workouts**: an activity, `external_id: apple-health-workout-<hash of source, type, start and end>`, typed
   from `workoutActivityType` (`HKWorkoutActivityTypeRunning` → `running`, `Cycling` → `biking`,
   `TraditionalStrengthTraining` → `weightlifting`, `HighIntensityIntervalTraining` →
@@ -680,7 +723,8 @@ carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
   (m, `HKElevationAscended`), `indoor`, `workout_type` (the HealthKit name) and `source_name`. Each workout is
   an item of its own, `workout:<start>:<type>:<source>`.
 - **Routes**: each `workout-routes/*.gpx` goes through the shared GPX parser and becomes the track of the
-  Apple Health workout of a workout type that starts within 10 minutes of the route and overlaps it: its
+  Apple Health workout of a workout type that starts nearest the route, within 10 minutes of it, and overlaps
+  it (a mindful session or sleep that starts nearer is passed over): its
   positions as locations, one a minute, which take [precedence](./data-sources.md#gps-precedence) over
   passive tracking in the workout's span, and its full-resolution GPS track. A route without such a workout is
   skipped (`No workout for this route`): its workout was left out, was not in the export, or is in Aurboda
@@ -695,6 +739,10 @@ apple-health-sleep-<hash of source and start>`, titled "Sleep", from the first s
   complete joins those of a source that touch across parts into the night, so a night cut between two parts
   is one sleep. `InBed` samples are left out: in bed is not asleep, and the sleep stages already span the
   night. A night with only awake time is skipped (`Only awake time, no sleep`).
+  Sleep from two sources overlaps: the iPhone's sleep schedule writes "Asleep" for the night and the Watch
+  its staged sleep, and the two become two sleep activities unless they are recognised as the same night.
+  Unticking one of them in the list of apps and devices (see [Choosing the sources](#choosing-the-sources))
+  keeps only the other.
 - **Mindful sessions** (`HKCategoryTypeIdentifierMindfulSession`): a `meditation` activity titled
   "Mindful session", `external_id: apple-health-mindful-<hash>`, each an item of its own.
 
@@ -748,7 +796,8 @@ A file's records are read as the [Oura API v2](https://cloud.ouraring.com/v2/doc
 
 The category comes from the file (or key) name, lower-cased with everything but letters and digits removed, a
 trailing `s` allowed: `dailysleep`, `sleep` (also `sleepmodel`, `sleepperiod`), `dailyreadiness` (`readiness`),
-`dailyresilience` (`resilience`), `dailycardiovascularage`, `session`, `enhancedtag` (`tag`). In a file with
+`dailyresilience` (`resilience`), `dailycardiovascularage`, `dailyactivity`, `dailyspo2`, `dailystress`,
+`workout`, `heartrate`, `session`, `enhancedtag` (`tag`). In a file with
 another name each record is told by its fields: `bedtime_start` and `bedtime_end` make a sleep period,
 `vascular_age` a cardiovascular age, `start_datetime` and `end_datetime` a session (a workout with `activity`),
 a readiness contributor or `temperature_deviation` a readiness day, a sleep contributor a daily sleep score, and
@@ -769,6 +818,11 @@ it, as source `oura`, with its raw record under the API's id:
 | Daily readiness    | `readiness_score`                                                                                     |
 | Daily resilience   | `resilience_score`                                                                                    |
 | Cardiovascular age | `cardiovascular_age`                                                                                  |
+| Daily activity     | `activity_score`, and `steps` for days no other trusted source has (see [Oura: Steps](./oura.md))     |
+| Daily SpO2         | `spo2` (the day's average)                                                                            |
+| Daily stress       | `stress_high_sec` and `recovery_high_sec`                                                             |
+| Workouts           | activities typed from Oura's `activity`, merged with the same workout from another source             |
+| Heart rate         | `heart_rate` points, with no raw record                                                               |
 | Sessions           | meditation activities with their heart rate and HRV                                                   |
 | Enhanced tags      | activities, typed by your tag mappings as the sync types them                                         |
 
@@ -780,15 +834,17 @@ end, a tag's start) is left out and counted, and a score or contributor that is 
 left out of the record rather than written as a point. The message of a file says, per category,
 `<n> <what> imported, <m> already in Aurboda`; it is a duplicate when nothing in it was new.
 
+Heart rate samples have no raw record, so every sample is written each time (an upsert on its time, so a file
+sent again changes nothing) and counted as imported.
+
 **Large files.** A JSON file in the API's page shape is sent in parts of at most 4 MB (see
 [How it works](#how-it-works)), each an item of its own. A CSV file or a JSON list is sent whole, and the page
 skips one still over the request limit after gzip as too large.
 
 ### Not imported yet
 
-Heart rate (`heartrate`), daily activity, workouts, daily SpO2 and daily stress: the Oura sync does not store
-them either. A file of only those is skipped (`Nothing imported: not imported yet: heart rate …`). Any other
-file (personal info, ring configuration, …) is skipped with the columns or keys it holds. Calories are not
+Personal info, ring configuration, VO2 max, sleep time recommendations, rest mode periods and any other file
+are skipped with the columns or keys they hold. Calories are not
 computed after the import, as they are after a sync of sleep or sessions.
 
 ### Not yet verified

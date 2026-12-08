@@ -2,6 +2,7 @@ import type {
   GarminDataSource,
   GarminDataSources,
   GarminDataType,
+  GarminHistoryStatus,
   GarminOAuthStatus,
   GarminPersonalKeyStatus,
 } from '@aurboda/api-spec'
@@ -64,11 +65,25 @@ export interface GarminConnectionFlags {
   canPull: boolean
 }
 
-/** The note a data type shows for a connection that misses some of it: a key alone, or Connect with Garmin alone. */
+export const NEEDS_KEY_NOTE = 'Needs a Personal API key'
+
+/**
+ * The note a data type shows for a connection that misses some of it: a key alone, or Connect with
+ * Garmin alone; for a type only the key serves, that it needs one while none is connected.
+ */
 export const garminDataTypeNote = (
-  { key_note, push_note }: { key_note?: string; push_note?: string },
-  { keyOnly, pushOnly }: { keyOnly: boolean; pushOnly: boolean },
-): string | undefined => (keyOnly ? key_note : pushOnly ? push_note : undefined)
+  { key_note, needs_key, push_note }: { key_note?: string; needs_key?: boolean; push_note?: string },
+  { hasKey = false, keyOnly, pushOnly }: { hasKey?: boolean; keyOnly: boolean; pushOnly: boolean },
+): string | undefined => {
+  if (needs_key) return hasKey ? undefined : NEEDS_KEY_NOTE
+  return keyOnly ? key_note : pushOnly ? push_note : undefined
+}
+
+/** A type only the key serves is listed only where a key can be connected, or one is. */
+export const garminDataTypeListed = (
+  { needs_key }: { needs_key?: boolean },
+  personalKey: Pick<GarminPersonalKeyStatus, 'available' | 'connected'> | undefined,
+): boolean => !needs_key || personalKey?.available === true || personalKey?.connected === true
 
 const SOURCE_NOTES: Record<GarminDataSource, string> = {
   personal_key: 'Fetched with the Personal API key',
@@ -90,6 +105,7 @@ const NO_OAUTH: GarminOAuthStatus = {
   available: false,
   connected: false,
   delivers: [],
+  history: { requested_back_to: null, status: 'not_started' },
   last_received_at: null,
   needs_reconnect: false,
   permissions: [],
@@ -154,6 +170,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   ACTIVITY_EXPORT: 'Activities',
   COURSE_IMPORT: 'Sending courses',
   HEALTH_EXPORT: 'Health data',
+  HISTORICAL_DATA_EXPORT: 'Historical data',
   MCT_EXPORT: 'Cycle tracking',
   WORKOUT_IMPORT: 'Sending workouts',
 }
@@ -166,3 +183,29 @@ export const garminLastReceivedText = (lastReceivedAt: string | null, now: Date 
   lastReceivedAt === null
     ? 'No data received yet. Garmin sends data the next time your watch syncs.'
     : `Last data received ${formatDistance(new Date(lastReceivedAt), now, { addSuffix: true })}`
+
+/** The words in `garminHistoryText` that link to the Garmin export import. */
+export const GARMIN_EXPORT_PHRASE = 'Garmin data export'
+
+export const GARMIN_EXPORT_IMPORT_LINK = '/data-sources/import/garmin'
+
+/** The line under a Connect with Garmin connection on how asking Garmin for earlier data went. */
+export const garminHistoryText = ({ requested_back_to, status }: GarminHistoryStatus): string => {
+  const backTo = requested_back_to?.slice(0, 10) ?? null
+  switch (status) {
+    case 'not_started':
+      return 'Aurboda will ask Garmin for your earlier data shortly.'
+    case 'requesting':
+      return `Asking Garmin for your earlier data${backTo ? `, back to ${backTo} so far` : ''}.`
+    case 'complete':
+      return `Garmin was asked for your earlier data${backTo ? ` back to ${backTo}` : ''}.`
+    case 'partial':
+      return `Garmin accepted requests for earlier data${backTo ? ` back to ${backTo}` : ''}, not for everything. Import your ${GARMIN_EXPORT_PHRASE} for the rest.`
+    case 'unavailable':
+      return `Garmin did not send data from before you connected. Import your ${GARMIN_EXPORT_PHRASE} for it.`
+    case 'nothing_arrived':
+      return `Garmin accepted the requests for earlier data, but none has arrived. Import your ${GARMIN_EXPORT_PHRASE} for it.`
+    case 'not_shared':
+      return `You did not share historical data. For your earlier data, disconnect and connect again with that option on, or import your ${GARMIN_EXPORT_PHRASE}.`
+  }
+}

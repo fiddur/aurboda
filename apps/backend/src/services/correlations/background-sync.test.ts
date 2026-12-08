@@ -11,10 +11,11 @@ const makeHangingSync = (): { sync: SyncProvider; calls: string[] } => {
   const calls: string[] = []
   const never = () => new Promise<void>(() => {})
   const sync: SyncProvider = {
-    syncOuraIfNeeded: vi.fn((_user: string, dataType: 'tags' | 'sessions') => {
+    syncOuraIfNeeded: vi.fn((_user: string, dataType: 'tags' | 'sessions' | 'heartRate') => {
       calls.push(`oura:${dataType}`)
       return never()
     }),
+    syncOuraHistoryIfNeeded: vi.fn(() => never()),
     syncGarminIfNeeded: vi.fn(() => never()),
     syncRescueTimeIfNeeded: vi.fn(() => {
       calls.push('rescuetime')
@@ -48,6 +49,7 @@ describe('triggerCorrelationSyncs', () => {
     const resolve = () => Promise.resolve()
     const sync: SyncProvider = {
       syncOuraIfNeeded: vi.fn(() => Promise.reject(new Error('boom'))),
+      syncOuraHistoryIfNeeded: vi.fn(resolve),
       syncGarminIfNeeded: vi.fn(resolve),
       syncRescueTimeIfNeeded: vi.fn(resolve),
       syncCalendarsIfNeeded: vi.fn(resolve),

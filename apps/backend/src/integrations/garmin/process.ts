@@ -3,6 +3,7 @@ import type { IActivity } from '@fiddur/garmin-connect/dist/garmin/types/activit
 import type { GarminNapDTO, SleepData } from '@fiddur/garmin-connect/dist/garmin/types/sleep'
 
 import type { Activity, Location, RawRecord, TimeSeriesPoint } from '../../db/types.ts'
+import type { AddMealInput } from '../../services/meals.ts'
 import type { ActivitySpan } from '../gps-precedence.ts'
 import type {
   GarminActivityDetailResponse,
@@ -21,6 +22,7 @@ import {
   activityTypeExists,
   adoptLegacyActivity,
   deleteGarminActivityWithWrongType,
+  ensureActivityType,
   findActivityByExternalId,
   hasRawRecord,
   insertActivity,
@@ -47,8 +49,24 @@ import { pushAll } from '../../utils.ts'
 import { activityTrackSources, gpsPrecedenceSpan } from '../gps-precedence.ts'
 import { type GarminSetNamingDeps, nameGarminSets } from './exercise-names.ts'
 import { type FitActivity, fitToDetail, fitToSets } from './fit.ts'
+import {
+  garminKeyOnlyDataTypes,
+  type GarminKeyOnlyDataType,
+  isGarminKeyOnlyDataType,
+} from './key-only-types.ts'
+import { keyOnlyProcessors } from './process-key-types.ts'
+import {
+  dateAt,
+  isBlankAnswer,
+  isEmptyPayload,
+  makeRaw,
+  rawData,
+  recordUnplaced,
+  warnUnplaced,
+} from './process-shared.ts'
 import { garminSleepLevelsToStages, parseGarminGmt } from './sleep-stages.ts'
 
+export { makeRaw } from './process-shared.ts'
 export { garminSleepLevelsToStages } from './sleep-stages.ts'
 
 export type GarminDataType =
@@ -63,6 +81,7 @@ export type GarminDataType =
   | 'respiration'
   | 'trainingReadiness'
   | 'intensityMinutes'
+  | GarminKeyOnlyDataType
 
 export const garminDataTypes: GarminDataType[] = [
   'dailySummary',
@@ -76,7 +95,11 @@ export const garminDataTypes: GarminDataType[] = [
   'respiration',
   'trainingReadiness',
   'intensityMinutes',
+  ...garminKeyOnlyDataTypes,
 ]
+
+/** Data types fetched once per sync rather than once per day: their answer has no date. */
+export const undatedDataTypes: ReadonlySet<GarminDataType> = new Set<GarminDataType>(['heartRateZones'])
 
 export interface GarminFitSetsDeps extends GarminSetNamingDeps {
   loadExerciseCatalog: () => StoredExerciseCatalog
@@ -91,17 +114,22 @@ export interface GarminFitReplaceDeps {
 
 export interface GarminProcessDeps {
   activityTypeExists: typeof activityTypeExists
+  addMeal: (user: string, input: AddMealInput) => Promise<{ success: boolean; error?: string }>
   adoptLegacyActivity: typeof adoptLegacyActivity
   auditError: typeof auditError
   auditInfo: typeof auditInfo
   auditWarn: typeof auditWarn
   deleteGarminActivityWithWrongType: typeof deleteGarminActivityWithWrongType
+  deleteMeal: (user: string, id: string) => Promise<{ success: boolean }>
+  /** Adopts a catalogue activity type the user does not have yet; false when there is no such type. */
+  ensureActivityType: (user: string, name: string) => Promise<boolean>
   /** Absent, a FIT file's strength sets are not stored. */
   fitSets?: GarminFitSetsDeps
   /** Absent, a FIT file's samples are written next to any the JSON detail left. */
   fitReplace?: GarminFitReplaceDeps
   /** The stored row, whose title and end an item without a name or duration keeps; absent, the fallbacks are written. */
   findActivityByExternalId?: typeof findActivityByExternalId
+  getUserTimezone: (user: string) => Promise<string>
   insertActivity: typeof insertActivity
   insertLocations: typeof insertLocations
   insertRawRecord: typeof insertRawRecord
@@ -125,13 +153,17 @@ export interface ProcessActivityDetailOptions {
   deps?: GarminProcessDeps
 }
 
+/** The services are imported when called, so importing this module does not load the meals service. */
 const defaultDeps: GarminProcessDeps = {
   activityTypeExists,
+  addMeal: async (user, input) => (await import('../../services/meals.ts')).addMeal(user, input),
   adoptLegacyActivity,
   auditError,
   auditInfo,
   auditWarn,
   deleteGarminActivityWithWrongType,
+  deleteMeal: async (user, id) => (await import('../../services/meals.ts')).deleteMealById(user, id),
+  ensureActivityType: (user, name) => ensureActivityType(user, name),
   findActivityByExternalId,
   /** Built on use, so importing this module reads no export of a test's partial `db` mock. */
   get fitSets(): GarminFitSetsDeps {
@@ -140,6 +172,7 @@ const defaultDeps: GarminProcessDeps = {
   get fitReplace(): GarminFitReplaceDeps {
     return { hasRawRecord, replaceTimeSeriesInWindow }
   },
+  getUserTimezone: async (user) => (await import('../../services/settings.ts')).getUserTimezone(user),
   insertActivity,
   insertLocations,
   insertRawRecord,
@@ -228,6 +261,7 @@ export const processGarminData = async (
   requestedDate?: string,
 ): Promise<number> => {
   if (data == null) return 0
+  if (isGarminKeyOnlyDataType(dataType)) return keyOnlyProcessors[dataType](user, data, deps, requestedDate)
 
   switch (dataType) {
     case 'dailySummary':
@@ -253,77 +287,6 @@ export const processGarminData = async (
     case 'intensityMinutes':
       return processIntensityMinutes(user, data as GarminIntensityMinutes, deps, requestedDate)
   }
-}
-
-/** Parse a Garmin calendar date (YYYY-MM-DD) to a Date at noon UTC (avoids timezone issues). */
-const dateAt = (calendarDate: string, hour = 12): Date => {
-  const [y, m, d] = calendarDate.split('-').map(Number)
-  return new Date(Date.UTC(y, m - 1, d, hour, 0, 0))
-}
-
-export const makeRaw = (
-  recordType: string,
-  externalId: string,
-  recordedAt: Date,
-  data: unknown,
-): RawRecord => ({
-  data: data as Record<string, unknown>,
-  external_id: externalId,
-  record_type: recordType,
-  recorded_at: recordedAt,
-  source: 'garmin',
-})
-
-const isBlankAnswer = (value: unknown): boolean =>
-  value == null || (typeof value === 'string' && value.trim() === '')
-
-const isBlank = (value: unknown): boolean =>
-  isBlankAnswer(value) || (Array.isArray(value) && value.length === 0)
-
-/** No data for the day: nothing, a blank answer, an empty list, or an object of nulls and empty lists. */
-const isEmptyPayload = (data: unknown): boolean =>
-  isBlank(data) || (typeof data === 'object' && !Array.isArray(data) && Object.values(data!).every(isBlank))
-
-/** JSONB takes an object; node-postgres would send a bare array as a Postgres array literal. */
-const rawData = (data: unknown): object =>
-  Array.isArray(data) ? { entries: data } : data !== null && typeof data === 'object' ? data : { value: data }
-
-const payloadKeys = (data: unknown): string[] =>
-  data !== null && typeof data === 'object' ? Object.keys(Array.isArray(data) ? (data[0] ?? {}) : data) : []
-
-const warnUnplaced = (
-  user: string,
-  dataType: GarminDataType,
-  data: unknown,
-  date: string | undefined,
-  deps: GarminProcessDeps,
-) =>
-  deps.auditWarn(user, 'sync', `⚠️ Garmin ${dataType} payload not recognised`, {
-    data_type: dataType,
-    date,
-    is_array: Array.isArray(data),
-    keys: payloadKeys(data),
-  })
-
-/** Keeps a payload the processor cannot read under the requested date, so its real shape can be looked up. */
-const recordUnplaced = async (
-  user: string,
-  dataType: GarminDataType,
-  recordType: string,
-  idPrefix: string,
-  data: unknown,
-  requestedDate: string | undefined,
-  deps: GarminProcessDeps,
-): Promise<number> => {
-  if (isEmptyPayload(data)) return 0
-  if (requestedDate) {
-    await deps.insertRawRecord(
-      user,
-      makeRaw(recordType, `${idPrefix}-${requestedDate}`, dateAt(requestedDate), rawData(data)),
-    )
-  }
-  warnUnplaced(user, dataType, data, requestedDate, deps)
-  return 0
 }
 
 const processDailySummary = async (
@@ -401,14 +364,25 @@ const processHrv = async (
   const time = dateAt(summary.calendarDate)
   await deps.insertRawRecord(user, makeRaw('garmin_hrv', `garmin-hrv-${summary.calendarDate}`, time, data))
 
+  const points = hrvReadingPoints(data.hrvReadings)
   const lastNightAvg = summary.lastNightAvg ?? 0
   if (lastNightAvg > 0) {
-    await deps.insertTimeSeries(user, [
-      { metric: 'hrv_rmssd', source: 'garmin', time, unit: 'ms', value: lastNightAvg },
-    ])
+    points.unshift({ metric: 'hrv_rmssd', source: 'garmin', time, unit: 'ms', value: lastNightAvg })
   }
+  if (points.length > 0) await deps.insertTimeSeries(user, points)
   return 1
 }
+
+/** The 5-minute readings of the night, at their `readingTimeGMT` (a GMT time without a zone). */
+const hrvReadingPoints = (readings: unknown): TimeSeriesPoint[] =>
+  (Array.isArray(readings) ? readings : []).flatMap((reading): TimeSeriesPoint[] => {
+    if (reading === null || typeof reading !== 'object') return []
+    const { hrvValue, readingTimeGMT } = reading as { hrvValue?: unknown; readingTimeGMT?: unknown }
+    const time = typeof readingTimeGMT === 'string' ? parseGarminGmt(readingTimeGMT) : null
+    return time && typeof hrvValue === 'number' && hrvValue > 0
+      ? [{ metric: 'hrv_rmssd', source: 'garmin', time, unit: 'ms', value: hrvValue }]
+      : []
+  })
 
 /**
  * Build a sleep activity record from the daily sleep DTO. Keyed by calendar
@@ -728,13 +702,67 @@ const processSpo2 = async (user: string, data: GarminSpo2Data, deps: GarminProce
   const time = dateAt(data.calendarDate)
   await deps.insertRawRecord(user, makeRaw('garmin_spo2', `garmin-spo2-${data.calendarDate}`, time, data))
 
-  const points: TimeSeriesPoint[] = []
+  const rows = data as GarminSpo2Data & Record<string, unknown>
+  const singles = spo2RowPoints(
+    rows.spO2SingleValues,
+    rows.spO2SingleValuesDescriptorList ?? rows.spO2ValueDescriptorsDTOList,
+  )
+  const points =
+    singles.length > 0
+      ? singles
+      : spo2RowPoints(rows.spO2HourlyAverages, rows.spO2HourlyAveragesDescriptorList)
   if (data.averageSpO2 > 0) {
-    points.push({ metric: 'spo2', source: 'garmin', time, unit: 'percent', value: data.averageSpO2 })
+    points.unshift({ metric: 'spo2', source: 'garmin', time, unit: 'percent', value: data.averageSpO2 })
   }
 
   if (points.length > 0) await deps.insertTimeSeries(user, points)
   return 1
+}
+
+/** A sample's time: epoch milliseconds (from 1e11 up), epoch seconds, or a GMT string. */
+const sampleTime = (value: unknown): Date | null => {
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value > 0 ? new Date(value >= 1e11 ? value : value * 1000) : null
+  }
+  return typeof value === 'string' ? parseGarminGmt(value) : null
+}
+
+const firstOf = <T>(guard: (value: unknown) => value is T, ...values: unknown[]): T | undefined =>
+  values.find(guard)
+
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value)
+const isString = (value: unknown): value is string => typeof value === 'string'
+
+/**
+ * The timestamp and SpO2 columns of a row, by the descriptor list next to the rows (whose field names
+ * differ between the single values and the hourly averages); columns 0 and 1 where it names none.
+ */
+const spo2Columns = (descriptors: unknown): { time: number; value: number } => {
+  let time: number | undefined
+  let value: number | undefined
+  for (const descriptor of Array.isArray(descriptors) ? descriptors : []) {
+    if (descriptor === null || typeof descriptor !== 'object') continue
+    const d = descriptor as Record<string, unknown>
+    const index = firstOf(isNumber, d.spo2ValueDescriptorIndex, d.spo2ValueDescIndex, d.index)
+    const key = firstOf(isString, d.spo2ValueDescriptorKey, d.spo2ValueDescKey, d.key)?.toLowerCase()
+    if (index === undefined || key === undefined) continue
+    if (time === undefined && key.includes('timestamp')) time = index
+    else if (value === undefined && key.includes('spo2') && !key.includes('confidence')) value = index
+  }
+  return { time: time ?? 0, value: value ?? 1 }
+}
+
+const spo2RowPoints = (rows: unknown, descriptors: unknown): TimeSeriesPoint[] => {
+  if (!Array.isArray(rows)) return []
+  const columns = spo2Columns(descriptors)
+  return rows.flatMap((row): TimeSeriesPoint[] => {
+    if (!Array.isArray(row)) return []
+    const time = sampleTime(row[columns.time])
+    const value: unknown = row[columns.value]
+    return time && isNumber(value) && value > 0 && value <= 100
+      ? [{ metric: 'spo2', source: 'garmin', time, unit: 'percent', value }]
+      : []
+  })
 }
 
 const processRespiration = async (
@@ -750,9 +778,11 @@ const processRespiration = async (
     makeRaw('garmin_respiration', `garmin-resp-${data.calendarDate}`, time, data),
   )
 
-  const points: TimeSeriesPoint[] = []
+  const points = respirationSamplePoints(
+    (data as GarminRespirationData & Record<string, unknown>).respirationValuesArray,
+  )
   if (data.avgWakingRespirationValue > 0) {
-    points.push({
+    points.unshift({
       metric: 'respiratory_rate',
       source: 'garmin',
       time,
@@ -764,6 +794,16 @@ const processRespiration = async (
   if (points.length > 0) await deps.insertTimeSeries(user, points)
   return 1
 }
+
+const respirationSamplePoints = (rows: unknown): TimeSeriesPoint[] =>
+  (Array.isArray(rows) ? rows : []).flatMap((row): TimeSeriesPoint[] => {
+    if (!Array.isArray(row)) return []
+    const time = sampleTime(row[0])
+    const value: unknown = row[1]
+    return time && isNumber(value) && value > 0
+      ? [{ metric: 'respiratory_rate', source: 'garmin', time, unit: 'brpm', value }]
+      : []
+  })
 
 /** The entry Garmin computed last, by its `timestamp`; the first one when none carries it. */
 const latestReadiness = (entries: GarminTrainingReadinessEntry[]): GarminTrainingReadinessEntry | undefined =>
@@ -1161,15 +1201,17 @@ const jsonDetailWindow = async (
 
 /**
  * The activity's original FIT file in place of the JSON detail: the full recording. The raw
- * record keeps only its summary, under its own type, so the JSON detail's stays apart.
+ * record keeps only its summary, under its own type, so the JSON detail's stays apart. `label`
+ * names the activity in audits.
  */
 export const processActivityFit = async (
   user: string,
   {
     fit,
     garminActivityId,
+    label = `Garmin activity ${garminActivityId}`,
     rawExternalId = `garmin-activity-fit-${garminActivityId}`,
-  }: { fit: FitActivity; garminActivityId: number; rawExternalId?: string },
+  }: { fit: FitActivity; garminActivityId: number; label?: string; rawExternalId?: string },
   options: ProcessActivityDetailOptions = {},
 ): Promise<number> => {
   const { gpsPoints, points, recordedAt, summary, trackPoints } = fitToDetail(
@@ -1188,7 +1230,7 @@ export const processActivityFit = async (
     },
     options,
   )
-  if (options.activityId) await storeFitSets(user, fit, garminActivityId, options.activityId, options.deps)
+  if (options.activityId) await storeFitSets(user, fit, label, options.activityId, options.deps)
   return count
 }
 
@@ -1199,7 +1241,7 @@ export const processActivityFit = async (
 const storeFitSets = async (
   user: string,
   fit: FitActivity,
-  garminActivityId: number,
+  label: string,
   activityId: string,
   deps: GarminProcessDeps = defaultDeps,
 ): Promise<void> => {
@@ -1211,20 +1253,16 @@ const storeFitSets = async (
     if (built.length === 0) return
     const named = await nameGarminSets(user, built, catalog, setDeps)
     if ('error' in named) {
-      deps.auditError(user, 'sync', `Could not name the FIT sets of Garmin activity ${garminActivityId}`, {
+      deps.auditError(user, 'sync', `Could not name the FIT sets of ${label}`, {
         error: named.error,
       })
       return
     }
     if (await setDeps.setGarminActivityFitSets(user, activityId, named.sets)) {
-      deps.auditInfo(
-        user,
-        'sync',
-        `🏋️ Synced ${named.sets.length} sets for Garmin activity ${garminActivityId} from its FIT file`,
-      )
+      deps.auditInfo(user, 'sync', `🏋️ Synced ${named.sets.length} sets for ${label} from its FIT file`)
     }
   } catch (error) {
-    deps.auditError(user, 'sync', `Failed to store the FIT sets of Garmin activity ${garminActivityId}`, {
+    deps.auditError(user, 'sync', `Failed to store the FIT sets of ${label}`, {
       error: error instanceof Error ? error.message : String(error),
     })
   }

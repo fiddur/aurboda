@@ -171,6 +171,7 @@ export const cleanTestDb = async (): Promise<void> => {
     'routes',
     'activity_tracks',
     'activities',
+    'productivity_segments',
     'productivity',
     'places',
     'locations',

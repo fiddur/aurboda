@@ -440,7 +440,8 @@ function RuleForm({ rule, onDone }: { rule?: AutoshareRule; onDone: () => void }
       </fieldset>
 
       <label>
-        Fixed message on auto-created posts (optional; any #hashtags in it are added to the post's tags)
+        Fixed message on auto-created posts (optional; shared after the activity's description; any #hashtags
+        in either are added to the post's tags)
         <input
           type="text"
           maxLength={feedPostMessageMaxLength}
@@ -521,8 +522,8 @@ export function AutoShareRulesPanel() {
       </div>
       <p class="autoshare-intro">
         Automatically publish matching activities to your feed once they've settled after a sync. Rules start{' '}
-        <strong>off</strong>; enabling one means matching data leaves this instance without further
-        confirmation.
+        <strong>off</strong>; enabling one means matching data, including each activity's description, leaves
+        this instance without further confirmation.
       </p>
       {creating && (
         <RuleForm

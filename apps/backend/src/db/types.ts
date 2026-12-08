@@ -2,6 +2,7 @@
 import type {
   ActivityType,
   BiologicalSex,
+  BrowserSegment,
   Confidence,
   DashboardConfig,
   DataSource,
@@ -214,6 +215,7 @@ export interface DetectedLocationUpdate {
 }
 
 export interface ProductivityRecord {
+  browser_segments?: BrowserSegment[]
   id?: string
   source?: DataSource
   start_time: Date
@@ -453,6 +455,10 @@ export interface SyncState {
   error_message?: string
   retry_after?: Date
   updated_at?: Date
+  /** The rules version a one-off history import of this data type finished at; unset until one has. */
+  history_version?: number
+  /** Where an unfinished, resumable history import stopped. */
+  history_cursor?: Date
 }
 
 export interface DailyAggregate {

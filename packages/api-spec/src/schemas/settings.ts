@@ -440,6 +440,35 @@ export const garminPersonalKeyStatusSchema = z
 
 export type GarminPersonalKeyStatus = z.infer<typeof garminPersonalKeyStatusSchema>
 
+export const garminHistoryStatusSchema = z
+  .object({
+    requested_back_to: iso8601DateTimeSchema.nullable().meta({
+      description:
+        'The start of the oldest window Garmin has answered a history request for, or null when none has been answered',
+    }),
+    status: z
+      .enum([
+        'not_started',
+        'requesting',
+        'complete',
+        'partial',
+        'unavailable',
+        'not_shared',
+        'nothing_arrived',
+      ])
+      .meta({
+        description:
+          'How asking Garmin for the data from before the connection went: not_started (not asked yet), requesting (asking, window by window), complete (every kind of data was asked for as far back as Aurboda goes), partial (Garmin refused some of it), unavailable (Garmin accepted none of it), not_shared (the user did not share historical data when connecting), nothing_arrived (Garmin accepted the requests but no older data came)',
+      }),
+  })
+  .meta({
+    description:
+      'The history (backfill) Aurboda asks Garmin for through Connect with Garmin; the data itself arrives as ordinary pushes',
+    id: 'GarminHistoryStatus',
+  })
+
+export type GarminHistoryStatus = z.infer<typeof garminHistoryStatusSchema>
+
 export const garminOAuthStatusSchema = z
   .object({
     available: z.boolean().meta({
@@ -451,6 +480,7 @@ export const garminOAuthStatusSchema = z
       description:
         'The data types Connect with Garmin delivers right now; the automatic sync leaves them to it and fetches the rest through the login or key',
     }),
+    history: garminHistoryStatusSchema,
     last_received_at: iso8601DateTimeSchema.nullable().meta({
       description: 'When Garmin last pushed data for this user, or null when nothing has arrived yet',
     }),
@@ -526,6 +556,7 @@ export const userSettingsResponseSchema = baseResponseSchema
       available: false,
       connected: false,
       delivers: [],
+      history: { requested_back_to: null, status: 'not_started' },
       last_received_at: null,
       needs_reconnect: false,
       permissions: [],

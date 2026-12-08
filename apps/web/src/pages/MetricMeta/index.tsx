@@ -16,6 +16,7 @@ import { MiniTrendChart } from '../../components/MiniTrendChart'
 import {
   deleteMetricPoint,
   fetchCustomMetrics,
+  fetchMetricCatalog,
   fetchMetricTimeSeriesWithSource,
   fetchTrend,
   mergeCustomMetricApi,
@@ -36,6 +37,7 @@ import {
 import { formatSourceLabel } from '../../utils/sourceLabel'
 import { formatDateTime } from '../EntityDetail/format-utils'
 import { FfmiSourcesSection } from './FfmiSources'
+import { metricHowTo } from './howTo'
 import './style.css'
 
 const LOOKBACK_OPTIONS = [
@@ -487,6 +489,36 @@ function MetricTypeInfo({
   return null
 }
 
+function HowToMeasure({ metricName }: { metricName: string }) {
+  const { data: metricCatalog } = useQuery({
+    queryFn: fetchMetricCatalog,
+    queryKey: ['metricCatalog'],
+    staleTime: 30 * 60 * 1000,
+  })
+  const howTo = metricHowTo(metricCatalog?.entries ?? [], metricName)
+  if (!howTo) return null
+
+  return (
+    <section class="metric-meta-section metric-meta-howto">
+      <h2>How to measure</h2>
+      {howTo.paragraphs.map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
+      ))}
+      {howTo.links.length > 0 && (
+        <ul class="metric-meta-links">
+          {howTo.links.map((link) => (
+            <li key={link.url}>
+              <a href={link.url} class="metric-meta-link" target="_blank" rel="noopener noreferrer">
+                {link.label}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
 export function MetricMeta() {
   const { params } = useRoute()
   const metricName = params.metricName as string
@@ -538,6 +570,8 @@ export function MetricMeta() {
         customMetrics={customMetrics}
         unit={unit}
       />
+
+      <HowToMeasure metricName={metricName} />
 
       <section class="metric-meta-section">
         <div class="metric-meta-section-header">

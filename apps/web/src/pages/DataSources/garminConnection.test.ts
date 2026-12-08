@@ -6,8 +6,10 @@ import {
   addDaysToIsoDate,
   connectErrorText,
   garminConnectionFlags,
+  garminDataTypeListed,
   garminDataTypeNote,
   garminDataTypeSourceNote,
+  garminHistoryText,
   garminLastReceivedText,
   garminLoginOnlyData,
   garminPermissionLabel,
@@ -83,6 +85,7 @@ describe('garminConnectionFlags', () => {
         available: false,
         connected: false,
         delivers: [],
+        history: { requested_back_to: null, status: 'not_started' },
         last_received_at: null,
         needs_reconnect: false,
         permissions: [],
@@ -108,6 +111,7 @@ describe('garminConnectionFlags', () => {
         available: false,
         connected: false,
         delivers: [],
+        history: { requested_back_to: null, status: 'not_started' },
         last_received_at: null,
         needs_reconnect: false,
         permissions: [],
@@ -118,10 +122,11 @@ describe('garminConnectionFlags', () => {
   })
 
   it('is connected but cannot pull with Connect with Garmin alone', () => {
-    const oauth = {
+    const oauth: GarminOAuthStatus = {
       available: true,
       connected: true,
       delivers: [],
+      history: { requested_back_to: null, status: 'not_started' },
       last_received_at: null,
       needs_reconnect: false,
       permissions: ['HEALTH_EXPORT'],
@@ -174,6 +179,30 @@ describe('garminDataTypeNote', () => {
     expect(garminDataTypeNote({}, { keyOnly: true, pushOnly: false })).toBeUndefined()
     expect(garminDataTypeNote({ key_note: 'key' }, { keyOnly: false, pushOnly: true })).toBeUndefined()
   })
+
+  it('says a type only the key serves needs one, until a key is connected', () => {
+    const keyType = { needs_key: true }
+    expect(garminDataTypeNote(keyType, { keyOnly: false, pushOnly: false })).toBe('Needs a Personal API key')
+    expect(garminDataTypeNote(keyType, { hasKey: false, keyOnly: false, pushOnly: true })).toBe(
+      'Needs a Personal API key',
+    )
+    expect(garminDataTypeNote(keyType, { hasKey: true, keyOnly: true, pushOnly: false })).toBeUndefined()
+  })
+})
+
+describe('garminDataTypeListed', () => {
+  it('lists a type only the key serves where a key can be connected or is', () => {
+    const keyType = { needs_key: true }
+    expect(garminDataTypeListed(keyType, { available: true, connected: false })).toBe(true)
+    expect(garminDataTypeListed(keyType, { available: false, connected: true })).toBe(true)
+    expect(garminDataTypeListed(keyType, { available: false, connected: false })).toBe(false)
+    expect(garminDataTypeListed(keyType, undefined)).toBe(false)
+  })
+
+  it('always lists the other types', () => {
+    expect(garminDataTypeListed({}, undefined)).toBe(true)
+    expect(garminDataTypeListed({ needs_key: false }, { available: false, connected: false })).toBe(true)
+  })
 })
 
 describe('garminLastReceivedText', () => {
@@ -207,6 +236,7 @@ describe('garminSwitchStep', () => {
     available: true,
     connected: false,
     delivers: [],
+    history: { requested_back_to: null, status: 'not_started' },
     last_received_at: null,
     needs_reconnect: false,
     permissions: [],
@@ -321,5 +351,39 @@ describe('garminDataTypeSourceNote', () => {
 
   it('says nothing for a type no connection brings', () => {
     expect(garminDataTypeSourceNote('stress', { sleep: 'push' })).toBeUndefined()
+  })
+})
+
+describe('garminHistoryText', () => {
+  const back = '2021-12-09T10:00:00.000Z'
+
+  it('says what happens before and while Aurboda asks', () => {
+    expect(garminHistoryText({ requested_back_to: null, status: 'not_started' })).toBe(
+      'Aurboda will ask Garmin for your earlier data shortly.',
+    )
+    expect(garminHistoryText({ requested_back_to: null, status: 'requesting' })).toBe(
+      'Asking Garmin for your earlier data.',
+    )
+    expect(garminHistoryText({ requested_back_to: '2026-10-01T00:00:00.000Z', status: 'requesting' })).toBe(
+      'Asking Garmin for your earlier data, back to 2026-10-01 so far.',
+    )
+  })
+
+  it('says how far the finished requests went, pointing to the export where they fell short', () => {
+    expect(garminHistoryText({ requested_back_to: back, status: 'complete' })).toBe(
+      'Garmin was asked for your earlier data back to 2021-12-09.',
+    )
+    expect(garminHistoryText({ requested_back_to: back, status: 'partial' })).toBe(
+      'Garmin accepted requests for earlier data back to 2021-12-09, not for everything. Import your Garmin data export for the rest.',
+    )
+    expect(garminHistoryText({ requested_back_to: null, status: 'unavailable' })).toBe(
+      'Garmin did not send data from before you connected. Import your Garmin data export for it.',
+    )
+    expect(garminHistoryText({ requested_back_to: back, status: 'nothing_arrived' })).toBe(
+      'Garmin accepted the requests for earlier data, but none has arrived. Import your Garmin data export for it.',
+    )
+    expect(garminHistoryText({ requested_back_to: null, status: 'not_shared' })).toBe(
+      'You did not share historical data. For your earlier data, disconnect and connect again with that option on, or import your Garmin data export.',
+    )
   })
 })

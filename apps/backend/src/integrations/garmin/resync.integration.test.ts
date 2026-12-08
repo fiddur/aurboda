@@ -26,7 +26,12 @@ import { softDeleteSupersededLocations } from '../../db/locations.ts'
 import { upsertActivityTrack } from '../../db/tracks.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
-import { extractTrackPoints, processActivityDetail, processActivityFit } from './process.ts'
+import {
+  defaultGarminProcessDeps,
+  extractTrackPoints,
+  processActivityDetail,
+  processActivityFit,
+} from './process.ts'
 
 const garminDetailFixture = JSON.parse(
   readFileSync(resolve(__dirname, '../../test/fixtures/garmin-activity-detail.json'), 'utf-8'),
@@ -47,13 +52,18 @@ describe('Garmin resync integration', () => {
     await cleanTestDb()
   })
 
+  const { addMeal, deleteMeal, ensureActivityType, getUserTimezone } = defaultGarminProcessDeps
   const realDeps = {
     activityTypeExists,
+    addMeal,
     adoptLegacyActivity,
     auditError,
     auditInfo,
     auditWarn,
     deleteGarminActivityWithWrongType: async () => null as string | null,
+    deleteMeal,
+    ensureActivityType,
+    getUserTimezone,
     insertActivity: async () => '' as string,
     insertLocations,
     insertRawRecord,

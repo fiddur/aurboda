@@ -6,17 +6,23 @@ import axios from 'axios'
 
 import type { OuraDataType } from './sync.ts'
 
+import { ouraUserAgent } from './user-agent.ts'
+
 const OURA_WEBHOOK_BASE = 'https://api.ouraring.com/v2/webhook/subscription'
 
 /** Oura API data type identifiers used in webhook subscriptions */
 export const OURA_DATA_TYPES = [
+  'daily_activity',
   'daily_cardiovascular_age',
   'daily_readiness',
   'daily_resilience',
   'daily_sleep',
+  'daily_spo2',
+  'daily_stress',
   'session',
   'sleep',
   'enhanced_tag',
+  'workout',
 ] as const
 
 export type OuraWebhookDataType = (typeof OURA_DATA_TYPES)[number]
@@ -26,13 +32,17 @@ export type OuraEventType = (typeof OURA_EVENT_TYPES)[number]
 
 /** Map from Oura webhook data_type to our internal OuraDataType */
 export const ouraWebhookDataTypeMap: Record<OuraWebhookDataType, OuraDataType> = {
+  daily_activity: 'dailyActivity',
   daily_cardiovascular_age: 'dailyCardiovascularAge',
   daily_readiness: 'dailyReadiness',
   daily_resilience: 'dailyResilience',
   daily_sleep: 'dailySleep',
+  daily_spo2: 'dailySpo2',
+  daily_stress: 'dailyStress',
   enhanced_tag: 'tags',
   session: 'sessions',
   sleep: 'sleep',
+  workout: 'workouts',
 }
 
 export interface OuraSubscriptionResponse {
@@ -68,6 +78,7 @@ export interface OuraWebhookApi {
 
 export const createOuraWebhookApi = (deps: OuraWebhookApiDeps): OuraWebhookApi => {
   const headers = {
+    'User-Agent': ouraUserAgent(),
     'x-client-id': deps.clientId,
     'x-client-secret': deps.clientSecret,
   }
