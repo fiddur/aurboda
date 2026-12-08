@@ -43,10 +43,15 @@ A per-user set of rules, each combining a **predicate** and a **share template**
   `include_exercise_trends` (off by default; with `include_exercises`, each exercise's
   e1RM and volume trend too — see [feed.md](feed.md)),
   `visibility`, and an optional fixed `message` for the created posts.
+- **Description** — a created post's message is the activity's description (the
+  user-typed notes on any member of its merge group, oldest first, as the activity page
+  shows them), followed by the rule's fixed `message` when it has one. It is read when the
+  post is created, so a description added while the share waits is included; one edited
+  after the post went out does not change it (edit the post instead).
 - **Tags** (`tags`, nullable): `null` (the default) gives the created posts the owner's
   default tags; a list replaces them for this rule's posts (`[]` for none). The activity
   type tag still follows the owner's `feed_type_tag` setting, and `#tags` in the fixed
-  message are added too — see [Hashtags](feed.md#hashtags).
+  message and the description are added too — see [Hashtags](feed.md#hashtags).
 - Rules are **created disabled**. Enabling is a separate, deliberate act — the UI states
   plainly that matching data will leave the instance without further confirmation — and
   stamps `enabled_at`. Only a real off→on transition stamps it: re-sending
@@ -195,5 +200,5 @@ button.
 ## Out of scope
 
 Retroactive sharing of historical activities — the preview shows what _would have_
-matched; enabling only affects new arrivals. Message-from-activity-notes and
-time-of-day/weekday predicates are possible follow-ups.
+matched; enabling only affects new arrivals. Time-of-day/weekday predicates are a
+possible follow-up.
