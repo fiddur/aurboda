@@ -214,6 +214,29 @@ describe('form and row', () => {
     )
     expect(form.minimum).toEqual({ female: '5', male: '5', value: '' })
   })
+
+  test('a value beside levels by sex survives form to row unchanged', () => {
+    const r = row({
+      id: 'x',
+      minimum: { female: 20, male: 25, per: 'bodyweight', value: 22 },
+      name: 'X',
+      reference: { female: 40, male: 50, per: 'bodyweight', value: 45 },
+      source: latest('vo2_max'),
+    })
+    expect(rowOf(formOf(r), 'x')).toEqual(r)
+  })
+
+  test('a row edited from by sex to a single value ends with only value', () => {
+    const r = row({
+      id: 'x',
+      name: 'X',
+      reference: { female: 40, male: 50, value: 45 },
+      source: latest('vo2_max'),
+    })
+    expect(rowOf(withBySex(formOf(r), false), 'x').reference).toEqual({ value: 45 })
+    const typed = { ...withBySex(formOf(r), false), reference: { female: '40', male: '50', value: '48' } }
+    expect(rowOf(typed, 'x').reference).toEqual({ value: 48 })
+  })
 })
 
 describe('withBySex', () => {

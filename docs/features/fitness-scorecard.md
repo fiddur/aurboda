@@ -282,6 +282,8 @@ See [Dashboard → Fitness Scorecard](dashboard.md#fitness-scorecard).
 - A test cannot be moved to another area on the page: remove it and add it in the other area.
 - The test editor offers one "compared with" and one choice of levels by sex for both levels, and for
   a left/right test one "counts", source filter and measure for both sides; a test set otherwise
-  through the API is saved in that shape when it is saved on the page.
+  through the API is saved in that shape when it is saved on the page. A `value` set beside levels
+  by sex has no input there but is kept when the test is saved, and becomes the single level when
+  levels by sex are turned off.
 
 See also [Strength score](strength-score.md).
