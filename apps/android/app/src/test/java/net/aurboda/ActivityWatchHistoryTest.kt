@@ -130,4 +130,9 @@ class ActivityWatchHistoryTest {
     val recent = start.plusSeconds(3600)
     assertEquals(start, awCursorAfterRun(recent, recent, null, start))
   }
+
+  @Test fun tabCaptureKeepsItsOwnCheckpoints() {
+    assertEquals("aw_history_v2_", awHistoryPrefix(false))
+    assertEquals("aw_history_browser_v1_", awHistoryPrefix(true))
+  }
 }

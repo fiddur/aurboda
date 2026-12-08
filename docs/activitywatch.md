@@ -32,10 +32,37 @@ Each record contains:
 | `device_name`             | Hostname or configured device name                       |
 | `source`                  | Always `activitywatch`                                   |
 
-Window titles are available in the raw ActivityWatch data but are not currently stored (to avoid sensitive information leaking into the database). Category and productivity scores are not assigned yet — see the [categorization follow-up](https://github.com/fiddur/aurboda/issues/218).
+The agent sends each foreground window's title as ActivityWatch reported it.
 
 An event whose app name is longer than 255 characters is stored with the name cut to 255, and
 NUL characters are removed from app names and titles, so such an event cannot block the upload.
+
+### Browser tabs
+
+Browser tab capture is **off by default and switched on per device**. With it on, each
+foreground browser event also carries the active tab: its hostname and path, tab title, tab
+group and whether it played sound. Open a productivity record in Aurboda to see its sites and
+paths.
+
+- URL credentials, queries and fragments are stripped on the device; only hostname and path
+  leave it. A tab title or browser window title that looks like an address is sent blank. Window
+  titles of other apps are sent unchanged.
+- A private tab clears the title and tab details of its foreground event, and they stay cleared
+  when the event is uploaded again.
+- Background tabs add no time: only the foreground window counts.
+- On desktop, install the ActivityWatch browser extension for tab changes, tab groups and sound.
+  A window watcher that reports the URL itself also works without the extension.
+
+To switch it on:
+
+- **Linux and macOS:** add `--browser` to the [install command](#quick-install).
+- **Windows:** put `$env:AURBODA_BROWSER='1'; ` before the PowerShell install command.
+- **Data Sources page:** tick **Include browser tabs** before copying the command; it adds either.
+- **Manual setup:** add `AW_BROWSER=1` to `~/.config/aw-aurboda/env`.
+- **Android:** turn on **Include browser tabs** under **ActivityWatch Sync** in the app's
+  **Sync** tab.
+
+Running the install command again without the option turns it off.
 
 ### History and progress
 
@@ -69,10 +96,14 @@ the desktop agent says so and exits without an error.
   once after the upgrade: the earlier reader kept only the newest 500 events of its first sync,
   so older history never reached Aurboda. Events already uploaded are replaced, not duplicated.
 - On Android, a caught-up checkpoint rests on the newest event seen, because ActivityWatch for
-  Android can add events with older timestamps later. That newest event is uploaded again only
-  once it has grown, so an idle phone acknowledges no events. **History checked through** can
-  advance across periods with no events, and **Last upload** is the last time Aurboda accepted a batch.
+  Android can add events with older timestamps later. The newest app-only event is uploaded again
+  once it has grown. Events with browser details can also be replayed to pick up tab changes.
+  **History checked through** can advance across periods with no events, and **Last upload** is the
+  last time Aurboda accepted a batch.
   Android keeps history checkpoints separately for each Aurboda server and account.
+- Turning [browser tab capture](#browser-tabs) on starts a separate checkpoint, so the device
+  reads its history once more to add the tab details ActivityWatch still has; turning it off
+  resumes the earlier checkpoint.
 
 ### AFK Filtering
 
@@ -120,7 +151,8 @@ files and keeps a single schedule.
 - installs the [push agent](#create-the-script) as `~/.local/bin/aw-to-aurboda.sh` and its
   settings (`AURBODA_URL`, `AURBODA_TOKEN`, `DEVICE_NAME`) in `~/.config/aw-aurboda/env`, mode 600 —
   the key is never written into a unit file or crontab; the agent keeps its progress in
-  `~/.local/state/aw-aurboda/coverage-v2-<scope>.json`;
+  `~/.local/state/aw-aurboda/coverage-v2-<scope>.json` (`coverage-browser-v1-<scope>.json` with
+  browser tab capture on);
 - runs it every 5 minutes: on Linux a systemd user timer (`aw-aurboda.timer`), or a crontab
   entry marked `# aw-aurboda` where `systemctl --user` is unavailable; on macOS a launch agent,
   `~/Library/LaunchAgents/net.aurboda.aw-push.plist` (`StartInterval` 300, logging to
@@ -128,7 +160,8 @@ files and keeps a single schedule.
 - runs the agent once and prints the result.
 
 Options after `bash -s --`: `--device <name>` (default: the hostname), `--url <api url>` (another
-Aurboda server), and `--uninstall`, which removes the agent, its schedule and its settings:
+Aurboda server), `--browser` (adds `AW_BROWSER="1"` to the settings file, switching on
+[browser tab capture](#browser-tabs)), and `--uninstall`, which removes the agent, its schedule and its settings:
 
 ```bash
 curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --uninstall
@@ -136,11 +169,14 @@ curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --uninst
 
 **Windows** (`activitywatch.ps1`, no administrator rights): installs a PowerShell port of the
 agent (same bucket discovery, AFK filtering, paging and payload; progress in
-`coverage-v2-<scope>.json` beside its settings) as
+`coverage-v2-<scope>.json` beside its settings, `coverage-browser-v1-<scope>.json` with browser
+tab capture on) as
 `%LOCALAPPDATA%\aw-aurboda\aw-to-aurboda.ps1` with its settings in `config.json` beside it, and
 registers the scheduled task **Aurboda ActivityWatch push** for the current user, every 5 minutes
 in a hidden window. Set `$env:AURBODA_DEVICE` to name the computer (default: its computer name)
-or `$env:AURBODA_URL` for another server before running it. To uninstall:
+or `$env:AURBODA_URL` for another server before running it, and `$env:AURBODA_BROWSER='1'` to
+switch on [browser tab capture](#browser-tabs) (saved as `"browser": true` in `config.json`). To
+uninstall:
 
 ```powershell
 $env:AURBODA_UNINSTALL='1'; irm https://aurboda.net/api/agents/activitywatch.ps1 | iex
@@ -169,7 +205,8 @@ twin: they are scripts for a shell, like the OpenAPI document.
 For an ActivityWatch server that requires a local API key, the runner reads the key from
 `~/.config/aw-aurboda/aw-api-key` (or the file `AW_API_KEY_FILE` names) and sends it only to a
 loopback ActivityWatch URL. It keeps its progress in `$XDG_STATE_HOME/aw-aurboda/coverage-v2-<scope>.json`
-(default `~/.local/state/aw-aurboda/`). The runner no longer reads a `last_sync` left there by
+(default `~/.local/state/aw-aurboda/`; `coverage-browser-v1-<scope>.json` when `AW_BROWSER=1`
+switches on [browser tab capture](#browser-tabs)). The runner no longer reads a `last_sync` left there by
 an earlier agent; that file can be deleted.
 To set up an agent by hand:
 
@@ -313,6 +350,8 @@ Aurboda syncs app-usage events during foreground **Sync Now** and every 15 minut
 - Events are mapped to the `ActivityWatchEvent` format and POSTed to the backend with `is_mobile: true`.
 - The `device_name` is set to the Android device model name automatically.
 - Each bucket has its own history checkpoint, so an initial backfill can take multiple sync runs.
+- With **Include browser tabs** switched on (it is off by default) and a web bucket recorded by ActivityWatch on this device, the uploader matches tab observations to the foreground browser package and time interval. An app-only observation is still uploaded when no tab matches. With the switch off, no tab details are read or sent.
+- Open a productivity record in Aurboda to see its sites and paths. URL credentials, queries and fragments are stripped on the device.
 
 ## Upload acknowledgement
 

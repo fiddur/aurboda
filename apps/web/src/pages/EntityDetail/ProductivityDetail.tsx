@@ -98,6 +98,29 @@ export const ProductivityDetail = ({
       </h2>
       {record.title && <p class="entity-subtitle">{record.title}</p>}
 
+      {record.browser_segments && record.browser_segments.length > 0 && (
+        <section>
+          <h3>Browser activity</h3>
+          <ul>
+            {record.browser_segments.map((segment) => (
+              <li key={segment.offset_sec}>
+                <strong>
+                  {segment.hostname}
+                  {segment.path}
+                </strong>{' '}
+                · {segment.duration_sec.toFixed(0)}s{segment.title && <div>{segment.title}</div>}
+                {segment.tab_group && (
+                  <div>
+                    Tab group · {segment.tab_group}
+                    {segment.tab_group_color && ` (${segment.tab_group_color})`}
+                  </div>
+                )}
+                {segment.audible && <div>Audio playing</div>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <div class="entity-fields">
         <div class="field-row">
           <span class="field-label">Time</span>

@@ -23,6 +23,7 @@ const initialOs = (): InstallOs =>
 export function ActivityWatchInstall({ manualHref }: Props) {
   const [os, setOs] = useState<InstallOs>(initialOs)
   const [token, setToken] = useState<string | null>(null)
+  const [browser, setBrowser] = useState(false)
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'copied'>('idle')
   const apiUrl = absoluteApiUrl(API_URL, window.location.origin)
 
@@ -38,7 +39,7 @@ export function ActivityWatchInstall({ manualHref }: Props) {
 
   const copyCommand = () => {
     if (!token) return
-    navigator.clipboard.writeText(installCommand(os, apiUrl, token)).then(() => {
+    navigator.clipboard.writeText(installCommand(os, apiUrl, token, browser)).then(() => {
       setStatus('copied')
       setTimeout(() => setStatus('idle'), 2000)
     })
@@ -61,10 +62,23 @@ export function ActivityWatchInstall({ manualHref }: Props) {
         ))}
       </div>
 
+      <label class="aw-install-option">
+        <input
+          type="checkbox"
+          checked={browser}
+          onChange={(e) => setBrowser((e.target as HTMLInputElement).checked)}
+        />
+        Include browser tabs
+      </label>
+      <p class="aw-install-note">
+        Also sends the site and page path of the active tab. Needs the ActivityWatch browser extension.
+        Private tabs are never sent.
+      </p>
+
       <div class="aw-install-box">
         {token ? (
           <>
-            <code class="aw-install-command">{maskedInstallCommand(os, apiUrl, token)}</code>
+            <code class="aw-install-command">{maskedInstallCommand(os, apiUrl, token, browser)}</code>
             <button type="button" class="aw-install-copy" onClick={copyCommand}>
               {status === 'copied' ? 'Copied!' : 'Copy'}
             </button>

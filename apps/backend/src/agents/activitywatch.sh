@@ -8,6 +8,7 @@
 #   --aw-key-file <file>  read the optional local ActivityWatch API key from a file
 #   --device <name>   name for this computer (default: its hostname)
 #   --url <api url>   Aurboda API base URL (default: __AURBODA_API_URL__)
+#   --browser         also send the active browser tab's site and page path (off without it)
 #   --uninstall       remove the agent, its schedule and its settings
 #
 # Re-running replaces the installed files and keeps a single schedule. Nothing needs sudo.
@@ -36,7 +37,7 @@ matches() { printf '%s' "$1" | grep -Eq "$2"; }
 usage() {
   say "Installs the ActivityWatch → Aurboda push agent and runs it every 5 minutes."
   say ""
-  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>] [--aw-key-file <file>]"
+  say "Usage: bash -s -- --token <TOKEN> [--device <name>] [--url <api url>] [--aw-key-file <file>] [--browser]"
   say "       bash -s -- --uninstall"
 }
 
@@ -55,6 +56,9 @@ write_env() {
   (
     umask 077
     printf 'AURBODA_URL="%s"\nAURBODA_TOKEN="%s"\nDEVICE_NAME="%s"\n' "$URL" "$TOKEN" "$DEVICE" >"$ENV_FILE"
+    if [ "$BROWSER" = 1 ]; then
+      printf 'AW_BROWSER="1"\n' >>"$ENV_FILE"
+    fi
   )
   chmod 600 "$ENV_FILE"
 }
@@ -222,6 +226,7 @@ main() {
   DEVICE=""
   URL="$DEFAULT_URL"
   AW_KEY_FILE=""
+  BROWSER=0
   ACTION=install
 
   while [ $# -gt 0 ]; do
@@ -233,6 +238,7 @@ main() {
       --device=*) DEVICE="${1#*=}"; shift ;;
       --url) [ $# -ge 2 ] || die "--url needs a value"; URL="$2"; shift 2 ;;
       --url=*) URL="${1#*=}"; shift ;;
+      --browser) BROWSER=1; shift ;;
       --uninstall) ACTION=uninstall; shift ;;
       -h | --help) usage; exit 0 ;;
       *) die "Unknown option: $1 (see --help)" ;;
@@ -288,7 +294,7 @@ main() {
 
   say ""
   say "Running the agent once:"
-  if env -u AURBODA_TOKEN -u AURBODA_URL -u DEVICE_NAME "$AGENT" </dev/null; then
+  if env -u AURBODA_TOKEN -u AURBODA_URL -u DEVICE_NAME -u AW_BROWSER "$AGENT" </dev/null; then
     say "✓ Done. Data from '$DEVICE' shows up in Aurboda within a few minutes of ActivityWatch running."
   else
     warn "The first run failed (see above). The schedule retries every 5 minutes."

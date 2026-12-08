@@ -40,7 +40,11 @@ export function mergeProductivitySpans(
     const current = records[i]!
     const prev = phase1[phase1.length - 1]!
 
-    const sameActivity = current.activity === prev.activity
+    // Browser offsets belong to the original foreground event.
+    const sameActivity =
+      current.activity === prev.activity &&
+      current.browser_segments === undefined &&
+      prev.browser_segments === undefined
     const sameMobile = (current.is_mobile ?? false) === (prev.is_mobile ?? false)
     const gap = current.start_time.getTime() - prev.end_time.getTime()
     const closeEnough = gap >= 0 && gap <= MERGE_GAP_MS
@@ -62,6 +66,10 @@ export function mergeProductivitySpans(
   const lastIndexFor = new Map<string, number>()
 
   for (const span of phase1) {
+    if (span.browser_segments !== undefined) {
+      phase2.push(span)
+      continue
+    }
     const key = `${span.activity}|${span.is_mobile ?? false}`
     const prevIdx = lastIndexFor.get(key)
 
@@ -305,8 +313,10 @@ export async function queryProductivity(
       const comments = p.source_ids.flatMap((sid) => commentsMap.get(sid) ?? [])
       return {
         activity: p.activity,
+        browser_segments: p.browser_segments,
         category: p.category,
         comments,
+        device_name: p.device_name,
         duration_sec: p.duration_sec,
         end_time: p.end_time.toISOString(),
         id: p.id,

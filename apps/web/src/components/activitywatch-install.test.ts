@@ -50,11 +50,34 @@ describe('installCommand', () => {
     )
   })
 
+  test('adds --browser to the shell command when browser tabs are included', () => {
+    const expected =
+      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --token 'tok-en' --browser"
+    expect(installCommand('linux', api, 'tok-en', true)).toBe(expected)
+    expect(installCommand('mac', api, 'tok-en', true)).toBe(expected)
+  })
+
+  test('sets AURBODA_BROWSER before the PowerShell installer when browser tabs are included', () => {
+    expect(installCommand('windows', api, 'tok-en', true)).toBe(
+      "$env:AURBODA_TOKEN='tok-en'; $env:AURBODA_BROWSER='1'; irm https://aurboda.net/api/agents/activitywatch.ps1 | iex",
+    )
+  })
+
   test('masks the key in the shown command only', () => {
     const token = 'abcd+efgh/ijkl=-mnop-qrst'
     const shown = maskedInstallCommand('windows', api, token)
     expect(shown).not.toContain(token)
     expect(shown).toContain("$env:AURBODA_TOKEN='abcd…qrst'")
+  })
+
+  test('passes the browser option through to the shown command', () => {
+    const token = 'abcd+efgh/ijkl=-mnop-qrst'
+    expect(maskedInstallCommand('linux', api, token, true)).toBe(
+      "curl -fsSL https://aurboda.net/api/agents/activitywatch.sh | bash -s -- --token 'abcd…qrst' --browser",
+    )
+    expect(maskedInstallCommand('windows', api, token, true)).toContain(
+      "$env:AURBODA_TOKEN='abcd…qrst'; $env:AURBODA_BROWSER='1'; irm",
+    )
   })
 })
 

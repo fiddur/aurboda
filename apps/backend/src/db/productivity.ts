@@ -43,29 +43,49 @@ export const insertProductivity = async (
     r.start_time,
     r.end_time,
     r.activity,
-    r.title || null,
+    r.browser_segments?.length === 0 ? null : r.title || null,
     r.category,
     r.productivity,
     r.duration_sec,
     r.is_mobile || false,
     r.device_name ?? '',
     toPgArray(r.resolved_category) ?? null,
+    JSON.stringify(r.browser_segments) ?? null,
   ])
 
+  // An empty array clears the title and browser details for this foreground event.
+  // Later heartbeats can extend the duration while the redaction stays in place.
   const result = await query(
     user,
     format(
-      `INSERT INTO productivity (source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category)
+      `INSERT INTO productivity (source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category, browser_segments)
        VALUES %L
        ON CONFLICT (source, start_time, activity, device_name) DO UPDATE SET
-         end_time = EXCLUDED.end_time,
-         title = EXCLUDED.title,
+         end_time = ${preserveHeartbeats ? 'GREATEST(EXCLUDED.end_time, productivity.end_time)' : 'EXCLUDED.end_time'},
+         title = CASE WHEN EXCLUDED.browser_segments = '[]' OR productivity.browser_segments = '[]' THEN NULL
+                      WHEN EXCLUDED.browser_segments IS NULL AND productivity.browser_segments IS NOT NULL
+                      THEN productivity.title ELSE EXCLUDED.title END,
          category = EXCLUDED.category,
          productivity = EXCLUDED.productivity,
-         duration_sec = EXCLUDED.duration_sec,
-         resolved_category = EXCLUDED.resolved_category
+         duration_sec = ${preserveHeartbeats ? 'GREATEST(EXCLUDED.duration_sec, productivity.duration_sec)' : 'EXCLUDED.duration_sec'},
+         resolved_category = CASE WHEN productivity.browser_segments = '[]' OR
+                                       (EXCLUDED.browser_segments IS NULL AND productivity.browser_segments IS NOT NULL)
+                                  THEN productivity.resolved_category ELSE EXCLUDED.resolved_category END,
+         browser_segments = CASE WHEN productivity.browser_segments = '[]' THEN productivity.browser_segments
+                                 ELSE COALESCE(EXCLUDED.browser_segments, productivity.browser_segments) END
        WHERE productivity.deleted_at IS NULL
-         ${preserveHeartbeats ? 'AND EXCLUDED.end_time > productivity.end_time' : ''}`,
+         ${
+           preserveHeartbeats
+             ? `AND (EXCLUDED.end_time > productivity.end_time OR (
+                productivity.browser_segments IS DISTINCT FROM '[]' AND (
+                  EXCLUDED.browser_segments = '[]' OR (
+                    EXCLUDED.end_time = productivity.end_time AND EXCLUDED.browser_segments IS NOT NULL AND
+                    (EXCLUDED.title, EXCLUDED.browser_segments) IS DISTINCT FROM (productivity.title, productivity.browser_segments)
+                  )
+                )
+              ))`
+             : ''
+         }`,
       values,
     ),
   )
@@ -123,7 +143,7 @@ export const getProductivity = async (
 ): Promise<ProductivityRecord[]> => {
   const result = await query(
     user,
-    `SELECT id, source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category
+    `SELECT id, source, start_time, end_time, activity, title, browser_segments, category, productivity, duration_sec, is_mobile, device_name, resolved_category
      FROM productivity
      WHERE start_time >= $1 AND start_time <= $2
        AND deleted_at IS NULL
@@ -133,6 +153,7 @@ export const getProductivity = async (
 
   return result.rows.map((row) => ({
     activity: row.activity,
+    browser_segments: row.browser_segments ?? undefined,
     category: row.category,
     device_name: row.device_name || undefined,
     duration_sec: row.duration_sec,
@@ -150,7 +171,7 @@ export const getProductivity = async (
 export const getProductivityById = async (user: string, id: string): Promise<ProductivityRecord | null> => {
   const result = await query(
     user,
-    `SELECT id, source, start_time, end_time, activity, title, category, productivity, duration_sec, is_mobile, device_name, resolved_category
+    `SELECT id, source, start_time, end_time, activity, title, browser_segments, category, productivity, duration_sec, is_mobile, device_name, resolved_category
      FROM productivity
      WHERE id = $1 AND deleted_at IS NULL`,
     [id],
@@ -160,6 +181,7 @@ export const getProductivityById = async (user: string, id: string): Promise<Pro
   const row = result.rows[0]
   return {
     activity: row.activity,
+    browser_segments: row.browser_segments ?? undefined,
     category: row.category,
     device_name: row.device_name || undefined,
     duration_sec: row.duration_sec,

@@ -28,6 +28,21 @@ const activityName = (app: string) => [...withoutNul(app)].slice(0, ACTIVITY_MAX
 
 const storedTitle = (title?: string) => (title && withoutNul(title)) || undefined
 
+const replayBrowserDetails = (
+  incoming: ActivityWatchEvent['browser_segments'],
+  title: string | undefined,
+  prior?: ProductivityRecord,
+) => {
+  const saved = prior?.browser_segments
+  if (incoming?.length === 0 || saved?.length === 0) {
+    return { browser_segments: [], title: undefined }
+  }
+  return {
+    browser_segments: incoming ?? saved,
+    title: saved && !incoming ? prior?.title : title,
+  }
+}
+
 // One INSERT ... ON CONFLICT cannot touch a row twice, so events that share the conflict key
 // (start to the millisecond, app) are folded into one record; the longest is the latest heartbeat.
 // Each event keeps its own interval, with the unrounded end: an event that starts a moment after a
@@ -41,19 +56,28 @@ const recordsAndIntervals = (events: ActivityWatchEvent[], deviceName: string, i
     const start = new Date(event.timestamp)
     const title = storedTitle(event.title)
     intervals.push({ activity: app, end: new Date(Math.trunc(+start + event.duration * 1000)), start, title })
-    const duration = Math.round(event.duration)
+    const incomingDuration = Math.round(event.duration)
     const key = JSON.stringify([+start, app])
     const prior = unique.get(key)
-    if (prior && prior.duration_sec >= duration) continue
+    const clearsDetails = event.browser_segments?.length === 0
+    if (
+      prior &&
+      !clearsDetails &&
+      (prior.duration_sec > incomingDuration ||
+        (prior.duration_sec === incomingDuration && !event.browser_segments))
+    ) {
+      continue
+    }
+    const duration = Math.max(incomingDuration, prior?.duration_sec ?? incomingDuration)
     unique.set(key, {
       activity: app,
+      ...replayBrowserDetails(event.browser_segments, title, prior),
       device_name: deviceName,
       duration_sec: duration,
       end_time: new Date(+start + duration * 1000),
       is_mobile: isMobile,
       source: 'activitywatch',
       start_time: start,
-      title,
     })
   }
   return { intervals, records: [...unique.values()] }

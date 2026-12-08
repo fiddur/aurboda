@@ -4,7 +4,8 @@
 #
 # Optional: $env:AURBODA_DEVICE='<name>' names this computer (default: its computer name),
 # $env:AURBODA_CONFIGURE_AW_KEY='1' prompts for a device-local ActivityWatch key,
-# $env:AURBODA_URL='<api url>' points at another Aurboda server, and
+# $env:AURBODA_URL='<api url>' points at another Aurboda server,
+# $env:AURBODA_BROWSER='1' also sends the active browser tab's site and page path (off without it), and
 # $env:AURBODA_UNINSTALL='1' removes the agent, its scheduled task and its settings.
 #
 # Re-running replaces the installed files and keeps one scheduled task. No administrator rights needed.
@@ -76,7 +77,9 @@ __AW_POWERSHELL_SOURCE__
     Remove-Item Env:AURBODA_CONFIGURE_AW_KEY -ErrorAction SilentlyContinue
   }
   Set-Content -Path $agentPath -Value $agentScript -Encoding UTF8
-  [ordered]@{ url = $apiUrl; token = $token; device_name = $device } | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
+  $saved = [ordered]@{ url = $apiUrl; token = $token; device_name = $device }
+  if ($env:AURBODA_BROWSER -eq '1') { $saved.browser = $true }
+  $saved | ConvertTo-Json | Set-Content -Path $configPath -Encoding UTF8
   Write-Host "Installed the agent at $agentPath (settings in $configPath)." -ForegroundColor Green
 
   $arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$agentPath`""
@@ -98,6 +101,7 @@ __AW_POWERSHELL_SOURCE__
     Write-Host 'The first run failed (see above). The scheduled task retries every 5 minutes.' -ForegroundColor Yellow
   }
   Remove-Item Env:AURBODA_TOKEN -ErrorAction SilentlyContinue
+  Remove-Item Env:AURBODA_BROWSER -ErrorAction SilentlyContinue
 
   Write-Host ''
   Write-Host "To uninstall: `$env:AURBODA_UNINSTALL='1'; irm $apiUrl/agents/activitywatch.ps1 | iex"
