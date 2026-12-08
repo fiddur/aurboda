@@ -34,6 +34,9 @@ Each record contains:
 
 The agent sends each foreground window's title as ActivityWatch reported it.
 
+Category regexes can match each browser interval’s hostname and path. Screen-time views
+such as Top Apps omit intervals in excluded categories.
+
 An event whose app name is longer than 255 characters is stored with the name cut to 255, and
 NUL characters are removed from app names and titles, so such an event cannot block the upload.
 
