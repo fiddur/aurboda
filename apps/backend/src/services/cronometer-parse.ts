@@ -108,12 +108,16 @@ const mealTypeOf = (group: string): string => {
   return type === 'snacks' ? 'snack' : type
 }
 
-/** A diary group on a day is always the same meal, so importing an export again replaces it. */
-export const cronometerMealId = (day: string, group: string): string => {
-  const hex = createHash('sha256').update(`${SOURCE}|${day}|${group}`).digest('hex')
+/** A UUID made from the sha256 of `text`: the same text is always the same id. */
+export const uuidFromText = (text: string): string => {
+  const hex = createHash('sha256').update(text).digest('hex')
   const variant = ((Number.parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-${variant}${hex.slice(17, 20)}-${hex.slice(20, 32)}`
 }
+
+/** A diary group on a day is always the same meal, so importing an export again replaces it. */
+export const cronometerMealId = (day: string, group: string): string =>
+  uuidFromText(`${SOURCE}|${day}|${group}`)
 
 const mealTime = (day: string, mealType: string, tz: string): string => {
   const hour = MEAL_HOURS[mealType] ?? DEFAULT_MEAL_HOUR

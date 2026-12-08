@@ -72,10 +72,10 @@ CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 |--------|------|---------|
 | `heart_rate` | bpm | health_connect, oura, garmin |
 | `resting_heart_rate` | bpm | oura, garmin |
-| `hrv_rmssd` | ms | health_connect, oura |
+| `hrv_rmssd` | ms | health_connect, oura, garmin |
 | `hrv_sdnn` | ms | apple_health |
-| `weight` | kg | health_connect, manual |
-| `body_fat` | percent | health_connect |
+| `weight` | kg | health_connect, manual, garmin |
+| `body_fat` | percent | health_connect, garmin |
 | `steps` | count | health_connect, garmin, oura |
 | `calories_active` | kcal | health_connect, garmin |
 | `calories_total` | kcal | health_connect, garmin |
@@ -84,6 +84,8 @@ CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 | `activity_score` | score | oura |
 | `stress_high_sec` | sec | oura |
 | `recovery_high_sec` | sec | oura |
+| `hydration` | mL | garmin |
+| `fitness_age` | years | garmin |
 | `body_temperature` | celsius | health_connect |
 | `blood_glucose` | mmol/L | health_connect |
 | `blood_pressure_systolic` | mmHg | health_connect |

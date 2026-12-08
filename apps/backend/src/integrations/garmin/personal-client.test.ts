@@ -430,6 +430,50 @@ describe('data adapters', () => {
   })
 })
 
+describe('the data only the key serves', () => {
+  const cachedRow = {
+    access_token: fakeJwt(hoursFromNow(5)),
+    provider: 'garmin_personal',
+    refresh_token: KEY,
+  }
+  const day = new Date('2026-11-12T00:00:00Z')
+
+  test.each([
+    ['getWeight', `${BASE}/weight-service/weight/all/2026-11-12/2026-11-12`],
+    ['getHydration', `${BASE}/usersummary-service/stats/hydration/daily/2026-11-12/2026-11-12`],
+    ['getFitnessAge', `${BASE}/fitnessage-service/fitnessage/v2/2026-11-12`],
+    ['getNutrition', `${BASE}/nutrition-service/food/logs/2026-11-12?includeNutrition=true`],
+    ['getMenstrualCycle', `${BASE}/periodichealth-service/menstrualcycle/dayview/2026-11-12`],
+  ] as const)('%s requests %s', async (method, url) => {
+    const { client, fetch } = setup({ responses: [json([{ ok: 1 }])], stored: cachedRow })
+
+    expect(await client[method]('alice', day)).toEqual([{ ok: 1 }])
+    expect(fetch.mock.calls[0]![0]).toBe(url)
+  })
+
+  test('heart rate zones take no date', async () => {
+    const { client, fetch } = setup({ responses: [json([{ sport: 'DEFAULT' }])], stored: cachedRow })
+
+    expect(await client.getHeartRateZones('alice')).toEqual([{ sport: 'DEFAULT' }])
+    expect(fetch.mock.calls[0]![0]).toBe(`${BASE}/biometric-service/heartRateZones/v2`)
+  })
+
+  test.each([403, 404])('a %s (a feature the account does not have) is nothing', async (status) => {
+    const { client, deps } = setup({ responses: [reply(status)], stored: cachedRow })
+
+    expect(await client.getMenstrualCycle('alice', day)).toBeNull()
+    expect(deps.markOAuthTokenRefused).not.toHaveBeenCalled()
+  })
+
+  test('a server error still throws', async () => {
+    const { client } = setup({ responses: [reply(500)], stored: cachedRow })
+
+    await expect(client.getWeight('alice', day)).rejects.toThrow(
+      'Garmin Personal API 500 for /weight-service/weight/all/2026-11-12/2026-11-12',
+    )
+  })
+})
+
 describe('getActivityFile', () => {
   const cachedRow = {
     access_token: fakeJwt(hoursFromNow(5)),

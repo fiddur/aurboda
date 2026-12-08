@@ -131,7 +131,7 @@ export const registerSyncTools = (
 
   server.tool(
     'sync_garmin',
-    'Sync data from Garmin, through the Garmin Connect login, a Personal API key, or both. Fetches daily summary, heart rate, HRV, sleep, stress, body battery, activities, SpO2, respiration, training readiness, and intensity minutes. Stress, training readiness, the sleep stage timeline and per-activity detail (per-second metrics, GPS) need the Garmin Connect login; with only a Personal API key, stress and training readiness are skipped. The background sync leaves to Connect with Garmin the data types it delivers, while this tool fetches everything the login or key serves.',
+    'Sync data from Garmin, through the Garmin Connect login, a Personal API key, or both. Fetches daily summary, heart rate, HRV, sleep, stress, body battery, activities, SpO2, respiration, training readiness, and intensity minutes; a Personal API key also brings weight and body composition, hydration, fitness age, heart rate zones, nutrition (as meals) and menstrual cycle, which only the key serves. Stress, training readiness, the sleep stage timeline and per-activity detail (per-second metrics, GPS) need the Garmin Connect login; with only a Personal API key, stress and training readiness are skipped. The background sync leaves to Connect with Garmin the data types it delivers, while this tool fetches everything the login or key serves.',
     { ...syncGarminBodySchema.shape },
     async ({ full_resync, start_date }) => {
       if (!garmin) {

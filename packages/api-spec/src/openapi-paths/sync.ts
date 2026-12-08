@@ -174,7 +174,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/sync/garmin': {
     post: {
       description:
-        'Sync data from Garmin, through the Garmin Connect login, a Personal API key, or both: daily summary, heart rate, HRV, sleep, stress, body battery, activities, SpO2, respiration, training readiness and intensity minutes, skipping the data types disabled in user settings. The sync runs in the background: the answer is 202 with `status` syncing, or already_syncing when a Garmin sync is running already. Follow it with `GET /sync/garmin/status`.',
+        'Sync data from Garmin, through the Garmin Connect login, a Personal API key, or both: daily summary, heart rate, HRV, sleep, stress, body battery, activities, SpO2, respiration, training readiness and intensity minutes, and with a Personal API key also weight and body composition, hydration, fitness age, heart rate zones, nutrition (as meals) and menstrual cycle, skipping the data types disabled in user settings. The sync runs in the background: the answer is 202 with `status` syncing, or already_syncing when a Garmin sync is running already. Follow it with `GET /sync/garmin/status`.',
       requestBody: { content: { 'application/json': { schema: syncGarminBodySchema } } },
       responses: {
         202: {

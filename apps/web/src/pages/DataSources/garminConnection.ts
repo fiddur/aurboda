@@ -64,11 +64,25 @@ export interface GarminConnectionFlags {
   canPull: boolean
 }
 
-/** The note a data type shows for a connection that misses some of it: a key alone, or Connect with Garmin alone. */
+export const NEEDS_KEY_NOTE = 'Needs a Personal API key'
+
+/**
+ * The note a data type shows for a connection that misses some of it: a key alone, or Connect with
+ * Garmin alone; for a type only the key serves, that it needs one while none is connected.
+ */
 export const garminDataTypeNote = (
-  { key_note, push_note }: { key_note?: string; push_note?: string },
-  { keyOnly, pushOnly }: { keyOnly: boolean; pushOnly: boolean },
-): string | undefined => (keyOnly ? key_note : pushOnly ? push_note : undefined)
+  { key_note, needs_key, push_note }: { key_note?: string; needs_key?: boolean; push_note?: string },
+  { hasKey = false, keyOnly, pushOnly }: { hasKey?: boolean; keyOnly: boolean; pushOnly: boolean },
+): string | undefined => {
+  if (needs_key) return hasKey ? undefined : NEEDS_KEY_NOTE
+  return keyOnly ? key_note : pushOnly ? push_note : undefined
+}
+
+/** A type only the key serves is listed only where a key can be connected, or one is. */
+export const garminDataTypeListed = (
+  { needs_key }: { needs_key?: boolean },
+  personalKey: Pick<GarminPersonalKeyStatus, 'available' | 'connected'> | undefined,
+): boolean => !needs_key || personalKey?.available === true || personalKey?.connected === true
 
 const SOURCE_NOTES: Record<GarminDataSource, string> = {
   personal_key: 'Fetched with the Personal API key',

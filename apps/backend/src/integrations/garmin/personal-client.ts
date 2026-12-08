@@ -17,7 +17,7 @@ import {
 } from '../../db/index.ts'
 import { auditError } from '../../services/audit-log.ts'
 import { redactSecret } from './client.ts'
-import { parseGarminGmt } from './sleep-stages.ts'
+import { toEpochMs } from './sleep-stages.ts'
 import { GARMIN_PERSONAL_PROVIDER, refusedKeyRetryDue } from './source.ts'
 
 const PERSONAL_API = 'https://personal.connectapi.garmin.com'
@@ -102,13 +102,6 @@ export const jwtExpiryMs = (jwt: string): number | null => {
   } catch {
     return null
   }
-}
-
-const toEpochMs = (value: unknown): number | null => {
-  if (typeof value === 'number') return value
-  if (typeof value !== 'string' || value === '') return null
-  if (/^\d+$/.test(value)) return Number(value)
-  return parseGarminGmt(value)?.getTime() ?? null
 }
 
 /**
@@ -250,17 +243,28 @@ export const garminPersonalClient = (overrides: Partial<GarminPersonalClientDeps
     return res.status === 401 ? call(await sharedRefresh(user, stored)) : res
   }
 
-  const get = async <T>(
+  const getJson = async <T>(
     user: string,
     path: string,
-    query: Record<string, string> = {},
+    query: Record<string, string>,
+    nothing: readonly number[],
   ): Promise<T | null> => {
     const res = await request(user, path, 'application/json', query)
-    if (res.status === 204) return null
+    if (nothing.includes(res.status)) return null
     if (!res.ok) throw new GarminPersonalApiError(res.status, path)
     const text = await res.text()
     return text.trim() ? (JSON.parse(text) as T) : null
   }
+
+  const get = <T>(user: string, path: string, query: Record<string, string> = {}): Promise<T | null> =>
+    getJson<T>(user, path, query, [204])
+
+  /** As `get`, but a feature Garmin refuses or does not have for the account (403, 404) answers null. */
+  const getOptional = <T>(
+    user: string,
+    path: string,
+    query: Record<string, string> = {},
+  ): Promise<T | null> => getJson<T>(user, path, query, [204, 403, 404])
 
   const getBinary = async (user: string, path: string): Promise<Uint8Array | null> => {
     const res = await request(user, path, 'application/zip, application/x-zip-compressed, */*')
@@ -327,11 +331,20 @@ export const garminPersonalClient = (overrides: Partial<GarminPersonalClientDeps
     getDailySummary: (user: string, date: Date): Promise<GarminDailySummary | null> =>
       dailySummary(user, date),
 
+    getFitnessAge: (user: string, date: Date): Promise<unknown> =>
+      getOptional<unknown>(user, `/fitnessage-service/fitnessage/v2/${fmt(date)}`),
+
     getHeartRate: (user: string, date: Date): Promise<unknown> =>
       get<unknown>(user, '/wellness-service/wellness/dailyHeartRate', { date: fmt(date) }),
 
+    getHeartRateZones: (user: string): Promise<unknown> =>
+      getOptional<unknown>(user, '/biometric-service/heartRateZones/v2'),
+
     getHrv: (user: string, date: Date): Promise<GarminHrvData | null> =>
       get<GarminHrvData>(user, `/hrv-service/hrv/${fmt(date)}`),
+
+    getHydration: (user: string, date: Date): Promise<unknown> =>
+      getOptional<unknown>(user, `/usersummary-service/stats/hydration/daily/${fmt(date)}/${fmt(date)}`),
 
     async getIntensityMinutes(user: string, date: Date): Promise<GarminIntensityMinutes | null> {
       const summary = await dailySummary(user, date)
@@ -356,11 +369,20 @@ export const garminPersonalClient = (overrides: Partial<GarminPersonalClientDeps
       }
     },
 
+    getMenstrualCycle: (user: string, date: Date): Promise<unknown> =>
+      getOptional<unknown>(user, `/periodichealth-service/menstrualcycle/dayview/${fmt(date)}`),
+
+    getNutrition: (user: string, date: Date): Promise<unknown> =>
+      getOptional<unknown>(user, `/nutrition-service/food/logs/${fmt(date)}`, { includeNutrition: 'true' }),
+
     getSleep: async (user: string, date: Date): Promise<unknown> =>
       adaptPersonalSleep(await get<unknown>(user, '/sleep-service/sleep/dailySleep', { date: fmt(date) })),
 
     getSpo2: (user: string, date: Date): Promise<GarminSpo2Data | null> =>
       get<GarminSpo2Data>(user, `/wellness-service/wellness/daily/spo2acclimation/${fmt(date)}`),
+
+    getWeight: (user: string, date: Date): Promise<unknown> =>
+      getOptional<unknown>(user, `/weight-service/weight/all/${fmt(date)}/${fmt(date)}`),
   }
 }
 

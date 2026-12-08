@@ -6,6 +6,7 @@ import {
   addDaysToIsoDate,
   connectErrorText,
   garminConnectionFlags,
+  garminDataTypeListed,
   garminDataTypeNote,
   garminDataTypeSourceNote,
   garminLastReceivedText,
@@ -173,6 +174,30 @@ describe('garminDataTypeNote', () => {
     expect(garminDataTypeNote(notes, { keyOnly: false, pushOnly: false })).toBeUndefined()
     expect(garminDataTypeNote({}, { keyOnly: true, pushOnly: false })).toBeUndefined()
     expect(garminDataTypeNote({ key_note: 'key' }, { keyOnly: false, pushOnly: true })).toBeUndefined()
+  })
+
+  it('says a type only the key serves needs one, until a key is connected', () => {
+    const keyType = { needs_key: true }
+    expect(garminDataTypeNote(keyType, { keyOnly: false, pushOnly: false })).toBe('Needs a Personal API key')
+    expect(garminDataTypeNote(keyType, { hasKey: false, keyOnly: false, pushOnly: true })).toBe(
+      'Needs a Personal API key',
+    )
+    expect(garminDataTypeNote(keyType, { hasKey: true, keyOnly: true, pushOnly: false })).toBeUndefined()
+  })
+})
+
+describe('garminDataTypeListed', () => {
+  it('lists a type only the key serves where a key can be connected or is', () => {
+    const keyType = { needs_key: true }
+    expect(garminDataTypeListed(keyType, { available: true, connected: false })).toBe(true)
+    expect(garminDataTypeListed(keyType, { available: false, connected: true })).toBe(true)
+    expect(garminDataTypeListed(keyType, { available: false, connected: false })).toBe(false)
+    expect(garminDataTypeListed(keyType, undefined)).toBe(false)
+  })
+
+  it('always lists the other types', () => {
+    expect(garminDataTypeListed({}, undefined)).toBe(true)
+    expect(garminDataTypeListed({ needs_key: false }, { available: false, connected: false })).toBe(true)
   })
 })
 
