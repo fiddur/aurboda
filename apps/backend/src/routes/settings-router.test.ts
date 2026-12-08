@@ -17,8 +17,9 @@ vi.mock('../db/index.ts', () => ({
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
   replaceGoals: async () => {},
-  updateActivityTypeByTagKey: async (user: string, tagKey: string, name: string) => {
-    store.renamed.push({ name, tagKey, user })
+  resolveOrCreateActivityType: async (_tx: unknown, name: string) => name.toLowerCase().replaceAll(' ', '_'),
+  updateActivityTypeByTagKey: async (tx: string, tagKey: string, name: string) => {
+    store.renamed.push({ name, tagKey, user: tx })
   },
   upsertUserSettings: async (_user: string, updates: Record<string, unknown>, clear: string[] = []) => {
     const next = { ...store.settings, ...updates }
@@ -26,6 +27,11 @@ vi.mock('../db/index.ts', () => ({
     store.settings = next
     return next
   },
+  upsertUserSettingsIn: async (_tx: unknown, updates: Record<string, unknown>) => {
+    store.settings = { ...store.settings, ...updates }
+    return store.settings
+  },
+  withUserTransaction: async (user: string, fn: (tx: unknown) => Promise<unknown>) => fn(user),
 }))
 
 vi.mock('../services/central-db.ts', () => ({
@@ -210,7 +216,20 @@ describe('PUT /user/tag-mappings/:tag_key', () => {
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ mapping: { tag_other: 'Other', tag_sauna: 'Sauna' }, success: true })
     expect(store.settings.item_icons).toEqual({ Sauna: '🧖' })
-    expect(store.renamed).toEqual([{ name: 'Sauna', tagKey: 'tag_sauna', user: 'tester' }])
+    expect(store.renamed).toEqual([{ name: 'sauna', tagKey: 'tag_sauna', user: 'tester' }])
+  })
+
+  test('moves the activities to the type a new display name resolves to', async () => {
+    const res = await supertest(app()).put('/user/tag-mappings/tag_plunge').send({ name: 'Cold Plunge' })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ mapping: { tag_plunge: 'Cold Plunge' }, success: true })
+    expect(store.renamed).toEqual([{ name: 'cold_plunge', tagKey: 'tag_plunge', user: 'tester' }])
+  })
+
+  test('refuses a name that is only whitespace', async () => {
+    const res = await supertest(app()).put('/user/tag-mappings/tag_sauna').send({ name: '   ' })
+    expect(res.status).toBe(400)
+    expect(store.renamed).toEqual([])
   })
 
   test('refuses an empty name', async () => {

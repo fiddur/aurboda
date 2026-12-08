@@ -39,6 +39,13 @@ table's type, by whichever rule, the activity also gets the table's field value.
 merged your own `beer` type into `alcohol`, the mapping now resolves to `alcohol` through the alias
 the merge left, and the tag still gets `kind: "beer"`.
 
+**Setting a mapping moves the tag's activities.** Setting a tag mapping (`PUT
+/api/user/tag-mappings/{tag_key}`, MCP `set_tag_mapping`, or the Tag Mappings settings) resolves the
+name the same way as rule 1, so a name that is not one of your types yet creates it, and moves every
+activity carrying that `tag_key` to the resolved type ("Cold Plunge" moves them to `cold_plunge`). The
+mapping keeps the name as you gave it. The type, the move and the mapping are saved together or not at
+all.
+
 **Types made from codes before.** A sync before a code was in the table made a custom type named
 after the code (`tag_generic_back_pain`). That type keeps receiving its tags: nothing is moved or
 renamed by itself. Its page in the web app offers to merge it into its built-in type (**Built-in

@@ -12,7 +12,7 @@ const createMockDeps = (): StravaProcessDeps => ({
   insertLocations: vi.fn(),
   insertRawRecord: vi.fn(),
   insertTimeSeries: vi.fn(),
-  resolveOrCreateActivityType: vi.fn(async (_user: string, name: string) => name),
+  resolveOrCreateActivityType: vi.fn(async (_user: unknown, name: string) => name),
   softDeleteSupersededLocations: vi.fn(async () => 0),
   upsertActivityTrack: vi.fn(async () => undefined),
 })
