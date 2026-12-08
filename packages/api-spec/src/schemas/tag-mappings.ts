@@ -14,7 +14,10 @@ export const setTagMappingBodySchema = z
       description:
         'Emoji character, unicode name, or URL (http/https) to an image (SVG/PNG) to use as tag icon',
     }),
-    name: z.string().min(1).meta({ description: 'Display name for the tag' }),
+    name: z.string().trim().min(1).meta({
+      description:
+        'Display name for the tag. The tagged activities move to the activity type of this name, which is created when the user has none yet.',
+    }),
     tag_key: z.string().min(1).meta({ description: 'The programmatic tag identifier to map' }),
   })
   .meta({ id: 'SetTagMappingBody' })

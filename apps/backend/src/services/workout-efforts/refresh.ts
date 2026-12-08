@@ -36,7 +36,7 @@ export interface WorkoutEffortsDeps {
   /** The workouts after merges, overrides and rules, of every workout type, in the range */
   getWorkoutActivities: (user: string, start: Date, end: Date) => Promise<EffortWorkout[]>
   getEarliestWorkoutStart: (user: string) => Promise<Date | undefined>
-  /** Heart rate in 10-second averages from each window's start; index-aligned with `windows` */
+  /** Heart rate in 10-second averages from each window's start, from the window's densest source; index-aligned with `windows` */
   getHeartRateBins: (user: string, windows: { end: Date; start: Date }[]) => Promise<[Date, number][][]>
   getCustomMetricDefinitions: (user: string) => Promise<CustomMetricDefinition[]>
   /** Adds the catalogue metric to the user's metrics unless they have one of that name; gives the unit it has */

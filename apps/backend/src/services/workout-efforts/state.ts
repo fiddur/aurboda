@@ -1,5 +1,7 @@
 import type { HrZoneThresholds } from '@aurboda/api-spec'
 
+import { floorToHour } from '../training-load/banister.ts'
+
 export const WORKOUT_EFFORTS_STATE_NAME = 'workout_efforts'
 export const WORKOUT_EFFORTS_VERSION = 1
 
@@ -63,12 +65,18 @@ const earlier = (stored: string | undefined, candidate: Date): string =>
   stored && new Date(stored) <= candidate ? stored : candidate.toISOString()
 
 /**
+ * Where the forward pass may start: the hour of the computed range's start. Marks are floored to the hour, so a
+ * mark on the earliest workout lies before the range's exact start but not before its hour.
+ */
+const forwardFloor = (computedFrom: string): Date => floorToHour(new Date(computedFrom))
+
+/**
  * Workouts from `from` on need recomputing: the watermark moves back to it and the dirty rev counts the mark. A mark
- * before the computed range (a workout older than the earliest one known) reopens the backward fill.
+ * before the hour of the computed range (a workout older than the earliest one known) reopens the backward fill.
  */
 export const withDirtyMark = (current: WorkoutEffortsState | undefined, from: Date): WorkoutEffortsState => {
   const state = current ?? { dirty_rev: 0, rules: '' }
-  const before = state.computed_from !== undefined && from < new Date(state.computed_from)
+  const before = state.computed_from !== undefined && from < forwardFloor(state.computed_from)
   return {
     ...state,
     ...(before ? { complete: undefined } : {}),
@@ -96,7 +104,7 @@ const later = (a: Date, b: Date): Date => (a > b ? a : b)
 
 /**
  * Where the forward pass starts: the watermark, or 48 hours back when the recheck is due, whichever is earlier, but
- * not before the computed range (the fill covers that). Undefined when nothing is due before now.
+ * not before the hour of the computed range (the fill covers that). Undefined when nothing is due before now.
  */
 export const forwardStart = (state: WorkoutEffortsState, now: Date): Date | undefined => {
   if (!state.computed_from) return undefined
@@ -105,7 +113,7 @@ export const forwardStart = (state: WorkoutEffortsState, now: Date): Date | unde
     ...(recheckDue(state, now) ? [now.getTime() - RECHECK_SPAN_MS] : []),
   ]
   if (candidates.length === 0) return undefined
-  const start = later(new Date(Math.min(...candidates)), new Date(state.computed_from))
+  const start = later(new Date(Math.min(...candidates)), forwardFloor(state.computed_from))
   return start < now ? start : undefined
 }
 
@@ -128,7 +136,7 @@ export const settleChunk = (
   const stored = state.watermark
   if (stored && new Date(stored) < chunkEnd) {
     const back = state.computed_from
-      ? later(new Date(stored), new Date(state.computed_from))
+      ? later(new Date(stored), forwardFloor(state.computed_from))
       : new Date(stored)
     return { next: back < now ? back : undefined, state }
   }

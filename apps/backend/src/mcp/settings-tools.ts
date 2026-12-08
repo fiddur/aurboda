@@ -53,7 +53,7 @@ export const registerSettingsTools = (
 
   server.tool(
     'set_tag_mapping',
-    'Set a display name for a programmatic tag (UUID, tag_* prefix, etc.).',
+    'Set a display name for a programmatic tag (UUID, tag_* prefix, etc.) and move its activities to the activity type of that name, creating the type when it does not exist yet.',
     { ...setTagMappingBodySchema.shape },
     async ({ name, tag_key, icon }) => {
       const mapping = await setTagMapping(user, tag_key, name, icon)

@@ -45,8 +45,9 @@ With one hand on top of the other, reach slowly forward along a ruler as far as 
 about two seconds, without bouncing or bending the knees. Log how far the fingertips pass the toes,
 negative when they stop short, the better of two tries. The reference values were taken after a
 stretch of the back of each thigh, 20 seconds per leg, twice: do the same, or at least prepare the
-same way every time. The published tables use a sit-and-reach box that puts the toes at 26 cm on its scale (some boxes at
-23 cm), so subtract that from a box reading before logging it: a box reading of 20 cm is −6 cm.
+same way every time. The published tables use a sit-and-reach box that puts the toes at 26 cm on its
+scale (some boxes at 23 cm), so subtract that from a box reading before logging it: a box reading of
+20 cm is −6 cm.
 
 **Deep squat.** Feet about shoulder width apart and the toes pointing forward, hold a stick overhead
 with straight arms, squat as deep as you can with the heels on the floor and the chest up, pause,

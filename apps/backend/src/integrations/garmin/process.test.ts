@@ -27,7 +27,7 @@ const definedActivityTypes = new Set([
 ])
 
 const mockDeps: GarminProcessDeps = {
-  activityTypeExists: vi.fn(async (_user: string, name: string) => definedActivityTypes.has(name)),
+  activityTypeExists: vi.fn(async (_user: unknown, name: string) => definedActivityTypes.has(name)),
   auditError: vi.fn(),
   auditInfo: vi.fn(),
   auditWarn: vi.fn(),

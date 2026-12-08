@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
-import { computeEmbedded, computePlayStoreBuild, parseNativeAuth } from './embed'
+import {
+  computeEmbedded,
+  computePlayStoreBuild,
+  NATIVE_AUTH_EVENT,
+  parseNativeAuth,
+  readNativeAuth,
+} from './embed'
 
 describe('computeEmbedded', () => {
   test('true when the embed query flag is set', () => {
@@ -69,5 +75,38 @@ describe('parseNativeAuth', () => {
     expect(parseNativeAuth('not json')).toBeNull()
     expect(parseNativeAuth('[]')).toBeNull()
     expect(parseNativeAuth('"string"')).toBeNull()
+  })
+})
+
+describe('readNativeAuth', () => {
+  const withBridge = (bridge: Window['AurbodaNative'], read: () => unknown) => {
+    const previous = (globalThis as { window?: unknown }).window
+    ;(globalThis as { window?: unknown }).window = { AurbodaNative: bridge }
+    try {
+      return read()
+    } finally {
+      ;(globalThis as { window?: unknown }).window = previous
+    }
+  }
+
+  test('reads the current payload on each call, so a changed is_admin is seen', () => {
+    let payload = JSON.stringify({ token: 'fake-token', user: 'alice' })
+    const bridge = { getAuth: () => payload }
+    expect(withBridge(bridge, readNativeAuth)).toEqual({
+      is_admin: undefined,
+      token: 'fake-token',
+      user: 'alice',
+    })
+    payload = JSON.stringify({ is_admin: true, token: 'fake-token', user: 'alice' })
+    expect(withBridge(bridge, readNativeAuth)).toEqual({ is_admin: true, token: 'fake-token', user: 'alice' })
+  })
+
+  test('no bridge or a malformed payload gives null', () => {
+    expect(withBridge(undefined, readNativeAuth)).toBeNull()
+    expect(withBridge({ getAuth: () => 'not json' }, readNativeAuth)).toBeNull()
+  })
+
+  test('the event name matches the one the Android app dispatches', () => {
+    expect(NATIVE_AUTH_EVENT).toBe('aurboda-native-auth')
   })
 })

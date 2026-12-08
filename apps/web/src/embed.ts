@@ -106,6 +106,9 @@ export function parseNativeAuth(raw: string | null | undefined): EmbedAuth | nul
   }
 }
 
+/** The window event the Android app dispatches when the payload behind `getAuth()` has changed. */
+export const NATIVE_AUTH_EVENT = 'aurboda-native-auth'
+
 export function readNativeAuth(): EmbedAuth | null {
   const bridge = window.AurbodaNative
   if (!bridge?.getAuth) return null

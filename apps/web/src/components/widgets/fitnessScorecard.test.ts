@@ -2,7 +2,14 @@ import type { FitnessScorecardWidgetData } from '@aurboda/api-spec'
 
 import { describe, expect, it } from 'vitest'
 
-import { areaLines, emptyState, fitnessScorecardTitle, scoreLine, testLine } from './fitnessScorecard'
+import {
+  areaLines,
+  emptyState,
+  fitnessScorecardTakesFullRow,
+  fitnessScorecardTitle,
+  scoreLine,
+  testLine,
+} from './fitnessScorecard'
 
 const data: FitnessScorecardWidgetData = {
   areas: [
@@ -76,5 +83,17 @@ describe('emptyState', () => {
       text: 'No scorecard yet.',
     })
     expect(emptyState(false)).toEqual({ link: null, text: 'No scorecard.' })
+  })
+})
+
+describe('fitnessScorecardTakesFullRow', () => {
+  it('takes the full row with areas or tests, the default included', () => {
+    expect(fitnessScorecardTakesFullRow({ show: 'areas' })).toBe(true)
+    expect(fitnessScorecardTakesFullRow({ show: 'tests' })).toBe(true)
+    expect(fitnessScorecardTakesFullRow({})).toBe(true)
+  })
+
+  it('stays half a row with the score alone', () => {
+    expect(fitnessScorecardTakesFullRow({ show: 'score' })).toBe(false)
   })
 })
