@@ -1,5 +1,3 @@
-import type { CategorizedBrowserSegment } from '@aurboda/api-spec'
-
 import format from 'pg-format'
 
 import type { Queryable } from './pool.ts'
@@ -222,32 +220,20 @@ export const restoreProductivityRecord = async (user: string, id: string): Promi
 /** Used after category rules change to recategorize all records. */
 export const batchUpdateResolvedCategory = async (
   user: string,
-  updates: Array<{
-    id: string
-    resolved_category: string[] | null
-    browser_segments?: CategorizedBrowserSegment[]
-    previous_segments?: CategorizedBrowserSegment[]
-  }>,
+  updates: Array<{ id: string; resolved_category: string[] | null }>,
 ) => {
   if (updates.length === 0) return
 
   // Convert JS arrays to PostgreSQL array literals; pg-format %L treats
   // JS arrays as sub-tuples, which produces invalid TEXT[] values.
-  const values = updates.map((u) => [
-    u.id,
-    toPgArray(u.resolved_category),
-    JSON.stringify(u.browser_segments) ?? null,
-    JSON.stringify(u.previous_segments) ?? null,
-  ])
+  const values = updates.map((u) => [u.id, toPgArray(u.resolved_category)])
 
   await query(
     user,
     format(
       `UPDATE productivity AS p
-       SET resolved_category = v.resolved_category::TEXT[],
-           browser_segments = CASE WHEN p.browser_segments = v.previous_segments::jsonb
-                                   THEN v.segments::jsonb ELSE p.browser_segments END
-       FROM (VALUES %L) AS v(id, resolved_category, segments, previous_segments)
+       SET resolved_category = v.resolved_category::TEXT[]
+       FROM (VALUES %L) AS v(id, resolved_category)
        WHERE p.id = v.id::UUID`,
       values,
     ),
@@ -259,7 +245,8 @@ export const batchUpdateResolvedCategory = async (
  *
  * Groups by (activity, title, resolved_category) so that e.g. "firefox" opened to
  * a Netflix page appears separately from "firefox" opened to GitHub — making it
- * clear why a browser app shows up under a particular category.
+ * clear why a browser app shows up under a particular category. Browser time a
+ * device reports by tab is listed by site instead of title.
  *
  * Useful for category management UI: shows what's matched and what isn't, with
  * enough context to understand why.
@@ -279,14 +266,14 @@ export const getDistinctApps = async (
 > => {
   const result = await query(
     user,
-    `SELECT activity, title, resolved_category,
+    `SELECT activity, COALESCE(context, title) AS title, resolved_category,
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
      FROM productivity_intervals
      WHERE deleted_at IS NULL
        ${categoryPath ? 'AND resolved_category[1:cardinality($1::text[])] = $1::text[]' : ''}
-     GROUP BY activity, title, resolved_category
+     GROUP BY activity, COALESCE(context, title), resolved_category
      ORDER BY MAX(start_time) DESC`,
     categoryPath ? [categoryPath] : [],
   )
@@ -316,14 +303,14 @@ export const getUncategorizedAppTitles = async (
 > => {
   const result = await query(
     user,
-    `SELECT activity, title,
+    `SELECT activity, COALESCE(context, title) AS title,
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
-     FROM productivity
+     FROM productivity_intervals
      WHERE deleted_at IS NULL AND resolved_category IS NULL
        AND start_time >= $1 AND start_time <= $2
-     GROUP BY activity, title`,
+     GROUP BY activity, COALESCE(context, title)`,
     [start, end],
   )
 
@@ -377,7 +364,7 @@ export const getProductivityBucketed = async (
   }))
 }
 
-/** Returns only id, activity, and title to minimize memory usage. */
+/** Returns only what categorization needs, to minimize memory usage. */
 export const getAllProductivityForCategorization = async (
   user: string,
 ): Promise<
@@ -385,19 +372,20 @@ export const getAllProductivityForCategorization = async (
     id: string
     activity: string
     title?: string
-    browser_segments?: CategorizedBrowserSegment[]
+    has_segments: boolean
     resolved_category: string[] | null
   }>
 > => {
   const result = await query(
     user,
-    `SELECT id, activity, title, browser_segments, resolved_category FROM productivity WHERE deleted_at IS NULL`,
+    `SELECT id, activity, title, browser_segments IS NOT NULL AS has_segments, resolved_category
+       FROM productivity WHERE deleted_at IS NULL`,
   )
 
   return result.rows.map((row) => ({
     activity: row.activity,
+    has_segments: row.has_segments,
     id: row.id,
-    browser_segments: row.browser_segments ?? undefined,
     resolved_category: row.resolved_category ?? null,
     title: row.title || undefined,
   }))

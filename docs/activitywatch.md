@@ -34,9 +34,6 @@ Each record contains:
 
 The agent sends each foreground window's title as ActivityWatch reported it.
 
-Category regexes can match each browser interval’s hostname and path. Screen-time views
-such as Top Apps omit intervals in excluded categories.
-
 An event whose app name is longer than 255 characters is stored with the name cut to 255, and
 NUL characters are removed from app names and titles, so such an event cannot block the upload.
 
@@ -66,6 +63,11 @@ To switch it on:
   **Sync** tab.
 
 Running the install command again without the option turns it off.
+
+Time in one browser event is split by tab for screen-time categories: each tab's time counts under
+the category its site, path or tab title matches, and the rest of the event under the browser's own
+category (see [Browser time by site](features/screentime-categories.md#browser-time-by-site)). Top
+Apps and the category charts leave out the tabs in excluded categories.
 
 ### History and progress
 

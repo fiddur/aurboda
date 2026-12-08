@@ -81,7 +81,7 @@ interface Span {
  * different source attribution and different authoritative views of the hour.
  */
 export const buildScreentimeActivitySpans = (
-  records: (ProductivityRecord & { browser_interval?: boolean })[],
+  records: (ProductivityRecord & { is_segment?: boolean })[],
   categories: ScreentimeCategory[],
 ): Span[] => {
   const excludedPaths = categories.filter((c) => c.exclude_from_screentime).map((c) => c.name)
@@ -119,7 +119,7 @@ export const buildScreentimeActivitySpans = (
     for (let i = 1; i < sorted.length; i++) {
       const next = sorted[i]
       const gap = next.start_time.getTime() - current.end_time.getTime()
-      if (gap <= (next.browser_interval || sorted[i - 1].browser_interval ? 0 : MERGE_GAP_MS)) {
+      if (gap <= (next.is_segment || sorted[i - 1].is_segment ? 0 : MERGE_GAP_MS)) {
         if (next.end_time > current.end_time) current.end_time = next.end_time
       } else {
         spans.push(current)

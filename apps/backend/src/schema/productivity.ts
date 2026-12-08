@@ -19,36 +19,34 @@ export const productivityTables: Record<string, string> = {
       CONSTRAINT unique_productivity UNIQUE (source, start_time, activity, device_name)
     )
   `,
-  // The original event owns the duration. Project its boundaries into disjoint intervals
-  // for category totals, keeping uncovered time under the original app/title rule.
+  // Derived from each record's browser_segments and the category rules: the parts of one record
+  // categorized on their own, covering its whole duration.
+  productivity_segments: `
+    CREATE TABLE IF NOT EXISTS productivity_segments (
+      productivity_id   UUID NOT NULL REFERENCES productivity(id) ON DELETE CASCADE,
+      start_time        TIMESTAMPTZ NOT NULL,
+      end_time          TIMESTAMPTZ NOT NULL,
+      duration_sec      INTEGER NOT NULL,
+      title             TEXT,
+      context           TEXT,
+      resolved_category TEXT[],
+      PRIMARY KEY (productivity_id, start_time)
+    )
+  `,
+  productivity_segments_indexes: `
+    CREATE INDEX IF NOT EXISTS idx_productivity_segments_time ON productivity_segments (start_time)
+  `,
   productivity_intervals: `
     CREATE OR REPLACE VIEW productivity_intervals AS
-    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name,
-           p.deleted_at, p.title, p.resolved_category, p.start_time, p.end_time, p.duration_sec, false AS browser_interval
+    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name, p.deleted_at,
+           p.title, NULL::text AS context, p.resolved_category, p.start_time, p.end_time, p.duration_sec,
+           false AS is_segment
       FROM productivity p
-     WHERE COALESCE(jsonb_array_length(p.browser_segments), 0) = 0
+     WHERE NOT EXISTS (SELECT 1 FROM productivity_segments s WHERE s.productivity_id = p.id)
     UNION ALL
-    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name,
-           p.deleted_at, COALESCE(s.detail->>'title', p.title),
-           CASE WHEN s.detail IS NULL THEN p.resolved_category
-                WHEN s.detail ? 'resolved_category' THEN ARRAY(SELECT jsonb_array_elements_text(s.detail->'resolved_category'))
-           END,
-           p.start_time + s.lo * INTERVAL '1 second', p.start_time + s.hi * INTERVAL '1 second', s.hi - s.lo, true AS browser_interval
-      FROM productivity p
-      CROSS JOIN LATERAL (
-        WITH tabs AS (
-          SELECT entry AS detail, LEAST(p.duration_sec, ROUND((entry->>'offset_sec')::numeric)::int) AS lo,
-                 LEAST(p.duration_sec, ROUND((entry->>'offset_sec')::numeric + (entry->>'duration_sec')::numeric)::int) AS hi
-            FROM jsonb_array_elements(p.browser_segments) entry
-        ), bounds AS (
-          SELECT 0 AS edge UNION SELECT p.duration_sec UNION SELECT lo FROM tabs UNION SELECT hi FROM tabs
-        ), intervals AS (
-          SELECT edge AS lo, lead(edge) OVER (ORDER BY edge) AS hi FROM bounds
-        )
-        SELECT i.lo, i.hi, t.detail FROM intervals i LEFT JOIN tabs t ON i.lo >= t.lo AND i.lo < t.hi
-         WHERE i.hi > i.lo
-      ) s
-     WHERE jsonb_array_length(p.browser_segments) > 0
+    SELECT p.id, p.source, p.activity, p.category, p.productivity, p.is_mobile, p.device_name, p.deleted_at,
+           s.title, s.context, s.resolved_category, s.start_time, s.end_time, s.duration_sec, true
+      FROM productivity_segments s JOIN productivity p ON p.id = s.productivity_id
   `,
   productivity_indexes: `
     CREATE INDEX IF NOT EXISTS idx_aw_device_time ON productivity (device_name, start_time)

@@ -2,7 +2,7 @@
 import type {
   ActivityType,
   BiologicalSex,
-  CategorizedBrowserSegment,
+  BrowserSegment,
   Confidence,
   DashboardConfig,
   DataSource,
@@ -215,7 +215,7 @@ export interface DetectedLocationUpdate {
 }
 
 export interface ProductivityRecord {
-  browser_segments?: CategorizedBrowserSegment[]
+  browser_segments?: BrowserSegment[]
   id?: string
   source?: DataSource
   start_time: Date

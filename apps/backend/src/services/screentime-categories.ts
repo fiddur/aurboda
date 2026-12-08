@@ -1,12 +1,12 @@
 /**
  * Resolution algorithm (matches ActivityWatch):
- * - Each category has a regex rule tested against both activity name and window title
+ * - Each category has a regex rule tested against the activity name, the window title and, for a part
+ *   of a record (a browser tab), the part's own texts
  * - If multiple categories match, the deepest one (longest name path) wins
  * - Categories with rule_type 'none' never match directly (but children can)
  */
 import type {
   AwCategory,
-  CategorizedBrowserSegment,
   CreateScreentimeCategoryBody,
   RecategorizeScreentimeResponse,
 } from '@aurboda/api-spec'
@@ -16,7 +16,7 @@ import axios, { isAxiosError } from 'axios'
 
 import type { ScreentimeCategory, ScreentimeCategoryInput } from '../db/types.ts'
 
-import { query } from '../db/connection.ts'
+import { query, withUserTransaction } from '../db/connection.ts'
 import {
   batchUpdateResolvedCategory,
   bulkInsertScreentimeCategories,
@@ -33,7 +33,9 @@ import {
   upsertScreentimeCategory,
   withRecategorizationLock,
 } from '../db/index.ts'
+import { lockActivityWatchSpans } from './activitywatch-spans.ts'
 import { auditError, auditInfo } from './audit-log.ts'
+import { syncProductivitySegments } from './productivity-segments.ts'
 import { rebuildScreentimeSpans, type RebuildScreentimeSpansResult } from './rebuild-screentime-spans.ts'
 import { assertPublicUrl, MAX_RESPONSE_BYTES, publicOnlyAgents, SafeFetchError } from './safe-fetch.ts'
 import {
@@ -42,6 +44,9 @@ import {
   recomputeCategoryParentType,
   syncTypeDefMetadataIfOwned,
 } from './screentime-category-sync.ts'
+import { type CompiledRule, compileRules, resolveCategory } from './screentime-rules.ts'
+
+export { type CompiledRule, compileRules, resolveCategory } from './screentime-rules.ts'
 
 /** "Work > Programming" — the joined-string form stored in `activities.data.category_path`. */
 const joinPath = (name: string[]): string => name.join(' > ')
@@ -119,44 +124,6 @@ const propagateCategoryPath = async (
   }
 }
 
-interface CompiledRule {
-  category: ScreentimeCategory
-  regex: RegExp
-}
-
-export const compileRules = (categories: ScreentimeCategory[]): CompiledRule[] =>
-  categories
-    .filter((c) => c.rule_type === 'regex' && c.rule_regex)
-    .map((c) => ({
-      category: c,
-      regex: new RegExp(c.rule_regex!, (c.ignore_case ? 'i' : '') + 'm'),
-    }))
-
-/**
- * Returns the deepest matching category's name path, or null if no match.
- */
-export const resolveCategory = (
-  activity: string,
-  title: string | undefined | null,
-  compiledRules: CompiledRule[],
-  site?: CategorizedBrowserSegment,
-): string[] | null => {
-  const fields = [activity, title]
-  if (site) fields.push(site.hostname, site.path, site.hostname + (site.path ?? ''))
-  const matches = compiledRules.filter(({ regex }) => fields.some((value) => value && regex.test(value)))
-
-  if (matches.length === 0) return null
-
-  let deepest = matches[0]
-  for (let i = 1; i < matches.length; i++) {
-    if (matches[i].category.name.length > deepest.category.name.length) {
-      deepest = matches[i]
-    }
-  }
-
-  return deepest.category.name
-}
-
 /**
  * Resolve the effective color for a category path by walking up parents.
  * Returns the first color found, or undefined if none set.
@@ -180,17 +147,6 @@ export const getColorForCategory = (
 
   return undefined
 }
-
-const categorizeSegments = (
-  activity: string,
-  title: string | undefined,
-  segments: CategorizedBrowserSegment[],
-  rules: CompiledRule[],
-): CategorizedBrowserSegment[] =>
-  segments.map((segment) => ({
-    ...segment,
-    resolved_category: resolveCategory(activity, segment.title ?? title, rules, segment) ?? undefined,
-  }))
 
 const BATCH_SIZE = 500
 
@@ -216,38 +172,36 @@ const recategorizeOnce = async (
       : { records_updated: 0 }
   }
 
-  let changed = 0
+  const changed = new Set<string>()
 
   for (let i = 0; i < records.length; i += BATCH_SIZE) {
-    const batch = records.slice(i, i + BATCH_SIZE)
-    const updates = batch.flatMap((r) => {
-      const resolved_category = resolveCategory(r.activity, r.title, compiledRules)
-      const browser_segments =
-        r.browser_segments && categorizeSegments(r.activity, r.title, r.browser_segments, compiledRules)
-      const segmentsChanged = browser_segments?.some(
-        (segment, index) =>
-          !sameCategory(
-            segment.resolved_category ?? null,
-            r.browser_segments?.[index]?.resolved_category ?? null,
-          ),
-      )
-      if (!segmentsChanged && sameCategory(resolved_category, r.resolved_category)) return []
-      return [
-        {
-          id: r.id,
-          resolved_category,
-          ...(segmentsChanged && { browser_segments, previous_segments: r.browser_segments }),
-        },
-      ]
-    })
+    const updates = records
+      .slice(i, i + BATCH_SIZE)
+      .map((r) => ({
+        id: r.id,
+        previous: r.resolved_category,
+        resolved_category: resolveCategory(r.activity, r.title, compiledRules),
+      }))
+      .filter((u) => !sameCategory(u.resolved_category, u.previous))
+      .map(({ id, resolved_category }) => ({ id, resolved_category }))
     if (updates.length === 0) continue
 
     await batchUpdateResolvedCategory(user, updates)
-    changed += updates.length
+    for (const { id } of updates) changed.add(id)
   }
 
-  if (changed === 0 && !rebuildSpans) return { records_updated: 0 }
-  return { records_updated: changed, spans: await rebuildScreentimeSpans(user) }
+  const segmented = records.filter((r) => r.has_segments).map((r) => r.id)
+  for (let i = 0; i < segmented.length; i += BATCH_SIZE) {
+    const ids = segmented.slice(i, i + BATCH_SIZE)
+    const synced = await withUserTransaction(user, async (tx) => {
+      await lockActivityWatchSpans(tx)
+      return syncProductivitySegments(tx, ids, compiledRules)
+    })
+    for (const id of synced) changed.add(id)
+  }
+
+  if (changed.size === 0 && !rebuildSpans) return { records_updated: 0 }
+  return { records_updated: changed.size, spans: await rebuildScreentimeSpans(user) }
 }
 
 interface WaitingRun {
@@ -328,24 +282,11 @@ export const toRecategorizeResponseFields = ({
  * Mutates the records in place by setting resolved_category.
  */
 export const categorizeRecords = (
-  records: Array<{
-    activity: string
-    title?: string
-    resolved_category?: string[] | null
-    browser_segments?: CategorizedBrowserSegment[]
-  }>,
+  records: Array<{ activity: string; title?: string; resolved_category?: string[] | null }>,
   compiledRules: CompiledRule[],
 ): void => {
   for (const record of records) {
     record.resolved_category = resolveCategory(record.activity, record.title, compiledRules) ?? undefined
-    if (record.browser_segments) {
-      record.browser_segments = categorizeSegments(
-        record.activity,
-        record.title,
-        record.browser_segments,
-        compiledRules,
-      )
-    }
   }
 }
 
