@@ -157,7 +157,7 @@ export const checkInTemplates: readonly CheckInTemplate[] = [
   {
     ...OWN_TEMPLATE,
     description:
-      'Range-of-motion tests to take together a couple of times a year. Warm up first, measure in centimetres, and log the better of two tries. Every answer is optional: skip a test you do not do. The values feed the Mobility area of the fitness scorecard.',
+      "Range-of-motion tests to take together a couple of times a year. Do them the same way each time, in the same order, and not straight after training. Each test's metric page says how to do it and whether to warm up. Every answer is optional: skip a test you do not do. The values feed the Mobility area of the fitness scorecard.",
     id: 'mobility_battery',
     name: 'Mobility battery',
     questions: [

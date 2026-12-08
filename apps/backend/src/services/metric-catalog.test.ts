@@ -83,6 +83,35 @@ describe('the shipped catalogue', () => {
     const used = new Set(catalog.entries.map((e) => e.group))
     expect([...used].sort()).toEqual([...declared].sort())
   })
+
+  test('every link is https and unique within its entry', () => {
+    const bad = catalog.entries.flatMap((e) => {
+      const urls = (e.links ?? []).map((link) => link.url)
+      return [
+        ...urls.filter((url) => new URL(url).protocol !== 'https:').map((url) => `${e.name}: ${url}`),
+        ...urls.filter((url, i) => urls.indexOf(url) !== i).map((url) => `${e.name}: duplicate ${url}`),
+      ]
+    })
+    expect(bad).toEqual([])
+  })
+
+  test('every mobility entry says how to measure it', () => {
+    const missing = catalog.entries
+      .filter((e) => e.group === 'mobility' && (e.instructions === undefined || e.links === undefined))
+      .map((e) => e.name)
+    expect(missing).toEqual([])
+  })
+
+  test('a left/right pair has the same instructions and links with the side swapped', () => {
+    const pairs = catalog.entries
+      .filter((e) => e.name.endsWith('_left'))
+      .map((left) => [left, getCatalogMetric(catalog, left.name.replace(/_left$/, '_right'))] as const)
+    expect(pairs.length).toBeGreaterThan(0)
+    for (const [left, right] of pairs) {
+      expect(right?.instructions).toBe(left.instructions?.replaceAll('left', 'right'))
+      expect(right?.links).toEqual(left.links)
+    }
+  })
 })
 
 const gramsPerLitre: Record<string, number> = {
@@ -319,6 +348,13 @@ describe('toMetricCatalogEntry and catalogMetricDefinition', () => {
     const unused = toMetricCatalogEntry(entry('ferritin'), undefined)
     expect(unused.in_use).toBe(false)
     expect(unused).not.toHaveProperty('in_use_unit')
+  })
+
+  test('passes the instructions and links through', () => {
+    const served = toMetricCatalogEntry(entry('knee_to_wall_left'), undefined)
+    expect(served.instructions).toBe(entry('knee_to_wall_left').instructions)
+    expect(served.links).toEqual(entry('knee_to_wall_left').links)
+    expect(served.instructions).toMatch(/^Barefoot, face a wall/)
   })
 
   test('the custom metric a catalogue metric becomes', () => {

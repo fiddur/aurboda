@@ -10,8 +10,10 @@ trend and score nothing.
 
 1. On **Check-ins**, open **Start from a template** and add **Mobility battery** (template
    `mobility_battery`). Give the form a schedule if you want to be asked.
-2. Warm up first, measure in centimetres, and log the better of two tries. Every answer is optional:
-   skip a test you do not do.
+2. Do the tests the same way each time, in the same order, and not straight after training. Whether
+   to warm up and how many tries to take differ per test (below); measure in centimetres. Each
+   test's metric page (`/metric/<name>`) shows the same instructions, with links to a description
+   or demonstration, under **How to measure**. Every answer is optional: skip a test you do not do.
 3. The answers are logged as metric points, 0 included (the form's questions have
    [`log_zero`](check-ins.md#answers-logged-as-metrics)), and the Mobility area of the scorecard
    fills.
@@ -30,27 +32,45 @@ in the scorecard editor.
 | Back scratch    | `back_scratch_left`, `back_scratch_right`       | Nothing: value and trend only                           |
 | Heel to buttock | `heel_to_buttock_left`, `heel_to_buttock_right` | Nothing: value and trend only (lower is better)         |
 
-**Knee to wall** (the weight-bearing lunge test). Face a wall with the tested foot pointing straight
-at it and the heel flat on the floor. Find the furthest the big toe can be from the wall while the
-knee still touches it, and measure from the tip of the big toe to the wall. One value per leg.
+**Knee to wall** (the weight-bearing lunge test). Barefoot, face a wall with the tested foot
+pointing straight at it and the other foot behind for balance. Keep the heel flat on the floor and
+bend the knee forward until it touches the wall; move the foot back a little at a time until the
+knee only just touches with the heel still down, and measure from the tip of the big toe to the
+wall. One value per leg. No warm-up: the reference values were taken without one, after the few
+tries it takes to find the position. Not straight after a run or calf stretching, which adds range
+for a while.
 
-**Sit and reach.** Sit with straight legs and the feet against a box or a wall, and reach forward
-with both hands. Log how far the fingertips pass the toes, negative when they stop short. The
-published tables use a sit-and-reach box that puts the toes at 26 cm on its scale (some boxes at
+**Sit and reach.** Shoes off, sit with straight legs and the soles flat against a box or a wall.
+With one hand on top of the other, reach slowly forward along a ruler as far as you can and hold for
+about two seconds, without bouncing or bending the knees. Log how far the fingertips pass the toes,
+negative when they stop short, the better of two tries. The reference values were taken after a
+stretch of the back of each thigh, 20 seconds per leg, twice: do the same, or at least prepare the
+same way every time. The published tables use a sit-and-reach box that puts the toes at 26 cm on its scale (some boxes at
 23 cm), so subtract that from a box reading before logging it: a box reading of 20 cm is −6 cm.
 
-**Deep squat.** Squat as deep as you can with the arms straight overhead, and pick how it went:
+**Deep squat.** Feet about shoulder width apart and the toes pointing forward, hold a stick overhead
+with straight arms, squat as deep as you can with the heels on the floor and the chest up, pause,
+and stand up. Up to three tries; pick how it went:
 
-- **3**, clean: heels flat, hips below the knees, torso upright, arms overhead;
-- **2**, only with the heels raised (on a board or a book);
-- **1**, not even with the heels raised;
+- **3**, clean: hips below the knees, heels flat, knees over the feet, torso upright and the stick
+  over the feet;
+- **2**, the same only with the heels on a board about 4 cm thick;
+- **1**, not even with the board;
 - **0**, it hurts.
 
-**Back scratch.** Reach one arm over the shoulder and the other up behind the back, and measure how
-far the middle fingers overlap, negative for a gap. The value is named for the arm over the
-shoulder.
+When in doubt, take the lower score. Filming from the side makes it easier to judge.
 
-**Heel to buttock.** Lie face down and bend the knee as far as it goes. Measure the gap between heel and buttock, 0 when they touch. One value per leg.
+**Back scratch.** Standing, reach one hand over the shoulder and down the back, palm against the
+back, and the other up the back from below, palm out, and bring the middle fingers towards each
+other without pulling them together. Have someone measure how far the middle fingers overlap, 0 when
+they just touch, negative for a gap. Two tries to find the position, then the better of two measured
+tries; stop if it hurts. The value is named for the arm over the shoulder.
+
+**Heel to buttock.** Lie face down with straight legs and bend the knee, pulling the heel gently
+towards the buttock with the hand on that side or letting someone push, until the front of the hip
+starts to lift off the floor or the thigh says stop. Measure the gap between heel and buttock there,
+0 when they touch. One value per leg. There is no agreed protocol, so do it the same way each time:
+the same surface, and either no warm-up or always the same one.
 
 ## Where the levels come from
 
