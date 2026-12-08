@@ -14,6 +14,7 @@ import {
   OURA_FORBIDDEN_MESSAGE,
   OURA_HISTORY_START,
   OURA_HISTORY_VERSION,
+  HEART_RATE_HISTORY_WINDOWS_PER_PASS,
   nextOuraHistoryPass,
   OURA_SYNC_ORDER,
   processOuraData,
@@ -1560,12 +1561,13 @@ describe('syncOuraDataType', () => {
       ])
     })
 
-    test('resumes from the stored cursor', async () => {
+    test('a resumed walk first reads the time since it last ran, then goes on from the stored cursor', async () => {
       vi.mocked(db.getSyncState).mockResolvedValue({
         data_type: 'heartRate',
         history_cursor: new Date('2024-12-01T00:00:00Z'),
+        last_sync_time: new Date('2025-01-05T12:00:00Z'),
         provider: 'oura',
-        status: 'rate_limited',
+        status: 'error',
       })
       vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
       const mockOura = createMockOura()
@@ -1573,8 +1575,74 @@ describe('syncOuraDataType', () => {
       await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
 
       expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])).toEqual([
+        [new Date('2025-01-03T12:00:00Z'), new Date('2025-01-15T12:00:00Z')],
         [new Date('2024-11-20T00:00:00Z'), new Date('2024-12-01T00:00:00Z')],
       ])
+    })
+
+    test('a resumed walk that never recorded a sync reads from its cursor to now', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'heartRate',
+        history_cursor: new Date('2024-12-01T00:00:00Z'),
+        provider: 'oura',
+        status: 'error',
+      })
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(mockOura.forEachHeartRatePage.mock.calls[0].slice(0, 2)).toEqual([
+        new Date('2024-11-29T00:00:00Z'),
+        new Date('2025-01-15T12:00:00Z'),
+      ])
+    })
+
+    test('the recent time counts as synced even when the walk back then fails', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'heartRate',
+        history_cursor: new Date('2024-12-01T00:00:00Z'),
+        last_sync_time: new Date('2025-01-05T12:00:00Z'),
+        provider: 'oura',
+        status: 'error',
+      })
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2024-11-20T00:00:00Z'))
+      const mockOura = createMockOura()
+      mockOura.forEachHeartRatePage.mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('boom'))
+
+      const result = await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(result.status).toBe('error')
+      expect(db.upsertSyncState).toHaveBeenCalledWith(user, {
+        data_type: 'heartRate',
+        last_sync_time: new Date('2025-01-15T12:00:00Z'),
+        provider: 'oura',
+        status: 'syncing',
+      })
+      expect(db.setSyncHistory).not.toHaveBeenCalled()
+    })
+
+    test('walks a few windows per sync and leaves the rest, with its cursor, for the next', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      vi.mocked(db.getEarliestRawRecordTime).mockResolvedValueOnce(new Date('2019-05-01T00:00:00Z'))
+      const mockOura = createMockOura()
+
+      const result = await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
+
+      expect(result.status).toBe('success')
+      expect(mockOura.forEachHeartRatePage).toHaveBeenCalledTimes(HEART_RATE_HISTORY_WINDOWS_PER_PASS)
+      expect(vi.mocked(db.setSyncHistory).mock.calls.at(-1)).toEqual([
+        user,
+        'oura',
+        'heartRate',
+        { cursor: new Date('2024-07-19T12:00:00Z'), version: null },
+      ])
+      expect(db.upsertSyncState).toHaveBeenCalledWith(user, {
+        data_type: 'heartRate',
+        last_sync_time: new Date('2025-01-15T12:00:00Z'),
+        provider: 'oura',
+        status: 'idle',
+      })
     })
 
     test('reads 90 days back when there is no Oura data', async () => {
@@ -1592,6 +1660,7 @@ describe('syncOuraDataType', () => {
       vi.mocked(db.getSyncState).mockResolvedValue({
         data_type: 'heartRate',
         history_cursor: new Date('2015-01-20T00:00:00Z'),
+        last_sync_time: new Date('2025-01-15T11:00:00Z'),
         provider: 'oura',
         status: 'idle',
       })
@@ -1600,9 +1669,14 @@ describe('syncOuraDataType', () => {
 
       await syncOuraDataType(user, mockOura as never, 'heartRate', accessToken)
 
-      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e])).toEqual([
-        [OURA_HISTORY_START, new Date('2015-01-20T00:00:00Z')],
+      expect(mockOura.forEachHeartRatePage.mock.calls.map(([s, e]) => [s, e]).at(-1)).toEqual([
+        OURA_HISTORY_START,
+        new Date('2015-01-20T00:00:00Z'),
       ])
+      expect(vi.mocked(db.setSyncHistory).mock.calls.at(-1)?.[3]).toEqual({
+        cursor: null,
+        version: OURA_HISTORY_VERSION,
+      })
     })
 
     test('syncs incrementally once its history is done', async () => {

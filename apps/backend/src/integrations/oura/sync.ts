@@ -53,6 +53,9 @@ const RUNNING_SYNC_FRESHNESS_MINUTES = 15
 /** A history pass that failed is tried again after this long, so a data type Oura refuses is not asked for at every tick. */
 const HISTORY_RETRY_HOURS = 6
 
+/** How many 30-day windows of heart rate history one sync walks back, so a pass never holds a scheduler tick for long. */
+export const HEART_RATE_HISTORY_WINDOWS_PER_PASS = 6
+
 /** Default start date for historical sync (90 days back) */
 const DEFAULT_SYNC_HISTORY_DAYS = 90
 
@@ -109,6 +112,13 @@ export const heartRateHistoryMustWait = (states: SyncState[]): boolean => {
   })
 }
 
+/** Whether the data type still owes its history pass and its last try failed within the retry time. */
+export const historyFailedLately = (state: SyncState | null, now: Date): boolean =>
+  needsHistoryPass(state) &&
+  state?.status === 'error' &&
+  state.updated_at !== undefined &&
+  isAfter(state.updated_at, subHours(now, HISTORY_RETRY_HOURS))
+
 /**
  * The data type whose history pass the scheduler runs next: the first in sync order that still needs one and did not
  * fail in the last hours. None while Oura is rate limiting the user.
@@ -116,14 +126,10 @@ export const heartRateHistoryMustWait = (states: SyncState[]): boolean => {
 export const nextOuraHistoryPass = (states: SyncState[], now: Date): OuraDataType | null => {
   if (states.some(isRateLimited)) return null
   const byType = new Map(states.map((state) => [state.data_type, state]))
-  const retryFrom = subHours(now, HISTORY_RETRY_HOURS)
   return (
     OURA_SYNC_ORDER.find((dataType) => {
       const state = byType.get(dataType) ?? null
-      if (!needsHistoryPass(state)) return false
-      const failedLately =
-        state?.status === 'error' && state.updated_at !== undefined && isAfter(state.updated_at, retryFrom)
-      return !failedLately
+      return needsHistoryPass(state) && !historyFailedLately(state, now)
     }) ?? null
   )
 }
@@ -173,15 +179,35 @@ const fetchRange = async (
 }
 
 /**
- * Heart rate's history walks back from now in windows of 30 days, saving how far it has come after each, so a pass cut
- * short continues where it stopped. It stops at the user's oldest Oura data (never before 2015), or after one 90-day
- * window when there is none.
+ * Heart rate's history walks back from now in windows of 30 days, a few per sync, saving how far it has come after
+ * each, so a pass cut short continues where it stopped. It stops at the user's oldest Oura data (never before 2015), or
+ * after one 90-day window when there is none. A resumed walk first reads the time since it last ran, which is not on
+ * its way back. Answers whether the walk has reached its end.
  */
-const heartRateHistoryPass = async (ctx: PassContext, syncState: SyncState | null, end: Date) => {
+const heartRateHistoryPass = async (
+  ctx: PassContext,
+  syncState: SyncState | null,
+  end: Date,
+): Promise<boolean> => {
   const earliest = await getEarliestRawRecordTime(ctx.user, 'oura')
   const floor = earliest ? max([earliest, OURA_HISTORY_START]) : subDays(end, DEFAULT_SYNC_HISTORY_DAYS)
-  let cursor = syncState?.history_cursor ?? end
-  while (isAfter(cursor, floor)) {
+  const resumedFrom = syncState?.history_cursor
+  const markSyncedToEnd = () =>
+    upsertSyncState(ctx.user, {
+      data_type: ctx.dataType,
+      last_sync_time: end,
+      provider: 'oura',
+      status: 'syncing',
+    })
+
+  if (resumedFrom) {
+    const recentStart = subDays(syncState.last_sync_time ?? resumedFrom, INCREMENTAL_SYNC_OVERLAP_DAYS)
+    await fetchRange(ctx, recentStart, end)
+    await markSyncedToEnd()
+  }
+
+  let cursor = resumedFrom ?? end
+  for (let walked = 0; walked < HEART_RATE_HISTORY_WINDOWS_PER_PASS && isAfter(cursor, floor); walked++) {
     const windowStart = max([addDays(cursor, -HEART_RATE_WINDOW_DAYS), floor])
     await fetchRange(ctx, windowStart, cursor)
     cursor = windowStart
@@ -189,7 +215,9 @@ const heartRateHistoryPass = async (ctx: PassContext, syncState: SyncState | nul
       cursor,
       version: syncState?.history_version ?? null,
     })
+    if (walked === 0 && !resumedFrom) await markSyncedToEnd()
   }
+  return !isAfter(cursor, floor)
 }
 
 const syncStart = (
@@ -301,8 +329,9 @@ export const syncOuraDataType = async (
       user,
     }
 
-    if (history && dataType === 'heartRate') await heartRateHistoryPass(ctx, syncState, end)
-    else await fetchRange(ctx, start, end)
+    const walksHistory = history && dataType === 'heartRate'
+    const historyDone = walksHistory ? await heartRateHistoryPass(ctx, syncState, end) : history
+    if (!walksHistory) await fetchRange(ctx, start, end)
 
     await upsertSyncState(user, {
       data_type: dataType,
@@ -310,7 +339,9 @@ export const syncOuraDataType = async (
       provider: 'oura',
       status: 'idle',
     })
-    if (history) await setSyncHistory(user, 'oura', dataType, { cursor: null, version: OURA_HISTORY_VERSION })
+    if (historyDone) {
+      await setSyncHistory(user, 'oura', dataType, { cursor: null, version: OURA_HISTORY_VERSION })
+    }
 
     return {
       data_type: dataType,

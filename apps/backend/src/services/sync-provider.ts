@@ -37,6 +37,7 @@ import {
   WEATHER_PROVIDER,
 } from '../integrations/open-meteo/sync.ts'
 import {
+  historyFailedLately,
   isRateLimited as isOuraRateLimited,
   nextOuraHistoryPass,
   type OuraDataType,
@@ -366,6 +367,7 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
             })
             return
           }
+          if (historyFailedLately(syncState, new Date())) return
 
           const settings = await getSettings(user)
           const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, 'oura'))

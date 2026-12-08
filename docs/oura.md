@@ -190,12 +190,15 @@ daily activity, SpO2, stress, workouts and heart rate get their history, and how
 cardiovascular age (which earlier versions failed to store) are repaired. After that the type syncs incrementally.
 
 - Heart rate walks back from now in 30-day windows (a window Oura refuses with `400` is asked for in two halves)
-  and stops at your oldest Oura data, or after 90 days when there is none. It saves how far it has come, so a pass
-  cut short by a rate limit or a restart continues where it stopped.
+  and stops at your oldest Oura data, or after 90 days when there is none. One sync walks six windows (half a year)
+  and saves how far it has come, so the next sync, or a pass cut short by a rate limit or a restart, continues where
+  it stopped. A sync that continues the walk first reads the time since the last one, so recent heart rate keeps
+  coming in while the history is on its way.
   It waits until the other data types have had their history pass, since those bring the oldest data; a type Oura
   refuses does not hold it back.
 - The background scheduler runs the passes that are due, one data type per tick (every 5 minutes), so a connection
-  gets its history without a webhook or a manual sync. A pass that failed is tried again after 6 hours.
+  gets its history without a webhook or a manual sync. A pass that failed is tried again after 6 hours, whichever
+  way the sync is started in the background.
 - A pass cut short is run again by the next sync; everything it writes is an upsert, so a replay changes nothing.
 - One history pass per user and data type runs at a time.
 - The calorie computation runs for the span of each page of sleep periods and sessions, not for the whole history

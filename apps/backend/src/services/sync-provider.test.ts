@@ -51,6 +51,7 @@ vi.mock('../integrations/garmin/sync.ts', () => {
 })
 
 vi.mock('../integrations/oura/sync.ts', () => ({
+  historyFailedLately: vi.fn().mockReturnValue(false),
   isRateLimited: vi.fn().mockReturnValue(false),
   nextOuraHistoryPass: vi.fn(),
   syncOuraDataType: vi.fn(),
@@ -73,7 +74,7 @@ import type { GravlClient } from '../integrations/gravl/client.ts'
 import { hasGarminConnection, syncGarminDataType } from '../integrations/garmin/sync.ts'
 import { syncGravlWorkouts } from '../integrations/gravl/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
-import { nextOuraHistoryPass, syncOuraDataType } from '../integrations/oura/sync.ts'
+import { historyFailedLately, nextOuraHistoryPass, syncOuraDataType } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
 import { auditError, auditInfo } from './audit-log.ts'
 import { getSettings } from './settings.ts'
@@ -308,6 +309,15 @@ describe('createSyncProvider › syncOuraIfNeeded', () => {
     expect(syncOuraDataType).not.toHaveBeenCalled()
     expect(auditError).not.toHaveBeenCalled()
     expect(auditInfo).not.toHaveBeenCalled()
+  })
+
+  test('leaves a data type alone whose history pass failed lately', async () => {
+    vi.mocked(historyFailedLately).mockReturnValueOnce(true)
+    const provider = createSyncProvider({ oura })
+
+    await provider.syncOuraIfNeeded('alice', 'tags')
+
+    expect(syncOuraDataType).not.toHaveBeenCalled()
   })
 
   test('triggers deduction over the synced window after a successful sync with new records', async () => {
