@@ -122,6 +122,7 @@ export const createProductivityRouter = (
     res.json({
       data: {
         activity: record.activity,
+        browser_segments: record.browser_segments,
         category: record.category,
         device_name: record.device_name,
         duration_sec: record.duration_sec,

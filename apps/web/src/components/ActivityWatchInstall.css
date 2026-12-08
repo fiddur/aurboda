@@ -32,6 +32,16 @@
   font-weight: 600;
 }
 
+.aw-install-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  align-self: flex-start;
+  min-height: 44px;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
 .aw-install-box {
   display: flex;
   align-items: center;

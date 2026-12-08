@@ -90,7 +90,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/components/ActivityWatchInstall.tsx',
-    line: 27,
+    line: 28,
     operations: [],
     reason: 'The API base goes into an installer command the user runs; the web UI calls nothing with it',
   },

@@ -120,6 +120,12 @@ internal fun parseAwTimestamp(value: String): Instant? =
 internal fun awStartCursor(saved: String?): Instant = saved?.let(::parseAwTimestamp) ?: Instant.EPOCH
 
 /**
+ * Tab capture keeps its own checkpoints, so turning it on reads the history once more to add tab
+ * details, and turning it off resumes the checkpoints of a sync without them.
+ */
+internal fun awHistoryPrefix(browser: Boolean): String = if (browser) "aw_history_browser_v1_" else "aw_history_v2_"
+
+/**
  * ActivityWatch for Android writes events late but always after its newest one, so a caught-up
  * cursor rests on the newest start seen rather than on the clock; never moves it backwards.
  */

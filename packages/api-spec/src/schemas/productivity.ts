@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { browserSegmentSchema } from './browser-segment.ts'
 import {
   baseResponseSchema,
   createDataArrayResponseSchema,
@@ -14,6 +15,10 @@ import { ianaTimezoneSchema } from './timezone.ts'
 
 export const productivityRecordSchema = z
   .object({
+    browser_segments: z.array(browserSegmentSchema).optional().meta({
+      description:
+        'Browser details within this foreground event. An empty list means the details were cleared.',
+    }),
     activity: z.string().meta({ description: 'Activity/application name' }),
     category: z.string().optional().meta({ description: 'Original category (from RescueTime)' }),
     category_id: z.string().uuid().optional().meta({
