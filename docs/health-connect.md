@@ -164,7 +164,8 @@ least two `key=value` segments and a `score` from 0 to 100, whichever app wrote 
 
 - `score` becomes the activity's `sleep_score` and a `sleep_score` metric point (source
   `health_connect`) at the session's end, the wake-up instant, so the Sleep page's score trend has a
-  source.
+  source. When a re-sync brings the session with a different end, the point moves with it: the
+  `health_connect` point at the previous end is removed in the same write.
 - `deep`, `light`, `rem` and `awake` become `deep_sleep_seconds`, `light_sleep_seconds`,
   `rem_sleep_seconds` and `awake_seconds`, and `avgRespirRate` becomes `avg_respiration_rate`: the
   names Garmin's sleep rows use. They stay on the activity; no respiration metric is written, since
@@ -174,7 +175,8 @@ least two `key=value` segments and a `score` from 0 to 100, whichever app wrote 
 - When every segment parsed, no note is stored. Text that is not `key=value` is kept as the note.
 
 The raw record keeps the notes as written. Sleep rows synced before this are re-parsed once at
-startup (the `veryfit_sleep_notes_v1` migration); a note that already has replies is kept.
+startup (the `veryfit_sleep_notes_v1` migration); a note that already has replies, attachments,
+links or revisions is kept.
 
 ### Write-back of metric points
 

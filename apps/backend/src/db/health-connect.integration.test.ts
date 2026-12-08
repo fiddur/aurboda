@@ -1138,5 +1138,46 @@ describe('Health Connect Integration Tests', () => {
         { source: 'health_connect', time: '2026-12-05T08:37:00.000Z', value: 77 },
       ])
     })
+
+    test('a re-sync with a later end moves the score point to the new end (#2231)', async () => {
+      const user = getTestUser()
+      await insertTimeSeries(user, [
+        { metric: 'sleep_score', source: 'oura', time: new Date('2026-12-05T08:37:00Z'), value: 80 },
+        {
+          metric: 'sleep_score',
+          source: 'health_connect',
+          time: new Date('2026-12-04T08:00:00Z'),
+          value: 70,
+        },
+      ])
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [sleepSession()])
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        sleepSession({ endTime: '2026-12-05T09:00:00Z' }),
+      ])
+
+      expect(await sleepScores(user)).toEqual([
+        { source: 'health_connect', time: '2026-12-04T08:00:00.000Z', value: 70 },
+        { source: 'oura', time: '2026-12-05T08:37:00.000Z', value: 80 },
+        { source: 'health_connect', time: '2026-12-05T09:00:00.000Z', value: 77 },
+      ])
+      const row = await query(user, `SELECT end_time FROM activities WHERE deleted_at IS NULL`)
+      expect((row.rows[0].end_time as Date).toISOString()).toBe('2026-12-05T09:00:00.000Z')
+    })
+
+    test('the single-record path moves the score point to the new end too', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectData(user, 'SleepSessionRecord', sleepSession())
+      await processHealthConnectData(
+        user,
+        'SleepSessionRecord',
+        sleepSession({ endTime: '2026-12-05T09:00:00Z' }),
+      )
+
+      expect(await sleepScores(user)).toEqual([
+        { source: 'health_connect', time: '2026-12-05T09:00:00.000Z', value: 77 },
+      ])
+    })
   })
 })

@@ -14,7 +14,7 @@ interface CandidateRow {
 /**
  * Re-parses VeryFit sleep results stored as Health Connect notes before ingest parsed them (#2229):
  * the activity gets the parsed data, the wake-up instant a `sleep_score` point, and the synced note
- * is cut to its leftover text or deleted (unless it has replies). Idempotent. Returns the activities
+ * is cut to its leftover text or deleted (unless it has replies, attachments, links or revisions). Idempotent. Returns the activities
  * whose data or note changed. Writes the point itself, as `insertTimeSeries` does: its module
  * imports `connection.ts`, which runs this, and `import/no-cycle` forbids the loop.
  */
@@ -60,6 +60,9 @@ export const backfillVeryFitSleepNotes = async (db: Queryable): Promise<number> 
         : await db.query(
             `DELETE FROM notes n
               WHERE n.id = $1
+                AND NOT EXISTS (SELECT 1 FROM note_attachments a WHERE a.note_id = n.id)
+                AND NOT EXISTS (SELECT 1 FROM note_links l WHERE l.note_id = n.id)
+                AND NOT EXISTS (SELECT 1 FROM note_revisions v WHERE v.note_id = n.id)
                 AND NOT EXISTS (SELECT 1 FROM notes r WHERE r.entity_type = 'note' AND r.entity_id = n.id::text)`,
             [row.note_id],
           )

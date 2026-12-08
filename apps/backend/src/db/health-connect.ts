@@ -62,10 +62,55 @@ const recordNotes = (
   return veryfit ?? { data, notes, score: undefined }
 }
 
-const sleepScorePoints = (score: number | undefined, endTime: Date | undefined): TimeSeriesPoint[] =>
-  score !== undefined && endTime
-    ? [{ metric: 'sleep_score', source: 'health_connect', time: endTime, value: score }]
-    : []
+interface ScoredSleep {
+  activity: Activity
+  end_time: Date
+  score: number
+}
+
+const scoredSleep = (score: number | undefined, activity: Activity): ScoredSleep[] =>
+  score !== undefined && activity.end_time ? [{ activity, end_time: activity.end_time, score }] : []
+
+/**
+ * Writes each session's `sleep_score` point at its end, removing the `health_connect` point the stored session
+ * (same external id, or for a plain Health Connect row the same type and start) left at its previous end when
+ * the end has moved (#2231). Must run before the sessions are upserted, which moves their stored end.
+ */
+const writeSleepScores = async (user: string, sessions: ScoredSleep[]): Promise<void> => {
+  if (sessions.length === 0) return
+  await withUserTransaction(user, async (tx) => {
+    await query(
+      tx,
+      `DELETE FROM time_series t
+        USING activities a,
+              unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::timestamptz[])
+                AS s(external_id, source, activity_type, start_time, end_time)
+        WHERE t.metric = 'sleep_score' AND t.source = 'health_connect' AND t.time = a.end_time
+          AND a.deleted_at IS NULL AND a.source = s.source AND a.end_time <> s.end_time
+          AND CASE
+                WHEN s.external_id IS NULL
+                  THEN a.external_id IS NULL AND a.activity_type = s.activity_type AND a.start_time = s.start_time
+                ELSE a.external_id = s.external_id
+              END`,
+      [
+        sessions.map((s) => s.activity.external_id ?? null),
+        sessions.map((s) => s.activity.source),
+        sessions.map((s) => s.activity.activity_type),
+        sessions.map((s) => s.activity.start_time),
+        sessions.map((s) => s.end_time),
+      ],
+    )
+    await insertTimeSeries(
+      tx,
+      sessions.map((s) => ({
+        metric: 'sleep_score',
+        source: 'health_connect',
+        time: s.end_time,
+        value: s.score,
+      })),
+    )
+  })
+}
 
 /**
  * Claim a legacy row for a session that maps to a synced provider (#1080), so
@@ -125,19 +170,17 @@ const storeHealthConnectActivity = async (
   const identity = resolveHealthConnectIdentity(recordType, data)
   if (identity) await adoptForIdentity(user, identity, activityType, startTime)
   const parsed = recordNotes(recordType, data)
-  const activityId = await insertActivity(
-    user,
-    {
-      activity_type: activityType,
-      data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
-      end_time: endTime,
-      external_id: identity?.external_id,
-      source: identity?.source ?? 'health_connect',
-      start_time: startTime,
-      title: data.title as string | undefined,
-    },
-    identity ? { onConflict: 'fill_in' } : undefined,
-  )
+  const activity: Activity = {
+    activity_type: activityType,
+    data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
+    end_time: endTime,
+    external_id: identity?.external_id,
+    source: identity?.source ?? 'health_connect',
+    start_time: startTime,
+    title: data.title as string | undefined,
+  }
+  await writeSleepScores(user, scoredSleep(parsed.score, activity))
+  const activityId = await insertActivity(user, activity, identity ? { onConflict: 'fill_in' } : undefined)
   // HC sends `notes` as a single string. Persist it as a synced note row
   // (source='health_connect') so it round-trips cleanly: outbound HC sync
   // only includes user-authored (source IS NULL) notes, so this row never
@@ -145,7 +188,6 @@ const storeHealthConnectActivity = async (
   if (activityId && parsed.notes) {
     await upsertSyncedNote(user, 'activity', activityId, 'health_connect', parsed.notes, startTime, endTime)
   }
-  await insertTimeSeries(user, sleepScorePoints(parsed.score, endTime))
   return identity ? [toArrival(identity)] : []
 }
 
@@ -228,6 +270,7 @@ export const processHealthConnectBatch = async (
     content: string
   }[] = []
   const mealRecords: Record<string, unknown>[] = []
+  const sleepScores: ScoredSleep[] = []
 
   for (const data of records) {
     const externalId = (data.metadata as Record<string, unknown>)?.id as string | undefined
@@ -277,8 +320,7 @@ export const processHealthConnectBatch = async (
       const identity = resolveHealthConnectIdentity(recordType, data)
       if (identity) identified.push({ activityType: resolvedType, identity, startTime })
       const parsed = recordNotes(recordType, data)
-      pushAll(allTimeSeriesPoints, sleepScorePoints(parsed.score, endTime))
-      activities.push({
+      const activity: Activity = {
         activity_type: resolvedType,
         data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
         end_time: endTime,
@@ -286,7 +328,9 @@ export const processHealthConnectBatch = async (
         source: identity?.source ?? 'health_connect',
         start_time: startTime,
         title: data.title as string | undefined,
-      })
+      }
+      pushAll(sleepScores, scoredSleep(parsed.score, activity))
+      activities.push(activity)
       if (parsed.notes) {
         activityNotes.push({
           activityType: resolvedType,
@@ -304,6 +348,7 @@ export const processHealthConnectBatch = async (
   if (allTimeSeriesPoints.length > 0) {
     await insertTimeSeries(user, allTimeSeriesPoints)
   }
+  await writeSleepScores(user, sleepScores)
 
   if (activities.length > 0) {
     for (const { identity, activityType, startTime } of identified) {
