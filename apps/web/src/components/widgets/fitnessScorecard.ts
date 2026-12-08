@@ -8,6 +8,10 @@ import { valueText } from '../../pages/Fitness/fitnessModel'
 
 export type FitnessScorecardCardConfig = Partial<FitnessScorecardConfig>
 
+/** The card takes a metrics grid's full row when it lists areas or tests; the score alone fits half a row. */
+export const fitnessScorecardTakesFullRow = (config: FitnessScorecardCardConfig): boolean =>
+  (config.show ?? 'areas') !== 'score'
+
 export const fitnessScorecardTitle = (
   config: FitnessScorecardCardConfig,
   data: FitnessScorecardWidgetData | null,

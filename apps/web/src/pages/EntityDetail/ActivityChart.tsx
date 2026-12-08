@@ -100,10 +100,10 @@ const useMetricChartData = (start: Date, end: Date, chartWidthPx: number) => {
 
       return { metrics: [...seriesMap.keys()].sort(), series: seriesMap }
     },
-    // Use bucket label as key so small resize jitter doesn't cause refetches
     // A running activity's end moves each minute: keep its chart up rather than blank it.
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === start.toISOString() ? previous : undefined,
+    // Use bucket label as key so small resize jitter doesn't cause refetches
     queryKey: ['detail-metric-chart-data', start.toISOString(), end.toISOString(), bucket],
     staleTime: 5 * 60 * 1000,
   })

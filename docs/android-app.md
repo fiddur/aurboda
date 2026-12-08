@@ -298,7 +298,10 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
   once the app knows it, from `GET /user/settings`). The web app
   reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
-  falling back to browser-stored credentials when the bridge is absent. This
+  falling back to browser-stored credentials when the bridge is absent. When the payload changes
+  in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
+  updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
+  app reads the bridge again and applies it as at startup, without a reload. This
   works because both the web app (localStorage) and the Android app
   (EncryptedSharedPreferences) authenticate with the same stateless bearer token.
   The bridge is installed as a **document-start script scoped to the trusted

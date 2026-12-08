@@ -20,8 +20,11 @@ import {
   getOAuthToken,
   getUserSettings,
   replaceGoals,
+  resolveOrCreateActivityType,
   updateActivityTypeByTagKey,
   upsertUserSettings,
+  upsertUserSettingsIn,
+  withUserTransaction,
 } from '../db/index.ts'
 import { MAX_GAP_SECONDS, SINGLE_SAMPLE_SECONDS } from '../hr-zone-constants.ts'
 import {
@@ -172,7 +175,8 @@ export const buildTagMappingUpdates = (
 }
 
 /**
- * Set a tag mapping (display name + optional icon) and rename existing tag records.
+ * Set a tag mapping (display name + optional icon) and move the tag's activities to the type of that name,
+ * creating the type the way the Oura sync does for a mapped tag, so later syncs land on the same type.
  * Used by both REST API and MCP tools.
  */
 export const setTagMapping = async (
@@ -183,8 +187,11 @@ export const setTagMapping = async (
 ): Promise<Record<string, string>> => {
   const settings = await getSettings(user)
   const updates = buildTagMappingUpdates(settings, tagKey, name, icon)
-  await upsertUserSettings(user, updates)
-  await updateActivityTypeByTagKey(user, tagKey, name)
+  await withUserTransaction(user, async (tx) => {
+    const activityType = await resolveOrCreateActivityType(tx, name)
+    await updateActivityTypeByTagKey(tx, tagKey, activityType)
+    await upsertUserSettingsIn(tx, updates)
+  })
   return updates.tag_mappings!
 }
 

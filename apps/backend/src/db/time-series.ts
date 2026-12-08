@@ -970,11 +970,58 @@ export const getTimeSeriesBucketedAvgForWindows = async (
     params,
   )
 
+  return bucketSeries(windows, result.rows)
+}
+
+const bucketSeries = (windows: unknown[], rows: Record<string, unknown>[]): [Date, number][][] => {
   const series: [Date, number][][] = windows.map(() => [])
-  for (const row of result.rows) {
+  for (const row of rows) {
     series[(row.i as number) - 1].push([new Date(row.bucket_start as string), Number(row.avg)])
   }
   return series
+}
+
+/**
+ * `getTimeSeriesBucketedAvgForWindows` from one source per window: the one with the most samples in it (ties to the
+ * alphabetically first), so two devices recording together are not averaged into each other.
+ */
+export const getDensestSourceBucketedAvgForWindows = async (
+  user: string,
+  metric: string,
+  windows: { start: Date; end: Date }[],
+  interval: string,
+): Promise<[Date, number][][]> => {
+  if (windows.length === 0) return []
+
+  const sources = getSourceFilter(metric)
+  const params: unknown[] = [windows.map((w) => w.start), windows.map((w) => w.end), metric, interval]
+  if (sources) params.push(sources)
+
+  const result = await queryWindowSamples(
+    user,
+    `WITH samples AS (
+       SELECT w.i, w.s, ts.time, ts.source, ts.value
+         FROM unnest($1::timestamptz[], $2::timestamptz[]) WITH ORDINALITY AS w(s, e, i)
+         ${samplesPerWindow(`metric = $3 AND time >= w.s AND time < w.e AND deleted_at IS NULL${sources ? ' AND source = ANY($5)' : ''}`)}
+     ),
+     densest AS (
+       SELECT DISTINCT ON (i) i, source
+         FROM samples
+        GROUP BY i, source
+        ORDER BY i, count(*) DESC, source
+     )
+     SELECT s.i::int AS i,
+            date_bin($4::interval, s.time AT TIME ZONE 'UTC', (s.s AT TIME ZONE 'UTC')::timestamp)
+              AT TIME ZONE 'UTC' AS bucket_start,
+            AVG(s.value) AS avg
+       FROM samples s
+       JOIN densest d ON d.i = s.i AND d.source = s.source
+      GROUP BY s.i, bucket_start
+      ORDER BY s.i, bucket_start`,
+    params,
+  )
+
+  return bucketSeries(windows, result.rows)
 }
 
 export type HrZoneBucket = 'none' | '1m' | '5m' | '15m' | '1h' | '1d' | '1w' | '1M'

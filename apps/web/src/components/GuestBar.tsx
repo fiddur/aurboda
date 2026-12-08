@@ -3,6 +3,7 @@ import { useEffect, useState } from 'preact/hooks'
 
 import { officialFeedPath } from '../state/api/blogUrls'
 import { ensureStatusLoaded, officialFeedEnabled, serverBilling, signupMode } from '../state/auth'
+import { headerAuthHrefs } from '../utils/oidc'
 import './GuestBar.css'
 import { guestBarSignupLabel, guestSignup } from './guest-signup'
 
@@ -34,7 +35,15 @@ function GitHubLink() {
 /** Where the visitor is: the welcome page, the login or signup page (which link to each other, not to themselves), or a public page. */
 type GuestPage = 'welcome' | 'login' | 'signup' | 'public'
 
-function SignupActions({ page, loginHref }: { page: GuestPage; loginHref: string }) {
+function SignupActions({
+  page,
+  loginHref,
+  signupHref,
+}: {
+  page: GuestPage
+  loginHref: string
+  signupHref: string
+}) {
   const signup = guestSignup(signupMode.value, serverBilling.value)
   const login = (
     <>
@@ -53,7 +62,7 @@ function SignupActions({ page, loginHref }: { page: GuestPage; loginHref: string
         <>
           {login}
           {page !== 'signup' && (
-            <a href="/signup" class="guest-bar-cta">
+            <a href={signupHref} class="guest-bar-cta">
               <span class="guest-bar-cta-long">
                 {guestBarSignupLabel(signup.trialDays, page === 'welcome' ? 'welcome' : 'public')}
               </span>
@@ -96,7 +105,7 @@ const guestPage = (path: string): GuestPage => {
  * screens); other pages a short tagline. The right side follows the server's signup mode.
  */
 export function GuestBar() {
-  const { path, url } = useLocation()
+  const { path, url, query } = useLocation()
   const page = guestPage(path)
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -120,7 +129,10 @@ export function GuestBar() {
   const sectionLinks = officialFeedEnabled.value
     ? [...SECTION_LINKS, { href: officialFeedPath, label: 'Blog' }]
     : SECTION_LINKS
-  const loginHref = page === 'public' ? `/login?next=${encodeURIComponent(url)}` : '/login'
+  // The login and signup pages link to each other and keep `next`, so signing up during an MCP sign-in still
+  // lands on its consent screen.
+  const betweenAuthPages = headerAuthHrefs(page === 'login' || page === 'signup' ? query.next : undefined)
+  const loginHref = page === 'public' ? `/login?next=${encodeURIComponent(url)}` : betweenAuthPages.login
 
   return (
     <header class="guest-bar">
@@ -168,7 +180,7 @@ export function GuestBar() {
           <span class="guest-bar-tagline">Track your health and train with friends</span>
         )}
         <div class="guest-bar-actions">
-          <SignupActions page={page} loginHref={loginHref} />
+          <SignupActions page={page} loginHref={loginHref} signupHref={betweenAuthPages.signup} />
         </div>
       </div>
     </header>

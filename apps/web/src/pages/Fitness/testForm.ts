@@ -90,14 +90,14 @@ const hasSex = (level: ScorecardLevel | undefined): boolean =>
   level !== undefined && (level.female !== undefined || level.male !== undefined)
 
 /**
- * By sex, a level that has only a `value` shows it for both; a `value` beside levels by sex is not
- * kept, since the form has no input for it.
+ * By sex, a level that has only a `value` shows it for both; a `value` beside levels by sex has no
+ * input but is carried in `value`, so saving writes it back.
  */
 const levelOf = (level: ScorecardLevel | undefined, bySex: boolean): LevelForm => {
   if (!level) return emptyLevel()
   if (!bySex) return { ...emptyLevel(), value: text(level.value) }
   if (!hasSex(level)) return { female: text(level.value), male: text(level.value), value: '' }
-  return { female: text(level.female), male: text(level.male), value: '' }
+  return { female: text(level.female), male: text(level.male), value: text(level.value) }
 }
 
 export const formOf = (row: ScorecardRow): TestForm => {
@@ -296,9 +296,9 @@ const levelFrom = (level: LevelForm, form: TestForm): ScorecardLevel | undefined
   if (form.by_sex) {
     if (filled(level.female)) out.female = parseNumber(level.female)
     if (filled(level.male)) out.male = parseNumber(level.male)
-  } else if (filled(level.value)) {
-    out.value = parseNumber(level.value)
   }
+  const keepValue = !form.by_sex || Object.keys(out).length > 0
+  if (keepValue && filled(level.value)) out.value = parseNumber(level.value)
   if (Object.keys(out).length === 0) return undefined
   return form.per === 'none' ? out : { ...out, per: form.per }
 }

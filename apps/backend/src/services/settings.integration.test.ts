@@ -1,0 +1,88 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+
+import { query } from '../db/connection.ts'
+import {
+  activityTypeExists,
+  getActivityById,
+  insertActivity,
+  insertActivityTypeDefinition,
+} from '../db/index.ts'
+import { getUserSettings } from '../db/settings.ts'
+import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { setTagMapping } from './settings.ts'
+
+const CONTAINER_TIMEOUT = 120_000
+
+describe('setTagMapping (integration)', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+    await query(getTestUser(), `DELETE FROM activity_type_definitions WHERE is_builtin = false`)
+  })
+
+  const givenTaggedActivity = async (tagKey: string, activityType: string) => {
+    const user = getTestUser()
+    if (!(await activityTypeExists(user, activityType))) {
+      await insertActivityTypeDefinition(user, {
+        display_category: 'other',
+        display_name: activityType,
+        name: activityType,
+      })
+    }
+    const id = await insertActivity(user, {
+      activity_type: activityType,
+      data: { tag_key: tagKey },
+      end_time: new Date('2026-03-01T21:00:00Z'),
+      external_id: `oura-${tagKey}`,
+      source: 'oura',
+      start_time: new Date('2026-03-01T20:00:00Z'),
+    })
+    return { id, user }
+  }
+
+  test('a name that is not a type yet creates it and moves the activities to it', async () => {
+    const { id, user } = await givenTaggedActivity('tag_generic_sauna', 'yoga')
+    await query(user, `DELETE FROM activity_type_definitions WHERE name = 'sauna'`)
+
+    const mapping = await setTagMapping(user, 'tag_generic_sauna', 'sauna', '🧖')
+
+    expect(mapping).toEqual({ tag_generic_sauna: 'sauna' })
+    expect(await activityTypeExists(user, 'sauna')).toBe(true)
+    expect((await getActivityById(user, id))?.activity_type).toBe('sauna')
+    const settings = await getUserSettings(user)
+    expect(settings?.tag_mappings).toEqual({ tag_generic_sauna: 'sauna' })
+    expect(settings?.item_icons).toEqual({ sauna: '🧖' })
+  })
+
+  test('a display name moves the activities to its snake-cased type and keeps the name in the mapping', async () => {
+    const { id, user } = await givenTaggedActivity('tag_cold_plunge', 'yoga')
+
+    const mapping = await setTagMapping(user, 'tag_cold_plunge', 'Cold Plunge')
+
+    expect(mapping).toEqual({ tag_cold_plunge: 'Cold Plunge' })
+    expect(await activityTypeExists(user, 'cold_plunge')).toBe(true)
+    expect((await getActivityById(user, id))?.activity_type).toBe('cold_plunge')
+    expect((await getUserSettings(user))?.tag_mappings).toEqual({ tag_cold_plunge: 'Cold Plunge' })
+  })
+
+  test('an existing type is used as it is', async () => {
+    const { id, user } = await givenTaggedActivity('tag_generic_meditation', 'yoga')
+    await givenTaggedActivity('tag_unrelated', 'meditation')
+    const typesBefore = (await query(user, `SELECT count(*)::int AS n FROM activity_type_definitions`))
+      .rows[0].n
+
+    await setTagMapping(user, 'tag_generic_meditation', 'meditation')
+
+    expect((await getActivityById(user, id))?.activity_type).toBe('meditation')
+    expect((await query(user, `SELECT count(*)::int AS n FROM activity_type_definitions`)).rows[0].n).toBe(
+      typesBefore,
+    )
+  })
+})

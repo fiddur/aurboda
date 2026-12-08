@@ -9,6 +9,7 @@ import {
   areaLines,
   emptyState,
   type FitnessScorecardCardConfig,
+  fitnessScorecardTakesFullRow,
   fitnessScorecardTitle,
   scoreLine,
   type TestLine,
@@ -106,7 +107,13 @@ export function FitnessScorecardView({
 }: FitnessScorecardViewProps) {
   const title = fitnessScorecardTitle(config, data)
   return (
-    <div class="chart-widget fitness-widget">
+    <div
+      class={
+        fitnessScorecardTakesFullRow(config)
+          ? 'chart-widget fitness-widget fitness-widget--wide'
+          : 'chart-widget fitness-widget'
+      }
+    >
       <div class="chart-widget-header">
         <h4>{owner ? <a href="/fitness">{title}</a> : title}</h4>
       </div>

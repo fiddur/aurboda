@@ -1,6 +1,7 @@
 /** Triggers supersession materialization on writes that may change the merge topology. */
 import format from 'pg-format'
 
+import type { Queryable } from '../pool.ts'
 import type { Activity, ActivityUpdate, LegacyMatch } from '../types.ts'
 
 import { normalizeItemValue } from '../../services/activity-measures.ts'
@@ -794,12 +795,12 @@ export const updateActivityEndTimeByExternalId = async (
 
 /** Used when a user renames a programmatic tag via tag mappings. */
 export const updateActivityTypeByTagKey = async (
-  user: string,
+  db: Queryable | string,
   tagKey: string,
   newActivityType: string,
 ): Promise<number> => {
   const result = await query(
-    user,
+    db,
     `UPDATE activities SET activity_type = $1 WHERE data->>'tag_key' = $2 AND deleted_at IS NULL`,
     [newActivityType, tagKey],
   )

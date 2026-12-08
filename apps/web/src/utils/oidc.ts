@@ -81,6 +81,12 @@ export const nextFromQuery = (next: string | undefined): string => internalPath(
 export const authPageHref = (page: '/login' | '/signup', next: string): string =>
   next === '/' ? page : `${page}?next=${encodeURIComponent(next)}`
 
+/** The header's logged-out Log in and Sign up links, carrying the current page's `?next=` on. */
+export const headerAuthHrefs = (next: string | undefined): { login: string; signup: string } => {
+  const target = nextFromQuery(next)
+  return { login: authPageHref('/login', target), signup: authPageHref('/signup', target) }
+}
+
 /**
  * Keeps where to go after a provider login, which comes back to `/login/oidc` rather than to the
  * login page. `/` (the default) clears it instead, so an old one cannot redirect a later login.

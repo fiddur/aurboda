@@ -501,8 +501,8 @@ function HowToMeasure({ metricName }: { metricName: string }) {
   return (
     <section class="metric-meta-section metric-meta-howto">
       <h2>How to measure</h2>
-      {howTo.paragraphs.map((paragraph) => (
-        <p key={paragraph}>{paragraph}</p>
+      {howTo.paragraphs.map((paragraph, index) => (
+        <p key={index}>{paragraph}</p>
       ))}
       {howTo.links.length > 0 && (
         <ul class="metric-meta-links">

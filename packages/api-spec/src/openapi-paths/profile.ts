@@ -17,7 +17,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/user/tag-mappings/{tag_key}': {
     put: {
       description:
-        'Give a programmatic tag key (an Oura tag UUID, a `tag_*` key and the like) a display name and optionally an icon, and move every activity carrying that tag key to the activity type of that name. An empty `icon` clears the icon. `PATCH /user/settings` can write `tag_mappings` too, but does not move the activities.',
+        'Give a programmatic tag key (an Oura tag UUID, a `tag_*` key and the like) a display name and optionally an icon, and move every activity carrying that tag key to the activity type of that name, creating the type (category `other`, or the built-in catalogue type of that name) when the user has none yet. An empty `icon` clears the icon. `PATCH /user/settings` can write `tag_mappings` too, but does not move the activities.',
       requestBody: {
         content: { 'application/json': { schema: putTagMappingBodySchema } },
       },

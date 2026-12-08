@@ -3,12 +3,18 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import type * as AuthState from './auth'
 
+import { readNativeAuth } from '../embed'
+
 vi.mock('axios', async (importOriginal) => {
   const actual = await importOriginal<{ AxiosError: typeof AxiosError; default: typeof axios }>()
   return { ...actual, default: { ...actual.default, get: vi.fn(), post: vi.fn() } }
 })
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
-vi.mock('../embed', () => ({ readNativeAuth: () => null }))
+vi.mock('../embed', () => ({
+  isEmbedded: () => false,
+  NATIVE_AUTH_EVENT: 'aurboda-native-auth',
+  readNativeAuth: vi.fn(() => null),
+}))
 
 const PASSWORD = 'correct horse battery staple'
 
@@ -73,5 +79,35 @@ describe('auth failure logging', () => {
     await state.signup('alice', PASSWORD)
 
     expect(errorSpy.mock.calls).toEqual([['Signup failed', 'network']])
+  })
+})
+
+describe('native auth refresh', () => {
+  const nativeTarget = () => {
+    const target = new EventTarget()
+    state.listenForNativeAuth(target)
+    return target
+  }
+
+  it('learns is_admin when the app dispatches the event', () => {
+    state.auth.value = { token: 'fake-token', user: 'alice' }
+    const target = nativeTarget()
+    vi.mocked(readNativeAuth).mockReturnValueOnce({ is_admin: true, token: 'fake-token', user: 'alice' })
+
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+
+    expect(state.auth.value).toEqual({ is_admin: true, token: 'fake-token', user: 'alice' })
+    expect(JSON.parse(localStorage.getItem('auth') ?? '{}').is_admin).toBe(true)
+  })
+
+  it('changes nothing without a bridge or with a malformed payload', () => {
+    const before = { token: 'fake-token', user: 'alice' }
+    state.auth.value = before
+    const target = nativeTarget()
+    vi.mocked(readNativeAuth).mockReturnValueOnce(null)
+
+    target.dispatchEvent(new Event('aurboda-native-auth'))
+
+    expect(state.auth.value).toBe(before)
   })
 })
