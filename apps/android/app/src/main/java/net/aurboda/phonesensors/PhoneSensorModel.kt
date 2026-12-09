@@ -63,7 +63,8 @@ fun soundLevelDb(
   sumOfSquares: Double,
   sampleCount: Long,
 ): Double? {
-  if (sampleCount <= 0) return null
+  // All-zero capture is a muted or busy microphone, not a quiet room: a live one never reads exactly zero for seconds.
+  if (sampleCount <= 0 || sumOfSquares <= 0.0) return null
   val rms = max(sqrt(sumOfSquares / sampleCount), 1.0)
   return SOUND_REFERENCE_DB + 20 * log10(rms / SOUND_REFERENCE_RMS)
 }

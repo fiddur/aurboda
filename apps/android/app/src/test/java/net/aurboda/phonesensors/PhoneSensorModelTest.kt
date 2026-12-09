@@ -44,9 +44,10 @@ class PhoneSensorModelTest {
   }
 
   @Test
-  fun `soundLevelDb is null without samples and floors silence`() {
+  fun `soundLevelDb is null without samples or signal and floors near silence`() {
     assertNull(soundLevelDb(0.0, 0))
-    val silence = soundLevelDb(0.0, 100)!!
+    assertNull(soundLevelDb(0.0, 100))
+    val silence = soundLevelDb(1.0, 100)!!
     assertTrue(silence.isFinite())
     assertEquals(90.0 + 20 * kotlin.math.log10(1.0 / 2500), silence, 1e-9)
   }

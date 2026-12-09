@@ -71,6 +71,8 @@ already sent stay.
   compatibility definition sets for the unprocessed voice-recognition input (a 90 dB SPL tone at
   1 kHz reads as an RMS of 2500), without frequency weighting. Phones differ, so compare readings
   from one phone with each other, not across phones.
+- A sample that is pure silence (every value zero) is skipped: that is a muted microphone, with
+  Android's microphone access switched off or another app or a call holding it, not a quiet room.
 - It needs the microphone permission, which the **Sound level** switch asks for. Android shows its
   microphone indicator while each sample is taken.
 - Android lets a foreground service use the microphone only when it was started while the app was
