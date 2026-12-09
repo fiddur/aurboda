@@ -14,6 +14,7 @@ import {
   GarminOAuthNotConnectedError,
   GarminOAuthRefusedError,
   garminAnswerShape,
+  garminHistoryRestartNeeded,
   garminOAuthStatusFromToken,
   parseGarminPermissions,
 } from './oauth-client.ts'
@@ -116,6 +117,7 @@ const makeClient = (
     deleteGarminUserMappingByUsername,
     deleteOAuthToken,
     ensureUserSchema,
+    getGarminUserIdByUsername,
     http,
     markOAuthTokenRefused,
     resetSyncState,
@@ -337,6 +339,45 @@ describe('complete', () => {
     expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_BACKFILL_PROVIDER)
   })
 
+  it.each<[string, { previous?: string[]; mapped?: string; now?: string[] }]>([
+    ['another Garmin account', { mapped: 'another-garmin-user' }],
+    ['a previous grant with unknown permissions', { previous: [] }],
+    ['historical data turned on', { now: ['HEALTH_EXPORT', 'HISTORICAL_DATA_EXPORT'] }],
+    ['historical data turned off', { previous: ['HEALTH_EXPORT', 'HISTORICAL_DATA_EXPORT'] }],
+    ['unknown new permissions', { now: [] }],
+  ])('restarts the history requests on a reconnect with %s', async (_name, over) => {
+    const { client, resetSyncState } = makeClient({
+      grant: { ...liveGrant, scopes: over.previous ?? ['HEALTH_EXPORT'] },
+      http: { get: getAnswering({ permissions: () => over.now ?? ['HEALTH_EXPORT', 'ACTIVITY_EXPORT'] }) },
+      mappedGarminUserId: over.mapped ?? GARMIN_USER_ID,
+    })
+    expect(await client.complete('alice', 'fake-code', sealedFor('alice'))).toEqual({ ok: true })
+    expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_BACKFILL_PROVIDER)
+  })
+
+  it('restarts the history requests when the previous connection cannot be read', async () => {
+    const { client, getGarminUserIdByUsername, resetSyncState } = makeClient({
+      grant: liveGrant,
+      mappedGarminUserId: GARMIN_USER_ID,
+    })
+    getGarminUserIdByUsername.mockRejectedValueOnce(new Error('central db down'))
+    expect(await client.complete('alice', 'fake-code', sealedFor('alice'))).toEqual({ ok: true })
+    expect(resetSyncState).toHaveBeenCalledWith('alice', GARMIN_BACKFILL_PROVIDER)
+  })
+
+  it('keeps the history requests on a reconnect of the same account with the same history option', async () => {
+    for (const historical of [false, true]) {
+      const extra = historical ? ['HISTORICAL_DATA_EXPORT'] : []
+      const { client, resetSyncState } = makeClient({
+        grant: { ...liveGrant, scopes: ['HEALTH_EXPORT', ...extra] },
+        http: { get: getAnswering({ permissions: () => ['HEALTH_EXPORT', 'ACTIVITY_EXPORT', ...extra] }) },
+        mappedGarminUserId: GARMIN_USER_ID,
+      })
+      expect(await client.complete('alice', 'fake-code', sealedFor('alice'))).toEqual({ ok: true })
+      expect(resetSyncState).not.toHaveBeenCalled()
+    }
+  })
+
   it('still connects when the history requests cannot be reset, and audits that', async () => {
     const { auditWarn, client, resetSyncState } = makeClient()
     resetSyncState.mockRejectedValueOnce(new Error('db down'))
@@ -501,6 +542,55 @@ describe('complete', () => {
     const { client, http } = makeClient({ grant: liveGrant, mappedGarminUserId: GARMIN_USER_ID })
     await client.complete('alice', 'fake-code', sealedFor('alice'))
     expect(http.delete).not.toHaveBeenCalled()
+  })
+})
+
+describe('garminHistoryRestartNeeded', () => {
+  const H = 'HISTORICAL_DATA_EXPORT'
+  const grantWith = (scopes: string[] | undefined): OAuthToken => ({ ...liveGrant, scopes })
+
+  it('restarts for a first connection, or after a grant without an access token', () => {
+    expect(garminHistoryRestartNeeded(null, null, GARMIN_USER_ID, ['HEALTH_EXPORT'])).toBe(true)
+    expect(
+      garminHistoryRestartNeeded(
+        { access_token: '', provider: GARMIN_OAUTH_PROVIDER, scopes: ['HEALTH_EXPORT'] },
+        GARMIN_USER_ID,
+        GARMIN_USER_ID,
+        ['HEALTH_EXPORT'],
+      ),
+    ).toBe(true)
+  })
+
+  it('restarts for another or an unmapped Garmin account', () => {
+    expect(garminHistoryRestartNeeded(grantWith([H]), 'another', GARMIN_USER_ID, [H])).toBe(true)
+    expect(garminHistoryRestartNeeded(grantWith([H]), null, GARMIN_USER_ID, [H])).toBe(true)
+  })
+
+  it('restarts when the historical data option changed or either list is unknown', () => {
+    expect(
+      garminHistoryRestartNeeded(grantWith(['HEALTH_EXPORT']), GARMIN_USER_ID, GARMIN_USER_ID, [H]),
+    ).toBe(true)
+    expect(
+      garminHistoryRestartNeeded(grantWith([H]), GARMIN_USER_ID, GARMIN_USER_ID, ['HEALTH_EXPORT']),
+    ).toBe(true)
+    expect(garminHistoryRestartNeeded(grantWith([]), GARMIN_USER_ID, GARMIN_USER_ID, [H])).toBe(true)
+    expect(garminHistoryRestartNeeded(grantWith(undefined), GARMIN_USER_ID, GARMIN_USER_ID, [H])).toBe(true)
+    expect(garminHistoryRestartNeeded(grantWith([H]), GARMIN_USER_ID, GARMIN_USER_ID, [])).toBe(true)
+  })
+
+  it('keeps the walk for the same account with the same historical data option', () => {
+    expect(
+      garminHistoryRestartNeeded(grantWith([H, 'HEALTH_EXPORT']), GARMIN_USER_ID, GARMIN_USER_ID, [
+        'ACTIVITY_EXPORT',
+        H,
+      ]),
+    ).toBe(false)
+    expect(
+      garminHistoryRestartNeeded(grantWith(['HEALTH_EXPORT']), GARMIN_USER_ID, GARMIN_USER_ID, [
+        'HEALTH_EXPORT',
+        'ACTIVITY_EXPORT',
+      ]),
+    ).toBe(false)
   })
 })
 
