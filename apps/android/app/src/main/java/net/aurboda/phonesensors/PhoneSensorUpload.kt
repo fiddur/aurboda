@@ -82,6 +82,9 @@ suspend fun postPhoneSensorReadings(
     PhoneSensorUploadOutcome.Failed(null, e.message ?: "Unknown error")
   }
 
+/** A 404 is a server without the route, not a refusal of the readings, so the queue waits for it. */
+private fun dropsPhoneSensorChunk(status: Int?): Boolean = status != 404 && isPermanentRefusal(status)
+
 suspend fun uploadPhoneSensorQueue(
   queue: List<PhoneSensorReading>,
   post: suspend (List<PhoneSensorReading>) -> PhoneSensorUploadOutcome,
@@ -90,7 +93,7 @@ suspend fun uploadPhoneSensorQueue(
   val chunks = queue.chunked(chunkSize)
   chunks.forEachIndexed { i, chunk ->
     val outcome = post(chunk)
-    if (outcome is PhoneSensorUploadOutcome.Failed && !isPermanentRefusal(outcome.status)) return chunks.drop(i).flatten()
+    if (outcome is PhoneSensorUploadOutcome.Failed && !dropsPhoneSensorChunk(outcome.status)) return chunks.drop(i).flatten()
   }
   return emptyList()
 }

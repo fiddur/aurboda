@@ -303,6 +303,7 @@ fun AurbodaApp(
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
             scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
             net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)
+            net.aurboda.phonesensors.PhoneSensorService.ensureRunning(context)
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)

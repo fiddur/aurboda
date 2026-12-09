@@ -75,6 +75,8 @@ class PhoneSensorService : Service() {
     }
   private val httpClient by httpClientDelegate
 
+  @Volatile private var foregroundTypes = 0
+
   override fun onCreate() {
     super.onCreate()
     createNotificationChannel()
@@ -89,7 +91,7 @@ class PhoneSensorService : Service() {
       savePhoneSensorSettings(this, loadPhoneSensorSettings(this).copy(enabled = false))
     }
     val settings = loadPhoneSensorSettings(this)
-    val kinds = enabledKinds(settings, availablePhoneSensors(sensorManagerOf(this)))
+    val kinds = enabledKinds(settings, availablePhoneSensorKinds(this))
     val interval = intervalMinutesOf(settings)
 
     if (!settings.enabled || kinds.isEmpty()) {
@@ -97,23 +99,74 @@ class PhoneSensorService : Service() {
       return START_NOT_STICKY
     }
 
-    try {
-      startForeground(NOTIFICATION_ID, buildNotification(kinds, interval), ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH)
-    } catch (e: Exception) {
-      Log.w(TAG, "Could not start in the foreground", e)
+    val running = foregroundTypes != 0
+    val action = intent?.action
+    if (running && action == ACTION_SAMPLE) {
+      getSystemService(NotificationManager::class.java)?.notify(NOTIFICATION_ID, buildNotification(kinds, interval))
+    } else if (running && action == ACTION_ENSURE && wantedForegroundTypes(kinds) == foregroundTypes) {
+      return START_STICKY
+    } else if (!enterForeground(kinds, interval)) {
       schedulePhoneSensorAlarm(this, interval)
       stopSelf()
       return START_NOT_STICKY
     }
 
-    serviceScope.launch { tick(kinds) }
+    // An app resume only restores the foreground types; a reading on every resume would open the microphone each time.
+    if (running && action == ACTION_ENSURE) return START_STICKY
+
+    serviceScope.launch { tick() }
     return START_STICKY
   }
+
+  private fun wantedForegroundTypes(kinds: List<PhoneSensorKind>): Int =
+    if (PhoneSensorKind.Sound in kinds && hasRecordAudioPermission(this)) {
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+    } else {
+      ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+    }
+
+  private fun tryStartForeground(
+    notification: Notification,
+    types: Int,
+  ): Boolean =
+    try {
+      startForeground(NOTIFICATION_ID, notification, types)
+      true
+    } catch (e: Exception) {
+      Log.w(TAG, "Could not start in the foreground with types $types", e)
+      false
+    }
+
+  /** Android grants the microphone type only while the app is visible, so a refusal falls back to health alone. */
+  private fun enterForeground(
+    kinds: List<PhoneSensorKind>,
+    interval: Int,
+  ): Boolean {
+    val notification = buildNotification(kinds, interval)
+    val wanted = wantedForegroundTypes(kinds)
+    val health = ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+    val started =
+      when {
+        tryStartForeground(notification, wanted) -> wanted
+        wanted != health && tryStartForeground(notification, health) -> health
+        else -> 0
+      }
+    setForegroundTypes(started)
+    return started != 0
+  }
+
+  private fun setForegroundTypes(types: Int) {
+    foregroundTypes = types
+    publishPhoneSoundActive(hasMicrophoneType())
+  }
+
+  private fun hasMicrophoneType(): Boolean = (foregroundTypes and ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) != 0
 
   override fun onBind(intent: Intent?): IBinder? = null
 
   override fun onDestroy() {
     super.onDestroy()
+    setForegroundTypes(0)
     serviceScope.cancel()
     if (httpClientDelegate.isInitialized()) httpClient.close()
   }
@@ -128,17 +181,19 @@ class PhoneSensorService : Service() {
       Log.d(TAG, "Not in the foreground while stopping", e)
     }
     stopForeground(STOP_FOREGROUND_REMOVE)
+    setForegroundTypes(0)
     cancelPhoneSensorAlarm(this)
     stopSelf()
   }
 
-  private suspend fun tick(kinds: List<PhoneSensorKind>) {
+  private suspend fun tick() {
     if (!tickMutex.tryLock()) return
     val powerManager = getSystemService(PowerManager::class.java)
     val wakeLock = powerManager?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
     try {
       wakeLock?.acquire(TICK_WAKE_LOCK_MS)
-      sampleAndQueue(kinds)
+      val settings = loadPhoneSensorSettings(this)
+      sampleAndQueue(settings, enabledKinds(settings, availablePhoneSensorKinds(this)))
       upload()
     } catch (e: Exception) {
       Log.e(TAG, "Phone sensor tick failed", e)
@@ -149,8 +204,15 @@ class PhoneSensorService : Service() {
     }
   }
 
-  private suspend fun sampleAndQueue(kinds: List<PhoneSensorKind>) {
-    val readings = readingsOf(samplePhoneSensors(sensorManagerOf(this), kinds), Instant.now())
+  private suspend fun sampleAndQueue(
+    settings: PhoneSensorSettings,
+    kinds: List<PhoneSensorKind>,
+  ) {
+    val sampled = samplePhoneSensors(sensorManagerOf(this), kinds).toMutableMap()
+    if (PhoneSensorKind.Sound in kinds && hasMicrophoneType()) {
+      samplePhoneSoundLevel(this, soundSecondsOf(settings))?.let { sampled[PhoneSensorKind.Sound] = it.toFloat() }
+    }
+    val readings = readingsOf(sampled, Instant.now())
     if (readings.isEmpty()) return
     updatePhoneSensorQueue(this) { appendCapped(it, readings) }
     saveLatestPhoneSensorReadings(this, loadLatestPhoneSensorReadings(this) + readings.associateBy { it.metric })
@@ -221,15 +283,20 @@ class PhoneSensorService : Service() {
     const val ACTION_START = "net.aurboda.action.PHONE_SENSORS_START"
     const val ACTION_SAMPLE = "net.aurboda.action.PHONE_SENSORS_SAMPLE"
     const val ACTION_STOP = "net.aurboda.action.PHONE_SENSORS_STOP"
+    const val ACTION_ENSURE = "net.aurboda.action.PHONE_SENSORS_ENSURE"
 
-    fun recordingOn(context: Context): Boolean {
-      val settings = loadPhoneSensorSettings(context)
-      return settings.enabled && isRecording(settings, availablePhoneSensors(sensorManagerOf(context)))
+    private fun start(
+      context: Context,
+      action: String,
+    ) {
+      context.startForegroundService(Intent(context, PhoneSensorService::class.java).apply { this.action = action })
     }
+
+    fun recordingOn(context: Context): Boolean = isRecording(loadPhoneSensorSettings(context), availablePhoneSensorKinds(context))
 
     fun applySettings(context: Context) {
       if (recordingOn(context)) {
-        context.startForegroundService(Intent(context, PhoneSensorService::class.java).apply { action = ACTION_START })
+        start(context, ACTION_START)
       } else {
         cancelPhoneSensorAlarm(context)
         context.stopService(Intent(context, PhoneSensorService::class.java))
@@ -239,7 +306,7 @@ class PhoneSensorService : Service() {
     /** False when recording is on but Android refused the start (a start from the background can be). */
     fun ensureRunning(context: Context): Boolean =
       try {
-        if (recordingOn(context)) applySettings(context)
+        if (recordingOn(context)) start(context, ACTION_ENSURE)
         true
       } catch (e: Exception) {
         Log.w(TAG, "Could not start phone sensor recording", e)
@@ -253,7 +320,6 @@ class PhoneSensorAlarmReceiver : BroadcastReceiver() {
     context: Context,
     intent: Intent,
   ) {
-    val settings = loadPhoneSensorSettings(context)
     if (!PhoneSensorService.recordingOn(context)) return
     context
       .getSystemService(PowerManager::class.java)
@@ -265,7 +331,7 @@ class PhoneSensorAlarmReceiver : BroadcastReceiver() {
     } catch (e: IllegalStateException) {
       Log.d(TAG, "Recorder not in the foreground, starting it", e)
     }
-    if (!PhoneSensorService.ensureRunning(context)) schedulePhoneSensorAlarm(context, intervalMinutesOf(settings))
+    if (!PhoneSensorService.ensureRunning(context)) schedulePhoneSensorAlarm(context, intervalMinutesOf(loadPhoneSensorSettings(context)))
   }
 }
 

@@ -29,7 +29,7 @@ one you made yourself. The link between your metric and the catalogue is the met
 | `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                |
 | `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort |
 | `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score            |
-| `environment`       | ambient light, air pressure, ambient temperature, relative humidity ([phone sensors](../phone-sensors.md))           |
+| `environment`       | ambient light, air pressure, temperature, relative humidity, sound level ([phone sensors](../phone-sensors.md))      |
 
 `GET /metric-catalog` (`list_metric_catalog`) lists every entry. Names are snake_case
 (`ldl_cholesterol`); aliases are the other names a lab prints (`LDL`, `LDL-C`). A name, display
