@@ -1,3 +1,4 @@
+import { subDays } from 'date-fns'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { OuraDataType } from './process.ts'
@@ -15,6 +16,8 @@ import {
   OURA_HISTORY_START,
   OURA_HISTORY_VERSION,
   HEART_RATE_HISTORY_WINDOWS_PER_PASS,
+  HISTORY_PASS_BUDGET_MS,
+  HISTORY_WINDOW_DAYS,
   nextOuraHistoryPass,
   OURA_SYNC_ORDER,
   processOuraData,
@@ -1354,7 +1357,10 @@ describe('syncOuraDataType', () => {
     async (_, state) => {
       vi.mocked(db.getSyncState).mockResolvedValue(state)
 
-      const mockOura = createMockOura([[{ id: 'rd-1', score: 80, timestamp: '2016-03-01T06:00:00Z' }]])
+      const mockOura = createMockOura()
+      mockOura.forEachPage.mockImplementationOnce(async (_type, _s, _e, _t, onPage) => {
+        await onPage([{ id: 'rd-1', score: 80, timestamp: '2016-03-01T06:00:00Z' }])
+      })
       const result = await syncOuraDataType(user, mockOura as never, 'dailyReadiness', accessToken, {
         fullResync: true,
         startDate: new Date('2024-12-01T00:00:00Z'),
@@ -1362,9 +1368,14 @@ describe('syncOuraDataType', () => {
 
       expect(result).toEqual({ data_type: 'dailyReadiness', records_processed: 1, status: 'success' })
       expect(mockOura.forEachPage.mock.calls[0].slice(1, 3)).toEqual([
-        OURA_HISTORY_START,
+        new Date('2024-01-16T12:00:00Z'),
         new Date('2025-01-15T12:00:00Z'),
       ])
+      expect(mockOura.forEachPage.mock.calls.at(-1)?.[1]).toEqual(OURA_HISTORY_START)
+      expect(db.upsertSyncState).toHaveBeenCalledWith(
+        user,
+        expect.objectContaining({ status: 'syncing', sync_start_date: OURA_HISTORY_START }),
+      )
       expect(db.insertTimeSeries).toHaveBeenCalled()
       expect(db.setSyncHistory).toHaveBeenCalledWith(user, 'oura', 'dailyReadiness', {
         cursor: null,
@@ -1456,10 +1467,11 @@ describe('syncOuraDataType', () => {
       sleep_phase_5_min: null,
       type: 'long_sleep',
     })
-    const mockOura = createMockOura([
-      [sleep('a', '2016-01-01T23:00:00Z', '2016-01-02T07:00:00Z')],
-      [sleep('b', '2024-01-01T23:00:00Z', '2024-01-02T07:00:00Z')],
-    ])
+    const mockOura = createMockOura()
+    mockOura.forEachPage.mockImplementationOnce(async (_type, _s, _e, _t, onPage) => {
+      await onPage([sleep('a', '2016-01-01T23:00:00Z', '2016-01-02T07:00:00Z')])
+      await onPage([sleep('b', '2024-01-01T23:00:00Z', '2024-01-02T07:00:00Z')])
+    })
 
     await syncOuraDataType(user, mockOura as never, 'sleep', accessToken)
 
@@ -1501,6 +1513,121 @@ describe('syncOuraDataType', () => {
       user,
       expect.objectContaining({ last_sync_time: expect.any(Date), status: 'idle' }),
     )
+  })
+
+  describe('history in yearly windows', () => {
+    const now = new Date('2025-01-15T12:00:00Z')
+    const windowsBackFrom = (from: Date): [Date, Date][] => {
+      const windows: [Date, Date][] = []
+      for (let cursor = from; cursor > OURA_HISTORY_START; ) {
+        const start = new Date(
+          Math.max(subDays(cursor, HISTORY_WINDOW_DAYS).getTime(), OURA_HISTORY_START.getTime()),
+        )
+        windows.push([start, cursor])
+        cursor = start
+      }
+      return windows
+    }
+    const pageCalls = (mockOura: ReturnType<typeof createMockOura>) =>
+      mockOura.forEachPage.mock.calls.map(([, s, e]) => [s, e])
+
+    test('with the clock standing still, walks every year from now back to 2015 in one pass, newest first', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      const mockOura = createMockOura()
+
+      const result = await syncOuraDataType(user, mockOura as never, 'dailySpo2', accessToken)
+
+      const windows = windowsBackFrom(now)
+      expect(windows.length).toBeGreaterThan(10)
+      expect(result.status).toBe('success')
+      expect(pageCalls(mockOura)).toEqual(windows)
+      expect(vi.mocked(db.setSyncHistory).mock.calls).toEqual([
+        ...windows.map(([start]) => [user, 'oura', 'dailySpo2', { cursor: start, version: null }]),
+        [user, 'oura', 'dailySpo2', { cursor: null, version: OURA_HISTORY_VERSION }],
+      ])
+      expect(writeOrder({ setSyncHistory: db.setSyncHistory, upsertSyncState: db.upsertSyncState })).toEqual([
+        'upsertSyncState',
+        'setSyncHistory',
+        'upsertSyncState',
+        ...windows.slice(1).map(() => 'setSyncHistory'),
+        'upsertSyncState',
+        'setSyncHistory',
+      ])
+    })
+
+    test('stops after the window during which the time budget ran out, keeping its cursor', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      const mockOura = createMockOura()
+      mockOura.forEachPage
+        .mockImplementationOnce(async () => {})
+        .mockImplementationOnce(async () => {
+          vi.setSystemTime(new Date(now.getTime() + HISTORY_PASS_BUDGET_MS))
+        })
+
+      const result = await syncOuraDataType(user, mockOura as never, 'dailySpo2', accessToken)
+
+      const [first, second] = windowsBackFrom(now)
+      expect(result.status).toBe('success')
+      expect(pageCalls(mockOura)).toEqual([first, second])
+      expect(vi.mocked(db.setSyncHistory).mock.calls).toEqual([
+        [user, 'oura', 'dailySpo2', { cursor: first[0], version: null }],
+        [user, 'oura', 'dailySpo2', { cursor: second[0], version: null }],
+      ])
+      expect(db.upsertSyncState).toHaveBeenLastCalledWith(user, {
+        data_type: 'dailySpo2',
+        last_sync_time: now,
+        provider: 'oura',
+        status: 'idle',
+      })
+    })
+
+    test('a resumed walk reads the recent time first, then goes on from the cursor', async () => {
+      const cursor = new Date('2023-01-16T12:00:00Z')
+      vi.mocked(db.getSyncState).mockResolvedValue({
+        data_type: 'dailySpo2',
+        history_cursor: cursor,
+        last_sync_time: new Date('2025-01-15T11:00:00Z'),
+        provider: 'oura',
+        status: 'idle',
+        updated_at: new Date('2025-01-15T11:00:00Z'),
+      })
+      const mockOura = createMockOura()
+
+      await syncOuraDataType(user, mockOura as never, 'dailySpo2', accessToken)
+
+      expect(pageCalls(mockOura)).toEqual([
+        [new Date('2025-01-13T11:00:00Z'), now],
+        ...windowsBackFrom(cursor),
+      ])
+      expect(vi.mocked(db.setSyncHistory).mock.calls.at(-1)?.[3]).toEqual({
+        cursor: null,
+        version: OURA_HISTORY_VERSION,
+      })
+    })
+
+    test('an error in a window keeps the cursor of the last finished one', async () => {
+      vi.mocked(db.getSyncState).mockResolvedValue(null)
+      const mockOura = createMockOura()
+      mockOura.forEachPage
+        .mockImplementationOnce(async () => {})
+        .mockImplementationOnce(async () => {})
+        .mockRejectedValueOnce(new Error('boom'))
+
+      const result = await syncOuraDataType(user, mockOura as never, 'dailySpo2', accessToken)
+
+      const [first, second] = windowsBackFrom(now)
+      expect(result).toMatchObject({ error: 'boom', status: 'error' })
+      expect(vi.mocked(db.setSyncHistory).mock.calls).toEqual([
+        [user, 'oura', 'dailySpo2', { cursor: first[0], version: null }],
+        [user, 'oura', 'dailySpo2', { cursor: second[0], version: null }],
+      ])
+      expect(db.upsertSyncState).toHaveBeenLastCalledWith(user, {
+        data_type: 'dailySpo2',
+        error_message: 'boom',
+        provider: 'oura',
+        status: 'error',
+      })
+    })
   })
 
   describe('heart rate history', () => {

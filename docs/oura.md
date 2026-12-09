@@ -184,11 +184,15 @@ ended. Reconnect Oura to share it." and the other types go on.
 
 ### History
 
-The first sync of a data type reads the whole history Oura has, from 2015 on, a page at a time. So does every
+The first syncs of a data type read the whole history Oura has, from 2015 on, a page at a time. So does every
 data type once after an upgrade that changes what is stored, which is how connections made before Aurboda stored
 daily activity, SpO2, stress, workouts and heart rate get their history, and how sleep HRV, resilience and
 cardiovascular age (which earlier versions failed to store) are repaired. After that the type syncs incrementally.
 
+- Every type but heart rate reads its history a year at a time, newest first, for about a minute per type per
+  sync (always at least one year), and saves how far it has come after each year, so the next sync continues where
+  it stopped. Years with no data answer at once, so a short history usually comes in one sync. A sync that
+  continues the history first reads the time since the last one.
 - Heart rate walks back from now in 30-day windows (a window Oura refuses with `400` is asked for in two halves)
   and stops at your oldest Oura data, or after 90 days when there is none. One sync walks six windows (half a year)
   and saves how far it has come, so the next sync, or a pass cut short by a rate limit or a restart, continues where

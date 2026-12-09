@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  firstOccurrence,
   isOccurrenceDate,
   nextOccurrenceAfter,
   occurrenceDates,
@@ -119,5 +120,25 @@ describe('single dates', () => {
     expect(occurrenceOnOrBefore(rule('FREQ=DAILY', '2026-01-01', '2026-01-05'), '2026-03-01')).toBe(
       '2026-01-05',
     )
+  })
+})
+
+describe('a rule that never occurs', () => {
+  const neverRules = ['FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', 'FREQ=MONTHLY;BYMONTH=4;BYMONTHDAY=31']
+
+  test.each(neverRules)('%s has no occurrence, and no call throws', (recurrence) => {
+    const never = rule(recurrence, '2026-01-01')
+    expect(nextOccurrenceAfter(never, '2026-03-01')).toBeNull()
+    expect(nextOccurrenceAfter(never, '2025-03-01')).toBeNull()
+    expect(firstOccurrence(never)).toBeNull()
+    expect(occurrenceOnOrBefore(never, '2030-03-01')).toBeNull()
+    expect(occurrenceDates(never, '2026-01-01', '2030-01-01')).toEqual([])
+    expect(isOccurrenceDate(never, '2026-03-01')).toBe(false)
+  })
+
+  test('firstOccurrence of a rule that does occur is its first day from the start', () => {
+    expect(firstOccurrence(rule('FREQ=MONTHLY;BYMONTHDAY=31', '2026-02-01'))).toBe('2026-03-31')
+    expect(firstOccurrence(rule('FREQ=DAILY', '2026-02-01'))).toBe('2026-02-01')
+    expect(firstOccurrence(rule('FREQ=YEARLY;BYMONTH=6', '2026-01-01', '2026-03-01'))).toBeNull()
   })
 })

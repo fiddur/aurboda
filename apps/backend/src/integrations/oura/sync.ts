@@ -16,7 +16,6 @@ import { triggerCalorieComputation } from '../../services/calorie-computation.ts
 import { type OuraDataType, processOuraData } from './process.ts'
 import { HEART_RATE_WINDOW_DAYS } from './records.ts'
 
-// Re-export for consumers that import from oura-sync
 export { computeSleepMinutes, convertOuraSleepPhases, processOuraData, type OuraDataType } from './process.ts'
 
 /**
@@ -56,7 +55,12 @@ const HISTORY_RETRY_HOURS = 6
 /** How many 30-day windows of heart rate history one sync walks back, so a pass never holds a scheduler tick for long. */
 export const HEART_RATE_HISTORY_WINDOWS_PER_PASS = 6
 
-/** Default start date for historical sync (90 days back) */
+/** The window every type but heart rate walks its history in. */
+export const HISTORY_WINDOW_DAYS = 365
+
+/** After its first window, a history pass other than heart rate's goes on to the next only while under this. */
+export const HISTORY_PASS_BUDGET_MS = 60 * 1000
+
 const DEFAULT_SYNC_HISTORY_DAYS = 90
 
 /** Overlap buffer for incremental syncs to catch retroactive edits (in days). */
@@ -65,9 +69,6 @@ const INCREMENTAL_SYNC_OVERLAP_DAYS = 2
 /** Backoff intervals for rate limiting (in minutes) */
 const RATE_LIMIT_BACKOFF = [1, 5, 15, 60]
 
-/**
- * Calculate retry time based on Retry-After header or exponential backoff.
- */
 export const calculateRetryAfter = (retryAfterHeader?: string, attemptCount = 0): Date => {
   if (retryAfterHeader) {
     const seconds = parseInt(retryAfterHeader, 10)
@@ -178,19 +179,47 @@ const fetchRange = async (
   return oura.forEachPage(dataType, start, end, accessToken, onPage, { tagMappings })
 }
 
+interface HistoryWalk {
+  floor: Date
+  windowDays: number
+  mayGoOn: (walked: number) => boolean
+}
+
 /**
- * Heart rate's history walks back from now in windows of 30 days, a few per sync, saving how far it has come after
- * each, so a pass cut short continues where it stopped. It stops at the user's oldest Oura data (never before 2015), or
- * after one 90-day window when there is none. A resumed walk first reads the time since it last ran, which is not on
- * its way back. Answers whether the walk has reached its end.
+ * Heart rate stops at the user's oldest Oura data (never before 2015), or after one 90-day window when there is none,
+ * and walks a fixed number of windows. Every other type walks back to 2015 a year at a time, for as long as the pass's
+ * time budget lasts: empty years answer at once, so a short history ends in one pass.
  */
-const heartRateHistoryPass = async (
+const historyWalkOf = async (ctx: PassContext, end: Date, clock: () => number): Promise<HistoryWalk> => {
+  if (ctx.dataType === 'heartRate') {
+    const earliest = await getEarliestRawRecordTime(ctx.user, 'oura')
+    return {
+      floor: earliest ? max([earliest, OURA_HISTORY_START]) : subDays(end, DEFAULT_SYNC_HISTORY_DAYS),
+      mayGoOn: (walked) => walked < HEART_RATE_HISTORY_WINDOWS_PER_PASS,
+      windowDays: HEART_RATE_WINDOW_DAYS,
+    }
+  }
+  const began = clock()
+  return {
+    floor: OURA_HISTORY_START,
+    mayGoOn: (walked) => walked === 0 || clock() - began < HISTORY_PASS_BUDGET_MS,
+    windowDays: HISTORY_WINDOW_DAYS,
+  }
+}
+
+/**
+ * A history pass walks back from now in windows, saving how far it has come after each (which also keeps
+ * `updated_at` fresh for `historyPassRunningElsewhere`), so a pass cut short continues where it stopped. A resumed
+ * walk first reads the time since it last ran, which is not on its way back. Answers whether the walk has reached
+ * its floor.
+ */
+const historyPass = async (
   ctx: PassContext,
   syncState: SyncState | null,
   end: Date,
+  clock: () => number = Date.now,
 ): Promise<boolean> => {
-  const earliest = await getEarliestRawRecordTime(ctx.user, 'oura')
-  const floor = earliest ? max([earliest, OURA_HISTORY_START]) : subDays(end, DEFAULT_SYNC_HISTORY_DAYS)
+  const { floor, mayGoOn, windowDays } = await historyWalkOf(ctx, end, clock)
   const resumedFrom = syncState?.history_cursor
   const markSyncedToEnd = () =>
     upsertSyncState(ctx.user, {
@@ -207,8 +236,8 @@ const heartRateHistoryPass = async (
   }
 
   let cursor = resumedFrom ?? end
-  for (let walked = 0; walked < HEART_RATE_HISTORY_WINDOWS_PER_PASS && isAfter(cursor, floor); walked++) {
-    const windowStart = max([addDays(cursor, -HEART_RATE_WINDOW_DAYS), floor])
+  for (let walked = 0; mayGoOn(walked) && isAfter(cursor, floor); walked++) {
+    const windowStart = max([addDays(cursor, -windowDays), floor])
     await fetchRange(ctx, windowStart, cursor)
     cursor = windowStart
     await setSyncHistory(ctx.user, 'oura', ctx.dataType, {
@@ -230,7 +259,6 @@ const syncStart = (
   if (options.fullResync || !syncState?.last_sync_time) {
     return options.startDate || subDays(end, DEFAULT_SYNC_HISTORY_DAYS)
   }
-  // Add overlap buffer to catch retroactive edits in Oura
   return subDays(syncState.last_sync_time, INCREMENTAL_SYNC_OVERLAP_DAYS)
 }
 
@@ -329,9 +357,8 @@ export const syncOuraDataType = async (
       user,
     }
 
-    const walksHistory = history && dataType === 'heartRate'
-    const historyDone = walksHistory ? await heartRateHistoryPass(ctx, syncState, end) : history
-    if (!walksHistory) await fetchRange(ctx, start, end)
+    const historyDone = history ? await historyPass(ctx, syncState, end) : false
+    if (!history) await fetchRange(ctx, start, end)
 
     await upsertSyncState(user, {
       data_type: dataType,

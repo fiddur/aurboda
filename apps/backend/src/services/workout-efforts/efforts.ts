@@ -1,17 +1,6 @@
-import type { DataSource } from '@aurboda/api-spec'
+import { type WorkoutEffortMetric, workoutEffortSource, workoutEffortUnits } from '@aurboda/api-spec'
 
 import type { TimeSeriesPoint } from '../../db/types.ts'
-
-/** Its own source, so the stored values are told from typed ones (source `aurboda`) and never replace them. */
-export const WORKOUT_EFFORT_SOURCE: DataSource = 'workout_heart_rate'
-
-export const WORKOUT_EFFORT_METRICS = ['heart_rate_recovery', 'longest_steady_effort'] as const
-export type WorkoutEffortMetric = (typeof WORKOUT_EFFORT_METRICS)[number]
-
-export const WORKOUT_EFFORT_UNITS: Record<WorkoutEffortMetric, string> = {
-  heart_rate_recovery: 'bpm',
-  longest_steady_effort: 'min',
-}
 
 export const BIN_SECONDS = 10
 export const BIN_INTERVAL = `${BIN_SECONDS} seconds`
@@ -128,7 +117,7 @@ export const workoutEffortPoints = (
     const key = `${metric}|${time.getTime()}`
     const stored = best.get(key)
     if (stored && stored.value >= value) return
-    best.set(key, { metric, source: WORKOUT_EFFORT_SOURCE, time, unit: WORKOUT_EFFORT_UNITS[metric], value })
+    best.set(key, { metric, source: workoutEffortSource, time, unit: workoutEffortUnits[metric], value })
   }
   workouts.forEach((workout, i) => {
     if (!workout.end_time) return

@@ -30,7 +30,6 @@ export type OuraWebhookDataType = (typeof OURA_DATA_TYPES)[number]
 export const OURA_EVENT_TYPES = ['create', 'update'] as const
 export type OuraEventType = (typeof OURA_EVENT_TYPES)[number]
 
-/** Map from Oura webhook data_type to our internal OuraDataType */
 export const ouraWebhookDataTypeMap: Record<OuraWebhookDataType, OuraDataType> = {
   daily_activity: 'dailyActivity',
   daily_cardiovascular_age: 'dailyCardiovascularAge',
