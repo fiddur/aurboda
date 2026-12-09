@@ -119,7 +119,8 @@ None of this needs code in this repository:
 
 - A Google Play developer account, and the app created there.
 - The Play Console declarations: Health Connect permissions (with the privacy policy and the
-  permission rationale), the `connectedDevice` foreground service, the location permission used for BLE
+  permission rationale), the `connectedDevice` foreground service, the `health` foreground service
+  (it records the [phone's own sensors](phone-sensors.md)), the location permission used for BLE
   scanning, and the data safety form.
 - The camera, in the data safety form and the privacy policy: it is used on the device to read
   food barcodes, and no image is stored or sent (only the decoded digits go to the barcode lookup).
