@@ -235,6 +235,7 @@ export const dataSourceSchema = z
     'location-detection',
     'open_meteo',
     'workout_heart_rate',
+    'phone_sensors',
   ])
   .meta({
     description: 'Source of the data',
