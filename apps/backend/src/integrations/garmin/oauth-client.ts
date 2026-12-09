@@ -30,6 +30,7 @@ import {
 import { auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
 import { createPkcePair, openState, sealState } from '../../services/oauth-state.ts'
+import { GARMIN_HISTORICAL_PERMISSION } from './backfill-status.ts'
 import { redactSecret } from './client.ts'
 import {
   GARMIN_BACKFILL_PROVIDER,
@@ -198,6 +199,25 @@ export const garminAnswerShape = (data: unknown): string => {
 const permissionsUnderstood = (data: unknown): boolean => {
   const list = permissionList(data)
   return list !== null && (list.length === 0 || parseGarminPermissions(data).length > 0)
+}
+
+/**
+ * Whether a completed connection can change the history walk's answer: there was no grant, the
+ * Garmin account changed, the historical data option changed, or either permission list is unknown.
+ */
+export const garminHistoryRestartNeeded = (
+  previous: OAuthToken | null,
+  previousGarminUserId: string | null,
+  garminUserId: string,
+  permissions: string[],
+): boolean => {
+  if (!isConnected(previous) || previousGarminUserId !== garminUserId) return true
+  const previousPermissions = previous.scopes ?? []
+  if (previousPermissions.length === 0 || permissions.length === 0) return true
+  return (
+    previousPermissions.includes(GARMIN_HISTORICAL_PERMISSION) !==
+    permissions.includes(GARMIN_HISTORICAL_PERMISSION)
+  )
 }
 
 /** The OAuth callback URL — also the redirect URI the admin registers with Garmin. */
@@ -375,6 +395,23 @@ export const garminOAuthClient = (
     }
   }
 
+  /** Must run before the new grant and mapping are stored. A failed read counts as a restart. */
+  const historyRestartNeeded = async (
+    user: string,
+    garminUserId: string,
+    permissions: string[],
+  ): Promise<boolean> => {
+    try {
+      const [previous, previousGarminUserId] = await Promise.all([
+        deps.getOAuthToken(user, GARMIN_OAUTH_PROVIDER),
+        deps.getGarminUserIdByUsername(user),
+      ])
+      return garminHistoryRestartNeeded(previous, previousGarminUserId, garminUserId, permissions)
+    } catch {
+      return true
+    }
+  }
+
   /** The live grant once it is fresh, or null when there is none to keep or the refresh failed. */
   const refreshIfDue = async (user: string): Promise<OAuthToken | null> => {
     try {
@@ -527,6 +564,7 @@ export const garminOAuthClient = (
         )
         const garminUserId = await fetchUserId(token.access_token)
         const permissions = await readPermissions(user, token.access_token)
+        const restartHistory = await historyRestartNeeded(user, garminUserId, permissions)
         await deregisterOtherGarminAccount(user, garminUserId)
         await deps.upsertOAuthToken(user, {
           access_token: token.access_token,
@@ -554,13 +592,15 @@ export const garminOAuthClient = (
             )
           }
         }
-        // A new connection is how the historical data option gets turned on: start a new walk.
-        try {
-          await deps.resetSyncState(user, GARMIN_BACKFILL_PROVIDER)
-        } catch (resetError) {
-          await deps.auditWarn(user, 'sync', 'Garmin history: could not restart the history requests', {
-            error: errorText(resetError),
-          })
+        // A new walk is how a turned-on history option takes effect; a same-account reconnect would only redo 409s.
+        if (restartHistory) {
+          try {
+            await deps.resetSyncState(user, GARMIN_BACKFILL_PROVIDER)
+          } catch (resetError) {
+            await deps.auditWarn(user, 'sync', 'Garmin history: could not restart the history requests', {
+              error: errorText(resetError),
+            })
+          }
         }
         await deps.auditInfo(user, 'auth', 'Garmin connected through OAuth', { permissions })
         return { ok: true }
