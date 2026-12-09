@@ -1,7 +1,8 @@
+import { workoutEffortMetrics } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 
 import { fetchMetricTimeSeriesWithSource } from '../../state/api'
-import { WORKOUT_EFFORTS, workoutEffortRows } from './workoutEfforts'
+import { workoutEffortRows } from './workoutEfforts'
 
 const EFFORT_STALE_TIME_MS = 5 * 60_000
 const EFFORT_WINDOW_MS = 60_000
@@ -14,7 +15,7 @@ export const WorkoutEffortStatRows = ({ starts }: { starts: Date[] }) => {
     queryFn: async () =>
       (
         await Promise.all(
-          WORKOUT_EFFORTS.map(({ metric }) =>
+          workoutEffortMetrics.map((metric) =>
             fetchMetricTimeSeriesWithSource(metric, from, to).catch(() => []),
           ),
         )

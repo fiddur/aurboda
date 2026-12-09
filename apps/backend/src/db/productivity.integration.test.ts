@@ -797,12 +797,12 @@ describe('Productivity Integration Tests', () => {
       ])
       expect(
         await supersedeClippedProductivity(user, 'laptop', [
-          { ...upload, any_title: false, title: undefined },
+          { ...upload, has_tab_details: false, title: undefined },
         ]),
       ).toBe(0)
       expect(
         await supersedeClippedProductivity(user, 'laptop', [
-          { ...upload, any_title: true, title: undefined },
+          { ...upload, has_tab_details: true, title: undefined },
         ]),
       ).toBe(1)
       expect((await live()).map((r) => r.activity)).toEqual(['firefox'])

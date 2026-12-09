@@ -921,6 +921,24 @@ describe('a fortnightly schedule', () => {
     ])
   })
 
+  test('a rule that never occurs is refused on create, update and preview', async () => {
+    const never = { recurrence: 'FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30', times: ['08:00'] }
+    const refused = { error: 'This recurrence never occurs', ok: false, status: 400 }
+    const { fake, form } = await addFortnightly()
+
+    expect(
+      await addCheckInForm(fake.deps, USER, body({ name: 'Never', questions: [rested], schedule: never })),
+    ).toMatchObject(refused)
+    expect(
+      await updateCheckInFormById(fake.deps, USER, form.id, {
+        schedule: scheduleSchema.parse({ ...never, start_date: '2026-11-02' }),
+      }),
+    ).toMatchObject(refused)
+    expect(
+      await previewSchedule(fake.deps, USER, { count: 3, schedule: scheduleSchema.parse(never) }),
+    ).toMatchObject(refused)
+  })
+
   test('a daily schedule is listed on its own day only', async () => {
     const fake = fakeCheckInDeps({ now: new Date('2026-11-16T05:00:00Z') })
     await addForm(fake.deps, { schedule: { recurrence: 'FREQ=DAILY', times: ['08:00'] } })

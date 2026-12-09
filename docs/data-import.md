@@ -259,7 +259,9 @@ Paths are matched case-insensitively wherever they are in the archive (usually u
     the Garmin sync stores them (`source: garmin`; `heart_rate`, `stress_level`, `respiratory_rate`, `spo2`),
     except on a calendar day (in the user's time zone) the Garmin sync has its own record of for that metric
     (the pull's `garmin-hr-<date>`, `garmin-stress-<date>`, `garmin-resp-<date>` or `garmin-spo2-<date>`, or
-    a pushed summary of that day carrying its samples), whose curve is Garmin's own. No raw record is kept
+    a pushed summary of that day carrying its samples), whose curve is Garmin's own. Whether a day is covered
+    is decided when the export is imported: when the export comes first and the Garmin sync reads the same day
+    later, the archive's samples and Garmin's own stay side by side under `source: garmin`. No raw record is kept
     per monitoring file: the export stays the archive. The outcome is `imported` with
     `<n> heart rate and <m> stress samples imported` (and the other metrics found, then
     `, <k> already in Aurboda` for samples of covered days or already stored), `duplicate` with

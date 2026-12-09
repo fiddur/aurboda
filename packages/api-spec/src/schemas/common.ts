@@ -245,6 +245,18 @@ export const dataSourceSchema = z
 
 export type DataSource = z.infer<typeof dataSourceSchema>
 
+/** Measured from a workout's heart rate and stored as one point at its start. */
+export const workoutEffortMetrics = ['heart_rate_recovery', 'longest_steady_effort'] as const
+export type WorkoutEffortMetric = (typeof workoutEffortMetrics)[number]
+
+export const workoutEffortUnits: Record<WorkoutEffortMetric, string> = {
+  heart_rate_recovery: 'bpm',
+  longest_steady_effort: 'min',
+}
+
+/** Its own source, so the stored values are told from typed ones (source `aurboda`) and never replace them. */
+export const workoutEffortSource: DataSource = 'workout_heart_rate'
+
 export const iso8601DateTimeSchema = z.iso.datetime().meta({
   description: 'ISO 8601 date-time string',
   example: '2024-01-15T14:30:00Z',

@@ -1,4 +1,4 @@
-import type { ScorecardRow, ScorecardTemplate } from '@aurboda/api-spec'
+import type { ScorecardRow, ScorecardTemplate, WorkoutEffortMetric } from '@aurboda/api-spec'
 
 type RowInput = Omit<ScorecardRow, 'better' | 'window_months'> & Partial<Pick<ScorecardRow, 'better'>>
 
@@ -110,7 +110,7 @@ const galpin: ScorecardTemplate = {
           id: 'heart_rate_recovery',
           name: 'Heart rate recovery, 1 min',
           reference: { value: 30 },
-          source: bestMetric('heart_rate_recovery'),
+          source: bestMetric('heart_rate_recovery' satisfies WorkoutEffortMetric),
         }),
       ],
     },
@@ -143,7 +143,7 @@ const galpin: ScorecardTemplate = {
           id: 'longest_steady_effort',
           name: 'Longest steady effort',
           reference: { value: 20 },
-          source: bestMetric('longest_steady_effort'),
+          source: bestMetric('longest_steady_effort' satisfies WorkoutEffortMetric),
         }),
       ],
     },

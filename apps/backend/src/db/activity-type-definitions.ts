@@ -162,20 +162,23 @@ export const expandAncestorTypes = async (user: string, types: string[]): Promis
   return result.rows.map((r) => r.name as string)
 }
 
-export const insertActivityTypeDefinition = async (
+interface NewActivityTypeDefinition {
+  name: string
+  display_name: string
+  display_category: string
+  color?: string
+  icon?: string
+  aliases?: string[]
+  show_on_timeline?: boolean
+  data_schema?: DataSchemaDefinition
+  parent_type?: string
+}
+
+const insertDefinitionRow = async (
   db: Queryable | string,
-  def: {
-    name: string
-    display_name: string
-    display_category: string
-    color?: string
-    icon?: string
-    aliases?: string[]
-    show_on_timeline?: boolean
-    data_schema?: DataSchemaDefinition
-    parent_type?: string
-  },
-): Promise<ActivityTypeDefinition> => {
+  def: NewActivityTypeDefinition,
+  onConflict: '' | 'ON CONFLICT (name) DO NOTHING',
+): Promise<ActivityTypeDefinition | null> => {
   const aliases = normalizeAliases(def.name, def.aliases)
   if (def.parent_type) {
     if (def.parent_type === def.name) {
@@ -188,6 +191,7 @@ export const insertActivityTypeDefinition = async (
     db,
     `INSERT INTO activity_type_definitions (name, display_name, display_category, color, icon, aliases, show_on_timeline, data_schema, parent_type)
      VALUES ($1, $2, $3, COALESCE($4, '#6b7280'), $5, $6, COALESCE($7, true), $8, $9)
+     ${onConflict}
      RETURNING ${SELECT_COLS}`,
     [
       def.name,
@@ -201,8 +205,13 @@ export const insertActivityTypeDefinition = async (
       def.parent_type ?? null,
     ],
   )
-  return mapRow(result.rows[0])
+  return result.rows.length === 0 ? null : mapRow(result.rows[0])
 }
+
+export const insertActivityTypeDefinition = async (
+  db: Queryable | string,
+  def: NewActivityTypeDefinition,
+): Promise<ActivityTypeDefinition> => (await insertDefinitionRow(db, def, '')) as ActivityTypeDefinition
 
 export const updateActivityTypeDefinition = async (
   user: string,
@@ -375,13 +384,23 @@ export const resolveOrCreateActivityType = async (
     if (entry && (await adoptCatalogActivityType(db, entry.name, catalog))) return entry.name
   }
 
-  const created = await insertActivityTypeDefinition(db, {
-    aliases: [displayName.toLowerCase()],
-    display_category: displayCategory,
-    display_name: displayName,
-    name: activityTypeSafeName(displayName),
-  })
-  return created.name
+  // A failed insert would abort the caller's transaction, so a concurrent call that created the same name first is
+  // met with ON CONFLICT and its row read back.
+  const name = activityTypeSafeName(displayName)
+  const created = await insertDefinitionRow(
+    db,
+    {
+      aliases: [displayName.toLowerCase()],
+      display_category: displayCategory,
+      display_name: displayName,
+      name,
+    },
+    'ON CONFLICT (name) DO NOTHING',
+  )
+  if (created) return created.name
+  const existing = await getActivityTypeDefinition(db, name)
+  if (!existing) throw new Error(`activity type "${name}" was neither created nor found`)
+  return existing.name
 }
 
 export const getHealthConnectExerciseType = async (
