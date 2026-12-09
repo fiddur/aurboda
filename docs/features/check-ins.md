@@ -213,7 +213,10 @@ that does not exist is skipped as RFC 5545 says (`BYMONTHDAY=31` has no slot in 
 - **The start** is `start_date`: `INTERVAL` and `COUNT` count from it. A schedule saved with a
   `recurrence` and no `start_date` gets the user's current day (by its `day_starts_at`). A start
   that does not fall on the rule is not itself a day with slots.
-- **The end** is `COUNT`, `UNTIL` or `end_date`, whichever comes first.
+- **The end** is `COUNT`, `UNTIL` or `end_date`, whichever comes first. A rule without an end is
+  followed for 20 years from its start.
+- **A rule that never occurs** (`FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30`, or none from its start before
+  its end) is refused with `This recurrence never occurs`, when saving and in the preview alike.
 - **`weekdays`** stays at its default with a `recurrence` (a narrower set is refused: put the days
   in `BYDAY`). A schedule without a `recurrence` reads `weekdays` as before.
 

@@ -1165,6 +1165,29 @@ describe('Health Connect Integration Tests', () => {
       expect((row.rows[0].end_time as Date).toISOString()).toBe('2026-12-05T09:00:00.000Z')
     })
 
+    test('a batch that adopts a plain row moves its score point to the new end', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [sleepSession()])
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        sleepSession({
+          endTime: '2026-12-05T09:00:00+00:00',
+          metadata: {
+            clientRecordId: '1796428800000',
+            dataOrigin: 'com.garmin.android.apps.connectmobile',
+            id: 'hc-sleep-garmin',
+          },
+          startTime: '2026-12-05T01:06:00+00:00',
+        }),
+      ])
+
+      const rows = await query(user, `SELECT source FROM activities WHERE deleted_at IS NULL`)
+      expect(rows.rows).toEqual([{ source: 'garmin' }])
+      expect(await sleepScores(user)).toEqual([
+        { source: 'health_connect', time: '2026-12-05T09:00:00.000Z', value: 77 },
+      ])
+    })
+
     test('the single-record path moves the score point to the new end too', async () => {
       const user = getTestUser()
 

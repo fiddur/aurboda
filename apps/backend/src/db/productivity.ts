@@ -97,14 +97,13 @@ export interface UploadedInterval {
   title?: string
   start: Date
   end: Date
-  any_title?: boolean
+  has_tab_details?: boolean
 }
 
 // A row inside an uploaded event of the same app and title is a piece an earlier agent stored from
 // a clipped read; the event's own row was replaced through the conflict key. The second of slack
-// covers the piece's end, which was stored from a duration rounded to whole seconds. An event with
-// tab details may carry a title the agent blanked or cleaned while the pieces kept the raw one, so
-// its title is not compared.
+// covers the piece's end, which was stored from a duration rounded to whole seconds. With tab details
+// the title is not compared: the agent may have blanked or cleaned it while the pieces kept the raw one.
 export const supersedeClippedProductivity = async (
   user: string | Queryable,
   deviceName: string,
@@ -117,7 +116,7 @@ export const supersedeClippedProductivity = async (
     e.title || null,
     e.start.toISOString(),
     e.end.toISOString(),
-    e.any_title === true,
+    e.has_tab_details === true,
   ])
   const from = events.reduce((least, e) => (e.start < least ? e.start : least), events[0].start)
   const to = events.reduce((most, e) => (e.end > most ? e.end : most), events[0].end)
@@ -128,13 +127,13 @@ export const supersedeClippedProductivity = async (
     user,
     format(
       `UPDATE productivity p SET deleted_at = NOW()
-       FROM (VALUES %L) AS e(activity, title, start_time, end_time, any_title)
+       FROM (VALUES %L) AS e(activity, title, start_time, end_time, has_tab_details)
        WHERE p.source = 'activitywatch'
          AND p.device_name = $1
          AND p.deleted_at IS NULL
          AND p.start_time > $2 AND p.start_time < $3
          AND p.activity = e.activity
-         AND (e.any_title::BOOLEAN OR p.title IS NOT DISTINCT FROM e.title::TEXT)
+         AND (e.has_tab_details::BOOLEAN OR p.title IS NOT DISTINCT FROM e.title::TEXT)
          AND p.start_time > e.start_time::TIMESTAMPTZ
          AND p.start_time < e.end_time::TIMESTAMPTZ
          AND p.end_time <= e.end_time::TIMESTAMPTZ + INTERVAL '1 second'`,

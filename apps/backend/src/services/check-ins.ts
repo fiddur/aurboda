@@ -108,6 +108,7 @@ import {
   restoreActivity,
 } from './mutations.ts'
 import { type Notifier, notifier, pingWhenMarkedRead } from './notifications.ts'
+import { firstOccurrence } from './recurrence.ts'
 import { getUserTimezone } from './settings.ts'
 
 const DUE_WINDOW_MS = 60 * 60 * 1000
@@ -244,6 +245,7 @@ export const checkInDeps: CheckInDeps = {
 }
 
 const FORM_NOT_FOUND = 'Check-in form not found'
+const NEVER_OCCURS = 'This recurrence never occurs'
 const CHECK_IN_NOT_FOUND = 'Check-in not found'
 
 export const serializeCheckInForm = (record: CheckInFormRecord): CheckInForm => ({
@@ -429,10 +431,17 @@ const anchoredSchedule = async <T extends Schedule | null | undefined>(
   user: string,
   schedule: T,
 ): Promise<Outcome<T>> => {
-  if (!schedule || schedule.recurrence === undefined || schedule.start_date !== undefined) return ok(schedule)
-  const start_date = currentDay(deps.now(), schedule.day_starts_at, await deps.getTimezone(user))
-  if (schedule.end_date !== undefined && schedule.end_date < start_date) {
-    return fail(400, `end_date must not be before start_date, which defaults to today (${start_date})`)
+  if (!schedule || schedule.recurrence === undefined) return ok(schedule)
+  const { recurrence } = schedule
+  let start_date = schedule.start_date
+  if (start_date === undefined) {
+    start_date = currentDay(deps.now(), schedule.day_starts_at, await deps.getTimezone(user))
+    if (schedule.end_date !== undefined && schedule.end_date < start_date) {
+      return fail(400, `end_date must not be before start_date, which defaults to today (${start_date})`)
+    }
+  }
+  if (firstOccurrence({ end_date: schedule.end_date, recurrence, start_date }) === null) {
+    return fail(400, NEVER_OCCURS)
   }
   return ok({ ...schedule, start_date })
 }

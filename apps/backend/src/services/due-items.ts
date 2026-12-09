@@ -18,7 +18,6 @@ export interface ScheduleSlot {
   date: string
   time: string
   at: Date
-  /** When the slot's day starts. */
   day_start: Date
   /**
    * When the slot stops being open: the end of its day, or for a sparse schedule (see

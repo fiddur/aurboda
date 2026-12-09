@@ -396,7 +396,6 @@ export const ouraClient = (
       const token = await getOAuthToken(user, 'oura')
       if (!token) throw new Error('User has no Oura OAuth token')
 
-      // Return token if not expired (with 100 second buffer)
       if (token.expires_at && isFuture(addSeconds(token.expires_at, -100))) {
         return token.access_token
       }

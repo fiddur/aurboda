@@ -59,7 +59,7 @@ const recordsAndIntervals = (events: ActivityWatchEvent[], deviceName: string, i
     const title = storedTitle(event.title)
     intervals.push({
       activity: app,
-      any_title: event.browser_segments !== undefined,
+      has_tab_details: event.browser_segments !== undefined,
       end: new Date(Math.trunc(+start + event.duration * 1000)),
       start,
       title,

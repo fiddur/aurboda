@@ -1,8 +1,8 @@
-import type { CustomMetricDefinition, HrZoneThresholds } from '@aurboda/api-spec'
-
+import { type CustomMetricDefinition, type HrZoneThresholds, workoutEffortSource } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
-import { type EffortWorkout, WORKOUT_EFFORT_SOURCE } from './efforts.ts'
+import type { EffortWorkout } from './efforts.ts'
+
 import {
   markWorkoutEffortsDirty,
   MAX_CHUNKS_PER_RUN,
@@ -100,7 +100,7 @@ const fakeWorld = (workouts: EffortWorkout[], options: { definitions?: CustomMet
       return { removed: 0, written: points.length }
     },
   }
-  world.tables.set(WORKOUT_EFFORT_SOURCE, world.stored)
+  world.tables.set(workoutEffortSource, world.stored)
   const state = () => decodeState(world.stamp)
   const reset = () => {
     world.activityReads = 0

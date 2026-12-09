@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { activitiesTables } from '../schema/activities.ts'
 import { catalogSchemaFor, strengthTrainingDataSchema } from '../schema/builtin-data-schemas.ts'
@@ -19,7 +19,7 @@ import {
   resolveOrCreateActivityType,
   updateActivityTypeDefinition,
 } from './activity-type-definitions.ts'
-import { query } from './connection.ts'
+import { query, withUserTransaction } from './connection.ts'
 import { listUnscannedTrackedActivities, markSuggestionsScanned } from './suggested-segments.ts'
 import { upsertActivityTrack } from './tracks.ts'
 
@@ -854,6 +854,35 @@ describe('Hierarchical activity types', () => {
           name: 'breathwork',
         })
         expect(await resolveOrCreateActivityType(user, 'Breathwork')).toBe('breathwork')
+      })
+
+      test('two calls in parallel for the same new name both resolve to it, and one definition exists', async () => {
+        const user = getTestUser()
+        const results = await Promise.all([
+          resolveOrCreateActivityType(user, 'Zorblaxing'),
+          resolveOrCreateActivityType(user, 'Zorblaxing'),
+        ])
+        expect(results).toEqual(['zorblaxing', 'zorblaxing'])
+        expect(await countRows('zorblaxing')).toBe(1)
+      })
+
+      test('a call that finds nothing while another transaction creates the name meets its row, not an error', async () => {
+        const user = getTestUser()
+        let second: Promise<string> | undefined
+        await withUserTransaction(user, async (tx) => {
+          expect(await resolveOrCreateActivityType(tx, 'Quuxing')).toBe('quuxing')
+          second = withUserTransaction(user, (tx2) => resolveOrCreateActivityType(tx2, 'Quuxing'))
+          await vi.waitFor(async () => {
+            const waiting = await query(
+              user,
+              `SELECT 1 FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+                WHERE NOT l.granted AND a.datname = current_database()`,
+            )
+            expect(waiting.rows.length).toBeGreaterThan(0)
+          })
+        })
+        expect(await second).toBe('quuxing')
+        expect(await countRows('quuxing')).toBe(1)
       })
 
       test('an exercise import is never redirected to the catalogue', async () => {

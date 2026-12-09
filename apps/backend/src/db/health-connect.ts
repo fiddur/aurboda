@@ -348,12 +348,12 @@ export const processHealthConnectBatch = async (
   if (allTimeSeriesPoints.length > 0) {
     await insertTimeSeries(user, allTimeSeriesPoints)
   }
+  for (const { identity, activityType, startTime } of identified) {
+    await adoptForIdentity(user, identity, activityType, startTime)
+  }
   await writeSleepScores(user, sleepScores)
 
   if (activities.length > 0) {
-    for (const { identity, activityType, startTime } of identified) {
-      await adoptForIdentity(user, identity, activityType, startTime)
-    }
     const inserted = [
       ...(await insertActivities(
         user,
