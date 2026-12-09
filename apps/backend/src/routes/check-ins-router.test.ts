@@ -121,6 +121,28 @@ describe('check-ins', () => {
   })
 })
 
+describe('POST /check-ins/schedule-preview', () => {
+  test('previews a schedule, and 400 for an unsupported rule', async () => {
+    const { api } = setup()
+    const preview = await api
+      .post('/check-ins/schedule-preview')
+      .send({ count: 2, schedule: { recurrence: 'FREQ=MONTHLY;BYMONTHDAY=1', times: ['08:00'] } })
+    expect(preview.status).toBe(200)
+    expect(preview.body).toEqual({
+      next_dates: ['2026-12-01', '2027-01-01'],
+      start_date: '2026-11-20',
+      stays_due: true,
+      success: true,
+      summary: 'Monthly on day 1 at 08:00, from 20 November 2026',
+    })
+    const refused = await api
+      .post('/check-ins/schedule-preview')
+      .send({ schedule: { recurrence: 'FREQ=DAILY;BYHOUR=8', times: ['08:00'] } })
+    expect(refused.status).toBe(400)
+    expect(JSON.stringify(refused.body)).toContain('BYHOUR')
+  })
+})
+
 describe('GET /due', () => {
   test("lists today's slots, and a date", async () => {
     const { api } = setup()

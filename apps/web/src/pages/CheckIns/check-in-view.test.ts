@@ -112,6 +112,22 @@ describe('checkInScheduleLine', () => {
       ),
     ).toBe('Every day at 07:30, from 1 Jan 2027 to 31 Jan 2027')
   })
+
+  test('says a recurrence in words, with its times before its end', () => {
+    const repeat = { day_starts_at: '04:00', times: ['20:00', '08:00'], weekdays: [1, 2, 3, 4, 5, 6, 7] }
+    expect(
+      checkInScheduleLine(
+        { ...repeat, recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', start_date: '2026-12-07' },
+        'en-GB',
+      ),
+    ).toBe('Every 2 weeks on Monday at 08:00 and 20:00, from 7 Dec 2026')
+    expect(
+      checkInScheduleLine(
+        { ...repeat, recurrence: 'FREQ=MONTHLY;BYDAY=-1FR;COUNT=6', start_date: '2026-12-01' },
+        'en-GB',
+      ),
+    ).toBe('Monthly on the last Friday at 08:00 and 20:00, 6 times, from 1 Dec 2026')
+  })
 })
 
 describe('slotLabel', () => {
@@ -120,6 +136,13 @@ describe('slotLabel', () => {
     expect(slotLabel({ state: 'upcoming', time: '21:00' })).toBe('Later today at 21:00')
     expect(slotLabel({ state: 'done', time: '08:00' })).toBe('Done')
     expect(slotLabel({ state: 'missed', time: '08:00' })).toBe('Missed')
+  })
+
+  test('a slot still due from an earlier day says since when', () => {
+    expect(slotLabel({ date: '2026-12-03', state: 'due', time: '08:00' }, '2026-12-09')).toBe(
+      'Due since 3 Dec',
+    )
+    expect(slotLabel({ date: '2026-12-09', state: 'due', time: '08:00' }, '2026-12-09')).toBe('Due now')
   })
 })
 

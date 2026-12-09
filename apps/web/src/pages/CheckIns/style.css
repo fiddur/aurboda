@@ -769,6 +769,63 @@ ul.checkin-error {
   align-self: flex-start;
 }
 
+.checkin-repeat-custom {
+  gap: 0.5rem;
+}
+
+.checkin-repeat-every {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.checkins-page .checkin-repeat-interval {
+  width: 5rem;
+}
+
+.checkin-repeat-custom > select,
+.checkin-repeat-start {
+  align-self: flex-start;
+  max-width: 100%;
+}
+
+.checkin-repeat-ends {
+  gap: 0.45rem;
+}
+
+.checkin-repeat-ends .checkin-check {
+  flex-wrap: wrap;
+}
+
+.checkin-repeat-ends .checkin-check input[type='date'],
+.checkin-repeat-ends .checkin-check input[type='number'] {
+  width: auto;
+  height: auto;
+}
+
+.checkins-page .checkin-repeat-ends .checkin-repeat-interval {
+  width: 5rem;
+}
+
+.checkin-repeat-kept {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkin-repeat-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.6rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.checkin-repeat-preview p {
+  margin: 0;
+}
+
 .checkin-add-question {
   align-self: flex-start;
 }

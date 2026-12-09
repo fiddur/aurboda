@@ -148,6 +148,7 @@ describe('buildForm', () => {
       draft({
         name: ' ',
         questions: [question({ logs: true, max: '20', metric: 'Bad Name', prompt: '' })],
+        repeat: 'custom',
         schedule_on: true,
         weekdays: [],
       }),
@@ -182,7 +183,9 @@ describe('buildForm', () => {
       draft({
         day_starts_at: '03:58',
         end_date: '2026-12-31',
+        ends: 'on',
         questions: [rested, mood],
+        repeat: 'custom',
         schedule_on: true,
         score_factor: '4',
         score_metric: 'wellbeing',

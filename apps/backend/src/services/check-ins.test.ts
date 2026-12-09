@@ -10,8 +10,10 @@ import {
   checkInDueDedupeKey,
   deleteCheckInById,
   deleteCheckInFormById,
+  getCheckInAdherence,
   listDue,
   metricTargetProblems,
+  previewSchedule,
   queryCheckIns,
   raiseDueCheckIns,
   restoreCheckInById,
@@ -560,7 +562,11 @@ describe('the WHO-5 template', () => {
   test('a copy validates and logs its score to who_5, 0 to 100', async () => {
     const fake = fakeCheckInDeps()
     const form = unwrap(await addCheckInForm(fake.deps, USER, body({ template: 'who_5' })))
-    expect(form).toMatchObject({ name: 'WHO-5 Well-Being Index', score: { factor: 4, metric: 'who_5' } })
+    expect(form).toMatchObject({
+      name: 'WHO-5 Well-Being Index',
+      schedule: { recurrence: 'FREQ=WEEKLY;INTERVAL=2', start_date: '2026-11-20' },
+      score: { factor: 4, metric: 'who_5' },
+    })
     const best = unwrap(
       await submitCheckIn(fake.deps, USER, {
         answered_at: '2026-11-20T07:00:00.000Z',
@@ -818,5 +824,140 @@ describe('activities a check-in logs', () => {
       await updateCheckInById(fake.deps, USER, fake.checkIn.id, { answers: { rested: 4, vitamin_d: 25 } }),
     )
     expect(fake.activities.get('override')!.deleted).toBe(true)
+  })
+})
+
+describe('a fortnightly schedule', () => {
+  const fortnightly = { recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', times: ['08:00'] }
+
+  const addFortnightly = async () => {
+    const fake = fakeCheckInDeps({ now: new Date('2026-11-16T05:00:00Z') })
+    const form = await addForm(fake.deps, { schedule: fortnightly })
+    return { fake, form }
+  }
+
+  test('saving a rule without a start sets it to the current day', async () => {
+    const { fake, form } = await addFortnightly()
+    expect(form.schedule).toMatchObject({
+      recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO',
+      start_date: '2026-11-16',
+    })
+    fake.setNow(new Date('2026-11-20T10:00:00Z'))
+    const updated = unwrap(
+      await updateCheckInFormById(fake.deps, USER, form.id, {
+        schedule: scheduleSchema.parse({ recurrence: 'FREQ=MONTHLY', times: ['08:00'] }),
+      }),
+    )
+    expect(updated.schedule).toMatchObject({ recurrence: 'FREQ=MONTHLY', start_date: '2026-11-20' })
+    const kept = unwrap(
+      await updateCheckInFormById(fake.deps, USER, form.id, {
+        schedule: scheduleSchema.parse({ ...fortnightly, start_date: '2026-11-02' }),
+      }),
+    )
+    expect(kept.schedule?.start_date).toBe('2026-11-02')
+  })
+
+  test('an unchanged rule sent again without its start keeps the stored start', async () => {
+    const { fake, form } = await addFortnightly()
+    fake.setNow(new Date('2026-11-20T10:00:00Z'))
+    const updated = unwrap(
+      await updateCheckInFormById(fake.deps, USER, form.id, {
+        schedule: scheduleSchema.parse({ ...fortnightly, times: ['09:00'] }),
+      }),
+    )
+    expect(updated.schedule).toMatchObject({ start_date: '2026-11-16', times: ['09:00'] })
+  })
+
+  test('an end before the defaulted start is refused', async () => {
+    const fake = fakeCheckInDeps({ now: new Date('2026-11-16T05:00:00Z') })
+    const outcome = await addCheckInForm(
+      fake.deps,
+      USER,
+      body({ name: 'Late', questions: [rested], schedule: { ...fortnightly, end_date: '2026-11-01' } }),
+    )
+    expect(outcome).toMatchObject({ ok: false, status: 400 })
+  })
+
+  test('its slot stays due on day 3 and is missed once the next occurrence starts', async () => {
+    const { fake, form } = await addFortnightly()
+    fake.setNow(new Date('2026-11-19T10:00:00Z'))
+    expect((await listDue(fake.deps, USER)).slots).toMatchObject([
+      { date: '2026-11-16', form_id: form.id, state: 'due', time: '08:00' },
+    ])
+    fake.setNow(new Date('2026-11-24T10:00:00Z'))
+    expect((await listDue(fake.deps, USER, '2026-11-16')).slots.map((slot) => slot.state)).toEqual(['due'])
+    fake.setNow(new Date('2026-11-30T05:00:00Z'))
+    expect((await listDue(fake.deps, USER, '2026-11-16')).slots.map((slot) => slot.state)).toEqual(['missed'])
+    expect((await listDue(fake.deps, USER)).slots).toMatchObject([{ date: '2026-11-30', state: 'upcoming' }])
+  })
+
+  test('an unscheduled answer on day 3 closes it and marks its notification read', async () => {
+    const { fake, form } = await addFortnightly()
+    fake.setNow(new Date('2026-11-19T10:00:00Z'))
+    const checkIn = unwrap(await submitCheckIn(fake.deps, USER, { answers: { rested: 3 }, form_id: form.id }))
+    expect(fake.markedRead.at(-1)).toEqual([form.id, ['2026-11-16T07:00:00.000Z']])
+    expect((await listDue(fake.deps, USER)).slots).toEqual([])
+    expect((await listDue(fake.deps, USER, '2026-11-16')).slots).toMatchObject([
+      { check_in_id: checkIn.id, state: 'done' },
+    ])
+  })
+
+  test('adherence counts a late answer inside the window as done', async () => {
+    const { fake, form } = await addFortnightly()
+    fake.setNow(new Date('2026-11-25T10:00:00Z'))
+    await submitCheckIn(fake.deps, USER, { answers: { rested: 3 }, form_id: form.id })
+    fake.setNow(new Date('2026-12-15T10:00:00Z'))
+    const adherence = unwrap(
+      await getCheckInAdherence(fake.deps, USER, form.id, { from: '2026-11-16', to: '2026-12-13' }),
+    )
+    expect(adherence.totals).toEqual({ done: 1, missed: 1, skipped: 0, upcoming: 0 })
+    expect(
+      adherence.days
+        .filter((day) => day.done + day.missed > 0)
+        .map((day) => [day.date, day.done, day.missed]),
+    ).toEqual([
+      ['2026-11-16', 1, 0],
+      ['2026-11-30', 0, 1],
+    ])
+  })
+
+  test('a daily schedule is listed on its own day only', async () => {
+    const fake = fakeCheckInDeps({ now: new Date('2026-11-16T05:00:00Z') })
+    await addForm(fake.deps, { schedule: { recurrence: 'FREQ=DAILY', times: ['08:00'] } })
+    fake.setNow(new Date('2026-11-17T05:00:00Z'))
+    expect((await listDue(fake.deps, USER)).slots).toMatchObject([{ date: '2026-11-17', state: 'upcoming' }])
+  })
+})
+
+describe('previewSchedule', () => {
+  test('a rule: its summary, next dates from today, and that it stays due', async () => {
+    const fake = fakeCheckInDeps({ now: new Date('2026-12-09T10:00:00Z') })
+    const preview = unwrap(
+      await previewSchedule(fake.deps, USER, {
+        count: 3,
+        schedule: scheduleSchema.parse({ recurrence: 'FREQ=MONTHLY;BYDAY=-1FR', times: ['08:00'] }),
+      }),
+    )
+    expect(preview).toEqual({
+      next_dates: ['2026-12-25', '2027-01-29', '2027-02-26'],
+      start_date: '2026-12-09',
+      stays_due: true,
+      summary: 'Monthly on the last Friday at 08:00, from 9 December 2026',
+    })
+  })
+
+  test('weekdays without a rule', async () => {
+    const fake = fakeCheckInDeps({ now: new Date('2026-12-09T10:00:00Z') })
+    const preview = unwrap(
+      await previewSchedule(fake.deps, USER, {
+        count: 2,
+        schedule: scheduleSchema.parse({ times: ['08:00', '20:00'], weekdays: [1, 2, 3, 4, 5] }),
+      }),
+    )
+    expect(preview).toEqual({
+      next_dates: ['2026-12-09', '2026-12-10'],
+      stays_due: false,
+      summary: 'Every weekday at 08:00 and 20:00',
+    })
   })
 })

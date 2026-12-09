@@ -381,6 +381,7 @@
     "POST /check-in-forms",
     "POST /check-in-forms/{id}/restore",
     "POST /check-ins",
+    "POST /check-ins/schedule-preview",
     "POST /check-ins/{id}/restore",
     "POST /correlations/continuous",
     "POST /correlations/generic",
