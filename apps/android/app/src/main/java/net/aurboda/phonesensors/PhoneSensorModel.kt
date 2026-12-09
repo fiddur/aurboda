@@ -7,11 +7,14 @@ import java.math.RoundingMode
 import java.time.Duration
 import java.time.Instant
 import java.time.temporal.ChronoUnit
+import kotlin.math.log10
+import kotlin.math.max
 import kotlin.math.round
+import kotlin.math.sqrt
 
 enum class PhoneSensorKind(
   val metric: String,
-  val sensorType: Int,
+  val sensorType: Int?,
   val label: String,
   val unit: String,
 ) {
@@ -19,18 +22,26 @@ enum class PhoneSensorKind(
   Pressure("ambient_pressure", Sensor.TYPE_PRESSURE, "Air pressure", "hPa"),
   Temperature("ambient_temperature", Sensor.TYPE_AMBIENT_TEMPERATURE, "Temperature", "°C"),
   Humidity("ambient_humidity", Sensor.TYPE_RELATIVE_HUMIDITY, "Humidity", "%"),
+  Sound("ambient_sound_level", null, "Sound level", "dB"),
 }
 
 val PHONE_SENSOR_INTERVALS = listOf(5, 15, 30, 60)
 const val DEFAULT_PHONE_SENSOR_INTERVAL = 15
 const val PHONE_SENSOR_SOURCE = "phone_sensors"
 const val PHONE_SENSOR_QUEUE_CAP = 5000
+val PHONE_SOUND_SECONDS = listOf(2, 5, 10)
+const val DEFAULT_PHONE_SOUND_SECONDS = 5
+
+/** The Android CDD's reference for the voice-recognition source: a 90 dB SPL 1 kHz tone gives this RMS. */
+private const val SOUND_REFERENCE_RMS = 2500.0
+private const val SOUND_REFERENCE_DB = 90.0
 
 @Serializable
 data class PhoneSensorSettings(
   val enabled: Boolean = false,
   val kinds: Set<String> = emptySet(),
   val interval_minutes: Int = DEFAULT_PHONE_SENSOR_INTERVAL,
+  val sound_seconds: Int = DEFAULT_PHONE_SOUND_SECONDS,
 )
 
 @Serializable
@@ -42,6 +53,20 @@ data class PhoneSensorReading(
 
 fun intervalMinutesOf(settings: PhoneSensorSettings): Int =
   if (settings.interval_minutes in PHONE_SENSOR_INTERVALS) settings.interval_minutes else DEFAULT_PHONE_SENSOR_INTERVAL
+
+fun soundSecondsOf(settings: PhoneSensorSettings): Int =
+  if (settings.sound_seconds in PHONE_SOUND_SECONDS) settings.sound_seconds else DEFAULT_PHONE_SOUND_SECONDS
+
+fun soundSecondsLabel(seconds: Int): String = "$seconds s"
+
+fun soundLevelDb(
+  sumOfSquares: Double,
+  sampleCount: Long,
+): Double? {
+  if (sampleCount <= 0) return null
+  val rms = max(sqrt(sumOfSquares / sampleCount), 1.0)
+  return SOUND_REFERENCE_DB + 20 * log10(rms / SOUND_REFERENCE_RMS)
+}
 
 fun enabledKinds(
   settings: PhoneSensorSettings,
@@ -64,6 +89,7 @@ fun plausibleReading(
       PhoneSensorKind.Pressure -> 300f..1100f
       PhoneSensorKind.Temperature -> -40f..85f
       PhoneSensorKind.Humidity -> 0f..100f
+      PhoneSensorKind.Sound -> 0f..140f
     }
   return value in range
 }

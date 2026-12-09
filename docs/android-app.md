@@ -419,13 +419,18 @@ setting throughout.
 ## Phone sensors
 
 The Sync tab's **Phone sensors** card (`ui/screens/PhoneSensorsCard.kt`) turns on recording of the
-phone's own light, pressure, temperature and humidity sensors as metrics, every 5 to 60 minutes. The
+phone's own light, pressure, temperature and humidity sensors, and the sound level through the
+microphone, as metrics, every 5 to 60 minutes. The
 settings and the queue of readings are per device, in `SharedPreferences` (`PhoneSensorStore.kt`).
 A foreground service of type `health` (`phonesensors/PhoneSensorService.kt`), woken by an inexact
 `AlarmManager` alarm (`PhoneSensorAlarmReceiver`), takes one reading per sensor
 (`PhoneSensorSampler.kt`) and sends the queue to `POST /metrics/bulk` (`PhoneSensorUpload.kt`);
-`PhoneSensorBootReceiver` resumes it after a reboot or update. It is separate from the BLE
-`SensorService`. See [phone-sensors.md](phone-sensors.md).
+`PhoneSensorBootReceiver` resumes it after a reboot or update. When sound level is on, the service
+also asks for the `microphone` type (`PhoneSoundSampler.kt` measures the level), which Android grants
+only while the app is visible, so it falls back to `health` alone otherwise and `MainActivity` calls
+`PhoneSensorService.ensureRunning` on every resume to win the microphone back (a resume takes no
+reading of its own). It is separate from
+the BLE `SensorService`. See [phone-sensors.md](phone-sensors.md).
 
 ## Home-screen widgets
 

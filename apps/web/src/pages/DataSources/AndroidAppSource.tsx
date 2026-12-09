@@ -82,8 +82,9 @@ export function AndroidAppSource() {
           can sync ActivityWatch mobile data.
         </p>
         <p class="source-description">
-          The app can also record the phone&apos;s own sensors (ambient light, air pressure, temperature and
-          humidity) as metrics in the background. Turn it on in the app&apos;s Sync tab.
+          The app can also record the phone&apos;s own sensors (ambient light, air pressure, temperature,
+          humidity and, through the microphone, sound level) as metrics in the background. Turn it on in the
+          app&apos;s Sync tab.
         </p>
 
         <div class="data-types-section">

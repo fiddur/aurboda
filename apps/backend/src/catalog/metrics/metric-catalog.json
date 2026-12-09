@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.5",
+  "version": "2026.12.6",
   "groups": [
     {
       "key": "lipids",
@@ -1862,6 +1862,14 @@
       "group": "environment",
       "unit": "%",
       "aliases": ["humidity", "air humidity", "ambient humidity"],
+      "units": []
+    },
+    {
+      "name": "ambient_sound_level",
+      "display_name": "Sound level",
+      "group": "environment",
+      "unit": "dB",
+      "aliases": ["noise level", "ambient noise", "sound pressure level"],
       "units": []
     }
   ]

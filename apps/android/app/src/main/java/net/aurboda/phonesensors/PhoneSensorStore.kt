@@ -20,6 +20,7 @@ data class PhoneSensorSnapshot(
   val latest: Map<String, PhoneSensorReading> = emptyMap(),
   val queued: Int = 0,
   val loaded: Boolean = false,
+  val soundActive: Boolean = false,
 )
 
 val phoneSensorState: MutableStateFlow<PhoneSensorSnapshot> = MutableStateFlow(PhoneSensorSnapshot())
@@ -62,15 +63,6 @@ fun loadPhoneSensorQueue(context: Context): List<PhoneSensorReading> =
     prefs(context).getString(QUEUE_KEY, null)?.let { appJson.decodeFromString(queueSerializer, it) }
   }
 
-fun savePhoneSensorQueue(
-  context: Context,
-  queue: List<PhoneSensorReading>,
-) {
-  synchronized(queueLock) {
-    writeQueue(context, queue)
-  }
-}
-
 /** Read-modify-write of the queue under the one lock the service and the UI share. */
 fun updatePhoneSensorQueue(
   context: Context,
@@ -104,11 +96,12 @@ fun saveLatestPhoneSensorReadings(
 }
 
 fun refreshPhoneSensorState(context: Context) {
-  phoneSensorState.value =
-    PhoneSensorSnapshot(
-      settings = loadPhoneSensorSettings(context),
-      latest = loadLatestPhoneSensorReadings(context),
-      queued = loadPhoneSensorQueue(context).size,
-      loaded = true,
-    )
+  val settings = loadPhoneSensorSettings(context)
+  val latest = loadLatestPhoneSensorReadings(context)
+  val queued = loadPhoneSensorQueue(context).size
+  phoneSensorState.update { it.copy(settings = settings, latest = latest, queued = queued, loaded = true) }
+}
+
+fun publishPhoneSoundActive(active: Boolean) {
+  phoneSensorState.update { it.copy(soundActive = active) }
 }

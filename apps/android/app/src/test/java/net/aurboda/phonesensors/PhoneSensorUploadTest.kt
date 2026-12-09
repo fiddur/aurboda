@@ -146,6 +146,20 @@ class PhoneSensorUploadTest {
     }
 
   @Test
+  fun `a 404 keeps the chunk and the rest`() =
+    runTest {
+      val queue = (1..3).map { reading("m$it") }
+      var calls = 0
+      val remaining =
+        uploadPhoneSensorQueue(queue, post = {
+          calls++
+          PhoneSensorUploadOutcome.Failed(404, "not found")
+        }, chunkSize = 2)
+      assertEquals(listOf("m1", "m2", "m3"), remaining.map { it.metric })
+      assertEquals(1, calls)
+    }
+
+  @Test
   fun `refused items of a sent chunk are gone`() =
     runTest {
       val queue = (1..3).map { reading("m$it") }
