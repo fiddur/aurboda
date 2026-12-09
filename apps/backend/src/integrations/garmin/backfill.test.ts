@@ -23,6 +23,8 @@ const P = GARMIN_BACKFILL_PROVIDER
 
 const daysBefore = (date: Date, days: number) => new Date(date.getTime() - days * DAY)
 const seconds = (date: Date) => String(Math.floor(date.getTime() / 1000))
+/** `sync_start_date` is a DATE column: Postgres keeps only the day. */
+const utcMidnight = (date: Date) => new Date(date.toISOString().slice(0, 10))
 
 const grant = (scopes: string[] = []): OAuthToken => ({
   access_token: ACCESS,
@@ -83,7 +85,9 @@ const makeStore = (initial: SyncState[] = []) => {
         provider: state.provider,
         retry_after: state.retry_after,
         status: state.status,
-        sync_start_date: state.sync_start_date ?? existing?.sync_start_date,
+        sync_start_date: state.sync_start_date
+          ? utcMidnight(state.sync_start_date)
+          : existing?.sync_start_date,
       })
     }),
   }
@@ -95,7 +99,7 @@ const makeBackfill = (
     rows?: SyncState[]
     answer?: Answer
     earliest?: Date | null
-    getAccessToken?: () => Promise<string>
+    getAccessToken?: (user: string) => Promise<string>
   } = {},
 ) => {
   const clock = { now: NOW }
@@ -205,7 +209,11 @@ describe('step', () => {
     const setup = makeBackfill()
     await setup.backfill.step('alice')
 
-    expect(setup.store.row('connection')).toMatchObject({ status: 'idle', sync_start_date: NOW })
+    expect(setup.store.row('connection')).toMatchObject({
+      history_cursor: NOW,
+      status: 'idle',
+      sync_start_date: utcMidnight(NOW),
+    })
     const start = daysBefore(NOW, 30)
     expect(setup.requested()).toEqual(
       ['dailies', 'epochs', 'sleeps'].map(
@@ -445,6 +453,89 @@ describe('step', () => {
     setup.advance(MINUTE)
     await setup.backfill.step('bob')
     expect(setup.requested()).toHaveLength(6)
+  })
+
+  it('keeps the time of day of the connection for a type first asked in a later step', async () => {
+    const setup = makeBackfill()
+    await setup.backfill.step('alice')
+    setup.advance(61 * 1000)
+    await setup.backfill.step('alice')
+
+    const ends = setup
+      .requested()
+      .map((url) => [typeOf(url), new URL(url).searchParams.get('summaryEndTimeInSeconds')])
+    expect(ends.slice(3)).toEqual(
+      ['bodyComps', 'stressDetails', 'userMetrics'].map((type) => [type, seconds(NOW)]),
+    )
+    expect(setup.store.row('connection')?.sync_start_date).toEqual(utcMidnight(NOW))
+  })
+
+  it('anchors a walk started before the time was kept at its stored day', async () => {
+    const midnight = utcMidnight(NOW)
+    const setup = makeBackfill({ rows: [control({ sync_start_date: midnight })] })
+    await setup.backfill.step('alice')
+
+    expect(setup.requested()[0]).toBe(garminBackfillUrl('dailies', daysBefore(midnight, 30), midnight))
+    expect(setup.store.row('connection')?.history_cursor).toBeUndefined()
+  })
+})
+
+describe('taking turns', () => {
+  const TICK = 5 * MINUTE
+  const senders = (setup: ReturnType<typeof makeBackfill>) =>
+    setup.get.mock.calls.map(([, config]) =>
+      String((config as { headers: { Authorization: string } }).headers.Authorization).replace(
+        'Bearer fake-access-',
+        '',
+      ),
+    )
+  const makeUsers = () => makeBackfill({ getAccessToken: async (user) => `fake-access-${user}` })
+
+  it('gives each walking user the requests of a tick in turn', async () => {
+    const setup = makeUsers()
+    for (let tick = 0; tick < 6; tick += 1) {
+      for (const user of ['a', 'b', 'c']) await setup.backfill.step(user)
+      setup.advance(TICK)
+    }
+    expect(senders(setup)).toEqual(['a', 'b', 'c', 'a', 'b', 'c'].flatMap((user) => [user, user, user]))
+  })
+
+  it('does not let a user who stopped stepping hold the others back', async () => {
+    const setup = makeUsers()
+    await setup.backfill.step('a')
+    await setup.backfill.step('b')
+    setup.advance(TICK)
+    for (let tick = 0; tick < 5; tick += 1) {
+      for (const user of ['a', 'c']) await setup.backfill.step(user)
+      setup.advance(TICK)
+    }
+    const after = senders(setup).slice(3)
+    expect(after).toContain('a')
+    expect(after).toContain('c')
+    expect(after).not.toContain('b')
+  })
+
+  it('does not keep a user whose token cannot be had first in line', async () => {
+    const setup = makeBackfill({
+      getAccessToken: async (user) => {
+        if (user === 'b') throw new Error('token endpoint down')
+        return `fake-access-${user}`
+      },
+    })
+    for (let tick = 0; tick < 4; tick += 1) {
+      for (const user of ['a', 'b', 'c']) await setup.backfill.step(user)
+      setup.advance(TICK)
+    }
+    expect(senders(setup)).toEqual(['a', 'c', 'a', 'c'].flatMap((user) => [user, user, user]))
+  })
+
+  it('leaves a user walking alone three requests every tick', async () => {
+    const setup = makeUsers()
+    for (let tick = 0; tick < 3; tick += 1) {
+      await setup.backfill.step('a')
+      setup.advance(TICK)
+    }
+    expect(senders(setup)).toEqual(Array(9).fill('a'))
   })
 
   it('asks for nothing and raises not_shared once when the permissions lack historical data', async () => {
@@ -695,6 +786,19 @@ describe('garminHistoryOutcome', () => {
       history_cursor: undefined,
     }))
     expect(garminHistoryOutcome(grant(), none)).toEqual({ requested_back_to: null, status: 'unavailable' })
+  })
+
+  it('ignores the control row’s cursor, which holds the walk’s anchor', () => {
+    const cursor = daysBefore(NOW, 30)
+    expect(
+      garminHistoryOutcome(grant(), [
+        control({ history_cursor: daysBefore(NOW, 10 * 365) }),
+        { data_type: 'dailies', history_cursor: cursor, provider: P, status: 'idle' },
+      ]),
+    ).toEqual({ requested_back_to: cursor.toISOString(), status: 'requesting' })
+    expect(
+      garminHistoryOutcome(grant(), rows(undefined, { history_cursor: daysBefore(NOW, 10 * 365) })),
+    ).toEqual({ requested_back_to: back, status: 'complete' })
   })
 
   it('keeps a recorded nothing_arrived once every type finished', () => {

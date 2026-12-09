@@ -2,7 +2,8 @@
  * History for Connect with Garmin (#1786). Garmin's backfill endpoints ask Garmin to push older
  * summaries through the ordinary push URL; the answer itself carries no data. One step per user
  * per scheduler tick walks every permitted type back from the connection, newest 30-day window
- * first, at most three requests a minute across all users, and never asks for a window twice.
+ * first, at most three requests a minute across all users, who take turns, and never asks for a
+ * window twice.
  *
  * The request names and status codes come from secondary sources, not Garmin's reference, so
  * every answer that is not understood ends that type's walk rather than looping, and Garmin's
@@ -52,6 +53,8 @@ const GARMIN_BACKFILL_ARRIVED_DAYS = 45
 const DETAIL_MAX_LENGTH = 300
 const LIMITER_WINDOW_MS = 60 * 1000
 const PAUSE_BETWEEN_REQUESTS_MS = 1000
+/** Three scheduler ticks: a user who finished, disconnected or was paused must not hold the line. */
+const WAITING_FORGET_MS = 15 * 60 * 1000
 
 const DATA_EXPORT_LINK = '/data-sources/import/garmin'
 
@@ -166,6 +169,26 @@ const historyNotification = (
 export const garminBackfill = (deps: GarminBackfillDeps) => {
   let requestTimes: number[] = []
   let pausedUntil: Date | null = null
+  /**
+   * Users that had a window to ask for but did not get to send, in arrival order, with when each
+   * was last seen. One who cannot send (no window left, no usable token) leaves at once.
+   */
+  const waiting = new Map<string, number>()
+
+  /** Keeps a waiting user's place: `Map.set` on a present key does not move it. */
+  const queue = (user: string, now: Date): void => {
+    waiting.set(user, now.getTime())
+  }
+
+  const mustWaitTurn = (user: string, now: Date): boolean => {
+    for (const [other, seen] of waiting) {
+      if (now.getTime() - seen > WAITING_FORGET_MS) waiting.delete(other)
+    }
+    const first = waiting.keys().next().value
+    if (first === undefined || first === user) return false
+    queue(user, now)
+    return true
+  }
 
   const limiterHasRoom = (now: Date): boolean => {
     requestTimes = requestTimes.filter((time) => now.getTime() - time < LIMITER_WINDOW_MS)
@@ -376,13 +399,24 @@ export const garminBackfill = (deps: GarminBackfillDeps) => {
       0,
       GARMIN_BACKFILL_REQUESTS_PER_CALL,
     )
+    if (candidates.length === 0) {
+      waiting.delete(user)
+      return true
+    }
+    if (mustWaitTurn(user, deps.now())) return true
     let sent = 0
     for (const candidate of candidates) {
-      if (isPaused(deps.now()) || !limiterHasRoom(deps.now())) return true
+      if (isPaused(deps.now()) || !limiterHasRoom(deps.now())) {
+        if (sent === 0) queue(user, deps.now())
+        return true
+      }
       const accessToken = await accessTokenFor(user, candidate, anchor)
-      if (accessToken === 'gone') return false
-      if (accessToken === 'paused') return true
+      if (accessToken === 'gone' || accessToken === 'paused') {
+        waiting.delete(user)
+        return accessToken === 'paused'
+      }
       if (sent > 0) await deps.wait(PAUSE_BETWEEN_REQUESTS_MS)
+      else waiting.delete(user)
       requestTimes.push(deps.now().getTime())
       sent += 1
       const url = garminBackfillUrl(candidate.type, candidate.start, candidate.end)
@@ -443,25 +477,32 @@ export const garminBackfill = (deps: GarminBackfillDeps) => {
     const states = await deps.getAllSyncStates(user, GARMIN_BACKFILL_PROVIDER)
     let control = states.find((state) => state.data_type === GARMIN_BACKFILL_CONTROL)
     if (!control) {
+      const now = deps.now()
       control = {
         data_type: GARMIN_BACKFILL_CONTROL,
         provider: GARMIN_BACKFILL_PROVIDER,
         status: 'idle',
-        sync_start_date: deps.now(),
+        sync_start_date: now,
       }
       await deps.upsertSyncState(user, control)
+      // `sync_start_date` is a DATE and would read back as midnight; the anchor keeps its time here.
+      await deps.setSyncHistory(user, GARMIN_BACKFILL_PROVIDER, GARMIN_BACKFILL_CONTROL, {
+        cursor: now,
+        version: null,
+      })
+      control = { ...control, history_cursor: now }
       if (!garminHistoryNotShared(token)) {
         await deps.auditInfo(
           user,
           'sync',
           'Garmin history: asking Garmin for the data from before the connection',
           {
-            from: control.sync_start_date?.toISOString(),
+            from: now.toISOString(),
           },
         )
       }
     }
-    const anchor = control.sync_start_date ?? deps.now()
+    const anchor = control.history_cursor ?? control.sync_start_date ?? deps.now()
 
     if (!garminHistoryNotShared(token)) {
       const stillConnected = await requestWindows(user, token, states, anchor)
