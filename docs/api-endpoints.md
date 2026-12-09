@@ -770,6 +770,7 @@ endpoints too.
 | POST   | `/api/login`                              | `login`      | Login                                    |
 | GET    | `/api/metric-catalog`                     | `user`       | List built-in metric catalogue           |
 | POST   | `/api/metrics`                            | `user`       | Add manual metric                        |
+| POST   | `/api/metrics/bulk`                       | `user`       | Add metrics in bulk                      |
 | GET    | `/api/metrics/custom`                     | `user`       | List custom metrics                      |
 | POST   | `/api/notes`                              | `user`       | Add a comment                            |
 | GET    | `/api/notifications`                      | `user`       | List notifications                       |

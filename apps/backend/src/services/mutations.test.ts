@@ -891,6 +891,23 @@ describe('bulkAddMetrics with the metric catalogue', () => {
     expect(db.insertTimeSeries).not.toHaveBeenCalled()
   })
 
+  test('a phone sensor reading is stored under phone_sensors and adopts the catalogue metric', async () => {
+    const result = await bulkAddMetrics(
+      'testuser',
+      [{ metric: 'ambient_light', time: new Date('2024-01-15T08:00:00Z'), value: 120.5 }],
+      'phone_sensors',
+    )
+
+    expect(result.inserted).toBe(1)
+    expect(db.adoptCatalogMetric).toHaveBeenCalledWith(
+      TX,
+      expect.objectContaining({ name: 'ambient_light', unit: 'lx' }),
+    )
+    expect(db.insertTimeSeries).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({ metric: 'ambient_light', source: 'phone_sensors', unit: 'lx', value: 120.5 }),
+    ])
+  })
+
   test('adopts nothing when every item of the metric is refused', async () => {
     const result = await bulkAddMetrics('testuser', [
       { metric: 'ferritin', time: new Date('2024-01-15T08:00:00Z'), unit: 'mmol/L', value: 1 },
