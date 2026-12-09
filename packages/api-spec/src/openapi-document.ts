@@ -86,6 +86,8 @@ import {
   checkInTemplatesResponseSchema,
   dueQuerySchema,
   dueResponseSchema,
+  schedulePreviewBodySchema,
+  schedulePreviewResponseSchema,
   submitCheckInBodySchema,
   updateCheckInBodySchema,
   updateCheckInFormBodySchema,
@@ -5413,10 +5415,30 @@ export const openApiDocument = createDocument({
           tags: ['Check-ins'],
         },
       },
+      '/check-ins/schedule-preview': {
+        post: {
+          description:
+            "What a check-in schedule does, without saving it: a plain-English `summary`, the `next_dates` with slots from the user's current day, the `start_date` a `recurrence` without one gets, and `stays_due`, whether an open slot stays due until it is answered or skipped or the next occurrence's day starts (a monthly, yearly or every-N `recurrence`).",
+          requestBody: { content: { 'application/json': { schema: schedulePreviewBodySchema } } },
+          responses: {
+            200: {
+              content: { 'application/json': { schema: schedulePreviewResponseSchema } },
+              description: 'The preview',
+            },
+            400: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Invalid schedule, e.g. an unsupported `recurrence`',
+            },
+          },
+          security: [{ bearerAuth: [] }],
+          summary: 'Preview a check-in schedule',
+          tags: ['Check-ins'],
+        },
+      },
       '/due': {
         get: {
           description:
-            "The slots of the user's scheduled check-in forms on a day, each `upcoming`, `due`, `done`, `skipped` or `missed`.",
+            "The slots of the user's scheduled check-in forms on a day, each `upcoming`, `due`, `done`, `skipped` or `missed`. Without `date`, each form's current day, or for a monthly, yearly or every-N `recurrence` a slot still open from an earlier occurrence (its `date` that occurrence's) until it closes.",
           requestParams: { query: dueQuerySchema },
           responses: {
             200: { content: { 'application/json': { schema: dueResponseSchema } }, description: 'The slots' },

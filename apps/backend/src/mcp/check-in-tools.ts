@@ -4,6 +4,7 @@ import {
   checkInFormsQuerySchema,
   checkInsQuerySchema,
   dueQuerySchema,
+  schedulePreviewBodySchema,
   submitCheckInBodySchema,
   updateCheckInBodySchema,
   updateCheckInFormBodySchema,
@@ -22,6 +23,7 @@ import {
   listCheckInTemplates,
   listDue,
   type Outcome,
+  previewSchedule,
   queryCheckIns,
   restoreCheckInById,
   restoreCheckInFormById,
@@ -66,7 +68,7 @@ export const registerCheckInTools = (server: McpServer, user: string, deps: Chec
 
   server.tool(
     'add_check_in_form',
-    'Create a check-in form, from `name` and `questions` or by copying a `template` (see list_check_in_templates; the other fields override its own). A question may log its answer to a metric (`logs_to: { metric }`), created as a custom metric on first use, or as an activity (`logs_to: { activity_type, fields, answer_field }`, e.g. a `supplement` with `fields: { substance: "vitamin D", dose_unit: "µg" }` and `answer_field: "dose"`); `score` sums some answers times `factor` into a metric. A question with a `default` has a preset answer; a form whose required questions all have one is a routine. A `schedule` asks for the form with a `check_in_due` notification when a slot is due (with Done and Skip for a routine).',
+    'Create a check-in form, from `name` and `questions` or by copying a `template` (see list_check_in_templates; the other fields override its own). A question may log its answer to a metric (`logs_to: { metric }`), created as a custom metric on first use, or as an activity (`logs_to: { activity_type, fields, answer_field }`, e.g. a `supplement` with `fields: { substance: "vitamin D", dose_unit: "µg" }` and `answer_field: "dose"`); `score` sums some answers times `factor` into a metric. A question with a `default` has a preset answer; a form whose required questions all have one is a routine. A `schedule` asks for the form with a `check_in_due` notification when a slot is due (with Done and Skip for a routine). Its `weekdays` pick the days, or for any other repeat its `recurrence`, an RFC 5545 RRULE starting on `start_date` (default today), e.g. `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` (every other Monday) or `FREQ=MONTHLY;BYDAY=-1FR` (the last Friday of each month); preview_check_in_schedule shows what a schedule does before saving it.',
     { ...addCheckInFormBodySchema.shape },
     async (params) => {
       const parsed = addCheckInFormBodySchema.safeParse(params)
@@ -77,7 +79,7 @@ export const registerCheckInTools = (server: McpServer, user: string, deps: Chec
 
   server.tool(
     'update_check_in_form',
-    'Change a check-in form by ID: give only the fields to change. `questions` replaces them all; changing a question (not just its place) or the score makes a new version, and earlier check-ins stay read against the version they answered. A new or changed schedule starts with its next slot.',
+    "Change a check-in form by ID: give only the fields to change. `questions` replaces them all; changing a question (not just its place) or the score makes a new version, and earlier check-ins stay read against the version they answered. A new or changed schedule starts with its next slot. A schedule's `recurrence` is an RFC 5545 RRULE starting on its `start_date` (default today), e.g. `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO` or `FREQ=MONTHLY;BYMONTHDAY=1;COUNT=6`.",
     { id: z.string().describe('The form ID'), ...updateCheckInFormBodySchema.shape },
     async ({ id, ...fields }) => {
       const parsed = updateCheckInFormBodySchema.safeParse(fields)
@@ -177,8 +179,20 @@ export const registerCheckInTools = (server: McpServer, user: string, deps: Chec
   )
 
   server.tool(
+    'preview_check_in_schedule',
+    "Show what a check-in schedule does without saving it: a plain-English `summary`, the `next_dates` with slots from today (`count`, default 3), the `start_date` a `recurrence` gets, and `stays_due`, whether an open slot stays due until it is answered or skipped or the next occurrence's day starts (a monthly, yearly or every-N `recurrence`) rather than to the end of its day.",
+    { ...schedulePreviewBodySchema.shape },
+    async (params) => {
+      const parsed = schedulePreviewBodySchema.safeParse(params)
+      if (!parsed.success) return errorResponse(issues(parsed.error))
+      const outcome = await previewSchedule(deps, user, parsed.data)
+      return outcome.ok ? jsonResponse({ ...outcome.value, success: true }) : errorResponse(outcome.error)
+    },
+  )
+
+  server.tool(
     'list_due',
-    "List the slots of the user's scheduled check-in forms on a day, each `upcoming`, `due`, `done`, `skipped` or `missed`. Without `date`, each form's current day.",
+    "List the slots of the user's scheduled check-in forms on a day, each `upcoming`, `due`, `done`, `skipped` or `missed`. Without `date`, each form's current day, or for a monthly, yearly or every-N `recurrence` a slot still open from an earlier occurrence (its `date` that occurrence's) until it closes.",
     { ...dueQuerySchema.shape },
     async (params) => {
       const parsed = dueQuerySchema.safeParse(params)

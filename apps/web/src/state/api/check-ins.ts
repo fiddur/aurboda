@@ -11,6 +11,9 @@ import type {
   CheckInTemplate,
   CheckInTemplatesResponse,
   DueResponse,
+  SchedulePreview,
+  SchedulePreviewBody,
+  SchedulePreviewResponse,
   SubmitCheckInBody,
   UpdateCheckInBody,
   UpdateCheckInFormBody,
@@ -139,6 +142,24 @@ export const fetchDue = async (): Promise<DueResponse> => {
   const response = await axios.get<DueResponse>(`${API_URL}/due`, { headers: authHeaders() })
   return response.data
 }
+
+export const fetchSchedulePreview = (body: SchedulePreviewBody): Promise<SchedulePreview> =>
+  withMessage(async () => {
+    const response = await axios.post<SchedulePreviewResponse>(
+      `${API_URL}/check-ins/schedule-preview`,
+      body,
+      {
+        headers: authHeaders(),
+      },
+    )
+    const { next_dates, start_date, stays_due, summary } = response.data
+    return {
+      next_dates: present(next_dates, 'preview'),
+      stays_due: stays_due ?? false,
+      summary: summary ?? '',
+      ...(start_date ? { start_date } : {}),
+    }
+  }, 'Couldn’t preview the schedule.')
 
 export const fetchCheckInAdherence = async (formId: string): Promise<CheckInAdherence> => {
   const response = await axios.get<CheckInAdherenceResponse>(`${formUrl(formId)}/adherence`, {

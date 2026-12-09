@@ -265,6 +265,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   preview_article: ['POST /feed/articles/preview'],
   preview_autoshare_rule: ['POST /autoshare-rules/preview'],
   preview_challenge: ['GET /challenges/preview'],
+  preview_check_in_schedule: ['POST /check-ins/schedule-preview'],
   preview_dashboard_period_share: ['POST /feed/dashboards/preview'],
   preview_deduction_rule: ['POST /deduction-rules/preview'],
   preview_exercise_share: ['POST /feed/exercises/preview'],

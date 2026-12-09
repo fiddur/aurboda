@@ -492,6 +492,9 @@ export const checkInTemplateSchema = z
     licence: z.string().meta({ description: 'Terms the instrument may be used under' }),
     name: z.string(),
     questions: z.array(checkInQuestionSchema),
+    schedule: scheduleSchema.optional().meta({
+      description: 'The schedule a copy starts with, unless one is given with `template`',
+    }),
     score: checkInScoreSchema.nullable(),
     source: z.string().meta({ description: 'Where the instrument comes from' }),
   })
@@ -823,3 +826,48 @@ export const checkInAdherenceResponseSchema = baseResponseSchema
   .meta({ id: 'CheckInAdherenceResponse' })
 
 export type CheckInAdherenceResponse = z.infer<typeof checkInAdherenceResponseSchema>
+
+export const SCHEDULE_PREVIEW_COUNT_MAX = 12
+
+export const schedulePreviewBodySchema = z
+  .object({
+    count: z
+      .number()
+      .int()
+      .min(1)
+      .max(SCHEDULE_PREVIEW_COUNT_MAX)
+      .default(3)
+      .meta({ description: `How many next dates to list, 1 to ${SCHEDULE_PREVIEW_COUNT_MAX} (default 3)` }),
+    schedule: scheduleSchema,
+  })
+  .meta({ id: 'SchedulePreviewBody' })
+
+export type SchedulePreviewBody = z.infer<typeof schedulePreviewBodySchema>
+
+export const schedulePreviewSchema = z
+  .object({
+    next_dates: z.array(dateOnlySchema).meta({
+      description:
+        "The next days (YYYY-MM-DD) with slots, from the user's current day on (today included); fewer when the schedule ends",
+    }),
+    start_date: dateOnlySchema.optional().meta({
+      description: "The schedule's start: the one given, or the current day a `recurrence` defaults to",
+    }),
+    stays_due: z.boolean().meta({
+      description:
+        "Whether an open slot stays due until it is answered or skipped or the next occurrence's day starts (a monthly, yearly or every-N `recurrence`), rather than to the end of its day",
+    }),
+    summary: z.string().meta({
+      description: 'The schedule in plain English',
+      example: 'Every 2 weeks on Monday at 08:00',
+    }),
+  })
+  .meta({ description: 'What a schedule does, without saving it', id: 'SchedulePreview' })
+
+export type SchedulePreview = z.infer<typeof schedulePreviewSchema>
+
+export const schedulePreviewResponseSchema = baseResponseSchema
+  .extend(schedulePreviewSchema.partial().shape)
+  .meta({ id: 'SchedulePreviewResponse' })
+
+export type SchedulePreviewResponse = z.infer<typeof schedulePreviewResponseSchema>

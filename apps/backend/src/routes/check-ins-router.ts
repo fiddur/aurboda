@@ -16,6 +16,9 @@ import {
   type DueQuery,
   dueQuerySchema,
   type DueResponse,
+  type SchedulePreviewBody,
+  schedulePreviewBodySchema,
+  type SchedulePreviewResponse,
   type SubmitCheckInBody,
   submitCheckInBodySchema,
   type UpdateCheckInBody,
@@ -35,6 +38,7 @@ import {
   listCheckInFormsView,
   listCheckInTemplates,
   listDue,
+  previewSchedule,
   queryCheckIns,
   restoreCheckInById,
   restoreCheckInFormById,
@@ -149,6 +153,17 @@ export const createCheckInsRouter = (
       const outcome = await submitCheckIn(deps, req.user!, req.body)
       if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error, success: false })
       res.json({ check_in: outcome.value, success: true })
+    },
+  )
+
+  router.post<Record<string, never>, SchedulePreviewResponse, SchedulePreviewBody>(
+    '/check-ins/schedule-preview',
+    authMiddleware,
+    validateBody(schedulePreviewBodySchema),
+    async (req, res) => {
+      const outcome = await previewSchedule(deps, req.user!, req.body)
+      if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error, success: false })
+      res.json({ ...outcome.value, success: true })
     },
   )
 

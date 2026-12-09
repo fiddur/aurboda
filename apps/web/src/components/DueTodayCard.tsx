@@ -1,6 +1,13 @@
 import { useQuery } from '@tanstack/react-query'
 
-import { dueCardActions, fillHref, openSlots, showsDueCard, slotLabel } from '../pages/CheckIns/check-in-view'
+import {
+  dueCardActions,
+  fillHref,
+  localToday,
+  openSlots,
+  showsDueCard,
+  slotLabel,
+} from '../pages/CheckIns/check-in-view'
 import { checkInKeys } from '../pages/CheckIns/queries'
 import { type QuickAction, sameAction, useQuickCheckIn } from '../pages/CheckIns/quick'
 import { fetchCheckInForms, fetchDue } from '../state/api'
@@ -26,6 +33,7 @@ export function DueTodayCard() {
   const due = useQuery({ enabled: loggedIn && shown, queryFn: fetchDue, queryKey: checkInKeys.due })
   if (!shown || !due.data) return null
   const open = openSlots(due.data.slots)
+  const today = localToday()
   const routines = new Map(
     (forms.data ?? []).filter((form) => form.is_routine && !form.archived).map((form) => [form.id, form]),
   )
@@ -54,7 +62,7 @@ export function DueTodayCard() {
                 <span class="due-today-time">{slot.time}</span>
                 <span class="due-today-main">
                   <strong>{slot.form_name}</strong>
-                  <span class={`due-today-state state-${slot.state}`}>{slotLabel(slot)}</span>
+                  <span class={`due-today-state state-${slot.state}`}>{slotLabel(slot, today)}</span>
                 </span>
                 <span class="due-today-actions">
                   {actions.confirm && done && (
