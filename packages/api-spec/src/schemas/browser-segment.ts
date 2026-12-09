@@ -8,16 +8,18 @@ export const browserSegmentSchema = z
       .string()
       .min(1)
       .max(255)
-      .regex(/^[a-z0-9.[\]:_-]+$/i),
+      .regex(/^[a-z0-9.[\]:_-]+$/i)
+      .meta({ description: 'Site of the active tab, lower case, without scheme, credentials or port.' }),
     path: z
       .string()
       .max(8192)
       .regex(/^\/[^?#\s]*$/)
-      .optional(),
-    title: z.string().optional(),
-    tab_group: z.string().optional(),
-    tab_group_color: z.string().optional(),
-    audible: z.boolean().optional(),
+      .optional()
+      .meta({ description: 'Path of the active tab, without query or fragment.' }),
+    title: z.string().optional().meta({ description: 'Title of the active tab.' }),
+    tab_group: z.string().optional().meta({ description: 'Name of the tab group the active tab is in.' }),
+    tab_group_color: z.string().optional().meta({ description: 'Color of that tab group.' }),
+    audible: z.boolean().optional().meta({ description: 'True while the tab played sound.' }),
   })
   .meta({
     id: 'BrowserSegment',

@@ -76,6 +76,38 @@ describe('mergeProductivitySpans', () => {
     ])
   })
 
+  test('a browser span ends the run of plain spans with its merge key', () => {
+    const record = (id: string, activity: string, start: number) => ({
+      activity,
+      duration_sec: 30,
+      end_time: new Date(Date.UTC(2026, 0, 2, 12, 0, start + 30)),
+      id,
+      start_time: new Date(Date.UTC(2026, 0, 2, 12, 0, start)),
+    })
+    const segments = [{ duration_sec: 30, hostname: 'docs.example', offset_sec: 0 }]
+
+    const sameKey = mergeProductivitySpans([
+      record('a1', 'Firefox', 0),
+      { ...record('browser', 'Firefox', 60), browser_segments: segments },
+      record('a2', 'Firefox', 120),
+    ])
+    const at = (sec: number) => new Date(Date.UTC(2026, 0, 2, 12, 0, sec))
+    expect(
+      sameKey.map(({ end_time, source_ids, start_time }) => ({ end_time, source_ids, start_time })),
+    ).toEqual([
+      { end_time: at(30), source_ids: ['a1'], start_time: at(0) },
+      { end_time: at(90), source_ids: ['browser'], start_time: at(60) },
+      { end_time: at(150), source_ids: ['a2'], start_time: at(120) },
+    ])
+
+    const otherKey = mergeProductivitySpans([
+      record('a1', 'Firefox', 0),
+      { ...record('browser', 'Chromium', 60), browser_segments: segments },
+      record('a2', 'Firefox', 120),
+    ])
+    expect(otherKey.map(({ source_ids }) => source_ids)).toEqual([['a1', 'a2'], ['browser']])
+  })
+
   test('does not merge spans for different activities', () => {
     const result = mergeProductivitySpans([
       {
@@ -570,6 +602,18 @@ describe('mergeByCategorySpans', () => {
     expect(results).toHaveLength(1)
     expect(results[0].resolved_category).toEqual(['Work & Dev', 'Software Dev'])
     expect(results[0].source_ids).toEqual(['r1', 'r2'])
+  })
+
+  test('lists an id shared by several interval rows once', () => {
+    const cat = ['Work & Dev', 'Software Dev']
+    const shared = [
+      mkRecord('2024-01-15T08:00:00Z', '2024-01-15T08:10:00Z', 'Emacs', cat, 'r1'),
+      mkRecord('2024-01-15T08:10:00Z', '2024-01-15T08:20:00Z', 'Emacs', cat, 'r1'),
+    ]
+    expect(mergeByCategorySpans(shared, 2 * 60 * 1000, categories).results[0].source_ids).toBeUndefined()
+
+    const mixed = [...shared, mkRecord('2024-01-15T08:20:00Z', '2024-01-15T08:30:00Z', 'Emacs', cat, 'r2')]
+    expect(mergeByCategorySpans(mixed, 2 * 60 * 1000, categories).results[0].source_ids).toEqual(['r1', 'r2'])
   })
 
   test('promotes overlapping subcategories to parent', () => {

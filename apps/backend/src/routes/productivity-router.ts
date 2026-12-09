@@ -26,9 +26,11 @@ import {
   getDistinctApps,
   getProductivityBucketed,
   getProductivityById,
+  getProductivitySegments,
   getScreentimeCategoryById,
 } from '../db/index.ts'
 import { deleteProductivity, restoreProductivity } from '../services/mutations.ts'
+import { toProductivityParts } from '../services/productivity-segments.ts'
 import {
   assembleScreentimeBuckets,
   getTopApps,
@@ -119,6 +121,7 @@ export const createProductivityRouter = (
     if (!record) {
       return res.status(404).json({ error: 'Productivity record not found', success: false })
     }
+    const parts = toProductivityParts(record.start_time, await getProductivitySegments(user, [req.params.id]))
     res.json({
       data: {
         activity: record.activity,
@@ -129,6 +132,7 @@ export const createProductivityRouter = (
         end_time: record.end_time.toISOString(),
         id: record.id,
         is_mobile: record.is_mobile,
+        ...(parts.length > 0 ? { parts } : {}),
         productivity: record.productivity,
         resolved_category: record.resolved_category,
         source: record.source,

@@ -16,12 +16,15 @@ import {
   formatDuration,
   hideCategorized,
   periodWindow,
+  titleCountLabel,
   UNCATEGORIZED_PERIODS,
 } from './uncategorizedModel'
 
 const SHOWN_AT_FIRST = 10
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+
+type CategorizeTarget = { activity: string; title?: string; is_site?: boolean }
 
 function AppRow({
   app,
@@ -30,7 +33,7 @@ function AppRow({
 }: {
   app: UncategorizedApp
   actionLabel: string
-  onCategorize: (title?: string) => void
+  onCategorize: (entry?: { title: string; is_site?: boolean }) => void
 }) {
   const [expanded, setExpanded] = useState(false)
   const moreTitles = app.title_count - app.titles.length
@@ -49,7 +52,7 @@ function AppRow({
               aria-expanded={expanded}
               onClick={() => setExpanded(!expanded)}
             >
-              {plural(app.title_count, 'title', 'titles')}
+              {titleCountLabel(app.title_count, app.titles)}
             </button>
           )}
         </div>
@@ -63,7 +66,7 @@ function AppRow({
       {expanded && (
         <div class="uncategorized-titles">
           {app.titles.map((t) => (
-            <div key={t.title} class="app-row uncategorized-title-row">
+            <div key={`${t.is_site ? 'site' : 'title'}:${t.title}`} class="app-row uncategorized-title-row">
               <div class="app-name-col">
                 <span class="app-title" title={t.title}>
                   {t.title}
@@ -71,7 +74,11 @@ function AppRow({
               </div>
               <div class="app-row-right">
                 <span class="app-stats">{formatDuration(t.total_duration_sec)}</span>
-                <button type="button" class="app-action-btn add" onClick={() => onCategorize(t.title)}>
+                <button
+                  type="button"
+                  class="app-action-btn add"
+                  onClick={() => onCategorize({ is_site: t.is_site, title: t.title })}
+                >
                   {actionLabel}
                 </button>
               </div>
@@ -128,7 +135,7 @@ function AppList({
 }: {
   data: UncategorizedAppsData
   actionLabel: string
-  onCategorize: (app: { activity: string; title?: string }) => void
+  onCategorize: (target: CategorizeTarget) => void
 }) {
   const [search, setSearch] = useState('')
   const [showAll, setShowAll] = useState(false)
@@ -165,7 +172,7 @@ function AppList({
               key={app.activity}
               app={app}
               actionLabel={actionLabel}
-              onCategorize={(title) => onCategorize({ activity: app.activity, title })}
+              onCategorize={(entry) => onCategorize({ activity: app.activity, ...entry })}
             />
           ))}
         </div>
@@ -181,7 +188,7 @@ function AppList({
 
 export function UncategorizedApps({ category }: { category?: ScreentimeCategory }) {
   const [days, setDays] = useState<number | null>(30)
-  const [target, setTarget] = useState<{ activity: string; title?: string } | null>(null)
+  const [target, setTarget] = useState<CategorizeTarget | null>(null)
   const [lastCategoryId, setLastCategoryId] = useState<string | undefined>(undefined)
   const [added, markAdded] = useOptimisticUntilRefetched<AddedPattern>(['uncategorized-apps'])
 
