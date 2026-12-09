@@ -21,7 +21,9 @@ import {
   SCHEDULE_TIMES_MAX,
 } from '@aurboda/api-spec'
 
-import { ALL_DAYS, roundTime } from '../Reminders/reminder-form'
+import { roundTime } from '../Reminders/reminder-form'
+import { localToday } from './check-in-view'
+import { buildRepeat, emptyRepeatDraft, type RepeatDraft, repeatDraftOf } from './recurrence-editor'
 
 export const QUESTION_TYPES: { type: CheckInQuestionType; label: string }[] = [
   { label: 'Scale', type: 'scale' },
@@ -86,7 +88,7 @@ export interface QuestionDraft {
   preset: string
 }
 
-export interface FormDraft {
+export interface FormDraft extends RepeatDraft {
   name: string
   description: string
   questions: QuestionDraft[]
@@ -97,9 +99,7 @@ export interface FormDraft {
   score_metric: string
   schedule_on: boolean
   times: string[]
-  weekdays: number[]
   start_date: string
-  end_date: string
   day_starts_at: string
   notify: boolean
 }
@@ -312,9 +312,9 @@ const questionDraft = (question: CheckInQuestion): QuestionDraft => {
 }
 
 export const emptyFormDraft = (): FormDraft => ({
+  ...emptyRepeatDraft(),
   day_starts_at: DEFAULT_DAY_STARTS_AT,
   description: '',
-  end_date: '',
   name: '',
   notify: true,
   questions: [newQuestion('scale')],
@@ -325,18 +325,16 @@ export const emptyFormDraft = (): FormDraft => ({
   score_questions: [],
   start_date: '',
   times: ['08:00'],
-  weekdays: [...ALL_DAYS],
 })
 
-const scheduleDraft = (schedule: Schedule | null): Partial<FormDraft> =>
+const scheduleDraft = (schedule: Schedule | null, today: string): Partial<FormDraft> =>
   schedule
     ? {
+        ...repeatDraftOf(schedule, schedule.start_date ?? today),
         day_starts_at: schedule.day_starts_at,
-        end_date: schedule.end_date ?? '',
         schedule_on: true,
         start_date: schedule.start_date ?? '',
         times: schedule.times,
-        weekdays: schedule.weekdays,
       }
     : {}
 
@@ -354,7 +352,7 @@ const scoreDraft = (score: CheckInScore | null, questions: readonly QuestionDraf
   }
 }
 
-export const draftFromForm = (form: CheckInForm): FormDraft => {
+export const draftFromForm = (form: CheckInForm, today: string = localToday()): FormDraft => {
   const questions = form.questions.map(questionDraft)
   return {
     ...emptyFormDraft(),
@@ -362,7 +360,7 @@ export const draftFromForm = (form: CheckInForm): FormDraft => {
     name: form.name,
     notify: form.notify,
     questions,
-    ...scheduleDraft(form.schedule),
+    ...scheduleDraft(form.schedule, today),
     ...scoreDraft(form.score, questions),
   }
 }
@@ -387,7 +385,7 @@ export const parseNumber = (value: string): number | undefined => {
   return Number.isFinite(parsed) ? parsed : NaN
 }
 
-interface Built<T> {
+export interface Built<T> {
   value: T
   errors: string[]
 }
@@ -631,7 +629,8 @@ const buildScore = (draft: FormDraft, keyById: Map<string, string>): Built<Check
   }
 }
 
-const buildSchedule = (draft: FormDraft): Built<Schedule | null> => {
+/** The draft's schedule as the API takes it (null when off), or its problems; `today` stands in for an empty start. */
+export const buildSchedule = (draft: FormDraft, today: string): Built<Schedule | null> => {
   if (!draft.schedule_on) return { errors: [], value: null }
   const errors: string[] = []
   const rounded = draft.times.map(roundTime)
@@ -639,11 +638,11 @@ const buildSchedule = (draft: FormDraft): Built<Schedule | null> => {
   const times = [...new Set(rounded.filter((time): time is string => time !== null))].sort()
   if (times.length === 0) errors.push('Schedule: add at least one time.')
   if (times.length > SCHEDULE_TIMES_MAX) errors.push(`Schedule: at most ${SCHEDULE_TIMES_MAX} times.`)
-  const weekdays = [...new Set(draft.weekdays)].sort((a, b) => a - b)
-  if (weekdays.length === 0) errors.push('Schedule: pick at least one day.')
+  const repeat = buildRepeat(draft, draft.start_date || today)
+  errors.push(...repeat.errors)
   const dayStartsAt = roundTime(draft.day_starts_at)
   if (dayStartsAt === null) errors.push('Schedule: the day must start at a time of day.')
-  if (draft.start_date && draft.end_date && draft.end_date < draft.start_date) {
+  if (draft.start_date && repeat.end_date && repeat.end_date < draft.start_date) {
     errors.push('Schedule: the end date must not be before the start date.')
   }
   return {
@@ -651,15 +650,16 @@ const buildSchedule = (draft: FormDraft): Built<Schedule | null> => {
     value: {
       day_starts_at: dayStartsAt ?? DEFAULT_DAY_STARTS_AT,
       times,
-      weekdays,
+      weekdays: repeat.weekdays,
+      ...(repeat.recurrence === undefined ? {} : { recurrence: repeat.recurrence }),
       ...(draft.start_date ? { start_date: draft.start_date } : {}),
-      ...(draft.end_date ? { end_date: draft.end_date } : {}),
+      ...(repeat.end_date ? { end_date: repeat.end_date } : {}),
     },
   }
 }
 
 /** The form as the API takes it, or every problem in plain words. New questions and options get keys here. */
-export const buildForm = (draft: FormDraft): BuildResult => {
+export const buildForm = (draft: FormDraft, today: string = localToday()): BuildResult => {
   const errors: string[] = []
   const name = draft.name.trim()
   if (name === '') errors.push('Give the form a name.')
@@ -678,7 +678,7 @@ export const buildForm = (draft: FormDraft): BuildResult => {
     return built.value
   })
   const score = buildScore(draft, keyById)
-  const schedule = buildSchedule(draft)
+  const schedule = buildSchedule(draft, today)
   errors.push(...score.errors, ...schedule.errors)
   if (errors.length === 0) {
     errors.push(...checkInFormProblems(questions, score.value).map((problem) => `${problem.message}.`))

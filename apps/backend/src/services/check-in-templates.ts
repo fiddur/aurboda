@@ -1,5 +1,7 @@
 import type { CheckInQuestion, CheckInTemplate } from '@aurboda/api-spec'
 
+import { allWeekdays, DEFAULT_DAY_STARTS_AT } from '@aurboda/api-spec'
+
 const OWN_TEMPLATE = {
   licence: 'Written for Aurboda; free to use and change',
   source: 'Aurboda',
@@ -151,6 +153,12 @@ export const checkInTemplates: readonly CheckInTemplate[] = [
       required: true,
       type: 'choice' as const,
     })),
+    schedule: {
+      day_starts_at: DEFAULT_DAY_STARTS_AT,
+      recurrence: 'FREQ=WEEKLY;INTERVAL=2',
+      times: ['20:00'],
+      weekdays: [...allWeekdays],
+    },
     score: { factor: 4, metric: 'who_5', questions: WHO_5_STATEMENTS.map(([key]) => key) },
     source: 'World Health Organization: The World Health Organization-Five Well-Being Index (WHO-5), 2024',
   },

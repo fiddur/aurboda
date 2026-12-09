@@ -46,6 +46,7 @@ describe('check-in MCP tools', () => {
       'list_check_in_forms',
       'list_check_in_templates',
       'list_due',
+      'preview_check_in_schedule',
       'query_check_ins',
       'restore_check_in',
       'restore_check_in_form',
@@ -70,6 +71,26 @@ describe('check-in MCP tools', () => {
     expect((await json('list_check_in_forms', { deleted: true })).forms).toHaveLength(1)
     expect((await json('restore_check_in_form', { id: form.id })).form.deleted_at).toBeNull()
     expect(await call('get_check_in_form', { id: 'nope' })).toMatchObject({ error: true })
+  })
+
+  test('previews a schedule and refuses an unsupported rule', async () => {
+    const { call, json } = setup()
+    expect(
+      await json('preview_check_in_schedule', {
+        schedule: { recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=FR', times: ['08:00'] },
+      }),
+    ).toEqual({
+      next_dates: ['2026-11-20', '2026-12-04', '2026-12-18'],
+      start_date: '2026-11-20',
+      stays_due: true,
+      success: true,
+      summary: 'Every 2 weeks on Friday at 08:00, from 20 November 2026',
+    })
+    const refused = await call('preview_check_in_schedule', {
+      schedule: { recurrence: 'FREQ=HOURLY', times: ['08:00'] },
+    })
+    expect(refused.error).toBe(true)
+    expect(refused.text).toContain('FREQ=HOURLY is not supported')
   })
 
   test('schema errors come back as tool errors naming the field', async () => {

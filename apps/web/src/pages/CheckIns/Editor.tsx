@@ -1,6 +1,8 @@
 import type { CheckInForm, CheckInQuestionType, DataSchemaDefinition } from '@aurboda/api-spec'
 
+import { describeRecurrence, parseRecurrence } from '@aurboda/api-spec'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { format } from 'date-fns'
 import { useLocation, useRoute } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
@@ -11,13 +13,16 @@ import {
   fetchActivityTypeDefinitions,
   fetchCheckInForm,
   fetchDue,
+  fetchSchedulePreview,
   updateCheckInForm,
 } from '../../state/api'
 import { auth } from '../../state/auth'
 import { roundTime, toggleDay, WEEKDAYS } from '../Reminders/reminder-form'
+import { checkInScheduleLine, localToday } from './check-in-view'
 import {
   type ActivityFieldDraft,
   buildForm,
+  buildSchedule,
   canLog,
   canLogActivity,
   canScore,
@@ -46,6 +51,18 @@ import {
   toUpdateBody,
 } from './form-editor'
 import { checkInKeys, useRefreshCheckIns } from './queries'
+import {
+  customDraftOf,
+  customFromPreset,
+  type MonthOn,
+  monthOnOptions,
+  REPEAT_UNITS,
+  type RepeatChoice,
+  type RepeatEnds,
+  repeatOptions,
+  type RepeatUnit,
+  staysDue,
+} from './recurrence-editor'
 import './style.css'
 
 type ActivitySchemas = Map<string, DataSchemaDefinition | undefined>
@@ -732,6 +749,155 @@ function QuestionEditor({
   )
 }
 
+const formatDay = (date: string): string => format(new Date(`${date}T12:00:00`), 'EEE d MMM yyyy')
+
+function WeekdayToggles({ draft, set }: { draft: FormDraft; set: (patch: Partial<FormDraft>) => void }) {
+  return (
+    <div class="checkin-days">
+      {WEEKDAYS.map(({ day, short }) => (
+        <button
+          key={day}
+          type="button"
+          class={`checkin-day${draft.weekdays.includes(day) ? ' active' : ''}`}
+          aria-pressed={draft.weekdays.includes(day)}
+          onClick={() => set({ weekdays: toggleDay(draft.weekdays, day) })}
+        >
+          {short}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function CustomRepeat({
+  draft,
+  set,
+  anchor,
+}: {
+  draft: FormDraft
+  set: (patch: Partial<FormDraft>) => void
+  anchor: string
+}) {
+  return (
+    <fieldset class="checkin-field checkin-repeat-custom">
+      <legend>Repeat every</legend>
+      <div class="checkin-repeat-every">
+        <input
+          type="number"
+          min={1}
+          max={999}
+          inputMode="numeric"
+          class="checkin-repeat-interval"
+          aria-label="Repeat every how many"
+          value={draft.interval}
+          onInput={(e) => set({ interval: e.currentTarget.value })}
+        />
+        <select
+          aria-label="Repeat unit"
+          value={draft.unit}
+          onChange={(e) => set({ unit: e.currentTarget.value as RepeatUnit })}
+        >
+          {REPEAT_UNITS.map((unit) => (
+            <option key={unit.value} value={unit.value}>
+              {draft.interval.trim() === '1' ? unit.label : `${unit.label}s`}
+            </option>
+          ))}
+        </select>
+      </div>
+      {draft.unit === 'week' && <WeekdayToggles draft={draft} set={set} />}
+      {draft.unit === 'month' && (
+        <select
+          aria-label="Day of the month"
+          value={draft.month_on}
+          onChange={(e) => set({ month_on: e.currentTarget.value as MonthOn })}
+        >
+          {monthOnOptions(anchor).map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      )}
+    </fieldset>
+  )
+}
+
+function RepeatEnds({ draft, set }: { draft: FormDraft; set: (patch: Partial<FormDraft>) => void }) {
+  const ends = (value: RepeatEnds) => (
+    <input
+      type="radio"
+      name="checkin-repeat-ends"
+      checked={draft.ends === value}
+      onChange={() => set({ ends: value })}
+    />
+  )
+  return (
+    <fieldset class="checkin-field checkin-repeat-ends">
+      <legend>Ends</legend>
+      <label class="checkin-check">
+        {ends('never')}
+        Never
+      </label>
+      <label class="checkin-check">
+        {ends('on')}
+        On
+        <input
+          type="date"
+          aria-label="End date"
+          value={draft.end_date}
+          disabled={draft.ends !== 'on'}
+          onInput={(e) => set({ end_date: e.currentTarget.value })}
+        />
+      </label>
+      {draft.repeat !== 'rule' && (
+        <label class="checkin-check">
+          {ends('after')}
+          After
+          <input
+            type="number"
+            min={1}
+            max={9999}
+            inputMode="numeric"
+            class="checkin-repeat-interval"
+            aria-label="Number of times"
+            value={draft.count}
+            disabled={draft.ends !== 'after'}
+            onInput={(e) => set({ count: e.currentTarget.value })}
+          />
+          times
+        </label>
+      )}
+    </fieldset>
+  )
+}
+
+function SchedulePreviewLines({ draft }: { draft: FormDraft }) {
+  const built = buildSchedule(draft, localToday())
+  const schedule = built.errors.length === 0 ? built.value : null
+  const preview = useQuery({
+    enabled: schedule !== null,
+    queryFn: () => fetchSchedulePreview({ count: 3, schedule: schedule! }),
+    queryKey: checkInKeys.schedulePreview(schedule),
+    staleTime: 60_000,
+  })
+  if (!schedule) return null
+  return (
+    <div class="checkin-repeat-preview" aria-live="polite">
+      <p>{checkInScheduleLine(schedule)}</p>
+      {preview.data && (
+        <p class="checkins-muted checkin-small">
+          {preview.data.next_dates.length > 0
+            ? `Next: ${preview.data.next_dates.map(formatDay).join(', ')}`
+            : 'No more dates: the schedule has ended.'}
+        </p>
+      )}
+      {staysDue(schedule.recurrence) && (
+        <p class="checkins-muted checkin-small">Stays due until you answer it or the next one comes.</p>
+      )}
+    </div>
+  )
+}
+
 function ScheduleEditor({
   draft,
   set,
@@ -741,6 +907,12 @@ function ScheduleEditor({
   set: (patch: Partial<FormDraft>) => void
   timezone: string | undefined
 }) {
+  const anchor = draft.start_date || localToday()
+  const keptRule = draft.rule ? parseRecurrence(draft.rule) : undefined
+  const keptLabel =
+    keptRule?.ok === true
+      ? `As set: ${describeRecurrence(keptRule.parts, draft.start_date || undefined)}`
+      : 'As set'
   return (
     <section class="checkins-card checkin-editor-section">
       <label class="checkin-check checkin-section-toggle">
@@ -791,44 +963,45 @@ function ScheduleEditor({
               </button>
             </div>
           </fieldset>
-          <fieldset class="checkin-field">
-            <legend>Days</legend>
-            <div class="checkin-days">
-              {WEEKDAYS.map(({ day, short }) => (
-                <button
-                  key={day}
-                  type="button"
-                  class={`checkin-day${draft.weekdays.includes(day) ? ' active' : ''}`}
-                  aria-pressed={draft.weekdays.includes(day)}
-                  onClick={() => set({ weekdays: toggleDay(draft.weekdays, day) })}
-                >
-                  {short}
-                </button>
+          <label class="checkin-field">
+            <span>Repeat</span>
+            <select
+              value={draft.repeat}
+              onChange={(e) => {
+                const repeat = e.currentTarget.value as RepeatChoice
+                set(repeat === 'custom' ? customFromPreset(draft, anchor) : { repeat })
+              }}
+            >
+              {draft.rule && <option value="rule">{keptLabel}</option>}
+              {repeatOptions(anchor).map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
               ))}
-            </div>
-          </fieldset>
-          <div class="checkin-field-row">
-            <label class="checkin-field">
-              <span>
-                Start <small>(optional)</small>
-              </span>
-              <input
-                type="date"
-                value={draft.start_date}
-                onInput={(e) => set({ start_date: e.currentTarget.value })}
-              />
-            </label>
-            <label class="checkin-field">
-              <span>
-                End <small>(optional)</small>
-              </span>
-              <input
-                type="date"
-                value={draft.end_date}
-                onInput={(e) => set({ end_date: e.currentTarget.value })}
-              />
-            </label>
-          </div>
+            </select>
+          </label>
+          {draft.repeat === 'rule' && (
+            <p class="checkin-repeat-kept">
+              <code>{draft.rule}</code>{' '}
+              <button type="button" class="checkin-link-btn" onClick={() => set(customDraftOf(draft))}>
+                Edit as custom
+              </button>
+            </p>
+          )}
+          {draft.repeat === 'custom' && <CustomRepeat draft={draft} set={set} anchor={anchor} />}
+          <label class="checkin-field">
+            <span>
+              Starts <small>(optional, default today)</small>
+            </span>
+            <input
+              type="date"
+              class="checkin-repeat-start"
+              value={draft.start_date}
+              onInput={(e) => set({ start_date: e.currentTarget.value })}
+            />
+          </label>
+          <RepeatEnds draft={draft} set={set} />
+          <SchedulePreviewLines draft={draft} />
           <label class="checkin-field">
             <span>The day starts at</span>
             <input

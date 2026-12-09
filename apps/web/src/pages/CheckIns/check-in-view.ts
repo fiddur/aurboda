@@ -7,15 +7,29 @@ import type {
   Schedule,
 } from '@aurboda/api-spec'
 
+import { parseRecurrence, recurrencePhrases } from '@aurboda/api-spec'
 import { format, isSameDay, subDays } from 'date-fns'
 
-import { scheduleLine } from '../Reminders/reminder-form'
+import { scheduleLine, timesLine } from '../Reminders/reminder-form'
 
-/** "Every day at 08:00 and 21:00", "Weekdays at 07:30, from Dec 1, 2026 to Jan 31, 2027". */
+/** Today's date (YYYY-MM-DD) in the browser's time zone. */
+export const localToday = (): string => format(new Date(), 'yyyy-MM-dd')
+
+const repeatLine = (schedule: Schedule): string => {
+  const parsed = schedule.recurrence === undefined ? undefined : parseRecurrence(schedule.recurrence)
+  if (!parsed?.ok) return scheduleLine(schedule.times, schedule.weekdays)
+  const { days, end } = recurrencePhrases(parsed.parts, schedule.start_date)
+  return `${days} at ${timesLine(schedule.times)}${end}`
+}
+
+/**
+ * "Every day at 08:00 and 21:00", "Weekdays at 07:30, from Dec 1, 2026 to Jan 31, 2027", "Every 2
+ * weeks on Monday at 08:00, 6 times, from Dec 7, 2026".
+ */
 export const checkInScheduleLine = (schedule: Schedule, locale?: string): string => {
   const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' })
   const day = (date: string) => dates.format(new Date(`${date}T00:00:00Z`))
-  const base = scheduleLine(schedule.times, schedule.weekdays)
+  const base = repeatLine(schedule)
   if (schedule.start_date && schedule.end_date) {
     return `${base}, from ${day(schedule.start_date)} to ${day(schedule.end_date)}`
   }
@@ -24,11 +38,19 @@ export const checkInScheduleLine = (schedule: Schedule, locale?: string): string
   return base
 }
 
-/** "Due now", "Later today at 21:00", "Done", "Skipped", "Missed". */
-export const slotLabel = (slot: Pick<DueSlot, 'state' | 'time'>): string => {
+/**
+ * "Due now", "Later today at 21:00", "Done", "Skipped", "Missed"; a slot still due from a day before
+ * `today` (YYYY-MM-DD) is "Due since 3 Dec".
+ */
+export const slotLabel = (
+  slot: Pick<DueSlot, 'state' | 'time'> & { date?: string },
+  today?: string,
+): string => {
   switch (slot.state) {
     case 'due':
-      return 'Due now'
+      return slot.date !== undefined && today !== undefined && slot.date < today
+        ? `Due since ${format(new Date(`${slot.date}T12:00:00`), 'd MMM')}`
+        : 'Due now'
     case 'upcoming':
       return `Later today at ${slot.time}`
     case 'done':

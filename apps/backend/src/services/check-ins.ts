@@ -14,6 +14,9 @@ import type {
   DataSchemaDefinition,
   DueSlot,
   DueResponse,
+  Schedule,
+  SchedulePreview,
+  SchedulePreviewBody,
   StoredMetricCatalog,
   SubmitCheckInBody,
   UpdateCheckInBody,
@@ -25,6 +28,7 @@ import {
   CHECK_IN_ADHERENCE_DAYS_MAX,
   checkInFormProblems,
   DEFAULT_DAY_STARTS_AT,
+  describeSchedule,
   isCheckInRoutine,
   isTakenAnswer,
   presetLine,
@@ -83,6 +87,9 @@ import { addCustomMetric, getCustomMetrics } from './custom-metrics.ts'
 import {
   currentDay,
   dayWindow,
+  isSparseSchedule,
+  nextScheduleDates,
+  openDay,
   type ScheduleSlot,
   slotsBetween,
   slotsForDay,
@@ -410,6 +417,57 @@ const definitionFromBody = (body: AddCheckInFormBody): Outcome<FormDefinition> =
   })
 }
 
+const templateSchedule = (body: AddCheckInFormBody): Schedule | undefined =>
+  body.template === undefined ? undefined : findCheckInTemplate(body.template)?.schedule
+
+/**
+ * The schedule with its `recurrence` anchored: a rule's INTERVAL and COUNT count from `start_date`,
+ * so a rule without one starts on the user's current day.
+ */
+const anchoredSchedule = async <T extends Schedule | null | undefined>(
+  deps: CheckInDeps,
+  user: string,
+  schedule: T,
+): Promise<Outcome<T>> => {
+  if (!schedule || schedule.recurrence === undefined || schedule.start_date !== undefined) return ok(schedule)
+  const start_date = currentDay(deps.now(), schedule.day_starts_at, await deps.getTimezone(user))
+  if (schedule.end_date !== undefined && schedule.end_date < start_date) {
+    return fail(400, `end_date must not be before start_date, which defaults to today (${start_date})`)
+  }
+  return ok({ ...schedule, start_date })
+}
+
+/** An unchanged rule sent without its start keeps the stored one: a new start would shift an every-N rule. */
+const keepingStart = <T extends Schedule | null | undefined>(schedule: T, stored: Schedule | null): T =>
+  schedule &&
+  schedule.recurrence !== undefined &&
+  schedule.start_date === undefined &&
+  stored?.recurrence === schedule.recurrence &&
+  stored.start_date !== undefined
+    ? { ...schedule, start_date: stored.start_date }
+    : schedule
+
+/**
+ * What a schedule does, without saving it: its summary, its next days with slots from the user's
+ * current day, and whether an open slot stays due until the next occurrence.
+ */
+export const previewSchedule = async (
+  deps: CheckInDeps,
+  user: string,
+  body: SchedulePreviewBody,
+): Promise<Outcome<SchedulePreview>> => {
+  const anchored = await anchoredSchedule(deps, user, body.schedule)
+  if (!anchored.ok) return anchored
+  const schedule = anchored.value
+  const today = currentDay(deps.now(), schedule.day_starts_at, await deps.getTimezone(user))
+  return ok({
+    next_dates: nextScheduleDates(schedule, today, body.count),
+    ...(schedule.start_date === undefined ? {} : { start_date: schedule.start_date }),
+    stays_due: isSparseSchedule(schedule),
+    summary: describeSchedule(schedule),
+  })
+}
+
 export const addCheckInForm = async (
   deps: CheckInDeps,
   user: string,
@@ -420,10 +478,12 @@ export const addCheckInForm = async (
   const { questions, score } = definition.value
   const problem = await definitionProblems(deps, user, questions, score)
   if (problem) return fail(400, problem)
+  const schedule = await anchoredSchedule(deps, user, body.schedule ?? templateSchedule(body))
+  if (!schedule.ok) return schedule
   const record = await deps.insertForm(user, {
     ...definition.value,
     notify: body.notify,
-    schedule: body.schedule ?? null,
+    schedule: schedule.value ?? null,
     schedule_not_before: deps.now(),
   })
   return ok(serializeCheckInForm(record))
@@ -481,10 +541,13 @@ const updateCheckInFormLocked = async (
   deps: CheckInDeps,
   user: string,
   id: string,
-  body: UpdateCheckInFormBody,
+  given: UpdateCheckInFormBody,
 ): Promise<Outcome<CheckInForm>> => {
   const existing = await deps.getForm(user, id)
   if (!existing || existing.deleted_at) return fail(404, FORM_NOT_FOUND)
+  const schedule = await anchoredSchedule(deps, user, keepingStart(given.schedule, existing.schedule))
+  if (!schedule.ok) return schedule
+  const body = { ...given, schedule: schedule.value }
   const questions = body.questions ?? existing.questions
   const score = body.score !== undefined ? body.score : existing.score
   const changesDefinition = body.questions !== undefined || body.score !== undefined
@@ -758,7 +821,7 @@ const markDoneSlotsRead = async (
   const days = new Set(
     instants
       .filter((instant): instant is Date => instant !== null)
-      .map((instant) => currentDay(instant, form.schedule!.day_starts_at, timezone)),
+      .map((instant) => openDay(form.schedule!, instant, timezone)),
   )
   const closed: string[] = []
   for (const day of days) {
@@ -1111,7 +1174,10 @@ const toDueSlot = (
   time: slot.time,
 })
 
-/** The slots of every scheduled form on `date`, or on each form's current day. */
+/**
+ * The slots of every scheduled form on `date`, or on each form's current day; without `date`, a
+ * sparse form's slots still open from an earlier occurrence instead, until they close.
+ */
 export const listDue = async (
   deps: CheckInDeps,
   user: string,
@@ -1121,8 +1187,10 @@ export const listDue = async (
   const now = deps.now()
   const slots: DueSlot[] = []
   for (const form of forms.filter(isScheduled)) {
-    const day = date ?? currentDay(now, form.schedule!.day_starts_at, timezone)
+    const day = date ?? openDay(form.schedule!, now, timezone)
+    const earlier = day !== (date ?? currentDay(now, form.schedule!.day_starts_at, timezone))
     for (const { check_in_id, slot, state } of await formStates(deps, user, form, day, timezone)) {
+      if (earlier && isClosed(state)) continue
       slots.push(toDueSlot(form, slot, state, check_in_id))
     }
   }
@@ -1231,24 +1299,27 @@ export const getCheckInAdherence = async (
   }
   const windowStart = dayWindow(from, startsAt, timezone).start
   const windowEnd = dayWindow(to, startsAt, timezone).end
-  const checkIns = await deps.listFormCheckInsBetween(user, form.id, windowStart, windowEnd)
+  const scheduled = slotsBetween(form.schedule ?? { times: [], weekdays: [] }, from, to, timezone)
+  const slotsEnd = Math.max(
+    windowEnd.getTime(),
+    ...scheduled.flatMap(({ slots }) => slots.map((s) => s.day_end.getTime())),
+  )
+  const checkIns = await deps.listFormCheckInsBetween(user, form.id, windowStart, new Date(slotsEnd))
   const now = deps.now()
   const totals = emptyCounts()
-  const days = slotsBetween(form.schedule ?? { times: [], weekdays: [] }, from, to, timezone).map(
-    ({ date, slots }) => {
-      const counts = emptyCounts()
-      if (slots.length > 0) {
-        const { day_end: end, day_start: start } = slots[0]!
-        const dayCheckIns = checkIns.filter((checkIn) => takesSlotOfDay(checkIn, start, end))
-        for (const { slot, state } of slotStates(slots, dayCheckIns, now)) {
-          if (slot.at < form.created_at && !isClosed(state)) continue
-          countState(counts, state)
-          countState(totals, state)
-        }
+  const days = scheduled.map(({ date, slots }) => {
+    const counts = emptyCounts()
+    if (slots.length > 0) {
+      const { day_end: end, day_start: start } = slots[0]!
+      const dayCheckIns = checkIns.filter((checkIn) => takesSlotOfDay(checkIn, start, end))
+      for (const { slot, state } of slotStates(slots, dayCheckIns, now)) {
+        if (slot.at < form.created_at && !isClosed(state)) continue
+        countState(counts, state)
+        countState(totals, state)
       }
-      return { date, ...counts }
-    },
-  )
+    }
+    return { date, ...counts }
+  })
   const answered = checkIns.filter(
     (checkIn) =>
       checkIn.status === 'answered' && checkIn.answered_at >= windowStart && checkIn.answered_at < windowEnd,
