@@ -32,7 +32,7 @@ import { markRecategorizing, useOptimisticUntilRefetched } from './recategorizat
 import { RecategorizingNotice } from './RecategorizingNotice'
 import { removeRuleTerm, type RuleMatch, ruleMatchForApp } from './rules'
 import { UncategorizedApps } from './UncategorizedApps'
-import { formatDuration } from './uncategorizedModel'
+import { formatDuration, titleCountLabel } from './uncategorizedModel'
 import '../../components/page-layout.css'
 import '../EntityDetail/style.css'
 import './style.css'
@@ -384,39 +384,50 @@ interface AggregatedApp {
   record_count: number
   title_count: number
   titles: string[]
+  sites: string[]
 }
 
 const aggregateByAppName = (apps: DistinctApp[]): AggregatedApp[] => {
   const map = new Map<string, AggregatedApp>()
   for (const app of apps) {
-    const titles = app.title ? [app.title] : []
-    const existing = map.get(app.activity)
-    if (existing) {
-      existing.total_duration_sec += app.total_duration_sec
-      existing.record_count += app.record_count
-      existing.title_count += 1
-      existing.titles.push(...titles)
-    } else {
-      map.set(app.activity, {
-        activity: app.activity,
-        record_count: app.record_count,
-        title_count: 1,
-        titles,
-        total_duration_sec: app.total_duration_sec,
-      })
+    const entry = map.get(app.activity) ?? {
+      activity: app.activity,
+      record_count: 0,
+      sites: [],
+      title_count: 0,
+      titles: [],
+      total_duration_sec: 0,
     }
+    map.set(app.activity, entry)
+    entry.total_duration_sec += app.total_duration_sec
+    entry.record_count += app.record_count
+    entry.title_count += 1
+    if (app.title) (app.is_site ? entry.sites : entry.titles).push(app.title)
   }
   return [...map.values()].sort((a, b) => b.total_duration_sec - a.total_duration_sec)
 }
 
-function MatchedBy({ match }: { match: RuleMatch }) {
+const MATCHED_BY_LABEL: Record<Exclude<RuleMatch['by'], 'name'>, string> = {
+  pattern: 'matched by ',
+  site: 'matched by site: ',
+  title: 'matched by title: ',
+}
+
+function MatchedBy({ match }: { match?: RuleMatch }) {
+  if (!match) return <span class="app-matched-by">matched by a tab's title or path</span>
+  if (match.by === 'name') return null
   return (
     <span class="app-matched-by">
-      {match.by === 'title' ? 'matched by title: ' : 'matched by '}
+      {MATCHED_BY_LABEL[match.by]}
       <code>{match.term}</code>
     </span>
   )
 }
+
+const countEntries = (app: AggregatedApp) => [
+  ...app.titles.map(() => ({})),
+  ...app.sites.map(() => ({ is_site: true })),
+]
 
 function MatchedAppList({
   apps,
@@ -471,7 +482,7 @@ function MatchedAppList({
               <div class="app-row-right">
                 <span class="app-stats">
                   {formatDuration(app.total_duration_sec)} &middot; {app.record_count} records
-                  {app.title_count > 1 && ` · ${app.title_count} titles`}
+                  {app.title_count > 1 && ` · ${titleCountLabel(app.title_count, countEntries(app))}`}
                 </span>
                 {match?.by === 'name' && (
                   <button
@@ -484,7 +495,7 @@ function MatchedAppList({
                     {removingApp === app.activity ? '...' : 'Remove'}
                   </button>
                 )}
-                {match && match.by !== 'name' && <MatchedBy match={match} />}
+                {(match || (category.rule_regex && app.sites.length > 0)) && <MatchedBy match={match} />}
               </div>
             </div>
           )

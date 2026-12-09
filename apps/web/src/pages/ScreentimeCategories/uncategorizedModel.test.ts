@@ -8,6 +8,7 @@ import {
   formatDuration,
   hideCategorized,
   periodWindow,
+  titleCountLabel,
   UNCATEGORIZED_PERIODS,
 } from './uncategorizedModel'
 
@@ -139,5 +140,19 @@ describe('hideCategorized', () => {
         { ignoreCase: true, regex: 'Slack' },
       ]).items,
     ).toHaveLength(2)
+  })
+})
+
+describe('titleCountLabel', () => {
+  test('says sites when every entry is a site, titles when none is, both when mixed', () => {
+    expect(titleCountLabel(2, [{ is_site: true }, { is_site: true }])).toBe('2 sites')
+    expect(titleCountLabel(1, [{ is_site: true }])).toBe('1 site')
+    expect(titleCountLabel(2, [{}, { is_site: false }])).toBe('2 titles')
+    expect(titleCountLabel(1, [{}])).toBe('1 title')
+    expect(titleCountLabel(5, [{ is_site: true }, {}])).toBe('5 titles and sites')
+  })
+
+  test('says titles when no entry is listed', () => {
+    expect(titleCountLabel(3, [])).toBe('3 titles')
   })
 })

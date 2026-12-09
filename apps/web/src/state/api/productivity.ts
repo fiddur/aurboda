@@ -71,6 +71,7 @@ export const fetchProductivityById = async (id: string): Promise<ProductivityRec
 export interface DistinctApp {
   activity: string
   title?: string
+  is_site?: boolean
   resolved_category?: string[]
   total_duration_sec: number
   record_count: number

@@ -20,7 +20,7 @@ Categories with no regex pattern serve as grouping containers -- they organize s
 
 On a device that [captures browser tabs](../activitywatch.md#browser-tabs), one foreground browser event can hold several sites: an hour in Firefox may be 15 minutes on one site and 45 on another. Each tab's stretch of the event is categorized on its own. A rule is tested against the app name, the tab's title (or the window title when the tab has none), the site's hostname, its path, and hostname and path together (`github.com/aurboda`); the time no tab covers stays with the window title. The deepest matching category wins, so a site category nested under the browser's category (`Browsing > Code` for `github\.com` under `Browsing` for `Firefox`) beats it; on the same depth the first category wins.
 
-These stretches are stored next to the records (`productivity_segments`, derived from each record's tabs and the rules). They are written when a device uploads the event and rebuilt by [recategorization](#background-recategorization), which is also what builds them for browser time stored before this existed; until then such an event counts as a whole. The category charts, Top Apps, the screen time spans and the lists of uncategorized and matched apps read them, so those lists show the site (`github.com`) under the browser for that time instead of the window title, and **Categorize** on it adds the site as a term.
+These stretches are stored next to the records (`productivity_segments`, derived from each record's tabs and the rules). They are written when a device uploads the event and rebuilt by [recategorization](#background-recategorization), which is also what builds them for browser time stored before this existed; until then such an event counts as a whole. The category charts, Top Apps, the screen time spans and the lists of uncategorized and matched apps read them, so those lists show the site (`github.com`) under the browser for that time instead of the window title, and **Categorize** on it offers **Site**, which adds the whole site, escaped, as a term. An app's count says _sites_ when every entry listed under it is a site, _titles_ when none is, and _titles and sites_ when both are. Under **Matched apps** an app matched by a site shows _matched by site:_ `github\.com`; a browser app whose rule matched only a tab's title or path, which the list does not carry, shows _matched by a tab's title or path_.
 
 ## Managing Categories
 
@@ -34,6 +34,7 @@ The screen time no category matches, for a period you pick (last 7, 30 or 90 day
 
 - **App name** matches all of the app's usage.
 - **Title keyword** (offered, and preselected, for a title) matches windows whose title contains a keyword suggested from that title, such as `Inbox` from `Inbox - Proton Mail — Mozilla Firefox`.
+- **Site** (in its place, and preselected, for a [site](#browser-time-by-site)) matches browser time on that whole site.
 - **Custom term** matches whatever you type.
 
 The term is escaped and appended to the category's rule as a new `|` alternative; the rest of the rule is left exactly as it was written. The dialog closes as soon as the rule is saved, and what the new term matches drops out of the list, and out of the total above it, at once; the records are then [recategorized in the background](#background-recategorization) and the list refreshes when that is done. The dialog remembers the category you used last.
@@ -111,7 +112,8 @@ sub-categories, are left out; uncategorized records count. It is behind the dash
 `items`, most time first, cut to `limit`. Each item has `activity`, `total_duration_sec`, `record_count`,
 `last_seen`, `title_count` (its distinct window titles in the range) and `titles`, its `titles` most used
 window titles (`title`, `total_duration_sec`, `record_count`, `last_seen`), most time first. For
-[browser time by site](#browser-time-by-site) the title is the site. The
+[browser time by site](#browser-time-by-site) the title is the site, and the entry carries `is_site: true`
+(absent for a window title). `GET /api/productivity/apps` marks its entries the same way. The
 [uncategorized apps](#uncategorized-apps) section reads it.
 
 ### Timeline
@@ -128,7 +130,7 @@ You can create trend charts for any screentime category, tracking hours spent ov
 
 ### Detail view
 
-When clicking a screen time record, the detail page shows the resolved category path with links to each level.
+When clicking a screen time record, the detail page shows the resolved category path with links to each level. For a record with [browser time by site](#browser-time-by-site), each tab under **Browser activity** shows the category of its stretch, or _Uncategorized_; the page reads them from `parts` on `GET /api/productivity/:id` (each with `offset_sec` from the record's start, `duration_sec`, the site as `context`, `title` and `resolved_category`), present when the record has stored parts. A record whose parts were not built yet shows no category per tab.
 
 ## What Data It Needs
 

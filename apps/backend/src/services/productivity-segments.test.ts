@@ -2,7 +2,12 @@ import { describe, expect, test } from 'vitest'
 
 import type { ScreentimeCategory } from '../db/types.ts'
 
-import { desiredSegmentRows, recordParts, sameSegmentRows } from './productivity-segments.ts'
+import {
+  desiredSegmentRows,
+  recordParts,
+  sameSegmentRows,
+  toProductivityParts,
+} from './productivity-segments.ts'
 import { compileRules } from './screentime-rules.ts'
 
 const category = (name: string[], rule_regex: string): ScreentimeCategory => ({
@@ -170,5 +175,34 @@ describe('desiredSegmentRows', () => {
         rows.map((row, i) => (i === 0 ? { ...row, resolved_category: null } : row)),
       ),
     ).toBe(false)
+  })
+})
+
+describe('toProductivityParts', () => {
+  test('gives each part its rounded offset from the record start and leaves out what it lacks', () => {
+    const start = new Date('2026-01-02T12:00:00Z')
+    const row = (offsetMs: number, partial: object) => ({
+      duration_sec: 60,
+      end_time: new Date(+start + offsetMs + 60_000),
+      productivity_id: 'p',
+      resolved_category: null,
+      start_time: new Date(+start + offsetMs),
+      ...partial,
+    })
+    expect(
+      toProductivityParts(start, [
+        row(0, {}),
+        row(60_400, { context: 'git.example', resolved_category: ['Work'], title: 'Repo' }),
+      ]),
+    ).toEqual([
+      { duration_sec: 60, offset_sec: 0 },
+      {
+        context: 'git.example',
+        duration_sec: 60,
+        offset_sec: 60,
+        resolved_category: ['Work'],
+        title: 'Repo',
+      },
+    ])
   })
 })

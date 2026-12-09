@@ -24,6 +24,7 @@ const toApp = (activity: string, rows: TitleRow[], titles: number): Uncategorize
     record_count: rows.reduce((sum, row) => sum + row.record_count, 0),
     title_count: titled.length,
     titles: titled.slice(0, titles).map((row) => ({
+      ...(row.is_site ? { is_site: true } : {}),
       last_seen: row.last_seen.toISOString(),
       record_count: row.record_count,
       title: row.title,

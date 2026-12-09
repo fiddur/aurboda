@@ -5,6 +5,7 @@ import type { ProductivityRecord } from '../../state/api'
 import { IconPreview } from '../../components/IconPreview'
 import { resolveItemIcon } from '../../utils/emojiLookup'
 import { formatDuration, formatTime } from './format-utils'
+import { partForSegment } from './productivityParts'
 
 const productivityScoreLabel = (score: number | undefined | null): string => {
   switch (score) {
@@ -28,6 +29,49 @@ const findCategoryByPath = (
   path: string[],
 ): ScreentimeCategory | undefined =>
   categories.find((c) => c.name.length === path.length && c.name.every((seg, i) => seg === path[i]))
+
+const CategoryPath = ({ path, categories }: { path: string[]; categories: ScreentimeCategory[] }) => (
+  <>
+    {path.map((segment, i) => {
+      const cat = findCategoryByPath(categories, path.slice(0, i + 1))
+      return (
+        <span key={i}>
+          {i > 0 && ' > '}
+          {cat ? (
+            <a href={`/screentime-categories/${cat.id}`} class="category-link">
+              {segment}
+            </a>
+          ) : (
+            segment
+          )}
+        </span>
+      )
+    })}
+  </>
+)
+
+const PartCategory = ({
+  record,
+  segment,
+  categories,
+}: {
+  record: ProductivityRecord
+  segment: { hostname: string; offset_sec: number }
+  categories: ScreentimeCategory[]
+}) => {
+  const part = partForSegment(record.parts, segment)
+  if (!part) return null
+  return (
+    <div>
+      Category ·{' '}
+      {part.resolved_category ? (
+        <CategoryPath path={part.resolved_category} categories={categories} />
+      ) : (
+        'Uncategorized'
+      )}
+    </div>
+  )
+}
 
 const getTitleHref = (record: ProductivityRecord, categories: ScreentimeCategory[]): string => {
   if (record.resolved_category && record.resolved_category.length > 0) {
@@ -116,6 +160,7 @@ export const ProductivityDetail = ({
                   </div>
                 )}
                 {segment.audible && <div>Audio playing</div>}
+                <PartCategory record={record} segment={segment} categories={categories} />
               </li>
             ))}
           </ul>
@@ -136,22 +181,7 @@ export const ProductivityDetail = ({
           <div class="field-row">
             <span class="field-label">Category</span>
             <span class="field-value">
-              {record.resolved_category.map((segment, i) => {
-                const path = record.resolved_category!.slice(0, i + 1)
-                const cat = findCategoryByPath(categories, path)
-                return (
-                  <span key={i}>
-                    {i > 0 && ' > '}
-                    {cat ? (
-                      <a href={`/screentime-categories/${cat.id}`} class="category-link">
-                        {segment}
-                      </a>
-                    ) : (
-                      segment
-                    )}
-                  </span>
-                )
-              })}
+              <CategoryPath path={record.resolved_category} categories={categories} />
             </span>
           </div>
         )}

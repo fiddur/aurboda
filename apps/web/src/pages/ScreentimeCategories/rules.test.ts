@@ -5,6 +5,7 @@ import {
   escapeRegexChars,
   removeRuleTerm,
   ruleMatchForApp,
+  suggestEntryTerm,
   suggestTitleKeyword,
 } from './rules'
 
@@ -83,6 +84,19 @@ describe('ruleMatchForApp', () => {
     ).toEqual({ by: 'title', term: 'Inbox' })
   })
 
+  test('falls back to a term matching one of its sites, before its titles', () => {
+    expect(
+      ruleMatchForApp(rule('Inbox|github\\.com'), {
+        activity: 'Firefox',
+        sites: ['github.com'],
+        titles: ['Inbox - Proton Mail'],
+      }),
+    ).toEqual({ by: 'site', term: 'github\\.com' })
+    expect(
+      ruleMatchForApp(rule('github\\.com'), { activity: 'Firefox', sites: ['gitlab.com'], titles: [] }),
+    ).toBeUndefined()
+  })
+
   test('keeps to the case setting', () => {
     expect(ruleMatchForApp(rule('inbox', false), { activity: 'Firefox', titles: ['Inbox'] })).toBeUndefined()
     expect(ruleMatchForApp(rule('inbox', true), { activity: 'Firefox', titles: ['Inbox'] })).toEqual({
@@ -104,5 +118,19 @@ describe('suggestTitleKeyword', () => {
 
   test('returns the whole title when it has no separator', () => {
     expect(suggestTitleKeyword('Terminal')).toBe('Terminal')
+  })
+})
+
+describe('suggestEntryTerm', () => {
+  test('takes a site whole, and a keyword from a window title', () => {
+    expect(suggestEntryTerm({ is_site: true, title: 'docs.example.com' })).toEqual({
+      isSite: true,
+      term: 'docs.example.com',
+    })
+    expect(suggestEntryTerm({ title: 'Inbox - Proton Mail — Mozilla Firefox' })).toEqual({
+      isSite: false,
+      term: 'Inbox',
+    })
+    expect(suggestEntryTerm({})).toBeUndefined()
   })
 })
