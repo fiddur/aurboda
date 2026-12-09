@@ -218,6 +218,15 @@ describe('convertCatalogValue', () => {
     expect(convertCatalogValue(entry('grip_strength_left'), 100, 'lb', 'kg')).toBe(45.3592)
   })
 
+  test('29.92 inHg is about 1013.2 hPa', () => {
+    expect(convertCatalogValue(entry('ambient_pressure'), 29.92, 'inHg', 'hPa')).toBeCloseTo(1013.2, 1)
+  })
+
+  test('68 °F and 293.15 K are 20 °C', () => {
+    expect(convertCatalogValue(entry('ambient_temperature'), 68, '°F', '°C')).toBeCloseTo(20, 4)
+    expect(convertCatalogValue(entry('ambient_temperature'), 293.15, 'K', '°C')).toBeCloseTo(20, 4)
+  })
+
   test('a negative value converts: sit and reach -2 in is -5.08 cm', () => {
     expect(convertCatalogValue(entry('sit_and_reach'), -2, 'in', 'cm')).toBe(-5.08)
   })
@@ -289,6 +298,16 @@ describe('lookup and search', () => {
     expect(findCatalogMetric(catalog, 'Standing long jump')?.name).toBe('broad_jump')
     expect(findCatalogMetric(catalog, 'HRR')?.name).toBe('heart_rate_recovery')
     expect(findCatalogMetric(catalog, 'Steady state effort')?.name).toBe('longest_steady_effort')
+  })
+
+  test('the environment group holds the four phone sensor metrics', () => {
+    expect(catalog.entries.filter((e) => e.group === 'environment').map((e) => [e.name, e.unit])).toEqual([
+      ['ambient_light', 'lx'],
+      ['ambient_pressure', 'hPa'],
+      ['ambient_temperature', '°C'],
+      ['ambient_humidity', '%'],
+    ])
+    expect(findCatalogMetric(catalog, 'barometric pressure')?.name).toBe('ambient_pressure')
   })
 
   test('the longest steady effort is a fitness test in minutes', () => {

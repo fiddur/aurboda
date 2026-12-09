@@ -15,7 +15,7 @@ A bottom navigation bar (`ui/screens/MainScreen.kt`, tabs in `AppState.kt`'s
 | Home | Embedded | Web `/` (the dashboard); the default tab on launch                              |
 | Add  | Native   | Native date/time pickers, offline entry queue; skips `list` data fields (#1316) |
 | Feed | Embedded | Web `/feed`                                                                     |
-| Sync | Native   | Health Connect permissions, background sync management                          |
+| Sync | Native   | Health Connect permissions, background sync management, phone sensors           |
 | More | Hub      | Native list of everything else (`ui/screens/MoreScreen.kt`)                     |
 
 The Add tab's Activity form starts with **Log a strength session**, which opens the web
@@ -415,6 +415,17 @@ comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All Sens
 notification's stop action pause that: the sensor stays disconnected, through reboots and
 Bluetooth restarts too, until it is connected again from the Live screen. The switch keeps its
 setting throughout.
+
+## Phone sensors
+
+The Sync tab's **Phone sensors** card (`ui/screens/PhoneSensorsCard.kt`) turns on recording of the
+phone's own light, pressure, temperature and humidity sensors as metrics, every 5 to 60 minutes. The
+settings and the queue of readings are per device, in `SharedPreferences` (`PhoneSensorStore.kt`).
+A foreground service of type `health` (`phonesensors/PhoneSensorService.kt`), woken by an inexact
+`AlarmManager` alarm (`PhoneSensorAlarmReceiver`), takes one reading per sensor
+(`PhoneSensorSampler.kt`) and sends the queue to `POST /metrics/bulk` (`PhoneSensorUpload.kt`);
+`PhoneSensorBootReceiver` resumes it after a reboot or update. It is separate from the BLE
+`SensorService`. See [phone-sensors.md](phone-sensors.md).
 
 ## Home-screen widgets
 

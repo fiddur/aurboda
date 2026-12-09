@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.flow.MutableStateFlow
+import net.aurboda.phonesensors.PhoneSensorService
 
 private const val TAG = "AurbodaApplication"
 private const val PREFS_NAME = "AurbodaAppPrefs"
@@ -34,6 +35,8 @@ class AurbodaApplication : Application() {
     if (isPostNotificationsEnabled(this)) {
       NotificationWorker.schedule(this)
     }
+
+    PhoneSensorService.ensureRunning(this)
   }
 
   private fun isBackgroundSyncEnabled(context: Context): Boolean {
