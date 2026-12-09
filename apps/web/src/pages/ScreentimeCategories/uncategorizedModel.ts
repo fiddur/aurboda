@@ -87,3 +87,11 @@ export const hideCategorized = (data: UncategorizedApps, patterns: AddedPattern[
     total_duration_sec: data.total_duration_sec - (totalSec(data.items) - totalSec(items)),
   }
 }
+
+/** "3 sites", "3 titles" or "3 titles and sites", after the entries listed. */
+export const titleCountLabel = (count: number, entries: ReadonlyArray<{ is_site?: boolean }>): string => {
+  const sites = entries.filter((entry) => entry.is_site).length
+  if (sites > 0 && sites === entries.length) return `${count} ${count === 1 ? 'site' : 'sites'}`
+  if (sites > 0) return `${count} titles and sites`
+  return `${count} ${count === 1 ? 'title' : 'titles'}`
+}

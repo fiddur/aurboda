@@ -11,12 +11,44 @@ import {
   updateScreentimeCategory,
 } from '../../state/api'
 import { markRecategorizing } from './recategorization'
-import { appendRuleTerm, escapeRegexChars, suggestTitleKeyword } from './rules'
+import { appendRuleTerm, escapeRegexChars, suggestEntryTerm } from './rules'
 import { type AddedPattern, addedPattern } from './uncategorizedModel'
 
 const NEW_CATEGORY = '__new__'
 
 const categoryPath = (category: ScreentimeCategory): string => category.name.join(' > ')
+
+function TitleOption({
+  term,
+  isSite,
+  checked,
+  onSelect,
+}: {
+  term: string
+  isSite: boolean
+  checked: boolean
+  onSelect: () => void
+}) {
+  return (
+    <label class="add-confirm-option">
+      <input type="radio" name="match-type" checked={checked} onChange={onSelect} />
+      <div>
+        {isSite ? (
+          <>
+            <strong>Site</strong> — matches browser time on <em>{term}</em>
+          </>
+        ) : (
+          <>
+            <strong>Title keyword</strong> — matches windows containing <em>{term}</em>
+          </>
+        )}
+        <div class="add-confirm-preview">
+          <code>{escapeRegexChars(term)}</code>
+        </div>
+      </div>
+    </label>
+  )
+}
 
 export function CategorizeDialog({
   app,
@@ -26,7 +58,7 @@ export function CategorizeDialog({
   onDone,
   onCancel,
 }: {
-  app: { activity: string; title?: string }
+  app: { activity: string; title?: string; is_site?: boolean }
   categories: ScreentimeCategory[]
   category?: ScreentimeCategory
   initialCategoryId?: string
@@ -35,10 +67,10 @@ export function CategorizeDialog({
 }) {
   const queryClient = useQueryClient()
   const ordered = flattenTree(buildCategoryTree(categories)).flatMap((node) => node.category ?? [])
-  const titleKeyword = app.title ? suggestTitleKeyword(app.title) : undefined
+  const suggested = suggestEntryTerm(app)
   const [customTerm, setCustomTerm] = useState('')
   const [selectedOption, setSelectedOption] = useState<'app' | 'title' | 'custom'>(
-    titleKeyword ? 'title' : 'app',
+    suggested ? 'title' : 'app',
   )
   const [targetId, setTargetId] = useState<string>(() => {
     if (initialCategoryId && ordered.some((c) => c.id === initialCategoryId)) return initialCategoryId
@@ -53,7 +85,7 @@ export function CategorizeDialog({
       case 'app':
         return app.activity
       case 'title':
-        return titleKeyword ?? app.activity
+        return suggested?.term ?? app.activity
       case 'custom':
         return customTerm.trim()
     }
@@ -165,21 +197,13 @@ export function CategorizeDialog({
               </div>
             </div>
           </label>
-          {titleKeyword && (
-            <label class="add-confirm-option">
-              <input
-                type="radio"
-                name="match-type"
-                checked={selectedOption === 'title'}
-                onChange={() => setSelectedOption('title')}
-              />
-              <div>
-                <strong>Title keyword</strong> — matches windows containing <em>{titleKeyword}</em>
-                <div class="add-confirm-preview">
-                  <code>{escapeRegexChars(titleKeyword)}</code>
-                </div>
-              </div>
-            </label>
+          {suggested && (
+            <TitleOption
+              term={suggested.term}
+              isSite={suggested.isSite}
+              checked={selectedOption === 'title'}
+              onSelect={() => setSelectedOption('title')}
+            />
           )}
           <label class="add-confirm-option">
             <input

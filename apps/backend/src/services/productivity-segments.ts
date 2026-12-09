@@ -1,4 +1,4 @@
-import type { BrowserSegment } from '@aurboda/api-spec'
+import type { BrowserSegment, ProductivityPart } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 import type { ProductivitySegmentRow, ProductivitySegmentSource } from '../db/productivity-segments.ts'
@@ -26,8 +26,6 @@ interface PartSource {
   match: string[]
 }
 
-// Browser tabs are the only source of parts today; another (an editor's files, say) adds its own
-// branch here.
 const partSources = (segments: BrowserSegment[], durationSec: number): PartSource[] =>
   segments.map((segment) => ({
     context: segment.hostname,
@@ -89,6 +87,15 @@ export const desiredSegmentRows = (
       title: part.title,
     }
   })
+
+export const toProductivityParts = (recordStart: Date, rows: ProductivitySegmentRow[]): ProductivityPart[] =>
+  rows.map((row) => ({
+    ...(row.context === undefined ? {} : { context: row.context }),
+    duration_sec: row.duration_sec,
+    offset_sec: Math.round((row.start_time.getTime() - recordStart.getTime()) / 1000),
+    ...(row.resolved_category ? { resolved_category: row.resolved_category } : {}),
+    ...(row.title === undefined ? {} : { title: row.title }),
+  }))
 
 const rowKey = (row: ProductivitySegmentRow) =>
   JSON.stringify([

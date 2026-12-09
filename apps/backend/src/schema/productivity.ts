@@ -19,8 +19,6 @@ export const productivityTables: Record<string, string> = {
       CONSTRAINT unique_productivity UNIQUE (source, start_time, activity, device_name)
     )
   `,
-  // Derived from each record's browser_segments and the category rules: the parts of one record
-  // categorized on their own, covering its whole duration.
   productivity_segments: `
     CREATE TABLE IF NOT EXISTS productivity_segments (
       productivity_id   UUID NOT NULL REFERENCES productivity(id) ON DELETE CASCADE,

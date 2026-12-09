@@ -57,7 +57,13 @@ const recordsAndIntervals = (events: ActivityWatchEvent[], deviceName: string, i
     if (!app) continue
     const start = new Date(event.timestamp)
     const title = storedTitle(event.title)
-    intervals.push({ activity: app, end: new Date(Math.trunc(+start + event.duration * 1000)), start, title })
+    intervals.push({
+      activity: app,
+      any_title: event.browser_segments !== undefined,
+      end: new Date(Math.trunc(+start + event.duration * 1000)),
+      start,
+      title,
+    })
     const incomingDuration = Math.round(event.duration)
     const key = JSON.stringify([+start, app])
     const prior = unique.get(key)

@@ -48,7 +48,7 @@ export const getProductivitySegmentSources = async (
 }
 
 export const getProductivitySegments = async (
-  tx: Queryable,
+  tx: string | Queryable,
   ids: string[],
 ): Promise<ProductivitySegmentRow[]> => {
   if (ids.length === 0) return []
