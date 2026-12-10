@@ -23,9 +23,10 @@ import java.time.ZoneId
 import kotlin.reflect.KClass
 
 private val testZone: ZoneId = ZoneId.of("Europe/Stockholm")
-private val testNow: Instant = Instant.parse("2026-12-10T12:00:00Z")
+// The library refuses a record later than the real clock, so the fixed "now" is a date already past.
+private val testNow: Instant = Instant.parse("2026-03-10T12:00:00Z")
 private val testClock: Clock = Clock.fixed(testNow, testZone)
-private val testToday: LocalDate = LocalDate.of(2026, 12, 10)
+private val testToday: LocalDate = LocalDate.of(2026, 3, 10)
 private val granted: Set<KClass<out Record>> = setOf(StepsRecord::class)
 
 private fun rateLimitError() = IllegalStateException("API call quota exceeded, try again later")
