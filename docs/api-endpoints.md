@@ -13,9 +13,9 @@ every operation without a bearer token names its audience in `x-audience`.
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
 | `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 6          |
+| `webhook`    | Data providers and devices pushing data                                             | 9          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 454        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 457        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -170,14 +170,17 @@ The ActivityPub library (Fedify) serves these too, at the site root, outside the
 
 Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura and Strava push and OwnTracks' location updates; the syncs that pull keep working.
 
-| Method | Path                           | Summary                                |
-| ------ | ------------------------------ | -------------------------------------- |
-| POST   | `/api/ownTracks`               | Receive an OwnTracks message           |
-| POST   | `/api/webhooks/garmin/{token}` | Receive a Garmin push                  |
-| GET    | `/api/webhooks/oura`           | Verify the Oura webhook subscription   |
-| POST   | `/api/webhooks/oura`           | Receive an Oura webhook event          |
-| GET    | `/api/webhooks/strava`         | Verify the Strava webhook subscription |
-| POST   | `/api/webhooks/strava`         | Receive a Strava webhook event         |
+| Method | Path                                   | Summary                                   |
+| ------ | -------------------------------------- | ----------------------------------------- |
+| GET    | `/api/health-bridge/health`            | Health Bridge health probe                |
+| GET    | `/api/health-bridge/v1/capabilities`   | Health Bridge receiver capabilities       |
+| POST   | `/api/health-bridge/v1/pairing/redeem` | Redeem a Health Bridge pairing invitation |
+| POST   | `/api/ownTracks`                       | Receive an OwnTracks message              |
+| POST   | `/api/webhooks/garmin/{token}`         | Receive a Garmin push                     |
+| GET    | `/api/webhooks/oura`                   | Verify the Oura webhook subscription      |
+| POST   | `/api/webhooks/oura`                   | Receive an Oura webhook event             |
+| GET    | `/api/webhooks/strava`                 | Verify the Strava webhook subscription    |
+| POST   | `/api/webhooks/strava`                 | Receive a Strava webhook event            |
 
 ### Token URLs (`token_url`)
 
@@ -844,6 +847,7 @@ bearer token, so a proxy sees only that path.
 | `create_article`                    | POST   | `/api/feed/articles`                                        | Publish an article                           |
 | `create_article_draft`              | POST   | `/api/feed/article-drafts`                                  | Create an article draft                      |
 | `create_challenge`                  | POST   | `/api/challenges`                                           | Create a challenge                           |
+| `create_health_bridge_pairing`      | POST   | `/api/health-bridge/pairings`                               | Create a Health Bridge pairing               |
 | `create_segment`                    | POST   | `/api/segments`                                             | Create segment                               |
 | `create_shared_dashboard`           | POST   | `/api/shared-dashboards`                                    | Create a shared dashboard                    |
 | `create_shared_exercise`            | POST   | `/api/shared-exercises`                                     | Share an exercise                            |
@@ -1014,6 +1018,7 @@ bearer token, so a proxy sees only that path.
 | `list_followers`                    | GET    | `/api/feed/followers`                                       | List my followers                            |
 | `list_following`                    | GET    | `/api/feed/following`                                       | List who I follow                            |
 | `list_food_item_portions`           | GET    | `/api/food-items/{id}/portions`                             | List food item portions                      |
+| `list_health_bridge_devices`        | GET    | `/api/health-bridge/devices`                                | List Health Bridge devices                   |
 | `list_hidden_public_tag_posts`      | GET    | `/api/admin/public-tag-hidden`                              | List hidden tag page posts                   |
 | `list_home_assistant_entities`      | GET    | `/api/home-assistant/entities`                              | List Home Assistant tracker entities         |
 | `list_import_jobs`                  | GET    | `/api/admin/imports`                                        | List import jobs                             |
@@ -1130,6 +1135,7 @@ bearer token, so a proxy sees only that path.
 | `restore_person`                    | POST   | `/api/people/{id}/restore`                                  | Restore a person                             |
 | `restore_scorecard`                 | POST   | `/api/scorecard/restore`                                    | Restore fitness scorecard                    |
 | `resync_garmin_activity_detail`     | POST   | `/api/activities/{id}/resync-detail`                        | Re-sync Garmin activity detail               |
+| `revoke_health_bridge_device`       | DELETE | `/api/health-bridge/devices/{id}`                           | Revoke a Health Bridge device                |
 | `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                    |
 | `scan_suggested_segments`           | POST   | `/api/segments/suggested/scan`                              | Scan for suggested segments                  |
 | `search_exercise_catalog`           | GET    | `/api/exercise-catalog`                                     | Search exercise catalogue                    |
@@ -1235,7 +1241,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
+^(?:/api/health-bridge/health|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
 ```
 
 ### `token_url`

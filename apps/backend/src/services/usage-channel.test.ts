@@ -56,6 +56,8 @@ describe('isMutatingMcpTool', () => {
     'set_dashboard_layout',
     'start_activity',
     'stop_activity',
+    'create_health_bridge_pairing',
+    'revoke_health_bridge_device',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -77,6 +79,7 @@ describe('isMutatingMcpTool', () => {
     'get_challenge_members',
     'get_dashboard_layout',
     'list_running_activities',
+    'list_health_bridge_devices',
   ])('%s reads', (name) => {
     expect(isMutatingMcpTool(name)).toBe(false)
   })

@@ -103,6 +103,8 @@ describe('mountRateLimits', () => {
     app.post('/uploads', ok)
     app.put('/uploads/:user/:token', ok)
     app.post('/metrics', ok)
+    app.post('/health-bridge/v1/pairing/redeem', ok)
+    app.get('/health-bridge/v1/capabilities', ok)
     app.get('/public/:username/feed/:postId/chart.png', ok)
     return supertest(app)
   }
@@ -151,6 +153,26 @@ describe('mountRateLimits', () => {
     const upload = () => http.put('/uploads/alice/token').set('X-Client-IP', CLIENT)
     await repeat(RATE_LIMITS.public_reads.capacity, upload)
     expect((await upload()).status).toBe(429)
+  })
+
+  test('Health Bridge redeems per client IP answer 429 in the app protocol shape', async () => {
+    const http = setup()
+    const redeem = (ip: string) => http.post('/health-bridge/v1/pairing/redeem').set('X-Client-IP', ip)
+    await repeat(RATE_LIMITS.health_bridge_redeems.capacity, () => redeem(CLIENT))
+
+    const refused = await redeem(CLIENT)
+    expect(refused.status).toBe(429)
+    expect(refused.headers['retry-after']).toBe('12')
+    expect(refused.body).toEqual({ error: 'pairing_rate_limited' })
+
+    expect((await redeem('198.51.100.9')).status).toBe(200)
+  })
+
+  test('other Health Bridge protocol routes are not limited', async () => {
+    const http = setup()
+    await repeat(RATE_LIMITS.health_bridge_redeems.capacity + 5, () =>
+      http.get('/health-bridge/v1/capabilities').set('X-Client-IP', CLIENT),
+    )
   })
 
   test('without a client IP the per-IP limits stand aside', async () => {

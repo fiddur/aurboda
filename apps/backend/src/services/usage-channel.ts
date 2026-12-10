@@ -53,6 +53,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'resnapshot_',
   'restore_',
   'resync_',
+  'revoke_',
   'run_',
   'send_',
   'set_',

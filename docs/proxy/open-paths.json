@@ -112,14 +112,17 @@
   },
   "webhook": {
     "endpoints": [
+      "GET /api/health-bridge/health",
+      "GET /api/health-bridge/v1/capabilities",
       "GET /api/webhooks/oura",
       "GET /api/webhooks/strava",
+      "POST /api/health-bridge/v1/pairing/redeem",
       "POST /api/ownTracks",
       "POST /api/webhooks/garmin/{token}",
       "POST /api/webhooks/oura",
       "POST /api/webhooks/strava"
     ],
-    "pattern": "^(?:/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$"
+    "pattern": "^(?:/api/health-bridge/health|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$"
   },
   "token_url": {
     "endpoints": [

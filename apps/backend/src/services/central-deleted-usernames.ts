@@ -23,6 +23,8 @@ const deleteWhereUsername =
 export const deleteAccountEmailTokenRows = deleteWhereUsername('account_email_tokens')
 export const deleteAdminRow = deleteWhereUsername('admins')
 export const deleteApiTokenRows = deleteWhereUsername('api_tokens')
+export const deleteHealthBridgeDeviceRows = deleteWhereUsername('health_bridge_devices')
+export const deleteHealthBridgeInvitationRows = deleteWhereUsername('health_bridge_invitations')
 export const deleteOAuthAuthorizationCodes = deleteWhereUsername('oauth_authorization_codes')
 export const deleteOAuthTokens = deleteWhereUsername('oauth_tokens')
 export const deleteWebAuthnUserHandleRow = deleteWhereUsername('webauthn_user_handles')
@@ -46,6 +48,8 @@ export const CENTRAL_USER_DELETES: Record<string, CentralUserDelete> = {
   account_email_tokens: deleteAccountEmailTokenRows,
   admins: deleteAdminRow,
   api_tokens: deleteApiTokenRows,
+  health_bridge_devices: deleteHealthBridgeDeviceRows,
+  health_bridge_invitations: deleteHealthBridgeInvitationRows,
   import_jobs: forgetImportJobStarter,
   oauth_authorization_codes: deleteOAuthAuthorizationCodes,
   oauth_tokens: deleteOAuthTokens,

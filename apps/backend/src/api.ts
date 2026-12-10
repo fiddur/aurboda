@@ -105,6 +105,10 @@ import {
 import { syncGarminDataTypeAutomatically } from './integrations/garmin/sync.ts'
 import { gravlClient } from './integrations/gravl/client.ts'
 import { enrichGravlWorkout } from './integrations/gravl/sync.ts'
+import {
+  createHealthBridgeRouter,
+  healthBridgeProtocolBodyErrors,
+} from './integrations/health-bridge/router.ts'
 import { homeAssistantClient, homeAssistantReachability } from './integrations/home-assistant/client.ts'
 import {
   defaultHomeAssistantSyncDeps,
@@ -1695,6 +1699,18 @@ const main = async () => {
       },
     }),
   )
+
+  // Outside the routers that authenticate everything: the redeem, capabilities and health routes
+  // are the Health Bridge app's, which has no Aurboda session.
+  httpd.use(
+    '/health-bridge',
+    createHealthBridgeRouter({
+      audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+      authMiddleware,
+      pairing: { apiBaseUrl, centralDb, isDeletedUser, now: () => new Date() },
+    }),
+  )
+  httpd.use('/health-bridge/v1/pairing/redeem', healthBridgeProtocolBodyErrors)
 
   mountRestRouters({
     accountDeleter,

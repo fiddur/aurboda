@@ -17,6 +17,7 @@ const NOTIFICATION_READ = /^\/notifications\/(read-all|[^/]+\/read)$/
 const NOTIFICATION_PREFERENCE = /^\/notifications\/types\/[^/]+$/
 const PUSH_SUBSCRIPTION = /^\/notifications\/push\/subscriptions\/[^/]+$/
 const API_TOKEN = /^\/auth\/tokens\/[^/]+$/
+const HEALTH_BRIDGE_DEVICE = /^\/health-bridge\/devices\/[^/]+$/
 
 const isAllowedForAnyWrite = (path: string): boolean =>
   path === '/export' ||
@@ -29,6 +30,7 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
     (path) => path === '/account' || path === '/account/',
     (path) => PUSH_SUBSCRIPTION.test(path),
     (path) => API_TOKEN.test(path),
+    (path) => HEALTH_BRIDGE_DEVICE.test(path),
   ],
   POST: [
     (path) => ALLOWED_POSTS.has(path),
@@ -41,7 +43,8 @@ const ALLOWED_WRITES: Record<string, readonly ((path: string) => boolean)[]> = {
 /**
  * Whether a request is allowed for a read-only account: every read, plus the previews that
  * store nothing, exporting the data, deleting the account, managing passkeys, linked sign-in providers and API
- * tokens (creating one stores no user data, and revoking one is a security action), setting and
+ * tokens (creating one stores no user data, and revoking one is a security action), revoking a paired
+ * Health Bridge device (a security action too), setting and
  * verifying the account's email and managing its notification preferences and browser push (so an expired
  * account can still be reached about renewing: push is how it hears that its plan needs renewing),
  * marking notifications read (the reminders about its plan are addressed to exactly this account), and

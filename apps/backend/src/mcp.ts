@@ -76,6 +76,7 @@ import { registerExportTools } from './mcp/export-tools.ts'
 import { registerFeedImageTools } from './mcp/feed-image-tools.ts'
 import { registerFeedTools } from './mcp/feed-tools.ts'
 import { registerFoodItemTools } from './mcp/food-item-tools.ts'
+import { registerHealthBridgeTools } from './mcp/health-bridge-tools.ts'
 import { registerImportTools } from './mcp/import-tools.ts'
 import { registerLocationTools } from './mcp/location-tools.ts'
 import { registerMealTools } from './mcp/meal-tools.ts'
@@ -109,6 +110,7 @@ import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
 import { isApiToken } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
+import { auditInfo } from './services/audit-log.ts'
 import { isApiTokenRequest } from './services/bearer-user.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
@@ -292,6 +294,15 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     registerImportTools(server, user, deps.centralDb)
     registerOptionalAdminTools(server, user, deps.centralDb, deps)
     registerFederationDeliveryTools(server, user, deps.centralDb)
+    registerHealthBridgeTools(server, user, {
+      audit: (username, message, details) => auditInfo(username, 'auth', message, details),
+      pairing: {
+        apiBaseUrl: deps.apiBaseUrl ?? 'http://localhost:3000',
+        centralDb: deps.centralDb,
+        isDeletedUser: deps.isDeletedUser ?? (() => false),
+        now: () => new Date(),
+      },
+    })
     if (deps.accountDeleter) registerAccountDeletionTools(server, user, deps.centralDb, deps.accountDeleter)
     if (deps.accountPlans) registerAccountPlanTools(server, user, deps.centralDb, deps.accountPlans)
     if (deps.accountEmail) registerAccountEmailTools(server, user, deps.accountEmail)
