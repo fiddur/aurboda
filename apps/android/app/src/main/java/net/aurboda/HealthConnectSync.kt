@@ -6,9 +6,12 @@ import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.changes.DeletionChange
 import androidx.health.connect.client.changes.UpsertionChange
-import androidx.health.connect.client.records.InstantRecord
-import androidx.health.connect.client.records.IntervalRecord
+import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
+import androidx.health.connect.client.records.DistanceRecord
+import androidx.health.connect.client.records.FloorsClimbedRecord
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.StepsRecord
+import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
 import kotlinx.coroutines.CancellationException
 import net.aurboda.api.models.DailyAggregate
 import java.time.Clock
@@ -254,9 +257,20 @@ fun isRateLimited(e: Throwable): Boolean =
 private fun isPlatformRateLimit(e: Throwable): Boolean =
   e is HealthConnectException && e.errorCode == HealthConnectException.ERROR_RATE_LIMIT_EXCEEDED
 
+/** The library keeps its interval-record interface internal, so each cumulative type is named. */
+private fun Record.cumulativeSpan(): Pair<Instant, Instant>? =
+  when (this) {
+    is StepsRecord -> startTime to endTime
+    is DistanceRecord -> startTime to endTime
+    is ActiveCaloriesBurnedRecord -> startTime to endTime
+    is TotalCaloriesBurnedRecord -> startTime to endTime
+    is FloorsClimbedRecord -> startTime to endTime
+    else -> null
+  }
+
 /**
- * The local days in the [windowDays] ending [today] that [records] fall on. A record that spans
- * midnight touches both days; its end instant is exclusive.
+ * The local days in the [windowDays] ending [today] that the cumulative [records] fall on. A record
+ * that spans midnight touches both days; its end instant is exclusive.
  */
 fun affectedDays(
   records: List<Record>,
@@ -266,13 +280,9 @@ fun affectedDays(
 ): Set<LocalDate> {
   val firstDay = today.minusDays((windowDays - 1).toLong())
   return records
-    .flatMap { record ->
-      val (start, end) =
-        when (record) {
-          is IntervalRecord -> record.startTime to maxOf(record.startTime, record.endTime.minusNanos(1))
-          is InstantRecord -> record.time to record.time
-          else -> return@flatMap emptyList<LocalDate>()
-        }
+    .mapNotNull { it.cumulativeSpan() }
+    .flatMap { (start, endExclusive) ->
+      val end = maxOf(start, endExclusive.minusNanos(1))
       val startDay = maxOf(start.atZone(zone).toLocalDate(), firstDay)
       val endDay = minOf(end.atZone(zone).toLocalDate(), today)
       generateSequence(startDay) { it.plusDays(1) }.takeWhile { !it.isAfter(endDay) }.toList()
