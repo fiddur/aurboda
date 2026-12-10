@@ -219,11 +219,7 @@ suspend fun writeToHealthConnect(
       }
     }
   } catch (e: Exception) {
-    val msg = e.message ?: ""
-    val causeMsg = e.cause?.message ?: ""
-    if (msg.contains("quota exceeded", ignoreCase = true) ||
-      causeMsg.contains("quota exceeded", ignoreCase = true)
-    ) {
+    if (isRateLimited(e)) {
       Log.w(TAG, "⚠️ Health Connect API quota exceeded, stopping outbound sync")
       WriteResult.RateLimited
     } else {
