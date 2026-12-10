@@ -594,6 +594,44 @@ CREATE TABLE api_tokens (
 );
 ```
 
+#### `health_bridge_invitations` and `health_bridge_devices` (central database) - Health Bridge Pairing
+
+The pairing invitations and paired iPhones of [Health Bridge](health-bridge.md) live in the central
+database for the same reason as `api_tokens`: a device's request has to be resolved to its user first.
+Only hashes are stored (SHA-256 hex): of the invitation secret, of the credential the app generated,
+and of the app's installation id (`health-bridge:installation:<lowercase uuid>`). An invitation expires
+after 20 minutes and is single use; expired ones, and redeemed ones a day old, are dropped when the user
+creates the next. Revoking a device deletes its row, and deleting the account deletes both tables' rows.
+Neither table is part of the data export.
+
+```sql
+CREATE TABLE health_bridge_invitations (
+    id                          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username                    VARCHAR(255) NOT NULL,
+    device_name                 VARCHAR(100) NOT NULL,  -- the name the device gets once paired
+    label                       VARCHAR(300) NOT NULL,  -- what the app shows, "Aurboda (<host>)"
+    receiver_url                VARCHAR(600) NOT NULL,  -- answered back to the app unchanged
+    secret_hash                 CHAR(64) NOT NULL UNIQUE,
+    created_at                  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    expires_at                  TIMESTAMPTZ NOT NULL,
+    redeemed_at                 TIMESTAMPTZ,
+    redeemed_installation_hash  CHAR(64),               -- so the same device's retry is answered again
+    redeemed_credential_hash    CHAR(64)
+);
+
+CREATE TABLE health_bridge_devices (
+    id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    username           VARCHAR(255) NOT NULL,
+    installation_hash  CHAR(64) NOT NULL,
+    credential_hash    CHAR(64) NOT NULL UNIQUE,
+    name               VARCHAR(100) NOT NULL,
+    platform           VARCHAR(20) NOT NULL,
+    paired_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- pairing again replaces the credential
+    last_used_at       TIMESTAMPTZ,                         -- updated at most every five minutes
+    UNIQUE (username, installation_hash)
+);
+```
+
 ## Data Flow
 
 ### Ingestion

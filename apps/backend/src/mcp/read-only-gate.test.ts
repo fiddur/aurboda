@@ -42,6 +42,8 @@ describe('isToolAllowedWhenReadOnly', () => {
     'list_important_dates',
     'list_person_posts',
     'list_person_activities',
+    'list_health_bridge_devices',
+    'revoke_health_bridge_device',
   ])('allows %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(true))
 
   test.each([
@@ -82,6 +84,7 @@ describe('isToolAllowedWhenReadOnly', () => {
     'add_person_date',
     'update_person_date',
     'delete_person_date',
+    'create_health_bridge_pairing',
   ])('refuses %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(false))
 })
 

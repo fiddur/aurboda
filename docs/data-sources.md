@@ -38,6 +38,9 @@ You connect sources from **Setup → Data sources** in the web app's menu, one p
 
 <!-- END:data-sources -->
 
+In progress: [**Health Bridge**](./health-bridge.md), an iPhone app that uploads Apple Health data. Pairing
+an iPhone works through the API and MCP; receiving its data and the setup page follow.
+
 ## Data sources page
 
 The web page `/data-sources` (embedded in the Android app's More tab) lists what you collect before where it comes from:

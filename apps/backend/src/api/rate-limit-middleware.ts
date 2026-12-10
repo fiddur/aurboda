@@ -54,21 +54,29 @@ export const sendTooManyRequests = (res: Response, retryAfterSeconds: number, er
   res.status(429).json({ error, success: false })
 }
 
+type Refuse = (res: Response, retryAfterSeconds: number) => void
+
+const refuseTooManyRequests: Refuse = (res, retryAfterSeconds) =>
+  sendTooManyRequests(res, retryAfterSeconds, tooManyRequestsMessage(retryAfterSeconds))
+
+/** The Health Bridge app's protocol shape for a 429, not Aurboda's. */
+export const refusePairingRateLimited: Refuse = (res, retryAfterSeconds) => {
+  res.set('Retry-After', String(retryAfterSeconds))
+  res.status(429).json({ error: 'pairing_rate_limited' })
+}
+
 export const limitBy =
   (
     limiter: TokenBucketLimiter,
     keyOf: (req: Request) => string | undefined | Promise<string | undefined>,
+    refuse: Refuse = refuseTooManyRequests,
   ): RequestHandler =>
   (req, res, next) => {
     const decide = (key: string | undefined) => {
       if (key === undefined) return next()
       const decision = limiter.take(key)
       if (decision.allowed) return next()
-      sendTooManyRequests(
-        res,
-        decision.retry_after_seconds,
-        tooManyRequestsMessage(decision.retry_after_seconds),
-      )
+      refuse(res, decision.retry_after_seconds)
     }
     const key = keyOf(req)
     if (key instanceof Promise) {
@@ -106,6 +114,7 @@ export interface FailedLogins {
 
 export interface RateLimits {
   authRequests: RequestHandler
+  healthBridgeRedeems: RequestHandler
   signups: RequestHandler
   publicReads: RequestHandler
   uploads: RequestHandler
@@ -152,6 +161,11 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
       },
       clear: (username) => failuresByUsername.reset(usernameKey(username)),
     },
+    healthBridgeRedeems: limitBy(
+      createTokenBucketLimiter(RATE_LIMITS.health_bridge_redeems, now),
+      clientIp,
+      refusePairingRateLimited,
+    ),
     publicReads: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_reads, now), clientIp),
     signups: limitBy(createTokenBucketLimiter(RATE_LIMITS.signups, now), clientIp),
     uploads: limitBy(uploadLimiter, accountOf),
@@ -191,6 +205,7 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
   )
   httpd.get(['/auth/oidc/callback', '/auth/oidc/signup-info'], limits.authRequests)
   httpd.post(['/signup', '/webauthn/signup/verify', '/auth/oidc/signup'], limits.signups)
+  httpd.post('/health-bridge/v1/pairing/redeem', limits.healthBridgeRedeems)
   httpd.post(
     ['/profile/avatar', '/challenges/:id/banner', '/feed/images', '/notes/:id/attachments', '/uploads'],
     limits.uploads,
