@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.4",
+  "version": "2026.12.6",
   "groups": [
     {
       "key": "lipids",
@@ -48,6 +48,10 @@
     {
       "key": "mobility",
       "name": "Mobility"
+    },
+    {
+      "key": "environment",
+      "name": "Environment"
     }
   ],
   "entries": [
@@ -1792,6 +1796,80 @@
       ],
       "unit": "score",
       "aliases": ["deep squat", "overhead squat score"],
+      "units": []
+    },
+    {
+      "name": "ambient_light",
+      "display_name": "Ambient light",
+      "group": "environment",
+      "unit": "lx",
+      "aliases": ["illuminance", "light level"],
+      "unit_aliases": ["lux"],
+      "units": []
+    },
+    {
+      "name": "ambient_pressure",
+      "display_name": "Air pressure",
+      "group": "environment",
+      "unit": "hPa",
+      "aliases": ["barometric pressure", "atmospheric pressure", "ambient pressure"],
+      "unit_aliases": ["mbar", "millibar"],
+      "units": [
+        {
+          "unit": "kPa",
+          "factor": 10
+        },
+        {
+          "unit": "Pa",
+          "factor": 0.01
+        },
+        {
+          "unit": "inHg",
+          "factor": 33.8638866667
+        },
+        {
+          "unit": "mmHg",
+          "factor": 1.3332236842,
+          "aliases": ["torr"]
+        }
+      ]
+    },
+    {
+      "name": "ambient_temperature",
+      "display_name": "Ambient temperature",
+      "group": "environment",
+      "unit": "°C",
+      "aliases": ["room temperature", "air temperature"],
+      "unit_aliases": ["C"],
+      "units": [
+        {
+          "unit": "°F",
+          "factor": 0.5555555556,
+          "offset": -32,
+          "aliases": ["fahrenheit", "F"]
+        },
+        {
+          "unit": "K",
+          "factor": 1,
+          "offset": -273.15,
+          "aliases": ["kelvin"]
+        }
+      ]
+    },
+    {
+      "name": "ambient_humidity",
+      "display_name": "Relative humidity",
+      "group": "environment",
+      "unit": "%",
+      "aliases": ["humidity", "air humidity", "ambient humidity"],
+      "units": []
+    },
+    {
+      "name": "ambient_sound_level",
+      "display_name": "Sound level",
+      "group": "environment",
+      "unit": "dB",
+      "aliases": ["noise level", "ambient noise", "sound pressure level"],
       "units": []
     }
   ]

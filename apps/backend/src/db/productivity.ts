@@ -97,11 +97,13 @@ export interface UploadedInterval {
   title?: string
   start: Date
   end: Date
+  has_tab_details?: boolean
 }
 
 // A row inside an uploaded event of the same app and title is a piece an earlier agent stored from
 // a clipped read; the event's own row was replaced through the conflict key. The second of slack
-// covers the piece's end, which was stored from a duration rounded to whole seconds.
+// covers the piece's end, which was stored from a duration rounded to whole seconds. With tab details
+// the title is not compared: the agent may have blanked or cleaned it while the pieces kept the raw one.
 export const supersedeClippedProductivity = async (
   user: string | Queryable,
   deviceName: string,
@@ -109,7 +111,13 @@ export const supersedeClippedProductivity = async (
 ) => {
   if (events.length === 0) return 0
 
-  const values = events.map((e) => [e.activity, e.title || null, e.start.toISOString(), e.end.toISOString()])
+  const values = events.map((e) => [
+    e.activity,
+    e.title || null,
+    e.start.toISOString(),
+    e.end.toISOString(),
+    e.has_tab_details === true,
+  ])
   const from = events.reduce((least, e) => (e.start < least ? e.start : least), events[0].start)
   const to = events.reduce((most, e) => (e.end > most ? e.end : most), events[0].end)
 
@@ -119,13 +127,13 @@ export const supersedeClippedProductivity = async (
     user,
     format(
       `UPDATE productivity p SET deleted_at = NOW()
-       FROM (VALUES %L) AS e(activity, title, start_time, end_time)
+       FROM (VALUES %L) AS e(activity, title, start_time, end_time, has_tab_details)
        WHERE p.source = 'activitywatch'
          AND p.device_name = $1
          AND p.deleted_at IS NULL
          AND p.start_time > $2 AND p.start_time < $3
          AND p.activity = e.activity
-         AND p.title IS NOT DISTINCT FROM e.title::TEXT
+         AND (e.has_tab_details::BOOLEAN OR p.title IS NOT DISTINCT FROM e.title::TEXT)
          AND p.start_time > e.start_time::TIMESTAMPTZ
          AND p.start_time < e.end_time::TIMESTAMPTZ
          AND p.end_time <= e.end_time::TIMESTAMPTZ + INTERVAL '1 second'`,
@@ -258,6 +266,7 @@ export const getDistinctApps = async (
   Array<{
     activity: string
     title?: string
+    is_site?: true
     resolved_category?: string[]
     total_duration_sec: number
     record_count: number
@@ -266,20 +275,21 @@ export const getDistinctApps = async (
 > => {
   const result = await query(
     user,
-    `SELECT activity, COALESCE(context, title) AS title, resolved_category,
+    `SELECT activity, COALESCE(context, title) AS title, (context IS NOT NULL) AS is_site, resolved_category,
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
      FROM productivity_intervals
      WHERE deleted_at IS NULL
        ${categoryPath ? 'AND resolved_category[1:cardinality($1::text[])] = $1::text[]' : ''}
-     GROUP BY activity, COALESCE(context, title), resolved_category
+     GROUP BY activity, COALESCE(context, title), (context IS NOT NULL), resolved_category
      ORDER BY MAX(start_time) DESC`,
     categoryPath ? [categoryPath] : [],
   )
 
   return result.rows.map((row) => ({
     activity: row.activity,
+    ...(row.is_site ? { is_site: true as const } : {}),
     last_seen: new Date(row.last_seen as string),
     record_count: row.record_count,
     resolved_category: row.resolved_category || undefined,
@@ -296,6 +306,7 @@ export const getUncategorizedAppTitles = async (
   Array<{
     activity: string
     title?: string
+    is_site?: true
     total_duration_sec: number
     record_count: number
     last_seen: Date
@@ -303,19 +314,20 @@ export const getUncategorizedAppTitles = async (
 > => {
   const result = await query(
     user,
-    `SELECT activity, COALESCE(context, title) AS title,
+    `SELECT activity, COALESCE(context, title) AS title, (context IS NOT NULL) AS is_site,
             SUM(duration_sec)::int AS total_duration_sec,
             COUNT(*)::int AS record_count,
             MAX(start_time) AS last_seen
      FROM productivity_intervals
      WHERE deleted_at IS NULL AND resolved_category IS NULL
        AND start_time >= $1 AND start_time <= $2
-     GROUP BY activity, COALESCE(context, title)`,
+     GROUP BY activity, COALESCE(context, title), (context IS NOT NULL)`,
     [start, end],
   )
 
   return result.rows.map((row) => ({
     activity: row.activity,
+    ...(row.is_site ? { is_site: true as const } : {}),
     last_seen: new Date(row.last_seen as string),
     record_count: row.record_count,
     title: row.title || undefined,

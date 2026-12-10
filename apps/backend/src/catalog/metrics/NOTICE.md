@@ -14,5 +14,8 @@ and the catalogue tests recompute the molar-mass factors and check them within 0
 - Insulin in pmol/L is not converted, because the published factors disagree (6.945 and 6.0).
 - The inch (2.54 cm) and pound (0.45359237 kg) factors are the exact definitions of those units. The
   fitness test and mobility descriptions are Aurboda's own.
+- The air pressure factors follow from the definitions of the pascal, the standard inch and millimetre
+  of mercury (3386.38866667 Pa and 133.322368 Pa), and the temperature offsets and factors from the
+  definitions of the Fahrenheit and Kelvin scales.
 - `blood_urea_nitrogen` is kept apart from `urea`, because the same unit, mg/dL, means a different
   amount for the two: BUN counts the nitrogen only.

@@ -610,14 +610,17 @@ describe('Productivity Integration Tests', () => {
       )
 
       const rows = await getUncategorizedAppTitles(user, start, end)
-      expect(rows.map((r) => [r.activity, r.title, r.total_duration_sec]).sort()).toEqual([
-        ['firefox', 'Window', 200],
-        ['firefox', 'news.example', 100],
+      expect(rows.map((r) => [r.activity, r.title, r.total_duration_sec, r.is_site]).sort()).toEqual([
+        ['firefox', 'Window', 200, undefined],
+        ['firefox', 'news.example', 100, true],
       ])
-      expect((await getDistinctApps(user)).map((r) => [r.title, r.total_duration_sec]).sort()).toEqual([
-        ['Window', 200],
-        ['news.example', 100],
+      expect(rows.find((r) => r.title === 'Window')).not.toHaveProperty('is_site')
+      const apps = await getDistinctApps(user)
+      expect(apps.map((r) => [r.title, r.total_duration_sec, r.is_site]).sort()).toEqual([
+        ['Window', 200, undefined],
+        ['news.example', 100, true],
       ])
+      expect(apps.find((r) => r.title === 'Window')).not.toHaveProperty('is_site')
     })
 
     test('returns a record without a title with title undefined', async () => {
@@ -784,6 +787,25 @@ describe('Productivity Integration Tests', () => {
       await insertProductivity(user, [piece(30, 60, { title: undefined }), piece(31, 60)])
       expect(await supersedeClippedProductivity(user, 'laptop', [{ ...upload, title: undefined }])).toBe(1)
       expect((await live()).map((r) => r.title)).toEqual(['main.ts'])
+    })
+
+    test('ignores the title for an event with tab details, never the app', async () => {
+      const user = getTestUser()
+      await insertProductivity(user, [
+        piece(30, 60, { title: 'https://example.com/raw' }),
+        piece(31, 60, { activity: 'firefox' }),
+      ])
+      expect(
+        await supersedeClippedProductivity(user, 'laptop', [
+          { ...upload, has_tab_details: false, title: undefined },
+        ]),
+      ).toBe(0)
+      expect(
+        await supersedeClippedProductivity(user, 'laptop', [
+          { ...upload, has_tab_details: true, title: undefined },
+        ]),
+      ).toBe(1)
+      expect((await live()).map((r) => r.activity)).toEqual(['firefox'])
     })
 
     test('does not count an already deleted row, and does nothing for no events', async () => {

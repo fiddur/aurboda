@@ -13,6 +13,20 @@ import { bucketSizeSchema } from './metrics.ts'
 import { commentSchema } from './notes.ts'
 import { ianaTimezoneSchema } from './timezone.ts'
 
+export const productivityPartSchema = z
+  .object({
+    context: z.string().optional().meta({ description: 'The site of a browser part' }),
+    duration_sec: z.number().int().meta({ description: 'Duration of the part in seconds' }),
+    offset_sec: z.number().int().meta({ description: "Seconds from the record's start" }),
+    resolved_category: z.array(z.string()).optional().meta({
+      description: 'Resolved category path of the part, absent when no category matches',
+    }),
+    title: z.string().optional().meta({ description: 'Title of the part' }),
+  })
+  .meta({ id: 'ProductivityPart', description: 'A part of one record categorized on its own' })
+
+export type ProductivityPart = z.infer<typeof productivityPartSchema>
+
 export const productivityRecordSchema = z
   .object({
     browser_segments: z.array(browserSegmentSchema).optional().meta({
@@ -31,6 +45,10 @@ export const productivityRecordSchema = z
     end_time: iso8601DateTimeSchema,
     id: z.string().uuid().optional().meta({ description: 'Productivity record ID' }),
     is_mobile: z.boolean().optional().meta({ description: 'Whether activity was on mobile' }),
+    parts: z.array(productivityPartSchema).optional().meta({
+      description:
+        'Parts of the record categorized on their own; present on a single record that has stored parts',
+    }),
     productivity: z.number().int().optional().meta({
       description: 'Productivity score (-2 to 2)',
       example: 2,
@@ -98,6 +116,10 @@ export type ProductivityRecordResponse = z.infer<typeof productivityRecordRespon
 export const distinctAppSchema = z
   .object({
     activity: z.string().meta({ description: 'Application name' }),
+    is_site: z
+      .boolean()
+      .optional()
+      .meta({ description: 'True when `title` is the site of browser time, not a window title' }),
     last_seen: iso8601DateTimeSchema.meta({ description: 'Most recent occurrence' }),
     record_count: z.number().int().meta({ description: 'Number of productivity records' }),
     resolved_category: z.array(z.string()).optional().meta({
@@ -236,6 +258,10 @@ export type UncategorizedAppsQuery = z.infer<typeof uncategorizedAppsQuerySchema
 
 export const uncategorizedAppTitleSchema = z
   .object({
+    is_site: z
+      .boolean()
+      .optional()
+      .meta({ description: 'True when `title` is the site of browser time, not a window title' }),
     last_seen: iso8601DateTimeSchema.meta({ description: 'Most recent occurrence in the window' }),
     record_count: z.number().int().meta({ description: 'Number of productivity records in the window' }),
     title: z.string().meta({ description: 'Window title, or the site for browser time a device reports' }),

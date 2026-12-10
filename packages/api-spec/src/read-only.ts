@@ -4,6 +4,7 @@ const ALLOWED_POSTS = new Set([
   '/account/email/verification',
   '/auth/tokens',
   '/autoshare-rules/preview',
+  '/check-ins/schedule-preview',
   '/deduction-rules/preview',
   '/feed/dashboards/preview',
   '/feed/exercises/preview',

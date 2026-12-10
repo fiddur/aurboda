@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 6          |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 453        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 454        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -440,6 +440,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/check-in-templates`                                   | `user`   | List check-in templates                      |
 | GET    | `/api/check-ins`                                            | `user`   | List check-ins                               |
 | POST   | `/api/check-ins`                                            | `user`   | Submit a check-in                            |
+| POST   | `/api/check-ins/schedule-preview`                           | `user`   | Preview a check-in schedule                  |
 | DELETE | `/api/check-ins/{id}`                                       | `user`   | Delete a check-in                            |
 | PATCH  | `/api/check-ins/{id}`                                       | `user`   | Update a check-in                            |
 | POST   | `/api/check-ins/{id}/restore`                               | `user`   | Restore a check-in                           |
@@ -770,6 +771,7 @@ endpoints too.
 | POST   | `/api/login`                              | `login`      | Login                                    |
 | GET    | `/api/metric-catalog`                     | `user`       | List built-in metric catalogue           |
 | POST   | `/api/metrics`                            | `user`       | Add manual metric                        |
+| POST   | `/api/metrics/bulk`                       | `user`       | Add metrics in bulk                      |
 | GET    | `/api/metrics/custom`                     | `user`       | List custom metrics                      |
 | POST   | `/api/notes`                              | `user`       | Add a comment                            |
 | GET    | `/api/notifications`                      | `user`       | List notifications                       |
@@ -1060,6 +1062,7 @@ bearer token, so a proxy sees only that path.
 | `preview_article`                   | POST   | `/api/feed/articles/preview`                                | Preview an article                           |
 | `preview_autoshare_rule`            | POST   | `/api/autoshare-rules/preview`                              | Preview an auto-share rule                   |
 | `preview_challenge`                 | GET    | `/api/challenges/preview`                                   | Preview a challenge by URL                   |
+| `preview_check_in_schedule`         | POST   | `/api/check-ins/schedule-preview`                           | Preview a check-in schedule                  |
 | `preview_dashboard_period_share`    | POST   | `/api/feed/dashboards/preview`                              | Preview sharing a dashboard period           |
 | `preview_deduction_rule`            | POST   | `/api/deduction-rules/preview`                              | Preview a deduction rule                     |
 | `preview_exercise_share`            | POST   | `/api/feed/exercises/preview`                               | Preview sharing an exercise                  |

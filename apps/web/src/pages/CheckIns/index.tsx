@@ -20,6 +20,7 @@ import { auth } from '../../state/auth'
 import {
   answeredLine,
   checkInScheduleLine,
+  localToday,
   fillHref,
   latestByForm,
   slotActions,
@@ -71,6 +72,7 @@ function DueToday({
   quick: Quick
 }) {
   if (slots.length === 0) return null
+  const today = localToday()
   return (
     <section class="checkins-section">
       <h2>Due today</h2>
@@ -84,7 +86,7 @@ function DueToday({
               <span class="checkin-slot-time">{slot.time}</span>
               <span class="checkin-slot-main">
                 <strong>{slot.form_name}</strong>
-                <span class={`checkin-slot-state state-${slot.state}`}>{slotLabel(slot)}</span>
+                <span class={`checkin-slot-state state-${slot.state}`}>{slotLabel(slot, today)}</span>
               </span>
               {(actions.confirm || actions.fill || actions.skip) && (
                 <span class="checkin-slot-actions">

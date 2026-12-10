@@ -10,7 +10,7 @@ const row = (activity: string, minutes: number, title?: string, lastSeen = '2026
   total_duration_sec: minutes * 60,
 })
 
-const deps = (rows: ReturnType<typeof row>[]): UncategorizedAppsDeps => ({
+const deps = (rows: (ReturnType<typeof row> & { is_site?: true })[]): UncategorizedAppsDeps => ({
   getUncategorizedAppTitles: vi.fn().mockResolvedValue(rows),
 })
 
@@ -73,6 +73,21 @@ describe('getUncategorizedApps', () => {
 
     expect(result.items[0].titles).toEqual([])
     expect(result.items[0].title_count).toBe(2)
+  })
+
+  test('marks a site, and only a site, with is_site', async () => {
+    const d = deps([
+      row('Firefox', 10, 'Inbox'),
+      { ...row('Firefox', 20, 'news.example'), is_site: true as const },
+    ])
+
+    const result = await getUncategorizedApps('u', window, options, d)
+
+    expect(result.items[0].titles.map(({ is_site, title }) => ({ is_site, title }))).toEqual([
+      { is_site: true, title: 'news.example' },
+      { is_site: undefined, title: 'Inbox' },
+    ])
+    expect(result.items[0].titles[1]).not.toHaveProperty('is_site')
   })
 
   test('orders apps by time, then by name', async () => {

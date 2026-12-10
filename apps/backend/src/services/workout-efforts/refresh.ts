@@ -1,16 +1,16 @@
-import { type CustomMetricDefinition, type HrZoneThresholds, sameUnit } from '@aurboda/api-spec'
+import {
+  type CustomMetricDefinition,
+  type HrZoneThresholds,
+  sameUnit,
+  workoutEffortMetrics,
+  workoutEffortSource,
+} from '@aurboda/api-spec'
 
 import type { TimeSeriesPoint } from '../../db/types.ts'
 
 import { mutateDerivedMetricStamp } from '../../db/index.ts'
 import { catalogMetricDefinition, getCatalogMetric, loadMetricCatalog } from '../metric-catalog.ts'
-import {
-  effortWindow,
-  type EffortWorkout,
-  WORKOUT_EFFORT_METRICS,
-  WORKOUT_EFFORT_SOURCE,
-  workoutEffortPoints,
-} from './efforts.ts'
+import { effortWindow, type EffortWorkout, workoutEffortPoints } from './efforts.ts'
 import {
   CHUNK_MS,
   decodeState,
@@ -66,7 +66,7 @@ export interface WorkoutEffortsRefreshResult {
 const catalogDefinitions = (): Map<string, CustomMetricDefinition> => {
   const catalog = loadMetricCatalog()
   return new Map(
-    WORKOUT_EFFORT_METRICS.map((metric) => {
+    workoutEffortMetrics.map((metric) => {
       const entry = getCatalogMetric(catalog, metric)
       if (!entry) throw new Error(`Metric catalogue has no ${metric}`)
       return [metric, catalogMetricDefinition(entry)]
@@ -134,7 +134,7 @@ export const refreshWorkoutEfforts = async (
     if (metrics.length === 0) return
     const written = await deps.reconcileTimeSeries(
       user,
-      WORKOUT_EFFORT_SOURCE,
+      workoutEffortSource,
       metrics,
       points.filter((p) => metrics.includes(p.metric)),
       { keep_deleted: true, range: { end, start } },

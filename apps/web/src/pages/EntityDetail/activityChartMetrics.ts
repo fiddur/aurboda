@@ -1,4 +1,10 @@
-import { ffmiMetrics, fitnessScoreMetrics, strengthScoreMetrics, weatherMetrics } from '@aurboda/api-spec'
+import {
+  ffmiMetrics,
+  fitnessScoreMetrics,
+  strengthScoreMetrics,
+  weatherMetrics,
+  workoutEffortMetrics,
+} from '@aurboda/api-spec'
 
 const EXCLUDED_METRICS = new Set<string>([
   'calories_active',
@@ -19,8 +25,7 @@ const EXCLUDED_METRICS = new Set<string>([
   // Hourly ambient weather, shown in the activity's Weather row; weather_code is a category.
   ...weatherMetrics,
   // One value per workout at its start, shown as rows in the activity's stats.
-  'heart_rate_recovery',
-  'longest_steady_effort',
+  ...workoutEffortMetrics,
   // Computed once a day, a single point in any activity window.
   ...strengthScoreMetrics,
   ...ffmiMetrics,

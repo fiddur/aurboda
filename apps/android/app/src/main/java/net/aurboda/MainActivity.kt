@@ -63,6 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.ui.screens.LocalWebLeaveGuard
+import net.aurboda.ui.screens.PhoneSensorsCard
 import net.aurboda.ui.screens.WebLeaveGuard
 import net.aurboda.ui.screens.embeddedPageUrl
 import net.aurboda.ui.theme.AurbodaAppTheme
@@ -302,6 +303,7 @@ fun AurbodaApp(
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
             scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
             net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)
+            net.aurboda.phonesensors.PhoneSensorService.ensureRunning(context)
           }
         }
       lifecycleOwner.lifecycle.addObserver(observer)
@@ -1149,6 +1151,10 @@ fun HealthConnectScreen(
           }
         }
       }
+    }
+
+    item {
+      PhoneSensorsCard()
     }
 
     items(categoryStatuses.size) { index ->

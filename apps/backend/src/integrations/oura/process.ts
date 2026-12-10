@@ -419,7 +419,6 @@ export const convertOuraSleepPhases = (phases: string | null, bedtimeStart: Date
 /** Minimum minutes of actual sleep stages (non-awake) for Oura short sleep to qualify as a nap. */
 const NAP_SLEEP_MINUTES_THRESHOLD = 15
 
-/** HC stage number for "awake". */
 const HC_STAGE_AWAKE = 1
 
 /**

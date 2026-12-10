@@ -3,7 +3,7 @@
 Aurboda ships a built-in, versioned catalogue of metrics for the values you get from a lab, a tape
 measure or a fitness test rather than from a watch: lab values (lipids, glucose, blood count,
 vitamins, hormones, liver and kidney markers, inflammation), circumferences, body composition, fitness
-tests and mobility measures. Each entry has a name, a
+tests and mobility measures, and the environment readings of a phone's own sensors. Each entry has a name, a
 display name, aliases, the one unit it is stored in and the other units it accepts, each with its
 conversion to the stored unit. The catalogue is data in the repository
 (`apps/backend/src/catalog/metrics/`), the same on every server, and read only.
@@ -29,6 +29,7 @@ one you made yourself. The link between your metric and the catalogue is the met
 | `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                |
 | `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort |
 | `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score            |
+| `environment`       | ambient light, air pressure, temperature, relative humidity, sound level ([phone sensors](../phone-sensors.md))      |
 
 `GET /metric-catalog` (`list_metric_catalog`) lists every entry. Names are snake_case
 (`ldl_cholesterol`); aliases are the other names a lab prints (`LDL`, `LDL-C`). A name, display

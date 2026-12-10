@@ -1,6 +1,15 @@
 import { describe, expect, test } from 'vitest'
 
-import { currentDay, dayWindow, slotsBetween, slotsForDay, slotStates } from './due-items.ts'
+import {
+  currentDay,
+  dayWindow,
+  isSparseSchedule,
+  nextScheduleDates,
+  openDay,
+  slotsBetween,
+  slotsForDay,
+  slotStates,
+} from './due-items.ts'
 
 const TZ = 'Europe/Stockholm'
 const every = { day_starts_at: '04:00', times: ['08:00', '00:30'], weekdays: [1, 2, 3, 4, 5, 6, 7] }
@@ -160,5 +169,123 @@ describe('slotsBetween', () => {
       ['2026-11-16', 1],
       ['2026-11-17', 0],
     ])
+  })
+})
+
+describe('a schedule with a recurrence', () => {
+  const fortnightly = {
+    day_starts_at: '04:00',
+    recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO',
+    start_date: '2026-11-16',
+    times: ['08:00'],
+    weekdays: [1, 2, 3, 4, 5, 6, 7],
+  }
+
+  test('only the days the rule falls on have slots', () => {
+    expect(slotsForDay(fortnightly, '2026-11-16', TZ)).toHaveLength(1)
+    expect(slotsForDay(fortnightly, '2026-11-23', TZ)).toEqual([])
+    expect(slotsForDay(fortnightly, '2026-11-30', TZ)).toHaveLength(1)
+    expect(slotsForDay(fortnightly, '2026-11-09', TZ)).toEqual([])
+    expect(slotsForDay({ ...fortnightly, end_date: '2026-11-29' }, '2026-11-30', TZ)).toEqual([])
+  })
+
+  test('a slot before day_starts_at belongs to the occurrence day, on the next calendar date', () => {
+    const slots = slotsForDay({ ...fortnightly, times: ['00:30'] }, '2026-11-16', TZ)
+    expect(slots.map((slot) => [slot.date, iso(slot.at)])).toEqual([
+      ['2026-11-16', '2026-11-16T23:30:00.000Z'],
+    ])
+    expect(slotsForDay({ ...fortnightly, times: ['00:30'] }, '2026-11-17', TZ)).toEqual([])
+  })
+
+  test('a sparse slot stays open until the next occurrence starts', () => {
+    const [slot] = slotsForDay(fortnightly, '2026-11-16', TZ)
+    expect(iso(slot!.day_start)).toBe('2026-11-16T03:00:00.000Z')
+    expect(iso(slot!.day_end)).toBe('2026-11-30T03:00:00.000Z')
+    expect(slotStates([slot!], [], new Date('2026-11-19T10:00:00Z'))[0]!.state).toBe('due')
+    expect(slotStates([slot!], [], new Date('2026-11-30T03:00:00Z'))[0]!.state).toBe('missed')
+  })
+
+  test('an unscheduled answer days later takes the open sparse slot', () => {
+    const [slot] = slotsForDay(fortnightly, '2026-11-16', TZ)
+    const checkIn = {
+      answered_at: new Date('2026-11-19T10:00:00Z'),
+      id: 'late',
+      scheduled_for: null,
+      status: 'answered' as const,
+    }
+    expect(slotStates([slot!], [checkIn], new Date('2026-11-20T10:00:00Z'))[0]).toMatchObject({
+      check_in_id: 'late',
+      state: 'done',
+    })
+  })
+
+  test('the last occurrence of a COUNT rule stays open 31 days', () => {
+    const twice = { ...fortnightly, recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO;COUNT=2' }
+    const [last] = slotsForDay(twice, '2026-11-30', TZ)
+    expect(iso(last!.day_end)).toBe('2026-12-31T03:00:00.000Z')
+    expect(slotsForDay(twice, '2026-12-14', TZ)).toEqual([])
+  })
+
+  test('a weekly or daily rule keeps the day as its window', () => {
+    const weekly = { ...fortnightly, recurrence: 'FREQ=WEEKLY;BYDAY=MO' }
+    expect(isSparseSchedule(weekly)).toBe(false)
+    expect(isSparseSchedule(fortnightly)).toBe(true)
+    expect(isSparseSchedule({ recurrence: 'FREQ=MONTHLY' })).toBe(true)
+    expect(isSparseSchedule({})).toBe(false)
+    const [slot] = slotsForDay(weekly, '2026-11-23', TZ)
+    expect(iso(slot!.day_end)).toBe('2026-11-24T03:00:00.000Z')
+  })
+
+  test('openDay is the occurrence whose slot is still open, else the current day', () => {
+    expect(openDay(fortnightly, new Date('2026-11-19T10:00:00Z'), TZ)).toBe('2026-11-16')
+    expect(openDay(fortnightly, new Date('2026-11-30T02:00:00Z'), TZ)).toBe('2026-11-16')
+    expect(openDay(fortnightly, new Date('2026-11-30T03:00:00Z'), TZ)).toBe('2026-11-30')
+    expect(openDay(fortnightly, new Date('2026-11-10T10:00:00Z'), TZ)).toBe('2026-11-10')
+    expect(openDay(every, new Date('2026-11-19T10:00:00Z'), TZ)).toBe('2026-11-19')
+  })
+
+  test('slotsBetween reads the rule once over the range', () => {
+    const days = slotsBetween(fortnightly, '2026-11-15', '2026-12-01', TZ)
+    expect(days.filter((d) => d.slots.length > 0).map((d) => d.date)).toEqual(['2026-11-16', '2026-11-30'])
+    expect(days).toHaveLength(17)
+  })
+
+  test('a rule without a start has no slots', () => {
+    const { start_date: _start, ...unanchored } = fortnightly
+    expect(slotsForDay(unanchored, '2026-11-16', TZ)).toEqual([])
+  })
+})
+
+describe('nextScheduleDates', () => {
+  test('the next days of a rule, from a day on', () => {
+    const rule = {
+      recurrence: 'FREQ=MONTHLY;BYDAY=-1FR',
+      start_date: '2026-12-01',
+      times: ['08:00'],
+      weekdays: [],
+    }
+    expect(nextScheduleDates(rule, '2026-12-09', 3)).toEqual(['2026-12-25', '2027-01-29', '2027-02-26'])
+    expect(
+      nextScheduleDates({ ...rule, recurrence: 'FREQ=MONTHLY;BYDAY=-1FR;COUNT=2' }, '2026-12-09', 3),
+    ).toEqual(['2026-12-25', '2027-01-29'])
+    expect(nextScheduleDates(rule, '2026-12-25', 1)).toEqual(['2026-12-25'])
+  })
+
+  test('the next days of weekdays, within the dates', () => {
+    expect(nextScheduleDates({ times: ['08:00'], weekdays: [1, 3] }, '2026-11-20', 3)).toEqual([
+      '2026-11-23',
+      '2026-11-25',
+      '2026-11-30',
+    ])
+    expect(
+      nextScheduleDates({ end_date: '2026-11-24', times: ['08:00'], weekdays: [1, 3] }, '2026-11-20', 3),
+    ).toEqual(['2026-11-23'])
+    expect(
+      nextScheduleDates(
+        { start_date: '2026-12-01', times: ['08:00'], weekdays: [1, 2, 3, 4, 5, 6, 7] },
+        '2026-11-20',
+        2,
+      ),
+    ).toEqual(['2026-12-01', '2026-12-02'])
   })
 })

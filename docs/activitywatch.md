@@ -45,8 +45,10 @@ group and whether it played sound. Open a productivity record in Aurboda to see 
 paths.
 
 - URL credentials, queries and fragments are stripped on the device; only hostname and path
-  leave it. A tab title or browser window title that looks like an address is sent blank. Window
-  titles of other apps are sent unchanged.
+  leave it. The desktop agents (Linux, macOS, Windows) send a tab title or browser window title
+  that looks like an address blank, and other apps' window titles unchanged. The Android app
+  keeps the title and replaces an address inside it, in any app's title, with its host and path,
+  dropping credentials, query and fragment.
 - A private tab clears the title and tab details of its foreground event, and they stay cleared
   when the event is uploaded again.
 - Background tabs add no time: only the foreground window counts.

@@ -57,6 +57,10 @@ Each template records its source and licence.
 | `who_5`               | WHO-5 Well-Being Index        | Five statements about the last two weeks, each from "At no time" (0) to "All of the time" (5); the score, 0 to 100, logged to `who_5`                 |
 | `mobility_battery`    | Mobility battery              | Range-of-motion tests in cm, each logged to its [metric catalogue](metric-catalog.md) metric, 0 included; see [Mobility battery](mobility-battery.md) |
 
+A template may carry a schedule a copy starts with (unless `schedule` is given): WHO-5 asks every 2
+weeks at 20:00 (`FREQ=WEEKLY;INTERVAL=2`, from the day it is copied), which can be changed like any
+schedule.
+
 The WHO-5 Well-Being Index is included on the owner's decision, in WHO's wording unchanged, with
 its source (World Health Organization, 2024) and licence (CC BY-NC-SA 3.0 IGO) recorded on the
 template. Any other published questionnaire can be entered as one's own form: `choice` questions
@@ -160,11 +164,13 @@ under the key `_score` in `logged`, and a score of 0 is logged. Each check-in ca
 A `schedule` is read in your time zone (see [Reminders](reminders.md#when-a-reminder-fires)):
 
 - `times`: 1 to 12 `HH:MM` times on the five-minute grid,
-- `weekdays`: ISO weekdays, 1 = Monday … 7 = Sunday (default every day),
+- `weekdays`: ISO weekdays, 1 = Monday … 7 = Sunday (default every day), when there is no
+  `recurrence`,
+- optional `recurrence`, which picks the days instead (see [Recurrence](#recurrence)),
 - optional `start_date` and `end_date` (YYYY-MM-DD),
 - `day_starts_at` (default `04:00`): a slot earlier than it belongs to the day before, so a
-  `00:30` bedtime slot is part of the evening that started it. The weekdays and dates are those of
-  that day.
+  `00:30` bedtime slot is part of the evening that started it. The weekdays, the recurrence and the
+  dates are those of that day.
 
 A time skipped by the spring-forward clock change moves to the instant the clocks jump, and a time
 that happens twice uses the first, as for reminders.
@@ -174,10 +180,57 @@ Each slot of a day is:
 - `upcoming` before its time,
 - `due` once its time has passed,
 - `done` when a check-in of the form answers it: one whose `scheduled_for` is the slot, or else one
-  without `scheduled_for` answered during the slot's day, which counts for the earliest slot of that
-  day no other check-in has taken,
+  without `scheduled_for` answered during the slot's day (for a sparse recurrence, its window: see
+  below), which counts for the earliest slot of that day no other check-in has taken,
 - `skipped` when the slot was recorded as skipped (see below),
-- `missed` once its day is over without a check-in.
+- `missed` once its day (or window) is over without a check-in.
+
+### Recurrence
+
+`recurrence` repeats a schedule as a calendar does: an [RFC 5545](https://www.rfc-editor.org/rfc/rfc5545#section-3.3.10)
+RRULE without the `RRULE:` prefix, which picks the **days** that have slots; `times` and
+`day_starts_at` still place the slots in a day. Examples:
+
+| Rule                                            | Days                             |
+| ----------------------------------------------- | -------------------------------- |
+| `FREQ=DAILY;INTERVAL=3`                         | Every 3 days                     |
+| `FREQ=WEEKLY;INTERVAL=2;BYDAY=MO`               | Every other Monday               |
+| `FREQ=MONTHLY;BYDAY=-1FR`                       | The last Friday of each month    |
+| `FREQ=MONTHLY;BYDAY=2TU`                        | The second Tuesday of each month |
+| `FREQ=MONTHLY;BYMONTHDAY=1;COUNT=6`             | The 1st of the month, six times  |
+| `FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=14`           | 14 March each year               |
+| `FREQ=MONTHLY;BYDAY=MO,TU,WE,TH,FR;BYSETPOS=-1` | The last workday of each month   |
+
+The parts taken are `FREQ` (`DAILY`, `WEEKLY`, `MONTHLY` or `YEARLY`), `INTERVAL` (1 to 999),
+`BYDAY` (with an ordinal only for a monthly rule, -5 to 5, or a yearly one, -53 to 53), `BYMONTHDAY`
+(negative counts from the month's end; not with `WEEKLY`), `BYMONTH`, `BYSETPOS` (with another `BY`
+part), `WKST`, and `COUNT` (1 to 9999) or `UNTIL` (a date, `YYYYMMDD`, included), not both. Anything
+else is refused with a message naming the part: `HOURLY` and finer, `BYHOUR`, `BYMINUTE`,
+`BYSECOND`, `BYWEEKNO`, `BYYEARDAY`, `UNTIL` with a time, a `DTSTART` line, an unknown or repeated
+part. The rule is stored in a canonical form (upper case, its parts in a fixed order), and a day
+that does not exist is skipped as RFC 5545 says (`BYMONTHDAY=31` has no slot in April).
+
+- **The start** is `start_date`: `INTERVAL` and `COUNT` count from it. A schedule saved with a
+  `recurrence` and no `start_date` gets the user's current day (by its `day_starts_at`). A start
+  that does not fall on the rule is not itself a day with slots.
+- **The end** is `COUNT`, `UNTIL` or `end_date`, whichever comes first. A rule without an end is
+  followed for 20 years from its start.
+- **A rule that never occurs** (`FREQ=YEARLY;BYMONTH=2;BYMONTHDAY=30`, or none from its start before
+  its end) is refused with `This recurrence never occurs`, when saving and in the preview alike.
+- **`weekdays`** stays at its default with a `recurrence` (a narrower set is refused: put the days
+  in `BYDAY`). A schedule without a `recurrence` reads `weekdays` as before.
+
+**A sparse rule stays due until done.** For a rule with an `INTERVAL` above 1, or a monthly or yearly
+rule, an open slot stays `due` (in `GET /due` and as an unread notification) until it is answered,
+skipped, or the next occurrence's day starts, and is `missed` from then on. The last occurrence of a
+rule that ends stays open 31 days. An answer without `scheduled_for` given in that window counts for
+the slot. `GET /due` without `date` lists such a slot (with its own `date`) until it closes; daily,
+weekday and weekly schedules keep a slot to its own day.
+
+`POST /check-ins/schedule-preview { schedule, count? }` (MCP `preview_check_in_schedule`) shows what
+a schedule does without saving it: a `summary` in words ("Every 2 weeks on Monday at 08:00, from 7
+December 2026"), the `next_dates` with slots from the user's current day on (`count`, 1 to 12,
+default 3), the `start_date` a rule without one gets, and `stays_due` for a sparse rule.
 
 ### Skipping
 
@@ -201,7 +254,8 @@ new answer does.
 only kind of entity for now.
 
 `GET /due?date=YYYY-MM-DD` (MCP `list_due`) lists the slots of every scheduled form on that day,
-or without `date` on each form's current day. An archived or deleted form has no slots.
+or without `date` on each form's current day (or, for a sparse recurrence, a slot still open from
+its last occurrence). An archived or deleted form has no slots.
 
 ### Due notification
 
@@ -250,7 +304,9 @@ most 366 days; default the 30 days up to the form's current day):
 
 Schedules are not versioned: past days are read against the form's **current** schedule, so a
 changed schedule changes how earlier days count. Slots before the form was created count only when
-a check-in took them. A form without a schedule has no slots, only its answer counts.
+a check-in took them. A form without a schedule has no slots, only its answer counts. A sparse
+recurrence's slot counts on its occurrence day, `done` when answered anywhere in its window (a late
+answer is not a miss), and the days inside the window have no slots of their own.
 
 ## Deleting
 
@@ -313,11 +369,21 @@ chip on an entry opens its form's page.
   adds a number question preset to the dose. A question's key is made from its prompt when the form
   is first saved and is never shown. **Add up answers into a score** picks
   the questions, the factor and the score's metric. **Ask for it on a schedule** sets the times
-  (five-minute steps), the days, optional start and end dates, when the day starts and whether to be
-  notified. A change that starts a new version says so before saving. **Delete form** deletes it,
+  (five-minute steps), how it repeats, the start, the end, when the day starts and whether to be
+  notified. **Repeat** offers presets for the start date (or today), as Google Calendar does: every
+  day, every weekday, weekly on its weekday, every 2 weeks on it, monthly on its day of the month,
+  monthly on its "second Tuesday" (or "last Tuesday"), yearly on its date, and **Custom…**: repeat
+  every N days, weeks (with the weekdays), months (on the day, or on the nth or last weekday) or
+  years. **Ends** is never, on a date (`end_date`) or after a number of times (`COUNT`). Every day
+  and a set of weekdays are saved as `weekdays` without a rule; anything else as a `recurrence`. A
+  rule set through the API that the fields cannot show (with `BYSETPOS`, several days of the month,
+  `UNTIL`, …) is shown as it is, kept unless changed, with **Edit as custom**. Under the picker the
+  schedule is said in words with the next three dates, and for a sparse rule that it stays due until
+  answered or the next one comes. A change that starts a new version says so before saving. **Delete form** deletes it,
   with **Undo** on the Check-ins page.
 - **Home** shows a **Due today** card while a live form has a schedule and Check-ins is not hidden
-  from the menu: the slots still due or coming up today. A routine's due slot has **Done** (saved
+  from the menu: the slots still due or coming up today, and a sparse recurrence's slot still open
+  from an earlier day ("Due since 3 Dec"; so does the list on `/check-ins`). A routine's due slot has **Done** (saved
   as preset) and **Skip**, each followed by **Undo** for 10 seconds, as on `/check-ins`; any other
   slot has **Fill in**.
 
@@ -336,22 +402,23 @@ key, `logged`, `activity_ids`, `entity_type`, `entity_id`, `note`, `deleted_at`)
 
 ## API
 
-| Route                                | MCP tool                  | What it does                                                                                                                                     |
-| ------------------------------------ | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GET /check-in-forms`                | `list_check_in_forms`     | The forms; `deleted=true` for the deleted ones                                                                                                   |
-| `POST /check-in-forms`               | `add_check_in_form`       | Create one from `name` and `questions`, or from a `template`                                                                                     |
-| `GET /check-in-forms/{id}`           | `get_check_in_form`       | One form, deleted or not                                                                                                                         |
-| `PATCH /check-in-forms/{id}`         | `update_check_in_form`    | Change fields; `questions` replaces them all; `description`, `schedule` and `score` take null                                                    |
-| `DELETE /check-in-forms/{id}`        | `delete_check_in_form`    | Soft-delete it                                                                                                                                   |
-| `GET /check-in-forms/{id}/adherence` | `get_check_in_adherence`  | Slots done, skipped, missed and upcoming per day, and how often each question was answered                                                       |
-| `POST /check-in-forms/{id}/restore`  | `restore_check_in_form`   | Restore a deleted one                                                                                                                            |
-| `GET /check-in-templates`            | `list_check_in_templates` | The built-in templates                                                                                                                           |
-| `GET /check-ins`                     | `query_check_ins`         | Newest first; `from`, `to`, `form_id`, `entity_type` + `entity_id`, `limit` (default 50), `cursor`, `deleted`                                    |
-| `POST /check-ins`                    | `submit_check_in`         | `{ form_id, answers, answered_at?, scheduled_for?, note?, use_defaults?, status?, entity_type?, entity_id? }` against the form's current version |
-| `PATCH /check-ins/{id}`              | `update_check_in`         | Change `answers`, `answered_at`, `scheduled_for` or `note`                                                                                       |
-| `DELETE /check-ins/{id}`             | `delete_check_in`         | Soft-delete it, remove its points and soft-delete its activities                                                                                 |
-| `POST /check-ins/{id}/restore`       | `restore_check_in`        | Restore it, write its points again and restore its activities                                                                                    |
-| `GET /due`                           | `list_due`                | The day's slots with their state                                                                                                                 |
+| Route                                | MCP tool                    | What it does                                                                                                                                     |
+| ------------------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /check-in-forms`                | `list_check_in_forms`       | The forms; `deleted=true` for the deleted ones                                                                                                   |
+| `POST /check-in-forms`               | `add_check_in_form`         | Create one from `name` and `questions`, or from a `template`                                                                                     |
+| `GET /check-in-forms/{id}`           | `get_check_in_form`         | One form, deleted or not                                                                                                                         |
+| `PATCH /check-in-forms/{id}`         | `update_check_in_form`      | Change fields; `questions` replaces them all; `description`, `schedule` and `score` take null                                                    |
+| `DELETE /check-in-forms/{id}`        | `delete_check_in_form`      | Soft-delete it                                                                                                                                   |
+| `GET /check-in-forms/{id}/adherence` | `get_check_in_adherence`    | Slots done, skipped, missed and upcoming per day, and how often each question was answered                                                       |
+| `POST /check-in-forms/{id}/restore`  | `restore_check_in_form`     | Restore a deleted one                                                                                                                            |
+| `GET /check-in-templates`            | `list_check_in_templates`   | The built-in templates                                                                                                                           |
+| `GET /check-ins`                     | `query_check_ins`           | Newest first; `from`, `to`, `form_id`, `entity_type` + `entity_id`, `limit` (default 50), `cursor`, `deleted`                                    |
+| `POST /check-ins`                    | `submit_check_in`           | `{ form_id, answers, answered_at?, scheduled_for?, note?, use_defaults?, status?, entity_type?, entity_id? }` against the form's current version |
+| `PATCH /check-ins/{id}`              | `update_check_in`           | Change `answers`, `answered_at`, `scheduled_for` or `note`                                                                                       |
+| `DELETE /check-ins/{id}`             | `delete_check_in`           | Soft-delete it, remove its points and soft-delete its activities                                                                                 |
+| `POST /check-ins/{id}/restore`       | `restore_check_in`          | Restore it, write its points again and restore its activities                                                                                    |
+| `GET /due`                           | `list_due`                  | The day's slots with their state                                                                                                                 |
+| `POST /check-ins/schedule-preview`   | `preview_check_in_schedule` | A schedule's summary, next dates and whether it stays due, without saving it                                                                     |
 
 A check-in in an answer carries its form's name and the questions of the version it answered, so a
 client can show the history without a second call. Answers are refused with a 400 when a required

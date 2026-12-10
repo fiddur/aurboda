@@ -12,6 +12,7 @@ export const checkInKeys = {
   forms: [...CHECK_INS_KEY, 'forms'] as const,
   history: (id: string) => [...CHECK_INS_KEY, 'history', id] as const,
   recent: [...CHECK_INS_KEY, 'recent'] as const,
+  schedulePreview: (schedule: unknown) => [...CHECK_INS_KEY, 'schedule-preview', schedule] as const,
   templates: [...CHECK_INS_KEY, 'templates'] as const,
 }
 

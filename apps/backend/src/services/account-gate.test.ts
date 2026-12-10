@@ -150,6 +150,7 @@ describe('isAllowedWhenReadOnly', () => {
     ['DELETE', '/webauthn/credentials/abc'],
     ['POST', '/autoshare-rules/preview'],
     ['POST', '/deduction-rules/preview'],
+    ['POST', '/check-ins/schedule-preview'],
     ['POST', '/feed/activities/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10/preview'],
     ['POST', '/feed/activities/{id}/preview'],
     ['POST', '/feed/exercises/preview'],

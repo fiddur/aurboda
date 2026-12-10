@@ -21,11 +21,22 @@
     <!-- Auto-reconnect BLE devices after boot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Phone sensor recording: a foreground service of type health (and microphone for the sound level), woken by an alarm -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!--
+        A health-type foreground service needs one of its prerequisite permissions held.
+        HIGH_SAMPLING_RATE_SENSORS is a normal (install-time) permission, so declaring it
+        satisfies that prerequisite without a runtime prompt.
+    -->
+    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Camera for reading food barcodes in embedded web pages; asked for on first use -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Microphone for journal voice notes in embedded web pages; asked for on first use -->
+    <!-- Microphone for journal voice notes in embedded web pages and the phone sensors' sound level; asked for on first use -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -261,6 +272,24 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.bluetooth.adapter.action.STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
+
+        <service
+            android:name=".phonesensors.PhoneSensorService"
+            android:exported="false"
+            android:foregroundServiceType="health|microphone" />
+
+        <receiver
+            android:name=".phonesensors.PhoneSensorAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".phonesensors.PhoneSensorBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
 

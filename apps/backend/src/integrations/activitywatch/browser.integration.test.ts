@@ -93,3 +93,29 @@ test('redaction wins over enrichment in either order within the same batch', asy
     ]),
   )
 })
+
+test('an event with tab details supersedes clipped pieces stored with the raw title', async () => {
+  const user = getTestUser()
+  const start = new Date('2026-01-05T12:00:00Z')
+  const end = new Date('2026-01-05T13:00:00Z')
+  const at = (minute: number) => new Date(+start + minute * 60_000).toISOString()
+  const raw = 'https://git.example/repo?token=secret'
+  const pieces = [
+    { app: 'Browser', duration: 120, timestamp: at(2), title: raw },
+    { app: 'Browser', duration: 180, timestamp: at(5), title: raw },
+  ]
+  await processActivityWatchEvents(user, pieces, 'desktop')
+  expect(await getProductivity(user, start, end)).toHaveLength(2)
+
+  const whole = {
+    app: 'Browser',
+    browser_segments: browserSegments,
+    duration: 600,
+    timestamp: at(0),
+    title: '',
+  }
+  await processActivityWatchEvents(user, [whole], 'desktop')
+  expect(await getProductivity(user, start, end)).toMatchObject([
+    { browser_segments: browserSegments, duration_sec: 600, start_time: new Date(at(0)) },
+  ])
+})
