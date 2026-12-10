@@ -10,8 +10,11 @@ private const val LAST_RESULT_KEY = "bgSyncLastResult"
 private const val LAST_ERROR_KEY = "bgSyncLastError"
 private const val LAST_DURATION_KEY = "bgSyncLastDurationMs"
 
-/** [ReadOnly] and [LoggedOut] stop the run without a retry; the next periodic run tries again. */
-enum class BackgroundSyncResult { Success, Retry, Skipped, ReadOnly, LoggedOut }
+/**
+ * [ReadOnly] and [LoggedOut] stop the run without a retry; the next periodic run tries again.
+ * [RateLimited] is a run that paused its Health Connect reads at the platform's request limit.
+ */
+enum class BackgroundSyncResult { Success, Retry, Skipped, ReadOnly, LoggedOut, RateLimited }
 
 data class BackgroundSyncStatus(
   val lastAttempt: Instant? = null,
@@ -59,11 +62,28 @@ fun recordBackgroundSyncResult(
     .putLong(LAST_DURATION_KEY, durationMs)
   when (result) {
     BackgroundSyncResult.Success -> edit.putLong(LAST_SUCCESS_KEY, finishedAt.toEpochMilli()).remove(LAST_ERROR_KEY)
-    BackgroundSyncResult.Skipped -> edit.remove(LAST_ERROR_KEY)
+    BackgroundSyncResult.Skipped, BackgroundSyncResult.RateLimited -> edit.remove(LAST_ERROR_KEY)
     BackgroundSyncResult.Retry, BackgroundSyncResult.ReadOnly, BackgroundSyncResult.LoggedOut ->
       if (error != null) edit.putString(LAST_ERROR_KEY, error) else edit.remove(LAST_ERROR_KEY)
   }
   edit.apply()
+  publishStatus(context)
+}
+
+/**
+ * After a foreground run read Health Connect without hitting the limit, a background result that
+ * still reports the limit is stale: show it as skipped, without the error.
+ */
+fun clearStaleRateLimitStatus(context: Context) {
+  val status = loadBackgroundSyncStatus(context)
+  val staleQuotaError = status.lastError?.contains("quota exceeded", ignoreCase = true) == true
+  if (status.lastResult != BackgroundSyncResult.RateLimited && !staleQuotaError) return
+  context
+    .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    .edit()
+    .putString(LAST_RESULT_KEY, BackgroundSyncResult.Skipped.name)
+    .remove(LAST_ERROR_KEY)
+    .apply()
   publishStatus(context)
 }
 

@@ -255,4 +255,82 @@ class BackgroundSyncTest {
     assertEquals("network", status.lastError)
     assertEquals(priorSuccess, status.lastSuccess)
   }
+
+  @Test
+  fun `recordBackgroundSyncResult rate limited keeps lastSuccess and stores no error`() {
+    val priorSuccessAt = java.time.Instant.parse("2026-05-06T11:00:00Z")
+    recordBackgroundSyncResult(context, BackgroundSyncResult.Success, priorSuccessAt, durationMs = 3000)
+
+    recordBackgroundSyncResult(
+      context,
+      BackgroundSyncResult.RateLimited,
+      java.time.Instant.parse("2026-05-06T11:15:00Z"),
+      durationMs = 2000,
+      error = "API call quota exceeded",
+    )
+
+    val status = loadBackgroundSyncStatus(context)
+    assertEquals(BackgroundSyncResult.RateLimited, status.lastResult)
+    assertEquals(priorSuccessAt, status.lastSuccess)
+    assertNull(status.lastError)
+  }
+
+  @Test
+  fun `clearStaleRateLimitStatus clears a quota error`() {
+    recordBackgroundSyncResult(
+      context,
+      BackgroundSyncResult.Retry,
+      java.time.Instant.parse("2026-05-06T11:15:00Z"),
+      durationMs = 4000,
+      error = "API call quota exceeded",
+    )
+
+    clearStaleRateLimitStatus(context)
+
+    val status = loadBackgroundSyncStatus(context)
+    assertEquals(BackgroundSyncResult.Skipped, status.lastResult)
+    assertNull(status.lastError)
+  }
+
+  @Test
+  fun `clearStaleRateLimitStatus leaves other errors alone`() {
+    recordBackgroundSyncResult(
+      context,
+      BackgroundSyncResult.Retry,
+      java.time.Instant.parse("2026-05-06T11:15:00Z"),
+      durationMs = 4000,
+      error = "network",
+    )
+
+    clearStaleRateLimitStatus(context)
+
+    val status = loadBackgroundSyncStatus(context)
+    assertEquals(BackgroundSyncResult.Retry, status.lastResult)
+    assertEquals("network", status.lastError)
+  }
+
+  @Test
+  fun `the Health Connect sync store keeps its state in the app prefs`() {
+    val store = healthConnectSyncStore(context)
+    val today = java.time.LocalDate.of(2026, 12, 10)
+    val retryAt = java.time.Instant.parse("2026-12-10T12:02:00Z")
+
+    store.saveToken("token-1")
+    store.saveFullRefresh(FullRefreshStamp(today, "Europe/Stockholm"))
+    store.savePause(HealthConnectPause(retryAt, 1))
+    store.countRequest(today, background = true)
+    store.countRequest(today, background = false)
+
+    val reopened = healthConnectSyncStore(context)
+    assertEquals("token-1", reopened.loadToken())
+    assertEquals(FullRefreshStamp(today, "Europe/Stockholm"), reopened.lastFullRefresh())
+    assertEquals(HealthConnectPause(retryAt, 1), reopened.pause())
+    assertEquals(HealthConnectRequestCount(today, foreground = 1, background = 1), reopened.requestCount())
+
+    reopened.markTokenCreated("token-2")
+    reopened.clearPause()
+    assertEquals("token-2", store.loadToken())
+    assertNull(store.lastFullRefresh())
+    assertNull(store.pause())
+  }
 }

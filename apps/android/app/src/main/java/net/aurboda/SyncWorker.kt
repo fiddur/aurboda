@@ -3,8 +3,6 @@ package net.aurboda
 import android.content.Context
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.changes.DeletionChange
-import androidx.health.connect.client.changes.UpsertionChange
 import androidx.health.connect.client.records.*
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -17,6 +15,7 @@ import net.aurboda.widget.ActivityTimerSyncWorker
 import net.aurboda.widget.ChallengeWidgetProvider
 import net.aurboda.widget.HrZoneWidgetProvider
 import java.time.Instant
+import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.reflect.KClass
 
@@ -73,37 +72,42 @@ class SyncWorker(
         return stopRun(attemptAt, reporter, it)
       }
 
-      // Steps 1 & 2 both read from Health Connect (aggregate / getChanges) and
-      // both fail with HealthConnectException without the background read
-      // permission. Skip both as a unit; the foreground app will catch up on
-      // the next open. Outbound sync (Step 3) only writes to HC, so it runs
-      // either way.
+      // Health Connect reads fail with HealthConnectException without the background read
+      // permission; the foreground app catches up on the next open. Outbound sync (Step 2) only
+      // writes to HC, so it runs either way.
+      var rateLimited = false
       if (hasBackgroundRead) {
-        // Step 1: Fetch and send daily aggregates for cumulative metrics (deduplicated)
-        val aggregates = fetchDailyAggregates(healthConnectClient, grantedTypes.toSet(), days = 7)
-        if (aggregates.isNotEmpty()) {
-          val aggregateResult =
-            sendDailyAggregates(aggregates, credentials.apiUrl, credentials.authToken, httpClient, reporter)
-          if (!aggregateResult.isSuccess) {
-            aggregateResult.syncStop()?.let { return stopRun(attemptAt, reporter, it) }
-            Log.w(TAG, "Failed to send daily aggregates, will retry")
-            reporter.end("Daily aggregates failed")
-            return finishAttempt(attemptAt, BackgroundSyncResult.Retry, error = "Daily aggregates failed")
+        // Step 1: changes since the stored token, then the daily totals of the days they touched.
+        val store = healthConnectSyncStore(applicationContext)
+        val hcResult =
+          runHealthConnectSync(
+            reader = healthConnectReader(healthConnectClient) { store.countRequest(LocalDate.now(), background = true) },
+            store = store,
+            grantedTypes = grantedTypes.toSet(),
+            manual = false,
+            uploadPage = { records, deletionIds ->
+              sendPage(records, deletionIds, credentials.apiUrl, credentials.authToken, httpClient, reporter, TAG)
+            },
+            uploadAggregates = { aggregates ->
+              sendDailyAggregates(aggregates, credentials.apiUrl, credentials.authToken, httpClient, reporter)
+            },
+            reporter = reporter,
+          )
+        when (hcResult) {
+          is HealthConnectSyncResult.UploadFailed -> {
+            hcResult.result.syncStop()?.let { return stopRun(attemptAt, reporter, it) }
+            Log.w(TAG, "Health Connect upload failed, will retry")
+            reporter.end("Health Connect sync failed")
+            return finishAttempt(attemptAt, BackgroundSyncResult.Retry, error = "Health Connect sync failed")
           }
-          Log.d(TAG, "Sent ${aggregates.size} daily aggregates")
-        } else {
-          reporter.updateStage(SyncStage.DailyAggregates) {
-            it.copy(status = SyncStageStatus.Done, message = "Nothing to send")
+          is HealthConnectSyncResult.Paused -> {
+            Log.w(TAG, "Health Connect reads paused until ${hcResult.retryAt}")
+            rateLimited = true
           }
-        }
-
-        // Step 2: Fetch and send raw records incrementally (page by page).
-        val syncResult = fetchAndSyncHealthData(credentials.apiUrl, credentials.authToken, reporter)
-        if (!syncResult.isSuccess) {
-          syncResult.syncStop()?.let { return stopRun(attemptAt, reporter, it) }
-          Log.w(TAG, "Incremental sync failed, will retry")
-          reporter.end("Health Connect sync failed")
-          return finishAttempt(attemptAt, BackgroundSyncResult.Retry, error = "Health Connect sync failed")
+          HealthConnectSyncResult.Done,
+          HealthConnectSyncResult.NoToken,
+          HealthConnectSyncResult.TokenExpired,
+          -> Unit
         }
       } else {
         reporter.updateStage(SyncStage.DailyAggregates) {
@@ -114,7 +118,7 @@ class SyncWorker(
         }
       }
 
-      // Step 3: Process outbound sync (backend -> Health Connect).
+      // Step 2: Process outbound sync (backend -> Health Connect).
       // Reuses grantedPermissions from step 0 above -- permissions don't change mid-sync.
       val outboundStop =
         try {
@@ -135,7 +139,7 @@ class SyncWorker(
         }
       if (outboundStop != null) return stopRun(attemptAt, reporter, outboundStop)
 
-      // Step 4: ActivityWatch sync (if enabled).
+      // Step 3: ActivityWatch sync (if enabled).
       // Best-effort: failures don't affect overall sync result.
       if (isActivityWatchSyncEnabled(applicationContext)) {
         val activityWatchStop =
@@ -166,7 +170,7 @@ class SyncWorker(
       ActivityTimerSyncWorker.enqueue(applicationContext)
       reporter.end()
       NotificationWorker.checkSoon(applicationContext)
-      finishAttempt(attemptAt, BackgroundSyncResult.Success)
+      finishAttempt(attemptAt, if (rateLimited) BackgroundSyncResult.RateLimited else BackgroundSyncResult.Success)
     } catch (e: Exception) {
       Log.e(TAG, "Background sync failed", e)
       reporter.end(e.message)
@@ -208,6 +212,7 @@ class SyncWorker(
       BackgroundSyncResult.Skipped,
       BackgroundSyncResult.ReadOnly,
       BackgroundSyncResult.LoggedOut,
+      BackgroundSyncResult.RateLimited,
       -> Result.success()
       BackgroundSyncResult.Retry -> Result.retry()
     }
@@ -344,110 +349,6 @@ class SyncWorker(
       val metricCatalog = fetchMetricCatalog(httpClient, serverUrl, authToken)
       if (metricCatalog is DataResult.Success) cacheMetricCatalog(applicationContext, metricCatalog.data)
     }
-  }
-
-  /**
-   * Fetch Health Connect changes page by page and send each page immediately.
-   * After each successful send, the intermediate changes token is saved so that
-   * already-sent pages are never re-fetched on retry.
-   *
-   * Background worker skips initial fetch (no token) -- that must be done in foreground.
-   */
-  private suspend fun fetchAndSyncHealthData(
-    serverUrl: String,
-    authToken: String,
-    reporter: SyncProgressReporter,
-  ): PostResult {
-    val lastToken = loadChangesToken()
-    if (lastToken == null) {
-      Log.d(TAG, "No token found, skipping background fetch (initial fetch should be done in foreground)")
-      reporter.updateStage(SyncStage.HealthConnect) {
-        it.copy(status = SyncStageStatus.Skipped, message = "Initial fetch must run in foreground")
-      }
-      return PostResult.Success
-    }
-
-    reporter.updateStage(SyncStage.HealthConnect) {
-      it.copy(status = SyncStageStatus.Active, message = "Fetching incremental changes…", sentRecords = 0, sentDeletions = 0)
-    }
-
-    var currentToken: String = lastToken
-    var hasMore = true
-    var pageNum = 0
-    var totalRecords = 0
-    var totalDeletions = 0
-
-    while (hasMore) {
-      pageNum++
-      val changesResponse = healthConnectClient.getChanges(currentToken)
-
-      val upsertions =
-        changesResponse.changes
-          .mapNotNull { if (it is UpsertionChange) it.record else null }
-          .filterNotOwnOrigin()
-
-      val deletionIds =
-        changesResponse.changes
-          .filterIsInstance<DeletionChange>()
-          .map { it.recordId }
-
-      if (upsertions.isNotEmpty() || deletionIds.isNotEmpty()) {
-        Log.d(TAG, "Page $pageNum: ${upsertions.size} records, ${deletionIds.size} deletions")
-        upsertions.oldestModifiedTime()?.let(reporter::reportDataInstant)
-        reporter.updateStage(SyncStage.HealthConnect) {
-          it.copy(
-            currentPage = pageNum,
-            message = "Page $pageNum (${upsertions.size} records, ${deletionIds.size} deletions)",
-          )
-        }
-        val result = sendPage(upsertions, deletionIds, serverUrl, authToken, httpClient, reporter, TAG)
-        if (!result.isSuccess) {
-          Log.w(TAG, "Page $pageNum failed: ${result.errorMessage()}, will retry from saved token")
-          reporter.updateStage(SyncStage.HealthConnect) {
-            it.copy(status = SyncStageStatus.Failed, errorMessage = result.errorMessage())
-          }
-          return result
-        }
-        totalRecords += upsertions.size
-        totalDeletions += deletionIds.size
-        reporter.updateStage(SyncStage.HealthConnect) {
-          it.copy(sentRecords = totalRecords, sentDeletions = totalDeletions)
-        }
-      }
-
-      // Save intermediate token -- this page is permanently done
-      currentToken = changesResponse.nextChangesToken
-      saveChangesToken(currentToken)
-      hasMore = changesResponse.hasMore
-    }
-
-    if (totalRecords > 0 || totalDeletions > 0) {
-      Log.d(TAG, "Incremental sync complete: $totalRecords records, $totalDeletions deletions across $pageNum pages")
-      reporter.updateStage(SyncStage.HealthConnect) {
-        it.copy(
-          status = SyncStageStatus.Done,
-          totalPages = pageNum,
-          message = "$totalRecords records, $totalDeletions deletions ($pageNum pages)",
-        )
-      }
-    } else {
-      Log.d(TAG, "No new inbound data to sync")
-      reporter.updateStage(SyncStage.HealthConnect) {
-        it.copy(status = SyncStageStatus.Done, message = "Up to date")
-      }
-    }
-    return PostResult.Success
-  }
-
-  private fun saveChangesToken(token: String?) {
-    val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    Log.d(TAG, "Saving token: ${token?.take(10)}...")
-    prefs.edit().putString(CHANGES_TOKEN_KEY, token).apply()
-  }
-
-  private fun loadChangesToken(): String? {
-    val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    return prefs.getString(CHANGES_TOKEN_KEY, null)
   }
 
   private fun invalidateTokenIfGrantedTypesChanged(currentGrantedTypes: List<KClass<out Record>>) {

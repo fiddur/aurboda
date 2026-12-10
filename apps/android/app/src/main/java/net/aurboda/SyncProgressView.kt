@@ -195,6 +195,7 @@ fun BackgroundSyncStatusRow(status: BackgroundSyncStatus) {
     BackgroundSyncResult.Skipped -> "skipped"
     BackgroundSyncResult.ReadOnly -> "stopped, account is read-only"
     BackgroundSyncResult.LoggedOut -> "stopped, logged out"
+    BackgroundSyncResult.RateLimited -> "paused, Health Connect limit"
     null -> "running…"
   }
 
@@ -220,7 +221,7 @@ fun BackgroundSyncStatusRow(status: BackgroundSyncStatus) {
       )
     }
     val error = status.lastError
-    if (error != null && status.lastResult != BackgroundSyncResult.Success) {
+    if (error != null && status.lastResult != BackgroundSyncResult.Success && status.lastResult != BackgroundSyncResult.RateLimited) {
       Text(
         "Last error: $error",
         style = MaterialTheme.typography.bodySmall,

@@ -110,8 +110,15 @@ The app may prompt you to disable battery optimization for reliable background s
 The app uses Health Connect's **Changes API** with token-based tracking:
 
 1. On first sync: fetch 7 days of data, get initial change token
-2. On subsequent syncs: use the token to get only new/updated/deleted records
-3. The token is only saved after successful upload to prevent data loss
+2. On subsequent syncs: changes first. The token gets only new/updated/deleted records, page by
+   page, and each page is uploaded before its next token is saved, so nothing is lost
+3. Daily totals second, for the days the changes touched: one `aggregate` call per local day that
+   an upserted steps, distance, floors or calories record falls on (a record spanning midnight
+   touches both days), within the last 7 days. Records Aurboda wrote itself count here too, though
+   they are not uploaded again as raw records
+4. All 7 days are re-read instead on the first run of a local day, after the phone's time zone
+   changed, when the changes contain a deletion, after a new token, and on **Sync Now**
+5. An expired token is dropped; the next sync in the app starts over with the first-sync read
 
 ### Data Flow
 
@@ -214,8 +221,39 @@ HeartRateRecord data (which can contain thousands of samples) is sent in chunks 
 
 ### Scheduling
 
-| Mode                  | Interval         | Conditions                      |
-| --------------------- | ---------------- | ------------------------------- |
-| Background            | Every 15 minutes | Requires network connection     |
-| Foreground (app open) | Every 60 seconds | Only if background sync enabled |
-| Manual                | On demand        | "Fetch New Data" button         |
+| Mode                  | Interval         | Conditions                                               |
+| --------------------- | ---------------- | -------------------------------------------------------- |
+| Background            | Every 15 minutes | Requires network connection                              |
+| Foreground (app open) | Every 60 seconds | Background sync enabled, while the Sync tab is on screen |
+| Manual                | On demand        | **Sync Now** button                                      |
+
+### Rate limits and the request budget
+
+Health Connect limits how often an app may call it. Every `getChanges`, `getChangesToken`,
+`readRecords` and `aggregate` call costs one request, and a refused call costs nothing. The
+platform's defaults (they refill continuously):
+
+| Calls                | Per 15 minutes | Per 24 hours |
+| -------------------- | -------------- | ------------ |
+| Reads, app in front  | 2000           | 16000        |
+| Reads, in background | 1000           | 8000         |
+| Writes               | 1000           | 8000         |
+
+What a run costs:
+
+- Nothing new: 1 read (`getChanges`).
+- New records: 1 read per page of changes, plus 1 per local day they touched.
+- The first run of a day, a deletion, a time-zone change or **Sync Now**: 1 + 7 reads.
+
+When Health Connect refuses a read for the limit, the app pauses its Health Connect reads instead
+of failing the run: no further read in that run, the token stays where the last uploaded page left
+it, and the rest of the run (queued uploads, write-back, ActivityWatch) goes on. The Sync tab shows
+"Health Connect's request limit is reached. Next try at HH:mm." The pause lasts 2 minutes, then
+4, 8, 16 and at most 30 for each further refusal, and ends with the first read that succeeds.
+Automatic runs (the 15-minute job, the 60-second loop and opening the app) skip their Health
+Connect reads during a pause; **Sync Now** tries anyway. A background run that paused reports
+"paused, Health Connect limit" and counts as a success, so WorkManager keeps its 15-minute
+schedule.
+
+The Sync card counts the app's Health Connect requests per local day, for instance
+"Health Connect requests today: 14 (9 in background)".
