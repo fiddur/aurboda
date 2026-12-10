@@ -38,8 +38,11 @@ You connect sources from **Setup → Data sources** in the web app's menu, one p
 
 <!-- END:data-sources -->
 
-In progress: [**Health Bridge**](./health-bridge.md), an iPhone app that uploads Apple Health data. Pairing
-an iPhone works through the API and MCP; receiving its data and the setup page follow.
+In progress: [**Health Bridge**](./health-bridge.md), an iPhone app that uploads Apple Health data
+continuously: heart rate, HRV, steps and distance (with Apple Health's own daily totals), body measurements,
+blood pressure, SpO2, running metrics, workouts and sleep stages, stored as source `apple_health` like the
+[Apple Health export](./data-import.md#apple-health). Pairing an iPhone works through the API and MCP, and its
+uploads are stored; the setup page follows.
 
 ## Data sources page
 

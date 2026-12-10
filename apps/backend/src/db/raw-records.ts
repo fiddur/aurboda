@@ -203,6 +203,22 @@ export const getRawRecordsByExternalIds = async (
   return new Map(result.rows.map((row) => [row.external_id, row.data]))
 }
 
+/** Deletes the records of one type with these external ids; answers how many. */
+export const deleteRawRecords = async (
+  user: string,
+  source: string,
+  recordType: string,
+  externalIds: string[],
+): Promise<number> => {
+  if (externalIds.length === 0) return 0
+  const result = await query(
+    user,
+    `DELETE FROM raw_records WHERE source = $1 AND record_type = $2 AND external_id = ANY($3::text[])`,
+    [source, recordType, externalIds],
+  )
+  return result.rowCount ?? 0
+}
+
 /** The stored data of the records of one type recorded in `[start, end)`, oldest first. */
 export const findRawRecordDataInRange = async (
   user: string,

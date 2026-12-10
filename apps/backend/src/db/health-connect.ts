@@ -690,6 +690,9 @@ export const localMidnightToUtc = (dateStr: string, timezone?: string): Date => 
   }
 }
 
+/** The sources a deduplicated daily total of a cumulative metric is stored as. */
+export type DailyTotalSource = Extract<DataSource, 'health_connect_aggregate' | 'apple_health_aggregate'>
+
 /**
  * When timezone is provided, the aggregate is stored at local midnight
  * converted to UTC, ensuring correct day alignment for gap-fill.
@@ -697,6 +700,7 @@ export const localMidnightToUtc = (dateStr: string, timezone?: string): Date => 
 export const processDailyAggregate = async (
   user: string,
   aggregate: DailyAggregate & { timezone?: string },
+  source: DailyTotalSource = 'health_connect_aggregate',
 ): Promise<string | undefined> => {
   if (!isValidMetric(aggregate.metric)) {
     console.warn(`Invalid metric in daily aggregate: ${aggregate.metric}`)
@@ -716,16 +720,16 @@ export const processDailyAggregate = async (
     await query(
       client,
       `INSERT INTO time_series (time, metric, value, unit, source)
-       VALUES ($1, $2, $3, $4, 'health_connect_aggregate')
+       VALUES ($1, $2, $3, $4, $5)
        ON CONFLICT (time, metric, source) DO UPDATE SET
          value = EXCLUDED.value,
          updated_at = CASE
            WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
            ELSE time_series.updated_at
          END`,
-      [time, metric, aggregate.value, metricUnits[metric]],
+      [time, metric, aggregate.value, metricUnits[metric], source],
     )
-    // The day's total now comes from Health Connect: an import's per-sample deltas for it would count twice.
+    // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
     await query(
       client,
       `UPDATE time_series SET deleted_at = NOW()

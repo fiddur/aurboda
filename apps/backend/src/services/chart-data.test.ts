@@ -148,6 +148,7 @@ describe('getChartData', () => {
     expect(call[1]).toContain('deleted_at IS NULL')
     expect(call[2]).toContainEqual([
       'health_connect_aggregate',
+      'apple_health_aggregate',
       'aurboda',
       'google_health',
       'polar',

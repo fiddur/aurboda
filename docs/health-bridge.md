@@ -4,12 +4,12 @@
 and uploads it, as `health_bridge.batch.v1` JSON, to a _receiver_ it has been paired with. Aurboda is such
 a receiver.
 
-Status: Aurboda pairs an iPhone and keeps its credential. Receiving the uploaded data (issue #2314) and the
-setup page in the web app (issue #2315) follow; until then the app can pair and check the connection, but
-its uploads are not accepted yet.
+Status: Aurboda pairs an iPhone, keeps its credential and stores what it uploads. The setup page in the web
+app (issue #2315) follows; until then pairing goes through the API or MCP.
 
-Health Bridge only reads what Apple Health holds on the phone. For the history already in Apple Health,
-the [Apple Health export](./data-import.md#apple-health) can be imported once.
+Health Bridge reads what Apple Health holds on the phone and keeps uploading what it gains. For the history
+already in Apple Health, the [Apple Health export](./data-import.md#apple-health) can be imported once as well;
+see [With the Apple Health export](#with-the-apple-health-export).
 
 ## Endpoints
 
@@ -23,12 +23,15 @@ The bundled nginx serves the backend under `/api`, so on aurboda.net these are
 | `DELETE /health-bridge/devices/:id`     | you       | signed in                        | Revoke a paired iPhone      |
 | `POST /health-bridge/v1/pairing/redeem` | the app   | none: the invitation secret      | Redeem an invitation        |
 | `GET /health-bridge/v1/capabilities`    | the app   | `Bearer <device credential>`     | What the receiver accepts   |
+| `POST /health-bridge/v1/batches`        | the app   | `Bearer <device credential>`     | Upload a batch of data      |
 | `GET /health-bridge/health`             | the app   | none                             | Health probe                |
 
 The three signed-in operations are MCP tools too: `create_health_bridge_pairing`,
-`list_health_bridge_devices` and `revoke_health_bridge_device`. The app's three endpoints answer the
+`list_health_bridge_devices` and `revoke_health_bridge_device`. The app's four endpoints answer the
 app's own protocol shapes (for example `{"error":"pairing_invitation_invalid"}`), not Aurboda's
-`{ success, … }` envelope.
+`{ success, … }` envelope, and have no MCP twin. A failure on the server is
+`500 {"error":"internal_error"}` (the batch upload has its own, below). The capabilities say
+`nutrition_supported: false`: nutrition is not received.
 
 ## How pairing works
 
@@ -53,11 +56,175 @@ Revoking a device (`DELETE /health-bridge/devices/:id`, or `revoke_health_bridge
 credential stops working at once and cannot be restored. The data it sent is kept. A read-only account
 (its plan expired) may still revoke a device, but cannot create a pairing.
 
+## Uploading batches
+
+The app sends `POST /health-bridge/v1/batches` with a `health_bridge.batch.v1` JSON body: the sources and
+health types it read, and arrays of `samples`, `workouts`, `sleep_sessions` and `deleted_records`, plus its
+own `sync` cursors. The schema is `HealthBridgeBatch` in the OpenAPI document
+(`packages/api-spec/src/schemas/health-bridge.ts`): UTC times ending in `Z`, every end at or after its start,
+sleep stages inside their session, and no `null` for a key that may be left out. It is deliberately no
+stricter than that, so a newer app is not refused: a key Aurboda does not know is ignored, free strings such
+as a type's category or a workout type stay free, and a record may name a source or a type the app listed in
+an earlier batch.
+
+| Status | Body                                                                                                                                                         | When                                                                                  |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
+| 202    | `{"status":"succeeded","source":"receiver","source_count",…,"sync_cursor_count"}`: the lengths of the batch's arrays (`sync_cursor_count` of `sync.cursors`) | Stored                                                                                |
+| 401    | `{"error":"unauthorized"}` with `WWW-Authenticate: Bearer`                                                                                                   | No, a malformed, an unknown or a revoked credential                                   |
+| 402    | Aurboda's read-only answer, as for [OwnTracks](./owntracks.md)                                                                                               | The account is read-only; nothing is stored                                           |
+| 403    | `{"error":"source_principal_mismatch"}`                                                                                                                      | A source names another phone's installation (see [Source keys](#source-keys))         |
+| 409    | `{"error":"sleep_baseline_reset_epoch_conflict","minimum_reset_epoch":<n>}`                                                                                  | An older sleep baseline reset (see [Sleep baseline](#sleep-baseline)); nothing stored |
+| 413    | `{"error":"payload too large"}`                                                                                                                              | A body over 5,000,000 bytes                                                           |
+| 422    | `{"error":"payload does not match health_bridge.batch.v1 schema"}`                                                                                           | The body is not JSON or fails the schema, or a sleep baseline cursor is malformed     |
+| 500    | `{"error":"records could not be stored"}`                                                                                                                    | Storing failed; the app sends the batch again                                         |
+
+The app sends a batch that was not answered 2xx again unchanged, and may send records again in later
+batches, so storing is idempotent: the same batch twice leaves the same rows. It is not one transaction
+(the data lives in the user's database, the device's state in the central one); the records are written
+first, deletions after them, and the sleep baseline's state last, so a retry repairs a failure part way.
+Neither the body nor any value of it is logged: the log has counts, type codes and the refusal reason.
+
+### Source keys
+
+Everything is stored as source `apple_health`, the source the [Apple Health export](./data-import.md#apple-health)
+uses. The app names its sources `apple_health.phone` and, for sleep, also
+`apple_health.phone.<installation id>`. A key of that last form must name the installation the credential was
+paired with (its id is compared as the stored hash), else the batch is refused with 403 and nothing is
+stored. Any other key is accepted as it is.
+
+### What becomes what
+
+A sample is either one HealthKit sample (`metadata.sample_kind` `raw_quantity`) or a completed calendar day's
+total (`daily_aggregate`, or `aggregation` `daily_sum`). Samples of these types, in
+the unit named, become metrics; one in another unit is treated as unmapped:
+
+| `type_code`                              | Unit        | Metric                                             | Raw record kept |
+| ---------------------------------------- | ----------- | -------------------------------------------------- | --------------- |
+| `heart_rate`                             | `bpm`       | `heart_rate`                                       | no              |
+| `resting_heart_rate`                     | `bpm`       | `resting_heart_rate`                               | yes             |
+| `heart_rate_variability_sdnn`            | `ms`        | `hrv_sdnn`                                         | no              |
+| `oxygen_saturation`                      | `%`         | `spo2` (0–100)                                     | no              |
+| `respiratory_rate`                       | `brpm`      | `respiratory_rate`                                 | no              |
+| `height`                                 | `cm`        | `height` (m)                                       | yes             |
+| `weight`, `body_mass`                    | `kg`        | `weight`                                           | yes             |
+| `lean_body_mass`                         | `kg`        | `lean_body_mass`                                   | yes             |
+| `body_fat_percentage`                    | `%`         | `body_fat` (0–100)                                 | yes             |
+| `body_temperature`                       | `°C`        | `body_temperature`                                 | yes             |
+| `blood_pressure_systolic`, `…_diastolic` | `mmHg`      | `blood_pressure_systolic`, `…_diastolic`           | yes             |
+| `blood_glucose`                          | `mg/dL`     | `blood_glucose` (mmol/L, ÷ 18.016)                 | no              |
+| `vo2_max`                                | `mL/kg/min` | `vo2_max`                                          | yes             |
+| `hydration`                              | `mL`        | `hydration`                                        | yes             |
+| `running_power`                          | `watts`     | `power` (W)                                        | no              |
+| `running_speed`                          | `m/s`       | `speed`                                            | no              |
+| `running_stride_length`                  | `cm`        | `stride_length` (m)                                | no              |
+| `running_ground_contact_time`            | `ms`        | `ground_contact_time`                              | no              |
+| `running_vertical_oscillation`           | `cm`        | `vertical_oscillation`                             | no              |
+| `steps`                                  | `count`     | `steps`, per minute or as the day's total          | no              |
+| `distance_walking_running`               | `m`         | `distance`, per minute or as the day's total       | no              |
+| `flights_climbed`                        | `count`     | `floors_climbed`, per minute or as the day's total | no              |
+
+- A sample of the other types is a point at its start, written as the export import writes them: a point
+  already there for the metric and time (or deleted here) stays, and a value not above zero is left out.
+  Values are rounded to 3 decimals. Heart rate points queue the [calorie computation](./features/calories.md)
+  over their span.
+- A single sample of steps, distance or floors is spread over the minutes it covers, as the export import does:
+  per minute, an iPhone's and an Apple Watch's counts (`metadata.healthkit_source_name`) are not added, the
+  larger is kept, and a day another trusted source covers is left alone
+  (see [How it works](./data-import.md#how-it-works)).
+
+#### Daily totals
+
+A completed day's total of steps, distance or floors is stored as that day's total, source
+`apple_health_aggregate`, at the local midnight of `calendar_day` in `time_zone_identifier`, as Health
+Connect's daily totals are (`health_connect_aggregate`): Apple Health has already counted the phone and the
+watch once. It retires the `apple_health` per-minute points (and any import's) of that metric and day, and a
+day with a total is counted from it (`dailyTotalCumulativeSources`). A total of 0 is stored too; a corrected
+total, sent later under the same id, replaces it. A total with an unknown day or time zone is kept only as a
+raw record. The newest time zone of a batch's totals becomes the account's device time zone, unless you chose
+one by hand (`tz_follows_device` off), as the Android app's daily totals do.
+
+#### Kept raw, and what is not stored
+
+Each workout, sleep session and daily total is kept in `raw_records` too (source `apple_health`,
+`record_type` `health_bridge_workout`, `health_bridge_sleep_session`, `health_bridge_daily`, the record as
+received), and so is a sample of a type marked "yes" above or an unmapped point-in-time measurement
+(`metadata.aggregation` `latest`, such as BMI or waist circumference) (`health_bridge_sample`). Streams are
+not: a watch writes thousands of heart rate, energy and step samples a day, and the raw records' `data` is
+indexed.
+
+Not stored yet: energy (`energy`, `active_energy`, `basal_energy`: Aurboda computes calories from heart rate,
+so these stay out on purpose), `body_mass_index`, `waist_circumference`, walking metrics, audio exposure,
+`dietary_*` and any other type not in the table. Unmapped streams are counted per type in the log, nothing
+more.
+
+#### Workouts
+
+A workout becomes an activity, source `apple_health`, its external id the app's `client_record_id`. Its type
+comes from the HealthKit workout type the app names in snake case (`traditional_strength_training` →
+`HKWorkoutActivityTypeTraditionalStrengthTraining` → `weightlifting`, `hiit` → high intensity interval
+training), through the export import's table; one not in it, `other` or `healthkit_activity_<n>` is
+`other_workout`. Its data holds `calories`, `distance` (rounded to 0.1), `duration_seconds`, the app's
+`workout_type` and `source_detail: "health_bridge"`.
+
+#### Sleep
+
+A sleep session becomes a `sleep` activity with the stages of its intervals (awake 1, core 4, deep 5, REM 6,
+as Health Connect numbers them; time in bed is left out), `minutes_asleep`, `minutes_awake` and
+`source_name: "Health Bridge"`. A session without any asleep stage is no sleep (its raw record is kept).
+
+#### With the Apple Health export
+
+The export import and Health Bridge store the same source, `apple_health`, under different external ids
+(Health Bridge's all start with `hk-`). A workout is skipped when an `apple_health` activity the export import
+stored has the same type and starts and ends within a minute of it; a sleep when such a sleep overlaps it by
+more than half of the shorter of the two. The export import in turn skips an activity that is already there
+with the same type, start and end, so whichever comes first, the workout or night is stored once. Among
+Health Bridge's own records nothing is skipped: the app replaces a workout or a night by sending the new one
+and deleting the old, in either order. Duplicates from other sources (Garmin, Oura, Health Connect) are not
+skipped: supersession (`superseded_by`, see [Data storage](./data-storage.md)) picks one of them, as for any two
+sources.
+
+### Deletions
+
+`deleted_records` are processed after the batch's records, and a record whose id is among them is not stored
+from the same batch.
+
+- A workout or sleep session is soft-deleted by its external id. A later upload of the same id does not bring
+  it back.
+- A sample with a raw record (a point-in-time measurement): its metric point (source `apple_health`, at its
+  time) is soft-deleted, so it stays gone, and the raw record is deleted. A daily total is left: the app sends
+  a corrected total under the same id. A stream sample has no raw record, and nothing is done.
+
+### Sleep baseline
+
+A cursor of kind `anchored_sleep_baseline_reset` with value `v2:<epoch>` says that the batch's sleep sessions
+are the phone's complete set: earlier ones not in it are gone. The app counts its epochs up from the Unix time
+in milliseconds. Aurboda keeps the newest epoch it acted on per device (`sleep_reset_epoch`).
+
+- A value that is not of the `v2:` kind (older versions of the app sent an unordered name): the batch is stored
+  and nothing is replaced.
+- A `v2:` value that does not parse, or a batch with a `v2:` reset cursor and no cursor of kind
+  `anchored_sleep_sync`: 422.
+- An epoch below the stored one: `409` with `minimum_reset_epoch`, and nothing is stored.
+- The stored epoch again: the batch is stored, nothing replaced.
+- A newer epoch (or the first) with no sleep sessions: stored, nothing replaced and the epoch not recorded (an
+  empty set is not taken as authoritative).
+- A newer epoch with sleep sessions: after storing them, the other live sleeps Health Bridge wrote (source
+  `apple_health`, external id `hk-sleep-…`) that start between the batch's earliest session start and latest
+  session end are soft-deleted, then the epoch is recorded. Only within that span: a phone set to send a
+  shorter history does not wipe older nights. With two iPhones paired to one account, a reset from one also
+  replaces the other's sleeps in that span.
+
+Every other cursor kind is the app's own bookkeeping: checked by the schema, counted in the answer, otherwise
+ignored.
+
 ## What is stored
 
 In the central database (see [Data storage](./data-storage.md)), and only as SHA-256 hashes: the
-invitation secret, the device credential, and the app's installation id. The invitation itself, with its
-secret, exists only in the answer you got. Deleting the account deletes its invitations and devices.
+invitation secret, the device credential, and the app's installation id; and per device the sleep baseline
+epoch last acted on. The invitation itself, with its secret, exists only in the answer you got. Deleting the
+account deletes its invitations and devices. What the app uploads is stored in your own database, as described
+[above](#uploading-batches); revoking a device keeps it.
 
 ## Limits
 
@@ -66,6 +233,7 @@ secret, exists only in the answer you got. Deleting the account deletes its invi
 - At most 20 paired devices per user; pairing a twenty-first installation is refused.
 - At most 5 redeem attempts at once per client address, then 5 a minute, answered
   `429 {"error":"pairing_rate_limited"}` with a `Retry-After` header (see [Rate limits](admin.md#rate-limits)).
+- A batch is at most 5,000,000 bytes, and each of its arrays at most 50,000 entries.
 
 ## No manual codes
 

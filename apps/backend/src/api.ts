@@ -105,8 +105,10 @@ import {
 import { syncGarminDataTypeAutomatically } from './integrations/garmin/sync.ts'
 import { gravlClient } from './integrations/gravl/client.ts'
 import { enrichGravlWorkout } from './integrations/gravl/sync.ts'
+import { createHealthBridgeIngestDeps } from './integrations/health-bridge/ingest-deps.ts'
 import {
   createHealthBridgeRouter,
+  healthBridgeBatchBodyErrors,
   healthBridgeProtocolBodyErrors,
 } from './integrations/health-bridge/router.ts'
 import { homeAssistantClient, homeAssistantReachability } from './integrations/home-assistant/client.ts'
@@ -1707,10 +1709,20 @@ const main = async () => {
     createHealthBridgeRouter({
       audit: (user, message, details) => auditInfo(user, 'auth', message, details),
       authMiddleware,
+      ingest: createHealthBridgeIngestDeps({
+        centralDb,
+        enqueueCalorieComputation: async (user, start, end) => {
+          if (calorieQueue) await calorieQueue.enqueueComputation(user, start, end)
+          else void triggerCalorieComputation(user, start, end)
+        },
+        onActivitySynced: activityNotifier,
+      }),
       pairing: { apiBaseUrl, centralDb, isDeletedUser, now: () => new Date() },
+      readOnlyRefusal: (user) => safeRefusal(accountGate, user),
     }),
   )
   httpd.use('/health-bridge/v1/pairing/redeem', healthBridgeProtocolBodyErrors)
+  httpd.use('/health-bridge/v1/batches', healthBridgeBatchBodyErrors)
 
   mountRestRouters({
     accountDeleter,

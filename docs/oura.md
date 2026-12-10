@@ -29,7 +29,7 @@ sync keeps its window open) and by the data export import.
 
 Oura's daily step total is one of the trusted cumulative sources, ranked last: a day that a Health Connect daily
 total, Google Health, Polar, Withings, Apple Health or Google Fit already covers keeps that total, and Oura's steps
-count only for the days nobody else has. A Health Connect daily total that arrives later takes the day over.
+count only for the days nobody else has. A Health Connect or Health Bridge daily total that arrives later takes the day over.
 
 All data is also preserved as raw JSON in the `raw_records` table.
 

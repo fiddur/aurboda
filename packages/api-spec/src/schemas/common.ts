@@ -220,6 +220,7 @@ export const dataSourceSchema = z
     'google_health',
     'polar',
     'apple_health',
+    'apple_health_aggregate',
     'withings',
     'gravl',
     'home_assistant',
@@ -609,9 +610,14 @@ export const cumulativeMetrics: MetricType[] = [
 
 /**
  * Trusted cumulative sources that hold one total per day:
- * health_connect_aggregate (deduplicated daily totals from Health Connect) and aurboda (computed values).
+ * health_connect_aggregate (deduplicated daily totals from Health Connect), apple_health_aggregate (Apple Health's
+ * deduplicated daily totals from the Health Bridge iPhone app) and aurboda (computed values).
  */
-export const dailyTotalCumulativeSources: DataSource[] = ['health_connect_aggregate', 'aurboda']
+export const dailyTotalCumulativeSources: DataSource[] = [
+  'health_connect_aggregate',
+  'apple_health_aggregate',
+  'aurboda',
+]
 
 /**
  * Trusted cumulative sources that hold per-sample deltas, summed per day: the archive imports (Fitbit

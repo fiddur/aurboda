@@ -70,6 +70,7 @@ export {
   findRawRecordDataInRange,
   findRawRecordExternalIds,
   getEarliestRawRecordTime,
+  deleteRawRecords,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -199,6 +200,7 @@ export {
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
   softDeleteSourceActivitiesAt,
+  softDeleteSourceSleepsInSpan,
   findActivityByExternalId,
   findAdjacentActivity,
   type ActivityFieldValueRow,
@@ -209,9 +211,11 @@ export {
   findActivityTrackStatesByExternalIds,
   type ActivityTrackState,
   findDeletedActivityByExternalId,
+  type EquivalentActivityScope,
   findEquivalentActivity,
   findLiveActivitiesNear,
   findLiveActivityNear,
+  findOverlappingSourceSleep,
   findMergeableActivity,
   findMergedGroupForActivity,
   getActivities,
@@ -835,6 +839,7 @@ export {
 } from './sync-state.ts'
 
 export {
+  type DailyTotalSource,
   deleteHealthConnectRecords,
   getDailyAggregateValue,
   getDailyAggregateValues,

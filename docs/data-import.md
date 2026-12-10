@@ -120,7 +120,7 @@ shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the da
   sleep.
 - **Steps, distance and floors** (`writeCumulativeImport`): these count only from trusted sources
   (`cumulativeSources`), as daily totals. An import writes them only for the calendar days (in your
-  timezone) no other trusted source (Health Connect's aggregates, Aurboda's own) has data on, so a day is
+  timezone) no other trusted source (Health Connect's and Health Bridge's daily totals, Aurboda's own) has data on, so a day is
   never counted twice. Between the import sources the order is Google Health, then Polar, then Withings, then
   Apple Health, then Google Fit, whichever arrives first: an import takes a day over from a source after it
   (whose points of the day are soft-deleted), and leaves a day a source before it has. Google Health (Fitbit
@@ -130,7 +130,8 @@ shared rules in `apps/backend/src/services/archive-imports/dedupe.ts` and the da
   Writes of these metrics run one at a time, so files sent together cannot both take a day. An import whose
   file holds a whole day (`replace_own_days`, Polar's and Withings') also replaces its own points of that day
   at other times, so
-  a day imported again under another timezone is not counted twice. The rule also holds afterwards: a Health Connect daily total that arrives for a day an import wrote retires the import's points
+  a day imported again under another timezone is not counted twice. The rule also holds afterwards: a daily total from Health Connect or from
+  [Health Bridge](./health-bridge.md#daily-totals) that arrives for a day an import wrote retires the import's points
   of that metric and day (soft-deleted). The daily readers (goal progress,
   goal history, the daily summary) take the daily-total sources' value for a day when there is one, else the
   sum of the import sources' live per-minute points (`dailyTotalCumulativeSources`,
@@ -640,6 +641,11 @@ item's message. To report a mismatch, open an issue on GitHub with the file's na
 data) and the item's message.
 
 ## Apple Health
+
+The export brings the history Apple Health holds once. To keep Aurboda up to date from an iPhone afterwards, pair
+it with [Health Bridge](./health-bridge.md), which uploads what Apple Health gains continuously, as the same
+source `apple_health`. The two do not store the same workout or night twice: a workout or sleep one of them
+stored already is skipped by the other (see [Health Bridge](./health-bridge.md#with-the-apple-health-export)).
 
 ### Getting the export
 
