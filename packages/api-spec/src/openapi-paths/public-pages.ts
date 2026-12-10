@@ -105,7 +105,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/blog': {
     get: {
       description:
-        "The instance's official feed page: the web app's HTML shell with the feed's meta and Atom discovery link in its head, or the generic site meta when the official feed is off. No authentication.",
+        "The instance's official feed page: the web app's HTML shell with the feed's meta and Atom discovery link in its head, or the generic site meta when the official feed is off. Indexable only when the official feed is on and the site's information pages are indexable (`INDEX_INFO_PAGES`); otherwise `noindex`. No authentication.",
       responses: { 200: html('The page') },
       summary: 'Get the blog page',
       tags: ['Feed'],
@@ -478,10 +478,31 @@ export const paths: ZodOpenApiPathsObject = {
       'x-audience': 'federation',
     },
   },
+  '/info-pages/{page}': {
+    get: {
+      description:
+        "One of the site's information pages (`help`, `changelog`, `privacy` or `terms`): the web app's HTML shell with the page's own title and description, which nginx serves at `/help`, `/changelog`, `/privacy` and `/terms`. Indexable, with a canonical link, only where the site's information pages are (`INDEX_INFO_PAGES`, by default on aurboda.net alone); otherwise `noindex`. No authentication.",
+      requestParams: {
+        path: z.object({
+          page: z
+            .enum(['changelog', 'help', 'privacy', 'terms'])
+            .meta({ description: 'The information page' }),
+        }),
+      },
+      responses: {
+        200: html('The page'),
+        404: errorResponse('No such information page'),
+        503: { description: 'The web app is not available to the backend; nginx then serves its own copy' },
+      },
+      summary: 'Get an information page',
+      tags: ['Feed'],
+      'x-audience': 'public',
+    },
+  },
   '/welcome-page': {
     get: {
       description:
-        "The site's landing page: the web app's HTML shell with the site's Open Graph meta, which nginx serves at the site root `/`. No authentication.",
+        "The site's landing page: the web app's HTML shell with the site's Open Graph meta, which nginx serves at the site root `/`. Indexable, with a canonical link, only where the site's information pages are (`INDEX_INFO_PAGES`, by default on aurboda.net alone); otherwise `noindex`. No authentication.",
       responses: {
         200: html('The page'),
         503: { description: 'The web app is not available to the backend; nginx then serves its own copy' },

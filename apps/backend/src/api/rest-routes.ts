@@ -195,6 +195,8 @@ interface RestRoutesDeps {
   invitationAuth: InvitationAuth
   webHost: string
   webIndexPath: string | undefined
+  /** Whether the site's information pages may be indexed (`services/robots.ts`). */
+  infoPagesIndexable: boolean
   apiBaseUrl: string
   /** The secret-bearing Garmin push URL, shown to the admin only. */
   garminPushUrl: string
@@ -287,6 +289,7 @@ export const mountRestRouters = ({
   invitationAuth,
   webHost,
   webIndexPath,
+  infoPagesIndexable,
   apiBaseUrl,
   garminPushUrl,
   discoverChallenges,
@@ -508,6 +511,7 @@ export const mountRestRouters = ({
   httpd.use(
     createShareHtmlRouter({
       apiBaseUrl,
+      infoPagesIndexable,
       loadTemplate: createTemplateLoader(webIndexPath),
       readOfficialFeed: () => readOfficialFeedSetting(centralDb),
       webHost,

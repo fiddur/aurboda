@@ -284,12 +284,28 @@ export const paths: ZodOpenApiPathsObject = {
     },
     servers: SITE_ROOT_SERVERS,
   },
+  '/robots.txt': {
+    get: {
+      description:
+        "The robots exclusion file: an allow list of the pages robots may fetch, ending in `Disallow: /`, so it names no signed-in page. AI crawlers get a group of their own that holds the site's information pages only where those are indexable (`INDEX_INFO_PAGES`). No authentication.",
+      responses: {
+        200: { content: { 'text/plain': { schema: z.string() } }, description: 'The robots.txt' },
+      },
+      summary: 'Get robots.txt',
+      tags: ['Feed'],
+      'x-audience': 'public',
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
   '/u/{username}': {
     get: {
       description:
-        'A public profile page: the web app’s HTML shell, its head carrying Open Graph, Twitter and oEmbed discovery meta for crawlers. An unknown user gets the generic site meta. No authentication.',
+        'A public profile page: the web app’s HTML shell, its head carrying Open Graph, Twitter and oEmbed discovery meta for crawlers. Always `noindex`. An unknown user answers 404 with the shell and the generic site meta. No authentication.',
       requestParams: { path: usernamePath },
-      responses: { 200: sharePage('The page') },
+      responses: {
+        200: sharePage('The page'),
+        404: sharePage('No such user: the shell with the generic site meta'),
+      },
       summary: 'Get a profile page',
       tags: ['Feed'],
       'x-audience': 'public',
@@ -299,9 +315,12 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/articles': {
     get: {
       description:
-        "A user's blog page: the web app's HTML shell with meta and the Atom feed's discovery link in its head. An unknown user gets the generic site meta. No authentication.",
+        "A user's blog page: the web app's HTML shell with meta and the Atom feed's discovery link in its head. Always `noindex`. An unknown user answers 404 with the shell and the generic site meta. No authentication.",
       requestParams: { path: usernamePath },
-      responses: { 200: sharePage('The page') },
+      responses: {
+        200: sharePage('The page'),
+        404: sharePage('No such user: the shell with the generic site meta'),
+      },
       summary: 'Get a blog page',
       tags: ['Feed'],
       'x-audience': 'public',
@@ -339,9 +358,12 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/posts/{postId}': {
     get: {
       description:
-        "A post's permalink page: the web app's HTML shell with the post's meta in its head when it is public; otherwise the generic site meta. No authentication.",
+        "A post's permalink page: the web app's HTML shell with the post's meta in its head when it is public; otherwise the generic site meta. Always `noindex`. A post that is not public or does not exist answers 200 alike, so a follower can open theirs and the status tells nothing; an unknown user or a malformed id answers 404. No authentication.",
       requestParams: { path: postPath },
-      responses: { 200: sharePage('The page') },
+      responses: {
+        200: sharePage('The page'),
+        404: sharePage('No such user, or a malformed id: the shell with the generic site meta'),
+      },
       summary: 'Get a post page',
       tags: ['Feed'],
       'x-audience': 'public',
@@ -363,9 +385,12 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/{slug}': {
     get: {
       description:
-        "A shared dashboard, challenge or shared exercise page: the web app's HTML shell with the resource's Open Graph and oEmbed discovery meta when it is public. Unlisted and unknown resources get the generic site meta, so nothing private reaches a crawler. No authentication.",
+        "A shared dashboard, challenge or shared exercise page: the web app's HTML shell with the resource's Open Graph and oEmbed discovery meta when it is public. Always `noindex`. Unlisted, private and unknown resources get the generic site meta with 200 alike, so nothing private reaches a crawler and the owner of a private dashboard can open it; an unknown user answers 404 with that meta. No authentication.",
       requestParams: { path: slugPath },
-      responses: { 200: sharePage('The page') },
+      responses: {
+        200: sharePage('The page'),
+        404: sharePage('No such user: the shell with the generic site meta'),
+      },
       summary: 'Get a share page',
       tags: ['Feed'],
       'x-audience': 'public',
