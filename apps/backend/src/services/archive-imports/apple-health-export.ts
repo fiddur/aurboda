@@ -491,7 +491,7 @@ const metadataMetres = (value: string | undefined): number | undefined => {
 const positive = (value: number | null | undefined): number | undefined =>
   value !== null && value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined
 
-const round1 = (value: number | undefined): number | undefined =>
+export const round1 = (value: number | undefined): number | undefined =>
   value === undefined ? undefined : Math.round(value * 10) / 10
 
 /** The workout's statistics, its own and those of each of its activities (a multisport workout has several). */

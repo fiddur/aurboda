@@ -1,0 +1,257 @@
+import type { HealthBridgeBatch } from '@aurboda/api-spec'
+
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+
+import { getDailyAggregateValue, getUserSettings, insertActivity } from '../../db/index.ts'
+import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
+import {
+  cleanTestDb,
+  getTestDbClient,
+  getTestUser,
+  startTestDb,
+  stopTestDb,
+} from '../../test/db-test-helper.ts'
+import { createHealthBridgeIngestDeps } from './ingest-deps.ts'
+import { type HealthBridgeIngestDevice, ingestHealthBridgeBatch } from './ingest.ts'
+import {
+  batch,
+  dailySteps,
+  PHONE,
+  sample,
+  sleepSession,
+  SYNTHETIC_INSTALLATION,
+  workout,
+} from './test-fixtures.ts'
+
+const CONTAINER_TIMEOUT = 120_000
+
+const epochs: number[] = []
+const deps = {
+  ...createHealthBridgeIngestDeps({
+    centralDb: {
+      setHealthBridgeSleepResetEpoch: async (_id: string, epoch: number) => {
+        epochs.push(epoch)
+      },
+    },
+    enqueueCalorieComputation: async () => {},
+  }),
+  log: () => {},
+}
+
+const device = (sleep_reset_epoch: number | null = null): HealthBridgeIngestDevice => ({
+  id: 'device-1',
+  installation_hash: hashInstallationId(SYNTHETIC_INSTALLATION),
+  sleep_reset_epoch,
+})
+
+const ingest = (b: HealthBridgeBatch, d = device()) => ingestHealthBridgeBatch(deps, getTestUser(), d, b)
+
+const series = async () =>
+  (
+    await getTestDbClient().query<{
+      metric: string
+      source: string
+      time: Date
+      value: number
+      deleted: boolean
+    }>(
+      `SELECT metric, source, time, value, deleted_at IS NOT NULL AS deleted FROM time_series
+        ORDER BY metric, source, time`,
+    )
+  ).rows.map(
+    (r) => `${r.metric} ${r.source} ${r.time.toISOString()} ${Number(r.value)}${r.deleted ? ' deleted' : ''}`,
+  )
+
+const activities = async () =>
+  (
+    await getTestDbClient().query<{ external_id: string; activity_type: string; deleted: boolean }>(
+      `SELECT external_id, activity_type, deleted_at IS NOT NULL AS deleted FROM activities ORDER BY start_time, external_id`,
+    )
+  ).rows.map((r) => `${r.activity_type} ${r.external_id}${r.deleted ? ' deleted' : ''}`)
+
+const rawRecords = async () =>
+  (
+    await getTestDbClient().query<{ record_type: string; external_id: string }>(
+      `SELECT record_type, external_id FROM raw_records WHERE source = 'apple_health' ORDER BY record_type, external_id`,
+    )
+  ).rows.map((r) => `${r.record_type} ${r.external_id}`)
+
+const snapshot = async () => ({
+  activities: await activities(),
+  raw: await rawRecords(),
+  series: await series(),
+})
+
+const deleted = (family: 'sample' | 'workout' | 'sleep_session', id: string) => ({
+  client_record_id: id,
+  deleted_at: '2026-01-03T00:00:00Z',
+  record_family: family,
+  source_key: PHONE,
+})
+
+const fullBatch = () =>
+  batch({
+    samples: [
+      sample(),
+      sample({ client_record_id: 'hk-weight-1', type_code: 'weight', unit: 'kg', value: 75.4 }),
+      sample({
+        client_record_id: 'hk-steps-1',
+        end_time: '2026-01-01T07:02:00Z',
+        start_time: '2026-01-01T07:00:00Z',
+        type_code: 'steps',
+        unit: 'count',
+        value: 120,
+      }),
+      sample({ client_record_id: 'hk-energy-1', type_code: 'active_energy', unit: 'kcal', value: 3 }),
+      dailySteps('2025-12-31', 8000, 'UTC'),
+    ],
+    sleep_sessions: [sleepSession()],
+    workouts: [workout()],
+  })
+
+describe('Health Bridge ingest', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+    epochs.length = 0
+  })
+
+  test('stores a batch, and the same batch again leaves the same rows', async () => {
+    expect((await ingest(fullBatch())).kind).toBe('stored')
+    const first = await snapshot()
+    expect(first).toEqual({
+      activities: ['sleep hk-sleep-1', 'running hk-workout-1'],
+      raw: [
+        'health_bridge_daily hk-daily-activity-steps-20251231',
+        'health_bridge_sample hk-weight-1',
+        'health_bridge_sleep_session hk-sleep-1',
+        'health_bridge_workout hk-workout-1',
+      ],
+      series: [
+        'heart_rate apple_health 2026-01-01T07:00:00.000Z 61',
+        'steps apple_health 2026-01-01T07:00:00.000Z 60',
+        'steps apple_health 2026-01-01T07:01:00.000Z 60',
+        'steps apple_health_aggregate 2025-12-31T00:00:00.000Z 8000',
+        'weight apple_health 2026-01-01T07:00:00.000Z 75.4',
+      ],
+    })
+    expect(await getDailyAggregateValue(getTestUser(), 'steps', new Date('2025-12-31T12:00:00Z'))).toBe(8000)
+    expect((await getUserSettings(getTestUser()))?.device_timezone).toBe('UTC')
+
+    expect((await ingest(fullBatch())).kind).toBe('stored')
+    expect(await snapshot()).toEqual(first)
+  })
+
+  test('a workout and a sleep already imported from export.zip are not stored twice', async () => {
+    const user = getTestUser()
+    await insertActivity(user, {
+      activity_type: 'running',
+      end_time: new Date('2026-01-01T08:30:20Z'),
+      external_id: 'apple-health-workout-x',
+      source: 'apple_health',
+      start_time: new Date('2026-01-01T07:59:40Z'),
+    })
+    await insertActivity(user, {
+      activity_type: 'sleep',
+      end_time: new Date('2026-01-01T05:50:00Z'),
+      external_id: 'apple-health-sleep-x',
+      source: 'apple_health',
+      start_time: new Date('2025-12-31T22:20:00Z'),
+    })
+    await ingest(batch({ sleep_sessions: [sleepSession()], workouts: [workout()] }))
+    expect(await activities()).toEqual(['sleep apple-health-sleep-x', 'running apple-health-workout-x'])
+  })
+
+  test('deletions: a mapped sample’s point stays gone, and a deleted workout is not revived', async () => {
+    await ingest(fullBatch())
+    await ingest(
+      batch({ deleted_records: [deleted('sample', 'hk-weight-1'), deleted('workout', 'hk-workout-1')] }),
+    )
+    expect(await series()).toContain('weight apple_health 2026-01-01T07:00:00.000Z 75.4 deleted')
+    expect(await rawRecords()).not.toContain('health_bridge_sample hk-weight-1')
+    expect(await activities()).toContain('running hk-workout-1 deleted')
+
+    await ingest(fullBatch())
+    expect(await series()).toContain('weight apple_health 2026-01-01T07:00:00.000Z 75.4 deleted')
+    expect(await series()).not.toContain('weight apple_health 2026-01-01T07:00:00.000Z 75.4')
+    expect(await activities()).toContain('running hk-workout-1 deleted')
+    expect(await activities()).not.toContain('running hk-workout-1')
+  })
+
+  test('a newer sleep baseline replaces the phone’s other sleeps only within the batch’s span', async () => {
+    const night = (n: number) =>
+      sleepSession({
+        client_record_id: `hk-sleep-${n}`,
+        end_time: `2026-01-${String(n).padStart(2, '0')}T06:00:00Z`,
+        stage_intervals: [
+          {
+            end_time: `2026-01-${String(n).padStart(2, '0')}T05:00:00Z`,
+            stage: 'core',
+            start_time: `2026-01-${String(n).padStart(2, '0')}T00:00:00Z`,
+          },
+        ],
+        start_time: `2026-01-${String(n).padStart(2, '0')}T00:00:00Z`,
+      })
+    await ingest(batch({ sleep_sessions: [night(1), night(3), night(4), night(5), night(8)] }))
+
+    const reset = batch({ sleep_sessions: [night(3), night(5)] })
+    reset.sync.cursors.push(
+      { cursor_kind: 'anchored_sleep_baseline_reset', cursor_value: 'v2:2', source_key: PHONE },
+      { cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: PHONE },
+    )
+    expect((await ingest(reset, device(1))).kind).toBe('stored')
+    expect(await activities()).toEqual([
+      'sleep hk-sleep-1',
+      'sleep hk-sleep-3',
+      'sleep hk-sleep-4 deleted',
+      'sleep hk-sleep-5',
+      'sleep hk-sleep-8',
+    ])
+    expect(epochs).toEqual([2])
+  })
+
+  test('a night the app replaces, the new one sent before or with the deletion of the old, ends as the new one', async () => {
+    const night = (id: string, end: string) =>
+      sleepSession({
+        client_record_id: id,
+        end_time: end,
+        stage_intervals: [{ end_time: end, stage: 'core', start_time: '2026-01-01T22:00:00Z' }],
+        start_time: '2026-01-01T22:00:00Z',
+      })
+    await ingest(batch({ sleep_sessions: [night('hk-sleep-a', '2026-01-02T05:00:00Z')] }))
+    await ingest(batch({ sleep_sessions: [night('hk-sleep-b', '2026-01-02T06:00:00Z')] }))
+    await ingest(batch({ deleted_records: [deleted('sleep_session', 'hk-sleep-a')] }))
+    expect(await activities()).toEqual(['sleep hk-sleep-a deleted', 'sleep hk-sleep-b'])
+
+    await ingest(
+      batch({
+        deleted_records: [deleted('sleep_session', 'hk-sleep-b')],
+        sleep_sessions: [night('hk-sleep-c', '2026-01-02T06:30:00Z')],
+      }),
+    )
+    expect(await activities()).toEqual([
+      'sleep hk-sleep-a deleted',
+      'sleep hk-sleep-b deleted',
+      'sleep hk-sleep-c',
+    ])
+  })
+
+  test('a night an export.zip import already stored is not stored again', async () => {
+    await insertActivity(getTestUser(), {
+      activity_type: 'sleep',
+      end_time: new Date('2026-01-01T06:00:00Z'),
+      external_id: 'apple-health-sleep-x',
+      source: 'apple_health',
+      start_time: new Date('2025-12-31T22:10:00Z'),
+    })
+    await ingest(batch({ sleep_sessions: [sleepSession()] }))
+    expect(await activities()).toEqual(['sleep apple-health-sleep-x'])
+  })
+})

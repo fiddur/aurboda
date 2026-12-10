@@ -244,6 +244,54 @@ describe('Health Connect Integration Tests', () => {
     })
   })
 
+  describe('processDailyAggregate as apple_health_aggregate', () => {
+    test("stores the day's total under its own source and retires the apple_health deltas of that day", async () => {
+      const user = getTestUser()
+      const tz = 'Europe/Stockholm'
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-15T06:00:00Z'), value: 300 },
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-15T07:00:00Z'), value: 200 },
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-16T07:00:00Z'), value: 50 },
+      ])
+
+      expect(
+        await processDailyAggregate(
+          user,
+          { data_origins: [], date: '2024-07-15', metric: 'steps', timezone: tz, value: 8000 },
+          'apple_health_aggregate',
+        ),
+      ).toBe(tz)
+
+      const rows = await query(
+        user,
+        `SELECT source, time, value, deleted_at IS NOT NULL AS deleted FROM time_series ORDER BY time, source`,
+      )
+      expect(
+        rows.rows.map((r) => [r.source, (r.time as Date).toISOString(), Number(r.value), r.deleted]),
+      ).toEqual([
+        ['apple_health_aggregate', '2024-07-14T22:00:00.000Z', 8000, false],
+        ['apple_health', '2024-07-15T06:00:00.000Z', 300, true],
+        ['apple_health', '2024-07-15T07:00:00.000Z', 200, true],
+        ['apple_health', '2024-07-16T07:00:00.000Z', 50, false],
+      ])
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'), tz)).toBe(8000)
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-16T10:00:00Z'), tz)).toBe(50)
+    })
+
+    test('a corrected total replaces the first, and a zero is a real total', async () => {
+      const user = getTestUser()
+      const total = (value: number) =>
+        processDailyAggregate(
+          user,
+          { data_origins: [], date: '2024-07-15', metric: 'steps', timezone: 'UTC', value },
+          'apple_health_aggregate',
+        )
+      await total(8000)
+      await total(0)
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'))).toBe(0)
+    })
+  })
+
   describe('getDailyAggregateValues', () => {
     test('equals getDailyAggregateValue for every day in the range', async () => {
       const user = getTestUser()

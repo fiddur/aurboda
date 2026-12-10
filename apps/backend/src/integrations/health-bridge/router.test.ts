@@ -2,13 +2,21 @@ import express, { json, type NextFunction, type Request, type Response } from 'e
 import request from 'supertest'
 import { describe, expect, test, vi } from 'vitest'
 
+import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
 import type { HealthBridgeCentralApi, HealthBridgeDeviceOwner } from '../../services/central-health-bridge.ts'
 import type { AnyMiddleware } from '../../typed-router.ts'
+import type { HealthBridgeIngestDeps } from './ingest.ts'
 
 import { createRateLimits, mountRateLimits } from '../../api/rate-limit-middleware.ts'
 import { hashDeviceCredential } from '../../services/health-bridge-pairing.ts'
 import { createTokenBucketLimiter, RATE_LIMITS } from '../../services/rate-limit.ts'
-import { createHealthBridgeRouter, healthBridgeProtocolBodyErrors, MAX_REDEEM_BODY_BYTES } from './router.ts'
+import {
+  createHealthBridgeRouter,
+  healthBridgeBatchBodyErrors,
+  healthBridgeProtocolBodyErrors,
+  MAX_REDEEM_BODY_BYTES,
+} from './router.ts'
+import { batch, sleepSession } from './test-fixtures.ts'
 
 const CREDENTIAL = `hb_${'b'.repeat(43)}`
 const DEVICE_ID = '0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'
@@ -34,7 +42,13 @@ const fakeCentralDb = (overrides: Partial<HealthBridgeCentralApi> = {}): HealthB
   findHealthBridgeDeviceByCredentialHash: vi.fn(
     async (hash: string): Promise<HealthBridgeDeviceOwner | null> =>
       hash === hashDeviceCredential(CREDENTIAL)
-        ? { id: DEVICE_ID, installation_hash: 'h'.repeat(64), last_used_at: new Date(), username: 'alice' }
+        ? {
+            id: DEVICE_ID,
+            installation_hash: 'h'.repeat(64),
+            last_used_at: new Date(),
+            sleep_reset_epoch: 5,
+            username: 'alice',
+          }
         : null,
   ),
   listHealthBridgeDevices: vi.fn(async () => [
@@ -52,7 +66,31 @@ const fakeCentralDb = (overrides: Partial<HealthBridgeCentralApi> = {}): HealthB
     receiver_url: RECEIVER_URL,
     username: 'alice',
   })),
+  setHealthBridgeSleepResetEpoch: vi.fn(async () => {}),
   touchHealthBridgeDevice: vi.fn(async () => {}),
+  ...overrides,
+})
+
+const fakeIngest = (
+  overrides: Partial<HealthBridgeIngestDeps> = {},
+): Omit<HealthBridgeIngestDeps, 'log'> => ({
+  deleteRawRecords: vi.fn(async () => 0),
+  deleteTimeSeriesPoint: vi.fn(async () => false),
+  enqueueCalorieComputation: vi.fn(async () => {}),
+  findEquivalentActivity: vi.fn(async () => null),
+  findOverlappingSourceSleep: vi.fn(async () => null),
+  getRawRecordsByExternalIds: vi.fn(async () => new Map()),
+  getSettings: vi.fn(async () => ({})),
+  getUserTimezone: vi.fn(async () => 'UTC'),
+  insertActivities: vi.fn(async () => {}),
+  insertRawRecords: vi.fn(async () => {}),
+  insertTimeSeriesSkippingEqual: vi.fn(async () => {}),
+  processDailyAggregate: vi.fn(async () => undefined),
+  setSleepResetEpoch: vi.fn(async () => {}),
+  softDeleteActivityByExternalId: vi.fn(async () => false),
+  softDeleteSourceSleepsInSpan: vi.fn(async () => 0),
+  upsertUserSettings: vi.fn(async () => ({})),
+  writeCumulativeImport: vi.fn(async () => ({})),
   ...overrides,
 })
 
@@ -64,7 +102,13 @@ const fakeAuth: AnyMiddleware = (req, _res, next) => {
   next(Object.assign(new Error('Unauthorized'), { status: 401 }))
 }
 
-const setup = (centralDb = fakeCentralDb()) => {
+const setup = (
+  centralDb = fakeCentralDb(),
+  {
+    ingest = fakeIngest(),
+    refusal = null,
+  }: { ingest?: Omit<HealthBridgeIngestDeps, 'log'>; refusal?: ReadOnlyRefusal | null } = {},
+) => {
   const audit = vi.fn()
   const logs: string[] = []
   const app = express()
@@ -83,6 +127,7 @@ const setup = (centralDb = fakeCentralDb()) => {
     createHealthBridgeRouter({
       audit,
       authMiddleware: fakeAuth,
+      ingest,
       log: (message) => logs.push(message),
       pairing: {
         apiBaseUrl: 'https://aurboda.example/api',
@@ -90,13 +135,15 @@ const setup = (centralDb = fakeCentralDb()) => {
         isDeletedUser: () => false,
         now: () => new Date('2026-12-10T16:00:00Z'),
       },
+      readOnlyRefusal: async () => refusal,
     }),
   )
   app.use('/health-bridge/v1/pairing/redeem', healthBridgeProtocolBodyErrors)
+  app.use('/health-bridge/v1/batches', healthBridgeBatchBodyErrors)
   app.use((err: Error & { status?: number }, _req: Request, res: Response, _next: NextFunction) => {
     res.status(err.status ?? 500).json({ error: err.message, success: false })
   })
-  return { audit, centralDb, http: request(app), logs }
+  return { audit, centralDb, http: request(app), ingest, logs }
 }
 
 describe('GET /health-bridge/health', () => {
@@ -328,5 +375,144 @@ describe('signed-in routes', () => {
 
     expect((await revoke('6f1c2a4b-9d3e-4f5a-8b7c-1d2e3f4a5b6c')).status).toBe(404)
     expect((await revoke('not-a-uuid')).status).toBe(404)
+  })
+})
+
+describe('POST /health-bridge/v1/batches', () => {
+  const upload = (http: ReturnType<typeof setup>['http'], body: unknown, credential = CREDENTIAL) =>
+    http
+      .post('/health-bridge/v1/batches')
+      .set('Authorization', `Bearer ${credential}`)
+      .send(body as object)
+
+  test('stores a batch and answers 202 with its counts', async () => {
+    const { http, ingest } = setup()
+    const res = await upload(http, batch({ sleep_sessions: [sleepSession()] }))
+    expect(res.status).toBe(202)
+    expect(res.headers['cache-control']).toBe('no-store')
+    expect(res.body).toEqual({
+      deleted_record_count: 0,
+      health_type_count: 9,
+      sample_count: 0,
+      sleep_session_count: 1,
+      source: 'receiver',
+      source_count: 1,
+      status: 'succeeded',
+      sync_cursor_count: 1,
+      workout_count: 0,
+    })
+    expect(ingest.insertActivities).toHaveBeenCalledWith('alice', [
+      expect.objectContaining({ external_id: 'hk-sleep-1' }),
+    ])
+  })
+
+  test.each([
+    ['no credential', undefined],
+    ['an unknown credential', `hb_${'c'.repeat(43)}`],
+  ])('refuses %s with 401 and WWW-Authenticate: Bearer', async (_label, credential) => {
+    const { http, ingest } = setup()
+    const req = http.post('/health-bridge/v1/batches')
+    const res = await (credential ? req.set('Authorization', `Bearer ${credential}`) : req).send(batch())
+    expect(res.status).toBe(401)
+    expect(res.headers['www-authenticate']).toBe('Bearer')
+    expect(res.body).toEqual({ error: 'unauthorized' })
+    expect(ingest.insertRawRecords).not.toHaveBeenCalled()
+  })
+
+  test('a read-only account is refused with 402 and nothing is stored', async () => {
+    const refusal = { error: 'Your plan has expired', payment_url: null }
+    const { http, ingest } = setup(fakeCentralDb(), { refusal })
+    const res = await upload(http, batch())
+    expect(res.status).toBe(402)
+    expect(res.body).toEqual({ ...refusal, success: false })
+    expect(ingest.insertRawRecords).not.toHaveBeenCalled()
+  })
+
+  test('a source naming another installation is refused with 403', async () => {
+    const other = 'apple_health.phone.00000000-0000-4000-8000-000000000001'
+    const { http, ingest } = setup()
+    const res = await upload(
+      http,
+      batch({
+        sleep_sessions: [sleepSession({ source_key: other })],
+        sources: [{ kind: 'phone', name: 'Phone', source_key: other }],
+      }),
+    )
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error: 'source_principal_mismatch' })
+    expect(ingest.insertRawRecords).not.toHaveBeenCalled()
+  })
+
+  test('an older sleep baseline reset is refused with 409 and the stored epoch', async () => {
+    const b = batch({ sleep_sessions: [sleepSession()] })
+    b.sync.cursors.push(
+      {
+        cursor_kind: 'anchored_sleep_baseline_reset',
+        cursor_value: 'v2:4',
+        source_key: 'apple_health.phone',
+      },
+      { cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: 'apple_health.phone' },
+    )
+    const res = await upload(setup().http, b)
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'sleep_baseline_reset_epoch_conflict', minimum_reset_epoch: 5 })
+  })
+
+  test('a body over 5,000,000 bytes is refused with 413', async () => {
+    const { http, ingest } = setup()
+    const res = await upload(http, { ...batch(), padding: 'x'.repeat(5_000_001) })
+    expect(res.status).toBe(413)
+    expect(res.body).toEqual({ error: 'payload too large' })
+    expect(ingest.insertRawRecords).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['a batch without its samples', { ...batch(), samples: undefined }],
+    ['another schema', { ...batch(), schema_id: 'health_bridge.batch.v2' }],
+  ])('%s is refused with 422', async (_label, body) => {
+    const { http, ingest } = setup()
+    const res = await upload(http, body)
+    expect(res.status).toBe(422)
+    expect(res.body).toEqual({ error: 'payload does not match health_bridge.batch.v1 schema' })
+    expect(ingest.insertRawRecords).not.toHaveBeenCalled()
+  })
+
+  test('a reset cursor that does not parse is refused with 422', async () => {
+    const b = batch()
+    b.sync.cursors.push({
+      cursor_kind: 'anchored_sleep_baseline_reset',
+      cursor_value: 'v2:soon',
+      source_key: 'apple_health.phone',
+    })
+    const res = await upload(setup().http, b)
+    expect(res.status).toBe(422)
+  })
+
+  test('a body that is not JSON is refused with 422 in the protocol shape', async () => {
+    const res = await setup()
+      .http.post('/health-bridge/v1/batches')
+      .set('Authorization', `Bearer ${CREDENTIAL}`)
+      .set('Content-Type', 'application/json')
+      .send('{not json')
+    expect(res.status).toBe(422)
+    expect(res.body).toEqual({ error: 'payload does not match health_bridge.batch.v1 schema' })
+  })
+
+  test('a storage failure is a 500, logged without the batch', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const ingest = fakeIngest({
+      insertRawRecords: vi.fn(async () => {
+        throw Object.assign(new Error('invalid input syntax: "hk-sleep-1"'), { code: '22P02' })
+      }),
+    })
+    const res = await upload(
+      setup(fakeCentralDb(), { ingest }).http,
+      batch({ sleep_sessions: [sleepSession()] }),
+    )
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ error: 'records could not be stored' })
+    expect(error).toHaveBeenCalledWith('Health Bridge batch could not be stored:', '22P02')
+    expect(JSON.stringify(error.mock.calls)).not.toContain('hk-sleep-1')
+    error.mockRestore()
   })
 })

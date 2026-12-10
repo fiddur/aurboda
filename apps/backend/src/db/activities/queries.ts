@@ -471,23 +471,33 @@ export const findLiveActivitiesNear = async (
 }
 
 const GENERIC_EXERCISE_TYPES = ['other_workout', 'exercise']
+
+export interface EquivalentActivityScope {
+  /** Only activities of this source. */
+  source?: string
+  /** Not the activities whose external id starts with this. */
+  not_external_id_prefix?: string
+}
 const EXERCISE_TYPES = ['exercise', ...exerciseTypeNames]
 
 /**
  * A live activity of any source that is the same session as the given one: its start and its end are each within
  * `toleranceMs`, and its type is the same, or one of the two is a generic workout and the other a workout too
- * (so a sleep only matches a sleep). The closest wins.
+ * (so a sleep only matches a sleep). The closest wins. `scope` narrows it to one source, or past one kind of id.
  */
 export const findEquivalentActivity = async (
   user: string,
   activity: { activity_type: string; start_time: Date; end_time: Date },
   toleranceMs = 60_000,
+  scope: EquivalentActivityScope = {},
 ): Promise<{ id: string; source: string; start_time: Date } | null> => {
   const { activity_type: type, end_time: end, start_time: start } = activity
   const result = await query<{ id: string; source: string; start_time: Date }>(
     user,
     `SELECT id, source, start_time FROM activities
       WHERE deleted_at IS NULL
+        AND ($7::text IS NULL OR source = $7)
+        AND ($8::text IS NULL OR NOT starts_with(COALESCE(external_id, ''), $8))
         AND start_time BETWEEN $1::timestamptz - $3::float8 * interval '1 millisecond'
                            AND $1::timestamptz + $3::float8 * interval '1 millisecond'
         AND end_time BETWEEN $2::timestamptz - $3::float8 * interval '1 millisecond'
@@ -498,7 +508,41 @@ export const findEquivalentActivity = async (
       ORDER BY abs(extract(epoch FROM start_time - $1::timestamptz))
              + abs(extract(epoch FROM end_time - $2::timestamptz)), id
       LIMIT 1`,
-    [start, end, toleranceMs, type, GENERIC_EXERCISE_TYPES, EXERCISE_TYPES],
+    [
+      start,
+      end,
+      toleranceMs,
+      type,
+      GENERIC_EXERCISE_TYPES,
+      EXERCISE_TYPES,
+      scope.source ?? null,
+      scope.not_external_id_prefix ?? null,
+    ],
+  )
+  return result.rows[0] ?? null
+}
+
+/**
+ * A live sleep of the source, whose external id does not start with `notExternalIdPrefix`, that overlaps the given
+ * span by more than half of the shorter of the two: the same night stored from another export of the same data.
+ */
+export const findOverlappingSourceSleep = async (
+  user: string,
+  source: string,
+  span: { start_time: Date; end_time: Date },
+  notExternalIdPrefix: string,
+): Promise<{ id: string } | null> => {
+  const result = await query<{ id: string }>(
+    user,
+    `SELECT id FROM activities
+      WHERE deleted_at IS NULL AND source = $1 AND activity_type = 'sleep'
+        AND NOT starts_with(COALESCE(external_id, ''), $4)
+        AND start_time < $3 AND end_time > $2
+        AND 2 * EXTRACT(EPOCH FROM LEAST(end_time, $3::timestamptz) - GREATEST(start_time, $2::timestamptz))
+            > LEAST(EXTRACT(EPOCH FROM end_time - start_time), EXTRACT(EPOCH FROM $3::timestamptz - $2::timestamptz))
+      ORDER BY start_time, id
+      LIMIT 1`,
+    [source, span.start_time, span.end_time, notExternalIdPrefix],
   )
   return result.rows[0] ?? null
 }

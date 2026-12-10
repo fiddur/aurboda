@@ -522,6 +522,29 @@ export const softDeleteActivityByExternalId = async (
 }
 
 /**
+ * Soft-delete the live sleeps of `source` whose external id starts with `externalIdPrefix` and whose start lies in
+ * `[start, end]`, except those in `keep`; answers how many.
+ */
+export const softDeleteSourceSleepsInSpan = async (
+  user: string,
+  source: string,
+  externalIdPrefix: string,
+  span: { start: Date; end: Date },
+  keep: string[],
+): Promise<number> => {
+  const result = await query(
+    user,
+    `UPDATE activities SET deleted_at = NOW()
+      WHERE source = $1 AND activity_type = 'sleep' AND deleted_at IS NULL
+        AND starts_with(external_id, $2)
+        AND start_time >= $3 AND start_time <= $4
+        AND NOT (external_id = ANY($5::text[]))`,
+    [source, externalIdPrefix, span.start, span.end, keep],
+  )
+  return result.rowCount ?? 0
+}
+
+/**
  * Soft-delete the live rows of `source` without an external id that start at `startTime` as one of `activityTypes`,
  * e.g. a synced sleep its source has deleted. The tombstone keeps a later upsert of the same slot from reviving it.
  */

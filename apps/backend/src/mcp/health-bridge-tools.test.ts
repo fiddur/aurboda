@@ -31,6 +31,7 @@ const setup = (centralDb: Partial<HealthBridgeCentralApi> = {}) => {
     findHealthBridgeDeviceByCredentialHash: vi.fn(async () => null),
     listHealthBridgeDevices: vi.fn(async () => []),
     redeemHealthBridgeInvitation: vi.fn(),
+    setHealthBridgeSleepResetEpoch: vi.fn(async () => {}),
     touchHealthBridgeDevice: vi.fn(async () => {}),
     ...centralDb,
   } as HealthBridgeCentralApi

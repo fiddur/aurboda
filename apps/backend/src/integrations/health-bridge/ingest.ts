@@ -1,0 +1,449 @@
+import type {
+  DailyAggregate,
+  HealthBridgeBatch,
+  HealthBridgeBatchReceipt,
+  HealthBridgeBatchSample,
+  HealthBridgeBatchSleepSession,
+  HealthBridgeBatchWorkout,
+} from '@aurboda/api-spec'
+
+import type { EquivalentActivityScope } from '../../db/activities/index.ts'
+import type { Activity, DailyTotalSource, RawRecord, TimeSeriesPoint } from '../../db/index.ts'
+import type { CumulativeImportOptions } from '../../services/archive-imports/dedupe.ts'
+
+import {
+  APPLE_HEALTH_SOURCE,
+  cumulativeMinutePoints,
+  type HealthSample,
+  healthSleepData,
+  healthWorkoutTitle,
+  healthWorkoutType,
+  round1,
+} from '../../services/archive-imports/apple-health-export.ts'
+import { definedOnly } from '../../services/archive-imports/outcomes.ts'
+import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
+import {
+  type DailyTotal,
+  dailyTotalOf,
+  healthKitWorkoutName,
+  installationIdOf,
+  isDailyTotal,
+  isOrderedReset,
+  mappedValue,
+  mappingOf,
+  parseResetEpoch,
+  sleepPeriodOf,
+} from './mapping.ts'
+
+const SOURCE = APPLE_HEALTH_SOURCE
+export const HEALTH_BRIDGE_DAILY_TOTAL_SOURCE: DailyTotalSource = 'apple_health_aggregate'
+
+export const HEALTH_BRIDGE_RECORD_TYPES = {
+  daily: 'health_bridge_daily',
+  sample: 'health_bridge_sample',
+  sleep_session: 'health_bridge_sleep_session',
+  workout: 'health_bridge_workout',
+} as const
+
+/** The external ids the app gives its sleep sessions, so a baseline reset only touches its own. */
+export const HEALTH_BRIDGE_SLEEP_ID_PREFIX = 'hk-sleep-'
+/**
+ * Every id the app gives a record. Only a record stored by another route (the `export.zip` import) can be the
+ * same workout or night under another id: among its own records the app is the authority, and replaces one by
+ * sending the new one and deleting the old.
+ */
+export const HEALTH_BRIDGE_ID_PREFIX = 'hk-'
+const RESET_CURSOR = 'anchored_sleep_baseline_reset'
+const SLEEP_SYNC_CURSOR = 'anchored_sleep_sync'
+const EQUIVALENT_WORKOUT_MS = 60_000
+
+export interface HealthBridgeIngestDevice {
+  id: string
+  installation_hash: string
+  sleep_reset_epoch: number | null
+}
+
+export interface HealthBridgeIngestDeps {
+  insertTimeSeriesSkippingEqual: (user: string, points: TimeSeriesPoint[]) => Promise<unknown>
+  writeCumulativeImport: (
+    user: string,
+    source: typeof SOURCE,
+    points: TimeSeriesPoint[],
+    timezone: string,
+    options: CumulativeImportOptions,
+  ) => Promise<unknown>
+  getUserTimezone: (user: string) => Promise<string>
+  processDailyAggregate: (
+    user: string,
+    aggregate: DailyAggregate & { timezone?: string },
+    source: DailyTotalSource,
+  ) => Promise<unknown>
+  insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
+  findEquivalentActivity: (
+    user: string,
+    activity: { activity_type: string; start_time: Date; end_time: Date },
+    toleranceMs: number,
+    scope: EquivalentActivityScope,
+  ) => Promise<{ id: string } | null>
+  findOverlappingSourceSleep: (
+    user: string,
+    source: string,
+    span: { start_time: Date; end_time: Date },
+    notExternalIdPrefix: string,
+  ) => Promise<{ id: string } | null>
+  insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
+  softDeleteActivityByExternalId: (user: string, source: string, externalId: string) => Promise<boolean>
+  getRawRecordsByExternalIds: (
+    user: string,
+    source: string,
+    recordType: string,
+    externalIds: string[],
+  ) => Promise<Map<string, Record<string, unknown>>>
+  deleteTimeSeriesPoint: (user: string, metric: string, time: Date, source: string) => Promise<boolean>
+  deleteRawRecords: (
+    user: string,
+    source: string,
+    recordType: string,
+    externalIds: string[],
+  ) => Promise<number>
+  softDeleteSourceSleepsInSpan: (
+    user: string,
+    source: string,
+    externalIdPrefix: string,
+    span: { start: Date; end: Date },
+    keep: string[],
+  ) => Promise<number>
+  setSleepResetEpoch: (deviceId: string, epoch: number) => Promise<void>
+  getSettings: (user: string) => Promise<{ tz_follows_device?: boolean }>
+  upsertUserSettings: (user: string, settings: { device_timezone: string }) => Promise<unknown>
+  enqueueCalorieComputation: (user: string, start: Date, end: Date) => Promise<void>
+  onActivitySynced?: (user: string, activityType: string, start: Date, end: Date) => void
+  log: (message: string) => void
+}
+
+export type HealthBridgeIngestOutcome =
+  | { kind: 'stored'; receipt: HealthBridgeBatchReceipt }
+  | { kind: 'source_principal_mismatch' }
+  | { kind: 'sleep_baseline_conflict'; minimum_reset_epoch: number }
+  | { kind: 'invalid' }
+
+export const batchReceipt = (batch: HealthBridgeBatch): HealthBridgeBatchReceipt => ({
+  deleted_record_count: batch.deleted_records.length,
+  health_type_count: batch.health_types.length,
+  sample_count: batch.samples.length,
+  sleep_session_count: batch.sleep_sessions.length,
+  source: 'receiver',
+  source_count: batch.sources.length,
+  status: 'succeeded',
+  sync_cursor_count: batch.sync.cursors.length,
+  workout_count: batch.workouts.length,
+})
+
+const batchSourceKeys = (batch: HealthBridgeBatch): string[] => [
+  ...batch.samples.map((r) => r.source_key),
+  ...batch.workouts.map((r) => r.source_key),
+  ...batch.sleep_sessions.map((r) => r.source_key),
+  ...batch.deleted_records.map((r) => r.source_key),
+  ...batch.sync.cursors.map((c) => c.source_key),
+]
+
+/** Whether a key names a phone installation other than the one the device paired as. */
+export const namesAnotherInstallation = (batch: HealthBridgeBatch, installationHash: string): boolean =>
+  batchSourceKeys(batch).some((key) => {
+    const id = installationIdOf(key)
+    return id !== null && hashInstallationId(id) !== installationHash
+  })
+
+export type SleepBaseline =
+  | { kind: 'invalid' }
+  | { kind: 'conflict'; minimum_reset_epoch: number }
+  | { kind: 'keep' }
+  | { kind: 'replace'; epoch: number }
+
+/**
+ * What a batch's sleep baseline reset cursor means: the sessions it holds are the phone's complete set, unless the
+ * epoch is the one recorded already, or the batch holds no session (an empty set is not authoritative). A reset
+ * that is not of the ordered `v2:` kind cannot be placed in time and replaces nothing.
+ */
+export const sleepBaselineOf = (batch: HealthBridgeBatch, stored: number | null): SleepBaseline => {
+  const resets = batch.sync.cursors.filter(
+    (c) => c.cursor_kind === RESET_CURSOR && isOrderedReset(c.cursor_value),
+  )
+  if (resets.length === 0) return { kind: 'keep' }
+  const epochs = resets.map((c) => parseResetEpoch(c.cursor_value))
+  if (epochs.some((e) => e === null)) return { kind: 'invalid' }
+  if (!batch.sync.cursors.some((c) => c.cursor_kind === SLEEP_SYNC_CURSOR)) return { kind: 'invalid' }
+  const epoch = Math.max(...(epochs as number[]))
+  if (stored !== null && epoch < stored) return { kind: 'conflict', minimum_reset_epoch: stored }
+  if (stored !== null && epoch === stored) return { kind: 'keep' }
+  return batch.sleep_sessions.length > 0 ? { epoch, kind: 'replace' } : { kind: 'keep' }
+}
+
+type Family = HealthBridgeBatch['deleted_records'][number]['record_family']
+
+const deletedIdsOf = (batch: HealthBridgeBatch, family: Family): Set<string> =>
+  new Set(batch.deleted_records.filter((d) => d.record_family === family).map((d) => d.client_record_id))
+
+const rawRecord = (
+  recordType: string,
+  record: { client_record_id: string; start_time: string },
+): RawRecord => ({
+  data: { ...record },
+  external_id: record.client_record_id,
+  recorded_at: new Date(record.start_time),
+  record_type: recordType,
+  source: SOURCE,
+})
+
+export interface SamplePlan {
+  points: TimeSeriesPoint[]
+  cumulative: (HealthSample & { metric: string })[]
+  totals: { sample: HealthBridgeBatchSample; total: DailyTotal }[]
+  raw: RawRecord[]
+  /** Samples stored nowhere, by type: unmapped streams. */
+  not_stored: Map<string, number>
+}
+
+const isUsable = (value: number): boolean => Number.isFinite(value) && value > 0
+
+/** Where each sample goes: a metric point, a minute of a cumulative series, a day's total, a raw record, or nowhere. */
+export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
+  const plan: SamplePlan = { cumulative: [], not_stored: new Map(), points: [], raw: [], totals: [] }
+  for (const sample of samples) {
+    if (isDailyTotal(sample)) {
+      plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.daily, sample))
+      const total = dailyTotalOf(sample)
+      if (total) plan.totals.push({ sample, total })
+      continue
+    }
+    const found = mappingOf(sample)
+    if (!found) {
+      if (sample.metadata.aggregation === 'latest') {
+        plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sample, sample))
+      } else {
+        plan.not_stored.set(sample.type_code, (plan.not_stored.get(sample.type_code) ?? 0) + 1)
+      }
+      continue
+    }
+    if (found.keep_raw) plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sample, sample))
+    if (!isUsable(sample.value)) continue
+    const value = mappedValue(found, sample.value)
+    if (found.cumulative) {
+      plan.cumulative.push({
+        end: new Date(sample.end_time),
+        metric: found.metric,
+        source_name: sample.metadata.healthkit_source_name ?? sample.source_key,
+        start: new Date(sample.start_time),
+        type: sample.type_code,
+        value,
+      })
+    } else if (isUsable(value)) {
+      plan.points.push({ metric: found.metric, source: SOURCE, time: new Date(sample.start_time), value })
+    }
+  }
+  return plan
+}
+
+const positive = (value: number | undefined): number | undefined =>
+  value !== undefined && value > 0 ? value : undefined
+
+export const workoutActivity = (workout: HealthBridgeBatchWorkout): Activity & { end_time: Date } => {
+  const name = healthKitWorkoutName(workout.workout_type)
+  return {
+    activity_type: healthWorkoutType(name),
+    data: definedOnly({
+      calories: round1(positive(workout.energy_kcal)),
+      distance: round1(positive(workout.distance_meters)),
+      duration_seconds: workout.duration_seconds,
+      source_detail: 'health_bridge',
+      workout_type: workout.workout_type,
+    }),
+    end_time: new Date(workout.end_time),
+    external_id: workout.client_record_id,
+    source: SOURCE,
+    start_time: new Date(workout.start_time),
+    title: healthWorkoutTitle(name),
+  }
+}
+
+/** The session as a sleep; null when it holds no asleep stage. */
+export const sleepActivity = (
+  session: HealthBridgeBatchSleepSession,
+): (Activity & { end_time: Date }) | null => {
+  const data = healthSleepData(sleepPeriodOf(session))
+  if (!data) return null
+  return {
+    activity_type: 'sleep',
+    data,
+    end_time: new Date(session.end_time),
+    external_id: session.client_record_id,
+    source: SOURCE,
+    start_time: new Date(session.start_time),
+    title: 'Sleep',
+  }
+}
+
+interface Span {
+  start: number
+  end: number
+}
+
+/** By a loop: a batch can hold more times than a spread may pass as arguments. */
+const spanOf = (times: number[]): Span | null =>
+  times.reduce<Span | null>(
+    (span, time) =>
+      span
+        ? { end: Math.max(span.end, time), start: Math.min(span.start, time) }
+        : { end: time, start: time },
+    null,
+  )
+
+const writeSamples = async (deps: HealthBridgeIngestDeps, user: string, plan: SamplePlan): Promise<void> => {
+  if (plan.points.length > 0) await deps.insertTimeSeriesSkippingEqual(user, plan.points)
+  if (plan.cumulative.length > 0) {
+    const timezone = await deps.getUserTimezone(user)
+    await deps.writeCumulativeImport(user, SOURCE, cumulativeMinutePoints(plan.cumulative), timezone, {
+      keep_greater: true,
+    })
+  }
+  for (const { total } of plan.totals) {
+    await deps.processDailyAggregate(user, { data_origins: [], ...total }, HEALTH_BRIDGE_DAILY_TOTAL_SOURCE)
+  }
+}
+
+const newActivities = async (
+  deps: HealthBridgeIngestDeps,
+  user: string,
+  workouts: HealthBridgeBatchWorkout[],
+  sessions: HealthBridgeBatchSleepSession[],
+): Promise<(Activity & { end_time: Date })[]> => {
+  const activities: (Activity & { end_time: Date })[] = []
+  for (const workout of workouts) {
+    const activity = workoutActivity(workout)
+    const scope = { not_external_id_prefix: HEALTH_BRIDGE_ID_PREFIX, source: SOURCE }
+    if (await deps.findEquivalentActivity(user, activity, EQUIVALENT_WORKOUT_MS, scope)) continue
+    activities.push(activity)
+  }
+  for (const session of sessions) {
+    const activity = sleepActivity(session)
+    if (!activity) continue
+    if (await deps.findOverlappingSourceSleep(user, SOURCE, activity, HEALTH_BRIDGE_ID_PREFIX)) continue
+    activities.push(activity)
+  }
+  return activities
+}
+
+/** A deleted sample's metric point goes with its raw record; a day's total stays, as the app sends a corrected one. */
+const deleteSamples = async (deps: HealthBridgeIngestDeps, user: string, ids: string[]): Promise<void> => {
+  if (ids.length === 0) return
+  const type = HEALTH_BRIDGE_RECORD_TYPES.sample
+  const found = await deps.getRawRecordsByExternalIds(user, SOURCE, type, ids)
+  for (const data of found.values()) {
+    const { start_time: start, type_code: typeCode, unit } = data
+    if (typeof typeCode !== 'string' || typeof unit !== 'string' || typeof start !== 'string') continue
+    const mapped = mappingOf({ type_code: typeCode, unit })
+    if (mapped && !mapped.cumulative) {
+      await deps.deleteTimeSeriesPoint(user, mapped.metric, new Date(start), SOURCE)
+    }
+  }
+  await deps.deleteRawRecords(user, SOURCE, type, [...found.keys()])
+}
+
+const deleteRecords = async (deps: HealthBridgeIngestDeps, user: string, batch: HealthBridgeBatch) => {
+  for (const record of batch.deleted_records) {
+    if (record.record_family !== 'sample') {
+      await deps.softDeleteActivityByExternalId(user, SOURCE, record.client_record_id)
+    }
+  }
+  await deleteSamples(
+    deps,
+    user,
+    batch.deleted_records.filter((d) => d.record_family === 'sample').map((d) => d.client_record_id),
+  )
+}
+
+const newestTimezone = (plan: SamplePlan): string | undefined =>
+  plan.totals.reduce<DailyTotal | undefined>(
+    (newest, { total }) => (!newest || total.date >= newest.date ? total : newest),
+    undefined,
+  )?.timezone
+
+const notStoredLine = (counts: Map<string, number>): string =>
+  [...counts]
+    .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .map(([type, n]) => `${type} (${n})`)
+    .join(', ')
+
+/**
+ * Stores a batch the app sent. Every write is idempotent, so a batch sent again after a failure part way ends the
+ * same; deletions come after the records, and the sleep baseline's epoch is recorded last.
+ */
+export const ingestHealthBridgeBatch = async (
+  deps: HealthBridgeIngestDeps,
+  user: string,
+  device: HealthBridgeIngestDevice,
+  batch: HealthBridgeBatch,
+): Promise<HealthBridgeIngestOutcome> => {
+  if (namesAnotherInstallation(batch, device.installation_hash)) return { kind: 'source_principal_mismatch' }
+  const baseline = sleepBaselineOf(batch, device.sleep_reset_epoch)
+  if (baseline.kind === 'invalid') return { kind: 'invalid' }
+  if (baseline.kind === 'conflict') {
+    return { kind: 'sleep_baseline_conflict', minimum_reset_epoch: baseline.minimum_reset_epoch }
+  }
+
+  const deletedSamples = deletedIdsOf(batch, 'sample')
+  const deletedWorkouts = deletedIdsOf(batch, 'workout')
+  const deletedSessions = deletedIdsOf(batch, 'sleep_session')
+  const samples = batch.samples.filter((s) => !deletedSamples.has(s.client_record_id))
+  const workouts = batch.workouts.filter((w) => !deletedWorkouts.has(w.client_record_id))
+  const sessions = batch.sleep_sessions.filter((s) => !deletedSessions.has(s.client_record_id))
+
+  const plan = planSamples(samples)
+  await writeSamples(deps, user, plan)
+  await deps.insertRawRecords(user, [
+    ...plan.raw,
+    ...workouts.map((w) => rawRecord(HEALTH_BRIDGE_RECORD_TYPES.workout, w)),
+    ...sessions.map((s) => rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sleep_session, s)),
+  ])
+  const activities = await newActivities(deps, user, workouts, sessions)
+  if (activities.length > 0) await deps.insertActivities(user, activities)
+
+  await deleteRecords(deps, user, batch)
+
+  const sleepSpan = spanOf(sessions.flatMap((s) => [Date.parse(s.start_time), Date.parse(s.end_time)]))
+  const replacesSleep = baseline.kind === 'replace' && sleepSpan !== null
+  if (replacesSleep) {
+    await deps.softDeleteSourceSleepsInSpan(
+      user,
+      SOURCE,
+      HEALTH_BRIDGE_SLEEP_ID_PREFIX,
+      { end: new Date(sleepSpan.end), start: new Date(sleepSpan.start) },
+      sessions.map((s) => s.client_record_id),
+    )
+  }
+
+  const timezone = newestTimezone(plan)
+  if (timezone && (await deps.getSettings(user)).tz_follows_device !== false) {
+    await deps.upsertUserSettings(user, { device_timezone: timezone })
+  }
+
+  if (replacesSleep) await deps.setSleepResetEpoch(device.id, baseline.epoch)
+
+  const heartRate = spanOf(plan.points.filter((p) => p.metric === 'heart_rate').map((p) => p.time.getTime()))
+  if (heartRate) {
+    await deps.enqueueCalorieComputation(user, new Date(heartRate.start), new Date(heartRate.end))
+  }
+
+  const written = spanOf([
+    ...plan.points.map((p) => p.time.getTime()),
+    ...plan.cumulative.flatMap((s) => [s.start.getTime(), s.end.getTime()]),
+    ...plan.totals.flatMap(({ sample }) => [Date.parse(sample.start_time), Date.parse(sample.end_time)]),
+    ...activities.flatMap((a) => [a.start_time.getTime(), a.end_time.getTime()]),
+  ])
+  if (written) deps.onActivitySynced?.(user, '*', new Date(written.start), new Date(written.end))
+
+  if (plan.not_stored.size > 0) {
+    deps.log(`Health Bridge batch for ${user}: samples not stored: ${notStoredLine(plan.not_stored)}`)
+  }
+  return { kind: 'stored', receipt: batchReceipt(batch) }
+}

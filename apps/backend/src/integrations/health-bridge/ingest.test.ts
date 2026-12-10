@@ -1,0 +1,584 @@
+import type { HealthBridgeBatch } from '@aurboda/api-spec'
+
+import { describe, expect, test } from 'vitest'
+
+import type { Activity, RawRecord, TimeSeriesPoint } from '../../db/index.ts'
+
+import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
+import {
+  type HealthBridgeIngestDeps,
+  type HealthBridgeIngestDevice,
+  ingestHealthBridgeBatch,
+  planSamples,
+  sleepActivity,
+  sleepBaselineOf,
+  workoutActivity,
+} from './ingest.ts'
+import {
+  batch,
+  dailySteps,
+  PHONE,
+  sample,
+  sleepSession,
+  SYNTHETIC_INSTALLATION,
+  workout,
+} from './test-fixtures.ts'
+
+const USER = 'alice'
+
+const device = (sleep_reset_epoch: number | null = null): HealthBridgeIngestDevice => ({
+  id: 'device-1',
+  installation_hash: hashInstallationId(SYNTHETIC_INSTALLATION),
+  sleep_reset_epoch,
+})
+
+interface Recorder {
+  calls: string[]
+  points: TimeSeriesPoint[]
+  cumulative: { points: TimeSeriesPoint[]; timezone: string; options: unknown }[]
+  totals: { aggregate: unknown; source: string }[]
+  raw: RawRecord[]
+  activities: Activity[]
+  logs: string[]
+  synced: { start: Date; end: Date }[]
+  calories: { start: Date; end: Date }[]
+  settings: unknown[]
+  epochs: number[]
+  replaced: { span: { start: Date; end: Date }; keep: string[] }[]
+}
+
+const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
+  const r: Recorder = {
+    activities: [],
+    calls: [],
+    calories: [],
+    cumulative: [],
+    epochs: [],
+    logs: [],
+    points: [],
+    raw: [],
+    replaced: [],
+    settings: [],
+    synced: [],
+    totals: [],
+  }
+  const deps: HealthBridgeIngestDeps = {
+    deleteRawRecords: async (_u, _s, _t, ids) => {
+      r.calls.push(`deleteRawRecords ${ids.join(',')}`)
+      return ids.length
+    },
+    deleteTimeSeriesPoint: async (_u, metric, time) => {
+      r.calls.push(`deleteTimeSeriesPoint ${metric} ${time.toISOString()}`)
+      return true
+    },
+    enqueueCalorieComputation: async (_u, start, end) => {
+      r.calories.push({ end, start })
+    },
+    findEquivalentActivity: async () => null,
+    findOverlappingSourceSleep: async () => null,
+    getRawRecordsByExternalIds: async () => new Map(),
+    getSettings: async () => ({}),
+    getUserTimezone: async () => 'Europe/Stockholm',
+    insertActivities: async (_u, activities) => {
+      r.calls.push('insertActivities')
+      r.activities.push(...activities)
+    },
+    insertRawRecords: async (_u, records) => {
+      r.calls.push('insertRawRecords')
+      r.raw.push(...records)
+    },
+    insertTimeSeriesSkippingEqual: async (_u, points) => {
+      r.calls.push('insertTimeSeriesSkippingEqual')
+      r.points.push(...points)
+    },
+    log: (message) => r.logs.push(message),
+    onActivitySynced: (_u, _t, start, end) => r.synced.push({ end, start }),
+    processDailyAggregate: async (_u, aggregate, source) => {
+      r.calls.push('processDailyAggregate')
+      r.totals.push({ aggregate, source })
+    },
+    setSleepResetEpoch: async (_id, epoch) => {
+      r.calls.push('setSleepResetEpoch')
+      r.epochs.push(epoch)
+    },
+    softDeleteActivityByExternalId: async (_u, _s, id) => {
+      r.calls.push(`softDeleteActivityByExternalId ${id}`)
+      return true
+    },
+    softDeleteSourceSleepsInSpan: async (_u, _s, _p, span, keep) => {
+      r.calls.push('softDeleteSourceSleepsInSpan')
+      r.replaced.push({ keep, span })
+      return 0
+    },
+    upsertUserSettings: async (_u, settings) => {
+      r.settings.push(settings)
+    },
+    writeCumulativeImport: async (_u, _s, points, timezone, options) => {
+      r.calls.push('writeCumulativeImport')
+      r.cumulative.push({ options, points, timezone })
+    },
+    ...overrides,
+  }
+  return { deps, r }
+}
+
+const ingest = (b: HealthBridgeBatch, deps: HealthBridgeIngestDeps, d = device()) =>
+  ingestHealthBridgeBatch(deps, USER, d, b)
+
+describe('planSamples', () => {
+  test('a mapped stream becomes a point and no raw record; a point-in-time type keeps one', () => {
+    const plan = planSamples([
+      sample(),
+      sample({ client_record_id: 'hk-weight-1', type_code: 'weight', unit: 'kg', value: 75.4 }),
+    ])
+    expect(plan.points).toEqual([
+      { metric: 'heart_rate', source: 'apple_health', time: new Date('2026-01-01T07:00:00Z'), value: 61 },
+      { metric: 'weight', source: 'apple_health', time: new Date('2026-01-01T07:00:00Z'), value: 75.4 },
+    ])
+    expect(plan.raw.map((r) => [r.record_type, r.external_id])).toEqual([
+      ['health_bridge_sample', 'hk-weight-1'],
+    ])
+    expect(plan.raw[0].data).toMatchObject({ type_code: 'weight', unit: 'kg', value: 75.4 })
+  })
+
+  test('a unit mismatch is unmapped: no point, counted as not stored', () => {
+    const plan = planSamples([sample({ unit: 'count/min' })])
+    expect(plan.points).toEqual([])
+    expect(plan.not_stored).toEqual(new Map([['heart_rate', 1]]))
+  })
+
+  test('an unmapped latest measurement keeps a raw record; unmapped streams are only counted', () => {
+    const plan = planSamples([
+      sample({
+        client_record_id: 'hk-bmi-1',
+        metadata: { aggregation: 'latest' },
+        type_code: 'body_mass_index',
+      }),
+      sample({ client_record_id: 'hk-e-1', type_code: 'active_energy', unit: 'kcal' }),
+      sample({ client_record_id: 'hk-e-2', type_code: 'active_energy', unit: 'kcal' }),
+    ])
+    expect(plan.raw.map((r) => r.external_id)).toEqual(['hk-bmi-1'])
+    expect(plan.not_stored).toEqual(new Map([['active_energy', 2]]))
+  })
+
+  test('every daily aggregate keeps a raw record; only a valid one of a cumulative type is a total', () => {
+    const plan = planSamples([
+      dailySteps('2026-01-01', 9000),
+      dailySteps('2026-01-02', 100, 'Not/AZone'),
+      { ...dailySteps('2026-01-03', 300), type_code: 'active_energy', unit: 'kcal' },
+    ])
+    expect(plan.raw.map((r) => r.record_type)).toEqual([
+      'health_bridge_daily',
+      'health_bridge_daily',
+      'health_bridge_daily',
+    ])
+    expect(plan.totals.map((t) => t.total)).toEqual([
+      { date: '2026-01-01', metric: 'steps', timezone: 'Europe/Stockholm', value: 9000 },
+    ])
+    expect(plan.not_stored.size).toBe(0)
+  })
+
+  test('values not above zero make no point', () => {
+    const plan = planSamples([sample({ value: 0 }), sample({ type_code: 'steps', unit: 'count', value: -1 })])
+    expect(plan.points).toEqual([])
+    expect(plan.cumulative).toEqual([])
+  })
+})
+
+describe('ingestHealthBridgeBatch', () => {
+  test('answers the counts of the batch', async () => {
+    const { deps } = fakeDeps()
+    const b = batch({
+      deleted_records: [
+        {
+          client_record_id: 'hk-x',
+          deleted_at: '2026-01-02T00:00:00Z',
+          record_family: 'sample',
+          source_key: PHONE,
+        },
+      ],
+      samples: [sample(), dailySteps('2026-01-01', 9000)],
+      sleep_sessions: [sleepSession()],
+      workouts: [workout()],
+    })
+    expect(await ingest(b, deps)).toEqual({
+      kind: 'stored',
+      receipt: {
+        deleted_record_count: 1,
+        health_type_count: b.health_types.length,
+        sample_count: 2,
+        sleep_session_count: 1,
+        source: 'receiver',
+        source_count: 1,
+        status: 'succeeded',
+        sync_cursor_count: 1,
+        workout_count: 1,
+      },
+    })
+  })
+
+  test('raw cumulative samples go through the per-minute path, the larger of two sources kept', async () => {
+    const { deps, r } = fakeDeps()
+    const steps = (id: string, sourceName: string, value: number) =>
+      sample({
+        client_record_id: id,
+        end_time: '2026-01-01T07:01:00Z',
+        metadata: { healthkit_source_name: sourceName, sample_kind: 'raw_quantity' },
+        start_time: '2026-01-01T07:00:00Z',
+        type_code: 'steps',
+        unit: 'count',
+        value,
+      })
+    await ingest(batch({ samples: [steps('hk-s-1', 'Watch', 100), steps('hk-s-2', 'Phone', 80)] }), deps)
+    expect(r.cumulative).toEqual([
+      {
+        options: { keep_greater: true },
+        points: [
+          { metric: 'steps', source: 'apple_health', time: new Date('2026-01-01T07:00:00Z'), value: 100 },
+        ],
+        timezone: 'Europe/Stockholm',
+      },
+    ])
+    expect(r.points).toEqual([])
+  })
+
+  test('a daily total is written as apple_health_aggregate, and its time zone becomes the device’s', async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(
+      batch({ samples: [dailySteps('2026-01-02', 0, 'America/New_York'), dailySteps('2026-01-01', 9000)] }),
+      deps,
+    )
+    expect(r.totals).toEqual([
+      {
+        aggregate: {
+          data_origins: [],
+          date: '2026-01-02',
+          metric: 'steps',
+          timezone: 'America/New_York',
+          value: 0,
+        },
+        source: 'apple_health_aggregate',
+      },
+      {
+        aggregate: {
+          data_origins: [],
+          date: '2026-01-01',
+          metric: 'steps',
+          timezone: 'Europe/Stockholm',
+          value: 9000,
+        },
+        source: 'apple_health_aggregate',
+      },
+    ])
+    expect(r.settings).toEqual([{ device_timezone: 'America/New_York' }])
+  })
+
+  test('a user who chose a zone by hand keeps it', async () => {
+    const { deps, r } = fakeDeps({ getSettings: async () => ({ tz_follows_device: false }) })
+    await ingest(batch({ samples: [dailySteps('2026-01-01', 9000)] }), deps)
+    expect(r.settings).toEqual([])
+  })
+
+  test('heart rate points queue the calorie computation over their span; the span written is announced', async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(
+      batch({
+        samples: [
+          sample({ end_time: '2026-01-01T07:00:00Z', start_time: '2026-01-01T07:00:00Z' }),
+          sample({
+            client_record_id: 'hk-2',
+            end_time: '2026-01-01T09:00:00Z',
+            start_time: '2026-01-01T09:00:00Z',
+          }),
+        ],
+        workouts: [workout({ end_time: '2026-01-01T10:00:00Z', start_time: '2026-01-01T09:30:00Z' })],
+      }),
+      deps,
+    )
+    expect(r.calories).toEqual([
+      { end: new Date('2026-01-01T09:00:00Z'), start: new Date('2026-01-01T07:00:00Z') },
+    ])
+    expect(r.synced).toEqual([
+      { end: new Date('2026-01-01T10:00:00Z'), start: new Date('2026-01-01T07:00:00Z') },
+    ])
+  })
+
+  test('nothing written: no calorie computation and no announcement; unmapped streams are logged by type only', async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(
+      batch({ samples: [sample({ type_code: 'active_energy', unit: 'kcal', value: 123.456 })] }),
+      deps,
+    )
+    expect(r.calories).toEqual([])
+    expect(r.synced).toEqual([])
+    expect(r.logs).toEqual(['Health Bridge batch for alice: samples not stored: active_energy (1)'])
+    expect(r.logs.join()).not.toContain('123.456')
+  })
+
+  test('workouts and sleep sessions become activities, each with a raw record', async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(
+      batch({ sleep_sessions: [sleepSession()], workouts: [workout({ energy_kcal: 300.04 })] }),
+      deps,
+    )
+    expect(r.activities.map((a) => [a.activity_type, a.external_id])).toEqual([
+      ['running', 'hk-workout-1'],
+      ['sleep', 'hk-sleep-1'],
+    ])
+    expect(r.raw.map((x) => [x.record_type, x.external_id])).toEqual([
+      ['health_bridge_workout', 'hk-workout-1'],
+      ['health_bridge_sleep_session', 'hk-sleep-1'],
+    ])
+  })
+
+  test('a workout an export.zip import already holds, and an overlapping sleep, are skipped', async () => {
+    const scopes: unknown[] = []
+    const { deps, r } = fakeDeps({
+      findEquivalentActivity: async (_u, _a, tolerance, scope) => {
+        scopes.push({ scope, tolerance })
+        return { id: 'export' }
+      },
+      findOverlappingSourceSleep: async () => ({ id: 'export-sleep' }),
+    })
+    await ingest(batch({ sleep_sessions: [sleepSession()], workouts: [workout()] }), deps)
+    expect(r.activities).toEqual([])
+    expect(scopes).toEqual([
+      { scope: { not_external_id_prefix: 'hk-', source: 'apple_health' }, tolerance: 60_000 },
+    ])
+  })
+
+  test('a session without an asleep stage is no activity, but keeps its raw record', async () => {
+    const { deps, r } = fakeDeps()
+    const awake = sleepSession({
+      stage_intervals: [
+        { end_time: '2026-01-01T06:00:00Z', stage: 'awake', start_time: '2025-12-31T22:00:00Z' },
+      ],
+    })
+    await ingest(batch({ sleep_sessions: [awake] }), deps)
+    expect(r.activities).toEqual([])
+    expect(r.raw.map((x) => x.record_type)).toEqual(['health_bridge_sleep_session'])
+  })
+
+  describe('deleted records', () => {
+    const deleted = (family: 'sample' | 'workout' | 'sleep_session', id: string) => ({
+      client_record_id: id,
+      deleted_at: '2026-01-02T00:00:00Z',
+      record_family: family,
+      source_key: PHONE,
+    })
+
+    test('come after the records, and a record deleted in the same batch is not stored', async () => {
+      const { deps, r } = fakeDeps()
+      await ingest(
+        batch({
+          deleted_records: [deleted('workout', 'hk-workout-1'), deleted('sleep_session', 'hk-sleep-9')],
+          sleep_sessions: [sleepSession()],
+          workouts: [workout(), workout({ client_record_id: 'hk-workout-2' })],
+        }),
+        deps,
+      )
+      expect(r.activities.map((a) => a.external_id)).toEqual(['hk-workout-2', 'hk-sleep-1'])
+      expect(r.calls.slice(r.calls.indexOf('insertActivities'))).toEqual([
+        'insertActivities',
+        'softDeleteActivityByExternalId hk-workout-1',
+        'softDeleteActivityByExternalId hk-sleep-9',
+      ])
+    })
+
+    test('a mapped sample loses its point and raw record; a cumulative one only its raw record', async () => {
+      const { deps, r } = fakeDeps({
+        getRawRecordsByExternalIds: async () =>
+          new Map([
+            ['hk-weight-1', { start_time: '2026-01-01T07:00:00Z', type_code: 'weight', unit: 'kg' }],
+            ['hk-bmi-1', { start_time: '2026-01-01T07:00:00Z', type_code: 'body_mass_index', unit: 'count' }],
+          ]),
+      })
+      await ingest(
+        batch({ deleted_records: [deleted('sample', 'hk-weight-1'), deleted('sample', 'hk-bmi-1')] }),
+        deps,
+      )
+      expect(r.calls).toEqual([
+        'insertRawRecords',
+        'deleteTimeSeriesPoint weight 2026-01-01T07:00:00.000Z',
+        'deleteRawRecords hk-weight-1,hk-bmi-1',
+      ])
+    })
+  })
+
+  test('a key naming another installation is refused and nothing is stored', async () => {
+    const { deps, r } = fakeDeps()
+    const other = 'apple_health.phone.00000000-0000-4000-8000-000000000001'
+    const outcome = await ingest(
+      batch({
+        sleep_sessions: [sleepSession({ source_key: other })],
+        sources: [{ kind: 'phone', name: 'Phone', source_key: other }],
+      }),
+      deps,
+    )
+    expect(outcome).toEqual({ kind: 'source_principal_mismatch' })
+    expect(r.calls).toEqual([])
+  })
+
+  test('its own installation id is accepted in either case, in a cursor too', async () => {
+    const { deps } = fakeDeps()
+    const own = `apple_health.phone.${SYNTHETIC_INSTALLATION.toUpperCase()}`
+    const b = batch({
+      sleep_sessions: [sleepSession({ source_key: own })],
+      sources: [{ kind: 'phone', name: 'Phone', source_key: own }],
+    })
+    b.sync.cursors.push({ cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: own })
+    expect((await ingest(b, deps)).kind).toBe('stored')
+  })
+})
+
+describe('the sleep baseline', () => {
+  const withReset = (value: string, sleep = true, sync = true): HealthBridgeBatch => {
+    const b = batch({
+      sleep_sessions: sleep
+        ? [
+            sleepSession(),
+            sleepSession({
+              client_record_id: 'hk-sleep-2',
+              end_time: '2026-01-02T06:00:00Z',
+              start_time: '2026-01-01T22:00:00Z',
+              stage_intervals: [
+                { end_time: '2026-01-02T05:00:00Z', stage: 'core', start_time: '2026-01-01T23:00:00Z' },
+              ],
+            }),
+          ]
+        : [],
+    })
+    b.sync.cursors.push({
+      cursor_kind: 'anchored_sleep_baseline_reset',
+      cursor_value: value,
+      source_key: PHONE,
+    })
+    if (sync) {
+      b.sync.cursors.push({ cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: PHONE })
+    }
+    return b
+  }
+
+  test('no reset cursor keeps everything', () => {
+    expect(sleepBaselineOf(batch(), 5)).toEqual({ kind: 'keep' })
+  })
+
+  test('a reset that does not parse, or comes without a sleep sync cursor, is invalid', async () => {
+    expect(sleepBaselineOf(withReset('v2:x'), null)).toEqual({ kind: 'invalid' })
+    expect(sleepBaselineOf(withReset('v2:3', true, false), null)).toEqual({ kind: 'invalid' })
+    const { deps, r } = fakeDeps()
+    expect(await ingest(withReset('v2:0'), deps)).toEqual({ kind: 'invalid' })
+    expect(r.calls).toEqual([])
+  })
+
+  test('a reset of the older unordered kind is stored normally and replaces nothing', async () => {
+    expect(sleepBaselineOf(withReset('6f1c2a4b-9d3e-4f5a-8b7c-1d2e3f4a5b6c'), 5)).toEqual({ kind: 'keep' })
+    const { deps, r } = fakeDeps()
+    expect((await ingest(withReset('legacy-namespace', true, false), deps, device(5))).kind).toBe('stored')
+    expect(r.calls).not.toContain('softDeleteSourceSleepsInSpan')
+    expect(r.epochs).toEqual([])
+  })
+
+  test("the app's epochs, counted from Unix milliseconds, are ordered as numbers", async () => {
+    expect(sleepBaselineOf(withReset('v2:1765382400000'), 1765382400001)).toEqual({
+      kind: 'conflict',
+      minimum_reset_epoch: 1765382400001,
+    })
+    expect(sleepBaselineOf(withReset('v2:1765382400002'), 1765382400001)).toEqual({
+      epoch: 1765382400002,
+      kind: 'replace',
+    })
+  })
+
+  test('an older epoch is a conflict and nothing is stored', async () => {
+    const { deps, r } = fakeDeps()
+    expect(await ingest(withReset('v2:4'), deps, device(5))).toEqual({
+      kind: 'sleep_baseline_conflict',
+      minimum_reset_epoch: 5,
+    })
+    expect(r.calls).toEqual([])
+  })
+
+  test('the same epoch is stored normally, without replacing', async () => {
+    const { deps, r } = fakeDeps()
+    expect((await ingest(withReset('v2:5'), deps, device(5))).kind).toBe('stored')
+    expect(r.replaced).toEqual([])
+    expect(r.epochs).toEqual([])
+    expect(r.activities).toHaveLength(2)
+  })
+
+  test('a newer epoch without sleep sessions deletes nothing and is not recorded', async () => {
+    const { deps, r } = fakeDeps()
+    expect((await ingest(withReset('v2:6', false), deps, device(5))).kind).toBe('stored')
+    expect(r.replaced).toEqual([])
+    expect(r.epochs).toEqual([])
+  })
+
+  test('a newer epoch with sessions replaces the others within their span, then records the epoch last', async () => {
+    const { deps, r } = fakeDeps()
+    expect((await ingest(withReset('v2:6'), deps, device(5))).kind).toBe('stored')
+    expect(r.replaced).toEqual([
+      {
+        keep: ['hk-sleep-1', 'hk-sleep-2'],
+        span: { end: new Date('2026-01-02T06:00:00Z'), start: new Date('2025-12-31T22:00:00Z') },
+      },
+    ])
+    expect(r.epochs).toEqual([6])
+    expect(r.calls.at(-1)).toBe('setSleepResetEpoch')
+    expect(r.calls.indexOf('softDeleteSourceSleepsInSpan')).toBeGreaterThan(
+      r.calls.indexOf('insertActivities'),
+    )
+  })
+
+  test('the first reset, with none stored, replaces too', async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(withReset('v2:1'), deps)
+    expect(r.epochs).toEqual([1])
+  })
+})
+
+describe('activities', () => {
+  test('a workout keeps its Health Bridge type, rounded totals and the HealthKit title', () => {
+    expect(
+      workoutActivity(
+        workout({
+          distance_meters: 5012.34,
+          energy_kcal: 300.06,
+          workout_type: 'traditional_strength_training',
+        }),
+      ),
+    ).toEqual({
+      activity_type: 'weightlifting',
+      data: {
+        calories: 300.1,
+        distance: 5012.3,
+        duration_seconds: 1800,
+        source_detail: 'health_bridge',
+        workout_type: 'traditional_strength_training',
+      },
+      end_time: new Date('2026-01-01T08:30:00Z'),
+      external_id: 'hk-workout-1',
+      source: 'apple_health',
+      start_time: new Date('2026-01-01T08:00:00Z'),
+      title: 'Traditional strength training',
+    })
+  })
+
+  test.each([
+    ['hiit', 'high_intensity_interval_training'],
+    ['other', 'other_workout'],
+    ['healthkit_activity_77', 'other_workout'],
+    ['running', 'running'],
+  ])('workout type %s → %s', (type, activityType) => {
+    expect(workoutActivity(workout({ workout_type: type })).activity_type).toBe(activityType)
+  })
+
+  test('a sleep carries the stages, asleep and awake minutes, and Health Bridge as its source name', () => {
+    expect(sleepActivity(sleepSession())).toMatchObject({
+      activity_type: 'sleep',
+      data: { minutes_asleep: 390, minutes_awake: 30, source_name: 'Health Bridge' },
+      external_id: 'hk-sleep-1',
+      source: 'apple_health',
+    })
+  })
+})

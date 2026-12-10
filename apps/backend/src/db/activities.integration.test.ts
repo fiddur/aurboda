@@ -18,6 +18,7 @@ import {
   findEquivalentActivity,
   findLiveActivitiesNear,
   findLiveActivityNear,
+  findOverlappingSourceSleep,
   findSameInstantManualActivities,
   getActivities,
   getActivityFieldValues,
@@ -46,6 +47,7 @@ import {
   softDeleteActivitiesCoveredBy,
   softDeleteActivityByExternalId,
   softDeleteSourceActivitiesAt,
+  softDeleteSourceSleepsInSpan,
   updateActivity,
   upsertActivity,
 } from './activities/index.ts'
@@ -2285,6 +2287,155 @@ describe('Activities Integration Tests', () => {
         ['walk', 'walking'],
       ])
       expect(await findLiveActivitiesNear(user, 'apple_health', at('08:00:00'), 120_000)).toEqual([])
+    })
+  })
+
+  describe('findEquivalentActivity within one source', () => {
+    const at = (iso: string) => new Date(`2026-05-01T${iso}Z`)
+    const run = (source: Activity['source'], external_id: string) =>
+      insertActivity(getTestUser(), {
+        activity_type: 'running',
+        end_time: at('08:00:00'),
+        external_id,
+        source,
+        start_time: at('07:00:00'),
+      })
+    const session = { activity_type: 'running', end_time: at('08:00:30'), start_time: at('07:00:30') }
+
+    test('finds only the source’s own equivalent, and not one whose id has the prefix', async () => {
+      const user = getTestUser()
+      await run('garmin', 'garmin-1')
+      const scope = { not_external_id_prefix: 'hk-', source: 'apple_health' }
+      expect(await findEquivalentActivity(user, session, 60_000, scope)).toBeNull()
+      await run('apple_health', 'hk-workout-2')
+      expect(await findEquivalentActivity(user, session, 60_000, scope)).toBeNull()
+
+      const exported = await run('apple_health', 'apple-health-workout-abc')
+      expect(await findEquivalentActivity(user, session, 60_000, scope)).toEqual({
+        id: exported,
+        source: 'apple_health',
+        start_time: at('07:00:00'),
+      })
+      expect(
+        await findEquivalentActivity(user, session, 60_000, {
+          not_external_id_prefix: 'apple-health-',
+          source: 'apple_health',
+        }),
+      ).toMatchObject({ source: 'apple_health' })
+    })
+
+    test('a deleted one does not count', async () => {
+      const user = getTestUser()
+      await run('apple_health', 'apple-health-workout-abc')
+      await softDeleteActivityByExternalId(user, 'apple_health', 'apple-health-workout-abc')
+      expect(await findEquivalentActivity(user, session, 60_000, { source: 'apple_health' })).toBeNull()
+    })
+  })
+
+  describe('findOverlappingSourceSleep', () => {
+    const at = (iso: string) => new Date(`2026-05-0${iso}Z`)
+    const sleep = (source: Activity['source'], external_id: string, start: string, end: string) =>
+      insertActivity(getTestUser(), {
+        activity_type: 'sleep',
+        end_time: at(end),
+        external_id,
+        source,
+        start_time: at(start),
+      })
+
+    test('finds a live sleep of the source, without the id prefix, overlapping more than half the shorter', async () => {
+      const user = getTestUser()
+      const exported = await sleep('apple_health', 'apple-health-sleep-x', '1T22:00:00', '2T06:00:00')
+      await sleep('oura', 'oura-sleep', '2T22:00:00', '3T06:00:00')
+      const span = (start: string, end: string) => ({ end_time: at(end), start_time: at(start) })
+
+      expect(
+        await findOverlappingSourceSleep(user, 'apple_health', span('1T23:00:00', '2T05:00:00'), 'hk-'),
+      ).toEqual({
+        id: exported,
+      })
+      expect(
+        await findOverlappingSourceSleep(user, 'apple_health', span('2T01:00:00', '2T12:00:00'), 'hk-'),
+      ).toEqual({
+        id: exported,
+      })
+      expect(
+        await findOverlappingSourceSleep(user, 'apple_health', span('2T03:00:00', '2T12:00:00'), 'hk-'),
+      ).toBeNull()
+      expect(
+        await findOverlappingSourceSleep(
+          user,
+          'apple_health',
+          span('1T22:00:00', '2T06:00:00'),
+          'apple-health-',
+        ),
+      ).toBeNull()
+      expect(
+        await findOverlappingSourceSleep(user, 'apple_health', span('2T22:00:00', '3T06:00:00'), 'hk-'),
+      ).toBeNull()
+      await softDeleteActivityByExternalId(user, 'apple_health', 'apple-health-sleep-x')
+      await sleep('apple_health', 'hk-sleep-0', '1T22:00:00', '2T06:00:00')
+      expect(
+        await findOverlappingSourceSleep(user, 'apple_health', span('1T23:00:00', '2T05:00:00'), 'hk-'),
+      ).toBeNull()
+    })
+  })
+
+  describe('softDeleteSourceSleepsInSpan', () => {
+    test('soft-deletes only the prefixed sleeps of the source starting in the span, except those kept', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2026-05-${iso}Z`)
+      const store = (source: Activity['source'], external_id: string, day: string, activity_type = 'sleep') =>
+        insertActivity(user, {
+          activity_type,
+          end_time: at(`${day}T06:00:00`),
+          external_id,
+          source,
+          start_time: at(`${day}T00:00:00`),
+        })
+      await store('apple_health', 'hk-sleep-old', '01')
+      await store('apple_health', 'hk-sleep-gone', '03')
+      await store('apple_health', 'hk-sleep-kept', '04')
+      await store('apple_health', 'apple-health-sleep-x', '04')
+      await store('apple_health', 'hk-sleep-nap', '04', 'nap')
+      await store('oura', 'hk-sleep-oura', '04')
+      await store('apple_health', 'hk-sleep-after', '09')
+
+      expect(
+        await softDeleteSourceSleepsInSpan(
+          user,
+          'apple_health',
+          'hk-sleep-',
+          { end: at('05T06:00:00'), start: at('03T00:00:00') },
+          ['hk-sleep-kept'],
+        ),
+      ).toBe(1)
+      const live = await getTestDbClient().query<{ external_id: string }>(
+        `SELECT external_id FROM activities WHERE deleted_at IS NULL ORDER BY external_id`,
+      )
+      expect(live.rows.map((r) => r.external_id)).toEqual([
+        'apple-health-sleep-x',
+        'hk-sleep-after',
+        'hk-sleep-kept',
+        'hk-sleep-nap',
+        'hk-sleep-old',
+        'hk-sleep-oura',
+      ])
+    })
+
+    test('a sleep deleted this way, or by its external id, is not revived by a later upsert', async () => {
+      const user = getTestUser()
+      const row = {
+        activity_type: 'sleep',
+        end_time: new Date('2026-05-03T06:00:00Z'),
+        external_id: 'hk-sleep-gone',
+        source: 'apple_health' as const,
+        start_time: new Date('2026-05-03T00:00:00Z'),
+      }
+      await insertActivities(user, [row])
+      await softDeleteActivityByExternalId(user, 'apple_health', 'hk-sleep-gone')
+      await insertActivities(user, [{ ...row, data: { minutes_asleep: 300 } }])
+      expect(await findActivityByExternalId(user, 'apple_health', 'hk-sleep-gone')).toBeNull()
     })
   })
 

@@ -4,6 +4,7 @@ import { createUsageRecorder, installUsageRecorder, type UsageRow } from '../ser
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
 import {
+  deleteRawRecords,
   findRawRecordDataInRange,
   findRawRecordExternalIds,
   getEarliestRawRecordTime,
@@ -354,6 +355,37 @@ describe('Raw Records Integration Tests', () => {
       const found = await getRawRecordsByExternalIds(user, 'garmin', 'garmin_push_dailies', ['a', 'missing'])
       expect([...found]).toEqual([['a', { n: 1 }]])
       expect(await getRawRecordsByExternalIds(user, 'garmin', 'garmin_push_dailies', [])).toEqual(new Map())
+    })
+  })
+
+  describe('deleteRawRecords', () => {
+    test('deletes only the records of the source and type with those external ids', async () => {
+      const user = getTestUser()
+      const at = new Date('2026-11-16T12:00:00Z')
+      const record = (source: 'apple_health' | 'garmin', record_type: string, external_id: string) => ({
+        data: {},
+        external_id,
+        record_type,
+        recorded_at: at,
+        source,
+      })
+      await insertRawRecords(user, [
+        record('apple_health', 'health_bridge_sample', 'hk-a'),
+        record('apple_health', 'health_bridge_sample', 'hk-b'),
+        record('apple_health', 'health_bridge_daily', 'hk-a'),
+        record('garmin', 'health_bridge_sample', 'hk-a'),
+      ])
+
+      expect(
+        await deleteRawRecords(user, 'apple_health', 'health_bridge_sample', ['hk-a', 'hk-missing']),
+      ).toBe(1)
+      expect(await deleteRawRecords(user, 'apple_health', 'health_bridge_sample', [])).toBe(0)
+      const left = await queryRawRecords(user, { limit: 10 })
+      expect(left.rows.map((r) => `${r.source} ${r.record_type} ${r.external_id}`).toSorted()).toEqual([
+        'apple_health health_bridge_daily hk-a',
+        'apple_health health_bridge_sample hk-b',
+        'garmin health_bridge_sample hk-a',
+      ])
     })
   })
 

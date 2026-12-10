@@ -1,0 +1,144 @@
+import { metricUnits } from '@aurboda/api-spec'
+import { describe, expect, test } from 'vitest'
+
+import {
+  dailyTotalOf,
+  healthBridgeMetricMappings,
+  healthKitWorkoutName,
+  installationIdOf,
+  isDailyTotal,
+  mappedValue,
+  mappingOf,
+  parseResetEpoch,
+  sleepPeriodOf,
+} from './mapping.ts'
+import { dailySteps, sample, sleepSession } from './test-fixtures.ts'
+
+describe('the metric mapping', () => {
+  test.each([
+    ['heart_rate', 'bpm', 72, 'heart_rate', 72],
+    ['resting_heart_rate', 'bpm', 50, 'resting_heart_rate', 50],
+    ['heart_rate_variability_sdnn', 'ms', 45.5, 'hrv_sdnn', 45.5],
+    ['oxygen_saturation', '%', 97, 'spo2', 97],
+    ['respiratory_rate', 'brpm', 14, 'respiratory_rate', 14],
+    ['height', 'cm', 180, 'height', 1.8],
+    ['weight', 'kg', 75.25, 'weight', 75.25],
+    ['body_mass', 'kg', 75.25, 'weight', 75.25],
+    ['lean_body_mass', 'kg', 60, 'lean_body_mass', 60],
+    ['body_fat_percentage', '%', 18.5, 'body_fat', 18.5],
+    ['body_temperature', '°C', 36.8, 'body_temperature', 36.8],
+    ['blood_pressure_systolic', 'mmHg', 120, 'blood_pressure_systolic', 120],
+    ['blood_pressure_diastolic', 'mmHg', 80, 'blood_pressure_diastolic', 80],
+    ['blood_glucose', 'mg/dL', 90.08, 'blood_glucose', 5],
+    ['vo2_max', 'mL/kg/min', 48.2, 'vo2_max', 48.2],
+    ['hydration', 'mL', 250, 'hydration', 250],
+    ['running_power', 'watts', 250, 'power', 250],
+    ['running_speed', 'm/s', 3.2, 'speed', 3.2],
+    ['running_stride_length', 'cm', 120, 'stride_length', 1.2],
+    ['running_ground_contact_time', 'ms', 240, 'ground_contact_time', 240],
+    ['running_vertical_oscillation', 'cm', 8.5, 'vertical_oscillation', 8.5],
+    ['steps', 'count', 100, 'steps', 100],
+    ['distance_walking_running', 'm', 80.5, 'distance', 80.5],
+    ['flights_climbed', 'count', 2, 'floors_climbed', 2],
+  ])('%s in %s → %s', (type_code, unit, value, metric, stored) => {
+    const found = mappingOf({ type_code, unit })
+    expect(found?.metric).toBe(metric)
+    expect(mappedValue(found!, value)).toBe(stored)
+  })
+
+  test('a sample in another unit than the expected one is not mapped', () => {
+    expect(mappingOf({ type_code: 'heart_rate', unit: 'count/min' })).toBeNull()
+    expect(mappingOf({ type_code: 'blood_glucose', unit: 'mmol/L' })).toBeNull()
+    expect(mappingOf({ type_code: 'height', unit: 'm' })).toBeNull()
+  })
+
+  test('the energy types and other unmapped types are not mapped, nor a prototype key', () => {
+    for (const type_code of ['energy', 'active_energy', 'basal_energy', 'body_mass_index', 'constructor']) {
+      expect(mappingOf({ type_code, unit: 'kcal' })).toBeNull()
+    }
+  })
+
+  test('only the cumulative types are cumulative, and every metric is a built-in one', () => {
+    const cumulative = Object.entries(healthBridgeMetricMappings)
+      .filter(([, m]) => m.cumulative)
+      .map(([type]) => type)
+    expect(cumulative.toSorted()).toEqual(['distance_walking_running', 'flights_climbed', 'steps'])
+    for (const m of Object.values(healthBridgeMetricMappings)) expect(metricUnits[m.metric]).toBeDefined()
+  })
+})
+
+describe('daily totals', () => {
+  test('a daily aggregate, or a daily sum with or without a calendar day, is a daily total', () => {
+    expect(isDailyTotal(dailySteps('2026-01-01', 9000))).toBe(true)
+    expect(isDailyTotal(sample({ metadata: { aggregation: 'daily_sum', calendar_day: '2026-01-01' } }))).toBe(
+      true,
+    )
+    expect(isDailyTotal(sample({ metadata: { aggregation: 'daily_sum' } }))).toBe(true)
+    expect(
+      dailyTotalOf(sample({ metadata: { aggregation: 'daily_sum' }, type_code: 'steps', unit: 'count' })),
+    ).toBeNull()
+    expect(isDailyTotal(sample())).toBe(false)
+  })
+
+  test('a valid daily total of a cumulative type is the day’s total, a zero included', () => {
+    expect(dailyTotalOf(dailySteps('2026-01-01', 9000))).toEqual({
+      date: '2026-01-01',
+      metric: 'steps',
+      timezone: 'Europe/Stockholm',
+      value: 9000,
+    })
+    expect(dailyTotalOf(dailySteps('2026-01-01', 0))?.value).toBe(0)
+  })
+
+  test('an invalid day or time zone, or a non-cumulative type, makes no total', () => {
+    expect(dailyTotalOf(dailySteps('2026-02-30', 9000))).toBeNull()
+    expect(dailyTotalOf(dailySteps('2026-01-01', 9000, 'Mars/Olympus'))).toBeNull()
+    const heartRate = { ...dailySteps('2026-01-01', 60), type_code: 'heart_rate', unit: 'bpm' }
+    expect(dailyTotalOf(heartRate)).toBeNull()
+  })
+})
+
+describe('workout types', () => {
+  test.each([
+    ['running', 'HKWorkoutActivityTypeRunning'],
+    ['traditional_strength_training', 'HKWorkoutActivityTypeTraditionalStrengthTraining'],
+    ['hiit', 'HKWorkoutActivityTypeHighIntensityIntervalTraining'],
+    ['healthkit_activity_77', 'HKWorkoutActivityTypeHealthkitActivity77'],
+  ])('%s → %s', (type, name) => expect(healthKitWorkoutName(type)).toBe(name))
+})
+
+describe('sleep stages', () => {
+  test('awake, core, deep and REM become stages 1, 4, 5 and 6; in bed is left out', () => {
+    const period = sleepPeriodOf(sleepSession())
+    expect(period.source_name).toBe('Health Bridge')
+    expect(period.stages.map((s) => s.stage)).toEqual([4, 1, 5, 6])
+    expect(period.stages[0]).toEqual({
+      endTime: '2026-01-01T01:00:00.000Z',
+      stage: 4,
+      startTime: '2025-12-31T22:30:00.000Z',
+    })
+  })
+})
+
+describe('source keys and cursors', () => {
+  test('the installation id of a phone sleep source, in either case', () => {
+    expect(installationIdOf('apple_health.phone.6F1C2A4B-9D3E-4F5A-8B7C-1D2E3F4A5B6C')).toBe(
+      '6F1C2A4B-9D3E-4F5A-8B7C-1D2E3F4A5B6C',
+    )
+    expect(installationIdOf('apple_health.phone')).toBeNull()
+    expect(installationIdOf('apple_health.watch.6f1c2a4b-9d3e-4f5a-8b7c-1d2e3f4a5b6c')).toBeNull()
+    expect(installationIdOf('apple_health.phone.not-a-uuid')).toBeNull()
+  })
+
+  test.each([
+    ['v2:1', 1],
+    ['v2:1765382400000', 1765382400000],
+    ['v2:9007199254740991', 9007199254740991],
+    ['v2:0', null],
+    ['v2:9007199254740993', null],
+    ['v2:18446744073709551615', null],
+    ['v1:5', null],
+    ['v2:', null],
+    ['v2:5x', null],
+  ])('reset cursor %s → %s', (value, epoch) => expect(parseResetEpoch(value)).toBe(epoch))
+})
