@@ -129,6 +129,43 @@ describe('Settings Integration Tests', () => {
     })
   })
 
+  describe('search_indexing', () => {
+    test('an update of one switch keeps the others', async () => {
+      const user = getTestUser()
+      await upsertUserSettings(user, { search_indexing: { articles: true, profile: true } })
+      await upsertUserSettings(user, { search_indexing: { posts: true, profile: false } })
+      expect((await getUserSettings(user))?.search_indexing).toEqual({
+        articles: true,
+        posts: true,
+        profile: false,
+      })
+    })
+
+    test('switches flipped by concurrent updates all land', async () => {
+      const user = getTestUser()
+      await upsertUserSettings(user, { search_indexing: { articles: true } })
+      await Promise.all([
+        upsertUserSettings(user, { search_indexing: { profile: true } }),
+        upsertUserSettings(user, { search_indexing: { articles: false } }),
+        upsertUserSettings(user, { search_indexing: { dashboards: true } }),
+        upsertUserSettings(user, { search_indexing: { exercises: true } }),
+      ])
+      expect((await getUserSettings(user))?.search_indexing).toEqual({
+        articles: false,
+        dashboards: true,
+        exercises: true,
+        profile: true,
+      })
+    })
+
+    test('an update that does not name it leaves it as stored', async () => {
+      const user = getTestUser()
+      await upsertUserSettings(user, { search_indexing: { posts: true } })
+      await upsertUserSettings(user, { sex: 'male' })
+      expect((await getUserSettings(user))?.search_indexing).toEqual({ posts: true })
+    })
+  })
+
   describe('User Settings with tag_mappings', () => {
     test('stores and retrieves tag_mappings', async () => {
       const user = getTestUser()

@@ -300,7 +300,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}': {
     get: {
       description:
-        'A public profile page: the web app’s HTML shell, its head carrying Open Graph, Twitter and oEmbed discovery meta for crawlers. Always `noindex`. An unknown user answers 404 with the shell and the generic site meta. No authentication.',
+        'A public profile page: the web app’s HTML shell, its head carrying Open Graph, Twitter and oEmbed discovery meta for crawlers. `noindex` unless the owner turned on the `profile` switch of `search_indexing`, which also adds the canonical link. An unknown user answers 404 with the shell and the generic site meta. No authentication.',
       requestParams: { path: usernamePath },
       responses: {
         200: sharePage('The page'),
@@ -315,7 +315,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/articles': {
     get: {
       description:
-        "A user's blog page: the web app's HTML shell with meta and the Atom feed's discovery link in its head. Always `noindex`. An unknown user answers 404 with the shell and the generic site meta. No authentication.",
+        "A user's blog page: the web app's HTML shell with meta and the Atom feed's discovery link in its head. `noindex` unless the owner turned on the `articles` switch of `search_indexing`, which also adds the canonical link. An unknown user answers 404 with the shell and the generic site meta. No authentication.",
       requestParams: { path: usernamePath },
       responses: {
         200: sharePage('The page'),
@@ -358,7 +358,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/posts/{postId}': {
     get: {
       description:
-        "A post's permalink page: the web app's HTML shell with the post's meta in its head when it is public; otherwise the generic site meta. Always `noindex`. A post that is not public or does not exist answers 200 alike, so a follower can open theirs and the status tells nothing; an unknown user or a malformed id answers 404. No authentication.",
+        "A post's permalink page: the web app's HTML shell with the post's meta in its head when it is public; otherwise the generic site meta. `noindex` unless the post is public and the owner turned on its switch of `search_indexing` (`articles` for an article, `posts` for any other post), which also adds the canonical link. A post that is not public or does not exist answers 200 alike, so a follower can open theirs and the status tells nothing; an unknown user or a malformed id answers 404. No authentication.",
       requestParams: { path: postPath },
       responses: {
         200: sharePage('The page'),
@@ -385,7 +385,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/u/{username}/{slug}': {
     get: {
       description:
-        "A shared dashboard, challenge or shared exercise page: the web app's HTML shell with the resource's Open Graph and oEmbed discovery meta when it is public. Always `noindex`. Unlisted, private and unknown resources get the generic site meta with 200 alike, so nothing private reaches a crawler and the owner of a private dashboard can open it; an unknown user answers 404 with that meta. No authentication.",
+        "A shared dashboard, challenge or shared exercise page: the web app's HTML shell with the resource's Open Graph and oEmbed discovery meta when it is public. `noindex` unless the resource is public and the owner turned on its switch of `search_indexing` (`dashboards`, `challenges` or `exercises`), which also adds the canonical link. Unlisted, private and unknown resources get the generic site meta with 200 alike, so nothing private reaches a crawler and the owner of a private dashboard can open it; an unknown user answers 404 with that meta. No authentication.",
       requestParams: { path: slugPath },
       responses: {
         200: sharePage('The page'),

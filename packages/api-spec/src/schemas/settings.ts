@@ -274,6 +274,49 @@ const goalStreakRemindersInputSchema = goalStreakRemindersSchema.refine(
   { message: 'The morning plan must be earlier than the last call' },
 )
 
+export const searchIndexingKinds = [
+  'profile',
+  'articles',
+  'posts',
+  'dashboards',
+  'challenges',
+  'exercises',
+] as const
+
+export type SearchIndexingKind = (typeof searchIndexingKinds)[number]
+
+export const searchIndexingSchema = z
+  .object({
+    articles: z.boolean().meta({
+      description:
+        'Open your public articles (`/u/<user>/posts/<id>` of an article) and their list (`/u/<user>/articles`)',
+    }),
+    challenges: z.boolean().meta({ description: 'Open your public challenges (`/u/<user>/<slug>`)' }),
+    dashboards: z.boolean().meta({ description: 'Open your public shared dashboards (`/u/<user>/<slug>`)' }),
+    exercises: z.boolean().meta({ description: 'Open your public shared exercises (`/u/<user>/<slug>`)' }),
+    posts: z.boolean().meta({
+      description:
+        'Open your other public posts (`/u/<user>/posts/<id>`), such as shared activities, auto-shared ones included',
+    }),
+    profile: z.boolean().meta({ description: 'Open your profile page (`/u/<user>`)' }),
+  })
+  .meta({
+    description:
+      'Which kinds of your public pages search engines may index, one switch per kind, all off by default. A page is offered only when its item is public and its switch is on; unlisted, followers-only and private items never are. Every other page under `/u/` stays `noindex`.',
+    id: 'SearchIndexing',
+  })
+
+export type SearchIndexing = z.infer<typeof searchIndexingSchema>
+
+export const defaultSearchIndexing = {
+  articles: false,
+  challenges: false,
+  dashboards: false,
+  exercises: false,
+  posts: false,
+  profile: false,
+} as const satisfies SearchIndexing
+
 export const updateSettingsInputSchema = z
   .object({
     birth_date: birthDateSchema.nullable().optional().meta({
@@ -358,6 +401,10 @@ export const updateSettingsInputSchema = z
     }),
     rescue_time_key: rescueTimeKeySchema.nullable().optional().meta({
       description: 'RescueTime API key (set to null to clear)',
+    }),
+    search_indexing: searchIndexingSchema.partial().strict().optional().meta({
+      description:
+        'Which kinds of your public pages search engines may index: any of `profile`, `articles`, `posts`, `dashboards`, `challenges`, `exercises`, each true or false; the keys left out keep their value, e.g. `{ "articles": true }`',
     }),
     sensitivity_areas: sensitivityAreasSchema.nullable().optional().meta({
       description: 'Sensitivity areas to track in meals (set to null to clear)',
@@ -648,6 +695,9 @@ export const userSettingsResponseSchema = baseResponseSchema
       .boolean()
       .default(false)
       .meta({ description: 'Whether Strava OAuth is configured on server' }),
+    search_indexing: searchIndexingSchema.default({ ...defaultSearchIndexing }).meta({
+      description: 'Which kinds of your public pages search engines may index (all false by default)',
+    }),
     sensitivity_areas: sensitivityAreasSchema
       .default([])
       .meta({ description: 'Sensitivity areas to track in meals' }),

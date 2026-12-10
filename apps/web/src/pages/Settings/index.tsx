@@ -17,6 +17,7 @@ import { PasskeySettings } from '../../components/PasskeySettings'
 import { PlanSettings } from '../../components/PlanSettings'
 import { ProfileSettings } from '../../components/ProfileSettings'
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
+import { SearchIndexingSettings } from '../../components/SearchIndexingSettings'
 import { SettingsSection } from '../../components/SettingsSection'
 import { SharingSettings } from '../../components/SharingSettings'
 import { TimeZoneSettings } from '../../components/TimeZoneSettings'
@@ -362,6 +363,8 @@ export function Settings() {
           </p>
         </div>
       </SettingsSection>
+
+      <SearchIndexingSettings />
 
       <JournalSettings />
 

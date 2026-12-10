@@ -1,6 +1,8 @@
+import type { SearchIndexing, SearchIndexingKind } from '@aurboda/api-spec'
+
 import express from 'express'
 import supertest from 'supertest'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { ResolvedChallenge } from '../services/challenge-card.ts'
 import type { ResolvedPost } from '../services/post-card.ts'
@@ -10,6 +12,26 @@ import { createShareHtmlRouter, HOME_PAGE_PATH, type ShareHtmlDeps } from './sha
 
 const template = `<!doctype html>
 <html lang="en"><head><title>Aurboda</title></head><body><div id="app"></div></body></html>`
+
+const allOff: SearchIndexing = {
+  articles: false,
+  challenges: false,
+  dashboards: false,
+  exercises: false,
+  posts: false,
+  profile: false,
+}
+
+const allOn: SearchIndexing = {
+  articles: true,
+  challenges: true,
+  dashboards: true,
+  exercises: true,
+  posts: true,
+  profile: true,
+}
+
+const only = (kind: SearchIndexingKind): SearchIndexing => ({ ...allOff, [kind]: true })
 
 const buildApp = (overrides: Partial<ShareHtmlDeps> = {}) => {
   const deps: ShareHtmlDeps = {
@@ -21,6 +43,7 @@ const buildApp = (overrides: Partial<ShareHtmlDeps> = {}) => {
     resolveDashboard: async () => null,
     resolveExercise: async () => null,
     resolvePost: async () => null,
+    searchIndexing: async () => allOff,
     webHost: 'https://aurboda.net',
     ...overrides,
   }
@@ -591,5 +614,217 @@ describe('GET /robots.txt', () => {
     expect(aiGroup(open.text)).toContain('Allow: /help$')
     const closed = await supertest(buildApp({ infoPagesIndexable: false })).get('/robots.txt')
     expect(aiGroup(closed.text)).not.toContain('Allow:')
+  })
+})
+
+describe('search indexing switches', () => {
+  const postId = '11111111-2222-4333-8444-555555555555'
+  const updated_at = '2026-10-01T08:00:00.000Z'
+  const post = (kind: 'activity' | 'article'): ResolvedPost => ({
+    created_at: '2026-11-01T07:30:00.000Z',
+    description: 'Felt great today',
+    is_public: true,
+    kind,
+    title: 'Morning run',
+    updated_at,
+  })
+  const challenge = (is_public: boolean): ResolvedChallenge => ({
+    banner_updated_at: null,
+    end_ts: '2999-02-01T00:00:00.000Z',
+    id: 'c1',
+    is_public,
+    members: [{ cached_total: null, display_name: 'fiddur', is_host: true }],
+    name: 'Step Count',
+    spec: { pattern: 'steps', source_type: 'metric', unit: 'steps' },
+    start_ts: '2999-01-01T00:00:00.000Z',
+    timezone: 'UTC',
+  })
+  const exercise = (is_public: boolean) => ({
+    activity_type: 'strength_training',
+    activity_type_name: 'Strength training',
+    field: 'sets.exercise',
+    id: 'e1',
+    is_public,
+    name: 'Bench',
+    value: 'Bench Press',
+  })
+
+  const pages: {
+    name: string
+    kind: SearchIndexingKind
+    path: string
+    url: string
+    deps: Partial<ShareHtmlDeps>
+  }[] = [
+    {
+      deps: { profileExists: async () => true },
+      kind: 'profile',
+      name: 'profile',
+      path: '/u/fiddur',
+      url: 'https://aurboda.net/u/fiddur',
+    },
+    {
+      deps: { profileExists: async () => true },
+      kind: 'articles',
+      name: 'article list',
+      path: '/u/fiddur/articles',
+      url: 'https://aurboda.net/u/fiddur/articles',
+    },
+    {
+      deps: { resolvePost: async () => post('article') },
+      kind: 'articles',
+      name: 'article',
+      path: `/u/fiddur/posts/${postId}`,
+      url: `https://aurboda.net/u/fiddur/posts/${postId}`,
+    },
+    {
+      deps: { resolvePost: async () => post('activity') },
+      kind: 'posts',
+      name: 'activity post',
+      path: `/u/fiddur/posts/${postId}`,
+      url: `https://aurboda.net/u/fiddur/posts/${postId}`,
+    },
+    {
+      deps: { resolveDashboard: async () => ({ is_public: true, name: 'My Training', updated_at }) },
+      kind: 'dashboards',
+      name: 'dashboard',
+      path: '/u/fiddur/abc',
+      url: 'https://aurboda.net/u/fiddur/abc',
+    },
+    {
+      deps: { resolveChallenge: async () => challenge(true) },
+      kind: 'challenges',
+      name: 'challenge',
+      path: '/u/fiddur/xyz',
+      url: 'https://aurboda.net/u/fiddur/xyz',
+    },
+    {
+      deps: { resolveExercise: async () => exercise(true) },
+      kind: 'exercises',
+      name: 'exercise',
+      path: '/u/fiddur/ex1',
+      url: 'https://aurboda.net/u/fiddur/ex1',
+    },
+  ]
+
+  test.each(pages)(
+    'a public $name page is indexable with its switch on',
+    async ({ deps, kind, path, url }) => {
+      const asked: string[] = []
+      const app = buildApp({
+        ...deps,
+        searchIndexing: async (username) => {
+          asked.push(username)
+          return only(kind)
+        },
+      })
+      const res = await supertest(app).get(path)
+      expect(res.status).toBe(200)
+      expectIndexable(res, url)
+      expect(res.headers['cache-control']).toBe('public, max-age=300')
+      expect(asked).toEqual(['fiddur'])
+    },
+  )
+
+  test.each(pages)(
+    'a public $name page stays noindex with only the other switches on',
+    async ({ deps, kind, path }) => {
+      const res = await supertest(
+        buildApp({ ...deps, searchIndexing: async () => ({ ...allOn, [kind]: false }) }),
+      ).get(path)
+      expect(res.status).toBe(200)
+      expectNoindex(res)
+    },
+  )
+
+  test('an article follows the articles switch and not the posts one, an activity post the other way round', async () => {
+    const article = { resolvePost: async () => post('article') }
+    const activity = { resolvePost: async () => post('activity') }
+    const path = `/u/fiddur/posts/${postId}`
+    const url = `https://aurboda.net${path}`
+    expectNoindex(
+      await supertest(buildApp({ ...article, searchIndexing: async () => only('posts') })).get(path),
+    )
+    expectIndexable(
+      await supertest(buildApp({ ...article, searchIndexing: async () => only('articles') })).get(path),
+      url,
+    )
+    expectNoindex(
+      await supertest(buildApp({ ...activity, searchIndexing: async () => only('articles') })).get(path),
+    )
+    expectIndexable(
+      await supertest(buildApp({ ...activity, searchIndexing: async () => only('posts') })).get(path),
+      url,
+    )
+  })
+
+  test('a public dashboard with only the challenges switch on stays noindex', async () => {
+    const app = buildApp({
+      resolveDashboard: async () => ({ is_public: true, name: 'My Training', updated_at }),
+      searchIndexing: async () => only('challenges'),
+    })
+    expectNoindex(await supertest(app).get('/u/fiddur/abc'))
+  })
+
+  test.each([
+    {
+      deps: { resolveDashboard: async () => ({ is_public: false, name: 'Hidden', updated_at }) },
+      name: 'dashboard',
+      path: '/u/fiddur/abc',
+    },
+    { deps: { resolveChallenge: async () => challenge(false) }, name: 'challenge', path: '/u/fiddur/xyz' },
+    { deps: { resolveExercise: async () => exercise(false) }, name: 'exercise', path: '/u/fiddur/ex1' },
+    {
+      deps: { resolvePost: async () => ({ is_public: false }) as const },
+      name: 'followers-only post',
+      path: `/u/fiddur/posts/${postId}`,
+    },
+  ])(
+    'an unlisted $name stays noindex with every switch on, without reading the setting',
+    async ({ deps, path }) => {
+      let asked = false
+      const app = buildApp({
+        ...deps,
+        profileExists: async () => true,
+        searchIndexing: async () => {
+          asked = true
+          return allOn
+        },
+      })
+      const res = await supertest(app).get(path)
+      expect(res.status).toBe(200)
+      expectNoindex(res)
+      expect(asked).toBe(false)
+    },
+  )
+
+  test('does not read the setting for an unknown user', async () => {
+    let asked = false
+    const app = buildApp({
+      searchIndexing: async () => {
+        asked = true
+        return allOn
+      },
+    })
+    expect((await supertest(app).get('/u/ghost')).status).toBe(404)
+    expect((await supertest(app).get('/u/ghost/articles')).status).toBe(404)
+    expect((await supertest(app).get('/u/ghost/abc')).status).toBe(404)
+    expect(asked).toBe(false)
+  })
+
+  test('a setting that cannot be read gives noindex and still serves the page', async () => {
+    const app = buildApp({
+      resolveDashboard: async () => ({ is_public: true, name: 'My Training', updated_at }),
+      searchIndexing: async () => {
+        throw new Error('database down')
+      },
+    })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await supertest(app).get('/u/fiddur/abc')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<title>My Training — Aurboda</title>')
+    expectNoindex(res)
+    expect(errors).toHaveBeenCalled()
+    errors.mockRestore()
   })
 })

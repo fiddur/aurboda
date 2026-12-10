@@ -13,9 +13,9 @@
  * and its owner opens it here, in the Android app too, whose WebView replaces a
  * main-frame 404 with its own error page.
  */
-import type { OfficialFeedSetting } from '@aurboda/api-spec'
+import type { OfficialFeedSetting, SearchIndexing, SearchIndexingKind } from '@aurboda/api-spec'
 
-import { periodLabel } from '@aurboda/api-spec'
+import { defaultSearchIndexing, periodLabel } from '@aurboda/api-spec'
 import { type Response, Router } from 'express'
 
 import { isValidUsername } from '../api/auth-routes.ts'
@@ -37,7 +37,7 @@ import { publicPeriodFor } from '../services/period-lock.ts'
 import { PeriodError } from '../services/periods.ts'
 import { type ResolvedPost, resolvePostWith } from '../services/post-card.ts'
 import { buildRobotsTxt, INFO_PAGES, isInfoPageName } from '../services/robots.ts'
-import { getUserTimezone } from '../services/settings.ts'
+import { getSearchIndexing, getUserTimezone } from '../services/settings.ts'
 import {
   buildArticleShareMeta,
   buildBlogShareMeta,
@@ -72,9 +72,6 @@ import { UUID_RE } from '../utils.ts'
  * `/api/` onto the backend's root.
  */
 export const HOME_PAGE_PATH = '/welcome-page'
-
-/** Whether a user's public pages may be indexed: not before the owner can opt in to it. */
-const USER_PAGES_INDEXABLE = false
 
 /** A public resource resolved just far enough to build meta from. */
 interface ResolvedResource {
@@ -114,6 +111,8 @@ export interface ShareHtmlDeps {
   resolvePost: (username: string, postId: string) => Promise<ResolvedPost | null>
   /** True if the user's public profile exists (db reachable). */
   profileExists: (username: string) => Promise<boolean>
+  /** Which kinds of the user's public pages the owner opened to search engines. */
+  searchIndexing: (username: string) => Promise<SearchIndexing>
   /** The instance's official feed setting; absent, `/blog` gets generic meta. */
   readOfficialFeed?: () => Promise<OfficialFeedSetting>
   now?: () => Date
@@ -142,8 +141,14 @@ const visiblePeriodLabel = async (
  */
 export const createShareResolvers = (): Pick<
   ShareHtmlDeps,
-  'resolveDashboard' | 'resolveChallenge' | 'resolveExercise' | 'resolvePost' | 'profileExists'
+  | 'resolveDashboard'
+  | 'resolveChallenge'
+  | 'resolveExercise'
+  | 'resolvePost'
+  | 'profileExists'
+  | 'searchIndexing'
 > => ({
+  searchIndexing: getSearchIndexing,
   profileExists: async (username) => {
     try {
       await listPublicSharedDashboards(username)
@@ -287,6 +292,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     resolveDashboard,
     resolveExercise,
     resolvePost,
+    searchIndexing,
     webHost,
   } = deps
   const now = deps.now ?? (() => new Date())
@@ -300,6 +306,16 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
 
   const notFound = (res: Response, url: string): Promise<void> =>
     sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res, 404)
+
+  /** Asked only once a public item resolved; a failure to read the setting keeps the page noindex. */
+  const isIndexable = async (username: string, kind: SearchIndexingKind): Promise<boolean> => {
+    try {
+      return (await searchIndexing(username))[kind]
+    } catch (error) {
+      console.error(`Search indexing setting of ${username} unreadable, serving noindex:`, error)
+      return defaultSearchIndexing[kind]
+    }
+  }
 
   const isKnownUser = async (username: string): Promise<boolean> =>
     isValidUsername(username) && (await profileExists(username))
@@ -350,7 +366,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     if (await isKnownUser(username)) {
       const meta = buildBlogShareMeta({
         feedUrl: buildArticlesAtomUrl(apiBaseUrl, username),
-        indexable: USER_PAGES_INDEXABLE,
+        indexable: await isIndexable(username, 'articles'),
         profileUrl: buildProfileUrl(webHost, username),
         url,
         username,
@@ -366,12 +382,13 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     const post =
       isValidUsername(username) && UUID_RE.test(postId) ? await resolvePost(username, postId) : null
     if (post?.is_public) {
+      const indexable = await isIndexable(username, post.kind === 'article' ? 'articles' : 'posts')
       const meta =
         post.kind === 'article'
           ? buildArticleShareMeta({
               excerpt: post.description,
               feedUrl: buildArticlesAtomUrl(apiBaseUrl, username),
-              indexable: USER_PAGES_INDEXABLE,
+              indexable,
               title: post.title,
               url,
               username,
@@ -379,7 +396,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
           : buildPostShareMeta({
               createdAt: post.created_at,
               description: post.description,
-              indexable: USER_PAGES_INDEXABLE,
+              indexable,
               title: post.title,
               url,
               username,
@@ -402,7 +419,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
         withOembed(
           buildDashboardShareMeta({
             description: dashboard.description,
-            indexable: USER_PAGES_INDEXABLE,
+            indexable: await isIndexable(username, 'dashboards'),
             name: dashboard.name,
             periodLabel: dashboard.period_label,
             url,
@@ -424,7 +441,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
           ...withOembed(
             buildChallengeShareMeta({
               details: { joined, measure, participants: members.length, phrase, range, status },
-              indexable: USER_PAGES_INDEXABLE,
+              indexable: await isIndexable(username, 'challenges'),
               name: challenge.name,
               url,
               username,
@@ -445,7 +462,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
         withOembed(
           buildExerciseShareMeta({
             activityTypeName: exercise.activity_type_name,
-            indexable: USER_PAGES_INDEXABLE,
+            indexable: await isIndexable(username, 'exercises'),
             name: exercise.name,
             url,
             username,
@@ -470,7 +487,10 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     if (await isKnownUser(username)) {
       return sendHtml(
         loadTemplate,
-        withOembed(buildProfileShareMeta({ indexable: USER_PAGES_INDEXABLE, url, username }), url),
+        withOembed(
+          buildProfileShareMeta({ indexable: await isIndexable(username, 'profile'), url, username }),
+          url,
+        ),
         true,
         res,
       )

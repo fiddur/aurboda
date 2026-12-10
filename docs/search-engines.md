@@ -5,13 +5,13 @@ never learns that the signed-in app's pages exist.
 
 ## What robots see
 
-| Pages                                                                        | Robots                                                                                                                                                                        |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Information pages: `/`, `/blog`, `/help`, `/changelog`, `/privacy`, `/terms` | Indexable only when the site's information pages are ([below](#the-site-rule)). Each then has its own title, description and a canonical link to itself. Otherwise `noindex`. |
-| Public user pages under `/u/`                                                | Crawlable and `noindex`, whatever their visibility. An unknown user answers 404.                                                                                              |
-| `/login`, `/signup`, `/tags/<tag>`                                           | Crawlable, because public pages link to them, and `noindex`.                                                                                                                  |
-| The feed, timeline, settings and every other signed-in page                  | Not in `robots.txt`'s allow list, so a robot is never told they exist. The static app shell nginx serves for them carries `X-Robots-Tag: noindex, nofollow`.                  |
-| The API, MCP, OAuth, oEmbed and federation endpoints                         | Every backend response carries `X-Robots-Tag: noindex`, except an indexable information page.                                                                                 |
+| Pages                                                                        | Robots                                                                                                                                                                               |
+| ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Information pages: `/`, `/blog`, `/help`, `/changelog`, `/privacy`, `/terms` | Indexable only when the site's information pages are ([below](#the-site-rule)). Each then has its own title, description and a canonical link to itself. Otherwise `noindex`.        |
+| Public user pages under `/u/`                                                | Crawlable. Indexable only when the item is public and its owner turned on the switch for its kind ([below](#the-owners-switches)); otherwise `noindex`. An unknown user answers 404. |
+| `/login`, `/signup`, `/tags/<tag>`                                           | Crawlable, because public pages link to them, and `noindex`.                                                                                                                         |
+| The feed, timeline, settings and every other signed-in page                  | Not in `robots.txt`'s allow list, so a robot is never told they exist. The static app shell nginx serves for them carries `X-Robots-Tag: noindex, nofollow`.                         |
+| The API, MCP, OAuth, oEmbed and federation endpoints                         | Every backend response carries `X-Robots-Tag: noindex`, except an indexable information page or user page.                                                                           |
 
 `/blog` is indexable only when the official feed is on as well; without it the page has nothing of
 its own to show.
@@ -19,6 +19,34 @@ its own to show.
 A page that is not indexable gets `<meta name="robots" content="noindex">` and the
 `X-Robots-Tag: noindex` header, and no canonical link: Google advises against combining the two. It
 keeps its `og:url`, so link previews still work.
+
+## The owner's switches
+
+Each user chooses which kinds of their public pages search engines may index, under **Search engines
+and AI** on the Settings page (`/settings#search`), or through `search_indexing` in the user settings
+(`PATCH /api/user/settings`, the `update_user_settings` MCP tool). There is one switch per kind, all
+off by default, and an update may name any of them and leaves the rest as they are:
+
+| Page                                                     | Switch                                    |
+| -------------------------------------------------------- | ----------------------------------------- |
+| `/u/<user>`                                              | `profile`                                 |
+| `/u/<user>/articles`                                     | `articles`                                |
+| `/u/<user>/posts/<id>` of an article                     | `articles`                                |
+| `/u/<user>/posts/<id>` of any other post                 | `posts`                                   |
+| `/u/<user>/<slug>` of a dashboard, challenge or exercise | `dashboards`, `challenges` or `exercises` |
+
+A page is indexable only when its item is public and its switch is on. An unlisted, followers-only or
+private item never is, whatever the switches say. An indexable page loses the `noindex` meta and
+header and gets a canonical link to itself; nothing else about it changes. The setting is read only
+once a public item has resolved, and a failure to read it serves the page as `noindex`.
+
+The pages are cached for five minutes (`max-age=300`), so turning a switch off reaches robots within
+that time. Search engines then take days or weeks to drop the pages.
+
+The Open Graph cards and the public chart and picture endpoints stay `noindex` even for an opened
+page, since a card or chart on its own in image search has no context.
+
+AI crawlers are still kept out of `/u/` by `robots.txt` (below), switches or not.
 
 ## The site rule
 
@@ -69,7 +97,7 @@ A slug or post id that resolves to nothing public under a known user keeps 200 w
 meta, whether the item is unlisted, followers-only, private or missing. Two things need that. A
 private item must answer exactly like a missing one on every public path, so the status cannot tell
 them apart. And its owner opens it at that address, in the Android app too, whose web view replaces
-a 404 page with its own error screen. Such a page is `noindex` like every other page under `/u/`.
+a 404 page with its own error screen. Such a page is always `noindex`.
 
 A 404 for unknown paths outside `/u/` is not built: nginx would need the web app's route table, and
 with the allow list a robot never asks for such a path.
@@ -84,5 +112,4 @@ JSON API). Without it robots get no `robots.txt` and those pages lose their own 
 
 ## Not built yet
 
-A per-user choice to open chosen public items (articles, posts, dashboards and so on) to search
-engines and AI crawlers, and a sitemap. Until the first exists, nothing under `/u/` is indexable.
+A sitemap of the opened pages, and letting AI crawlers into exactly those pages in `robots.txt`.

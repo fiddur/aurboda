@@ -1,6 +1,7 @@
 import {
   blankToNull,
   defaultGoals,
+  defaultSearchIndexing,
   type Goal,
   isKnownTimezone,
   keepHideableMenuPaths,
@@ -8,6 +9,7 @@ import {
   type HrZoneSource,
   type HrZoneThresholds,
   normalizeTags,
+  type SearchIndexing,
   type UpdateSettingsInput,
   updateSettingsInputSchema,
   userSettingsResponseSchema,
@@ -233,6 +235,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   onboarding_manual_done: true,
   report_import_mapping: true,
   rescue_time_key: true,
+  search_indexing: true,
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
@@ -247,9 +250,16 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   weather_enabled: true,
 })
 
+/** Which kinds of the user's public pages search engines may index; a switch never set is off. */
+export const getSearchIndexing = async (user: string): Promise<SearchIndexing> => ({
+  ...defaultSearchIndexing,
+  ...(await getSettings(user)).search_indexing,
+})
+
 const withDefaults = (settings: UserSettings) =>
   settingsWithDefaultsSchema.parse({
     ...settings,
+    search_indexing: { ...defaultSearchIndexing, ...settings.search_indexing },
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,
   })

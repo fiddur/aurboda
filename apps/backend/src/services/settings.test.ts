@@ -8,6 +8,7 @@ import {
   computeHrZoneSecs,
   getEffectiveHrZones,
   getSettings,
+  getSearchIndexing,
   getSettingsResponse,
   getTagMappings,
   hrZonesFromSettings,
@@ -1149,6 +1150,79 @@ describe('validateAndUpdateSettings', () => {
 
     expect(result.success).toBe(true)
     expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['item_icons'])
+  })
+})
+
+describe('search_indexing', () => {
+  const allOff = {
+    articles: false,
+    challenges: false,
+    dashboards: false,
+    exercises: false,
+    posts: false,
+    profile: false,
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+  })
+
+  test('reads as all off when nothing is stored', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+
+    expect((await getSettingsResponse('testuser')).search_indexing).toEqual(allOff)
+    expect(await getSearchIndexing('testuser')).toEqual(allOff)
+  })
+
+  test('reads the stored switches', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ search_indexing: { ...allOff, articles: true } })
+
+    expect((await getSettingsResponse('testuser')).search_indexing).toEqual({ ...allOff, articles: true })
+    expect(await getSearchIndexing('testuser')).toEqual({ ...allOff, articles: true })
+  })
+
+  test('reads a switch the stored value does not have as off', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ search_indexing: { articles: true } })
+
+    expect((await getSettingsResponse('testuser')).search_indexing).toEqual({ ...allOff, articles: true })
+    expect(await getSearchIndexing('testuser')).toEqual({ ...allOff, articles: true })
+  })
+
+  test('a partial update hands only the switches it names to the store, which merges them', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      search_indexing: { ...allOff, articles: true, profile: true },
+    })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+
+    const result = await validateAndUpdateSettings('testuser', {
+      search_indexing: { profile: false, posts: true },
+    })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { search_indexing: { profile: false, posts: true } },
+      [],
+    )
+  })
+
+  test('an update that does not mention it leaves it alone', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ search_indexing: { ...allOff, posts: true } })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+
+    await validateAndUpdateSettings('testuser', { weather_enabled: true })
+
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { weather_enabled: true }, [])
+  })
+
+  test('refuses an unknown kind without storing anything', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { search_indexing: { blog: true } })
+
+    expect(result.success).toBe(false)
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
   })
 })
 
