@@ -32,11 +32,12 @@ import {
 import { officialFeedTitle } from '../services/article-atom.ts'
 import { cardMembers, describeChallenge, type ResolvedChallenge } from '../services/challenge-card.ts'
 import { feedActivityHeadline } from '../services/feed.ts'
+import { type IndexablePage, isUserPage, postIndexingKind } from '../services/indexable-pages.ts'
 import { isOfficialFeedOn } from '../services/official-feed.ts'
 import { publicPeriodFor } from '../services/period-lock.ts'
 import { PeriodError } from '../services/periods.ts'
 import { type ResolvedPost, resolvePostWith } from '../services/post-card.ts'
-import { buildRobotsTxt, INFO_PAGES, isInfoPageName } from '../services/robots.ts'
+import { buildRobotsTxt, INFO_PAGES, isInfoPageName, SITEMAP_PATH } from '../services/robots.ts'
 import { getSearchIndexing, getUserTimezone } from '../services/settings.ts'
 import {
   buildArticleShareMeta,
@@ -65,6 +66,7 @@ import {
   buildProfileUrl,
   buildShareUrl,
 } from '../services/share-urls.ts'
+import { buildSitemapXml } from '../services/sitemap.ts'
 import { UUID_RE } from '../utils.ts'
 
 /**
@@ -113,6 +115,8 @@ export interface ShareHtmlDeps {
   profileExists: (username: string) => Promise<boolean>
   /** Which kinds of the user's public pages the owner opened to search engines. */
   searchIndexing: (username: string) => Promise<SearchIndexing>
+  /** The pages search engines may index (`services/indexable-pages.ts`), cached by the caller. */
+  indexablePages: () => Promise<readonly IndexablePage[]>
   /** The instance's official feed setting; absent, `/blog` gets generic meta. */
   readOfficialFeed?: () => Promise<OfficialFeedSetting>
   now?: () => Date
@@ -284,6 +288,7 @@ const sendSitePage = async (
 export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
   const {
     apiBaseUrl,
+    indexablePages,
     infoPagesIndexable,
     loadTemplate,
     profileExists,
@@ -320,9 +325,23 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
   const isKnownUser = async (username: string): Promise<boolean> =>
     isValidUsername(username) && (await profileExists(username))
 
-  router.get('/robots.txt', (_req, res) => {
+  router.get('/robots.txt', async (_req, res) => {
+    const pages = await indexablePages().catch(() => [])
+    const userPages = pages.filter(isUserPage).map((page) => page.path)
     res.setHeader('Cache-Control', 'public, max-age=3600')
-    res.type('text/plain').send(buildRobotsTxt({ infoPagesIndexable }))
+    res.type('text/plain').send(buildRobotsTxt({ infoPagesIndexable, userPages, webHost }))
+  })
+
+  router.get(SITEMAP_PATH, async (_req, res) => {
+    let pages: readonly IndexablePage[]
+    try {
+      pages = await indexablePages()
+    } catch {
+      res.status(503).type('text/plain').send('Sitemap not available yet')
+      return
+    }
+    res.setHeader('Cache-Control', 'public, max-age=600')
+    res.type('application/xml').send(buildSitemapXml(webHost, pages))
   })
 
   router.get(HOME_PAGE_PATH, (_req, res) =>
@@ -382,7 +401,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     const post =
       isValidUsername(username) && UUID_RE.test(postId) ? await resolvePost(username, postId) : null
     if (post?.is_public) {
-      const indexable = await isIndexable(username, post.kind === 'article' ? 'articles' : 'posts')
+      const indexable = await isIndexable(username, postIndexingKind(post.kind))
       const meta =
         post.kind === 'article'
           ? buildArticleShareMeta({

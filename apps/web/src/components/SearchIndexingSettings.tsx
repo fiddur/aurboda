@@ -1,7 +1,7 @@
+import type { SearchIndexing, UserSettingsResponse } from '@aurboda/api-spec'
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
-
-import type { UpdateSettingsInput } from '../state/api'
 
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
@@ -9,28 +9,42 @@ import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { searchIndexingSwitches } from './searchIndexing'
 import { SettingsSection } from './SettingsSection'
 
-/** One switch per kind of public page that search engines may index. */
+const SETTINGS_KEY = ['userSettings']
+const MUTATION_KEY = ['searchIndexing']
+
 export function SearchIndexingSettings() {
   const queryClient = useQueryClient()
   const { data: settings } = useQuery({
     enabled: !!auth.value.token,
     queryFn: fetchUserSettings,
-    queryKey: ['userSettings'],
+    queryKey: SETTINGS_KEY,
   })
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })
 
   const save = useMutation({
-    mutationFn: (params: UpdateSettingsInput) => updateUserSettings(params),
-    onError: (err) =>
-      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' }),
-    onMutate: () => setSaveStatus({ status: 'saving' }),
+    mutationFn: (switches: Partial<SearchIndexing>) => updateUserSettings({ search_indexing: switches }),
+    onError: (err) => {
+      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
+    },
     onSuccess: (result) => {
-      queryClient.setQueryData(['userSettings'], result)
+      // A later save may already be queued; its ticked box must not snap back to this answer.
+      if (queryClient.isMutating({ mutationKey: MUTATION_KEY }) > 1) return
+      queryClient.setQueryData(SETTINGS_KEY, result)
       setSaveStatus({ status: 'saved', time: new Date() })
     },
+    mutationKey: MUTATION_KEY,
     // One save at a time, so the last answer stored is the newest state of all six switches.
     scope: { id: 'search-indexing' },
   })
+
+  const flip = (switches: Partial<SearchIndexing>) => {
+    setSaveStatus({ status: 'saving' })
+    queryClient.setQueryData<UserSettingsResponse>(SETTINGS_KEY, (current) =>
+      current ? { ...current, search_indexing: { ...current.search_indexing, ...switches } } : current,
+    )
+    save.mutate(switches)
+  }
 
   if (!settings) return null
 
@@ -47,9 +61,7 @@ export function SearchIndexingSettings() {
             <input
               type="checkbox"
               checked={on}
-              onChange={(e) =>
-                save.mutate({ search_indexing: { [kind]: (e.target as HTMLInputElement).checked } })
-              }
+              onChange={(e) => flip({ [kind]: (e.target as HTMLInputElement).checked })}
             />
             <span>{label}</span>
           </label>

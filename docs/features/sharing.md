@@ -364,7 +364,8 @@ serves the static `index.html` instead, so the page still loads, without the pre
   default) under Settings → Search engines and AI. A page whose item is public and whose switch is on
   gets a canonical link and no `noindex`; every other `/u/` page answers `noindex`. An unknown user
   answers 404 with the app shell; a slug or post that resolves to nothing public under a known user
-  keeps 200, so a private item answers like a missing one. See
+  keeps 200, so a private item answers like a missing one. Opened pages are listed in
+  `/sitemap.xml` and allowed one by one to AI crawlers in `robots.txt`. See
   [Search engines and robots](../search-engines.md#the-owners-switches).
 
 The backend finds `index.html` via `WEB_INDEX_PATH` (set in the Docker image to the
