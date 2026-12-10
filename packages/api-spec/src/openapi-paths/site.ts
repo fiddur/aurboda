@@ -287,11 +287,28 @@ export const paths: ZodOpenApiPathsObject = {
   '/robots.txt': {
     get: {
       description:
-        "The robots exclusion file: an allow list of the pages robots may fetch, ending in `Disallow: /`, so it names no signed-in page. AI crawlers get a group of their own that holds the site's information pages only where those are indexable (`INDEX_INFO_PAGES`). No authentication.",
+        "The robots exclusion file: an allow list of the pages robots may fetch, ending in `Disallow: /`, so it names no signed-in page, and a `Sitemap:` line naming `/sitemap.xml`. AI crawlers get a group of their own that holds the site's information pages only where those are indexable (`INDEX_INFO_PAGES`), and each user page an owner opened with their `search_indexing` switches as an exact allow, newest first, at most 5,000. No authentication.",
       responses: {
         200: { content: { 'text/plain': { schema: z.string() } }, description: 'The robots.txt' },
       },
       summary: 'Get robots.txt',
+      tags: ['Feed'],
+      'x-audience': 'public',
+    },
+    servers: SITE_ROOT_SERVERS,
+  },
+  '/sitemap.xml': {
+    get: {
+      description:
+        "The sitemap of the pages search engines may index: the information pages where the site's are indexable (`INDEX_INFO_PAGES`), then each public page an owner opened with their `search_indexing` switches, newest first by `lastmod`, at most 50,000 URLs. Gathered at most every ten minutes. Answers 503 while no list has been gathered yet. No authentication.",
+      responses: {
+        200: { content: { 'application/xml': { schema: z.string() } }, description: 'The sitemap' },
+        503: {
+          content: { 'text/plain': { schema: z.string() } },
+          description: 'The list is not available yet',
+        },
+      },
+      summary: 'Get the sitemap',
       tags: ['Feed'],
       'x-audience': 'public',
     },

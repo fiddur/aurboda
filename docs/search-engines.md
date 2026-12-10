@@ -46,7 +46,10 @@ that time. Search engines then take days or weeks to drop the pages.
 The Open Graph cards and the public chart and picture endpoints stay `noindex` even for an opened
 page, since a card or chart on its own in image search has no context.
 
-AI crawlers are still kept out of `/u/` by `robots.txt` (below), switches or not.
+An opened page is also listed in the [sitemap](#the-sitemap) and allowed by name to AI crawlers in
+[`robots.txt`](#robotstxt). Both read a list gathered at most every ten minutes, so a switch turned
+off, or an item made unlisted or deleted, leaves them within about ten minutes, plus the hour a
+crawler may keep its copy of `robots.txt`.
 
 ## The site rule
 
@@ -68,13 +71,23 @@ The first is for crawlers that collect for AI models and answers: `GPTBot`, `OAI
 `ClaudeBot`, `Claude-SearchBot`, `anthropic-ai`, `Google-Extended`, `Applebot-Extended`, `CCBot`,
 `PerplexityBot`, `meta-externalagent`, `Bytespider`, `Amazonbot`, `cohere-ai`, `Diffbot`,
 `DuckAssistBot` and `Google-CloudVertexBot`. They honour `robots.txt` but not `noindex`, so they get a
-group of their own. Where the information pages are indexable it allows those pages and the static
-files they need; otherwise it allows nothing. It never allows `/u/` or `/api/`.
+group of their own. It allows:
+
+- `/sitemap.xml`;
+- the information pages, only where they are indexable;
+- each user page an owner opened ([above](#the-owners-switches)) as an exact path, such as
+  `Allow: /u/alice/posts/<id>$`, where the `$` keeps the allow from reaching anything below it. The
+  newest come first and at most 5,000 are listed; the backend logs when it leaves some out. Paths
+  are percent-encoded as in the pages' canonical links;
+- the static files those pages need, when it allows any page.
+
+It never allows `/u/` as a whole, nor `/api/`. If the list of opened pages cannot be gathered, the
+file is served without them.
 
 The second, `User-agent: *`, is the same whatever the site rule says, because `noindex` decides
 indexing there and a robot must be allowed to fetch a page to see its `noindex`. It allows:
 
-- the information pages, `/login` and `/signup`;
+- `/sitemap.xml`, the information pages, `/login` and `/signup`;
 - `/u/`, `/tags/` and `/oembed`;
 - `/api/`, because Google runs a page's JavaScript and needs the public API to render a public page.
   `/api/welcome-page` and `/api/info-pages/` stay disallowed, so the HTML pages are not fetched a
@@ -83,7 +96,33 @@ indexing there and a robot must be allowed to fetch a page to see its `noindex`.
 - the static files a page needs: `/assets/`, `/config.js`, `/screenshots/`, the favicons and icons,
   `/logo.svg` and `/og-default.png`.
 
-There is no `Sitemap:` line yet.
+After the `*` group comes a `Sitemap:` line naming `<WEB_HOST>/sitemap.xml`. The AI crawler group
+is last in the file because it is the one that grows: a crawler that reads only the start of a long
+file still gets the `*` group.
+
+## The sitemap
+
+The backend serves `/sitemap.xml` (nginx proxies it), cached for ten minutes. It lists, as absolute
+URLs on `WEB_HOST`:
+
+- the information pages, where they are indexable ([the site rule](#the-site-rule)), `/blog` only
+  when the official feed is on;
+- each page an owner opened with their switches: `/u/<user>` for `profile`, `/u/<user>/articles`
+  and each public article for `articles`, each other public post for `posts`, and each public
+  dashboard, challenge and exercise for its switch. An item's `<lastmod>` is when it last changed.
+
+The information pages come first, then each user's profile and article list, then the items newest
+first. One file holds at most 50,000 URLs; past that the oldest are left out and the backend logs
+it. There is no sitemap index. With nothing to list it is an empty `<urlset>`. Like every backend
+response that is not a page, it carries `X-Robots-Tag: noindex`: it is read, not indexed.
+
+The list is gathered by a pass over the users: each user's switches are read, a user with every
+switch off is skipped at once, and only the kinds whose switch is on are listed, public items only.
+A user whose database is missing or cannot be read is left out and logged. The pass runs at most
+once every ten minutes per backend process, shared by every request that arrives meanwhile, and
+`robots.txt` reads the same list. A request that arrives after those ten minutes waits for a new
+pass, so it is never answered with an older list. A pass that fails keeps the last good list; if no
+pass has succeeded yet, the sitemap answers 503.
 
 ## Unknown users under `/u/`
 
@@ -104,12 +143,16 @@ with the allow list a robot never asks for such a path.
 
 ## Behind your own reverse proxy
 
-The bundled nginx sends `/robots.txt`, `/`, `/blog`, `/u/` and the four information pages to the
-backend. An install whose own reverse proxy serves the web app's files itself must do the same:
-`/robots.txt` to the backend's `/robots.txt`, `/` to `/welcome-page`, and `/help`, `/changelog`,
+The bundled nginx sends `/robots.txt`, `/sitemap.xml`, `/`, `/blog`, `/u/` and the four information
+pages to the backend. An install whose own reverse proxy serves the web app's files itself must do
+the same: `/robots.txt` and `/sitemap.xml` to the backend's `/robots.txt` and `/sitemap.xml`, `/` to
+`/welcome-page`, and `/help`, `/changelog`,
 `/privacy` and `/terms` to `/info-pages/help` and so on (not to `/changelog`, which is the backend's
-JSON API). Without it robots get no `robots.txt` and those pages lose their own title and meta.
+JSON API). Without it robots get no `robots.txt` or sitemap and those pages lose their own title
+and meta.
 
-## Not built yet
+## What crawlers read on a page
 
-A sitemap of the opened pages, and letting AI crawlers into exactly those pages in `robots.txt`.
+The pages are the web app's shell, filled in by JavaScript. Google runs it and sees the whole page;
+most AI crawlers and some search engines do not, so they see only the title and description in the
+page's head.

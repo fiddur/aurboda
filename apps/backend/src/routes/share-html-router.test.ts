@@ -36,6 +36,7 @@ const only = (kind: SearchIndexingKind): SearchIndexing => ({ ...allOff, [kind]:
 const buildApp = (overrides: Partial<ShareHtmlDeps> = {}) => {
   const deps: ShareHtmlDeps = {
     apiBaseUrl: 'https://aurboda.net/api',
+    indexablePages: async () => [],
     infoPagesIndexable: true,
     loadTemplate: async () => template,
     profileExists: async () => false,
@@ -598,6 +599,8 @@ describe('GET an information page', () => {
 })
 
 describe('GET /robots.txt', () => {
+  const aiGroup = (text: string) => text.trim().split('\n\n').at(-1) ?? ''
+
   test('serves the allow list as cacheable plain text', async () => {
     const res = await supertest(buildApp()).get('/robots.txt')
     expect(res.status).toBe(200)
@@ -605,15 +608,77 @@ describe('GET /robots.txt', () => {
     expect(res.headers['cache-control']).toBe('public, max-age=3600')
     expect(res.text).toContain('User-agent: GPTBot')
     expect(res.text).toContain('User-agent: *')
-    expect(res.text.trimEnd().endsWith('Disallow: /')).toBe(true)
+    expect(res.text).toContain('\nSitemap: https://aurboda.net/sitemap.xml\n')
   })
 
   test('opens the information pages to AI crawlers only where they are indexable', async () => {
-    const aiGroup = (text: string) => text.split('\n\n')[0] ?? ''
     const open = await supertest(buildApp()).get('/robots.txt')
     expect(aiGroup(open.text)).toContain('Allow: /help$')
     const closed = await supertest(buildApp({ infoPagesIndexable: false })).get('/robots.txt')
-    expect(aiGroup(closed.text)).not.toContain('Allow:')
+    expect(aiGroup(closed.text)).not.toContain('Allow: /help')
+  })
+
+  test('opens exactly the listed user pages to AI crawlers', async () => {
+    const app = buildApp({
+      indexablePages: async () => [
+        { path: '/' },
+        { path: '/u/fiddur' },
+        { lastmod: '2026-11-01T08:00:00.000Z', path: '/u/fiddur/abc' },
+      ],
+    })
+    const ai = aiGroup((await supertest(app).get('/robots.txt')).text).split('\n')
+    expect(ai.filter((line) => line.startsWith('Allow: /u/'))).toEqual([
+      'Allow: /u/fiddur$',
+      'Allow: /u/fiddur/abc$',
+    ])
+  })
+
+  test('serves the file without user pages when the list is unavailable', async () => {
+    const app = buildApp({
+      indexablePages: async () => {
+        throw new Error('database down')
+      },
+    })
+    const res = await supertest(app).get('/robots.txt')
+    expect(res.status).toBe(200)
+    expect(aiGroup(res.text)).not.toContain('/u/')
+    expect(aiGroup(res.text)).toContain('Allow: /help$')
+  })
+})
+
+describe('GET /sitemap.xml', () => {
+  test('serves the listed pages as a cacheable, noindex sitemap', async () => {
+    const app = buildApp({
+      indexablePages: async () => [
+        { path: '/' },
+        { lastmod: '2026-11-01T08:00:00.000Z', path: '/u/fiddur/abc' },
+      ],
+    })
+    const res = await supertest(app).get('/sitemap.xml')
+    expect(res.status).toBe(200)
+    expect(res.type).toBe('application/xml')
+    expect(res.headers['cache-control']).toBe('public, max-age=600')
+    expect(res.headers['x-robots-tag']).toBe('noindex')
+    expect(res.text).toContain('<loc>https://aurboda.net/</loc>')
+    expect(res.text).toContain(
+      '<url><loc>https://aurboda.net/u/fiddur/abc</loc><lastmod>2026-11-01T08:00:00.000Z</lastmod></url>',
+    )
+  })
+
+  test('an empty list is a valid empty urlset', async () => {
+    const res = await supertest(buildApp()).get('/sitemap.xml')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>')
+  })
+
+  test('answers 503 while the list is unavailable', async () => {
+    const app = buildApp({
+      indexablePages: async () => {
+        throw new Error('database down')
+      },
+    })
+    const res = await supertest(app).get('/sitemap.xml')
+    expect(res.status).toBe(503)
   })
 })
 

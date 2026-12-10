@@ -22,6 +22,7 @@ import {
   listPublicFeedPosts,
   listPublicFeedPostsKeyset,
   listPublicFeedPostsPage,
+  listPublicPostStamps,
   listReplyPostsTo,
   type ReplyPostInput,
   touchFeedPost,
@@ -438,6 +439,32 @@ describe('Feed posts integration', () => {
       await createFeedPost(user, postInput())
       await createArticlePost(user, articleInput({ visibility: 'followers' }))
       expect(await countPublicFeedPosts(user, 'article')).toBe(0)
+    })
+
+    test('listPublicPostStamps lists only public posts, newest first, with their kind and times', async () => {
+      const user = getTestUser()
+      const share = await createFeedPost(user, postInput({ visibility: 'public' }))
+      const article = await createArticlePost(user, articleInput({ visibility: 'public' }))
+      await createFeedPost(user, postInput({ visibility: 'unlisted' }))
+      await createArticlePost(user, articleInput({ visibility: 'followers' }))
+      await setCreatedAt(share.id, '2026-07-01T08:00:00.000001Z')
+      await setCreatedAt(article.id, '2026-07-02T08:00:00.000001Z')
+
+      const stamps = await listPublicPostStamps(user)
+      expect(stamps.map(({ id, kind }) => ({ id, kind }))).toEqual([
+        { id: article.id, kind: 'article' },
+        { id: share.id, kind: 'activity' },
+      ])
+      expect(Object.keys(stamps[0] ?? {}).toSorted()).toEqual(['created_at', 'id', 'kind', 'updated_at'])
+      expect(stamps[0]?.created_at).toBeInstanceOf(Date)
+      expect(stamps[0]?.updated_at).toBeInstanceOf(Date)
+    })
+
+    test('listPublicPostStamps is empty without public posts', async () => {
+      const user = getTestUser()
+      await createFeedPost(user, postInput({ visibility: 'followers' }))
+      await createFeedPost(user, postInput({ visibility: 'unlisted' }))
+      expect(await listPublicPostStamps(user)).toEqual([])
     })
 
     test('listPublicFeedPostsPage returns newest-first pages by limit/offset', async () => {

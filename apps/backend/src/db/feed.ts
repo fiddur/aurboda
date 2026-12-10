@@ -430,6 +430,25 @@ export const listPublicFeedPosts = async (user: string): Promise<FeedPostRecord[
   return result.rows.map(mapFeedPost)
 }
 
+/** Just enough of a post to list its page in the sitemap. */
+export interface PublicPostStamp {
+  id: string
+  kind: FeedPostKind
+  created_at: Date
+  updated_at: Date
+}
+
+/** Every `public` post, leaving `unlisted` and `followers` out, newest first. */
+export const listPublicPostStamps = async (user: string): Promise<PublicPostStamp[]> => {
+  const result = await query<PublicPostStamp>(
+    user,
+    `SELECT id, kind, created_at, updated_at FROM feed_posts
+      WHERE visibility = 'public'
+      ORDER BY created_at DESC, id DESC`,
+  )
+  return result.rows
+}
+
 export interface PublicFeedPageOpts {
   /**
    * Whether `reply` posts are listed. The ActivityPub outbox lists everything

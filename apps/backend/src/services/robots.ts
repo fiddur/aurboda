@@ -115,28 +115,45 @@ const BACKEND_PAGE_PREFIXES = ['/api/welcome-page', '/api/info-pages/']
 
 const exactPath = (path: string): string => `${path}$`
 
+export const SITEMAP_PATH = '/sitemap.xml'
+
+/** The most user pages the AI crawler group allows one by one; the rest stay out. */
+export const AI_USER_PAGE_LIMIT = 5_000
+
 /**
  * An allow list that ends in `Disallow: /`, so it never names a logged-in page. The `*` group is the
- * same whatever `infoPagesIndexable` is: `noindex` decides indexing there.
+ * same whatever `infoPagesIndexable` is: `noindex` decides indexing there. The AI crawler group,
+ * which does not honour `noindex`, gets each of `userPages` (paths, newest first) as an exact allow.
  */
 export const buildRobotsTxt = ({
   infoPagesIndexable: indexable,
+  userPages = [],
+  webHost,
 }: {
   infoPagesIndexable: boolean
+  userPages?: readonly string[]
+  webHost: string
 }): string => {
   const allow = (paths: readonly string[]) => paths.map((path) => `Allow: ${path}`)
   const aiGroup = [
     ...AI_CRAWLERS.map((agent) => `User-agent: ${agent}`),
-    ...(indexable ? [...allow(INFO_PAGE_PATHS.map(exactPath)), ...allow(STATIC_FILE_PREFIXES)] : []),
+    ...allow([SITEMAP_PATH]),
+    ...(indexable ? allow(INFO_PAGE_PATHS.map(exactPath)) : []),
+    ...allow(userPages.slice(0, AI_USER_PAGE_LIMIT).map(exactPath)),
+    ...(indexable || userPages.length > 0 ? allow(STATIC_FILE_PREFIXES) : []),
     'Disallow: /',
   ]
   const everyoneGroup = [
     'User-agent: *',
+    ...allow([SITEMAP_PATH]),
     ...allow(INFO_PAGE_PATHS.map(exactPath)),
     ...allow(CRAWLABLE_PREFIXES),
     ...allow(STATIC_FILE_PREFIXES),
     ...BACKEND_PAGE_PREFIXES.map((path) => `Disallow: ${path}`),
     'Disallow: /',
   ]
-  return `${aiGroup.join('\n')}\n\n${everyoneGroup.join('\n')}\n`
+  const sitemap = `Sitemap: ${webHost.replace(/\/+$/, '')}${SITEMAP_PATH}`
+  // The AI group is the one that grows, so it goes last: a crawler that reads only the start of a
+  // long file (Google stops at 500 KiB) still gets the `*` group, without which all is allowed.
+  return `${everyoneGroup.join('\n')}\n\n${sitemap}\n\n${aiGroup.join('\n')}\n`
 }
