@@ -7,6 +7,12 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-10
+
+- **Check-ins can repeat like a calendar event.** Schedule one every other week, monthly or yearly, and it stays due until you answer it. Thanks to FxMorin. [Read more](docs/features/check-ins.md#recurrence)
+- **The Android app can record the phone's own sensors.** Light, air pressure, temperature, humidity and sound level become metrics to chart; off by default and set per phone. Thanks to FxMorin. [Read more](docs/phone-sensors.md)
+- **Smaller fixes.** Reconnecting Garmin keeps the history already asked for, a long Oura history is imported in steps, and screen time names websites as sites.
+
 ## 2026-12-08
 
 - **Oura brings activity, SpO2, stress, workouts and heart rate.** Your whole Oura history is imported, also on existing connections, and sleep HRV, resilience and cardiovascular age fill in. [Read more](docs/oura.md#history)
