@@ -7,6 +7,11 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-10.2
+
+- **Choose which public pages search engines may index.** A switch per kind under Search engines and AI in Settings, all off until you turn one on, and only public items are ever indexed. [Read more](docs/search-engines.md#the-owners-switches)
+- **Health Connect sync stays inside Android's request limit.** The app spends far fewer reads per sync, pauses when Health Connect says stop and shows when it tries again. Thanks to FxMorin. [Read more](docs/health-connect.md#rate-limits-and-the-request-budget)
+
 ## 2026-12-10
 
 - **Check-ins can repeat like a calendar event.** Schedule one every other week, monthly or yearly, and it stays due until you answer it. Thanks to FxMorin. [Read more](docs/features/check-ins.md#recurrence)
