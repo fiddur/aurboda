@@ -21,6 +21,7 @@ import {
   trustProxySetting,
 } from './api/rate-limit-middleware.ts'
 import { mountRestRouters, postChartDeps } from './api/rest-routes.ts'
+import { robotsNoindex } from './api/robots-header.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import {
@@ -104,6 +105,10 @@ import {
 import { syncGarminDataTypeAutomatically } from './integrations/garmin/sync.ts'
 import { gravlClient } from './integrations/gravl/client.ts'
 import { enrichGravlWorkout } from './integrations/gravl/sync.ts'
+import {
+  createHealthBridgeRouter,
+  healthBridgeProtocolBodyErrors,
+} from './integrations/health-bridge/router.ts'
 import { homeAssistantClient, homeAssistantReachability } from './integrations/home-assistant/client.ts'
 import {
   defaultHomeAssistantSyncDeps,
@@ -297,6 +302,7 @@ import {
 } from './services/relays.ts'
 import { createReminderScheduler } from './services/reminder-scheduler.ts'
 import { raiseDueReminders, reminderDeps } from './services/reminders.ts'
+import { infoPagesIndexable } from './services/robots.ts'
 import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
@@ -393,6 +399,11 @@ const main = async () => {
   const webHost = baseUrlSetting(process.env.WEB_HOST, 'http://localhost:5173')
   const apiBaseUrl = baseUrlSetting(process.env.API_BASE_URL, 'http://localhost:3000')
   console.info(`🌐 WEB_HOST=${webHost} API_BASE_URL=${apiBaseUrl}`)
+  const infoPagesRule = infoPagesIndexable(process.env.INDEX_INFO_PAGES, webHost)
+  if (infoPagesRule.warning) console.warn(infoPagesRule.warning)
+  console.info(
+    `🔎 Information pages are ${infoPagesRule.indexable ? 'indexable' : 'kept out of search engines'} (INDEX_INFO_PAGES=${process.env.INDEX_INFO_PAGES ?? 'unset'})`,
+  )
   configureStructuredChallenge({ apiBaseUrl, webHost })
   const dumpExporter = createDumpExporter()
   const dataExport = {
@@ -766,6 +777,7 @@ const main = async () => {
 
   // CORS must come first for preflight requests
   httpd.use(cors({ origin: true }))
+  httpd.use(robotsNoindex)
 
   const rateLimits = createRateLimits({
     accountOf: bearerAccount(bearerUser),
@@ -1688,6 +1700,18 @@ const main = async () => {
     }),
   )
 
+  // Outside the routers that authenticate everything: the redeem, capabilities and health routes
+  // are the Health Bridge app's, which has no Aurboda session.
+  httpd.use(
+    '/health-bridge',
+    createHealthBridgeRouter({
+      audit: (user, message, details) => auditInfo(user, 'auth', message, details),
+      authMiddleware,
+      pairing: { apiBaseUrl, centralDb, isDeletedUser, now: () => new Date() },
+    }),
+  )
+  httpd.use('/health-bridge/v1/pairing/redeem', healthBridgeProtocolBodyErrors)
+
   mountRestRouters({
     accountDeleter,
     accountEmail,
@@ -1708,6 +1732,7 @@ const main = async () => {
     adminUsers,
     apiBaseUrl,
     garminPushUrl: garminPushUrl(apiBaseUrl, sessionSecret),
+    infoPagesIndexable: infoPagesRule.indexable,
     auth,
     authMiddleware,
     centralDb,

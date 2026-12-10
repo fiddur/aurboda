@@ -7418,6 +7418,11 @@ export const openApiDocument = createDocument({
     },
     { description: 'Hourly weather where you were, from Open-Meteo', name: 'Weather' },
     {
+      description:
+        'Pairing the Health Bridge iPhone app, which uploads Apple Health data (see docs/health-bridge.md)',
+      name: 'Health Bridge',
+    },
+    {
       description: 'The Model Context Protocol endpoint, JSON-RPC over HTTP (see docs/mcp-server.md)',
       name: 'MCP',
     },

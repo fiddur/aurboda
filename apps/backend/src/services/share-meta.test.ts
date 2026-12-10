@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
+import { INFO_PAGES } from './robots.ts'
 import {
   buildArticleShareMeta,
   buildBlogShareMeta,
@@ -8,6 +9,7 @@ import {
   buildExerciseShareMeta,
   buildDefaultShareMeta,
   buildHomeShareMeta,
+  buildInfoPageShareMeta,
   buildPostShareMeta,
   buildProfileShareMeta,
   defaultOgImage,
@@ -30,6 +32,7 @@ const meta: ShareMeta = {
   description: 'A description',
   image: 'https://aurboda.net/og-default.png',
   imageAlt: 'Alt text',
+  indexable: true,
   title: 'My dashboard — Aurboda',
   type: 'website',
   url: 'https://aurboda.net/u/fiddur/abc',
@@ -45,6 +48,19 @@ describe('renderShareMetaTags', () => {
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image">')
     expect(html).toContain('<meta name="description" content="A description">')
     expect(html).toContain('<link rel="canonical" href="https://aurboda.net/u/fiddur/abc">')
+  })
+
+  test('an indexable page gets a canonical link and no robots meta', () => {
+    const html = renderShareMetaTags(meta)
+    expect(html).toContain('<link rel="canonical" href="https://aurboda.net/u/fiddur/abc">')
+    expect(html).not.toContain('name="robots"')
+  })
+
+  test('a page that is not indexable gets noindex and no canonical, but keeps og:url', () => {
+    const html = renderShareMetaTags({ ...meta, indexable: false })
+    expect(html).toContain('<meta name="robots" content="noindex">')
+    expect(html).not.toContain('rel="canonical"')
+    expect(html).toContain('<meta property="og:url" content="https://aurboda.net/u/fiddur/abc">')
   })
 
   test('escapes attribute-breaking characters', () => {
@@ -96,6 +112,7 @@ describe('builders', () => {
   test('dashboard meta uses the name and default image', () => {
     const m = buildDashboardShareMeta({
       name: 'Training',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/abc',
       username: 'fiddur',
     })
@@ -109,6 +126,7 @@ describe('builders', () => {
     const m = buildDashboardShareMeta({
       description: '   ',
       name: 'Training',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/abc',
       username: 'fiddur',
     })
@@ -120,6 +138,7 @@ describe('builders', () => {
     const m = buildDashboardShareMeta({
       description: 'Two years of training and effect.',
       name: 'Training',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/abc',
       username: 'fiddur',
     })
@@ -130,6 +149,7 @@ describe('builders', () => {
     const m = buildDashboardShareMeta({
       description: 'word '.repeat(100),
       name: 'x',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/abc',
       username: 'fiddur',
     })
@@ -141,6 +161,7 @@ describe('builders', () => {
     const m = buildExerciseShareMeta({
       activityTypeName: 'Strength training',
       name: 'Bench',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/ex1',
       username: 'fiddur',
       value: 'Bench Press',
@@ -154,6 +175,7 @@ describe('builders', () => {
 
   test('profile meta is of type profile with ProfilePage JSON-LD', () => {
     const m = buildProfileShareMeta({
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur',
       username: 'fiddur',
     })
@@ -165,6 +187,7 @@ describe('builders', () => {
   test('challenge meta mentions federation', () => {
     const m = buildChallengeShareMeta({
       name: 'Step count',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/xyz',
       username: 'fiddur',
     })
@@ -184,6 +207,7 @@ describe('builders', () => {
     const m = buildChallengeShareMeta({
       details,
       name: 'October steps',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/xyz',
       username: 'fiddur',
     })
@@ -193,6 +217,7 @@ describe('builders', () => {
     const joined = buildChallengeShareMeta({
       details: { ...details, joined: 4, participants: 5 },
       name: 'October steps',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/xyz',
       username: 'fiddur',
     })
@@ -211,6 +236,7 @@ describe('builders', () => {
     const m = buildChallengeShareMeta({
       details,
       name: 'October steps',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/xyz',
       username: 'fiddur',
     })
@@ -220,6 +246,7 @@ describe('builders', () => {
     const empty = buildChallengeShareMeta({
       details: { ...details, joined: 0, participants: 0 },
       name: 'October steps',
+      indexable: false,
       url: 'https://aurboda.net/u/fiddur/xyz',
       username: 'fiddur',
     })
@@ -235,8 +262,27 @@ describe('builders', () => {
     expect(m.image).toBe('https://aurboda.net/og-default.png')
   })
 
+  test('default meta is never indexable', () => {
+    expect(buildDefaultShareMeta('https://aurboda.net', 'https://aurboda.net/u/x/y').indexable).toBe(false)
+  })
+
+  test('home and information page meta follow the site rule', () => {
+    expect(buildHomeShareMeta('https://aurboda.net', true).indexable).toBe(true)
+    expect(buildHomeShareMeta('https://aurboda.net', false).indexable).toBe(false)
+    expect(buildInfoPageShareMeta('https://aurboda.net', INFO_PAGES.help, false).indexable).toBe(false)
+  })
+
+  test('information page meta has its own title, description and URL', () => {
+    const m = buildInfoPageShareMeta('https://aurboda.net/', INFO_PAGES.privacy, true)
+    expect(m.title).toBe('Privacy Policy — Aurboda')
+    expect(m.description).toBe(INFO_PAGES.privacy.description)
+    expect(m.url).toBe('https://aurboda.net/privacy')
+    expect(m.indexable).toBe(true)
+    expect(m.image).toBe('https://aurboda.net/og-default.png')
+  })
+
   test('home meta describes the site at its root URL', () => {
-    const m = buildHomeShareMeta('https://aurboda.net/')
+    const m = buildHomeShareMeta('https://aurboda.net/', true)
     expect(m.url).toBe('https://aurboda.net/')
     expect(m.title).toBe('Aurboda: see how your sleep, training and everyday life fit together')
     expect(m.description).toMatch(/^Aurboda collects what your watch/)
@@ -250,6 +296,7 @@ describe('blog and article meta', () => {
     const blog = buildBlogShareMeta({
       feedUrl: 'https://x.test/api/public/fiddur/articles.atom',
       profileUrl: 'https://x.test/u/fiddur',
+      indexable: false,
       url: 'https://x.test/u/fiddur/articles',
       username: 'fiddur',
     })
@@ -266,6 +313,7 @@ describe('blog and article meta', () => {
       excerpt: 'word '.repeat(80),
       feedUrl: 'https://x.test/api/public/fiddur/articles.atom',
       title: 'Sleep vs HRV',
+      indexable: false,
       url: 'https://x.test/u/fiddur/posts/abc',
       username: 'fiddur',
     })
@@ -282,6 +330,7 @@ describe('blog and article meta', () => {
       excerpt: '  ',
       feedUrl: 'https://x.test/api/public/fiddur/articles.atom',
       title: 'Charts only',
+      indexable: false,
       url: 'https://x.test/u/fiddur/posts/abc',
       username: 'fiddur',
     })
@@ -294,6 +343,7 @@ describe('buildPostShareMeta', () => {
     createdAt: '2026-11-01T07:30:00.000Z',
     description: 'Felt great today',
     title: 'Morning run',
+    indexable: false,
     url: 'https://x.test/u/fiddur/posts/abc',
     username: 'fiddur',
   }

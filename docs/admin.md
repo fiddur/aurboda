@@ -55,6 +55,7 @@ app does; there is no admin setting for them.
 | Email verification links (`POST /account/email/verification`, a changed address, `send_email_verification`)                                                                                            | account   | 3 an hour, then `429`                |
 | Password reset and recovery links                                                                                                                                                                      | account   | 3 an hour, the rest dropped silently |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                            | admin     | 10 an hour                           |
+| Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                   | client IP | 5 at once, then 5 a minute           |
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
 the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are

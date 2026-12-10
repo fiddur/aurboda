@@ -166,6 +166,8 @@ describe('isAllowedWhenReadOnly', () => {
     ['POST', '/auth/tokens'],
     ['DELETE', '/auth/tokens/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'],
     ['DELETE', '/auth/tokens/{id}'],
+    ['DELETE', '/health-bridge/devices/0b6c1f0e-3f7e-4a43-9a51-3c1d7d1f2a10'],
+    ['DELETE', '/health-bridge/devices/{id}'],
     ['POST', '/oauth/authorizations'],
   ])('allows %s %s', (method, path) => {
     expect(isAllowedWhenReadOnly(method, path)).toBe(true)
@@ -198,6 +200,9 @@ describe('isAllowedWhenReadOnly', () => {
     ['POST', '/autoshare-rules/skips'],
     ['DELETE', '/auth/tokens'],
     ['DELETE', '/auth/tokens/abc/def'],
+    ['POST', '/health-bridge/pairings'],
+    ['DELETE', '/health-bridge/devices'],
+    ['DELETE', '/health-bridge/devices/abc/def'],
     ['POST', '/oauth/clients'],
     ['DELETE', '/oauth/authorizations'],
   ])('refuses %s %s', (method, path) => {

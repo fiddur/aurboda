@@ -7,14 +7,19 @@
  * Rich meta is emitted only for `is_public` resources. Unlisted dashboards
  * (reachable by slug but not listed) and unknown resources fall back to generic
  * site meta so a private resource's title/description is never handed to a
- * crawler.
+ * crawler. Only an unknown user or a malformed post id answers 404. A slug or
+ * post that resolves to nothing public keeps 200, whether it is unlisted,
+ * private or missing: a private item must answer exactly like a missing one,
+ * and its owner opens it here, in the Android app too, whose WebView replaces a
+ * main-frame 404 with its own error page.
  */
-import type { OfficialFeedSetting } from '@aurboda/api-spec'
+import type { OfficialFeedSetting, SearchIndexing, SearchIndexingKind } from '@aurboda/api-spec'
 
-import { periodLabel } from '@aurboda/api-spec'
+import { defaultSearchIndexing, periodLabel } from '@aurboda/api-spec'
 import { type Response, Router } from 'express'
 
 import { isValidUsername } from '../api/auth-routes.ts'
+import { ROBOTS_HEADER } from '../api/robots-header.ts'
 import {
   getActivityTypeDefinition,
   getChallengeBySlug,
@@ -27,11 +32,13 @@ import {
 import { officialFeedTitle } from '../services/article-atom.ts'
 import { cardMembers, describeChallenge, type ResolvedChallenge } from '../services/challenge-card.ts'
 import { feedActivityHeadline } from '../services/feed.ts'
+import { type IndexablePage, isUserPage, postIndexingKind } from '../services/indexable-pages.ts'
 import { isOfficialFeedOn } from '../services/official-feed.ts'
 import { publicPeriodFor } from '../services/period-lock.ts'
 import { PeriodError } from '../services/periods.ts'
 import { type ResolvedPost, resolvePostWith } from '../services/post-card.ts'
-import { getUserTimezone } from '../services/settings.ts'
+import { buildRobotsTxt, INFO_PAGES, isInfoPageName, SITEMAP_PATH } from '../services/robots.ts'
+import { getSearchIndexing, getUserTimezone } from '../services/settings.ts'
 import {
   buildArticleShareMeta,
   buildBlogShareMeta,
@@ -40,6 +47,7 @@ import {
   buildDefaultShareMeta,
   buildExerciseShareMeta,
   buildHomeShareMeta,
+  buildInfoPageShareMeta,
   buildOfficialFeedShareMeta,
   buildPostShareMeta,
   buildProfileShareMeta,
@@ -58,6 +66,7 @@ import {
   buildProfileUrl,
   buildShareUrl,
 } from '../services/share-urls.ts'
+import { buildSitemapXml } from '../services/sitemap.ts'
 import { UUID_RE } from '../utils.ts'
 
 /**
@@ -93,6 +102,8 @@ export interface ShareHtmlDeps {
   webHost: string
   /** Public base URL of the API, for the Atom feed discovery link. */
   apiBaseUrl: string
+  /** Whether the site's information pages may be indexed (`infoPagesIndexable` in `services/robots.ts`). */
+  infoPagesIndexable: boolean
   /** Loads the SPA index.html template, or null if unavailable. */
   loadTemplate: () => Promise<string | null>
   resolveDashboard: (username: string, slug: string) => Promise<ResolvedResource | null>
@@ -102,6 +113,10 @@ export interface ShareHtmlDeps {
   resolvePost: (username: string, postId: string) => Promise<ResolvedPost | null>
   /** True if the user's public profile exists (db reachable). */
   profileExists: (username: string) => Promise<boolean>
+  /** Which kinds of the user's public pages the owner opened to search engines. */
+  searchIndexing: (username: string) => Promise<SearchIndexing>
+  /** The pages search engines may index (`services/indexable-pages.ts`), cached by the caller. */
+  indexablePages: () => Promise<readonly IndexablePage[]>
   /** The instance's official feed setting; absent, `/blog` gets generic meta. */
   readOfficialFeed?: () => Promise<OfficialFeedSetting>
   now?: () => Date
@@ -130,8 +145,14 @@ const visiblePeriodLabel = async (
  */
 export const createShareResolvers = (): Pick<
   ShareHtmlDeps,
-  'resolveDashboard' | 'resolveChallenge' | 'resolveExercise' | 'resolvePost' | 'profileExists'
+  | 'resolveDashboard'
+  | 'resolveChallenge'
+  | 'resolveExercise'
+  | 'resolvePost'
+  | 'profileExists'
+  | 'searchIndexing'
 > => ({
+  searchIndexing: getSearchIndexing,
   profileExists: async (username) => {
     try {
       await listPublicSharedDashboards(username)
@@ -226,21 +247,49 @@ const fallbackHtml = (meta: ShareMeta): string =>
   </body>
 </html>`
 
+const setRobotsHeader = (res: Response, indexable: boolean): void => {
+  if (indexable) res.removeHeader(ROBOTS_HEADER)
+  else res.setHeader(ROBOTS_HEADER, 'noindex')
+}
+
 const sendHtml = async (
   loadTemplate: ShareHtmlDeps['loadTemplate'],
   meta: ShareMeta,
   isRich: boolean,
   res: Response,
+  status: 200 | 404 = 200,
 ): Promise<void> => {
   const template = await loadTemplate()
   const html = template ? injectShareMeta(template, meta) : fallbackHtml(meta)
+  setRobotsHeader(res, meta.indexable)
   res.setHeader('Cache-Control', isRich ? 'public, max-age=300' : 'public, max-age=60')
-  res.type('html').send(html)
+  res.status(status).type('html').send(html)
+}
+
+/**
+ * A page with its own meta that must pick up a new deploy's hashed chunks at once (`no-cache`).
+ * Without the template a 503 lets nginx serve its static index.html rather than the bare fallback.
+ */
+const sendSitePage = async (
+  loadTemplate: ShareHtmlDeps['loadTemplate'],
+  meta: ShareMeta,
+  res: Response,
+): Promise<void> => {
+  const template = await loadTemplate()
+  if (!template) {
+    res.status(503).end()
+    return
+  }
+  setRobotsHeader(res, meta.indexable)
+  res.setHeader('Cache-Control', 'no-cache')
+  res.type('html').send(injectShareMeta(template, meta))
 }
 
 export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
   const {
     apiBaseUrl,
+    indexablePages,
+    infoPagesIndexable,
     loadTemplate,
     profileExists,
     readOfficialFeed,
@@ -248,6 +297,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     resolveDashboard,
     resolveExercise,
     resolvePost,
+    searchIndexing,
     webHost,
   } = deps
   const now = deps.now ?? (() => new Date())
@@ -259,16 +309,57 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     oembedUrl: oembedDiscoveryUrl(webHost, resourceUrl),
   })
 
-  // `no-cache`: the landing page must pick up a new deploy's hashed chunks at once. Without the
-  // template a 503 lets nginx serve its static index.html rather than the bare fallback page.
-  router.get(HOME_PAGE_PATH, async (_req, res) => {
-    const template = await loadTemplate()
-    if (!template) {
-      res.status(503).end()
+  const notFound = (res: Response, url: string): Promise<void> =>
+    sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res, 404)
+
+  /** Asked only once a public item resolved; a failure to read the setting keeps the page noindex. */
+  const isIndexable = async (username: string, kind: SearchIndexingKind): Promise<boolean> => {
+    try {
+      return (await searchIndexing(username))[kind]
+    } catch (error) {
+      console.error(`Search indexing setting of ${username} unreadable, serving noindex:`, error)
+      return defaultSearchIndexing[kind]
+    }
+  }
+
+  const isKnownUser = async (username: string): Promise<boolean> =>
+    isValidUsername(username) && (await profileExists(username))
+
+  router.get('/robots.txt', async (_req, res) => {
+    const pages = await indexablePages().catch(() => [])
+    const userPages = pages.filter(isUserPage).map((page) => page.path)
+    res.setHeader('Cache-Control', 'public, max-age=3600')
+    res.type('text/plain').send(buildRobotsTxt({ infoPagesIndexable, userPages, webHost }))
+  })
+
+  router.get(SITEMAP_PATH, async (_req, res) => {
+    let pages: readonly IndexablePage[]
+    try {
+      pages = await indexablePages()
+    } catch {
+      res.status(503).type('text/plain').send('Sitemap not available yet')
       return
     }
-    res.setHeader('Cache-Control', 'no-cache')
-    res.type('html').send(injectShareMeta(template, buildHomeShareMeta(webHost)))
+    res.setHeader('Cache-Control', 'public, max-age=600')
+    res.type('application/xml').send(buildSitemapXml(webHost, pages))
+  })
+
+  router.get(HOME_PAGE_PATH, (_req, res) =>
+    sendSitePage(loadTemplate, buildHomeShareMeta(webHost, infoPagesIndexable), res),
+  )
+
+  // nginx proxies `/help`, `/changelog`, `/privacy` and `/terms` here; `/changelog` is the JSON API.
+  router.get('/info-pages/:page', async (req, res) => {
+    const { page } = req.params
+    if (!isInfoPageName(page)) {
+      res.status(404).json({ error: 'Page not found', success: false })
+      return
+    }
+    return sendSitePage(
+      loadTemplate,
+      buildInfoPageShareMeta(webHost, INFO_PAGES[page], infoPagesIndexable),
+      res,
+    )
   })
 
   router.get('/blog', async (_req, res) => {
@@ -277,6 +368,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     if (setting && isOfficialFeedOn(setting)) {
       const meta = buildOfficialFeedShareMeta({
         feedUrl: buildOfficialFeedAtomUrl(apiBaseUrl),
+        indexable: infoPagesIndexable,
         setting,
         title: officialFeedTitle(webHost),
         url,
@@ -290,16 +382,17 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
   router.get('/u/:username/articles', async (req, res) => {
     const { username } = req.params
     const url = buildBlogUrl(webHost, username)
-    if (isValidUsername(username) && (await profileExists(username))) {
+    if (await isKnownUser(username)) {
       const meta = buildBlogShareMeta({
         feedUrl: buildArticlesAtomUrl(apiBaseUrl, username),
+        indexable: await isIndexable(username, 'articles'),
         profileUrl: buildProfileUrl(webHost, username),
         url,
         username,
       })
       return sendHtml(loadTemplate, meta, true, res)
     }
-    return sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res)
+    return notFound(res, url)
   })
 
   router.get('/u/:username/posts/:postId', async (req, res) => {
@@ -308,11 +401,13 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
     const post =
       isValidUsername(username) && UUID_RE.test(postId) ? await resolvePost(username, postId) : null
     if (post?.is_public) {
+      const indexable = await isIndexable(username, postIndexingKind(post.kind))
       const meta =
         post.kind === 'article'
           ? buildArticleShareMeta({
               excerpt: post.description,
               feedUrl: buildArticlesAtomUrl(apiBaseUrl, username),
+              indexable,
               title: post.title,
               url,
               username,
@@ -320,21 +415,21 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
           : buildPostShareMeta({
               createdAt: post.created_at,
               description: post.description,
+              indexable,
               title: post.title,
               url,
               username,
             })
       return sendHtml(loadTemplate, meta, true, res)
     }
+    if (!post && (!UUID_RE.test(postId) || !(await isKnownUser(username)))) return notFound(res, url)
     return sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res)
   })
 
   router.get('/u/:username/:slug', async (req, res) => {
     const { slug, username } = req.params
     const url = buildShareUrl(webHost, username, slug)
-    if (!isValidUsername(username)) {
-      return sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res)
-    }
+    if (!isValidUsername(username)) return notFound(res, url)
 
     const dashboard = await resolveDashboard(username, slug)
     if (dashboard?.is_public) {
@@ -343,6 +438,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
         withOembed(
           buildDashboardShareMeta({
             description: dashboard.description,
+            indexable: await isIndexable(username, 'dashboards'),
             name: dashboard.name,
             periodLabel: dashboard.period_label,
             url,
@@ -364,6 +460,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
           ...withOembed(
             buildChallengeShareMeta({
               details: { joined, measure, participants: members.length, phrase, range, status },
+              indexable: await isIndexable(username, 'challenges'),
               name: challenge.name,
               url,
               username,
@@ -384,6 +481,7 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
         withOembed(
           buildExerciseShareMeta({
             activityTypeName: exercise.activity_type_name,
+            indexable: await isIndexable(username, 'exercises'),
             name: exercise.name,
             url,
             username,
@@ -396,17 +494,27 @@ export const createShareHtmlRouter = (deps: ShareHtmlDeps): Router => {
       )
     }
 
-    // Unlisted (found but not public) or unknown: generic meta, no leak.
+    const found = dashboard ?? challenge ?? exercise
+    if (!found && !(await isKnownUser(username))) return notFound(res, url)
+    // Unlisted, private or unknown: generic meta, no leak.
     return sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res)
   })
 
   router.get('/u/:username', async (req, res) => {
     const { username } = req.params
     const url = buildProfileUrl(webHost, username)
-    if (isValidUsername(username) && (await profileExists(username))) {
-      return sendHtml(loadTemplate, withOembed(buildProfileShareMeta({ url, username }), url), true, res)
+    if (await isKnownUser(username)) {
+      return sendHtml(
+        loadTemplate,
+        withOembed(
+          buildProfileShareMeta({ indexable: await isIndexable(username, 'profile'), url, username }),
+          url,
+        ),
+        true,
+        res,
+      )
     }
-    return sendHtml(loadTemplate, buildDefaultShareMeta(webHost, url), false, res)
+    return notFound(res, url)
   })
 
   // nginx proxies the whole /u/* subtree here, so any other shape (trailing

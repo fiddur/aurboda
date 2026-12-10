@@ -1,30 +1,69 @@
+import type { SearchIndexing, SearchIndexingKind } from '@aurboda/api-spec'
+
 import express from 'express'
 import supertest from 'supertest'
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import type { ResolvedChallenge } from '../services/challenge-card.ts'
 import type { ResolvedPost } from '../services/post-card.ts'
 
+import { robotsNoindex } from '../api/robots-header.ts'
 import { createShareHtmlRouter, HOME_PAGE_PATH, type ShareHtmlDeps } from './share-html-router.ts'
 
 const template = `<!doctype html>
 <html lang="en"><head><title>Aurboda</title></head><body><div id="app"></div></body></html>`
 
+const allOff: SearchIndexing = {
+  articles: false,
+  challenges: false,
+  dashboards: false,
+  exercises: false,
+  posts: false,
+  profile: false,
+}
+
+const allOn: SearchIndexing = {
+  articles: true,
+  challenges: true,
+  dashboards: true,
+  exercises: true,
+  posts: true,
+  profile: true,
+}
+
+const only = (kind: SearchIndexingKind): SearchIndexing => ({ ...allOff, [kind]: true })
+
 const buildApp = (overrides: Partial<ShareHtmlDeps> = {}) => {
   const deps: ShareHtmlDeps = {
     apiBaseUrl: 'https://aurboda.net/api',
+    indexablePages: async () => [],
+    infoPagesIndexable: true,
     loadTemplate: async () => template,
     profileExists: async () => false,
     resolveChallenge: async () => null,
     resolveDashboard: async () => null,
     resolveExercise: async () => null,
     resolvePost: async () => null,
+    searchIndexing: async () => allOff,
     webHost: 'https://aurboda.net',
     ...overrides,
   }
   const app = express()
+  app.use(robotsNoindex)
   app.use(createShareHtmlRouter(deps))
   return app
+}
+
+const expectNoindex = (res: supertest.Response) => {
+  expect(res.headers['x-robots-tag']).toBe('noindex')
+  expect(res.text).toContain('<meta name="robots" content="noindex">')
+  expect(res.text).not.toContain('rel="canonical"')
+}
+
+const expectIndexable = (res: supertest.Response, url: string) => {
+  expect(res.headers['x-robots-tag']).toBeUndefined()
+  expect(res.text).not.toContain('name="robots"')
+  expect(res.text).toContain(`<link rel="canonical" href="${url}">`)
 }
 
 describe('GET /u/:username/:slug', () => {
@@ -41,7 +80,20 @@ describe('GET /u/:username/:slug', () => {
     expect(res.type).toBe('text/html')
     expect(res.text).toContain('<title>My Training — Aurboda</title>')
     expect(res.text).toContain('property="og:title" content="My Training — Aurboda"')
+    expect(res.text).toContain('property="og:url" content="https://aurboda.net/u/fiddur/abc123"')
     expect(res.headers['cache-control']).toBe('public, max-age=300')
+    expectNoindex(res)
+  })
+
+  test('a public page stays noindex even where the information pages are indexable', async () => {
+    const resolveDashboard = async () => ({
+      is_public: true,
+      name: 'My Training',
+      updated_at: '2026-10-01T08:00:00.000Z',
+    })
+    for (const infoPagesIndexable of [true, false]) {
+      expectNoindex(await supertest(buildApp({ infoPagesIndexable, resolveDashboard })).get('/u/fiddur/abc'))
+    }
   })
 
   test('names the period a visitor sees on a period dashboard', async () => {
@@ -86,6 +138,7 @@ describe('GET /u/:username/:slug', () => {
     expect(res.text).not.toContain('Secret Dashboard')
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.headers['cache-control']).toBe('public, max-age=60')
+    expectNoindex(res)
   })
 
   const publicChallenge = (overrides: Partial<ResolvedChallenge> = {}): ResolvedChallenge => ({
@@ -119,6 +172,7 @@ describe('GET /u/:username/:slug', () => {
   test('an unlisted challenge page keeps the default meta and gets no ActivityPub link', async () => {
     const app = buildApp({ resolveChallenge: async () => publicChallenge({ is_public: false }) })
     const res = await supertest(app).get('/u/fiddur/xyz')
+    expect(res.status).toBe(200)
     expect(res.text).not.toContain('Step Count')
     expect(res.text).not.toContain('application/activity+json')
   })
@@ -176,6 +230,7 @@ describe('GET /u/:username/:slug', () => {
   test('does not leak an unlisted exercise name', async () => {
     const app = buildApp({ resolveExercise: async () => ({ ...exercise, is_public: false, name: 'Secret' }) })
     const res = await supertest(app).get('/u/fiddur/ex1')
+    expect(res.status).toBe(200)
     expect(res.text).not.toContain('Secret')
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.text).not.toContain('oembed')
@@ -200,10 +255,21 @@ describe('GET /u/:username/:slug', () => {
     expect(res.text).toContain('<title>Aurboda</title>')
   })
 
-  test('falls back to default meta for an unknown slug', async () => {
-    const res = await supertest(buildApp()).get('/u/fiddur/nope')
+  test('answers 404 with the app shell and default meta for a slug of an unknown user', async () => {
+    const res = await supertest(buildApp()).get('/u/ghost/nope')
+    expect(res.status).toBe(404)
+    expect(res.type).toBe('text/html')
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.text).toContain('og:site_name')
+    expect(res.text).toContain('<div id="app">')
+    expectNoindex(res)
+  })
+
+  test("keeps 200 for a slug nothing public has, which may be the user's private dashboard", async () => {
+    const res = await supertest(buildApp({ profileExists: async () => true })).get('/u/fiddur/nope')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<title>Aurboda</title>')
+    expectNoindex(res)
   })
 
   test('uses default meta for an invalid username without touching resolvers', async () => {
@@ -216,6 +282,7 @@ describe('GET /u/:username/:slug', () => {
     })
     const res = await supertest(app).get('/u/Invalid..Name/abc')
     expect(called).toBe(false)
+    expect(res.status).toBe(404)
     expect(res.text).toContain('<title>Aurboda</title>')
   })
 
@@ -240,12 +307,14 @@ describe('/u/* fallback', () => {
     expect(res.status).toBe(200)
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.text).toContain('<div id="app">')
+    expectNoindex(res)
   })
 
-  test('handles a trailing-slash profile path without 404', async () => {
-    const res = await supertest(buildApp()).get('/u/fiddur/')
+  test('treats a trailing slash like the path without it', async () => {
+    const res = await supertest(buildApp({ profileExists: async () => true })).get('/u/fiddur/')
     expect(res.status).toBe(200)
-    expect(res.text).toContain('<div id="app">')
+    expect(res.text).toContain('<title>fiddur — Aurboda</title>')
+    expect((await supertest(buildApp()).get('/u/ghost/')).status).toBe(404)
   })
 })
 
@@ -256,13 +325,29 @@ describe('GET /u/:username', () => {
     expect(res.text).toContain('<title>fiddur — Aurboda</title>')
     expect(res.text).toContain('property="og:type" content="profile"')
     expect(res.headers['cache-control']).toBe('public, max-age=300')
+    expectNoindex(res)
   })
 
-  test('renders default meta when the profile does not exist', async () => {
+  test('answers 404 with default meta when the profile does not exist', async () => {
     const res = await supertest(buildApp()).get('/u/ghost')
+    expect(res.status).toBe(404)
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.text).not.toContain('ghost — Aurboda')
     expect(res.headers['cache-control']).toBe('public, max-age=60')
+    expectNoindex(res)
+  })
+
+  test('answers 404 for an invalid username without asking whether it exists', async () => {
+    let asked = false
+    const app = buildApp({
+      profileExists: async () => {
+        asked = true
+        return true
+      },
+    })
+    const res = await supertest(app).get('/u/Invalid..Name')
+    expect(res.status).toBe(404)
+    expect(asked).toBe(false)
   })
 })
 
@@ -274,11 +359,18 @@ describe('GET the welcome page', () => {
     expect(res.text).toContain(
       '<title>Aurboda: see how your sleep, training and everyday life fit together</title>',
     )
-    expect(res.text).toContain('<link rel="canonical" href="https://aurboda.net/">')
     expect(res.text).toContain('property="og:image" content="https://aurboda.net/og-default.png"')
     expect(res.text).toContain('name="twitter:card" content="summary_large_image"')
     expect(res.text).toContain('<div id="app"></div>')
     expect(res.headers['cache-control']).toBe('no-cache')
+    expectIndexable(res, 'https://aurboda.net/')
+  })
+
+  test('is noindex where the information pages are not indexable', async () => {
+    const res = await supertest(buildApp({ infoPagesIndexable: false })).get(HOME_PAGE_PATH)
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('property="og:url" content="https://aurboda.net/"')
+    expectNoindex(res)
   })
 
   test('answers 503 without the template, so nginx serves the static SPA instead (#1533)', async () => {
@@ -299,7 +391,7 @@ describe('GET /blog', () => {
     })
     const res = await supertest(app).get('/blog')
     expect(res.text).toContain('<title>aurboda.net blog</title>')
-    expect(res.text).toContain('<link rel="canonical" href="https://aurboda.net/blog">')
+    expectIndexable(res, 'https://aurboda.net/blog')
     expect(res.text).toContain(
       'content="Posts from fiddur, alice and @bob@peer.example tagged #aurboda or #qs."',
     )
@@ -309,15 +401,28 @@ describe('GET /blog', () => {
     expect(res.headers['cache-control']).toBe('public, max-age=300')
   })
 
+  test('is noindex where the information pages are not indexable', async () => {
+    const app = buildApp({
+      infoPagesIndexable: false,
+      readOfficialFeed: async () => ({ remote_authors: [], tags: ['aurboda'], users: ['fiddur'] }),
+    })
+    const res = await supertest(app).get('/blog')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<title>aurboda.net blog</title>')
+    expectNoindex(res)
+  })
+
   test('renders default meta when the official feed is off', async () => {
     for (const app of [
       buildApp(),
       buildApp({ readOfficialFeed: async () => ({ remote_authors: [], tags: [], users: [] }) }),
     ]) {
       const res = await supertest(app).get('/blog')
+      expect(res.status).toBe(200)
       expect(res.text).toContain('<title>Aurboda</title>')
       expect(res.text).not.toContain('application/atom+xml')
       expect(res.headers['cache-control']).toBe('public, max-age=60')
+      expectNoindex(res)
     }
   })
 })
@@ -327,7 +432,8 @@ describe('GET /u/:username/articles', () => {
     const app = buildApp({ profileExists: async () => true, resolveDashboard: async () => null })
     const res = await supertest(app).get('/u/fiddur/articles')
     expect(res.text).toContain("<title>fiddur's blog — Aurboda</title>")
-    expect(res.text).toContain('<link rel="canonical" href="https://aurboda.net/u/fiddur/articles">')
+    expect(res.text).toContain('property="og:url" content="https://aurboda.net/u/fiddur/articles"')
+    expectNoindex(res)
     expect(res.text).toContain(
       'type="application/atom+xml" title="fiddur\'s blog — Aurboda" href="https://aurboda.net/api/public/fiddur/articles.atom">',
     )
@@ -347,8 +453,10 @@ describe('GET /u/:username/articles', () => {
     expect(looked).toBe(false)
   })
 
-  test('renders default meta for an unknown profile', async () => {
+  test('answers 404 with default meta for an unknown or invalid profile', async () => {
+    expect((await supertest(buildApp()).get('/u/Invalid..Name/articles')).status).toBe(404)
     const res = await supertest(buildApp()).get('/u/ghost/articles')
+    expect(res.status).toBe(404)
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.text).not.toContain('application/atom+xml')
     expect(res.headers['cache-control']).toBe('public, max-age=60')
@@ -383,6 +491,7 @@ describe('GET /u/:username/posts/:postId', () => {
     expect(res.text).toContain('href="https://aurboda.net/api/public/fiddur/articles.atom"')
     expect(res.text).toContain('"@type":"Article"')
     expect(res.headers['cache-control']).toBe('public, max-age=300')
+    expectNoindex(res)
   })
 
   test('renders post meta for a public activity post', async () => {
@@ -412,12 +521,14 @@ describe('GET /u/:username/posts/:postId', () => {
   test('does not describe an unlisted or followers-only post', async () => {
     const app = buildApp({ resolvePost: async () => ({ is_public: false }) })
     const res = await supertest(app).get(`/u/fiddur/posts/${postId}`)
+    expect(res.status).toBe(200)
+    expectNoindex(res)
     expect(res.text).toContain('<title>Aurboda</title>')
     expect(res.text).toContain('content="https://aurboda.net/og-default.png"')
     expect(res.headers['cache-control']).toBe('public, max-age=60')
   })
 
-  test('falls back to default meta for an unknown post or a malformed id without resolving it', async () => {
+  test('answers 404 for a post of an unknown user, and for a malformed id without resolving it', async () => {
     let calls = 0
     const app = buildApp({
       resolvePost: async () => {
@@ -425,10 +536,360 @@ describe('GET /u/:username/posts/:postId', () => {
         return null
       },
     })
-    const res = await supertest(app).get(`/u/fiddur/posts/${postId}`)
+    const res = await supertest(app).get(`/u/ghost/posts/${postId}`)
+    expect(res.status).toBe(404)
     expect(res.text).toContain('<title>Aurboda</title>')
-    await supertest(app).get('/u/fiddur/posts/not-a-uuid')
-    await supertest(app).get(`/u/Invalid..Name/posts/${postId}`)
+    expectNoindex(res)
+    expect((await supertest(app).get('/u/fiddur/posts/not-a-uuid')).status).toBe(404)
+    expect((await supertest(app).get(`/u/Invalid..Name/posts/${postId}`)).status).toBe(404)
     expect(calls).toBe(1)
+  })
+
+  test('keeps 200 for a post that did not resolve under a known user, like one that is not public', async () => {
+    const app = buildApp({ profileExists: async () => true })
+    const res = await supertest(app).get(`/u/fiddur/posts/${postId}`)
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<title>Aurboda</title>')
+    expectNoindex(res)
+  })
+})
+
+describe('GET an information page', () => {
+  test.each(['help', 'changelog', 'privacy', 'terms'])(
+    '/info-pages/%s has its own title, description and canonical',
+    async (page) => {
+      const res = await supertest(buildApp()).get(`/info-pages/${page}`)
+      expect(res.status).toBe(200)
+      expect(res.type).toBe('text/html')
+      expect(res.headers['cache-control']).toBe('no-cache')
+      expect(res.text).not.toContain('<title>Aurboda</title>')
+      expect(res.text).toMatch(/<meta name="description" content="[^"]+">/)
+      expect(res.text).toContain('<div id="app"></div>')
+      expectIndexable(res, `https://aurboda.net/${page}`)
+    },
+  )
+
+  test('names the page in its title', async () => {
+    const res = await supertest(buildApp()).get('/info-pages/help')
+    expect(res.text).toContain('<title>Help &amp; support — Aurboda</title>')
+  })
+
+  test('is noindex where the information pages are not indexable', async () => {
+    const res = await supertest(buildApp({ infoPagesIndexable: false })).get('/info-pages/terms')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<title>Terms of Service — Aurboda</title>')
+    expect(res.text).toContain('property="og:url" content="https://aurboda.net/terms"')
+    expectNoindex(res)
+  })
+
+  test('answers 503 without the template, so nginx serves the static SPA instead', async () => {
+    const res = await supertest(buildApp({ loadTemplate: async () => null })).get('/info-pages/help')
+    expect(res.status).toBe(503)
+    expect(res.text).not.toContain('<html')
+  })
+
+  test('answers 404 JSON for an unknown page', async () => {
+    for (const page of ['settings', 'toString']) {
+      const res = await supertest(buildApp()).get(`/info-pages/${page}`)
+      expect(res.status).toBe(404)
+      expect(res.type).toBe('application/json')
+      expect(res.headers['x-robots-tag']).toBe('noindex')
+    }
+  })
+})
+
+describe('GET /robots.txt', () => {
+  const aiGroup = (text: string) => text.trim().split('\n\n').at(-1) ?? ''
+
+  test('serves the allow list as cacheable plain text', async () => {
+    const res = await supertest(buildApp()).get('/robots.txt')
+    expect(res.status).toBe(200)
+    expect(res.type).toBe('text/plain')
+    expect(res.headers['cache-control']).toBe('public, max-age=3600')
+    expect(res.text).toContain('User-agent: GPTBot')
+    expect(res.text).toContain('User-agent: *')
+    expect(res.text).toContain('\nSitemap: https://aurboda.net/sitemap.xml\n')
+  })
+
+  test('opens the information pages to AI crawlers only where they are indexable', async () => {
+    const open = await supertest(buildApp()).get('/robots.txt')
+    expect(aiGroup(open.text)).toContain('Allow: /help$')
+    const closed = await supertest(buildApp({ infoPagesIndexable: false })).get('/robots.txt')
+    expect(aiGroup(closed.text)).not.toContain('Allow: /help')
+  })
+
+  test('opens exactly the listed user pages to AI crawlers', async () => {
+    const app = buildApp({
+      indexablePages: async () => [
+        { path: '/' },
+        { path: '/u/fiddur' },
+        { lastmod: '2026-11-01T08:00:00.000Z', path: '/u/fiddur/abc' },
+      ],
+    })
+    const ai = aiGroup((await supertest(app).get('/robots.txt')).text).split('\n')
+    expect(ai.filter((line) => line.startsWith('Allow: /u/'))).toEqual([
+      'Allow: /u/fiddur$',
+      'Allow: /u/fiddur/abc$',
+    ])
+  })
+
+  test('serves the file without user pages when the list is unavailable', async () => {
+    const app = buildApp({
+      indexablePages: async () => {
+        throw new Error('database down')
+      },
+    })
+    const res = await supertest(app).get('/robots.txt')
+    expect(res.status).toBe(200)
+    expect(aiGroup(res.text)).not.toContain('/u/')
+    expect(aiGroup(res.text)).toContain('Allow: /help$')
+  })
+})
+
+describe('GET /sitemap.xml', () => {
+  test('serves the listed pages as a cacheable, noindex sitemap', async () => {
+    const app = buildApp({
+      indexablePages: async () => [
+        { path: '/' },
+        { lastmod: '2026-11-01T08:00:00.000Z', path: '/u/fiddur/abc' },
+      ],
+    })
+    const res = await supertest(app).get('/sitemap.xml')
+    expect(res.status).toBe(200)
+    expect(res.type).toBe('application/xml')
+    expect(res.headers['cache-control']).toBe('public, max-age=600')
+    expect(res.headers['x-robots-tag']).toBe('noindex')
+    expect(res.text).toContain('<loc>https://aurboda.net/</loc>')
+    expect(res.text).toContain(
+      '<url><loc>https://aurboda.net/u/fiddur/abc</loc><lastmod>2026-11-01T08:00:00.000Z</lastmod></url>',
+    )
+  })
+
+  test('an empty list is a valid empty urlset', async () => {
+    const res = await supertest(buildApp()).get('/sitemap.xml')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n</urlset>')
+  })
+
+  test('answers 503 while the list is unavailable', async () => {
+    const app = buildApp({
+      indexablePages: async () => {
+        throw new Error('database down')
+      },
+    })
+    const res = await supertest(app).get('/sitemap.xml')
+    expect(res.status).toBe(503)
+  })
+})
+
+describe('search indexing switches', () => {
+  const postId = '11111111-2222-4333-8444-555555555555'
+  const updated_at = '2026-10-01T08:00:00.000Z'
+  const post = (kind: 'activity' | 'article'): ResolvedPost => ({
+    created_at: '2026-11-01T07:30:00.000Z',
+    description: 'Felt great today',
+    is_public: true,
+    kind,
+    title: 'Morning run',
+    updated_at,
+  })
+  const challenge = (is_public: boolean): ResolvedChallenge => ({
+    banner_updated_at: null,
+    end_ts: '2999-02-01T00:00:00.000Z',
+    id: 'c1',
+    is_public,
+    members: [{ cached_total: null, display_name: 'fiddur', is_host: true }],
+    name: 'Step Count',
+    spec: { pattern: 'steps', source_type: 'metric', unit: 'steps' },
+    start_ts: '2999-01-01T00:00:00.000Z',
+    timezone: 'UTC',
+  })
+  const exercise = (is_public: boolean) => ({
+    activity_type: 'strength_training',
+    activity_type_name: 'Strength training',
+    field: 'sets.exercise',
+    id: 'e1',
+    is_public,
+    name: 'Bench',
+    value: 'Bench Press',
+  })
+
+  const pages: {
+    name: string
+    kind: SearchIndexingKind
+    path: string
+    url: string
+    deps: Partial<ShareHtmlDeps>
+  }[] = [
+    {
+      deps: { profileExists: async () => true },
+      kind: 'profile',
+      name: 'profile',
+      path: '/u/fiddur',
+      url: 'https://aurboda.net/u/fiddur',
+    },
+    {
+      deps: { profileExists: async () => true },
+      kind: 'articles',
+      name: 'article list',
+      path: '/u/fiddur/articles',
+      url: 'https://aurboda.net/u/fiddur/articles',
+    },
+    {
+      deps: { resolvePost: async () => post('article') },
+      kind: 'articles',
+      name: 'article',
+      path: `/u/fiddur/posts/${postId}`,
+      url: `https://aurboda.net/u/fiddur/posts/${postId}`,
+    },
+    {
+      deps: { resolvePost: async () => post('activity') },
+      kind: 'posts',
+      name: 'activity post',
+      path: `/u/fiddur/posts/${postId}`,
+      url: `https://aurboda.net/u/fiddur/posts/${postId}`,
+    },
+    {
+      deps: { resolveDashboard: async () => ({ is_public: true, name: 'My Training', updated_at }) },
+      kind: 'dashboards',
+      name: 'dashboard',
+      path: '/u/fiddur/abc',
+      url: 'https://aurboda.net/u/fiddur/abc',
+    },
+    {
+      deps: { resolveChallenge: async () => challenge(true) },
+      kind: 'challenges',
+      name: 'challenge',
+      path: '/u/fiddur/xyz',
+      url: 'https://aurboda.net/u/fiddur/xyz',
+    },
+    {
+      deps: { resolveExercise: async () => exercise(true) },
+      kind: 'exercises',
+      name: 'exercise',
+      path: '/u/fiddur/ex1',
+      url: 'https://aurboda.net/u/fiddur/ex1',
+    },
+  ]
+
+  test.each(pages)(
+    'a public $name page is indexable with its switch on',
+    async ({ deps, kind, path, url }) => {
+      const asked: string[] = []
+      const app = buildApp({
+        ...deps,
+        searchIndexing: async (username) => {
+          asked.push(username)
+          return only(kind)
+        },
+      })
+      const res = await supertest(app).get(path)
+      expect(res.status).toBe(200)
+      expectIndexable(res, url)
+      expect(res.headers['cache-control']).toBe('public, max-age=300')
+      expect(asked).toEqual(['fiddur'])
+    },
+  )
+
+  test.each(pages)(
+    'a public $name page stays noindex with only the other switches on',
+    async ({ deps, kind, path }) => {
+      const res = await supertest(
+        buildApp({ ...deps, searchIndexing: async () => ({ ...allOn, [kind]: false }) }),
+      ).get(path)
+      expect(res.status).toBe(200)
+      expectNoindex(res)
+    },
+  )
+
+  test('an article follows the articles switch and not the posts one, an activity post the other way round', async () => {
+    const article = { resolvePost: async () => post('article') }
+    const activity = { resolvePost: async () => post('activity') }
+    const path = `/u/fiddur/posts/${postId}`
+    const url = `https://aurboda.net${path}`
+    expectNoindex(
+      await supertest(buildApp({ ...article, searchIndexing: async () => only('posts') })).get(path),
+    )
+    expectIndexable(
+      await supertest(buildApp({ ...article, searchIndexing: async () => only('articles') })).get(path),
+      url,
+    )
+    expectNoindex(
+      await supertest(buildApp({ ...activity, searchIndexing: async () => only('articles') })).get(path),
+    )
+    expectIndexable(
+      await supertest(buildApp({ ...activity, searchIndexing: async () => only('posts') })).get(path),
+      url,
+    )
+  })
+
+  test('a public dashboard with only the challenges switch on stays noindex', async () => {
+    const app = buildApp({
+      resolveDashboard: async () => ({ is_public: true, name: 'My Training', updated_at }),
+      searchIndexing: async () => only('challenges'),
+    })
+    expectNoindex(await supertest(app).get('/u/fiddur/abc'))
+  })
+
+  test.each([
+    {
+      deps: { resolveDashboard: async () => ({ is_public: false, name: 'Hidden', updated_at }) },
+      name: 'dashboard',
+      path: '/u/fiddur/abc',
+    },
+    { deps: { resolveChallenge: async () => challenge(false) }, name: 'challenge', path: '/u/fiddur/xyz' },
+    { deps: { resolveExercise: async () => exercise(false) }, name: 'exercise', path: '/u/fiddur/ex1' },
+    {
+      deps: { resolvePost: async () => ({ is_public: false }) as const },
+      name: 'followers-only post',
+      path: `/u/fiddur/posts/${postId}`,
+    },
+  ])(
+    'an unlisted $name stays noindex with every switch on, without reading the setting',
+    async ({ deps, path }) => {
+      let asked = false
+      const app = buildApp({
+        ...deps,
+        profileExists: async () => true,
+        searchIndexing: async () => {
+          asked = true
+          return allOn
+        },
+      })
+      const res = await supertest(app).get(path)
+      expect(res.status).toBe(200)
+      expectNoindex(res)
+      expect(asked).toBe(false)
+    },
+  )
+
+  test('does not read the setting for an unknown user', async () => {
+    let asked = false
+    const app = buildApp({
+      searchIndexing: async () => {
+        asked = true
+        return allOn
+      },
+    })
+    expect((await supertest(app).get('/u/ghost')).status).toBe(404)
+    expect((await supertest(app).get('/u/ghost/articles')).status).toBe(404)
+    expect((await supertest(app).get('/u/ghost/abc')).status).toBe(404)
+    expect(asked).toBe(false)
+  })
+
+  test('a setting that cannot be read gives noindex and still serves the page', async () => {
+    const app = buildApp({
+      resolveDashboard: async () => ({ is_public: true, name: 'My Training', updated_at }),
+      searchIndexing: async () => {
+        throw new Error('database down')
+      },
+    })
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const res = await supertest(app).get('/u/fiddur/abc')
+    expect(res.status).toBe(200)
+    expect(res.text).toContain('<title>My Training — Aurboda</title>')
+    expectNoindex(res)
+    expect(errors).toHaveBeenCalled()
+    errors.mockRestore()
   })
 })

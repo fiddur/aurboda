@@ -3,6 +3,7 @@ package net.aurboda
 import android.util.Log
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.aggregate.AggregateMetric
+import androidx.health.connect.client.aggregate.AggregationResult
 import androidx.health.connect.client.records.ActiveCaloriesBurnedRecord
 import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.FloorsClimbedRecord
@@ -46,75 +47,45 @@ val allAggregatableMetrics: List<AggregatableMetric> =
     AggregatableMetric(FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL, DailyAggregate.Metric.floors_climbed, FloorsClimbedRecord::class),
   )
 
-/**
- * Only fetches for metrics whose record classes are in [grantedTypes].
- */
-suspend fun fetchDailyAggregates(
+/** One `aggregate` call for all of [metrics] over [date]'s local day in [zone]. */
+suspend fun fetchDayTotals(
   healthConnectClient: HealthConnectClient,
-  grantedTypes: Set<KClass<out Record>>,
-  days: Int = 7,
-): List<DailyAggregate> {
-  val activeMetrics = allAggregatableMetrics.filter { it.recordClass in grantedTypes }
-  if (activeMetrics.isEmpty()) {
-    Log.d(TAG, "No aggregatable metrics have granted permissions")
-    return emptyList()
-  }
-
-  val aggregates = mutableListOf<DailyAggregate>()
-  val today = LocalDate.now()
-  val zoneId = ZoneId.systemDefault()
-
-  for (dayOffset in 0 until days) {
-    val date = today.minusDays(dayOffset.toLong())
-    val startTime = date.atStartOfDay(zoneId).toInstant()
-    val endTime = date.plusDays(1).atStartOfDay(zoneId).toInstant()
-
-    for ((metric, metricType, _) in activeMetrics) {
-      try {
-        val request =
-          AggregateRequest(
-            metrics = setOf(metric),
-            timeRangeFilter = TimeRangeFilter.between(startTime, endTime),
-          )
-        val result = healthConnectClient.aggregate(request)
-
-        val value: Double? =
-          when (metric) {
-            StepsRecord.COUNT_TOTAL -> result[StepsRecord.COUNT_TOTAL]?.toDouble()
-            DistanceRecord.DISTANCE_TOTAL -> result[DistanceRecord.DISTANCE_TOTAL]?.inMeters
-            ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL ->
-              result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
-            TotalCaloriesBurnedRecord.ENERGY_TOTAL ->
-              result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
-            FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL ->
-              result[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL]
-            else -> null
-          }
-
-        if (value != null && value > 0) {
-          val dataOrigins = result.dataOrigins.map { it.packageName }
-          aggregates.add(
-            DailyAggregate(
-              date = date.toString(), // YYYY-MM-DD format
-              metric = metricType,
-              value = value,
-              dataOrigins = dataOrigins,
-              timezone = zoneId.id, // IANA timezone for correct day boundary alignment
-            ),
-          )
-          Log.d(TAG, "Aggregate for $metricType on $date: $value from ${dataOrigins.size} sources")
-        } else {
-          Log.d(TAG, "No data for $metricType on $date (value=$value)")
-        }
-      } catch (e: Exception) {
-        Log.w(TAG, "Failed to fetch aggregate for $metricType on $date: ${e.message}", e)
-      }
-    }
-  }
-
-  Log.d(TAG, "Fetched ${aggregates.size} aggregates for ${activeMetrics.size} metrics over $days days")
-  return aggregates
+  date: LocalDate,
+  zone: ZoneId,
+  metrics: List<AggregatableMetric>,
+): DayTotals {
+  val result =
+    healthConnectClient.aggregate(
+      AggregateRequest(
+        metrics = metrics.map { it.aggregateMetric }.toSet(),
+        timeRangeFilter =
+          TimeRangeFilter.between(
+            date.atStartOfDay(zone).toInstant(),
+            date.plusDays(1).atStartOfDay(zone).toInstant(),
+          ),
+      ),
+    )
+  val values =
+    metrics
+      .mapNotNull { metric -> aggregateValue(result, metric.aggregateMetric)?.let { metric.dailyMetric to it } }
+      .toMap()
+  Log.d(TAG, "Totals for $date: $values")
+  return DayTotals(values = values, dataOrigins = result.dataOrigins.map { it.packageName })
 }
+
+private fun aggregateValue(
+  result: AggregationResult,
+  metric: AggregateMetric<*>,
+): Double? =
+  when (metric) {
+    StepsRecord.COUNT_TOTAL -> result[StepsRecord.COUNT_TOTAL]?.toDouble()
+    DistanceRecord.DISTANCE_TOTAL -> result[DistanceRecord.DISTANCE_TOTAL]?.inMeters
+    ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL ->
+      result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories
+    TotalCaloriesBurnedRecord.ENERGY_TOTAL -> result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories
+    FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL -> result[FloorsClimbedRecord.FLOORS_CLIMBED_TOTAL]
+    else -> null
+  }
 
 /**
  * @return [PostResult.Success] when sent (or there is nothing to send), otherwise the failure.

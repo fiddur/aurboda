@@ -57,6 +57,11 @@ import {
   getLocations,
   getPublicSharedDashboardBySlug,
   getTimeSeries,
+  listPublicChallenges,
+  listPublicPostStamps,
+  listPublicSharedDashboards,
+  listPublicSharedExercises,
+  listUserNames,
   userExists,
 } from '../db/index.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
@@ -166,11 +171,12 @@ import { latestExerciseSession } from '../services/exercise-card.ts'
 import { resolveChallengeRaceByUrl, resolveStandingsChart } from '../services/feed-structured-challenge.ts'
 import { resolveExerciseTrendSeries } from '../services/feed-structured-exercise.ts'
 import { resolveFeedActivity } from '../services/feed.ts'
-import { readOfficialFeedSetting } from '../services/official-feed.ts'
+import { createIndexablePagesSource } from '../services/indexable-pages.ts'
+import { isOfficialFeedOn, readOfficialFeedSetting } from '../services/official-feed.ts'
 import { createOgImageRenderer } from '../services/og-image.ts'
 import { defaultPeopleDeps } from '../services/people.ts'
 import { loadPublicPostChartWith, type PostChartDeps } from '../services/post-chart.ts'
-import { getSettings, getUserTimezone } from '../services/settings.ts'
+import { getSearchIndexing, getSettings, getUserTimezone } from '../services/settings.ts'
 import { resolveDashboardView } from '../services/shared-dashboard-data.ts'
 import { resolveSharedExerciseData } from '../services/shared-exercise-data.ts'
 import { defaultMintUploadUrlDeps } from '../services/upload-urls.ts'
@@ -195,6 +201,8 @@ interface RestRoutesDeps {
   invitationAuth: InvitationAuth
   webHost: string
   webIndexPath: string | undefined
+  /** Whether the site's information pages may be indexed (`services/robots.ts`). */
+  infoPagesIndexable: boolean
   apiBaseUrl: string
   /** The secret-bearing Garmin push URL, shown to the admin only. */
   garminPushUrl: string
@@ -287,6 +295,7 @@ export const mountRestRouters = ({
   invitationAuth,
   webHost,
   webIndexPath,
+  infoPagesIndexable,
   apiBaseUrl,
   garminPushUrl,
   discoverChallenges,
@@ -508,6 +517,18 @@ export const mountRestRouters = ({
   httpd.use(
     createShareHtmlRouter({
       apiBaseUrl,
+      indexablePages: createIndexablePagesSource({
+        infoPagesIndexable,
+        listPublicChallenges,
+        listPublicDashboards: listPublicSharedDashboards,
+        listPublicExercises: listPublicSharedExercises,
+        listPublicPosts: listPublicPostStamps,
+        listUsers: () => listUserNames(userDb),
+        logError: (message, error) => console.error(message, error),
+        officialFeedOn: async () => isOfficialFeedOn(await readOfficialFeedSetting(centralDb)),
+        searchIndexing: getSearchIndexing,
+      }),
+      infoPagesIndexable,
       loadTemplate: createTemplateLoader(webIndexPath),
       readOfficialFeed: () => readOfficialFeedSetting(centralDb),
       webHost,

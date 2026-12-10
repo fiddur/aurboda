@@ -278,7 +278,7 @@ error — including the 503 it sends when it cannot read the SPA's `index.html` 
 serves the static `index.html` instead, so the page still loads, without the preview meta.
 
 - **Dashboards**, **challenges** and **shared exercises** get a title (resource name), a
-  description, and a canonical URL; profiles get a `profile`-typed card with `ProfilePage` JSON-LD.
+  description, and their address as `og:url`; profiles get a `profile`-typed card with `ProfilePage` JSON-LD.
   A dashboard's description uses the author-provided text when set (see
   [Dashboard → Descriptive text](./dashboard.md#descriptive-text)), else a generated
   fallback. A period dashboard's title (and the generated description) names the period
@@ -359,6 +359,14 @@ serves the static `index.html` instead, so the page still loads, without the pre
   site meta and the static default image, so an unlisted resource's title/image never
   lands in a crawler's cache or a search index.
 - Rich meta is cached `public, max-age=300`; generic fallbacks `max-age=60`.
+- **Search engines index a public page only when its owner opens its kind.** Each user has one
+  switch per kind of page (profile, articles, posts, dashboards, challenges, exercises; all off by
+  default) under Settings → Search engines and AI. A page whose item is public and whose switch is on
+  gets a canonical link and no `noindex`; every other `/u/` page answers `noindex`. An unknown user
+  answers 404 with the app shell; a slug or post that resolves to nothing public under a known user
+  keeps 200, so a private item answers like a missing one. Opened pages are listed in
+  `/sitemap.xml` and allowed one by one to AI crawlers in `robots.txt`. See
+  [Search engines and robots](../search-engines.md#the-owners-switches).
 
 The backend finds `index.html` via `WEB_INDEX_PATH` (set in the Docker image to the
 file nginx serves). In local dev, vite serves `/u/*` directly, so this path is

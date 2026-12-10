@@ -5,6 +5,7 @@
       "GET /api/agents/activitywatch.sh",
       "GET /api/changelog",
       "GET /api/icons/{user}/{id}",
+      "GET /api/info-pages/{page}",
       "GET /api/public/official-feed",
       "GET /api/public/official-feed.atom",
       "GET /api/public/tags/{tag}.atom",
@@ -30,6 +31,8 @@
       "GET /api/welcome-page",
       "GET /blog",
       "GET /oembed",
+      "GET /robots.txt",
+      "GET /sitemap.xml",
       "GET /u/{username}",
       "GET /u/{username}/articles",
       "GET /u/{username}/avatar.png",
@@ -40,7 +43,7 @@
       "GET /u/{username}/{slug}/banner.webp",
       "GET /u/{username}/{slug}/opengraph-image.png"
     ],
-    "pattern": "^(?:/api/agents/activitywatch\\.ps1|/api/agents/activitywatch\\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/public/official-feed|/api/public/official-feed\\.atom|/api/public/tags/[^/]+\\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\\.svg|/api/public/[^/]+/feed/[^/]+/chart\\.png|/api/public/[^/]+/feed/[^/]+/chart\\.svg|/api/public/[^/]+/feed/[^/]+/route\\.png|/api/public/[^/]+/feed/[^/]+/standings\\.png|/api/public/[^/]+/feed/[^/]+/standings\\.svg|/api/public/[^/]+/feed/[^/]+/trend\\.png|/api/public/[^/]+/feed/[^/]+/trend\\.svg|/api/public/[^/]+/images/[^/]+\\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\\.png|/u/[^/]+/opengraph-image\\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\\.webp|/u/[^/]+/[^/]+/opengraph-image\\.png|/assets/.+|/index\\.html|/[^/]+\\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)$"
+    "pattern": "^(?:/api/agents/activitywatch\\.ps1|/api/agents/activitywatch\\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\\.atom|/api/public/tags/[^/]+\\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\\.svg|/api/public/[^/]+/feed/[^/]+/chart\\.png|/api/public/[^/]+/feed/[^/]+/chart\\.svg|/api/public/[^/]+/feed/[^/]+/route\\.png|/api/public/[^/]+/feed/[^/]+/standings\\.png|/api/public/[^/]+/feed/[^/]+/standings\\.svg|/api/public/[^/]+/feed/[^/]+/trend\\.png|/api/public/[^/]+/feed/[^/]+/trend\\.svg|/api/public/[^/]+/images/[^/]+\\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/robots\\.txt|/sitemap\\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\\.png|/u/[^/]+/opengraph-image\\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\\.webp|/u/[^/]+/[^/]+/opengraph-image\\.png|/assets/.+|/index\\.html|/[^/]+\\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)$"
   },
   "login": {
     "endpoints": [
@@ -109,14 +112,17 @@
   },
   "webhook": {
     "endpoints": [
+      "GET /api/health-bridge/health",
+      "GET /api/health-bridge/v1/capabilities",
       "GET /api/webhooks/oura",
       "GET /api/webhooks/strava",
+      "POST /api/health-bridge/v1/pairing/redeem",
       "POST /api/ownTracks",
       "POST /api/webhooks/garmin/{token}",
       "POST /api/webhooks/oura",
       "POST /api/webhooks/strava"
     ],
-    "pattern": "^(?:/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$"
+    "pattern": "^(?:/api/health-bridge/health|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$"
   },
   "token_url": {
     "endpoints": [

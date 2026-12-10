@@ -38,6 +38,13 @@ import {
   type SharedFoodItemsApi,
 } from './central-food-items.ts'
 import {
+  createHealthBridgeCentralApi,
+  CREATE_HEALTH_BRIDGE_DEVICES_TABLE,
+  CREATE_HEALTH_BRIDGE_INVITATIONS_INDEX,
+  CREATE_HEALTH_BRIDGE_INVITATIONS_TABLE,
+  type HealthBridgeCentralApi,
+} from './central-health-bridge.ts'
+import {
   createCentralImportJobsApi,
   CREATE_IMPORT_JOBS_INDEXES,
   CREATE_IMPORT_JOBS_TABLE,
@@ -199,6 +206,7 @@ export interface CentralDb
     CentralImportJobsApi,
     DeletedUsernamesApi,
     FederationDeliveryFailuresApi,
+    HealthBridgeCentralApi,
     OidcApi,
     PublicTagsApi,
     RelaysApi,
@@ -533,6 +541,9 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_WEBAUTHN_USER_HANDLES_TABLE)
       await client.query(CREATE_API_TOKENS_TABLE)
       await client.query(CREATE_API_TOKENS_INDEX)
+      await client.query(CREATE_HEALTH_BRIDGE_INVITATIONS_TABLE)
+      await client.query(CREATE_HEALTH_BRIDGE_INVITATIONS_INDEX)
+      await client.query(CREATE_HEALTH_BRIDGE_DEVICES_TABLE)
       await client.query(CREATE_SHARED_FOOD_ITEMS_TABLE)
       // Idempotently bring shared_food_items in line with the current
       // NUTRIENT_FIELD_NAMES — `CREATE TABLE IF NOT EXISTS` doesn't add new
@@ -605,6 +616,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     ...createCentralImportJobsApi(getClient),
     ...createDeletedUsernamesApi(getClient, deps.withTransaction),
     ...createFederationDeliveryFailuresApi(getClient),
+    ...createHealthBridgeCentralApi(getClient, deps.withTransaction),
     ...createOidcApi(getClient, deps.withTransaction),
     ...createPublicTagsApi(getClient),
     ...createRelaysApi(getClient),

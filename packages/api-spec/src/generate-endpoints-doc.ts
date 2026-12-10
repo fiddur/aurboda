@@ -333,7 +333,8 @@ const proxySections = (endpoints: readonly Endpoint[], inputs: EndpointsDocInput
         "The share pages are the web app's HTML shell, so a browser opening one also loads the app's static",
         'files (`/assets/*`, `/index.html`, `/config.js`, `/sw.js` and the icons at the site root), which hold no',
         'data. The backend also serves that shell for any other `/u/*` path. The `public` path pattern and proxy',
-        'files include both. nginx serves the landing page (`/api/welcome-page`) at `/`, which they leave out, so',
+        'files include both. nginx serves the landing page (`/api/welcome-page`) at `/` and the information pages',
+        '(`/api/info-pages/{page}`) at `/help`, `/changelog`, `/privacy` and `/terms`, which they leave out, so',
         'that opening the web app still goes through the proxy login.',
         '',
       )

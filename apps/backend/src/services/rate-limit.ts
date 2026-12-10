@@ -189,6 +189,8 @@ export const RATE_LIMITS = {
     free_failures: 5,
     max_delay_ms: MINUTE_MS,
   },
+  /** Per client IP: Health Bridge pairing redeems, which an invitation secret alone authorises. */
+  health_bridge_redeems: { capacity: 5, refill_per_second: 5 / 60 },
   /** Per admin: test mails from the admin settings. */
   admin_test_mails: { capacity: 10, refill_per_second: 10 / HOUR_S },
   /** Per account: password reset and recovery links; requests beyond it are dropped silently. */
