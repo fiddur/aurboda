@@ -114,6 +114,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Export All Health Data in the Health app',
   },
   {
+    name: 'Health Bridge',
+    homepage: 'https://apps.apple.com/us/app/health-bridge-for-ai/id6786152806',
+    doc: 'health-bridge.md',
+    provides:
+      'iPhone and Apple Watch data, continuously: heart rate, HRV, SpO2, steps, distance, body measurements, blood pressure, sleep stages, workouts',
+    how: 'Push (the Health Bridge iPhone app)',
+    adminSetup: 'None',
+    userSetup: 'Pair the app from Data sources',
+  },
+  {
     name: 'Withings',
     homepage: 'https://www.withings.com/',
     doc: 'data-import.md#withings',

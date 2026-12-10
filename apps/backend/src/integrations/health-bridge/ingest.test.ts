@@ -9,6 +9,7 @@ import {
   type HealthBridgeIngestDeps,
   type HealthBridgeIngestDevice,
   ingestHealthBridgeBatch,
+  notStoredLine,
   planSamples,
   sleepActivity,
   sleepBaselineOf,
@@ -431,6 +432,93 @@ describe('ingestHealthBridgeBatch', () => {
   })
 })
 
+describe('synthetic records', () => {
+  const SYNTHETIC_SOURCE = 'synthetic.phone'
+  const deletion = (client_record_id: string, source_key = PHONE) => ({
+    client_record_id,
+    deleted_at: '2026-01-02T00:00:00Z',
+    record_family: 'workout' as const,
+    source_key,
+  })
+
+  test('are stored nowhere, and the batch is still answered with what it held', async () => {
+    const { deps, r } = fakeDeps()
+    const b = batch({
+      deleted_records: [deletion('synthetic-workout-0'), deletion('hk-workout-9', SYNTHETIC_SOURCE)],
+      samples: [
+        sample({ client_record_id: 'synthetic-sample-1' }),
+        sample({ client_record_id: 'hk-sample-2', source_key: SYNTHETIC_SOURCE }),
+        dailySteps('2026-01-01', 9000),
+      ],
+      sleep_sessions: [
+        sleepSession({ client_record_id: 'synthetic-sleep-1' }),
+        sleepSession({ client_record_id: 'hk-sleep-7', source_key: SYNTHETIC_SOURCE }),
+      ],
+      workouts: [
+        workout({ client_record_id: 'synthetic-workout-1' }),
+        workout({ client_record_id: 'hk-workout-2', source_key: SYNTHETIC_SOURCE }),
+        workout({ client_record_id: 'hk-workout-3' }),
+      ],
+    })
+
+    const outcome = await ingest(b, deps)
+
+    expect(outcome).toMatchObject({
+      kind: 'stored',
+      receipt: { deleted_record_count: 2, sample_count: 3, sleep_session_count: 2, workout_count: 3 },
+    })
+    expect(r.points).toEqual([])
+    expect(r.activities.map((a) => a.external_id)).toEqual(['hk-workout-3'])
+    expect(r.raw.map((x) => x.external_id).toSorted()).toEqual([
+      'hk-daily-activity-steps-20260101',
+      'hk-workout-3',
+    ])
+    expect(r.calls.filter((c) => c.startsWith('softDelete'))).toEqual([])
+  })
+
+  test('sleep sessions do not count for the sleep baseline', async () => {
+    const { deps, r } = fakeDeps()
+    const b = batch({ sleep_sessions: [sleepSession({ client_record_id: 'synthetic-sleep-1' })] })
+    b.sync.cursors.push(
+      { cursor_kind: 'anchored_sleep_baseline_reset', cursor_value: 'v2:5', source_key: PHONE },
+      { cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: PHONE },
+    )
+
+    expect(await ingest(b, deps)).toMatchObject({ kind: 'stored' })
+    expect(r.replaced).toEqual([])
+    expect(r.epochs).toEqual([])
+  })
+})
+
+describe('notStoredLine', () => {
+  test('lists the types, most frequent first', () => {
+    expect(
+      notStoredLine(
+        new Map([
+          ['b', 1],
+          ['a', 1],
+          ['c', 5],
+        ]),
+      ),
+    ).toBe('c (5), a (1), b (1)')
+  })
+
+  test('caps the list at 20 types of at most 60 characters each', () => {
+    const counts = new Map(
+      Array.from({ length: 25 }, (_, i) => [`type_${String(i).padStart(2, '0')}`, 100 - i]),
+    )
+    counts.set('x'.repeat(200), 1000)
+
+    const line = notStoredLine(counts)
+    const parts = line.split(', ')
+
+    expect(parts).toHaveLength(21)
+    expect(parts[0]).toBe(`${'x'.repeat(60)} (1000)`)
+    expect(parts[19]).toBe('type_18 (82)')
+    expect(parts[20]).toBe('and 6 more types')
+  })
+})
+
 describe('the sleep baseline', () => {
   const withReset = (value: string, sleep = true, sync = true): HealthBridgeBatch => {
     const b = batch({
@@ -572,6 +660,15 @@ describe('activities', () => {
   ])('workout type %s → %s', (type, activityType) => {
     expect(workoutActivity(workout({ workout_type: type })).activity_type).toBe(activityType)
   })
+
+  test.each(['constructor', 'toString', '__proto__'])(
+    'a workout type %s that names an object key is other_workout with a plain title',
+    (type) => {
+      const activity = workoutActivity(workout({ workout_type: type }))
+      expect(activity.activity_type).toBe('other_workout')
+      expect(activity.title).toMatch(/^[A-Z][a-z ]*$/)
+    },
+  )
 
   test('a sleep carries the stages, asleep and awake minutes, and Health Bridge as its source name', () => {
     expect(sleepActivity(sleepSession())).toMatchObject({

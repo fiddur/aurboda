@@ -19,6 +19,7 @@ You connect sources from **Setup → Data sources** in the web app's menu, one p
 | [**Google (Fit and Health)**](./data-import.md#google) | Fitbit history (heart rate, steps, sleep, exercises, GPS) and Google Fit sessions, heart rate and locations                                                                                                                                              | Archive import (Google Takeout)                                                                   | None                                                                                              | Export from Google Takeout                                                      |
 | [**Polar Flow**](./data-import.md#polar-flow)          | Training sessions (heart rate, speed, cadence, elevation, GPS routes), daily steps, sleep, weight and fitness-test VO2max                                                                                                                                | Archive import (Polar Flow data export)                                                           | None                                                                                              | Download your data at account.polar.com                                         |
 | [**Apple Health**](./data-import.md#apple-health)      | iPhone and Apple Watch history: heart rate, HRV, steps, distance, body measurements, blood pressure, SpO2, sleep stages, workouts with routes, mindful sessions                                                                                          | Archive import (the Health app export)                                                            | None                                                                                              | Export All Health Data in the Health app                                        |
+| [**Health Bridge**](./health-bridge.md)                | iPhone and Apple Watch data, continuously: heart rate, HRV, SpO2, steps, distance, body measurements, blood pressure, sleep stages, workouts                                                                                                             | Push (the Health Bridge iPhone app)                                                               | None                                                                                              | Pair the app from Data sources                                                  |
 | [**Withings**](./data-import.md#withings)              | Weight and body composition, blood pressure, temperature, SpO2, sleep with stage durations, daily steps and distance, heart rate                                                                                                                         | Archive import (Withings data export)                                                             | None                                                                                              | Download your data in the Withings app                                          |
 | [**Activity files**](./data-import.md#activity-files)  | Workouts from any device or app (Suunto, Coros, Wahoo, Zwift, bike computers): heart rate, cadence, power, speed, elevation, GPS routes                                                                                                                  | Archive import of FIT, GPX and TCX files (gzipped or in ZIPs)                                     | None                                                                                              | Export the files from the device or app                                         |
 | [**Gravl**](./gravl.md)                                | Strength workouts with per-set exercise, weight, reps, RPE and set type                                                                                                                                                                                  | Pull (API) + on Health Connect arrival                                                            | Optional OAuth app (admin setting)                                                                | Personal token, or OAuth connect when configured                                |
@@ -38,12 +39,6 @@ You connect sources from **Setup → Data sources** in the web app's menu, one p
 
 <!-- END:data-sources -->
 
-In progress: [**Health Bridge**](./health-bridge.md), an iPhone app that uploads Apple Health data
-continuously: heart rate, HRV, steps and distance (with Apple Health's own daily totals), body measurements,
-blood pressure, SpO2, running metrics, workouts and sleep stages, stored as source `apple_health` like the
-[Apple Health export](./data-import.md#apple-health). Pairing an iPhone works through the API and MCP, and its
-uploads are stored; the setup page follows.
-
 ## Data sources page
 
 The web page `/data-sources` (embedded in the Android app's More tab) lists what you collect before where it comes from:
@@ -53,7 +48,7 @@ The web page `/data-sources` (embedded in the Android app's More tab) lists what
 
 For two kinds one source is enough, since a second sends the same data again: **location** (Home Assistant and OwnTracks both send your phone's position) and **screen time on a computer** (ActivityWatch on the desktop and RescueTime). When two such sources are active, the page warns under that kind, and the setup pages of OwnTracks, Home Assistant, ActivityWatch (Desktop) and RescueTime say so before you set up a second one. Other kinds, such as sleep from both Oura and Garmin, are listed without a warning.
 
-A source counts as active as follows: Oura, Garmin, Strava, Gravl and Last.fm when connected; Home Assistant when its URL, token and entity are set; Weather (listed under location, since it is looked up from your location history) when it is turned on; OwnTracks, ActivityWatch and media players (MPRIS) when they delivered data in the last 7 days; RescueTime when it has a key and delivered data in the last 7 days (a key alone is _configured_); the Android app when Health Connect records arrived in the last 30 days; Calendars when one is added. Media players have no setup page of their own; their card links to [media.md](media.md). The server works this out, so the REST API (`GET /data-sources/overview`) and MCP (`get_data_sources_overview`) answer the same as the page.
+A source counts as active as follows: Oura, Garmin, Strava, Gravl and Last.fm when connected; Home Assistant when its URL, token and entity are set; Weather (listed under location, since it is looked up from your location history) when it is turned on; OwnTracks, ActivityWatch and media players (MPRIS) when they delivered data in the last 7 days; RescueTime when it has a key and delivered data in the last 7 days (a key alone is _configured_); the Android app when Health Connect records arrived in the last 30 days; [Health Bridge](./health-bridge.md) (Apple Health, listed under health and sleep) when an iPhone is paired; Calendars when one is added. Media players have no setup page of their own; their card links to [media.md](media.md). The server works this out, so the REST API (`GET /data-sources/overview`) and MCP (`get_data_sources_overview`) answer the same as the page.
 
 ## Import
 
@@ -86,6 +81,10 @@ Livsmedelsverket food library.
 - Data is sent by a local agent or app via `POST /api/sync/{provider}`
 - ActivityWatch tracks last push time per device. If the local ActivityWatch API requires a key, configure it on each device.
 - No auto-sync (agent controls the schedule)
+
+**Health Bridge** pushes too, from the iPhone app to its own endpoints (`POST /api/health-bridge/v1/batches`)
+with a per-device credential it got by pairing; iOS decides when its background sync runs. See
+[Health Bridge](./health-bridge.md).
 
 **Garmin's Developer Program** (Connect with Garmin) pushes too, but from Garmin's servers to one secret
 URL the admin registers with Garmin, as the user's device syncs; each summary type received leaves a

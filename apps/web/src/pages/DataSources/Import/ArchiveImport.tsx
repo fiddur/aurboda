@@ -433,6 +433,12 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
       </p>
 
       <div class="data-source-detail">
+        {info.id === 'apple_health' && (
+          <p class="section-description">
+            For continuous sync from an iPhone,{' '}
+            <a href="/data-sources/health-bridge">pair the Health Bridge app</a>.
+          </p>
+        )}
         <section class="settings-section">
           <h2>Get your {info.archive_name}</h2>
           <ol class="archive-import-steps">

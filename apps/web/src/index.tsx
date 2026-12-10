@@ -58,6 +58,10 @@ const AurbodaSource = lazyPage(() => import('./pages/DataSources/AurbodaSource.j
 const CalendarsSource = lazyPage(() => import('./pages/DataSources/CalendarsSource.jsx'), 'CalendarsSource')
 const GarminSource = lazyPage(() => import('./pages/DataSources/GarminSource.jsx'), 'GarminSource')
 const GravlSource = lazyPage(() => import('./pages/DataSources/GravlSource.jsx'), 'GravlSource')
+const HealthBridgeSource = lazyPage(
+  () => import('./pages/DataSources/HealthBridgeSource.jsx'),
+  'HealthBridgeSource',
+)
 const HomeAssistantSource = lazyPage(
   () => import('./pages/DataSources/HomeAssistantSource.jsx'),
   'HomeAssistantSource',
@@ -249,6 +253,7 @@ function AppShell() {
             <Route path="/data-sources" component={DataSources} />
             <Route path="/data-sources/aurboda" component={AurbodaSource} />
             <Route path="/data-sources/android-app" component={AndroidAppSource} />
+            <Route path="/data-sources/health-bridge" component={HealthBridgeSource} />
             <Route path="/data-sources/oura" component={OuraSource} />
             <Route path="/data-sources/garmin" component={GarminSource} />
             <Route path="/data-sources/strava" component={StravaSource} />

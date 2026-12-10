@@ -9,6 +9,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getRecentSourceActivity, type RecentSourceActivity } from '../db/index.ts'
+import { getCentralDb } from './central-db.ts'
 import { getSettingsResponse } from './settings.ts'
 
 export type SourceSettings = Pick<
@@ -29,6 +30,7 @@ export type SourceSettings = Pick<
 export interface DataSourceSignals {
   settings: SourceSettings
   activity: RecentSourceActivity
+  health_bridge_devices: number
 }
 
 interface SourceState {
@@ -58,6 +60,9 @@ const calendarsState = ({ settings }: DataSourceSignals): SourceState => {
   return activeIf(count > 0, `${count} calendar(s) configured`, 'No calendars added')
 }
 
+const healthBridgeState = ({ health_bridge_devices: count }: DataSourceSignals): SourceState =>
+  activeIf(count > 0, `${count} iPhone${count === 1 ? '' : 's'} paired`, 'Not set up')
+
 const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceState> = {
   activitywatch_android: ({ activity }) =>
     activeIf(hasProductivity(activity, 'activitywatch', true), 'Mobile data syncing', 'Not set up'),
@@ -73,6 +78,7 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
   calendars: calendarsState,
   garmin: ({ settings }) => connected(settings.garmin_connected),
   gravl: ({ settings }) => connected(!!settings.gravl_connection),
+  health_bridge: healthBridgeState,
   home_assistant: ({ settings }) =>
     connected(
       !!settings.home_assistant_url &&
@@ -124,10 +130,12 @@ const DAY_MS = 24 * 60 * 60 * 1000
 export interface DataSourcesOverviewDeps {
   loadSettings: (user: string) => Promise<SourceSettings>
   loadActivity: (user: string, since: { since7d: Date; since30d: Date }) => Promise<RecentSourceActivity>
+  countHealthBridgeDevices: (user: string) => Promise<number>
   now: () => Date
 }
 
 const defaultDeps: DataSourcesOverviewDeps = {
+  countHealthBridgeDevices: async (user) => (await getCentralDb().listHealthBridgeDevices(user)).length,
   loadActivity: getRecentSourceActivity,
   loadSettings: getSettingsResponse,
   now: () => new Date(),
@@ -138,9 +146,10 @@ export const getDataSourcesOverview = async (
   deps: DataSourcesOverviewDeps = defaultDeps,
 ): Promise<DataSourcesOverview> => {
   const now = deps.now().getTime()
-  const [settings, activity] = await Promise.all([
+  const [settings, activity, healthBridgeDevices] = await Promise.all([
     deps.loadSettings(user),
     deps.loadActivity(user, { since30d: new Date(now - 30 * DAY_MS), since7d: new Date(now - 7 * DAY_MS) }),
+    deps.countHealthBridgeDevices(user),
   ])
-  return buildDataSourcesOverview({ activity, settings })
+  return buildDataSourcesOverview({ activity, health_bridge_devices: healthBridgeDevices, settings })
 }

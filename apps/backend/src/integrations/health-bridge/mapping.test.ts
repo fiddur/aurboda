@@ -104,6 +104,8 @@ describe('workout types', () => {
     ['traditional_strength_training', 'HKWorkoutActivityTypeTraditionalStrengthTraining'],
     ['hiit', 'HKWorkoutActivityTypeHighIntensityIntervalTraining'],
     ['healthkit_activity_77', 'HKWorkoutActivityTypeHealthkitActivity77'],
+    ['constructor', 'HKWorkoutActivityTypeConstructor'],
+    ['to_string', 'HKWorkoutActivityTypeToString'],
   ])('%s → %s', (type, name) => expect(healthKitWorkoutName(type)).toBe(name))
 })
 

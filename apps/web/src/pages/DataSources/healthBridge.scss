@@ -1,0 +1,30 @@
+.data-sources-page {
+  .health-bridge-code {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 1rem;
+    max-width: 320px;
+  }
+
+  a.health-bridge-open {
+    display: inline-block;
+    text-decoration: none;
+  }
+
+  .health-bridge-notes {
+    margin: 0;
+    padding-left: 1.25rem;
+    line-height: 1.5;
+  }
+
+  .health-bridge-devices {
+    padding: 0;
+    list-style: none;
+
+    .calendar-url {
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+  }
+}

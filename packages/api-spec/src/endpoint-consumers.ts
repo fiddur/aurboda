@@ -100,6 +100,13 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
     operations: [],
     reason: 'Shows the MCP endpoint’s address for the user to copy; the web UI calls nothing with it',
   },
+  {
+    file: 'apps/web/src/pages/DataSources/HealthBridgeSource.tsx',
+    line: 115,
+    operations: [],
+    reason:
+      'The API base goes into a Health Bridge pairing as the address the iPhone uploads to; the web UI calls nothing with it',
+  },
 ]
 
 export const MANUAL_ANDROID_CALLS: readonly ManualCall[] = []

@@ -4,12 +4,27 @@
 and uploads it, as `health_bridge.batch.v1` JSON, to a _receiver_ it has been paired with. Aurboda is such
 a receiver.
 
-Status: Aurboda pairs an iPhone, keeps its credential and stores what it uploads. The setup page in the web
-app (issue #2315) follows; until then pairing goes through the API or MCP.
-
 Health Bridge reads what Apple Health holds on the phone and keeps uploading what it gains. For the history
 already in Apple Health, the [Apple Health export](./data-import.md#apple-health) can be imported once as well;
-see [With the Apple Health export](#with-the-apple-health-export).
+see [With the Apple Health export](#with-the-apple-health-export). The app is made by an independent developer,
+not by Aurboda, and sends your data only to the server it is paired with.
+
+## Set up
+
+1. Install [Health Bridge for AI](https://apps.apple.com/us/app/health-bridge-for-ai/id6786152806) on the
+   iPhone and allow it to read Apple Health.
+2. In Aurboda, open **Data sources → Apple Health (Health Bridge)**, optionally name the iPhone, and press
+   **Create pairing code**. Open Aurboda at an address the iPhone can reach (see
+   [On a local network](#on-a-local-network)); the page shows the address the iPhone will connect to, and
+   warns when it cannot work.
+3. Scan the QR code with the iPhone's camera, or from the pairing screen in Health Bridge. On the iPhone
+   itself, use **Open in Health Bridge** instead. The code works once and expires after 20 minutes; the page
+   says _Paired_ when the iPhone has redeemed it.
+4. In the app, choose how much history to send: all of it, a year, 180 or 90 days.
+
+iOS decides when the app syncs in the background; opening the app syncs at once. The page lists the paired
+iPhones with when each was last seen (any call the app makes, to within 5 minutes), and **Remove** revokes one:
+it stops syncing, and the data it sent stays. The Android app shows the same page.
 
 ## Endpoints
 
@@ -74,7 +89,7 @@ an earlier batch.
 | 402    | Aurboda's read-only answer, as for [OwnTracks](./owntracks.md)                                                                                               | The account is read-only; nothing is stored                                           |
 | 403    | `{"error":"source_principal_mismatch"}`                                                                                                                      | A source names another phone's installation (see [Source keys](#source-keys))         |
 | 409    | `{"error":"sleep_baseline_reset_epoch_conflict","minimum_reset_epoch":<n>}`                                                                                  | An older sleep baseline reset (see [Sleep baseline](#sleep-baseline)); nothing stored |
-| 413    | `{"error":"payload too large"}`                                                                                                                              | A body over 5,000,000 bytes                                                           |
+| 413    | `{"error":"payload too large"}`                                                                                                                              | A body over 5,000,000 bytes (see [Limits](#limits))                                   |
 | 422    | `{"error":"payload does not match health_bridge.batch.v1 schema"}`                                                                                           | The body is not JSON or fails the schema, or a sleep baseline cursor is malformed     |
 | 500    | `{"error":"records could not be stored"}`                                                                                                                    | Storing failed; the app sends the batch again                                         |
 
@@ -82,7 +97,15 @@ The app sends a batch that was not answered 2xx again unchanged, and may send re
 batches, so storing is idempotent: the same batch twice leaves the same rows. It is not one transaction
 (the data lives in the user's database, the device's state in the central one); the records are written
 first, deletions after them, and the sleep baseline's state last, so a retry repairs a failure part way.
-Neither the body nor any value of it is logged: the log has counts, type codes and the refusal reason.
+Neither the body nor any value of it is logged: the log has counts, type codes and the refusal reason. The
+types not stored are listed at most 20, the most frequent first, each cut to 60 characters, then
+`and N more types`.
+
+Records the app makes for its own tests, whose `client_record_id` starts with `synthetic-` or whose
+`source_key` starts with `synthetic.`, are accepted by the schema but stored nowhere: such samples, workouts,
+sleep sessions and deletions are left out before anything else, and such sleep sessions do not count for the
+[sleep baseline](#sleep-baseline). A real phone sends neither. The batch is still answered 202 with the counts
+of everything it held.
 
 ### Source keys
 
@@ -195,6 +218,10 @@ from the same batch.
   time) is soft-deleted, so it stays gone, and the raw record is deleted. A daily total is left: the app sends
   a corrected total under the same id. A stream sample has no raw record, and nothing is done.
 
+A workout or night that was skipped because the export import had already stored it (see
+[With the Apple Health export](#with-the-apple-health-export)) cannot be deleted through the app later: the
+deletion names the app's `hk-` id, and the stored row has the export's id. Delete it in Aurboda.
+
 ### Sleep baseline
 
 A cursor of kind `anchored_sleep_baseline_reset` with value `v2:<epoch>` says that the batch's sleep sessions
@@ -233,7 +260,8 @@ account deletes its invitations and devices. What the app uploads is stored in y
 - At most 20 paired devices per user; pairing a twenty-first installation is refused.
 - At most 5 redeem attempts at once per client address, then 5 a minute, answered
   `429 {"error":"pairing_rate_limited"}` with a `Retry-After` header (see [Rate limits](admin.md#rate-limits)).
-- A batch is at most 5,000,000 bytes, and each of its arrays at most 50,000 entries.
+- A batch is at most 5,000,000 bytes, and each of its arrays at most 50,000 entries. The byte limit is checked
+  on `Content-Length`; a body sent without one is bounded by the server's general 10 MB JSON limit.
 
 ## No manual codes
 
@@ -243,10 +271,18 @@ no codes and refuses one like any invalid invitation. Use the link or the QR cod
 
 ## On a local network
 
-`server_url` is the base URL the iPhone reaches this API at; it defaults to the server's `API_BASE_URL`. A
+`server_url` is the base URL the iPhone reaches this API at; it defaults to the server's `API_BASE_URL`. The
+setup page sends the API address of the page it is open on, so open Aurboda by the address the iPhone will use. A
 self-hosted installation is often reached at an address `API_BASE_URL` does not name, such as
 `http://192.168.1.10:8080/api`: give that address as `server_url` and the invitation points the app there.
 It must be `http` or `https`, with a host and no credentials, query or fragment.
 
 iOS allows plain HTTP only to IP addresses, `.local` names and single-label host names (like
 `http://nas:8080/api`). Any other host needs HTTPS.
+
+The setup page warns, and still lets you create the code, when the address cannot work from a phone:
+
+- **Only this computer can reach it**: the page is open on `localhost`, `127.x.x.x`, `[::1]` or `0.0.0.0`.
+  Only a simulator on the same machine can pair; open Aurboda by its local network address instead.
+- **iOS refuses unencrypted HTTP to it**: an `http://` address whose host is a name with a dot that does not
+  end in `.local`. Open Aurboda over HTTPS, or by its IP address.

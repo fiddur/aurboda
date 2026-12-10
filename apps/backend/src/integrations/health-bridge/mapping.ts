@@ -99,12 +99,12 @@ const HEALTHKIT_WORKOUT_NAMES: Readonly<Record<string, string>> = { hiit: 'HighI
 
 /** `traditional_strength_training` → `HKWorkoutActivityTypeTraditionalStrengthTraining`. */
 export const healthKitWorkoutName = (workoutType: string): string => {
-  const name =
-    HEALTHKIT_WORKOUT_NAMES[workoutType] ??
-    workoutType
-      .split('_')
-      .map((word) => (word ? word[0].toUpperCase() + word.slice(1) : ''))
-      .join('')
+  const name = Object.hasOwn(HEALTHKIT_WORKOUT_NAMES, workoutType)
+    ? HEALTHKIT_WORKOUT_NAMES[workoutType]
+    : workoutType
+        .split('_')
+        .map((word) => (word ? word[0].toUpperCase() + word.slice(1) : ''))
+        .join('')
   return `HKWorkoutActivityType${name}`
 }
 

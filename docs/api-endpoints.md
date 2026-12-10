@@ -543,6 +543,9 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/goals/progress`                                       | `user`   | Get goal progress                            |
 | GET    | `/api/goals/streaks`                                        | `user`   | Get goal streaks                             |
 | GET    | `/api/goals/{id}/history`                                   | `user`   | Get goal history                             |
+| GET    | `/api/health-bridge/devices`                                | `user`   | List Health Bridge devices                   |
+| DELETE | `/api/health-bridge/devices/{id}`                           | `user`   | Revoke a Health Bridge device                |
+| POST   | `/api/health-bridge/pairings`                               | `user`   | Create a Health Bridge pairing               |
 | GET    | `/api/home-assistant/entities`                              | `user`   | List Home Assistant tracker entities         |
 | POST   | `/api/icons`                                                | `user`   | Upload icon                                  |
 | GET    | `/api/journal-context`                                      | `user`   | Get the journal context line for a day       |
