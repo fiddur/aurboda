@@ -496,7 +496,7 @@ export interface UserSettings {
   rescue_time_key?: string // RescueTime API key (personal token)
   report_import_mapping?: ReportImportMapping // Column mapping of the last lab report spreadsheet import
   run_category_rules_seeded?: boolean // Internal: the default run-category deduction rules were created once
-  search_indexing?: SearchIndexing // Which kinds of public pages search engines may index (unset = none)
+  search_indexing?: Partial<SearchIndexing> // Which kinds of public pages search engines may index (a missing switch is off)
   sex?: BiologicalSex // Biological sex for calorie calculation
   sleep_need_minutes?: number // Sleep need per night in minutes; sleep debt is judged against it (default 480)
   timeline_daily_metrics?: TimelineDailyMetric[] // Daily metric tracks the Timeline draws at week and month spans

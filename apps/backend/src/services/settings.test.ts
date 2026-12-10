@@ -1182,7 +1182,14 @@ describe('search_indexing', () => {
     expect(await getSearchIndexing('testuser')).toEqual({ ...allOff, articles: true })
   })
 
-  test('a partial update changes the keys it names and keeps the others', async () => {
+  test('reads a switch the stored value does not have as off', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ search_indexing: { articles: true } })
+
+    expect((await getSettingsResponse('testuser')).search_indexing).toEqual({ ...allOff, articles: true })
+    expect(await getSearchIndexing('testuser')).toEqual({ ...allOff, articles: true })
+  })
+
+  test('a partial update hands only the switches it names to the store, which merges them', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({
       search_indexing: { ...allOff, articles: true, profile: true },
     })
@@ -1195,20 +1202,7 @@ describe('search_indexing', () => {
     expect(result.success).toBe(true)
     expect(db.upsertUserSettings).toHaveBeenCalledWith(
       'testuser',
-      { search_indexing: { ...allOff, articles: true, posts: true } },
-      [],
-    )
-  })
-
-  test('a partial update over nothing stored fills in the rest as off', async () => {
-    vi.mocked(db.getUserSettings).mockResolvedValue(null)
-    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
-
-    await validateAndUpdateSettings('testuser', { search_indexing: { dashboards: true } })
-
-    expect(db.upsertUserSettings).toHaveBeenCalledWith(
-      'testuser',
-      { search_indexing: { ...allOff, dashboards: true } },
+      { search_indexing: { profile: false, posts: true } },
       [],
     )
   })

@@ -110,6 +110,7 @@ const lockSettings = (tx: Queryable) => query(tx, `SELECT pg_advisory_xact_lock(
  * are removed so the setting reverts to its default (#1063). The read and the write hold the
  * settings lock, so a flag claimed meanwhile (claimSettingsFlagIn) is not overwritten. The internal
  * fields of `training_load` are kept as stored; `mutateTrainingLoadSettings` is their writer.
+ * `search_indexing` is merged switch by switch, so two requests that each flip one switch both land.
  */
 export const upsertUserSettings = (
   user: string,
@@ -135,6 +136,9 @@ export const upsertUserSettingsIn = async (
   const merged: UserSettings = { ...existing, ...defined }
   if (merged.training_load && rest.training_load !== undefined) {
     merged.training_load = withStoredInternalFields(merged.training_load, existing.training_load)
+  }
+  if (rest.search_indexing) {
+    merged.search_indexing = { ...existing.search_indexing, ...rest.search_indexing }
   }
   for (const key of clear) delete merged[key]
   const keptLease = clear.includes('training_load') ? clearedTrainingLoad(existing.training_load) : undefined

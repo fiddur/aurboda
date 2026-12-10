@@ -28,6 +28,8 @@ export function SearchIndexingSettings() {
       queryClient.setQueryData(['userSettings'], result)
       setSaveStatus({ status: 'saved', time: new Date() })
     },
+    // One save at a time, so the last answer stored is the newest state of all six switches.
+    scope: { id: 'search-indexing' },
   })
 
   if (!settings) return null

@@ -259,6 +259,7 @@ export const getSearchIndexing = async (user: string): Promise<SearchIndexing> =
 const withDefaults = (settings: UserSettings) =>
   settingsWithDefaultsSchema.parse({
     ...settings,
+    search_indexing: { ...defaultSearchIndexing, ...settings.search_indexing },
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,
   })
@@ -490,21 +491,6 @@ export const shouldClearHomeAssistantToken = (before: UserSettings, data: Update
   !!before.home_assistant_token &&
   originOf(data.home_assistant_url) !== originOf(before.home_assistant_url)
 
-/**
- * Shallow-merges the dict fields over the stored ones so a partial update doesn't wipe the other
- * entries: one exercise icon must not delete the tag icons, one search indexing switch the others.
- */
-const mergeOverStored = (updates: Partial<UserSettings>, current: UserSettings): void => {
-  if (updates.item_icons) updates.item_icons = { ...current.item_icons, ...updates.item_icons }
-  if (updates.search_indexing) {
-    updates.search_indexing = {
-      ...defaultSearchIndexing,
-      ...current.search_indexing,
-      ...updates.search_indexing,
-    }
-  }
-}
-
 interface SettingsHooks {
   onHrSettingsChanged?: HrSettingsChanged
   onProfileChanged?: ProfileChanged
@@ -548,7 +534,12 @@ export const validateAndUpdateSettings = async (
 
   const { updates, clear } = storedUpdates(parsed.data)
 
-  if (updates.item_icons || updates.search_indexing) mergeOverStored(updates, await getSettings(user))
+  // Shallow-merge dict fields so partial updates don't wipe existing entries.
+  // e.g. updating one exercise icon shouldn't delete all tag icons.
+  if (updates.item_icons) {
+    const current = await getSettings(user)
+    updates.item_icons = { ...current.item_icons, ...updates.item_icons }
+  }
 
   const hooks = touchedHooks(parsed.data, { onHrSettingsChanged, onProfileChanged })
   const needsBefore =
