@@ -278,7 +278,7 @@ error — including the 503 it sends when it cannot read the SPA's `index.html` 
 serves the static `index.html` instead, so the page still loads, without the preview meta.
 
 - **Dashboards**, **challenges** and **shared exercises** get a title (resource name), a
-  description, and a canonical URL; profiles get a `profile`-typed card with `ProfilePage` JSON-LD.
+  description, and their address as `og:url`; profiles get a `profile`-typed card with `ProfilePage` JSON-LD.
   A dashboard's description uses the author-provided text when set (see
   [Dashboard → Descriptive text](./dashboard.md#descriptive-text)), else a generated
   fallback. A period dashboard's title (and the generated description) names the period
@@ -359,6 +359,10 @@ serves the static `index.html` instead, so the page still loads, without the pre
   site meta and the static default image, so an unlisted resource's title/image never
   lands in a crawler's cache or a search index.
 - Rich meta is cached `public, max-age=300`; generic fallbacks `max-age=60`.
+- **Search engines do not index public pages yet.** Every `/u/` page answers `noindex`, whatever
+  its visibility, and has no canonical link. An unknown user answers 404 with the app shell; a
+  slug or post that resolves to nothing public under a known user keeps 200, so a private item
+  answers like a missing one. See [Search engines and robots](../search-engines.md).
 
 The backend finds `index.html` via `WEB_INDEX_PATH` (set in the Docker image to the
 file nginx serves). In local dev, vite serves `/u/*` directly, so this path is

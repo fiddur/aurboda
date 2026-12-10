@@ -15,6 +15,17 @@ const ExternalLink = ({ link }: { link: HelpLink }) => (
   </a>
 )
 
+/** A link to a page that needs an account: plain words for a visitor, who could not open it. */
+const AccountLink = ({
+  children,
+  href,
+  isLoggedIn,
+}: {
+  children: string
+  href: string
+  isLoggedIn: boolean
+}) => (isLoggedIn ? <a href={href}>{children}</a> : <>{children}</>)
+
 export function Help() {
   useEffect(() => {
     ensureStatusLoaded()
@@ -60,8 +71,13 @@ export function Help() {
           </p>
         )}
         <p>
-          <a href="/data-sources">Data sources</a> lists everything you can connect, so you can start with
-          what you already use. Most people begin with <a href="/data-sources/android-app">the Android app</a>
+          <AccountLink href="/data-sources" isLoggedIn={isLoggedIn}>
+            Data sources
+          </AccountLink>{' '}
+          lists everything you can connect, so you can start with what you already use. Most people begin with{' '}
+          <AccountLink href="/data-sources/android-app" isLoggedIn={isLoggedIn}>
+            the Android app
+          </AccountLink>
           , which brings in data from your phone, watch or ring.
         </p>
       </section>
@@ -122,8 +138,11 @@ export function Help() {
           )}
         </ul>
         <p>
-          If a sync has stopped working, the <a href="/audit-log">audit log</a> (also reachable from Settings)
-          often shows the error message; quoting it helps a lot.
+          If a sync has stopped working, the{' '}
+          <AccountLink href="/audit-log" isLoggedIn={isLoggedIn}>
+            audit log
+          </AccountLink>{' '}
+          (also reachable from Settings) often shows the error message; quoting it helps a lot.
         </p>
         <p>
           <strong>Bug reports are public.</strong> Never paste your password, an API token or other people's

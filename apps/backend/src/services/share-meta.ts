@@ -11,6 +11,8 @@
 
 import type { ChallengeTimeStatus, OfficialFeedSetting } from '@aurboda/api-spec'
 
+import type { InfoPage } from './robots.ts'
+
 export const SITE_NAME = 'Aurboda'
 
 /** Path (relative to the web host) of the branded fallback preview image. */
@@ -19,9 +21,14 @@ export const DEFAULT_OG_IMAGE_PATH = '/og-default.png'
 export interface ShareMeta {
   /** Full document title, e.g. `My dashboard — Aurboda`. */
   title: string
+  /**
+   * Whether search engines may index the page. An indexable page gets a canonical link; any other
+   * page gets a robots `noindex` meta and no canonical, which Google advises against combining.
+   */
+  indexable: boolean
   /** Plain-text description for `<meta name="description">` and og/twitter. */
   description: string
-  /** Canonical absolute URL of the resource. */
+  /** Absolute URL of the resource: og:url, and the canonical link when indexable. */
   url: string
   /** Absolute URL of the preview image (1200×630). */
   image: string
@@ -69,7 +76,9 @@ const jsonLdScript = (data: Record<string, unknown>): string =>
 export const renderShareMetaTags = (meta: ShareMeta): string => {
   const tags = [
     `<meta name="description" content="${escapeAttr(meta.description)}">`,
-    `<link rel="canonical" href="${escapeAttr(meta.url)}">`,
+    meta.indexable
+      ? `<link rel="canonical" href="${escapeAttr(meta.url)}">`
+      : '<meta name="robots" content="noindex">',
     `<meta property="og:site_name" content="${escapeAttr(SITE_NAME)}">`,
     `<meta property="og:type" content="${meta.type}">`,
     `<meta property="og:title" content="${escapeAttr(meta.title)}">`,
@@ -126,6 +135,7 @@ const clampDescription = (value: string, max = 200): string => {
 }
 
 interface DashboardMetaInput {
+  indexable: boolean
   username: string
   name: string
   url: string
@@ -140,6 +150,7 @@ export const dashboardTitle = (name: string, periodLabel?: string): string =>
   periodLabel ? `${name} — ${periodLabel}` : name
 
 export const buildDashboardShareMeta = ({
+  indexable,
   username,
   name,
   url,
@@ -154,6 +165,7 @@ export const buildDashboardShareMeta = ({
   ),
   image: resourceOgImage(url),
   imageAlt: `${SITE_NAME} dashboard: ${name}`,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
@@ -166,6 +178,7 @@ export const buildDashboardShareMeta = ({
 })
 
 interface ChallengeMetaInput {
+  indexable: boolean
   username: string
   name: string
   url: string
@@ -196,11 +209,12 @@ const challengeDescription = ({ details, name, username }: ChallengeMetaInput): 
 }
 
 export const buildChallengeShareMeta = (input: ChallengeMetaInput): ShareMeta => {
-  const { name, url } = input
+  const { indexable, name, url } = input
   return {
     description: clampDescription(challengeDescription(input)),
     image: resourceOgImage(url),
     imageAlt: `${SITE_NAME} challenge: ${name}`,
+    indexable,
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'WebPage',
@@ -214,6 +228,7 @@ export const buildChallengeShareMeta = (input: ChallengeMetaInput): ShareMeta =>
 }
 
 interface ExerciseMetaInput {
+  indexable: boolean
   username: string
   name: string
   url: string
@@ -224,6 +239,7 @@ interface ExerciseMetaInput {
 
 export const buildExerciseShareMeta = ({
   activityTypeName,
+  indexable,
   name,
   url,
   username,
@@ -232,6 +248,7 @@ export const buildExerciseShareMeta = ({
   description: clampDescription(`${name} — ${username}'s progress on ${SITE_NAME}.`),
   image: resourceOgImage(url),
   imageAlt: `${SITE_NAME} exercise: ${value} (${activityTypeName})`,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'WebPage',
@@ -244,14 +261,16 @@ export const buildExerciseShareMeta = ({
 })
 
 interface ProfileMetaInput {
+  indexable: boolean
   username: string
   url: string
 }
 
-export const buildProfileShareMeta = ({ username, url }: ProfileMetaInput): ShareMeta => ({
+export const buildProfileShareMeta = ({ indexable, username, url }: ProfileMetaInput): ShareMeta => ({
   description: clampDescription(`${username}'s public dashboards and challenges on ${SITE_NAME}.`),
   image: resourceOgImage(url),
   imageAlt: `${SITE_NAME} profile: ${username}`,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'ProfilePage',
@@ -264,17 +283,25 @@ export const buildProfileShareMeta = ({ username, url }: ProfileMetaInput): Shar
 })
 
 interface BlogMetaInput {
+  indexable: boolean
   username: string
   url: string
   profileUrl: string
   feedUrl: string
 }
 
-export const buildBlogShareMeta = ({ feedUrl, profileUrl, url, username }: BlogMetaInput): ShareMeta => ({
+export const buildBlogShareMeta = ({
+  feedUrl,
+  indexable,
+  profileUrl,
+  url,
+  username,
+}: BlogMetaInput): ShareMeta => ({
   description: clampDescription(`Articles by ${username} on ${SITE_NAME}.`),
   feedUrl,
   image: resourceOgImage(profileUrl),
   imageAlt: `${SITE_NAME} blog: ${username}`,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'Blog',
@@ -302,6 +329,7 @@ export const describeOfficialFeed = ({ remote_authors, tags, users }: OfficialFe
   }.`
 
 interface OfficialFeedMetaInput {
+  indexable: boolean
   webHost: string
   title: string
   setting: OfficialFeedSetting
@@ -311,6 +339,7 @@ interface OfficialFeedMetaInput {
 
 export const buildOfficialFeedShareMeta = ({
   feedUrl,
+  indexable,
   setting,
   title,
   url,
@@ -320,6 +349,7 @@ export const buildOfficialFeedShareMeta = ({
   feedUrl,
   image: defaultOgImage(webHost),
   imageAlt: title,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'Blog',
@@ -332,6 +362,7 @@ export const buildOfficialFeedShareMeta = ({
 })
 
 interface ArticleMetaInput {
+  indexable: boolean
   username: string
   title: string
   /** Plain-text excerpt of the article; empty falls back to a generic line. */
@@ -343,6 +374,7 @@ interface ArticleMetaInput {
 export const buildArticleShareMeta = ({
   excerpt,
   feedUrl,
+  indexable,
   title,
   url,
   username,
@@ -351,6 +383,7 @@ export const buildArticleShareMeta = ({
   feedUrl,
   image: resourceOgImage(url),
   imageAlt: `${SITE_NAME} article: ${title}`,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'Article',
@@ -364,6 +397,7 @@ export const buildArticleShareMeta = ({
 })
 
 interface PostMetaInput {
+  indexable: boolean
   username: string
   title: string
   /** Plain text; empty falls back to a generic line. */
@@ -377,6 +411,7 @@ interface PostMetaInput {
 export const buildPostShareMeta = ({
   createdAt,
   description,
+  indexable,
   title,
   url,
   username,
@@ -384,6 +419,7 @@ export const buildPostShareMeta = ({
   description: clampDescription(description.trim() ? description : `A post by ${username} on ${SITE_NAME}.`),
   image: resourceOgImage(url),
   imageAlt: `${SITE_NAME} post: ${title}`,
+  indexable,
   jsonLd: {
     '@context': 'https://schema.org',
     '@type': 'SocialMediaPosting',
@@ -404,12 +440,13 @@ export const buildDefaultShareMeta = (webHost: string, url: string): ShareMeta =
   description: `${SITE_NAME} puts your sleep, training and everyday life on one private timeline. Open source.`,
   image: defaultOgImage(webHost),
   imageAlt: DEFAULT_OG_IMAGE_ALT,
+  indexable: false,
   title: SITE_NAME,
   type: 'website',
   url,
 })
 
-export const buildHomeShareMeta = (webHost: string): ShareMeta => {
+export const buildHomeShareMeta = (webHost: string, indexable: boolean): ShareMeta => {
   const url = `${webHost.replace(/\/+$/, '')}/`
   return {
     description:
@@ -417,6 +454,7 @@ export const buildHomeShareMeta = (webHost: string): ShareMeta => {
       'timeline, and shows what actually makes a difference. Open source, and private unless you share it.',
     image: defaultOgImage(webHost),
     imageAlt: DEFAULT_OG_IMAGE_ALT,
+    indexable,
     jsonLd: {
       '@context': 'https://schema.org',
       '@type': 'WebSite',
@@ -424,6 +462,26 @@ export const buildHomeShareMeta = (webHost: string): ShareMeta => {
       url,
     },
     title: `${SITE_NAME}: see how your sleep, training and everyday life fit together`,
+    type: 'website',
+    url,
+  }
+}
+
+/** One of the web app's information pages (`INFO_PAGES` in `robots.ts`). */
+export const buildInfoPageShareMeta = (webHost: string, page: InfoPage, indexable: boolean): ShareMeta => {
+  const url = `${webHost.replace(/\/+$/, '')}${page.path}`
+  return {
+    description: page.description,
+    image: defaultOgImage(webHost),
+    imageAlt: DEFAULT_OG_IMAGE_ALT,
+    indexable,
+    jsonLd: {
+      '@context': 'https://schema.org',
+      '@type': 'WebPage',
+      name: page.title,
+      url,
+    },
+    title: page.title,
     type: 'website',
     url,
   }
