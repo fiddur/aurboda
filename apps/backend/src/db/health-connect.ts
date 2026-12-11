@@ -644,46 +644,41 @@ export const localMidnightToUtc = (dateStr: string, timezone?: string): Date => 
   }
 
   try {
-    // Parse the date components to avoid Date constructor timezone ambiguity
     const [y, m, d] = dateStr.split('-').map(Number)
-
-    // Use Intl.DateTimeFormat to find the UTC offset for this date in this timezone.
-    // Create a UTC date at midnight, then find what UTC time corresponds to local midnight.
     const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
+      hourCycle: 'h23',
       minute: '2-digit',
+      month: '2-digit',
       second: '2-digit',
-      hour12: false,
+      timeZone: timezone,
+      year: 'numeric',
     })
-
-    const utcGuess = new Date(Date.UTC(y, m - 1, d, 0, 0, 0))
-
-    // Get what local time this UTC time corresponds to
-    const parts = formatter.formatToParts(utcGuess)
-    const localHour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0)
-    const localDay = Number(parts.find((p) => p.type === 'day')?.value ?? d)
-    const localMonth = Number(parts.find((p) => p.type === 'month')?.value ?? m)
-
-    // Calculate offset: if UTC midnight shows as local 01:00 on same day, offset is +1h
-    // So local midnight is 1 hour before UTC midnight → UTC 23:00 previous day
-    let offsetMs: number
-    if (localDay === d && localMonth === m) {
-      // Same day: offset in hours is localHour
-      offsetMs = localHour * 60 * 60 * 1000
-    } else if (localDay > d || localMonth > m) {
-      // Crossed to next day: offset is positive and large (e.g., UTC+12)
-      offsetMs = localHour * 60 * 60 * 1000 + 24 * 60 * 60 * 1000
-    } else {
-      // Crossed to previous day: offset is negative (e.g., UTC-12)
-      offsetMs = (localHour - 24) * 60 * 60 * 1000
+    /** How far local wall-clock time in `timezone` is ahead of UTC at the instant `ms`. */
+    const offsetAt = (ms: number): number => {
+      const part = (type: Intl.DateTimeFormatPartTypes) =>
+        Number(formatter.formatToParts(new Date(ms)).find((p) => p.type === type)?.value ?? 0)
+      const wall = Date.UTC(
+        part('year'),
+        part('month') - 1,
+        part('day'),
+        part('hour'),
+        part('minute'),
+        part('second'),
+      )
+      return wall - Math.floor(ms / 1000) * 1000
     }
 
-    // Local midnight = UTC midnight - offset
-    return new Date(utcGuess.getTime() - offsetMs)
+    const wallMidnight = Date.UTC(y, m - 1, d, 0, 0, 0)
+    const localDate = (ms: number) => new Date(ms + offsetAt(ms)).toISOString().slice(0, 10)
+    // Across a DST change the offset at local midnight can differ from the one at UTC midnight, and where the
+    // clocks skip midnight the day starts at the change: the earliest candidate that is on the day is its start.
+    const guess = wallMidnight - offsetAt(wallMidnight)
+    const start = [guess, wallMidnight - offsetAt(guess)]
+      .filter((ms) => localDate(ms) === dateStr)
+      .toSorted((a, b) => a - b)[0]
+    return new Date(start ?? guess)
   } catch {
     // Invalid timezone: fall back to UTC midnight
     const time = new Date(dateStr)
