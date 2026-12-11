@@ -522,29 +522,65 @@ export const findEquivalentActivity = async (
   return result.rows[0] ?? null
 }
 
+export interface EquivalentCandidate {
+  key: string
+  kind: 'workout' | 'sleep'
+  activity_type: string
+  start_time: Date
+  end_time: Date
+}
+
 /**
- * A live sleep of the source, whose external id does not start with `notExternalIdPrefix`, that overlaps the given
- * span by more than half of the shorter of the two: the same night stored from another export of the same data.
+ * The keys of the candidates that a live activity of `source`, whose external id does not start with
+ * `notExternalIdPrefix`, already is: for a workout, one `findEquivalentActivity` finds within `toleranceMs`; for a
+ * sleep, a sleep overlapping it by more than half of the shorter of the two. One query for all of them.
  */
-export const findOverlappingSourceSleep = async (
+export const findEquivalentsInSource = async (
   user: string,
   source: string,
-  span: { start_time: Date; end_time: Date },
   notExternalIdPrefix: string,
-): Promise<{ id: string } | null> => {
-  const result = await query<{ id: string }>(
+  candidates: EquivalentCandidate[],
+  toleranceMs = 60_000,
+): Promise<Set<string>> => {
+  if (candidates.length === 0) return new Set()
+  const result = await query<{ key: string }>(
     user,
-    `SELECT id FROM activities
-      WHERE deleted_at IS NULL AND source = $1 AND activity_type = 'sleep'
-        AND NOT starts_with(COALESCE(external_id, ''), $4)
-        AND start_time < $3 AND end_time > $2
-        AND 2 * EXTRACT(EPOCH FROM LEAST(end_time, $3::timestamptz) - GREATEST(start_time, $2::timestamptz))
-            > LEAST(EXTRACT(EPOCH FROM end_time - start_time), EXTRACT(EPOCH FROM $3::timestamptz - $2::timestamptz))
-      ORDER BY start_time, id
-      LIMIT 1`,
-    [source, span.start_time, span.end_time, notExternalIdPrefix],
+    `SELECT c.key
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::timestamptz[])
+            AS c(key, kind, activity_type, start_time, end_time)
+      WHERE (c.kind = 'workout' AND EXISTS (
+              SELECT 1 FROM activities a
+               WHERE a.deleted_at IS NULL AND a.source = $6
+                 AND NOT starts_with(COALESCE(a.external_id, ''), $7)
+                 AND a.start_time BETWEEN c.start_time - $8::float8 * interval '1 millisecond'
+                                      AND c.start_time + $8::float8 * interval '1 millisecond'
+                 AND a.end_time BETWEEN c.end_time - $8::float8 * interval '1 millisecond'
+                                    AND c.end_time + $8::float8 * interval '1 millisecond'
+                 AND (a.activity_type = c.activity_type
+                      OR ((a.activity_type = ANY($9::text[]) OR c.activity_type = ANY($9::text[]))
+                          AND a.activity_type = ANY($10::text[]) AND c.activity_type = ANY($10::text[])))))
+         OR (c.kind = 'sleep' AND EXISTS (
+              SELECT 1 FROM activities a
+               WHERE a.deleted_at IS NULL AND a.source = $6 AND a.activity_type = 'sleep'
+                 AND NOT starts_with(COALESCE(a.external_id, ''), $7)
+                 AND a.start_time < c.end_time AND a.end_time > c.start_time
+                 AND 2 * EXTRACT(EPOCH FROM LEAST(a.end_time, c.end_time) - GREATEST(a.start_time, c.start_time))
+                     > LEAST(EXTRACT(EPOCH FROM a.end_time - a.start_time),
+                             EXTRACT(EPOCH FROM c.end_time - c.start_time))))`,
+    [
+      candidates.map((c) => c.key),
+      candidates.map((c) => c.kind),
+      candidates.map((c) => c.activity_type),
+      candidates.map((c) => c.start_time),
+      candidates.map((c) => c.end_time),
+      source,
+      notExternalIdPrefix,
+      toleranceMs,
+      GENERIC_EXERCISE_TYPES,
+      EXERCISE_TYPES,
+    ],
   )
-  return result.rows[0] ?? null
+  return new Set(result.rows.map((row) => row.key))
 }
 
 /** The non-deleted activity carrying this Garmin activity id, merged rows included; the newest wins. */

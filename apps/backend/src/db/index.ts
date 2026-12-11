@@ -89,6 +89,7 @@ export {
   deleteTimeSeriesBySource,
   deleteTimeSeriesMetric,
   deleteTimeSeriesPoint,
+  deleteTimeSeriesPoints,
   getBinnedTimeSeries,
   getDailyAggregates,
   getDailySampleCounts,
@@ -127,6 +128,13 @@ export {
   sourceFilterFor,
   withTimeSeriesImportLock,
 } from './time-series.ts'
+
+export {
+  deleteHealthBridgeStreamSamples,
+  getHealthBridgeStreamSamples,
+  type HealthBridgeStreamSample,
+  upsertHealthBridgeStreamSamples,
+} from './health-bridge-stream-samples.ts'
 
 export { energySourcesFor } from './energy-sources.ts'
 
@@ -200,6 +208,7 @@ export {
   deleteActivity,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
+  softDeleteActivitiesByExternalIds,
   softDeleteActivitiesCoveredBy,
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
@@ -216,10 +225,11 @@ export {
   type ActivityTrackState,
   findDeletedActivityByExternalId,
   type EquivalentActivityScope,
+  type EquivalentCandidate,
   findEquivalentActivity,
+  findEquivalentsInSource,
   findLiveActivitiesNear,
   findLiveActivityNear,
-  findOverlappingSourceSleep,
   findMergeableActivity,
   findMergedGroupForActivity,
   getActivities,
@@ -848,6 +858,7 @@ export {
   getDailyAggregateValue,
   getDailyAggregateValues,
   processDailyAggregate,
+  processDailyAggregates,
   processHealthConnectBatch,
   processHealthConnectData,
 } from './health-connect.ts'

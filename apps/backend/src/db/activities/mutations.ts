@@ -14,7 +14,7 @@ import { copyActivityPeopleIn } from '../people.ts'
 import { type InsertedActivityKey, mapActivityRow, mapInsertedActivityKey } from '../row-mappers.ts'
 import { isSupersedable } from './merge.ts'
 import { activityColumns, getActivityById } from './queries.ts'
-import { materializeSuperseded } from './supersession.ts'
+import { materializeSuperseded, materializeSupersededOnDays } from './supersession.ts'
 
 /**
  * Replace `sourceIds` with the merged activity in one transaction: the originals
@@ -480,18 +480,11 @@ export const insertActivities = async (
     }
   }
 
-  // Materialize once per distinct day covered by the batch. Activities from
-  // non-mergeable sources (e.g. ical) short-circuit the check.
-  const days = new Set<number>()
-  for (const a of activities) {
-    if (!isSupersedable(a)) continue
-    const d = new Date(a.start_time)
-    d.setUTCHours(12, 0, 0, 0)
-    days.add(d.getTime())
-  }
-  for (const t of days) {
-    await materializeSuperseded(user, new Date(t))
-  }
+  // Activities from non-mergeable sources (e.g. ical) short-circuit the check.
+  await materializeSupersededOnDays(
+    user,
+    activities.filter(isSupersedable).map((a) => new Date(a.start_time)),
+  )
 
   return inserted
 }
@@ -522,8 +515,33 @@ export const softDeleteActivityByExternalId = async (
 }
 
 /**
- * Soft-delete the live sleeps of `source` whose external id starts with `externalIdPrefix` and whose start lies in
- * `[start, end]`, except those in `keep`; answers how many.
+ * Soft-delete the live activities of `source` with these external ids, and re-materialize supersession on their
+ * days, so a row of another source one of them superseded shows again. Answers how many.
+ */
+export const softDeleteActivitiesByExternalIds = async (
+  user: string,
+  source: string,
+  externalIds: string[],
+): Promise<number> => {
+  if (externalIds.length === 0) return 0
+  const result = await query<{ start_time: Date }>(
+    user,
+    `UPDATE activities SET deleted_at = NOW()
+      WHERE source = $1 AND external_id = ANY($2::text[]) AND deleted_at IS NULL
+      RETURNING start_time`,
+    [source, externalIds],
+  )
+  await materializeSupersededOnDays(
+    user,
+    result.rows.map((row) => row.start_time),
+  )
+  return result.rows.length
+}
+
+/**
+ * Soft-delete the live sleeps of `source` whose external id starts with `externalIdPrefix`, whose start lies in
+ * `[start, end]` and whose raw record of `rawRecord.record_type` carries `rawRecord.device_id` as `data.device_id`,
+ * except those in `keep`; re-materializes supersession on their days and answers how many.
  */
 export const softDeleteSourceSleepsInSpan = async (
   user: string,
@@ -531,17 +549,27 @@ export const softDeleteSourceSleepsInSpan = async (
   externalIdPrefix: string,
   span: { start: Date; end: Date },
   keep: string[],
+  rawRecord: { record_type: string; device_id: string },
 ): Promise<number> => {
-  const result = await query(
+  const result = await query<{ start_time: Date }>(
     user,
     `UPDATE activities SET deleted_at = NOW()
       WHERE source = $1 AND activity_type = 'sleep' AND deleted_at IS NULL
         AND starts_with(external_id, $2)
         AND start_time >= $3 AND start_time <= $4
-        AND NOT (external_id = ANY($5::text[]))`,
-    [source, externalIdPrefix, span.start, span.end, keep],
+        AND NOT (external_id = ANY($5::text[]))
+        AND EXISTS (
+          SELECT 1 FROM raw_records r
+           WHERE r.source = $1 AND r.record_type = $6 AND r.external_id = activities.external_id
+             AND r.data->>'device_id' = $7)
+      RETURNING start_time`,
+    [source, externalIdPrefix, span.start, span.end, keep, rawRecord.record_type, rawRecord.device_id],
   )
-  return result.rowCount ?? 0
+  await materializeSupersededOnDays(
+    user,
+    result.rows.map((row) => row.start_time),
+  )
+  return result.rows.length
 }
 
 /**

@@ -105,6 +105,19 @@ export const materializeSuperseded = async (user: string, aroundTime: Date): Pro
   }
 }
 
+/** `materializeSuperseded` once per UTC day one of `times` falls on, around its noon. */
+export const materializeSupersededOnDays = async (user: string, times: Date[]): Promise<void> => {
+  const days = new Set<number>()
+  for (const time of times) {
+    const d = new Date(time)
+    d.setUTCHours(12, 0, 0, 0)
+    days.add(d.getTime())
+  }
+  for (const t of days) {
+    await materializeSuperseded(user, new Date(t))
+  }
+}
+
 /**
  * Backfill supersession for every day that contains activities for this user.
  * Intended as a one-off migration after the column is introduced, but safe to

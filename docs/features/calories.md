@@ -15,12 +15,12 @@ The `energy_source` user setting chooses where `calories_active` and `calories_t
 
 Only a provider's daily-total source is read, never its per-record one (`health_connect`), which would count twice against the total. The choice applies to every read of the two metrics: metric queries, statistics, daily aggregates, bucketed series, charts and their first day, trends, challenges, goals and their history (a day is the sum of its rows from the chosen sources), period summaries and the meals energy balance. A day the provider has no total for shows none; there is no fallback to Aurboda's numbers.
 
-Two kinds of reads keep Aurboda's per-minute calories whatever the choice, because they need minute-level timing and a provider's daily total sits at local midnight:
+Two kinds of reads keep Aurboda's per-minute calories whatever the choice, because they need minute-level timing and a provider sends one total per day (Garmin's at 12:00 UTC, the others at local midnight):
 
 - training load (active-calorie impulses), and
 - calories over an activity's own window: a shared activity's calories, an activity's metric series, the series of a shared activity post, and the extra metrics of the activity-impact and HRV-activities analyses.
 
-Manual writes of the two metrics are refused or allowed as before, by the default sources. Aurboda keeps computing its calories in the background whatever the choice, so switching back is immediate; while a provider is chosen, the computed minutes are not queued for [Health Connect](#outbound-sync-to-health-connect), so Health Connect's daily total does not take in Aurboda's own numbers.
+Manual writes of the two metrics are refused or allowed as before, by the default sources. Aurboda keeps computing its calories in the background whatever the choice, so switching back is immediate; while a provider is chosen, the computed minutes are not queued for [Health Connect](#outbound-sync-to-health-connect), so Health Connect's daily total does not take in Aurboda's own numbers. Choosing a provider stops these writes from then on only: the records Aurboda already wrote to Health Connect, and the entries already queued, stay, so Health Connect's totals for earlier days can still contain Aurboda's numbers.
 
 ## Zone-METs Model
 

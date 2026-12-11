@@ -10,6 +10,7 @@ import {
   installOses,
   maskedInstallCommand,
 } from './activitywatch-install'
+import { useCopyLink } from './ShareControls'
 import './ActivityWatchInstall.css'
 
 interface Props {
@@ -24,8 +25,12 @@ export function ActivityWatchInstall({ manualHref }: Props) {
   const [os, setOs] = useState<InstallOs>(initialOs)
   const [token, setToken] = useState<string | null>(null)
   const [browser, setBrowser] = useState(false)
-  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'copied'>('idle')
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error'>('idle')
   const apiUrl = absoluteApiUrl(API_URL, window.location.origin)
+  const { copied, copy } = useCopyLink(
+    token ? installCommand(os, apiUrl, token, browser) : '',
+    'Copy this command:',
+  )
 
   const showCommand = async () => {
     setStatus('loading')
@@ -35,14 +40,6 @@ export function ActivityWatchInstall({ manualHref }: Props) {
     } catch {
       setStatus('error')
     }
-  }
-
-  const copyCommand = () => {
-    if (!token) return
-    navigator.clipboard.writeText(installCommand(os, apiUrl, token, browser)).then(() => {
-      setStatus('copied')
-      setTimeout(() => setStatus('idle'), 2000)
-    })
   }
 
   return (
@@ -79,8 +76,8 @@ export function ActivityWatchInstall({ manualHref }: Props) {
         {token ? (
           <>
             <code class="aw-install-command">{maskedInstallCommand(os, apiUrl, token, browser)}</code>
-            <button type="button" class="aw-install-copy" onClick={copyCommand}>
-              {status === 'copied' ? 'Copied!' : 'Copy'}
+            <button type="button" class="aw-install-copy" onClick={copy}>
+              {copied ? 'Copied!' : 'Copy'}
             </button>
           </>
         ) : (

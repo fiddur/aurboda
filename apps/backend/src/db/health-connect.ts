@@ -1,5 +1,6 @@
 import { type DataSource, getExerciseTypeName, type MetricType } from '@aurboda/api-spec'
 
+import type { Queryable } from './pool.ts'
 import type { Activity, DailyAggregate, MealFoodItem, RawRecord, TimeSeriesPoint } from './types.ts'
 
 import {
@@ -690,6 +691,60 @@ export const localMidnightToUtc = (dateStr: string, timezone?: string): Date => 
 /** The sources a deduplicated daily total of a cumulative metric is stored as. */
 export type DailyTotalSource = Extract<DataSource, 'health_connect_aggregate' | 'apple_health_aggregate'>
 
+interface DailyAggregateRow {
+  metric: MetricType
+  value: number
+  time: Date
+  next_day: Date
+}
+
+/** Where a daily aggregate is stored, or null (with a warning) when it is not of a cumulative metric. */
+const dailyAggregateRow = (aggregate: DailyAggregate & { timezone?: string }): DailyAggregateRow | null => {
+  if (!isValidMetric(aggregate.metric)) {
+    console.warn(`Invalid metric in daily aggregate: ${aggregate.metric}`)
+    return null
+  }
+
+  const metric = aggregate.metric as MetricType
+  if (!cumulativeMetrics.includes(metric)) {
+    console.warn(`Metric ${metric} is not a cumulative metric, skipping aggregate`)
+    return null
+  }
+
+  return {
+    metric,
+    next_day: localMidnightToUtc(shiftDayKey(aggregate.date, 1), aggregate.timezone),
+    time: localMidnightToUtc(aggregate.date, aggregate.timezone),
+    value: aggregate.value,
+  }
+}
+
+const writeDailyAggregate = async (
+  client: Queryable,
+  row: DailyAggregateRow,
+  source: DailyTotalSource,
+): Promise<void> => {
+  await query(
+    client,
+    `INSERT INTO time_series (time, metric, value, unit, source)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (time, metric, source) DO UPDATE SET
+       value = EXCLUDED.value,
+       updated_at = CASE
+         WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
+         ELSE time_series.updated_at
+       END`,
+    [row.time, row.metric, row.value, metricUnits[row.metric], source],
+  )
+  // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
+  await query(
+    client,
+    `UPDATE time_series SET deleted_at = NOW()
+      WHERE metric = $1 AND source = ANY($2) AND time >= $3 AND time < $4 AND deleted_at IS NULL`,
+    [row.metric, importCumulativeSources, row.time, row.next_day],
+  )
+}
+
 /**
  * When timezone is provided, the aggregate is stored at local midnight
  * converted to UTC, ensuring correct day alignment for gap-fill.
@@ -699,43 +754,23 @@ export const processDailyAggregate = async (
   aggregate: DailyAggregate & { timezone?: string },
   source: DailyTotalSource = 'health_connect_aggregate',
 ): Promise<string | undefined> => {
-  if (!isValidMetric(aggregate.metric)) {
-    console.warn(`Invalid metric in daily aggregate: ${aggregate.metric}`)
-    return
-  }
-
-  const metric = aggregate.metric as MetricType
-  if (!cumulativeMetrics.includes(metric)) {
-    console.warn(`Metric ${metric} is not a cumulative metric, skipping aggregate`)
-    return
-  }
-
-  const time = localMidnightToUtc(aggregate.date, aggregate.timezone)
-  const nextDay = localMidnightToUtc(shiftDayKey(aggregate.date, 1), aggregate.timezone)
-
-  await withUserTransaction(user, async (client) => {
-    await query(
-      client,
-      `INSERT INTO time_series (time, metric, value, unit, source)
-       VALUES ($1, $2, $3, $4, $5)
-       ON CONFLICT (time, metric, source) DO UPDATE SET
-         value = EXCLUDED.value,
-         updated_at = CASE
-           WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
-           ELSE time_series.updated_at
-         END`,
-      [time, metric, aggregate.value, metricUnits[metric], source],
-    )
-    // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
-    await query(
-      client,
-      `UPDATE time_series SET deleted_at = NOW()
-        WHERE metric = $1 AND source = ANY($2) AND time >= $3 AND time < $4 AND deleted_at IS NULL`,
-      [metric, importCumulativeSources, time, nextDay],
-    )
-  })
-
+  const row = dailyAggregateRow(aggregate)
+  if (!row) return
+  await withUserTransaction(user, (client) => writeDailyAggregate(client, row, source))
   return aggregate.timezone
+}
+
+/** `processDailyAggregate` for each of `aggregates`, in one transaction. */
+export const processDailyAggregates = async (
+  user: string,
+  aggregates: (DailyAggregate & { timezone?: string })[],
+  source: DailyTotalSource,
+): Promise<void> => {
+  const rows = aggregates.flatMap((aggregate) => dailyAggregateRow(aggregate) ?? [])
+  if (rows.length === 0) return
+  await withUserTransaction(user, async (client) => {
+    for (const row of rows) await writeDailyAggregate(client, row, source)
+  })
 }
 
 /**

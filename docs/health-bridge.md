@@ -151,20 +151,20 @@ the unit named, become metrics; one in another unit is treated as unmapped:
 These types become [catalogue metrics](./features/metric-catalog.md), added to your custom metrics on the first
 value (see [Catalogue metrics](#catalogue-metrics)):
 
-| `type_code`                         | Unit      | Metric                                      | Raw record kept |
-| ----------------------------------- | --------- | ------------------------------------------- | --------------- |
-| `body_mass_index`                   | `kg/m²`   | `bmi`                                       | yes             |
-| `waist_circumference`               | `cm`      | `waist_circumference`                       | yes             |
-| `skin_temperature`                  | `°C`      | `skin_temperature` (wrist temperature)      | yes             |
-| `walking_speed`                     | `m/s`     | `walking_speed`                             | no              |
-| `walking_step_length`               | `cm`      | `walking_step_length`                       | no              |
-| `walking_asymmetry_percentage`      | `%`       | `walking_asymmetry`                         | no              |
-| `walking_double_support_percentage` | `%`       | `walking_double_support`                    | no              |
-| `walking_steadiness`                | `%`       | `walking_steadiness`                        | no              |
-| `environmental_audio_exposure`      | `dBASPL`  | `ambient_sound_level` (dB)                  | no              |
-| `headphone_audio_exposure`          | `dBASPL`  | `headphone_sound_level` (dB)                | no              |
-| `stand_time`                        | `minutes` | `stand_time` (min), the day's total only    | no              |
-| `exercise_time`                     | `minutes` | `exercise_time` (min), the day's total only | no              |
+| `type_code`                         | Unit      | Metric                                      | Raw record kept     |
+| ----------------------------------- | --------- | ------------------------------------------- | ------------------- |
+| `body_mass_index`                   | `kg/m²`   | `bmi`                                       | yes                 |
+| `waist_circumference`               | `cm`      | `waist_circumference`                       | yes                 |
+| `skin_temperature`                  | `°C`      | `skin_temperature` (wrist temperature)      | yes                 |
+| `walking_speed`                     | `m/s`     | `walking_speed`                             | no                  |
+| `walking_step_length`               | `cm`      | `walking_step_length`                       | no                  |
+| `walking_asymmetry_percentage`      | `%`       | `walking_asymmetry`                         | no                  |
+| `walking_double_support_percentage` | `%`       | `walking_double_support`                    | no                  |
+| `walking_steadiness`                | `%`       | `walking_steadiness`                        | no                  |
+| `environmental_audio_exposure`      | `dBASPL`  | `ambient_sound_level` (dB)                  | no                  |
+| `headphone_audio_exposure`          | `dBASPL`  | `headphone_sound_level` (dB)                | no                  |
+| `stand_time`                        | `minutes` | `stand_time` (min), the day's total only    | as the daily record |
+| `exercise_time`                     | `minutes` | `exercise_time` (min), the day's total only | as the daily record |
 
 - A sample of the other types is a point at its start, written as the export import writes them: a point
   already there for the metric and time (or deleted here) stays, and a value not above zero is left out.
@@ -230,7 +230,9 @@ Each workout, sleep session and daily total is kept in `raw_records` too (source
 `record_type` `health_bridge_workout`, `health_bridge_sleep_session`, `health_bridge_daily`, the record as
 received), and so is a sample of a type marked "yes" above or an unmapped point-in-time measurement
 (`metadata.aggregation` `latest`) (`health_bridge_sample`). Streams are not: a watch writes thousands of heart rate, energy and step samples a day, and the raw records' `data` is
-indexed.
+indexed. Instead, each stream sample written as a point (a mapped type marked "no" above, other than steps, distance
+and floors) gets a row in the compact `health_bridge_stream_samples` table (its id, metric and time), so that its
+deletion finds the point.
 
 Not stored: single energy, stand time and exercise time samples (`energy`, `active_energy`, `basal_energy`,
 `stand_time`, `exercise_time`: only the days' totals are taken, see [Energy](#energy) and
@@ -270,10 +272,15 @@ sources.
 from the same batch.
 
 - A workout or sleep session is soft-deleted by its external id. A later upload of the same id does not bring
-  it back.
+  it back. Supersession is computed again for its day, so a workout or night of another source that it had
+  superseded shows again.
 - A sample with a raw record (a point-in-time measurement): its metric point (source `apple_health`, at its
   time) is soft-deleted, so it stays gone, and the raw record is deleted. A daily total is left: the app sends
-  a corrected total under the same id. A stream sample has no raw record, and nothing is done.
+  a corrected total under the same id.
+- A stream sample: its metric point is soft-deleted the same way, found through its row in
+  `health_bridge_stream_samples`, which is deleted. Deleted heart rate queues the
+  [calorie computation](./features/calories.md) over its span. A sample of steps, distance or floors spread over
+  its minutes, or one never stored, is left as it is.
 
 A workout or night that was skipped because the export import had already stored it (see
 [With the Apple Health export](#with-the-apple-health-export)) cannot be deleted through the app later: the
@@ -293,11 +300,13 @@ in milliseconds. Aurboda keeps the newest epoch it acted on per device (`sleep_r
 - The stored epoch again: the batch is stored, nothing replaced.
 - A newer epoch (or the first) with no sleep sessions: stored, nothing replaced and the epoch not recorded (an
   empty set is not taken as authoritative).
-- A newer epoch with sleep sessions: after storing them, the other live sleeps Health Bridge wrote (source
-  `apple_health`, external id `hk-sleep-…`) that start between the batch's earliest session start and latest
+- A newer epoch with sleep sessions: after storing them, the other live sleeps this iPhone sent (source
+  `apple_health`, external id `hk-sleep-…`, and the paired device's id as `device_id` in the night's
+  `health_bridge_sleep_session` raw record) that start between the batch's earliest session start and latest
   session end are soft-deleted, then the epoch is recorded. Only within that span: a phone set to send a
-  shorter history does not wipe older nights. With two iPhones paired to one account, a reset from one also
-  replaces the other's sleeps in that span.
+  shorter history does not wipe older nights. With two iPhones paired to one account, a reset from one keeps
+  the other's nights. Two iPhones that send the same night (Health synced through iCloud) send it under the
+  same id, so it is one sleep, and the one that sent it last owns it.
 
 Every other cursor kind is the app's own bookkeeping: checked by the schema, counted in the answer, otherwise
 ignored.
@@ -339,7 +348,8 @@ iOS allows plain HTTP only to IP addresses, `.local` names and single-label host
 
 The setup page warns, and still lets you create the code, when the address cannot work from a phone:
 
-- **Only this computer can reach it**: the page is open on `localhost`, `127.x.x.x`, `[::1]` or `0.0.0.0`.
+- **Only this computer can reach it**: the page is open on `localhost` (or a `*.localhost` name), `127.x.x.x`,
+  `[::1]` or `0.0.0.0`.
   Only a simulator on the same machine can pair; open Aurboda by its local network address instead.
 - **iOS refuses unencrypted HTTP to it**: an `http://` address whose host is a name with a dot that does not
   end in `.local`. Open Aurboda over HTTPS, or by its IP address.

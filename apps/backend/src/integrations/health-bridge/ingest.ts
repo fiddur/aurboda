@@ -9,8 +9,14 @@ import type {
   StoredMetricCatalog,
 } from '@aurboda/api-spec'
 
-import type { EquivalentActivityScope } from '../../db/activities/index.ts'
-import type { Activity, DailyTotalSource, RawRecord, TimeSeriesPoint } from '../../db/index.ts'
+import type { EquivalentCandidate } from '../../db/activities/index.ts'
+import type {
+  Activity,
+  DailyTotalSource,
+  HealthBridgeStreamSample,
+  RawRecord,
+  TimeSeriesPoint,
+} from '../../db/index.ts'
 import type { CumulativeImportOptions } from '../../services/archive-imports/dedupe.ts'
 
 import {
@@ -89,26 +95,24 @@ export interface HealthBridgeIngestDeps {
     options: CumulativeImportOptions,
   ) => Promise<unknown>
   getUserTimezone: (user: string) => Promise<string>
-  processDailyAggregate: (
+  /** In one transaction. */
+  processDailyAggregates: (
     user: string,
-    aggregate: DailyAggregate & { timezone?: string },
+    aggregates: (DailyAggregate & { timezone?: string })[],
     source: DailyTotalSource,
   ) => Promise<unknown>
   insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
-  findEquivalentActivity: (
-    user: string,
-    activity: { activity_type: string; start_time: Date; end_time: Date },
-    toleranceMs: number,
-    scope: EquivalentActivityScope,
-  ) => Promise<{ id: string } | null>
-  findOverlappingSourceSleep: (
+  /** The keys of the candidates an activity of `source` without the id prefix already is, in one query. */
+  findEquivalentsInSource: (
     user: string,
     source: string,
-    span: { start_time: Date; end_time: Date },
     notExternalIdPrefix: string,
-  ) => Promise<{ id: string } | null>
+    candidates: EquivalentCandidate[],
+    toleranceMs: number,
+  ) => Promise<Set<string>>
   insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
-  softDeleteActivityByExternalId: (user: string, source: string, externalId: string) => Promise<boolean>
+  /** Re-materializes supersession on the deleted activities' days. */
+  softDeleteActivitiesByExternalIds: (user: string, source: string, externalIds: string[]) => Promise<number>
   getRawRecordsByExternalIds: (
     user: string,
     source: string,
@@ -122,7 +126,14 @@ export interface HealthBridgeIngestDeps {
     typeCodes: string[],
     days: string[],
   ) => Promise<Record<string, unknown>[]>
-  deleteTimeSeriesPoint: (user: string, metric: string, time: Date, source: string) => Promise<boolean>
+  deleteTimeSeriesPoints: (
+    user: string,
+    source: string,
+    points: { metric: string; time: Date }[],
+  ) => Promise<number>
+  upsertHealthBridgeStreamSamples: (user: string, samples: HealthBridgeStreamSample[]) => Promise<void>
+  getHealthBridgeStreamSamples: (user: string, externalIds: string[]) => Promise<HealthBridgeStreamSample[]>
+  deleteHealthBridgeStreamSamples: (user: string, externalIds: string[]) => Promise<number>
   deleteRawRecords: (
     user: string,
     source: string,
@@ -135,6 +146,7 @@ export interface HealthBridgeIngestDeps {
     externalIdPrefix: string,
     span: { start: Date; end: Date },
     keep: string[],
+    rawRecord: { record_type: string; device_id: string },
   ) => Promise<number>
   setSleepResetEpoch: (deviceId: string, epoch: number) => Promise<void>
   getSettings: (user: string) => Promise<{ tz_follows_device?: boolean }>
@@ -230,14 +242,28 @@ const rawRecord = (
   source: SOURCE,
 })
 
+/** A catalogue point, with the app's id for its sample when that is a stream sample, which keeps no raw record. */
+export type PlannedCatalogPoint = CatalogPoint & { stream_id?: string }
+
+/** A night's raw record names the device that sent it, so a sleep baseline reset replaces only that device's nights. */
+const sleepRawRecord = (
+  session: HealthBridgeBatchSleepSession,
+  device: HealthBridgeIngestDevice,
+): RawRecord => {
+  const record = rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sleep_session, session)
+  return { ...record, data: { ...record.data, device_id: device.id } }
+}
+
 export interface SamplePlan {
   points: TimeSeriesPoint[]
+  /** Where the stream samples of `points` are written, so that their deletion finds them. */
+  streams: HealthBridgeStreamSample[]
   cumulative: (HealthSample & { metric: string })[]
   totals: { sample: HealthBridgeBatchSample; total: DailyTotal }[]
   /** The days' active and basal energy totals, which make the days' `calories_total`. */
   energy: { sample: HealthBridgeBatchSample; energy: DailyEnergy }[]
   /** Values of catalogue metrics, in the entries' units; written after they are resolved for the user. */
-  catalog: CatalogPoint[]
+  catalog: PlannedCatalogPoint[]
   raw: RawRecord[]
   /** Samples stored nowhere, by type: unmapped streams, and single samples of types taken as daily totals only. */
   not_stored: Map<string, number>
@@ -269,6 +295,7 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
     not_stored: new Map(),
     points: [],
     raw: [],
+    streams: [],
     totals: [],
   }
   for (const sample of samples) {
@@ -288,7 +315,7 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
     if (found.keep_raw) plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sample, sample))
     if (found.catalog) {
       const point = catalogPointOf(sample)
-      if (point) plan.catalog.push(point)
+      if (point) plan.catalog.push(found.keep_raw ? point : { ...point, stream_id: sample.client_record_id })
       else if (found.catalog.daily_total) countNotStored(plan.not_stored, sample.type_code)
       continue
     }
@@ -304,7 +331,11 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
         value,
       })
     } else if (isUsable(value)) {
-      plan.points.push({ metric: found.metric, source: SOURCE, time: new Date(sample.start_time), value })
+      const time = new Date(sample.start_time)
+      plan.points.push({ metric: found.metric, source: SOURCE, time, value })
+      if (!found.keep_raw) {
+        plan.streams.push({ external_id: sample.client_record_id, metric: found.metric, time })
+      }
     }
   }
   return plan
@@ -372,11 +403,13 @@ const writeSamples = async (deps: HealthBridgeIngestDeps, user: string, plan: Sa
       keep_greater: true,
     })
   }
-  for (const { total } of plan.totals) {
-    await deps.processDailyAggregate(user, { data_origins: [], ...total }, HEALTH_BRIDGE_DAILY_TOTAL_SOURCE)
-  }
-  for (const total of await totalEnergy(deps, user, plan)) {
-    await deps.processDailyAggregate(user, { data_origins: [], ...total }, HEALTH_BRIDGE_DAILY_TOTAL_SOURCE)
+  const totals = [...plan.totals.map(({ total }) => total), ...(await totalEnergy(deps, user, plan))]
+  if (totals.length > 0) {
+    await deps.processDailyAggregates(
+      user,
+      totals.map((total) => ({ data_origins: [], ...total })),
+      HEALTH_BRIDGE_DAILY_TOTAL_SOURCE,
+    )
   }
 }
 
@@ -394,20 +427,22 @@ const catalogTarget = (
  * Writes the batch's values of catalogue metrics, the user's metrics and the catalogue read once: each is written
  * to the user's metric of the entry's name, converted to its unit, and adopted from the catalogue when the user has
  * none yet. A type whose metric the user keeps in a unit it cannot be converted to, and a value outside the user's
- * range for it, are counted as not stored. Answers the points written.
+ * range for it, are counted as not stored. Answers the points written, and where its stream samples went.
  */
 const writeCatalogMetrics = async (
   deps: HealthBridgeIngestDeps,
   user: string,
   plan: SamplePlan,
-): Promise<TimeSeriesPoint[]> => {
-  if (plan.catalog.length === 0) return []
+): Promise<{ points: TimeSeriesPoint[]; streams: HealthBridgeStreamSample[] }> => {
+  const none = { points: [], streams: [] }
+  if (plan.catalog.length === 0) return none
   const customMetrics = await deps.getCustomMetrics(user)
   const catalog = deps.loadMetricCatalog()
   const targets = new Map<string, ResolvedMetric | null>()
   const adopt = new Map<string, CustomMetricDefinition>()
   const points: TimeSeriesPoint[] = []
   const dailyTotals: TimeSeriesPoint[] = []
+  const streams: HealthBridgeStreamSample[] = []
   for (const point of plan.catalog) {
     const target = targets.getOrInsertComputed(point.metric, () =>
       catalogTarget(point, customMetrics, catalog),
@@ -431,11 +466,14 @@ const writeCatalogMetrics = async (
     }
     if (point.daily_total) dailyTotals.push(written)
     else points.push(written)
+    if (point.stream_id) {
+      streams.push({ external_id: point.stream_id, metric: target.metric, time: point.time })
+    }
   }
-  if (points.length === 0 && dailyTotals.length === 0) return []
+  if (points.length === 0 && dailyTotals.length === 0) return none
   const result = await deps.writeCatalogMetrics(user, [...adopt.values()], points, dailyTotals)
   if ('error' in result) throw new Error(result.error)
-  return [...points, ...dailyTotals]
+  return { points: [...points, ...dailyTotals], streams }
 }
 
 /**
@@ -464,49 +502,80 @@ const totalEnergy = async (deps: HealthBridgeIngestDeps, user: string, plan: Sam
   )
 }
 
+/** The batch's workouts and nights, less those an `export.zip` import already stored under its own ids. */
 const newActivities = async (
   deps: HealthBridgeIngestDeps,
   user: string,
   workouts: HealthBridgeBatchWorkout[],
   sessions: HealthBridgeBatchSleepSession[],
 ): Promise<(Activity & { end_time: Date })[]> => {
-  const activities: (Activity & { end_time: Date })[] = []
-  for (const workout of workouts) {
-    const activity = workoutActivity(workout)
-    const scope = { not_external_id_prefix: HEALTH_BRIDGE_ID_PREFIX, source: SOURCE }
-    if (await deps.findEquivalentActivity(user, activity, EQUIVALENT_WORKOUT_MS, scope)) continue
-    activities.push(activity)
-  }
-  for (const session of sessions) {
-    const activity = sleepActivity(session)
-    if (!activity) continue
-    if (await deps.findOverlappingSourceSleep(user, SOURCE, activity, HEALTH_BRIDGE_ID_PREFIX)) continue
-    activities.push(activity)
-  }
-  return activities
+  const planned = [
+    ...workouts.map((w) => ({ activity: workoutActivity(w), key: `workout:${w.client_record_id}` })),
+    ...sessions.flatMap((s) => {
+      const activity = sleepActivity(s)
+      return activity ? [{ activity, key: `sleep:${s.client_record_id}` }] : []
+    }),
+  ]
+  if (planned.length === 0) return []
+  const equivalent = await deps.findEquivalentsInSource(
+    user,
+    SOURCE,
+    HEALTH_BRIDGE_ID_PREFIX,
+    planned.map(({ activity, key }) => ({
+      activity_type: activity.activity_type,
+      end_time: activity.end_time,
+      key,
+      kind: activity.activity_type === 'sleep' ? 'sleep' : 'workout',
+      start_time: activity.start_time,
+    })),
+    EQUIVALENT_WORKOUT_MS,
+  )
+  return planned.filter(({ key }) => !equivalent.has(key)).map(({ activity }) => activity)
 }
 
-/** A deleted sample's metric point goes with its raw record; a day's total stays, as the app sends a corrected one. */
+/** The point a deleted sample's raw record says it was written as; null for a cumulative or an unmapped one. */
+const rawSamplePoint = (data: Record<string, unknown>): { metric: string; time: Date } | null => {
+  const { start_time: start, type_code: typeCode, unit } = data
+  if (typeof typeCode !== 'string' || typeof unit !== 'string' || typeof start !== 'string') return null
+  const mapped = mappingOf({ type_code: typeCode, unit })
+  return mapped && !mapped.cumulative ? { metric: mapped.metric, time: new Date(start) } : null
+}
+
+/**
+ * A deleted sample's metric point goes with its raw record, or, for a stream sample, with its row in the stream
+ * index; a day's total stays, as the app sends a corrected one. Deleted heart rate queues the calorie computation.
+ */
 const deleteSamples = async (deps: HealthBridgeIngestDeps, user: string, ids: string[]): Promise<void> => {
   if (ids.length === 0) return
   const type = HEALTH_BRIDGE_RECORD_TYPES.sample
   const found = await deps.getRawRecordsByExternalIds(user, SOURCE, type, ids)
-  for (const data of found.values()) {
-    const { start_time: start, type_code: typeCode, unit } = data
-    if (typeof typeCode !== 'string' || typeof unit !== 'string' || typeof start !== 'string') continue
-    const mapped = mappingOf({ type_code: typeCode, unit })
-    if (mapped && !mapped.cumulative) {
-      await deps.deleteTimeSeriesPoint(user, mapped.metric, new Date(start), SOURCE)
-    }
+  const streams = await deps.getHealthBridgeStreamSamples(user, ids)
+  const points = [
+    ...[...found.values()].flatMap((data) => rawSamplePoint(data) ?? []),
+    ...streams.map(({ metric, time }) => ({ metric, time })),
+  ]
+  if (points.length > 0) await deps.deleteTimeSeriesPoints(user, SOURCE, points)
+  if (found.size > 0) await deps.deleteRawRecords(user, SOURCE, type, [...found.keys()])
+  if (streams.length > 0) {
+    await deps.deleteHealthBridgeStreamSamples(
+      user,
+      streams.map((s) => s.external_id),
+    )
   }
-  await deps.deleteRawRecords(user, SOURCE, type, [...found.keys()])
+  const heartRate = spanOf(streams.filter((s) => s.metric === 'heart_rate').map((s) => s.time.getTime()))
+  if (heartRate) {
+    await deps.enqueueCalorieComputation(user, new Date(heartRate.start), new Date(heartRate.end))
+  }
 }
 
 const deleteRecords = async (deps: HealthBridgeIngestDeps, user: string, batch: HealthBridgeBatch) => {
-  for (const record of batch.deleted_records) {
-    if (record.record_family !== 'sample') {
-      await deps.softDeleteActivityByExternalId(user, SOURCE, record.client_record_id)
-    }
+  const activities = batch.deleted_records.filter((d) => d.record_family !== 'sample')
+  if (activities.length > 0) {
+    await deps.softDeleteActivitiesByExternalIds(
+      user,
+      SOURCE,
+      activities.map((d) => d.client_record_id),
+    )
   }
   await deleteSamples(
     deps,
@@ -576,11 +645,13 @@ export const ingestHealthBridgeBatch = async (
 
   const plan = planSamples(samples)
   await writeSamples(deps, user, plan)
-  const catalogPoints = await writeCatalogMetrics(deps, user, plan)
+  const catalog = await writeCatalogMetrics(deps, user, plan)
+  const streams = [...plan.streams, ...catalog.streams]
+  if (streams.length > 0) await deps.upsertHealthBridgeStreamSamples(user, streams)
   await deps.insertRawRecords(user, [
     ...plan.raw,
     ...workouts.map((w) => rawRecord(HEALTH_BRIDGE_RECORD_TYPES.workout, w)),
-    ...sessions.map((s) => rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sleep_session, s)),
+    ...sessions.map((s) => sleepRawRecord(s, device)),
   ])
   const activities = await newActivities(deps, user, workouts, sessions)
   if (activities.length > 0) await deps.insertActivities(user, activities)
@@ -596,6 +667,7 @@ export const ingestHealthBridgeBatch = async (
       HEALTH_BRIDGE_SLEEP_ID_PREFIX,
       { end: new Date(sleepSpan.end), start: new Date(sleepSpan.start) },
       sessions.map((s) => s.client_record_id),
+      { device_id: device.id, record_type: HEALTH_BRIDGE_RECORD_TYPES.sleep_session },
     )
   }
 
@@ -612,7 +684,7 @@ export const ingestHealthBridgeBatch = async (
   }
 
   const written = spanOf([
-    ...[...plan.points, ...catalogPoints].map((p) => p.time.getTime()),
+    ...[...plan.points, ...catalog.points].map((p) => p.time.getTime()),
     ...plan.cumulative.flatMap((s) => [s.start.getTime(), s.end.getTime()]),
     ...[...plan.totals, ...plan.energy].flatMap(({ sample }) => [
       Date.parse(sample.start_time),

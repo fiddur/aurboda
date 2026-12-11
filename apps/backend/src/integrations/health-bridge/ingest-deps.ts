@@ -2,19 +2,21 @@ import type { HealthBridgeCentralApi } from '../../services/central-health-bridg
 import type { HealthBridgeIngestDeps } from './ingest.ts'
 
 import {
+  deleteHealthBridgeStreamSamples,
   deleteRawRecords,
-  deleteTimeSeriesPoint,
-  findEquivalentActivity,
-  findOverlappingSourceSleep,
+  deleteTimeSeriesPoints,
+  findEquivalentsInSource,
+  getHealthBridgeStreamSamples,
   getRawDailyTotals,
   getRawRecordsByExternalIds,
   insertActivities,
   insertRawRecords,
   insertTimeSeriesCounted,
   insertTimeSeriesSkippingEqual,
-  processDailyAggregate,
-  softDeleteActivityByExternalId,
+  processDailyAggregates,
+  softDeleteActivitiesByExternalIds,
   softDeleteSourceSleepsInSpan,
+  upsertHealthBridgeStreamSamples,
   upsertUserSettings,
 } from '../../db/index.ts'
 import { writeCumulativeImport } from '../../services/archive-imports/dedupe.ts'
@@ -31,12 +33,13 @@ export const createHealthBridgeIngestDeps = ({
   enqueueCalorieComputation: HealthBridgeIngestDeps['enqueueCalorieComputation']
   onActivitySynced?: HealthBridgeIngestDeps['onActivitySynced']
 }): Omit<HealthBridgeIngestDeps, 'log'> => ({
+  deleteHealthBridgeStreamSamples,
   deleteRawRecords,
-  deleteTimeSeriesPoint,
+  deleteTimeSeriesPoints,
   enqueueCalorieComputation,
-  findEquivalentActivity,
-  findOverlappingSourceSleep,
+  findEquivalentsInSource,
   getCustomMetrics,
+  getHealthBridgeStreamSamples,
   getRawDailyTotals,
   getRawRecordsByExternalIds,
   getSettings,
@@ -46,10 +49,11 @@ export const createHealthBridgeIngestDeps = ({
   insertTimeSeriesSkippingEqual,
   loadMetricCatalog,
   onActivitySynced,
-  processDailyAggregate,
+  processDailyAggregates,
   setSleepResetEpoch: (deviceId, epoch) => centralDb.setHealthBridgeSleepResetEpoch(deviceId, epoch),
-  softDeleteActivityByExternalId,
+  softDeleteActivitiesByExternalIds,
   softDeleteSourceSleepsInSpan,
+  upsertHealthBridgeStreamSamples,
   upsertUserSettings,
   writeCatalogMetrics: (user, adopt, points, dailyTotals) =>
     writeWithCatalogAdoption(user, adopt, async (tx) => {
