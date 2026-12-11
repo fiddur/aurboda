@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 
-import { canNativeShare, canWriteClipboard, isAbortError } from './share-link'
+import { canNativeShare, copyText, isAbortError } from './share-link'
 import './ShareControls.css'
 
 const iconProps = {
@@ -45,20 +45,16 @@ export const ShareArrowIcon = () => (
   </svg>
 )
 
-/** Copies `url`, falling back to a prompt where the clipboard API is missing (instances served over plain http). */
-export function useCopyLink(url: string): { copied: boolean; copy: () => Promise<void> } {
+/** Copies `text`, falling back to a prompt where the clipboard API is missing (instances served over plain http). */
+export function useCopyLink(
+  text: string,
+  message = 'Copy this link:',
+): { copied: boolean; copy: () => Promise<void> } {
   const [copied, setCopied] = useState(false)
   const copy = async () => {
-    try {
-      if (canWriteClipboard(navigator)) {
-        await navigator.clipboard.writeText(url)
-        setCopied(true)
-        setTimeout(() => setCopied(false), 2000)
-      } else {
-        window.prompt('Copy this link:', url)
-      }
-    } catch {
-      window.prompt('Copy this link:', url)
+    if (await copyText(text, navigator, (m, t) => window.prompt(m, t), message)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
     }
   }
   return { copied, copy }

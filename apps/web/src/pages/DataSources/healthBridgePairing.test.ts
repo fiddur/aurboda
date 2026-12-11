@@ -33,6 +33,8 @@ describe('pairingHostProblem', () => {
   test.each([
     'http://localhost:3000/api',
     'https://localhost/api',
+    'http://aurboda.localhost:5173/api',
+    'https://app.dev.localhost/api',
     'http://127.0.0.1:8080/api',
     'http://127.1.2.3/api',
     'http://[::1]:8080/api',

@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { useEffect, useState } from 'preact/hooks'
 
 import { QrCode } from '../../components/QrCode'
+import { useCopyLink } from '../../components/ShareControls'
 import { API_URL } from '../../config'
 import {
   apiErrorMessage,
@@ -73,14 +74,7 @@ function HostWarning({ serverUrl }: { serverUrl: string }) {
 }
 
 function ShownCode({ pairing }: { pairing: ShownPairing }) {
-  const [copied, setCopied] = useState(false)
-
-  const copy = () => {
-    navigator.clipboard.writeText(pairing.link).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    })
-  }
+  const { copied, copy } = useCopyLink(pairing.link)
 
   return (
     <div class="health-bridge-code">

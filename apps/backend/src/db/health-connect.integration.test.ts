@@ -10,6 +10,7 @@ import {
   getDailyAggregateValue,
   getDailyAggregateValues,
   processDailyAggregate,
+  processDailyAggregates,
   processHealthConnectBatch,
   processHealthConnectData,
 } from './health-connect.ts'
@@ -347,6 +348,57 @@ describe('Health Connect Integration Tests', () => {
       await total(8000)
       await total(0)
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'))).toBe(0)
+    })
+  })
+
+  describe('processDailyAggregates', () => {
+    test('stores each total as processDailyAggregate does, and skips one that is not of a cumulative metric', async () => {
+      const user = getTestUser()
+      const tz = 'Europe/Stockholm'
+      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-15T06:00:00Z'), value: 300 },
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-16T07:00:00Z'), value: 50 },
+      ])
+
+      await processDailyAggregates(
+        user,
+        [
+          { data_origins: [], date: '2024-07-15', metric: 'steps', timezone: tz, value: 8000 },
+          { data_origins: [], date: '2024-07-15', metric: 'calories_active', timezone: tz, value: 450 },
+          { data_origins: [], date: '2024-07-15', metric: 'heart_rate', timezone: tz, value: 60 },
+        ],
+        'apple_health_aggregate',
+      )
+
+      const rows = await query(
+        user,
+        `SELECT metric, source, time, value, deleted_at IS NOT NULL AS deleted FROM time_series
+          ORDER BY metric, time, source`,
+      )
+      expect(
+        rows.rows.map((r) => [
+          r.metric,
+          r.source,
+          (r.time as Date).toISOString(),
+          Number(r.value),
+          r.deleted,
+        ]),
+      ).toEqual([
+        ['calories_active', 'apple_health_aggregate', '2024-07-14T22:00:00.000Z', 450, false],
+        ['steps', 'apple_health_aggregate', '2024-07-14T22:00:00.000Z', 8000, false],
+        ['steps', 'apple_health', '2024-07-15T06:00:00.000Z', 300, true],
+        ['steps', 'apple_health', '2024-07-16T07:00:00.000Z', 50, false],
+      ])
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'Metric heart_rate is not a cumulative metric, skipping aggregate',
+      )
+      consoleSpy.mockRestore()
+    })
+
+    test('no totals is no write', async () => {
+      await processDailyAggregates(getTestUser(), [], 'apple_health_aggregate')
+      expect((await query(getTestUser(), `SELECT 1 FROM time_series`)).rows).toEqual([])
     })
   })
 

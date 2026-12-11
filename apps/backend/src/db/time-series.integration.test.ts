@@ -8,6 +8,7 @@ import {
   deleteTimeSeriesBySource,
   deleteTimeSeriesMetric,
   deleteTimeSeriesPoint,
+  deleteTimeSeriesPoints,
   getDailyAggregates,
   getDailySampleCounts,
   getDistinctMetrics,
@@ -730,6 +731,44 @@ describe('Time Series Integration Tests', () => {
       expect(buckets[0].count).toBe(2) // Only 70 and 75, not 60 (before) or 80 (at/after end)
       expect(buckets[0].min).toBe(70)
       expect(buckets[0].max).toBe(75)
+    })
+  })
+
+  describe('deleteTimeSeriesPoints', () => {
+    test('soft-deletes the source’s points at each metric and time, and only those', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2024-01-15T${iso}Z`)
+      await insertTimeSeries(user, [
+        { metric: 'heart_rate', source: 'apple_health', time: at('08:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'apple_health', time: at('08:01:00'), value: 61 },
+        { metric: 'heart_rate', source: 'garmin', time: at('08:00:00'), value: 62 },
+        { metric: 'weight', source: 'apple_health', time: at('08:00:00'), value: 75 },
+        { metric: 'weight', source: 'apple_health', time: at('09:00:00'), value: 76 },
+      ])
+
+      expect(
+        await deleteTimeSeriesPoints(user, 'apple_health', [
+          { metric: 'heart_rate', time: at('08:00:00') },
+          { metric: 'weight', time: at('09:00:00') },
+          { metric: 'spo2', time: at('08:00:00') },
+        ]),
+      ).toBe(2)
+      expect(
+        await deleteTimeSeriesPoints(user, 'apple_health', [{ metric: 'heart_rate', time: at('08:00:00') }]),
+      ).toBe(0)
+      expect(await deleteTimeSeriesPoints(user, 'apple_health', [])).toBe(0)
+
+      const rows = await query(
+        user,
+        `SELECT metric, source, time, deleted_at IS NOT NULL AS deleted FROM time_series ORDER BY metric, source, time`,
+      )
+      expect(rows.rows.map((r) => [r.metric, r.source, (r.time as Date).toISOString(), r.deleted])).toEqual([
+        ['heart_rate', 'apple_health', '2024-01-15T08:00:00.000Z', true],
+        ['heart_rate', 'apple_health', '2024-01-15T08:01:00.000Z', false],
+        ['heart_rate', 'garmin', '2024-01-15T08:00:00.000Z', false],
+        ['weight', 'apple_health', '2024-01-15T08:00:00.000Z', false],
+        ['weight', 'apple_health', '2024-01-15T09:00:00.000Z', true],
+      ])
     })
   })
 

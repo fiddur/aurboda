@@ -89,6 +89,7 @@ export const createTableStatements: Record<string, string> = {
 export const tableCreationOrder = [
   'raw_records',
   'raw_records_indexes',
+  'health_bridge_stream_samples',
   'time_series',
   'time_series_indexes',
   'time_series_updated_at',

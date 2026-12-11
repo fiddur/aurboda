@@ -534,6 +534,23 @@ export const deleteTimeSeriesPoint = async (
   return (result.rowCount ?? 0) > 0
 }
 
+/** Soft-deletes the points of `source` at each metric and time of `points`; answers how many. */
+export const deleteTimeSeriesPoints = async (
+  user: string,
+  source: string,
+  points: { metric: string; time: Date }[],
+): Promise<number> => {
+  if (points.length === 0) return 0
+  const result = await query(
+    user,
+    `UPDATE time_series t SET deleted_at = NOW()
+       FROM unnest($2::text[], $3::timestamptz[]) AS p(metric, time)
+      WHERE t.source = $1 AND t.metric = p.metric AND t.time = p.time AND t.deleted_at IS NULL`,
+    [source, points.map((p) => p.metric), points.map((p) => p.time)],
+  )
+  return result.rowCount ?? 0
+}
+
 /** Soft-deletes the metric's user-created points; resolves to those it deleted. */
 export const deleteTimeSeriesMetric = async (
   user: string,

@@ -33,6 +33,7 @@ import {
 const CONTAINER_TIMEOUT = 120_000
 
 const epochs: number[] = []
+const calories: { start: Date; end: Date }[] = []
 const deps = {
   ...createHealthBridgeIngestDeps({
     centralDb: {
@@ -40,13 +41,15 @@ const deps = {
         epochs.push(epoch)
       },
     },
-    enqueueCalorieComputation: async () => {},
+    enqueueCalorieComputation: async (_user: string, start: Date, end: Date) => {
+      calories.push({ end, start })
+    },
   }),
   log: () => {},
 }
 
-const device = (sleep_reset_epoch: number | null = null): HealthBridgeIngestDevice => ({
-  id: 'device-1',
+const device = (sleep_reset_epoch: number | null = null, id = 'device-1'): HealthBridgeIngestDevice => ({
+  id,
   installation_hash: hashInstallationId(SYNTHETIC_INSTALLATION),
   sleep_reset_epoch,
 })
@@ -135,6 +138,7 @@ describe('Health Bridge ingest', () => {
   beforeEach(async () => {
     await cleanTestDb()
     epochs.length = 0
+    calories.length = 0
   })
 
   test('stores a batch, and the same batch again leaves the same rows', async () => {
@@ -197,6 +201,96 @@ describe('Health Bridge ingest', () => {
     expect(await series()).not.toContain('weight apple_health 2026-01-01T07:00:00.000Z 75.4')
     expect(await activities()).toContain('running hk-workout-1 deleted')
     expect(await activities()).not.toContain('running hk-workout-1')
+  })
+
+  test('a stream sample stored and deleted in a later batch is gone; a deleted id never seen changes nothing', async () => {
+    const heartRate = (id: string, time: string, value: number) =>
+      sample({ client_record_id: id, end_time: time, start_time: time, value })
+    await ingest(
+      batch({
+        samples: [
+          heartRate('hk-hr-1', '2026-01-01T07:00:00Z', 61),
+          heartRate('hk-hr-2', '2026-01-01T07:05:00Z', 62),
+          sample({ client_record_id: 'hk-ws-1', type_code: 'walking_speed', unit: 'm/s', value: 1.3 }),
+        ],
+      }),
+    )
+    expect(await rawRecords()).toEqual([])
+    const stored = await series()
+    calories.length = 0
+
+    await ingest(batch({ deleted_records: [deleted('sample', 'hk-never-seen')] }))
+    expect(await series()).toEqual(stored)
+    expect(calories).toEqual([])
+
+    await ingest(batch({ deleted_records: [deleted('sample', 'hk-hr-1'), deleted('sample', 'hk-ws-1')] }))
+    expect(await series()).toEqual([
+      'heart_rate apple_health 2026-01-01T07:00:00.000Z 61 deleted',
+      'heart_rate apple_health 2026-01-01T07:05:00.000Z 62',
+      'walking_speed apple_health 2026-01-01T07:00:00.000Z 1.3 deleted',
+    ])
+    expect(calories).toEqual([
+      { end: new Date('2026-01-01T07:00:00Z'), start: new Date('2026-01-01T07:00:00Z') },
+    ])
+    const index = await getTestDbClient().query<{ external_id: string }>(
+      `SELECT external_id FROM health_bridge_stream_samples ORDER BY external_id`,
+    )
+    expect(index.rows.map((r) => r.external_id)).toEqual(['hk-hr-2'])
+
+    await ingest(batch({ samples: [heartRate('hk-hr-1', '2026-01-01T07:00:00Z', 61)] }))
+    expect(await series()).toContain('heart_rate apple_health 2026-01-01T07:00:00.000Z 61 deleted')
+  })
+
+  test('a workout of another source the app’s workout superseded shows again when the app deletes it', async () => {
+    const user = getTestUser()
+    await insertActivity(user, {
+      activity_type: 'running',
+      end_time: new Date('2026-01-01T08:30:00Z'),
+      external_id: 'hc-run',
+      source: 'health_connect',
+      start_time: new Date('2026-01-01T08:00:30Z'),
+    })
+    const supersession = async () =>
+      (
+        await getTestDbClient().query<{ external_id: string; superseded: boolean; deleted: boolean }>(
+          `SELECT external_id, superseded_by IS NOT NULL AS superseded, deleted_at IS NOT NULL AS deleted
+             FROM activities ORDER BY external_id`,
+        )
+      ).rows.map((r) => `${r.external_id}${r.superseded ? ' superseded' : ''}${r.deleted ? ' deleted' : ''}`)
+
+    await ingest(batch({ workouts: [workout()] }))
+    expect(await supersession()).toEqual(['hc-run superseded', 'hk-workout-1'])
+
+    await ingest(batch({ deleted_records: [deleted('workout', 'hk-workout-1')] }))
+    expect(await supersession()).toEqual(['hc-run', 'hk-workout-1 deleted'])
+  })
+
+  test('a sleep baseline reset from one iPhone keeps the nights another iPhone sent in the same span', async () => {
+    const night = (n: number) =>
+      sleepSession({
+        client_record_id: `hk-sleep-${n}`,
+        end_time: `2026-01-0${n}T06:00:00Z`,
+        stage_intervals: [
+          { end_time: `2026-01-0${n}T05:00:00Z`, stage: 'core', start_time: `2026-01-0${n}T00:00:00Z` },
+        ],
+        start_time: `2026-01-0${n}T00:00:00Z`,
+      })
+    await ingest(batch({ sleep_sessions: [night(1), night(2), night(5)] }), device(null, 'device-a'))
+    await ingest(batch({ sleep_sessions: [night(3), night(4)] }), device(null, 'device-b'))
+
+    const reset = batch({ sleep_sessions: [night(1), night(5)] })
+    reset.sync.cursors.push(
+      { cursor_kind: 'anchored_sleep_baseline_reset', cursor_value: 'v2:2', source_key: PHONE },
+      { cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: PHONE },
+    )
+    expect((await ingest(reset, device(1, 'device-a'))).kind).toBe('stored')
+    expect(await activities()).toEqual([
+      'sleep hk-sleep-1',
+      'sleep hk-sleep-2 deleted',
+      'sleep hk-sleep-3',
+      'sleep hk-sleep-4',
+      'sleep hk-sleep-5',
+    ])
   })
 
   test('a newer sleep baseline replaces the phone’s other sleeps only within the batch’s span', async () => {

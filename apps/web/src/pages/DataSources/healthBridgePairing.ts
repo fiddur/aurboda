@@ -12,8 +12,10 @@ export const pairingServerUrl = (apiUrl: string, location: { origin: string }): 
 
 const IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/
 
+/** `*.localhost` names resolve to loopback too (RFC 6761). */
 const isLoopback = (host: string): boolean =>
   host === 'localhost' ||
+  host.endsWith('.localhost') ||
   host === '[::1]' ||
   host === '0.0.0.0' ||
   (IPV4.test(host) && host.startsWith('127.'))
