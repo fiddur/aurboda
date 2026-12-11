@@ -90,7 +90,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/components/ActivityWatchInstall.tsx',
-    line: 28,
+    line: 29,
     operations: [],
     reason: 'The API base goes into an installer command the user runs; the web UI calls nothing with it',
   },
@@ -102,7 +102,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/pages/DataSources/HealthBridgeSource.tsx',
-    line: 115,
+    line: 109,
     operations: [],
     reason:
       'The API base goes into a Health Bridge pairing as the address the iPhone uploads to; the web UI calls nothing with it',
