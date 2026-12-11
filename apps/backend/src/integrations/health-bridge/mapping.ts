@@ -5,23 +5,57 @@ import { isKnownTimezone, UUID_RE } from '@aurboda/api-spec'
 import type { HealthSleepPeriod } from '../../services/archive-imports/apple-health-export.ts'
 import type { SleepStage } from '../garmin/sleep-stages.ts'
 
-export interface HealthBridgeMetricMapping {
-  metric: MetricType
+import { localMidnightToUtc } from '../../db/health-connect.ts'
+
+interface MappingCommon {
   /** The unit the app sends the type in; a sample in any other is not mapped. */
   unit: string
-  /** Multiplies the app's value into the metric's stored unit. */
+  /** Multiplies the app's value into the metric's stored unit (a catalogue metric's: the entry's unit). */
   factor: number
-  /** Summed per day: spread over its minutes, or written as the day's total. */
-  cumulative: boolean
   /** A point-in-time measurement, kept as a raw record as well; streams are not. */
   keep_raw: boolean
 }
+
+export interface BuiltInMetricMapping extends MappingCommon {
+  metric: MetricType
+  /** Summed per day: spread over its minutes, or written as the day's total. */
+  cumulative: boolean
+  catalog?: undefined
+}
+
+/** A metric of the metric catalogue, adopted into the user's custom metrics on its first value. */
+export interface CatalogMetricMapping extends MappingCommon {
+  metric: string
+  cumulative: false
+  catalog: {
+    /** The catalogue entry's stored unit, the unit the value is in after `factor`. */
+    unit: string
+    /** Taken only as a completed day's total, one point a day; a single sample is not stored. */
+    daily_total: boolean
+  }
+}
+
+export type HealthBridgeMetricMapping = BuiltInMetricMapping | CatalogMetricMapping
 
 const mapping = (
   metric: MetricType,
   unit: string,
   { cumulative = false, factor = 1, keep_raw = false } = {},
-): HealthBridgeMetricMapping => ({ cumulative, factor, keep_raw, metric, unit })
+): BuiltInMetricMapping => ({ cumulative, factor, keep_raw, metric, unit })
+
+const catalogMapping = (
+  metric: string,
+  unit: string,
+  catalogUnit: string,
+  { daily_total = false, factor = 1, keep_raw = false } = {},
+): CatalogMetricMapping => ({
+  catalog: { daily_total, unit: catalogUnit },
+  cumulative: false,
+  factor,
+  keep_raw,
+  metric,
+  unit,
+})
 
 const MG_DL_PER_MMOL_L = 18.016
 
@@ -32,9 +66,13 @@ export const healthBridgeMetricMappings: Readonly<Record<string, HealthBridgeMet
   blood_pressure_systolic: mapping('blood_pressure_systolic', 'mmHg', { keep_raw: true }),
   body_fat_percentage: mapping('body_fat', '%', { keep_raw: true }),
   body_mass: mapping('weight', 'kg', { keep_raw: true }),
+  body_mass_index: catalogMapping('bmi', 'kg/m²', 'kg/m²', { keep_raw: true }),
   body_temperature: mapping('body_temperature', '°C', { keep_raw: true }),
   distance_walking_running: mapping('distance', 'm', { cumulative: true }),
+  environmental_audio_exposure: catalogMapping('ambient_sound_level', 'dBASPL', 'dB'),
+  exercise_time: catalogMapping('exercise_time', 'minutes', 'min', { daily_total: true }),
   flights_climbed: mapping('floors_climbed', 'count', { cumulative: true }),
+  headphone_audio_exposure: catalogMapping('headphone_sound_level', 'dBASPL', 'dB'),
   heart_rate: mapping('heart_rate', 'bpm'),
   heart_rate_variability_sdnn: mapping('hrv_sdnn', 'ms'),
   height: mapping('height', 'cm', { factor: 0.01, keep_raw: true }),
@@ -48,8 +86,16 @@ export const healthBridgeMetricMappings: Readonly<Record<string, HealthBridgeMet
   running_speed: mapping('speed', 'm/s'),
   running_stride_length: mapping('stride_length', 'cm', { factor: 0.01 }),
   running_vertical_oscillation: mapping('vertical_oscillation', 'cm'),
+  skin_temperature: catalogMapping('skin_temperature', '°C', '°C', { keep_raw: true }),
+  stand_time: catalogMapping('stand_time', 'minutes', 'min', { daily_total: true }),
   steps: mapping('steps', 'count', { cumulative: true }),
   vo2_max: mapping('vo2_max', 'mL/kg/min', { keep_raw: true }),
+  walking_asymmetry_percentage: catalogMapping('walking_asymmetry', '%', '%'),
+  walking_double_support_percentage: catalogMapping('walking_double_support', '%', '%'),
+  walking_speed: catalogMapping('walking_speed', 'm/s', 'm/s'),
+  walking_steadiness: catalogMapping('walking_steadiness', '%', '%'),
+  walking_step_length: catalogMapping('walking_step_length', 'cm', 'cm'),
+  waist_circumference: catalogMapping('waist_circumference', 'cm', 'cm', { keep_raw: true }),
   weight: mapping('weight', 'kg', { keep_raw: true }),
 }
 
@@ -171,6 +217,38 @@ export const dailyTotalOf = (sample: HealthBridgeBatchSample): DailyTotal | null
   const day = dayOf(sample)
   if (!found?.cumulative || !day) return null
   return { ...day, metric: found.metric, value: mappedValue(found, sample.value) }
+}
+
+export interface CatalogPoint {
+  type_code: string
+  metric: string
+  /** The catalogue entry's stored unit, which `value` is in. */
+  unit: string
+  time: Date
+  value: number
+  daily_total: boolean
+}
+
+/**
+ * A sample of a catalogue metric as a point in the entry's unit: of a type taken as daily totals only, a completed
+ * day's total at the local midnight of its day; of any other type, a single sample at its start. Null for a sample of
+ * another metric, a single sample of a daily-total type, a day or time zone that is not real, or a value below zero.
+ */
+export const catalogPointOf = (sample: HealthBridgeBatchSample): CatalogPoint | null => {
+  const found = mappingOf(sample)
+  if (!found?.catalog || !Number.isFinite(sample.value) || sample.value < 0) return null
+  const point = {
+    daily_total: found.catalog.daily_total,
+    metric: found.metric,
+    type_code: sample.type_code,
+    unit: found.catalog.unit,
+    value: mappedValue(found, sample.value),
+  }
+  if (!found.catalog.daily_total) {
+    return isDailyTotal(sample) ? null : { ...point, time: new Date(sample.start_time) }
+  }
+  const day = isDailyTotal(sample) ? dayOf(sample) : null
+  return day && { ...point, time: localMidnightToUtc(day.date, day.timezone) }
 }
 
 const HEALTHKIT_WORKOUT_NAMES: Readonly<Record<string, string>> = { hiit: 'HighIntensityIntervalTraining' }

@@ -1,7 +1,9 @@
-import { metricUnits } from '@aurboda/api-spec'
+import { metricUnits, sameUnit } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
+import { getCatalogMetric, loadMetricCatalog } from '../../services/metric-catalog.ts'
 import {
+  catalogPointOf,
   dailyEnergyOf,
   dailyTotalEnergy,
   dailyTotalOf,
@@ -15,7 +17,7 @@ import {
   sleepPeriodOf,
   storedDailyEnergyOf,
 } from './mapping.ts'
-import { dailyEnergy, dailySteps, sample, sleepSession } from './test-fixtures.ts'
+import { dailyEnergy, dailyMinutes, dailySteps, sample, sleepSession } from './test-fixtures.ts'
 
 describe('the metric mapping', () => {
   test.each([
@@ -49,6 +51,51 @@ describe('the metric mapping', () => {
     expect(mappedValue(found!, value)).toBe(stored)
   })
 
+  test.each([
+    ['body_mass_index', 'kg/m²', 23.4, 'bmi', 'kg/m²', true],
+    ['waist_circumference', 'cm', 86.5, 'waist_circumference', 'cm', true],
+    ['skin_temperature', '°C', 34.12, 'skin_temperature', '°C', true],
+    ['walking_speed', 'm/s', 1.31, 'walking_speed', 'm/s', false],
+    ['walking_step_length', 'cm', 71, 'walking_step_length', 'cm', false],
+    ['walking_asymmetry_percentage', '%', 2.5, 'walking_asymmetry', '%', false],
+    ['walking_double_support_percentage', '%', 28.4, 'walking_double_support', '%', false],
+    ['walking_steadiness', '%', 95, 'walking_steadiness', '%', false],
+    ['environmental_audio_exposure', 'dBASPL', 62.3, 'ambient_sound_level', 'dB', false],
+    ['headphone_audio_exposure', 'dBASPL', 71.8, 'headphone_sound_level', 'dB', false],
+  ])('%s in %s → the catalogue metric %s', (type_code, unit, value, metric, catalogUnit, keepRaw) => {
+    const found = mappingOf({ type_code, unit })
+    expect(found).toMatchObject({
+      catalog: { daily_total: false, unit: catalogUnit },
+      keep_raw: keepRaw,
+      metric,
+    })
+    expect(mappedValue(found!, value)).toBe(value)
+  })
+
+  test('stand and exercise time, in minutes, are catalogue metrics taken as daily totals only', () => {
+    for (const [type_code, metric] of [
+      ['stand_time', 'stand_time'],
+      ['exercise_time', 'exercise_time'],
+    ]) {
+      expect(mappingOf({ type_code, unit: 'minutes' })).toMatchObject({
+        catalog: { daily_total: true, unit: 'min' },
+        keep_raw: false,
+        metric,
+      })
+      expect(mappingOf({ type_code, unit: 'min' })).toBeNull()
+    }
+  })
+
+  test('every catalogue metric is in the catalogue, in the unit its mapping converts into', () => {
+    const catalog = loadMetricCatalog()
+    for (const m of Object.values(healthBridgeMetricMappings)) {
+      if (!m.catalog) continue
+      const entry = getCatalogMetric(catalog, m.metric)
+      expect(entry, m.metric).toBeDefined()
+      expect(sameUnit(entry!.unit, m.catalog.unit), m.metric).toBe(true)
+    }
+  })
+
   test('a sample in another unit than the expected one is not mapped', () => {
     expect(mappingOf({ type_code: 'heart_rate', unit: 'count/min' })).toBeNull()
     expect(mappingOf({ type_code: 'blood_glucose', unit: 'mmol/L' })).toBeNull()
@@ -56,17 +103,19 @@ describe('the metric mapping', () => {
   })
 
   test('the energy types and other unmapped types are not mapped, nor a prototype key', () => {
-    for (const type_code of ['energy', 'active_energy', 'basal_energy', 'body_mass_index', 'constructor']) {
+    for (const type_code of ['energy', 'active_energy', 'basal_energy', 'dietary_water', 'constructor']) {
       expect(mappingOf({ type_code, unit: 'kcal' })).toBeNull()
     }
   })
 
-  test('only the cumulative types are cumulative, and every metric is a built-in one', () => {
+  test('only the cumulative types are cumulative, and every metric not of the catalogue is a built-in one', () => {
     const cumulative = Object.entries(healthBridgeMetricMappings)
       .filter(([, m]) => m.cumulative)
       .map(([type]) => type)
     expect(cumulative.toSorted()).toEqual(['distance_walking_running', 'flights_climbed', 'steps'])
-    for (const m of Object.values(healthBridgeMetricMappings)) expect(metricUnits[m.metric]).toBeDefined()
+    for (const m of Object.values(healthBridgeMetricMappings)) {
+      if (!m.catalog) expect(metricUnits[m.metric]).toBeDefined()
+    }
   })
 })
 
@@ -98,6 +147,57 @@ describe('daily totals', () => {
     expect(dailyTotalOf(dailySteps('2026-01-01', 9000, 'Mars/Olympus'))).toBeNull()
     const heartRate = { ...dailySteps('2026-01-01', 60), type_code: 'heart_rate', unit: 'bpm' }
     expect(dailyTotalOf(heartRate)).toBeNull()
+  })
+})
+
+describe('catalogue points', () => {
+  test('a single sample is a point at its start, in the entry unit, a zero included', () => {
+    const at = new Date('2026-01-01T07:00:00Z')
+    expect(catalogPointOf(sample({ type_code: 'walking_speed', unit: 'm/s', value: 1.3104 }))).toEqual({
+      daily_total: false,
+      metric: 'walking_speed',
+      time: at,
+      type_code: 'walking_speed',
+      unit: 'm/s',
+      value: 1.31,
+    })
+    expect(
+      catalogPointOf(sample({ type_code: 'environmental_audio_exposure', unit: 'dBASPL', value: 55 })),
+    ).toMatchObject({ metric: 'ambient_sound_level', unit: 'dB', value: 55 })
+    expect(
+      catalogPointOf(sample({ type_code: 'walking_asymmetry_percentage', unit: '%', value: 0 }))?.value,
+    ).toBe(0)
+  })
+
+  test('a negative value, another unit, a built-in metric or a daily total of a sample type makes none', () => {
+    expect(catalogPointOf(sample({ type_code: 'walking_speed', unit: 'm/s', value: -1 }))).toBeNull()
+    expect(catalogPointOf(sample({ type_code: 'walking_speed', unit: 'km/h' }))).toBeNull()
+    expect(catalogPointOf(sample())).toBeNull()
+    expect(
+      catalogPointOf({ ...dailySteps('2026-01-01', 1.2), type_code: 'walking_speed', unit: 'm/s' }),
+    ).toBeNull()
+  })
+
+  test("a day's stand or exercise time total is a point at the local midnight of its day, a zero included", () => {
+    expect(catalogPointOf(dailyMinutes('stand_time', '2026-07-01', 540))).toEqual({
+      daily_total: true,
+      metric: 'stand_time',
+      time: new Date('2026-06-30T22:00:00Z'),
+      type_code: 'stand_time',
+      unit: 'min',
+      value: 540,
+    })
+    expect(catalogPointOf(dailyMinutes('exercise_time', '2026-01-15', 0, 'America/New_York'))).toMatchObject({
+      metric: 'exercise_time',
+      time: new Date('2026-01-15T05:00:00Z'),
+      value: 0,
+    })
+  })
+
+  test('a single stand or exercise time sample, or a total with no real day or time zone, makes none', () => {
+    expect(catalogPointOf(sample({ type_code: 'stand_time', unit: 'minutes', value: 1 }))).toBeNull()
+    expect(catalogPointOf(dailyMinutes('stand_time', '2026-02-30', 540))).toBeNull()
+    expect(catalogPointOf(dailyMinutes('exercise_time', '2026-01-01', 30, 'Mars/Olympus'))).toBeNull()
   })
 })
 

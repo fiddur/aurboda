@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.6",
+  "version": "2026.12.7",
   "groups": [
     {
       "key": "lipids",
@@ -52,6 +52,10 @@
     {
       "key": "environment",
       "name": "Environment"
+    },
+    {
+      "key": "wearable",
+      "name": "Wearable readings"
     }
   ],
   "entries": [
@@ -1870,6 +1874,96 @@
       "group": "environment",
       "unit": "dB",
       "aliases": ["noise level", "ambient noise", "sound pressure level"],
+      "units": []
+    },
+    {
+      "name": "headphone_sound_level",
+      "display_name": "Headphone sound level",
+      "group": "environment",
+      "unit": "dB",
+      "aliases": ["headphone audio exposure", "headphone audio level", "headphone volume"],
+      "units": []
+    },
+    {
+      "name": "skin_temperature",
+      "display_name": "Wrist temperature",
+      "group": "wearable",
+      "unit": "°C",
+      "aliases": ["skin temperature", "sleeping wrist temperature", "wrist skin temperature"],
+      "unit_aliases": ["C"],
+      "units": [
+        {
+          "unit": "°F",
+          "factor": 0.5555555556,
+          "offset": -32,
+          "aliases": ["fahrenheit", "F"]
+        }
+      ]
+    },
+    {
+      "name": "walking_speed",
+      "display_name": "Walking speed",
+      "group": "wearable",
+      "unit": "m/s",
+      "aliases": ["gait speed"],
+      "units": []
+    },
+    {
+      "name": "walking_step_length",
+      "display_name": "Walking step length",
+      "group": "wearable",
+      "unit": "cm",
+      "aliases": ["step length"],
+      "units": [
+        {
+          "unit": "in",
+          "factor": 2.54,
+          "aliases": ["inch", "inches"]
+        },
+        {
+          "unit": "m",
+          "factor": 100
+        }
+      ]
+    },
+    {
+      "name": "walking_asymmetry",
+      "display_name": "Walking asymmetry",
+      "group": "wearable",
+      "unit": "%",
+      "aliases": ["walking asymmetry percentage", "gait asymmetry"],
+      "units": []
+    },
+    {
+      "name": "walking_double_support",
+      "display_name": "Double support time",
+      "group": "wearable",
+      "unit": "%",
+      "aliases": ["walking double support percentage", "double support percentage"],
+      "units": []
+    },
+    {
+      "name": "walking_steadiness",
+      "display_name": "Walking steadiness",
+      "group": "wearable",
+      "unit": "%",
+      "aliases": ["gait steadiness"],
+      "units": []
+    },
+    {
+      "name": "stand_time",
+      "display_name": "Stand time",
+      "group": "wearable",
+      "unit": "min",
+      "aliases": ["stand minutes", "standing time"],
+      "units": []
+    },
+    {
+      "name": "exercise_time",
+      "display_name": "Exercise time",
+      "group": "wearable",
+      "unit": "min",
+      "aliases": ["exercise minutes"],
       "units": []
     }
   ]
