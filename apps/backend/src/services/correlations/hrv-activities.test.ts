@@ -1,3 +1,4 @@
+import { aurbodaOnlySources } from '@aurboda/api-spec'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
@@ -597,6 +598,7 @@ describe('getHrvActivitiesCorrelation', () => {
       'body_battery',
       expect.any(Date),
       expect.any(Date),
+      aurbodaOnlySources,
     )
     expect(result.metric_baselines).toEqual({ body_battery: 55 })
     expect(result.correlations.activities[0].metrics).toEqual({

@@ -79,6 +79,7 @@ const fakeIngest = (
   enqueueCalorieComputation: vi.fn(async () => {}),
   findEquivalentActivity: vi.fn(async () => null),
   findOverlappingSourceSleep: vi.fn(async () => null),
+  getRawDailyTotals: vi.fn(async () => []),
   getRawRecordsByExternalIds: vi.fn(async () => new Map()),
   getSettings: vi.fn(async () => ({})),
   getUserTimezone: vi.fn(async () => 'UTC'),

@@ -1,3 +1,4 @@
+import { aurbodaOnlySources, cumulativeSources, energySourceOptions, energySources } from '@aurboda/api-spec'
 import { describe, expect, test, vi } from 'vitest'
 
 import { querySplitByCumulative, splitMetricsByCumulative } from './cumulative-query.ts'
@@ -26,6 +27,16 @@ describe('splitMetricsByCumulative', () => {
     const { cumulative, nonCumulative } = splitMetricsByCumulative(['steps', 'distance'])
     expect(cumulative).toEqual(['steps', 'distance'])
     expect(nonCumulative).toEqual([])
+  })
+
+  test('puts the calorie metrics in their own group, apart from the other cumulative ones', () => {
+    const { aurbodaOnly, cumulative } = splitMetricsByCumulative([
+      'calories_active',
+      'steps',
+      'calories_total',
+    ])
+    expect(aurbodaOnly).toEqual(['calories_active', 'calories_total'])
+    expect(cumulative).toEqual(['steps'])
   })
 
   test('handles all non-cumulative', () => {
@@ -176,6 +187,45 @@ describe('querySplitByCumulative', () => {
       ['CUMULATIVE SQL', ['steps']],
       ['TIME-WEIGHTED SQL', ['heart_rate', 'stress_level']],
       ['PLAIN SQL', ['weight']],
+    ])
+  })
+
+  test('reads the calorie metrics from aurbodaOnlySources by default, the rest from the cumulative sources', async () => {
+    const queryFn = vi.fn().mockResolvedValue({ rows: [] })
+
+    await querySplitByCumulative({
+      cumulativeExtraParams: [cumulativeSources],
+      mapRow: (row) => row,
+      metrics: ['calories_total', 'steps'],
+      params: ['start', 'end'],
+      queryFn,
+      sqlCumulative: 'CUMULATIVE SQL',
+      sqlNonCumulative: 'PLAIN SQL',
+    })
+
+    expect(queryFn.mock.calls).toEqual([
+      ['CUMULATIVE SQL', [['steps'], 'start', 'end', cumulativeSources]],
+      ['CUMULATIVE SQL', [['calories_total'], 'start', 'end', aurbodaOnlySources]],
+    ])
+  })
+
+  test.each(energySources)('reads the calorie metrics from the %s choice', async (choice) => {
+    const queryFn = vi.fn().mockResolvedValue({ rows: [] })
+
+    await querySplitByCumulative({
+      cumulativeExtraParams: [cumulativeSources, 'extra'],
+      energySources: energySourceOptions[choice],
+      mapRow: (row) => row,
+      metrics: ['calories_active', 'distance'],
+      params: ['start'],
+      queryFn,
+      sqlCumulative: 'CUMULATIVE SQL',
+      sqlNonCumulative: 'PLAIN SQL',
+    })
+
+    expect(queryFn.mock.calls).toEqual([
+      ['CUMULATIVE SQL', [['distance'], 'start', cumulativeSources, 'extra']],
+      ['CUMULATIVE SQL', [['calories_active'], 'start', energySourceOptions[choice], 'extra']],
     ])
   })
 })

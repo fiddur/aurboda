@@ -1,4 +1,4 @@
-import type { CustomMetricDefinition } from '@aurboda/api-spec'
+import type { CustomMetricDefinition, DataSource } from '@aurboda/api-spec'
 
 import type {
   BucketMetricStats,
@@ -252,6 +252,7 @@ export async function queryMetrics(
  * @param bucket - Bucket size string, e.g. '5m', '10s', '1h', '1d', '1M'
  * @param options.exclude - Metrics to exclude (useful when fetching all)
  * @param options.customMetrics - Custom metric definitions for validation
+ * @param options.energySources - The sources calories are read from; the user's energy choice when omitted
  */
 export async function queryMetricsBucketed(
   user: string,
@@ -261,6 +262,7 @@ export async function queryMetricsBucketed(
   bucket: BucketSize,
   options: {
     customMetrics?: CustomMetricDefinition[]
+    energySources?: DataSource[]
     exclude?: string[]
     excludeFlagged?: boolean
     tz?: string
@@ -290,7 +292,7 @@ export async function queryMetricsBucketed(
   const countedMetrics = needsContextualHrv ? [...regularMetrics, 'hrv_rmssd'] : regularMetrics
   const [regularData, contextualHrvDataResult, excludedPoints] = await Promise.all([
     regularMetrics.length > 0
-      ? getTimeSeriesBucketed(user, regularMetrics, start, end, interval, tz, flagged)
+      ? getTimeSeriesBucketed(user, regularMetrics, start, end, interval, tz, flagged, options.energySources)
       : [],
     needsContextualHrv
       ? computeContextualHrvData(user, contextualHrvMetricsRequested, start, end, bucketMs, tz, flagged)

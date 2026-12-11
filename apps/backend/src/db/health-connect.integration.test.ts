@@ -14,6 +14,7 @@ import {
   processHealthConnectData,
 } from './health-connect.ts'
 import { insertNote } from './notes.ts'
+import { upsertUserSettings } from './settings.ts'
 import { deleteTimeSeriesPoint, getTimeSeries, insertTimeSeries } from './time-series.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -91,6 +92,8 @@ describe('Health Connect Integration Tests', () => {
           value: 100,
         })
       }
+      // The calorie totals are read only while Health Connect is the energy source.
+      await upsertUserSettings(user, { energy_source: 'health_connect' })
 
       for (const metric of cumulativeMetrics) {
         const result = await getDailyAggregateValue(user, metric as 'steps', new Date('2024-01-15'))
@@ -177,6 +180,61 @@ describe('Health Connect Integration Tests', () => {
       ])
 
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-01-15T12:00:00Z'))).toBe(9000)
+    })
+
+    describe('calories follow the energy_source setting', () => {
+      const seedCalories = (user: string) =>
+        insertTimeSeries(user, [
+          { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:00:00Z'), value: 1.5 },
+          { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:01:00Z'), value: 2.5 },
+          { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-11T08:00:00Z'), value: 3 },
+          { metric: 'calories_total', source: 'garmin', time: new Date('2024-06-10T00:00:00Z'), value: 2400 },
+          {
+            metric: 'calories_total',
+            source: 'health_connect_aggregate',
+            time: new Date('2024-06-10T00:00:00Z'),
+            value: 2300,
+          },
+        ])
+      const day = new Date('2024-06-10T12:00:00Z')
+      const range = [new Date('2024-06-10T00:00:00Z'), new Date('2024-06-11T23:00:00Z')] as const
+
+      test("by default a day is the sum of Aurboda's minutes", async () => {
+        const user = getTestUser()
+        await seedCalories(user)
+
+        expect(await getDailyAggregateValue(user, 'calories_total', day)).toBe(4)
+        expect([...(await getDailyAggregateValues(user, 'calories_total', ...range)).entries()]).toEqual([
+          ['2024-06-10', 4],
+          ['2024-06-11', 3],
+        ])
+      })
+
+      test("with energy_source garmin a day is Garmin's total, and a day without one has none", async () => {
+        const user = getTestUser()
+        await seedCalories(user)
+        await upsertUserSettings(user, { energy_source: 'garmin' })
+
+        expect(await getDailyAggregateValue(user, 'calories_total', day)).toBe(2400)
+        expect([...(await getDailyAggregateValues(user, 'calories_total', ...range)).entries()]).toEqual([
+          ['2024-06-10', 2400],
+        ])
+      })
+
+      test('a deleted row is not counted, and other metrics are read as before', async () => {
+        const user = getTestUser()
+        await seedCalories(user)
+        await query(
+          user,
+          `UPDATE time_series SET deleted_at = NOW() WHERE source = 'aurboda' AND time = '2024-06-10T08:01:00Z'`,
+        )
+        await insertTimeSeries(user, [
+          { metric: 'steps', source: 'aurboda', time: new Date('2024-06-10T00:00:00Z'), value: 9000 },
+        ])
+
+        expect(await getDailyAggregateValue(user, 'calories_total', day)).toBe(1.5)
+        expect(await getDailyAggregateValue(user, 'steps', day)).toBe(9000)
+      })
     })
   })
 

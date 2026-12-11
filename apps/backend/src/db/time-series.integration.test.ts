@@ -2,6 +2,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
+import { energySourcesFor } from './energy-sources.ts'
+import { upsertUserSettings } from './settings.ts'
 import {
   deleteTimeSeriesBySource,
   deleteTimeSeriesMetric,
@@ -17,6 +19,7 @@ import {
   getTimeSeriesBucketed,
   getTimeSeriesEntriesMultiMetric,
   getTimeSeriesBySource,
+  getTimeSeriesStats,
   getTimeSeriesWithSource,
   findSourcesInWindows,
   hasTimeSeries,
@@ -27,6 +30,7 @@ import {
   reconcileTimeSeries,
   replaceTimeSeriesInWindow,
   softDeleteTimeSeriesInWindows,
+  sourceFilterFor,
   withTimeSeriesImportLock,
 } from './time-series.ts'
 
@@ -1604,6 +1608,64 @@ describe('Time Series Integration Tests', () => {
           new Date('2024-03-02T00:00:00Z'),
         ),
       ).toHaveLength(1)
+    })
+  })
+
+  describe('energy_source', () => {
+    const day = new Date('2024-06-10T00:00:00Z')
+    const start = new Date('2024-06-10T00:00:00Z')
+    const end = new Date('2024-06-10T23:59:59Z')
+
+    const seedCalories = async (user: string) =>
+      insertTimeSeries(user, [
+        { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:00:00Z'), value: 1.5 },
+        { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:01:00Z'), value: 2.5 },
+        { metric: 'calories_total', source: 'garmin', time: day, value: 2400 },
+        { metric: 'calories_total', source: 'health_connect_aggregate', time: day, value: 2300 },
+        { metric: 'steps', source: 'health_connect_aggregate', time: day, value: 9000 },
+      ])
+
+    test("by default calories are read from Aurboda's minutes only", async () => {
+      const user = getTestUser()
+      await seedCalories(user)
+
+      expect(await getTimeSeries(user, 'calories_total', start, end)).toEqual([
+        [new Date('2024-06-10T08:00:00Z'), 1.5],
+        [new Date('2024-06-10T08:01:00Z'), 2.5],
+      ])
+      const [daily] = await getDailyAggregates(user, ['calories_total'], start, end)
+      expect(daily).toMatchObject({ date: '2024-06-10', sum: 4 })
+    })
+
+    test("with energy_source garmin calories are Garmin's daily total, and other metrics are unchanged", async () => {
+      const user = getTestUser()
+      await seedCalories(user)
+      await upsertUserSettings(user, { energy_source: 'garmin' })
+
+      expect(await getTimeSeries(user, 'calories_total', start, end)).toEqual([[day, 2400]])
+      const daily = await getDailyAggregates(user, ['calories_total', 'steps'], start, end)
+      expect(daily.map(({ metric, sum }) => ({ metric, sum }))).toEqual([
+        { metric: 'calories_total', sum: 2400 },
+        { metric: 'steps', sum: 9000 },
+      ])
+      const [bucket] = await getTimeSeriesBucketed(user, ['calories_total'], start, end, '1 day')
+      expect(bucket.sum).toBe(2400)
+      const [stats] = await getTimeSeriesStats(user, ['calories_total'], start, end)
+      expect(stats).toMatchObject({ count: 1, max: 2400 })
+      expect(await sourceFilterFor(user, 'calories_total')).toEqual(['garmin'])
+      expect(await sourceFilterFor(user, 'steps')).not.toContain('garmin')
+    })
+
+    test("health_connect reads Health Connect's daily total, and given sources override the choice", async () => {
+      const user = getTestUser()
+      await seedCalories(user)
+      await upsertUserSettings(user, { energy_source: 'health_connect' })
+
+      expect(await getTimeSeries(user, 'calories_total', start, end)).toEqual([[day, 2300]])
+      expect(await energySourcesFor(user, ['heart_rate'])).toEqual(['aurboda', 'aurboda_gap_fill'])
+      expect(
+        await getTimeSeries(user, 'calories_total', start, end, ['aurboda', 'aurboda_gap_fill']),
+      ).toHaveLength(2)
     })
   })
 })

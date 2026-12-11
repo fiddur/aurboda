@@ -17,6 +17,7 @@ import {
 } from './ingest.ts'
 import {
   batch,
+  dailyEnergy,
   dailySteps,
   PHONE,
   sample,
@@ -77,6 +78,7 @@ const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
     },
     findEquivalentActivity: async () => null,
     findOverlappingSourceSleep: async () => null,
+    getRawDailyTotals: async () => [],
     getRawRecordsByExternalIds: async () => new Map(),
     getSettings: async () => ({}),
     getUserTimezone: async () => 'Europe/Stockholm',
@@ -162,21 +164,46 @@ describe('planSamples', () => {
     expect(plan.not_stored).toEqual(new Map([['active_energy', 2]]))
   })
 
-  test('every daily aggregate keeps a raw record; only a valid one of a cumulative type is a total', () => {
+  test('every daily aggregate keeps a raw record; only a valid one of a cumulative type or active energy is a total', () => {
     const plan = planSamples([
       dailySteps('2026-01-01', 9000),
       dailySteps('2026-01-02', 100, 'Not/AZone'),
-      { ...dailySteps('2026-01-03', 300), type_code: 'active_energy', unit: 'kcal' },
+      dailyEnergy('active_energy', '2026-01-03', 300),
+      dailyEnergy('basal_energy', '2026-01-03', 1700),
+      { ...dailySteps('2026-01-04', 60), type_code: 'heart_rate', unit: 'bpm' },
     ])
     expect(plan.raw.map((r) => r.record_type)).toEqual([
+      'health_bridge_daily',
+      'health_bridge_daily',
       'health_bridge_daily',
       'health_bridge_daily',
       'health_bridge_daily',
     ])
     expect(plan.totals.map((t) => t.total)).toEqual([
       { date: '2026-01-01', metric: 'steps', timezone: 'Europe/Stockholm', value: 9000 },
+      { date: '2026-01-03', metric: 'calories_active', timezone: 'Europe/Stockholm', value: 300 },
+    ])
+    expect(plan.energy.map((e) => e.energy)).toEqual([
+      { date: '2026-01-03', kind: 'active', timezone: 'Europe/Stockholm', value: 300 },
+      { date: '2026-01-03', kind: 'basal', timezone: 'Europe/Stockholm', value: 1700 },
     ])
     expect(plan.not_stored.size).toBe(0)
+  })
+
+  test('a single energy sample is not stored, but counted', () => {
+    const plan = planSamples([
+      sample({ type_code: 'energy', unit: 'kcal', value: 2 }),
+      sample({ type_code: 'basal_energy', unit: 'kcal', value: 1 }),
+    ])
+    expect(plan.points).toEqual([])
+    expect(plan.cumulative).toEqual([])
+    expect(plan.energy).toEqual([])
+    expect(plan.not_stored).toEqual(
+      new Map([
+        ['energy', 1],
+        ['basal_energy', 1],
+      ]),
+    )
   })
 
   test('values not above zero make no point', () => {
@@ -314,6 +341,77 @@ describe('ingestHealthBridgeBatch', () => {
     expect(r.synced).toEqual([])
     expect(r.logs).toEqual(['Health Bridge batch for alice: samples not stored: active_energy (1)'])
     expect(r.logs.join()).not.toContain('123.456')
+  })
+
+  test("a day's active and basal energy make its calories_total, written as Apple Health's daily totals", async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(
+      batch({
+        samples: [
+          dailyEnergy('energy', '2026-01-01', 512.25),
+          dailyEnergy('basal_energy', '2026-01-01', 1700.5),
+        ],
+      }),
+      deps,
+    )
+    expect(r.totals).toEqual([
+      {
+        aggregate: {
+          data_origins: [],
+          date: '2026-01-01',
+          metric: 'calories_active',
+          timezone: 'Europe/Stockholm',
+          value: 512.25,
+        },
+        source: 'apple_health_aggregate',
+      },
+      {
+        aggregate: {
+          data_origins: [],
+          date: '2026-01-01',
+          metric: 'calories_total',
+          timezone: 'Europe/Stockholm',
+          value: 2212.75,
+        },
+        source: 'apple_health_aggregate',
+      },
+    ])
+    expect(r.synced).toEqual([
+      { end: new Date('2026-01-01T22:00:00Z'), start: new Date('2026-01-01T00:00:00Z') },
+    ])
+  })
+
+  test("a basal total alone makes the day's calories_total from the stored active total, read for that day only", async () => {
+    const reads: unknown[][] = []
+    const { deps, r } = fakeDeps({
+      getRawDailyTotals: async (...args) => {
+        reads.push(args.slice(1))
+        return [
+          { ...dailyEnergy('energy', '2026-01-02', 400) },
+          { ...dailyEnergy('energy', '2026-01-02', 350) },
+          { ...dailyEnergy('energy', '2026-01-02', 999, 'America/New_York') },
+        ]
+      },
+    })
+    await ingest(batch({ samples: [dailyEnergy('basal_energy', '2026-01-02', 1600)] }), deps)
+    expect(reads).toEqual([
+      ['apple_health', 'health_bridge_daily', ['active_energy', 'basal_energy', 'energy'], ['2026-01-02']],
+    ])
+    expect(r.totals.map((t) => t.aggregate)).toEqual([
+      {
+        data_origins: [],
+        date: '2026-01-02',
+        metric: 'calories_total',
+        timezone: 'Europe/Stockholm',
+        value: 2000,
+      },
+    ])
+  })
+
+  test('without the other energy total for the day, no calories_total is written', async () => {
+    const { deps, r } = fakeDeps()
+    await ingest(batch({ samples: [dailyEnergy('basal_energy', '2026-01-02', 1600)] }), deps)
+    expect(r.totals).toEqual([])
   })
 
   test('workouts and sleep sessions become activities, each with a raw record', async () => {

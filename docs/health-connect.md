@@ -40,6 +40,10 @@ These metrics use Health Connect's built-in deduplication to avoid double-counti
 | ActiveCaloriesBurnedRecord | `calories_active` |
 | TotalCaloriesBurnedRecord  | `calories_total`  |
 
+The two calorie totals are stored, but read only while **Health Connect** is chosen under "Calories from"
+on Data sources > Aurboda (`energy_source: health_connect`); by default Aurboda's own calculation from
+heart rate is read (see [Calorie Computation](features/calories.md#calories-from-a-provider)).
+
 These are sent as daily aggregates (one value per day) rather than raw records. Each aggregate
 carries the phone's IANA timezone, and the backend stores it at that zone's local midnight, so a
 day's total lands on the phone's local day rather than the UTC one (UTC midnight when the timezone
@@ -189,7 +193,8 @@ links or revisions is kept.
 
 A point Aurboda itself writes of a metric Health Connect takes (`weight`, `steps`, `heart_rate` and the
 others of `metricToHealthConnectType`) is queued for the app's outbound sync: `add_metric`, a
-[check-in](features/check-ins.md#answers-logged-as-metrics)'s answers, and the computed active calories. The app
+[check-in](features/check-ins.md#answers-logged-as-metrics)'s answers, and the computed active calories (unless
+calories are read from a provider, see [Calorie Computation](features/calories.md#calories-from-a-provider)). The app
 writes it with `clientRecordId` `aurboda-sync-<metric>|<time>`, so writing the same metric at the
 same instant again overwrites the record.
 

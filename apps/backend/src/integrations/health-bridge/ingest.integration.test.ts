@@ -15,6 +15,7 @@ import { createHealthBridgeIngestDeps } from './ingest-deps.ts'
 import { type HealthBridgeIngestDevice, ingestHealthBridgeBatch } from './ingest.ts'
 import {
   batch,
+  dailyEnergy,
   dailySteps,
   PHONE,
   sample,
@@ -253,5 +254,31 @@ describe('Health Bridge ingest', () => {
     })
     await ingest(batch({ sleep_sessions: [sleepSession()] }))
     expect(await activities()).toEqual(['sleep apple-health-sleep-x'])
+  })
+
+  test("a day's active and basal energy totals store calories_active and calories_total, also when the basal one comes later", async () => {
+    await ingest(
+      batch({
+        samples: [dailyEnergy('energy', '2026-01-01', 500), dailyEnergy('basal_energy', '2026-01-01', 1700)],
+      }),
+    )
+    await ingest(batch({ samples: [dailyEnergy('energy', '2026-01-02', 450)] }))
+    expect((await series()).filter((row) => row.startsWith('calories_'))).toEqual([
+      'calories_active apple_health_aggregate 2025-12-31T23:00:00.000Z 500',
+      'calories_active apple_health_aggregate 2026-01-01T23:00:00.000Z 450',
+      'calories_total apple_health_aggregate 2025-12-31T23:00:00.000Z 2200',
+    ])
+
+    await ingest(batch({ samples: [dailyEnergy('basal_energy', '2026-01-02', 1650)] }))
+    expect((await series()).filter((row) => row.startsWith('calories_total'))).toEqual([
+      'calories_total apple_health_aggregate 2025-12-31T23:00:00.000Z 2200',
+      'calories_total apple_health_aggregate 2026-01-01T23:00:00.000Z 2100',
+    ])
+    expect(await rawRecords()).toEqual([
+      'health_bridge_daily hk-daily-basal_energy-20260101',
+      'health_bridge_daily hk-daily-basal_energy-20260102',
+      'health_bridge_daily hk-daily-energy-20260101',
+      'health_bridge_daily hk-daily-energy-20260102',
+    ])
   })
 })

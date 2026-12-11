@@ -2,6 +2,8 @@ import { metricUnits } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import {
+  dailyEnergyOf,
+  dailyTotalEnergy,
   dailyTotalOf,
   healthBridgeMetricMappings,
   healthKitWorkoutName,
@@ -11,8 +13,9 @@ import {
   mappingOf,
   parseResetEpoch,
   sleepPeriodOf,
+  storedDailyEnergyOf,
 } from './mapping.ts'
-import { dailySteps, sample, sleepSession } from './test-fixtures.ts'
+import { dailyEnergy, dailySteps, sample, sleepSession } from './test-fixtures.ts'
 
 describe('the metric mapping', () => {
   test.each([
@@ -95,6 +98,69 @@ describe('daily totals', () => {
     expect(dailyTotalOf(dailySteps('2026-01-01', 9000, 'Mars/Olympus'))).toBeNull()
     const heartRate = { ...dailySteps('2026-01-01', 60), type_code: 'heart_rate', unit: 'bpm' }
     expect(dailyTotalOf(heartRate)).toBeNull()
+  })
+})
+
+describe('daily energy', () => {
+  test('a daily total of energy or active_energy is active, of basal_energy basal, in kcal only', () => {
+    expect(dailyEnergyOf(dailyEnergy('energy', '2026-01-01', 512.1234))).toEqual({
+      date: '2026-01-01',
+      kind: 'active',
+      timezone: 'Europe/Stockholm',
+      value: 512.123,
+    })
+    expect(dailyEnergyOf(dailyEnergy('active_energy', '2026-01-01', 500))?.kind).toBe('active')
+    expect(dailyEnergyOf(dailyEnergy('basal_energy', '2026-01-01', 1700))?.kind).toBe('basal')
+    expect(dailyEnergyOf({ ...dailyEnergy('energy', '2026-01-01', 500), unit: 'kJ' })).toBeNull()
+    expect(dailyEnergyOf(sample({ type_code: 'energy', unit: 'kcal' }))).toBeNull()
+    expect(dailyEnergyOf(dailyEnergy('energy', '2026-02-30', 500))).toBeNull()
+    expect(dailyEnergyOf(dailySteps('2026-01-01', 9000))).toBeNull()
+  })
+
+  test('only an active energy total is a daily total of its own, as calories_active', () => {
+    expect(dailyTotalOf(dailyEnergy('energy', '2026-01-01', 500))).toEqual({
+      date: '2026-01-01',
+      metric: 'calories_active',
+      timezone: 'Europe/Stockholm',
+      value: 500,
+    })
+    expect(dailyTotalOf(dailyEnergy('basal_energy', '2026-01-01', 1700))).toBeNull()
+  })
+
+  test('a stored raw record reads back as the same daily energy; anything else as none', () => {
+    const received = dailyEnergy('basal_energy', '2026-01-01', 1700)
+    expect(storedDailyEnergyOf({ ...received })).toEqual(dailyEnergyOf(received))
+    expect(storedDailyEnergyOf({ ...received, metadata: null })).toBeNull()
+    expect(storedDailyEnergyOf({ ...received, value: '1700' })).toBeNull()
+  })
+
+  test("a day's total energy is its active plus its basal energy, the batch's over the stored", () => {
+    const active = dailyEnergyOf(dailyEnergy('energy', '2026-01-01', 500.5))!
+    const basal = dailyEnergyOf(dailyEnergy('basal_energy', '2026-01-01', 1700.25))!
+    const total = { date: '2026-01-01', metric: 'calories_total', timezone: 'Europe/Stockholm' }
+    expect(dailyTotalEnergy([active, basal], [])).toEqual([{ ...total, value: 2200.75 }])
+    expect(dailyTotalEnergy([basal], [{ ...active, value: 300 }, active])).toEqual([
+      { ...total, value: 2000.25 },
+    ])
+    expect(dailyTotalEnergy([active, basal], [{ ...basal, value: 1 }])).toEqual([
+      { ...total, value: 2200.75 },
+    ])
+  })
+
+  test('no total without both, nor from another time zone, nor for a day only stored', () => {
+    const active = dailyEnergyOf(dailyEnergy('energy', '2026-01-01', 500))!
+    const basal = dailyEnergyOf(dailyEnergy('basal_energy', '2026-01-01', 1700))!
+    expect(dailyTotalEnergy([active], [])).toEqual([])
+    expect(dailyTotalEnergy([active], [{ ...basal, timezone: 'UTC' }])).toEqual([])
+    expect(
+      dailyTotalEnergy(
+        [active],
+        [
+          { ...basal, date: '2026-01-02' },
+          { ...active, date: '2026-01-02' },
+        ],
+      ),
+    ).toEqual([])
   })
 })
 

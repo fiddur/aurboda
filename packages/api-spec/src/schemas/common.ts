@@ -658,6 +658,22 @@ export const aurbodaOnlyMetrics: MetricType[] = ['calories_active', 'calories_to
  */
 export const aurbodaOnlySources: DataSource[] = ['aurboda', 'aurboda_gap_fill']
 
+/** Where `aurbodaOnlyMetrics` are read from: Aurboda's own calculation, or one provider's daily totals. */
+export const energySources = ['aurboda', 'garmin', 'health_connect', 'apple_health'] as const
+
+export type EnergySource = (typeof energySources)[number]
+
+/**
+ * The sources each energy choice reads `aurbodaOnlyMetrics` from. A provider's daily-total source only: its
+ * per-record source (`health_connect`) would count twice against the total.
+ */
+export const energySourceOptions: Record<EnergySource, DataSource[]> = {
+  apple_health: ['apple_health_aggregate'],
+  aurboda: aurbodaOnlySources,
+  garmin: ['garmin'],
+  health_connect: ['health_connect_aggregate'],
+}
+
 /**
  * Instantaneous-sample metrics recorded at uneven rates: once a second during a recorded activity
  * (Garmin activity detail, a BLE strap) and every few minutes otherwise. Their averages are

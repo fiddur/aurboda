@@ -71,6 +71,7 @@ export {
   findRawRecordExternalIds,
   getEarliestRawRecordTime,
   deleteRawRecords,
+  getRawDailyTotals,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -123,8 +124,11 @@ export {
   reconcileTimeSeries,
   replaceTimeSeriesInWindow,
   softDeleteTimeSeriesInWindows,
+  sourceFilterFor,
   withTimeSeriesImportLock,
 } from './time-series.ts'
+
+export { energySourcesFor } from './energy-sources.ts'
 
 export {
   getDerivedMetricStamp,

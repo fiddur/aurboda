@@ -3,6 +3,7 @@ import { type DataSource, getExerciseTypeName, type MetricType } from '@aurboda/
 import type { Activity, DailyAggregate, MealFoodItem, RawRecord, TimeSeriesPoint } from './types.ts'
 
 import {
+  aurbodaOnlyMetrics,
   cumulativeMetrics,
   cumulativeSources,
   dailyTotalCumulativeSources,
@@ -145,6 +146,7 @@ import {
 import { pushAll } from '../utils.ts'
 import { adoptLegacyActivity, insertActivities, insertActivity } from './activities/index.ts'
 import { query, withUserTransaction } from './connection.ts'
+import { energySourcesFor } from './energy-sources.ts'
 import { insertMeal } from './meals.ts'
 import { deleteNotesForEntitiesIn, upsertSyncedNote, upsertSyncedNoteIn } from './notes.ts'
 import { insertRawRecord, insertRawRecords } from './raw-records.ts'
@@ -750,6 +752,26 @@ const DAILY_CUMULATIVE_VALUE = `COALESCE(
     SUM(value) FILTER (WHERE source = ANY($5) AND deleted_at IS NULL)
   )`
 
+/**
+ * How a day's value of `metric` is read, its parameters from $4 on. A calorie metric's day is the sum of its live
+ * rows from the user's energy sources: Aurboda's per-minute rows, or the chosen provider's one row a day.
+ */
+const dailyValueOf = async (
+  user: string,
+  metric: MetricType,
+): Promise<{ value: string; where: string; params: unknown[] }> =>
+  aurbodaOnlyMetrics.includes(metric)
+    ? {
+        params: [await energySourcesFor(user, [metric])],
+        value: 'SUM(value)',
+        where: 'source = ANY($4) AND deleted_at IS NULL',
+      }
+    : {
+        params: [dailyTotalCumulativeSources, importCumulativeSources, cumulativeSources],
+        value: DAILY_CUMULATIVE_VALUE,
+        where: 'source = ANY($6)',
+      }
+
 export const getDailyAggregateValue = async (
   user: string,
   metric: MetricType,
@@ -760,12 +782,13 @@ export const getDailyAggregateValue = async (
   const start = dayStartInTz(key, tz)
   const end = dayStartInTz(shiftDayKey(key, 1), tz)
 
+  const daily = await dailyValueOf(user, metric)
   const result = await query(
     user,
-    `SELECT ${DAILY_CUMULATIVE_VALUE} AS value FROM time_series
-     WHERE metric = $1 AND source = ANY($6)
+    `SELECT ${daily.value} AS value FROM time_series
+     WHERE metric = $1 AND ${daily.where}
      AND time >= $2 AND time < $3`,
-    [metric, start, end, dailyTotalCumulativeSources, importCumulativeSources, cumulativeSources],
+    [metric, start, end, ...daily.params],
   )
 
   const value = result.rows[0]?.value
@@ -788,23 +811,17 @@ export const getDailyAggregateValues = async (
   const rangeStart = dayStartInTz(dayKey(start, tz), tz)
   const rangeEnd = dayStartInTz(shiftDayKey(dayKey(end, tz), 1), tz)
 
+  const daily = await dailyValueOf(user, metric)
+  const tzParam = daily.params.length + 4
   const result = await query(
     user,
-    `SELECT date_trunc('day', time, $7::text) AS day, ${DAILY_CUMULATIVE_VALUE} AS value
+    `SELECT date_trunc('day', time, $${tzParam}::text) AS day, ${daily.value} AS value
        FROM time_series
-      WHERE metric = $1 AND source = ANY($6)
+      WHERE metric = $1 AND ${daily.where}
         AND time >= $2 AND time < $3
       GROUP BY 1
       ORDER BY 1`,
-    [
-      metric,
-      rangeStart,
-      rangeEnd,
-      dailyTotalCumulativeSources,
-      importCumulativeSources,
-      cumulativeSources,
-      tz,
-    ],
+    [metric, rangeStart, rangeEnd, ...daily.params, tz],
   )
 
   return new Map(
