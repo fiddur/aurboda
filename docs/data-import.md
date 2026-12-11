@@ -642,9 +642,9 @@ data) and the item's message.
 
 ## Apple Health
 
-The export brings the history Apple Health holds once. To keep Aurboda up to date from an iPhone afterwards, pair
-it with [Health Bridge](./health-bridge.md), which uploads what Apple Health gains continuously, as the same
-source `apple_health`. The two do not store the same workout or night twice: a workout or sleep one of them
+The export brings the history Apple Health holds once. For continuous sync from an iPhone afterwards, pair it
+with [Health Bridge](./health-bridge.md) from **Data sources → Apple Health (Health Bridge)**: the app uploads
+what Apple Health gains, as the same source `apple_health`. The two do not store the same workout or night twice: a workout or sleep one of them
 stored already is skipped by the other (see [Health Bridge](./health-bridge.md#with-the-apple-health-export)).
 
 ### Getting the export

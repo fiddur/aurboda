@@ -368,11 +368,33 @@ const newestTimezone = (plan: SamplePlan): string | undefined =>
     undefined,
   )?.timezone
 
-const notStoredLine = (counts: Map<string, number>): string =>
-  [...counts]
-    .toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-    .map(([type, n]) => `${type} (${n})`)
-    .join(', ')
+const NOT_STORED_TYPES_LOGGED = 20
+const LOGGED_TYPE_LENGTH = 60
+
+export const notStoredLine = (counts: Map<string, number>): string => {
+  const sorted = [...counts].toSorted((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const listed = sorted
+    .slice(0, NOT_STORED_TYPES_LOGGED)
+    .map(([type, n]) => `${type.slice(0, LOGGED_TYPE_LENGTH)} (${n})`)
+  const more = sorted.length - NOT_STORED_TYPES_LOGGED
+  return [...listed, ...(more > 0 ? [`and ${more} more types`] : [])].join(', ')
+}
+
+const SYNTHETIC_ID_PREFIX = 'synthetic-'
+const SYNTHETIC_SOURCE_PREFIX = 'synthetic.'
+
+const isSynthetic = (record: { client_record_id: string; source_key: string }): boolean =>
+  record.client_record_id.startsWith(SYNTHETIC_ID_PREFIX) ||
+  record.source_key.startsWith(SYNTHETIC_SOURCE_PREFIX)
+
+/** The app's test fixtures: valid by the schema, never a phone's health data. */
+export const withoutSynthetic = (batch: HealthBridgeBatch): HealthBridgeBatch => ({
+  ...batch,
+  deleted_records: batch.deleted_records.filter((r) => !isSynthetic(r)),
+  samples: batch.samples.filter((r) => !isSynthetic(r)),
+  sleep_sessions: batch.sleep_sessions.filter((r) => !isSynthetic(r)),
+  workouts: batch.workouts.filter((r) => !isSynthetic(r)),
+})
 
 /**
  * Stores a batch the app sent. Every write is idempotent, so a batch sent again after a failure part way ends the
@@ -382,8 +404,9 @@ export const ingestHealthBridgeBatch = async (
   deps: HealthBridgeIngestDeps,
   user: string,
   device: HealthBridgeIngestDevice,
-  batch: HealthBridgeBatch,
+  received: HealthBridgeBatch,
 ): Promise<HealthBridgeIngestOutcome> => {
+  const batch = withoutSynthetic(received)
   if (namesAnotherInstallation(batch, device.installation_hash)) return { kind: 'source_principal_mismatch' }
   const baseline = sleepBaselineOf(batch, device.sleep_reset_epoch)
   if (baseline.kind === 'invalid') return { kind: 'invalid' }
@@ -445,5 +468,5 @@ export const ingestHealthBridgeBatch = async (
   if (plan.not_stored.size > 0) {
     deps.log(`Health Bridge batch for ${user}: samples not stored: ${notStoredLine(plan.not_stored)}`)
   }
-  return { kind: 'stored', receipt: batchReceipt(batch) }
+  return { kind: 'stored', receipt: batchReceipt(received) }
 }

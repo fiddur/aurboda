@@ -41,8 +41,10 @@ const noActivity: RecentSourceActivity = {
 const signals = (
   settings: Partial<SourceSettings> = {},
   activity: Partial<RecentSourceActivity> = {},
+  healthBridgeDevices = 0,
 ): DataSourceSignals => ({
   activity: { ...noActivity, ...activity },
+  health_bridge_devices: healthBridgeDevices,
   settings: { ...noSettings, ...settings },
 })
 
@@ -136,7 +138,7 @@ describe('buildDataSourcesOverview', () => {
 
     expect(kind(overview, 'sleep')).toMatchObject({
       active_sources: ['oura', 'garmin'],
-      available_sources: ['android_app', 'oura', 'garmin'],
+      available_sources: ['android_app', 'health_bridge', 'oura', 'garmin'],
       one_source_enough: false,
       overlap: false,
       overlap_hint: null,
@@ -190,6 +192,24 @@ describe('buildDataSourcesOverview', () => {
     expect(
       source(buildDataSourcesOverview(signals({}, { health_connect: true })), 'android_app').status,
     ).toBe('active')
+  })
+
+  test('Health Bridge is active with a paired iPhone and counts them', () => {
+    expect(source(buildDataSourcesOverview(signals()), 'health_bridge')).toMatchObject({
+      detail: 'Not set up',
+      group: 'health',
+      kinds: ['sleep', 'heart_rate', 'steps', 'workouts', 'body'],
+      name: 'Apple Health (Health Bridge)',
+      path: '/data-sources/health-bridge',
+      status: 'not_set_up',
+    })
+    expect(source(buildDataSourcesOverview(signals({}, {}, 1)), 'health_bridge')).toMatchObject({
+      detail: '1 iPhone paired',
+      status: 'active',
+    })
+    const overview = buildDataSourcesOverview(signals({}, {}, 2))
+    expect(source(overview, 'health_bridge')).toMatchObject({ detail: '2 iPhones paired', status: 'active' })
+    expect(kind(overview, 'sleep').active_sources).toEqual(['health_bridge'])
   })
 
   test('media plays in the last 7 days make the media players a music source', () => {
@@ -264,9 +284,13 @@ describe('buildDataSourcesOverview', () => {
 })
 
 describe('getDataSourcesOverview', () => {
-  test('loads the settings and the last 7 and 30 days of activity for the user', async () => {
+  test('loads the settings, the last 7 and 30 days of activity and the paired iPhones for the user', async () => {
     const calls: unknown[] = []
     const overview = await getDataSourcesOverview('alice', {
+      countHealthBridgeDevices: async (user) => {
+        calls.push(['devices', user])
+        return 1
+      },
       loadActivity: async (user, since) => {
         calls.push([user, since])
         return { ...noActivity, location_sources: ['owntracks'] }
@@ -279,7 +303,9 @@ describe('getDataSourcesOverview', () => {
     })
 
     expect(kind(overview, 'location').overlap).toBe(true)
+    expect(source(overview, 'health_bridge').status).toBe('active')
     expect(calls).toContainEqual('alice')
+    expect(calls).toContainEqual(['devices', 'alice'])
     expect(calls).toContainEqual([
       'alice',
       { since30d: new Date('2026-10-24T12:00:00Z'), since7d: new Date('2026-11-16T12:00:00Z') },

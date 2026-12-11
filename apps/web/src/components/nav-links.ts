@@ -84,6 +84,11 @@ export const DATA_SOURCE_LINKS = [
     description: 'Health Connect data from your phone.',
   },
   {
+    label: 'Apple Health (Health Bridge)',
+    path: '/data-sources/health-bridge',
+    description: 'Your iPhone and Apple Watch data, through the Health Bridge app.',
+  },
+  {
     label: 'Oura Ring',
     path: '/data-sources/oura',
     description: 'Sleep, readiness and heart rate from Oura.',
