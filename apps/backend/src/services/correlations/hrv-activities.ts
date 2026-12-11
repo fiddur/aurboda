@@ -5,6 +5,8 @@ import type {
   WindowEffect,
 } from '@aurboda/api-spec'
 
+import { aurbodaOnlySources } from '@aurboda/api-spec'
+
 import type { MealFlags } from '../../db/meals.ts'
 import type { SensitivityFlag } from '../../db/sensitivities.ts'
 import type { Activity, ProductivityRecord } from '../../db/types.ts'
@@ -380,7 +382,9 @@ export async function getHrvActivitiesCorrelation(
     getProductivity(user, start, end),
     getPlaceVisits(user, start, end),
     getEffectiveActivitiesInRange(user, start, end),
-    Promise.all(extraMetrics.map((metric) => getTimeSeries(user, metric, seriesStart, seriesEnd))),
+    Promise.all(
+      extraMetrics.map((metric) => getTimeSeries(user, metric, seriesStart, seriesEnd, aurbodaOnlySources)),
+    ),
   ])
   const { excludedPoints, hrvData, hrData, stressData, productivity, locations, activities, extraData } =
     withoutFlaggedInputs(data, flagged)

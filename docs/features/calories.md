@@ -1,6 +1,26 @@
 # Calorie Computation
 
-Aurboda computes per-minute total and active calorie burn from heart-rate data using a zone-METs model anchored on the user's calibrated HR zones and lab-measured (or formula-estimated) BMR. Both `calories_total` and `calories_active` are written per-minute with source `aurboda`, and aurboda is the authoritative source for these metrics — Health Connect / Garmin daily aggregates are excluded from queries to avoid double-counting against the per-minute series.
+Aurboda computes per-minute total and active calorie burn from heart-rate data using a zone-METs model anchored on the user's calibrated HR zones and lab-measured (or formula-estimated) BMR. Both `calories_total` and `calories_active` are written per-minute with source `aurboda`, and by default aurboda is the source these metrics are read from — Health Connect / Garmin / Apple Health daily totals are excluded from queries to avoid double-counting against the per-minute series. A user can read a provider's daily totals instead (see [Calories from a provider](#calories-from-a-provider)).
+
+## Calories from a provider
+
+The `energy_source` user setting chooses where `calories_active` and `calories_total` are read from. It is set on Data sources > Aurboda ("Calories from"), with `PATCH /user/settings` or the MCP tool `update_user_settings`; null resets it.
+
+| `energy_source`     | Read from                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------ |
+| `aurboda` (default) | `aurboda` (and legacy `aurboda_gap_fill`): the per-minute calculation on this page                     |
+| `garmin`            | `garmin`: the Garmin daily summary's active and total kilocalories, one point per day                  |
+| `health_connect`    | `health_connect_aggregate`: Health Connect's daily totals from the Android app                         |
+| `apple_health`      | `apple_health_aggregate`: Apple Health's daily totals from [Health Bridge](../health-bridge.md#energy) |
+
+Only a provider's daily-total source is read, never its per-record one (`health_connect`), which would count twice against the total. The choice applies to every read of the two metrics: metric queries, statistics, daily aggregates, bucketed series, charts and their first day, trends, challenges, goals and their history (a day is the sum of its rows from the chosen sources), period summaries and the meals energy balance. A day the provider has no total for shows none; there is no fallback to Aurboda's numbers.
+
+Two kinds of reads keep Aurboda's per-minute calories whatever the choice, because they need minute-level timing and a provider's daily total sits at local midnight:
+
+- training load (active-calorie impulses), and
+- calories over an activity's own window: a shared activity's calories, an activity's metric series, the series of a shared activity post, and the extra metrics of the activity-impact and HRV-activities analyses.
+
+Manual writes of the two metrics are refused or allowed as before, by the default sources. Aurboda keeps computing its calories in the background whatever the choice, so switching back is immediate; while a provider is chosen, the computed minutes are not queued for [Health Connect](#outbound-sync-to-health-connect), so Health Connect's daily total does not take in Aurboda's own numbers.
 
 ## Zone-METs Model
 
@@ -66,7 +86,7 @@ DST is handled via `getLocalDayStart` (re-anchored each chunk iteration to local
 
 ## Storage
 
-Both metrics are stored in `time_series` with `source = 'aurboda'`. The `aurbodaOnlyMetrics` / `aurbodaOnlySources` filter in `packages/api-spec/src/schemas/common.ts` (applied via `getSourceFilter` in `apps/backend/src/db/time-series.ts`) listed `calories_active` and now also `calories_total` — so all bucketed / stats / daily-aggregate queries for these metrics use only aurboda's per-minute data. Any rows from `source = 'garmin'` (written by `apps/backend/src/integrations/garmin/process.ts` from the Garmin Connect daily summary) or `source = 'health_connect_aggregate'` (written from the phone's HC aggregate) are stored but filtered out at query time. The separate `cumulativeSources` list governs the non-aurboda-only cumulative metrics (e.g. steps, distance). See [docs/garmin.md](../garmin.md) for the Garmin-direct caveat.
+Both metrics are stored in `time_series` with `source = 'aurboda'`. The `aurbodaOnlyMetrics` / `energySourceOptions` in `packages/api-spec/src/schemas/common.ts` (applied via `getSourceFilter` and `querySplitByCumulative`, with the user's choice from `energySourcesFor` in `apps/backend/src/db/energy-sources.ts`) restrict every read of `calories_active` and `calories_total` to one set of sources: by default `aurbodaOnlySources`, aurboda's per-minute data. Rows from `source = 'garmin'` (written by `apps/backend/src/integrations/garmin/process.ts` from the Garmin Connect daily summary), `source = 'health_connect_aggregate'` (written from the phone's HC aggregate) or `source = 'apple_health_aggregate'` (Health Bridge) are always stored, and read only while the user has chosen that provider. The settings are read only when a query includes a calorie metric. The separate `cumulativeSources` list governs the other cumulative metrics (e.g. steps, distance). See [docs/garmin.md](../garmin.md) for the Garmin-direct caveat.
 
 ## Triggers
 
@@ -82,7 +102,7 @@ Each call is authoritative for the day(s) it touches: it deletes any prior aurbo
 
 ## Outbound Sync to Health Connect
 
-Per-minute `calories_active` rows (HR-derived only — minutes that fell back to the BMR floor have no active row) are queued for outbound sync to Health Connect as `ActiveCaloriesBurnedRecord`, so other phone apps see the same active-calorie estimate Aurboda uses. `calories_total` is not synced back — Health Connect derives its own total from `Active + Basal`.
+Per-minute `calories_active` rows (HR-derived only — minutes that fell back to the BMR floor have no active row) are queued, while `energy_source` is unset or `aurboda`, for outbound sync to Health Connect as `ActiveCaloriesBurnedRecord`, so other phone apps see the same active-calorie estimate Aurboda uses. `calories_total` is not synced back — Health Connect derives its own total from `Active + Basal`.
 
 A recompute offers every minute it touched, but a minute whose latest queue row (pending or synced) already carries the same payload is not queued again — only new and changed minutes get a row ([#1241](https://github.com/fiddur/aurboda/issues/1241)). The daily prune job (`services/audit-log-prune-queue.ts`) deletes `synced` queue rows older than 14 days (pending and failed rows stay, as does each activity's newest row with a Health Connect record id, which a later delete or update of that activity needs), so the sync history only reaches back two weeks.
 
@@ -96,10 +116,11 @@ After deploy, run a full recompute via the MCP tool `recalculate_calories` (or `
 
 ## Key Files
 
-| File                                               | Purpose                                                         |
-| -------------------------------------------------- | --------------------------------------------------------------- |
-| `apps/backend/src/services/calories.ts`            | Zone-METs formula, BMR estimator, MAX_HOLD_MINUTES, types       |
-| `apps/backend/src/services/calorie-computation.ts` | Orchestration: BMR/zones resolution, day-aligned recompute      |
-| `apps/backend/src/db/time-series.ts`               | DB read/write, source filtering for aurbodaOnly metrics         |
-| `apps/backend/src/db/cumulative-query.ts`          | Routes cumulative metrics to the aurbodaOnly source filter      |
-| `packages/api-spec/src/schemas/common.ts`          | `aurbodaOnlyMetrics`, `aurbodaOnlySources`, `cumulativeMetrics` |
+| File                                               | Purpose                                                                                |
+| -------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `apps/backend/src/services/calories.ts`            | Zone-METs formula, BMR estimator, MAX_HOLD_MINUTES, types                              |
+| `apps/backend/src/services/calorie-computation.ts` | Orchestration: BMR/zones resolution, day-aligned recompute                             |
+| `apps/backend/src/db/time-series.ts`               | DB read/write, source filtering for aurbodaOnly metrics                                |
+| `apps/backend/src/db/energy-sources.ts`            | The user's `energy_source` as the sources calories are read from                       |
+| `apps/backend/src/db/cumulative-query.ts`          | Routes cumulative metrics to the aurbodaOnly source filter                             |
+| `packages/api-spec/src/schemas/common.ts`          | `aurbodaOnlyMetrics`, `aurbodaOnlySources`, `energySourceOptions`, `cumulativeMetrics` |

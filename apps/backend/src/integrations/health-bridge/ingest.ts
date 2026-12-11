@@ -23,8 +23,12 @@ import {
 import { definedOnly } from '../../services/archive-imports/outcomes.ts'
 import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
 import {
+  type DailyEnergy,
   type DailyTotal,
+  dailyEnergyOf,
+  dailyTotalEnergy,
   dailyTotalOf,
+  healthBridgeEnergyTypes,
   healthKitWorkoutName,
   installationIdOf,
   isDailyTotal,
@@ -33,6 +37,7 @@ import {
   mappingOf,
   parseResetEpoch,
   sleepPeriodOf,
+  storedDailyEnergyOf,
 } from './mapping.ts'
 
 const SOURCE = APPLE_HEALTH_SOURCE
@@ -99,6 +104,13 @@ export interface HealthBridgeIngestDeps {
     recordType: string,
     externalIds: string[],
   ) => Promise<Map<string, Record<string, unknown>>>
+  getRawDailyTotals: (
+    user: string,
+    source: string,
+    recordType: string,
+    typeCodes: string[],
+    days: string[],
+  ) => Promise<Record<string, unknown>[]>
   deleteTimeSeriesPoint: (user: string, metric: string, time: Date, source: string) => Promise<boolean>
   deleteRawRecords: (
     user: string,
@@ -199,6 +211,8 @@ export interface SamplePlan {
   points: TimeSeriesPoint[]
   cumulative: (HealthSample & { metric: string })[]
   totals: { sample: HealthBridgeBatchSample; total: DailyTotal }[]
+  /** The days' active and basal energy totals, which make the days' `calories_total`. */
+  energy: { sample: HealthBridgeBatchSample; energy: DailyEnergy }[]
   raw: RawRecord[]
   /** Samples stored nowhere, by type: unmapped streams. */
   not_stored: Map<string, number>
@@ -208,12 +222,21 @@ const isUsable = (value: number): boolean => Number.isFinite(value) && value > 0
 
 /** Where each sample goes: a metric point, a minute of a cumulative series, a day's total, a raw record, or nowhere. */
 export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
-  const plan: SamplePlan = { cumulative: [], not_stored: new Map(), points: [], raw: [], totals: [] }
+  const plan: SamplePlan = {
+    cumulative: [],
+    energy: [],
+    not_stored: new Map(),
+    points: [],
+    raw: [],
+    totals: [],
+  }
   for (const sample of samples) {
     if (isDailyTotal(sample)) {
       plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.daily, sample))
       const total = dailyTotalOf(sample)
       if (total) plan.totals.push({ sample, total })
+      const energy = dailyEnergyOf(sample)
+      if (energy) plan.energy.push({ energy, sample })
       continue
     }
     const found = mappingOf(sample)
@@ -309,6 +332,35 @@ const writeSamples = async (deps: HealthBridgeIngestDeps, user: string, plan: Sa
   for (const { total } of plan.totals) {
     await deps.processDailyAggregate(user, { data_origins: [], ...total }, HEALTH_BRIDGE_DAILY_TOTAL_SOURCE)
   }
+  for (const total of await totalEnergy(deps, user, plan)) {
+    await deps.processDailyAggregate(user, { data_origins: [], ...total }, HEALTH_BRIDGE_DAILY_TOTAL_SOURCE)
+  }
+}
+
+/**
+ * The `calories_total` of each day the batch brings active or basal energy for, when the other is known too:
+ * stored records are read only for the days the batch lacks one of them for.
+ */
+const totalEnergy = async (deps: HealthBridgeIngestDeps, user: string, plan: SamplePlan) => {
+  const received = plan.energy.map(({ energy }) => energy)
+  if (received.length === 0) return []
+  const dayKey = (e: { date: string; timezone: string }) => `${e.date}|${e.timezone}`
+  const complete = new Set(dailyTotalEnergy(received, []).map(dayKey))
+  const days = [...new Set(received.filter((e) => !complete.has(dayKey(e))).map((e) => e.date))]
+  const stored =
+    days.length === 0
+      ? []
+      : await deps.getRawDailyTotals(
+          user,
+          SOURCE,
+          HEALTH_BRIDGE_RECORD_TYPES.daily,
+          Object.keys(healthBridgeEnergyTypes),
+          days,
+        )
+  return dailyTotalEnergy(
+    received,
+    stored.flatMap((data) => storedDailyEnergyOf(data) ?? []),
+  )
 }
 
 const newActivities = async (
@@ -460,7 +512,10 @@ export const ingestHealthBridgeBatch = async (
   const written = spanOf([
     ...plan.points.map((p) => p.time.getTime()),
     ...plan.cumulative.flatMap((s) => [s.start.getTime(), s.end.getTime()]),
-    ...plan.totals.flatMap(({ sample }) => [Date.parse(sample.start_time), Date.parse(sample.end_time)]),
+    ...[...plan.totals, ...plan.energy].flatMap(({ sample }) => [
+      Date.parse(sample.start_time),
+      Date.parse(sample.end_time),
+    ]),
     ...activities.flatMap((a) => [a.start_time.getTime(), a.end_time.getTime()]),
   ])
   if (written) deps.onActivitySynced?.(user, '*', new Date(written.start), new Date(written.end))

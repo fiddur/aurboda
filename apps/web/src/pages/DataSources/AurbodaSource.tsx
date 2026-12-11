@@ -1,10 +1,20 @@
-import { useQuery } from '@tanstack/react-query'
+import type { EnergySource } from '@aurboda/api-spec'
+
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'preact/hooks'
 
 import { absoluteApiUrl } from '../../components/activitywatch-install'
 import { CustomMetricsSettings } from '../../components/CustomMetricsSettings'
 import { API_URL } from '../../config'
-import { fetchMetricTimeSeries, fetchUserSettings } from '../../state/api'
+import { fetchMetricTimeSeries, fetchUserSettings, updateUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
+import {
+  energySourceLabels,
+  energySourceOrder,
+  invalidateAfterEnergySourceChange,
+  isEnergySource,
+} from './energySource'
+import { type SaveStatus, SaveStatusIndicator } from './shared'
 import './style.css'
 
 const DATA_TYPES = ['Custom metrics', 'Manual data entry', 'Notes', 'Calories (computed)']
@@ -48,6 +58,51 @@ function CalorieEstimationStatus({
     <div class="status-banner connected">
       <span class="status-dot connected" />
       Calorie estimation is active with measured VO2 max data.
+    </div>
+  )
+}
+
+function EnergySourceField({ current }: { current: EnergySource }) {
+  const queryClient = useQueryClient()
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })
+  const [saving, setSaving] = useState<EnergySource | null>(null)
+
+  const save = async (next: string) => {
+    if (!isEnergySource(next) || next === current) return
+    setSaving(next)
+    setSaveStatus({ status: 'saving' })
+    try {
+      const result = await updateUserSettings({ energy_source: next === 'aurboda' ? null : next })
+      await invalidateAfterEnergySourceChange(queryClient, result)
+      setSaveStatus({ status: 'saved' })
+    } catch (err) {
+      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+    } finally {
+      setSaving(null)
+    }
+  }
+
+  return (
+    <div class="form-field">
+      <div class="section-header-row">
+        <label for="energy-source">Calories from</label>
+        <SaveStatusIndicator state={saveStatus} />
+      </div>
+      <select
+        id="energy-source"
+        value={saving ?? current}
+        onChange={(e) => void save((e.target as HTMLSelectElement).value)}
+      >
+        {energySourceOrder.map((source) => (
+          <option key={source} value={source}>
+            {energySourceLabels[source]}
+          </option>
+        ))}
+      </select>
+      <p class="field-description">
+        A provider shows its own daily totals everywhere calories are shown; training load and each workout’s
+        calories keep Aurboda’s calculation.
+      </p>
     </div>
   )
 }
@@ -146,6 +201,7 @@ export function AurbodaSource() {
           applies to all HR data — sleep, exercise, and continuous monitoring.
         </p>
         <CalorieEstimationStatus hasBirthDate={hasBirthDate} hasSex={hasSex} hasVo2Max={hasVo2Max} />
+        <EnergySourceField current={userSettings?.energy_source ?? 'aurboda'} />
       </section>
 
       <CustomMetricsSettings />

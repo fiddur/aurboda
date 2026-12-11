@@ -66,6 +66,7 @@ export interface TrainingLoadDeps {
   onRecomputeError: (user: string, error: unknown) => void
 }
 
+import { aurbodaOnlySources } from '@aurboda/api-spec'
 import { randomUUID } from 'node:crypto'
 
 import {
@@ -92,10 +93,9 @@ export const createTrainingLoadDeps = (): TrainingLoadDeps => ({
     return deleteTimeSeriesBySource(user, metric, source, start, end)
   },
 
-  getActiveCalories: async (user, start, end) => {
-    const samples = await getTimeSeries(user, 'calories_active', start, end)
-    return samples
-  },
+  // Aurboda's per-minute calories whatever the user's energy choice: a provider's daily total has no timing.
+  getActiveCalories: async (user, start, end) =>
+    getTimeSeries(user, 'calories_active', start, end, aurbodaOnlySources),
 
   getActivityTypeDefinitions,
 
@@ -113,7 +113,16 @@ export const createTrainingLoadDeps = (): TrainingLoadDeps => ({
   getExercises: getWorkoutActivities,
 
   getHourlyCalorieSums: async (user, start, end) => {
-    const buckets = await getTimeSeriesBucketed(user, ['calories_active'], start, end, '60 minutes')
+    const buckets = await getTimeSeriesBucketed(
+      user,
+      ['calories_active'],
+      start,
+      end,
+      '60 minutes',
+      'UTC',
+      [],
+      aurbodaOnlySources,
+    )
     return buckets.map((b) => [b.bucket_start, b.sum] as [Date, number])
   },
 

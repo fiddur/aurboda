@@ -86,13 +86,91 @@ export interface DailyTotal {
   value: number
 }
 
-/** A daily total of a cumulative type, with a real day and a known time zone; null when it cannot be one. */
+type DailySample = Pick<HealthBridgeBatchSample, 'metadata' | 'type_code' | 'unit' | 'value'>
+
+/** The total's day and time zone, when both are real and its value is one. */
+const dayOf = ({ metadata, value }: DailySample): { date: string; timezone: string } | null => {
+  const { calendar_day: date, time_zone_identifier: timezone } = metadata
+  if (!isCalendarDay(date) || !timezone || !isKnownTimezone(timezone)) return null
+  if (!Number.isFinite(value) || value < 0) return null
+  return { date, timezone }
+}
+
+export const HEALTH_BRIDGE_ENERGY_UNIT = 'kcal'
+
+/**
+ * The energy types, by `type_code`, taken only as a completed day's total: `energy` is the active energy
+ * (`active_energy` its older name), `basal_energy` the resting energy. A single sample of them is not stored.
+ */
+export const healthBridgeEnergyTypes: Readonly<Record<string, 'active' | 'basal'>> = {
+  active_energy: 'active',
+  basal_energy: 'basal',
+  energy: 'active',
+}
+
+export interface DailyEnergy {
+  kind: 'active' | 'basal'
+  date: string
+  timezone: string
+  value: number
+}
+
+/** A daily total of active or basal energy in kcal, with a real day and a known time zone; null otherwise. */
+export const dailyEnergyOf = (sample: DailySample): DailyEnergy | null => {
+  const kind = Object.hasOwn(healthBridgeEnergyTypes, sample.type_code)
+    ? healthBridgeEnergyTypes[sample.type_code]
+    : undefined
+  if (!kind || sample.unit !== HEALTH_BRIDGE_ENERGY_UNIT || !isDailyTotal(sample)) return null
+  const day = dayOf(sample)
+  return day && { ...day, kind, value: round3(sample.value) }
+}
+
+/** `dailyEnergyOf` a daily total as its raw record keeps it; null when the record is not one. */
+export const storedDailyEnergyOf = (data: Record<string, unknown>): DailyEnergy | null => {
+  const { metadata, type_code: typeCode, unit, value } = data
+  if (typeof typeCode !== 'string' || typeof unit !== 'string' || typeof value !== 'number') return null
+  if (typeof metadata !== 'object' || metadata === null) return null
+  const strings = Object.entries(metadata).filter((e): e is [string, string] => typeof e[1] === 'string')
+  return dailyEnergyOf({ metadata: Object.fromEntries(strings), type_code: typeCode, unit, value })
+}
+
+const energyKey = ({ date, timezone }: DailyEnergy): string => `${date}|${timezone}`
+
+/**
+ * Each day's `calories_total`, its active plus its basal energy, for every day and time zone `received` has
+ * either of them and the other is known: from `received` (the last one wins) or else from `stored` (the first
+ * one wins: the most recently received first).
+ */
+export const dailyTotalEnergy = (received: DailyEnergy[], stored: DailyEnergy[]): DailyTotal[] => {
+  const days = new Map<string, { date: string; timezone: string; active?: number; basal?: number }>()
+  const dayFor = (e: DailyEnergy) =>
+    days.getOrInsertComputed(energyKey(e), () => ({ date: e.date, timezone: e.timezone }))
+  for (const e of received) dayFor(e)[e.kind] = e.value
+  for (const e of stored) {
+    const day = days.get(energyKey(e))
+    if (day && day[e.kind] === undefined) day[e.kind] = e.value
+  }
+  return [...days.values()].flatMap(({ active, basal, date, timezone }) =>
+    active === undefined || basal === undefined
+      ? []
+      : [{ date, metric: 'calories_total' as const, timezone, value: round3(active + basal) }],
+  )
+}
+
+/**
+ * A daily total of a cumulative type, or of active energy (`calories_active`), with a real day and a known time
+ * zone; null when it cannot be one.
+ */
 export const dailyTotalOf = (sample: HealthBridgeBatchSample): DailyTotal | null => {
+  const energy = dailyEnergyOf(sample)
+  if (energy) {
+    const { date, kind, timezone, value } = energy
+    return kind === 'active' ? { date, metric: 'calories_active', timezone, value } : null
+  }
   const found = mappingOf(sample)
-  const { calendar_day: date, time_zone_identifier: timezone } = sample.metadata
-  if (!found?.cumulative || !isCalendarDay(date) || !timezone || !isKnownTimezone(timezone)) return null
-  if (!Number.isFinite(sample.value) || sample.value < 0) return null
-  return { date, metric: found.metric, timezone, value: mappedValue(found, sample.value) }
+  const day = dayOf(sample)
+  if (!found?.cumulative || !day) return null
+  return { ...day, metric: found.metric, value: mappedValue(found, sample.value) }
 }
 
 const HEALTHKIT_WORKOUT_NAMES: Readonly<Record<string, string>> = { hiit: 'HighIntensityIntervalTraining' }

@@ -240,6 +240,7 @@ describe('queryMetricsBucketed', () => {
       '5 minutes',
       'UTC',
       [],
+      undefined,
     )
   })
 
@@ -275,6 +276,7 @@ describe('queryMetricsBucketed', () => {
       '1 hours',
       'UTC',
       [],
+      undefined,
     )
   })
 
@@ -310,6 +312,7 @@ describe('queryMetricsBucketed', () => {
       '1 days',
       'UTC',
       [],
+      undefined,
     )
   })
 
@@ -547,6 +550,7 @@ describe('queryMetricsBucketed', () => {
       '5 minutes',
       'UTC',
       [],
+      undefined,
     )
     expect(result.buckets).toHaveLength(1)
     expect(result.buckets[0].metrics.heart_rate).toBeDefined()

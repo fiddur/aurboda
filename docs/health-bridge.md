@@ -145,6 +145,8 @@ the unit named, become metrics; one in another unit is treated as unmapped:
 | `steps`                                  | `count`     | `steps`, per minute or as the day's total          | no              |
 | `distance_walking_running`               | `m`         | `distance`, per minute or as the day's total       | no              |
 | `flights_climbed`                        | `count`     | `floors_climbed`, per minute or as the day's total | no              |
+| `energy`, `active_energy`                | `kcal`      | `calories_active`, as the day's total only         | no              |
+| `basal_energy`                           | `kcal`      | `calories_total` with the active energy, see below | no              |
 
 - A sample of the other types is a point at its start, written as the export import writes them: a point
   already there for the metric and time (or deleted here) stays, and a value not above zero is left out.
@@ -157,7 +159,7 @@ the unit named, become metrics; one in another unit is treated as unmapped:
 
 #### Daily totals
 
-A completed day's total of steps, distance or floors is stored as that day's total, source
+A completed day's total of steps, distance, floors or active energy is stored as that day's total, source
 `apple_health_aggregate`, at the local midnight of `calendar_day` in `time_zone_identifier`, as Health
 Connect's daily totals are (`health_connect_aggregate`): Apple Health has already counted the phone and the
 watch once. It retires the `apple_health` per-minute points (and any import's) of that metric and day, and a
@@ -165,6 +167,21 @@ day with a total is counted from it (`dailyTotalCumulativeSources`). A total of 
 total, sent later under the same id, replaces it. A total with an unknown day or time zone is kept only as a
 raw record. The newest time zone of a batch's totals becomes the account's device time zone, unless you chose
 one by hand (`tz_follows_device` off), as the Android app's daily totals do.
+
+#### Energy
+
+Energy is taken only as a completed day's total, never per sample. The day's active energy (`energy`, or
+`active_energy`, its older name) is stored as that day's `calories_active` total, source
+`apple_health_aggregate`, as the other daily totals are. The day's basal energy (`basal_energy`) is no metric of its
+own (Aurboda's `calories_basal` is a rate, from Health Connect's basal metabolic rate), but the day's
+`calories_total`, also `apple_health_aggregate`, is its active plus its basal energy. It is written whenever a batch
+brings either of the two for a day and time zone and the other is known: from the same batch, or from the
+`health_bridge_daily` raw record an earlier batch left (the most recently received one). A day with only one of the
+two has no `calories_total` until the other comes.
+
+These totals are always stored, and read only while **Apple Health (Health Bridge)** is chosen under "Calories
+from" on Data sources > Aurboda (`energy_source: apple_health`); by default Aurboda's own calculation from heart rate
+is read (see [Calorie Computation](./features/calories.md#calories-from-a-provider)).
 
 #### Kept raw, and what is not stored
 
@@ -175,8 +192,8 @@ received), and so is a sample of a type marked "yes" above or an unmapped point-
 not: a watch writes thousands of heart rate, energy and step samples a day, and the raw records' `data` is
 indexed.
 
-Not stored yet: energy (`energy`, `active_energy`, `basal_energy`: Aurboda computes calories from heart rate,
-so these stay out on purpose), `body_mass_index`, `waist_circumference`, walking metrics, audio exposure,
+Not stored yet: single energy samples (`energy`, `active_energy`, `basal_energy`: only the days' totals are
+taken, see [Energy](#energy)), `body_mass_index`, `waist_circumference`, walking metrics, audio exposure,
 `dietary_*` and any other type not in the table. Unmapped streams are counted per type in the log, nothing
 more.
 

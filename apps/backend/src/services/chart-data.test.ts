@@ -9,20 +9,25 @@ import * as db from '../db/index.ts'
 import { buildBucketExpr, getChartData } from './chart-data.ts'
 import * as settings from './settings.ts'
 
-// Mock the db module. getSourceFilter is pulled through real (pure function) so
-// the cumulative-source rules can't drift from production.
-vi.mock('../db', async () => ({
-  expandActivityTypes: vi.fn().mockImplementation((_user: string, types: string[]) => Promise.resolve(types)),
-  getActivities: vi.fn(),
-  getActivityTypeDefinition: vi.fn(),
-  getActivityTypeDefinitions: vi.fn(),
-  getBucketStarts: vi.fn(),
-  getHrZoneSecs: vi.fn(),
-  getSourceFilter: (await vi.importActual<typeof TimeSeriesModule>('../db/time-series.ts')).getSourceFilter,
-  getUserSettings: vi.fn().mockResolvedValue(null),
-  listItemValueIdentities: vi.fn(),
-  query: vi.fn(),
-}))
+// Mock the db module. The source filter is the real (pure) getSourceFilter with the default
+// energy sources, so the cumulative-source rules can't drift from production.
+vi.mock('../db', async () => {
+  const { getSourceFilter } = await vi.importActual<typeof TimeSeriesModule>('../db/time-series.ts')
+  return {
+    expandActivityTypes: vi
+      .fn()
+      .mockImplementation((_user: string, types: string[]) => Promise.resolve(types)),
+    getActivities: vi.fn(),
+    getActivityTypeDefinition: vi.fn(),
+    getActivityTypeDefinitions: vi.fn(),
+    getBucketStarts: vi.fn(),
+    getHrZoneSecs: vi.fn(),
+    getUserSettings: vi.fn().mockResolvedValue(null),
+    listItemValueIdentities: vi.fn(),
+    query: vi.fn(),
+    sourceFilterFor: vi.fn(async (_user: string, metric: string) => getSourceFilter(metric)),
+  }
+})
 
 vi.mock('./settings', async () => ({
   ...(await vi.importActual<typeof settings>('./settings.ts')),
@@ -157,6 +162,23 @@ describe('getChartData', () => {
       'google_fit',
       'oura',
     ])
+  })
+
+  test("a calorie metric is read from the user's energy sources", async () => {
+    vi.mocked(db.query).mockResolvedValue({ rows: [] } as never)
+    vi.mocked(db.sourceFilterFor).mockResolvedValueOnce(['garmin'])
+
+    await getChartData('testuser', {
+      aggregation: 'sum',
+      bucket_size: '1d',
+      end: '2026-01-31T23:59:59Z',
+      pattern: 'calories_total',
+      source_type: 'metric',
+      start: '2026-01-01T00:00:00Z',
+    })
+
+    expect(db.sourceFilterFor).toHaveBeenCalledWith('testuser', 'calories_total')
+    expect(vi.mocked(db.query).mock.calls[0][2]).toContainEqual(['garmin'])
   })
 
   test('non-cumulative metric sum does not restrict sources', async () => {

@@ -215,6 +215,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   calendars: true,
   dashboard: true,
   display_name: true,
+  energy_source: true,
   feed_default_tags: true,
   feed_type_tag: true,
   ffmi_ignored_sources: true,

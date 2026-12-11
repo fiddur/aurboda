@@ -1,4 +1,4 @@
-import type { HrZoneSecs, HrZoneThresholds } from '@aurboda/api-spec'
+import type { DataSource, HrZoneSecs, HrZoneThresholds } from '@aurboda/api-spec'
 
 import format from 'pg-format'
 
@@ -18,21 +18,37 @@ import {
 import { dayKey } from '../services/day-keys.ts'
 import { query, withUserTransaction } from './connection.ts'
 import { querySplitByCumulative } from './cumulative-query.ts'
+import { energySourcesFor } from './energy-sources.ts'
 import { inWindowsSql, type TimeWindow, windowParams } from './flagged-windows.ts'
 import { parseMetricType } from './row-mappers.ts'
 import { sampleAggregates, sampleRowsSql } from './time-weighted.ts'
 
 /**
- * Get the source filter for a single metric: aurboda-only, cumulative sources,
- * or all sources (null). Reads of cumulative/derived metrics are restricted to
- * these sources, so a write from any other source would be unqueryable — write
- * paths reuse this to reject such writes (see #802).
+ * Get the source filter for a single metric: the energy sources for the
+ * aurboda-only (calorie) metrics, cumulative sources, or all sources (null).
+ * Reads of cumulative/derived metrics are restricted to these sources, so a
+ * write from any other source would be unqueryable — write paths reuse this,
+ * with the default energy sources, to reject such writes (see #802).
  */
-export const getSourceFilter = (metric: string): string[] | null => {
-  if (aurbodaOnlyMetrics.includes(metric as MetricType)) return aurbodaOnlySources
+export const getSourceFilter = (
+  metric: string,
+  energySources: DataSource[] = aurbodaOnlySources,
+): string[] | null => {
+  if (aurbodaOnlyMetrics.includes(metric as MetricType)) return energySources
   if (cumulativeMetrics.includes(metric as MetricType)) return cumulativeSources
   return null
 }
+
+/**
+ * The source filter a read of `metric` uses for this user: `getSourceFilter` with the given energy sources,
+ * or else those of the user's `energy_source` setting.
+ */
+export const sourceFilterFor = async (
+  user: string,
+  metric: string,
+  energySources?: DataSource[],
+): Promise<string[] | null> =>
+  getSourceFilter(metric, energySources ?? (await energySourcesFor(user, [metric])))
 
 export const insertTimeSeries = async (db: Queryable | string, points: TimeSeriesPoint[]) => {
   if (points.length === 0) return
@@ -78,8 +94,9 @@ export const getTimeSeries = async (
   metric: string,
   start: Date,
   end: Date,
+  energySources?: DataSource[],
 ): Promise<[Date, number][]> => {
-  const sources = getSourceFilter(metric)
+  const sources = await sourceFilterFor(user, metric, energySources)
 
   const result = await query(
     user,
@@ -109,8 +126,9 @@ export const getBinnedTimeSeries = async (
   start: Date,
   end: Date,
   binMinutes: number,
+  energySources?: DataSource[],
 ): Promise<{ times: number[]; values: number[] }> => {
-  const sources = getSourceFilter(metric)
+  const sources = await sourceFilterFor(user, metric, energySources)
   const result = await query<{ bin: number; value: number }>(
     user,
     `SELECT (extract(epoch FROM bin) * 1000)::float8 AS bin, value
@@ -135,8 +153,9 @@ export const hasTimeSeries = async (
   metric: string,
   start: Date,
   end: Date,
+  energySources?: DataSource[],
 ): Promise<boolean> => {
-  const sources = getSourceFilter(metric)
+  const sources = await sourceFilterFor(user, metric, energySources)
   const result = await query<{ exists: boolean }>(
     user,
     `SELECT EXISTS (
@@ -154,8 +173,9 @@ export const getTimeSeriesWithSource = async (
   metric: string,
   start: Date,
   end: Date,
+  energySources?: DataSource[],
 ): Promise<{ time: Date; value: number; source: string }[]> => {
-  const sources = getSourceFilter(metric)
+  const sources = await sourceFilterFor(user, metric, energySources)
 
   const result = await query(
     user,
@@ -301,11 +321,13 @@ export const getTimeSeriesMultiMetric = async (
   metrics: MetricType[],
   start: Date,
   end: Date,
+  energySources?: DataSource[],
 ): Promise<Partial<Record<MetricType, [Date, number][]>>> => {
   if (metrics.length === 0) return {}
 
   const rows = await querySplitByCumulative<{ metric: string; time: Date; value: number }>({
     cumulativeExtraParams: [cumulativeSources],
+    energySources: energySources ?? (await energySourcesFor(user, metrics)),
     mapRow: (row) => ({ metric: row.metric as string, time: new Date(row.time), value: row.value as number }),
     metrics,
     params: [start, end],
@@ -336,6 +358,7 @@ export const getTimeSeriesStats = async (
   start: Date,
   end: Date,
   outside: TimeWindow[] = [],
+  energySources?: DataSource[],
 ): Promise<MetricStats[]> => {
   if (metrics.length === 0) return []
   const params: unknown[] = outside.length > 0 ? [start, end, ...windowParams(outside)] : [start, end]
@@ -372,6 +395,7 @@ export const getTimeSeriesStats = async (
 
   const results = await querySplitByCumulative<MetricStats>({
     cumulativeExtraParams: [cumulativeSources],
+    energySources: energySources ?? (await energySourcesFor(user, metrics)),
     mapRow,
     metrics,
     params,
@@ -410,6 +434,7 @@ export const getDailyAggregates = async (
   end: Date,
   tz = 'UTC',
   source?: string,
+  energySources?: DataSource[],
 ): Promise<DailyMetricAggregate[]> => {
   if (metrics.length === 0) return []
 
@@ -442,6 +467,7 @@ export const getDailyAggregates = async (
     source === undefined
       ? await querySplitByCumulative<DailyMetricAggregate>({
           cumulativeExtraParams: [cumulativeSources],
+          energySources: energySources ?? (await energySourcesFor(user, metrics)),
           mapRow,
           metrics,
           params: [start, end, tz],
@@ -469,7 +495,7 @@ export const getLatestMetricSampleTimeBefore = async (
   before: Date,
   source?: string,
 ): Promise<Date | undefined> => {
-  const sources = source === undefined ? getSourceFilter(metric) : [source]
+  const sources = source === undefined ? await sourceFilterFor(user, metric) : [source]
   const result = await query<{ latest: Date | null }>(
     user,
     `SELECT MAX(time) AS latest
@@ -832,6 +858,7 @@ export const getTimeSeriesBucketed = async (
   interval: string,
   tz: string = 'UTC',
   outside: TimeWindow[] = [],
+  energySources?: DataSource[],
 ): Promise<BucketedMetricData[]> => {
   if (metrics.length === 0) return []
   const params: unknown[] =
@@ -885,6 +912,7 @@ export const getTimeSeriesBucketed = async (
 
   const results = await querySplitByCumulative<BucketedMetricData>({
     cumulativeExtraParams: [cumulativeSources],
+    energySources: energySources ?? (await energySourcesFor(user, metrics)),
     mapRow,
     metrics,
     params,
@@ -933,8 +961,9 @@ export const getLatestTimeSeriesValue = async (
   user: string,
   metric: string,
   since: Date,
+  energySources?: DataSource[],
 ): Promise<number | undefined> => {
-  const sources = getSourceFilter(metric)
+  const sources = await sourceFilterFor(user, metric, energySources)
   const params: unknown[] = [metric, since, new Date()]
   if (sources) params.push(sources)
 

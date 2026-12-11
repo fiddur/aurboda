@@ -20,8 +20,8 @@ import {
   getBucketStarts,
   getHrZoneSecs,
   getPeopleForActivityGroups,
-  getSourceFilter,
   query,
+  sourceFilterFor,
 } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { combineMeasures, listItems, parseFieldPath } from './activity-measures.ts'
@@ -172,7 +172,7 @@ const queryMetricBuckets = async (
   // summing across all sources multiply-counts them. Restrict to the trusted
   // source(s) — the same rule the metric/period-summary read paths use — so the
   // chart (and challenges, which share this path) matches the real totals.
-  const sourceFilter = getSourceFilter(metric)
+  const sourceFilter = await sourceFilterFor(user, metric)
   let sourceClause = ''
   if (sourceFilter !== null) {
     params.push(sourceFilter)
