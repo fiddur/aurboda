@@ -1,10 +1,12 @@
 import type {
+  CustomMetricDefinition,
   DailyAggregate,
   HealthBridgeBatch,
   HealthBridgeBatchReceipt,
   HealthBridgeBatchSample,
   HealthBridgeBatchSleepSession,
   HealthBridgeBatchWorkout,
+  StoredMetricCatalog,
 } from '@aurboda/api-spec'
 
 import type { EquivalentActivityScope } from '../../db/activities/index.ts'
@@ -22,7 +24,16 @@ import {
 } from '../../services/archive-imports/apple-health-export.ts'
 import { definedOnly } from '../../services/archive-imports/outcomes.ts'
 import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
+import { catalogMetricDefinition } from '../../services/metric-catalog.ts'
 import {
+  type ResolvedMetric,
+  resolveMetricForWrite,
+  validateCustomMetricRange,
+  valueForWrite,
+} from '../../services/metric-resolution.ts'
+import {
+  type CatalogPoint,
+  catalogPointOf,
   type DailyEnergy,
   type DailyTotal,
   dailyEnergyOf,
@@ -129,6 +140,18 @@ export interface HealthBridgeIngestDeps {
   getSettings: (user: string) => Promise<{ tz_follows_device?: boolean }>
   upsertUserSettings: (user: string, settings: { device_timezone: string }) => Promise<unknown>
   enqueueCalorieComputation: (user: string, start: Date, end: Date) => Promise<void>
+  getCustomMetrics: (user: string) => Promise<CustomMetricDefinition[]>
+  loadMetricCatalog: () => StoredMetricCatalog
+  /**
+   * In one transaction with the adoption of `adopt`: `points` as the other samples are written, `dailyTotals`
+   * replacing the stored value of their day. An error when a metric of `adopt` was just added in another unit.
+   */
+  writeCatalogMetrics: (
+    user: string,
+    adopt: CustomMetricDefinition[],
+    points: TimeSeriesPoint[],
+    dailyTotals: TimeSeriesPoint[],
+  ) => Promise<{ error: string } | { result: unknown }>
   onActivitySynced?: (user: string, activityType: string, start: Date, end: Date) => void
   log: (message: string) => void
 }
@@ -213,16 +236,34 @@ export interface SamplePlan {
   totals: { sample: HealthBridgeBatchSample; total: DailyTotal }[]
   /** The days' active and basal energy totals, which make the days' `calories_total`. */
   energy: { sample: HealthBridgeBatchSample; energy: DailyEnergy }[]
+  /** Values of catalogue metrics, in the entries' units; written after they are resolved for the user. */
+  catalog: CatalogPoint[]
   raw: RawRecord[]
-  /** Samples stored nowhere, by type: unmapped streams. */
+  /** Samples stored nowhere, by type: unmapped streams, and single samples of types taken as daily totals only. */
   not_stored: Map<string, number>
 }
 
 const isUsable = (value: number): boolean => Number.isFinite(value) && value > 0
 
+const countNotStored = (counts: Map<string, number>, typeCode: string): void => {
+  counts.set(typeCode, (counts.get(typeCode) ?? 0) + 1)
+}
+
+/** A completed day's total: its raw record, and the day's total of its metric when it makes one. */
+const planDailyTotal = (plan: SamplePlan, sample: HealthBridgeBatchSample): void => {
+  plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.daily, sample))
+  const total = dailyTotalOf(sample)
+  if (total) plan.totals.push({ sample, total })
+  const energy = dailyEnergyOf(sample)
+  if (energy) plan.energy.push({ energy, sample })
+  const point = catalogPointOf(sample)
+  if (point) plan.catalog.push(point)
+}
+
 /** Where each sample goes: a metric point, a minute of a cumulative series, a day's total, a raw record, or nowhere. */
 export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
   const plan: SamplePlan = {
+    catalog: [],
     cumulative: [],
     energy: [],
     not_stored: new Map(),
@@ -232,11 +273,7 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
   }
   for (const sample of samples) {
     if (isDailyTotal(sample)) {
-      plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.daily, sample))
-      const total = dailyTotalOf(sample)
-      if (total) plan.totals.push({ sample, total })
-      const energy = dailyEnergyOf(sample)
-      if (energy) plan.energy.push({ energy, sample })
+      planDailyTotal(plan, sample)
       continue
     }
     const found = mappingOf(sample)
@@ -244,11 +281,17 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
       if (sample.metadata.aggregation === 'latest') {
         plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sample, sample))
       } else {
-        plan.not_stored.set(sample.type_code, (plan.not_stored.get(sample.type_code) ?? 0) + 1)
+        countNotStored(plan.not_stored, sample.type_code)
       }
       continue
     }
     if (found.keep_raw) plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sample, sample))
+    if (found.catalog) {
+      const point = catalogPointOf(sample)
+      if (point) plan.catalog.push(point)
+      else if (found.catalog.daily_total) countNotStored(plan.not_stored, sample.type_code)
+      continue
+    }
     if (!isUsable(sample.value)) continue
     const value = mappedValue(found, sample.value)
     if (found.cumulative) {
@@ -335,6 +378,64 @@ const writeSamples = async (deps: HealthBridgeIngestDeps, user: string, plan: Sa
   for (const total of await totalEnergy(deps, user, plan)) {
     await deps.processDailyAggregate(user, { data_origins: [], ...total }, HEALTH_BRIDGE_DAILY_TOTAL_SOURCE)
   }
+}
+
+/** The metric a catalogue type is written to for this user, or null when the user's metric of its name cannot take it. */
+const catalogTarget = (
+  point: CatalogPoint,
+  customMetrics: CustomMetricDefinition[],
+  catalog: StoredMetricCatalog,
+): ResolvedMetric | null => {
+  const resolved = resolveMetricForWrite(point.metric, customMetrics, catalog)
+  return resolved?.entry && !('error' in valueForWrite(resolved, 1, point.unit)) ? resolved : null
+}
+
+/**
+ * Writes the batch's values of catalogue metrics, the user's metrics and the catalogue read once: each is written
+ * to the user's metric of the entry's name, converted to its unit, and adopted from the catalogue when the user has
+ * none yet. A type whose metric the user keeps in a unit it cannot be converted to, and a value outside the user's
+ * range for it, are counted as not stored. Answers the points written.
+ */
+const writeCatalogMetrics = async (
+  deps: HealthBridgeIngestDeps,
+  user: string,
+  plan: SamplePlan,
+): Promise<TimeSeriesPoint[]> => {
+  if (plan.catalog.length === 0) return []
+  const customMetrics = await deps.getCustomMetrics(user)
+  const catalog = deps.loadMetricCatalog()
+  const targets = new Map<string, ResolvedMetric | null>()
+  const adopt = new Map<string, CustomMetricDefinition>()
+  const points: TimeSeriesPoint[] = []
+  const dailyTotals: TimeSeriesPoint[] = []
+  for (const point of plan.catalog) {
+    const target = targets.getOrInsertComputed(point.metric, () =>
+      catalogTarget(point, customMetrics, catalog),
+    )
+    const converted = target && valueForWrite(target, point.value, point.unit)
+    if (!target || !converted || 'error' in converted) {
+      countNotStored(plan.not_stored, point.type_code)
+      continue
+    }
+    if (validateCustomMetricRange(customMetrics, target.metric, converted.value)) {
+      countNotStored(plan.not_stored, point.type_code)
+      continue
+    }
+    if (target.adopt && target.entry) adopt.set(target.metric, catalogMetricDefinition(target.entry))
+    const written: TimeSeriesPoint = {
+      metric: target.metric,
+      source: SOURCE,
+      time: point.time,
+      unit: target.unit,
+      value: converted.value,
+    }
+    if (point.daily_total) dailyTotals.push(written)
+    else points.push(written)
+  }
+  if (points.length === 0 && dailyTotals.length === 0) return []
+  const result = await deps.writeCatalogMetrics(user, [...adopt.values()], points, dailyTotals)
+  if ('error' in result) throw new Error(result.error)
+  return [...points, ...dailyTotals]
 }
 
 /**
@@ -475,6 +576,7 @@ export const ingestHealthBridgeBatch = async (
 
   const plan = planSamples(samples)
   await writeSamples(deps, user, plan)
+  const catalogPoints = await writeCatalogMetrics(deps, user, plan)
   await deps.insertRawRecords(user, [
     ...plan.raw,
     ...workouts.map((w) => rawRecord(HEALTH_BRIDGE_RECORD_TYPES.workout, w)),
@@ -510,7 +612,7 @@ export const ingestHealthBridgeBatch = async (
   }
 
   const written = spanOf([
-    ...plan.points.map((p) => p.time.getTime()),
+    ...[...plan.points, ...catalogPoints].map((p) => p.time.getTime()),
     ...plan.cumulative.flatMap((s) => [s.start.getTime(), s.end.getTime()]),
     ...[...plan.totals, ...plan.energy].flatMap(({ sample }) => [
       Date.parse(sample.start_time),

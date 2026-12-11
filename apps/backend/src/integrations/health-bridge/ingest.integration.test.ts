@@ -2,7 +2,12 @@ import type { HealthBridgeBatch } from '@aurboda/api-spec'
 
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
-import { getDailyAggregateValue, getUserSettings, insertActivity } from '../../db/index.ts'
+import {
+  getDailyAggregateValue,
+  getUserSettings,
+  insertActivity,
+  insertCustomMetricDefinition,
+} from '../../db/index.ts'
 import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
 import {
   cleanTestDb,
@@ -16,6 +21,7 @@ import { type HealthBridgeIngestDevice, ingestHealthBridgeBatch } from './ingest
 import {
   batch,
   dailyEnergy,
+  dailyMinutes,
   dailySteps,
   PHONE,
   sample,
@@ -62,6 +68,13 @@ const series = async () =>
   ).rows.map(
     (r) => `${r.metric} ${r.source} ${r.time.toISOString()} ${Number(r.value)}${r.deleted ? ' deleted' : ''}`,
   )
+
+const customMetrics = async () =>
+  (
+    await getTestDbClient().query<{ name: string; unit: string; description: string | null }>(
+      `SELECT name, unit, description FROM custom_metrics ORDER BY name`,
+    )
+  ).rows.map((r) => `${r.name} ${r.unit} ${r.description ?? ''}`)
 
 const activities = async () =>
   (
@@ -280,5 +293,73 @@ describe('Health Bridge ingest', () => {
       'health_bridge_daily hk-daily-energy-20260101',
       'health_bridge_daily hk-daily-energy-20260102',
     ])
+  })
+
+  describe('catalogue metrics', () => {
+    const catalogBatch = (standMinutes = 600) =>
+      batch({
+        samples: [
+          sample({ client_record_id: 'hk-bmi-1', type_code: 'body_mass_index', unit: 'kg/m²', value: 23.4 }),
+          sample({
+            client_record_id: 'hk-waist-1',
+            end_time: '2026-01-01T08:00:00Z',
+            start_time: '2026-01-01T08:00:00Z',
+            type_code: 'waist_circumference',
+            unit: 'cm',
+            value: 86.36,
+          }),
+          sample({ client_record_id: 'hk-ws-1', type_code: 'walking_speed', unit: 'm/s', value: 1.3 }),
+          dailyMinutes('stand_time', '2026-01-01', standMinutes),
+        ],
+      })
+
+    const catalogSeries = async () =>
+      (await series()).filter((row) => /^(bmi|waist_circumference|walking_speed|stand_time) /.test(row))
+
+    test('are adopted on the first value and stored; a second batch adopts nothing and replaces the day total', async () => {
+      expect((await ingest(catalogBatch())).kind).toBe('stored')
+      expect(await customMetrics()).toEqual([
+        'bmi kg/m² BMI',
+        'stand_time min Stand time',
+        'waist_circumference cm Waist circumference',
+        'walking_speed m/s Walking speed',
+      ])
+      expect(await catalogSeries()).toEqual([
+        'bmi apple_health 2026-01-01T07:00:00.000Z 23.4',
+        'stand_time apple_health 2025-12-31T23:00:00.000Z 600',
+        'waist_circumference apple_health 2026-01-01T08:00:00.000Z 86.36',
+        'walking_speed apple_health 2026-01-01T07:00:00.000Z 1.3',
+      ])
+      expect(await rawRecords()).toEqual([
+        'health_bridge_daily hk-daily-stand_time-20260101',
+        'health_bridge_sample hk-bmi-1',
+        'health_bridge_sample hk-waist-1',
+      ])
+
+      await getTestDbClient().query(`UPDATE custom_metrics SET description = 'Mine' WHERE name = 'bmi'`)
+      expect((await ingest(catalogBatch(660))).kind).toBe('stored')
+      expect(await customMetrics()).toContain('bmi kg/m² Mine')
+      expect(await customMetrics()).toHaveLength(4)
+      expect(await catalogSeries()).toContain('stand_time apple_health 2025-12-31T23:00:00.000Z 660')
+      expect(await catalogSeries()).toHaveLength(4)
+    })
+
+    test("a user's metric in a unit the value converts to gets it converted; in one it cannot, the type is skipped", async () => {
+      await insertCustomMetricDefinition(getTestUser(), { name: 'bmi', unit: 'score' })
+      await insertCustomMetricDefinition(getTestUser(), { name: 'waist_circumference', unit: 'in' })
+      expect((await ingest(catalogBatch())).kind).toBe('stored')
+      expect(await customMetrics()).toEqual([
+        'bmi score ',
+        'stand_time min Stand time',
+        'waist_circumference in ',
+        'walking_speed m/s Walking speed',
+      ])
+      expect(await catalogSeries()).toEqual([
+        'stand_time apple_health 2025-12-31T23:00:00.000Z 600',
+        'waist_circumference apple_health 2026-01-01T08:00:00.000Z 34',
+        'walking_speed apple_health 2026-01-01T07:00:00.000Z 1.3',
+      ])
+      expect(await rawRecords()).toContain('health_bridge_sample hk-bmi-1')
+    })
   })
 })

@@ -16,6 +16,7 @@ export const metricCatalogGroups = [
   'fitness_tests',
   'mobility',
   'environment',
+  'wearable',
 ] as const
 
 export const metricCatalogGroupSchema = z.enum(metricCatalogGroups).meta({

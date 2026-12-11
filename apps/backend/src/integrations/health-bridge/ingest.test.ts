@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import type { Activity, RawRecord, TimeSeriesPoint } from '../../db/index.ts'
 
 import { hashInstallationId } from '../../services/health-bridge-pairing.ts'
+import { loadMetricCatalog } from '../../services/metric-catalog.ts'
 import {
   type HealthBridgeIngestDeps,
   type HealthBridgeIngestDevice,
@@ -18,6 +19,7 @@ import {
 import {
   batch,
   dailyEnergy,
+  dailyMinutes,
   dailySteps,
   PHONE,
   sample,
@@ -36,6 +38,7 @@ const device = (sleep_reset_epoch: number | null = null): HealthBridgeIngestDevi
 
 interface Recorder {
   calls: string[]
+  catalog: { adopt: string[]; points: TimeSeriesPoint[]; daily_totals: TimeSeriesPoint[] }[]
   points: TimeSeriesPoint[]
   cumulative: { points: TimeSeriesPoint[]; timezone: string; options: unknown }[]
   totals: { aggregate: unknown; source: string }[]
@@ -54,6 +57,7 @@ const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
     activities: [],
     calls: [],
     calories: [],
+    catalog: [],
     cumulative: [],
     epochs: [],
     logs: [],
@@ -78,6 +82,7 @@ const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
     },
     findEquivalentActivity: async () => null,
     findOverlappingSourceSleep: async () => null,
+    getCustomMetrics: async () => [],
     getRawDailyTotals: async () => [],
     getRawRecordsByExternalIds: async () => new Map(),
     getSettings: async () => ({}),
@@ -94,6 +99,7 @@ const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
       r.calls.push('insertTimeSeriesSkippingEqual')
       r.points.push(...points)
     },
+    loadMetricCatalog,
     log: (message) => r.logs.push(message),
     onActivitySynced: (_u, _t, start, end) => r.synced.push({ end, start }),
     processDailyAggregate: async (_u, aggregate, source) => {
@@ -115,6 +121,11 @@ const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
     },
     upsertUserSettings: async (_u, settings) => {
       r.settings.push(settings)
+    },
+    writeCatalogMetrics: async (_u, adopt, points, daily_totals) => {
+      r.calls.push('writeCatalogMetrics')
+      r.catalog.push({ adopt: adopt.map((d) => d.name), daily_totals, points })
+      return { result: undefined }
     },
     writeCumulativeImport: async (_u, _s, points, timezone, options) => {
       r.calls.push('writeCumulativeImport')
@@ -153,14 +164,15 @@ describe('planSamples', () => {
   test('an unmapped latest measurement keeps a raw record; unmapped streams are only counted', () => {
     const plan = planSamples([
       sample({
-        client_record_id: 'hk-bmi-1',
+        client_record_id: 'hk-whr-1',
         metadata: { aggregation: 'latest' },
-        type_code: 'body_mass_index',
+        type_code: 'walking_heart_rate_average',
+        unit: 'count/min',
       }),
       sample({ client_record_id: 'hk-e-1', type_code: 'active_energy', unit: 'kcal' }),
       sample({ client_record_id: 'hk-e-2', type_code: 'active_energy', unit: 'kcal' }),
     ])
-    expect(plan.raw.map((r) => r.external_id)).toEqual(['hk-bmi-1'])
+    expect(plan.raw.map((r) => r.external_id)).toEqual(['hk-whr-1'])
     expect(plan.not_stored).toEqual(new Map([['active_energy', 2]]))
   })
 
@@ -202,6 +214,50 @@ describe('planSamples', () => {
       new Map([
         ['energy', 1],
         ['basal_energy', 1],
+      ]),
+    )
+  })
+
+  test('a catalogue measurement keeps a raw record, a catalogue stream none; both become catalogue points', () => {
+    const plan = planSamples([
+      sample({ client_record_id: 'hk-bmi-1', type_code: 'body_mass_index', unit: 'kg/m²', value: 23.4 }),
+      sample({ client_record_id: 'hk-ws-1', type_code: 'walking_speed', unit: 'm/s', value: 1.3 }),
+    ])
+    expect(plan.raw.map((r) => [r.record_type, r.external_id])).toEqual([
+      ['health_bridge_sample', 'hk-bmi-1'],
+    ])
+    expect(plan.catalog.map((p) => [p.metric, p.unit, p.value])).toEqual([
+      ['bmi', 'kg/m²', 23.4],
+      ['walking_speed', 'm/s', 1.3],
+    ])
+    expect(plan.points).toEqual([])
+    expect(plan.not_stored.size).toBe(0)
+  })
+
+  test("stand and exercise time are taken from the day's total only; a single sample is counted as not stored", () => {
+    const plan = planSamples([
+      dailyMinutes('stand_time', '2026-01-01', 600),
+      sample({ client_record_id: 'hk-stand-1', type_code: 'stand_time', unit: 'minutes', value: 1 }),
+      sample({ client_record_id: 'hk-ex-1', type_code: 'exercise_time', unit: 'minutes', value: 5 }),
+    ])
+    expect(plan.raw.map((r) => [r.record_type, r.external_id])).toEqual([
+      ['health_bridge_daily', 'hk-daily-stand_time-20260101'],
+    ])
+    expect(plan.catalog).toEqual([
+      {
+        daily_total: true,
+        metric: 'stand_time',
+        time: new Date('2025-12-31T23:00:00Z'),
+        type_code: 'stand_time',
+        unit: 'min',
+        value: 600,
+      },
+    ])
+    expect(plan.totals).toEqual([])
+    expect(plan.not_stored).toEqual(
+      new Map([
+        ['stand_time', 1],
+        ['exercise_time', 1],
       ]),
     )
   })
@@ -414,6 +470,108 @@ describe('ingestHealthBridgeBatch', () => {
     expect(r.totals).toEqual([])
   })
 
+  describe('catalogue metrics', () => {
+    const catalogBatch = () =>
+      batch({
+        samples: [
+          sample({ client_record_id: 'hk-bmi-1', type_code: 'body_mass_index', unit: 'kg/m²', value: 23.4 }),
+          sample({
+            client_record_id: 'hk-waist-1',
+            start_time: '2026-01-01T08:00:00Z',
+            end_time: '2026-01-01T08:00:00Z',
+            type_code: 'waist_circumference',
+            unit: 'cm',
+            value: 86.36,
+          }),
+          sample({ client_record_id: 'hk-ws-1', type_code: 'walking_speed', unit: 'm/s', value: 1.3 }),
+          sample({ client_record_id: 'hk-ws-2', type_code: 'walking_speed', unit: 'm/s', value: 1.4 }),
+          dailyMinutes('stand_time', '2026-01-01', 600),
+        ],
+      })
+
+    test('are adopted once each on their first value and written with the day totals apart', async () => {
+      const { deps, r } = fakeDeps()
+      await ingest(catalogBatch(), deps)
+      expect(r.catalog).toHaveLength(1)
+      expect(r.catalog[0].adopt).toEqual(['bmi', 'waist_circumference', 'walking_speed', 'stand_time'])
+      expect(r.catalog[0].points.map((p) => [p.metric, p.unit, p.value, p.source])).toEqual([
+        ['bmi', 'kg/m²', 23.4, 'apple_health'],
+        ['waist_circumference', 'cm', 86.36, 'apple_health'],
+        ['walking_speed', 'm/s', 1.3, 'apple_health'],
+        ['walking_speed', 'm/s', 1.4, 'apple_health'],
+      ])
+      expect(r.catalog[0].daily_totals).toEqual([
+        {
+          metric: 'stand_time',
+          source: 'apple_health',
+          time: new Date('2025-12-31T23:00:00Z'),
+          unit: 'min',
+          value: 600,
+        },
+      ])
+      expect(r.synced).toEqual([
+        { end: new Date('2026-01-01T08:00:00Z'), start: new Date('2025-12-31T23:00:00Z') },
+      ])
+      expect(r.logs).toEqual([])
+    })
+
+    test("the user's metrics are not adopted again, and one in another unit gets the value converted", async () => {
+      const { deps, r } = fakeDeps({
+        getCustomMetrics: async () => [
+          { name: 'bmi', unit: 'kg/m²' },
+          { name: 'waist_circumference', unit: 'in' },
+          { name: 'walking_speed', unit: 'm/s' },
+          { name: 'stand_time', unit: 'min' },
+        ],
+      })
+      await ingest(catalogBatch(), deps)
+      expect(r.catalog[0].adopt).toEqual([])
+      expect(r.catalog[0].points.find((p) => p.metric === 'waist_circumference')).toMatchObject({
+        unit: 'in',
+        value: 34,
+      })
+    })
+
+    test("a type the user's metric cannot take, or a value outside its range, is not stored and logged", async () => {
+      const { deps, r } = fakeDeps({
+        getCustomMetrics: async () => [
+          { name: 'bmi', unit: 'score' },
+          { max_value: 1.35, name: 'walking_speed', unit: 'm/s' },
+        ],
+      })
+      await ingest(catalogBatch(), deps)
+      expect(r.catalog[0].adopt).toEqual(['waist_circumference', 'stand_time'])
+      expect(r.catalog[0].points.map((p) => [p.metric, p.value])).toEqual([
+        ['waist_circumference', 86.36],
+        ['walking_speed', 1.3],
+      ])
+      expect(r.raw.map((x) => x.external_id)).toContain('hk-bmi-1')
+      expect(r.logs).toEqual([
+        'Health Bridge batch for alice: samples not stored: body_mass_index (1), walking_speed (1)',
+      ])
+    })
+
+    test('nothing of the catalogue in the batch reads no metrics and writes nothing', async () => {
+      let read = false
+      const { deps, r } = fakeDeps({
+        getCustomMetrics: async () => {
+          read = true
+          return []
+        },
+      })
+      await ingest(batch({ samples: [sample()] }), deps)
+      expect(read).toBe(false)
+      expect(r.catalog).toEqual([])
+    })
+
+    test('a metric just added in another unit fails the batch, so the app sends it again', async () => {
+      const { deps } = fakeDeps({
+        writeCatalogMetrics: async () => ({ error: 'Metric "bmi" was just added in score, not kg/m²' }),
+      })
+      await expect(ingest(catalogBatch(), deps)).rejects.toThrow('was just added')
+    })
+  })
+
   test('workouts and sleep sessions become activities, each with a raw record', async () => {
     const { deps, r } = fakeDeps()
     await ingest(
@@ -490,16 +648,27 @@ describe('ingestHealthBridgeBatch', () => {
           new Map([
             ['hk-weight-1', { start_time: '2026-01-01T07:00:00Z', type_code: 'weight', unit: 'kg' }],
             ['hk-bmi-1', { start_time: '2026-01-01T07:00:00Z', type_code: 'body_mass_index', unit: 'count' }],
+            [
+              'hk-waist-1',
+              { start_time: '2026-01-01T08:00:00Z', type_code: 'waist_circumference', unit: 'cm' },
+            ],
           ]),
       })
       await ingest(
-        batch({ deleted_records: [deleted('sample', 'hk-weight-1'), deleted('sample', 'hk-bmi-1')] }),
+        batch({
+          deleted_records: [
+            deleted('sample', 'hk-weight-1'),
+            deleted('sample', 'hk-bmi-1'),
+            deleted('sample', 'hk-waist-1'),
+          ],
+        }),
         deps,
       )
       expect(r.calls).toEqual([
         'insertRawRecords',
         'deleteTimeSeriesPoint weight 2026-01-01T07:00:00.000Z',
-        'deleteRawRecords hk-weight-1,hk-bmi-1',
+        'deleteTimeSeriesPoint waist_circumference 2026-01-01T08:00:00.000Z',
+        'deleteRawRecords hk-weight-1,hk-bmi-1,hk-waist-1',
       ])
     })
   })

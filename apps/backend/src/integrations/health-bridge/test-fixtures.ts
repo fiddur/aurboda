@@ -47,6 +47,18 @@ export const dailyEnergy = (
   unit: 'kcal',
 })
 
+export const dailyMinutes = (
+  typeCode: 'stand_time' | 'exercise_time',
+  day: string,
+  value: number,
+  timezone = 'Europe/Stockholm',
+): HealthBridgeBatchSample => ({
+  ...dailySteps(day, value, timezone),
+  client_record_id: `hk-daily-${typeCode}-${day.replaceAll('-', '')}`,
+  type_code: typeCode,
+  unit: 'minutes',
+})
+
 export const workout = (overrides: Partial<HealthBridgeBatchWorkout> = {}): HealthBridgeBatchWorkout => ({
   client_record_id: 'hk-workout-1',
   duration_seconds: 1800,

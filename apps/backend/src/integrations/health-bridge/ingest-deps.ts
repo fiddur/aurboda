@@ -10,6 +10,7 @@ import {
   getRawRecordsByExternalIds,
   insertActivities,
   insertRawRecords,
+  insertTimeSeriesCounted,
   insertTimeSeriesSkippingEqual,
   processDailyAggregate,
   softDeleteActivityByExternalId,
@@ -17,6 +18,8 @@ import {
   upsertUserSettings,
 } from '../../db/index.ts'
 import { writeCumulativeImport } from '../../services/archive-imports/dedupe.ts'
+import { getCustomMetrics, writeWithCatalogAdoption } from '../../services/custom-metrics.ts'
+import { loadMetricCatalog } from '../../services/metric-catalog.ts'
 import { getSettings, getUserTimezone } from '../../services/settings.ts'
 
 export const createHealthBridgeIngestDeps = ({
@@ -33,6 +36,7 @@ export const createHealthBridgeIngestDeps = ({
   enqueueCalorieComputation,
   findEquivalentActivity,
   findOverlappingSourceSleep,
+  getCustomMetrics,
   getRawDailyTotals,
   getRawRecordsByExternalIds,
   getSettings,
@@ -40,11 +44,17 @@ export const createHealthBridgeIngestDeps = ({
   insertActivities: (user, activities) => insertActivities(user, activities),
   insertRawRecords,
   insertTimeSeriesSkippingEqual,
+  loadMetricCatalog,
   onActivitySynced,
   processDailyAggregate,
   setSleepResetEpoch: (deviceId, epoch) => centralDb.setHealthBridgeSleepResetEpoch(deviceId, epoch),
   softDeleteActivityByExternalId,
   softDeleteSourceSleepsInSpan,
   upsertUserSettings,
+  writeCatalogMetrics: (user, adopt, points, dailyTotals) =>
+    writeWithCatalogAdoption(user, adopt, async (tx) => {
+      await insertTimeSeriesSkippingEqual(tx, points)
+      await insertTimeSeriesCounted(tx, dailyTotals)
+    }),
   writeCumulativeImport,
 })

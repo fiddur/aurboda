@@ -148,6 +148,24 @@ the unit named, become metrics; one in another unit is treated as unmapped:
 | `energy`, `active_energy`                | `kcal`      | `calories_active`, as the day's total only         | no              |
 | `basal_energy`                           | `kcal`      | `calories_total` with the active energy, see below | no              |
 
+These types become [catalogue metrics](./features/metric-catalog.md), added to your custom metrics on the first
+value (see [Catalogue metrics](#catalogue-metrics)):
+
+| `type_code`                         | Unit      | Metric                                      | Raw record kept |
+| ----------------------------------- | --------- | ------------------------------------------- | --------------- |
+| `body_mass_index`                   | `kg/m²`   | `bmi`                                       | yes             |
+| `waist_circumference`               | `cm`      | `waist_circumference`                       | yes             |
+| `skin_temperature`                  | `°C`      | `skin_temperature` (wrist temperature)      | yes             |
+| `walking_speed`                     | `m/s`     | `walking_speed`                             | no              |
+| `walking_step_length`               | `cm`      | `walking_step_length`                       | no              |
+| `walking_asymmetry_percentage`      | `%`       | `walking_asymmetry`                         | no              |
+| `walking_double_support_percentage` | `%`       | `walking_double_support`                    | no              |
+| `walking_steadiness`                | `%`       | `walking_steadiness`                        | no              |
+| `environmental_audio_exposure`      | `dBASPL`  | `ambient_sound_level` (dB)                  | no              |
+| `headphone_audio_exposure`          | `dBASPL`  | `headphone_sound_level` (dB)                | no              |
+| `stand_time`                        | `minutes` | `stand_time` (min), the day's total only    | no              |
+| `exercise_time`                     | `minutes` | `exercise_time` (min), the day's total only | no              |
+
 - A sample of the other types is a point at its start, written as the export import writes them: a point
   already there for the metric and time (or deleted here) stays, and a value not above zero is left out.
   Values are rounded to 3 decimals. Heart rate points queue the [calorie computation](./features/calories.md)
@@ -183,19 +201,41 @@ These totals are always stored, and read only while **Apple Health (Health Bridg
 from" on Data sources > Aurboda (`energy_source: apple_health`); by default Aurboda's own calculation from heart rate
 is read (see [Calorie Computation](./features/calories.md#calories-from-a-provider)).
 
+#### Catalogue metrics
+
+BMI, waist, wrist temperature, the walking metrics, sound exposure and stand and exercise time have no built-in
+metric. They are stored as metrics of the [metric catalogue](./features/metric-catalog.md), source `apple_health`,
+and each becomes one of your custom metrics the first time a batch brings a value of it, as when you add a value
+yourself. A batch reads your custom metrics once and adopts the ones it writes in the same transaction as the
+values.
+
+- **Your own metric wins.** If you already have a metric of that name, the value goes to it, converted to its unit
+  when the catalogue knows the conversion (a waist in `in`, say). If it cannot be converted (your `bmi` is a
+  `score`), the type is not stored from that batch and is listed in the log with the types not stored; a value
+  outside your metric's minimum and maximum is left out the same way.
+- **Single samples** (BMI, waist, wrist temperature, the walking metrics, sound exposure) are points at their
+  start, written as the other samples are; a value below zero is left out, and 0 is a reading (a 0 % walking
+  asymmetry). Apple's sleeping wrist temperature is one value a night.
+- **Stand and exercise time** are taken only from the completed day's total, never per sample: one point a day at
+  the local midnight of `calendar_day` in `time_zone_identifier`, source `apple_health`, a corrected total
+  replacing the day's earlier one, so a day is never counted twice. A single sample of them is not stored, but
+  counted in the log, as single energy samples are. They are not counted metrics like steps: summing them per day
+  gives the day's total because each day has one point.
+- If a metric of that name is created in another unit while a batch is being stored, nothing of the catalogue
+  metrics is written, the batch is answered 500 and the app sends it again.
+
 #### Kept raw, and what is not stored
 
 Each workout, sleep session and daily total is kept in `raw_records` too (source `apple_health`,
 `record_type` `health_bridge_workout`, `health_bridge_sleep_session`, `health_bridge_daily`, the record as
 received), and so is a sample of a type marked "yes" above or an unmapped point-in-time measurement
-(`metadata.aggregation` `latest`, such as BMI or waist circumference) (`health_bridge_sample`). Streams are
-not: a watch writes thousands of heart rate, energy and step samples a day, and the raw records' `data` is
+(`metadata.aggregation` `latest`) (`health_bridge_sample`). Streams are not: a watch writes thousands of heart rate, energy and step samples a day, and the raw records' `data` is
 indexed.
 
-Not stored yet: single energy samples (`energy`, `active_energy`, `basal_energy`: only the days' totals are
-taken, see [Energy](#energy)), `body_mass_index`, `waist_circumference`, walking metrics, audio exposure,
-`dietary_*` and any other type not in the table. Unmapped streams are counted per type in the log, nothing
-more.
+Not stored: single energy, stand time and exercise time samples (`energy`, `active_energy`, `basal_energy`,
+`stand_time`, `exercise_time`: only the days' totals are taken, see [Energy](#energy) and
+[Catalogue metrics](#catalogue-metrics)), `dietary_*` and any other type not in the tables. Unmapped streams are
+counted per type in the log, nothing more.
 
 #### Workouts
 

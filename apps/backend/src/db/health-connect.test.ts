@@ -47,4 +47,25 @@ describe('localMidnightToUtc', () => {
     const result = localMidnightToUtc('2026-03-18', 'Pacific/Auckland')
     expect(result.toISOString()).toBe('2026-03-17T11:00:00.000Z')
   })
+  test('the first day of a month behind UTC (America/New_York)', () => {
+    expect(localMidnightToUtc('2026-01-01', 'America/New_York').toISOString()).toBe(
+      '2026-01-01T05:00:00.000Z',
+    )
+    expect(localMidnightToUtc('2026-03-01', 'America/Los_Angeles').toISOString()).toBe(
+      '2026-03-01T08:00:00.000Z',
+    )
+  })
+
+  test('the last day of a month ahead of UTC (Pacific/Kiritimati, UTC+14)', () => {
+    expect(localMidnightToUtc('2026-01-31', 'Pacific/Kiritimati').toISOString()).toBe(
+      '2026-01-30T10:00:00.000Z',
+    )
+  })
+
+  test('a day that starts right after a DST change (America/Santiago, midnight spring-forward)', () => {
+    // Chile moves its clocks forward at local midnight on 2026-09-06: the day starts at 01:00, UTC-3.
+    expect(localMidnightToUtc('2026-09-06', 'America/Santiago').toISOString()).toBe(
+      '2026-09-06T04:00:00.000Z',
+    )
+  })
 })
