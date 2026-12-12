@@ -52,3 +52,17 @@ export const deleteHealthBridgeStreamSamples = async (
   )
   return result.rowCount ?? 0
 }
+
+/** Deletes the rows of the samples written as the point of `metric` at `time`; answers how many. */
+export const deleteHealthBridgeStreamSamplesAt = async (
+  user: string,
+  metric: string,
+  time: Date,
+): Promise<number> => {
+  const result = await query(
+    user,
+    `DELETE FROM health_bridge_stream_samples WHERE metric = $1 AND time = $2`,
+    [metric, time],
+  )
+  return result.rowCount ?? 0
+}
