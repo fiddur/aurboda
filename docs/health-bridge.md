@@ -181,9 +181,10 @@ A completed day's total of steps, distance, floors or active energy is stored as
 `apple_health_aggregate`, at the local midnight of `calendar_day` in `time_zone_identifier`, as Health
 Connect's daily totals are (`health_connect_aggregate`): Apple Health has already counted the phone and the
 watch once. It retires the `apple_health` per-minute points (and any import's) of that metric and day, and a
-day with a total is counted from it (`dailyTotalCumulativeSources`). A total of 0 is stored too; a corrected
-total, sent later under the same id, replaces it, as does the day's total sent under another time zone. A total
-with an unknown day or time zone is kept only as a raw record. The newest time zone of a batch's totals becomes
+day with a total is counted from it (`dailyTotalCumulativeSources`). A total of 0 replaces the day's stored total,
+but for a day without one it is not stored, as with Health Connect's totals; a corrected total, sent later under
+the same id, replaces the stored one, as does the day's total sent under another time zone. A total with an
+unknown day or time zone is kept only as a raw record. The newest time zone of a batch's totals becomes
 the account's device time zone, unless you chose one by hand (`tz_follows_device` off), as the Android app's
 daily totals do.
 
