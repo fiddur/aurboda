@@ -16,6 +16,8 @@ import androidx.health.connect.client.request.ChangesTokenRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import net.aurboda.api.models.DailyAggregate
 import java.time.Clock
 import java.time.Duration
@@ -309,11 +311,14 @@ fun healthConnectSyncStore(context: Context): HealthConnectSyncStore {
   }
 }
 
+// The background worker and the app count into the same prefs from different threads of one process.
+private val requestCountLock = Any()
+
 fun HealthConnectSyncStore.countRequest(
   today: LocalDate,
   background: Boolean,
 ) {
-  saveRequestCount(requestCount().plusOne(today, background))
+  synchronized(requestCountLock) { saveRequestCount(requestCount().plusOne(today, background)) }
 }
 
 /** A new token starts from a clean slate, so the next run refreshes every day's totals. */
@@ -435,6 +440,10 @@ private suspend fun <T> readHealthConnect(
     HealthConnectRead.Limited(store.startPause(clock.instant()))
   }
 
+private val importLock = Mutex()
+
+fun healthConnectImportRunning(): Boolean = importLock.isLocked
+
 /**
  * The first sync: every record of [grantedTypes] that Health Connect lets Aurboda read, type by type,
  * newest page first. The changes token is taken before the first read, so records written meanwhile
@@ -443,6 +452,7 @@ private suspend fun <T> readHealthConnect(
  * resumes at the same page. A saved import for other types than [grantedTypes] starts over.
  * A type whose read fails at a saved page, which can go stale over a long pause, starts over from
  * its first page once per run; a type that fails otherwise is skipped.
+ * One import runs at a time; a run that waited for another finds its token and reads nothing.
  */
 suspend fun runHealthConnectImport(
   reader: HealthConnectReader,
@@ -451,6 +461,22 @@ suspend fun runHealthConnectImport(
   uploadPage: suspend (records: List<Record>, deletionIds: List<String>) -> PostResult,
   reporter: SyncProgressReporter = NoOpSyncProgressReporter,
   clock: Clock = Clock.systemDefaultZone(),
+): HealthConnectSyncResult =
+  importLock.withLock {
+    if (store.loadToken() != null) {
+      HealthConnectSyncResult.Done
+    } else {
+      importAll(reader, store, grantedTypes, uploadPage, reporter, clock)
+    }
+  }
+
+private suspend fun importAll(
+  reader: HealthConnectReader,
+  store: HealthConnectSyncStore,
+  grantedTypes: Set<KClass<out Record>>,
+  uploadPage: suspend (records: List<Record>, deletionIds: List<String>) -> PostResult,
+  reporter: SyncProgressReporter,
+  clock: Clock,
 ): HealthConnectSyncResult {
   val typesByName = grantedTypes.associateBy { it.simpleName.orEmpty() }
   val names = typesByName.keys.sorted()
@@ -570,14 +596,20 @@ suspend fun runHealthConnectSync(
 ): HealthConnectSyncResult {
   val zone = clock.zone
 
+  fun skip(
+    message: String,
+    vararg stages: SyncStage,
+  ) {
+    stages.forEach { stage ->
+      reporter.updateStage(stage) { it.copy(status = SyncStageStatus.Skipped, message = message, errorMessage = null) }
+    }
+  }
+
   fun reportPaused(
     retryAt: Instant,
     vararg stages: SyncStage,
   ): HealthConnectSyncResult {
-    val message = pausedMessage(retryAt, zone)
-    stages.forEach { stage ->
-      reporter.updateStage(stage) { it.copy(status = SyncStageStatus.Skipped, message = message, errorMessage = null) }
-    }
+    skip(pausedMessage(retryAt, zone), *stages)
     return HealthConnectSyncResult.Paused(retryAt)
   }
 
@@ -589,9 +621,7 @@ suspend fun runHealthConnectSync(
 
   val storedToken = store.loadToken()
   if (storedToken == null) {
-    reporter.updateStage(SyncStage.HealthConnect) {
-      it.copy(status = SyncStageStatus.Skipped, message = "Initial fetch must run in foreground")
-    }
+    skip("No changes token yet; the next sync imports first", SyncStage.HealthConnect, SyncStage.DailyAggregates)
     return HealthConnectSyncResult.NoToken
   }
 
@@ -629,9 +659,7 @@ suspend fun runHealthConnectSync(
     if (page.tokenExpired) {
       store.removeToken()
       forgetUnreadDays()
-      reporter.updateStage(SyncStage.HealthConnect) {
-        it.copy(status = SyncStageStatus.Skipped, message = "Changes token expired; the next sync in the app starts over")
-      }
+      skip("Changes token expired; the next sync imports again", SyncStage.HealthConnect, SyncStage.DailyAggregates)
       return HealthConnectSyncResult.TokenExpired
     }
 
@@ -756,20 +784,64 @@ suspend fun runHealthConnectSync(
   return HealthConnectSyncResult.Done
 }
 
+/**
+ * The background job's run: with no changes token, [runHealthConnectImport] first (not while a
+ * rate-limit pause lasts, nor while the app is importing), then [runHealthConnectSync].
+ */
+suspend fun runBackgroundHealthConnectSync(
+  reader: HealthConnectReader,
+  store: HealthConnectSyncStore,
+  grantedTypes: Set<KClass<out Record>>,
+  uploadPage: suspend (records: List<Record>, deletionIds: List<String>) -> PostResult,
+  uploadAggregates: suspend (aggregates: List<DailyAggregate>) -> PostResult,
+  reporter: SyncProgressReporter = NoOpSyncProgressReporter,
+  clock: Clock = Clock.systemDefaultZone(),
+): HealthConnectSyncResult {
+  if (store.loadToken() == null && store.activePause(clock.instant()) == null) {
+    if (healthConnectImportRunning()) {
+      listOf(SyncStage.HealthConnect, SyncStage.DailyAggregates).forEach { stage ->
+        reporter.updateStage(stage) {
+          it.copy(status = SyncStageStatus.Skipped, message = "The import is already running", errorMessage = null)
+        }
+      }
+      return HealthConnectSyncResult.NoToken
+    }
+    when (val imported = runHealthConnectImport(reader, store, grantedTypes, uploadPage, reporter, clock)) {
+      HealthConnectSyncResult.Done -> Unit
+      is HealthConnectSyncResult.Paused -> {
+        reporter.updateStage(SyncStage.DailyAggregates) {
+          it.copy(status = SyncStageStatus.Skipped, message = pausedMessage(imported.retryAt, clock.zone), errorMessage = null)
+        }
+        return imported
+      }
+      else -> return imported
+    }
+  }
+  return runHealthConnectSync(
+    reader = reader,
+    store = store,
+    grantedTypes = grantedTypes,
+    manual = false,
+    uploadPage = uploadPage,
+    uploadAggregates = uploadAggregates,
+    reporter = reporter,
+    clock = clock,
+  )
+}
+
+/** A metric without a total is sent as 0, so a day whose records were deleted replaces its stored total. */
 private fun dailyAggregatesOf(
   totals: DayTotals,
   day: LocalDate,
   zone: ZoneId,
   metrics: List<AggregatableMetric>,
 ): List<DailyAggregate> =
-  metrics.mapNotNull { metric ->
-    totals.values[metric.dailyMetric]?.takeIf { it > 0 }?.let { value ->
-      DailyAggregate(
-        date = day.toString(),
-        metric = metric.dailyMetric,
-        value = value,
-        dataOrigins = totals.dataOrigins,
-        timezone = zone.id,
-      )
-    }
+  metrics.map { metric ->
+    DailyAggregate(
+      date = day.toString(),
+      metric = metric.dailyMetric,
+      value = totals.values[metric.dailyMetric] ?: 0.0,
+      dataOrigins = totals.dataOrigins,
+      timezone = zone.id,
+    )
   }

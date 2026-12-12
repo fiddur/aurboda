@@ -1113,17 +1113,16 @@ class SensorService : Service() {
     }
   }
 
-  private fun flushHealthConnectOnStop() {
-    val remaining =
-      synchronized(bufferLock) {
-        val taken = healthConnectBuffer
-        healthConnectBuffer = LiveHealthConnectBuffer()
-        withoutExpired(taken, Instant.now())
-      }
-    if (remaining.isEmpty()) return
-
+  /** [syncLoop] is joined first: a write it has in flight puts back what Health Connect refused. */
+  private fun flushHealthConnectOnStop(syncLoop: Job?) {
     flushScope.launch {
-      var rest = remaining
+      syncLoop?.join()
+      var rest =
+        synchronized(bufferLock) {
+          val taken = healthConnectBuffer
+          healthConnectBuffer = LiveHealthConnectBuffer()
+          withoutExpired(taken, Instant.now())
+        }
       while (!rest.isEmpty()) {
         val (due, later) = rest.splitAt(nextWriteCutoff(rest, Instant.MAX))
         if (!writeLiveBatch(due).isEmpty()) {
@@ -1283,7 +1282,8 @@ class SensorService : Service() {
   }
 
   private fun cleanup() {
-    syncJob?.cancel()
+    val syncLoop = syncJob
+    syncLoop?.cancel()
     phoneStepJob?.cancel()
 
     reconnectJobs.values.forEach { it.cancel() }
@@ -1301,7 +1301,7 @@ class SensorService : Service() {
     connectionManagers.values.forEach { it.close() }
     connectionManagers.clear()
 
-    flushHealthConnectOnStop()
+    flushHealthConnectOnStop(syncLoop)
 
     synchronized(bufferLock) {
       sampleBuffer.clear()

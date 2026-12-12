@@ -1,10 +1,16 @@
 package net.aurboda
 
+import androidx.health.connect.client.records.DistanceRecord
 import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Metadata
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import net.aurboda.api.models.DailyAggregate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,6 +27,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import kotlin.concurrent.thread
 import kotlin.reflect.KClass
 
 private val testZone: ZoneId = ZoneId.of("Europe/Stockholm")
@@ -95,6 +102,7 @@ private class FakeReader(
   private val recordPages: Map<KClass<out Record>, Map<String?, HealthConnectRecordsPage>> = emptyMap(),
   private val failingTypes: Set<KClass<out Record>> = emptySet(),
   private val stalePageTokens: Set<String> = emptySet(),
+  private val totals: Map<DailyAggregate.Metric, Double> = mapOf(DailyAggregate.Metric.steps to 1000.0),
 ) : HealthConnectReader {
   var calls = 0
   val tokensRead = mutableListOf<String>()
@@ -139,7 +147,7 @@ private class FakeReader(
     calls++
     if (calls == failAtCall) throw rateLimitError()
     daysRead += date
-    return DayTotals(mapOf(DailyAggregate.Metric.steps to 1000.0), listOf("com.example.watch"))
+    return DayTotals(totals, listOf("com.example.watch"))
   }
 }
 
@@ -217,16 +225,61 @@ private suspend fun sync(
   store: FakeStore,
   uploads: Uploads = Uploads(),
   manual: Boolean = false,
+  grantedTypes: Set<KClass<out Record>> = granted,
+  reporter: SyncProgressReporter = NoOpSyncProgressReporter,
 ): HealthConnectSyncResult =
   runHealthConnectSync(
     reader = reader,
     store = store,
-    grantedTypes = granted,
+    grantedTypes = grantedTypes,
     manual = manual,
     uploadPage = uploads::page,
     uploadAggregates = uploads::aggregates,
+    reporter = reporter,
     clock = testClock,
   )
+
+private suspend fun backgroundSync(
+  reader: FakeReader,
+  store: FakeStore,
+  uploads: Uploads = Uploads(),
+  reporter: SyncProgressReporter = NoOpSyncProgressReporter,
+): HealthConnectSyncResult =
+  runBackgroundHealthConnectSync(
+    reader = reader,
+    store = store,
+    grantedTypes = importTypes,
+    uploadPage = uploads::page,
+    uploadAggregates = uploads::aggregates,
+    reporter = reporter,
+    clock = testClock,
+  )
+
+private fun SyncProgressReporter.stage(stage: SyncStage): SyncStageInfo? = state.value.stages[stage]
+
+/** Starts an import of [importPages] whose uploads wait for [release], and returns once it is uploading. */
+private suspend fun CoroutineScope.importHeldUntil(
+  release: CompletableDeferred<Unit>,
+  store: FakeStore,
+): Deferred<HealthConnectSyncResult> {
+  val uploading = CompletableDeferred<Unit>()
+  val result =
+    async {
+      runHealthConnectImport(
+        reader = FakeReader(recordPages = importPages),
+        store = store,
+        grantedTypes = importTypes,
+        uploadPage = { _, _ ->
+          uploading.complete(Unit)
+          release.await()
+          PostResult.Success
+        },
+        clock = testClock,
+      )
+    }
+  uploading.await()
+  return result
+}
 
 private suspend fun runImport(
   reader: FakeReader,
@@ -368,6 +421,22 @@ class HealthConnectSyncTest {
     }
 
   @Test
+  fun `a metric whose day has no total, or 0, is sent as 0`() =
+    runTest {
+      val record = steps(testToday.atTime(10, 0), testToday.atTime(10, 30))
+      val reader = FakeReader(listOf(page(upsertions = listOf(record))), totals = mapOf(DailyAggregate.Metric.steps to 0.0))
+      val uploads = Uploads()
+
+      sync(reader, FakeStore(), uploads, grantedTypes = setOf(StepsRecord::class, DistanceRecord::class))
+
+      assertEquals(listOf(testToday), reader.daysRead)
+      assertEquals(
+        listOf(DailyAggregate.Metric.steps to 0.0, DailyAggregate.Metric.distance to 0.0),
+        uploads.aggregates.map { it.metric to it.value },
+      )
+    }
+
+  @Test
   fun `the rate limit on getChanges pauses without another read or a token change`() =
     runTest {
       val reader = FakeReader(failAtCall = 1)
@@ -444,23 +513,28 @@ class HealthConnectSyncTest {
     }
 
   @Test
-  fun `an expired token is removed`() =
+  fun `an expired token is removed, and the daily totals are skipped`() =
     runTest {
       val store = FakeStore()
+      val reporter = DefaultSyncProgressReporter()
 
-      val result = sync(FakeReader(listOf(page(nextToken = "", tokenExpired = true))), store)
+      val result = sync(FakeReader(listOf(page(nextToken = "", tokenExpired = true))), store, reporter = reporter)
 
       assertEquals(HealthConnectSyncResult.TokenExpired, result)
       assertNull(store.token)
+      assertEquals(SyncStageStatus.Skipped, reporter.stage(SyncStage.DailyAggregates)?.status)
+      assertEquals("Changes token expired; the next sync imports again", reporter.stage(SyncStage.DailyAggregates)?.message)
     }
 
   @Test
   fun `no token means no read`() =
     runTest {
       val reader = FakeReader()
+      val reporter = DefaultSyncProgressReporter()
 
-      assertEquals(HealthConnectSyncResult.NoToken, sync(reader, FakeStore(token = null)))
+      assertEquals(HealthConnectSyncResult.NoToken, sync(reader, FakeStore(token = null), reporter = reporter))
       assertEquals(0, reader.calls)
+      assertEquals(SyncStageStatus.Skipped, reporter.stage(SyncStage.DailyAggregates)?.status)
     }
 
   @Test
@@ -692,6 +766,113 @@ class HealthConnectSyncTest {
     }
 
   @Test
+  fun `the background run imports when there is no token, then reads the changes and the window's totals`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, backgroundSync(reader, store, uploads))
+      assertEquals(allImportRequests, reader.importRequests)
+      assertEquals(listOf<Record>(hr1, s1, s2, s3), uploads.records)
+      assertEquals(listOf(IMPORT_TOKEN), reader.tokensRead)
+      assertEquals("t1", store.token)
+      assertEquals((0L until 7L).map { testToday.minusDays(it).toString() }, uploads.aggregates.map { it.date })
+      assertEquals(FullRefreshStamp(testToday, testZone.id), store.stamp)
+    }
+
+  @Test
+  fun `the background run with a token does not import`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages)
+
+      assertEquals(HealthConnectSyncResult.Done, backgroundSync(reader, FakeStore()))
+      assertTrue(reader.importRequests.isEmpty())
+      assertEquals(listOf("t0"), reader.tokensRead)
+    }
+
+  @Test
+  fun `the background run does not import while paused`() =
+    runTest {
+      val retryAt = testNow.plus(Duration.ofMinutes(5))
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null, currentPause = HealthConnectPause(retryAt, 1))
+      val reporter = DefaultSyncProgressReporter()
+
+      assertEquals(HealthConnectSyncResult.Paused(retryAt), backgroundSync(reader, store, reporter = reporter))
+      assertEquals(0, reader.calls)
+      assertNull(store.savedImport)
+      assertEquals(SyncStageStatus.Skipped, reporter.stage(SyncStage.DailyAggregates)?.status)
+    }
+
+  @Test
+  fun `a background import that pauses skips the daily totals`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, failAtCall = 3)
+      val store = FakeStore(token = null)
+      val reporter = DefaultSyncProgressReporter()
+      val retryAt = testNow.plus(Duration.ofMinutes(2))
+
+      assertEquals(HealthConnectSyncResult.Paused(retryAt), backgroundSync(reader, store, reporter = reporter))
+      assertTrue(reader.tokensRead.isEmpty())
+      assertNull(store.token)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.remaining)
+      assertEquals(SyncStageStatus.Skipped, reporter.stage(SyncStage.DailyAggregates)?.status)
+      assertEquals(pausedMessage(retryAt, testZone), reporter.stage(SyncStage.DailyAggregates)?.message)
+    }
+
+  @Test
+  fun `while an import runs, the background run reads nothing`() =
+    runTest {
+      val release = CompletableDeferred<Unit>()
+      val store = FakeStore(token = null)
+      val running = importHeldUntil(release, store)
+      val reader = FakeReader(recordPages = importPages)
+      val reporter = DefaultSyncProgressReporter()
+
+      assertEquals(HealthConnectSyncResult.NoToken, backgroundSync(reader, store, reporter = reporter))
+      assertEquals(0, reader.calls)
+      assertEquals(SyncStageStatus.Skipped, reporter.stage(SyncStage.HealthConnect)?.status)
+      assertEquals(SyncStageStatus.Skipped, reporter.stage(SyncStage.DailyAggregates)?.status)
+      assertEquals("The import is already running", reporter.stage(SyncStage.DailyAggregates)?.message)
+
+      release.complete(Unit)
+      assertEquals(HealthConnectSyncResult.Done, running.await())
+      assertFalse(healthConnectImportRunning())
+    }
+
+  @Test
+  fun `an import started while another runs waits for it, then reads nothing`() =
+    runTest {
+      val release = CompletableDeferred<Unit>()
+      val store = FakeStore(token = null)
+      val first = importHeldUntil(release, store)
+      val reader = FakeReader(recordPages = importPages)
+
+      val second = async { runImport(reader, store) }
+      yield()
+      assertFalse(second.isCompleted)
+
+      release.complete(Unit)
+      assertEquals(HealthConnectSyncResult.Done, first.await())
+      assertEquals(HealthConnectSyncResult.Done, second.await())
+      assertEquals(0, reader.calls)
+      assertEquals(IMPORT_TOKEN, store.token)
+    }
+
+  @Test
+  fun `a background import whose upload fails reads no changes`() =
+    runTest {
+      val failure = PostResult.HttpError(500, "Internal Server Error")
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null)
+
+      assertEquals(HealthConnectSyncResult.UploadFailed(failure), backgroundSync(reader, store, Uploads(pageResult = failure)))
+      assertTrue(reader.tokensRead.isEmpty())
+      assertNull(store.token)
+    }
+
+  @Test
   fun `nextRetryDelay doubles from two minutes and stops at thirty`() {
     assertEquals(listOf(2L, 4L, 8L, 16L, 30L, 30L, 30L), listOf(0, 1, 2, 3, 4, 5, 40).map { nextRetryDelay(it).toMinutes() })
   }
@@ -720,5 +901,16 @@ class HealthConnectSyncTest {
       "Health Connect requests today: 14 (9 in background)",
       requestCountLine(HealthConnectRequestCount(testToday, foreground = 5, background = 9)),
     )
+  }
+
+  @Test
+  fun `requests counted from several threads at once are all counted`() {
+    val store = FakeStore()
+
+    (1..8)
+      .map { i -> thread { repeat(500) { store.countRequest(testToday, background = i % 2 == 0) } } }
+      .forEach { it.join() }
+
+    assertEquals(HealthConnectRequestCount(testToday, foreground = 2000, background = 2000), store.count)
   }
 }
