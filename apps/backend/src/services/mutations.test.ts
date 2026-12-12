@@ -34,6 +34,7 @@ vi.mock('../db', async () => ({
   getActivityTypeDefinition: vi.fn().mockResolvedValue(null),
   deleteActivity: vi.fn(),
   deleteCustomMetricDefinition: vi.fn(),
+  deleteHealthBridgeStreamSamplesAt: vi.fn().mockResolvedValue(0),
   deleteTimeSeriesMetric: vi.fn(),
   deleteTimeSeriesPoint: vi.fn(),
   enqueueOutboundSync: vi.fn().mockResolvedValue(undefined),
@@ -2399,6 +2400,28 @@ describe('deleteMetric', () => {
     await deleteMetric('testuser', 'weight', new Date('2024-01-15T08:00:00Z'), 'manual')
 
     expect(db.enqueueOutboundSyncDeletes).not.toHaveBeenCalled()
+  })
+
+  test("drops a deleted Health Bridge point's rows in the stream index", async () => {
+    vi.mocked(db.deleteTimeSeriesPoint).mockResolvedValue(true)
+
+    await deleteMetric('testuser', 'heart_rate', new Date('2024-01-15T08:00:00Z'), 'apple_health')
+
+    expect(db.deleteHealthBridgeStreamSamplesAt).toHaveBeenCalledWith(
+      'testuser',
+      'heart_rate',
+      new Date('2024-01-15T08:00:00Z'),
+    )
+  })
+
+  test("leaves the stream index alone for another source's point, and when nothing was deleted", async () => {
+    vi.mocked(db.deleteTimeSeriesPoint).mockResolvedValue(true)
+    await deleteMetric('testuser', 'heart_rate', new Date('2024-01-15T08:00:00Z'), 'garmin')
+
+    vi.mocked(db.deleteTimeSeriesPoint).mockResolvedValue(false)
+    await deleteMetric('testuser', 'heart_rate', new Date('2024-01-15T08:00:00Z'), 'apple_health')
+
+    expect(db.deleteHealthBridgeStreamSamplesAt).not.toHaveBeenCalled()
   })
 })
 

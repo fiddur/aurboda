@@ -2412,14 +2412,17 @@ describe('Activities Integration Tests', () => {
   })
 
   describe('softDeleteSourceSleepsInSpan', () => {
-    test('soft-deletes only the prefixed sleeps of the source and device starting in the span, except those kept', async () => {
+    test('soft-deletes only the prefixed sleeps of the source and installation starting in the span, except those kept', async () => {
       const user = getTestUser()
       const at = (iso: string) => new Date(`2026-05-${iso}Z`)
       const store = async (
         source: Activity['source'],
         external_id: string,
         day: string,
-        { activity_type = 'sleep', device_id = 'device-a' } = {},
+        {
+          activity_type = 'sleep',
+          data = { device_id: 'device-a', installation_hash: 'installation-1' },
+        }: { activity_type?: string; data?: Record<string, unknown> } = {},
       ) => {
         await insertActivity(user, {
           activity_type,
@@ -2430,7 +2433,7 @@ describe('Activities Integration Tests', () => {
         })
         await insertRawRecords(user, [
           {
-            data: { device_id },
+            data,
             external_id,
             recorded_at: at(`${day}T00:00:00`),
             record_type: 'health_bridge_sleep_session',
@@ -2441,7 +2444,14 @@ describe('Activities Integration Tests', () => {
       await store('apple_health', 'hk-sleep-old', '01')
       await store('apple_health', 'hk-sleep-gone', '03')
       await store('apple_health', 'hk-sleep-kept', '04')
-      await store('apple_health', 'hk-sleep-device-b', '04', { device_id: 'device-b' })
+      await store('apple_health', 'hk-sleep-paired-before', '04', {
+        data: { device_id: 'device-revoked', installation_hash: 'installation-1' },
+      })
+      await store('apple_health', 'hk-sleep-other-installation', '04', {
+        data: { device_id: 'device-b', installation_hash: 'installation-2' },
+      })
+      await store('apple_health', 'hk-sleep-legacy', '04', { data: { device_id: 'device-a' } })
+      await store('apple_health', 'hk-sleep-legacy-other-device', '04', { data: { device_id: 'device-b' } })
       await store('apple_health', 'apple-health-sleep-x', '04')
       await store('apple_health', 'hk-sleep-nap', '04', { activity_type: 'nap' })
       await store('oura', 'hk-sleep-oura', '04')
@@ -2454,19 +2464,24 @@ describe('Activities Integration Tests', () => {
           'hk-sleep-',
           { end: at('05T06:00:00'), start: at('03T00:00:00') },
           ['hk-sleep-kept'],
-          { device_id: 'device-a', record_type: 'health_bridge_sleep_session' },
+          {
+            device_id: 'device-a',
+            installation_hash: 'installation-1',
+            record_type: 'health_bridge_sleep_session',
+          },
         ),
-      ).toBe(1)
+      ).toBe(3)
       const live = await getTestDbClient().query<{ external_id: string }>(
         `SELECT external_id FROM activities WHERE deleted_at IS NULL ORDER BY external_id`,
       )
       expect(live.rows.map((r) => r.external_id)).toEqual([
         'apple-health-sleep-x',
         'hk-sleep-after',
-        'hk-sleep-device-b',
         'hk-sleep-kept',
+        'hk-sleep-legacy-other-device',
         'hk-sleep-nap',
         'hk-sleep-old',
+        'hk-sleep-other-installation',
         'hk-sleep-oura',
       ])
     })

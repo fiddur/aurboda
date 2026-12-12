@@ -131,6 +131,7 @@ export {
 
 export {
   deleteHealthBridgeStreamSamples,
+  deleteHealthBridgeStreamSamplesAt,
   getHealthBridgeStreamSamples,
   type HealthBridgeStreamSample,
   upsertHealthBridgeStreamSamples,
