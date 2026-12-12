@@ -540,8 +540,9 @@ export const softDeleteActivitiesByExternalIds = async (
 
 /**
  * Soft-delete the live sleeps of `source` whose external id starts with `externalIdPrefix`, whose start lies in
- * `[start, end]` and whose raw record of `rawRecord.record_type` carries `rawRecord.device_id` as `data.device_id`,
- * except those in `keep`; re-materializes supersession on their days and answers how many.
+ * `[start, end]` and whose raw record of `rawRecord.record_type` carries `rawRecord.installation_hash` as
+ * `data.installation_hash` (or, having none, `rawRecord.device_id` as `data.device_id`), except those in `keep`;
+ * re-materializes supersession on their days and answers how many.
  */
 export const softDeleteSourceSleepsInSpan = async (
   user: string,
@@ -549,7 +550,7 @@ export const softDeleteSourceSleepsInSpan = async (
   externalIdPrefix: string,
   span: { start: Date; end: Date },
   keep: string[],
-  rawRecord: { record_type: string; device_id: string },
+  rawRecord: { record_type: string; device_id: string; installation_hash: string },
 ): Promise<number> => {
   const result = await query<{ start_time: Date }>(
     user,
@@ -561,9 +562,19 @@ export const softDeleteSourceSleepsInSpan = async (
         AND EXISTS (
           SELECT 1 FROM raw_records r
            WHERE r.source = $1 AND r.record_type = $6 AND r.external_id = activities.external_id
-             AND r.data->>'device_id' = $7)
+             AND (r.data->>'installation_hash' = $8
+                  OR (r.data->>'installation_hash' IS NULL AND r.data->>'device_id' = $7)))
       RETURNING start_time`,
-    [source, externalIdPrefix, span.start, span.end, keep, rawRecord.record_type, rawRecord.device_id],
+    [
+      source,
+      externalIdPrefix,
+      span.start,
+      span.end,
+      keep,
+      rawRecord.record_type,
+      rawRecord.device_id,
+      rawRecord.installation_hash,
+    ],
   )
   await materializeSupersededOnDays(
     user,

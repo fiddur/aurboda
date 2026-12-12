@@ -52,7 +52,7 @@ interface Recorder {
   replaced: {
     span: { start: Date; end: Date }
     keep: string[]
-    raw_record: { record_type: string; device_id: string }
+    raw_record: { record_type: string; device_id: string; installation_hash: string }
   }[]
   streams: HealthBridgeStreamSample[]
 }
@@ -90,6 +90,7 @@ const fakeDeps = (overrides: Partial<HealthBridgeIngestDeps> = {}) => {
       return points.length
     },
     enqueueCalorieComputation: async (_u, start, end) => {
+      r.calls.push('enqueueCalorieComputation')
       r.calories.push({ end, start })
     },
     findEquivalentsInSource: async () => new Set(),
@@ -631,7 +632,12 @@ describe('ingestHealthBridgeBatch', () => {
       ['health_bridge_sleep_session', 'hk-sleep-1'],
     ])
     expect(r.raw[0].data).not.toHaveProperty('device_id')
-    expect(r.raw[1].data).toMatchObject({ client_record_id: 'hk-sleep-1', device_id: 'device-1' })
+    expect(r.raw[0].data).not.toHaveProperty('installation_hash')
+    expect(r.raw[1].data).toMatchObject({
+      client_record_id: 'hk-sleep-1',
+      device_id: 'device-1',
+      installation_hash: hashInstallationId(SYNTHETIC_INSTALLATION),
+    })
   })
 
   test('a workout an export.zip import already holds, and an overlapping sleep, are skipped, in one lookup', async () => {
@@ -790,11 +796,57 @@ describe('ingestHealthBridgeBatch', () => {
       expect(r.calls).toEqual([
         'insertRawRecords',
         'deleteTimeSeriesPoints heart_rate 2026-01-01T07:00:00.000Z, heart_rate 2026-01-01T09:00:00.000Z, walking_speed 2026-01-02T07:00:00.000Z',
+        'enqueueCalorieComputation',
         'deleteHealthBridgeStreamSamples hk-hr-1,hk-hr-2,hk-ws-1',
       ])
       expect(r.calories).toEqual([
         { end: new Date('2026-01-01T09:00:00Z'), start: new Date('2026-01-01T07:00:00Z') },
       ])
+    })
+
+    test('the points and raw records go first, the calorie computation is queued, then the index rows go', async () => {
+      const index = new Map([
+        ['hk-hr-1', { external_id: 'hk-hr-1', metric: 'heart_rate', time: new Date('2026-01-01T07:00:00Z') }],
+      ])
+      let enqueueFails = true
+      const { deps, r } = fakeDeps({
+        deleteHealthBridgeStreamSamples: async (_u, ids) => {
+          r.calls.push(`deleteHealthBridgeStreamSamples ${ids.join(',')}`)
+          for (const id of ids) index.delete(id)
+          return ids.length
+        },
+        enqueueCalorieComputation: async () => {
+          r.calls.push('enqueueCalorieComputation')
+          if (enqueueFails) throw new Error('queue unavailable')
+        },
+        getHealthBridgeStreamSamples: async (_u, ids) => ids.flatMap((id) => index.get(id) ?? []),
+        getRawRecordsByExternalIds: async () =>
+          new Map([['hk-weight-1', { start_time: '2026-01-01T07:00:00Z', type_code: 'weight', unit: 'kg' }]]),
+      })
+      const deletion = batch({
+        deleted_records: [deleted('sample', 'hk-weight-1'), deleted('sample', 'hk-hr-1')],
+      })
+
+      await expect(ingest(deletion, deps)).rejects.toThrow('queue unavailable')
+      expect(r.calls).toEqual([
+        'insertRawRecords',
+        'deleteTimeSeriesPoints weight 2026-01-01T07:00:00.000Z, heart_rate 2026-01-01T07:00:00.000Z',
+        'deleteRawRecords hk-weight-1',
+        'enqueueCalorieComputation',
+      ])
+      expect([...index.keys()]).toEqual(['hk-hr-1'])
+
+      enqueueFails = false
+      r.calls.length = 0
+      await ingest(deletion, deps)
+      expect(r.calls).toEqual([
+        'insertRawRecords',
+        'deleteTimeSeriesPoints weight 2026-01-01T07:00:00.000Z, heart_rate 2026-01-01T07:00:00.000Z',
+        'deleteRawRecords hk-weight-1',
+        'enqueueCalorieComputation',
+        'deleteHealthBridgeStreamSamples hk-hr-1',
+      ])
+      expect(index.size).toBe(0)
     })
 
     test('a deleted sample never seen deletes nothing', async () => {
@@ -1007,7 +1059,11 @@ describe('the sleep baseline', () => {
     expect(r.replaced).toEqual([
       {
         keep: ['hk-sleep-1', 'hk-sleep-2'],
-        raw_record: { device_id: 'device-1', record_type: 'health_bridge_sleep_session' },
+        raw_record: {
+          device_id: 'device-1',
+          installation_hash: hashInstallationId(SYNTHETIC_INSTALLATION),
+          record_type: 'health_bridge_sleep_session',
+        },
         span: { end: new Date('2026-01-02T06:00:00Z'), start: new Date('2025-12-31T22:00:00Z') },
       },
     ])
