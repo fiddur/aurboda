@@ -216,7 +216,10 @@ scorecard back.
   and **Add right** for a left/right test) or **Log** (a strength record, opening the strength
   sessions): beside the level while it has no result, and under the test once it has one, for the other
   side or a new result. A test's name links to its metric's page; a left/right test has a metric per
-  side, so each side links to its own page instead;
+  side, so each side links to its own page instead. A test whose metric has [how to
+  measure](metric-catalog.md#how-to-measure) texts in the catalogue has a **How to measure** section that
+  opens to show them; a left/right test shows the left side's text and says the right is the same with
+  the sides swapped;
 - the fitness score over time, the stored `fitness_score` metric, with the chart menu to explore it,
   add it to a dashboard or make a goal of it;
 - **Delete scorecard**, after which an undo bar brings it back.

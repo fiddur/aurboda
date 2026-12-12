@@ -1,4 +1,4 @@
-import type { ScorecardComputedArea, ScorecardComputedRow } from '@aurboda/api-spec'
+import type { MetricCatalogEntry, ScorecardComputedArea, ScorecardComputedRow } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
@@ -11,6 +11,7 @@ import {
   missingNotices,
   rowActions,
   rowBar,
+  rowHowTo,
   rowNameHref,
   rowSides,
   rowView,
@@ -370,5 +371,48 @@ describe('a row with negative values', () => {
       kind: 'empty',
       line: '100 points at -1.5 cm, minimum -10.5 cm',
     })
+  })
+})
+
+describe('rowHowTo', () => {
+  const entry = (name: string, overrides: Partial<MetricCatalogEntry> = {}): MetricCatalogEntry => ({
+    aliases: [],
+    display_name: name,
+    group: 'mobility',
+    in_use: false,
+    name,
+    unit: 'cm',
+    units: [],
+    ...overrides,
+  })
+  const link = { label: 'Video', url: 'https://example.com/video' }
+  const entries = [
+    entry('vo2_max', { instructions: 'Run.\n\nRest first.', links: [link] }),
+    entry('grip_strength_left', { instructions: 'Squeeze with the left hand.' }),
+    entry('grip_strength_right', { instructions: 'Squeeze with the right hand.' }),
+  ]
+
+  test('a metric test shows its catalogue text and links', () => {
+    expect(rowHowTo(metricRow(), entries)).toEqual({
+      links: [link],
+      mirrored: false,
+      paragraphs: ['Run.', 'Rest first.'],
+    })
+  })
+
+  test('a left/right test without a result shows the left side, mirrored for the right', () => {
+    expect(rowHowTo(pairedRow(), entries)).toEqual({
+      links: [],
+      mirrored: true,
+      paragraphs: ['Squeeze with the left hand.'],
+    })
+  })
+
+  test('nothing without a catalogue text, or for a strength record', () => {
+    expect(
+      rowHowTo(metricRow({ source: { metric: 'mine', pick: 'latest', type: 'metric' } }), entries),
+    ).toBeNull()
+    expect(rowHowTo(recordRow(), entries)).toBeNull()
+    expect(rowHowTo(metricRow(), [])).toBeNull()
   })
 })

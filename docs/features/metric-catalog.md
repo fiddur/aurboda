@@ -73,7 +73,8 @@ An entry may also carry `instructions`, how to take the measurement (what to do,
 how many tries, what to write down; plain text, a blank line between paragraphs, at most 1200
 characters), and `links`, one to four pages to read or watch, each a `label` and an https `url`,
 most useful first. The metric page (`/metric/<name>`) shows them in a **How to measure** section,
-whether or not the metric has values yet, and `GET /metric-catalog` and `list_metric_catalog` return
+whether or not the metric has values yet, as does each test of the [fitness
+scorecard](fitness-scorecard.md) that reads the metric, and `GET /metric-catalog` and `list_metric_catalog` return
 them with the entry. So far only the `mobility` entries have them.
 
 They are read from the catalogue when the page is shown, not copied into your metric when it is
