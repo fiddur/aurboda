@@ -13,6 +13,13 @@ import kotlin.reflect.KClass
 val HC_BACKGROUND_READ_PERMISSION: String =
     HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND
 
+/**
+ * Permission to read Health Connect data older than the 30 days before Aurboda
+ * was first granted access. Without it, the first sync's import stops there.
+ */
+val HC_HISTORY_READ_PERMISSION: String =
+    HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY
+
 data class HealthDataCategory(
     val name: String,
     val recordTypes: List<KClass<out Record>>,

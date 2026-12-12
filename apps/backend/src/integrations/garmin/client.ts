@@ -178,6 +178,10 @@ export interface GarminIntensityMinutes {
 /** Daily user summary from /usersummary-service/usersummary/daily/{displayName} */
 export interface GarminDailySummary {
   calendarDate: string
+  /** Garmin's start of the day as an ISO instant; the push's `startTimeInSeconds`. */
+  startTimeGmt?: string
+  /** Garmin Connect's start of the day in UTC, without a zone (`2024-01-01T23:00:00.0`). */
+  wellnessStartTimeGmt?: string
   totalSteps: number
   totalDistanceMeters: number
   floorsAscended: number

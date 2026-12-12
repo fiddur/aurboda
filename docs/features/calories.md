@@ -15,7 +15,9 @@ The `energy_source` user setting chooses where `calories_active` and `calories_t
 
 Only a provider's daily-total source is read, never its per-record one (`health_connect`), which would count twice against the total. The choice applies to every read of the two metrics: metric queries, statistics, daily aggregates, bucketed series, charts and their first day, trends, challenges, goals and their history (a day is the sum of its rows from the chosen sources), period summaries and the meals energy balance. A day the provider has no total for shows none; there is no fallback to Aurboda's numbers.
 
-Two kinds of reads keep Aurboda's per-minute calories whatever the choice, because they need minute-level timing and a provider sends one total per day (Garmin's at 12:00 UTC, the others at local midnight):
+Each provider's total sits at the local midnight of its day (Garmin's at its own start of the day, else in your time zone). A total sent again for the same date replaces the earlier one, also when it comes under another time zone after travel, so the day never counts both; only a Health Connect or Apple Health total stored before Aurboda tracked this keeps its row when its date is sent again under another zone. Garmin totals stored earlier sit at 12:00 UTC until their day is synced again, which moves them.
+
+Two kinds of reads keep Aurboda's per-minute calories whatever the choice, because they need minute-level timing and a provider sends one total per day:
 
 - training load (active-calorie impulses), and
 - calories over an activity's own window: a shared activity's calories, an activity's metric series, the series of a shared activity post, and the extra metrics of the activity-impact and HRV-activities analyses.

@@ -47,9 +47,11 @@ heart rate is read (see [Calorie Computation](features/calories.md#calories-from
 These are sent as daily aggregates (one value per day) rather than raw records. Each aggregate
 carries the phone's IANA timezone, and the backend stores it at that zone's local midnight, so a
 day's total lands on the phone's local day rather than the UTC one (UTC midnight when the timezone
-is missing or invalid). The sync also stores the phone's zone as the user's time zone (`tz` in the
-settings), but only while **Use my phone's time zone** (`tz_follows_device`) is on, which it is
-until a zone is chosen by hand in Settings → Time zone or set over the API (see
+is missing or invalid). A day's total sent again under another timezone, as after travel, replaces
+the one stored before rather than adding to it (a total stored before Aurboda tracked this keeps its
+row). The sync also stores the phone's zone as the user's time zone (`tz` in the settings), but only
+while **Use my phone's time zone** (`tz_follows_device`) is on, which it is until a zone is chosen
+by hand in Settings → Time zone or set over the API (see
 [Reminders: When a reminder fires](features/reminders.md#when-a-reminder-fires)).
 
 ### Activities
@@ -95,11 +97,21 @@ The resulting auth token is stored encrypted on-device using Android EncryptedSh
 
 ### 3. Grant Permissions
 
-The app requests read access to ~40 Health Connect data types. Grant all permissions for full data collection.
+The app requests read access to ~40 Health Connect data types, background access and history
+access. Grant all permissions for full data collection.
 
-### 4. Initial Sync
+Without history access, Health Connect lets an app read only the 30 days before it was first given
+access. While it is not granted, and the phone's Health Connect offers it, the Sync tab shows
+**Older history not readable** with an **Allow History Access** button. Granting it starts the
+import over, so the older records are read too. A sync already running when it is granted gives way
+to it: an import starts over at once, and an incremental sync keeps no token, so the next sync
+imports.
 
-After granting permissions, the app automatically fetches the last 7 days of data and generates a change tracking token for future incremental syncs.
+### 4. First Sync
+
+After granting permissions, the app imports all the history Health Connect lets it read (see
+[The first sync: an import](#the-first-sync-an-import)), then keeps up through the change tracking
+token the import took.
 
 ### 5. Enable Background Sync (Recommended)
 
@@ -109,11 +121,33 @@ The app may prompt you to disable battery optimization for reliable background s
 
 ## How Sync Works
 
+### The first sync: an import
+
+With no change token, a sync in the app imports what Health Connect holds:
+
+1. It takes the change token **first**, so records written while the import runs come later through
+   the changes (the backend dedupes a record sent twice)
+2. Then it reads each granted record type, newest first, a page of up to 1000 records at a time,
+   every record from before the moment the import started. There is no start date: it goes as far
+   back as Health Connect allows, which is the 30 days before Aurboda was first given access unless
+   history access is granted
+3. Each page is uploaded (without the records Aurboda wrote itself), and the import's place, the
+   type and the page, is saved after each upload. A run that stops for the rate limit, a failed
+   upload or the app closing resumes at that page the next time, with the same token. A type that
+   fails to read for any other reason at a saved page, whose token can go stale over a long pause,
+   starts over from its first page, once per run; a type that fails otherwise is skipped
+4. When every type is done, the token becomes the change token, and the next run re-reads the
+   daily totals of the whole window
+
+A new import starts when the granted data types change, when history access is granted, and after
+an expired token. The import runs only in the app: the background job skips Health Connect until
+it is done.
+
 ### Incremental Sync (Background)
 
 The app uses Health Connect's **Changes API** with token-based tracking:
 
-1. On first sync: fetch 7 days of data, get initial change token
+1. On first sync: the import above
 2. On subsequent syncs: changes first. The token gets only new/updated/deleted records, page by
    page, and each page is uploaded before its next token is saved, so nothing is lost
 3. Daily totals second, for the days the changes touched: one `aggregate` call per local day that
@@ -122,7 +156,7 @@ The app uses Health Connect's **Changes API** with token-based tracking:
    they are not uploaded again as raw records
 4. All 7 days are re-read instead on the first run of a local day, after the phone's time zone
    changed, when the changes contain a deletion, after a new token, and on **Sync Now**
-5. An expired token is dropped; the next sync in the app starts over with the first-sync read
+5. An expired token is dropped; the next sync in the app starts over with an import
 
 ### Data Flow
 
@@ -246,6 +280,8 @@ platform's defaults (they refill continuously):
 
 What a run costs:
 
+- The import: 1 read for the token, plus 1 per page of up to 1000 records per data type (at
+  least 1 per type).
 - Nothing new: 1 read (`getChanges`).
 - New records: 1 read per page of changes, plus 1 per local day they touched.
 - The first run of a day, a deletion, a time-zone change or **Sync Now**: 1 + 7 reads.
@@ -254,10 +290,11 @@ Live sensors (see [Live sensors](android-app.md#live-sensors)) cost at most one 
 while connected, whatever the number of sensors, and a last one when they stop.
 
 When Health Connect refuses a read for the limit, the app pauses its Health Connect reads instead
-of failing the run: no further read in that run, the token stays where the last uploaded page left
-it, and the rest of the run (queued uploads, write-back, ActivityWatch) goes on. The Sync tab shows
-"Health Connect's request limit is reached. Next try at HH:mm." The pause lasts 2 minutes, then
-4, 8, 16 and at most 30 for each further refusal, and ends with the first read that succeeds.
+of failing the run: no further read in that run, the token (or the import's place) stays where the
+last uploaded page left it, and the rest of the run (queued uploads, write-back, ActivityWatch) goes
+on. The Sync tab shows "Health Connect's request limit is reached. Next try at HH:mm." The pause
+lasts 2 minutes, then 4, 8, 16 and at most 30 for each further refusal, and ends with the first
+read that succeeds.
 Automatic runs (the 15-minute job, the 60-second loop and opening the app) skip their Health
 Connect reads during a pause; **Sync Now** tries anyway. A background run that paused reports
 "paused, Health Connect limit" and counts as a success, so WorkManager keeps its 15-minute

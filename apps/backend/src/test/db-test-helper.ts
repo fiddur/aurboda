@@ -163,6 +163,7 @@ export const cleanTestDb = async (): Promise<void> => {
     'tags',
     'tag_definitions',
     'time_series',
+    'daily_total_days',
     'derived_metric_state',
     'segment_efforts',
     'suggested_segments',

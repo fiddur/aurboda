@@ -26,6 +26,17 @@ export const metricsTables: Record<string, string> = {
     ALTER TABLE time_series ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ;
     ALTER TABLE time_series ALTER COLUMN updated_at SET DEFAULT NOW()
   `,
+  // Where each provider's daily total of a date is stored, so a re-send of the date at another instant (another
+  // time zone) replaces its row rather than adding a second one to the day.
+  daily_total_days: `
+    CREATE TABLE IF NOT EXISTS daily_total_days (
+      source  VARCHAR(50) NOT NULL,
+      metric  VARCHAR(50) NOT NULL,
+      date    DATE NOT NULL,
+      time    TIMESTAMPTZ NOT NULL,
+      PRIMARY KEY (source, metric, date)
+    )
+  `,
 
   // User-defined custom metric types (extracted from user_settings JSONB)
   custom_metrics: `

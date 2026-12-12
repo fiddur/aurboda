@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 
+import type { DailyTotal } from '../../db/index.ts'
 import type { GarminProcessDeps } from './process.ts'
 
 import { processGarminData } from './process.ts'
@@ -33,6 +34,7 @@ const recordingDeps = () => {
     insertTimeSeries: vi.fn(),
     softDeleteSupersededLocations: vi.fn(async () => 0),
     upsertActivityTrack: vi.fn(),
+    writeDailyTotals: vi.fn(async (_user: string, _totals: DailyTotal[], _legacyTime?: Date) => {}),
   }
   return deps as typeof deps & GarminProcessDeps
 }
@@ -45,7 +47,12 @@ const runThroughProcessors = async (type: string, item: unknown) => {
     activities: deps.insertActivity.mock.calls.map((call) => call[1]),
     adapted,
     deps,
-    points: deps.insertTimeSeries.mock.calls.flatMap((call) => call[1]),
+    points: [
+      ...deps.writeDailyTotals.mock.calls.flatMap((call) =>
+        call[1].map(({ date: _date, ...point }) => point),
+      ),
+      ...deps.insertTimeSeries.mock.calls.flatMap((call) => call[1]),
+    ],
   }
 }
 
@@ -131,16 +138,17 @@ describe('dailies', () => {
     vigorousIntensityDurationInSeconds: 600,
   }
 
-  test('writes the same daily points the pull writes', async () => {
+  test('writes the same daily points the pull writes, the totals at the start of the day', async () => {
     const { points } = await runThroughProcessors('dailies', daily)
+    const start = new Date(DAY_START * 1000)
     const noon = new Date('2025-01-15T12:00:00Z')
     expect(points).toEqual(
       expect.arrayContaining([
-        { metric: 'steps', source: 'garmin', time: noon, unit: 'count', value: 10234 },
-        { metric: 'distance', source: 'garmin', time: noon, unit: 'm', value: 8000.5 },
-        { metric: 'floors_climbed', source: 'garmin', time: noon, unit: 'count', value: 12 },
-        { metric: 'calories_active', source: 'garmin', time: noon, unit: 'kcal', value: 500 },
-        { metric: 'calories_total', source: 'garmin', time: noon, unit: 'kcal', value: 2200 },
+        { metric: 'steps', source: 'garmin', time: start, unit: 'count', value: 10234 },
+        { metric: 'distance', source: 'garmin', time: start, unit: 'm', value: 8000.5 },
+        { metric: 'floors_climbed', source: 'garmin', time: start, unit: 'count', value: 12 },
+        { metric: 'calories_active', source: 'garmin', time: start, unit: 'kcal', value: 500 },
+        { metric: 'calories_total', source: 'garmin', time: start, unit: 'kcal', value: 2200 },
         { metric: 'resting_heart_rate', source: 'garmin', time: noon, unit: 'bpm', value: 52 },
         { metric: 'stress_level', source: 'garmin', time: noon, unit: 'score', value: 30 },
         { metric: 'spo2', source: 'garmin', time: noon, unit: 'percent', value: 96 },
@@ -175,6 +183,16 @@ describe('dailies', () => {
   test('leaves calories_total out when bmr is missing', async () => {
     const { points } = await runThroughProcessors('dailies', { ...daily, bmrKilocalories: undefined })
     expect(points.some((p) => p.metric === 'calories_total')).toBe(false)
+  })
+
+  test("passes Garmin's start of the day on as startTimeGmt", () => {
+    const { garmin } = adaptGarminPushItem('dailies', { ...daily, startTimeInSeconds: DAY_START - 3600 })
+    expect((garmin[0]!.data as { startTimeGmt?: string }).startTimeGmt).toBe('2025-01-14T23:00:00.000Z')
+  })
+
+  test('a push without a start leaves startTimeGmt out', () => {
+    const { garmin } = adaptGarminPushItem('dailies', { calendarDate: '2025-01-15', steps: 5 })
+    expect((garmin[0]!.data as { startTimeGmt?: string }).startTimeGmt).toBeUndefined()
   })
 
   test('omits heart rate and intensity minutes when their fields are absent', () => {
