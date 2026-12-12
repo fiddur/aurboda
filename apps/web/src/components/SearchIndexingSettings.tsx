@@ -1,12 +1,12 @@
 import type { SearchIndexing, UserSettingsResponse } from '@aurboda/api-spec'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
-import { searchIndexingSwitches } from './searchIndexing'
+import { afterSave, type SaveOutcome, searchIndexingSwitches } from './searchIndexing'
 import { SettingsSection } from './SettingsSection'
 
 const SETTINGS_KEY = ['userSettings']
@@ -20,25 +20,31 @@ export function SearchIndexingSettings() {
     queryKey: SETTINGS_KEY,
   })
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })
+  const failedSinceFlip = useRef(false)
+
+  const settle = (outcome: SaveOutcome, result?: UserSettingsResponse) => {
+    const next = afterSave(outcome, {
+      failedSinceFlip: failedSinceFlip.current,
+      now: new Date(),
+      queued: queryClient.isMutating({ mutationKey: MUTATION_KEY }) > 1,
+    })
+    failedSinceFlip.current = next.failedSinceFlip
+    if (next.store && result) queryClient.setQueryData(SETTINGS_KEY, result)
+    if (next.status) setSaveStatus(next.status)
+    if (next.refetch) void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
+  }
 
   const save = useMutation({
     mutationFn: (switches: Partial<SearchIndexing>) => updateUserSettings({ search_indexing: switches }),
-    onError: (err) => {
-      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
-      void queryClient.invalidateQueries({ queryKey: SETTINGS_KEY })
-    },
-    onSuccess: (result) => {
-      // A later save may already be queued; its ticked box must not snap back to this answer.
-      if (queryClient.isMutating({ mutationKey: MUTATION_KEY }) > 1) return
-      queryClient.setQueryData(SETTINGS_KEY, result)
-      setSaveStatus({ status: 'saved', time: new Date() })
-    },
+    onError: (err) => settle({ error: err instanceof Error ? err.message : 'Failed to save', ok: false }),
+    onSuccess: (result) => settle({ ok: true }, result),
     mutationKey: MUTATION_KEY,
     // One save at a time, so the last answer stored is the newest state of all six switches.
     scope: { id: 'search-indexing' },
   })
 
   const flip = (switches: Partial<SearchIndexing>) => {
+    failedSinceFlip.current = false
     setSaveStatus({ status: 'saving' })
     queryClient.setQueryData<UserSettingsResponse>(SETTINGS_KEY, (current) =>
       current ? { ...current, search_indexing: { ...current.search_indexing, ...switches } } : current,

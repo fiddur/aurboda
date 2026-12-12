@@ -42,6 +42,7 @@ export interface IndexablePagesDeps {
   listPublicChallenges: (user: string) => Promise<SlugStamp[]>
   listPublicExercises: (user: string) => Promise<SlugStamp[]>
   logError?: (message: string, error: unknown) => void
+  logWarn?: (message: string) => void
 }
 
 /** Which switch opens a post's page; the page handler and the list must agree. */
@@ -123,7 +124,6 @@ export const listIndexablePages = async (deps: IndexablePagesDeps): Promise<Inde
   return [...site, ...pages.toSorted(byNewest)]
 }
 
-/** Whether a page in the list is one of a user's, as opposed to an information page. */
 export const isUserPage = (page: IndexablePage): boolean => page.path.startsWith('/u/')
 
 /** What of the list `robots.txt` and the sitemap leave out for their limits, for a log line. */
@@ -147,7 +147,7 @@ export const createIndexablePagesSource = (
   createCachedLoader({
     load: async () => {
       const pages = await listIndexablePages(deps)
-      for (const note of truncationNotes(pages)) console.warn(`Indexable pages: ${note}, newest first.`)
+      for (const note of truncationNotes(pages)) deps.logWarn?.(`Indexable pages: ${note}, newest first.`)
       return pages
     },
     logError: (message, error) => deps.logError?.(`Indexable pages: ${message}`, error),
