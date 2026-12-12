@@ -33,8 +33,10 @@ import {
   setGarminActivityFitSets,
   softDeleteSupersededLocations,
   upsertActivityTrack,
+  writeDailyTotals,
 } from '../../db/index.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
+import { dayStartInTz } from '../../services/day-keys.ts'
 import { loadExerciseCatalog } from '../../services/exercise-catalog.ts'
 import { aliasActivityData } from '../../services/item-value-aliases.ts'
 import { applyItemValueKeysForWrite } from '../../services/item-value-identities.ts'
@@ -136,6 +138,7 @@ export interface GarminProcessDeps {
   insertTimeSeries: typeof insertTimeSeries
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
   upsertActivityTrack: typeof upsertActivityTrack
+  writeDailyTotals: typeof writeDailyTotals
 }
 
 export interface ProcessActivityDetailOptions {
@@ -179,6 +182,7 @@ const defaultDeps: GarminProcessDeps = {
   insertTimeSeries,
   softDeleteSupersededLocations,
   upsertActivityTrack,
+  writeDailyTotals: (user, totals, legacyTime) => writeDailyTotals(user, totals, legacyTime),
 }
 
 export { defaultDeps as defaultGarminProcessDeps }
@@ -302,22 +306,67 @@ const processDailySummary = async (
     makeRaw('garmin_daily_summary', `garmin-summary-${data.calendarDate}`, time, data),
   )
 
-  const points: TimeSeriesPoint[] = []
-  const add = (metric: string, value: number | null | undefined, unit: string) => {
-    if (value != null && value > 0) points.push({ metric, source: 'garmin', time, unit, value })
+  const totals = figures([
+    ['steps', data.totalSteps, 'count'],
+    ['distance', data.totalDistanceMeters, 'm'],
+    ['floors_climbed', data.floorsAscended, 'count'],
+    ['calories_active', data.activeKilocalories, 'kcal'],
+    ['calories_total', data.totalKilocalories, 'kcal'],
+  ])
+  // Sleep, stress and SpO2 write these at the same noon row, so they stay there.
+  const points: TimeSeriesPoint[] = figures([
+    ['resting_heart_rate', data.restingHeartRate, 'bpm'],
+    ['stress_level', data.averageStressLevel, 'score'],
+    ['spo2', data.averageSpo2, 'percent'],
+  ]).map((figure) => ({ ...figure, source: 'garmin' as const, time }))
+
+  if (totals.length > 0) {
+    const start = await dailySummaryStart(user, data, deps)
+    await deps.writeDailyTotals(
+      user,
+      totals.map((figure) => ({
+        ...figure,
+        date: data.calendarDate,
+        source: 'garmin' as const,
+        time: start,
+      })),
+      time,
+    )
   }
-
-  add('steps', data.totalSteps, 'count')
-  add('distance', data.totalDistanceMeters, 'm')
-  add('floors_climbed', data.floorsAscended, 'count')
-  add('calories_active', data.activeKilocalories, 'kcal')
-  add('calories_total', data.totalKilocalories, 'kcal')
-  add('resting_heart_rate', data.restingHeartRate, 'bpm')
-  add('stress_level', data.averageStressLevel, 'score')
-  add('spo2', data.averageSpo2, 'percent')
-
   if (points.length > 0) await deps.insertTimeSeries(user, points)
   return 1
+}
+
+interface Figure {
+  metric: string
+  unit: string
+  value: number
+}
+
+/** The entries with a positive value. */
+const figures = (entries: [string, number | null | undefined, string][]): Figure[] =>
+  entries.flatMap(([metric, value, unit]) => (value != null && value > 0 ? [{ metric, unit, value }] : []))
+
+const HOUR_MS = 3_600_000
+
+/** Garmin's own start of the summary's day, when it carries one that is the local midnight of its date in some zone. */
+const garminDayStart = (data: GarminDailySummary): Date | null => {
+  const start = parseGarminGmt(data.startTimeGmt ?? data.wellnessStartTimeGmt)
+  if (!start) return null
+  const offset = Date.parse(`${data.calendarDate}T00:00:00Z`) - start.getTime()
+  return offset >= -12 * HOUR_MS && offset <= 14 * HOUR_MS ? start : null
+}
+
+/** Where the day's totals go: Garmin's start of the day, else local midnight in the user's zone, else noon UTC. */
+const dailySummaryStart = async (
+  user: string,
+  data: GarminDailySummary,
+  deps: GarminProcessDeps,
+): Promise<Date> => {
+  const garmin = garminDayStart(data)
+  if (garmin) return garmin
+  const tz = await deps.getUserTimezone(user)
+  return tz ? dayStartInTz(data.calendarDate, tz) : dateAt(data.calendarDate)
 }
 
 /** Flatten a single HR entry (which may be nested) into [timestamp, value] pairs. */

@@ -73,6 +73,11 @@ app, Apple Health's from [Health Bridge](health-bridge.md#daily-totals). A day w
 it, and an import's per-minute points of that metric and day are retired (`dailyTotalCumulativeSources` in
 `packages/api-spec/src/schemas/common.ts`).
 
+`daily_total_days` (`source`, `metric`, `date`, `time`, keyed by the first three) records the instant each
+provider's daily total of a date was stored at: the two sources above and the totals of Garmin's daily summary
+(source `garmin`). A total sent again for the date at another instant, as after travel, deletes the row at the
+recorded one before it is written, so a day holds one total per source.
+
 **Supported metrics:**
 | Metric | Unit | Sources |
 |--------|------|---------|
