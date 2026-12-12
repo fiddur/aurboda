@@ -183,21 +183,20 @@ export const buildTagMappingUpdates = (
  * creating the type the way the Oura sync does for a mapped tag, so later syncs land on the same type.
  * Used by both REST API and MCP tools.
  */
-export const setTagMapping = async (
+export const setTagMapping = (
   user: string,
   tagKey: string,
   name: string,
   icon?: string,
-): Promise<Record<string, string>> => {
-  const settings = await getSettings(user)
-  const updates = buildTagMappingUpdates(settings, tagKey, name, icon)
-  await withUserTransaction(user, async (tx) => {
+): Promise<Record<string, string>> =>
+  withUserTransaction(user, async (tx) => {
     const activityType = await resolveOrCreateActivityType(tx, name)
     await updateActivityTypeByTagKey(tx, tagKey, activityType)
-    await upsertUserSettingsIn(tx, updates)
+    const stored = await upsertUserSettingsIn(tx, (current) =>
+      buildTagMappingUpdates(current, tagKey, name, icon),
+    )
+    return stored.tag_mappings ?? {}
   })
-  return updates.tag_mappings!
-}
 
 /** Used by both REST API and MCP tools. */
 export const getTagMappings = async (
