@@ -7,6 +7,12 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-12
+
+- **Sync Apple Health from your iPhone with Health Bridge.** Pair the Health Bridge app with a QR code under Data sources, and it keeps sending steps, heart rate, sleep, workouts and body measurements. [Read more](docs/health-bridge.md#set-up)
+- **Choose where your daily calories come from.** "Calories from" under Data sources, Aurboda, can read Garmin's, Health Connect's or Apple Health's daily totals instead of Aurboda's own. [Read more](docs/features/calories.md#calories-from-a-provider)
+- **Smaller fixes.** A live heart rate sensor no longer uses up Health Connect's write allowance, and west of UTC the first of a month's daily total no longer overwrites an earlier day's.
+
 ## 2026-12-10.2
 
 - **Choose which public pages search engines may index.** A switch per kind under Search engines and AI in Settings, all off until you turn one on, and only public items are ever indexed. [Read more](docs/search-engines.md#the-owners-switches)
