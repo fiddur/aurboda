@@ -1,8 +1,10 @@
 import { type DataSource, getExerciseTypeName, type MetricType } from '@aurboda/api-spec'
 
+import type { Queryable } from './pool.ts'
 import type { Activity, DailyAggregate, MealFoodItem, RawRecord, TimeSeriesPoint } from './types.ts'
 
 import {
+  aurbodaOnlyMetrics,
   cumulativeMetrics,
   cumulativeSources,
   dailyTotalCumulativeSources,
@@ -145,6 +147,7 @@ import {
 import { pushAll } from '../utils.ts'
 import { adoptLegacyActivity, insertActivities, insertActivity } from './activities/index.ts'
 import { query, withUserTransaction } from './connection.ts'
+import { energySourcesFor } from './energy-sources.ts'
 import { insertMeal } from './meals.ts'
 import { deleteNotesForEntitiesIn, upsertSyncedNote, upsertSyncedNoteIn } from './notes.ts'
 import { insertRawRecord, insertRawRecords } from './raw-records.ts'
@@ -642,52 +645,104 @@ export const localMidnightToUtc = (dateStr: string, timezone?: string): Date => 
   }
 
   try {
-    // Parse the date components to avoid Date constructor timezone ambiguity
     const [y, m, d] = dateStr.split('-').map(Number)
-
-    // Use Intl.DateTimeFormat to find the UTC offset for this date in this timezone.
-    // Create a UTC date at midnight, then find what UTC time corresponds to local midnight.
     const formatter = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
       day: '2-digit',
       hour: '2-digit',
+      hourCycle: 'h23',
       minute: '2-digit',
+      month: '2-digit',
       second: '2-digit',
-      hour12: false,
+      timeZone: timezone,
+      year: 'numeric',
     })
-
-    const utcGuess = new Date(Date.UTC(y, m - 1, d, 0, 0, 0))
-
-    // Get what local time this UTC time corresponds to
-    const parts = formatter.formatToParts(utcGuess)
-    const localHour = Number(parts.find((p) => p.type === 'hour')?.value ?? 0)
-    const localDay = Number(parts.find((p) => p.type === 'day')?.value ?? d)
-    const localMonth = Number(parts.find((p) => p.type === 'month')?.value ?? m)
-
-    // Calculate offset: if UTC midnight shows as local 01:00 on same day, offset is +1h
-    // So local midnight is 1 hour before UTC midnight → UTC 23:00 previous day
-    let offsetMs: number
-    if (localDay === d && localMonth === m) {
-      // Same day: offset in hours is localHour
-      offsetMs = localHour * 60 * 60 * 1000
-    } else if (localDay > d || localMonth > m) {
-      // Crossed to next day: offset is positive and large (e.g., UTC+12)
-      offsetMs = localHour * 60 * 60 * 1000 + 24 * 60 * 60 * 1000
-    } else {
-      // Crossed to previous day: offset is negative (e.g., UTC-12)
-      offsetMs = (localHour - 24) * 60 * 60 * 1000
+    /** How far local wall-clock time in `timezone` is ahead of UTC at the instant `ms`. */
+    const offsetAt = (ms: number): number => {
+      const part = (type: Intl.DateTimeFormatPartTypes) =>
+        Number(formatter.formatToParts(new Date(ms)).find((p) => p.type === type)?.value ?? 0)
+      const wall = Date.UTC(
+        part('year'),
+        part('month') - 1,
+        part('day'),
+        part('hour'),
+        part('minute'),
+        part('second'),
+      )
+      return wall - Math.floor(ms / 1000) * 1000
     }
 
-    // Local midnight = UTC midnight - offset
-    return new Date(utcGuess.getTime() - offsetMs)
+    const wallMidnight = Date.UTC(y, m - 1, d, 0, 0, 0)
+    const localDate = (ms: number) => new Date(ms + offsetAt(ms)).toISOString().slice(0, 10)
+    // Across a DST change the offset at local midnight can differ from the one at UTC midnight, and where the
+    // clocks skip midnight the day starts at the change: the earliest candidate that is on the day is its start.
+    const guess = wallMidnight - offsetAt(wallMidnight)
+    const start = [guess, wallMidnight - offsetAt(guess)]
+      .filter((ms) => localDate(ms) === dateStr)
+      .toSorted((a, b) => a - b)[0]
+    return new Date(start ?? guess)
   } catch {
     // Invalid timezone: fall back to UTC midnight
     const time = new Date(dateStr)
     time.setUTCHours(0, 0, 0, 0)
     return time
   }
+}
+
+/** The sources a deduplicated daily total of a cumulative metric is stored as. */
+export type DailyTotalSource = Extract<DataSource, 'health_connect_aggregate' | 'apple_health_aggregate'>
+
+interface DailyAggregateRow {
+  metric: MetricType
+  value: number
+  time: Date
+  next_day: Date
+}
+
+/** Where a daily aggregate is stored, or null (with a warning) when it is not of a cumulative metric. */
+const dailyAggregateRow = (aggregate: DailyAggregate & { timezone?: string }): DailyAggregateRow | null => {
+  if (!isValidMetric(aggregate.metric)) {
+    console.warn(`Invalid metric in daily aggregate: ${aggregate.metric}`)
+    return null
+  }
+
+  const metric = aggregate.metric as MetricType
+  if (!cumulativeMetrics.includes(metric)) {
+    console.warn(`Metric ${metric} is not a cumulative metric, skipping aggregate`)
+    return null
+  }
+
+  return {
+    metric,
+    next_day: localMidnightToUtc(shiftDayKey(aggregate.date, 1), aggregate.timezone),
+    time: localMidnightToUtc(aggregate.date, aggregate.timezone),
+    value: aggregate.value,
+  }
+}
+
+const writeDailyAggregate = async (
+  client: Queryable,
+  row: DailyAggregateRow,
+  source: DailyTotalSource,
+): Promise<void> => {
+  await query(
+    client,
+    `INSERT INTO time_series (time, metric, value, unit, source)
+     VALUES ($1, $2, $3, $4, $5)
+     ON CONFLICT (time, metric, source) DO UPDATE SET
+       value = EXCLUDED.value,
+       updated_at = CASE
+         WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
+         ELSE time_series.updated_at
+       END`,
+    [row.time, row.metric, row.value, metricUnits[row.metric], source],
+  )
+  // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
+  await query(
+    client,
+    `UPDATE time_series SET deleted_at = NOW()
+      WHERE metric = $1 AND source = ANY($2) AND time >= $3 AND time < $4 AND deleted_at IS NULL`,
+    [row.metric, importCumulativeSources, row.time, row.next_day],
+  )
 }
 
 /**
@@ -697,44 +752,25 @@ export const localMidnightToUtc = (dateStr: string, timezone?: string): Date => 
 export const processDailyAggregate = async (
   user: string,
   aggregate: DailyAggregate & { timezone?: string },
+  source: DailyTotalSource = 'health_connect_aggregate',
 ): Promise<string | undefined> => {
-  if (!isValidMetric(aggregate.metric)) {
-    console.warn(`Invalid metric in daily aggregate: ${aggregate.metric}`)
-    return
-  }
-
-  const metric = aggregate.metric as MetricType
-  if (!cumulativeMetrics.includes(metric)) {
-    console.warn(`Metric ${metric} is not a cumulative metric, skipping aggregate`)
-    return
-  }
-
-  const time = localMidnightToUtc(aggregate.date, aggregate.timezone)
-  const nextDay = localMidnightToUtc(shiftDayKey(aggregate.date, 1), aggregate.timezone)
-
-  await withUserTransaction(user, async (client) => {
-    await query(
-      client,
-      `INSERT INTO time_series (time, metric, value, unit, source)
-       VALUES ($1, $2, $3, $4, 'health_connect_aggregate')
-       ON CONFLICT (time, metric, source) DO UPDATE SET
-         value = EXCLUDED.value,
-         updated_at = CASE
-           WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
-           ELSE time_series.updated_at
-         END`,
-      [time, metric, aggregate.value, metricUnits[metric]],
-    )
-    // The day's total now comes from Health Connect: an import's per-sample deltas for it would count twice.
-    await query(
-      client,
-      `UPDATE time_series SET deleted_at = NOW()
-        WHERE metric = $1 AND source = ANY($2) AND time >= $3 AND time < $4 AND deleted_at IS NULL`,
-      [metric, importCumulativeSources, time, nextDay],
-    )
-  })
-
+  const row = dailyAggregateRow(aggregate)
+  if (!row) return
+  await withUserTransaction(user, (client) => writeDailyAggregate(client, row, source))
   return aggregate.timezone
+}
+
+/** `processDailyAggregate` for each of `aggregates`, in one transaction. */
+export const processDailyAggregates = async (
+  user: string,
+  aggregates: (DailyAggregate & { timezone?: string })[],
+  source: DailyTotalSource,
+): Promise<void> => {
+  const rows = aggregates.flatMap((aggregate) => dailyAggregateRow(aggregate) ?? [])
+  if (rows.length === 0) return
+  await withUserTransaction(user, async (client) => {
+    for (const row of rows) await writeDailyAggregate(client, row, source)
+  })
 }
 
 /**
@@ -746,6 +782,26 @@ const DAILY_CUMULATIVE_VALUE = `COALESCE(
     SUM(value) FILTER (WHERE source = ANY($5) AND deleted_at IS NULL)
   )`
 
+/**
+ * How a day's value of `metric` is read, its parameters from $4 on. A calorie metric's day is the sum of its live
+ * rows from the user's energy sources: Aurboda's per-minute rows, or the chosen provider's one row a day.
+ */
+const dailyValueOf = async (
+  user: string,
+  metric: MetricType,
+): Promise<{ value: string; where: string; params: unknown[] }> =>
+  aurbodaOnlyMetrics.includes(metric)
+    ? {
+        params: [await energySourcesFor(user, [metric])],
+        value: 'SUM(value)',
+        where: 'source = ANY($4) AND deleted_at IS NULL',
+      }
+    : {
+        params: [dailyTotalCumulativeSources, importCumulativeSources, cumulativeSources],
+        value: DAILY_CUMULATIVE_VALUE,
+        where: 'source = ANY($6)',
+      }
+
 export const getDailyAggregateValue = async (
   user: string,
   metric: MetricType,
@@ -756,12 +812,13 @@ export const getDailyAggregateValue = async (
   const start = dayStartInTz(key, tz)
   const end = dayStartInTz(shiftDayKey(key, 1), tz)
 
+  const daily = await dailyValueOf(user, metric)
   const result = await query(
     user,
-    `SELECT ${DAILY_CUMULATIVE_VALUE} AS value FROM time_series
-     WHERE metric = $1 AND source = ANY($6)
+    `SELECT ${daily.value} AS value FROM time_series
+     WHERE metric = $1 AND ${daily.where}
      AND time >= $2 AND time < $3`,
-    [metric, start, end, dailyTotalCumulativeSources, importCumulativeSources, cumulativeSources],
+    [metric, start, end, ...daily.params],
   )
 
   const value = result.rows[0]?.value
@@ -784,23 +841,17 @@ export const getDailyAggregateValues = async (
   const rangeStart = dayStartInTz(dayKey(start, tz), tz)
   const rangeEnd = dayStartInTz(shiftDayKey(dayKey(end, tz), 1), tz)
 
+  const daily = await dailyValueOf(user, metric)
+  const tzParam = daily.params.length + 4
   const result = await query(
     user,
-    `SELECT date_trunc('day', time, $7::text) AS day, ${DAILY_CUMULATIVE_VALUE} AS value
+    `SELECT date_trunc('day', time, $${tzParam}::text) AS day, ${daily.value} AS value
        FROM time_series
-      WHERE metric = $1 AND source = ANY($6)
+      WHERE metric = $1 AND ${daily.where}
         AND time >= $2 AND time < $3
       GROUP BY 1
       ORDER BY 1`,
-    [
-      metric,
-      rangeStart,
-      rangeEnd,
-      dailyTotalCumulativeSources,
-      importCumulativeSources,
-      cumulativeSources,
-      tz,
-    ],
+    [metric, rangeStart, rangeEnd, ...daily.params, tz],
   )
 
   return new Map(

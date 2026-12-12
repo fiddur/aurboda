@@ -119,6 +119,7 @@ const SOURCE_CHIPS = [
   'Oura',
   'Strava',
   'Android Health Connect',
+  'Apple Health',
   'ActivityWatch',
   'Last.fm',
   'Calendars',

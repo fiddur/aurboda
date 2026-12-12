@@ -7,10 +7,10 @@ import * as db from '../db/index.ts'
 import * as measureSeries from './queries/activity-measure-series.ts'
 import { computeEma, decayedBestAt, decayingBestHistory, firstPeriodWeight, getTrend } from './trends.ts'
 
-vi.mock('../db', async () => ({
-  getSourceFilter: (await vi.importActual<typeof TimeSeries>('../db/time-series.ts')).getSourceFilter,
-  query: vi.fn(),
-}))
+vi.mock('../db', async () => {
+  const { getSourceFilter } = await vi.importActual<typeof TimeSeries>('../db/time-series.ts')
+  return { query: vi.fn(), sourceFilterFor: async (_user: string, metric: string) => getSourceFilter(metric) }
+})
 
 vi.mock('./queries/activity-measure-series', async (importOriginal) => ({
   ...(await importOriginal<typeof measureSeries>()),

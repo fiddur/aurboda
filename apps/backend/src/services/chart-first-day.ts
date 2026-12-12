@@ -14,7 +14,7 @@ import {
   getFirstCategoryDay,
   getFirstJournalDay,
   getFirstMetricDay,
-  getSourceFilter,
+  sourceFilterFor,
 } from '../db/index.ts'
 import { dayKey } from './day-keys.ts'
 import { journalFiltersForRead, journalFiltersOf } from './journal-chart.ts'
@@ -35,6 +35,7 @@ export interface ChartFirstDayDeps {
   getFirstCategoryDay: typeof getFirstCategoryDay
   getFirstJournalDay: typeof getFirstJournalDay
   getFirstMetricDay: typeof getFirstMetricDay
+  sourceFilterFor: typeof sourceFilterFor
 }
 
 export interface ChartFirstDayOptions {
@@ -53,6 +54,7 @@ const defaultDeps: ChartFirstDayDeps = {
   getFirstCategoryDay: (...args) => getFirstCategoryDay(...args),
   getFirstJournalDay: (...args) => getFirstJournalDay(...args),
   getFirstMetricDay: (...args) => getFirstMetricDay(...args),
+  sourceFilterFor: (...args) => sourceFilterFor(...args),
 }
 
 /** The metric a chart's samples come from: the heart-rate zones are computed from heart rate. */
@@ -103,7 +105,7 @@ export const getChartFirstDay = async (
     case 'metric': {
       if (!pattern) return undefined
       const metric = sampledMetricOf(pattern)
-      return deps.getFirstMetricDay(user, metric, getSourceFilter(metric), tz)
+      return deps.getFirstMetricDay(user, metric, await deps.sourceFilterFor(user, metric), tz)
     }
     case 'productivity_category':
       return pattern ? deps.getFirstCategoryDay(user, pattern, tz) : undefined

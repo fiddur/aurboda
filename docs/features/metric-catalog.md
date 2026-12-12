@@ -3,7 +3,8 @@
 Aurboda ships a built-in, versioned catalogue of metrics for the values you get from a lab, a tape
 measure or a fitness test rather than from a watch: lab values (lipids, glucose, blood count,
 vitamins, hormones, liver and kidney markers, inflammation), circumferences, body composition, fitness
-tests and mobility measures, and the environment readings of a phone's own sensors. Each entry has a name, a
+tests and mobility measures, the environment readings of a phone's own sensors, and the readings of a watch
+that Apple Health keeps but Aurboda has no built-in metric for. Each entry has a name, a
 display name, aliases, the one unit it is stored in and the other units it accepts, each with its
 conversion to the stored unit. The catalogue is data in the repository
 (`apps/backend/src/catalog/metrics/`), the same on every server, and read only.
@@ -15,21 +16,22 @@ one you made yourself. The link between your metric and the catalogue is the met
 
 ## The groups
 
-| Group               | Examples                                                                                                             |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| `lipids`            | total, LDL, HDL and non-HDL cholesterol, triglycerides, ApoB, ApoA1, Lp(a)                                           |
-| `glucose`           | HbA1c, fasting glucose, fasting insulin, C-peptide                                                                   |
-| `blood_count`       | ferritin, iron, transferrin, hemoglobin, hematocrit, red and white cells, platelets, MCV                             |
-| `vitamins_minerals` | vitamin D, B12, folate, homocysteine, magnesium, calcium, zinc, sodium, potassium, omega-3                           |
-| `thyroid`           | TSH, free T4, free T3, TPO antibodies                                                                                |
-| `hormones`          | testosterone, SHBG, estradiol, progesterone, LH, FSH, prolactin, cortisol, DHEA-S, IGF-1                             |
-| `organ_function`    | ALT, AST, GGT, ALP, creatine kinase, bilirubin, albumin, creatinine, eGFR, urea, BUN                                 |
-| `inflammation`      | CRP, ESR                                                                                                             |
-| `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept)                         |
-| `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                |
-| `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort |
-| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score            |
-| `environment`       | ambient light, air pressure, temperature, relative humidity, sound level ([phone sensors](../phone-sensors.md))      |
+| Group               | Examples                                                                                                                               |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `lipids`            | total, LDL, HDL and non-HDL cholesterol, triglycerides, ApoB, ApoA1, Lp(a)                                                             |
+| `glucose`           | HbA1c, fasting glucose, fasting insulin, C-peptide                                                                                     |
+| `blood_count`       | ferritin, iron, transferrin, hemoglobin, hematocrit, red and white cells, platelets, MCV                                               |
+| `vitamins_minerals` | vitamin D, B12, folate, homocysteine, magnesium, calcium, zinc, sodium, potassium, omega-3                                             |
+| `thyroid`           | TSH, free T4, free T3, TPO antibodies                                                                                                  |
+| `hormones`          | testosterone, SHBG, estradiol, progesterone, LH, FSH, prolactin, cortisol, DHEA-S, IGF-1                                               |
+| `organ_function`    | ALT, AST, GGT, ALP, creatine kinase, bilirubin, albumin, creatinine, eGFR, urea, BUN                                                   |
+| `inflammation`      | CRP, ESR                                                                                                                               |
+| `body_measurements` | waist, hip, neck, chest, upper arm, thigh and calf circumference (left and right where kept)                                           |
+| `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                                  |
+| `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort                   |
+| `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score                              |
+| `environment`       | ambient light, air pressure, temperature, relative humidity, sound level ([phone sensors](../phone-sensors.md)), headphone sound level |
+| `wearable`          | wrist temperature, walking speed, step length, asymmetry, double support and steadiness, stand and exercise time                       |
 
 `GET /metric-catalog` (`list_metric_catalog`) lists every entry. Names are snake_case
 (`ldl_cholesterol`); aliases are the other names a lab prints (`LDL`, `LDL-C`). A name, display
@@ -89,6 +91,8 @@ these:
   (`add_metrics_bulk`), with its name, display name or an alias as `metric`.
 - **A lab report entry** (`POST /reports`, `PATCH /reports/:id`, `add_report`, `update_report`)
   whose `metric` is its name, display name or an alias.
+- **A [Health Bridge](../health-bridge.md#catalogue-metrics) upload** from the iPhone, for the Apple Health
+  types it maps to a catalogue metric.
 - **The Add data form** in the web app, where the metric picker lists the catalogue metrics not in
   use yet under "More built-in metrics", and the Android app's Add tab, which lists them under
   "Catalogue".
@@ -180,7 +184,7 @@ Adoption itself has no endpoint or tool of its own; it happens through the write
 
 ## Versioning
 
-The catalogue has a `version` (`2026.12.4`). A new version only affects metrics adopted after it: a
+The catalogue has a `version` (`2026.12.7`). A new version only affects metrics adopted after it: a
 metric you already have is yours, and a later catalogue change never rewrites it. The exception is
 [how to measure](#how-to-measure), which is shown from the catalogue and is not part of your metric.
 

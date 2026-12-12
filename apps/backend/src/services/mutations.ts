@@ -48,7 +48,6 @@ import {
   activityTypeToHealthConnectType,
   isHealthConnectSyncableActivity,
   isHealthConnectSyncableMetric,
-  isValidMetric,
   metricToHealthConnectType,
 } from '../schema.ts'
 import { activityPeopleError, type Refusal } from './activity-people.ts'
@@ -72,6 +71,7 @@ import {
   computedMetricDeleteError,
   computedMetricWriteError,
   resolveMetricForWrite,
+  validateCustomMetricRange,
   valueForWrite,
 } from './metric-resolution.ts'
 import { syncNoteTimesForEntity } from './notes.ts'
@@ -171,23 +171,6 @@ export interface UpdateActivityResult extends Refusal {
   start_time?: string
   end_time?: string
   title?: string
-}
-
-function validateCustomMetricRange(
-  customMetrics: CustomMetricDefinition[],
-  metric: string,
-  value: number,
-): string | null {
-  if (isValidMetric(metric)) return null
-  const customDef = customMetrics.find((m) => m.name === metric)
-  if (!customDef) return null
-  if (customDef.min_value !== undefined && value < customDef.min_value) {
-    return `Value ${value} is below minimum ${customDef.min_value} for metric "${metric}".`
-  }
-  if (customDef.max_value !== undefined && value > customDef.max_value) {
-    return `Value ${value} exceeds maximum ${customDef.max_value} for metric "${metric}".`
-  }
-  return null
 }
 
 const healthConnectEntityId = (metric: string, time: string): string => `${metric}|${time}`

@@ -1,0 +1,20 @@
+.qr-code {
+  display: block;
+  width: 100%;
+  max-width: 320px;
+  aspect-ratio: 1;
+  height: auto;
+  background: var(--white);
+}
+
+.qr-code-light {
+  fill: var(--white);
+}
+
+.qr-code-dark {
+  fill: var(--black);
+}
+
+.qr-code-error {
+  color: var(--orange-l48);
+}

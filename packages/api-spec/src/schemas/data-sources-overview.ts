@@ -58,6 +58,7 @@ export const dataKinds: readonly DataKindInfo[] = [
 export const dataSourceIds = [
   'aurboda',
   'android_app',
+  'health_bridge',
   'oura',
   'garmin',
   'strava',
@@ -134,6 +135,13 @@ export const connectableSources: readonly ConnectableSource[] = [
     kinds: ['sleep', 'heart_rate', 'steps', 'workouts', 'body'],
     name: 'Aurboda Android',
     path: '/data-sources/android-app',
+  },
+  {
+    group: 'health',
+    id: 'health_bridge',
+    kinds: ['sleep', 'heart_rate', 'steps', 'workouts', 'body'],
+    name: 'Apple Health (Health Bridge)',
+    path: '/data-sources/health-bridge',
   },
   {
     group: 'health',

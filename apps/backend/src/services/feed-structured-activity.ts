@@ -10,6 +10,7 @@
  *   subscriber").
  */
 import {
+  aurbodaOnlySources,
   type FeedStructuredActivity,
   type FeedStructuredExercise,
   type FeedStructuredRoutePoint,
@@ -53,7 +54,8 @@ export const resolveStructuredSeries = async (
     if (!parsed.success) continue
     const result = await resolvePublicSeries(parsed.data, start, end, SERIES_BUCKET, {
       findCoveringWindow: async () => ({ end_time: end, start_time: start }),
-      queryBucketed: (m, s, e, b) => queryMetricsBucketed(user, [m], s, e, b, {}),
+      queryBucketed: (m, s, e, b) =>
+        queryMetricsBucketed(user, [m], s, e, b, { energySources: aurbodaOnlySources }),
     })
     if (result) {
       series.push({

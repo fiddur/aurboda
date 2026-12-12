@@ -38,6 +38,7 @@ import {
   type SharedFoodItemsApi,
 } from './central-food-items.ts'
 import {
+  ADD_HEALTH_BRIDGE_DEVICES_SLEEP_RESET_EPOCH,
   createHealthBridgeCentralApi,
   CREATE_HEALTH_BRIDGE_DEVICES_TABLE,
   CREATE_HEALTH_BRIDGE_INVITATIONS_INDEX,
@@ -544,6 +545,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_HEALTH_BRIDGE_INVITATIONS_TABLE)
       await client.query(CREATE_HEALTH_BRIDGE_INVITATIONS_INDEX)
       await client.query(CREATE_HEALTH_BRIDGE_DEVICES_TABLE)
+      await client.query(ADD_HEALTH_BRIDGE_DEVICES_SLEEP_RESET_EPOCH)
       await client.query(CREATE_SHARED_FOOD_ITEMS_TABLE)
       // Idempotently bring shared_food_items in line with the current
       // NUTRIENT_FIELD_NAMES — `CREATE TABLE IF NOT EXISTS` doesn't add new

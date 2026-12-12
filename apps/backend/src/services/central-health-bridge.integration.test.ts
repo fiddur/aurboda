@@ -327,6 +327,22 @@ describe('Health Bridge devices', () => {
     ).toBeInstanceOf(Date)
   })
 
+  test('keeps the sleep reset epoch with the device, never lowering it', async () => {
+    await invite('alice', 'a')
+    await redeem('a', 1)
+    const hash = hashDeviceCredential(credential(1))
+    const found = await centralDb.findHealthBridgeDeviceByCredentialHash(hash)
+    expect(found?.sleep_reset_epoch).toBeNull()
+    await centralDb.setHealthBridgeSleepResetEpoch(found!.id, 7)
+    expect((await centralDb.findHealthBridgeDeviceByCredentialHash(hash))?.sleep_reset_epoch).toBe(7)
+    await centralDb.setHealthBridgeSleepResetEpoch(found!.id, 3)
+    expect((await centralDb.findHealthBridgeDeviceByCredentialHash(hash))?.sleep_reset_epoch).toBe(7)
+    await centralDb.setHealthBridgeSleepResetEpoch(found!.id, 1765382400000)
+    expect((await centralDb.findHealthBridgeDeviceByCredentialHash(hash))?.sleep_reset_epoch).toBe(
+      1765382400000,
+    )
+  })
+
   test("deleting the account's central data removes its invitations and devices and no one else's", async () => {
     await invite('alice', 'a')
     await redeem('a', 1)

@@ -10,7 +10,7 @@
  * is unit-testable without a database; `windowMetricStat` adapts a
  * `queryMetricsBucketed` result into that shape for the delivery path.
  */
-import { hrZoneMetrics } from '@aurboda/api-spec'
+import { aurbodaOnlySources, hrZoneMetrics } from '@aurboda/api-spec'
 
 import type { MetricType } from '../../schema.ts'
 import type { QueryMetricsBucketedResult } from '../queries/types.ts'
@@ -69,7 +69,9 @@ export const resolveActivityScalars = async (
   const end = activity.end_time ?? activity.start_time
   // One bucket sized to the window; windowMetricStat re-merges if PG splits it.
   const seconds = Math.max(1, Math.ceil((end.getTime() - start.getTime()) / 1000))
-  const result = await queryMetricsBucketed(user, SCALAR_SOURCE_METRICS, start, end, `${seconds}s`, {})
+  const result = await queryMetricsBucketed(user, SCALAR_SOURCE_METRICS, start, end, `${seconds}s`, {
+    energySources: aurbodaOnlySources,
+  })
   const base = windowMetricStat(result)
 
   // HR-zone seconds aren't stored in time_series — derive them from heart_rate

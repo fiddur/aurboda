@@ -34,6 +34,13 @@ export const CREATE_HEALTH_BRIDGE_DEVICES_TABLE = `
   )
 `
 
+/**
+ * The newest sleep baseline reset the phone sent that replaced its sleeps (`v2:<epoch>`), or null. The app counts
+ * its epochs up from Unix milliseconds, so they do not fit an INTEGER.
+ */
+export const ADD_HEALTH_BRIDGE_DEVICES_SLEEP_RESET_EPOCH =
+  'ALTER TABLE health_bridge_devices ADD COLUMN IF NOT EXISTS sleep_reset_epoch BIGINT'
+
 export interface NewHealthBridgeInvitation {
   username: string
   device_name: string
@@ -62,6 +69,7 @@ export interface HealthBridgeDeviceOwner {
   username: string
   installation_hash: string
   last_used_at: Date | null
+  sleep_reset_epoch: number | null
 }
 
 export interface HealthBridgeRedeem {
@@ -104,6 +112,8 @@ export interface HealthBridgeCentralApi {
   deleteHealthBridgeDevice: (username: string, id: string) => Promise<{ id: string; name: string } | null>
   findHealthBridgeDeviceByCredentialHash: (credentialHash: string) => Promise<HealthBridgeDeviceOwner | null>
   touchHealthBridgeDevice: (id: string) => Promise<void>
+  /** Never lowers the stored epoch. */
+  setHealthBridgeSleepResetEpoch: (id: string, epoch: number) => Promise<void>
 }
 
 const DEVICE_COLUMNS = 'id, name, platform, paired_at, last_used_at'
@@ -256,11 +266,17 @@ export const createHealthBridgeCentralApi = (
 
   findHealthBridgeDeviceByCredentialHash: async (credentialHash) => {
     const client = await getClient()
-    const result = await client.query<HealthBridgeDeviceOwner>(
-      'SELECT id, username, installation_hash, last_used_at FROM health_bridge_devices WHERE credential_hash = $1',
+    const result = await client.query<
+      Omit<HealthBridgeDeviceOwner, 'sleep_reset_epoch'> & { epoch: string | null }
+    >(
+      `SELECT id, username, installation_hash, last_used_at, sleep_reset_epoch::text AS epoch
+       FROM health_bridge_devices WHERE credential_hash = $1`,
       [credentialHash],
     )
-    return result.rows[0] ?? null
+    const row = result.rows[0]
+    if (!row) return null
+    const { epoch, ...device } = row
+    return { ...device, sleep_reset_epoch: epoch === null ? null : Number(epoch) }
   },
 
   listHealthBridgeDevices: async (username) => {
@@ -280,6 +296,14 @@ export const createHealthBridgeCentralApi = (
       if (isUniqueViolation(error)) return { ok: false, reason: 'credential_taken' }
       throw error
     }
+  },
+
+  setHealthBridgeSleepResetEpoch: async (id, epoch) => {
+    const client = await getClient()
+    await client.query(
+      'UPDATE health_bridge_devices SET sleep_reset_epoch = GREATEST(sleep_reset_epoch, $2::bigint) WHERE id = $1',
+      [id, epoch],
+    )
   },
 
   touchHealthBridgeDevice: async (id) => {

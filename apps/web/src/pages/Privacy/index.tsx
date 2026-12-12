@@ -6,7 +6,7 @@ export function Privacy() {
     <div class="page static-page">
       <h1>Privacy Policy</h1>
       <p>
-        <em>Last updated: 2026-11-13</em>
+        <em>Last updated: 2026-12-10</em>
       </p>
 
       <section>
@@ -26,6 +26,10 @@ export function Privacy() {
           <li>
             If you connect Home Assistant: its URL and the access token you give, stored on the server so it
             can fetch your phone's position history from Home Assistant
+          </li>
+          <li>
+            If you pair an iPhone with Health Bridge: its name, when it was paired and last seen, and only
+            hashes of its credential, its pairing code and the app's installation id
           </li>
           <li>Screen time and app usage if RescueTime or ActivityWatch is connected</li>
           <li>Music listening history if Last.fm is connected</li>

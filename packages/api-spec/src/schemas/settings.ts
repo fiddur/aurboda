@@ -1,7 +1,13 @@
 import { z } from 'zod'
 
 import { defaultFeedTags, maxPostTags } from '../hashtags.ts'
-import { baseResponseSchema, dateOnlySchema, hrZoneSourceSchema, iso8601DateTimeSchema } from './common.ts'
+import {
+  baseResponseSchema,
+  dateOnlySchema,
+  energySources,
+  hrZoneSourceSchema,
+  iso8601DateTimeSchema,
+} from './common.ts'
 import { dashboardConfigSchema } from './dashboard.ts'
 import { hashtagInputSchema } from './feed.ts'
 import { goalsSchema } from './goals.ts'
@@ -38,6 +44,13 @@ export const biologicalSexSchema = z.enum(['male', 'female']).meta({
 })
 
 export type BiologicalSex = z.infer<typeof biologicalSexSchema>
+
+export const energySourceSchema = z.enum(energySources).meta({
+  description:
+    "Where calories (calories_active, calories_total) are read from: `aurboda`, Aurboda's own per-minute calculation from heart rate (the default), or a provider's daily totals: `garmin` (Garmin's daily summary), `health_connect` (Health Connect's daily totals) or `apple_health` (Apple Health's daily totals from the Health Bridge app). Training load and an activity's own calories always use Aurboda's calculation.",
+  example: 'aurboda',
+  id: 'EnergySource',
+})
 
 export const birthDateSchema = z.iso.date().meta({
   description: 'Birth date in YYYY-MM-DD format',
@@ -350,6 +363,10 @@ export const updateSettingsInputSchema = z
       description:
         'Unified icon mappings for all timeline items — tags, activities, exercise types (set to null to clear all)',
     }),
+    energy_source: energySourceSchema.nullable().optional().meta({
+      description:
+        "Where calories are read from: `aurboda` (Aurboda's calculation from heart rate), `garmin`, `health_connect` or `apple_health` (that provider's daily totals). Training load and an activity's own calories keep Aurboda's calculation (set to null to reset to the default, aurboda)",
+    }),
     feed_default_tags: z.array(hashtagInputSchema).max(maxPostTags).nullable().optional().meta({
       description:
         'Hashtags every feed post gets automatically, e.g. `["aurboda"]` (stored lowercase without `#`; empty for none; set to null to reset to `["aurboda"]`)',
@@ -570,6 +587,10 @@ export const userSettingsResponseSchema = baseResponseSchema
     display_name: z.string().nullable().default(null).meta({
       description:
         'Name shown on your profile and posts, in the feed and to followers on other servers; null for none (your username is shown)',
+    }),
+    energy_source: energySourceSchema.default('aurboda').meta({
+      description:
+        "Where calories are read from: Aurboda's calculation from heart rate, or a provider's daily totals (training load and an activity's own calories keep Aurboda's calculation)",
     }),
     feed_default_tags: z
       .array(z.string())

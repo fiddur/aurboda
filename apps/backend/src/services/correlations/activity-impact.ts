@@ -15,6 +15,7 @@ import {
   MAX_IMPACT_DIMENSION_GROUPS,
   MAX_IMPACT_GROUPS,
   type WindowEffect,
+  aurbodaOnlySources,
 } from '@aurboda/api-spec'
 
 import type { MealFlags } from '../../db/meals.ts'
@@ -463,7 +464,8 @@ export async function getActivityImpact(
   triggerCorrelationSyncs(sync, user)
 
   const { seriesEnd, seriesStart } = extendByWindow(start, end, window)
-  const binned = (metric: string) => getBinnedTimeSeries(user, metric, seriesStart, seriesEnd, BIN_MINUTES)
+  const binned = (metric: string) =>
+    getBinnedTimeSeries(user, metric, seriesStart, seriesEnd, BIN_MINUTES, aurbodaOnlySources)
   const [hrv, hr, stress, extraData, sources, flagged] = await Promise.all([
     binned('hrv_rmssd'),
     binned('heart_rate'),

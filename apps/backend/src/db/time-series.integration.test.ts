@@ -2,10 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
+import { energySourcesFor } from './energy-sources.ts'
+import { upsertUserSettings } from './settings.ts'
 import {
   deleteTimeSeriesBySource,
   deleteTimeSeriesMetric,
   deleteTimeSeriesPoint,
+  deleteTimeSeriesPoints,
   getDailyAggregates,
   getDailySampleCounts,
   getDistinctMetrics,
@@ -17,6 +20,7 @@ import {
   getTimeSeriesBucketed,
   getTimeSeriesEntriesMultiMetric,
   getTimeSeriesBySource,
+  getTimeSeriesStats,
   getTimeSeriesWithSource,
   findSourcesInWindows,
   hasTimeSeries,
@@ -27,6 +31,7 @@ import {
   reconcileTimeSeries,
   replaceTimeSeriesInWindow,
   softDeleteTimeSeriesInWindows,
+  sourceFilterFor,
   withTimeSeriesImportLock,
 } from './time-series.ts'
 
@@ -726,6 +731,44 @@ describe('Time Series Integration Tests', () => {
       expect(buckets[0].count).toBe(2) // Only 70 and 75, not 60 (before) or 80 (at/after end)
       expect(buckets[0].min).toBe(70)
       expect(buckets[0].max).toBe(75)
+    })
+  })
+
+  describe('deleteTimeSeriesPoints', () => {
+    test('soft-deletes the source’s points at each metric and time, and only those', async () => {
+      const user = getTestUser()
+      const at = (iso: string) => new Date(`2024-01-15T${iso}Z`)
+      await insertTimeSeries(user, [
+        { metric: 'heart_rate', source: 'apple_health', time: at('08:00:00'), value: 60 },
+        { metric: 'heart_rate', source: 'apple_health', time: at('08:01:00'), value: 61 },
+        { metric: 'heart_rate', source: 'garmin', time: at('08:00:00'), value: 62 },
+        { metric: 'weight', source: 'apple_health', time: at('08:00:00'), value: 75 },
+        { metric: 'weight', source: 'apple_health', time: at('09:00:00'), value: 76 },
+      ])
+
+      expect(
+        await deleteTimeSeriesPoints(user, 'apple_health', [
+          { metric: 'heart_rate', time: at('08:00:00') },
+          { metric: 'weight', time: at('09:00:00') },
+          { metric: 'spo2', time: at('08:00:00') },
+        ]),
+      ).toBe(2)
+      expect(
+        await deleteTimeSeriesPoints(user, 'apple_health', [{ metric: 'heart_rate', time: at('08:00:00') }]),
+      ).toBe(0)
+      expect(await deleteTimeSeriesPoints(user, 'apple_health', [])).toBe(0)
+
+      const rows = await query(
+        user,
+        `SELECT metric, source, time, deleted_at IS NOT NULL AS deleted FROM time_series ORDER BY metric, source, time`,
+      )
+      expect(rows.rows.map((r) => [r.metric, r.source, (r.time as Date).toISOString(), r.deleted])).toEqual([
+        ['heart_rate', 'apple_health', '2024-01-15T08:00:00.000Z', true],
+        ['heart_rate', 'apple_health', '2024-01-15T08:01:00.000Z', false],
+        ['heart_rate', 'garmin', '2024-01-15T08:00:00.000Z', false],
+        ['weight', 'apple_health', '2024-01-15T08:00:00.000Z', false],
+        ['weight', 'apple_health', '2024-01-15T09:00:00.000Z', true],
+      ])
     })
   })
 
@@ -1604,6 +1647,64 @@ describe('Time Series Integration Tests', () => {
           new Date('2024-03-02T00:00:00Z'),
         ),
       ).toHaveLength(1)
+    })
+  })
+
+  describe('energy_source', () => {
+    const day = new Date('2024-06-10T00:00:00Z')
+    const start = new Date('2024-06-10T00:00:00Z')
+    const end = new Date('2024-06-10T23:59:59Z')
+
+    const seedCalories = async (user: string) =>
+      insertTimeSeries(user, [
+        { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:00:00Z'), value: 1.5 },
+        { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:01:00Z'), value: 2.5 },
+        { metric: 'calories_total', source: 'garmin', time: day, value: 2400 },
+        { metric: 'calories_total', source: 'health_connect_aggregate', time: day, value: 2300 },
+        { metric: 'steps', source: 'health_connect_aggregate', time: day, value: 9000 },
+      ])
+
+    test("by default calories are read from Aurboda's minutes only", async () => {
+      const user = getTestUser()
+      await seedCalories(user)
+
+      expect(await getTimeSeries(user, 'calories_total', start, end)).toEqual([
+        [new Date('2024-06-10T08:00:00Z'), 1.5],
+        [new Date('2024-06-10T08:01:00Z'), 2.5],
+      ])
+      const [daily] = await getDailyAggregates(user, ['calories_total'], start, end)
+      expect(daily).toMatchObject({ date: '2024-06-10', sum: 4 })
+    })
+
+    test("with energy_source garmin calories are Garmin's daily total, and other metrics are unchanged", async () => {
+      const user = getTestUser()
+      await seedCalories(user)
+      await upsertUserSettings(user, { energy_source: 'garmin' })
+
+      expect(await getTimeSeries(user, 'calories_total', start, end)).toEqual([[day, 2400]])
+      const daily = await getDailyAggregates(user, ['calories_total', 'steps'], start, end)
+      expect(daily.map(({ metric, sum }) => ({ metric, sum }))).toEqual([
+        { metric: 'calories_total', sum: 2400 },
+        { metric: 'steps', sum: 9000 },
+      ])
+      const [bucket] = await getTimeSeriesBucketed(user, ['calories_total'], start, end, '1 day')
+      expect(bucket.sum).toBe(2400)
+      const [stats] = await getTimeSeriesStats(user, ['calories_total'], start, end)
+      expect(stats).toMatchObject({ count: 1, max: 2400 })
+      expect(await sourceFilterFor(user, 'calories_total')).toEqual(['garmin'])
+      expect(await sourceFilterFor(user, 'steps')).not.toContain('garmin')
+    })
+
+    test("health_connect reads Health Connect's daily total, and given sources override the choice", async () => {
+      const user = getTestUser()
+      await seedCalories(user)
+      await upsertUserSettings(user, { energy_source: 'health_connect' })
+
+      expect(await getTimeSeries(user, 'calories_total', start, end)).toEqual([[day, 2300]])
+      expect(await energySourcesFor(user, ['heart_rate'])).toEqual(['aurboda', 'aurboda_gap_fill'])
+      expect(
+        await getTimeSeries(user, 'calories_total', start, end, ['aurboda', 'aurboda_gap_fill']),
+      ).toHaveLength(2)
     })
   })
 })

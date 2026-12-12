@@ -70,6 +70,8 @@ export {
   findRawRecordDataInRange,
   findRawRecordExternalIds,
   getEarliestRawRecordTime,
+  deleteRawRecords,
+  getRawDailyTotals,
   getRawRecordsByExternalIds,
   hasRawRecord,
   getScrobbles,
@@ -87,6 +89,7 @@ export {
   deleteTimeSeriesBySource,
   deleteTimeSeriesMetric,
   deleteTimeSeriesPoint,
+  deleteTimeSeriesPoints,
   getBinnedTimeSeries,
   getDailyAggregates,
   getDailySampleCounts,
@@ -122,8 +125,18 @@ export {
   reconcileTimeSeries,
   replaceTimeSeriesInWindow,
   softDeleteTimeSeriesInWindows,
+  sourceFilterFor,
   withTimeSeriesImportLock,
 } from './time-series.ts'
+
+export {
+  deleteHealthBridgeStreamSamples,
+  getHealthBridgeStreamSamples,
+  type HealthBridgeStreamSample,
+  upsertHealthBridgeStreamSamples,
+} from './health-bridge-stream-samples.ts'
+
+export { energySourcesFor } from './energy-sources.ts'
 
 export {
   getDerivedMetricStamp,
@@ -195,10 +208,12 @@ export {
   deleteActivity,
   deleteGarminActivityWithWrongType,
   findSameInstantManualActivities,
+  softDeleteActivitiesByExternalIds,
   softDeleteActivitiesCoveredBy,
   type CoveringActivityKey,
   softDeleteActivityByExternalId,
   softDeleteSourceActivitiesAt,
+  softDeleteSourceSleepsInSpan,
   findActivityByExternalId,
   findAdjacentActivity,
   type ActivityFieldValueRow,
@@ -209,7 +224,10 @@ export {
   findActivityTrackStatesByExternalIds,
   type ActivityTrackState,
   findDeletedActivityByExternalId,
+  type EquivalentActivityScope,
+  type EquivalentCandidate,
   findEquivalentActivity,
+  findEquivalentsInSource,
   findLiveActivitiesNear,
   findLiveActivityNear,
   findMergeableActivity,
@@ -835,10 +853,12 @@ export {
 } from './sync-state.ts'
 
 export {
+  type DailyTotalSource,
   deleteHealthConnectRecords,
   getDailyAggregateValue,
   getDailyAggregateValues,
   processDailyAggregate,
+  processDailyAggregates,
   processHealthConnectBatch,
   processHealthConnectData,
 } from './health-connect.ts'

@@ -203,6 +203,46 @@ export const getRawRecordsByExternalIds = async (
   return new Map(result.rows.map((row) => [row.external_id, row.data]))
 }
 
+/**
+ * The data of the daily-total records of one type whose `type_code` is one of `typeCodes` and whose
+ * `metadata.calendar_day` is one of `days`, the most recently received first.
+ */
+export const getRawDailyTotals = async (
+  user: string,
+  source: string,
+  recordType: string,
+  typeCodes: string[],
+  days: string[],
+): Promise<Record<string, unknown>[]> => {
+  if (typeCodes.length === 0 || days.length === 0) return []
+  const result = await query<{ data: Record<string, unknown> }>(
+    user,
+    `SELECT data FROM raw_records
+     WHERE source = $1 AND record_type = $2
+       AND data->>'type_code' = ANY($3::text[])
+       AND data->'metadata'->>'calendar_day' = ANY($4::text[])
+     ORDER BY received_at DESC, external_id`,
+    [source, recordType, typeCodes, days],
+  )
+  return result.rows.map((row) => row.data)
+}
+
+/** Deletes the records of one type with these external ids; answers how many. */
+export const deleteRawRecords = async (
+  user: string,
+  source: string,
+  recordType: string,
+  externalIds: string[],
+): Promise<number> => {
+  if (externalIds.length === 0) return 0
+  const result = await query(
+    user,
+    `DELETE FROM raw_records WHERE source = $1 AND record_type = $2 AND external_id = ANY($3::text[])`,
+    [source, recordType, externalIds],
+  )
+  return result.rowCount ?? 0
+}
+
 /** The stored data of the records of one type recorded in `[start, end)`, oldest first. */
 export const findRawRecordDataInRange = async (
   user: string,

@@ -41,6 +41,23 @@ export const resolveMetricForWrite = (
     : { adopt: true, entry, metric: entry.name, unit: entry.unit }
 }
 
+export const validateCustomMetricRange = (
+  customMetrics: CustomMetricDefinition[],
+  metric: string,
+  value: number,
+): string | null => {
+  if (isValidMetric(metric)) return null
+  const customDef = customMetrics.find((m) => m.name === metric)
+  if (!customDef) return null
+  if (customDef.min_value !== undefined && value < customDef.min_value) {
+    return `Value ${value} is below minimum ${customDef.min_value} for metric "${metric}".`
+  }
+  if (customDef.max_value !== undefined && value > customDef.max_value) {
+    return `Value ${value} exceeds maximum ${customDef.max_value} for metric "${metric}".`
+  }
+  return null
+}
+
 /** Why a client may not write `metric`: Aurboda calculates it and replaces its rows on recalculation. */
 export const computedMetricWriteError = (metric: string): string | undefined =>
   isComputedMetric(metric) ? `"${metric}" is calculated by Aurboda and cannot be written.` : undefined

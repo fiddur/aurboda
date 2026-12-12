@@ -90,15 +90,22 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/components/ActivityWatchInstall.tsx',
-    line: 28,
+    line: 29,
     operations: [],
     reason: 'The API base goes into an installer command the user runs; the web UI calls nothing with it',
   },
   {
     file: 'apps/web/src/pages/DataSources/AurbodaSource.tsx',
-    line: 128,
+    line: 183,
     operations: [],
     reason: 'Shows the MCP endpoint’s address for the user to copy; the web UI calls nothing with it',
+  },
+  {
+    file: 'apps/web/src/pages/DataSources/HealthBridgeSource.tsx',
+    line: 109,
+    operations: [],
+    reason:
+      'The API base goes into a Health Bridge pairing as the address the iPhone uploads to; the web UI calls nothing with it',
   },
 ]
 

@@ -13,7 +13,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
 | `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 9          |
+| `webhook`    | Data providers and devices pushing data                                             | 10         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
 | `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 457        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
@@ -173,6 +173,7 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 | Method | Path                                   | Summary                                   |
 | ------ | -------------------------------------- | ----------------------------------------- |
 | GET    | `/api/health-bridge/health`            | Health Bridge health probe                |
+| POST   | `/api/health-bridge/v1/batches`        | Upload a Health Bridge batch              |
 | GET    | `/api/health-bridge/v1/capabilities`   | Health Bridge receiver capabilities       |
 | POST   | `/api/health-bridge/v1/pairing/redeem` | Redeem a Health Bridge pairing invitation |
 | POST   | `/api/ownTracks`                       | Receive an OwnTracks message              |
@@ -542,6 +543,9 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/goals/progress`                                       | `user`   | Get goal progress                            |
 | GET    | `/api/goals/streaks`                                        | `user`   | Get goal streaks                             |
 | GET    | `/api/goals/{id}/history`                                   | `user`   | Get goal history                             |
+| GET    | `/api/health-bridge/devices`                                | `user`   | List Health Bridge devices                   |
+| DELETE | `/api/health-bridge/devices/{id}`                           | `user`   | Revoke a Health Bridge device                |
+| POST   | `/api/health-bridge/pairings`                               | `user`   | Create a Health Bridge pairing               |
 | GET    | `/api/home-assistant/entities`                              | `user`   | List Home Assistant tracker entities         |
 | POST   | `/api/icons`                                                | `user`   | Upload icon                                  |
 | GET    | `/api/journal-context`                                      | `user`   | Get the journal context line for a day       |
@@ -1241,7 +1245,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/health-bridge/health|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
+^(?:/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
 ```
 
 ### `token_url`

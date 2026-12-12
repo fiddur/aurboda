@@ -3,7 +3,9 @@
  * Computes per-minute calories using the zone-METs model (calibrated HR zones
  * + lab/Mifflin-St Jeor BMR) and stores both `calories_active` and
  * `calories_total` with source 'aurboda'. Outbound sync is queued so the
- * mobile app can write `calories_active` back to Health Connect.
+ * mobile app can write `calories_active` back to Health Connect, unless the
+ * user reads calories from a provider (`energy_source`): Health Connect's
+ * daily total would then contain Aurboda's own numbers.
  *
  * For minutes without HR coverage in a covered day, a BMR/min floor point is
  * written so the daily sum naturally equals BMR + active.
@@ -293,7 +295,7 @@ export const computeAndStoreCalories = async (
 
   await insertTimeSeries(user, [...total, ...active])
 
-  if (!options?.skipSync) {
+  if (!options?.skipSync && (settings.energy_source ?? 'aurboda') === 'aurboda') {
     await enqueueCalorieSync(user, hrPoints)
   }
 

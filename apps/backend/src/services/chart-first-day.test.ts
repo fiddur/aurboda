@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 
+import { getSourceFilter } from '../db/time-series.ts'
 import {
   allTimeLookbackDays,
   type ChartFirstDayDeps,
@@ -14,6 +15,7 @@ const fakeDeps = (): ChartFirstDayDeps => ({
   getFirstCategoryDay: vi.fn(async () => '2003-03-03'),
   getFirstJournalDay: vi.fn(async () => '1995-04-02'),
   getFirstMetricDay: vi.fn(async () => '2004-04-04'),
+  sourceFilterFor: vi.fn(async (_user: string, metric: string) => getSourceFilter(metric)),
 })
 
 describe('getChartFirstDay', () => {
@@ -42,6 +44,19 @@ describe('getChartFirstDay', () => {
     expect(vi.mocked(deps.getFirstMetricDay).mock.calls[0]?.[2]).not.toBeNull()
     await getChartFirstDay('u', { pattern: 'zone2_weekly', source_type: 'metric', tz: 'UTC' }, {}, deps)
     expect(vi.mocked(deps.getFirstMetricDay).mock.calls[1]).toEqual(['u', 'heart_rate', null, 'UTC'])
+  })
+
+  test("a calorie metric reads the sources of the user's energy choice", async () => {
+    const deps = fakeDeps()
+    vi.mocked(deps.sourceFilterFor).mockResolvedValue(['garmin'])
+    await getChartFirstDay('u', { pattern: 'calories_total', source_type: 'metric', tz: 'UTC' }, {}, deps)
+    expect(deps.sourceFilterFor).toHaveBeenCalledWith('u', 'calories_total')
+    expect(vi.mocked(deps.getFirstMetricDay).mock.calls[0]).toEqual([
+      'u',
+      'calories_total',
+      ['garmin'],
+      'UTC',
+    ])
   })
 
   test('a category reads its sub-categories through the category query', async () => {

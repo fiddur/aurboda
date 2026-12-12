@@ -11,6 +11,7 @@
  */
 import {
   type ArticleContent,
+  aurbodaOnlySources,
   type FeedPost,
   type FeedPostResponse,
   type FeedPostsResponse,
@@ -421,7 +422,8 @@ export const createFeedPublicRouter = ({
       try {
         const result = await resolvePublicSeries(metric, new Date(start), new Date(end), bucket, {
           findCoveringWindow: (m, s, e) => findCoveringSharedSeriesWindow(username, m, s, e),
-          queryBucketed: (m, s, e, b) => queryMetricsBucketed(username, [m], s, e, b, {}),
+          queryBucketed: (m, s, e, b) =>
+            queryMetricsBucketed(username, [m], s, e, b, { energySources: aurbodaOnlySources }),
         })
         if (!result) {
           return res.status(404).json({ error: 'Not found', success: false })

@@ -14,8 +14,12 @@ import {
   listDevices,
   MAX_HEALTH_BRIDGE_DEVICES,
   MAX_OPEN_HEALTH_BRIDGE_INVITATIONS,
+  MAX_SERVER_HOSTNAME_LENGTH,
+  MAX_SERVER_URL_LENGTH,
   normaliseServerUrl,
+  pairingLabel,
   pairingLink,
+  receiverUrl,
   redeemPairing,
   resolveHealthBridgeDevice,
   revokeDevice,
@@ -43,6 +47,7 @@ const fakeCentralDb = (overrides: Partial<HealthBridgeCentralApi> = {}) => {
       receiver_url: 'https://aurboda.net/api/health-bridge/v1/batches',
       username: 'alice',
     })),
+    setHealthBridgeSleepResetEpoch: vi.fn(async () => {}),
     touchHealthBridgeDevice: vi.fn(async () => {}),
     ...overrides,
   }
@@ -83,6 +88,40 @@ describe('normaliseServerUrl', () => {
     'https://aurboda.net/api#frag',
     `https://aurboda.net/${'a'.repeat(500)}`,
   ])('refuses %s', (input) => expect(normaliseServerUrl(input)).toEqual({ ok: false }))
+
+  const label = (n: number) => `${'a'.repeat(Math.min(n, 63))}`
+  const hostOf = (length: number) => {
+    const labels: string[] = []
+    let left = length
+    while (left > 0) {
+      const next = label(left)
+      labels.push(next)
+      left -= next.length + 1
+    }
+    return labels.join('.').slice(0, length)
+  }
+
+  test('refuses a hostname longer than 253 characters, and the longest accepted fits the label column', () => {
+    const longest = hostOf(MAX_SERVER_HOSTNAME_LENGTH)
+    expect(longest).toHaveLength(MAX_SERVER_HOSTNAME_LENGTH)
+    const accepted = normaliseServerUrl(`https://${longest}`)
+    expect(accepted.ok).toBe(true)
+    expect(pairingLabel(accepted.ok ? accepted.url : '').length).toBeLessThanOrEqual(300)
+    expect(normaliseServerUrl(`https://${hostOf(MAX_SERVER_HOSTNAME_LENGTH + 2)}`)).toEqual({ ok: false })
+  })
+
+  test('refuses a path that grows past the cap when encoded, and the longest accepted fits receiver_url', () => {
+    const spaces = `https://aurboda.net/${' '.repeat(200)}x`
+    expect(spaces.length).toBeLessThanOrEqual(MAX_SERVER_URL_LENGTH)
+    expect(normaliseServerUrl(spaces)).toEqual({ ok: false })
+
+    const longest = `https://aurboda.net/${'a'.repeat(MAX_SERVER_URL_LENGTH - 'https://aurboda.net/'.length)}`
+    const accepted = normaliseServerUrl(longest)
+    expect(accepted).toEqual({ ok: true, url: longest })
+    const base = accepted.ok ? accepted.url : ''
+    expect(receiverUrl(base).length).toBeLessThanOrEqual(600)
+    expect(`${base}/health-bridge/v1/pairing/redeem`.length).toBeLessThanOrEqual(600)
+  })
 })
 
 describe('formatProtocolTime', () => {
@@ -302,6 +341,7 @@ describe('resolveHealthBridgeDevice', () => {
     id: DEVICE_ID,
     installation_hash: hashInstallationId(INSTALLATION),
     last_used_at: null,
+    sleep_reset_epoch: null,
     username: 'alice',
     ...overrides,
   })
@@ -338,6 +378,7 @@ describe('resolveHealthBridgeDevice', () => {
     expect(await resolveHealthBridgeDevice(depsWith(centralDb), `bEaReR ${CREDENTIAL}`)).toEqual({
       id: DEVICE_ID,
       installation_hash: hashInstallationId(INSTALLATION),
+      sleep_reset_epoch: null,
       username: 'alice',
     })
     expect(centralDb.touchHealthBridgeDevice).toHaveBeenCalledWith(DEVICE_ID)

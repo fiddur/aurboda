@@ -17,7 +17,7 @@ import { isKnownTimezone } from '@aurboda/api-spec'
  */
 import type { ChallengeParticipationRecord, ChallengeSpecFields } from '../db/index.ts'
 
-import { expandActivityTypes, getSourceFilter, query } from '../db/index.ts'
+import { expandActivityTypes, query, sourceFilterFor } from '../db/index.ts'
 import { normalizeItemValue } from './activity-measures.ts'
 import { getChartData } from './chart-data.ts'
 import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
@@ -188,7 +188,7 @@ const resolveLastDataTime = async (
     // for zone-2 seconds, and any hr_zone_* metric is derived from heart_rate.
     const pattern = spec.pattern === 'zone2_weekly' ? 'hr_zone_2_sec' : spec.pattern
     const metric = /^hr_zone_[0-5]_sec$/.test(pattern) ? 'heart_rate' : pattern
-    const sourceFilter = getSourceFilter(metric)
+    const sourceFilter = await sourceFilterFor(user, metric)
     const params: unknown[] = [metric, start.toISOString(), end.toISOString()]
     let sourceClause = ''
     if (sourceFilter !== null) {

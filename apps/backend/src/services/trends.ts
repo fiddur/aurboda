@@ -21,7 +21,7 @@ import {
   type TrendSourceType,
 } from '@aurboda/api-spec'
 
-import { getSourceFilter, inWindowsSql, query, windowParams } from '../db/index.ts'
+import { inWindowsSql, query, sourceFilterFor, windowParams } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { resolveChartLookbackDays } from './chart-first-day.ts'
 import { dayEndInTz, dayKey, dayKeysEndingAt, dayStartInTz } from './day-keys.ts'
@@ -148,7 +148,7 @@ const calculateMetricTrend = async (
 ): Promise<{ currentValue: number; history: TrendHistoryPoint[] }> => {
   const multiplier = aggregation === 'mean' ? 1 : displayPeriodMultipliers[displayPeriod]
   const warmupDays = lookbackDays + warmupLength(halfLifeDays, multiplier)
-  const sources = getSourceFilter(metric)
+  const sources = await sourceFilterFor(user, metric)
   const weight = 'EXP(-$3::float * (dv.day - dv2.day)::float / $5::float)'
   const params: unknown[] = [
     metric,

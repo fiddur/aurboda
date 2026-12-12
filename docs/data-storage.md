@@ -67,6 +67,12 @@ CREATE TABLE time_series (
 CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 ```
 
+The sources `health_connect_aggregate` and `apple_health_aggregate` hold one deduplicated total per day of a
+cumulative metric (steps, distance, floors), at the local midnight of the day: Health Connect's from the Android
+app, Apple Health's from [Health Bridge](health-bridge.md#daily-totals). A day with such a total is counted from
+it, and an import's per-minute points of that metric and day are retired (`dailyTotalCumulativeSources` in
+`packages/api-spec/src/schemas/common.ts`).
+
 **Supported metrics:**
 | Metric | Unit | Sources |
 |--------|------|---------|
@@ -76,7 +82,7 @@ CREATE INDEX idx_time_series_metric_time ON time_series (metric, time DESC);
 | `hrv_sdnn` | ms | apple_health |
 | `weight` | kg | health_connect, manual, garmin |
 | `body_fat` | percent | health_connect, garmin |
-| `steps` | count | health_connect, garmin, oura |
+| `steps` | count | health_connect, health_connect_aggregate, apple_health, apple_health_aggregate, garmin, oura |
 | `calories_active` | kcal | health_connect, garmin |
 | `calories_total` | kcal | health_connect, garmin |
 | `spo2` | percent | health_connect, oura |
@@ -602,7 +608,9 @@ Only hashes are stored (SHA-256 hex): of the invitation secret, of the credentia
 and of the app's installation id (`health-bridge:installation:<lowercase uuid>`). An invitation expires
 after 20 minutes and is single use; expired ones, and redeemed ones a day old, are dropped when the user
 creates the next. Revoking a device deletes its row, and deleting the account deletes both tables' rows.
-Neither table is part of the data export.
+Neither table is part of the data export. `sleep_reset_epoch` is the newest sleep baseline reset the phone sent
+that replaced its sleeps (see [Health Bridge](health-bridge.md#sleep-baseline)); added with
+`ADD COLUMN IF NOT EXISTS`, so a device paired before it has none.
 
 ```sql
 CREATE TABLE health_bridge_invitations (
@@ -628,6 +636,7 @@ CREATE TABLE health_bridge_devices (
     platform           VARCHAR(20) NOT NULL,
     paired_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),  -- pairing again replaces the credential
     last_used_at       TIMESTAMPTZ,                         -- updated at most every five minutes
+    sleep_reset_epoch  BIGINT,                              -- the sleep baseline last replaced, or NULL
     UNIQUE (username, installation_hash)
 );
 ```

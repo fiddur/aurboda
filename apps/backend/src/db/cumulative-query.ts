@@ -4,21 +4,22 @@ import type { QueryResultRow } from 'pg'
  * Cumulative metrics (steps, distance, etc.) use only trusted sources
  * to avoid mixing raw readings with deduplicated daily totals.
  *
- * Some cumulative metrics (like calories_active) are "aurboda-only":
- * when aurboda computes per-minute values, the health_connect_aggregate
- * daily totals must be excluded to avoid nonsense averages.
+ * Some cumulative metrics (like calories_active) are "aurboda-only": they are
+ * read from one set of sources only, Aurboda's per-minute values or the one
+ * provider's daily totals the user chose, never mixed.
  */
 import {
   aurbodaOnlyMetrics,
   aurbodaOnlySources,
   cumulativeMetrics,
+  type DataSource,
   isTimeWeightedMetric,
   type MetricType,
 } from '@aurboda/api-spec'
 
 /**
  * Split a list of metric names into three groups:
- * - aurbodaOnly: cumulative metrics that should use only the 'aurboda' source
+ * - aurbodaOnly: cumulative metrics read from the energy sources only (see `energySources`)
  * - cumulative: other cumulative metrics that use standard cumulativeSources
  * - nonCumulative: metrics that use all sources
  */
@@ -46,6 +47,8 @@ interface SplitQueryOptions<T> {
   sqlNonCumulative: string
   /** SQL for the time-weighted metrics among the non-cumulative ones; they go to `sqlNonCumulative` when omitted. */
   sqlTimeWeighted?: string
+  /** The sources the aurboda-only metrics are read from; `aurbodaOnlySources` when omitted. */
+  energySources?: DataSource[]
   mapRow: (row: QueryResultRow) => T
   queryFn: (sql: string, params: unknown[]) => Promise<{ rows: QueryResultRow[] }>
 }
@@ -57,8 +60,9 @@ interface SplitQueryOptions<T> {
  * for the additional params (e.g. $2 for start, $3 for end). The cumulative SQL can
  * reference additional placeholders for cumulativeExtraParams.
  *
- * Aurboda-only metrics reuse the cumulative SQL template but with aurbodaOnlySources
- * (HR-computed + gap-fill) as the source filter instead of the standard cumulativeSources.
+ * Aurboda-only metrics reuse the cumulative SQL template but with `energySources`
+ * (by default aurbodaOnlySources, HR-computed + gap-fill) as the source filter instead of
+ * the standard cumulativeSources.
  */
 export const querySplitByCumulative = async <T>(options: SplitQueryOptions<T>): Promise<T[]> => {
   const { aurbodaOnly, cumulative, nonCumulative } = splitMetricsByCumulative(options.metrics)
@@ -84,9 +88,9 @@ export const querySplitByCumulative = async <T>(options: SplitQueryOptions<T>): 
 
   if (aurbodaOnly.length > 0) {
     const extraParams = options.cumulativeExtraParams ?? []
+    const sources = options.energySources ?? aurbodaOnlySources
     // The cumulativeExtraParams[0] is the sources array, so we override it
-    const aurbodaExtraParams =
-      extraParams.length > 0 ? [aurbodaOnlySources, ...extraParams.slice(1)] : [aurbodaOnlySources]
+    const aurbodaExtraParams = extraParams.length > 0 ? [sources, ...extraParams.slice(1)] : [sources]
     const result = await options.queryFn(options.sqlCumulative, [
       aurbodaOnly,
       ...options.params,

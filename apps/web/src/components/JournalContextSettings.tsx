@@ -41,6 +41,7 @@ const metricSources: DataSource[] = [
   'garmin',
   'health_connect',
   'health_connect_aggregate',
+  'apple_health_aggregate',
   'strava',
   'gravl',
   'home_assistant',

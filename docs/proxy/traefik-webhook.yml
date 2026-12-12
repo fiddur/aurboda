@@ -4,7 +4,7 @@
 http:
   routers:
     aurboda-webhook:
-      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/api/health-bridge/health|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$`)'
+      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$`)'
       service: aurboda
       priority: 20
       tls: {}

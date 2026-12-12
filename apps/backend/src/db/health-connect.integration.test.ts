@@ -10,10 +10,12 @@ import {
   getDailyAggregateValue,
   getDailyAggregateValues,
   processDailyAggregate,
+  processDailyAggregates,
   processHealthConnectBatch,
   processHealthConnectData,
 } from './health-connect.ts'
 import { insertNote } from './notes.ts'
+import { upsertUserSettings } from './settings.ts'
 import { deleteTimeSeriesPoint, getTimeSeries, insertTimeSeries } from './time-series.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -91,6 +93,8 @@ describe('Health Connect Integration Tests', () => {
           value: 100,
         })
       }
+      // The calorie totals are read only while Health Connect is the energy source.
+      await upsertUserSettings(user, { energy_source: 'health_connect' })
 
       for (const metric of cumulativeMetrics) {
         const result = await getDailyAggregateValue(user, metric as 'steps', new Date('2024-01-15'))
@@ -178,6 +182,61 @@ describe('Health Connect Integration Tests', () => {
 
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-01-15T12:00:00Z'))).toBe(9000)
     })
+
+    describe('calories follow the energy_source setting', () => {
+      const seedCalories = (user: string) =>
+        insertTimeSeries(user, [
+          { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:00:00Z'), value: 1.5 },
+          { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-10T08:01:00Z'), value: 2.5 },
+          { metric: 'calories_total', source: 'aurboda', time: new Date('2024-06-11T08:00:00Z'), value: 3 },
+          { metric: 'calories_total', source: 'garmin', time: new Date('2024-06-10T00:00:00Z'), value: 2400 },
+          {
+            metric: 'calories_total',
+            source: 'health_connect_aggregate',
+            time: new Date('2024-06-10T00:00:00Z'),
+            value: 2300,
+          },
+        ])
+      const day = new Date('2024-06-10T12:00:00Z')
+      const range = [new Date('2024-06-10T00:00:00Z'), new Date('2024-06-11T23:00:00Z')] as const
+
+      test("by default a day is the sum of Aurboda's minutes", async () => {
+        const user = getTestUser()
+        await seedCalories(user)
+
+        expect(await getDailyAggregateValue(user, 'calories_total', day)).toBe(4)
+        expect([...(await getDailyAggregateValues(user, 'calories_total', ...range)).entries()]).toEqual([
+          ['2024-06-10', 4],
+          ['2024-06-11', 3],
+        ])
+      })
+
+      test("with energy_source garmin a day is Garmin's total, and a day without one has none", async () => {
+        const user = getTestUser()
+        await seedCalories(user)
+        await upsertUserSettings(user, { energy_source: 'garmin' })
+
+        expect(await getDailyAggregateValue(user, 'calories_total', day)).toBe(2400)
+        expect([...(await getDailyAggregateValues(user, 'calories_total', ...range)).entries()]).toEqual([
+          ['2024-06-10', 2400],
+        ])
+      })
+
+      test('a deleted row is not counted, and other metrics are read as before', async () => {
+        const user = getTestUser()
+        await seedCalories(user)
+        await query(
+          user,
+          `UPDATE time_series SET deleted_at = NOW() WHERE source = 'aurboda' AND time = '2024-06-10T08:01:00Z'`,
+        )
+        await insertTimeSeries(user, [
+          { metric: 'steps', source: 'aurboda', time: new Date('2024-06-10T00:00:00Z'), value: 9000 },
+        ])
+
+        expect(await getDailyAggregateValue(user, 'calories_total', day)).toBe(1.5)
+        expect(await getDailyAggregateValue(user, 'steps', day)).toBe(9000)
+      })
+    })
   })
 
   describe('daily totals and import deltas', () => {
@@ -241,6 +300,105 @@ describe('Health Connect Integration Tests', () => {
       ])
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'), tz)).toBe(8000)
       expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-16T10:00:00Z'), tz)).toBe(110)
+    })
+  })
+
+  describe('processDailyAggregate as apple_health_aggregate', () => {
+    test("stores the day's total under its own source and retires the apple_health deltas of that day", async () => {
+      const user = getTestUser()
+      const tz = 'Europe/Stockholm'
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-15T06:00:00Z'), value: 300 },
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-15T07:00:00Z'), value: 200 },
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-16T07:00:00Z'), value: 50 },
+      ])
+
+      expect(
+        await processDailyAggregate(
+          user,
+          { data_origins: [], date: '2024-07-15', metric: 'steps', timezone: tz, value: 8000 },
+          'apple_health_aggregate',
+        ),
+      ).toBe(tz)
+
+      const rows = await query(
+        user,
+        `SELECT source, time, value, deleted_at IS NOT NULL AS deleted FROM time_series ORDER BY time, source`,
+      )
+      expect(
+        rows.rows.map((r) => [r.source, (r.time as Date).toISOString(), Number(r.value), r.deleted]),
+      ).toEqual([
+        ['apple_health_aggregate', '2024-07-14T22:00:00.000Z', 8000, false],
+        ['apple_health', '2024-07-15T06:00:00.000Z', 300, true],
+        ['apple_health', '2024-07-15T07:00:00.000Z', 200, true],
+        ['apple_health', '2024-07-16T07:00:00.000Z', 50, false],
+      ])
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'), tz)).toBe(8000)
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-16T10:00:00Z'), tz)).toBe(50)
+    })
+
+    test('a corrected total replaces the first, and a zero is a real total', async () => {
+      const user = getTestUser()
+      const total = (value: number) =>
+        processDailyAggregate(
+          user,
+          { data_origins: [], date: '2024-07-15', metric: 'steps', timezone: 'UTC', value },
+          'apple_health_aggregate',
+        )
+      await total(8000)
+      await total(0)
+      expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T10:00:00Z'))).toBe(0)
+    })
+  })
+
+  describe('processDailyAggregates', () => {
+    test('stores each total as processDailyAggregate does, and skips one that is not of a cumulative metric', async () => {
+      const user = getTestUser()
+      const tz = 'Europe/Stockholm'
+      const consoleSpy = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      await insertTimeSeries(user, [
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-15T06:00:00Z'), value: 300 },
+        { metric: 'steps', source: 'apple_health', time: new Date('2024-07-16T07:00:00Z'), value: 50 },
+      ])
+
+      await processDailyAggregates(
+        user,
+        [
+          { data_origins: [], date: '2024-07-15', metric: 'steps', timezone: tz, value: 8000 },
+          { data_origins: [], date: '2024-07-15', metric: 'calories_active', timezone: tz, value: 450 },
+          { data_origins: [], date: '2024-07-15', metric: 'heart_rate', timezone: tz, value: 60 },
+        ],
+        'apple_health_aggregate',
+      )
+
+      const rows = await query(
+        user,
+        `SELECT metric, source, time, value, deleted_at IS NOT NULL AS deleted FROM time_series
+          ORDER BY metric, time, source`,
+      )
+      expect(
+        rows.rows.map((r) => [
+          r.metric,
+          r.source,
+          (r.time as Date).toISOString(),
+          Number(r.value),
+          r.deleted,
+        ]),
+      ).toEqual([
+        ['calories_active', 'apple_health_aggregate', '2024-07-14T22:00:00.000Z', 450, false],
+        ['steps', 'apple_health_aggregate', '2024-07-14T22:00:00.000Z', 8000, false],
+        ['steps', 'apple_health', '2024-07-15T06:00:00.000Z', 300, true],
+        ['steps', 'apple_health', '2024-07-16T07:00:00.000Z', 50, false],
+      ])
+      expect(consoleSpy).toHaveBeenCalledWith(
+        'Metric heart_rate is not a cumulative metric, skipping aggregate',
+      )
+      consoleSpy.mockRestore()
+    })
+
+    test('no totals is no write', async () => {
+      await processDailyAggregates(getTestUser(), [], 'apple_health_aggregate')
+      expect((await query(getTestUser(), `SELECT 1 FROM time_series`)).rows).toEqual([])
     })
   })
 

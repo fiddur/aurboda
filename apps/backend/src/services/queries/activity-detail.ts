@@ -9,6 +9,7 @@ import {
   type ActivityComputedMetrics,
   type ActivityFullDetail,
   ALL_METRICS_SENTINEL,
+  aurbodaOnlySources,
   getMetricUnit,
 } from '@aurboda/api-spec'
 
@@ -151,7 +152,7 @@ export const getActivityFullDetail = async (
         : metrics
     result.metric_series = await Promise.all(
       resolvedMetrics.map(async (metric) => {
-        const data = await getTimeSeries(user, metric, activity.start_time, end)
+        const data = await getTimeSeries(user, metric, activity.start_time, end, aurbodaOnlySources)
         return {
           count: data.length,
           data: data.map(([time, value]): [string, number] => [time.toISOString(), value]),

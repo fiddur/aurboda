@@ -300,16 +300,33 @@ describe('lookup and search', () => {
     expect(findCatalogMetric(catalog, 'Steady state effort')?.name).toBe('longest_steady_effort')
   })
 
-  test('the environment group holds the five phone sensor metrics', () => {
+  test('the environment group holds the five phone sensor metrics and the headphone sound level', () => {
     expect(catalog.entries.filter((e) => e.group === 'environment').map((e) => [e.name, e.unit])).toEqual([
       ['ambient_light', 'lx'],
       ['ambient_pressure', 'hPa'],
       ['ambient_temperature', '°C'],
       ['ambient_humidity', '%'],
       ['ambient_sound_level', 'dB'],
+      ['headphone_sound_level', 'dB'],
     ])
     expect(findCatalogMetric(catalog, 'barometric pressure')?.name).toBe('ambient_pressure')
     expect(findCatalogMetric(catalog, 'noise level')?.name).toBe('ambient_sound_level')
+    expect(findCatalogMetric(catalog, 'headphone audio exposure')?.name).toBe('headphone_sound_level')
+  })
+
+  test('the wearable group holds the wrist temperature, walking, stand and exercise time readings', () => {
+    expect(catalog.entries.filter((e) => e.group === 'wearable').map((e) => [e.name, e.unit])).toEqual([
+      ['skin_temperature', '°C'],
+      ['walking_speed', 'm/s'],
+      ['walking_step_length', 'cm'],
+      ['walking_asymmetry', '%'],
+      ['walking_double_support', '%'],
+      ['walking_steadiness', '%'],
+      ['stand_time', 'min'],
+      ['exercise_time', 'min'],
+    ])
+    expect(findCatalogMetric(catalog, 'Wrist temperature')?.name).toBe('skin_temperature')
+    expect(findCatalogMetric(catalog, 'walking asymmetry percentage')?.name).toBe('walking_asymmetry')
   })
 
   test('the longest steady effort is a fitness test in minutes', () => {

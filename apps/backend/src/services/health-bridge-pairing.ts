@@ -23,6 +23,8 @@ export const MAX_OPEN_HEALTH_BRIDGE_INVITATIONS = 10
 export const MAX_HEALTH_BRIDGE_DEVICES = 20
 export const DEFAULT_HEALTH_BRIDGE_DEVICE_NAME = 'iPhone'
 export const MAX_SERVER_URL_LENGTH = 500
+/** DNS's limit; with it the label (`Aurboda (<host>)`) fits its column. */
+export const MAX_SERVER_HOSTNAME_LENGTH = 253
 /** A device uploading every few minutes must not write its row every time. */
 export const HEALTH_BRIDGE_LAST_USED_RESOLUTION_MS = 5 * 60 * 1000
 
@@ -60,7 +62,10 @@ export const normaliseServerUrl = (input: string): { ok: true; url: string } | {
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return { ok: false }
   if (!url.hostname || url.username || url.password) return { ok: false }
-  return { ok: true, url: `${url.origin}${url.pathname}`.replace(/\/+$/, '') }
+  if (url.hostname.length > MAX_SERVER_HOSTNAME_LENGTH) return { ok: false }
+  // Parsing can lengthen the input (percent-encoding), so the cap is checked again on what is stored.
+  const normalised = `${url.origin}${url.pathname}`.replace(/\/+$/, '')
+  return normalised.length > MAX_SERVER_URL_LENGTH ? { ok: false } : { ok: true, url: normalised }
 }
 
 /** `YYYY-MM-DDTHH:MM:SSZ`: the app's decoder takes no fraction of a second. */
@@ -197,6 +202,8 @@ export interface ResolvedHealthBridgeDevice {
   id: string
   username: string
   installation_hash: string
+  /** The newest sleep baseline reset epoch the phone sent and Aurboda recorded, or null. */
+  sleep_reset_epoch: number | null
 }
 
 const BEARER = /^bearer +(\S+)$/i
@@ -218,5 +225,10 @@ export const resolveHealthBridgeDevice = async (
       console.error('Failed to record Health Bridge device use:', err)
     })
   }
-  return { id: found.id, installation_hash: found.installation_hash, username: found.username }
+  return {
+    id: found.id,
+    installation_hash: found.installation_hash,
+    sleep_reset_epoch: found.sleep_reset_epoch,
+    username: found.username,
+  }
 }

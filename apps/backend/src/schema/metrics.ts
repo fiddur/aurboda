@@ -73,4 +73,13 @@ export const metricsTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_raw_records_type_time ON raw_records (record_type, recorded_at);
     CREATE INDEX IF NOT EXISTS idx_raw_records_data ON raw_records USING GIN (data)
   `,
+
+  // Where each Health Bridge stream sample (kept as no raw record) was written, so its deletion finds the point
+  health_bridge_stream_samples: `
+    CREATE TABLE IF NOT EXISTS health_bridge_stream_samples (
+      external_id TEXT PRIMARY KEY,
+      metric      TEXT NOT NULL,
+      time        TIMESTAMPTZ NOT NULL
+    )
+  `,
 }

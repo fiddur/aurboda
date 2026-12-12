@@ -6,6 +6,7 @@ import type {
   Confidence,
   DashboardConfig,
   DataSource,
+  EnergySource,
   EntityType,
   GarminDataType,
   GeocodeStatus,
@@ -480,6 +481,7 @@ export interface UserSettings {
   dashboard?: DashboardConfig
   device_timezone?: string // IANA timezone from the Android device (e.g. "Europe/Stockholm")
   display_name?: string // Name shown on the profile, posts and federated actor
+  energy_source?: EnergySource // Where calories are read from (unset = Aurboda's own calculation)
   feed_default_tags?: string[] // Hashtags every feed post gets automatically (lowercase, no `#`)
   feed_type_tag?: boolean // Whether a share also gets its activity type / exercise / `challenge` as a hashtag
   ffmi_ignored_sources?: string[] // Sources whose body fat and lean body mass the fat-free mass index leaves out

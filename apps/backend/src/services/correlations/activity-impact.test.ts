@@ -1,5 +1,4 @@
-import type { ActivityTypeDefinition } from '@aurboda/api-spec'
-
+import { type ActivityTypeDefinition, aurbodaOnlySources } from '@aurboda/api-spec'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { MergedActivity } from '../../db/types.ts'
@@ -106,6 +105,7 @@ describe('getActivityImpact', () => {
       new Date(since.getTime() - 30 * 60_000),
       new Date(until.getTime() - 1 + 30 * 60_000),
       BIN_MINUTES,
+      aurbodaOnlySources,
     )
     expect(db.getEffectiveActivitiesInRange).toHaveBeenCalledWith(
       'testuser',
@@ -127,6 +127,7 @@ describe('getActivityImpact', () => {
       new Date('2026-02-28T23:30:00Z'),
       new Date(until.getTime() - 1 + 30 * 60_000),
       BIN_MINUTES,
+      aurbodaOnlySources,
     )
   })
 
@@ -247,6 +248,7 @@ describe('getActivityImpact', () => {
         new Date('2026-02-28T20:00:00Z'),
         new Date(until.getTime() - 1 + 240 * 60_000),
         BIN_MINUTES,
+        aurbodaOnlySources,
       )
     }
   })
