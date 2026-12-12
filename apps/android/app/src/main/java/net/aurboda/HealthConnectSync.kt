@@ -339,15 +339,29 @@ fun HealthConnectSyncStore.markTokenCreated(token: String) {
   saveFullRefresh(null)
 }
 
+// The worker and the app run on different threads: a check and its save must not straddle a restart.
+private val generationLock = Any()
+
 /**
  * Forgets the token and any import in progress, so the next run in the app imports everything again.
  * A run already going sees the generation move on and gives way rather than saving its own state.
  */
 fun HealthConnectSyncStore.restartImport() {
-  saveImportGeneration(importGeneration() + 1)
-  removeToken()
-  saveImportState(null)
+  synchronized(generationLock) {
+    saveImportGeneration(importGeneration() + 1)
+    removeToken()
+    saveImportState(null)
+  }
 }
+
+/** Runs [save] and answers true only while no [restartImport] has moved the generation on from [generation]. */
+private inline fun HealthConnectSyncStore.saveIfCurrent(
+  generation: Int,
+  save: HealthConnectSyncStore.() -> Unit,
+): Boolean =
+  synchronized(generationLock) {
+    (importGeneration() == generation).also { if (it) save() }
+  }
 
 fun HealthConnectSyncStore.activePause(now: Instant): Instant? = pause()?.retryAt?.takeIf { now.isBefore(it) }
 
@@ -518,8 +532,6 @@ private suspend fun importAll(
   suspend fun importOnce(): ImportAttempt {
     val generation = store.importGeneration()
 
-    fun overtaken(): Boolean = store.importGeneration() != generation
-
     var state =
       store.importState()?.takeIf { it.types == names && it.remaining.all(typesByName::containsKey) }
         ?: run {
@@ -528,8 +540,9 @@ private suspend fun importAll(
               is HealthConnectRead.Ok -> read.value
               is HealthConnectRead.Limited -> return reportPaused(read.retryAt)
             }
-          if (overtaken()) return ImportAttempt.Restarted
-          HealthConnectImport(token, clock.instant(), names, names, pageToken = null).also(store::saveImportState)
+          val fresh = HealthConnectImport(token, clock.instant(), names, names, pageToken = null)
+          if (!store.saveIfCurrent(generation) { saveImportState(fresh) }) return ImportAttempt.Restarted
+          fresh
         }
 
     var currentType: String? = null
@@ -565,8 +578,7 @@ private suspend fun importAll(
               Log.w(TAG, "Failed to import $name, skipping it: ${e.message}", e)
               state.copy(remaining = state.remaining.drop(1), pageToken = null)
             }
-          if (overtaken()) return ImportAttempt.Restarted
-          store.saveImportState(state)
+          if (!store.saveIfCurrent(generation) { saveImportState(state) }) return ImportAttempt.Restarted
           continue
         }
 
@@ -588,13 +600,15 @@ private suspend fun importAll(
       state =
         page.nextPageToken?.let { state.copy(pageToken = it) }
           ?: state.copy(remaining = state.remaining.drop(1), pageToken = null)
-      if (overtaken()) return ImportAttempt.Restarted
-      store.saveImportState(state)
+      if (!store.saveIfCurrent(generation) { saveImportState(state) }) return ImportAttempt.Restarted
     }
 
-    if (overtaken()) return ImportAttempt.Restarted
-    store.markTokenCreated(state.token)
-    store.saveImportState(null)
+    val finished =
+      store.saveIfCurrent(generation) {
+        markTokenCreated(state.token)
+        saveImportState(null)
+      }
+    if (!finished) return ImportAttempt.Restarted
     Log.d(TAG, "Import complete: $sent records sent this run")
     reporter.updateStage(SyncStage.HealthConnect) {
       it.copy(status = SyncStageStatus.Done, message = if (sent > 0) "Import: $sent records" else "No records found")
@@ -736,12 +750,11 @@ suspend fun runHealthConnectSync(
     }
 
     token = page.nextToken
-    if (store.importGeneration() != generation) {
+    if (!store.saveIfCurrent(generation) { saveToken(token) }) {
       Log.d(TAG, "History access changed during the sync, keeping no token")
       skip("History access changed; the next sync imports everything again", SyncStage.HealthConnect, SyncStage.DailyAggregates)
       return HealthConnectSyncResult.NoToken
     }
-    store.saveToken(token)
   } while (page.hasMore)
 
   reporter.updateStage(SyncStage.HealthConnect) {
