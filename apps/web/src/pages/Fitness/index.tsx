@@ -22,9 +22,11 @@ import {
   hasTests,
   leftNotice,
   missingNotices,
+  type RowAction,
   rowNameHref,
   rowView,
   scoreSummary,
+  type SidesView,
   templateAreas,
 } from './fitnessModel'
 import {
@@ -184,6 +186,28 @@ const PointsBar = ({ bar }: { bar: BarView }) => (
   </div>
 )
 
+const Actions = ({ actions }: { actions: RowAction[] }) => (
+  <>
+    {actions.map((a) => (
+      <a key={a.href} href={a.href} class="fitness-pill fitness-pill--action">
+        {a.label}
+      </a>
+    ))}
+  </>
+)
+
+const Sides = ({ sides }: { sides: SidesView }) => (
+  <p class="fitness-muted">
+    {sides.sides.map((s, i) => (
+      <span key={s.text}>
+        {i > 0 && ' · '}
+        {s.href ? <a href={s.href}>{s.text}</a> : s.text}
+      </span>
+    ))}
+    {sides.apart && ` · ${sides.apart}`}
+  </p>
+)
+
 const Row = ({ now, row }: { now: Date; row: ScorecardComputedRow }) => {
   const view = rowView(row, now)
   const href = rowNameHref(row)
@@ -208,17 +232,17 @@ const Row = ({ now, row }: { now: Date; row: ScorecardComputedRow }) => {
               <span class="fitness-pill fitness-pill--warning">Retest</span>
             </>
           )}
-          {view.kind === 'empty' &&
-            view.actions.map((a) => (
-              <a key={a.href} href={a.href} class="fitness-pill fitness-pill--action">
-                {a.label}
-              </a>
-            ))}
+          {view.kind === 'empty' && <Actions actions={view.actions} />}
         </span>
       </div>
-      {view.kind === 'value' && view.sides && <p class="fitness-muted">{view.sides}</p>}
+      {view.kind !== 'empty' && view.sides && <Sides sides={view.sides} />}
       <p class="fitness-muted">{view.line}</p>
       {view.kind === 'value' && view.bar && <PointsBar bar={view.bar} />}
+      {view.kind !== 'empty' && (
+        <div class="fitness-row-actions">
+          <Actions actions={view.actions} />
+        </div>
+      )}
     </li>
   )
 }
