@@ -1,6 +1,5 @@
 import type { IndexablePage } from './indexable-pages.ts'
 
-/** The most URLs one sitemap file may hold (sitemaps.org). */
 export const SITEMAP_URL_LIMIT = 50_000
 
 const escapeXml = (text: string): string =>
