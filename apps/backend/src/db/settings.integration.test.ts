@@ -166,6 +166,38 @@ describe('Settings Integration Tests', () => {
     })
   })
 
+  describe('a function update', () => {
+    test('is given the stored settings and its result is merged', async () => {
+      const user = getTestUser()
+      await upsertUserSettings(user, { sex: 'female', tag_mappings: { tag_a: 'A' } })
+      const seen: unknown[] = []
+
+      const stored = await upsertUserSettings(user, (current) => {
+        seen.push(current)
+        return { tag_mappings: { ...current.tag_mappings, tag_b: 'B' } }
+      })
+
+      expect(seen).toEqual([{ sex: 'female', tag_mappings: { tag_a: 'A' } }])
+      expect(stored).toEqual({ sex: 'female', tag_mappings: { tag_a: 'A', tag_b: 'B' } })
+      expect(await getUserSettings(user)).toEqual(stored)
+    })
+
+    test('concurrent function updates that each add a key all land', async () => {
+      const user = getTestUser()
+      const keys = ['tag_a', 'tag_b', 'tag_c', 'tag_d']
+
+      await Promise.all(
+        keys.map((key) =>
+          upsertUserSettings(user, (current) => ({ tag_mappings: { ...current.tag_mappings, [key]: key } })),
+        ),
+      )
+
+      expect((await getUserSettings(user))?.tag_mappings).toEqual(
+        Object.fromEntries(keys.map((key) => [key, key])),
+      )
+    })
+  })
+
   describe('User Settings with tag_mappings', () => {
     test('stores and retrieves tag_mappings', async () => {
       const user = getTestUser()
