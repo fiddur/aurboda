@@ -11,7 +11,7 @@ would notice gets no line.
 
 - **Sync Apple Health from your iPhone with Health Bridge.** Pair the Health Bridge app with a QR code under Data sources, and it keeps sending steps, heart rate, sleep, workouts and body measurements. [Read more](docs/health-bridge.md#set-up)
 - **Choose where your daily calories come from.** "Calories from" under Data sources, Aurboda, can read Garmin's, Health Connect's or Apple Health's daily totals instead of Aurboda's own. [Read more](docs/features/calories.md#calories-from-a-provider)
-- **Smaller fixes.** For people west of UTC, the Health Connect daily total for the first of a month no longer overwrites an earlier day's.
+- **Smaller fixes.** A live heart rate sensor no longer uses up Health Connect's write allowance, and west of UTC the first of a month's daily total no longer overwrites an earlier day's.
 
 ## 2026-12-10.2
 
