@@ -463,6 +463,9 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         upsertActivityTrack: async (_user, input) => {
           fake.tracks.push(input)
         },
+        writeDailyTotals: async (_user, totals) => {
+          fake.timeSeries.push(...totals.map(({ date: _date, ...point }) => point))
+        },
       },
     },
     google: {

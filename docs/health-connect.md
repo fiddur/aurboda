@@ -47,9 +47,11 @@ heart rate is read (see [Calorie Computation](features/calories.md#calories-from
 These are sent as daily aggregates (one value per day) rather than raw records. Each aggregate
 carries the phone's IANA timezone, and the backend stores it at that zone's local midnight, so a
 day's total lands on the phone's local day rather than the UTC one (UTC midnight when the timezone
-is missing or invalid). The sync also stores the phone's zone as the user's time zone (`tz` in the
-settings), but only while **Use my phone's time zone** (`tz_follows_device`) is on, which it is
-until a zone is chosen by hand in Settings → Time zone or set over the API (see
+is missing or invalid). A day's total sent again under another timezone, as after travel, replaces
+the one stored before rather than adding to it (a total stored before Aurboda tracked this keeps its
+row). The sync also stores the phone's zone as the user's time zone (`tz` in the settings), but only
+while **Use my phone's time zone** (`tz_follows_device`) is on, which it is until a zone is chosen
+by hand in Settings → Time zone or set over the API (see
 [Reminders: When a reminder fires](features/reminders.md#when-a-reminder-fires)).
 
 ### Activities
@@ -281,6 +283,9 @@ What a run costs:
 - Nothing new: 1 read (`getChanges`).
 - New records: 1 read per page of changes, plus 1 per local day they touched.
 - The first run of a day, a deletion, a time-zone change or **Sync Now**: 1 + 7 reads.
+
+Live sensors (see [Live sensors](android-app.md#live-sensors)) cost at most one write a minute
+while connected, whatever the number of sensors, and a last one when they stop.
 
 When Health Connect refuses a read for the limit, the app pauses its Health Connect reads instead
 of failing the run: no further read in that run, the token (or the import's place) stays where the

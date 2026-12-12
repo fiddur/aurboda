@@ -83,10 +83,12 @@ export const isCalendarDate = (value: unknown): value is string =>
   !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
   new Date(`${value}T00:00:00Z`).toISOString().startsWith(value)
 
-const utcDate = (ms: number): string | undefined => {
+const isoInstant = (ms: number): string | undefined => {
   const date = new Date(ms)
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString().slice(0, 10)
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString()
 }
+
+const utcDate = (ms: number): string | undefined => isoInstant(ms)?.slice(0, 10)
 
 /** `calendarDate`, else the user's local day: the UTC date of start + the offset Garmin sends. */
 export const pushCalendarDate = (item: Item): string | undefined => {
@@ -127,6 +129,7 @@ const adaptDailies = (item: Item): GarminPushAdapted => {
   if (!calendarDate) return NOTHING
   const active = num(item.activeKilocalories)
   const bmr = num(item.bmrKilocalories)
+  const start = num(item.startTimeInSeconds)
   const garmin: GarminPushAdapted['garmin'] = [
     {
       data: {
@@ -136,6 +139,7 @@ const adaptDailies = (item: Item): GarminPushAdapted => {
         calendarDate,
         floorsAscended: num(item.floorsClimbed),
         restingHeartRate: num(item.restingHeartRateInBeatsPerMinute),
+        startTimeGmt: start === undefined ? undefined : isoInstant(start * 1000),
         totalDistanceMeters: num(item.distanceInMeters),
         totalKilocalories: active !== undefined && bmr !== undefined ? active + bmr : undefined,
         totalSteps: num(item.steps),
@@ -144,7 +148,7 @@ const adaptDailies = (item: Item): GarminPushAdapted => {
     },
   ]
 
-  const heartRateValues = offsetSamples(item.timeOffsetHeartRateSamples, num(item.startTimeInSeconds))
+  const heartRateValues = offsetSamples(item.timeOffsetHeartRateSamples, start)
   if (heartRateValues.length > 0) {
     garmin.push({ data: { calendarDate, heartRateValues }, dataType: 'heartRate' })
   }
