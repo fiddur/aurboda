@@ -85,4 +85,31 @@ describe('setTagMapping (integration)', () => {
       typesBefore,
     )
   })
+
+  test('concurrent mappings of different keys to one name all land (#2299)', async () => {
+    const user = getTestUser()
+    const keys = ['tag_sauna', 'tag_sauna_evening', 'tag_sauna_x', 'tag_sauna_y']
+
+    await Promise.all(keys.map((key) => setTagMapping(user, key, 'Infrared Sauna', '🧖')))
+
+    const settings = await getUserSettings(user)
+    expect(settings?.tag_mappings).toEqual(Object.fromEntries(keys.map((key) => [key, 'Infrared Sauna'])))
+    expect(settings?.item_icons).toEqual({ 'Infrared Sauna': '🧖' })
+  })
+
+  test('concurrent mappings to different names keep every name and icon (#2299)', async () => {
+    const user = getTestUser()
+    const mappings = [
+      { icon: '🧖', key: 'tag_sauna', name: 'Infrared Sauna' },
+      { icon: '🧊', key: 'tag_cold', name: 'Cold Plunge' },
+      { icon: '☕', key: 'tag_coffee', name: 'Morning Coffee' },
+      { icon: '🧘', key: 'tag_yoga', name: 'Yin Yoga' },
+    ]
+
+    await Promise.all(mappings.map(({ icon, key, name }) => setTagMapping(user, key, name, icon)))
+
+    const settings = await getUserSettings(user)
+    expect(settings?.tag_mappings).toEqual(Object.fromEntries(mappings.map(({ key, name }) => [key, name])))
+    expect(settings?.item_icons).toEqual(Object.fromEntries(mappings.map(({ icon, name }) => [name, icon])))
+  })
 })
