@@ -409,12 +409,17 @@ The connections run in a foreground service (`ble/SensorService.kt`), so they go
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
 seconds the service sends the new samples to the backend as Health Connect records
 (`POST /sync/HeartRateRecord`, `/sync/StepsRecord`, and `/sync/HeartRateVariabilityRmssdRecord`
-when the RR window is reliable) and writes them to Health Connect where permitted. A sensor with
-auto-reconnect on is reconnected with backoff after a drop, and after a reboot or when Bluetooth
-comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All Sensors** and the
-notification's stop action pause that: the sensor stays disconnected, through reboots and
-Bluetooth restarts too, until it is connected again from the Live screen. The switch keeps its
-setting throughout.
+when the RR window is reliable). What the backend took is gathered for Health Connect and written
+where permitted once a minute, in one call (`ble/LiveHealthConnectWrites.kt`): one heart-rate
+record and one HRV record (the minute's latest reading) per clock minute, plus the step minutes,
+and once more when the service stops. A write Health Connect refuses for its rate limit is kept
+and tried again at the next minute, up to 6 hours of it; a backlog is written an hour per call.
+
+A sensor with auto-reconnect on is reconnected with backoff after a drop, and after a reboot or
+when Bluetooth comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All
+Sensors** and the notification's stop action pause that: the sensor stays disconnected, through
+reboots and Bluetooth restarts too, until it is connected again from the Live screen. The switch
+keeps its setting throughout.
 
 ## Phone sensors
 
