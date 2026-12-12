@@ -12,9 +12,9 @@ import {
   rowActions,
   rowBar,
   rowNameHref,
+  rowSides,
   rowView,
   scoreSummary,
-  sidesLine,
   templateAreas,
   valueText,
 } from './fitnessModel'
@@ -34,6 +34,14 @@ const recordRow = (overrides: Partial<ScorecardComputedRow> = {}): ScorecardComp
   metricRow({
     name: 'Dead hang',
     source: { exercise_key: 'dead_hang', measure: 'max_time', type: 'record' },
+    ...overrides,
+  })
+
+const pairedRow = (overrides: Partial<ScorecardComputedRow> = {}): ScorecardComputedRow =>
+  metricRow({
+    name: 'Grip strength',
+    paired_source: { metric: 'grip_strength_right', pick: 'best', type: 'metric' },
+    source: { metric: 'grip_strength_left', pick: 'best', type: 'metric' },
     ...overrides,
   })
 
@@ -138,6 +146,7 @@ describe('rowView', () => {
       value: 40,
     })
     expect(rowView(row, NOW)).toMatchObject({
+      actions: [{ href: '/add?tab=metric&metric=vo2_max', label: 'Add' }],
       kind: 'value',
       line: '8 Nov 2026 · latest',
       pill: { text: '80', warning: false },
@@ -183,9 +192,9 @@ describe('rowView', () => {
     })
   })
 
-  test('a paired row lists the sides and how far apart they are', () => {
+  test('a paired row lists both sides, each linking to its metric, and how far apart they are', () => {
     const side = { at: '2026-11-26T10:00:00Z', expires_at: '2027-11-26T10:00:00Z' }
-    const row = metricRow({
+    const row = pairedRow({
       sides: [
         { ...side, side: 'left', value: 42 },
         { ...side, side: 'right', value: 45 },
@@ -194,19 +203,58 @@ describe('rowView', () => {
       unit: 'kg',
       value: 42,
     })
-    expect(sidesLine(row)).toBe('Left 42 kg · Right 45 kg · 6.7 % apart')
-    expect(sidesLine(metricRow({ sides: [{ ...side, side: 'right', value: 45 }], unit: 'kg' }))).toBe(
-      'Right 45 kg',
-    )
-    expect(sidesLine(metricRow())).toBeNull()
+    expect(rowSides(row)).toEqual({
+      apart: '6.7 % apart',
+      sides: [
+        { href: '/metric/grip_strength_left', text: 'Left 42 kg' },
+        { href: '/metric/grip_strength_right', text: 'Right 45 kg' },
+      ],
+    })
+    expect(rowSides(metricRow())).toBeNull()
   })
 
-  test('expired', () => {
+  test('a paired row with one side keeps both sides and both add links', () => {
+    const at = '2026-12-12T10:00:00'
+    const row = pairedRow({
+      at,
+      expires_at: '2027-12-12T10:00:00',
+      sides: [{ at, expires_at: '2027-12-12T10:00:00', side: 'left', value: 10.5 }],
+      unit: 'cm',
+      value: 10.5,
+    })
+    expect(rowView(row, NOW)).toMatchObject({
+      actions: [
+        { href: '/add?tab=metric&metric=grip_strength_left', label: 'Add left' },
+        { href: '/add?tab=metric&metric=grip_strength_right', label: 'Add right' },
+      ],
+      kind: 'value',
+      sides: {
+        apart: null,
+        sides: [
+          { href: '/metric/grip_strength_left', text: 'Left 10.5 cm' },
+          { href: '/metric/grip_strength_right', text: 'Right no result' },
+        ],
+      },
+      value: '10.5 cm',
+    })
+  })
+
+  test('expired: the result that left, how to retest, and the sides as history links', () => {
     const row = recordRow({ expired: { at: '2024-10-18T10:00:00', value: 55 }, unit: 's' })
     expect(rowView(row, NOW)).toEqual({
+      actions: [{ href: '/strength/workouts', label: 'Log' }],
       kind: 'expired',
       line: '18 Oct 2024 · left the 12 months',
+      sides: null,
       value: '55 s',
+    })
+    expect(rowView(pairedRow({ expired: { at: '2024-10-18T10:00:00', value: 40 } }), NOW)).toMatchObject({
+      sides: {
+        sides: [
+          { href: '/metric/grip_strength_left', text: 'Left' },
+          { href: '/metric/grip_strength_right', text: 'Right' },
+        ],
+      },
     })
   })
 
@@ -252,12 +300,9 @@ describe('links', () => {
     expect(rowActions(metricRow())).toEqual([{ href: '/add?tab=metric&metric=vo2_max', label: 'Add' }])
   })
 
-  test('a paired metric row: the left metric, one add link per side', () => {
-    const row = metricRow({
-      paired_source: { metric: 'grip_strength_right', pick: 'best', type: 'metric' },
-      source: { metric: 'grip_strength_left', pick: 'best', type: 'metric' },
-    })
-    expect(rowNameHref(row)).toBe('/metric/grip_strength_left')
+  test('a paired metric row: no one metric to link, one add link per side', () => {
+    const row = pairedRow()
+    expect(rowNameHref(row)).toBeNull()
     expect(rowActions(row)).toEqual([
       { href: '/add?tab=metric&metric=grip_strength_left', label: 'Add left' },
       { href: '/add?tab=metric&metric=grip_strength_right', label: 'Add right' },
