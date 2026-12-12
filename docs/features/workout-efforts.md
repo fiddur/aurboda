@@ -6,7 +6,7 @@ your workouts, so they need not be tested and typed in:
 | Metric                  | Value                                                                  | Unit  |
 | ----------------------- | ---------------------------------------------------------------------- | ----- |
 | `heart_rate_recovery`   | The largest drop in heart rate in the minute after 2 minutes of effort | `bpm` |
-| `longest_steady_effort` | The longest stretch at or above zone 2 without a break                 | `min` |
+| `longest_steady_effort` | The longest stretch at or above zone 2 in an endurance workout         | `min` |
 
 Both are [metric catalogue](metric-catalog.md) metrics (group `fitness_tests`), stored with a source
 of their own, `workout_heart_rate` (shown as "Workout Heart Rate"), one value per workout at the
@@ -47,6 +47,16 @@ is still found when the recording stopped right after the effort.
 
 ## Longest steady effort
 
+Only an endurance workout has one: a session done as one continuous effort, where a long stretch in
+zone 2 means endurance. Those are running, walking, hiking, biking, rowing, swimming, skiing,
+skating, paddling, snowshoeing, elliptical, stair climbing and wheelchair sessions (the Health
+Connect types `running`, `running_treadmill`, `walking`, `hiking`, `biking`,
+`biking_stationary`, `rowing`, `rowing_machine`, `swimming_pool`, `swimming_open_water`,
+`skiing`, `skating`, `ice_skating`, `paddling`, `snowshoeing`, `elliptical`, `stair_climbing`,
+`stair_climbing_machine` and `wheelchair`), and every type of yours under one of them. A strength
+session, a class, a ball game or intervals can keep the heart rate above zone 2 for an hour with
+short rests without being steady, so they give none; their heart rate recovery still counts.
+
 The 10-second steps are averaged into minutes from the session's start (a minute with no step is
 missing). Only the whole minutes of the session count; the 90 seconds after it are read for the
 recovery only. A stretch is a run of minutes at or above steady; one minute below or missing is bridged
@@ -76,6 +86,8 @@ or can be limited to either source.
 
 ## Limits
 
+- Moving one of your activity types under an endurance type, or away from one, recalculates its
+  sessions only when each is next changed, or when the zones change.
 - A sensor glitch, a spike in an optical reading, can read as a drop.
 - No adjustment for how the effort ended: standing still and walking on give different drops.
 - One value per workout: intervals within a session give one recovery, the best.

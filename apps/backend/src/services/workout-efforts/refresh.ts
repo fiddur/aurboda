@@ -33,7 +33,7 @@ export const MAX_CHUNKS_PER_RUN = 12
 
 export interface WorkoutEffortsDeps {
   getHrZones: (user: string) => Promise<HrZoneThresholds>
-  /** The workouts after merges, overrides and rules, of every workout type, in the range */
+  /** The workouts after merges, overrides and rules, of every workout type, in the range, marked endurance or not */
   getWorkoutActivities: (user: string, start: Date, end: Date) => Promise<EffortWorkout[]>
   getEarliestWorkoutStart: (user: string) => Promise<Date | undefined>
   /** Heart rate in 10-second averages from each window's start, from the window's densest source; index-aligned with `windows` */

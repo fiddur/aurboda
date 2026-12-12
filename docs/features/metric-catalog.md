@@ -51,7 +51,7 @@ weights in kg and accept lb.
 - **Heart rate recovery (1 min)**: the drop in heart rate, in bpm, during the first minute after a
   hard effort ends.
 - **Longest steady effort**: the longest stretch at or above heart rate zone 2 without a break, in
-  minutes.
+  minutes, in an endurance workout (running, walking, biking, rowing, swimming and the like).
 - **Knee to wall**: the distance from the big toe to the wall when the knee still touches the wall
   with the heel on the floor, per leg.
 - **Sit and reach**: how far the fingertips pass the toes, sitting with straight legs; negative when

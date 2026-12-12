@@ -3,7 +3,7 @@ import type { HrZoneThresholds } from '@aurboda/api-spec'
 import { floorToHour } from '../training-load/banister.ts'
 
 export const WORKOUT_EFFORTS_STATE_NAME = 'workout_efforts'
-export const WORKOUT_EFFORTS_VERSION = 1
+export const WORKOUT_EFFORTS_VERSION = 2
 
 const HOUR_MS = 60 * 60 * 1000
 export const CHUNK_MS = 28 * 24 * HOUR_MS

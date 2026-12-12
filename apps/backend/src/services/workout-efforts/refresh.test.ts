@@ -25,6 +25,7 @@ const profile = (start: Date): [Date, number][] =>
 
 const workout = (start: Date): EffortWorkout => ({
   end_time: new Date(start.getTime() + 30 * MINUTE),
+  endurance: true,
   start_time: start,
 })
 
