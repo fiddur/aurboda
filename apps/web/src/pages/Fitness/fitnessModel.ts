@@ -1,4 +1,5 @@
 import {
+  type MetricCatalogEntry,
   SCORECARD_AREA_POINTS_CAP,
   type Scorecard,
   type ScorecardComputedRow,
@@ -10,6 +11,7 @@ import { isSameDay } from 'date-fns'
 
 import { formatDay } from '../../components/RecordCard'
 import { formatSetCount } from '../../utils/measures'
+import { type MetricHowTo, metricHowTo } from '../MetricMeta/howTo'
 
 export const BAR_MAX_POINTS = 150
 
@@ -272,3 +274,16 @@ export interface TemplateArea {
 
 export const templateAreas = (template: Pick<ScorecardTemplate, 'areas'>): TemplateArea[] =>
   template.areas.map((a) => ({ name: a.name, tests: a.rows.map((r) => r.name).join(', ') }))
+
+export interface RowHowTo extends MetricHowTo {
+  /** A left/right test shows the left side's text; the right side is its mirror image. */
+  mirrored: boolean
+}
+
+/** How to take the test, from the catalogue entry of its metric (the left one of a left/right test). */
+export const rowHowTo = (row: ScorecardComputedRow, entries: MetricCatalogEntry[]): RowHowTo | null => {
+  if (row.source.type !== 'metric') return null
+  const howTo = metricHowTo(entries, row.source.metric)
+  if (!howTo) return null
+  return { ...howTo, mirrored: row.paired_source?.type === 'metric' }
+}

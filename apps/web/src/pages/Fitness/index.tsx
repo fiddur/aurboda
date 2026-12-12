@@ -1,4 +1,5 @@
 import type {
+  MetricCatalogEntry,
   Scorecard,
   ScorecardComputedArea,
   ScorecardComputedRow,
@@ -23,6 +24,8 @@ import {
   leftNotice,
   missingNotices,
   type RowAction,
+  type RowHowTo,
+  rowHowTo,
   rowNameHref,
   rowView,
   scoreSummary,
@@ -33,6 +36,7 @@ import {
   FITNESS_SCORE_METRIC,
   useDeleteScorecard,
   useFitnessScoreHistory,
+  useMetricCatalogEntries,
   useRestoreScorecard,
   useScorecard,
   useScorecardTemplates,
@@ -208,8 +212,38 @@ const Sides = ({ sides }: { sides: SidesView }) => (
   </p>
 )
 
-const Row = ({ now, row }: { now: Date; row: ScorecardComputedRow }) => {
+const HowTo = ({ howTo }: { howTo: RowHowTo }) => (
+  <details class="fitness-howto">
+    <summary>How to measure</summary>
+    {howTo.paragraphs.map((paragraph, index) => (
+      <p key={index}>{paragraph}</p>
+    ))}
+    {howTo.mirrored && <p>For the right side, the same with right and left swapped.</p>}
+    {howTo.links.length > 0 && (
+      <ul>
+        {howTo.links.map((link) => (
+          <li key={link.url}>
+            <a href={link.url} target="_blank" rel="noopener noreferrer">
+              {link.label}
+            </a>
+          </li>
+        ))}
+      </ul>
+    )}
+  </details>
+)
+
+const Row = ({
+  entries,
+  now,
+  row,
+}: {
+  entries: MetricCatalogEntry[]
+  now: Date
+  row: ScorecardComputedRow
+}) => {
   const view = rowView(row, now)
+  const howTo = rowHowTo(row, entries)
   const href = rowNameHref(row)
   return (
     <li class="fitness-row" id={`test-${row.id}`}>
@@ -243,11 +277,20 @@ const Row = ({ now, row }: { now: Date; row: ScorecardComputedRow }) => {
           <Actions actions={view.actions} />
         </div>
       )}
+      {howTo && <HowTo howTo={howTo} />}
     </li>
   )
 }
 
-const AreaSection = ({ area, now }: { area: ScorecardComputedArea; now: Date }) => (
+const AreaSection = ({
+  area,
+  entries,
+  now,
+}: {
+  area: ScorecardComputedArea
+  entries: MetricCatalogEntry[]
+  now: Date
+}) => (
   <section class="fitness-card fitness-area">
     <div class="fitness-area-head">
       <h2>{area.name}</h2>
@@ -257,7 +300,7 @@ const AreaSection = ({ area, now }: { area: ScorecardComputedArea; now: Date }) 
     </div>
     <ul class="fitness-rows">
       {area.rows.map((r) => (
-        <Row key={r.id} now={now} row={r} />
+        <Row key={r.id} entries={entries} now={now} row={r} />
       ))}
     </ul>
   </section>
@@ -322,6 +365,7 @@ const History = () => {
 
 const WithScorecard = ({ onDeleted, scorecard }: { onDeleted: () => void; scorecard: Scorecard }) => {
   const remove = useDeleteScorecard()
+  const entries = useMetricCatalogEntries()
   const now = new Date()
   return (
     <>
@@ -339,7 +383,7 @@ const WithScorecard = ({ onDeleted, scorecard }: { onDeleted: () => void; scorec
           <ScoreCard scorecard={scorecard} />
           <Notices scorecard={scorecard} />
           {scorecard.areas.map((a) => (
-            <AreaSection key={a.id} area={a} now={now} />
+            <AreaSection key={a.id} area={a} entries={entries} now={now} />
           ))}
           <History />
         </>
