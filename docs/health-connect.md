@@ -250,6 +250,9 @@ What a run costs:
 - New records: 1 read per page of changes, plus 1 per local day they touched.
 - The first run of a day, a deletion, a time-zone change or **Sync Now**: 1 + 7 reads.
 
+Live sensors (see [Live sensors](android-app.md#live-sensors)) cost at most one write a minute
+while connected, whatever the number of sensors, and a last one when they stop.
+
 When Health Connect refuses a read for the limit, the app pauses its Health Connect reads instead
 of failing the run: no further read in that run, the token stays where the last uploaded page left
 it, and the rest of the run (queued uploads, write-back, ActivityWatch) goes on. The Sync tab shows
