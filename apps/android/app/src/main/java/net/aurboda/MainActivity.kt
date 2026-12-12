@@ -572,7 +572,7 @@ fun HealthConnectScreen(
       } catch (e: Exception) {
         Log.e("SyncData", "Error during the Health Connect import.", e)
         reporter.updateStage(SyncStage.HealthConnect) {
-          it.copy(status = SyncStageStatus.Failed, errorMessage = "token error: ${e.message}")
+          it.copy(status = SyncStageStatus.Failed, errorMessage = "import error: ${e.message}")
         }
         return
       }

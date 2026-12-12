@@ -31,6 +31,7 @@ private val testToday: LocalDate = LocalDate.of(2026, 3, 10)
 private val granted: Set<KClass<out Record>> = setOf(StepsRecord::class)
 private val importTypes: Set<KClass<out Record>> = setOf(StepsRecord::class, RestingHeartRateRecord::class)
 private const val IMPORT_TOKEN = "import-token"
+private const val SECOND_IMPORT_TOKEN = "import-token-2"
 
 private fun rateLimitError() = IllegalStateException("API call quota exceeded, try again later")
 
@@ -95,6 +96,7 @@ private class FakeReader(
   private val recordPages: Map<KClass<out Record>, Map<String?, HealthConnectRecordsPage>> = emptyMap(),
   private val failingTypes: Set<KClass<out Record>> = emptySet(),
   private val stalePageTokens: Set<String> = emptySet(),
+  private val changesTokens: List<String> = listOf(IMPORT_TOKEN),
 ) : HealthConnectReader {
   var calls = 0
   val tokensRead = mutableListOf<String>()
@@ -112,8 +114,9 @@ private class FakeReader(
   override suspend fun changesToken(types: Set<KClass<out Record>>): String {
     calls++
     if (calls == failAtCall) throw rateLimitError()
+    val taken = importRequests.count { it == "changesToken" }
     importRequests += "changesToken"
-    return IMPORT_TOKEN
+    return changesTokens[minOf(taken, changesTokens.lastIndex)]
   }
 
   override suspend fun readPage(
@@ -149,11 +152,15 @@ private class FakeStore(
   var currentPause: HealthConnectPause? = null,
   var count: HealthConnectRequestCount = HealthConnectRequestCount(),
   var savedImport: HealthConnectImport? = null,
+  var generation: Int = 0,
 ) : HealthConnectSyncStore {
+  val savedTokens = mutableListOf<String>()
+
   override fun loadToken(): String? = token
 
   override fun saveToken(token: String) {
     this.token = token
+    savedTokens += token
   }
 
   override fun removeToken() {
@@ -183,12 +190,22 @@ private class FakeStore(
   override fun saveImportState(state: HealthConnectImport?) {
     savedImport = state
   }
+
+  override fun importGeneration(): Int = generation
+
+  override fun saveImportGeneration(generation: Int) {
+    this.generation = generation
+  }
 }
 
-/** Pages before [failFromPage] succeed; that one and every later one get [pageResult]. */
+/**
+ * Pages before [failFromPage] succeed; that one and every later one get [pageResult]. [during] runs
+ * while each page is being sent, with the page's number.
+ */
 private class Uploads(
   private val pageResult: PostResult = PostResult.Success,
   private val failFromPage: Int = 1,
+  private val during: (page: Int) -> Unit = {},
 ) {
   val records = mutableListOf<Record>()
   val deletionIds = mutableListOf<String>()
@@ -200,6 +217,7 @@ private class Uploads(
     deletionIds: List<String>,
   ): PostResult {
     pagesSent++
+    during(pagesSent)
     if (pagesSent >= failFromPage && !pageResult.isSuccess) return pageResult
     this.records += records
     this.deletionIds += deletionIds
@@ -217,6 +235,7 @@ private suspend fun sync(
   store: FakeStore,
   uploads: Uploads = Uploads(),
   manual: Boolean = false,
+  reporter: SyncProgressReporter = NoOpSyncProgressReporter,
 ): HealthConnectSyncResult =
   runHealthConnectSync(
     reader = reader,
@@ -225,6 +244,7 @@ private suspend fun sync(
     manual = manual,
     uploadPage = uploads::page,
     uploadAggregates = uploads::aggregates,
+    reporter = reporter,
     clock = testClock,
   )
 
@@ -690,6 +710,66 @@ class HealthConnectSyncTest {
       assertEquals(1, uploads.pagesSent)
       assertEquals(listOf<Record>(s2), uploads.records)
     }
+
+  @Test
+  fun `an import overtaken by a restart starts over in the same run`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, changesTokens = listOf(IMPORT_TOKEN, SECOND_IMPORT_TOKEN))
+      val store = FakeStore(token = null)
+      val uploads = Uploads(during = { if (it == 1) store.restartImport() })
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("changesToken", "RestingHeartRateRecord first") + allImportRequests, reader.importRequests)
+      assertEquals(listOf<Record>(hr1, hr1, s1, s2, s3), uploads.records)
+      assertEquals(SECOND_IMPORT_TOKEN, store.token)
+      assertEquals(listOf(SECOND_IMPORT_TOKEN), store.savedTokens)
+      assertNull(store.savedImport)
+      assertEquals(1, store.generation)
+    }
+
+  @Test
+  fun `an import overtaken on its last page does not store its token`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, changesTokens = listOf(IMPORT_TOKEN, SECOND_IMPORT_TOKEN))
+      val store = FakeStore(token = null)
+      val uploads = Uploads(during = { if (it == 4) store.restartImport() })
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(allImportRequests + allImportRequests, reader.importRequests)
+      assertEquals(listOf(SECOND_IMPORT_TOKEN), store.savedTokens)
+      assertEquals(SECOND_IMPORT_TOKEN, store.token)
+      assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `an incremental sync overtaken by a restart keeps no token`() =
+    runTest {
+      val record = steps(testToday.atTime(10, 0), testToday.atTime(10, 30))
+      val reader = FakeReader(listOf(page(upsertions = listOf(record))))
+      val store = FakeStore()
+      val uploads = Uploads(during = { store.restartImport() })
+      val reporter = DefaultSyncProgressReporter()
+
+      assertEquals(HealthConnectSyncResult.NoToken, sync(reader, store, uploads, reporter = reporter))
+      assertEquals(listOf<Record>(record), uploads.records)
+      assertNull(store.loadToken())
+      assertTrue(store.savedTokens.isEmpty())
+      val stage = reporter.state.value.stages.getValue(SyncStage.HealthConnect)
+      assertEquals(SyncStageStatus.Skipped, stage.status)
+      assertEquals("History access changed; the next sync imports everything again", stage.message)
+    }
+
+  @Test
+  fun `restartImport moves the generation on and forgets the token and the import`() {
+    val saved = HealthConnectImport(IMPORT_TOKEN, testNow, listOf("StepsRecord"), listOf("StepsRecord"), pageToken = "p2")
+    val store = FakeStore(token = "t0", savedImport = saved)
+
+    store.restartImport()
+
+    assertEquals(1, store.generation)
+    assertNull(store.token)
+    assertNull(store.savedImport)
+  }
 
   @Test
   fun `nextRetryDelay doubles from two minutes and stops at thirty`() {
