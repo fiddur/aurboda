@@ -70,6 +70,7 @@ describe('Garmin resync integration', () => {
     insertTimeSeries,
     softDeleteSupersededLocations,
     upsertActivityTrack,
+    writeDailyTotals: async () => {},
   }
 
   test('processActivityDetail inserts time series and GPS from real Garmin response', async () => {

@@ -136,6 +136,8 @@ export {
   upsertHealthBridgeStreamSamples,
 } from './health-bridge-stream-samples.ts'
 
+export { type DailyTotal, writeDailyTotalIn, writeDailyTotals } from './daily-totals.ts'
+
 export { energySourcesFor } from './energy-sources.ts'
 
 export {

@@ -122,6 +122,29 @@ describe('Health Connect Integration Tests', () => {
       const result = await getDailyAggregateValue(user, 'steps', new Date('2024-01-15'))
       expect(result).toBe(10000)
     })
+
+    test('a date re-sent under another time zone replaces its total, so the day does not count both', async () => {
+      const user = getTestUser()
+      await upsertUserSettings(user, { energy_source: 'health_connect' })
+      const aggregate = { data_origins: [], date: '2024-07-15', metric: 'calories_total' }
+
+      await processDailyAggregate(user, { ...aggregate, timezone: 'Europe/Stockholm', value: 2400 })
+      await processDailyAggregate(user, { ...aggregate, timezone: 'America/New_York', value: 2500 })
+
+      const rows = await query(
+        user,
+        `SELECT time, value FROM time_series WHERE source = 'health_connect_aggregate'`,
+      )
+      expect(rows.rows).toEqual([{ time: new Date('2024-07-15T04:00:00Z'), value: 2500 }])
+      expect(
+        await getDailyAggregateValue(
+          user,
+          'calories_total',
+          new Date('2024-07-15T12:00:00Z'),
+          'Europe/Stockholm',
+        ),
+      ).toBe(2500)
+    })
   })
 
   describe('getDailyAggregateValue', () => {
@@ -394,6 +417,25 @@ describe('Health Connect Integration Tests', () => {
         'Metric heart_rate is not a cumulative metric, skipping aggregate',
       )
       consoleSpy.mockRestore()
+    })
+
+    test('a later batch with the date under another time zone replaces its total', async () => {
+      const user = getTestUser()
+      const steps = (timezone: string, value: number) =>
+        processDailyAggregates(
+          user,
+          [{ data_origins: [], date: '2024-07-15', metric: 'steps', timezone, value }],
+          'apple_health_aggregate',
+        )
+
+      await steps('Europe/Stockholm', 8000)
+      await steps('America/New_York', 8200)
+
+      const rows = await query(
+        user,
+        `SELECT time, value FROM time_series WHERE source = 'apple_health_aggregate'`,
+      )
+      expect(rows.rows).toEqual([{ time: new Date('2024-07-15T04:00:00Z'), value: 8200 }])
     })
 
     test('no totals is no write', async () => {
