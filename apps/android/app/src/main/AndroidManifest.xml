@@ -48,6 +48,11 @@
         a separate "all the time" / "while in use" choice for this permission.
     -->
     <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
+    <!--
+        History access lets the first sync import records older than the 30 days
+        before Aurboda was first granted Health Connect access.
+    -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_HISTORY" />
 
     <!-- Alphabetically Sorted Health Permissions -->
     <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED"/>

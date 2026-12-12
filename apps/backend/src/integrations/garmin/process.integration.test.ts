@@ -13,12 +13,15 @@ import {
   activityTypeExists,
   adoptLegacyActivity,
   deleteGarminActivityWithWrongType,
+  getDailyAggregateValue,
   insertActivity,
   insertLocations,
   insertRawRecord,
   insertTimeSeries,
+  writeDailyTotals,
 } from '../../db/index.ts'
 import { softDeleteSupersededLocations } from '../../db/locations.ts'
+import { upsertUserSettings } from '../../db/settings.ts'
 import { upsertActivityTrack } from '../../db/tracks.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
@@ -45,6 +48,7 @@ const realDeps = {
   insertTimeSeries,
   softDeleteSupersededLocations,
   upsertActivityTrack,
+  writeDailyTotals,
 }
 
 const makeActivity = (overrides: Record<string, unknown> = {}) => ({
@@ -184,6 +188,51 @@ describe('Garmin training readiness (integration)', () => {
     expect(raw.rows).toEqual([{ data: { entries: data } }])
     const points = await query(user, `SELECT value FROM time_series WHERE metric = 'training_readiness'`, [])
     expect(points.rows.map((row) => Number(row.value))).toEqual([70])
+  })
+})
+
+describe('Garmin daily summary (integration)', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test("a synced day moves its totals from noon UTC to Garmin's start of the day, counted once", async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { energy_source: 'garmin' })
+    const noon = new Date('2025-01-15T12:00:00Z')
+    await insertTimeSeries(user, [
+      { metric: 'calories_total', source: 'garmin', time: noon, value: 2000 },
+      { metric: 'resting_heart_rate', source: 'garmin', time: noon, value: 50 },
+    ])
+    const summary = {
+      calendarDate: '2025-01-15',
+      restingHeartRate: 52,
+      totalKilocalories: 2100,
+      wellnessStartTimeGmt: '2025-01-14T11:00:00.0',
+    }
+
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+
+    const rows = await query(
+      user,
+      `SELECT metric, time, value FROM time_series WHERE source = 'garmin' ORDER BY metric, time`,
+      [],
+    )
+    expect(rows.rows).toEqual([
+      { metric: 'calories_total', time: new Date('2025-01-14T11:00:00Z'), value: 2100 },
+      { metric: 'resting_heart_rate', time: noon, value: 52 },
+    ])
+    const auckland15th = new Date('2025-01-15T00:00:00Z')
+    expect(await getDailyAggregateValue(user, 'calories_total', auckland15th, 'Pacific/Auckland')).toBe(2100)
   })
 })
 

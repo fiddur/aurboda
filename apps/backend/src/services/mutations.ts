@@ -33,6 +33,7 @@ import {
   replaceUserNotes,
   updateActivity as dbUpdateActivity,
   upsertActivity as dbUpsertActivity,
+  deleteHealthBridgeStreamSamplesAt,
   deleteTimeSeriesMetric,
   deleteTimeSeriesPoint,
   enqueueOutboundSync,
@@ -56,6 +57,7 @@ import {
   getCatalogActivityType,
   loadActivityTypeCatalog,
 } from './activity-type-catalog.ts'
+import { APPLE_HEALTH_SOURCE } from './archive-imports/apple-health-export.ts'
 import { auditError } from './audit-log.ts'
 import {
   type DeleteMetricDataResult,
@@ -237,6 +239,7 @@ export async function deleteMetric(
   }
   const deleted = await deleteTimeSeriesPoint(user, metric, time, source)
   if (deleted && OUTBOUND_SOURCES.has(source)) await enqueueMetricOutboundDelete(user, [{ metric, time }])
+  if (deleted && source === APPLE_HEALTH_SOURCE) await deleteHealthBridgeStreamSamplesAt(user, metric, time)
 
   return {
     deleted,

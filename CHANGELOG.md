@@ -7,6 +7,13 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-12.2
+
+- **Health Connect brings in your whole history.** The first sync imports everything Health Connect lets Aurboda read, page by page, and Allow History Access on the Sync tab reaches past 30 days. [Read more](docs/health-connect.md#the-first-sync-an-import)
+- **Add the other side of a fitness test.** A test with a result still offers Add on the Fitness page, and a left/right test lists and links both sides. [Read more](docs/features/fitness-scorecard.md)
+- **Daily totals stay on their day.** A day's total sent again after travel no longer counts twice, and Garmin's daily totals land on the right day from UTC+12 on. [Read more](docs/garmin.md)
+- **Smaller fixes.** Health Connect also imports in the background and corrects a day whose records were deleted, and a failed search-indexing save stays on screen.
+
 ## 2026-12-12
 
 - **Sync Apple Health from your iPhone with Health Bridge.** Pair the Health Bridge app with a QR code under Data sources, and it keeps sending steps, heart rate, sleep, workouts and body measurements. [Read more](docs/health-bridge.md#set-up)

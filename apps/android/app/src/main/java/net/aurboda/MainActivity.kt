@@ -48,11 +48,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.health.connect.client.HealthConnectClient
+import androidx.health.connect.client.HealthConnectFeatures
 import androidx.health.connect.client.permission.HealthPermission
 import androidx.health.connect.client.records.*
-import androidx.health.connect.client.request.ChangesTokenRequest
-import androidx.health.connect.client.request.ReadRecordsRequest
-import androidx.health.connect.client.time.TimeRangeFilter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
@@ -73,7 +71,6 @@ import net.aurboda.writableRecordTypes
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 import kotlin.reflect.KClass
 
@@ -507,19 +504,30 @@ fun HealthConnectScreen(
     remember(readableRecordTypes) {
       val readPerms = readableRecordTypes.map { HealthPermission.getReadPermission(it) }
       val writePerms = writableRecordTypes.map { HealthPermission.getWritePermission(it) }
-      (readPerms + writePerms + HC_BACKGROUND_READ_PERMISSION).toSet()
+      (readPerms + writePerms + HC_BACKGROUND_READ_PERMISSION + HC_HISTORY_READ_PERMISSION).toSet()
     }
   val hasBackgroundReadPermission by remember(grantedPermissions) {
     derivedStateOf { HC_BACKGROUND_READ_PERMISSION in grantedPermissions }
   }
+  val hasHistoryReadPermission by remember(grantedPermissions) {
+    derivedStateOf { HC_HISTORY_READ_PERMISSION in grantedPermissions }
+  }
+  val historyReadAvailable =
+    remember {
+      runCatching {
+        healthConnectClient.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_HISTORY) ==
+          HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
+      }.getOrDefault(false)
+    }
   val ktorHttpClient = remember { syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it) }) }
 
   val syncStore = remember(context) { healthConnectSyncStore(context) }
   val countForegroundRequest = { syncStore.countRequest(LocalDate.now(), background = false) }
 
   /**
-   * With no changes token, reads the last 7 days per record type and takes a fresh token; then
-   * runs [runHealthConnectSync] (changes since the token, then the totals of the days they touched).
+   * With no changes token, runs [runHealthConnectImport] (all the history Health Connect allows,
+   * resumable across runs) first; then [runHealthConnectSync] (changes since the token, then the
+   * totals of the days they touched).
    * [manual] (Sync Now) refreshes every day's totals and reads even while a rate-limit pause lasts.
    */
   suspend fun syncHealthData(
@@ -545,83 +553,26 @@ fun HealthConnectScreen(
         }
         return
       }
-      Log.d("SyncData", "No token found. Performing initial sync.")
-      reporter.updateStage(SyncStage.HealthConnect) {
-        it.copy(status = SyncStageStatus.Active, message = "Reading from Health Connect…", sentRecords = 0, sentDeletions = 0)
-      }
-      val sevenDaysAgo = ZonedDateTime.now().minusDays(7).toInstant()
-      val now = Instant.now()
-      var totalSent = 0
-
-      for (recordType: KClass<out Record> in typesToFetch) {
-        try {
-          @Suppress("UNCHECKED_CAST")
-          val specificRecordType = recordType as KClass<Record>
-          val request =
-            ReadRecordsRequest(
-              recordType = specificRecordType,
-              timeRangeFilter = TimeRangeFilter.between(sevenDaysAgo, now),
-              ascendingOrder = false,
-            )
-          countForegroundRequest()
-          val recordsOfType =
-            healthConnectClient
-              .readRecords(request)
-              .records
-              .filterNotOwnOrigin()
-          syncStore.clearPause()
-
-          if (recordsOfType.isNotEmpty()) {
-            Log.d("SyncData", "Fetched ${recordsOfType.size} ${recordType.simpleName} records, sending...")
-            recordsOfType.oldestModifiedTime()?.let(reporter::reportDataInstant)
-            val result = sendRecords(recordsOfType, apiUrl, authToken, ktorHttpClient, reporter, "SyncData")
-            if (!result.isSuccess) {
-              reporter.updateStage(SyncStage.HealthConnect) {
-                it.copy(status = SyncStageStatus.Failed, errorMessage = result.errorMessage())
-              }
-              Log.w("SyncData", "Failed to send ${recordType.simpleName}: ${result.errorMessage()}")
-              return
-            }
-            totalSent += recordsOfType.size
-            reporter.updateStage(SyncStage.HealthConnect) { it.copy(sentRecords = totalSent) }
-          }
-        } catch (e: CancellationException) {
-          throw e
-        } catch (e: Exception) {
-          if (isRateLimited(e)) {
-            val retryAt = syncStore.startPause(Instant.now())
-            reporter.updateStage(SyncStage.HealthConnect) {
-              it.copy(status = SyncStageStatus.Skipped, message = pausedMessage(retryAt, ZoneId.systemDefault()))
-            }
-            return
-          }
-          Log.w("SyncData", "Error fetching ${recordType.simpleName}: ${e.message}")
-        }
-      }
-
+      Log.d("SyncData", "No token found. Importing from Health Connect.")
       try {
-        countForegroundRequest()
-        val initialToken = healthConnectClient.getChangesToken(ChangesTokenRequest(typesToFetch.toSet()))
-        syncStore.markTokenCreated(initialToken)
-        Log.d("SyncData", "Initial sync complete. Sent $totalSent records. Token saved.")
-        reporter.updateStage(SyncStage.HealthConnect) {
-          it.copy(
-            status = SyncStageStatus.Done,
-            message = if (totalSent > 0) "Initial sync: $totalSent records" else "No records found",
+        val result =
+          runHealthConnectImport(
+            reader = healthConnectReader(healthConnectClient, countForegroundRequest),
+            store = syncStore,
+            grantedTypes = typesToFetch.toSet(),
+            uploadPage = { records, deletionIds ->
+              sendPage(records, deletionIds, apiUrl, authToken, ktorHttpClient, reporter, "SyncData")
+            },
+            reporter = reporter,
           )
-        }
+        Log.d("SyncData", "Health Connect import: $result")
+        if (result != HealthConnectSyncResult.Done) return
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        Log.e("SyncData", "Failed to get/save initial changes token.", e)
-        val message =
-          if (isRateLimited(e)) pausedMessage(syncStore.startPause(Instant.now()), ZoneId.systemDefault()) else null
+        Log.e("SyncData", "Error during the Health Connect import.", e)
         reporter.updateStage(SyncStage.HealthConnect) {
-          if (message != null) {
-            it.copy(status = SyncStageStatus.Skipped, message = message)
-          } else {
-            it.copy(status = SyncStageStatus.Failed, errorMessage = "token error: ${e.message}")
-          }
+          it.copy(status = SyncStageStatus.Failed, errorMessage = "import error: ${e.message}")
         }
         return
       }
@@ -669,7 +620,12 @@ fun HealthConnectScreen(
     ) { _ ->
       // Don't trust the launcher result -- re-query actual permissions from system
       scope.launch {
+        val hadHistoryAccess = HC_HISTORY_READ_PERMISSION in grantedPermissions
         refreshPermissions()
+        if (!hadHistoryAccess && HC_HISTORY_READ_PERMISSION in grantedPermissions) {
+          Log.d("HealthConnect", "History access granted, importing everything again")
+          syncStore.restartImport()
+        }
         if (grantedRecordTypes.isNotEmpty() && !reporter.state.value.isRunning) {
           reporter.begin()
           try {
@@ -938,6 +894,40 @@ fun HealthConnectScreen(
                   modifier = Modifier.fillMaxWidth(),
                 ) {
                   Text("Allow Background Access")
+                }
+              }
+            }
+          }
+
+          if (hasAnyPermissions && !hasHistoryReadPermission && historyReadAvailable) {
+            androidx.compose.material3.Surface(
+              shape = MaterialTheme.shapes.small,
+              color = MaterialTheme.colorScheme.surfaceVariant,
+              modifier = Modifier.fillMaxWidth(),
+            ) {
+              Column(modifier = Modifier.padding(12.dp)) {
+                Text(
+                  "Older history not readable",
+                  style = MaterialTheme.typography.bodyMedium,
+                  fontWeight = FontWeight.Bold,
+                )
+                androidx.compose.foundation.layout
+                  .Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                  "Health Connect lets Aurboda read only the 30 days before it was first " +
+                    "given access. Allow history access to import everything Health Connect holds.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.foundation.layout
+                  .Spacer(modifier = Modifier.height(8.dp))
+                androidx.compose.material3.OutlinedButton(
+                  onClick = {
+                    requestPermissionLauncher.launch(arrayOf(HC_HISTORY_READ_PERMISSION))
+                  },
+                  modifier = Modifier.fillMaxWidth(),
+                ) {
+                  Text("Allow History Access")
                 }
               }
             }

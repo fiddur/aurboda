@@ -48,9 +48,15 @@ const deps = {
   log: () => {},
 }
 
-const device = (sleep_reset_epoch: number | null = null, id = 'device-1'): HealthBridgeIngestDevice => ({
+const OTHER_INSTALLATION = '00000000-0000-4000-8000-000000000002'
+
+const device = (
+  sleep_reset_epoch: number | null = null,
+  id = 'device-1',
+  installation = SYNTHETIC_INSTALLATION,
+): HealthBridgeIngestDevice => ({
   id,
-  installation_hash: hashInstallationId(SYNTHETIC_INSTALLATION),
+  installation_hash: hashInstallationId(installation),
   sleep_reset_epoch,
 })
 
@@ -265,7 +271,7 @@ describe('Health Bridge ingest', () => {
     expect(await supersession()).toEqual(['hc-run', 'hk-workout-1 deleted'])
   })
 
-  test('a sleep baseline reset from one iPhone keeps the nights another iPhone sent in the same span', async () => {
+  describe('a sleep baseline reset', () => {
     const night = (n: number) =>
       sleepSession({
         client_record_id: `hk-sleep-${n}`,
@@ -275,22 +281,60 @@ describe('Health Bridge ingest', () => {
         ],
         start_time: `2026-01-0${n}T00:00:00Z`,
       })
-    await ingest(batch({ sleep_sessions: [night(1), night(2), night(5)] }), device(null, 'device-a'))
-    await ingest(batch({ sleep_sessions: [night(3), night(4)] }), device(null, 'device-b'))
+    const reset = (nights: number[]) => {
+      const b = batch({ sleep_sessions: nights.map(night) })
+      b.sync.cursors.push(
+        { cursor_kind: 'anchored_sleep_baseline_reset', cursor_value: 'v2:2', source_key: PHONE },
+        { cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: PHONE },
+      )
+      return b
+    }
 
-    const reset = batch({ sleep_sessions: [night(1), night(5)] })
-    reset.sync.cursors.push(
-      { cursor_kind: 'anchored_sleep_baseline_reset', cursor_value: 'v2:2', source_key: PHONE },
-      { cursor_kind: 'anchored_sleep_sync', cursor_value: '{}', source_key: PHONE },
-    )
-    expect((await ingest(reset, device(1, 'device-a'))).kind).toBe('stored')
-    expect(await activities()).toEqual([
-      'sleep hk-sleep-1',
-      'sleep hk-sleep-2 deleted',
-      'sleep hk-sleep-3',
-      'sleep hk-sleep-4',
-      'sleep hk-sleep-5',
-    ])
+    test('from one iPhone keeps the nights another iPhone sent in the same span', async () => {
+      await ingest(batch({ sleep_sessions: [night(1), night(2), night(5)] }), device(null, 'device-a'))
+      await ingest(
+        batch({ sleep_sessions: [night(3), night(4)] }),
+        device(null, 'device-b', OTHER_INSTALLATION),
+      )
+
+      expect((await ingest(reset([1, 5]), device(1, 'device-a'))).kind).toBe('stored')
+      expect(await activities()).toEqual([
+        'sleep hk-sleep-1',
+        'sleep hk-sleep-2 deleted',
+        'sleep hk-sleep-3',
+        'sleep hk-sleep-4',
+        'sleep hk-sleep-5',
+      ])
+    })
+
+    test('reaches the nights the same installation sent before it was revoked and paired again', async () => {
+      await ingest(batch({ sleep_sessions: [night(1), night(2), night(5)] }), device(null, 'device-revoked'))
+      await ingest(batch({ sleep_sessions: [night(3)] }), device(null, 'device-b', OTHER_INSTALLATION))
+
+      expect((await ingest(reset([1, 5]), device(null, 'device-paired-again'))).kind).toBe('stored')
+      expect(await activities()).toEqual([
+        'sleep hk-sleep-1',
+        'sleep hk-sleep-2 deleted',
+        'sleep hk-sleep-3',
+        'sleep hk-sleep-5',
+      ])
+    })
+
+    test('replaces a night stored before nights named their installation by the device that sent it', async () => {
+      await ingest(batch({ sleep_sessions: [night(1), night(2), night(5)] }), device(null, 'device-a'))
+      await ingest(batch({ sleep_sessions: [night(3)] }), device(null, 'device-b', OTHER_INSTALLATION))
+      await getTestDbClient().query(
+        `UPDATE raw_records SET data = data - 'installation_hash' WHERE record_type = 'health_bridge_sleep_session'`,
+      )
+
+      expect((await ingest(reset([1, 5]), device(null, 'device-a'))).kind).toBe('stored')
+      expect(await activities()).toEqual([
+        'sleep hk-sleep-1',
+        'sleep hk-sleep-2 deleted',
+        'sleep hk-sleep-3',
+        'sleep hk-sleep-5',
+      ])
+    })
   })
 
   test('a newer sleep baseline replaces the phone’s other sleeps only within the batch’s span', async () => {

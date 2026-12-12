@@ -119,10 +119,12 @@ None of this needs code in this repository:
 
 - A Google Play developer account, and the app created there.
 - The Play Console declarations: Health Connect permissions (with the privacy policy and the
-  permission rationale), the `connectedDevice` foreground service, the `health` foreground service
-  (it records the [phone's own sensors](phone-sensors.md)), the `microphone` foreground service (it
-  measures the sound level for the phone sensors), the location permission used for BLE scanning,
-  and the data safety form.
+  permission rationale), among them background reads (`READ_HEALTH_DATA_IN_BACKGROUND`) and reads
+  of history older than 30 days (`READ_HEALTH_DATA_HISTORY`, used by the first sync's
+  [import](health-connect.md#the-first-sync-an-import)), the `connectedDevice` foreground service,
+  the `health` foreground service (it records the [phone's own sensors](phone-sensors.md)), the
+  `microphone` foreground service (it measures the sound level for the phone sensors), the location
+  permission used for BLE scanning, and the data safety form.
 - The camera, in the data safety form and the privacy policy: it is used on the device to read
   food barcodes, and no image is stored or sent (only the decoded digits go to the barcode lookup).
 - The microphone, in the data safety form and the privacy policy: besides journal voice notes, it

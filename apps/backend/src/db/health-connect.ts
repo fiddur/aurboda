@@ -147,6 +147,7 @@ import {
 import { pushAll } from '../utils.ts'
 import { adoptLegacyActivity, insertActivities, insertActivity } from './activities/index.ts'
 import { query, withUserTransaction } from './connection.ts'
+import { hasDailyTotalIn, writeDailyTotalIn } from './daily-totals.ts'
 import { energySourcesFor } from './energy-sources.ts'
 import { insertMeal } from './meals.ts'
 import { deleteNotesForEntitiesIn, upsertSyncedNote, upsertSyncedNoteIn } from './notes.ts'
@@ -694,6 +695,7 @@ export type DailyTotalSource = Extract<DataSource, 'health_connect_aggregate' | 
 interface DailyAggregateRow {
   metric: MetricType
   value: number
+  date: string
   time: Date
   next_day: Date
 }
@@ -712,6 +714,7 @@ const dailyAggregateRow = (aggregate: DailyAggregate & { timezone?: string }): D
   }
 
   return {
+    date: aggregate.date,
     metric,
     next_day: localMidnightToUtc(shiftDayKey(aggregate.date, 1), aggregate.timezone),
     time: localMidnightToUtc(aggregate.date, aggregate.timezone),
@@ -724,18 +727,18 @@ const writeDailyAggregate = async (
   row: DailyAggregateRow,
   source: DailyTotalSource,
 ): Promise<void> => {
-  await query(
-    client,
-    `INSERT INTO time_series (time, metric, value, unit, source)
-     VALUES ($1, $2, $3, $4, $5)
-     ON CONFLICT (time, metric, source) DO UPDATE SET
-       value = EXCLUDED.value,
-       updated_at = CASE
-         WHEN time_series.value IS DISTINCT FROM EXCLUDED.value THEN NOW()
-         ELSE time_series.updated_at
-       END`,
-    [row.time, row.metric, row.value, metricUnits[row.metric], source],
-  )
+  const total = {
+    date: row.date,
+    metric: row.metric,
+    source,
+    time: row.time,
+    unit: metricUnits[row.metric],
+    value: row.value,
+  }
+  // A day's total drops to 0 when its records are deleted, but a metric the user has no data of is sent as 0 every
+  // day too: a 0 only replaces a total the source already has.
+  if (row.value <= 0 && !(await hasDailyTotalIn(client, total))) return
+  await writeDailyTotalIn(client, total)
   // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
   await query(
     client,

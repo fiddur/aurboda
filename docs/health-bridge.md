@@ -181,10 +181,12 @@ A completed day's total of steps, distance, floors or active energy is stored as
 `apple_health_aggregate`, at the local midnight of `calendar_day` in `time_zone_identifier`, as Health
 Connect's daily totals are (`health_connect_aggregate`): Apple Health has already counted the phone and the
 watch once. It retires the `apple_health` per-minute points (and any import's) of that metric and day, and a
-day with a total is counted from it (`dailyTotalCumulativeSources`). A total of 0 is stored too; a corrected
-total, sent later under the same id, replaces it. A total with an unknown day or time zone is kept only as a
-raw record. The newest time zone of a batch's totals becomes the account's device time zone, unless you chose
-one by hand (`tz_follows_device` off), as the Android app's daily totals do.
+day with a total is counted from it (`dailyTotalCumulativeSources`). A total of 0 replaces the day's stored total,
+but for a day without one it is not stored, as with Health Connect's totals; a corrected total, sent later under
+the same id, replaces the stored one, as does the day's total sent under another time zone. A total with an
+unknown day or time zone is kept only as a raw record. The newest time zone of a batch's totals becomes
+the account's device time zone, unless you chose one by hand (`tz_follows_device` off), as the Android app's
+daily totals do.
 
 #### Energy
 
@@ -232,7 +234,8 @@ received), and so is a sample of a type marked "yes" above or an unmapped point-
 (`metadata.aggregation` `latest`) (`health_bridge_sample`). Streams are not: a watch writes thousands of heart rate, energy and step samples a day, and the raw records' `data` is
 indexed. Instead, each stream sample written as a point (a mapped type marked "no" above, other than steps, distance
 and floors) gets a row in the compact `health_bridge_stream_samples` table (its id, metric and time), so that its
-deletion finds the point.
+deletion finds the point. Two stream samples of one metric with the same start time share one point, the first
+value kept, and each has its row. A sample whose point the `export.zip` import already stored gets its row too.
 
 Not stored: single energy, stand time and exercise time samples (`energy`, `active_energy`, `basal_energy`,
 `stand_time`, `exercise_time`: only the days' totals are taken, see [Energy](#energy) and
@@ -279,8 +282,13 @@ from the same batch.
   a corrected total under the same id.
 - A stream sample: its metric point is soft-deleted the same way, found through its row in
   `health_bridge_stream_samples`, which is deleted. Deleted heart rate queues the
-  [calorie computation](./features/calories.md) over its span. A sample of steps, distance or floors spread over
-  its minutes, or one never stored, is left as it is.
+  [calorie computation](./features/calories.md) over its span, before the rows go, so a batch sent again after
+  that failed queues it again. Deleting either of two samples that share a point deletes that point, and
+  deleting a sample whose point the `export.zip` import stored deletes that point. A sample of steps, distance or
+  floors spread over its minutes, or one never stored, is left as it is.
+
+Deleting a Health Bridge point in Aurboda (one point at a time, `DELETE /metrics/:metric` or the
+`delete_metric` tool, source `apple_health`) also deletes its rows in `health_bridge_stream_samples`.
 
 A workout or night that was skipped because the export import had already stored it (see
 [With the Apple Health export](#with-the-apple-health-export)) cannot be deleted through the app later: the
@@ -300,13 +308,16 @@ in milliseconds. Aurboda keeps the newest epoch it acted on per device (`sleep_r
 - The stored epoch again: the batch is stored, nothing replaced.
 - A newer epoch (or the first) with no sleep sessions: stored, nothing replaced and the epoch not recorded (an
   empty set is not taken as authoritative).
-- A newer epoch with sleep sessions: after storing them, the other live sleeps this iPhone sent (source
-  `apple_health`, external id `hk-sleep-…`, and the paired device's id as `device_id` in the night's
-  `health_bridge_sleep_session` raw record) that start between the batch's earliest session start and latest
-  session end are soft-deleted, then the epoch is recorded. Only within that span: a phone set to send a
-  shorter history does not wipe older nights. With two iPhones paired to one account, a reset from one keeps
-  the other's nights. Two iPhones that send the same night (Health synced through iCloud) send it under the
-  same id, so it is one sleep, and the one that sent it last owns it.
+- A newer epoch with sleep sessions: after storing them, the other live sleeps this installation of the app sent
+  (source `apple_health`, external id `hk-sleep-…`, and the hash of the app's installation id as
+  `installation_hash` in the night's `health_bridge_sleep_session` raw record) that start between the batch's
+  earliest session start and latest session end are soft-deleted, then the epoch is recorded. Only within that
+  span: a phone set to send a shorter history does not wipe older nights. The nights the installation sent
+  before it was revoked and paired again are its own too. A night stored before nights named their installation
+  is matched by the paired device's id, `device_id`, instead. A reinstall that gives the app a new installation
+  id is another installation, whose reset leaves the earlier one's nights alone. With two iPhones paired to one
+  account, a reset from one keeps the other's nights. Two iPhones that send the same night (Health synced
+  through iCloud) send it under the same id, so it is one sleep, and the one that sent it last owns it.
 
 Every other cursor kind is the app's own bookkeeping: checked by the schema, counted in the answer, otherwise
 ignored.

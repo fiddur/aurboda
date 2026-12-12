@@ -146,7 +146,7 @@ export interface HealthBridgeIngestDeps {
     externalIdPrefix: string,
     span: { start: Date; end: Date },
     keep: string[],
-    rawRecord: { record_type: string; device_id: string },
+    rawRecord: { record_type: string; device_id: string; installation_hash: string },
   ) => Promise<number>
   setSleepResetEpoch: (deviceId: string, epoch: number) => Promise<void>
   getSettings: (user: string) => Promise<{ tz_follows_device?: boolean }>
@@ -245,13 +245,19 @@ const rawRecord = (
 /** A catalogue point, with the app's id for its sample when that is a stream sample, which keeps no raw record. */
 export type PlannedCatalogPoint = CatalogPoint & { stream_id?: string }
 
-/** A night's raw record names the device that sent it, so a sleep baseline reset replaces only that device's nights. */
+/**
+ * A night's raw record names the installation and the device that sent it, so a sleep baseline reset replaces only
+ * that installation's nights, also those sent before it was revoked and paired again.
+ */
 const sleepRawRecord = (
   session: HealthBridgeBatchSleepSession,
   device: HealthBridgeIngestDevice,
 ): RawRecord => {
   const record = rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sleep_session, session)
-  return { ...record, data: { ...record.data, device_id: device.id } }
+  return {
+    ...record,
+    data: { ...record.data, device_id: device.id, installation_hash: device.installation_hash },
+  }
 }
 
 export interface SamplePlan {
@@ -543,7 +549,8 @@ const rawSamplePoint = (data: Record<string, unknown>): { metric: string; time: 
 
 /**
  * A deleted sample's metric point goes with its raw record, or, for a stream sample, with its row in the stream
- * index; a day's total stays, as the app sends a corrected one. Deleted heart rate queues the calorie computation.
+ * index; a day's total stays, as the app sends a corrected one. Deleted heart rate queues the calorie computation,
+ * after the points are gone and before the index rows go, so a batch sent again after it failed queues it again.
  */
 const deleteSamples = async (deps: HealthBridgeIngestDeps, user: string, ids: string[]): Promise<void> => {
   if (ids.length === 0) return
@@ -556,15 +563,15 @@ const deleteSamples = async (deps: HealthBridgeIngestDeps, user: string, ids: st
   ]
   if (points.length > 0) await deps.deleteTimeSeriesPoints(user, SOURCE, points)
   if (found.size > 0) await deps.deleteRawRecords(user, SOURCE, type, [...found.keys()])
+  const heartRate = spanOf(streams.filter((s) => s.metric === 'heart_rate').map((s) => s.time.getTime()))
+  if (heartRate) {
+    await deps.enqueueCalorieComputation(user, new Date(heartRate.start), new Date(heartRate.end))
+  }
   if (streams.length > 0) {
     await deps.deleteHealthBridgeStreamSamples(
       user,
       streams.map((s) => s.external_id),
     )
-  }
-  const heartRate = spanOf(streams.filter((s) => s.metric === 'heart_rate').map((s) => s.time.getTime()))
-  if (heartRate) {
-    await deps.enqueueCalorieComputation(user, new Date(heartRate.start), new Date(heartRate.end))
   }
 }
 
@@ -667,7 +674,11 @@ export const ingestHealthBridgeBatch = async (
       HEALTH_BRIDGE_SLEEP_ID_PREFIX,
       { end: new Date(sleepSpan.end), start: new Date(sleepSpan.start) },
       sessions.map((s) => s.client_record_id),
-      { device_id: device.id, record_type: HEALTH_BRIDGE_RECORD_TYPES.sleep_session },
+      {
+        device_id: device.id,
+        installation_hash: device.installation_hash,
+        record_type: HEALTH_BRIDGE_RECORD_TYPES.sleep_session,
+      },
     )
   }
 

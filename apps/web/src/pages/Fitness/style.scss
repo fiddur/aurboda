@@ -537,3 +537,10 @@ a.fitness-pill--action:hover {
   font-weight: normal;
   color: var(--color-text-muted);
 }
+
+.fitness-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.4rem;
+}
