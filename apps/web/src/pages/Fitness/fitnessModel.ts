@@ -3,6 +3,7 @@ import {
   type Scorecard,
   type ScorecardComputedRow,
   type ScorecardMissing,
+  type ScorecardSide,
   type ScorecardTemplate,
 } from '@aurboda/api-spec'
 import { isSameDay } from 'date-fns'
@@ -151,8 +152,11 @@ export const rowActions = (row: ScorecardComputedRow): RowAction[] => {
   return [{ href: addMetricHref(row.source.metric), label: 'Add' }]
 }
 
+const metricHref = (metric: string): string => `/metric/${encodeURIComponent(metric)}`
+
+/** A left/right test has no one metric to show, so its sides link instead (see `rowSides`). */
 export const rowNameHref = (row: ScorecardComputedRow): string | null =>
-  row.source.type === 'metric' ? `/metric/${encodeURIComponent(row.source.metric)}` : null
+  row.source.type === 'metric' && !row.paired_source ? metricHref(row.source.metric) : null
 
 const pickPart = (row: ScorecardComputedRow): string =>
   row.source.type === 'metric' && row.source.pick === 'latest'
@@ -168,16 +172,39 @@ const levelLine = (row: ScorecardComputedRow): string => {
   return `100 points at ${valueText(row.reference_value, row.unit)}${minimum}`
 }
 
-export const sidesLine = (row: ScorecardComputedRow): string | null => {
-  if (!row.sides || row.sides.length === 0) return null
-  const sides = row.sides.map(
-    (s) => `${s.side === 'left' ? 'Left' : 'Right'} ${valueText(s.value, row.unit)}`,
-  )
+export interface SideView {
+  href: string | null
+  text: string
+}
+
+export interface SidesView {
+  apart: string | null
+  sides: SideView[]
+}
+
+const sideSource = (row: ScorecardComputedRow, side: ScorecardSide['side']) =>
+  side === 'left' ? row.source : row.paired_source
+
+/**
+ * Both sides of a left/right test, each linking to its metric; a side without a result in the window
+ * says so. A row whose result has left the window names the sides only, as links to their history.
+ */
+export const rowSides = (row: ScorecardComputedRow, withValues = true): SidesView | null => {
+  if (!row.paired_source) return null
+  const sides = (['left', 'right'] as const).map((side): SideView => {
+    const source = sideSource(row, side)
+    const result = row.sides?.find((s) => s.side === side)
+    const label = side === 'left' ? 'Left' : 'Right'
+    return {
+      href: source?.type === 'metric' ? metricHref(source.metric) : null,
+      text: withValues ? `${label} ${result ? valueText(result.value, row.unit) : 'no result'}` : label,
+    }
+  })
   const apart =
     row.side_difference_percent === undefined
-      ? []
-      : [`${formatSetCount(row.side_difference_percent)} % apart`]
-  return [...sides, ...apart].join(' · ')
+      ? null
+      : `${formatSetCount(row.side_difference_percent)} % apart`
+  return { apart, sides }
 }
 
 export interface PointsPill {
@@ -187,17 +214,21 @@ export interface PointsPill {
 
 export type RowView =
   | {
+      actions: RowAction[]
       bar: BarView | null
       kind: 'value'
       line: string
       pill: PointsPill | null
-      sides: string | null
+      sides: SidesView | null
       value: string
     }
-  | { kind: 'expired'; line: string; value: string }
+  | { actions: RowAction[]; kind: 'expired'; line: string; sides: SidesView | null; value: string }
   | { actions: RowAction[]; kind: 'empty'; line: string }
 
-/** What a row shows: its value and points, the result that left, or what to add and what scores 100. */
+/**
+ * What a row shows: its value and points, the result that left, or what scores 100; and in every case
+ * how to add a result, so a second side or a retest can be added to a row that already has one.
+ */
 export const rowView = (row: ScorecardComputedRow, now: Date): RowView => {
   if (row.value !== undefined) {
     const parts = [
@@ -212,19 +243,22 @@ export const rowView = (row: ScorecardComputedRow, now: Date): RowView => {
         : null,
     ]
     return {
+      actions: rowActions(row),
       bar: rowBar(row),
       kind: 'value',
       line: parts.filter((p) => p !== null).join(' · '),
       pill:
         row.points === undefined ? null : { text: String(row.points), warning: row.below_minimum === true },
-      sides: sidesLine(row),
+      sides: rowSides(row),
       value: valueText(row.value, row.unit),
     }
   }
   if (row.expired) {
     return {
+      actions: rowActions(row),
       kind: 'expired',
       line: `${dayLabel(row.expired.at, now)} · left the ${row.window_months} months`,
+      sides: rowSides(row, false),
       value: valueText(row.expired.value, row.unit),
     }
   }
