@@ -61,6 +61,20 @@ export const writeDailyTotalIn = async (
   )
 }
 
+/** Whether `source` has a total of `metric` for `date`: indexed, or, written before the index, a row at `time`. */
+export const hasDailyTotalIn = async (
+  client: Queryable,
+  total: Pick<DailyTotal, 'source' | 'metric' | 'date' | 'time'>,
+): Promise<boolean> => {
+  const found = await query<{ found: boolean }>(
+    client,
+    `SELECT EXISTS (SELECT 1 FROM daily_total_days WHERE source = $1 AND metric = $2 AND date = $3)
+         OR EXISTS (SELECT 1 FROM time_series WHERE source = $1 AND metric = $2 AND time = $4) AS found`,
+    [total.source, total.metric, total.date, total.time],
+  )
+  return found.rows[0]?.found === true
+}
+
 /** `writeDailyTotalIn` for each of `totals`, in one transaction. */
 export const writeDailyTotals = async (
   user: string,

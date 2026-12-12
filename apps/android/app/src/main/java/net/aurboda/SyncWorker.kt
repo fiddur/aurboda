@@ -77,14 +77,14 @@ class SyncWorker(
       // writes to HC, so it runs either way.
       var rateLimited = false
       if (hasBackgroundRead) {
-        // Step 1: changes since the stored token, then the daily totals of the days they touched.
+        // Step 1: the import when there is no changes token, then the changes since the token and
+        // the daily totals of the days they touched.
         val store = healthConnectSyncStore(applicationContext)
         val hcResult =
-          runHealthConnectSync(
+          runBackgroundHealthConnectSync(
             reader = healthConnectReader(healthConnectClient) { store.countRequest(LocalDate.now(), background = true) },
             store = store,
             grantedTypes = grantedTypes.toSet(),
-            manual = false,
             uploadPage = { records, deletionIds ->
               sendPage(records, deletionIds, credentials.apiUrl, credentials.authToken, httpClient, reporter, TAG)
             },

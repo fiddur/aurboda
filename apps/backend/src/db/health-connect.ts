@@ -147,7 +147,7 @@ import {
 import { pushAll } from '../utils.ts'
 import { adoptLegacyActivity, insertActivities, insertActivity } from './activities/index.ts'
 import { query, withUserTransaction } from './connection.ts'
-import { writeDailyTotalIn } from './daily-totals.ts'
+import { hasDailyTotalIn, writeDailyTotalIn } from './daily-totals.ts'
 import { energySourcesFor } from './energy-sources.ts'
 import { insertMeal } from './meals.ts'
 import { deleteNotesForEntitiesIn, upsertSyncedNote, upsertSyncedNoteIn } from './notes.ts'
@@ -727,14 +727,18 @@ const writeDailyAggregate = async (
   row: DailyAggregateRow,
   source: DailyTotalSource,
 ): Promise<void> => {
-  await writeDailyTotalIn(client, {
+  const total = {
     date: row.date,
     metric: row.metric,
     source,
     time: row.time,
     unit: metricUnits[row.metric],
     value: row.value,
-  })
+  }
+  // A day's total drops to 0 when its records are deleted, but a metric the user has no data of is sent as 0 every
+  // day too: a 0 only replaces a total the source already has.
+  if (row.value <= 0 && !(await hasDailyTotalIn(client, total))) return
+  await writeDailyTotalIn(client, total)
   // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
   await query(
     client,

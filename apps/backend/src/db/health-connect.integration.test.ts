@@ -145,6 +145,77 @@ describe('Health Connect Integration Tests', () => {
         ),
       ).toBe(2500)
     })
+
+    describe('a total of 0', () => {
+      const steps = (user: string, value: number, timezone: string) =>
+        processDailyAggregate(user, {
+          data_origins: [],
+          date: '2024-07-15',
+          metric: 'steps',
+          timezone,
+          value,
+        })
+      const stored = async (user: string) =>
+        (
+          await query(
+            user,
+            `SELECT time, value FROM time_series WHERE source = 'health_connect_aggregate' ORDER BY time`,
+          )
+        ).rows
+
+      test('replaces the stored total of its date', async () => {
+        const user = getTestUser()
+
+        await steps(user, 8000, 'UTC')
+        await steps(user, 0, 'UTC')
+
+        expect(await stored(user)).toEqual([{ time: new Date('2024-07-15T00:00:00Z'), value: 0 }])
+        expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T12:00:00Z'))).toBe(0)
+      })
+
+      test('under another time zone replaces the stored total of its date', async () => {
+        const user = getTestUser()
+
+        await steps(user, 8000, 'Europe/Stockholm')
+        await steps(user, 0, 'America/New_York')
+
+        expect(await stored(user)).toEqual([{ time: new Date('2024-07-15T04:00:00Z'), value: 0 }])
+      })
+
+      test('replaces a total stored at its instant before the date index existed', async () => {
+        const user = getTestUser()
+        await insertTimeSeries(user, [
+          {
+            metric: 'steps',
+            source: 'health_connect_aggregate',
+            time: new Date('2024-07-15T00:00:00Z'),
+            value: 8000,
+          },
+        ])
+
+        await steps(user, 0, 'UTC')
+
+        expect(await stored(user)).toEqual([{ time: new Date('2024-07-15T00:00:00Z'), value: 0 }])
+      })
+
+      test('for a date without a stored total writes nothing and leaves the import deltas', async () => {
+        const user = getTestUser()
+        await insertTimeSeries(user, [
+          { metric: 'steps', source: 'google_health', time: new Date('2024-07-15T08:00:00Z'), value: 120 },
+        ])
+
+        await steps(user, 0, 'UTC')
+        await processDailyAggregates(
+          user,
+          [{ data_origins: [], date: '2024-07-15', metric: 'floors_climbed', timezone: 'UTC', value: 0 }],
+          'health_connect_aggregate',
+        )
+
+        expect(await stored(user)).toEqual([])
+        expect((await query(user, `SELECT 1 FROM daily_total_days`)).rows).toEqual([])
+        expect(await getDailyAggregateValue(user, 'steps', new Date('2024-07-15T12:00:00Z'))).toBe(120)
+      })
+    })
   })
 
   describe('getDailyAggregateValue', () => {

@@ -49,10 +49,12 @@ carries the phone's IANA timezone, and the backend stores it at that zone's loca
 day's total lands on the phone's local day rather than the UTC one (UTC midnight when the timezone
 is missing or invalid). A day's total sent again under another timezone, as after travel, replaces
 the one stored before rather than adding to it (a total stored before Aurboda tracked this keeps its
-row). The sync also stores the phone's zone as the user's time zone (`tz` in the settings), but only
-while **Use my phone's time zone** (`tz_follows_device`) is on, which it is until a zone is chosen
-by hand in Settings → Time zone or set over the API (see
-[Reminders: When a reminder fires](features/reminders.md#when-a-reminder-fires)).
+row). Every granted metric of a day the app reads is sent, as 0 when the day has none, so a day
+whose records were deleted replaces its stored total with 0; a 0 for a day Aurboda has no total of
+is not stored, so a metric without data gets no rows. The sync also stores the phone's zone as the
+user's time zone (`tz` in the settings), but only while **Use my phone's time zone**
+(`tz_follows_device`) is on, which it is until a zone is chosen by hand in Settings → Time zone or
+set over the API (see [Reminders: When a reminder fires](features/reminders.md#when-a-reminder-fires)).
 
 ### Activities
 
@@ -123,7 +125,7 @@ The app may prompt you to disable battery optimization for reliable background s
 
 ### The first sync: an import
 
-With no change token, a sync in the app imports what Health Connect holds:
+With no change token, a sync imports what Health Connect holds:
 
 1. It takes the change token **first**, so records written while the import runs come later through
    the changes (the backend dedupes a record sent twice)
@@ -140,8 +142,10 @@ With no change token, a sync in the app imports what Health Connect holds:
    daily totals of the whole window
 
 A new import starts when the granted data types change, when history access is granted, and after
-an expired token. The import runs only in the app: the background job skips Health Connect until
-it is done.
+an expired token. The app and the background job both run it: the background job imports when it
+finds no change token (with the background read permission, and not during a rate-limit pause),
+and both resume the same saved import. One import runs at a time: the background job skips Health
+Connect while the app imports.
 
 ### Incremental Sync (Background)
 
@@ -156,7 +160,8 @@ The app uses Health Connect's **Changes API** with token-based tracking:
    they are not uploaded again as raw records
 4. All 7 days are re-read instead on the first run of a local day, after the phone's time zone
    changed, when the changes contain a deletion, after a new token, and on **Sync Now**
-5. An expired token is dropped; the next sync in the app starts over with an import
+5. An expired token is dropped; the next sync, in the app or in the background, starts over with
+   an import
 
 ### Data Flow
 
