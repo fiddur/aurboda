@@ -27,7 +27,11 @@ vi.mock('../db/index.ts', () => ({
     store.settings = next
     return next
   },
-  upsertUserSettingsIn: async (_tx: unknown, updates: Record<string, unknown>) => {
+  upsertUserSettingsIn: async (
+    _tx: unknown,
+    update: Record<string, unknown> | ((stored: Record<string, unknown>) => Record<string, unknown>),
+  ) => {
+    const updates = typeof update === 'function' ? update(store.settings) : update
     store.settings = { ...store.settings, ...updates }
     return store.settings
   },

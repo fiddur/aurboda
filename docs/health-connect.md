@@ -105,7 +105,9 @@ access. Grant all permissions for full data collection.
 Without history access, Health Connect lets an app read only the 30 days before it was first given
 access. While it is not granted, and the phone's Health Connect offers it, the Sync tab shows
 **Older history not readable** with an **Allow History Access** button. Granting it starts the
-import over, so the older records are read too.
+import over, so the older records are read too. A sync already running when it is granted gives way
+to it: an import starts over at once, and an incremental sync keeps no token, so the next sync
+imports.
 
 ### 4. First Sync
 
