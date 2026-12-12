@@ -1,6 +1,7 @@
 package net.aurboda
 
 import androidx.health.connect.client.records.Record
+import androidx.health.connect.client.records.RestingHeartRateRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.metadata.Metadata
 import kotlinx.coroutines.test.runTest
@@ -28,6 +29,8 @@ private val testNow: Instant = Instant.parse("2026-03-10T12:00:00Z")
 private val testClock: Clock = Clock.fixed(testNow, testZone)
 private val testToday: LocalDate = LocalDate.of(2026, 3, 10)
 private val granted: Set<KClass<out Record>> = setOf(StepsRecord::class)
+private val importTypes: Set<KClass<out Record>> = setOf(StepsRecord::class, RestingHeartRateRecord::class)
+private const val IMPORT_TOKEN = "import-token"
 
 private fun rateLimitError() = IllegalStateException("API call quota exceeded, try again later")
 
@@ -45,6 +48,39 @@ private fun steps(
     metadata = Metadata.manualEntry(clientRecordId),
   )
 
+private fun restingHeartRate(clientRecordId: String): RestingHeartRateRecord =
+  RestingHeartRateRecord(
+    time = testToday.atTime(7, 0).atZone(testZone).toInstant(),
+    zoneOffset = null,
+    beatsPerMinute = 52,
+    metadata = Metadata.manualEntry(clientRecordId),
+  )
+
+private fun recordsPage(
+  vararg records: Record,
+  next: String? = null,
+) = HealthConnectRecordsPage(records.toList(), next)
+
+private val s1 = steps(testToday.atTime(9, 0), testToday.atTime(9, 5), clientRecordId = "s1")
+private val s2 = steps(testToday.minusDays(40).atTime(9, 0), testToday.minusDays(40).atTime(9, 5), clientRecordId = "s2")
+private val s3 = steps(testToday.minusDays(400).atTime(9, 0), testToday.minusDays(400).atTime(9, 5), clientRecordId = "s3")
+private val hr1 = restingHeartRate("hr1")
+
+/** Resting heart rate in one page, then steps in three. */
+private val importPages: Map<KClass<out Record>, Map<String?, HealthConnectRecordsPage>> =
+  mapOf(
+    RestingHeartRateRecord::class to mapOf(null to recordsPage(hr1)),
+    StepsRecord::class to
+      mapOf(
+        null to recordsPage(s1, next = "p2"),
+        "p2" to recordsPage(s2, next = "p3"),
+        "p3" to recordsPage(s3),
+      ),
+  )
+
+private val allImportRequests =
+  listOf("changesToken", "RestingHeartRateRecord first", "StepsRecord first", "StepsRecord p2", "StepsRecord p3")
+
 private fun page(
   upsertions: List<Record> = emptyList(),
   deletionIds: List<String> = emptyList(),
@@ -56,16 +92,43 @@ private fun page(
 private class FakeReader(
   private val pages: List<HealthConnectChangesPage> = listOf(page()),
   private val failAtCall: Int? = null,
+  private val recordPages: Map<KClass<out Record>, Map<String?, HealthConnectRecordsPage>> = emptyMap(),
+  private val failingTypes: Set<KClass<out Record>> = emptySet(),
+  private val stalePageTokens: Set<String> = emptySet(),
 ) : HealthConnectReader {
   var calls = 0
   val tokensRead = mutableListOf<String>()
   val daysRead = mutableListOf<LocalDate>()
+  val importRequests = mutableListOf<String>()
+  val readBefore = mutableListOf<Instant>()
 
   override suspend fun getChanges(token: String): HealthConnectChangesPage {
     calls++
     if (calls == failAtCall) throw rateLimitError()
     tokensRead += token
     return pages[tokensRead.size - 1]
+  }
+
+  override suspend fun changesToken(types: Set<KClass<out Record>>): String {
+    calls++
+    if (calls == failAtCall) throw rateLimitError()
+    importRequests += "changesToken"
+    return IMPORT_TOKEN
+  }
+
+  override suspend fun readPage(
+    type: KClass<out Record>,
+    before: Instant,
+    pageToken: String?,
+  ): HealthConnectRecordsPage {
+    calls++
+    if (calls == failAtCall) throw rateLimitError()
+    check(importRequests.size < 50) { "the import keeps reading" }
+    importRequests += "${type.simpleName} ${pageToken ?: "first"}"
+    readBefore += before
+    if (type in failingTypes) throw IOException("Remote process died")
+    if (pageToken in stalePageTokens) throw IllegalArgumentException("Invalid page token")
+    return recordPages[type]?.get(pageToken) ?: recordsPage()
   }
 
   override suspend fun aggregateDay(
@@ -85,6 +148,7 @@ private class FakeStore(
   var stamp: FullRefreshStamp? = FullRefreshStamp(testToday, testZone.id),
   var currentPause: HealthConnectPause? = null,
   var count: HealthConnectRequestCount = HealthConnectRequestCount(),
+  var savedImport: HealthConnectImport? = null,
 ) : HealthConnectSyncStore {
   override fun loadToken(): String? = token
 
@@ -113,10 +177,18 @@ private class FakeStore(
   override fun saveRequestCount(count: HealthConnectRequestCount) {
     this.count = count
   }
+
+  override fun importState(): HealthConnectImport? = savedImport
+
+  override fun saveImportState(state: HealthConnectImport?) {
+    savedImport = state
+  }
 }
 
+/** Pages before [failFromPage] succeed; that one and every later one get [pageResult]. */
 private class Uploads(
   private val pageResult: PostResult = PostResult.Success,
+  private val failFromPage: Int = 1,
 ) {
   val records = mutableListOf<Record>()
   val deletionIds = mutableListOf<String>()
@@ -128,9 +200,10 @@ private class Uploads(
     deletionIds: List<String>,
   ): PostResult {
     pagesSent++
+    if (pagesSent >= failFromPage && !pageResult.isSuccess) return pageResult
     this.records += records
     this.deletionIds += deletionIds
-    return pageResult
+    return PostResult.Success
   }
 
   suspend fun aggregates(aggregates: List<DailyAggregate>): PostResult {
@@ -153,6 +226,20 @@ private suspend fun sync(
     uploadPage = uploads::page,
     uploadAggregates = uploads::aggregates,
     clock = testClock,
+  )
+
+private suspend fun runImport(
+  reader: FakeReader,
+  store: FakeStore,
+  uploads: Uploads = Uploads(),
+  clock: Clock = testClock,
+): HealthConnectSyncResult =
+  runHealthConnectImport(
+    reader = reader,
+    store = store,
+    grantedTypes = importTypes,
+    uploadPage = uploads::page,
+    clock = clock,
   )
 
 @RunWith(RobolectricTestRunner::class)
@@ -407,6 +494,201 @@ class HealthConnectSyncTest {
 
       assertEquals(listOf("t0", "t1"), reader.tokensRead)
       assertEquals("t2", store.token)
+    }
+
+  @Test
+  fun `the import takes the token first, then uploads every page of every type`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(allImportRequests, reader.importRequests)
+      assertEquals(listOf<Record>(hr1, s1, s2, s3), uploads.records)
+      assertTrue(uploads.deletionIds.isEmpty())
+      assertEquals(IMPORT_TOKEN, store.token)
+      assertNull("the next run refreshes the whole window", store.stamp)
+      assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `a rate limit pauses the import, and the next run resumes at the same page`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, failAtCall = 4)
+      val store = FakeStore(token = null)
+      val firstUploads = Uploads()
+
+      val paused = runImport(reader, store, firstUploads)
+
+      assertEquals(HealthConnectSyncResult.Paused(testNow.plus(Duration.ofMinutes(2))), paused)
+      assertEquals(listOf<Record>(hr1, s1), firstUploads.records)
+      assertNull(store.token)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.remaining)
+      assertEquals("p2", store.savedImport?.pageToken)
+
+      val later = Clock.fixed(testNow.plus(Duration.ofMinutes(10)), testZone)
+      val secondUploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, secondUploads, clock = later))
+      assertEquals(allImportRequests, reader.importRequests)
+      assertEquals(listOf<Record>(s2, s3), secondUploads.records)
+      assertEquals("every read stops at the import's start", setOf(testNow), reader.readBefore.toSet())
+      assertEquals(IMPORT_TOKEN, store.token)
+      assertNull(store.savedImport)
+      assertNull(store.currentPause)
+    }
+
+  @Test
+  fun `a rate limit on the token pauses before any read`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, failAtCall = 1)
+      val store = FakeStore(token = null)
+
+      assertTrue(runImport(reader, store) is HealthConnectSyncResult.Paused)
+      assertTrue(reader.importRequests.isEmpty())
+      assertNull(store.savedImport)
+      assertNull(store.token)
+    }
+
+  @Test
+  fun `a failed upload keeps the page, and the next run reads it again`() =
+    runTest {
+      val failure = PostResult.HttpError(500, "Internal Server Error")
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null)
+
+      val result = runImport(reader, store, Uploads(pageResult = failure, failFromPage = 3))
+
+      assertEquals(HealthConnectSyncResult.UploadFailed(failure), result)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.remaining)
+      assertEquals("p2", store.savedImport?.pageToken)
+      assertNull(store.token)
+
+      val uploads = Uploads()
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(allImportRequests.dropLast(1) + listOf("StepsRecord p2", "StepsRecord p3"), reader.importRequests)
+      assertEquals(listOf<Record>(s2, s3), uploads.records)
+      assertEquals(IMPORT_TOKEN, store.token)
+    }
+
+  @Test
+  fun `an import saved for other types starts over with a new token`() =
+    runTest {
+      val stale =
+        HealthConnectImport(
+          token = "old-token",
+          startedAt = testNow.minus(Duration.ofDays(1)),
+          types = listOf("StepsRecord"),
+          remaining = listOf("StepsRecord"),
+          pageToken = "p3",
+        )
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null, savedImport = stale)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(allImportRequests, reader.importRequests)
+      assertEquals(setOf(testNow), reader.readBefore.toSet())
+      assertEquals(listOf<Record>(hr1, s1, s2, s3), uploads.records)
+      assertEquals(IMPORT_TOKEN, store.token)
+    }
+
+  @Test
+  fun `a type that fails to read is skipped and the others are imported`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, failingTypes = setOf(RestingHeartRateRecord::class))
+      val store = FakeStore(token = null)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf<Record>(s1, s2, s3), uploads.records)
+      assertEquals(IMPORT_TOKEN, store.token)
+      assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `a stale saved page token starts that type over from its first page`() =
+    runTest {
+      val startedAt = testNow.minus(Duration.ofHours(6))
+      val saved =
+        HealthConnectImport(
+          token = "saved-token",
+          startedAt = startedAt,
+          types = listOf("RestingHeartRateRecord", "StepsRecord"),
+          remaining = listOf("StepsRecord"),
+          pageToken = "stale",
+        )
+      val reader = FakeReader(recordPages = importPages, stalePageTokens = setOf("stale"))
+      val store = FakeStore(token = null, savedImport = saved)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("StepsRecord stale", "StepsRecord first", "StepsRecord p2", "StepsRecord p3"), reader.importRequests)
+      assertEquals(setOf(startedAt), reader.readBefore.toSet())
+      assertEquals(listOf<Record>(s1, s2, s3), uploads.records)
+      assertEquals("saved-token", store.token)
+      assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `a type that fails again after starting over is skipped`() =
+    runTest {
+      val saved =
+        HealthConnectImport(
+          token = "saved-token",
+          startedAt = testNow,
+          types = listOf("RestingHeartRateRecord", "StepsRecord"),
+          remaining = listOf("StepsRecord"),
+          pageToken = "stale",
+        )
+      val reader = FakeReader(recordPages = importPages, failingTypes = setOf(StepsRecord::class))
+      val store = FakeStore(token = null, savedImport = saved)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("StepsRecord stale", "StepsRecord first"), reader.importRequests)
+      assertTrue(uploads.records.isEmpty())
+      assertEquals("saved-token", store.token)
+      assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `a type that starts over is not started over again in the same run`() =
+    runTest {
+      val saved =
+        HealthConnectImport(
+          token = "saved-token",
+          startedAt = testNow,
+          types = listOf("RestingHeartRateRecord", "StepsRecord"),
+          remaining = listOf("StepsRecord"),
+          pageToken = "stale",
+        )
+      val reader = FakeReader(recordPages = importPages, stalePageTokens = setOf("stale", "p2"))
+      val store = FakeStore(token = null, savedImport = saved)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("StepsRecord stale", "StepsRecord first", "StepsRecord p2"), reader.importRequests)
+      assertEquals(listOf<Record>(s1), uploads.records)
+      assertEquals("saved-token", store.token)
+    }
+
+  @Test
+  fun `the import does not upload own-origin records but reads on past them`() =
+    runTest {
+      val own = steps(testToday.atTime(9, 0), testToday.atTime(9, 5), clientRecordId = "${OUTBOUND_SYNC_CLIENT_ID_PREFIX}abc")
+      val pages =
+        mapOf<KClass<out Record>, Map<String?, HealthConnectRecordsPage>>(
+          StepsRecord::class to mapOf(null to recordsPage(own, next = "p2"), "p2" to recordsPage(s2)),
+        )
+      val reader = FakeReader(recordPages = pages)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, FakeStore(token = null), uploads))
+      assertEquals(listOf("changesToken", "RestingHeartRateRecord first", "StepsRecord first", "StepsRecord p2"), reader.importRequests)
+      assertEquals(1, uploads.pagesSent)
+      assertEquals(listOf<Record>(s2), uploads.records)
     }
 
   @Test
