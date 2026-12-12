@@ -13,12 +13,6 @@ import android.os.IBinder
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.health.connect.client.HealthConnectClient
-import androidx.health.connect.client.permission.HealthPermission
-import androidx.health.connect.client.records.HeartRateRecord
-import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
-import androidx.health.connect.client.records.StepsRecord
-import androidx.health.connect.client.records.metadata.Device
-import androidx.health.connect.client.records.metadata.Metadata
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -30,9 +24,11 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -40,13 +36,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
 import net.aurboda.MainActivity
 import net.aurboda.R
 import net.aurboda.appJson
 import java.time.Instant
-import java.time.ZoneOffset
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 private const val TAG = "SensorService"
 private const val NOTIFICATION_ID = 1001
@@ -181,8 +179,8 @@ private data class HrvSyncBody(
 )
 
 /**
- * Keeps connections alive in the background, buffers HR samples,
- * syncs to backend every 5 seconds, and writes to Health Connect.
+ * Keeps connections alive in the background, buffers HR samples, syncs to backend every 5 seconds,
+ * and writes what the backend took to Health Connect once a minute, in one batched call.
  */
 class SensorService : Service() {
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -205,7 +203,13 @@ class SensorService : Service() {
   // Step buckets keyed by minute start time (epoch millis truncated to minute)
   private val stepBuckets = mutableMapOf<Long, MinuteStepBucket>()
   private val phoneStepBuckets = mutableMapOf<Long, MinuteStepBucket>()
+  private var healthConnectBuffer = LiveHealthConnectBuffer()
   private val bufferLock = Any()
+
+  private var lastHealthConnectFlushMinute: Instant? = null
+
+  // Never cancelled: serviceScope is, in onDestroy, and the flush on stop must outlive it.
+  private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
   private val httpClient by lazy {
     HttpClient(Android) {
@@ -744,6 +748,7 @@ class SensorService : Service() {
         while (true) {
           delay(SYNC_INTERVAL_MS)
           syncPendingSamples()
+          flushHealthConnectOncePerMinute()
         }
       }
   }
@@ -799,7 +804,7 @@ class SensorService : Service() {
           updateState { it.copy(pendingSamples = sampleBuffer.size) }
         }
       } else {
-        writeHeartRateToHealthConnect(hrSamplesToSync)
+        bufferForHealthConnect(LiveHealthConnectBuffer(heartRate = hrSamplesToSync))
       }
     }
 
@@ -814,7 +819,7 @@ class SensorService : Service() {
           }
         }
       } else {
-        writeStepBucketsToHealthConnect(completedStepBuckets)
+        bufferForHealthConnect(LiveHealthConnectBuffer(steps = completedStepBuckets.map { it.copy() }))
       }
     }
 
@@ -829,7 +834,7 @@ class SensorService : Service() {
           }
         }
       } else {
-        writeStepBucketsToHealthConnect(completedPhoneStepBuckets)
+        bufferForHealthConnect(LiveHealthConnectBuffer(steps = completedPhoneStepBuckets.map { it.copy() }))
       }
     }
 
@@ -863,7 +868,7 @@ class SensorService : Service() {
       if (hrvResult.isReliable && hrvResult.rmssd != null) {
         val timestamp = Instant.now()
         syncHrvToBackend(hrvResult.rmssd, timestamp)
-        writeHrvToHealthConnect(hrvResult.rmssd, timestamp)
+        bufferForHealthConnect(LiveHealthConnectBuffer(hrv = listOf(HrvReading(timestamp, hrvResult.rmssd))))
       }
     } else {
       updateState {
@@ -942,51 +947,6 @@ class SensorService : Service() {
     }
   }
 
-  private suspend fun writeHeartRateToHealthConnect(samples: List<HeartRateSample>) {
-    if (samples.isEmpty()) return
-
-    try {
-      val grantedPermissions = healthConnectClient.permissionController.getGrantedPermissions()
-      val writePermission = HealthPermission.getWritePermission(HeartRateRecord::class)
-      if (writePermission !in grantedPermissions) {
-        Log.w(TAG, "No Health Connect write permission for HeartRateRecord")
-        return
-      }
-
-      // Group samples into 1-second intervals for Health Connect
-      // Health Connect expects HeartRateRecord with a time range and samples
-      val sortedSamples = samples.sortedBy { it.timestamp }
-      val startTime = sortedSamples.first().timestamp
-      val endTime = sortedSamples.last().timestamp.plusSeconds(1)
-
-      val hrSamples =
-        sortedSamples.map { sample ->
-          HeartRateRecord.Sample(
-            time = sample.timestamp,
-            beatsPerMinute = sample.bpm.toLong(),
-          )
-        }
-
-      val record =
-        HeartRateRecord(
-          startTime = startTime,
-          startZoneOffset = ZoneOffset.systemDefault().rules.getOffset(startTime),
-          endTime = endTime,
-          endZoneOffset = ZoneOffset.systemDefault().rules.getOffset(endTime),
-          samples = hrSamples,
-          metadata =
-            Metadata.autoRecorded(
-              device = Device(type = Device.TYPE_CHEST_STRAP),
-            ),
-        )
-
-      healthConnectClient.insertRecords(listOf(record))
-      Log.d(TAG, "Wrote ${samples.size} HR samples to Health Connect")
-    } catch (e: Exception) {
-      Log.e(TAG, "Health Connect write error", e)
-    }
-  }
-
   /**
    * Each bucket represents one clock minute with
    * timestamps aligned to minute boundaries (e.g., 11:46:00.000 - 11:46:59.999).
@@ -1061,46 +1021,6 @@ class SensorService : Service() {
     }
   }
 
-  /**
-   * Each bucket becomes one StepsRecord with
-   * timestamps aligned to minute boundaries for proper aggregation/deduplication.
-   */
-  private suspend fun writeStepBucketsToHealthConnect(buckets: List<MinuteStepBucket>) {
-    if (buckets.isEmpty()) return
-
-    try {
-      val grantedPermissions = healthConnectClient.permissionController.getGrantedPermissions()
-      val writePermission = HealthPermission.getWritePermission(StepsRecord::class)
-      if (writePermission !in grantedPermissions) {
-        Log.w(TAG, "No Health Connect write permission for StepsRecord")
-        return
-      }
-
-      val records =
-        buckets.map { bucket ->
-          val minuteEnd = bucket.minuteStart.plusMillis(ONE_MINUTE_MS - 1) // 11:46:59.999
-
-          StepsRecord(
-            startTime = bucket.minuteStart,
-            startZoneOffset = ZoneOffset.systemDefault().rules.getOffset(bucket.minuteStart),
-            endTime = minuteEnd,
-            endZoneOffset = ZoneOffset.systemDefault().rules.getOffset(minuteEnd),
-            count = bucket.totalSteps,
-            metadata =
-              Metadata.autoRecorded(
-                device = Device(type = Device.TYPE_WATCH),
-              ),
-          )
-        }
-
-      healthConnectClient.insertRecords(records)
-      val totalSteps = buckets.sumOf { it.totalSteps }
-      Log.d(TAG, "Wrote ${buckets.size} minute bucket(s) with $totalSteps total steps to Health Connect")
-    } catch (e: Exception) {
-      Log.e(TAG, "Health Connect steps write error", e)
-    }
-  }
-
   private suspend fun syncHrvToBackend(
     rmssd: Double,
     timestamp: Instant,
@@ -1150,33 +1070,99 @@ class SensorService : Service() {
     }
   }
 
-  private suspend fun writeHrvToHealthConnect(
-    rmssd: Double,
-    timestamp: Instant,
-  ) {
-    try {
-      val grantedPermissions = healthConnectClient.permissionController.getGrantedPermissions()
-      val writePermission = HealthPermission.getWritePermission(HeartRateVariabilityRmssdRecord::class)
-      if (writePermission !in grantedPermissions) {
-        Log.w(TAG, "No Health Connect write permission for HeartRateVariabilityRmssdRecord")
-        return
+  private fun bufferForHealthConnect(readings: LiveHealthConnectBuffer) {
+    synchronized(bufferLock) {
+      healthConnectBuffer = withoutExpired(healthConnectBuffer + readings, Instant.now())
+    }
+  }
+
+  private fun withoutExpired(
+    buffer: LiveHealthConnectBuffer,
+    now: Instant,
+  ): LiveHealthConnectBuffer {
+    val kept = buffer.dropBefore(now.minus(LIVE_BUFFER_MAX_AGE))
+    val dropped = buffer.size() - kept.size()
+    if (dropped > 0) {
+      Log.w(TAG, "Dropped $dropped live readings older than ${LIVE_BUFFER_MAX_AGE.toHours()} hours that Health Connect never took")
+    }
+    return kept
+  }
+
+  /** Health Connect allows 1000 writes per 15 minutes, so the 5-second loop writes at most once a clock minute. */
+  private suspend fun flushHealthConnectOncePerMinute() {
+    val now = Instant.now()
+    val minute = now.truncatedTo(ChronoUnit.MINUTES)
+    if (minute == lastHealthConnectFlushMinute) return
+    lastHealthConnectFlushMinute = minute
+
+    val due =
+      synchronized(bufferLock) {
+        val kept = withoutExpired(healthConnectBuffer, now)
+        val (before, rest) = kept.splitAt(nextWriteCutoff(kept, now))
+        healthConnectBuffer = rest
+        before
+      }
+    if (due.isEmpty()) return
+
+    // A reconnect restarts the loop; the batch taken out of the buffer must still be written or put back.
+    val unwritten = withContext(NonCancellable) { writeLiveBatch(due) }
+    if (!unwritten.isEmpty()) {
+      synchronized(bufferLock) {
+        healthConnectBuffer = unwritten + healthConnectBuffer
+      }
+    }
+  }
+
+  private fun flushHealthConnectOnStop() {
+    val remaining =
+      synchronized(bufferLock) {
+        val taken = healthConnectBuffer
+        healthConnectBuffer = LiveHealthConnectBuffer()
+        withoutExpired(taken, Instant.now())
+      }
+    if (remaining.isEmpty()) return
+
+    flushScope.launch {
+      var rest = remaining
+      while (!rest.isEmpty()) {
+        val (due, later) = rest.splitAt(nextWriteCutoff(rest, Instant.MAX))
+        if (!writeLiveBatch(due).isEmpty()) {
+          Log.w(TAG, "Dropping ${rest.summary()} that Health Connect did not take as the sensors stopped")
+          break
+        }
+        rest = later
+      }
+    }
+  }
+
+  /** Writes [batch] in one Health Connect call and returns what to try again: all of it, or nothing. */
+  private suspend fun writeLiveBatch(batch: LiveHealthConnectBuffer): LiveHealthConnectBuffer {
+    val grantedPermissions =
+      try {
+        healthConnectClient.permissionController.getGrantedPermissions()
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        Log.e(TAG, "Could not read the Health Connect permissions, keeping ${batch.summary()}", e)
+        return batch
       }
 
-      val record =
-        HeartRateVariabilityRmssdRecord(
-          time = timestamp,
-          zoneOffset = ZoneOffset.systemDefault().rules.getOffset(timestamp),
-          heartRateVariabilityMillis = rmssd,
-          metadata =
-            Metadata.autoRecorded(
-              device = Device(type = Device.TYPE_CHEST_STRAP),
-            ),
-        )
+    val records = liveHealthConnectRecords(batch, grantedPermissions, ZoneId.systemDefault())
+    if (records.isEmpty()) return LiveHealthConnectBuffer()
 
-      healthConnectClient.insertRecords(listOf(record))
-      Log.d(TAG, "Wrote HRV (RMSSD=${String.format("%.1f", rmssd)}ms) to Health Connect")
-    } catch (e: Exception) {
-      Log.e(TAG, "Health Connect HRV write error", e)
+    return when (val outcome = writeLiveRecords(records) { healthConnectClient.insertRecords(it) }) {
+      LiveWriteOutcome.Written -> {
+        Log.d(TAG, "Wrote ${records.size} records (${batch.summary()}) to Health Connect")
+        LiveHealthConnectBuffer()
+      }
+      LiveWriteOutcome.RateLimited -> {
+        Log.w(TAG, "Health Connect refused the write for its rate limit, keeping ${batch.summary()}")
+        batch
+      }
+      is LiveWriteOutcome.Failed -> {
+        Log.e(TAG, "Health Connect write error, dropping ${batch.summary()}", outcome.error)
+        LiveHealthConnectBuffer()
+      }
     }
   }
 
@@ -1314,6 +1300,8 @@ class SensorService : Service() {
 
     connectionManagers.values.forEach { it.close() }
     connectionManagers.clear()
+
+    flushHealthConnectOnStop()
 
     synchronized(bufferLock) {
       sampleBuffer.clear()
