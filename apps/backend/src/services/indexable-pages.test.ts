@@ -4,6 +4,7 @@ import { describe, expect, test } from 'vitest'
 
 import {
   createCachedLoader,
+  createIndexablePagesSource,
   type IndexablePagesDeps,
   isUserPage,
   listIndexablePages,
@@ -207,6 +208,29 @@ describe('truncationNotes', () => {
       `robots.txt opens ${AI_USER_PAGE_LIMIT} of ${AI_USER_PAGE_LIMIT + 1} user pages to AI crawlers`,
     ])
     expect(truncationNotes(userPages(SITEMAP_URL_LIMIT + 1))).toHaveLength(2)
+  })
+})
+
+describe('createIndexablePagesSource', () => {
+  test('logs what the limits leave out as a warning', async () => {
+    const many: PostStamp[] = Array.from({ length: AI_USER_PAGE_LIMIT + 1 }, (_, i) => ({
+      created_at: at(1),
+      id: `post-${i}`,
+      kind: 'activity',
+      updated_at: null,
+    }))
+    const warnings: string[] = []
+    const pages = createIndexablePagesSource(
+      deps({
+        listPublicPosts: async () => many,
+        logWarn: (message) => warnings.push(message),
+        searchIndexing: async () => only('posts'),
+      }),
+    )
+    expect(await pages()).toHaveLength(AI_USER_PAGE_LIMIT + 1)
+    expect(warnings).toEqual([
+      `Indexable pages: robots.txt opens ${AI_USER_PAGE_LIMIT} of ${AI_USER_PAGE_LIMIT + 1} user pages to AI crawlers, newest first.`,
+    ])
   })
 })
 

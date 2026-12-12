@@ -430,7 +430,6 @@ export const listPublicFeedPosts = async (user: string): Promise<FeedPostRecord[
   return result.rows.map(mapFeedPost)
 }
 
-/** Just enough of a post to list its page in the sitemap. */
 export interface PublicPostStamp {
   id: string
   kind: FeedPostKind

@@ -1105,6 +1105,12 @@ describe('validateAndUpdateSettings', () => {
     expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['tag_mappings'])
   })
 
+  const storedUpdate = () => {
+    const update = vi.mocked(db.upsertUserSettings).mock.calls[0][1]
+    if (typeof update !== 'function') throw new Error('expected a function update')
+    return update
+  }
+
   test('updates item_icons with valid input', async () => {
     const icons = { Coffee: '☕', 'activity:sleep': '😴', 'exercise:Running': '🏃' }
     vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: icons })
@@ -1115,10 +1121,11 @@ describe('validateAndUpdateSettings', () => {
 
     expect(result.success).toBe(true)
     expect(result.item_icons).toEqual(icons)
-    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { item_icons: icons }, [])
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', expect.any(Function), [])
+    expect(storedUpdate()({})).toEqual({ item_icons: icons })
   })
 
-  test('merges partial item_icons with existing icons', async () => {
+  test('merges partial item_icons into the icons as stored under the lock', async () => {
     const existingIcons = { Coffee: '☕', 'exercise:Running': '🏃' }
     vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: existingIcons })
     vi.mocked(db.upsertUserSettings).mockResolvedValue({
@@ -1128,17 +1135,15 @@ describe('validateAndUpdateSettings', () => {
 
     const result = await validateAndUpdateSettings('testuser', {
       item_icons: { 'exercise:Yoga': '🧘' },
+      maf_hr: 140,
     })
 
     expect(result.success).toBe(true)
-    // Should merge new icon with existing ones, not replace
-    expect(db.upsertUserSettings).toHaveBeenCalledWith(
-      'testuser',
-      {
-        item_icons: { Coffee: '☕', 'exercise:Running': '🏃', 'exercise:Yoga': '🧘' },
-      },
-      [],
-    )
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', expect.any(Function), [])
+    expect(storedUpdate()({ item_icons: existingIcons, maf_hr: 150 })).toEqual({
+      item_icons: { Coffee: '☕', 'exercise:Running': '🏃', 'exercise:Yoga': '🧘' },
+      maf_hr: 140,
+    })
   })
 
   test('clears item_icons when set to null', async () => {

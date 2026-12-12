@@ -525,6 +525,7 @@ export const mountRestRouters = ({
         listPublicPosts: listPublicPostStamps,
         listUsers: () => listUserNames(userDb),
         logError: (message, error) => console.error(message, error),
+        logWarn: (message) => console.warn(message),
         officialFeedOn: async () => isOfficialFeedOn(await readOfficialFeedSetting(centralDb)),
         searchIndexing: getSearchIndexing,
       }),
