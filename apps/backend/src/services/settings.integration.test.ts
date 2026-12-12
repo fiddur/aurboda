@@ -1,4 +1,6 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+
+import type * as CentralDbModule from './central-db.ts'
 
 import { query } from '../db/connection.ts'
 import {
@@ -7,9 +9,18 @@ import {
   insertActivity,
   insertActivityTypeDefinition,
 } from '../db/index.ts'
-import { getUserSettings } from '../db/settings.ts'
+import { getUserSettings, upsertUserSettings } from '../db/settings.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { setTagMapping } from './settings.ts'
+import { setTagMapping, validateAndUpdateSettings } from './settings.ts'
+
+vi.mock('./central-db.ts', async (importActual) => ({
+  ...(await importActual<typeof CentralDbModule>()),
+  getCentralDb: () => ({
+    getLastFmApiKey: async () => null,
+    getServerSetting: async () => null,
+    isAdmin: async () => false,
+  }),
+}))
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -84,5 +95,61 @@ describe('setTagMapping (integration)', () => {
     expect((await query(user, `SELECT count(*)::int AS n FROM activity_type_definitions`)).rows[0].n).toBe(
       typesBefore,
     )
+  })
+
+  test('concurrent mappings of different keys to one name all land (#2299)', async () => {
+    const user = getTestUser()
+    const keys = ['tag_sauna', 'tag_sauna_evening', 'tag_sauna_x', 'tag_sauna_y']
+
+    await Promise.all(keys.map((key) => setTagMapping(user, key, 'Infrared Sauna', '🧖')))
+
+    const settings = await getUserSettings(user)
+    expect(settings?.tag_mappings).toEqual(Object.fromEntries(keys.map((key) => [key, 'Infrared Sauna'])))
+    expect(settings?.item_icons).toEqual({ 'Infrared Sauna': '🧖' })
+  })
+
+  test('concurrent mappings to different names keep every name and icon (#2299)', async () => {
+    const user = getTestUser()
+    const mappings = [
+      { icon: '🧖', key: 'tag_sauna', name: 'Infrared Sauna' },
+      { icon: '🧊', key: 'tag_cold', name: 'Cold Plunge' },
+      { icon: '☕', key: 'tag_coffee', name: 'Morning Coffee' },
+      { icon: '🧘', key: 'tag_yoga', name: 'Yin Yoga' },
+    ]
+
+    await Promise.all(mappings.map(({ icon, key, name }) => setTagMapping(user, key, name, icon)))
+
+    const settings = await getUserSettings(user)
+    expect(settings?.tag_mappings).toEqual(Object.fromEntries(mappings.map(({ key, name }) => [key, name])))
+    expect(settings?.item_icons).toEqual(Object.fromEntries(mappings.map(({ icon, name }) => [name, icon])))
+  })
+})
+
+describe('validateAndUpdateSettings (integration)', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('concurrent icon updates of different items all land (#2311)', async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { item_icons: { Coffee: '☕' } })
+    const icons = { 'exercise:Running': '🏃', 'exercise:Yoga': '🧘', Sauna: '🧖', Tea: '🍵' }
+
+    const results = await Promise.all(
+      Object.entries(icons).map(([item, icon]) =>
+        validateAndUpdateSettings(user, { item_icons: { [item]: icon } }),
+      ),
+    )
+
+    expect(results.every((result) => result.success)).toBe(true)
+    expect((await getUserSettings(user))?.item_icons).toEqual({ Coffee: '☕', ...icons })
   })
 })

@@ -102,17 +102,6 @@ export const getSettings = async (user: string): Promise<UserSettings> => {
 }
 
 /**
- * Update user settings (partial update) - internal, no validation.
- */
-const updateSettingsInternal = async (
-  user: string,
-  updates: Partial<UserSettings>,
-  clear: (keyof UserSettings)[] = [],
-): Promise<UserSettings> => {
-  return await upsertUserSettings(user, updates, clear)
-}
-
-/**
  * A key of the update input that is stored under its own name (goals live in their own table,
  * tz is stored as device_timezone).
  */
@@ -183,21 +172,20 @@ export const buildTagMappingUpdates = (
  * creating the type the way the Oura sync does for a mapped tag, so later syncs land on the same type.
  * Used by both REST API and MCP tools.
  */
-export const setTagMapping = async (
+export const setTagMapping = (
   user: string,
   tagKey: string,
   name: string,
   icon?: string,
-): Promise<Record<string, string>> => {
-  const settings = await getSettings(user)
-  const updates = buildTagMappingUpdates(settings, tagKey, name, icon)
-  await withUserTransaction(user, async (tx) => {
+): Promise<Record<string, string>> =>
+  withUserTransaction(user, async (tx) => {
     const activityType = await resolveOrCreateActivityType(tx, name)
     await updateActivityTypeByTagKey(tx, tagKey, activityType)
-    await upsertUserSettingsIn(tx, updates)
+    const stored = await upsertUserSettingsIn(tx, (current) =>
+      buildTagMappingUpdates(current, tagKey, name, icon),
+    )
+    return stored.tag_mappings ?? {}
   })
-  return updates.tag_mappings!
-}
 
 /** Used by both REST API and MCP tools. */
 export const getTagMappings = async (
@@ -535,13 +523,6 @@ export const validateAndUpdateSettings = async (
 
   const { updates, clear } = storedUpdates(parsed.data)
 
-  // Shallow-merge dict fields so partial updates don't wipe existing entries.
-  // e.g. updating one exercise icon shouldn't delete all tag icons.
-  if (updates.item_icons) {
-    const current = await getSettings(user)
-    updates.item_icons = { ...current.item_icons, ...updates.item_icons }
-  }
-
   const hooks = touchedHooks(parsed.data, { onHrSettingsChanged, onProfileChanged })
   const needsBefore =
     hooks.onHrSettingsChanged || hooks.onProfileChanged || parsed.data.home_assistant_url !== undefined
@@ -555,7 +536,15 @@ export const validateAndUpdateSettings = async (
     clear.push('home_assistant_token')
   }
 
-  await updateSettingsInternal(user, updates, clear)
+  // Setting one icon keeps the others: merged into the map as stored under the settings lock, so
+  // concurrent updates of different icons all land.
+  await upsertUserSettings(
+    user,
+    updates.item_icons
+      ? (stored) => ({ ...updates, item_icons: { ...stored.item_icons, ...updates.item_icons } })
+      : updates,
+    clear,
+  )
 
   if (before) fireChangedHooks(user, before, applyUpdate(before, updates, clear), hooks)
 

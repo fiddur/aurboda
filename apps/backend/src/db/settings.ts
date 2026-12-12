@@ -105,29 +105,33 @@ export const getUserSettings = async (user: string): Promise<UserSettings | null
 
 const lockSettings = (tx: Queryable) => query(tx, `SELECT pg_advisory_xact_lock(hashtext('user_settings'))`)
 
+export type SettingsUpdate = Partial<UserSettings> | ((stored: UserSettings) => Partial<UserSettings>)
+
 /**
  * Merges the provided updates with existing settings; keys listed in `clear`
  * are removed so the setting reverts to its default (#1063). The read and the write hold the
  * settings lock, so a flag claimed meanwhile (claimSettingsFlagIn) is not overwritten. The internal
  * fields of `training_load` are kept as stored; `mutateTrainingLoadSettings` is their writer.
  * `search_indexing` is merged switch by switch, so two requests that each flip one switch both land.
+ * A function update is computed from the settings as stored under the lock.
  */
 export const upsertUserSettings = (
   user: string,
-  updates: Partial<UserSettings>,
+  update: SettingsUpdate,
   clear: (keyof UserSettings)[] = [],
-): Promise<UserSettings> => withUserTransaction(user, (tx) => upsertUserSettingsIn(tx, updates, clear))
+): Promise<UserSettings> => withUserTransaction(user, (tx) => upsertUserSettingsIn(tx, update, clear))
 
 /** {@link upsertUserSettings} as part of the caller's transaction. */
 export const upsertUserSettingsIn = async (
   tx: Queryable,
-  updates: Partial<UserSettings>,
+  update: SettingsUpdate,
   clear: (keyof UserSettings)[] = [],
 ): Promise<UserSettings> => {
   await lockSettings(tx)
   const current = await query(tx, `SELECT settings FROM user_settings LIMIT 1`)
   const raw = current.rows[0]?.settings as Record<string, unknown> | undefined
   const existing = (raw ? (migrateSettingsToSnakeCase(raw) ?? raw) : {}) as UserSettings
+  const updates = typeof update === 'function' ? update(existing) : update
 
   // Merge updates into existing settings — only defined values override.
   // Deprecated: tag_icons merges into item_icons for backwards compatibility.

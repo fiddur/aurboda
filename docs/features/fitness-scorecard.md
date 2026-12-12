@@ -210,11 +210,13 @@ scorecard back.
 - one card per area, with its score and its tests. A test with a result shows the value, its points,
   the day it was taken, whether it is the latest or the best of the window and until when a best
   result counts, "counts as 125" above the cap, and "below the minimum" under the minimum mark; for a
-  left/right test both sides and how far apart they are; and a bar from 0 to 150 points with marks at
-  100 (the reference) and at the minimum. A result that left the window shows muted with **Retest**. A
-  test without any result says what scores 100 and offers **Add** (a metric, opening the Add page with
-  that metric chosen; **Add left** and **Add right** for a left/right test) or **Log** (a strength
-  record, opening the strength sessions);
+  left/right test both sides ("no result" for a side not yet measured in the window) and how far apart
+  they are; and a bar from 0 to 150 points with marks at 100 (the reference) and at the minimum. A
+  result that left the window shows muted with **Retest**. A test without any result says what scores 100. Every test offers **Add** (a metric, opening the Add page with that metric chosen; **Add left**
+  and **Add right** for a left/right test) or **Log** (a strength record, opening the strength
+  sessions): beside the level while it has no result, and under the test once it has one, for the other
+  side or a new result. A test's name links to its metric's page; a left/right test has a metric per
+  side, so each side links to its own page instead;
 - the fitness score over time, the stored `fitness_score` metric, with the chart menu to explore it,
   add it to a dashboard or make a goal of it;
 - **Delete scorecard**, after which an undo bar brings it back.
