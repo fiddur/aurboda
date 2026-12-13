@@ -129,26 +129,30 @@ describe('workoutEffortPoints', () => {
   const hardThenSteady = series([...repeat(170, 12), ...repeat(130, 6 * 15)])
 
   test('gives both metrics at the workout start', () => {
-    expect(workoutEffortPoints([{ end_time: at(3600), start_time: start }], [hardThenSteady], rules)).toEqual(
-      [
-        { metric: 'heart_rate_recovery', source: 'workout_heart_rate', time: start, unit: 'bpm', value: 40 },
-        {
-          metric: 'longest_steady_effort',
-          source: 'workout_heart_rate',
-          time: start,
-          unit: 'min',
-          value: 17,
-        },
-      ],
-    )
+    expect(
+      workoutEffortPoints(
+        [{ end_time: at(3600), endurance: true, start_time: start }],
+        [hardThenSteady],
+        rules,
+      ),
+    ).toEqual([
+      { metric: 'heart_rate_recovery', source: 'workout_heart_rate', time: start, unit: 'bpm', value: 40 },
+      {
+        metric: 'longest_steady_effort',
+        source: 'workout_heart_rate',
+        time: start,
+        unit: 'min',
+        value: 17,
+      },
+    ])
   })
 
   test('of two workouts with the same start, the larger value is kept', () => {
     const shorter = series([...repeat(170, 12), ...repeat(150, 6 * 10)])
     const points = workoutEffortPoints(
       [
-        { end_time: at(3600), start_time: start },
-        { end_time: at(3600), start_time: start },
+        { end_time: at(3600), endurance: true, start_time: start },
+        { end_time: at(3600), endurance: true, start_time: start },
       ],
       [shorter, hardThenSteady],
       rules,
@@ -161,11 +165,24 @@ describe('workoutEffortPoints', () => {
 
   test('the steady effort ends with the workout, the heart rate after it is not counted', () => {
     const steadyWithTail = series(repeat(130, Math.ceil((2000 + 90) / 10)))
-    const points = workoutEffortPoints([{ end_time: at(2000), start_time: start }], [steadyWithTail], rules)
+    const points = workoutEffortPoints(
+      [{ end_time: at(2000), endurance: true, start_time: start }],
+      [steadyWithTail],
+      rules,
+    )
     expect(points.find((p) => p.metric === 'longest_steady_effort')?.value).toBe(33)
   })
 
+  test('a workout that is not an endurance workout gives the recovery only', () => {
+    const points = workoutEffortPoints(
+      [{ end_time: at(3600), endurance: false, start_time: start }],
+      [hardThenSteady],
+      rules,
+    )
+    expect(points.map((p) => [p.metric, p.value])).toEqual([['heart_rate_recovery', 40]])
+  })
+
   test('a workout without an end is skipped', () => {
-    expect(workoutEffortPoints([{ start_time: start }], [hardThenSteady], rules)).toEqual([])
+    expect(workoutEffortPoints([{ endurance: true, start_time: start }], [hardThenSteady], rules)).toEqual([])
   })
 })

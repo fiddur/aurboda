@@ -7,6 +7,11 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-13
+
+- **How to measure, right on the Fitness page.** A test with instructions in the catalogue, such as heel to buttock or back scratch, opens a How to measure section under its row. [Read more](docs/features/fitness-scorecard.md#the-page)
+- **Longest steady effort comes only from endurance workouts.** Runs, rides, walks, swims and the like count, while strength sessions, classes and intervals no longer do, and earlier workouts are recalculated. [Read more](docs/features/workout-efforts.md#longest-steady-effort)
+
 ## 2026-12-12.2
 
 - **Health Connect brings in your whole history.** The first sync imports everything Health Connect lets Aurboda read, page by page, and Allow History Access on the Sync tab reaches past 30 days. [Read more](docs/health-connect.md#the-first-sync-an-import)

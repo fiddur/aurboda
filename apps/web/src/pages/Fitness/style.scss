@@ -544,3 +544,24 @@ a.fitness-pill--action:hover {
   gap: 0.5rem;
   margin-top: 0.4rem;
 }
+
+.fitness-howto {
+  margin-top: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.fitness-howto summary {
+  cursor: pointer;
+  color: var(--color-text-default-2);
+}
+
+.fitness-howto p {
+  margin: 0.5rem 0 0;
+  line-height: 1.5;
+  color: var(--color-text-default-2);
+}
+
+.fitness-howto ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}

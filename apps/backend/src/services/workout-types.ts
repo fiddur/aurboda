@@ -20,3 +20,40 @@ export const workoutTypeNames = (definitions: readonly WorkoutTypeDefinition[]):
   }
   return [...names]
 }
+
+/**
+ * Workouts done as one continuous effort, where a long stretch in zone 2 is endurance; a strength session, a class,
+ * a ball game or intervals can keep the heart rate up as long without being steady.
+ */
+export const ENDURANCE_WORKOUT_TYPES: readonly string[] = [
+  'biking',
+  'biking_stationary',
+  'elliptical',
+  'hiking',
+  'ice_skating',
+  'paddling',
+  'rowing',
+  'rowing_machine',
+  'running',
+  'running_treadmill',
+  'skating',
+  'skiing',
+  'snowshoeing',
+  'stair_climbing',
+  'stair_climbing_machine',
+  'swimming_open_water',
+  'swimming_pool',
+  'walking',
+  'wheelchair',
+]
+
+/** The endurance workout types and every type that descends from one. */
+export const enduranceWorkoutTypeNames = (definitions: readonly WorkoutTypeDefinition[]): string[] => {
+  const ancestors = ancestorsByType(definitions)
+  const endurance = new Set(ENDURANCE_WORKOUT_TYPES)
+  const names = new Set(ENDURANCE_WORKOUT_TYPES)
+  for (const { name } of definitions) {
+    if (typeAndAncestors(name, ancestors).some((t) => endurance.has(t))) names.add(name)
+  }
+  return [...names]
+}

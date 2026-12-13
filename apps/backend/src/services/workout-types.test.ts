@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { type WorkoutTypeDefinition, workoutTypeNames } from './workout-types.ts'
+import { enduranceWorkoutTypeNames, type WorkoutTypeDefinition, workoutTypeNames } from './workout-types.ts'
 
 const def = (name: string, display_category: string, parent_type?: string | null): WorkoutTypeDefinition => ({
   display_category,
@@ -52,5 +52,22 @@ describe('workoutTypeNames', () => {
       def('running', 'exercise', 'exercise'),
     ])
     expect(names).toHaveLength(new Set(names).size)
+  })
+})
+
+describe('enduranceWorkoutTypeNames', () => {
+  test('the continuous endurance types and their custom children, not strength, classes or games', () => {
+    const names = enduranceWorkoutTypeNames([
+      def('running', 'exercise', 'exercise'),
+      def('trail_running', 'other', 'running'),
+      def('mark_running', 'exercise', 'trail_running'),
+      def('strength_training', 'exercise', 'exercise'),
+      def('kettlebells', 'exercise', 'strength_training'),
+      def('yard_work', 'exercise'),
+    ])
+    expect(names).toEqual(expect.arrayContaining(['running', 'walking', 'trail_running', 'mark_running']))
+    for (const other of ['exercise', 'strength_training', 'kettlebells', 'yard_work', 'yoga', 'soccer']) {
+      expect(names).not.toContain(other)
+    }
   })
 })

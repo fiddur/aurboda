@@ -137,3 +137,12 @@ export const useMetricName = (): ((metric: string) => string) => {
   })
   return (metric) => metricDisplayName(metric, customMetrics ?? [], metricCatalog?.entries ?? [])
 }
+
+export const useMetricCatalogEntries = () => {
+  const { data } = useQuery({
+    queryFn: fetchMetricCatalog,
+    queryKey: ['metricCatalog'],
+    staleTime: 30 * 60 * 1000,
+  })
+  return data?.entries ?? []
+}

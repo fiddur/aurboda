@@ -23,6 +23,8 @@ export interface EffortRules {
 
 export interface EffortWorkout {
   end_time?: Date
+  /** A continuous endurance workout: only these give a longest steady effort. */
+  endurance: boolean
   start_time: Date
 }
 
@@ -103,7 +105,8 @@ export const longestSteadyMinutes = (
 }
 
 /**
- * One point per metric and workout with an end, stamped at the workout's start; `binsPerWorkout` is index-aligned
+ * One point per metric and workout with an end, stamped at the workout's start; the steady effort only for an
+ * endurance workout; `binsPerWorkout` is index-aligned
  * with `workouts`. Of two workouts with the same start, the larger value is kept.
  */
 export const workoutEffortPoints = (
@@ -127,6 +130,7 @@ export const workoutEffortPoints = (
       workout.start_time,
       heartRateRecovery(bins, workout.start_time, rules.hard_bpm),
     )
+    if (!workout.endurance) return
     add(
       'longest_steady_effort',
       workout.start_time,
