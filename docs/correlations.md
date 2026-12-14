@@ -450,6 +450,23 @@ Dimensions:
   distinct values is counted under each of them, so group counts can add up to
   more than `occurrences`. Fields are read only for `activity_type=activity_type`;
   for other kinds every session is `(none)`.
+  In a breakdown, a value with fewer than 3 of the kept sessions, and every value
+  past the cap of 12, is folded into one `(other)` group ("Other"): the sessions
+  with such a value. `(none)` stays its own group.
+  `field_groups` groups the values by words instead: one group per word, of the
+  sessions with a value that contains it, ignoring case and accents (`flow`
+  finds "Evening Flów"). Sessions with a value that contains none of the words
+  are in `(other)`, sessions with no value in `(none)`. A session counts under
+  every group it matches, so a value with two of the words, or a merged session
+  with a matching and a non-matching value, is in each. Word groups are never
+  folded, however small; empty ones are left out. REST takes the words
+  comma-separated (1–8, each at most 50 characters with a letter or digit, not
+  `(other)` or `(none)`; trimmed, blank ones dropped, the same word folded kept
+  once), MCP an array: `&breakdown=field:session_name&field_groups=flow,yin,stretch`,
+  or `"field_groups": ["flow", "yin", "stretch"]`. `field_groups` without a
+  `field:` breakdown, or with bad words, is a 400 (an error from the MCP tool).
+  `(other)` and the words are not filter keys: filters take the values as
+  `dimensions[]` lists them.
 
 `filters` (REST) is one string: filters separated by `;`, each
 `<dimension>:<key>,<key>` with every key URL-encoded (a field dimension's own
@@ -473,9 +490,9 @@ The response adds:
 - `breakdown` (with `breakdown`): `{ dimension, label, groups, omitted_groups }`,
   each group `{ key, label, occurrences, avg_duration_min, hr_effect,
 hrv_effect, stress_effect, metric_effects?, timeline }` over the kept
-  sessions in that group. Only non-empty groups are listed, at most 12 (for a
-  field, `(none)` is kept and counts toward the 12); the rest are counted in
-  `omitted_groups`.
+  sessions in that group. Only non-empty groups are listed, at most 12; the rest
+  are counted in `omitted_groups`. A field keeps `(none)` (counting toward the 12) and folds its small and surplus values into `(other)`, so its
+  `omitted_groups` is always 0.
 - `dimensions` (with `include_dimensions=true`): `duration`, `time_of_day`,
   `sleep`, `type` and `year` (these two only with at least two groups; a
   request for them is still answered), `people` (only when a session has a
@@ -486,8 +503,9 @@ hrv_effect, stress_effect, metric_effects?, timeline }` over the kept
   otherwise, at most 50 (`omitted_groups` for the rest).
 
 Group order: duration and time buckets in limit order; sleep as none, before,
-after, both; types and field values by session count, then name, `(none)`
-last; years ascending.
+after, both; types and field values by session count, then name, with
+`(other)` then `(none)` last; with `field_groups`, the words in the order given,
+then `(other)`, then `(none)`; years ascending.
 
 Caution: the more groups, the fewer sessions each holds, and among many small
 groups a few will show a "clear" change (p < 0.05) by chance alone. The adjusted
@@ -560,11 +578,11 @@ carries several tests, each p-value comes with a **Benjamini–Hochberg** adjust
 one, computed over the tests of that response, and the response says how many
 there are:
 
-| Response                                              | Family                                                                                                                                 | Count                       |
-| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
-| Context tables (`/correlations/hrv-activities`)       | every paired change with a p-value: all rows of all three tables, every metric                                                         | `comparisons`               |
-| Activity impact (`/correlations/activity-impact/...`) | the paired changes of the whole and of every breakdown group, every metric, and with `control` the difference from the control of each | `comparisons`               |
-| Generic correlation with an event outcome             | the lag windows                                                                                                                        | `event_outcome.comparisons` |
+| Response                                              | Family                                                                                                                                                                               | Count                       |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------- |
+| Context tables (`/correlations/hrv-activities`)       | every paired change with a p-value: all rows of all three tables, every metric                                                                                                       | `comparisons`               |
+| Activity impact (`/correlations/activity-impact/...`) | the paired changes of the whole and of every breakdown group (`(other)` and `field_groups` words included), every metric, and with `control` the difference from the control of each | `comparisons`               |
+| Generic correlation with an event outcome             | the lag windows                                                                                                                                                                      | `event_outcome.comparisons` |
 
 `p_value` stays the raw p of the one test; `p_value_adjusted` is the one to compare
 with 0.05. Benjamini–Hochberg controls the false-discovery rate: among the results

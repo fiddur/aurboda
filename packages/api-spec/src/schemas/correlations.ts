@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { searchFold } from '../search-fold.ts'
 import {
   createDataResponseSchema,
   cumulativeMetrics,
@@ -130,6 +131,10 @@ export const MAX_IMPACT_GROUPS = 12
 export const MAX_IMPACT_DIMENSION_GROUPS = 50
 export const MAX_IMPACT_FILTERS = 8
 export const IMPACT_NO_VALUE_KEY = '(none)'
+export const IMPACT_OTHER_KEY = '(other)'
+export const MIN_IMPACT_GROUP_SESSIONS = 3
+export const MAX_IMPACT_FIELD_GROUPS = 8
+const MAX_IMPACT_FIELD_GROUP_LENGTH = 50
 
 const MAX_IMPACT_FILTER_KEYS = 50
 const MAX_IMPACT_FILTER_KEY_LENGTH = 200
@@ -149,6 +154,48 @@ export const parseImpactBucketLimits = (raw?: string): number[] | null => {
   if (raw === undefined || raw.trim() === '') return null
   const limits = raw.split(',').map((token) => (token.trim() === '' ? Number.NaN : Number(token.trim())))
   return limits.every((limit) => Number.isFinite(limit)) ? limits : [Number.NaN]
+}
+
+export const normalizeImpactFieldGroups = (words: string[]): string[] => {
+  const seen = new Set<string>()
+  return words
+    .map((word) => word.trim())
+    .filter((word) => {
+      if (word === '') return false
+      const folded = searchFold(word)
+      if (seen.has(folded)) return false
+      seen.add(folded)
+      return true
+    })
+}
+
+export const parseImpactFieldGroups = (raw?: string): string[] | null =>
+  raw === undefined || raw.trim() === '' ? null : normalizeImpactFieldGroups(raw.split(','))
+
+export const impactFieldGroupWordsError = (words: string[]): string | null => {
+  if (words.length < 1 || words.length > MAX_IMPACT_FIELD_GROUPS) {
+    return `Give 1 to ${MAX_IMPACT_FIELD_GROUPS} words for field_groups.`
+  }
+  const long = words.find((word) => word.length > MAX_IMPACT_FIELD_GROUP_LENGTH)
+  if (long !== undefined) {
+    return `A word for field_groups can be at most ${MAX_IMPACT_FIELD_GROUP_LENGTH} characters: ${long.slice(0, MAX_IMPACT_FIELD_GROUP_LENGTH)}…`
+  }
+  const blank = words.find((word) => !/[\p{L}\p{N}]/u.test(word))
+  if (blank !== undefined) return `A word for field_groups needs a letter or digit: ${blank}`
+  const reserved = words.find((word) => word === IMPACT_OTHER_KEY || word === IMPACT_NO_VALUE_KEY)
+  if (reserved !== undefined) return `${reserved} cannot be a word for field_groups.`
+  return null
+}
+
+/** Null when no words were given. */
+export const impactFieldGroupsError = (
+  words: string[] | null | undefined,
+  breakdown: string | undefined,
+): string | null => {
+  if (!words) return null
+  return impactFieldPath(breakdown ?? '') === null
+    ? 'field_groups needs a breakdown by a data field (breakdown=field:<path>)'
+    : impactFieldGroupWordsError(words)
 }
 
 const bucketLimitsError = (limits: number[], min: number, max: number, what: string): string | null => {
@@ -559,6 +606,13 @@ export const activityImpactQuerySchema = z
         'Keep only the sessions in these groups. Filters are separated by ";", each "<dimension>:<key>,<key>" with every key URL-encoded; a session passes a filter when it has any of its keys, and must pass every filter. Sessions and their windows are formed before filtering.',
       example: 'duration:15-30,30-60;sleep:none',
     }),
+    field_groups: z
+      .string()
+      .optional()
+      .meta({
+        description: `Comma-separated words (1-${MAX_IMPACT_FIELD_GROUPS}, each at most ${MAX_IMPACT_FIELD_GROUP_LENGTH} characters) to group a data-field breakdown by; needs breakdown=field:<path>. Each word is a group of the sessions with a value that contains it, ignoring case and accents; sessions with a value containing none of the words are in ${IMPACT_OTHER_KEY}, sessions with no value in ${IMPACT_NO_VALUE_KEY}. A session counts under every group it matches. Groups come in the order given.`,
+        example: 'flow,yin,stretch',
+      }),
     include_dimensions: queryBooleanSchema.optional().meta({
       description:
         'List the dimensions available for breakdown and filters, with their group keys and session counts before filters',
@@ -746,7 +800,10 @@ export const impactGroupSchema = z
     }),
     hr_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of heart rate' }),
     hrv_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of HRV' }),
-    key: z.string().meta({ description: 'Group key, usable in filters', example: '15-30' }),
+    key: z.string().meta({
+      description: `Group key, usable in filters, except ${IMPACT_OTHER_KEY} and the words of field_groups`,
+      example: '15-30',
+    }),
     label: z.string().meta({ description: 'Human-readable group name', example: '15–30 min' }),
     metric_effects: z.record(z.string(), windowEffectSchema).optional().meta({
       description:
@@ -770,10 +827,15 @@ export const impactBreakdownSchema = z
   .object({
     dimension: z.string().meta({ description: 'The dimension broken down by', example: 'duration' }),
     groups: z.array(impactGroupSchema).meta({
-      description: `Non-empty groups in group order, at most ${MAX_IMPACT_GROUPS}; a session with several values (a merged session, a list field) is in each of their groups`,
+      description: `Non-empty groups in group order, at most ${MAX_IMPACT_GROUPS}; a session with several values (a merged session, a list field) is in each of their groups. For a data field, values with fewer than ${MIN_IMPACT_GROUP_SESSIONS} kept sessions, and values past the cap, are one ${IMPACT_OTHER_KEY} group just before ${IMPACT_NO_VALUE_KEY}. With field_groups there is a group per word in the order given, then ${IMPACT_OTHER_KEY}, then ${IMPACT_NO_VALUE_KEY}.`,
     }),
     label: z.string().meta({ description: 'Human-readable dimension name', example: 'Length' }),
-    omitted_groups: z.number().int().meta({ description: 'Groups beyond the cap that were not analysed' }),
+    omitted_groups: z
+      .number()
+      .int()
+      .meta({
+        description: `Groups beyond the cap that were not analysed; always 0 for a data-field breakdown, whose small and surplus values are in ${IMPACT_OTHER_KEY}`,
+      }),
   })
   .meta({ description: 'The analysis repeated per group of one dimension', id: 'ImpactBreakdown' })
 
@@ -1344,6 +1406,14 @@ export const activityImpactInputSchema = z
         description:
           'Keep only the sessions passing every filter; a session passes a filter when it has any of its keys. Sessions and their windows are formed before filtering.',
         example: [{ dimension: 'duration', keys: ['15-30', '30-60'] }],
+      }),
+    field_groups: z
+      .array(z.string().min(1).max(MAX_IMPACT_FIELD_GROUP_LENGTH))
+      .max(MAX_IMPACT_FIELD_GROUPS)
+      .optional()
+      .meta({
+        description: `Words (1-${MAX_IMPACT_FIELD_GROUPS}, each at most ${MAX_IMPACT_FIELD_GROUP_LENGTH} characters) to group a data-field breakdown by; needs breakdown=field:<path>. Each word is a group of the sessions with a value that contains it, ignoring case and accents; sessions with a value containing none of the words are in ${IMPACT_OTHER_KEY}, sessions with no value in ${IMPACT_NO_VALUE_KEY}. A session counts under every group it matches. Groups come in the order given.`,
+        example: ['flow', 'yin'],
       }),
     include_dimensions: z.boolean().optional().meta({
       description: 'List the dimensions available for breakdown and filters, with group keys and counts',

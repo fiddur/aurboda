@@ -23,6 +23,13 @@ const yogaDays = new Map([
   ['2026-05-24', -1],
 ])
 
+const sessionNames = new Map([
+  ['2026-05-04', 'Morning flow'],
+  ['2026-05-14', 'Evening Flów'],
+  ['2026-05-17', 'Slow flow'],
+  ['2026-05-24', 'Yin'],
+])
+
 /** Stress of 50 until 18:00 every evening and 40 after, or 36 give or take on a yoga day. */
 const stress = (): TimeSeriesPoint[] => {
   const points: TimeSeriesPoint[] = []
@@ -46,15 +53,16 @@ const stress = (): TimeSeriesPoint[] => {
   return points
 }
 
-const yoga = (iso: string) =>
+const yoga = (iso: string, data?: Record<string, unknown>) =>
   insertActivity(getTestUser(), {
     activity_type: 'yoga',
+    ...(data ? { data } : {}),
     end_time: new Date(evening(iso).getTime() + 20 * MINUTE_MS),
     source: 'manual',
     start_time: evening(iso),
   })
 
-const run = (excludeFlagged = false) =>
+const run = (excludeFlagged = false, slicing: { breakdown?: string; fieldGroups?: string[] } = {}) =>
   getActivityImpact(
     getTestUser(),
     'yoga',
@@ -66,7 +74,7 @@ const run = (excludeFlagged = false) =>
     since,
     'exact',
     [],
-    { control: 'same_time', tz: 'UTC' },
+    { control: 'same_time', tz: 'UTC', ...slicing },
     { excludeFlagged },
   )
 
@@ -83,7 +91,7 @@ describe('activity impact against the same hours on days without it', () => {
     await cleanTestDb()
     const user = getTestUser()
     await query(user, `DELETE FROM activity_type_definitions WHERE is_builtin = false`)
-    for (const iso of yogaDays.keys()) await yoga(iso)
+    for (const iso of yogaDays.keys()) await yoga(iso, { session_name: sessionNames.get(iso) })
     await insertTimeSeries(user, stress())
   }, CONTAINER_TIMEOUT)
 
@@ -137,5 +145,36 @@ describe('activity impact against the same hours on days without it', () => {
     // May 7 was a control day of May 4 and of May 14.
     expect(excluded.control?.days).toBe(50)
     expect(excluded.control?.stress_difference.difference).toBe(-4)
+  })
+
+  test('word groups of a data field get their own control, their differences in the family', async () => {
+    const result = await run(false, { breakdown: 'field:session_name', fieldGroups: ['flow'] })
+
+    const groups = result.breakdown!.groups
+    expect(groups.map((g) => [g.key, g.occurrences])).toEqual([
+      ['flow', 3],
+      ['(other)', 1],
+    ])
+    expect(groups.every((g) => g.control !== undefined)).toBe(true)
+    const flow = groups[0].control!.stress_difference
+    // The three flow days stray from the 4-point drop by 0.5, -0.5 and 1.
+    expect(flow.difference).toBe(-3.7)
+    expect(flow.p_value).not.toBeNull()
+    expect(flow.p_value_adjusted).not.toBeNull()
+    const tested = [
+      result.stress_effect,
+      result.control!.stress_difference,
+      ...groups.flatMap((g) => [g.stress_effect, g.control!.stress_difference]),
+    ].filter((t) => t.p_value !== null)
+    expect(tested.length).toBeGreaterThanOrEqual(4)
+    expect(result.comparisons).toBe(tested.length)
+  })
+
+  test('values with fewer than 3 sessions fold into (other)', async () => {
+    const result = await run(false, { breakdown: 'field:session_name' })
+
+    expect(result.breakdown?.groups.map((g) => [g.key, g.occurrences])).toEqual([['(other)', 4]])
+    expect(result.breakdown?.omitted_groups).toBe(0)
+    expect(result.breakdown?.groups[0].control?.stress_difference.difference).toBe(-4)
   })
 })

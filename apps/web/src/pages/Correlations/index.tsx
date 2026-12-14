@@ -77,6 +77,8 @@ const selectedActivity = signal<SelectedItem | null>(null)
 
 const breakdownDimension = signal('')
 
+const fieldGroups = signal<string[]>([])
+
 const durationLimits = signal<number[]>([...DEFAULT_IMPACT_DURATION_BUCKETS])
 
 const hourLimits = signal<number[]>([...DEFAULT_IMPACT_TIME_BUCKETS])
@@ -97,6 +99,7 @@ const applyAnalyzeState = (state: AnalyzeState) => {
     shownExtras.value = state.extras
     selectedActivity.value = state.item
     breakdownDimension.value = state.breakdown
+    fieldGroups.value = state.fieldGroups
     durationLimits.value = state.lengths
     hourLimits.value = state.hours
     impactFilters.value = state.filters
@@ -113,6 +116,7 @@ const currentAnalyzeState = (): AnalyzeState => ({
   days: periodDays.value,
   explore: exploreState(),
   extras: shownExtras.value,
+  fieldGroups: fieldGroups.value,
   filters: impactFilters.value,
   hours: hourLimits.value,
   impactDays: impactDays.value,
@@ -154,7 +158,16 @@ const selectActivity = (item: SelectedItem | null) => {
   batch(() => {
     selectedActivity.value = item
     impactFilters.value = []
+    fieldGroups.value = []
     if (breakdownDimension.value.startsWith(IMPACT_FIELD_DIMENSION_PREFIX)) breakdownDimension.value = ''
+  })
+}
+
+/** The words group one field's values; another breakdown starts without them. */
+const setBreakdown = (dimension: string) => {
+  batch(() => {
+    breakdownDimension.value = dimension
+    fieldGroups.value = []
   })
 }
 
@@ -254,6 +267,7 @@ export function Correlations() {
             {
               breakdown: breakdownDimension.value,
               control: sameTimeControl.value,
+              fieldGroups: fieldGroups.value,
               filters: impactFilters.value,
               hours: hourLimits.value,
               includeDimensions: true,
@@ -276,6 +290,7 @@ export function Correlations() {
       windowMinutes.value,
       shownExtras.value,
       breakdownDimension.value,
+      fieldGroups.value,
       durationLimits.value,
       hourLimits.value,
       impactFilters.value,
@@ -493,12 +508,14 @@ export function Correlations() {
               <ImpactSlicer
                 dimensions={activityImpact.dimensions}
                 breakdown={breakdownDimension.value}
+                fieldGroups={fieldGroups.value}
                 filters={impactFilters.value}
                 occurrences={activityImpact.occurrences}
                 totalOccurrences={activityImpact.total_occurrences ?? activityImpact.occurrences}
                 lengths={durationLimits.value}
                 hours={hourLimits.value}
-                onBreakdownChange={(dimension) => (breakdownDimension.value = dimension)}
+                onBreakdownChange={setBreakdown}
+                onFieldGroupsChange={(groups) => (fieldGroups.value = groups)}
                 onFiltersChange={(filters) => (impactFilters.value = filters)}
                 onLengthsChange={setDurationLimits}
                 onHoursChange={setHourLimits}
@@ -531,6 +548,7 @@ export function Correlations() {
                 data={activityImpact}
                 metrics={metrics}
                 extras={extras}
+                fieldGroups={fieldGroups.value}
                 breakdownMetric={breakdownMetric.value}
                 onBreakdownMetricChange={(metric) => (breakdownMetric.value = metric)}
               />
@@ -665,7 +683,9 @@ export function Correlations() {
               <li>
                 <strong>Break down by</strong> splits the selected row's sessions by length, time of day, a
                 data field of the activity type, subtype, year, or whether sleep falls in the window before or
-                after. <strong>Period</strong> can look further back for the selected row than the table does.{' '}
+                after. A data field's values with fewer than 3 sessions are counted together under Other, and{' '}
+                <strong>Group by words</strong> groups its values by the words you give instead.{' '}
+                <strong>Period</strong> can look further back for the selected row than the table does.{' '}
                 <strong>Filter sessions</strong> keeps only the groups you pick. Before/after windows are
                 still cut at every neighbouring session, including ones a filter leaves out.
               </li>

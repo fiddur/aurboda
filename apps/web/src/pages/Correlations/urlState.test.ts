@@ -36,6 +36,7 @@ const FULL: AnalyzeState = {
     trigger: { kind: 'nutrition', nutrient: 'carbs' },
   },
   extras: ['body_battery'],
+  fieldGroups: ['flow', 'yin'],
   filters: [
     { dimension: 'duration', keys: ['15-30', '30-60'] },
     { dimension: 'field:session_name', keys: ['Morning flow'] },
@@ -63,7 +64,7 @@ describe('parseAnalyzeState', () => {
       '&outcome_value=headache&lags=12h,24h&lag_days=2&gap=5&nutrition=complete_only&denominator=all' +
       '&start=2026-01-01&end=2026-06-30&explore_days=120&breakdown=field:session_name&lengths=10,20,45' +
       '&hours=6,22&filter=duration:15-30,30-60;field:session_name:Morning%2520flow&breakdown_metric=body_battery' +
-      '&control=same_time'
+      '&control=same_time&groups=flow,yin'
     expect(parseAnalyzeState(search)).toEqual(FULL)
   })
 
@@ -144,6 +145,19 @@ describe('parseAnalyzeState', () => {
     )
   })
 
+  test('groups are the words of a data-field breakdown', () => {
+    expect(parseAnalyzeState('?breakdown=field:session_name&groups=flow,%20Yin').fieldGroups).toEqual([
+      'flow',
+      'Yin',
+    ])
+    expect(parseAnalyzeState('?breakdown=duration&groups=flow').fieldGroups).toEqual([])
+    expect(parseAnalyzeState('?groups=flow').fieldGroups).toEqual([])
+    expect(parseAnalyzeState('?breakdown=field:session_name&groups=(other)').fieldGroups).toEqual([])
+    expect(parseAnalyzeState('?breakdown=field:session_name&groups=a,b,c,d,e,f,g,h,i').fieldGroups).toEqual(
+      [],
+    )
+  })
+
   test('a malformed filter gives no filters', () => {
     expect(parseAnalyzeState('?filter=planet:mars').filters).toEqual([])
     expect(parseAnalyzeState('?filter=duration:').filters).toEqual([])
@@ -181,6 +195,14 @@ describe('withAnalyzeState', () => {
       lengths: [15, 30, 60],
     })
     expect(next).toBe('/correlations')
+  })
+
+  test('writes the words of a field breakdown readably, and nothing without them', () => {
+    const state = { ...DEFAULT_ANALYZE_STATE, breakdown: 'field:session_name' }
+    expect(withAnalyzeState(BASE, state)).toBe('/correlations?breakdown=field:session_name')
+    const grouped = withAnalyzeState(BASE, { ...state, fieldGroups: ['flow', 'yin', 'stretch'] })
+    expect(grouped).toBe('/correlations?breakdown=field:session_name&groups=flow,yin,stretch')
+    expect(parseAnalyzeState(searchOf(grouped)).fieldGroups).toEqual(['flow', 'yin', 'stretch'])
   })
 
   test('writes control only when on', () => {

@@ -160,6 +160,37 @@ describe('GET /correlations/activity-impact/:activity', () => {
     expect(vi.mocked(getActivityImpact).mock.calls[0][10]).toMatchObject({ control: 'same_time' })
   })
 
+  test('field_groups reaches the service as trimmed words', async () => {
+    const res = await supertest(buildApp()).get(
+      '/correlations/activity-impact/yoga?activity_type=activity_type&breakdown=field:session_name&field_groups=flow,%20Yin',
+    )
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getActivityImpact).mock.calls[0][10]).toMatchObject({
+      breakdown: 'field:session_name',
+      fieldGroups: ['flow', 'Yin'],
+    })
+  })
+
+  test('400 for field_groups without a field breakdown, with too many words or a reserved key', async () => {
+    const app = buildApp()
+    const base = '/correlations/activity-impact/yoga?activity_type=activity_type'
+    const noField = await supertest(app).get(`${base}&breakdown=duration&field_groups=flow`)
+    expect(noField.status).toBe(400)
+    expect(noField.body).toEqual({
+      error: 'field_groups needs a breakdown by a data field (breakdown=field:<path>)',
+      success: false,
+    })
+    const noBreakdown = await supertest(app).get(`${base}&field_groups=flow`)
+    expect(noBreakdown.status).toBe(400)
+    const nine = Array.from({ length: 9 }, (_, i) => `w${i}`).join(',')
+    const tooMany = await supertest(app).get(`${base}&breakdown=field:session_name&field_groups=${nine}`)
+    expect(tooMany.status).toBe(400)
+    expect(tooMany.body.error).toMatch(/1 to 8 words/)
+    const reserved = await supertest(app).get(`${base}&breakdown=field:session_name&field_groups=(other)`)
+    expect(reserved.status).toBe(400)
+    expect(getActivityImpact).not.toHaveBeenCalled()
+  })
+
   test('400 for a duration breakdown of meal_sensitivity', async () => {
     const res = await supertest(buildApp()).get(
       '/correlations/activity-impact/flag-1?activity_type=meal_sensitivity&breakdown=duration',

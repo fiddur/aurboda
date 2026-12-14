@@ -1,4 +1,4 @@
-import { foldedIncludes, searchFold } from '../utils/searchFold'
+import { foldedIncludes, searchFold } from '@aurboda/api-spec'
 
 const toSnakeCase = (s: string): string =>
   s

@@ -9,8 +9,11 @@ import type {
 
 import {
   impactDurationBucketsError,
+  impactFieldGroupWordsError,
   impactTimeBucketsError,
+  MIN_IMPACT_GROUP_SESSIONS,
   parseImpactBucketLimits,
+  parseImpactFieldGroups,
 } from '@aurboda/api-spec'
 
 import type { MetricDirection } from './effects'
@@ -18,7 +21,7 @@ import type { MetricDirection } from './effects'
 import { IMPACT_METRICS, type ImpactExtra, type ImpactMetric } from '../../components/charts/impactMetrics'
 import { METRIC_LABELS, metricDirection, NO_EFFECT } from './metrics'
 
-export const MIN_CHART_OCCURRENCES = 3
+export const MIN_CHART_OCCURRENCES = MIN_IMPACT_GROUP_SESSIONS
 export const MAX_CHART_GROUPS = 8
 
 export const isFilterKeyOn = (filters: readonly ImpactFilter[], dimension: string, key: string): boolean =>
@@ -53,8 +56,25 @@ export const parseLimitsInput = (
 
 export const formatLimits = (limits: readonly number[]): string => limits.join(', ')
 
-export const chartableGroups = (groups: readonly ImpactGroup[]): ImpactGroup[] =>
-  groups.filter((g) => g.occurrences >= MIN_CHART_OCCURRENCES).slice(0, MAX_CHART_GROUPS)
+export const parseFieldGroupsInput = (text: string): { groups: string[] } | { error: string } => {
+  const groups = parseImpactFieldGroups(text)
+  if (groups === null) return { groups: [] }
+  const error = impactFieldGroupWordsError(groups)
+  return error === null ? { groups } : { error }
+}
+
+export const formatFieldGroups = (groups: readonly string[]): string => groups.join(', ')
+
+/** The largest groups with enough sessions, at most MAX_CHART_GROUPS, kept in their order. */
+export const chartableGroups = (groups: readonly ImpactGroup[]): ImpactGroup[] => {
+  const largest = new Set(
+    groups
+      .filter((g) => g.occurrences >= MIN_CHART_OCCURRENCES)
+      .toSorted((a, b) => b.occurrences - a.occurrences)
+      .slice(0, MAX_CHART_GROUPS),
+  )
+  return groups.filter((g) => largest.has(g))
+}
 
 export interface BreakdownMetricOption {
   key: string

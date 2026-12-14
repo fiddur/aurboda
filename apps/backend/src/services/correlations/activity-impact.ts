@@ -14,6 +14,7 @@ import {
   type ImpactGroup,
   IMPACT_FIXED_DIMENSIONS,
   IMPACT_NO_VALUE_KEY,
+  impactFieldPath,
   MAX_IMPACT_DIMENSION_GROUPS,
   MAX_IMPACT_GROUPS,
   type WindowEffect,
@@ -55,6 +56,7 @@ import {
   type ClassifyContext,
   dimensionListing,
   type DimensionListing,
+  fieldWordGroups,
   type GroupSelection,
   type Occurrence,
   passesFilters,
@@ -86,6 +88,7 @@ export interface ImpactSlicing {
   control?: ImpactControlMode
   durationBuckets?: number[]
   timeBuckets?: number[]
+  fieldGroups?: string[]
   filters?: ImpactFilter[]
   includeDimensions?: boolean
   tz?: string
@@ -404,6 +407,15 @@ interface Slices {
   dimensions?: ImpactDimensionOption[]
 }
 
+const splitGroups = (
+  c: Classification,
+  fieldGroups: string[] | undefined,
+  among: readonly number[],
+): { groups: GroupSelection[]; omitted: number } =>
+  fieldGroups?.length && impactFieldPath(c.dimension) !== null
+    ? { groups: fieldWordGroups(c, fieldGroups, among), omitted: 0 }
+    : breakdownGroups(c, among, MAX_IMPACT_GROUPS)
+
 const sliceSessions = (
   sessions: Interval[],
   occurrences: Occurrence[],
@@ -440,7 +452,7 @@ const sliceSessions = (
   const selected =
     filters.length > 0 ? all.filter((i) => passesFilters(classifications, filters, i)) : undefined
   const [breakdownOf] = slicing.breakdown ? classified(slicing.breakdown) : []
-  const split = breakdownOf ? breakdownGroups(breakdownOf, selected ?? all, MAX_IMPACT_GROUPS) : undefined
+  const split = breakdownOf ? splitGroups(breakdownOf, slicing.fieldGroups, selected ?? all) : undefined
   return {
     ...(breakdownOf && split
       ? {
