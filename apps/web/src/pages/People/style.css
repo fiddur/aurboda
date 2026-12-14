@@ -444,7 +444,6 @@
 }
 
 .people-dialog {
-  /* Not vh: the Android WebView resolves viewport units to 0 (see docs/android-app.md). */
   box-sizing: border-box;
   width: 100%;
   max-width: 32rem;
