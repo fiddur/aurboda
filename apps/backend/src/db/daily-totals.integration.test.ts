@@ -3,8 +3,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import type { DailyTotal } from './daily-totals.ts'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { query } from './connection.ts'
-import { writeDailyTotals } from './daily-totals.ts'
+import { query, withUserTransaction } from './connection.ts'
+import { writeDailyTotalIn, writeDailyTotals } from './daily-totals.ts'
 import { deleteTimeSeriesPoint, insertTimeSeries } from './time-series.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -150,6 +150,57 @@ describe('writeDailyTotals', () => {
     expect(await rows(user)).toEqual([
       { deleted: true, metric: 'calories_total', source: 'garmin', time: NEW_YORK_MIDNIGHT, value: 2500 },
     ])
+  })
+
+  test('two first writes of one date at different instants leave one row', async () => {
+    const user = getTestUser()
+
+    await Promise.all([
+      writeDailyTotals(user, [total()]),
+      writeDailyTotals(user, [total({ time: NEW_YORK_MIDNIGHT, value: 2500 })]),
+    ])
+
+    const stored = await rows(user)
+    expect(stored).toHaveLength(1)
+    expect(await index(user)).toEqual([
+      { date: '2024-07-15', metric: 'calories_total', source: 'garmin', time: stored[0]!.time },
+    ])
+  })
+
+  test('a first write that sweeps removes the unindexed rows of the date within half a day', async () => {
+    const user = getTestUser()
+    const source = 'health_connect_aggregate'
+    const nextDay = new Date('2024-07-15T22:00:00Z')
+    await writeDailyTotals(user, [total({ date: '2024-07-16', source, time: nextDay, value: 2600 })])
+    await insertTimeSeries(user, [
+      { metric: 'calories_total', source, time: new Date('2024-07-15T00:00:00Z'), value: 2300 },
+      { metric: 'calories_total', source, time: new Date('2024-07-14T04:00:00Z'), value: 2100 },
+      { metric: 'steps', source, time: new Date('2024-07-15T00:00:00Z'), value: 9000 },
+    ])
+
+    await withUserTransaction(user, (tx) =>
+      writeDailyTotalIn(tx, total({ source, time: new Date('2024-07-15T04:00:00Z') }), {
+        sweepUnindexed: true,
+      }),
+    )
+
+    expect((await rows(user)).map((r) => [r.time.toISOString(), r.metric, r.value])).toEqual([
+      ['2024-07-14T04:00:00.000Z', 'calories_total', 2100],
+      ['2024-07-15T00:00:00.000Z', 'steps', 9000],
+      ['2024-07-15T04:00:00.000Z', 'calories_total', 2400],
+      ['2024-07-15T22:00:00.000Z', 'calories_total', 2600],
+    ])
+  })
+
+  test('without sweeping, a first write leaves other rows of the date alone', async () => {
+    const user = getTestUser()
+    await insertTimeSeries(user, [
+      { metric: 'calories_total', source: 'garmin', time: new Date('2024-07-15T00:00:00Z'), value: 2300 },
+    ])
+
+    await writeDailyTotals(user, [total()])
+
+    expect(await rows(user)).toHaveLength(2)
   })
 
   test('writes nothing for no totals', async () => {

@@ -138,10 +138,9 @@ describe('dailies', () => {
     vigorousIntensityDurationInSeconds: 600,
   }
 
-  test('writes the same daily points the pull writes, the totals at the start of the day', async () => {
+  test('writes the same daily points the pull writes, all at the start of the day', async () => {
     const { points } = await runThroughProcessors('dailies', daily)
     const start = new Date(DAY_START * 1000)
-    const noon = new Date('2025-01-15T12:00:00Z')
     expect(points).toEqual(
       expect.arrayContaining([
         { metric: 'steps', source: 'garmin', time: start, unit: 'count', value: 10234 },
@@ -149,9 +148,9 @@ describe('dailies', () => {
         { metric: 'floors_climbed', source: 'garmin', time: start, unit: 'count', value: 12 },
         { metric: 'calories_active', source: 'garmin', time: start, unit: 'kcal', value: 500 },
         { metric: 'calories_total', source: 'garmin', time: start, unit: 'kcal', value: 2200 },
-        { metric: 'resting_heart_rate', source: 'garmin', time: noon, unit: 'bpm', value: 52 },
-        { metric: 'stress_level', source: 'garmin', time: noon, unit: 'score', value: 30 },
-        { metric: 'spo2', source: 'garmin', time: noon, unit: 'percent', value: 96 },
+        { metric: 'resting_heart_rate', source: 'garmin', time: start, unit: 'bpm', value: 52 },
+        { metric: 'stress_level', source: 'garmin', time: start, unit: 'score', value: 30 },
+        { metric: 'spo2', source: 'garmin', time: start, unit: 'percent', value: 96 },
       ]),
     )
   })

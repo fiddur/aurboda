@@ -95,7 +95,7 @@ describe('processGarminData', () => {
       })
     })
 
-    test('writes the daily totals at local midnight, naming noon UTC as where earlier versions put them', async () => {
+    test('writes the daily totals at local midnight, naming noon UTC for the metrics that have no samples', async () => {
       await processGarminData(user, 'dailySummary', makeSummary(), mockDeps)
 
       const midnight = new Date('2025-01-15T00:00:00Z')
@@ -107,7 +107,9 @@ describe('processGarminData', () => {
         unit,
         value,
       })
-      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(
+      expect(mockDeps.writeDailyTotals).toHaveBeenCalledTimes(2)
+      expect(mockDeps.writeDailyTotals).toHaveBeenNthCalledWith(
+        1,
         user,
         [
           total('steps', 'count', 8500),
@@ -115,25 +117,15 @@ describe('processGarminData', () => {
           total('floors_climbed', 'count', 10),
           total('calories_active', 'kcal', 450),
           total('calories_total', 'kcal', 2100),
+          total('resting_heart_rate', 'bpm', 58),
         ],
         noonUTC('2025-01-15'),
       )
-    })
-
-    test('keeps resting heart rate, stress and SpO2 at noon UTC, where sleep, stress and SpO2 write them', async () => {
-      await processGarminData(user, 'dailySummary', makeSummary(), mockDeps)
-
-      expect(vi.mocked(mockDeps.insertTimeSeries).mock.calls[0]![1]).toEqual([
-        {
-          metric: 'resting_heart_rate',
-          source: 'garmin',
-          time: noonUTC('2025-01-15'),
-          unit: 'bpm',
-          value: 58,
-        },
-        { metric: 'stress_level', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'score', value: 32 },
-        { metric: 'spo2', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'percent', value: 97 },
+      expect(mockDeps.writeDailyTotals).toHaveBeenNthCalledWith(2, user, [
+        total('stress_level', 'score', 32),
+        total('spo2', 'percent', 97),
       ])
+      expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
     })
 
     const totalsTime = () => vi.mocked(mockDeps.writeDailyTotals).mock.calls[0]![1][0]!.time
@@ -171,6 +163,20 @@ describe('processGarminData', () => {
       },
     )
 
+    test("a push start that cannot begin the date gives way to Garmin Connect's", async () => {
+      await processGarminData(
+        user,
+        'dailySummary',
+        makeSummary({
+          startTimeGmt: '2025-01-10T00:00:00.000Z',
+          wellnessStartTimeGmt: '2025-01-14T23:00:00.0',
+        }),
+        mockDeps,
+      )
+
+      expect(totalsTime()).toEqual(new Date('2025-01-14T23:00:00Z'))
+    })
+
     test("without Garmin's start of the day, the totals go at local midnight in the user's zone", async () => {
       vi.mocked(mockDeps.getUserTimezone).mockResolvedValueOnce('Pacific/Auckland')
       await processGarminData(user, 'dailySummary', makeSummary(), mockDeps)
@@ -193,8 +199,9 @@ describe('processGarminData', () => {
         mockDeps,
       )
 
-      const totals = vi.mocked(mockDeps.writeDailyTotals).mock.calls[0]![1]
-      const metrics = totals.map((p: { metric: string }) => p.metric)
+      const metrics = vi
+        .mocked(mockDeps.writeDailyTotals)
+        .mock.calls.flatMap(([, totals]) => totals.map((p) => p.metric))
       expect(metrics).not.toContain('steps')
       expect(metrics).not.toContain('floors_climbed')
     })
@@ -202,8 +209,9 @@ describe('processGarminData', () => {
     test('skips null metrics', async () => {
       await processGarminData(user, 'dailySummary', makeSummary({ averageSpo2: null }), mockDeps)
 
-      const points = vi.mocked(mockDeps.insertTimeSeries).mock.calls[0]![1]
-      const metrics = points.map((p: { metric: string }) => p.metric)
+      const metrics = vi
+        .mocked(mockDeps.writeDailyTotals)
+        .mock.calls.flatMap(([, totals]) => totals.map((p) => p.metric))
       expect(metrics).not.toContain('spo2')
     })
 
@@ -575,23 +583,38 @@ describe('processGarminData', () => {
       expect(activity.data).not.toHaveProperty('stages')
     })
 
-    test('inserts sleep_score, resting_heart_rate, and hrv_rmssd time series', async () => {
+    test('inserts sleep_score and hrv_rmssd time series', async () => {
       await processGarminData(user, 'sleep', makeSleepData(), mockDeps)
 
       const points = vi.mocked(mockDeps.insertTimeSeries).mock.calls[0]![1]
       expect(points).toEqual(
         expect.arrayContaining([
           { metric: 'sleep_score', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'score', value: 82 },
-          {
-            metric: 'resting_heart_rate',
-            source: 'garmin',
-            time: noonUTC('2025-01-15'),
-            unit: 'bpm',
-            value: 52,
-          },
           { metric: 'hrv_rmssd', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'ms', value: 45 },
         ]),
       )
+    })
+
+    test("writes resting heart rate as the day's value at local midnight, as the daily summary does", async () => {
+      vi.mocked(mockDeps.getUserTimezone).mockResolvedValueOnce('Pacific/Auckland')
+      await processGarminData(user, 'sleep', makeSleepData(), mockDeps)
+
+      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(
+        user,
+        [
+          {
+            date: '2025-01-15',
+            metric: 'resting_heart_rate',
+            source: 'garmin',
+            time: new Date('2025-01-14T11:00:00Z'),
+            unit: 'bpm',
+            value: 52,
+          },
+        ],
+        noonUTC('2025-01-15'),
+      )
+      const points = vi.mocked(mockDeps.insertTimeSeries).mock.calls[0]![1]
+      expect(points.map((p: { metric: string }) => p.metric)).not.toContain('resting_heart_rate')
     })
 
     test('inserts heart rate samples from sleepHeartRate', async () => {
@@ -614,9 +637,7 @@ describe('processGarminData', () => {
     test('skips restingHeartRate when 0', async () => {
       await processGarminData(user, 'sleep', makeSleepData({ restingHeartRate: 0 }), mockDeps)
 
-      const points = vi.mocked(mockDeps.insertTimeSeries).mock.calls[0]![1]
-      const metrics = points.map((p: { metric: string }) => p.metric)
-      expect(metrics).not.toContain('resting_heart_rate')
+      expect(mockDeps.writeDailyTotals).not.toHaveBeenCalled()
     })
 
     test('skips avgOvernightHrv when 0', async () => {
@@ -837,8 +858,16 @@ describe('processGarminData', () => {
 
       await processGarminData(user, 'stress', data, mockDeps)
 
-      expect(mockDeps.insertTimeSeries).toHaveBeenCalledWith(user, [
-        { metric: 'stress_level', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'score', value: 38 },
+      expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
+      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(user, [
+        {
+          date: '2025-01-15',
+          metric: 'stress_level',
+          source: 'garmin',
+          time: new Date('2025-01-15T00:00:00Z'),
+          unit: 'score',
+          value: 38,
+        },
       ])
     })
 
@@ -848,6 +877,7 @@ describe('processGarminData', () => {
       await processGarminData(user, 'stress', data, mockDeps)
 
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
+      expect(mockDeps.writeDailyTotals).not.toHaveBeenCalled()
     })
 
     test('filters out negative and zero stress values', async () => {
@@ -1360,13 +1390,21 @@ describe('processGarminData', () => {
       })
     })
 
-    test('inserts spo2 time series point', async () => {
+    test("writes the average as the day's value at local midnight", async () => {
       const data = { averageSpO2: 97, calendarDate: '2025-01-15' }
 
       await processGarminData(user, 'spo2', data, mockDeps)
 
-      expect(mockDeps.insertTimeSeries).toHaveBeenCalledWith(user, [
-        { metric: 'spo2', source: 'garmin', time: noonUTC('2025-01-15'), unit: 'percent', value: 97 },
+      expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
+      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(user, [
+        {
+          date: '2025-01-15',
+          metric: 'spo2',
+          source: 'garmin',
+          time: new Date('2025-01-15T00:00:00Z'),
+          unit: 'percent',
+          value: 97,
+        },
       ])
     })
 
@@ -1376,6 +1414,7 @@ describe('processGarminData', () => {
       await processGarminData(user, 'spo2', data, mockDeps)
 
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
+      expect(mockDeps.writeDailyTotals).not.toHaveBeenCalled()
     })
 
     const spo2Points = () =>
@@ -1403,7 +1442,6 @@ describe('processGarminData', () => {
       await processGarminData(user, 'spo2', data, mockDeps)
 
       expect(spo2Points()).toEqual([
-        ['2025-01-15T12:00:00.000Z', 95],
         ['2025-01-15T01:00:00.000Z', 96],
         ['2025-01-15T01:02:00.000Z', 94],
       ])
