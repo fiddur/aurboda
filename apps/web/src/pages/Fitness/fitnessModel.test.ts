@@ -408,6 +408,27 @@ describe('rowHowTo', () => {
     })
   })
 
+  test('a left/right test whose left side has no text shows the right side, not mirrored', () => {
+    expect(rowHowTo(pairedRow(), entries.slice(0, 1).concat(entries.slice(2)))).toEqual({
+      links: [],
+      mirrored: false,
+      paragraphs: ['Squeeze with the right hand.'],
+    })
+  })
+
+  test('two metrics paired that are not left and right of one test are not mirrored', () => {
+    const row = pairedRow({ paired_source: { metric: 'vo2_max', pick: 'best', type: 'metric' } })
+    expect(rowHowTo(row, entries)?.mirrored).toBe(false)
+  })
+
+  test('a left_ prefix is mirrored too', () => {
+    const row = pairedRow({
+      paired_source: { metric: 'right_hip_flexion', pick: 'best', type: 'metric' },
+      source: { metric: 'left_hip_flexion', pick: 'best', type: 'metric' },
+    })
+    expect(rowHowTo(row, [entry('left_hip_flexion', { instructions: 'Lift.' })])?.mirrored).toBe(true)
+  })
+
   test('nothing without a catalogue text, or for a strength record', () => {
     expect(
       rowHowTo(metricRow({ source: { metric: 'mine', pick: 'latest', type: 'metric' } }), entries),
