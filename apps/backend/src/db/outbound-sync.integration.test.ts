@@ -289,6 +289,32 @@ describe('Outbound Sync Queue Integration Tests', () => {
       expect(await rows(user)).toHaveLength(0)
     })
 
+    test('deletes by client record id a point whose acknowledged insert was pruned', async () => {
+      const user = getTestUser()
+      await ackOutboundSync(user, await insertPoint(user, T1), 'hc-1')
+      await query(user, `UPDATE outbound_sync_queue SET synced_at = NOW() - INTERVAL '20 days'`, [])
+      await ackOutboundSync(user, await insertPoint(user, T2), 'hc-2')
+      expect(await pruneSyncedOutboundSync(user, 14)).toBe(1)
+
+      expect(await forget(user, [T1])).toEqual({ cancelled: 0, deleted: 1 })
+      const { entries } = await getPendingOutboundSync(user)
+      expect(entries).toHaveLength(1)
+      expect(entries[0]).toMatchObject({
+        entity_id: weight(T1),
+        hc_record_type: 'WeightRecord',
+        operation: 'delete',
+        payload: {},
+      })
+    })
+
+    test('queues no id-less delete for a user whose phone never acknowledged a write', async () => {
+      const user = getTestUser()
+      await insertPoint(user, T2)
+
+      expect(await forget(user, [T1])).toEqual({ cancelled: 0, deleted: 0 })
+      expect(await rows(user)).toHaveLength(1)
+    })
+
     test('does nothing for an insert the phone acked without a record', async () => {
       const user = getTestUser()
       await ackOutboundSync(user, await insertPoint(user, T1))
@@ -321,7 +347,7 @@ describe('Outbound Sync Queue Integration Tests', () => {
         await ackOutboundSync(user, entry.id, `hc-${entry.entity_id}`)
       }
 
-      expect(await forget(user, [...isos, T1])).toEqual({ cancelled: 200, deleted: 300 })
+      expect(await forget(user, isos)).toEqual({ cancelled: 200, deleted: 300 })
       const pending = await getPendingOutboundSync(user, 1000)
       expect(pending.total_pending).toBe(300)
       expect(pending.entries.every((entry) => entry.operation === 'delete')).toBe(true)
@@ -362,7 +388,7 @@ describe('Outbound Sync Queue Integration Tests', () => {
     test('a re-insert drops a pending delete of the same point', async () => {
       const user = getTestUser()
       await ackOutboundSync(user, await insertPoint(user, T1), 'hc-1')
-      await forget(user, [T1, T2])
+      await forget(user, [T1])
 
       await insertPoint(user, T1, 82)
       const { entries } = await getPendingOutboundSync(user)

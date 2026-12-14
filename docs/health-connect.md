@@ -245,7 +245,9 @@ Removing such a point takes it back off Health Connect ([#1904](https://github.c
 `delete_metric` of an `aurboda` or `check_in` point, `delete_metric_data`, and deleting or editing a
 check-in (an edit that keeps a point's metric and time just overwrites it). A point the phone already
 wrote gets a `delete` entry carrying the record id the app acknowledged; a point still waiting in the
-queue is dropped from it, so the phone never writes it; a point that was never queued is left alone.
+queue is dropped from it, so the phone never writes it. A point with no queue entry left, its
+acknowledged insert pruned after 14 days, gets a `delete` without a record id, as long as the queue
+holds any acknowledged entry (so a phone is syncing; otherwise nothing is queued).
 A later write of the same point (restoring the check-in, say) drops a pending delete of it and is queued
 as a fresh insert. The app deletes by the entry's record id, or, for a `delete` without one (an activity
 deleted before the phone acknowledged its insert, say), by the `clientRecordId` it writes every record
@@ -256,8 +258,6 @@ Not covered:
 - Two points of one metric at the same instant from different sources (an `aurboda` point and a
   `check_in` answer, say): they share one Health Connect record, since the record is keyed by metric
   and time, so deleting either takes the shared record off the phone.
-- A point whose insert was acknowledged more than 14 days ago: synced time-series queue rows are pruned
-  then, and with them the record of the write, so no delete is queued.
 - An acknowledged insert the app wrote without returning a record id (skipped for a missing
   permission, say): there is nothing to delete.
 - Points removed by a source's own sync or by the rebuild paths (calorie and training-load recomputes),
