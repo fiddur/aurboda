@@ -319,7 +319,8 @@ describe('getRecentActivities: rows', () => {
         id: 'stored',
       }),
       activity('2026-11-21T08:00:00Z', { end_time: new Date('2026-11-21T08:10:00Z'), id: 'no-samples' }),
-      activity('2026-11-21T14:30:00Z', { id: 'running' }),
+      activity('2026-11-21T14:30:00Z', { data: { in_progress: true }, id: 'running' }),
+      activity('2026-11-21T14:00:00Z', { id: 'point' }),
     ])
     vi.mocked(d.getMetricMeansForWindows).mockResolvedValue([121, 108.6, undefined])
 
@@ -344,6 +345,7 @@ describe('getRecentActivities: rows', () => {
     ])
     expect(result.activities.map((a) => [a.id, a.avg_hr])).toEqual([
       ['running', 121],
+      ['point', undefined],
       ['recorded', 109],
       ['stored', 130],
       ['no-samples', undefined],

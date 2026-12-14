@@ -182,8 +182,8 @@ const toRow = (
 
 /**
  * An activity recorded in the app streams its heart rate as samples and stores no average, so the
- * list takes the mean of the samples in its window, as the activity's detail does. A running one is
- * read up to the end of the listed range.
+ * list takes the mean of the samples in its window, as the detail of an ended activity does. A running timer
+ * is read up to the end of the listed range; any other activity without an end is a point in time.
  */
 const avgHrOf = async (
   user: string,
@@ -191,18 +191,17 @@ const avgHrOf = async (
   end: Date,
   deps: Pick<RecentActivitiesDeps, 'getMetricMeansForWindows'>,
 ): Promise<(number | undefined)[]> => {
-  const missing = rows.flatMap((a, i) =>
-    positiveNumber(a.data?.average_hr) === undefined
-      ? [{ end: a.end_time ?? end, i, start: a.start_time }]
-      : [],
-  )
-  const means = await deps.getMetricMeansForWindows(user, 'heart_rate', missing)
-  const byRow: (number | undefined)[] = rows.map((a) => positiveNumber(a.data?.average_hr))
-  missing.forEach((w, k) => {
-    const mean = means[k]
-    byRow[w.i] = mean === undefined ? undefined : positiveNumber(Math.round(mean))
+  const stored = rows.map((a) => positiveNumber(a.data?.average_hr))
+  const windows = rows.flatMap((a, i) => {
+    const windowEnd = a.end_time ?? (a.data?.in_progress === true ? end : undefined)
+    return stored[i] === undefined && windowEnd ? [{ end: windowEnd, i, start: a.start_time }] : []
   })
-  return byRow
+  const means = await deps.getMetricMeansForWindows(user, 'heart_rate', windows)
+  windows.forEach((w, k) => {
+    const mean = means[k]
+    stored[w.i] = mean === undefined ? undefined : positiveNumber(Math.round(mean))
+  })
+  return stored
 }
 
 /** The latest activities, newest first: a light read for the dashboard card, without the enrichment of query_activities. */
