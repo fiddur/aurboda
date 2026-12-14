@@ -355,10 +355,13 @@ const HOUR_MS = 3_600_000
 
 /** Garmin's own start of the summary's day, when it carries one that is the local midnight of its date in some zone. */
 const garminDayStart = (data: GarminDailySummary): Date | null => {
-  const start = parseGarminGmt(data.startTimeGmt ?? data.wellnessStartTimeGmt)
-  if (!start) return null
-  const offset = Date.parse(`${data.calendarDate}T00:00:00Z`) - start.getTime()
-  return offset >= -12 * HOUR_MS && offset <= 14 * HOUR_MS ? start : null
+  const midnightUtc = Date.parse(`${data.calendarDate}T00:00:00Z`)
+  const startsTheDate = (start: Date | null): start is Date => {
+    if (!start) return false
+    const offset = midnightUtc - start.getTime()
+    return offset >= -12 * HOUR_MS && offset <= 14 * HOUR_MS
+  }
+  return [data.startTimeGmt, data.wellnessStartTimeGmt].map(parseGarminGmt).find(startsTheDate) ?? null
 }
 
 const userDayStart = async (user: string, calendarDate: string, deps: GarminProcessDeps): Promise<Date> => {

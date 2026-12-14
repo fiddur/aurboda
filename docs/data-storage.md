@@ -74,9 +74,12 @@ it, and an import's per-minute points of that metric and day are retired (`daily
 `packages/api-spec/src/schemas/common.ts`).
 
 `daily_total_days` (`source`, `metric`, `date`, `time`, keyed by the first three) records the instant each
-provider's daily total of a date was stored at: the two sources above and the totals of Garmin's daily summary
-(source `garmin`). A total sent again for the date at another instant, as after travel, deletes the row at the
-recorded one before it is written, so a day holds one total per source.
+provider's daily total of a date was stored at: the two sources above and Garmin's daily values (source
+`garmin`: the daily summary's totals, resting heart rate, stress and SpO2). A total sent again for the date at
+another instant, as after travel, deletes the row at the recorded one before it is written, so a day holds one
+total per source. When a date of the two daily-total sources is first recorded, their rows of that metric within
+12 hours of it that no date records are deleted too: the same total stored before the index, perhaps in another
+zone. The date's index row is claimed first, so two first writes of one date cannot each leave a row.
 
 **Supported metrics:**
 | Metric | Unit | Sources |

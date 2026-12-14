@@ -159,6 +159,20 @@ describe('processGarminData', () => {
       },
     )
 
+    test("a push start that cannot begin the date gives way to Garmin Connect's", async () => {
+      await processGarminData(
+        user,
+        'dailySummary',
+        makeSummary({
+          startTimeGmt: '2025-01-10T00:00:00.000Z',
+          wellnessStartTimeGmt: '2025-01-14T23:00:00.0',
+        }),
+        mockDeps,
+      )
+
+      expect(totalsTime()).toEqual(new Date('2025-01-14T23:00:00Z'))
+    })
+
     test("without Garmin's start of the day, the totals go at local midnight in the user's zone", async () => {
       vi.mocked(mockDeps.getUserTimezone).mockResolvedValueOnce('Pacific/Auckland')
       await processGarminData(user, 'dailySummary', makeSummary(), mockDeps)

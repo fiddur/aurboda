@@ -738,7 +738,7 @@ const writeDailyAggregate = async (
   // A day's total drops to 0 when its records are deleted, but a metric the user has no data of is sent as 0 every
   // day too: a 0 only replaces a total the source already has.
   if (row.value <= 0 && !(await hasDailyTotalIn(client, total))) return
-  await writeDailyTotalIn(client, total)
+  await writeDailyTotalIn(client, total, { sweepUnindexed: true })
   // The day's total now comes from a daily-total source: an import's per-sample deltas for it would count twice.
   await query(
     client,
