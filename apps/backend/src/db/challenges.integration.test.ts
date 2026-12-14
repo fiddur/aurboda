@@ -20,11 +20,15 @@ import {
   listChallengeMembers,
   listChallengeParticipations,
   listChallenges,
+  listChallengesAwaitingFinishNotice,
   listChallengesAwaitingResult,
   listLeftChallengeUrls,
+  listParticipationsAwaitingFinishNotice,
   listPublicChallenges,
+  markChallengeFinishNotified,
   markChallengeMemberActorVerified,
   markChallengeResultPublished,
+  markParticipationFinishNotified,
   removeChallengeMember,
   updateChallenge,
   updateChallengeMemberCache,
@@ -665,5 +669,93 @@ describe('Challenges integration', () => {
     expect(await markChallengeResultPublished(user, c.id)).toBe(false)
     expect((await getChallengeById(user, c.id))?.result_published_at).toBeInstanceOf(Date)
     expect(await listChallengesAwaitingResult(user, window)).toEqual([])
+  })
+
+  const finishWindow = {
+    endedAfter: new Date('2026-06-05T00:00:00Z'),
+    endedBefore: new Date('2026-06-09T00:00:00Z'),
+  }
+
+  test('listChallengesAwaitingFinishNotice lists ended challenges inside the window, whatever announce_winner says', async () => {
+    const user = getTestUser()
+    const loud = await createChallenge(user, sampleInput('loud'))
+    const quiet = await createChallenge(user, sampleInput('quiet', false, false))
+    const running = await createChallenge(user, {
+      ...sampleInput('running'),
+      end_ts: new Date('2026-06-20T00:00:00Z'),
+    })
+
+    expect((await listChallengesAwaitingFinishNotice(user, finishWindow)).map((c) => c.id).sort()).toEqual(
+      [loud.id, quiet.id].sort(),
+    )
+    expect((await listChallengesAwaitingFinishNotice(user, finishWindow)).map((c) => c.id)).not.toContain(
+      running.id,
+    )
+    expect(
+      await listChallengesAwaitingFinishNotice(user, {
+        ...finishWindow,
+        endedBefore: new Date('2026-06-07T00:00:00Z'),
+      }),
+    ).toEqual([])
+    expect(
+      await listChallengesAwaitingFinishNotice(user, {
+        ...finishWindow,
+        endedAfter: new Date('2026-06-08T00:00:00Z'),
+      }),
+    ).toEqual([])
+
+    await markChallengeResultPublished(user, loud.id)
+    expect((await listChallengesAwaitingFinishNotice(user, finishWindow)).map((c) => c.id).sort()).toEqual(
+      [loud.id, quiet.id].sort(),
+    )
+  })
+
+  test('markChallengeFinishNotified claims once and drops the challenge from the finish list', async () => {
+    const user = getTestUser()
+    const c = await createChallenge(user, sampleInput('done'))
+    expect(await markChallengeFinishNotified(user, c.id)).toBe(true)
+    expect(await markChallengeFinishNotified(user, c.id)).toBe(false)
+    expect(await listChallengesAwaitingFinishNotice(user, finishWindow)).toEqual([])
+    expect((await listChallengesAwaitingResult(user, finishWindow)).map((x) => x.id)).toEqual([c.id])
+  })
+
+  const participate = (user: string, slug: string, endTs = new Date('2026-06-08T00:00:00Z')) =>
+    createChallengeParticipation(user, {
+      challenge_url: `https://host.example/u/freja/${slug}`,
+      end_ts: endTs,
+      host_identity: 'https://host.example/u/freja',
+      name: slug,
+      spec,
+      start_ts: new Date('2026-06-01T00:00:00Z'),
+      timezone: 'UTC',
+    })
+
+  test('listParticipationsAwaitingFinishNotice lists active participations that ended inside the window', async () => {
+    const user = getTestUser()
+    const ended = await participate(user, 'ended')
+    const withdrawn = await participate(user, 'withdrawn')
+    await query(user, `UPDATE challenge_participations SET status = 'withdrawn' WHERE id = $1`, [
+      withdrawn.id,
+    ])
+    await participate(user, 'running', new Date('2026-06-20T00:00:00Z'))
+    await participate(user, 'old', new Date('2026-06-01T00:00:00Z'))
+
+    expect((await listParticipationsAwaitingFinishNotice(user, finishWindow)).map((p) => p.id)).toEqual([
+      ended.id,
+    ])
+    expect(
+      await listParticipationsAwaitingFinishNotice(user, {
+        ...finishWindow,
+        endedBefore: new Date('2026-06-07T00:00:00Z'),
+      }),
+    ).toEqual([])
+  })
+
+  test('markParticipationFinishNotified claims once and drops the participation from the list', async () => {
+    const user = getTestUser()
+    const p = await participate(user, 'claimed')
+    expect(await markParticipationFinishNotified(user, p.id)).toBe(true)
+    expect(await markParticipationFinishNotified(user, p.id)).toBe(false)
+    expect(await listParticipationsAwaitingFinishNotice(user, finishWindow)).toEqual([])
   })
 })

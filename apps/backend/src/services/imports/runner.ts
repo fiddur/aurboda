@@ -13,6 +13,7 @@
 import type { CentralDb } from '../central-db.ts'
 import type { CentralImportJobEntity } from '../central-import-jobs.ts'
 
+import { notifier, notifyAdminsOfImportFinished } from '../notifications.ts'
 import { runLivsmedelsverketImport } from './livsmedelsverket.ts'
 
 export type ImportSource = 'livsmedelsverket'
@@ -40,10 +41,19 @@ export const _setRunnerForTests = (source: ImportSource, fn: (typeof runners)[Im
   runners[source] = fn
 }
 
+export type OnImportFinished = (job: CentralImportJobEntity) => Promise<void>
+
+const defaultOnFinished = (centralDb: CentralDb): OnImportFinished =>
+  notifyAdminsOfImportFinished({
+    getAdmins: () => centralDb.getAdmins(),
+    raiseBestEffort: (user, input) => notifier.raiseBestEffort(user, input),
+  })
+
 export const startImport = async (
   centralDb: CentralDb,
   source: ImportSource,
   startedBy?: string,
+  onFinished: OnImportFinished = defaultOnFinished(centralDb),
 ): Promise<CentralImportJobEntity> => {
   // Single-flight: if a job is already pending/running for this source,
   // return it instead of starting a parallel one. Two browser tabs or two
@@ -55,16 +65,22 @@ export const startImport = async (
   const job = await centralDb.insertImportJob(source, startedBy)
   // Run in background — caller does not await. Errors are persisted to the job.
   void (async () => {
+    let finished: CentralImportJobEntity
     try {
       await runners[source](centralDb, job.id)
-      await centralDb.completeImportJob(job.id)
+      finished = (await centralDb.completeImportJob(job.id)) ?? { ...job, status: 'completed' }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error(`[import] ${source} job ${job.id} failed:`, err)
-      await centralDb.failImportJob(job.id, message).catch((failErr) => {
+      const failed = await centralDb.failImportJob(job.id, message).catch((failErr) => {
         console.error(`[import] could not record failure for ${job.id}:`, failErr)
+        return null
       })
+      finished = failed ?? { ...job, error: message, status: 'failed' }
     }
+    await onFinished(finished).catch((notifyErr) => {
+      console.error(`[import] could not notify of job ${job.id}:`, notifyErr)
+    })
   })()
   return job
 }

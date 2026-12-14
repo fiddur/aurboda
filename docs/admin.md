@@ -34,6 +34,12 @@ attention", since the kept account has no way to sign in.
 The very first account, which becomes the admin, notifies nobody. An admin can turn it off under the
 bell or as a push in Settings → **Notifications**.
 
+### Account deletion notification
+
+When a user deletes their own account, every admin gets an `admin_account_deleted`
+[notification](features/notifications.md) once the deletion has gone through, linking to the Users
+page. An admin deleting an account raises nothing.
+
 ## Rate limits
 
 The backend limits the request rate of the endpoints anyone can reach without an account, and of
@@ -269,7 +275,10 @@ The account runs until the later of `trial_ends_at` and `paid_until`:
 | `read_only` | Ended more than `grace_days` ago                      | No new data is stored (see below). |
 
 From 14 days before the end, the web app shows a dismissable notice with the payment link; in grace
-and read-only it shows a warning that stays. Settings has a **Plan** section with the plan, its end
+and read-only it shows a warning that stays. A trial account is also reminded at 14, 3 and 1 days before its end
+with a `plan_trial_ending` notification (in-app, push and, to a confirmed address, mail), and every
+admin gets an `admin_trial_expired` notification when a trial ends without a payment (see
+[Notifications → Plan reminders](features/notifications.md#plan-reminders)). Settings has a **Plan** section with the plan, its end
 date, the price and the payment link. Users can read their own plan at `GET /account/plan` or with
 the MCP tool `get_my_plan`.
 

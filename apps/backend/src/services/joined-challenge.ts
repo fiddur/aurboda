@@ -43,7 +43,7 @@ const publicPath = (apiBase: string, username: string, slug: string, rest = ''):
   `${trimSlashes(apiBase)}/public/${encodeURIComponent(username)}/${encodeURIComponent(slug)}${rest}`
 
 /** What another Aurboda server's public page shows; null when it is not one or cannot be read. */
-const readRemoteHost = async (
+export const readRemoteHost = async (
   deps: Pick<JoinedChallengeDeps, 'discover' | 'fetchJson'>,
   challengeUrl: string,
 ): Promise<HostChallengeView | null> => {

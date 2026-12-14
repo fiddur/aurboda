@@ -40,6 +40,7 @@ import {
 } from '../db/index.ts'
 import { toPublicChallengeListItem } from '../services/challenge-discovery.ts'
 import { fetchMemberData, MAX_CHALLENGE_MEMBERS } from '../services/challenge-federation.ts'
+import { notifyChallengeJoined } from '../services/challenge-notifications.ts'
 import { echoMismatchMessage, memberEchoMatches } from '../services/challenge-spec.ts'
 import { sanitizeConfig } from '../services/dashboard-config.ts'
 import { publicPeriodFor } from '../services/period-lock.ts'
@@ -178,12 +179,13 @@ export const createPublicSharesRouter = (webHost: string): TypedRouter => {
             success: false,
           })
         }
-        await upsertChallengeMember(username, challenge.id, {
+        const member = await upsertChallengeMember(username, challenge.id, {
           data_endpoint_url: req.body.data_endpoint_url,
           display_name: req.body.display_name,
           identity_base_url: req.body.identity_base_url,
           kind: 'remote',
         })
+        if (!existing) await notifyChallengeJoined()(username, challenge, member)
         res.json({ success: true })
       } catch (error) {
         if (isMissingDatabase(error)) {

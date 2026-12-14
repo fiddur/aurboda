@@ -224,6 +224,7 @@ export const tableCreationOrder = [
   'challenge_participations_protocol_column',
   'challenge_participations_host_checked_column',
   'challenge_participations_thread_columns',
+  'challenge_finish_notice_columns',
   'challenge_thread_copies',
   'challenge_post_follows',
   'challenge_left',

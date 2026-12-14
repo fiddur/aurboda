@@ -16,7 +16,10 @@ import {
   listNotificationTypeSettings,
   type NotificationStore,
   type NotifierDeps,
+  notifyAdminsOfAccountDeletion,
+  notifyAdminsOfImportFinished,
   notifyAdminsOfSignup,
+  notifyAdminsOfTrialExpiry,
   notifyAdminsOfUnfinishedSignup,
   type RaiseNotificationInput,
   serializeNotification,
@@ -539,7 +542,13 @@ describe('listNotificationTypeSettings', () => {
   test('hides admin-only types from non-admins', () => {
     const types = listNotificationTypeSettings(false, []).map((setting) => setting.type)
     expect(types).not.toContain('admin_signup')
+    expect(types).not.toContain('admin_trial_expired')
+    expect(types).not.toContain('admin_account_deleted')
+    expect(types).not.toContain('import_finished')
     expect(types).toContain('feed_reply')
+    expect(types).toContain('plan_trial_ending')
+    expect(types).toContain('challenge_joined')
+    expect(types).toContain('challenge_finished')
   })
 
   test('joins stored switches and defaults the rest to on', () => {
@@ -575,6 +584,8 @@ describe('listNotificationTypeSettings', () => {
       'feed_post',
       'challenge_comment',
       'challenge_reply',
+      'challenge_joined',
+      'challenge_finished',
       'autoshare_pending',
       'garmin_key_expiring',
       'garmin_history',
@@ -585,8 +596,12 @@ describe('listNotificationTypeSettings', () => {
       'important_date',
       'scorecard_retest',
       'goal_streak',
+      'plan_trial_ending',
       'release',
       'admin_signup',
+      'admin_trial_expired',
+      'admin_account_deleted',
+      'import_finished',
     ])
   })
 
@@ -769,5 +784,150 @@ describe('notifyAdminsOfUnfinishedSignup', () => {
         },
       ],
     ])
+  })
+})
+
+const collectRaised = () => {
+  const raised: [string, RaiseNotificationInput][] = []
+  const raiseBestEffort = async (user: string, notification: RaiseNotificationInput) => {
+    raised.push([user, notification])
+  }
+  return { raised, raiseBestEffort }
+}
+
+describe('notifyAdminsOfAccountDeletion', () => {
+  test('raises admin_account_deleted for every admin except the deleted account', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    await notifyAdminsOfAccountDeletion({
+      getAdmins: async () => ['root_admin', 'bob', 'carol'],
+      raiseBestEffort,
+    })('bob')
+
+    expect(raised.map(([user]) => user)).toEqual(['root_admin', 'carol'])
+    expect(raised[0]![1]).toEqual({
+      body: 'bob deleted their account.',
+      data: { username: 'bob' },
+      dedupe_key: 'admin_account_deleted:bob',
+      link: '/admin/users',
+      title: 'Account deleted: bob',
+      type: 'admin_account_deleted',
+    })
+  })
+})
+
+describe('notifyAdminsOfTrialExpiry', () => {
+  const endsAt = new Date('2026-11-10T08:00:00Z')
+
+  test('raises admin_trial_expired keyed on the end, saying when the account turns read-only', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    await notifyAdminsOfTrialExpiry(
+      { getAdmins: async () => ['root_admin', 'bob'], raiseBestEffort },
+      () => NOW,
+    )('bob', endsAt, new Date('2026-11-24T08:00:00Z'))
+
+    expect(raised).toEqual([
+      [
+        'root_admin',
+        {
+          body: "bob's free trial ended on 2026-11-10 without a payment. The account turns read-only on 2026-11-24.",
+          data: { ends_at: '2026-11-10T08:00:00.000Z', username: 'bob' },
+          dedupe_key: 'admin_trial_expired:bob:2026-11-10T08:00:00.000Z',
+          link: '/admin/users/bob',
+          title: 'Trial ended: bob',
+          type: 'admin_trial_expired',
+        },
+      ],
+    ])
+  })
+
+  test('says the account is read-only once the grace period is over, or when there is none', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    const notify = notifyAdminsOfTrialExpiry(
+      { getAdmins: async () => ['root_admin'], raiseBestEffort },
+      () => NOW,
+    )
+    await notify('bob', endsAt, new Date('2026-11-12T08:00:00Z'))
+    await notify('bob', endsAt, null)
+
+    expect(raised.map(([, notice]) => notice.body)).toEqual([
+      "bob's free trial ended on 2026-11-10 without a payment. The account is read-only.",
+      "bob's free trial ended on 2026-11-10 without a payment. The account is read-only.",
+    ])
+  })
+
+  test('a later end gives a new dedupe key', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    const notify = notifyAdminsOfTrialExpiry(
+      { getAdmins: async () => ['root_admin'], raiseBestEffort },
+      () => NOW,
+    )
+    await notify('bob', endsAt, null)
+    await notify('bob', new Date('2026-11-12T08:00:00Z'), null)
+
+    expect(raised.map(([, notice]) => notice.dedupe_key)).toEqual([
+      'admin_trial_expired:bob:2026-11-10T08:00:00.000Z',
+      'admin_trial_expired:bob:2026-11-12T08:00:00.000Z',
+    ])
+  })
+})
+
+describe('notifyAdminsOfImportFinished', () => {
+  const job = {
+    id: 'job-1',
+    last_progress_at: NOW,
+    processed_items: 2400,
+    skipped_items: 12,
+    source: 'livsmedelsverket',
+    started_at: NOW,
+    started_by: 'root_admin',
+    status: 'completed' as const,
+  }
+
+  test('tells every admin, the one who started it too, that the import finished', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    await notifyAdminsOfImportFinished({ getAdmins: async () => ['root_admin', 'carol'], raiseBestEffort })(
+      job,
+    )
+
+    expect(raised.map(([user]) => user)).toEqual(['root_admin', 'carol'])
+    expect(raised[0]![1]).toEqual({
+      body: 'Processed 2400 items (12 skipped).',
+      data: { job_id: 'job-1', source: 'livsmedelsverket', status: 'completed' },
+      dedupe_key: 'import_finished:job-1',
+      link: '/admin#shared-food-library',
+      title: 'Livsmedelsverket import finished',
+      type: 'import_finished',
+    })
+  })
+
+  test('reports a failure with its error, cut to 200 characters', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    const notify = notifyAdminsOfImportFinished({ getAdmins: async () => ['root_admin'], raiseBestEffort })
+    await notify({ ...job, error: 'x'.repeat(300), status: 'failed' })
+    await notify({ ...job, id: 'job-2', source: 'other_source', status: 'failed' })
+
+    expect(raised[0]![1]).toMatchObject({
+      body: 'x'.repeat(200),
+      data: { job_id: 'job-1', source: 'livsmedelsverket', status: 'failed' },
+      title: 'Livsmedelsverket import failed',
+    })
+    expect(raised[1]![1]).toMatchObject({
+      body: 'No error was recorded.',
+      title: 'other_source import failed',
+    })
+  })
+
+  test('never throws when the admin list cannot be read', async () => {
+    const errors: unknown[] = []
+    await expect(
+      notifyAdminsOfImportFinished({
+        getAdmins: async () => {
+          throw new Error('central db down')
+        },
+        logError: (_message, error) => errors.push(error),
+        raiseBestEffort: async () => {},
+      })(job),
+    ).resolves.toBeUndefined()
+    expect(errors).toHaveLength(1)
   })
 })
