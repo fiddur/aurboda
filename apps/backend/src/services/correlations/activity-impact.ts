@@ -7,6 +7,8 @@ import {
   DEFAULT_IMPACT_TIME_BUCKETS,
   type ImpactBreakdown,
   type ImpactComparison,
+  type ImpactControl,
+  type ImpactControlMode,
   type ImpactDimensionOption,
   type ImpactFilter,
   type ImpactGroup,
@@ -44,6 +46,7 @@ import { getPlaceVisits } from '../locations.ts'
 import { getUserTimezone } from '../settings.ts'
 import { localDate } from '../sleep-debt.ts'
 import { triggerCorrelationSyncs } from './background-sync.ts'
+import { CONTROL_SPAN_MS, sameTimeControl, sleepMatchedDays } from './impact-control.ts'
 import {
   breakdownGroups,
   categoricalFieldDimensions,
@@ -62,6 +65,7 @@ import {
   activityInterval,
   adjustEffects,
   BIN_MINUTES,
+  type EffectAdjustment,
   clampWindowMinutes,
   extendByWindow,
   extraMetricKeys,
@@ -79,6 +83,7 @@ const DAY_MS = 86_400_000
 
 export interface ImpactSlicing {
   breakdown?: string
+  control?: ImpactControlMode
   durationBuckets?: number[]
   timeBuckets?: number[]
   filters?: ImpactFilter[]
@@ -207,6 +212,27 @@ const findOccurrences = async (
   }))
 }
 
+/** Occurrences in the flanks around the period, which only block control days. */
+const loadNearbyOccurrences = async (
+  user: string,
+  activity: string,
+  activityType: ActivityImpactType,
+  match: ActivityImpactMatch,
+  ancestors: TypeAncestors,
+  flanks: { start: Date; end: Date }[],
+): Promise<Occurrence[]> => {
+  const perFlank = await Promise.all(
+    flanks.map(async (f) => {
+      if (activityType !== 'meal_sensitivity') {
+        return findOccurrences(user, activity, activityType, match, f.start, f.end, ancestors)
+      }
+      const meals = await getMealFlagsInRange(user, f.start, f.end)
+      return meals.filter((meal) => meal.flag_ids.includes(activity)).map(atMealTime)
+    }),
+  )
+  return perFlank.flat()
+}
+
 const wantsDimension = (slicing: ImpactSlicing, dimension: string): boolean =>
   slicing.includeDimensions === true ||
   slicing.breakdown === dimension ||
@@ -260,7 +286,8 @@ const loadSliceSources = async (
   slicing: ImpactSlicing,
 ): Promise<SliceSources> => {
   const sleep = wantsDimension(slicing, 'sleep')
-  const windowMs = windowMinutes * MINUTE_MS
+  const control = slicing.control === 'same_time'
+  const reach = windowMinutes * MINUTE_MS + (control ? CONTROL_SPAN_MS : 0)
   const [activities, around, sleepTypes, tz, definitions, meals] = await Promise.all([
     isActivityKind(activityType)
       ? getEffectiveActivitiesInRange(user, range.start, range.end)
@@ -268,12 +295,12 @@ const loadSliceSources = async (
     sleep
       ? getEffectiveActivitiesInRange(
           user,
-          new Date(range.start.getTime() - windowMs - DAY_MS),
-          new Date(range.end.getTime() + windowMs),
+          new Date(range.start.getTime() - reach - DAY_MS),
+          new Date(range.end.getTime() + reach),
         )
       : Promise.resolve([]),
     sleep ? expandActivityTypes(user, ['sleep', 'nap']) : Promise.resolve([]),
-    wantsDimension(slicing, 'time_of_day') || wantsDimension(slicing, 'year')
+    control || wantsDimension(slicing, 'time_of_day') || wantsDimension(slicing, 'year')
       ? (slicing.tz ?? getUserTimezone(user))
       : 'UTC',
     isActivityKind(activityType) ? getActivityTypeDefinitions(user) : Promise.resolve([]),
@@ -340,7 +367,10 @@ const metricEffects = (analysis: Analysis, extraMetrics: string[]) =>
       }
     : {}
 
-type EffectsOf = Pick<ImpactGroup, 'hr_effect' | 'hrv_effect' | 'metric_effects' | 'stress_effect'>
+type EffectsOf = Pick<
+  ImpactGroup,
+  'control' | 'hr_effect' | 'hrv_effect' | 'metric_effects' | 'stress_effect'
+>
 
 const comparisonGroup = (analysis: Analysis, extraMetrics: string[]): ImpactComparison => ({
   hr_effect: analysis.summary.effects.hr,
@@ -357,6 +387,16 @@ const groupEffects = (slice: EffectsOf): WindowEffect[] => [
   slice.stress_effect,
   ...Object.values(slice.metric_effects ?? {}),
 ]
+
+const controlDifferences = (control: ImpactControl | undefined) =>
+  control
+    ? [
+        control.hrv_difference,
+        control.hr_difference,
+        control.stress_difference,
+        ...Object.values(control.metric_differences ?? {}),
+      ]
+    : []
 
 interface Slices {
   selected?: number[]
@@ -441,6 +481,82 @@ const analyseComparison = (
 
 const sourceName = (sources: SliceSources, activity: string): string => sources.meals?.flagName ?? activity
 
+type ControlOf = (indices: readonly number[], groupKey?: string) => ImpactControl
+
+/** The same-hours control when asked for; a sleep filter or sleep group chooses its days by their own sleep. */
+const prepareControl = (
+  slicing: ImpactSlicing,
+  input: Parameters<typeof sameTimeControl>[0] & { sleeps: Interval[] },
+): ControlOf | undefined => {
+  if (slicing.control !== 'same_time') return undefined
+  const controlOf = sameTimeControl({
+    ...input,
+    sleeps: wantsDimension(slicing, 'sleep') ? input.sleeps : undefined,
+  })
+  const filters = slicing.filters ?? []
+  return (indices, groupKey) =>
+    controlOf(indices, sleepMatchedDays(filters, slicing.breakdown === 'sleep' ? groupKey : undefined))
+}
+
+/** Before and after the period, out to the end of the series: where a session only blocks control days. */
+const controlFlanks = (
+  period: { start: Date; end: Date },
+  series: { start: Date; end: Date },
+): { start: Date; end: Date }[] => [
+  { end: new Date(period.start.getTime() - 1), start: new Date(series.start.getTime() - DAY_MS) },
+  { end: series.end, start: new Date(period.end.getTime() + 1) },
+]
+
+type Adjust = EffectAdjustment['adjust']
+
+const adjustRecord = <T extends { p_value: number | null }>(
+  adjust: Adjust,
+  record: Record<string, T> | undefined,
+) => record && Object.fromEntries(Object.entries(record).map(([metric, effect]) => [metric, adjust(effect)]))
+
+/** Only the differences are in the family; the control's own effects keep their raw p alone. */
+const adjustControl = (adjust: Adjust, c: ImpactControl): ImpactControl => {
+  const metricDifferences = adjustRecord(adjust, c.metric_differences)
+  return {
+    ...c,
+    hr_difference: adjust(c.hr_difference),
+    hrv_difference: adjust(c.hrv_difference),
+    ...(metricDifferences ? { metric_differences: metricDifferences } : {}),
+    stress_difference: adjust(c.stress_difference),
+  }
+}
+
+const adjustSlice =
+  (adjust: Adjust) =>
+  <Slice extends EffectsOf>(slice: Slice): Slice => {
+    const adjustedMetrics = adjustRecord(adjust, slice.metric_effects)
+    return {
+      ...slice,
+      ...(slice.control ? { control: adjustControl(adjust, slice.control) } : {}),
+      hr_effect: adjust(slice.hr_effect),
+      hrv_effect: adjust(slice.hrv_effect),
+      ...(adjustedMetrics ? { metric_effects: adjustedMetrics } : {}),
+      stress_effect: adjust(slice.stress_effect),
+    }
+  }
+
+/** One family over the whole, every group, the comparison and, with a control, the differences of each. */
+const impactFamily = (
+  whole: EffectsOf,
+  breakdown: ImpactBreakdown | undefined,
+  comparison: ImpactComparison | undefined,
+): { adjustEffectsOf: ReturnType<typeof adjustSlice>; comparisons: number } => {
+  const groups = breakdown?.groups ?? []
+  const { adjust, comparisons } = adjustEffects([
+    ...groupEffects(whole),
+    ...groups.flatMap(groupEffects),
+    ...(comparison ? groupEffects(comparison) : []),
+    ...controlDifferences(whole.control),
+    ...groups.flatMap((group) => controlDifferences(group.control)),
+  ])
+  return { adjustEffectsOf: adjustSlice(adjust), comparisons }
+}
+
 export async function getActivityImpact(
   user: string,
   activity: string,
@@ -463,7 +579,13 @@ export async function getActivityImpact(
   // analysis on a slow external sync (see background-sync.ts).
   triggerCorrelationSyncs(sync, user)
 
-  const { seriesEnd, seriesStart } = extendByWindow(start, end, window)
+  const control = slicing.control === 'same_time'
+  const span = control ? CONTROL_SPAN_MS : 0
+  const { seriesEnd, seriesStart } = extendByWindow(
+    new Date(start.getTime() - span),
+    new Date(end.getTime() + span),
+    window,
+  )
   const binned = (metric: string) =>
     getBinnedTimeSeries(user, metric, seriesStart, seriesEnd, BIN_MINUTES, aurbodaOnlySources)
   const [hrv, hr, stress, extraData, sources, flagged] = await Promise.all([
@@ -475,8 +597,8 @@ export async function getActivityImpact(
     loadFlaggedWindows(user, seriesStart, seriesEnd, options.excludeFlagged),
   ])
 
-  const found = withoutFlagged(
-    await findOccurrences(
+  const [periodOccurrences, nearby] = await Promise.all([
+    findOccurrences(
       user,
       activity,
       activityType,
@@ -488,9 +610,18 @@ export async function getActivityImpact(
       sources.meals,
       sources.people,
     ),
-    (o) => o.start,
-    flagged,
-  )
+    control
+      ? loadNearbyOccurrences(
+          user,
+          activity,
+          activityType,
+          match,
+          sources.ancestors,
+          controlFlanks({ end, start }, { end: seriesEnd, start: seriesStart }),
+        )
+      : Promise.resolve([]),
+  ])
+  const found = withoutFlagged(periodOccurrences, (o) => o.start, flagged)
   const occurrences = found.kept
   const sessions = mergeIntoSessions(occurrences)
   const binnedSeries = seriesWithoutFlagged<MetricSeries>(
@@ -505,10 +636,20 @@ export async function getActivityImpact(
   const series = binnedSeries.kept
   const compared = analyseComparison(sources.meals, flagged, series, window, extraMetrics)
   const excludedPoints = found.excluded + compared.excluded + binnedSeries.excluded
+  const controlOf = prepareControl(slicing, {
+    blockers: mergeIntoSessions([...periodOccurrences, ...nearby]),
+    extraKeys: extraMetrics,
+    series,
+    sessions,
+    sleeps: sources.sleeps,
+    tz: sources.tz,
+    windowMinutes: window,
+  })
   const analyseGroup = ({ indices, key, label }: GroupSelection): ImpactGroup => {
     const analysis = analyse(sessions, series, window, extraMetrics, indices)
     return {
       avg_duration_min: analysis.avg_duration_min,
+      ...(controlOf ? { control: controlOf(indices, key) } : {}),
       hr_effect: analysis.summary.effects.hr,
       hrv_effect: analysis.summary.effects.hrv,
       key,
@@ -530,24 +671,14 @@ export async function getActivityImpact(
   const overall = analyse(sessions, series, window, extraMetrics, selected)
   const { buckets, effects, timeline } = overall.summary
   const { comparison } = compared
-  const { adjust, comparisons } = adjustEffects([
-    ...Object.values(effects),
-    ...(breakdown?.groups ?? []).flatMap(groupEffects),
-    ...(comparison ? groupEffects(comparison) : []),
-  ])
-  const adjustEffectsOf = <Slice extends EffectsOf>(slice: Slice): Slice => ({
-    ...slice,
-    hr_effect: adjust(slice.hr_effect),
-    hrv_effect: adjust(slice.hrv_effect),
-    ...(slice.metric_effects
-      ? {
-          metric_effects: Object.fromEntries(
-            Object.entries(slice.metric_effects).map(([metric, effect]) => [metric, adjust(effect)]),
-          ),
-        }
-      : {}),
-    stress_effect: adjust(slice.stress_effect),
-  })
+  const whole: EffectsOf = {
+    ...(controlOf ? { control: controlOf(selected ?? sessions.map((_, i) => i)) } : {}),
+    hr_effect: effects.hr,
+    hrv_effect: effects.hrv,
+    ...metricEffects(overall, extraMetrics),
+    stress_effect: effects.stress,
+  }
+  const { adjustEffectsOf, comparisons } = impactFamily(whole, breakdown, comparison)
 
   return {
     activity: sourceName(sources, activity),
@@ -558,12 +689,7 @@ export async function getActivityImpact(
     comparisons,
     ...(dimensions ? { dimensions } : {}),
     ...flaggedExclusion(flagged, { excluded_points: excludedPoints }),
-    ...adjustEffectsOf({
-      hr_effect: effects.hr,
-      hrv_effect: effects.hrv,
-      ...metricEffects(overall, extraMetrics),
-      stress_effect: effects.stress,
-    }),
+    ...adjustEffectsOf(whole),
     hr_timeline: timeline.hr,
     hrv_timeline: timeline.hrv,
     occurrences: overall.occurrences,

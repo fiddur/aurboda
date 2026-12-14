@@ -105,6 +105,7 @@ export const createCorrelationsRouter = (
       const {
         activity_type,
         breakdown,
+        control,
         duration_buckets,
         end,
         filters,
@@ -151,6 +152,7 @@ export const createCorrelationsRouter = (
         extraMetrics,
         {
           breakdown,
+          control,
           durationBuckets: durationBuckets ?? undefined,
           filters: parsedFilters,
           includeDimensions: include_dimensions,

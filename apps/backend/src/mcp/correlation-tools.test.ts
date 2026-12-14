@@ -63,6 +63,11 @@ describe('get_activity_impact', () => {
     )
   })
 
+  test('control passes through', async () => {
+    await impactTool()({ activity: 'yoga', activity_type: 'activity_type', control: 'same_time' })
+    expect(vi.mocked(getActivityImpact).mock.calls[0][10]).toMatchObject({ control: 'same_time' })
+  })
+
   test('breakdown, buckets, filters and dimensions pass through with the tool timezone', async () => {
     await impactTool()({
       activity: 'yoga',

@@ -42,7 +42,7 @@ export interface ImpactSummary {
   effects: Record<MetricKey, WindowEffect> & Record<string, WindowEffect>
 }
 
-const METRIC_KEYS: MetricKey[] = ['hrv', 'hr', 'stress']
+export const METRIC_KEYS: MetricKey[] = ['hrv', 'hr', 'stress']
 const TIMELINE_BUCKETS: TimelineBucket[] = [
   'before30min',
   'before15min',
@@ -53,7 +53,7 @@ const TIMELINE_BUCKETS: TimelineBucket[] = [
 
 const total = (values: number[]): number => values.reduce((a, b) => a + b, 0)
 
-const round = (value: number | null, decimals: number): number | null => {
+export const round = (value: number | null, decimals: number): number | null => {
   if (value === null) return null
   const factor = 10 ** decimals
   return Math.round(value * factor) / factor
@@ -86,7 +86,7 @@ export const binSeries = (data: [Date, number][], binMinutes: number = BIN_MINUT
   return { times: sorted.map(([t]) => t), values: sorted.map(([, { count, sum }]) => sum / count) }
 }
 
-const lowerBound = (times: number[], target: number): number => {
+export const lowerBound = (times: number[], target: number): number => {
   let lo = 0
   let hi = times.length
   while (lo < hi) {
@@ -152,15 +152,19 @@ export const pairedEffect = (before: (number | null)[], after: (number | null)[]
   }
 }
 
+interface Tested {
+  p_value: number | null
+}
+
 export interface EffectAdjustment {
   /** Effects in the family that have a p-value. */
   comparisons: number
   /** The effect with p_value_adjusted set from the family; null when it has no p-value or is not in it. */
-  adjust: (effect: WindowEffect) => WindowEffect
+  adjust: <T extends Tested>(effect: T) => T & { p_value_adjusted: number | null }
 }
 
 /** Benjamini–Hochberg over every tested effect in one response; an object listed twice counts once. */
-export const adjustEffects = (effects: readonly WindowEffect[]): EffectAdjustment => {
+export const adjustEffects = (effects: readonly Tested[]): EffectAdjustment => {
   const tested = [...new Set(effects)].filter((effect) => effect.p_value !== null)
   const adjusted = benjaminiHochberg(tested.map((effect) => effect.p_value!))
   const byEffect = new Map(tested.map((effect, i) => [effect, adjusted[i]]))
@@ -170,7 +174,7 @@ export const adjustEffects = (effects: readonly WindowEffect[]): EffectAdjustmen
   }
 }
 
-interface SessionWindows {
+export interface SessionWindows {
   before: Interval
   after: Interval
   buckets: Record<TimelineBucket, Interval>
@@ -227,7 +231,7 @@ const clipBucket = ({ after, before, session }: ClippedSession, bucket: BucketOf
   return session
 }
 
-const sessionWindows = (sessions: Interval[], windowMinutes: number): SessionWindows[] => {
+export const sessionWindows = (sessions: Interval[], windowMinutes: number): SessionWindows[] => {
   const windowMs = windowMinutes * MINUTE_MS
   const legacy = Object.entries(legacyBuckets(windowMinutes)) as [TimelineBucket, BucketOffsets][]
   return sessions.map((session, i) => {
@@ -257,7 +261,7 @@ const sessionWindows = (sessions: Interval[], windowMinutes: number): SessionWin
 
 const meanOrNull = (values: number[]): number | null => (values.length > 0 ? mean(values) : null)
 
-const EMPTY_SERIES: BinnedSeries = { times: [], values: [] }
+export const EMPTY_SERIES: BinnedSeries = { times: [], values: [] }
 
 export const extraMetricKeys = (metrics: string[]): string[] =>
   [...new Set(metrics)].filter((metric) => !(METRIC_KEYS as string[]).includes(metric))

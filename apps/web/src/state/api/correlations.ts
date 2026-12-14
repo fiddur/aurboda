@@ -63,6 +63,8 @@ export const fetchHrvActivitiesCorrelation = async (
 
 export interface ImpactSlicingParams {
   breakdown?: string
+  /** Compare with the same hours on nearby days without the activity. */
+  control?: boolean
   lengths?: number[]
   hours?: number[]
   filters?: ImpactFilter[]
@@ -78,6 +80,7 @@ const slicingQuery = (slicing: ImpactSlicingParams): Partial<ActivityImpactQuery
   const timeBuckets = customLimits(slicing.hours, DEFAULT_IMPACT_TIME_BUCKETS)
   return {
     ...(slicing.breakdown && { breakdown: slicing.breakdown }),
+    ...(slicing.control && { control: 'same_time' as const }),
     ...(durationBuckets && { duration_buckets: durationBuckets }),
     ...(timeBuckets && { time_buckets: timeBuckets }),
     ...(slicing.filters?.length && { filters: formatImpactFilters(slicing.filters) }),

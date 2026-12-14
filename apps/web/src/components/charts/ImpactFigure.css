@@ -40,6 +40,15 @@
   margin-right: 0.25rem;
 }
 
+.impact-legend .impact-dash {
+  display: inline-block;
+  width: 20px;
+  height: 0;
+  border-top: 2px dashed currentColor;
+  vertical-align: middle;
+  margin-right: 0.25rem;
+}
+
 .impact-summary {
   list-style: none;
   margin: 0.75rem 0 0;

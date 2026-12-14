@@ -11,6 +11,7 @@ import {
   listedDimensions,
   mealOccurrences,
 } from './activity-impact.ts'
+import { CONTROL_SPAN_MS } from './impact-control.ts'
 import { BIN_MINUTES, binSeries } from './impact.ts'
 import { benjaminiHochberg } from './stats.ts'
 
@@ -836,6 +837,169 @@ describe('getActivityImpact slicing', () => {
     expect(result.breakdown?.groups).toHaveLength(12)
     expect(result.breakdown?.omitted_groups).toBe(2)
   })
+
+  describe('same-hours control', () => {
+    const DAY_MS = 86_400_000
+    // Every day stress drops by 10 at noon; on a yoga day by 4 more, give or take `noise`.
+    const stressAround = (yogaDays: Map<number, number>): [Date, number][] => {
+      const points: [Date, number][] = []
+      for (let d = -12; d <= 45; d++) {
+        for (let m = -120; m < 120; m += 5) {
+          const t = mins(day(d), m)
+          const noise = yogaDays.get(d)
+          points.push([t, m < 0 ? 50 : noise === undefined ? 40 : 36 + noise])
+        }
+      }
+      return points
+    }
+    const withStress = (yogaDays: Map<number, number>) =>
+      rawPoints.mockImplementation(async (_u: string, metric: string) =>
+        metric === 'stress_level' ? stressAround(yogaDays) : [],
+      )
+    const nap = (start: Date, minutes: number): MergedActivity => ({
+      activity_type: 'nap',
+      end_time: mins(start, minutes),
+      source: 'manual' as const,
+      start_time: start,
+    })
+
+    test('without control nothing changes: no control anywhere', async () => {
+      inRange([yoga(day(15), 10), yoga(day(16), 60)])
+      const result = await impact({ breakdown: 'duration' })
+      expect(result).not.toHaveProperty('control')
+      expect(result.breakdown?.groups.every((g) => !('control' in g))).toBe(true)
+    })
+
+    test('reads each metric once over the widened period; control on the whole and every group, differences in the family', async () => {
+      const short = new Map([
+        [3, 0.5],
+        [5, -1],
+        [7, 1],
+        [9, -0.5],
+      ])
+      const long = new Map([
+        [15, 1],
+        [17, -1.5],
+        [19, 0.5],
+        [21, 0],
+      ])
+      withStress(new Map([...short, ...long]))
+      inRange([
+        ...[...short.keys()].map((d) => yoga(day(d), 10)),
+        ...[...long.keys()].map((d) => yoga(day(d), 60)),
+      ])
+
+      const result = await impact({ breakdown: 'duration', control: 'same_time' })
+
+      expect(db.getBinnedTimeSeries).toHaveBeenCalledTimes(3)
+      for (const metric of ['hrv_rmssd', 'heart_rate', 'stress_level']) {
+        expect(db.getBinnedTimeSeries).toHaveBeenCalledWith(
+          'testuser',
+          metric,
+          new Date(since.getTime() - 30 * 60_000 - CONTROL_SPAN_MS),
+          new Date(until.getTime() - 1 + 30 * 60_000 + CONTROL_SPAN_MS),
+          BIN_MINUTES,
+          aurbodaOnlySources,
+        )
+      }
+      const groups = result.breakdown!.groups
+      expect(groups.map((g) => g.key)).toEqual(['0-15', '60-'])
+      expect(result.control?.stress_difference).toMatchObject({ difference: -4, paired_occurrences: 8 })
+      expect(result.control?.stress_effect.change).toBe(-10)
+      expect(groups.map((g) => g.control?.occurrences)).toEqual([4, 4])
+
+      const tested = [
+        result.stress_effect,
+        ...groups.map((g) => g.stress_effect),
+        result.control!.stress_difference,
+        ...groups.map((g) => g.control!.stress_difference),
+      ]
+      expect(tested.every((t) => t.p_value !== null)).toBe(true)
+      expect(result.comparisons).toBe(tested.length)
+      expect(tested.map((t) => t.p_value_adjusted)).toEqual(
+        benjaminiHochberg(tested.map((t) => t.p_value!)).map((p) => Math.round(p * 10_000) / 10_000),
+      )
+      expect(result.control?.hrv_difference.p_value_adjusted).toBeNull()
+      for (const c of [result.control!, ...groups.map((g) => g.control!)]) {
+        expect(c.stress_effect).not.toHaveProperty('p_value_adjusted')
+      }
+    })
+
+    test('a session of the activity just outside the period, read from a flank, removes its control day', async () => {
+      withStress(new Map([[3, 0]]))
+      const session = yoga(day(3), 20)
+      inRange([session])
+      const open = await impact({ control: 'same_time' })
+      expect(open.control?.days).toBe(14)
+
+      vi.mocked(db.getEffectiveActivitiesInRange).mockClear()
+      inRange([session, yoga(day(-1), 20)])
+      const blocked = await impact({ control: 'same_time' })
+      expect(blocked.control?.days).toBe(13)
+      expect(blocked.total_occurrences).toBe(1)
+      const seriesStart = since.getTime() - 30 * 60_000 - CONTROL_SPAN_MS
+      expect(db.getEffectiveActivitiesInRange).toHaveBeenCalledWith(
+        'testuser',
+        new Date(seriesStart - DAY_MS),
+        new Date(since.getTime() - 1),
+      )
+      expect(db.getEffectiveActivitiesInRange).toHaveBeenCalledWith(
+        'testuser',
+        until,
+        new Date(until.getTime() - 1 + 30 * 60_000 + CONTROL_SPAN_MS),
+      )
+    })
+
+    test('a sleep filter leaves out the control days whose own window has sleep', async () => {
+      withStress(new Map([[25, 0]]))
+      inRange([yoga(day(25), 20), nap(mins(day(27), 30), 30)])
+
+      const plain = await impact({ control: 'same_time' })
+      const noSleep = await impact({
+        control: 'same_time',
+        filters: [{ dimension: 'sleep', keys: ['none'] }],
+      })
+
+      expect(plain.control?.days).toBe(14)
+      expect(noSleep.occurrences).toBe(1)
+      expect(noSleep.control?.days).toBe(13)
+    })
+
+    test("a sleep group's control uses only days with the group's sleep", async () => {
+      withStress(
+        new Map([
+          [10, 0],
+          [25, 0],
+        ]),
+      )
+      inRange([yoga(day(10), 20), nap(mins(day(10), 30), 30), nap(mins(day(12), 30), 30), yoga(day(25), 20)])
+
+      const result = await impact({ breakdown: 'sleep', control: 'same_time' })
+
+      const byKey = new Map(result.breakdown?.groups.map((g) => [g.key, g.control?.days]))
+      expect(byKey).toEqual(
+        new Map([
+          ['none', 14],
+          ['after', 1],
+        ]),
+      )
+    })
+
+    test('control without tz reads the user timezone', async () => {
+      inRange([yoga(day(15), 20)])
+      await impact({ control: 'same_time', tz: 'Europe/Stockholm' })
+      expect(settings.getUserTimezone).not.toHaveBeenCalled()
+      await impact({ control: 'same_time' })
+      expect(settings.getUserTimezone).toHaveBeenCalledWith('testuser')
+    })
+
+    test('with no sessions the control is still there, empty', async () => {
+      inRange([])
+      const result = await impact({ control: 'same_time' })
+      expect(result.control).toMatchObject({ days: 0, occurrences: 0 })
+      expect(result.control?.stress_difference).toMatchObject({ difference: null, paired_occurrences: 0 })
+    })
+  })
 })
 
 describe('listedDimensions', () => {
@@ -949,6 +1113,26 @@ describe('meal_sensitivity impact', () => {
     expect(result.comparisons).toBe(2)
     expect(result.stress_effect.p_value_adjusted).not.toBeNull()
     expect(result.comparison?.stress_effect.p_value_adjusted).not.toBeNull()
+  })
+
+  test('with control, flank meals come from the meal flags and the comparison gets no control', async () => {
+    rawPoints.mockResolvedValue([])
+    const result = await impact({ control: 'same_time' })
+
+    const seriesStart = since.getTime() - 30 * 60_000 - CONTROL_SPAN_MS
+    expect(db.getMealFlagsInRange).toHaveBeenCalledWith(
+      'testuser',
+      new Date(seriesStart - 86_400_000),
+      new Date(since.getTime() - 1),
+    )
+    expect(db.getMealFlagsInRange).toHaveBeenCalledWith(
+      'testuser',
+      until,
+      new Date(until.getTime() - 1 + 30 * 60_000 + CONTROL_SPAN_MS),
+    )
+    expect(result.control).toBeDefined()
+    expect(result.comparison).toBeDefined()
+    expect(result.comparison).not.toHaveProperty('control')
   })
 
   test('lists only the time-of-day, sleep and year dimensions, year only with two years or more', async () => {
