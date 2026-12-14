@@ -639,3 +639,32 @@ channel. The tag is `beta`, not `develop`: a tag named like a branch shadows the
 git ref resolution (`git fetch origin develop` would fetch the tag). `versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), monotonic within each channel. On `main`
 every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
 release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
+
+## Emulator runs
+
+A cloud session has no emulator of its own (its VM has no hardware virtualization), so
+`.github/workflows/android-emulator.yml` runs one on a GitHub runner, which has KVM. Start it with the
+`emulator` label on a pull request (it runs again on every push while the label stays) or by hand
+for a branch (_Actions → Android emulator → Run workflow_). It is not a required check.
+
+The job builds the backend image from the same commit, starts it with a throwaway PostGIS
+(`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
+`github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
+AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
+password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`; debug
+builds allow plain HTTP to that address only (`src/debug/res/xml/network_security_config.xml`).
+The self-updater points at an unreachable URL, so no update prompt covers the screens.
+
+`SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, and opens
+**Notifications** as an embedded page, with a screenshot after each step (by `screencap` to
+`/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
+Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
+Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.
+
+The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
+(the whole device log), `backend.log` and the instrumented test report; the job summary lists the
+files. A session downloads it with `gh api repos/<owner>/<repo>/actions/runs/<run>/artifacts` and
+the artifact's `archive_download_url`.
+
+It cannot show what needs a real phone: Health Connect with real data, BLE sensors, the timing of
+real notifications, or Google Play services beyond what the `google_apis` image has.

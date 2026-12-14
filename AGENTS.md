@@ -380,7 +380,11 @@ this section is the difference.
   cloud; CI's Android job is the check for `apps/android`. `packages/api-spec`
   installs and builds on its own (`pnpm --filter @aurboda/api-spec install`, as CI's
   Android job does), so the spec can still be regenerated; the app itself only
-  builds in CI.
+  builds in CI. To see the app run, put the `emulator` label on the PR (or start the
+  _Android emulator_ workflow for the branch): it runs the instrumented tests on an
+  emulator against a backend built from the same commit and uploads a screenshot per
+  step and the logcat as the `emulator-output` artifact — see `docs/android-app.md`,
+  "Emulator runs".
 - **There is no `gh` there, and no GraphQL. GitHub is the GitHub MCP tools**, the
   `mcp__github__*` set, whose schemas load through `ToolSearch` when only their names
   are listed. The whole workflow is six of them: `create_pull_request` (draft, against

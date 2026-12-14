@@ -1,0 +1,166 @@
+name: Android emulator
+
+# The Android app on an emulator against a backend built from the same commit, for a session
+# that has no emulator of its own (see docs/android-app.md, "Emulator runs"). It runs the
+# instrumented tests and uploads a screenshot per step and the logcat as the `emulator-output`
+# artifact. Started by hand for a branch, or by the `emulator` label on a pull request (again on
+# every push while the label stays). Not a required check.
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled, synchronize]
+
+concurrency:
+  group: android-emulator-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  emulator:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.pull_request.labels.*.name, 'emulator')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      API_LEVEL: 34
+      BACKEND_PORT: 8080
+      TEST_USER: emulator
+      TEST_PASSWORD: emulator-smoke-test
+      SCREENSHOT_DIR: /sdcard/Download/aurboda-emulator
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the backend image
+        run: docker build -t fiddur/aurboda:emulator .
+
+      - name: Start the backend
+        env:
+          AURBODA_TAG: emulator
+          TRYOUT_PORT: ${{ env.BACKEND_PORT }}
+        run: |
+          PGPASSWORD="$(openssl rand -hex 16)" SESSION_SECRET="$(openssl rand -hex 32)" \
+            docker compose -f tryouts/docker-compose.yml up -d
+          for _ in $(seq 1 60); do
+            curl -fsS "http://127.0.0.1:${BACKEND_PORT}/api/status" && break
+            sleep 5
+          done
+          curl -fsS "http://127.0.0.1:${BACKEND_PORT}/api/status"
+          curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/signup" \
+            -H 'content-type: application/json' \
+            -d "{\"username\":\"${TEST_USER}\",\"password\":\"${TEST_PASSWORD}\"}" > /dev/null
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+          cache: 'pnpm'
+
+      - name: Generate Kotlin models from OpenAPI
+        run: |
+          pnpm --filter @aurboda/api-spec install
+          pnpm --filter @aurboda/api-spec build && pnpm --filter @aurboda/api-spec generate
+
+      - name: Build the app and its tests
+        working-directory: apps/android
+        env:
+          # An unreachable update channel, so the self-updater offers no newer build.
+          VERSION_JSON_URL: http://127.0.0.1:9/version.json
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew assembleGithubDebug assembleGithubDebugAndroidTest
+
+      - name: Cache the AVD
+        uses: actions/cache@v5
+        id: avd-cache
+        with:
+          path: |
+            ~/.android/avd/*
+            ~/.android/adb*
+          key: avd-${{ env.API_LEVEL }}-google_apis-x86_64
+
+      - name: Create the AVD snapshot
+        if: steps.avd-cache.outputs.cache-hit != 'true'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: false
+          script: echo "AVD snapshot created"
+
+      - name: Run the instrumented tests
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          VERSION_JSON_URL: http://127.0.0.1:9/version.json
+        with:
+          api-level: ${{ env.API_LEVEL }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          working-directory: apps/android
+          script: |
+            adb logcat -c
+            adb shell rm -rf "$SCREENSHOT_DIR"
+            ./gradlew connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.serverUrl="http://10.0.2.2:$BACKEND_PORT" -Pandroid.testInstrumentationRunnerArguments.username="$TEST_USER" -Pandroid.testInstrumentationRunnerArguments.password="$TEST_PASSWORD" -Pandroid.testInstrumentationRunnerArguments.screenshotDir="$SCREENSHOT_DIR" || touch ../../emulator-tests-failed
+            mkdir -p ../../emulator-output
+            adb pull "$SCREENSHOT_DIR" ../../emulator-output/screenshots || true
+            adb logcat -d -v threadtime > ../../emulator-output/logcat.txt
+
+      - name: Collect the output
+        if: always()
+        run: |
+          mkdir -p emulator-output
+          cp -r apps/android/app/build/reports/androidTests emulator-output/test-report 2>/dev/null || true
+          docker compose -f tryouts/docker-compose.yml logs aurboda > emulator-output/backend.log 2>&1 || true
+          {
+            echo "## Emulator output"
+            echo
+            echo "Artifact \`emulator-output\`:"
+            echo
+            (cd emulator-output && find . -type f | sort | sed 's|^\./|- |')
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          AURBODA_TAG: emulator
+          PGPASSWORD: unused
+          SESSION_SECRET: unused
+
+      - name: Upload the output
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-output
+          path: emulator-output
+          retention-days: 14
+
+      - name: Fail when the tests failed
+        run: test ! -f emulator-tests-failed
