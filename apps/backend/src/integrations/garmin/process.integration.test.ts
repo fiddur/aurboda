@@ -256,6 +256,38 @@ describe('Garmin daily summary (integration)', () => {
       { metric: 'resting_heart_rate', time: new Date('2025-01-14T23:00:00Z'), value: 53 },
     ])
   })
+  test('a stress or SpO2 sample at noon UTC survives the day figures written after it', async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { device_timezone: 'Europe/Stockholm' })
+    const noon = Date.parse('2025-01-15T12:00:00Z')
+    const stress = { calendarDate: '2025-01-15', stressValuesArray: [[noon, 40]] }
+    const spo2 = {
+      averageSpO2: 96,
+      calendarDate: '2025-01-15',
+      spO2SingleValues: [[95, noon]],
+      spO2ValueDescriptorsDTOList: [
+        { spo2ValueDescriptorIndex: 0, spo2ValueDescriptorKey: 'spo2Reading' },
+        { spo2ValueDescriptorIndex: 1, spo2ValueDescriptorKey: 'timestamp' },
+      ],
+    }
+    const summary = { averageSpo2: 97, averageStressLevel: 32, calendarDate: '2025-01-15' }
+
+    expect(await processGarminData(user, 'stress', stress, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'spo2', spo2, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+
+    const rows = await query(
+      user,
+      `SELECT metric, time, value FROM time_series WHERE source = 'garmin' ORDER BY metric, time`,
+      [],
+    )
+    expect(rows.rows).toEqual([
+      { metric: 'spo2', time: new Date('2025-01-14T23:00:00Z'), value: 97 },
+      { metric: 'spo2', time: new Date(noon), value: 95 },
+      { metric: 'stress_level', time: new Date('2025-01-14T23:00:00Z'), value: 32 },
+      { metric: 'stress_level', time: new Date(noon), value: 40 },
+    ])
+  })
 })
 
 describe('Garmin data only the Personal API key serves (integration)', () => {

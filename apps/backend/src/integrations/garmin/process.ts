@@ -323,7 +323,8 @@ const processDailySummary = async (
 /**
  * One figure per day, at the day's start: Garmin's own when the feed carries it, else local midnight in the
  * user's zone, else noon UTC. The sleep, stress and SpO2 feeds write some of the daily summary's metrics too,
- * so they all go through here and keep one row per day, moving the one an older version left at noon.
+ * so they all go through here and keep one row per day, moving the one an older version left at noon. A metric
+ * that also has the day's samples under the same source keeps its noon row: that row may be a real sample.
  */
 const writeDayFigures = async (
   user: string,
@@ -334,12 +335,15 @@ const writeDayFigures = async (
 ): Promise<void> => {
   if (dayFigures.length === 0) return
   const start = garminStart ?? (await userDayStart(user, calendarDate, deps))
-  await deps.writeDailyTotals(
-    user,
-    dayFigures.map((figure) => ({ ...figure, date: calendarDate, source: 'garmin' as const, time: start })),
-    dateAt(calendarDate),
-  )
+  const totalsOf = (list: Figure[]) =>
+    list.map((figure) => ({ ...figure, date: calendarDate, source: 'garmin' as const, time: start }))
+  const sampled = dayFigures.filter((figure) => SAMPLED_DAY_METRICS.has(figure.metric))
+  const unsampled = dayFigures.filter((figure) => !SAMPLED_DAY_METRICS.has(figure.metric))
+  if (unsampled.length > 0) await deps.writeDailyTotals(user, totalsOf(unsampled), dateAt(calendarDate))
+  if (sampled.length > 0) await deps.writeDailyTotals(user, totalsOf(sampled))
 }
+
+const SAMPLED_DAY_METRICS = new Set(['stress_level', 'spo2'])
 
 interface Figure {
   metric: string
