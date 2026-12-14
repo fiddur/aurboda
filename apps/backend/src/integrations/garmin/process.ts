@@ -312,29 +312,33 @@ const processDailySummary = async (
     ['floors_climbed', data.floorsAscended, 'count'],
     ['calories_active', data.activeKilocalories, 'kcal'],
     ['calories_total', data.totalKilocalories, 'kcal'],
-  ])
-  // Sleep, stress and SpO2 write these at the same noon row, so they stay there.
-  const points: TimeSeriesPoint[] = figures([
     ['resting_heart_rate', data.restingHeartRate, 'bpm'],
     ['stress_level', data.averageStressLevel, 'score'],
     ['spo2', data.averageSpo2, 'percent'],
-  ]).map((figure) => ({ ...figure, source: 'garmin' as const, time }))
-
-  if (totals.length > 0) {
-    const start = await dailySummaryStart(user, data, deps)
-    await deps.writeDailyTotals(
-      user,
-      totals.map((figure) => ({
-        ...figure,
-        date: data.calendarDate,
-        source: 'garmin' as const,
-        time: start,
-      })),
-      time,
-    )
-  }
-  if (points.length > 0) await deps.insertTimeSeries(user, points)
+  ])
+  await writeDayFigures(user, data.calendarDate, totals, deps, garminDayStart(data))
   return 1
+}
+
+/**
+ * One figure per day, at the day's start: Garmin's own when the feed carries it, else local midnight in the
+ * user's zone, else noon UTC. The sleep, stress and SpO2 feeds write some of the daily summary's metrics too,
+ * so they all go through here and keep one row per day, moving the one an older version left at noon.
+ */
+const writeDayFigures = async (
+  user: string,
+  calendarDate: string,
+  dayFigures: Figure[],
+  deps: GarminProcessDeps,
+  garminStart: Date | null = null,
+): Promise<void> => {
+  if (dayFigures.length === 0) return
+  const start = garminStart ?? (await userDayStart(user, calendarDate, deps))
+  await deps.writeDailyTotals(
+    user,
+    dayFigures.map((figure) => ({ ...figure, date: calendarDate, source: 'garmin' as const, time: start })),
+    dateAt(calendarDate),
+  )
 }
 
 interface Figure {
@@ -357,16 +361,9 @@ const garminDayStart = (data: GarminDailySummary): Date | null => {
   return offset >= -12 * HOUR_MS && offset <= 14 * HOUR_MS ? start : null
 }
 
-/** Where the day's totals go: Garmin's start of the day, else local midnight in the user's zone, else noon UTC. */
-const dailySummaryStart = async (
-  user: string,
-  data: GarminDailySummary,
-  deps: GarminProcessDeps,
-): Promise<Date> => {
-  const garmin = garminDayStart(data)
-  if (garmin) return garmin
+const userDayStart = async (user: string, calendarDate: string, deps: GarminProcessDeps): Promise<Date> => {
   const tz = await deps.getUserTimezone(user)
-  return tz ? dayStartInTz(data.calendarDate, tz) : dateAt(data.calendarDate)
+  return tz ? dayStartInTz(calendarDate, tz) : dateAt(calendarDate)
 }
 
 /** Flatten a single HR entry (which may be nested) into [timestamp, value] pairs. */
@@ -496,15 +493,6 @@ const buildSleepTimeSeries = (data: SleepData, time: Date): TimeSeriesPoint[] =>
       value: dto.sleepScores.overall.value,
     })
   }
-  if (data.restingHeartRate > 0) {
-    points.push({
-      metric: 'resting_heart_rate',
-      source: 'garmin',
-      time,
-      unit: 'bpm',
-      value: data.restingHeartRate,
-    })
-  }
   if (data.avgOvernightHrv > 0) {
     points.push({ metric: 'hrv_rmssd', source: 'garmin', time, unit: 'ms', value: data.avgOvernightHrv })
   }
@@ -560,6 +548,12 @@ const processSleep = async (user: string, data: SleepData, deps: GarminProcessDe
 
   const points = buildSleepTimeSeries(data, time)
   if (points.length > 0) await deps.insertTimeSeries(user, points)
+  await writeDayFigures(
+    user,
+    dto.calendarDate,
+    figures([['resting_heart_rate', data.restingHeartRate, 'bpm']]),
+    deps,
+  )
   return 1
 }
 
@@ -583,17 +577,16 @@ const processStress = async (
       value,
     }))
 
-  if (points.length === 0 && data.overallStressLevel > 0) {
-    points.push({
-      metric: 'stress_level',
-      source: 'garmin',
-      time,
-      unit: 'score',
-      value: data.overallStressLevel,
-    })
+  if (points.length > 0) {
+    await deps.insertTimeSeries(user, points)
+  } else {
+    await writeDayFigures(
+      user,
+      data.calendarDate,
+      figures([['stress_level', data.overallStressLevel, 'score']]),
+      deps,
+    )
   }
-
-  if (points.length > 0) await deps.insertTimeSeries(user, points)
   return 1
 }
 
@@ -760,11 +753,8 @@ const processSpo2 = async (user: string, data: GarminSpo2Data, deps: GarminProce
     singles.length > 0
       ? singles
       : spo2RowPoints(rows.spO2HourlyAverages, rows.spO2HourlyAveragesDescriptorList)
-  if (data.averageSpO2 > 0) {
-    points.unshift({ metric: 'spo2', source: 'garmin', time, unit: 'percent', value: data.averageSpO2 })
-  }
-
   if (points.length > 0) await deps.insertTimeSeries(user, points)
+  await writeDayFigures(user, data.calendarDate, figures([['spo2', data.averageSpO2, 'percent']]), deps)
   return 1
 }
 

@@ -229,10 +229,32 @@ describe('Garmin daily summary (integration)', () => {
     )
     expect(rows.rows).toEqual([
       { metric: 'calories_total', time: new Date('2025-01-14T11:00:00Z'), value: 2100 },
-      { metric: 'resting_heart_rate', time: noon, value: 52 },
+      { metric: 'resting_heart_rate', time: new Date('2025-01-14T11:00:00Z'), value: 52 },
     ])
     const auckland15th = new Date('2025-01-15T00:00:00Z')
     expect(await getDailyAggregateValue(user, 'calories_total', auckland15th, 'Pacific/Auckland')).toBe(2100)
+  })
+
+  test("sleep's resting heart rate replaces the daily summary's, one row for the day", async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { device_timezone: 'Europe/Stockholm' })
+    await insertTimeSeries(user, [
+      { metric: 'resting_heart_rate', source: 'garmin', time: new Date('2025-01-15T12:00:00Z'), value: 50 },
+    ])
+    const summary = { calendarDate: '2025-01-15', restingHeartRate: 52 }
+    const sleep = { dailySleepDTO: { calendarDate: '2025-01-15' }, restingHeartRate: 53 }
+
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'sleep', sleep, realDeps)).toBe(1)
+
+    const rows = await query(
+      user,
+      `SELECT metric, time, value FROM time_series WHERE source = 'garmin' ORDER BY metric, time`,
+      [],
+    )
+    expect(rows.rows).toEqual([
+      { metric: 'resting_heart_rate', time: new Date('2025-01-14T23:00:00Z'), value: 53 },
+    ])
   })
 })
 
