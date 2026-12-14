@@ -160,6 +160,41 @@ describe('goalFromQuery', () => {
     ).toMatchObject({ aggregation: 'sum' })
   })
 
+  test('a muscle-group goal keeps its filter, summed over a week', () => {
+    const href = goalsHref({
+      activity_type: 'strength_training',
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      measure: 'set_count',
+      new: 'measure',
+    })
+    expect(goalFromQuery(queryOf(href), ID)).toEqual({
+      activity_type: 'strength_training',
+      aggregation: 'sum',
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      goal_type: 'measure',
+      id: ID,
+      measure: 'set_count',
+      window: '7d',
+    })
+  })
+
+  test('a muscle-group filter is dropped with a measure that is not summed, or a value that is not a group', () => {
+    const query = {
+      activity_type: 'strength_training',
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      new: 'measure',
+    }
+    const withE1rm = goalFromQuery({ ...query, measure: 'e1rm' }, ID)
+    expect(withE1rm).toMatchObject({ aggregation: 'max', window: '30d' })
+    expect(withE1rm).not.toHaveProperty('filter_field')
+    const notAGroup = goalFromQuery({ ...query, filter_value: 'chests', measure: 'set_count' }, ID)
+    expect(notAGroup).toMatchObject({ window: '30d' })
+    expect(notAGroup).not.toHaveProperty('filter_field')
+  })
+
   test('nothing for anything else', () => {
     expect(goalFromQuery({}, ID)).toBeUndefined()
     expect(goalFromQuery({ new: 'metric' }, ID)).toBeUndefined()

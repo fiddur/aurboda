@@ -40,6 +40,7 @@ vi.mock('./settings', () => ({
 vi.mock('./queries/activity-measure-series', async (importOriginal) => ({
   ...(await importOriginal<typeof measureSeries>()),
   queryMeasuredActivities: vi.fn(),
+  queryMuscleGroupMeasuredActivities: vi.fn(),
 }))
 
 vi.mock('./chart-first-day', () => ({
@@ -683,6 +684,59 @@ describe('getGoalHistory', () => {
         ['2026-02-01', 1000, 1000, 'below'],
         ['2026-02-02', 500, 1500, 'below'],
       ])
+    })
+
+    describe('on a muscle group', () => {
+      const chestGoal = {
+        activity_type: 'strength_training',
+        aggregation: 'sum' as const,
+        filter_field: 'sets.exercise.muscle_group',
+        filter_value: 'chest',
+        goal_type: 'measure' as const,
+        id: 'g-chest',
+        measure: 'set_count' as const,
+        min: 0.9,
+        window: '3d',
+      }
+
+      beforeEach(() => {
+        vi.mocked(measureSeries.queryMuscleGroupMeasuredActivities).mockResolvedValue([
+          session('2026-01-30T08:00:00Z', { set_count: 0.1 }),
+          session('2026-01-30T18:00:00Z', { set_count: 0.2 }),
+          session('2026-01-31T18:00:00Z', { set_count: 0.3 }),
+          session('2026-02-01T18:00:00Z', { set_count: 0.3 }),
+          session('2026-02-02T08:00:00Z', { set_count: 0.3 }),
+        ])
+      })
+
+      test('the rolling weighted sums are rounded before they are judged', async () => {
+        vi.mocked(settings.getEffectiveGoals).mockResolvedValue([chestGoal])
+
+        const result = await getGoalHistory('u', 'g-chest', { bucket: 'day', lookback_days: 3 })
+
+        expect(measureSeries.queryMuscleGroupMeasuredActivities).toHaveBeenCalledWith(
+          'u',
+          'strength_training',
+          new Date('2026-01-28T00:00:00Z'),
+          new Date('2026-02-02T12:00:00Z'),
+          { group: 'chest', path: 'sets.exercise' },
+        )
+        expect(measureSeries.queryMeasuredActivities).not.toHaveBeenCalled()
+        expect(result?.days?.map((d) => [d.date, d.contribution, d.value, d.status])).toEqual([
+          ['2026-01-30', 0.3, 0.3, 'below'],
+          ['2026-01-31', 0.3, 0.6, 'below'],
+          ['2026-02-01', 0.3, 0.9, 'met'],
+          ['2026-02-02', 0.3, 0.9, 'met'],
+        ])
+      })
+
+      test('a range: over once above the max', async () => {
+        vi.mocked(settings.getEffectiveGoals).mockResolvedValue([{ ...chestGoal, max: 0.6, min: 0.3 }])
+
+        const result = await getGoalHistory('u', 'g-chest', { bucket: 'day', lookback_days: 3 })
+
+        expect(result?.days?.map((d) => d.status)).toEqual(['met', 'met', 'over', 'over'])
+      })
     })
   })
 

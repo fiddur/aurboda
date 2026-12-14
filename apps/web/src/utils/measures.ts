@@ -9,6 +9,7 @@ import {
   measureGoalTitle,
   type MeasureGoal,
   type MeasureGoalAggregation,
+  measureFilterSubject,
   type MuscleGroupMeasures,
   shownItemTrend,
 } from '@aurboda/api-spec'
@@ -36,6 +37,9 @@ const formatSeconds = (seconds: number): string => {
 export const formatBestSet = ({ weight, reps }: { weight: number; reps: number }): string =>
   `${formatKg(weight)} × ${reps}`
 
+/** A set count that can be fractional, a muscle group's share of sets: one decimal, `.0` dropped. */
+export const formatSetCount = (value: number): string => String(Number(value.toFixed(1)))
+
 export const formatMeasure = (measure: ActivityMeasure, value: number): string => {
   switch (measure) {
     case 'volume':
@@ -44,7 +48,7 @@ export const formatMeasure = (measure: ActivityMeasure, value: number): string =
     case 'max_weight':
       return formatKg(value)
     case 'set_count':
-      return String(Math.round(value))
+      return formatSetCount(value)
     case 'max_time':
       return formatSeconds(value)
     case 'total_reps':
@@ -170,10 +174,16 @@ export const defaultAggregation = (measure: ActivityMeasure): MeasureGoalAggrega
   measureDefaultAggregation(measure)
 
 export const measureGoalLabel = (
-  goal: Pick<MeasureGoal, 'activity_type' | 'filter_value' | 'measure'> & { activity_type_name?: string },
+  goal: Pick<MeasureGoal, 'activity_type' | 'filter_field' | 'filter_value' | 'measure'> & {
+    activity_type_name?: string
+  },
   typeName?: string,
 ): string =>
-  measureGoalTitle(goal.measure, goal.filter_value, goal.activity_type_name ?? typeName ?? goal.activity_type)
+  measureGoalTitle(
+    goal.measure,
+    measureFilterSubject(goal.filter_field, goal.filter_value),
+    goal.activity_type_name ?? typeName ?? goal.activity_type,
+  )
 
 export const measureOptions = (): { label: string; value: ActivityMeasure }[] =>
   activityMeasures.map((value) => ({ label: activityMeasureLabels[value], value }))
@@ -193,9 +203,6 @@ export const measureFilter = (
 
 export const measureFilterPath = (definition: WithSchema | undefined): string | undefined =>
   measureFilter(definition)?.path
-
-/** A set count that can be fractional, a muscle group's share of sets: one decimal, `.0` dropped. */
-export const formatSetCount = (value: number): string => String(Number(value.toFixed(1)))
 
 /**
  * `Chest 4`, `Triceps 2.5`: each muscle group with its set count and its key (null for the groups

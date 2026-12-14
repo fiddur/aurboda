@@ -36,8 +36,9 @@ describe('formatMeasure', () => {
     expect(formatMeasure('e1rm', 106.66)).toBe('106.7 kg')
   })
 
-  test('set count is a bare number', () => {
+  test('set count is a bare number, with one decimal when fractional', () => {
     expect(formatMeasure('set_count', 24)).toBe('24')
+    expect(formatMeasure('set_count', 2.5)).toBe('2.5')
   })
 
   test('reps are a plain integer with a unit', () => {
@@ -182,6 +183,17 @@ describe('measureGoalLabel', () => {
 
   test('the exercise when the goal is on one', () => {
     expect(measureGoalLabel({ ...goal, filter_value: 'Bench Press' })).toBe('Bench Press · Best e1RM')
+  })
+
+  test("the muscle group's display name when the goal is on one", () => {
+    expect(
+      measureGoalLabel({
+        activity_type: 'strength_training',
+        filter_field: 'sets.exercise.muscle_group',
+        filter_value: 'chest',
+        measure: 'set_count',
+      }),
+    ).toBe('Chest · Sets')
   })
 
   test('the display name, else the given type name, else the type', () => {

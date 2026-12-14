@@ -5,12 +5,12 @@ import {
   type ChartDataBreakdownBucket,
   type ChartDataBucket,
   type ChartDataSourceType,
-  type ExerciseMuscleGroup,
   isPeopleBreakdownField,
   isTimeWeightedMetric,
   type JournalChartFilters,
   muscleGroupBreakdownPath,
   muscleGroupFilter,
+  type MuscleGroupFilter,
 } from '@aurboda/api-spec'
 
 import { buildBucketExpr } from '../db/bucket-expr.ts'
@@ -24,14 +24,9 @@ import {
   sourceFilterFor,
 } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
-import { combineMeasures, listItems, parseFieldPath } from './activity-measures.ts'
+import { combineMeasures, parseFieldPath } from './activity-measures.ts'
 import { getJournalChartData } from './journal-chart.ts'
-import {
-  type ExerciseEntryResolver,
-  muscleGroupContributions,
-  muscleGroupName,
-  round2,
-} from './muscle-group-measures.ts'
+import { type ExerciseEntryResolver, muscleGroupName, round2 } from './muscle-group-measures.ts'
 import { loadMuscleGroupResolvers } from './muscle-group-resolvers.ts'
 import {
   activityBreakdownSql,
@@ -46,6 +41,7 @@ import {
   measureFilter,
   measuresByItemValue,
   measuresByMuscleGroupOf,
+  muscleGroupContributionsOf,
   queryMeasuredActivities,
 } from './queries/activity-measure-series.ts'
 import { categoryPathMatchSql } from './screentime-sql.ts'
@@ -445,11 +441,6 @@ const seriesValues = (
   return comboValues(partsPerField, m.measures, measure)
 }
 
-interface MuscleFilter {
-  group: ExerciseMuscleGroup
-  path: string
-}
-
 /**
  * One activity's values under a muscle-group filter: only the exercises training the group count,
  * each weighted by its recruitment. Its own item path breaks down per exercise; other fields are
@@ -457,20 +448,13 @@ interface MuscleFilter {
  */
 const muscleFilterValues = (
   m: MeasuredActivity,
-  muscle: MuscleFilter,
+  muscle: MuscleGroupFilter,
   fields: string[] | undefined,
   measure: ActivityMeasure,
   resolveEntry: ExerciseEntryResolver,
   scalarParts: ScalarParts,
 ): SeriesValue[] => {
-  const { field, key } = parseFieldPath(muscle.path)
-  if (key === undefined) return []
-  const contributions = muscleGroupContributions(
-    listItems(m.activity.data, field),
-    key,
-    resolveEntry,
-    muscle.group,
-  )
+  const contributions = muscleGroupContributionsOf(m.activity, muscle, resolveEntry)
   if (contributions.length === 0) return []
   const total = combineMeasures(contributions.map((c) => c.measures))
   if (!fields) {
@@ -489,7 +473,7 @@ interface MeasureChartContext {
   fields: string[] | undefined
   filter: MeasureFilter | undefined
   measure: ActivityMeasure
-  muscle: MuscleFilter | undefined
+  muscle: MuscleGroupFilter | undefined
   resolverOf: (activityType: string, path: string) => ExerciseEntryResolver
   scalarParts: ScalarParts
 }

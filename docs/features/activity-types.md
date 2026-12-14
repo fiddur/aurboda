@@ -405,6 +405,9 @@ to two decimals.
   chest sets per exercise:
   `source_type=activity_type&pattern=strength_training&measure=set_count&aggregation=sum&bucket_size=1w&filter_field=sets.exercise.muscle_group&filter_value=chest&breakdown_fields=sets.exercise`.
   `query_chart_data`, the dashboard's bar chart and a combined chart's bars take the same filter.
+- A [measure goal](goals.md#measure-goals) takes the same `filter_field` and `filter_value`, for a
+  target such as at least 10 chest sets per week; **Set a goal** in a muscle group's chart menu
+  prefills one.
 - `GET /activity-types/:name/muscle-groups?field=sets.exercise` lists every muscle group of the
   catalogue, in catalogue order, with its `name` and `last_trained`: the start of the latest session
   of the type or its subtypes in which the group got weighted sets, `null` when never.

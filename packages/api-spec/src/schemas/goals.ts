@@ -11,7 +11,14 @@
 import { z } from 'zod'
 
 import { activityMeasureSchema } from './activity-measures.ts'
-import { activityTypeSchema, baseResponseSchema, dataFieldPathSchema, metricTypeSchema } from './common.ts'
+import {
+  chartFilterFieldSchema,
+  MUSCLE_GROUP_FILTER_NEEDS_GROUP,
+  MUSCLE_GROUP_FILTER_NEEDS_SUMMED_MEASURE,
+  muscleGroupFilterWithoutGroup,
+  muscleGroupFilterWithoutSummedMeasure,
+} from './chart-data.ts'
+import { activityTypeSchema, baseResponseSchema, metricTypeSchema } from './common.ts'
 import { trendMeasureShape, trendDisplayPeriodSchema, trendSourceTypeSchema } from './trends.ts'
 
 /**
@@ -132,10 +139,14 @@ const measureGoalShape = {
   aggregation: measureGoalAggregationSchema
     .default('max')
     .meta({ description: 'max for e1rm, max_weight and max_time; sum for volume and set_count' }),
-  filter_field: dataFieldPathSchema
-    .optional()
-    .meta({ description: 'Item path to filter the items by, e.g. sets.exercise' }),
-  filter_value: z.string().optional().meta({ description: 'The item value to keep, e.g. an exercise name' }),
+  filter_field: chartFilterFieldSchema.optional().meta({
+    description:
+      'Item path to filter the items by (sets.exercise), or a muscle-group path (sets.exercise.muscle_group) to sum set_count, volume or total_reps over the exercises that train the muscle group in filter_value, each weighted by its recruitment of the group, as the charts count them',
+  }),
+  filter_value: z.string().optional().meta({
+    description:
+      'The item value to keep, e.g. an exercise name, or with a muscle-group path a muscle group key such as chest',
+  }),
   goal_type: z.literal('measure').meta({ description: 'Goal type discriminant' }),
   id: z.string().uuid().meta({ description: 'Unique identifier for the goal' }),
   max: z.number().positive().optional().meta({ description: 'Maximum target value' }),
@@ -156,9 +167,17 @@ export const measureGoalSchema = z
     message: 'filter_field and filter_value must be given together',
     path: ['filter_value'],
   })
+  .refine((data) => !muscleGroupFilterWithoutGroup(data.filter_field, data.filter_value), {
+    message: MUSCLE_GROUP_FILTER_NEEDS_GROUP,
+    path: ['filter_value'],
+  })
+  .refine((data) => !muscleGroupFilterWithoutSummedMeasure(data.filter_field, data.measure), {
+    message: MUSCLE_GROUP_FILTER_NEEDS_SUMMED_MEASURE,
+    path: ['measure'],
+  })
   .meta({
     description:
-      'Measure goal: the best (max) or total (sum) of a list-item measure over the sessions of an activity type in a rolling window, optionally for one item value such as an exercise',
+      'Measure goal: the best (max) or total (sum) of a list-item measure over the sessions of an activity type in a rolling window, optionally for one item value such as an exercise, or one muscle group',
     id: 'MeasureGoal',
   })
 
@@ -252,6 +271,10 @@ export const measureGoalProgressSchema = z
     current: z
       .number()
       .meta({ description: 'Current value within the window (0 when no session has the measure)' }),
+    filter_field: z.string().optional().meta({
+      description:
+        "The goal's filter path: an item path, or a muscle-group path whose filter_value is a muscle group key",
+    }),
     filter_value: z
       .string()
       .optional()
