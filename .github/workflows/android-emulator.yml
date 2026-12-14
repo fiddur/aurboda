@@ -45,13 +45,18 @@ jobs:
           AURBODA_TAG: emulator
           TRYOUT_PORT: ${{ env.BACKEND_PORT }}
         run: |
-          PGPASSWORD="$(openssl rand -hex 16)" SESSION_SECRET="$(openssl rand -hex 32)" \
-            docker compose -f tryouts/docker-compose.yml up -d
+          PGPASSWORD="$(openssl rand -hex 16)"
+          SESSION_SECRET="$(openssl rand -hex 16)"
+          export PGPASSWORD SESSION_SECRET
+          docker compose -f tryouts/docker-compose.yml up -d
           for _ in $(seq 1 60); do
             curl -fsS "http://127.0.0.1:${BACKEND_PORT}/api/status" && break
             sleep 5
           done
-          curl -fsS "http://127.0.0.1:${BACKEND_PORT}/api/status"
+          if ! curl -fsS "http://127.0.0.1:${BACKEND_PORT}/api/status"; then
+            docker compose -f tryouts/docker-compose.yml logs --tail 60 aurboda
+            exit 1
+          fi
           curl -fsS -X POST "http://127.0.0.1:${BACKEND_PORT}/api/signup" \
             -H 'content-type: application/json' \
             -d "{\"username\":\"${TEST_USER}\",\"password\":\"${TEST_PASSWORD}\"}" > /dev/null
