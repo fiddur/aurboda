@@ -651,8 +651,7 @@ The job builds the backend image from the same commit, starts it with a throwawa
 (`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
 `github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
 AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
-password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`; debug
-builds allow plain HTTP to that address only (`src/debug/res/xml/network_security_config.xml`).
+password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
 The self-updater points at an unreachable URL, so no update prompt covers the screens.
 
 `SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, and opens
@@ -663,8 +662,10 @@ Back. Without its arguments the test is skipped, so a local `connectedAndroidTes
 
 The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
 (the whole device log), `backend.log` and the instrumented test report; the job summary lists the
-files. A session downloads it with `gh api repos/<owner>/<repo>/actions/runs/<run>/artifacts` and
-the artifact's `archive_download_url`.
+files. A session that has `gh` (REST calls only) lists it with
+`gh api repos/<owner>/<repo>/actions/runs/<run>/artifacts` and downloads the zip from
+`gh api repos/<owner>/<repo>/actions/artifacts/<id>/zip`; with only the GitHub MCP tools,
+`download_workflow_run_artifact` gives its download URL.
 
 It cannot show what needs a real phone: Health Connect with real data, BLE sensors, the timing of
 real notifications, or Google Play services beyond what the `google_apis` image has.
