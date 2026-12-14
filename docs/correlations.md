@@ -495,6 +495,63 @@ p-value (see [Multiple comparisons](#multiple-comparisons)) takes the number of
 groups into account, but a lone striking group is still a hint to check over a
 longer period, not a finding.
 
+### Same-hours control (`control=same_time`)
+
+A metric changes over the day by itself, so an activity's before → after change
+mixes its effect with the daily rhythm: stress falls in the evening and heart
+rate drops at night whether or not there was yoga. `control=same_time` (REST
+query, MCP `control: "same_time"`) separates the two. It is opt-in; without it
+the response is unchanged.
+
+- **Control days.** For each session, the same local clock interval on each of
+  the 7 days before and the 7 days after it. The shift is in calendar days in
+  `tz` (or the user's timezone), so the clock time holds across a daylight saving
+  change.
+- **Skipped days.** A day is left out when any occurrence of the analysed
+  activity (merged into sessions as usual) overlaps the shifted span
+  `[start − W, end + W]`. That includes occurrences in a flagged window and
+  occurrences up to 7 days and a window outside the period, read for this
+  alone. With a window of 12 hours or more the days right next to a session drop
+  out, since the session itself falls in their span.
+- **Windows.** A control day uses the session's own windows shifted by the
+  day: the before and after windows already clipped at the neighbouring
+  sessions, every timeline bucket, and the session's span as "during". So the
+  clock interval is exactly the session's.
+- **Sleep.** With a `sleep` filter, a control day counts only when its own
+  sleep key (computed over its shifted span exactly as a session's) passes every
+  sleep filter; in a `sleep` breakdown group it must also equal the group's key.
+  Other dimensions belong to the session, and its control days inherit them.
+- **Averaging.** For the change, a session's control before and after are the
+  means over its days with data on both sides of their window means; the
+  control's change is then paired across sessions. For the line, the 5-minute
+  bins of all of a session's days in a bucket are pooled (so `sample_count` is
+  every bin used), and the per-session means are averaged across sessions, as
+  the sessions' own timeline is.
+- **Difference.** A session pairs when it has data on both sides itself and its
+  control has at least one day with data on both sides. The difference is the
+  mean per-session difference of the session's change and its control's change,
+  with a paired t-test over those sessions.
+
+The response, and every `breakdown.groups[]` (not the meal `comparison`), then
+carries `control`: `days` (control days used, counted per session: days with data
+before and after for at least one metric), `occurrences` (sessions with one),
+`hrv_effect` / `hr_effect` / `stress_effect` / `metric_effects` (the before →
+after change on the control days), `hrv_difference` / `hr_difference` /
+`stress_difference` / `metric_differences` (`session_change`, `control_change`,
+`difference`, `difference_stddev`, `paired_occurrences`, `p_value`,
+`p_value_adjusted`), and `timeline` (the control line, the same buckets as
+`timeline`). `control` is there whenever it was asked for, with zero counts and
+null effects when no session has a control day.
+
+The differences join the response's p-value family. The control's own effects do
+not: they describe the daily rhythm and test nothing about the activity, so they
+keep their raw `p_value` and have no `p_value_adjusted`.
+
+```
+GET /correlations/activity-impact/yoga?activity_type=activity_type&match=exact
+    &window_minutes=120&control=same_time
+```
+
 ## Multiple comparisons
 
 A table of results is many tests at once: at p < 0.05, about one in twenty
@@ -503,11 +560,11 @@ carries several tests, each p-value comes with a **Benjamini–Hochberg** adjust
 one, computed over the tests of that response, and the response says how many
 there are:
 
-| Response                                              | Family                                                                         | Count                       |
-| ----------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------- |
-| Context tables (`/correlations/hrv-activities`)       | every paired change with a p-value: all rows of all three tables, every metric | `comparisons`               |
-| Activity impact (`/correlations/activity-impact/...`) | the paired changes of the whole and of every breakdown group, every metric     | `comparisons`               |
-| Generic correlation with an event outcome             | the lag windows                                                                | `event_outcome.comparisons` |
+| Response                                              | Family                                                                                                                                 | Count                       |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- |
+| Context tables (`/correlations/hrv-activities`)       | every paired change with a p-value: all rows of all three tables, every metric                                                         | `comparisons`               |
+| Activity impact (`/correlations/activity-impact/...`) | the paired changes of the whole and of every breakdown group, every metric, and with `control` the difference from the control of each | `comparisons`               |
+| Generic correlation with an event outcome             | the lag windows                                                                                                                        | `event_outcome.comparisons` |
 
 `p_value` stays the raw p of the one test; `p_value_adjusted` is the one to compare
 with 0.05. Benjamini–Hochberg controls the false-discovery rate: among the results
@@ -542,6 +599,10 @@ its own inputs:
 | Generic correlation    | `POST /correlations/generic`, `get_generic_correlation`              | activities, app spans and metric samples in a window, and the days a window overlaps (from the baseline days and the compound-trigger days; for an `event` outcome from the analysed days) |
 | Continuous correlation | `POST /correlations/continuous`, `get_metric_correlation`            | the UTC days a window overlaps, on either side of a pair                                                                                                                                   |
 | Metric trend           | `GET /trends`, `get_trend` (`source_type: metric`)                   | samples inside a window; a day left without samples is skipped rather than counted as zero                                                                                                 |
+
+With `control=same_time` the activity impact reads its bins over the period widened by the control
+span, so the bins of a control day in a flagged window are left out too, and `excluded_points` then
+counts the bins over that widened range.
 
 Each takes `include_flagged` (default false) to keep the windows, for studying them themselves. When a
 window overlaps the analysed range, the response carries `flagged_exclusion`: the `windows` (activity
@@ -580,6 +641,12 @@ on the server keep the windows too.
 
 Analysis is day-level with linear exposure sweeps, so multi-year regimes
 (2000+ days) run without timing out.
+
+The activity impact reads each metric once, over the period and a window on
+each side; with `control=same_time` the range widens by 7 days and an hour
+(daylight saving slack) on each side, still one read per metric and never one
+per window. Each window then sums its bins from a prefix-sum array with two
+binary searches.
 
 External data syncs (Oura, RescueTime, calendars) are triggered
 **fire-and-forget** before the analysis rather than awaited — a first or stale

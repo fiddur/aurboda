@@ -3415,7 +3415,7 @@ export const openApiDocument = createDocument({
       '/correlations/activity-impact/{activity}': {
         get: {
           description:
-            'How metrics before, during and after occurrences of an activity, tag or event compare with the baseline, optionally broken down by a dimension and bucketed by duration or time of day.',
+            'How metrics before, during and after occurrences of an activity, tag or event compare with the baseline, optionally broken down by a dimension and bucketed by duration or time of day, and optionally compared with the same clock hours on nearby days without it (control=same_time).',
           requestParams: { path: activityImpactPathSchema, query: activityImpactQuerySchema },
           responses: {
             200: {

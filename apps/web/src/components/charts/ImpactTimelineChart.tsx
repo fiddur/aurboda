@@ -66,6 +66,7 @@ export const drawSeries = (
   y: d3.ScaleLinear<number, number>,
   color: string,
   strokeWidth = 2,
+  dash?: string,
 ) => {
   const line = d3
     .line<number | null>()
@@ -74,12 +75,17 @@ export const drawSeries = (
     .y((d) => y(d!))
     .curve(d3.curveMonotoneX)
 
-  g.append('path')
+  const path = g
+    .append('path')
     .datum(values)
     .attr('fill', 'none')
     .attr('stroke', color)
     .attr('stroke-width', strokeWidth)
     .attr('d', line)
+  if (dash) {
+    path.attr('stroke-dasharray', dash)
+    return
+  }
 
   values.forEach((d, i) => {
     if (d !== null) {
@@ -95,18 +101,24 @@ export const drawSeries = (
 }
 
 const NO_EXTRAS: readonly ImpactExtra[] = []
+const CONTROL_DASH = '6,4'
 
-/** HRV, heart rate, stress and any extras per bucket around the sessions, each on its own scale; the HRV baseline when given. */
+/**
+ * HRV, heart rate, stress and any extras per bucket around the sessions, each on its own scale; the HRV
+ * baseline when given, and each metric's control line, dashed, when `control` is.
+ */
 export function ImpactTimelineChart({
   timeline,
   baseline,
   metrics = IMPACT_METRICS,
   extras = NO_EXTRAS,
+  control,
 }: {
   timeline: ImpactBucket[]
   baseline?: BaselineData | null
   metrics?: readonly ImpactMetric[]
   extras?: readonly ImpactExtra[]
+  control?: ImpactBucket[]
 }) {
   // The effect depends on extras through this key: callers rebuild the array on every render.
   const extrasKey = extras.map((e) => e.metric).join(',')
@@ -128,6 +140,13 @@ export function ImpactTimelineChart({
       hr: timeline.map((b) => b.hr.mean),
       hrv: timeline.map((b) => b.hrv.mean),
       stress: timeline.map((b) => b.stress.mean),
+    }
+    const controlSeries = (mean: (b: ImpactBucket) => number | null): (number | null)[] =>
+      control?.map(mean) ?? []
+    const controls: Record<ImpactMetric, (number | null)[]> = {
+      hr: controlSeries((b) => b.hr.mean),
+      hrv: controlSeries((b) => b.hrv.mean),
+      stress: controlSeries((b) => b.stress.mean),
     }
     const drawn = IMPACT_METRICS.filter((m) => metrics.includes(m) && series[m].some((d) => d !== null))
     const sides = impactAxisSides(drawn)
@@ -154,7 +173,10 @@ export function ImpactTimelineChart({
       .range([0, innerWidth])
 
     const scale = (metric: ImpactMetric) =>
-      d3.scaleLinear().domain(paddedDomain(series[metric])).range([innerHeight, 0])
+      d3
+        .scaleLinear()
+        .domain(paddedDomain([...series[metric], ...controls[metric]]))
+        .range([innerHeight, 0])
     const scales: Record<ImpactMetric, d3.ScaleLinear<number, number>> = {
       hr: scale('hr'),
       hrv: scale('hrv'),
@@ -174,12 +196,21 @@ export function ImpactTimelineChart({
         .attr('opacity', 0.5)
     }
 
-    for (const metric of drawn) drawSeries(g, series[metric], x, scales[metric], AXES[metric].color)
+    for (const metric of drawn) {
+      drawSeries(g, series[metric], x, scales[metric], AXES[metric].color)
+      if (control) drawSeries(g, controls[metric], x, scales[metric], AXES[metric].color, 2, CONTROL_DASH)
+    }
     extras.forEach(({ metric }, i) => {
-      const values = timeline.map((b) => b.metrics?.[metric]?.mean ?? null)
+      const extraMean = (b: ImpactBucket) => b.metrics?.[metric]?.mean ?? null
+      const values = timeline.map(extraMean)
       if (!values.some((d) => d !== null)) return
-      const y = d3.scaleLinear().domain(paddedDomain(values)).range([innerHeight, 0])
+      const controlValues = controlSeries(extraMean)
+      const y = d3
+        .scaleLinear()
+        .domain(paddedDomain([...values, ...controlValues]))
+        .range([innerHeight, 0])
       drawSeries(g, values, x, y, extraMetricColor(i))
+      if (control) drawSeries(g, controlValues, x, y, extraMetricColor(i), 2, CONTROL_DASH)
     })
 
     if (duringIndex >= 0) {
@@ -203,7 +234,7 @@ export function ImpactTimelineChart({
       const side = sides[metric]
       if (side) drawAxis(g, scales[metric], metric, side, innerWidth)
     }
-  }, [timeline, baseline, metrics, extrasKey])
+  }, [timeline, baseline, metrics, extrasKey, control])
 
   return (
     <div ref={containerRef} class="impact-chart-container">

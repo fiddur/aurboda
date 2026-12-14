@@ -149,6 +149,17 @@ describe('GET /correlations/activity-impact/:activity', () => {
     expect(getActivityImpact).not.toHaveBeenCalled()
   })
 
+  test('control=same_time reaches the service; any other control is a 400', async () => {
+    const app = buildApp()
+    const base = '/correlations/activity-impact/yoga?activity_type=activity_type'
+    const bad = await supertest(app).get(`${base}&control=yesterday`)
+    expect(bad.status).toBe(400)
+    expect(getActivityImpact).not.toHaveBeenCalled()
+    const res = await supertest(app).get(`${base}&control=same_time`)
+    expect(res.status).toBe(200)
+    expect(vi.mocked(getActivityImpact).mock.calls[0][10]).toMatchObject({ control: 'same_time' })
+  })
+
   test('400 for a duration breakdown of meal_sensitivity', async () => {
     const res = await supertest(buildApp()).get(
       '/correlations/activity-impact/flag-1?activity_type=meal_sensitivity&breakdown=duration',

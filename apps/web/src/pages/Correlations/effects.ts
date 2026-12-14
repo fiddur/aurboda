@@ -1,3 +1,5 @@
+import type { ControlDifference } from '@aurboda/api-spec'
+
 import { formatImpactWindow } from '@aurboda/api-spec'
 
 import type { WindowEffect } from '../../state/api'
@@ -29,15 +31,20 @@ export const formatDelta = (value: number | null, decimals: number): string => {
 
 const formatMean = (value: number | null): string => (value === null ? '--' : value.toFixed(1))
 
-const decidingP = (effect: WindowEffect): number | null =>
+type Tested = Pick<WindowEffect, 'p_value' | 'p_value_adjusted'>
+
+const decidingP = (effect: Tested): number | null =>
   effect.p_value_adjusted === undefined ? effect.p_value : effect.p_value_adjusted
 
-export const isClearChange = (effect: WindowEffect): boolean => {
+export const isClearChange = (effect: Tested): boolean => {
   const p = decidingP(effect)
   return p !== null && p < SIGNIFICANCE_LEVEL
 }
 
-export const changeClass = (effect: WindowEffect, direction: MetricDirection): string => {
+export const changeClass = (
+  effect: Pick<WindowEffect, 'change' | 'p_value' | 'p_value_adjusted'>,
+  direction: MetricDirection,
+): string => {
   if (effect.change === null) return ''
   if (!isClearChange(effect)) return 'muted'
   if (direction === 'neutral') return ''
@@ -46,7 +53,7 @@ export const changeClass = (effect: WindowEffect, direction: MetricDirection): s
 
 const formatPValue = (p: number): string => (p < 0.001 ? 'p < 0.001' : `p = ${p.toFixed(3)}`)
 
-const formatPValues = (effect: WindowEffect): string | null => {
+const formatPValues = (effect: Tested): string | null => {
   if (effect.p_value === null) return null
   const raw = formatPValue(effect.p_value)
   return effect.p_value_adjusted === undefined || effect.p_value_adjusted === null
@@ -78,8 +85,26 @@ export const changeTitle = (effect: WindowEffect): string => {
   return p === null ? base : `${base} (${p})`
 }
 
+const formatSigned = (value: number | null): string =>
+  value === null ? '--' : `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(1)}`
+
+export const differenceTitle = (d: ControlDifference): string => {
+  if (d.difference === null || d.paired_occurrences === 0) {
+    return 'No sessions with data both before and after and a day without it to compare with'
+  }
+  const n = d.paired_occurrences
+  const base = `${formatSigned(d.session_change)} against ${formatSigned(d.control_change)} on days without it, across ${n} ${
+    n === 1 ? 'session' : 'sessions'
+  }`
+  if (n < MIN_PAIRS_FOR_TEST) return `${base} (too few sessions to tell)`
+  const p = formatPValues(d)
+  return p === null ? base : `${base} (${p})`
+}
+
 export const columnTitles = (windowMinutes: number) => ({
   change: `The ${formatImpactWindow(windowMinutes)} after minus the ${formatImpactWindow(windowMinutes)} before, for occurrences with data on both sides; coloured when statistically clear`,
+  difference:
+    'How much more it changed than over the same hours on nearby days without it; coloured when statistically clear',
   during: 'Average while it was going on, one value per occurrence',
   vs_avg: 'During minus your average over the whole period',
 })

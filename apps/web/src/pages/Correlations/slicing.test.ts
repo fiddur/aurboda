@@ -1,4 +1,10 @@
-import type { ImpactBucket, ImpactGroup, WindowEffect } from '@aurboda/api-spec'
+import type {
+  ControlDifference,
+  ImpactBucket,
+  ImpactControl,
+  ImpactGroup,
+  WindowEffect,
+} from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
@@ -144,6 +150,28 @@ describe('metricAccessors', () => {
     expect(extra.during(g)).toBe(55)
     expect(extra.effect(g).change).toBe(5)
     expect(extra).toMatchObject({ decimals: 1, direction: 'up' })
+  })
+
+  test('reads the difference from the control, for a fixed metric and an extra', () => {
+    const difference = (value: number): ControlDifference => ({
+      control_change: -10,
+      difference: value,
+      difference_stddev: 1,
+      p_value: 0.01,
+      paired_occurrences: 5,
+      session_change: -10 + value,
+    })
+    const control = {
+      hr_difference: difference(1),
+      hrv_difference: difference(2),
+      metric_differences: { body_battery: difference(-3) },
+      stress_difference: difference(-4),
+    } as unknown as ImpactControl
+    const withControl = { ...g, control }
+    expect(metricAccessors('stress').difference(withControl)?.difference).toBe(-4)
+    expect(metricAccessors('body_battery').difference(withControl)?.difference).toBe(-3)
+    expect(metricAccessors('skin_temp').difference(withControl)).toBeUndefined()
+    expect(metricAccessors('stress').difference(g)).toBeUndefined()
   })
 
   test('an extra without data reads as nothing', () => {

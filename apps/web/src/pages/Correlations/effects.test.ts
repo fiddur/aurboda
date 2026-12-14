@@ -1,4 +1,4 @@
-import { impactEffectSummary } from '@aurboda/api-spec'
+import { type ControlDifference, impactControlSummary, impactEffectSummary } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
 
 import type { WindowEffect } from '../../state/api'
@@ -8,6 +8,7 @@ import {
   changeTitle,
   columnTitles,
   comparisonsNote,
+  differenceTitle,
   formatDelta,
   getDeltaClass,
   roundTo,
@@ -107,6 +108,63 @@ describe('impactEffectSummary', () => {
 
   test('is null without paired occurrences', () => {
     expect(impactEffectSummary('HRV', effect({ change: null, paired_occurrences: 0 }), 5)).toBeNull()
+  })
+})
+
+const difference = (overrides: Partial<ControlDifference> = {}): ControlDifference => ({
+  control_change: -10,
+  difference: -4,
+  difference_stddev: 2.1,
+  p_value: 0.004,
+  p_value_adjusted: 0.012,
+  paired_occurrences: 12,
+  session_change: -14,
+  ...overrides,
+})
+
+describe('impactControlSummary', () => {
+  test('reads how much more it falls or rises than on days without it', () => {
+    expect(impactControlSummary('Stress', difference())).toBe(
+      'Stress falls 4.0 more than on days without it (−14.0 vs −10.0) · 12 sessions with a control',
+    )
+    expect(
+      impactControlSummary(
+        'HRV',
+        difference({ control_change: 1, difference: 2.5, paired_occurrences: 1, session_change: 3.5 }),
+      ),
+    ).toBe('HRV rises 2.5 more than on days without it (+3.5 vs +1.0) · 1 session with a control')
+  })
+
+  test('a difference that rounds to nothing changes as on days without it', () => {
+    expect(impactControlSummary('Stress', difference({ difference: 0.04, session_change: -9.96 }))).toBe(
+      'Stress changes as on days without it (−10.0 vs −10.0) · 12 sessions with a control',
+    )
+  })
+
+  test('is null without paired sessions', () => {
+    expect(impactControlSummary('Stress', difference({ difference: null, paired_occurrences: 0 }))).toBeNull()
+  })
+})
+
+describe('differenceTitle', () => {
+  test('gives both changes, n and the p-values', () => {
+    expect(differenceTitle(difference())).toBe(
+      '−14.0 against −10.0 on days without it, across 12 sessions (p = 0.004, adjusted for the comparisons p = 0.012)',
+    )
+  })
+
+  test('too few to tell below three pairs, nothing without pairs', () => {
+    expect(differenceTitle(difference({ p_value: null, paired_occurrences: 2 }))).toBe(
+      '−14.0 against −10.0 on days without it, across 2 sessions (too few sessions to tell)',
+    )
+    expect(differenceTitle(difference({ difference: null, paired_occurrences: 0 }))).toMatch(/^No sessions/)
+  })
+
+  test('colours like a change', () => {
+    const d = difference()
+    expect(
+      changeClass({ change: d.difference, p_value: d.p_value, p_value_adjusted: d.p_value_adjusted }, 'down'),
+    ).toBe('positive')
   })
 })
 

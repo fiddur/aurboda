@@ -195,6 +195,22 @@ describe('adjustEffects', () => {
     expect(comparisons).toBe(2)
     expect(adjust(shared).p_value_adjusted).toBe(0.04)
   })
+
+  test('a control difference joins the same family as the effects', () => {
+    const difference = {
+      control_change: -10,
+      difference: -4,
+      difference_stddev: 1,
+      p_value: 0.01,
+      paired_occurrences: 5,
+      session_change: -14,
+    }
+    const effects = [effect(0.04), effect(0.03)]
+    const { adjust, comparisons } = adjustEffects([...effects, difference])
+    expect(comparisons).toBe(3)
+    expect(adjust(difference)).toEqual({ ...difference, p_value_adjusted: 0.03 })
+    expect(adjust(effects[0]).p_value_adjusted).toBe(0.04)
+  })
 })
 
 describe('summarizeImpact', () => {

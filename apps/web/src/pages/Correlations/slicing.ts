@@ -1,4 +1,11 @@
-import type { ImpactBucket, ImpactFilter, ImpactGroup, WindowEffect } from '@aurboda/api-spec'
+import type {
+  ControlDifference,
+  ImpactBucket,
+  ImpactControl,
+  ImpactFilter,
+  ImpactGroup,
+  WindowEffect,
+} from '@aurboda/api-spec'
 
 import {
   impactDurationBucketsError,
@@ -79,11 +86,13 @@ export interface ImpactSlice {
   hrv_effect: WindowEffect
   stress_effect: WindowEffect
   metric_effects?: Record<string, WindowEffect>
+  control?: ImpactControl
 }
 
 export interface MetricAccessors {
   during: (slice: ImpactSlice) => number | null
   effect: (slice: ImpactSlice) => WindowEffect
+  difference: (slice: ImpactSlice) => ControlDifference | undefined
   series: (slice: ImpactSlice) => (number | null)[]
   decimals: number
   direction: MetricDirection
@@ -109,10 +118,18 @@ export const metricAccessors = (key: string): MetricAccessors => {
   }
   if (isImpactMetric(key)) {
     const effectKey = `${key}_effect` as const
-    return { ...FIXED[key], during, effect: (slice) => slice[effectKey], series }
+    const differenceKey = `${key}_difference` as const
+    return {
+      ...FIXED[key],
+      difference: (slice) => slice.control?.[differenceKey],
+      during,
+      effect: (slice) => slice[effectKey],
+      series,
+    }
   }
   return {
     decimals: 1,
+    difference: (slice) => slice.control?.metric_differences?.[key],
     direction: metricDirection(key),
     during,
     effect: (slice) => slice.metric_effects?.[key] ?? NO_EFFECT,

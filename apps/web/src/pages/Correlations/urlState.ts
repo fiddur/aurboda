@@ -66,6 +66,8 @@ export interface AnalyzeState {
   filters: ImpactFilter[]
   /** '' picks the chart's metric automatically. */
   breakdownMetric: string
+  /** Compare with the same hours on nearby days without the activity. */
+  control: boolean
 }
 
 export const PERIOD_DAY_OPTIONS = [14, 30, 60, 90] as const
@@ -95,6 +97,7 @@ export const DEFAULT_EXPLORE_STATE: ExploreState = {
 export const DEFAULT_ANALYZE_STATE: AnalyzeState = {
   breakdown: '',
   breakdownMetric: '',
+  control: false,
   days: 30,
   explore: DEFAULT_EXPLORE_STATE,
   extras: [],
@@ -219,13 +222,14 @@ const parseLimits = (raw: string | null, error: (limits: number[]) => string | n
 
 const parseSlicing = (
   params: URLSearchParams,
-): Pick<AnalyzeState, 'breakdown' | 'breakdownMetric' | 'filters' | 'hours' | 'lengths'> => {
+): Pick<AnalyzeState, 'breakdown' | 'breakdownMetric' | 'control' | 'filters' | 'hours' | 'lengths'> => {
   const breakdown = params.get('breakdown') ?? ''
   const breakdownMetric = params.get('breakdown_metric') ?? ''
   return {
     breakdown: isImpactDimension(breakdown) ? breakdown : '',
     breakdownMetric:
       EXTRA_METRIC_NAME.test(breakdownMetric) && breakdownMetric.length <= 50 ? breakdownMetric : '',
+    control: params.get('control') === 'same_time',
     filters: parseImpactFilters(params.get('filter') ?? undefined) ?? [],
     hours: parseLimits(params.get('hours'), impactTimeBucketsError, DEFAULT_IMPACT_TIME_BUCKETS),
     lengths: parseLimits(params.get('lengths'), impactDurationBucketsError, DEFAULT_IMPACT_DURATION_BUCKETS),
@@ -293,6 +297,7 @@ const paramValues = (state: AnalyzeState): [string, string, string][] => {
     ['hours', state.hours.join(','), d.hours.join(',')],
     ['filter', formatImpactFilters(state.filters), ''],
     ['breakdown_metric', state.breakdownMetric, d.breakdownMetric],
+    ['control', state.control ? 'same_time' : '', ''],
     ['mode', e.mode, de.mode],
     ['trigger', encodeSelector(e.trigger), encodeSelector(de.trigger)],
     ['min_minutes', peopleMinMinutes(e.mode, e.trigger, e.minMinutes), de.minMinutes],

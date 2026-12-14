@@ -524,6 +524,15 @@ export const activityImpactMatchSchema = z.enum(['contains', 'exact']).meta({
 
 export type ActivityImpactMatch = z.infer<typeof activityImpactMatchSchema>
 
+export const IMPACT_CONTROL_DAYS = 7
+
+export const impactControlModeSchema = z.enum(['same_time']).meta({
+  description: `Compare each session with the same local clock hours on the ${IMPACT_CONTROL_DAYS} days before and the ${IMPACT_CONTROL_DAYS} days after, leaving out any day with a session of the same activity in that span`,
+  id: 'ImpactControlMode',
+})
+
+export type ImpactControlMode = z.infer<typeof impactControlModeSchema>
+
 export const activityImpactQuerySchema = z
   .object({
     activity_type: activityImpactTypeSchema,
@@ -532,6 +541,7 @@ export const activityImpactQuerySchema = z
         'Also analyse the sessions per group of this dimension: duration, time_of_day, sleep, type, year, people or field:<path> (e.g. field:session_name)',
       example: 'duration',
     }),
+    control: impactControlModeSchema.optional(),
     duration_buckets: z
       .string()
       .optional()
@@ -647,9 +657,93 @@ export const impactBucketSchema = z
 
 export type ImpactBucket = z.infer<typeof impactBucketSchema>
 
+export const controlDifferenceSchema = z
+  .object({
+    control_change: z.number().nullable().meta({
+      description: 'Mean change over the same hours on the control days of the paired sessions',
+    }),
+    difference: z.number().nullable().meta({
+      description: 'session_change minus control_change: the mean per-session difference',
+    }),
+    difference_stddev: z
+      .number()
+      .nullable()
+      .meta({ description: 'Standard deviation of the per-session differences' }),
+    p_value: z.number().nullable().meta({
+      description:
+        'Raw two-sided paired t-test p-value for the difference, not corrected for the other comparisons in the response; null with fewer than 3 paired sessions or no variation',
+    }),
+    p_value_adjusted: z.number().nullable().optional().meta({
+      description:
+        'Benjamini–Hochberg adjusted p-value over every change with a p-value in the same response (see comparisons): compare this, not p_value, with 0.05 to call a difference notable. Null when p_value is null; absent where no family was adjusted.',
+    }),
+    paired_occurrences: z.number().int().meta({
+      description:
+        'Sessions with data both before and after whose control has at least one day with data on both sides',
+    }),
+    session_change: z.number().nullable().meta({ description: 'Mean change of the paired sessions' }),
+  })
+  .meta({
+    description:
+      'How much more a metric changes across the sessions than over the same clock hours on their control days',
+    id: 'ControlDifference',
+  })
+
+export type ControlDifference = z.infer<typeof controlDifferenceSchema>
+
+export const impactControlSchema = z
+  .object({
+    days: z.number().int().meta({
+      description:
+        'Control days used, counted per session: kept days with data before and after for at least one metric',
+    }),
+    hr_difference: controlDifferenceSchema.meta({
+      description: 'Change of heart rate across the sessions against their control days',
+    }),
+    hr_effect: windowEffectSchema.meta({
+      description:
+        'Paired before -> after change of heart rate on the control days; the daily rhythm, not in the p-value family',
+    }),
+    hrv_difference: controlDifferenceSchema.meta({
+      description: 'Change of HRV across the sessions against their control days',
+    }),
+    hrv_effect: windowEffectSchema.meta({
+      description:
+        'Paired before -> after change of HRV on the control days; the daily rhythm, not in the p-value family',
+    }),
+    metric_differences: z.record(z.string(), controlDifferenceSchema).optional().meta({
+      description:
+        'Change of each requested extra metric against the control days, by name; present when extras were requested',
+    }),
+    metric_effects: z.record(z.string(), windowEffectSchema).optional().meta({
+      description:
+        'Change of each requested extra metric on the control days, by name; not in the p-value family; present when extras were requested',
+    }),
+    occurrences: z.number().int().meta({ description: 'Sessions with at least one control day used' }),
+    stress_difference: controlDifferenceSchema.meta({
+      description: 'Change of stress level across the sessions against their control days',
+    }),
+    stress_effect: windowEffectSchema.meta({
+      description:
+        'Paired before -> after change of stress level on the control days; the daily rhythm, not in the p-value family',
+    }),
+    timeline: z.array(impactBucketSchema).meta({
+      description: 'The control line: the same buckets as timeline, over the control days',
+    }),
+  })
+  .meta({
+    description: `The same local clock interval as each session (window before, session, window after, clipped like the session's) on each of the ${IMPACT_CONTROL_DAYS} days before and after it, leaving out any day with a session of the same activity anywhere in that span. With a sleep filter or a sleep breakdown group, a control day is used only when its own sleep in the window matches. The days of a session are averaged first, then the sessions.`,
+    id: 'ImpactControl',
+  })
+
+export type ImpactControl = z.infer<typeof impactControlSchema>
+
 export const impactGroupSchema = z
   .object({
     avg_duration_min: z.number().meta({ description: "Average length of this group's sessions in minutes" }),
+    control: impactControlSchema.optional().meta({
+      description: "This group's sessions against their control days; present with control",
+    }),
     hr_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of heart rate' }),
     hrv_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of HRV' }),
     key: z.string().meta({ description: 'Group key, usable in filters', example: '15-30' }),
@@ -741,7 +835,10 @@ export const activityImpactDataSchema = z
     }),
     comparisons: z.number().int().meta({
       description:
-        'How many changes in this response, the whole, every breakdown group and the comparison group, have a p-value: the family p_value_adjusted is adjusted over. At p < 0.05, about one in twenty of them would pass by chance.',
+        'How many changes in this response, the whole, every breakdown group and the comparison group, and, with control, the difference from the control of the whole and of every breakdown group, have a p-value: the family p_value_adjusted is adjusted over. At p < 0.05, about one in twenty of them would pass by chance.',
+    }),
+    control: impactControlSchema.optional().meta({
+      description: 'The sessions against their control days; present with control',
     }),
     hr_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of heart rate' }),
     hr_timeline: impactTimelineSchema,
@@ -1227,6 +1324,7 @@ export const activityImpactInputSchema = z
     }),
     activity_type: activityImpactTypeSchema.meta({ description: 'Type of activity to search for' }),
     breakdown: impactDimensionSchema.optional(),
+    control: impactControlModeSchema.optional(),
     duration_buckets: z
       .array(z.number().int())
       .optional()

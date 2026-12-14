@@ -17,6 +17,7 @@ const BASE = 'https://aurboda.example/correlations'
 const FULL: AnalyzeState = {
   breakdown: 'field:session_name',
   breakdownMetric: 'body_battery',
+  control: true,
   days: 60,
   explore: {
     days: 120,
@@ -61,7 +62,8 @@ describe('parseAnalyzeState', () => {
       '&mode=continuous&trigger=nutrition:carbs&outcome=metric:sleep_score&outcome_source=tag' +
       '&outcome_value=headache&lags=12h,24h&lag_days=2&gap=5&nutrition=complete_only&denominator=all' +
       '&start=2026-01-01&end=2026-06-30&explore_days=120&breakdown=field:session_name&lengths=10,20,45' +
-      '&hours=6,22&filter=duration:15-30,30-60;field:session_name:Morning%2520flow&breakdown_metric=body_battery'
+      '&hours=6,22&filter=duration:15-30,30-60;field:session_name:Morning%2520flow&breakdown_metric=body_battery' +
+      '&control=same_time'
     expect(parseAnalyzeState(search)).toEqual(FULL)
   })
 
@@ -114,6 +116,12 @@ describe('parseAnalyzeState', () => {
     expect(parseAnalyzeState('?breakdown=field:').breakdown).toBe('')
     expect(parseAnalyzeState('?breakdown=sleep').breakdown).toBe('sleep')
     expect(parseAnalyzeState('?breakdown_metric=Bad-Name').breakdownMetric).toBe('')
+  })
+
+  test('control is on only for same_time', () => {
+    expect(parseAnalyzeState('?control=same_time').control).toBe(true)
+    expect(parseAnalyzeState('').control).toBe(false)
+    expect(parseAnalyzeState('?control=yesterday').control).toBe(false)
   })
 
   test('impact_days is one of the long periods, else follows the table', () => {
@@ -173,6 +181,13 @@ describe('withAnalyzeState', () => {
       lengths: [15, 30, 60],
     })
     expect(next).toBe('/correlations')
+  })
+
+  test('writes control only when on', () => {
+    expect(withAnalyzeState(`${BASE}?control=same_time`, DEFAULT_ANALYZE_STATE)).toBe('/correlations')
+    expect(withAnalyzeState(BASE, { ...DEFAULT_ANALYZE_STATE, control: true })).toBe(
+      '/correlations?control=same_time',
+    )
   })
 
   test('writes impact_days only when set', () => {

@@ -85,6 +85,8 @@ const impactFilters = signal<ImpactFilter[]>([])
 
 const breakdownMetric = signal('')
 
+const sameTimeControl = signal(false)
+
 const applyAnalyzeState = (state: AnalyzeState) => {
   batch(() => {
     activeTab.value = state.tab
@@ -99,6 +101,7 @@ const applyAnalyzeState = (state: AnalyzeState) => {
     hourLimits.value = state.hours
     impactFilters.value = state.filters
     breakdownMetric.value = state.breakdownMetric
+    sameTimeControl.value = state.control
     applyExploreState(state.explore)
   })
 }
@@ -106,6 +109,7 @@ const applyAnalyzeState = (state: AnalyzeState) => {
 const currentAnalyzeState = (): AnalyzeState => ({
   breakdown: breakdownDimension.value,
   breakdownMetric: breakdownMetric.value,
+  control: sameTimeControl.value,
   days: periodDays.value,
   explore: exploreState(),
   extras: shownExtras.value,
@@ -249,6 +253,7 @@ export function Correlations() {
             shownExtras.value,
             {
               breakdown: breakdownDimension.value,
+              control: sameTimeControl.value,
               filters: impactFilters.value,
               hours: hourLimits.value,
               includeDimensions: true,
@@ -274,6 +279,7 @@ export function Correlations() {
       durationLimits.value,
       hourLimits.value,
       impactFilters.value,
+      sameTimeControl.value,
     ],
     staleTime: 5 * 60 * 1000,
   })
@@ -369,6 +375,17 @@ export function Correlations() {
                 </option>
               ))}
             </select>
+            <label
+              class="metric-toggle"
+              title="Compare each session of the selected row with the same hours on up to 7 days before and after without it"
+            >
+              <input
+                type="checkbox"
+                checked={sameTimeControl.value}
+                onChange={() => (sameTimeControl.value = !sameTimeControl.value)}
+              />
+              Compare with days without it
+            </label>
           </div>
         )}
       </div>
@@ -403,7 +420,7 @@ export function Correlations() {
               A window of {formatImpactWindow(windowMinutes.value)} also picks up your daily rhythm: a few
               hours after an evening session is mostly sleep. So Change is not the activity's effect alone.
               {selectedActivity.value &&
-                ' Use Filter sessions → Sleep in the window to leave those sessions out.'}
+                ' Use Filter sessions → Sleep in the window to leave those sessions out. Or tick Compare with days without it.'}
             </p>
           )}
 
@@ -501,6 +518,7 @@ export function Correlations() {
                     metrics={breakdownMetricOptions(metrics, extras)}
                     overallLabel={mealsWithLabel(activityImpact.activity)}
                     durations={false}
+                    differences={false}
                   />
                   <p class="breakdown-note">
                     Only days marked as a complete meal log count for the comparison: on another day, a meal
@@ -650,6 +668,13 @@ export function Correlations() {
                 after. <strong>Period</strong> can look further back for the selected row than the table does.{' '}
                 <strong>Filter sessions</strong> keeps only the groups you pick. Before/after windows are
                 still cut at every neighbouring session, including ones a filter leaves out.
+              </li>
+              <li>
+                <strong>Compare with days without it</strong> lays the same clock hours on up to 7 days before
+                and after each session over the chart as a dashed line, leaving out days with a session of the
+                activity in those hours. The difference is how much more the metric changed with the activity
+                than on those days, so the daily rhythm is taken out; the breakdown table shows it as{' '}
+                <strong>vs days without</strong>.
               </li>
               <li>
                 <strong>Meals:</strong> each meal carrying a sensitivity flag is one occurrence at its time.
