@@ -354,6 +354,8 @@ export const systemTables: Record<string, string> = {
     ALTER TABLE sync_state ADD COLUMN IF NOT EXISTS history_cursor TIMESTAMPTZ
   `,
 
+  sync_state_auth_failed_at: `ALTER TABLE sync_state ADD COLUMN IF NOT EXISTS auth_failed_at TIMESTAMPTZ`,
+
   // The "productivity:" prefix can make a valid device name exceed the old VARCHAR(100).
   sync_state_device_names: `
     DO $$ BEGIN

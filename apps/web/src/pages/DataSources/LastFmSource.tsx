@@ -8,6 +8,7 @@ import {
   LoginRequired,
   type SaveStatus,
   SaveStatusIndicator,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
 } from './shared'
@@ -128,6 +129,7 @@ export function LastFmSource() {
               )}
             </section>
             <SyncIntervalField provider="lastfm" />
+            <StaleAlertField sourceId="lastfm" />
           </>
         )}
       </div>

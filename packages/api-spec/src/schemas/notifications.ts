@@ -22,6 +22,8 @@ export const notificationTypes = [
   'autoshare_pending',
   'garmin_key_expiring',
   'garmin_history',
+  'sync_auth_failed',
+  'sync_stale',
   'reminder',
   'check_in_due',
   'important_date',
@@ -152,6 +154,20 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Garmin did not send all of your history through Connect with Garmin',
     group: 'data_sources',
     label: 'Garmin history',
+  },
+  sync_auth_failed: {
+    admin_only: false,
+    description:
+      'A data source refused Aurboda’s sync (its sign-in, token or key was turned down), once until a sync works again',
+    group: 'data_sources',
+    label: 'Refused syncs',
+  },
+  sync_stale: {
+    admin_only: false,
+    description:
+      'A data source that usually sends data has sent nothing for the number of days set on its page under Data sources',
+    group: 'data_sources',
+    label: 'No new data',
   },
   reminder: {
     admin_only: false,

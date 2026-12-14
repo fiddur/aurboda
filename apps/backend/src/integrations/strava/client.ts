@@ -17,7 +17,13 @@ import type {
   StravaTokenResponse,
 } from './types.ts'
 
-import { getOAuthToken, initializeSchema, schemaInitialized, upsertOAuthToken } from '../../db/index.ts'
+import {
+  getOAuthToken,
+  initializeSchema,
+  markOAuthTokenRefused,
+  schemaInitialized,
+  upsertOAuthToken,
+} from '../../db/index.ts'
 import { auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
 import { signOAuthState, verifyOAuthState } from '../../services/signed-oauth-state.ts'
@@ -52,6 +58,13 @@ export const stravaResponseTransform = (data: unknown): unknown => {
   } catch {
     return data
   }
+}
+
+/** Strava turned the refresh token down: its error list names the `RefreshToken` resource or `refresh_token` field. */
+const isRefreshTokenRejected = (error: unknown): boolean => {
+  const data = (error as { response?: { data?: { errors?: unknown } } } | null)?.response?.data
+  const errors = Array.isArray(data?.errors) ? (data.errors as { resource?: unknown; field?: unknown }[]) : []
+  return errors.some((entry) => entry?.resource === 'RefreshToken' || entry?.field === 'refresh_token')
 }
 
 export const stravaClient = (
@@ -92,16 +105,21 @@ export const stravaClient = (
     }
 
     const { clientId, clientSecret } = await getCredentials()
-    const response = await axios.post<StravaTokenResponse>(
-      STRAVA_TOKEN_URL,
-      {
-        client_id: clientId,
-        client_secret: clientSecret,
-        grant_type: 'refresh_token',
-        refresh_token: token.refresh_token,
-      },
-      { transformResponse: stravaResponseTransform },
-    )
+    const response = await axios
+      .post<StravaTokenResponse>(
+        STRAVA_TOKEN_URL,
+        {
+          client_id: clientId,
+          client_secret: clientSecret,
+          grant_type: 'refresh_token',
+          refresh_token: token.refresh_token,
+        },
+        { transformResponse: stravaResponseTransform },
+      )
+      .catch(async (error: unknown) => {
+        if (isRefreshTokenRejected(error)) await markOAuthTokenRefused(user, 'strava', token.refresh_token)
+        throw error
+      })
 
     const { access_token, refresh_token, expires_at } = response.data
 

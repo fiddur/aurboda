@@ -119,3 +119,7 @@ Options:
 3. Evaluate [deduction rules](features/deduction-rules.md) with `scrobble` conditions over the synced window, creating or enriching activities from matching scrobbles
 
 Currently-playing tracks are skipped (no timestamp yet).
+
+A `401` or `403` from Last.fm is recorded as a refused sync and raises a `sync_auth_failed` notification
+([sync alerts](./data-sources.md#sync-alerts)), unless Last.fm's error code is 10 or 26, which mean the server's own API key is invalid or suspended
+(an admin matter).

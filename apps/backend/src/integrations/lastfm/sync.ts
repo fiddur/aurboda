@@ -19,6 +19,15 @@ import { lastfmClient } from './client.ts'
 /** Default start date for historical sync (30 days back) */
 export const DEFAULT_SYNC_HISTORY_DAYS = 30
 
+/** Last.fm's error codes for the server's own API key being invalid or suspended: an admin's problem, not the user's. */
+const SERVER_KEY_ERRORS = new Set([10, 26])
+
+export const isLastFmAuthFailure = (error: unknown): boolean => {
+  const response = (error as { response?: { status?: unknown; data?: { error?: unknown } } } | null)?.response
+  if (response?.status !== 401 && response?.status !== 403) return false
+  return !SERVER_KEY_ERRORS.has(Number(response.data?.error))
+}
+
 export interface LastFmSyncResult {
   scrobbles_processed: number
   status: 'success' | 'skipped' | 'error'
@@ -111,6 +120,7 @@ export const syncLastFmData = async (
     const statusCode = axiosError.response?.status
 
     await upsertSyncState(user, {
+      auth_failed_at: isLastFmAuthFailure(error) ? new Date() : undefined,
       data_type: dataType,
       error_message: `${errorMessage}${statusCode ? ` (HTTP ${statusCode})` : ''}`,
       provider: 'lastfm',

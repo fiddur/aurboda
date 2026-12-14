@@ -23,7 +23,7 @@ import {
   pairingHostProblem,
   pairingServerUrl,
 } from './healthBridgePairing'
-import { DataTypesList, LoginRequired, OverlapNote, StatusBanner } from './shared'
+import { DataTypesList, LoginRequired, OverlapNote, StaleAlertField, StatusBanner } from './shared'
 import './healthBridge.scss'
 import './style.css'
 
@@ -313,6 +313,8 @@ export function HealthBridgeSource() {
         <PairSection />
 
         <PairedDevices devices={devicesQuery.data} loading={devicesQuery.isLoading} />
+
+        <StaleAlertField sourceId="health_bridge" />
 
         <section class="settings-section">
           <h2>Good to know</h2>

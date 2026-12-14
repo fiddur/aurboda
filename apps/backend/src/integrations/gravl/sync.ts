@@ -218,9 +218,11 @@ export const syncGravlWorkouts = async (
     }
 
     const message = error instanceof Error ? error.message : String(error)
+    const authFailed = isGravlAuthFailure(error)
     await deps.upsertSyncState(user, {
+      auth_failed_at: authFailed ? now : undefined,
       data_type: GRAVL_DATA_TYPE,
-      error_message: isGravlAuthFailure(error) ? `Gravl rejected the token: ${message}` : message,
+      error_message: authFailed ? `Gravl rejected the token: ${message}` : message,
       provider: GRAVL_PROVIDER,
       status: 'error',
     })

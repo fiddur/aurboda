@@ -1,5 +1,10 @@
-import type { DataSourceId, ProviderSyncStatus, SyncIntervals } from '@aurboda/api-spec'
-
+import {
+  type DataSourceId,
+  defaultSyncStaleDays,
+  type ProviderSyncStatus,
+  type StaleAlertSourceId,
+  type SyncIntervals,
+} from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'preact/hooks'
 
@@ -9,6 +14,7 @@ import { auth } from '../../state/auth'
 import { type OAuthProvider, oauthReturn } from './oauthReturn'
 import { otherSourcesCovering, overlapNoteText } from './overview'
 import { invalidateSourceQueries } from './sourceQueries'
+import { parseStaleDaysInput } from './staleAlert'
 
 export { type SaveStatus, SaveStatusIndicator }
 
@@ -312,6 +318,66 @@ export function SyncIntervalField({
             ? ' for every pull-based source without its own interval.'
             : `. Leave empty to use the default (${fallback} min).`}{' '}
           Saves automatically when you leave the field.
+        </p>
+      </div>
+    </section>
+  )
+}
+
+export function StaleAlertField({ sourceId }: { sourceId: StaleAlertSourceId }) {
+  const queryClient = useQueryClient()
+  const { data: userSettings } = useQuery({ queryFn: fetchUserSettings, queryKey: ['userSettings'] })
+  const current = userSettings?.sync_stale_days?.[sourceId] ?? defaultSyncStaleDays(sourceId)
+  const shown = current === 0 ? '' : String(current)
+
+  const [value, setValue] = useState(shown)
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>({ status: 'idle' })
+  useEffect(() => {
+    setValue(shown)
+  }, [shown])
+
+  const save = useCallback(async () => {
+    const parsed = parseStaleDaysInput(value)
+    if ('error' in parsed) {
+      setSaveStatus({ error: parsed.error, status: 'error' })
+      return
+    }
+    if (parsed.days === current) return
+    setSaveStatus({ status: 'saving' })
+    try {
+      const result = await updateUserSettings({ sync_stale_days: { [sourceId]: parsed.days } })
+      await invalidateSourceQueries(queryClient, result)
+      setSaveStatus({ status: 'saved' })
+    } catch (err) {
+      setSaveStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+    }
+  }, [current, queryClient, sourceId, value])
+
+  return (
+    <section class="settings-section">
+      <div class="section-header-row">
+        <h2>Alert when no data arrives</h2>
+        <SaveStatusIndicator state={saveStatus} />
+      </div>
+      <div class="form-field">
+        <label>
+          Tell me after{' '}
+          <input
+            type="number"
+            min={0}
+            max={365}
+            step={1}
+            value={value}
+            onInput={(e) => setValue((e.target as HTMLInputElement).value)}
+            onBlur={save}
+            placeholder="Off"
+          />{' '}
+          days without data
+        </label>
+        <p class="field-description">
+          Empty or 0 turns it off. Default: {defaultSyncStaleDays(sourceId)} days. To turn these alerts off
+          for every source, switch off &lsquo;No new data&rsquo; under{' '}
+          <a href="/settings#notifications">Settings → Notifications</a>.
         </p>
       </div>
     </section>

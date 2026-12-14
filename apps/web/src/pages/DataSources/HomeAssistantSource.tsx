@@ -21,6 +21,7 @@ import {
   OverlapNote,
   type SaveStatus,
   SaveStatusIndicator,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
   SyncStatusBar,
@@ -422,6 +423,7 @@ export function HomeAssistantSource() {
               provider="home_assistant"
               defaultMinutes={HOME_ASSISTANT_DEFAULT_INTERVAL_MINUTES}
             />
+            <StaleAlertField sourceId="home_assistant" />
           </>
         )}
 

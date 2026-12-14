@@ -35,6 +35,7 @@ const harness = (
     syncState?: SyncState | null
     history?: (start: Date) => HomeAssistantState[]
     failOnCall?: number
+    failWith?: Error
     insertedPerBatch?: (locations: Location[]) => number
     superseded?: number
   } = {},
@@ -44,7 +45,7 @@ const harness = (
     getHistory: async (_conn, _entity, start, end) => {
       h.historyCalls.push({ end, start })
       if (opts.failOnCall === h.historyCalls.length) {
-        throw new HomeAssistantApiError('Home Assistant rejected the access token', 401)
+        throw opts.failWith ?? new HomeAssistantApiError('Home Assistant rejected the access token', 401)
       }
       return opts.history?.(start) ?? []
     },
@@ -241,6 +242,20 @@ describe('syncHomeAssistantLocations', () => {
       status: 'error',
     })
     expect(last?.last_sync_time).toBeUndefined()
+  })
+
+  test('a refused token records when the refusal happened; other errors do not', async () => {
+    const refused = harness({ failOnCall: 1 })
+    await syncHomeAssistantLocations('alice', refused.deps)
+    expect(refused.states.at(-1)?.auth_failed_at).toEqual(NOW)
+
+    const forbidden = harness({ failOnCall: 1, failWith: new HomeAssistantApiError('Forbidden', 403) })
+    await syncHomeAssistantLocations('alice', forbidden.deps)
+    expect(forbidden.states.at(-1)?.auth_failed_at).toEqual(NOW)
+
+    const down = harness({ failOnCall: 1, failWith: new HomeAssistantApiError('Bad gateway', 502) })
+    await syncHomeAssistantLocations('alice', down.deps)
+    expect(down.states.at(-1)?.auth_failed_at).toBeUndefined()
   })
 
   test('a run that fails after storing new points still fires onLocationsSynced', async () => {

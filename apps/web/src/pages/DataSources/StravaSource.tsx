@@ -18,6 +18,7 @@ import {
   DataTypesList,
   LoginRequiredToFinish,
   OAuthFinishLines,
+  StaleAlertField,
   StatusBanner,
   SyncStatusBar,
 } from './shared'
@@ -186,6 +187,7 @@ function StravaConnection({
         )}
         <OAuthFinishLines error={connectError} finishing={finishing} providerName="Strava" />
       </section>
+      <StaleAlertField sourceId="strava" />
     </>
   )
 }

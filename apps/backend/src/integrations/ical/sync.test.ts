@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
+import { IcsFetchError } from './fetch.ts'
 import { parseICalEvents, syncAllCalendars, syncCalendar } from './sync.ts'
 
 vi.mock('../../db/index.ts', () => ({
@@ -169,6 +170,21 @@ describe('syncCalendar', () => {
     expect(result.status).toBe('error')
     expect(result.error).toBe('Network error')
     expect(result.events_processed).toBe(0)
+  })
+
+  test('records when a calendar refused the fetch, and only then', async () => {
+    await syncCalendar(user, calendar, {
+      fetchIcs: vi.fn().mockRejectedValue(new IcsFetchError('Failed to fetch ICS: 403 Forbidden', 403)),
+    })
+    expect(db.upsertSyncState).toHaveBeenLastCalledWith(
+      user,
+      expect.objectContaining({ auth_failed_at: expect.any(Date), data_type: 'Work', status: 'error' }),
+    )
+
+    await syncCalendar(user, calendar, {
+      fetchIcs: vi.fn().mockRejectedValue(new IcsFetchError('Failed to fetch ICS: 404 Not Found', 404)),
+    })
+    expect(vi.mocked(db.upsertSyncState).mock.lastCall?.[1].auth_failed_at).toBeUndefined()
   })
 
   test('handles empty calendar', async () => {

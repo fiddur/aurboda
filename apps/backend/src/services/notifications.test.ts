@@ -578,6 +578,8 @@ describe('listNotificationTypeSettings', () => {
       'autoshare_pending',
       'garmin_key_expiring',
       'garmin_history',
+      'sync_auth_failed',
+      'sync_stale',
       'reminder',
       'check_in_due',
       'important_date',

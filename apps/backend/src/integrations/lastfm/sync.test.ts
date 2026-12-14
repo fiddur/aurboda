@@ -15,7 +15,7 @@ vi.mock('./client', () => ({
 
 import { getSyncState, insertActivities, insertRawRecord, upsertSyncState } from '../../db/index.ts'
 import { lastfmClient } from './client.ts'
-import { syncLastFmData } from './sync.ts'
+import { isLastFmAuthFailure, syncLastFmData } from './sync.ts'
 
 describe('syncLastFmData', () => {
   test('syncs scrobbles and stores raw records', async () => {
@@ -148,6 +148,34 @@ describe('syncLastFmData', () => {
     expect(upsertSyncState).toHaveBeenCalledWith(
       'user',
       expect.objectContaining({ error_message: 'Bad request (HTTP 400)' }),
+    )
+  })
+})
+
+describe('isLastFmAuthFailure', () => {
+  const failure = (status: number, error?: number) => ({ response: { data: { error }, status } })
+
+  test.each([
+    [failure(403, 17), true],
+    [failure(401), true],
+    [failure(403, 10), false],
+    [failure(403, 26), false],
+    [failure(500, 8), false],
+    [new Error('network'), false],
+  ])('%o is %s', (error, expected) => {
+    expect(isLastFmAuthFailure(error)).toBe(expected)
+  })
+
+  test('a refused sync records when it happened', async () => {
+    vi.mocked(lastfmClient).mockReturnValue({
+      getRecentTracks: vi.fn().mockRejectedValue(Object.assign(new Error('Forbidden'), failure(403, 17))),
+    } as never)
+
+    await syncLastFmData('user', 'key', 'username')
+
+    expect(upsertSyncState).toHaveBeenLastCalledWith(
+      'user',
+      expect.objectContaining({ auth_failed_at: expect.any(Date), status: 'error' }),
     )
   })
 })

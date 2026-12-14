@@ -218,6 +218,50 @@ export const connectableSources: readonly ConnectableSource[] = [
   },
 ]
 
+export const staleAlertSourceIds = [
+  'android_app',
+  'health_bridge',
+  'oura',
+  'garmin',
+  'strava',
+  'gravl',
+  'activitywatch_desktop',
+  'activitywatch_android',
+  'rescuetime',
+  'lastfm',
+  'owntracks',
+  'home_assistant',
+  'calendars',
+] as const satisfies readonly DataSourceId[]
+
+export type StaleAlertSourceId = (typeof staleAlertSourceIds)[number]
+
+export const staleAlertSourceIdSchema = z.enum(staleAlertSourceIds).meta({
+  description: 'A data source that can raise sync_stale when it delivers nothing for a number of days',
+  id: 'StaleAlertSourceId',
+})
+
+export const pushedStaleAlertSources: ReadonlySet<StaleAlertSourceId> = new Set<StaleAlertSourceId>([
+  'android_app',
+  'health_bridge',
+  'owntracks',
+  'activitywatch_desktop',
+  'activitywatch_android',
+])
+
+export const SYNC_STALE_DEFAULT_DAYS_PULLED = 3
+export const SYNC_STALE_DEFAULT_DAYS_PUSHED = 7
+
+export const defaultSyncStaleDays = (source: StaleAlertSourceId): number =>
+  pushedStaleAlertSources.has(source) ? SYNC_STALE_DEFAULT_DAYS_PUSHED : SYNC_STALE_DEFAULT_DAYS_PULLED
+
+export const effectiveSyncStaleDays = (
+  stored?: Partial<Record<StaleAlertSourceId, number>>,
+): Record<StaleAlertSourceId, number> =>
+  Object.fromEntries(
+    staleAlertSourceIds.map((source) => [source, stored?.[source] ?? defaultSyncStaleDays(source)]),
+  ) as Record<StaleAlertSourceId, number>
+
 export const dataSourceStatusSchema = z.enum(['active', 'configured', 'not_set_up']).meta({
   description:
     'active: connected or delivering data; configured: set up, but nothing received recently; not_set_up: neither',

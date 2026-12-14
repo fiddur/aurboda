@@ -4,6 +4,7 @@ import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-te
 import {
   deleteOAuthToken,
   getOAuthToken,
+  listRefusedOAuthGrants,
   markOAuthTokenRefused,
   updateOAuthAccessToken,
   updateOAuthTokenScopes,
@@ -249,6 +250,24 @@ describe('OAuth token Integration Tests', () => {
       const user = getTestUser()
       expect(await updateOAuthAccessToken(user, 'garmin_personal', 'fake-key', 'jwt')).toBe(false)
       expect(await getOAuthToken(user, 'garmin_personal')).toBeNull()
+    })
+  })
+
+  describe('listRefusedOAuthGrants', () => {
+    test('lists only refused grants among the providers asked for, until a later upsert', async () => {
+      const user = getTestUser()
+      await upsertOAuthToken(user, { access_token: 'a', provider: 'oura', refresh_token: 'r1' })
+      await upsertOAuthToken(user, { access_token: 'b', provider: 'strava', refresh_token: 'r2' })
+      await upsertOAuthToken(user, { access_token: '', provider: 'garmin_personal', refresh_token: 'key' })
+      await markOAuthTokenRefused(user, 'oura')
+      await markOAuthTokenRefused(user, 'garmin_personal')
+
+      const refused = await listRefusedOAuthGrants(user, ['oura', 'strava', 'garmin', 'garmin_oauth'])
+      expect(refused.map((grant) => grant.provider)).toEqual(['oura'])
+      expect(refused[0].refused_at).toBeInstanceOf(Date)
+
+      await upsertOAuthToken(user, { access_token: 'c', provider: 'oura', refresh_token: 'r3' })
+      expect(await listRefusedOAuthGrants(user, ['oura', 'strava'])).toEqual([])
     })
   })
 })

@@ -18,6 +18,7 @@ import {
   DataTypesList,
   LoginRequiredToFinish,
   OAuthFinishLines,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
   SyncStatusBar,
@@ -181,6 +182,7 @@ function OuraConnection({
         <OAuthFinishLines error={connectError} finishing={finishing} providerName="Oura" />
       </section>
       <SyncIntervalField provider="oura" />
+      <StaleAlertField sourceId="oura" />
     </>
   )
 }
