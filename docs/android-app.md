@@ -240,36 +240,16 @@ pending when the screen leaves is denied.
 
 ### Page height and `vh` units
 
-The WebView can resolve CSS viewport units (`100vh`, `40vh`) and the `%` height
-chain to 0 even when the view itself is sized correctly, collapsing full-height
-pages. `EmbeddedWebScreen` injects a viewport fix that pins `<html>` to
-`window.innerHeight` in px (re-applied on resize and page finish) so `body` and
-`#app` fill via `%`. Page CSS that must work embedded should therefore size from
-that flex chain (`%`, `flex`) rather than from `vh`: a `vh` cap on an
-`overflow: hidden` panel renders it empty in the app while looking fine in a
-desktop browser (the Places list did exactly this). A page that fills the shell
-(`height: 100%`, internal scrolling) must also not let its content size the
-shell: on narrow screens `.app-content` is `height: auto`, so a tall list would
-inflate it past the viewport and the page would scroll instead. `contain: size`
-on the page root prevents that (see the Places page).
+`EmbeddedWebScreen` gives the WebView `MATCH_PARENT` layout params. Without them it gets
+`WRAP_CONTENT`, for which Chromium forces a zero layout height, so CSS viewport units (`100vh`) and
+the `%` height chain resolved to 0 and full-height pages and `vh`-capped dialogs collapsed. With
+them `100vh` equals `window.innerHeight` (measured on a phone, #1356), so page CSS can use `vh` in
+the app as in a browser.
 
-Modal dialogs cap their height with `%` of their `position: fixed` backdrop (or,
-for a dialog that is itself fixed, `%` of the viewport it resolves against)
-rather than `vh`: a `max-height: 90vh` share dialog collapsed to its own padding
-in the app, showing only half its title. `apps/web/src/no-viewport-height-units.test.ts`
-fails on any viewport-height unit in the web CSS outside a short allowlist; the
-allowlisted uses only apply at tablet widths and are tracked in #1356.
-
-The likely native root cause is that a WebView created without layout params
-gets `WRAP_CONTENT`, which makes Chromium force a zero layout height.
-`EmbeddedWebScreen` therefore gives the WebView `MATCH_PARENT` layout params
-(what Accompanist's WebView does). Until that is confirmed on a device, the
-injected viewport fix and the `vh` allowlist stay; #1356 tracks dropping them.
-To confirm it, open **More → Help & support** in the app: in embed mode the
-bottom of that page shows `Viewport: 100vh = … · innerHeight = … · html = …` in
-px. If `100vh` equals `innerHeight`, the `MATCH_PARENT` fix works and `vh`
-resolves in the WebView; `0` means it still does not (`html` always matches
-`innerHeight`, since the viewport fix pins it).
+A page that fills the shell (`height: 100%`, internal scrolling) must not let its content size the
+shell: on narrow screens `.app-content` is `height: auto`, so a tall list would inflate it past the
+viewport and the page would scroll instead. `contain: size` on the page root prevents that (see the
+Places page).
 
 ### Soft keyboard
 
@@ -283,8 +263,8 @@ not leave it behind the keyboard. Two mechanisms cover the supported API range:
   screen by `WindowInsets.ime` (injectable, so tests can supply a fixed inset).
 
 Both paths shrink the WebView rather than sliding it, which is what makes it
-scroll the focused element into view; the injected viewport fix re-pins the page
-height to the new `window.innerHeight`. `KeyboardInsetsTest` covers both.
+scroll the focused element into view, and the page's height chain follows the
+smaller WebView. `KeyboardInsetsTest` covers both.
 
 ### The embed contract (web ↔ native)
 
