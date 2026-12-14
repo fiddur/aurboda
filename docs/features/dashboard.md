@@ -267,7 +267,9 @@ the activity's title (else the type's name), a line of figures under it and the 
 right. The figures line starts with the type's name when the row shows a title, then up to three of
 duration, distance, pace (running, walking and hiking types) or speed, the number of sets, average
 heart rate and calories, whichever the activity has, followed by the values of the type's
-**Show in summary** data fields the activity has (a supplement's `Zinc · mg`), with their units. The time is just the clock time for today,
+**Show in summary** data fields the activity has (a supplement's `Zinc · mg`), with their units.
+An activity that stores no average heart rate, such as one recorded in the app, gets the mean of
+the heart rate samples in its window (so far, for one still running). The time is just the clock time for today,
 "Yesterday 18:30" for yesterday and "16 Nov 18:30" before that. Each row links to the activity's
 detail page. With nothing to list it says so ("Nothing logged today", "No activities in the last
 30 days"), and the home card's empty "today" state links to **Add** ("Log an activity").

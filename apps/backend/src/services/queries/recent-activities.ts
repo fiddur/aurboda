@@ -10,7 +10,12 @@ import { ACTIVITY_LANE_CATEGORIES, isSleepType } from '@aurboda/api-spec'
 
 import type { MergedActivity } from '../../db/types.ts'
 
-import { expandActivityTypes, getActivities, getActivityTypeDefinitions } from '../../db/index.ts'
+import {
+  expandActivityTypes,
+  getActivities,
+  getActivityTypeDefinitions,
+  getMetricMeansForWindows,
+} from '../../db/index.ts'
 import { humanizeName } from '../correlations/utils.ts'
 import { dayKey, dayStartInTz } from '../day-keys.ts'
 import { activityResultId } from './activities.ts'
@@ -18,6 +23,7 @@ import { activityResultId } from './activities.ts'
 export interface RecentActivitiesDeps {
   expandActivityTypes: typeof expandActivityTypes
   getActivities: typeof getActivities
+  getMetricMeansForWindows: typeof getMetricMeansForWindows
   listActivityTypeDefinitions: typeof getActivityTypeDefinitions
 }
 
@@ -142,12 +148,16 @@ export const summaryFields = (
   })
 }
 
-const toRow = (a: MergedActivity, definition: ActivityTypeDefinition | undefined): RecentActivity => {
+const toRow = (
+  a: MergedActivity,
+  definition: ActivityTypeDefinition | undefined,
+  avgHr: number | undefined,
+): RecentActivity => {
   const data = a.data ?? {}
   const id = activityResultId(a)
   const sets = data.sets
   const figures = {
-    avg_hr: positiveNumber(data.average_hr),
+    avg_hr: avgHr,
     calories: positiveNumber(data.calories),
     distance_m: positiveNumber(data.distance),
     duration_minutes: a.end_time
@@ -170,6 +180,31 @@ const toRow = (a: MergedActivity, definition: ActivityTypeDefinition | undefined
   }
 }
 
+/**
+ * An activity recorded in the app streams its heart rate as samples and stores no average, so the
+ * list takes the mean of the samples in its window, as the activity's detail does. A running one is
+ * read up to the end of the listed range.
+ */
+const avgHrOf = async (
+  user: string,
+  rows: MergedActivity[],
+  end: Date,
+  deps: Pick<RecentActivitiesDeps, 'getMetricMeansForWindows'>,
+): Promise<(number | undefined)[]> => {
+  const missing = rows.flatMap((a, i) =>
+    positiveNumber(a.data?.average_hr) === undefined
+      ? [{ end: a.end_time ?? end, i, start: a.start_time }]
+      : [],
+  )
+  const means = await deps.getMetricMeansForWindows(user, 'heart_rate', missing)
+  const byRow: (number | undefined)[] = rows.map((a) => positiveNumber(a.data?.average_hr))
+  missing.forEach((w, k) => {
+    const mean = means[k]
+    byRow[w.i] = mean === undefined ? undefined : positiveNumber(Math.round(mean))
+  })
+  return byRow
+}
+
 /** The latest activities, newest first: a light read for the dashboard card, without the enrichment of query_activities. */
 export const getRecentActivities = async (
   user: string,
@@ -178,6 +213,7 @@ export const getRecentActivities = async (
   deps: RecentActivitiesDeps = {
     expandActivityTypes,
     getActivities,
+    getMetricMeansForWindows,
     listActivityTypeDefinitions: getActivityTypeDefinitions,
   },
 ): Promise<RecentActivitiesData> => {
@@ -214,9 +250,11 @@ export const getRecentActivities = async (
     return filled ? rows : readFrom(span * SLICE_GROWTH)
   }
 
+  const rows = await readFrom(FIRST_SLICE_MS)
+  const avgHr = await avgHrOf(user, rows, end, deps)
   const byName = new Map(definitions.map((d) => [d.name, d]))
   return {
-    activities: (await readFrom(FIRST_SLICE_MS)).map((a) => toRow(a, byName.get(a.activity_type))),
+    activities: rows.map((a, i) => toRow(a, byName.get(a.activity_type), avgHr[i])),
     tz,
   }
 }
