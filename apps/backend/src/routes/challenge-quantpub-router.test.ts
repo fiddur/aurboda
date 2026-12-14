@@ -29,6 +29,10 @@ vi.mock('../services/challenge-federation.ts', async (importOriginal) => ({
   fetchChallengeEntry: vi.fn(),
 }))
 
+const joinedNotify = vi.hoisted(() => vi.fn(async () => {}))
+
+vi.mock('../services/challenge-notifications.ts', () => ({ notifyChallengeJoined: () => joinedNotify }))
+
 vi.mock('../services/challenge-spec.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof SpecModule>()),
   resolveMemberSeries: vi.fn(),
@@ -145,6 +149,7 @@ beforeEach(() => {
   vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge())
   vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue(null)
   vi.mocked(db.listChallengeMembers).mockResolvedValue([])
+  vi.mocked(db.upsertChallengeMember).mockResolvedValue(member({ id: 'm-new' }))
   vi.mocked(federation.fetchChallengeEntry).mockResolvedValue(stepsEntry)
 })
 
@@ -195,6 +200,18 @@ describe('POST /public/:username/challenges/:slug/members', () => {
       identity_base_url: 'https://ola.example/',
       kind: 'remote',
     })
+  })
+
+  test('tells the host about a new member', async () => {
+    expect((await join()).status).toBe(200)
+    expect(joinedNotify).toHaveBeenCalledWith('freja', challenge(), member({ id: 'm-new' }))
+  })
+
+  test('says nothing when a registered member re-registers', async () => {
+    vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue(member())
+    const res = await join({ ...joinBody, currentEntryUrl: 'https://ola.example/entry/old' })
+    expect(res.status).toBe(200)
+    expect(joinedNotify).not.toHaveBeenCalled()
   })
 
   test('a malformed body is 400', async () => {

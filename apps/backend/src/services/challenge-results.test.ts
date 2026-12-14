@@ -4,6 +4,7 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { ChallengePostInput, ChallengeRecord, FeedPostRecord } from '../db/index.ts'
 
+import { auditError } from './audit-log.ts'
 import {
   buildChallengeResultPost,
   challengeWinners,
@@ -272,5 +273,84 @@ describe('publishFinishedChallengeResults', () => {
     })
     expect(await publishFinishedChallengeResults(d)).toBe(1)
     expect(d.created[0].user).toBe('host')
+  })
+
+  describe('finish notices', () => {
+    const finishDeps = (overrides: Partial<Parameters<typeof publishFinishedChallengeResults>[0]> = {}) => {
+      const finishClaimed: string[] = []
+      const notified: { challenge: string; standings: ChallengeStanding[] }[] = []
+      const d = deps({
+        claimFinish: vi.fn(async (_user: string, id: string) => {
+          finishClaimed.push(id)
+          return true
+        }),
+        listAwaitingFinish: vi.fn(async () => [challenge()]),
+        notifyFinished: vi.fn(async (_user: string, c: ChallengeRecord, s: ChallengeStanding[]) => {
+          notified.push({ challenge: c.id, standings: s })
+        }),
+        ...overrides,
+      })
+      return { ...d, finishClaimed, notified }
+    }
+
+    test('a challenge without announce_winner is only in the finish list: notified, no post', async () => {
+      const quiet = challenge({ announce_winner: false, id: 'quiet' })
+      const d = finishDeps({
+        listAwaiting: vi.fn(async () => []),
+        listAwaitingFinish: vi.fn(async () => [quiet]),
+      })
+      expect(await publishFinishedChallengeResults(d)).toBe(0)
+      expect(d.finishClaimed).toEqual(['quiet'])
+      expect(d.notified.map((n) => n.challenge)).toEqual(['quiet'])
+      expect(d.claimed).toEqual([])
+      expect(d.created).toHaveLength(0)
+    })
+
+    test('a challenge in both lists fetches standings once, notifies and posts', async () => {
+      const d = finishDeps()
+      expect(await publishFinishedChallengeResults(d)).toBe(1)
+      expect(d.standings).toHaveBeenCalledTimes(1)
+      expect(d.notified).toEqual([
+        { challenge: 'c1', standings: [standing('alice', 300), standing('bob', 200)] },
+      ])
+      expect(d.claimed).toEqual(['c1'])
+    })
+
+    test('works through both lists oldest end first', async () => {
+      const older = challenge({ end_ts: new Date('2026-08-30T22:00:00Z'), id: 'older' })
+      const d = finishDeps({ listAwaitingFinish: vi.fn(async () => [challenge(), older]) })
+      await publishFinishedChallengeResults(d)
+      expect(d.finishClaimed).toEqual(['older', 'c1'])
+    })
+
+    test('a stale member defers both the notice and the post', async () => {
+      const recent = challenge({ end_ts: new Date(now.getTime() - 7 * 60 * 60 * 1000) })
+      const d = finishDeps({
+        listAwaiting: vi.fn(async () => [recent]),
+        listAwaitingFinish: vi.fn(async () => [recent]),
+        standings: vi.fn(async () => [standing('alice', 300), standing('bob', 0, 'active', true)]),
+      })
+      expect(await publishFinishedChallengeResults(d)).toBe(0)
+      expect(d.finishClaimed).toEqual([])
+      expect(d.notified).toEqual([])
+      expect(d.claimed).toEqual([])
+    })
+
+    test('a lost finish claim does not notify', async () => {
+      const d = finishDeps({ claimFinish: vi.fn(async () => false) })
+      expect(await publishFinishedChallengeResults(d)).toBe(1)
+      expect(d.notified).toEqual([])
+    })
+
+    test('a failing notice is audited and the post still happens', async () => {
+      vi.mocked(auditError).mockClear()
+      const d = finishDeps({ notifyFinished: vi.fn(async () => Promise.reject(new Error('push down'))) })
+      expect(await publishFinishedChallengeResults(d)).toBe(1)
+      expect(d.created).toHaveLength(1)
+      expect(auditError).toHaveBeenCalledWith('host', 'data', 'Challenge finish notices failed', {
+        challenge_id: 'c1',
+        error: 'Error: push down',
+      })
+    })
   })
 })

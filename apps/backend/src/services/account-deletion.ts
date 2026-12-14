@@ -38,6 +38,8 @@ export interface AccountDeletionDeps {
   integrations: IntegrationDisconnector[]
   /** Called once the user is about to lose their database, so their tokens stop working. */
   onDeleted: (username: string) => void
+  /** Tells the admins that a user deleted their own account; not called when an admin deleted it. */
+  notifyAdmins?: (username: string) => Promise<void>
   log?: Pick<Console, 'error' | 'info' | 'warn'>
 }
 
@@ -127,11 +129,18 @@ export const createAccountDeleter = (deps: AccountDeletionDeps): AccountDeleter 
 
   const deletedBy = (username: string, actor: string) => (actor === username ? 'self' : `admin ${actor}`)
 
+  const notifyAdminsOfSelfDeletion = async (username: string, actor: string) => {
+    const notifyAdmins = deps.notifyAdmins
+    if (actor !== username || notifyAdmins == null) return
+    await bestEffort('admin notice', username, () => notifyAdmins(username))
+  }
+
   const finishPartialDeletion = async (username: string, actor: string): Promise<AccountDeletionResult> => {
     deps.onDeleted(username)
     if (!(await drop(username))) return fail('drop_failed')
     await removeCentralData(username)
     log.info(`🗑️ Account ${username}: unfinished deletion completed by ${deletedBy(username, actor)}`)
+    await notifyAdminsOfSelfDeletion(username, actor)
     return { ok: true }
   }
 
@@ -169,6 +178,7 @@ export const createAccountDeleter = (deps: AccountDeletionDeps): AccountDeleter 
     await removeCentralData(username)
 
     log.info(`🗑️ Account ${username} deleted by ${deletedBy(username, actor)}`)
+    await notifyAdminsOfSelfDeletion(username, actor)
     return { ok: true }
   }
 }

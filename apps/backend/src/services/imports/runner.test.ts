@@ -29,6 +29,8 @@ const fakeCentral = (): CentralDb =>
     updateImportJobProgress: vi.fn(),
   }) as unknown as CentralDb
 
+const noNotice = async () => {}
+
 const flushMicrotasks = () => new Promise<void>((resolve) => setImmediate(resolve))
 
 describe('startImport', () => {
@@ -42,7 +44,7 @@ describe('startImport', () => {
     const runner = vi.fn().mockResolvedValue(undefined)
     _setRunnerForTests('livsmedelsverket', runner)
 
-    const result = await startImport(central, 'livsmedelsverket', 'fredrik')
+    const result = await startImport(central, 'livsmedelsverket', 'fredrik', noNotice)
     expect(result.status).toBe('pending')
     expect(central.insertImportJob).toHaveBeenCalledWith('livsmedelsverket', 'fredrik')
 
@@ -63,7 +65,7 @@ describe('startImport', () => {
     // Suppress the expected console.error.
     const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    await startImport(central, 'livsmedelsverket')
+    await startImport(central, 'livsmedelsverket', undefined, noNotice)
     await flushMicrotasks()
     await flushMicrotasks()
 
@@ -79,11 +81,79 @@ describe('startImport', () => {
     const runner = vi.fn()
     _setRunnerForTests('livsmedelsverket', runner)
 
-    const result = await startImport(central, 'livsmedelsverket')
+    const result = await startImport(central, 'livsmedelsverket', undefined, noNotice)
     expect(result.id).toBe('existing-job')
     expect(central.insertImportJob).not.toHaveBeenCalled()
 
     await flushMicrotasks()
     expect(runner).not.toHaveBeenCalled()
+  })
+
+  test('reports the completed job once it is recorded', async () => {
+    const central = fakeCentral()
+    const finished = job({ processed_items: 10, status: 'completed' })
+    vi.mocked(central.completeImportJob).mockResolvedValue(finished)
+    _setRunnerForTests('livsmedelsverket', async () => {})
+    const onFinished = vi.fn().mockResolvedValue(undefined)
+
+    await startImport(central, 'livsmedelsverket', 'fredrik', onFinished)
+    await flushMicrotasks()
+    await flushMicrotasks()
+
+    expect(onFinished).toHaveBeenCalledWith(finished)
+  })
+
+  test('reports the failed job once its error is recorded', async () => {
+    const central = fakeCentral()
+    const failed = job({ error: 'upstream 503', status: 'failed' })
+    vi.mocked(central.failImportJob).mockResolvedValue(failed)
+    _setRunnerForTests('livsmedelsverket', async () => {
+      throw new Error('upstream 503')
+    })
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onFinished = vi.fn().mockResolvedValue(undefined)
+
+    await startImport(central, 'livsmedelsverket', undefined, onFinished)
+    await flushMicrotasks()
+    await flushMicrotasks()
+
+    expect(onFinished).toHaveBeenCalledWith(failed)
+    errSpy.mockRestore()
+  })
+
+  test('reports a failure it could not record with the error it saw', async () => {
+    const central = fakeCentral()
+    vi.mocked(central.failImportJob).mockRejectedValue(new Error('central db down'))
+    _setRunnerForTests('livsmedelsverket', async () => {
+      throw new Error('upstream 503')
+    })
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const onFinished = vi.fn().mockResolvedValue(undefined)
+
+    await startImport(central, 'livsmedelsverket', undefined, onFinished)
+    await flushMicrotasks()
+    await flushMicrotasks()
+
+    expect(onFinished).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'upstream 503', status: 'failed' }),
+    )
+    errSpy.mockRestore()
+  })
+
+  test('a notice that fails leaves a completed job completed', async () => {
+    const central = fakeCentral()
+    _setRunnerForTests('livsmedelsverket', async () => {})
+    const errSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+
+    await startImport(central, 'livsmedelsverket', undefined, async () => {
+      throw new Error('notify failed')
+    })
+    await flushMicrotasks()
+    await flushMicrotasks()
+
+    expect(central.completeImportJob).toHaveBeenCalledWith('job-1')
+    expect(central.failImportJob).not.toHaveBeenCalled()
+    expect(errSpy).toHaveBeenCalledWith('[import] could not notify of job job-1:', expect.any(Error))
+    errSpy.mockRestore()
   })
 })

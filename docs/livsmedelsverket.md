@@ -49,10 +49,11 @@ In the web UI: navigate to **Admin Settings** → **Shared Food Library** → cl
 2. Set `total_items` and flip the job to `running`.
 3. For each food, fetch `GET /api/v1/livsmedel/{nummer}/naringsvarden?sprak=1`, map nutrients, and upsert into `shared_food_items`. Tick `processed_items` (and `skipped_items` for fetch failures) every 20 rows; touch `last_progress_at` for the heartbeat reaper.
 4. Mark `completed` (or `failed` with an error message). Per-item errors are logged but don't abort the run.
+5. Tell every admin with an `import_finished` [notification](features/notifications.md): "Livsmedelsverket import finished" with the counts, or "… import failed" with the error. It links to the shared food library on the admin page.
 
 A small polite delay (50 ms) between per-food fetches keeps us under any unpublished rate limit.
 
-If the backend crashes or stalls mid-import, the heartbeat-based reaper marks any job whose `last_progress_at` hasn't advanced in 10 minutes as `failed` so the UI doesn't stay stuck. The reaper runs on the admin import-list poll, throttled to once per 60 s.
+If the backend crashes or stalls mid-import, the heartbeat-based reaper marks any job whose `last_progress_at` hasn't advanced in 10 minutes as `failed` so the UI doesn't stay stuck. The reaper runs on the admin import-list poll, throttled to once per 60 s. A job the reaper fails raises no notification.
 
 ## Endpoints
 

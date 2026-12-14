@@ -45,6 +45,7 @@ import {
   upsertChallengeMember,
 } from '../db/index.ts'
 import { normalizeWellKnownQuantpub, wireMetricToMetricType } from './activitypub/quant-wire.ts'
+import { notifyChallengeJoined } from './challenge-notifications.ts'
 import { entryToMemberData, quantMetricForSpec } from './challenge-quantpub.ts'
 import { specToApi, toSpecFields, unsupportedMeasureMessage } from './challenge-spec.ts'
 import { isTransientFetchError, safeFetchDelete, safeFetchGet, safeFetchPost } from './safe-fetch.ts'
@@ -514,12 +515,13 @@ export const joinChallenge = async ({
   if (parsed.base === trimSlashes(webHost)) {
     const challenge = await getChallengeBySlug(parsed.username, parsed.slug).catch(() => null)
     if (!challenge) throw new JoinChallengeError('Challenge not found', 'not_found')
-    await upsertChallengeMember(parsed.username, challenge.id, {
+    const member = await upsertChallengeMember(parsed.username, challenge.id, {
       display_name: user,
       identity_base_url: buildProfileUrl(webHost, user),
       kind: 'local',
       local_user: user,
     })
+    await notifyChallengeJoined()(parsed.username, challenge, member)
     return createChallengeParticipation(user, {
       challenge_url: normalizedUrl,
       end_ts: challenge.end_ts,

@@ -6,6 +6,7 @@ import {
   recoveryLink,
   recoveryNoticeEmail,
   testEmail,
+  trialEndingEmail,
   verificationEmail,
   verifyEmailLink,
 } from './email-templates.ts'
@@ -62,5 +63,43 @@ describe('messages', () => {
 
   test('the test mail is fixed', () => {
     expect(testEmail().subject).toBe('Aurboda test mail')
+  })
+})
+
+describe('trialEndingEmail', () => {
+  const base = {
+    daysLeft: 3,
+    endsAt: new Date('2026-12-17T08:00:00Z'),
+    link: 'https://aurboda.example/settings#plan',
+    paymentUrl: 'https://pay.example/aurboda?ref="x"',
+    priceText: '<5 €/month>',
+    username: '<b>x</b>',
+  }
+
+  test('says when the trial ends, with the price, payment link and a link to the plan', () => {
+    const message = trialEndingEmail(base)
+    expect(message.subject).toBe('Your Aurboda trial ends in 3 days')
+    expect(message.text).toContain('ends on 2026-12-17 (UTC)')
+    expect(message.text).toContain('Price: <5 €/month>')
+    expect(message.text).toContain('https://pay.example/aurboda?ref="x"')
+    expect(message.text).toContain('https://aurboda.example/settings#plan')
+    expect(message.html).toContain('href="https://pay.example/aurboda?ref=&quot;x&quot;"')
+    expect(message.html).toContain('href="https://aurboda.example/settings#plan"')
+  })
+
+  test('escapes the username and the price in the HTML part', () => {
+    const { html } = trialEndingEmail(base)
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;')
+    expect(html).toContain('Price: &lt;5 €/month&gt;')
+    expect(html).not.toContain('<b>x</b>')
+    expect(html).not.toContain('<5 €/month>')
+  })
+
+  test('leaves out the price and the payment link when they are not set', () => {
+    const message = trialEndingEmail({ ...base, daysLeft: 1, paymentUrl: '', priceText: '' })
+    expect(message.subject).toBe('Your Aurboda trial ends within a day')
+    expect(message.text).not.toContain('Price')
+    expect(message.text).not.toContain('Pay for Aurboda')
+    expect(message.html).not.toContain('Pay for Aurboda')
   })
 })

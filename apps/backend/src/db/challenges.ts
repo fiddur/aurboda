@@ -466,6 +466,61 @@ export const markChallengeResultPublished = async (user: string, id: string): Pr
   return (result.rowCount ?? 0) > 0
 }
 
+/**
+ * Challenges that ended inside the window and whose end nobody has been told of yet, whatever
+ * `announce_winner` says: the finish notice is not the result post. Oldest end first.
+ */
+export const listChallengesAwaitingFinishNotice = async (
+  user: string,
+  window: { endedAfter: Date; endedBefore: Date },
+): Promise<ChallengeRecord[]> => {
+  const result = await query<ChallengeRow>(
+    user,
+    `SELECT ${CHALLENGE_SELECT_COLUMNS} FROM challenges
+     WHERE finish_notified_at IS NULL
+       AND end_ts <= $1 AND end_ts > $2
+     ORDER BY end_ts ASC`,
+    [window.endedBefore, window.endedAfter],
+  )
+  return result.rows.map(mapChallenge)
+}
+
+/** False when a concurrent sweep already claimed the challenge's finish notice. */
+export const markChallengeFinishNotified = async (user: string, id: string): Promise<boolean> => {
+  const result = await query(
+    user,
+    `UPDATE challenges SET finish_notified_at = NOW() WHERE id = $1 AND finish_notified_at IS NULL`,
+    [id],
+  )
+  return (result.rowCount ?? 0) > 0
+}
+
+/** Active participations whose challenge ended inside the window and whose end the user was not told of. */
+export const listParticipationsAwaitingFinishNotice = async (
+  user: string,
+  window: { endedAfter: Date; endedBefore: Date },
+): Promise<ChallengeParticipationRecord[]> => {
+  const result = await query<ParticipationRow>(
+    user,
+    `SELECT ${PARTICIPATION_COLUMNS} FROM challenge_participations
+     WHERE status = 'active' AND finish_notified_at IS NULL
+       AND end_ts <= $1 AND end_ts > $2
+     ORDER BY end_ts ASC`,
+    [window.endedBefore, window.endedAfter],
+  )
+  return result.rows.map(mapParticipation)
+}
+
+/** False when a concurrent sweep already claimed the participation's finish notice. */
+export const markParticipationFinishNotified = async (user: string, id: string): Promise<boolean> => {
+  const result = await query(
+    user,
+    `UPDATE challenge_participations SET finish_notified_at = NOW() WHERE id = $1 AND finish_notified_at IS NULL`,
+    [id],
+  )
+  return (result.rowCount ?? 0) > 0
+}
+
 export const listChallengeMembers = async (
   user: string,
   challengeId: string,

@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type * as DbModule from '../db/index.ts'
 import type {
+  ChallengeMemberRecord,
   ChallengeRecord,
   ChallengeSpecFields,
   SharedDashboardRecord,
@@ -44,6 +45,10 @@ vi.mock('../services/challenge-federation.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof FederationModule>()),
   fetchMemberData: vi.fn(),
 }))
+
+const joinedNotify = vi.hoisted(() => vi.fn(async () => {}))
+
+vi.mock('../services/challenge-notifications.ts', () => ({ notifyChallengeJoined: () => joinedNotify }))
 
 const db = await import('../db/index.ts')
 const federation = await import('../services/challenge-federation.ts')
@@ -319,6 +324,7 @@ describe('POST /public/:username/:slug/members (register-back)', () => {
     identity_base_url: 'https://peer.example/u/bob',
     join_token: 'jt',
   }
+  const newMember = { id: 'm-new', kind: 'remote' } as ChallengeMemberRecord
   const register = () => {
     const app = express()
     app.use(express.json())
@@ -330,6 +336,7 @@ describe('POST /public/:username/:slug/members (register-back)', () => {
     vi.clearAllMocks()
     vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue(null)
     vi.mocked(db.listChallengeMembers).mockResolvedValue([])
+    vi.mocked(db.upsertChallengeMember).mockResolvedValue(newMember)
   })
 
   test('a measure challenge accepts a member whose instance echoes the same scoring', async () => {
@@ -382,6 +389,21 @@ describe('POST /public/:username/:slug/members (register-back)', () => {
     vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge(hoursSpec))
     vi.mocked(federation.fetchMemberData).mockResolvedValue({ buckets: [], success: true, total: 2.5 })
     expect((await register()).status).toBe(200)
+  })
+
+  test('tells the host about a new member', async () => {
+    vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge(hoursSpec))
+    vi.mocked(federation.fetchMemberData).mockResolvedValue({ buckets: [], success: true, total: 2.5 })
+    expect((await register()).status).toBe(200)
+    expect(joinedNotify).toHaveBeenCalledWith('alice', challenge(hoursSpec), newMember)
+  })
+
+  test('says nothing when a registered member registers again', async () => {
+    vi.mocked(db.getChallengeBySlug).mockResolvedValue(challenge(hoursSpec))
+    vi.mocked(db.getChallengeMemberByIdentity).mockResolvedValue(newMember)
+    vi.mocked(federation.fetchMemberData).mockResolvedValue({ buckets: [], success: true, total: 2.5 })
+    expect((await register()).status).toBe(200)
+    expect(joinedNotify).not.toHaveBeenCalled()
   })
 })
 
