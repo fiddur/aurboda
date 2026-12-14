@@ -333,4 +333,31 @@ class BackgroundSyncTest {
     assertNull(store.lastFullRefresh())
     assertNull(store.pause())
   }
+
+  @Test
+  fun `the Health Connect sync store keeps the granted, added and failed types and the pending token`() {
+    context
+      .getSharedPreferences(prefsName, Context.MODE_PRIVATE)
+      .edit()
+      .putString("grantedRecordTypeNames", "RestingHeartRateRecord,StepsRecord")
+      .apply()
+    val store = healthConnectSyncStore(context)
+    val startedAt = java.time.Instant.parse("2026-12-10T12:00:00Z")
+    val types = listOf("RestingHeartRateRecord", "StepsRecord")
+
+    assertEquals(types, store.grantedTypeNames())
+    store.saveAddedTypes(listOf("StepsRecord"))
+    store.savePendingToken("pending-1")
+    store.saveImportState(HealthConnectImport("import-1", startedAt, types, listOf("StepsRecord"), "p2", failedOnce = listOf("StepsRecord")))
+
+    val reopened = healthConnectSyncStore(context)
+    assertEquals(listOf("StepsRecord"), reopened.addedTypes())
+    assertEquals("pending-1", reopened.pendingToken())
+    assertEquals(listOf("StepsRecord"), reopened.importState()?.failedOnce)
+
+    reopened.restartImport()
+    assertTrue(store.addedTypes().isEmpty())
+    assertNull(store.pendingToken())
+    assertNull(store.importState())
+  }
 }

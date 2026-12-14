@@ -137,13 +137,17 @@ With no change token, a sync imports what Health Connect holds:
    type and the page, is saved after each upload. A run that stops for the rate limit, a failed
    upload or the app closing resumes at that page the next time, with the same token. A type that
    fails to read for any other reason at a saved page, whose token can go stale over a long pause,
-   starts over from its first page, once per run; a type that fails otherwise is skipped
+   starts over from its first page, once per run. A type that fails otherwise ends the run, and the
+   next sync tries it once more before skipping it
 4. When every type is done, the token becomes the change token, and the next run re-reads the
    daily totals of the whole window
 
-A new import starts when the granted data types change, when history access is granted, and after
-an expired token. The app and the background job both run it: the background job imports when it
-finds no change token (with the background read permission, and not during a rate-limit pause),
+Granting more data types imports only the new ones: the import takes a new change token for every
+granted type first, then reads the new types' history. The old token keeps syncing meanwhile; once
+that import is done and the next sync has drained the old token, the new one takes over. Removing a
+data type, granting history access and an expired token still import everything again. The app and
+the background job both run the import: the background job imports when it finds no change token,
+or new types to import (with the background read permission, and not during a rate-limit pause),
 and both resume the same saved import. One import runs at a time: the background job skips Health
 Connect while the app imports.
 
@@ -285,8 +289,8 @@ platform's defaults (they refill continuously):
 
 What a run costs:
 
-- The import: 1 read for the token, plus 1 per page of up to 1000 records per data type (at
-  least 1 per type).
+- The import: 1 read for the token, plus 1 per page of up to 1000 records per data type it
+  imports (at least 1 per type).
 - Nothing new: 1 read (`getChanges`).
 - New records: 1 read per page of changes, plus 1 per local day they touched.
 - The first run of a day, a deletion, a time-zone change or **Sync Now**: 1 + 7 reads.

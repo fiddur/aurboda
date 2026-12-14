@@ -17,12 +17,8 @@ import net.aurboda.widget.HrZoneWidgetProvider
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
-import kotlin.reflect.KClass
 
 private const val TAG = "SyncWorker"
-private const val PREFS_NAME = "AurbodaAppPrefs"
-private const val CHANGES_TOKEN_KEY = "healthConnectChangesToken"
-private const val GRANTED_TYPES_KEY = "grantedRecordTypeNames"
 private const val WORK_NAME = "health_connect_sync"
 
 class SyncWorker(
@@ -63,7 +59,8 @@ class SyncWorker(
       Log.w(TAG, "Background HC read permission not granted; skipping HC fetch")
     }
 
-    invalidateTokenIfGrantedTypesChanged(grantedTypes)
+    val store = healthConnectSyncStore(applicationContext)
+    store.noteGrantedTypes(grantedTypes.map { it.simpleName.orEmpty() })
 
     reporter.begin()
     return try {
@@ -77,9 +74,8 @@ class SyncWorker(
       // writes to HC, so it runs either way.
       var rateLimited = false
       if (hasBackgroundRead) {
-        // Step 1: the import when there is no changes token, then the changes since the token and
-        // the daily totals of the days they touched.
-        val store = healthConnectSyncStore(applicationContext)
+        // Step 1: the import when there is no changes token or types were added since it was taken,
+        // then the changes since the token and the daily totals of the days they touched.
         val hcResult =
           runBackgroundHealthConnectSync(
             reader = healthConnectReader(healthConnectClient) { store.countRequest(LocalDate.now(), background = true) },
@@ -104,6 +100,7 @@ class SyncWorker(
             Log.w(TAG, "Health Connect reads paused until ${hcResult.retryAt}")
             rateLimited = true
           }
+          is HealthConnectSyncResult.ReadFailed -> Log.w(TAG, "Couldn't read ${hcResult.type}; the next run tries again")
           HealthConnectSyncResult.Done,
           HealthConnectSyncResult.NoToken,
           HealthConnectSyncResult.TokenExpired,
@@ -348,23 +345,6 @@ class SyncWorker(
       if (metrics is DataResult.Success) cacheCustomMetrics(applicationContext, metrics.data)
       val metricCatalog = fetchMetricCatalog(httpClient, serverUrl, authToken)
       if (metricCatalog is DataResult.Success) cacheMetricCatalog(applicationContext, metricCatalog.data)
-    }
-  }
-
-  private fun invalidateTokenIfGrantedTypesChanged(currentGrantedTypes: List<KClass<out Record>>) {
-    val prefs = applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    val currentNames = currentGrantedTypes.map { it.simpleName ?: "" }.sorted().joinToString(",")
-    val savedNames = prefs.getString(GRANTED_TYPES_KEY, null)
-
-    if (savedNames != null && savedNames != currentNames) {
-      Log.d(TAG, "Granted types changed, invalidating changes token")
-      prefs
-        .edit()
-        .remove(CHANGES_TOKEN_KEY)
-        .putString(GRANTED_TYPES_KEY, currentNames)
-        .apply()
-    } else {
-      prefs.edit().putString(GRANTED_TYPES_KEY, currentNames).apply()
     }
   }
 
