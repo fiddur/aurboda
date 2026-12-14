@@ -43,6 +43,20 @@ const activeIf = (active: boolean, activeDetail: string, inactiveDetail: string)
 
 const connected = (active: boolean): SourceState => activeIf(active, 'Connected', 'Not connected')
 
+export const homeAssistantConfigured = (
+  settings: Pick<
+    SourceSettings,
+    'home_assistant_entity_id' | 'home_assistant_token_set' | 'home_assistant_url'
+  >,
+): boolean =>
+  !!settings.home_assistant_url && settings.home_assistant_token_set && !!settings.home_assistant_entity_id
+
+export const gravlConnected = (settings: Pick<SourceSettings, 'gravl_connection'>): boolean =>
+  !!settings.gravl_connection
+
+export const lastFmUserSet = (settings: Pick<SourceSettings, 'lastfm_username'>): boolean =>
+  !!settings.lastfm_username
+
 const hasProductivity = (activity: RecentSourceActivity, source: string, isMobile?: boolean): boolean =>
   activity.productivity.some(
     (p) => p.source === source && (isMobile === undefined || p.is_mobile === isMobile),
@@ -77,15 +91,10 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
   aurboda: () => ({ detail: 'Always available', status: 'active' }),
   calendars: calendarsState,
   garmin: ({ settings }) => connected(settings.garmin_connected),
-  gravl: ({ settings }) => connected(!!settings.gravl_connection),
+  gravl: ({ settings }) => connected(gravlConnected(settings)),
   health_bridge: healthBridgeState,
-  home_assistant: ({ settings }) =>
-    connected(
-      !!settings.home_assistant_url &&
-        settings.home_assistant_token_set &&
-        !!settings.home_assistant_entity_id,
-    ),
-  lastfm: ({ settings }) => activeIf(!!settings.lastfm_username, 'Connected', 'Not configured'),
+  home_assistant: ({ settings }) => connected(homeAssistantConfigured(settings)),
+  lastfm: ({ settings }) => activeIf(lastFmUserSet(settings), 'Connected', 'Not configured'),
   mpris: ({ activity }) =>
     activeIf(activity.media_plays, 'Data received in the last 7 days', 'No data in the last 7 days'),
   oura: ({ settings }) => connected(settings.oura_connected),

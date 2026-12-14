@@ -325,6 +325,21 @@ describe('API calls', () => {
     expect(isGravlAuthFailure(unauthorized)).toBe(true)
   })
 
+  it('counts a refused refresh token as an auth failure whatever the status', async () => {
+    const get = vi
+      .fn()
+      .mockRejectedValueOnce(axiosFailure(400, { error: 'invalid_grant' }))
+      .mockRejectedValueOnce(axiosFailure(400, { error: 'invalid_request' }))
+    const { client } = makeClient({ http: { get } })
+
+    const refused = await client.getWorkout('gat', 'w1').catch((e: unknown) => e)
+    expect((refused as GravlApiError).code).toBe('invalid_grant')
+    expect(isGravlAuthFailure(refused)).toBe(true)
+
+    const other = await client.getWorkout('gat', 'w1').catch((e: unknown) => e)
+    expect(isGravlAuthFailure(other)).toBe(false)
+  })
+
   it('revokes the refresh token on disconnect and clears the local grant even if revocation fails', async () => {
     const post = vi.fn().mockRejectedValue(new Error('network'))
     const { client, upsert } = makeClient({

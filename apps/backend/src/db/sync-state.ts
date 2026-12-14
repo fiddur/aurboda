@@ -12,7 +12,7 @@ export const getSyncState = async (
   const result = await query(
     user,
     `SELECT id, provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at,
-            history_version, history_cursor
+            history_version, history_cursor, auth_failed_at
      FROM sync_state
      WHERE provider = $1 AND data_type = $2`,
     [provider, dataType],
@@ -26,14 +26,17 @@ export const getSyncState = async (
 export const upsertSyncState = async (user: string | Queryable, state: SyncState) => {
   await query(
     user,
-    `INSERT INTO sync_state (provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())
+    `INSERT INTO sync_state (provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after,
+                             auth_failed_at, updated_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())
      ON CONFLICT (provider, data_type) DO UPDATE SET
        last_sync_time = COALESCE(EXCLUDED.last_sync_time, sync_state.last_sync_time),
        sync_start_date = COALESCE(EXCLUDED.sync_start_date, sync_state.sync_start_date),
        status = EXCLUDED.status,
        error_message = EXCLUDED.error_message,
        retry_after = EXCLUDED.retry_after,
+       auth_failed_at = CASE WHEN EXCLUDED.status = 'idle' THEN NULL
+                             ELSE COALESCE(sync_state.auth_failed_at, EXCLUDED.auth_failed_at) END,
        updated_at = NOW()`,
     [
       state.provider,
@@ -43,6 +46,7 @@ export const upsertSyncState = async (user: string | Queryable, state: SyncState
       state.status,
       state.error_message,
       state.retry_after,
+      state.auth_failed_at ?? null,
     ],
   )
 }
@@ -69,7 +73,7 @@ export const getAllSyncStates = async (user: string, provider: string): Promise<
   const result = await query(
     user,
     `SELECT id, provider, data_type, last_sync_time, sync_start_date, status, error_message, retry_after, updated_at,
-            history_version, history_cursor
+            history_version, history_cursor, auth_failed_at
      FROM sync_state
      WHERE provider = $1
      ORDER BY data_type`,
@@ -85,4 +89,18 @@ export const resetSyncState = async (user: string, provider: string, dataType?: 
   } else {
     await query(user, `DELETE FROM sync_state WHERE provider = $1`, [provider])
   }
+}
+
+export const listSyncAuthFailures = async (
+  user: string,
+): Promise<{ provider: string; data_type: string; auth_failed_at: Date }[]> => {
+  const result = await query(
+    user,
+    `SELECT provider, data_type, auth_failed_at FROM sync_state WHERE auth_failed_at IS NOT NULL`,
+  )
+  return result.rows.map((row) => ({
+    auth_failed_at: new Date(row.auth_failed_at),
+    data_type: row.data_type,
+    provider: row.provider,
+  }))
 }

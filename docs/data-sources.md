@@ -69,7 +69,7 @@ Livsmedelsverket food library.
 **Pull-based sources** (Oura, Garmin, Strava, RescueTime, Last.fm, Calendars, Gravl, Home Assistant, Weather) support:
 
 - **Manual sync** via REST API (`POST /api/sync/{provider}`) or MCP tool (`sync_{provider}`)
-- **Background polling**: a scheduler ticks every 5 minutes and syncs whatever is older than its poll interval. The interval is a user setting, `sync_intervals`, keyed by provider (`gravl`, `garmin`, `oura`, `rescuetime`, `lastfm`, `calendar`, `home_assistant`, `weather`) with `default` as the fallback; the server default is 30 minutes (10 for [Home Assistant](./home-assistant.md), 180 for [Weather](./open-meteo.md)). Set it per source on that source's page under Data Sources, or the default on the Data Sources page. Five minutes is the smallest interval, 24 hours the largest. Sources the user has not connected are skipped without any audit entry or sync state.
+- **Background polling**: a scheduler ticks every 5 minutes and syncs whatever is older than its poll interval. The interval is a user setting, `sync_intervals`, keyed by provider (`gravl`, `garmin`, `oura`, `rescuetime`, `lastfm`, `calendar`, `home_assistant`, `weather`) with `default` as the fallback; the server default is 30 minutes (10 for [Home Assistant](./home-assistant.md), 180 for [Weather](./open-meteo.md)). Set it per source on that source's page under Data Sources, or the default on the Data Sources page. Five minutes is the smallest interval, 24 hours the largest. Sources the user has not connected are skipped without any audit entry or sync state. A second per-source setting, `sync_stale_days`, says when a source that has gone quiet raises an alert; see [Sync alerts](#sync-alerts).
 - **Auto-sync before queries** with the same interval, so a query never reads data staler than the user's setting even if the scheduler is off (no job queue). Home Assistant and Weather are the exceptions: they are polled by the scheduler and synced by hand only.
 - **Full resync** option to re-fetch historical data
 - **Sync state tracking** per provider with rate limit handling
@@ -99,6 +99,56 @@ Check sync status:
 Garmin and Oura report no states while the source is not connected (neither a Garmin login nor a Personal API key, no Oura token), which also hides rows that releases before [#1293](https://github.com/fiddur/aurboda/issues/1293) left on users who never connected ([#1299](https://github.com/fiddur/aurboda/issues/1299)).
 
 A `syncing` status that has not changed for 15 minutes reads as `idle`: a pull that a server restart cut short never writes its result, and the next run would otherwise be the first to clear it. Strava and Garmin are the exceptions: Strava's queued sync and a Garmin full resync can run for longer than that, and Garmin's `syncing` row is what keeps a second sync from starting.
+
+### Sync alerts
+
+Two [notifications](./features/notifications.md#sync-alerts) say when a source stops bringing data in.
+An hourly job (cron `7 * * * *`) checks every account that is not read-only:
+
+- **`sync_auth_failed`**: a connected source's sync was refused, once per refusal streak. A sync that
+  works again ends the streak. What counts as refused:
+  - Oura and Strava: the refresh token was turned down (`invalid_grant` from Oura, an error naming the
+    refresh token from Strava), recorded as `oauth_tokens.refused_at`. Oura's 401/403 on a single data
+    type is a missing scope or membership and does not count.
+  - Garmin: the login session answered 401 (a 403 is usually Cloudflare and does not count), or the
+    Connect with Garmin grant was turned down. A Personal API key that is refused or expired stays with
+    `garmin_key_expiring`.
+  - Gravl, Home Assistant, calendars: a 401 or 403 (and Gravl's `invalid_grant`), recorded as
+    `sync_state.auth_failed_at`.
+  - RescueTime: a 401/403, or an answer whose error text mentions the key.
+  - Last.fm: a 401/403, unless Last.fm's error code is 10 or 26 (the server's own API key, an admin
+    matter).
+- **`sync_stale`**: a connected source that has delivered data sent nothing for N days, once per quiet
+  period; new data ends it. Not raised while the source's sync is being refused.
+
+"Connected" and "last data" per source:
+
+| Source                            | Connected when                                     | Last data                                                                                           |
+| --------------------------------- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Oura, Garmin, Strava, Gravl       | Connected on its page                              | Newest raw record from it                                                                           |
+| Last.fm                           | A username is set and the server has a Last.fm key | Newest scrobble                                                                                     |
+| RescueTime                        | A key is set                                       | Newest RescueTime screen time                                                                       |
+| Home Assistant                    | URL, token and entity are set                      | Newest Home Assistant location                                                                      |
+| Calendars                         | At least one calendar is added                     | The last fetch that returned events (`received_at`, since an event's own time can be in the future) |
+| Health Bridge                     | At least one iPhone is paired                      | Newest Apple Health record or daily total                                                           |
+| Aurboda Android                   | It has delivered recently                          | Newest Health Connect record or daily total                                                         |
+| OwnTracks                         | It has delivered recently                          | Newest OwnTracks location                                                                           |
+| ActivityWatch (Desktop / Android) | It has delivered recently                          | Newest desktop / mobile ActivityWatch screen time                                                   |
+
+N defaults to 3 days for pulled sources and 7 for pushed ones (Aurboda Android, Health Bridge,
+OwnTracks and both ActivityWatch sources). Set it on the source's page under Data Sources ("Tell me
+after … days without data"; empty or 0 turns it off), or through the user setting `sync_stale_days`:
+a map from data source id to whole days 0–365, merged per key, where `0` is off, `null` on a key goes
+back to the default and `null` for the whole field resets every source. REST: `PATCH /api/user/settings`
+with `{ "sync_stale_days": { "strava": 7 } }`; MCP: `update_user_settings` with the same field.
+Reading the settings (`GET /api/user/settings`, `get_user_settings`) answers the effective days for every
+source. Strava and Gravl only bring workouts, so a few rest days can be quiet; raise their N if that
+is your rhythm. Weather, media players (MPRIS) and Aurboda itself raise neither alert.
+
+Only data from the last N + 7 days is looked at: a source quieter than that was either already
+alerted or never delivered. Pushed sources without a connection record (Aurboda Android, OwnTracks,
+ActivityWatch) count as connected while they have delivered within that window, so uninstalling one
+on purpose alerts once; set its N to 0 to stop that.
 
 ## Data Storage
 

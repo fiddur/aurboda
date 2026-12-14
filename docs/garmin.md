@@ -351,6 +351,8 @@ The sleep row's `data.stages` holds the stage timeline in the Health Connect sha
 
 Rate limiting (HTTP 429 or similar errors) is handled automatically with exponential backoff (1, 5, 15, 60 minutes). If one data type hits a rate limit, remaining data types are skipped for that sync cycle.
 
+A `401` from Garmin on the login session, or a Connect with Garmin grant Garmin turns down, counts as a refused sync and raises a `sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)); a `403` is usually Cloudflare and does not count. A Personal API key that is refused or expires stays with `garmin_key_expiring` (see [Expiry reminders](#expiry-reminders)).
+
 ## Auto-Sync
 
 Garmin is polled by the background scheduler and topped up before queries, both governed by the user's `sync_intervals` setting (`garmin`, else `default`; server fallback 30 minutes) — see [Data Sources → Sync Behavior](./data-sources.md#sync-behavior). Every data type keeps its own sync state, so each is checked against the interval separately. A type Connect with Garmin delivers is not fetched: its sync state is stamped instead (see [When Connect with Garmin delivers a type](#when-connect-with-garmin-delivers-a-type)). A user who has connected Garmin in neither way is skipped before anything is read or written: no audit entry, no sync state, no request to Garmin. A manual sync for such a user returns an error per data type instead of attempting the fetch.

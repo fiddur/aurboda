@@ -10,6 +10,7 @@ import {
   LoginRequired,
   type SaveStatus,
   SaveStatusIndicator,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
 } from './shared'
@@ -170,6 +171,7 @@ export function CalendarsSource() {
               </p>
             </section>
             <SyncIntervalField provider="calendar" />
+            <StaleAlertField sourceId="calendars" />
           </>
         )}
       </div>

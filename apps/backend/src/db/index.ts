@@ -841,6 +841,7 @@ export {
 export {
   deleteOAuthToken,
   getOAuthToken,
+  listRefusedOAuthGrants,
   markOAuthTokenRefused,
   updateOAuthAccessToken,
   updateOAuthTokenScopes,
@@ -850,6 +851,7 @@ export {
 export {
   getAllSyncStates,
   getSyncState,
+  listSyncAuthFailures,
   resetSyncState,
   setSyncHistory,
   upsertSyncState,
@@ -947,7 +949,11 @@ export {
   getFirstMetricDay,
 } from './first-day.ts'
 
-export { getRecentSourceActivity, type RecentSourceActivity } from './data-source-activity.ts'
+export {
+  getLastSourceData,
+  getRecentSourceActivity,
+  type RecentSourceActivity,
+} from './data-source-activity.ts'
 
 export {
   deleteExpiredMcpSessions,

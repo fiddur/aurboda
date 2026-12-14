@@ -182,6 +182,9 @@ When Oura refuses a data type with `401` or `403` (it is not shared with Aurboda
 that type ends in error with "Oura did not allow this data: it is not shared with Aurboda, or the Oura membership has
 ended. Reconnect Oura to share it." and the other types go on.
 
+When Oura turns the refresh token down (`invalid_grant`), the grant is marked refused and Aurboda raises a
+`sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)); the per-type `401`/`403` above does not count as a refused sync.
+
 ### History
 
 The first syncs of a data type read the whole history Oura has, from 2015 on, a page at a time. So does every

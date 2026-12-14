@@ -320,6 +320,8 @@ import { createStravaQueue, type StravaQueue } from './services/strava-queue.ts'
 import { defaultStrengthScoreMetricsDeps } from './services/strength-score-metrics/deps.ts'
 import { createStrengthScoreQueue, type StrengthScoreQueue } from './services/strength-score-metrics/queue.ts'
 import { refreshStrengthScoreMetrics } from './services/strength-score-metrics/refresh.ts'
+import { createSyncAlertsScheduler } from './services/sync-alerts-scheduler.ts'
+import { defaultSyncAlertDeps, raiseSyncAlerts } from './services/sync-alerts.ts'
 import { createSyncProvider } from './services/sync-provider.ts'
 import { createSyncScheduler } from './services/sync-scheduler.ts'
 import { readTagActorHost } from './services/tag-actor-host.ts'
@@ -1341,6 +1343,19 @@ const main = async () => {
     }
   } else {
     console.warn('⚠️ Reminders disabled (no job queue)')
+  }
+
+  if (boss) {
+    try {
+      await createSyncAlertsScheduler(boss, {
+        listUsers: () => listUserNames(userDb),
+        raiseSyncAlerts: raiseSyncAlerts(
+          defaultSyncAlertDeps({ isReadOnly, raiseBestEffort: notifier.raiseBestEffort }),
+        ),
+      })
+    } catch (error) {
+      console.error('Failed to initialize sync alerts scheduler:', error)
+    }
   }
 
   const webPush = createWebPush({ getVapidKeys: () => centralDb.getOrCreateVapidKeys(), webHost })

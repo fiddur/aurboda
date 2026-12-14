@@ -152,4 +152,33 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect(results.every((result) => result.success)).toBe(true)
     expect((await getUserSettings(user))?.item_icons).toEqual({ Coffee: '☕', ...icons })
   })
+
+  test('concurrent stale-data days of different sources both land', async () => {
+    const user = getTestUser()
+
+    await Promise.all([
+      validateAndUpdateSettings(user, { sync_stale_days: { oura: 5 } }),
+      validateAndUpdateSettings(user, { sync_stale_days: { owntracks: 0 } }),
+    ])
+
+    expect((await getUserSettings(user))?.sync_stale_days).toEqual({ oura: 5, owntracks: 0 })
+  })
+
+  test('null on a source resets it to its default, and null for the field resets every source', async () => {
+    const user = getTestUser()
+    await validateAndUpdateSettings(user, { sync_stale_days: { oura: 5, owntracks: 0 } })
+
+    const reset = await validateAndUpdateSettings(user, { sync_stale_days: { oura: null } })
+    expect(reset.sync_stale_days.oura).toBe(3)
+    expect(reset.sync_stale_days.owntracks).toBe(0)
+
+    await validateAndUpdateSettings(user, { sync_stale_days: { owntracks: null } })
+    expect((await getUserSettings(user))?.sync_stale_days).toBeUndefined()
+
+    await validateAndUpdateSettings(user, { sync_stale_days: { garmin: 10, lastfm: 0 } })
+    const all = await validateAndUpdateSettings(user, { sync_stale_days: null })
+    expect(all.sync_stale_days.garmin).toBe(3)
+    expect(all.sync_stale_days.lastfm).toBe(3)
+    expect((await getUserSettings(user))?.sync_stale_days).toBeUndefined()
+  })
 })

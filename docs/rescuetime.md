@@ -47,3 +47,8 @@ RescueTime data is automatically refreshed before productivity-related queries (
 ### Rate Limiting
 
 HTTP 429 responses are handled with exponential backoff: 1, 5, 15, 60 minutes.
+
+### Refused key
+
+A `401` or `403`, or an answer whose error text mentions the key, is recorded as a refused sync and raises a
+`sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)).

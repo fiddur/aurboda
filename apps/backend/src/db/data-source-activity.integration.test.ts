@@ -1,8 +1,10 @@
+import type { DataSource } from '@aurboda/api-spec'
+
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { query } from './connection.ts'
-import { getRecentSourceActivity } from './data-source-activity.ts'
+import { getLastSourceData, getRecentSourceActivity } from './data-source-activity.ts'
 import { insertLocations } from './locations.ts'
 import { insertProductivity } from './productivity.ts'
 import { insertRawRecord } from './raw-records.ts'
@@ -139,5 +141,109 @@ describe('getRecentSourceActivity', () => {
     })
 
     expect((await getRecentSourceActivity(user, { since30d, since7d })).media_plays).toBe(true)
+  })
+})
+
+describe('getLastSourceData', () => {
+  const since = new Date('2026-11-01T00:00:00Z')
+  const now = new Date('2026-12-01T00:00:00Z')
+
+  const raw = (source: DataSource, external_id: string, recorded_at: string) => ({
+    data: {},
+    external_id,
+    record_type: 'record',
+    recorded_at: new Date(recorded_at),
+    source,
+  })
+
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('answers nothing on an account without data', async () => {
+    expect(await getLastSourceData(getTestUser(), { now, since })).toEqual({})
+  })
+
+  test('takes the newest raw record within the range, leaving out older and future ones', async () => {
+    const user = getTestUser()
+    await insertRawRecord(user, raw('oura', 'old', '2026-10-20T10:00:00Z'))
+    await insertRawRecord(user, raw('oura', 'a', '2026-11-10T10:00:00Z'))
+    await insertRawRecord(user, raw('oura', 'b', '2026-11-20T10:00:00Z'))
+    await insertRawRecord(user, raw('oura', 'future', '2026-12-05T10:00:00Z'))
+    await insertRawRecord(user, raw('strava', 'old', '2026-10-20T10:00:00Z'))
+
+    expect(await getLastSourceData(user, { now, since })).toEqual({ oura: new Date('2026-11-20T10:00:00Z') })
+  })
+
+  test('reads calendars by when the events were last fetched, which a re-upsert moves', async () => {
+    const user = getTestUser()
+    await insertRawRecord(user, raw('calendar', 'event', '2027-03-01T10:00:00Z'))
+    await query(user, `UPDATE raw_records SET received_at = '2026-11-15T10:00:00Z' WHERE source = 'calendar'`)
+
+    expect(await getLastSourceData(user, { now, since })).toEqual({
+      calendars: new Date('2026-11-15T10:00:00Z'),
+    })
+
+    await insertRawRecord(user, raw('calendar', 'event', '2027-03-01T10:00:00Z'))
+    const moved = await getLastSourceData(user, { now, since: new Date(Date.now() - 60_000) })
+    expect(moved.calendars?.getTime()).toBeGreaterThan(new Date('2026-11-15T10:00:00Z').getTime())
+  })
+
+  test('splits ActivityWatch by device kind and leaves out deleted screen time', async () => {
+    const user = getTestUser()
+    await insertProductivity(user, [
+      screenTime('activitywatch', '2026-11-20T10:00:00Z'),
+      screenTime('activitywatch', '2026-11-21T10:00:00Z', true),
+      screenTime('rescuetime', '2026-11-22T10:00:00Z'),
+      screenTime('rescuetime', '2026-11-23T10:00:00Z'),
+    ])
+    await query(user, `UPDATE productivity SET deleted_at = NOW() WHERE start_time = '2026-11-23T10:00:00Z'`)
+
+    expect(await getLastSourceData(user, { now, since })).toEqual({
+      activitywatch_android: new Date('2026-11-21T10:00:00Z'),
+      activitywatch_desktop: new Date('2026-11-20T10:00:00Z'),
+      rescuetime: new Date('2026-11-22T10:00:00Z'),
+    })
+  })
+
+  test('reads locations per source and leaves out deleted fixes', async () => {
+    const user = getTestUser()
+    await insertLocations(user, [
+      { lat: 59.3, lon: 18.0, source: 'owntracks', time: new Date('2026-11-20T10:00:00Z') },
+      { lat: 59.3, lon: 18.0, source: 'owntracks', time: new Date('2026-11-25T10:00:00Z') },
+      { lat: 59.3, lon: 18.0, source: 'home_assistant', time: new Date('2026-11-21T10:00:00Z') },
+      { lat: 59.3, lon: 18.0, source: 'garmin', time: new Date('2026-11-26T10:00:00Z') },
+    ])
+    await query(user, `UPDATE locations SET deleted_at = NOW() WHERE time = '2026-11-25T10:00:00Z'`)
+
+    expect(await getLastSourceData(user, { now, since })).toEqual({
+      home_assistant: new Date('2026-11-21T10:00:00Z'),
+      owntracks: new Date('2026-11-20T10:00:00Z'),
+    })
+  })
+
+  test('takes the later of raw records and daily totals for the phone and Health Bridge sources', async () => {
+    const user = getTestUser()
+    await insertRawRecord(user, raw('apple_health', 'hr', '2026-11-10T10:00:00Z'))
+    await query(
+      user,
+      `INSERT INTO daily_total_days (source, metric, date, time)
+       VALUES ('apple_health_aggregate', 'steps', '2026-11-18', '2026-11-18T00:00:00Z'),
+              ('health_connect_aggregate', 'steps', '2026-11-12', '2026-11-12T00:00:00Z')`,
+    )
+    await insertRawRecord(user, raw('health_connect', 'hr', '2026-11-14T10:00:00Z'))
+
+    expect(await getLastSourceData(user, { now, since })).toEqual({
+      android_app: new Date('2026-11-14T10:00:00Z'),
+      health_bridge: new Date('2026-11-18T00:00:00Z'),
+    })
   })
 })

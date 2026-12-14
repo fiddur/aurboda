@@ -139,6 +139,7 @@ export const syncRescueTimeData = async (
 
     const errorMessage = error instanceof Error ? error.message : 'Unknown error'
     await upsertSyncState(user, {
+      auth_failed_at: authFailedAt(error),
       data_type: dataType,
       error_message: errorMessage,
       provider: 'rescuetime',
@@ -152,6 +153,15 @@ export const syncRescueTimeData = async (
     }
   }
 }
+
+export const isRescueTimeAuthFailure = (error: unknown): boolean => {
+  const failure = error as { response?: { status?: unknown }; keyRejected?: unknown } | null
+  const status = failure?.response?.status
+  return status === 401 || status === 403 || failure?.keyRejected === true
+}
+
+const authFailedAt = (error: unknown): Date | undefined =>
+  isRescueTimeAuthFailure(error) ? new Date() : undefined
 
 export const needsSync = (syncState: SyncState | null, thresholdMinutes: number): boolean => {
   if (!syncState?.last_sync_time) return true

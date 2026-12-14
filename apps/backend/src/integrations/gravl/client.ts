@@ -77,12 +77,14 @@ export interface GravlClientDeps {
 export class GravlApiError extends Error {
   readonly status: number
   readonly retryAfterSeconds?: number
+  readonly code?: string
 
-  constructor(message: string, status: number, retryAfterSeconds?: number) {
+  constructor(message: string, status: number, retryAfterSeconds?: number, code?: string) {
     super(message)
     this.name = 'GravlApiError'
     this.status = status
     this.retryAfterSeconds = retryAfterSeconds
+    this.code = code
   }
 }
 
@@ -90,7 +92,8 @@ export const isGravlRateLimit = (error: unknown): error is GravlApiError =>
   error instanceof GravlApiError && error.status === 429
 
 export const isGravlAuthFailure = (error: unknown): error is GravlApiError =>
-  error instanceof GravlApiError && (error.status === 401 || error.status === 403)
+  error instanceof GravlApiError &&
+  (error.status === 401 || error.status === 403 || error.code === 'invalid_grant')
 
 const parseRetryAfter = (header: unknown): number | undefined => {
   if (typeof header !== 'string' || header === '') return undefined
@@ -108,6 +111,7 @@ const toGravlError = (error: unknown): unknown => {
     `Gravl API ${error.response.status}${detail ? ` — ${detail}` : ''}`,
     error.response.status,
     parseRetryAfter(error.response.headers?.['retry-after']),
+    typeof problem.error === 'string' ? problem.error : undefined,
   )
 }
 

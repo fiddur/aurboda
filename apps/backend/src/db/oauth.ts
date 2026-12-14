@@ -103,3 +103,15 @@ export const deleteOAuthToken = async (user: string, provider: string): Promise<
   const result = await query(user, `DELETE FROM oauth_tokens WHERE provider = $1`, [provider])
   return (result.rowCount ?? 0) > 0
 }
+
+export const listRefusedOAuthGrants = async (
+  user: string,
+  providers: string[],
+): Promise<{ provider: string; refused_at: Date }[]> => {
+  const result = await query(
+    user,
+    `SELECT provider, refused_at FROM oauth_tokens WHERE refused_at IS NOT NULL AND provider = ANY($1)`,
+    [providers],
+  )
+  return result.rows.map((row) => ({ provider: row.provider, refused_at: new Date(row.refused_at) }))
+}

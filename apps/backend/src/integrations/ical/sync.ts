@@ -3,7 +3,7 @@ import type { CalendarSyncResult } from '@aurboda/api-spec'
 import ical from 'node-ical'
 
 import { insertActivity, insertRawRecord, upsertSyncState } from '../../db/index.ts'
-import { calendarAllowsPrivateAddresses, createFetchIcs } from './fetch.ts'
+import { calendarAllowsPrivateAddresses, createFetchIcs, IcsFetchError } from './fetch.ts'
 
 export interface CalendarEvent {
   uid: string
@@ -108,7 +108,9 @@ export const syncCalendar = async (
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error'
 
+    const refused = error instanceof IcsFetchError && (error.status === 401 || error.status === 403)
     await upsertSyncState(user, {
+      auth_failed_at: refused ? new Date() : undefined,
       data_type: calendar.name,
       error_message: message,
       provider: 'calendar',

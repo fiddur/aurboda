@@ -18,6 +18,7 @@ import type {
   ReportFlag,
   ReportImportMapping,
   SearchIndexing,
+  StaleAlertSourceId,
   SyncStatus,
   TimelineDailyMetric,
   TrainingLoadSettings,
@@ -461,6 +462,8 @@ export interface SyncState {
   history_version?: number
   /** Where an unfinished, resumable history import stopped. */
   history_cursor?: Date
+  /** First auth refusal of the current failure streak; cleared by a successful (`idle`) write. */
+  auth_failed_at?: Date
 }
 
 export interface DailyAggregate {
@@ -518,6 +521,7 @@ export interface UserSettings {
   home_assistant_entity_id?: string // device_tracker.* or person.* entity to pull locations from
   weather_enabled?: boolean // Fetch hourly weather for rounded locations from Open-Meteo (opt-in)
   sync_intervals?: SyncIntervals // Per-provider background poll intervals in minutes, `default` as fallback
+  sync_stale_days?: Partial<Record<StaleAlertSourceId, number>> // Days without data before sync_stale, per source (unset = default)
 }
 
 /**

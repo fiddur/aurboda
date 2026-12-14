@@ -7,6 +7,7 @@ import {
   deleteOAuthToken,
   getOAuthToken,
   initializeSchema,
+  markOAuthTokenRefused,
   schemaInitialized,
   upsertOAuthToken,
 } from '../../db/index.ts'
@@ -22,6 +23,7 @@ vi.mock('../../db/index.ts', () => ({
   deleteOAuthToken: vi.fn(),
   getOAuthToken: vi.fn(),
   initializeSchema: vi.fn(),
+  markOAuthTokenRefused: vi.fn(),
   schemaInitialized: vi.fn(),
   upsertOAuthToken: vi.fn(),
 }))
@@ -75,6 +77,55 @@ describe('ouraClient.disconnect', () => {
 
     expect(mockedAxios.post).not.toHaveBeenCalled()
     expect(deleteOAuthToken).not.toHaveBeenCalled()
+  })
+})
+
+describe('ouraClient.getAccessToken', () => {
+  const expired = {
+    access_token: 'old',
+    expires_at: new Date('2020-01-01T00:00:00Z'),
+    provider: 'oura',
+    refresh_token: 'refresh-1',
+  }
+  const rejection = (status: number, error: string) =>
+    Object.assign(new Error(`Request failed with status code ${status}`), {
+      response: { data: { error }, status },
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getOAuthToken).mockResolvedValue(expired)
+  })
+
+  test('marks the grant refused when Oura turns the refresh token down', async () => {
+    const error = rejection(400, 'invalid_grant')
+    mockedAxios.post = vi.fn().mockRejectedValue(error)
+
+    await expect(client.getAccessToken('alice')).rejects.toBe(error)
+    expect(markOAuthTokenRefused).toHaveBeenCalledWith('alice', 'oura', 'refresh-1')
+  })
+
+  test.each([
+    [401, 'invalid_client'],
+    [500, 'invalid_grant'],
+  ])('does not mark the grant on a %i %s', async (status, code) => {
+    mockedAxios.post = vi.fn().mockRejectedValue(rejection(status, code))
+
+    await expect(client.getAccessToken('alice')).rejects.toThrow()
+    expect(markOAuthTokenRefused).not.toHaveBeenCalled()
+  })
+
+  test('stores a fresh token without marking anything', async () => {
+    mockedAxios.post = vi
+      .fn()
+      .mockResolvedValue({ data: { access_token: 'new', expires_in: 3600, refresh_token: 'refresh-2' } })
+
+    expect(await client.getAccessToken('alice')).toBe('new')
+    expect(markOAuthTokenRefused).not.toHaveBeenCalled()
+    expect(upsertOAuthToken).toHaveBeenCalledWith(
+      'alice',
+      expect.objectContaining({ refresh_token: 'refresh-2' }),
+    )
   })
 })
 

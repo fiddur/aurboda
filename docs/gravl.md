@@ -99,6 +99,8 @@ The window is listed in 30-day chunks, oldest first, and each chunk is paged unt
 
 Removals of both kinds are reported in the audit log only; they do not change the three counters. Rows stored before this cleanup existed are cleared by the normal window as long as they fall inside it (two days before the last sync); older ones need a full resync — `POST /api/sync/gravl` with `"full_resync": true` (90 days, or from `start_date`).
 
+A `401` or `403` from Gravl, or a refresh token it turns down (`invalid_grant`), is recorded as a refused sync and raises a `sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)).
+
 **Rate limits:** 100 requests per 15 minutes per app + user. A run costs a couple of list pages per 30-day chunk (the last one empty) plus one detail request per workout (for an `External` one, only when it has two or more exercises or a positive volume). On a 429 the sync state records Gravl's `Retry-After` (or a 5-minute hold when the header is missing); later runs and Health Connect-triggered enrichments are skipped until it passes, and `last_sync_time` is not advanced so the same window is re-covered.
 
 ### Triggered by Health Connect

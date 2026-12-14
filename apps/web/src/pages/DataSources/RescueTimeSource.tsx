@@ -15,6 +15,7 @@ import {
   OverlapNote,
   type SaveStatus,
   SaveStatusIndicator,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
 } from './shared'
@@ -148,6 +149,7 @@ export function RescueTimeSource() {
               </div>
             </section>
             <SyncIntervalField provider="rescuetime" />
+            <StaleAlertField sourceId="rescuetime" />
           </>
         )}
       </div>

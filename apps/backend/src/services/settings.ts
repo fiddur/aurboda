@@ -2,6 +2,7 @@ import {
   blankToNull,
   defaultGoals,
   defaultSearchIndexing,
+  effectiveSyncStaleDays,
   type Goal,
   isKnownTimezone,
   keepHideableMenuPaths,
@@ -10,6 +11,7 @@ import {
   type HrZoneThresholds,
   normalizeTags,
   type SearchIndexing,
+  type StaleAlertSourceId,
   type UpdateSettingsInput,
   updateSettingsInputSchema,
   userSettingsResponseSchema,
@@ -102,11 +104,28 @@ export const getSettings = async (user: string): Promise<UserSettings> => {
 }
 
 /**
- * A key of the update input that is stored under its own name (goals live in their own table,
- * tz is stored as device_timezone).
+ * A key of the update input that is stored under its own name as it comes in (goals live in their
+ * own table, tz is stored as device_timezone, and sync_stale_days is merged per source).
  */
-const isStoredSettingsKey = (key: string): key is Exclude<keyof UpdateSettingsInput, 'goals' | 'tz'> =>
-  key !== 'goals' && key !== 'tz' && key in updateSettingsInputSchema.shape
+const isStoredSettingsKey = (
+  key: string,
+): key is Exclude<keyof UpdateSettingsInput, 'goals' | 'tz' | 'sync_stale_days'> =>
+  key !== 'goals' && key !== 'tz' && key !== 'sync_stale_days' && key in updateSettingsInputSchema.shape
+
+type StoredSyncStaleDays = Partial<Record<StaleAlertSourceId, number>>
+
+/** A per-source patch over the stored days: a number sets a source, null takes it back to its default. */
+export const mergeSyncStaleDays = (
+  stored: StoredSyncStaleDays | undefined,
+  patch: NonNullable<UpdateSettingsInput['sync_stale_days']>,
+): StoredSyncStaleDays | undefined => {
+  const merged: StoredSyncStaleDays = { ...stored }
+  for (const [source, days] of Object.entries(patch) as [StaleAlertSourceId, number | null | undefined][]) {
+    if (days === null) delete merged[source]
+    else if (days !== undefined) merged[source] = days
+  }
+  return Object.keys(merged).length > 0 ? merged : undefined
+}
 
 /**
  * Priority: custom zones > age-based zones (from birth date) > default zones
@@ -229,6 +248,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sex: true,
   sleep_need_minutes: true,
   sync_intervals: true,
+  sync_stale_days: true,
   tag_icons: true,
   tag_mappings: true,
   timeline_daily_metrics: true,
@@ -249,6 +269,7 @@ const withDefaults = (settings: UserSettings) =>
   settingsWithDefaultsSchema.parse({
     ...settings,
     search_indexing: { ...defaultSearchIndexing, ...settings.search_indexing },
+    sync_stale_days: effectiveSyncStaleDays(settings.sync_stale_days),
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,
   })
@@ -431,7 +452,11 @@ const applyUpdate = (
  */
 const storedUpdates = (
   data: UpdateSettingsInput,
-): { updates: Partial<UserSettings>; clear: (keyof UserSettings)[] } => {
+): {
+  updates: Partial<UserSettings>
+  clear: (keyof UserSettings)[]
+  staleDaysPatch?: NonNullable<UpdateSettingsInput['sync_stale_days']>
+} => {
   const updates: Partial<UserSettings> = {}
   const clear: (keyof UserSettings)[] = []
   const input: UpdateSettingsInput = { ...data, display_name: blankToNull(data.display_name) }
@@ -451,7 +476,8 @@ const storedUpdates = (
   if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
   const haUrl = updates.home_assistant_url
   if (haUrl) updates.home_assistant_url = normalizeHomeAssistantUrl(haUrl)
-  return { clear, updates }
+  if (input.sync_stale_days === null) clear.push('sync_stale_days')
+  return { clear, staleDaysPatch: input.sync_stale_days ?? undefined, updates }
 }
 
 /** Origin plus path without trailing slashes: `https://ha.example.org/` is stored as `https://ha.example.org`. */
@@ -521,7 +547,7 @@ export const validateAndUpdateSettings = async (
     await replaceGoals(user, newGoals)
   }
 
-  const { updates, clear } = storedUpdates(parsed.data)
+  const { updates, clear, staleDaysPatch } = storedUpdates(parsed.data)
 
   const hooks = touchedHooks(parsed.data, { onHrSettingsChanged, onProfileChanged })
   const needsBefore =
@@ -536,12 +562,22 @@ export const validateAndUpdateSettings = async (
     clear.push('home_assistant_token')
   }
 
-  // Setting one icon keeps the others: merged into the map as stored under the settings lock, so
-  // concurrent updates of different icons all land.
+  // Setting one icon keeps the others, and one source's stale-data days keeps the other sources':
+  // merged into the maps as stored under the settings lock, so concurrent updates all land. A merge
+  // that leaves no source is cleared; `upsertUserSettingsIn` reads `clear` after calling this.
   await upsertUserSettings(
     user,
-    updates.item_icons
-      ? (stored) => ({ ...updates, item_icons: { ...stored.item_icons, ...updates.item_icons } })
+    updates.item_icons || staleDaysPatch
+      ? (stored) => {
+          const merged: Partial<UserSettings> = { ...updates }
+          if (updates.item_icons) merged.item_icons = { ...stored.item_icons, ...updates.item_icons }
+          if (staleDaysPatch) {
+            const days = mergeSyncStaleDays(stored.sync_stale_days, staleDaysPatch)
+            if (days) merged.sync_stale_days = days
+            else clear.push('sync_stale_days')
+          }
+          return merged
+        }
       : updates,
     clear,
   )

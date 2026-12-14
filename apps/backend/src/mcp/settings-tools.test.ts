@@ -16,7 +16,12 @@ vi.mock('../db/index.ts', () => ({
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
   replaceGoals: async () => {},
-  upsertUserSettings: async (_user: string, updates: Record<string, unknown>, clear: string[] = []) => {
+  upsertUserSettings: async (
+    _user: string,
+    update: Record<string, unknown> | ((stored: Record<string, unknown>) => Record<string, unknown>),
+    clear: string[] = [],
+  ) => {
+    const updates = typeof update === 'function' ? update(store.settings) : update
     const next = { ...store.settings, ...updates }
     for (const key of clear) delete next[key]
     store.settings = next
@@ -159,5 +164,21 @@ describe('a weather journal_context item through the settings MCP tools', () => 
     const updated = await call('update_user_settings', { journal_context: [item] })
     expect(updated.success).toBe(true)
     expect((await call('get_user_settings')).journal_context).toEqual([item])
+  })
+})
+
+describe('sync_stale_days through the settings MCP tools', () => {
+  test('get reads the effective days; update sets one source and keeps the others', async () => {
+    const call = setup()
+    const before = (await call('get_user_settings')).sync_stale_days as Record<string, number>
+    expect(before.oura).toBe(3)
+    expect(before.owntracks).toBe(7)
+
+    const updated = await call('update_user_settings', { sync_stale_days: { oura: 5, owntracks: 0 } })
+    expect(updated.success).toBe(true)
+    await call('update_user_settings', { sync_stale_days: { garmin: 10 } })
+
+    const after = (await call('get_user_settings')).sync_stale_days as Record<string, number>
+    expect(after).toMatchObject({ garmin: 10, oura: 5, owntracks: 0, strava: 3 })
   })
 })

@@ -1,3 +1,5 @@
+import type { StaleAlertSourceId } from '@aurboda/api-spec'
+
 import { query } from './connection.ts'
 
 export interface RecentSourceActivity {
@@ -39,4 +41,53 @@ export const getRecentSourceActivity = async (
     media_plays: row?.media_plays ?? false,
     productivity: row?.productivity ?? [],
   }
+}
+
+/**
+ * The time of the newest data each source delivered within `[since, now]`, one scalar subquery per source so each
+ * stays index-backed or bounded in time. Calendars use `received_at`, the last fetch that returned events, since an
+ * event's `recorded_at` is its start and can lie in the future. A source with nothing in the range is left out.
+ */
+export const getLastSourceData = async (
+  user: string,
+  { since, now }: { since: Date; now: Date },
+): Promise<Partial<Record<StaleAlertSourceId, Date>>> => {
+  const raw = (source: string) =>
+    `(SELECT max(recorded_at) FROM raw_records WHERE source = '${source}' AND recorded_at BETWEEN $1 AND $2)`
+  const dailyTotal = (source: string) =>
+    `(SELECT max(time) FROM daily_total_days WHERE source = '${source}' AND time BETWEEN $1 AND $2)`
+  const location = (source: string) =>
+    `(SELECT max(time) FROM locations
+       WHERE source = '${source}' AND time BETWEEN $1 AND $2 AND deleted_at IS NULL)`
+  const productivity = (source: string, mobile: string) =>
+    `(SELECT max(start_time) FROM productivity
+       WHERE source = '${source}' AND start_time BETWEEN $1 AND $2 AND deleted_at IS NULL AND ${mobile})`
+  const columns: Record<StaleAlertSourceId, string> = {
+    activitywatch_android: productivity('activitywatch', 'COALESCE(is_mobile, false)'),
+    activitywatch_desktop: productivity('activitywatch', 'NOT COALESCE(is_mobile, false)'),
+    android_app: `GREATEST(${raw('health_connect')}, ${dailyTotal('health_connect_aggregate')})`,
+    calendars: `(SELECT max(received_at) FROM raw_records WHERE source = 'calendar' AND received_at >= $1)`,
+    garmin: raw('garmin'),
+    gravl: raw('gravl'),
+    health_bridge: `GREATEST(${raw('apple_health')}, ${dailyTotal('apple_health_aggregate')})`,
+    home_assistant: location('home_assistant'),
+    lastfm: raw('lastfm'),
+    oura: raw('oura'),
+    owntracks: location('owntracks'),
+    rescuetime: productivity('rescuetime', 'true'),
+    strava: raw('strava'),
+  }
+  const result = await query<Record<string, Date | null>>(
+    user,
+    `SELECT ${Object.entries(columns)
+      .map(([source, expression]) => `${expression} AS ${source}`)
+      .join(',\n       ')}`,
+    [since, now],
+  )
+  const row = result.rows[0] ?? {}
+  return Object.fromEntries(
+    Object.entries(row)
+      .filter((entry): entry is [string, Date] => entry[1] !== null && entry[1] !== undefined)
+      .map(([source, value]) => [source, new Date(value)]),
+  ) as Partial<Record<StaleAlertSourceId, Date>>
 }

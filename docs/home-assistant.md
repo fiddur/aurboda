@@ -73,6 +73,8 @@ GET <url>/api/history/period/<start>?filter_entity_id=<entity>&end_time=<end>&si
 
 **Background polling.** The background scheduler polls Home Assistant every **10 minutes** by default. Set `sync_intervals.home_assistant` (or `sync_intervals.default`) in minutes to change it, on the Data Sources page or via the settings API. See [Data Sources → Sync Behavior](./data-sources.md#sync-behavior). After a failed sync (Home Assistant down or unreachable, a rejected token) the background poll waits 15 minutes before it tries again; a manual sync runs at once.
 
+A `401` or `403` from Home Assistant (a rejected or revoked token) is recorded as a refused sync and raises a `sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)).
+
 **After a sync that stored new rows**, stay detection and [deduction rules](./features/deduction-rules.md) run over the synced window, as they do after an OwnTracks push.
 
 ### GPS precedence

@@ -62,6 +62,9 @@ Calendar data is automatically refreshed before tag-related queries if the last 
 3. Store events as tags with the calendar source
 4. Each calendar tracks its own sync state independently
 
+A calendar whose server answers `401` or `403` is recorded as a refused sync and raises a `sync_auth_failed`
+notification ([sync alerts](./data-sources.md#sync-alerts)).
+
 Results show events processed per calendar:
 
 ```json

@@ -35,6 +35,7 @@ import {
   type DataTypeItem,
   DataTypesList,
   LoginRequiredToFinish,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
   SyncStatusBar,
@@ -516,6 +517,7 @@ function GarminPullSection({
       </section>
 
       <SyncIntervalField provider="garmin" />
+      <StaleAlertField sourceId="garmin" />
     </>
   )
 }

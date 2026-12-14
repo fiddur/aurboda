@@ -14,6 +14,7 @@ import {
   hrZonesFromSettings,
   type HrZoneThresholds,
   lowHrCeiling,
+  mergeSyncStaleDays,
   normalizeHomeAssistantUrl,
   setTagMapping,
   shouldClearHomeAssistantToken,
@@ -226,6 +227,34 @@ describe('getSettingsResponse', () => {
     expect(result.hr_zone_start).toEqual(customZones)
     expect(result.oura_connected).toBe(true)
     expect(result.rescue_time_key).toBe('test-key')
+  })
+})
+
+describe('sync_stale_days', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  test('mergeSyncStaleDays sets, resets and keeps sources, and answers undefined when none is left', () => {
+    expect(mergeSyncStaleDays(undefined, { oura: 5 })).toEqual({ oura: 5 })
+    expect(mergeSyncStaleDays({ oura: 5, owntracks: 2 }, { garmin: 0, oura: null })).toEqual({
+      garmin: 0,
+      owntracks: 2,
+    })
+    expect(mergeSyncStaleDays({ oura: 5 }, {})).toEqual({ oura: 5 })
+    expect(mergeSyncStaleDays({ oura: 5 }, { oura: null })).toBeUndefined()
+  })
+
+  test('getSettingsResponse answers the effective days, a stored value (0 included) winning', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ sync_stale_days: { oura: 0, owntracks: 2 } })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const days = (await getSettingsResponse('testuser')).sync_stale_days
+
+    expect(days.oura).toBe(0)
+    expect(days.owntracks).toBe(2)
+    expect(days.garmin).toBe(3)
+    expect(days.android_app).toBe(7)
   })
 })
 
