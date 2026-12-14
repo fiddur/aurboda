@@ -1,0 +1,119 @@
+package net.aurboda
+
+import android.Manifest
+import android.accessibilityservice.AccessibilityService
+import android.os.ParcelFileDescriptor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.RunWith
+import org.junit.runners.model.Statement
+
+/**
+ * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml)
+ * and opens every bottom tab and one embedded page, with a screenshot after each step. Its
+ * instrumentation arguments name the server and the user; without them it is skipped.
+ */
+@RunWith(AndroidJUnit4::class)
+class SmokeTest {
+  private val instrumentation = InstrumentationRegistry.getInstrumentation()
+  private val args = InstrumentationRegistry.getArguments()
+  private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
+  private var step = 0
+
+  // Granted before the activity starts, so no permission dialog covers it.
+  private val grantNotifications = TestRule { base, _ ->
+    object : Statement() {
+      override fun evaluate() {
+        instrumentation.uiAutomation.grantRuntimePermission(
+          instrumentation.targetContext.packageName,
+          Manifest.permission.POST_NOTIFICATIONS,
+        )
+        base.evaluate()
+      }
+    }
+  }
+
+  private val compose = createAndroidComposeRule<MainActivity>()
+
+  @get:Rule
+  val rules: RuleChain = RuleChain.outerRule(grantNotifications).around(compose)
+
+  @Test
+  fun logInAndOpenEachTab() {
+    val serverUrl = args.getString("serverUrl")
+    val username = args.getString("username")
+    val password = args.getString("password")
+    assumeTrue(
+      "serverUrl, username and password arguments",
+      serverUrl != null && username != null && password != null,
+    )
+
+    compose.onNodeWithText("Server URL").performTextReplacement(serverUrl!!)
+    compose.onNodeWithText("Username").performTextInput(username!!)
+    compose.onNodeWithText("Password").performTextInput(password!!)
+    screenshot("login")
+    compose.onNode(hasText("Login") and hasClickAction()).performClick()
+    compose.waitUntil(LOGIN_TIMEOUT_MS) { compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty() }
+    settle()
+    screenshot("home")
+
+    for (tab in listOf("Add", "Feed", "Sync", "More")) {
+      dismissForeignWindow()
+      compose.onAllNodes(hasText(tab) and hasClickAction()).onFirst().performClick()
+      settle()
+      screenshot(tab.lowercase())
+    }
+
+    dismissForeignWindow()
+    compose.onAllNodesWithText("Notifications").onFirst().performClick()
+    settle()
+    screenshot("notifications-page")
+  }
+
+  /** Lets an embedded page load: the WebView's work is invisible to Compose's idling. */
+  private fun settle() {
+    compose.waitForIdle()
+    Thread.sleep(SETTLE_MS)
+  }
+
+  /** The Sync tab asks for Health Connect access, which opens the system's screen over the app. */
+  private fun dismissForeignWindow() {
+    val ui = instrumentation.uiAutomation
+    if (ui.rootInActiveWindow?.packageName?.toString() != instrumentation.targetContext.packageName) {
+      screenshot("other-window")
+      ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+      Thread.sleep(SETTLE_MS / 2)
+    }
+  }
+
+  private fun screenshot(name: String) {
+    step++
+    shell("mkdir -p $screenshotDir")
+    shell("screencap -p $screenshotDir/${"%02d".format(step)}-$name.png")
+  }
+
+  private fun shell(command: String) {
+    ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
+      it.readBytes()
+    }
+  }
+
+  private companion object {
+    const val LOGIN_TIMEOUT_MS = 30_000L
+    const val SETTLE_MS = 4_000L
+  }
+}
