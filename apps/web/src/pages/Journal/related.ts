@@ -7,13 +7,12 @@ import type {
   Person,
 } from '@aurboda/api-spec'
 
-import { noteRelatedEntityTypes } from '@aurboda/api-spec'
+import { foldedStartsWith, noteRelatedEntityTypes, searchFold } from '@aurboda/api-spec'
 import { addDays, format, parseISO } from 'date-fns'
 
 import type { Activity, Meal, Report } from '../../state/api/types'
 
 import { toDisplayName } from '../../utils/displayName'
-import { foldedStartsWith, searchFold } from '../../utils/searchFold'
 import { filterPeople, newPersonName } from '../People/people-view'
 
 /** A link as the editor holds it: the target and the label its chip shows. */

@@ -1,9 +1,7 @@
 import type { NoteTagSummary } from '@aurboda/api-spec'
 
-import { normalizeTag } from '@aurboda/api-spec'
+import { foldedIncludes, foldedStartsWith, normalizeTag, searchFold } from '@aurboda/api-spec'
 import { format } from 'date-fns'
-
-import { foldedIncludes, foldedStartsWith, searchFold } from '../../utils/searchFold'
 
 /** A typed tag as stored (trimmed, lowercase, no leading `#`), or null when it is not a valid tag. */
 export const mergeTargetTag = (input: string): string | null => normalizeTag(input)

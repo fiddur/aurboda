@@ -9,10 +9,13 @@ import {
   formatImpactFilters,
   IMPACT_WINDOW_OPTIONS,
   impactDurationBucketsError,
+  impactFieldGroupWordsError,
+  impactFieldPath,
   impactTimeBucketsError,
   isImpactDimension,
   MAX_IMPACT_EXTRA_METRICS,
   parseImpactBucketLimits,
+  parseImpactFieldGroups,
   parseImpactFilters,
   selectorSchema,
 } from '@aurboda/api-spec'
@@ -61,6 +64,8 @@ export interface AnalyzeState {
   explore: ExploreState
   /** '' for none, else an impact dimension such as `duration` or `field:session_name`. */
   breakdown: string
+  /** The words a data-field breakdown is grouped by; empty for its values. */
+  fieldGroups: string[]
   lengths: number[]
   hours: number[]
   filters: ImpactFilter[]
@@ -101,6 +106,7 @@ export const DEFAULT_ANALYZE_STATE: AnalyzeState = {
   days: 30,
   explore: DEFAULT_EXPLORE_STATE,
   extras: [],
+  fieldGroups: [],
   filters: [],
   hours: [...DEFAULT_IMPACT_TIME_BUCKETS],
   impactDays: null,
@@ -222,14 +228,25 @@ const parseLimits = (raw: string | null, error: (limits: number[]) => string | n
 
 const parseSlicing = (
   params: URLSearchParams,
-): Pick<AnalyzeState, 'breakdown' | 'breakdownMetric' | 'control' | 'filters' | 'hours' | 'lengths'> => {
-  const breakdown = params.get('breakdown') ?? ''
+): Pick<
+  AnalyzeState,
+  'breakdown' | 'breakdownMetric' | 'control' | 'fieldGroups' | 'filters' | 'hours' | 'lengths'
+> => {
+  const raw = params.get('breakdown') ?? ''
+  const breakdown = isImpactDimension(raw) ? raw : ''
   const breakdownMetric = params.get('breakdown_metric') ?? ''
+  const fieldGroups = parseImpactFieldGroups(params.get('groups') ?? undefined)
   return {
-    breakdown: isImpactDimension(breakdown) ? breakdown : '',
+    breakdown,
     breakdownMetric:
       EXTRA_METRIC_NAME.test(breakdownMetric) && breakdownMetric.length <= 50 ? breakdownMetric : '',
     control: params.get('control') === 'same_time',
+    fieldGroups:
+      fieldGroups !== null &&
+      impactFieldPath(breakdown) !== null &&
+      impactFieldGroupWordsError(fieldGroups) === null
+        ? fieldGroups
+        : [],
     filters: parseImpactFilters(params.get('filter') ?? undefined) ?? [],
     hours: parseLimits(params.get('hours'), impactTimeBucketsError, DEFAULT_IMPACT_TIME_BUCKETS),
     lengths: parseLimits(params.get('lengths'), impactDurationBucketsError, DEFAULT_IMPACT_DURATION_BUCKETS),
@@ -293,6 +310,7 @@ const paramValues = (state: AnalyzeState): [string, string, string][] => {
     ['item', state.item?.name ?? '', ''],
     ['item_type', state.item?.type ?? '', ''],
     ['breakdown', state.breakdown, d.breakdown],
+    ['groups', state.fieldGroups.join(','), ''],
     ['lengths', state.lengths.join(','), d.lengths.join(',')],
     ['hours', state.hours.join(','), d.hours.join(',')],
     ['filter', formatImpactFilters(state.filters), ''],

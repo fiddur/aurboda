@@ -7,9 +7,7 @@ import type {
   PostMention,
 } from '@aurboda/api-spec'
 
-import { formatBirthDate, parseBirthDate } from '@aurboda/api-spec'
-
-import { foldedIncludes, searchFold } from '../../utils/searchFold'
+import { foldedIncludes, formatBirthDate, parseBirthDate, searchFold } from '@aurboda/api-spec'
 
 const MONTHS = [
   'January',

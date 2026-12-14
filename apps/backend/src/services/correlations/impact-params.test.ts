@@ -4,11 +4,14 @@ import {
   IMPACT_NO_VALUE_KEY,
   impactBreakdownError,
   impactDurationBucketsError,
+  impactFieldGroupsError,
+  impactFieldGroupWordsError,
   impactFieldPath,
   impactTimeBucketsError,
   isImpactDimension,
   MAX_IMPACT_FILTERS,
   parseImpactBucketLimits,
+  parseImpactFieldGroups,
   parseImpactFilters,
 } from '@aurboda/api-spec'
 import { describe, expect, test } from 'vitest'
@@ -123,5 +126,40 @@ describe('impactBreakdownError', () => {
     expect(impactBreakdownError('meal_sensitivity', 'time_of_day')).toBeNull()
     expect(impactBreakdownError('meal_sensitivity', undefined)).toBeNull()
     expect(impactBreakdownError('activity_type', 'duration')).toBeNull()
+  })
+})
+
+describe('parseImpactFieldGroups', () => {
+  test('absent or blank is null', () => {
+    expect(parseImpactFieldGroups(undefined)).toBeNull()
+    expect(parseImpactFieldGroups('  ')).toBeNull()
+  })
+
+  test('words are trimmed, blank ones dropped, and the same word folded is kept once', () => {
+    expect(parseImpactFieldGroups(' flow , ,morning stretch,')).toEqual(['flow', 'morning stretch'])
+    expect(parseImpactFieldGroups('Flow, flów, yin')).toEqual(['Flow', 'yin'])
+  })
+})
+
+describe('field_groups validation', () => {
+  test('1 to 8 words', () => {
+    expect(impactFieldGroupWordsError([])).toMatch(/1 to 8 words/)
+    expect(impactFieldGroupWordsError(Array.from({ length: 9 }, (_, i) => `w${i}`))).toMatch(/1 to 8 words/)
+    expect(impactFieldGroupWordsError(Array.from({ length: 8 }, (_, i) => `w${i}`))).toBeNull()
+  })
+
+  test('a word is at most 50 characters with a letter or digit, and not a reserved key', () => {
+    expect(impactFieldGroupWordsError(['a'.repeat(50)])).toBeNull()
+    expect(impactFieldGroupWordsError(['a'.repeat(51)])).toMatch(/at most 50/)
+    expect(impactFieldGroupWordsError(['--'])).toMatch(/letter or digit/)
+    expect(impactFieldGroupWordsError(['(other)'])).toMatch(/\(other\)/)
+    expect(impactFieldGroupWordsError([IMPACT_NO_VALUE_KEY])).toMatch(/\(none\)/)
+  })
+
+  test('field_groups needs a breakdown by a data field', () => {
+    expect(impactFieldGroupsError(['flow'], 'field:session_name')).toBeNull()
+    expect(impactFieldGroupsError(['flow'], 'duration')).toMatch(/breakdown by a data field/)
+    expect(impactFieldGroupsError(['flow'], undefined)).toMatch(/breakdown by a data field/)
+    expect(impactFieldGroupsError(['(other)'], 'field:session_name')).toMatch(/\(other\)/)
   })
 })

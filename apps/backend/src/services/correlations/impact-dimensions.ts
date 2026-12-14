@@ -8,8 +8,11 @@ import {
   type ActivityPerson,
   type ActivityTypeDefinition,
   IMPACT_NO_VALUE_KEY,
+  IMPACT_OTHER_KEY,
   type ImpactFilter,
   impactFieldPath,
+  MIN_IMPACT_GROUP_SESSIONS,
+  searchFold,
 } from '@aurboda/api-spec'
 
 import { fieldValue, groupItemsByKey, listItems, parseFieldPath } from '../activity-measures.ts'
@@ -301,19 +304,92 @@ export interface GroupSelection extends DimensionGroup {
   indices: number[]
 }
 
-/** The non-empty groups among `selected`, capped, each with its session indices. */
+const withIndices = (c: Classification, selected: readonly number[], g: DimensionGroup): GroupSelection => ({
+  ...g,
+  indices: selected.filter((i) => c.keys[i].includes(g.key)),
+})
+
+const OTHER_GROUP: DimensionGroup = { key: IMPACT_OTHER_KEY, label: 'Other' }
+
+/**
+ * The values of a data field with at least MIN_IMPACT_GROUP_SESSIONS sessions among `selected`, within
+ * the cap, and one (other) group of the sessions with a value that was folded, before the no-value group.
+ */
+const foldedFieldGroups = (c: Classification, selected: readonly number[], max: number): GroupSelection[] => {
+  const counts = groupCounts(c, selected)
+  const nonEmpty = orderFieldGroups(c.groups, counts).filter((g) => (counts.get(g.key) ?? 0) > 0)
+  const none = nonEmpty.find((g) => g.key === IMPACT_NO_VALUE_KEY)
+  const values = nonEmpty.filter((g) => g !== none)
+  const room = max - (none ? 1 : 0)
+  const large = values.filter((g) => (counts.get(g.key) ?? 0) >= MIN_IMPACT_GROUP_SESSIONS)
+  const kept = large.length === values.length && values.length <= room ? values : large.slice(0, room - 1)
+  const keptKeys = new Set(kept.map((g) => g.key))
+  const folded = new Set(values.filter((g) => !keptKeys.has(g.key)).map((g) => g.key))
+  const other = {
+    ...OTHER_GROUP,
+    indices: selected.filter((i) => c.keys[i].some((key) => folded.has(key))),
+  }
+  return [
+    ...kept.map((g) => withIndices(c, selected, g)),
+    ...(other.indices.length > 0 ? [other] : []),
+    ...(none ? [withIndices(c, selected, none)] : []),
+  ]
+}
+
+/**
+ * A group per word of the sessions among `selected` with a value whose label contains it, ignoring case
+ * and accents, in the order given; then (other), the sessions with a value containing none of the words,
+ * and the no-value group. Empty groups are dropped.
+ */
+export const fieldWordGroups = (
+  c: Classification,
+  words: readonly string[],
+  selected: readonly number[],
+): GroupSelection[] => {
+  const needles = words.map(searchFold)
+  const folded = new Map(
+    c.groups.filter((g) => g.key !== IMPACT_NO_VALUE_KEY).map((g) => [g.key, searchFold(g.label)]),
+  )
+  const matches = (key: string, needle: string): boolean => folded.get(key)?.includes(needle) ?? false
+  const valuesOf = (i: number): string[] => c.keys[i].filter((key) => key !== IMPACT_NO_VALUE_KEY)
+  const groups: GroupSelection[] = [
+    ...words.map((word, w) => ({
+      indices: selected.filter((i) => valuesOf(i).some((key) => matches(key, needles[w]))),
+      key: word,
+      label: word,
+    })),
+    {
+      ...OTHER_GROUP,
+      indices: selected.filter((i) => valuesOf(i).some((key) => !needles.some((n) => matches(key, n)))),
+    },
+    {
+      indices: selected.filter((i) => c.keys[i][0] === IMPACT_NO_VALUE_KEY),
+      key: IMPACT_NO_VALUE_KEY,
+      label: 'No value',
+    },
+  ]
+  return groups.filter((g) => g.indices.length > 0)
+}
+
+/**
+ * The non-empty groups among `selected`, capped, each with its session indices. A data field folds its
+ * small and surplus values into (other) instead of omitting them.
+ */
 export const breakdownGroups = (
   c: Classification,
   selected: readonly number[],
   max: number,
 ): { groups: GroupSelection[]; omitted: number } => {
+  if (impactFieldPath(c.dimension) !== null) {
+    return { groups: foldedFieldGroups(c, selected, max), omitted: 0 }
+  }
   const counts = groupCounts(c, selected)
-  const byCount = c.dimension === 'type' || c.dimension === 'people' || impactFieldPath(c.dimension) !== null
+  const byCount = c.dimension === 'type' || c.dimension === 'people'
   const ordered = byCount ? orderFieldGroups(c.groups, counts) : c.groups
   const nonEmpty = ordered.filter((g) => (counts.get(g.key) ?? 0) > 0)
   const kept = capGroups(nonEmpty, max)
   return {
-    groups: kept.map((g) => ({ ...g, indices: selected.filter((i) => c.keys[i].includes(g.key)) })),
+    groups: kept.map((g) => withIndices(c, selected, g)),
     omitted: nonEmpty.length - kept.length,
   }
 }

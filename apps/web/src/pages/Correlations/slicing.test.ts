@@ -13,9 +13,11 @@ import {
   breakdownMetricOptions,
   chartableGroups,
   describeFilterCount,
+  formatFieldGroups,
   formatLimits,
   isFilterKeyOn,
   metricAccessors,
+  parseFieldGroupsInput,
   parseLimitsInput,
   resolveBreakdownMetric,
   toggleFilterKey,
@@ -100,12 +102,48 @@ describe('limits', () => {
 })
 
 describe('chartableGroups', () => {
-  test('keeps groups with at least 3 sessions, at most 8', () => {
+  test('keeps the 8 largest groups with at least 3 sessions', () => {
     const groups = [group('a', 2), ...Array.from({ length: 10 }, (_, i) => group(`g${i}`, 3 + i))]
     const chartable = chartableGroups(groups)
     expect(chartable).toHaveLength(8)
-    expect(chartable[0].key).toBe('g0')
+    expect(chartable[0].key).toBe('g2')
     expect(chartable.some((g) => g.key === 'a')).toBe(false)
+  })
+
+  test('keeps the largest in their order, so a large (other) at the end is drawn', () => {
+    const groups = [
+      ...Array.from({ length: 9 }, (_, i) => group(`g${i}`, 12 - i)),
+      group('(other)', 20),
+      group('(none)', 3),
+    ]
+    expect(chartableGroups(groups).map((g) => g.key)).toEqual([
+      'g0',
+      'g1',
+      'g2',
+      'g3',
+      'g4',
+      'g5',
+      'g6',
+      '(other)',
+    ])
+  })
+})
+
+describe('field groups input', () => {
+  test('blank is no words', () => {
+    expect(parseFieldGroupsInput('  ')).toEqual({ groups: [] })
+  })
+
+  test('words are trimmed and kept once, ignoring case and accents', () => {
+    expect(parseFieldGroupsInput(' flow, Yin, , FLÓW ')).toEqual({ groups: ['flow', 'Yin'] })
+    expect(formatFieldGroups(['flow', 'Yin'])).toBe('flow, Yin')
+  })
+
+  test('too many words or a reserved key is an error', () => {
+    expect(parseFieldGroupsInput('a,b,c,d,e,f,g,h,i')).toEqual({
+      error: 'Give 1 to 8 words for field_groups.',
+    })
+    expect(parseFieldGroupsInput('(other)')).toHaveProperty('error')
   })
 })
 

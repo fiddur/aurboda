@@ -1,4 +1,9 @@
-import { type ActivityImpactData, IMPACT_FIELD_DIMENSION_PREFIX } from '@aurboda/api-spec'
+import {
+  type ActivityImpactData,
+  IMPACT_FIELD_DIMENSION_PREFIX,
+  IMPACT_OTHER_KEY,
+  MIN_IMPACT_GROUP_SESSIONS,
+} from '@aurboda/api-spec'
 
 import type { ImpactExtra, ImpactMetric } from '../../components/charts/impactMetrics'
 
@@ -20,17 +25,38 @@ const unitOf = (key: string, extras: readonly (ImpactExtra & { unit?: string | n
   return unit === 'score' ? null : unit
 }
 
+function FieldNotes({ hasOther, byWords }: { hasOther: boolean; byWords: boolean }) {
+  return (
+    <>
+      {hasOther && (
+        <p class="breakdown-note">
+          {byWords
+            ? 'Other holds the sessions with a value that contains none of the words.'
+            : `Values with fewer than ${MIN_IMPACT_GROUP_SESSIONS} sessions are counted together under Other.`}
+        </p>
+      )}
+      <p class="breakdown-note">
+        {byWords
+          ? 'A session counts under every word its value contains.'
+          : 'A session with several values counts under each.'}
+      </p>
+    </>
+  )
+}
+
 /** The selected row's impact per group of the chosen dimension: one metric charted, every shown metric tabled. */
 export function ImpactBreakdown({
   data,
   metrics,
   extras,
+  fieldGroups,
   breakdownMetric,
   onBreakdownMetricChange,
 }: {
   data: ActivityImpactData
   metrics: readonly ImpactMetric[]
   extras: readonly (ImpactExtra & { unit?: string | null })[]
+  fieldGroups: readonly string[]
   breakdownMetric: string
   onBreakdownMetricChange: (metric: string) => void
 }) {
@@ -90,7 +116,10 @@ export function ImpactBreakdown({
       {note && <p class="breakdown-note">{note}</p>}
       <p class="breakdown-note">Read small groups as hints.</p>
       {breakdown.dimension.startsWith(IMPACT_FIELD_DIMENSION_PREFIX) && (
-        <p class="breakdown-note">A session with several values counts under each.</p>
+        <FieldNotes
+          hasOther={breakdown.groups.some((g) => g.key === IMPACT_OTHER_KEY)}
+          byWords={fieldGroups.length > 0}
+        />
       )}
     </div>
   )

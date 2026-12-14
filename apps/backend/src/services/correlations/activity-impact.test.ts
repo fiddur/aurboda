@@ -496,16 +496,50 @@ describe('getActivityImpact slicing', () => {
       yoga(day(15), 20, { session_name: 'Morning flow' }),
       yoga(mins(day(15), 25), 15, { session_name: 'Evening stretch' }),
       yoga(day(16), 20, { session_name: 'Morning flow' }),
+      yoga(day(17), 20, { session_name: 'Morning flow' }),
+      yoga(day(18), 20, { session_name: 'Evening stretch' }),
+      yoga(day(19), 20, { session_name: 'Evening stretch' }),
     ])
 
     const result = await impact({ breakdown: 'field:session_name' })
 
-    expect(result.occurrences).toBe(2)
+    expect(result.occurrences).toBe(5)
     expect(result.breakdown?.label).toBe('Session Name')
     expect(result.breakdown?.groups.map((g) => [g.key, g.occurrences])).toEqual([
-      ['Morning flow', 2],
-      ['Evening stretch', 1],
+      ['Evening stretch', 3],
+      ['Morning flow', 3],
     ])
+  })
+
+  test('field groups give a group per word, then (other) and (none); the whole stays as it was', async () => {
+    vi.mocked(db.getEffectiveActivitiesInRange).mockResolvedValue([
+      yoga(day(15), 20, { session_name: 'Morning flow' }),
+      yoga(day(16), 20, { session_name: 'Evening Flów' }),
+      yoga(day(17), 20, { session_name: 'Yin' }),
+      yoga(day(18), 20, { session_name: 'Evening stretch' }),
+      yoga(day(19), 20),
+    ])
+
+    const plain = await impact({})
+    const result = await impact({ breakdown: 'field:session_name', fieldGroups: ['flow', 'stretch'] })
+
+    expect(result.breakdown?.groups.map((g) => [g.key, g.label, g.occurrences])).toEqual([
+      ['flow', 'flow', 2],
+      ['stretch', 'stretch', 1],
+      ['(other)', 'Other', 1],
+      ['(none)', 'No value', 1],
+    ])
+    expect(result.breakdown?.omitted_groups).toBe(0)
+    const { breakdown: _, ...whole } = result
+    expect(whole).toEqual(plain)
+  })
+
+  test('field groups are ignored without a field breakdown', async () => {
+    vi.mocked(db.getEffectiveActivitiesInRange).mockResolvedValue([yoga(day(15), 10), yoga(day(16), 60)])
+
+    const result = await impact({ breakdown: 'duration', fieldGroups: ['flow'] })
+
+    expect(result.breakdown?.groups.map((g) => g.key)).toEqual(['0-15', '60-'])
   })
 
   const inRange = (activities: MergedActivity[]) =>
@@ -827,15 +861,15 @@ describe('getActivityImpact slicing', () => {
     expect(stockholm.dimensions?.map((d) => d.dimension)).not.toContain('year')
   })
 
-  test('a breakdown past the cap reports the groups it left out', async () => {
+  test('a field breakdown folds values with too few sessions into (other) and leaves none out', async () => {
     vi.mocked(db.getEffectiveActivitiesInRange).mockResolvedValue(
       Array.from({ length: 14 }, (_, i) => yoga(day(i + 2), 20, { session_name: `Flow ${i}` })),
     )
 
     const result = await impact({ breakdown: 'field:session_name' })
 
-    expect(result.breakdown?.groups).toHaveLength(12)
-    expect(result.breakdown?.omitted_groups).toBe(2)
+    expect(result.breakdown?.groups.map((g) => [g.key, g.occurrences])).toEqual([['(other)', 14]])
+    expect(result.breakdown?.omitted_groups).toBe(0)
   })
 
   describe('same-hours control', () => {
@@ -923,6 +957,92 @@ describe('getActivityImpact slicing', () => {
       for (const c of [result.control!, ...groups.map((g) => g.control!)]) {
         expect(c.stress_effect).not.toHaveProperty('p_value_adjusted')
       }
+    })
+
+    const expectFamily = (result: Awaited<ReturnType<typeof impact>>) => {
+      const groups = result.breakdown!.groups
+      expect(groups.every((g) => g.control !== undefined)).toBe(true)
+      const tested = [
+        result.stress_effect,
+        ...groups.map((g) => g.stress_effect),
+        result.control!.stress_difference,
+        ...groups.map((g) => g.control!.stress_difference),
+      ]
+      expect(tested.every((t) => t.p_value !== null)).toBe(true)
+      expect(result.comparisons).toBe(tested.length)
+      expect(tested.map((t) => t.p_value_adjusted)).toEqual(
+        benjaminiHochberg(tested.map((t) => t.p_value!)).map((p) => Math.round(p * 10_000) / 10_000),
+      )
+    }
+
+    test('word groups and (other) get control, their differences in the family', async () => {
+      const named = new Map([
+        [3, 'Morning flow'],
+        [5, 'Evening Flów'],
+        [7, 'Slow flow'],
+        [9, 'Flow and balance'],
+        [15, 'Yin'],
+        [17, 'Evening stretch'],
+        [19, 'Yin'],
+        [21, 'Evening stretch'],
+      ])
+      withStress(
+        new Map([
+          [3, 0.5],
+          [5, -1],
+          [7, 1],
+          [9, -0.5],
+          [15, 1],
+          [17, -1.5],
+          [19, 0.5],
+          [21, 0],
+        ]),
+      )
+      inRange([...named].map(([d, name]) => yoga(day(d), 10, { session_name: name })))
+
+      const result = await impact({
+        breakdown: 'field:session_name',
+        control: 'same_time',
+        fieldGroups: ['flow'],
+      })
+
+      expect(result.breakdown?.groups.map((g) => [g.key, g.occurrences, g.control?.occurrences])).toEqual([
+        ['flow', 4, 4],
+        ['(other)', 4, 4],
+      ])
+      expectFamily(result)
+    })
+
+    test('the (other) group of folded values gets control, its differences in the family', async () => {
+      const named = new Map([
+        [3, 'Morning flow'],
+        [5, 'Morning flow'],
+        [7, 'Morning flow'],
+        [9, 'Yin'],
+        [15, 'Yin'],
+        [17, 'Evening stretch'],
+        [19, 'Evening stretch'],
+      ])
+      withStress(
+        new Map([
+          [3, 0.5],
+          [5, -1],
+          [7, 1],
+          [9, -0.5],
+          [15, 1],
+          [17, -1.5],
+          [19, 0.5],
+        ]),
+      )
+      inRange([...named].map(([d, name]) => yoga(day(d), 10, { session_name: name })))
+
+      const result = await impact({ breakdown: 'field:session_name', control: 'same_time' })
+
+      expect(result.breakdown?.groups.map((g) => [g.key, g.occurrences])).toEqual([
+        ['Morning flow', 3],
+        ['(other)', 4],
+      ])
+      expectFamily(result)
     })
 
     test('a session of the activity just outside the period, read from a flank, removes its control day', async () => {

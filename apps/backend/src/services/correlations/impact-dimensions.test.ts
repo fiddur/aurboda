@@ -9,6 +9,7 @@ import {
   type ClassifyContext,
   dimensionListing,
   durationBuckets,
+  fieldWordGroups,
   localHourOfDay,
   type Occurrence,
   passesFilters,
@@ -25,6 +26,8 @@ const span = (from: number, to: number, data?: Record<string, unknown>): Occurre
   start: min(from),
   ...(data ? { data } : {}),
 })
+
+const allOf = (length: number): number[] => Array.from({ length }, (_, i) => i)
 
 const context = (occurrences: Occurrence[], overrides: Partial<ClassifyContext> = {}): ClassifyContext => {
   const sessions = mergeIntoSessions(occurrences)
@@ -273,19 +276,100 @@ describe('passesFilters', () => {
 })
 
 describe('breakdownGroups and dimensionListing', () => {
-  test('field groups past the cap are omitted, the no-value group kept', () => {
-    const occurrences = [
-      ...Array.from({ length: 5 }, (_, i) => span(i * 300, i * 300 + 20, { session_name: `Flow ${i}` })),
-      span(3000, 3020, {}),
-    ]
-    const c = classify('field:session_name', context(occurrences))
-    const { groups, omitted } = breakdownGroups(c, [0, 1, 2, 3, 4, 5], 3)
-    expect(groups.map((g) => [g.key, g.indices])).toEqual([
-      ['Flow 0', [0]],
-      ['Flow 1', [1]],
-      ['(none)', [5]],
+  const named = (names: (string | undefined)[]): Occurrence[] =>
+    names.map((name, i) => span(i * 300, i * 300 + 20, name === undefined ? {} : { session_name: name }))
+  const keysAndIndices = (groups: { key: string; indices: number[] }[]) =>
+    groups.map((g) => [g.key, g.indices])
+
+  test('field values with fewer than 3 kept sessions fold into (other), before the no-value group', () => {
+    const c = classify(
+      'field:session_name',
+      context(
+        named([
+          'Morning flow',
+          'Morning flow',
+          'Morning flow',
+          'Yin',
+          'Evening stretch',
+          'Evening stretch',
+          undefined,
+        ]),
+      ),
+    )
+    const { groups, omitted } = breakdownGroups(c, [0, 1, 2, 3, 4, 5, 6], 12)
+    expect(keysAndIndices(groups)).toEqual([
+      ['Morning flow', [0, 1, 2]],
+      ['(other)', [3, 4, 5]],
+      ['(none)', [6]],
     ])
-    expect(omitted).toBe(3)
+    expect(groups.find((g) => g.key === '(other)')?.label).toBe('Other')
+    expect(omitted).toBe(0)
+  })
+
+  test('fewer than 3 is counted among the selected sessions', () => {
+    const c = classify(
+      'field:session_name',
+      context(named(['Morning flow', 'Morning flow', 'Morning flow', 'Yin', undefined])),
+    )
+    expect(keysAndIndices(breakdownGroups(c, [0, 1, 3, 4], 12).groups)).toEqual([
+      ['(other)', [0, 1, 3]],
+      ['(none)', [4]],
+    ])
+  })
+
+  test('values past the cap fold into (other) with the small ones', () => {
+    const names = Array.from({ length: 13 }, (_, v) => `Flow ${String(v).padStart(2, '0')}`).flatMap((n) => [
+      n,
+      n,
+      n,
+    ])
+    const c = classify('field:session_name', context(named(names)))
+    const { groups, omitted } = breakdownGroups(c, allOf(names.length), 12)
+    expect(groups.map((g) => g.key)).toEqual([
+      ...Array.from({ length: 11 }, (_, v) => `Flow ${String(v).padStart(2, '0')}`),
+      '(other)',
+    ])
+    expect(groups.at(-1)?.indices).toEqual([33, 34, 35, 36, 37, 38])
+    expect(omitted).toBe(0)
+  })
+
+  test('no (other) when every value is large enough and within the cap', () => {
+    const c = classify(
+      'field:session_name',
+      context(named(['Yin', 'Yin', 'Yin', 'Morning flow', 'Morning flow', 'Morning flow', undefined])),
+    )
+    expect(keysAndIndices(breakdownGroups(c, allOf(7), 3).groups)).toEqual([
+      ['Morning flow', [3, 4, 5]],
+      ['Yin', [0, 1, 2]],
+      ['(none)', [6]],
+    ])
+  })
+
+  test('a merged session with a common and a rare value is in its value group and in (other)', () => {
+    const c = classify(
+      'field:session_name',
+      context([
+        span(0, 20, { session_name: 'Morning flow' }),
+        span(25, 40, { session_name: 'Yin' }),
+        span(300, 320, { session_name: 'Morning flow' }),
+        span(600, 620, { session_name: 'Morning flow' }),
+      ]),
+    )
+    expect(keysAndIndices(breakdownGroups(c, [0, 1, 2], 12).groups)).toEqual([
+      ['Morning flow', [0, 1, 2]],
+      ['(other)', [0]],
+    ])
+  })
+
+  test('a type breakdown past the cap still counts the groups it leaves out', () => {
+    const typed = (from: number, type: string): Occurrence => ({ ...span(from, from + 20), type })
+    const c = classify(
+      'type',
+      context([typed(0, 'yoga'), typed(300, 'yoga'), typed(600, 'pilates'), typed(900, 'barre')]),
+    )
+    const { groups, omitted } = breakdownGroups(c, [0, 1, 2, 3], 2)
+    expect(groups.map((g) => g.key)).toEqual(['yoga', 'barre'])
+    expect(omitted).toBe(1)
   })
 
   test('a breakdown holds only groups with sessions among the selected ones', () => {
@@ -306,6 +390,68 @@ describe('breakdownGroups and dimensionListing', () => {
       label: 'Length',
       omitted_groups: 0,
     })
+  })
+})
+
+describe('fieldWordGroups', () => {
+  const keysAndIndices = (groups: { key: string; indices: number[] }[]) =>
+    groups.map((g) => [g.key, g.indices])
+
+  test('a group per word in the order given, ignoring case and accents, then (other) and (none)', () => {
+    const c = classify(
+      'field:session_name',
+      context([
+        span(0, 20, { session_name: 'Morning FLÓW' }),
+        span(300, 320, { session_name: 'Evening stretch' }),
+        span(600, 620, { session_name: 'Flow and stretch' }),
+        span(900, 920, { session_name: 'Yin' }),
+        span(1200, 1220, {}),
+        span(1500, 1520, { session_name: 'Slow flow' }),
+        span(1525, 1540, { session_name: 'Balance' }),
+      ]),
+    )
+    const groups = fieldWordGroups(c, ['stretch', 'Flow', 'pilates'], [0, 1, 2, 3, 4, 5])
+    expect(keysAndIndices(groups)).toEqual([
+      ['stretch', [1, 2]],
+      ['Flow', [0, 2, 5]],
+      ['(other)', [3, 5]],
+      ['(none)', [4]],
+    ])
+    expect(groups.map((g) => g.label)).toEqual(['stretch', 'Flow', 'Other', 'No value'])
+  })
+
+  test('only the selected sessions, and empty groups dropped', () => {
+    const c = classify(
+      'field:session_name',
+      context([span(0, 20, { session_name: 'Morning flow' }), span(300, 320, { session_name: 'Yin' })]),
+    )
+    expect(keysAndIndices(fieldWordGroups(c, ['flow'], [0]))).toEqual([['flow', [0]]])
+  })
+
+  test('an item path matches on the display label', () => {
+    const c = classify(
+      'field:sets.exercise',
+      context([
+        span(0, 40, { sets: [{ exercise: 'Squat' }, { exercise: 'Bench Press' }] }),
+        span(300, 340, { sets: [{ exercise: 'Squat' }] }),
+        span(600, 640, { sets: [{ exercise: 'Overhead Press' }] }),
+      ]),
+    )
+    expect(keysAndIndices(fieldWordGroups(c, ['PRESS'], [0, 1, 2]))).toEqual([
+      ['PRESS', [0, 2]],
+      ['(other)', [0, 1]],
+    ])
+  })
+
+  test('a boolean matches on its Yes and No label', () => {
+    const c = classify(
+      'field:guided',
+      context([span(0, 20, { guided: true }), span(300, 320, { guided: false })]),
+    )
+    expect(keysAndIndices(fieldWordGroups(c, ['yes'], [0, 1]))).toEqual([
+      ['yes', [0]],
+      ['(other)', [1]],
+    ])
   })
 })
 

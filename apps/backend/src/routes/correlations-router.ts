@@ -20,12 +20,14 @@ import {
   type HrvActivitiesResponse,
   impactDurationBucketsError,
   impactExtraMetricsError,
+  impactFieldGroupsError,
   type ImpactMetricsQuery,
   impactMetricsQuerySchema,
   type ImpactMetricsResponse,
   impactBreakdownError,
   impactTimeBucketsError,
   parseImpactBucketLimits,
+  parseImpactFieldGroups,
   parseImpactFilters,
   parseImpactMetricsParam,
   type UnknownPeopleError,
@@ -108,6 +110,7 @@ export const createCorrelationsRouter = (
         control,
         duration_buckets,
         end,
+        field_groups,
         filters,
         include_dimensions,
         include_flagged,
@@ -134,6 +137,9 @@ export const createCorrelationsRouter = (
       if (timeError) return res.status(400).json({ error: timeError, success: false })
       const breakdownError = impactBreakdownError(activity_type, breakdown)
       if (breakdownError) return res.status(400).json({ error: breakdownError, success: false })
+      const fieldGroups = parseImpactFieldGroups(field_groups)
+      const fieldGroupsError = impactFieldGroupsError(fieldGroups, breakdown)
+      if (fieldGroupsError) return res.status(400).json({ error: fieldGroupsError, success: false })
       const parsedFilters = parseImpactFilters(filters)
       if (!parsedFilters) return res.status(400).json({ error: 'Malformed filters', success: false })
       const periodDays = period_days ? parseInt(period_days, 10) : 90
@@ -154,6 +160,7 @@ export const createCorrelationsRouter = (
           breakdown,
           control,
           durationBuckets: durationBuckets ?? undefined,
+          fieldGroups: fieldGroups ?? undefined,
           filters: parsedFilters,
           includeDimensions: include_dimensions,
           timeBuckets: timeBuckets ?? undefined,
