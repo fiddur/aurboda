@@ -25,6 +25,7 @@ import { robotsNoindex } from './api/robots-header.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import {
+  createGarminLifecycleProcessor,
   createGarminPushProcessor,
   setupGarminPush,
   setupOuraWebhook,
@@ -1275,8 +1276,9 @@ const main = async () => {
     )
   }
 
-  // Garmin pushes (#1806) are processed from a durable queue, so a restart between the answer
-  // and the processing loses nothing. Without pg-boss they are processed in this process.
+  // Garmin pushes (#1806) and their connection notices are processed from durable queues, so a
+  // restart between the answer and the processing loses nothing. Without pg-boss they are
+  // processed in this process.
   const processGarminPush = createGarminPushProcessor({
     garminOAuth,
     isReadOnly,
@@ -1286,10 +1288,14 @@ const main = async () => {
   })
   const onGarminPushError = (error: unknown) =>
     console.error('Garmin push: processing failed:', error instanceof Error ? error.message : error)
-  let garminPushQueue: GarminPushQueue = inProcessGarminPushQueue(processGarminPush, onGarminPushError)
+  const garminProcessors = {
+    lifecycle: createGarminLifecycleProcessor({ centralDb, garminOAuth }),
+    push: processGarminPush,
+  }
+  let garminPushQueue: GarminPushQueue = inProcessGarminPushQueue(garminProcessors, onGarminPushError)
   if (boss) {
     try {
-      garminPushQueue = await createGarminPushQueue(boss, processGarminPush)
+      garminPushQueue = await createGarminPushQueue(boss, garminProcessors)
     } catch (error) {
       console.error('Failed to initialize the Garmin push queue:', error)
     }
@@ -1732,7 +1738,6 @@ const main = async () => {
 
   setupGarminPush({
     centralDb,
-    garminOAuth,
     httpd,
     isReadOnly,
     pushQueue: garminPushQueue,
