@@ -14,6 +14,7 @@ import { sessionUrl, summaryUrl } from './constants'
 import { clearLiveDraft, writeLiveDraft } from './draftStorage'
 import { CollapsedBlock, ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
+import { keepScreenAwake } from './keepAwake'
 import {
   groupFor,
   invalidateStrengthQueries,
@@ -71,36 +72,6 @@ const isLivePath = (path: string): boolean =>
   path.startsWith('/strength/session/') || path === '/strength/live'
 
 type Closing = 'finishing' | 'discarding'
-
-const useWakeLock = () => {
-  useEffect(() => {
-    const wakeLock = (
-      navigator as Navigator & {
-        wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> }
-      }
-    ).wakeLock
-    if (!wakeLock) return
-    let sentinel: { release: () => Promise<void> } | undefined
-    let active = true
-    const request = () => {
-      if (document.visibilityState !== 'visible') return
-      wakeLock
-        .request('screen')
-        .then((s) => {
-          if (active) sentinel = s
-          else void s.release().catch(() => undefined)
-        })
-        .catch(() => undefined)
-    }
-    request()
-    document.addEventListener('visibilitychange', request)
-    return () => {
-      active = false
-      document.removeEventListener('visibilitychange', request)
-      void sentinel?.release().catch(() => undefined)
-    }
-  }, [])
-}
 
 const CurrentBlock = ({
   block,
@@ -216,7 +187,7 @@ export const LiveSession = ({
   const [restAdjust, setRestAdjust] = useState<RestAdjust | undefined>()
   const now = useNow(1000)
   const history = useSessionHistory(draft.id)
-  useWakeLock()
+  useEffect(() => keepScreenAwake(), [])
 
   const navigation = useRef({ onId, route })
   navigation.current = { onId, route }

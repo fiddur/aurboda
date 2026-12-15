@@ -273,7 +273,13 @@ fun EmbeddedWebScreen(
                     if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, true)
                     }
-                    if (trusted) authBridge = installAuthBridge(this, authJson, baseOrigin)
+                    if (trusted) {
+                        authBridge = installAuthBridge(this, authJson, baseOrigin)
+                        addJavascriptInterface(
+                            KeepAwakeBridge { on -> post { keepScreenOn = on } },
+                            KEEP_AWAKE_BRIDGE,
+                        )
+                    }
                     webChromeClient = embeddedWebChromeClient(
                         context,
                         showFileChooser,
@@ -297,6 +303,8 @@ fun EmbeddedWebScreen(
                         }
 
                         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+                            // A full page load never inherits the previous page's keep-awake.
+                            view.keepScreenOn = false
                             loading = true
                             errorMessage = null
                         }

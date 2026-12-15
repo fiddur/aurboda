@@ -211,6 +211,18 @@ link (widget, notification) and logout do not. Only a page on the signed-in
 server's origin is asked. The live strength session uses it, so a tab tap does not
 lose an unsaved session.
 
+### Keeping the screen on
+
+The WebView is not known to support the Screen Wake Lock API, so a page that must
+keep the screen on asks the app through `window.AurbodaKeepAwake.set(true)` and lets
+it sleep again with `set(false)` (`ui/screens/WebKeepAwake.kt`). The app sets
+`keepScreenOn` on the WebView, which only applies while the WebView is on screen:
+leaving the screen or putting the app in the background lets the screen sleep,
+and every full page load starts with it off. Like the auth bridge, it is installed
+only for a page on the signed-in server's origin. The live strength session uses it
+while it is open (`apps/web/src/pages/Strength/keepAwake.ts`, which falls back to
+`navigator.wakeLock` in a browser).
+
 ### Camera and microphone (barcode scanning, voice notes)
 
 The food pages can read a product barcode with the camera (see
