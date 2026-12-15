@@ -40,12 +40,17 @@ save the When choice stays and the times go back to their defaults.
 As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
 **Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
 your [people](features/people.md) (archived ones left out, at most 20), cached so it works offline
-after one successful load; with no people it only says "Add people on the People page", since people
-are created on the web. **Comment** is posted as a comment (a note) on the new activity once it is
-saved. A queued activity keeps both: when it is sent the activity goes first, its id is stored in the
+after one successful load and refreshed when the tab opens and by the background sync; with no
+people it only says "Add people on the People page", since people are created on the web. **Comment**
+is posted as a comment (a note) on the new activity once it is saved. A queued activity keeps both: when it is sent the activity goes first, its id is stored in the
 queued entry, and then the comment is posted, so a comment that fails is retried on its own and never
 creates a second activity. Such an entry shows as "Comment for" and its type in the pending list, and the
-form says "Activity added. The comment will be sent later."
+form says "Activity added. The comment will be sent later." If the server adds the activity but does not
+say which one, the comment cannot be attached: the entry is kept as refused, saying so, and a sync never
+sends it again (that would add a second activity); the comment is added on the web.
+
+The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
+by Retry or by the background sync shows up or goes away without leaving the tab.
 
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
 the [activity type catalogue](features/activity-type-catalog.md)'s types not in use yet under
@@ -55,7 +60,8 @@ picked one shows its fields at once; saving the activity adds the type. The metr
 catalogue metric gets a **Unit** choice next to the value, offering the same units as the web form,
 the unit the metric is stored in preselected. A unit is sent only when another one is picked, and a
 queued metric keeps it. Both catalogues are cached, so the pickers offer them offline after one
-successful load; after logging a type or metric not in use yet, the tab reloads the lists.
+successful load; after logging a type or metric not in use yet, the tab reloads the lists, whether it was
+sent at once, by **Retry** in the pending list, or by the background sync.
 
 There are far more web pages than fit on a bottom bar, so the **More** tab is a
 hub (`MoreScreen.kt`, `moreMenu`) that shows the web's phone menu (☰). Its sections are not kept by
@@ -354,7 +360,9 @@ The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged 
 URL, **Sign in with passkey** (Credential Manager), one button per
 [sign-in provider](sso.md#in-the-android-app) the server offers, and username and password. The
 providers load with the email check, half a second after the server URL stops changing
-(`AuthApi.oidcProviders`; an older server without them shows none).
+(`AuthApi.oidcProviders`; an older server without them shows none). A list that failed to load
+(offline, or the server failing) is tried again on each `ON_RESUME`, so coming back to the app
+brings the buttons.
 
 A provider button starts an app sign-in (`AuthApi.oidcStart`, `{"client": "app"}`), keeps the
 verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and opens the provider in a
@@ -364,7 +372,10 @@ filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the
 rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
 copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
 the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
-Linking a provider is web-only: the embedded Settings page shows no Link buttons.
+A callback that arrives while signed in is dropped together with any pending sign-in
+(`OidcLogin.deliver`), so a later login screen shows no stale error. Linking a provider is web-only:
+the embedded Settings page shows no Link buttons (in-app linking is
+[#2396](https://github.com/fiddur/aurboda/issues/2396)).
 
 ## Refused tokens and read-only accounts
 
@@ -405,7 +416,9 @@ Linking a provider is web-only: the embedded Settings page shows no Link buttons
   attempt gets no answer at all (offline), in which case the reason is kept too.
   Its sync stage then reads "1 entry needs attention" when nothing else is
   queued. Other failures (offline, timeouts, `5xx`) keep being
-  retried, counted as "Failed Nx".
+  retried, counted as "Failed Nx". A queued activity with a comment whose answer
+  names no created activity is refused the same way, with its own reason and a
+  `422`, since sending it again would add the activity twice.
 
 ## Live sensors
 

@@ -9,7 +9,9 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import net.aurboda.api.models.LoginBody
@@ -72,16 +74,24 @@ class AuthApi(private val httpClient: HttpClient) {
         }
     }
 
-    /** The server's enabled sign-in providers; empty on any error, or from a server without them. */
-    suspend fun oidcProviders(serverUrl: String): List<OidcPublicProvider> {
+    /**
+     * The server's enabled sign-in providers: empty from a server without the route, null when
+     * they could not be loaded (offline, or the server failing), so the caller can try again.
+     */
+    suspend fun oidcProviders(serverUrl: String): List<OidcPublicProvider>? {
         val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/providers"
         return try {
-            httpClient.get(url).body<OidcPublicProvidersResponse>().providers
+            val response = httpClient.get(url)
+            when {
+                response.status == HttpStatusCode.NotFound -> emptyList()
+                !response.status.isSuccess() -> null
+                else -> response.body<OidcPublicProvidersResponse>().providers
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.d(TAG, "Sign-in providers unavailable: ${e.message}")
-            emptyList()
+            null
         }
     }
 
