@@ -4,7 +4,7 @@ import cors from 'cors'
 import express, { json, type NextFunction, type Request, type Response } from 'express'
 import { Client } from 'pg'
 
-import type { FeedPostRecord } from './db/index.ts'
+import type { FeedPostRecord, ScrobblePageParams } from './db/index.ts'
 import type { FeedDeliver } from './routes/feed-router.ts'
 import type { ArticleMentionDeps } from './services/article-mentions.ts'
 
@@ -47,6 +47,8 @@ import {
   getEnabledDeductionRules,
   getFeedTombstone,
   getNamedLocations,
+  getScrobblePage,
+  getScrobbleSpan,
   insertActivities,
   insertActivity,
   insertLocation,
@@ -1723,9 +1725,11 @@ const main = async () => {
   // Scrobbler apps' own protocols, authenticated with an API token in the request; ahead of the
   // global parser so their routers' smaller body limits and protocol-shaped body errors apply.
   const scrobbleReceiverDeps = {
+    listScrobbles: (user: string, page: ScrobblePageParams) => getScrobblePage(user, page),
     onActivitySynced: activityNotifier,
     readOnlyRefusal: (user: string) => safeRefusal(accountGate, user),
     resolveApiToken: resolveUserApiToken,
+    scrobbleSpan: (user: string) => getScrobbleSpan(user),
     storeScrobbles: (user: string, scrobbles: Scrobble[]) =>
       storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),
   }

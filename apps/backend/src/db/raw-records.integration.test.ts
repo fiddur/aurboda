@@ -11,7 +11,9 @@ import {
   getHealthConnectStepRecords,
   getRawDailyTotals,
   getRawRecordsByExternalIds,
+  getScrobblePage,
   getScrobbles,
+  getScrobbleSpan,
   hasRawRecord,
   insertRawRecord,
   insertRawRecords,
@@ -136,6 +138,94 @@ describe('Raw Records Integration Tests', () => {
       )
       expect(result[0].track).toBe('First')
       expect(result[1].track).toBe('Second')
+    })
+  })
+
+  describe('getScrobblePage and getScrobbleSpan', () => {
+    const minute = (m: number) => new Date(Date.UTC(2026, 1, 17, 10, m))
+
+    const insertPlays = async (user: string, minutes: number[]) => {
+      for (const m of minutes) {
+        await insertRawRecord(user, {
+          data: { artist: 'Artist', track: `Track ${m}` },
+          external_id: `${m}-Track-Artist`,
+          record_type: 'scrobble',
+          recorded_at: minute(m),
+          source: 'lastfm',
+        })
+      }
+      await insertRawRecord(user, {
+        data: { artist: 'Artist', track: 'Not a scrobble' },
+        external_id: 'loved-1',
+        record_type: 'loved',
+        recorded_at: minute(30),
+        source: 'lastfm',
+      })
+      await insertRawRecord(user, {
+        data: { some: 'data' },
+        external_id: 'hr-1',
+        record_type: 'heartrate',
+        recorded_at: minute(31),
+        source: 'health_connect',
+      })
+    }
+
+    const tracks = (rows: { data: Record<string, unknown> }[]) => rows.map((row) => row.data.track)
+
+    test('without bounds, the newest plays first', async () => {
+      const user = getTestUser()
+      await insertPlays(user, [1, 2, 3, 4, 5])
+
+      const rows = await getScrobblePage(user, { count: 3 })
+
+      expect(tracks(rows)).toEqual(['Track 5', 'Track 4', 'Track 3'])
+      expect(rows[0]?.recorded_at).toEqual(minute(5))
+      expect(rows[0]?.received_at).toBeInstanceOf(Date)
+    })
+
+    test('max_ts is exclusive, newest first below it', async () => {
+      const user = getTestUser()
+      await insertPlays(user, [1, 2, 3, 4, 5])
+
+      expect(tracks(await getScrobblePage(user, { count: 2, maxTs: minute(4) }))).toEqual([
+        'Track 3',
+        'Track 2',
+      ])
+    })
+
+    test('min_ts alone gives the plays right after it, newest first', async () => {
+      const user = getTestUser()
+      await insertPlays(user, [1, 2, 3, 4, 5])
+
+      expect(tracks(await getScrobblePage(user, { count: 2, minTs: minute(2) }))).toEqual([
+        'Track 4',
+        'Track 3',
+      ])
+    })
+
+    test('both bounds are exclusive', async () => {
+      const user = getTestUser()
+      await insertPlays(user, [1, 2, 3, 4, 5])
+
+      expect(tracks(await getScrobblePage(user, { count: 10, maxTs: minute(5), minTs: minute(1) }))).toEqual([
+        'Track 4',
+        'Track 3',
+        'Track 2',
+      ])
+    })
+
+    test('a user with no scrobbles has an empty page and span', async () => {
+      const user = getTestUser()
+
+      expect(await getScrobblePage(user, { count: 25 })).toEqual([])
+      expect(await getScrobbleSpan(user)).toEqual({ count: 0, latest: null, oldest: null })
+    })
+
+    test('the span counts scrobbles only, with the oldest and newest', async () => {
+      const user = getTestUser()
+      await insertPlays(user, [3, 1, 7])
+
+      expect(await getScrobbleSpan(user)).toEqual({ count: 3, latest: minute(7), oldest: minute(1) })
     })
   })
 

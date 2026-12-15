@@ -1,5 +1,6 @@
 import type { ReadOnlyRefusal } from '../../services/account-gate.ts'
 import type { Scrobble } from '../../services/scrobbles.ts'
+import type { ListensPage, StoredScrobbleRow } from './listenbrainz-read.ts'
 
 import { isApiToken } from '../../services/api-tokens.ts'
 
@@ -9,6 +10,9 @@ export interface ScrobbleReceiverDeps {
   /** The 402 body for a read-only account (plan expired past the grace period), which stores nothing new. */
   readOnlyRefusal: (user: string) => Promise<ReadOnlyRefusal | null>
   storeScrobbles: (user: string, scrobbles: Scrobble[]) => Promise<{ stored: number }>
+  /** Stored scrobbles strictly between the bounds, newest first; with only `minTs`, the ones right after it. */
+  listScrobbles: (user: string, page: ListensPage) => Promise<StoredScrobbleRow[]>
+  scrobbleSpan: (user: string) => Promise<{ count: number; oldest: Date | null; latest: Date | null }>
   onActivitySynced?: (user: string, activityType: string, start: Date, end: Date) => void
   now?: () => Date
 }
