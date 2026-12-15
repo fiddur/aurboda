@@ -152,7 +152,7 @@ export function ProfileSettings() {
         <p class="field-description">
           Private: only you and the server&apos;s admins see it.{' '}
           {emailData?.email_enabled
-            ? 'Once you confirm it with the emailed link, it lets you reset your password or recover a lost passkey.'
+            ? 'Once you confirm it with the emailed link, it lets you reset your password or recover a lost passkey. A password reset signs you out everywhere else, the Android app included; API tokens and MCP connections keep working.'
             : 'This server does not send email yet; once it does, a confirmed address lets you reset your password or recover a lost passkey.'}
         </p>
       </div>

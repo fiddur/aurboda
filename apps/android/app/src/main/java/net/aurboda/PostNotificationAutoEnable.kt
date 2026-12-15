@@ -41,7 +41,7 @@ fun AutoEnablePostNotifications() {
         if (isPostNotificationsChoiceMade(context)) return@LaunchedEffect
         val credentials = CredentialsManager.getCredentials(context) ?: return@LaunchedEffect
         val wantsPush = withContext(Dispatchers.IO) {
-            val client = syncHttpClient()
+            val client = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it) })
             try {
                 val types = fetchNotificationTypes(client, credentials.apiUrl, credentials.authToken)
                 if (types != null) {

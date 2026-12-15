@@ -71,7 +71,7 @@ class PhoneSensorService : Service() {
 
   private val httpClientDelegate =
     lazy {
-      syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it) })
+      syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) })
     }
   private val httpClient by httpClientDelegate
 

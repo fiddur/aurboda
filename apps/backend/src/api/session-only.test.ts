@@ -16,7 +16,7 @@ import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
 import { errorResponseBody, isHttpError } from '../http-error.ts'
-import { createAccountRouter } from '../routes/account-router.ts'
+import { type AccountPasswordDeps, createAccountRouter } from '../routes/account-router.ts'
 import { createOAuthConsentRouter } from '../routes/oauth-consent-router.ts'
 import { createOidcRouter } from '../routes/oidc-router.ts'
 import { createWebAuthnRouter } from '../routes/webauthn-router.ts'
@@ -49,7 +49,13 @@ const build = () => {
   app.use('/oauth', createOAuthConsentRouter(signedIn, { centralDb: none<CentralDb>() }))
   app.use(
     '/account',
-    createAccountRouter(signedIn, none<AccountDeleter>(), undefined, none<AccountEmailDeps>()),
+    createAccountRouter(
+      signedIn,
+      none<AccountDeleter>(),
+      undefined,
+      none<AccountEmailDeps>(),
+      none<AccountPasswordDeps>(),
+    ),
   )
   app.use(createOidcRouter(signedIn, none<OidcService>()))
   app.use(

@@ -6,6 +6,7 @@ import type { UserAccount } from './central-user-accounts.ts'
 import type { Mailer } from './email.ts'
 import type { TokenBucketLimiter } from './rate-limit.ts'
 
+import { sessionAfter } from '../auth.ts'
 import {
   type RecoveryNoticeKind,
   recoveryEmail,
@@ -64,7 +65,9 @@ export interface AccountRecoveryDeps {
    * transaction holding the recovery token.
    */
   setPassword: (username: string, password: string, accounts: AccountsInTokenTransaction) => Promise<void>
-  createSessionToken: (username: string) => string
+  createSessionToken: (username: string, issuedAt?: Date) => string
+  /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
+  sessionsEnded: (username: string, validFrom: Date) => void
   clearFailedLogins: (username: string) => void
   verificationLimiter: TokenBucketLimiter
   recoveryLimiter: TokenBucketLimiter
@@ -87,6 +90,7 @@ export const createAccountRecovery = ({
   isValidUsername,
   setPassword,
   createSessionToken,
+  sessionsEnded,
   clearFailedLogins,
   verificationLimiter,
   recoveryLimiter,
@@ -142,7 +146,7 @@ export const createAccountRecovery = ({
 
   return {
     completeRecovery: async (token, newPassword) => {
-      const recovered: { account?: UserAccount & { email: string } } = {}
+      const recovered: { account?: UserAccount & { email: string }; validFrom?: Date } = {}
       await centralDb.consumeAccountEmailToken(
         hashEmailLinkToken(token),
         'reset',
@@ -150,22 +154,33 @@ export const createAccountRecovery = ({
           if (!isValidUsername(consumed.username)) return
           const found = await accounts.getUserAccount(consumed.username)
           if (!isVerified(found) || found.email !== consumed.email) return
-          if (newPassword !== undefined) await setPassword(found.username, newPassword, accounts)
+          if (newPassword !== undefined) {
+            await setPassword(found.username, newPassword, accounts)
+            // As in a password change: no await between the time and refusing older tokens here.
+            // Should the transaction roll back after this, this process has ended the sessions anyway.
+            const validFrom = now()
+            sessionsEnded(found.username, validFrom)
+            await accounts.setSessionsValidFrom(found.username, validFrom)
+            recovered.validFrom = validFrom
+          }
           recovered.account = found
         },
       )
       const { account } = recovered
       if (!account) return { ok: false }
       const { username } = account
-      if (newPassword !== undefined) clearFailedLogins(username)
-      const kind: RecoveryNoticeKind = newPassword !== undefined ? 'password_reset' : 'recovery_sign_in'
-      await audit(username, kind === 'password_reset' ? 'Password reset by email' : 'Recovery sign-in')
+      const reset = newPassword !== undefined
+      if (reset) clearFailedLogins(username)
+      const kind: RecoveryNoticeKind = reset ? 'password_reset' : 'recovery_sign_in'
+      await audit(username, reset ? 'Password reset by email; other sessions signed out' : 'Recovery sign-in')
       sendNotice(account.email, username, kind)
       void pruneAuditLog(username).catch(() => log.error(`⚠️ Pruning the audit log of ${username} failed`))
       return {
         is_admin: await centralDb.isAdmin(username),
         ok: true,
-        token: createSessionToken(username),
+        token: recovered.validFrom
+          ? createSessionToken(username, sessionAfter(recovered.validFrom))
+          : createSessionToken(username),
         username,
       }
     },

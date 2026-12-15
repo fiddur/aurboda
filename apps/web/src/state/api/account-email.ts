@@ -1,6 +1,8 @@
 import type {
   AccountEmailResponse,
   BaseResponse,
+  ChangePasswordBody,
+  ChangePasswordResponse,
   RecoveryCompleteBody,
   RecoveryCompleteResponse,
   RecoveryRequestResponse,
@@ -57,5 +59,18 @@ export const completeAccountRecovery = async (
   body: RecoveryCompleteBody,
 ): Promise<RecoveryCompleteResponse> => {
   const response = await axios.post<RecoveryCompleteResponse>(`${API_URL}/account/recovery/complete`, body)
+  return response.data
+}
+
+/**
+ * Changes the password and ends every other session; the answer's token replaces the one held, which
+ * no longer works.
+ */
+export const changeMyPassword = async (body: ChangePasswordBody): Promise<ChangePasswordResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<ChangePasswordResponse>(`${API_URL}/account/password`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  auth.value = { ...auth.value, token: response.data.token }
   return response.data
 }

@@ -47,7 +47,7 @@ class NotificationWorker(
 
         val credentials = CredentialsManager.getCredentials(ctx) ?: return Result.success()
 
-        val httpClient = syncHttpClient()
+        val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(ctx, it, notify = true) })
         try {
             val highWater = initialCentralHighWater(getCentralNotifyHighWater(ctx), getNotifyHighWater(ctx))
             return when (val fetch = fetchPushNotifications(httpClient, credentials.apiUrl, credentials.authToken, highWater)) {

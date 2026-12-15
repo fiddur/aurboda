@@ -30,7 +30,9 @@ Every admin gets an `admin_signup` [notification](features/notifications.md) whe
 created, by password, passkey or single sign-on: "New signup: alice", linking to the account on
 the Users page. A single sign-on sign-up notifies only once the identity is linked, so one that is
 rolled back notifies nobody; if rolling it back fails, the admins instead get "Sign-up of alice needs
-attention", since the kept account has no way to sign in.
+attention", since the kept account has no way to sign in. Either way every admin's own
+audit log (**Audit log** in the menu) gets an entry naming the user and the provider, a warning for a
+rolled-back sign-up and an error for a kept one, since the account's own audit log goes with it.
 The very first account, which becomes the admin, notifies nobody. An admin can turn it off under the
 bell or as a push in Settings → **Notifications**.
 
@@ -115,7 +117,8 @@ settings it has no MCP tool. Settings are read at every send, so a change applie
 connection gives up after a few seconds. The backend logs only "Sent <kind> mail" or the SMTP error
 class, never a recipient, a link or a token.
 
-Session tokens are stateless, so a password reset does not sign out the account's other sessions.
+A password reset or change ends the account's other session tokens; API tokens, MCP sign-ins and
+Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
 ## Single sign-on providers
 
