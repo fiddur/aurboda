@@ -88,6 +88,77 @@ export const listenBrainzValidateTokenResponseSchema = z
 
 export type ListenBrainzValidateTokenResponse = z.infer<typeof listenBrainzValidateTokenResponseSchema>
 
+const unixSecondsParam = (description: string) =>
+  z
+    .string()
+    .optional()
+    .meta({ description: `${description}, in Unix seconds (a non-negative integer)` })
+
+export const listenBrainzListensQuerySchema = z
+  .object({
+    count: z
+      .string()
+      .optional()
+      .meta({ description: 'How many listens to answer: default 25, held to 1…1000' }),
+    max_ts: unixSecondsParam('Only listens before this time'),
+    min_ts: unixSecondsParam('Only listens after this time; alone, the ones right after it'),
+  })
+  .meta({ description: 'ListenBrainz `listens` query parameters', id: 'ListenBrainzListensQuery' })
+
+export type ListenBrainzListensQuery = z.infer<typeof listenBrainzListensQuerySchema>
+
+export const listenBrainzStoredListenSchema = z
+  .object({
+    inserted_at: z.number().int().meta({ description: 'When Aurboda stored the listen, in Unix seconds' }),
+    listened_at: z.number().int().meta({ description: 'When the listen began, in Unix seconds' }),
+    track_metadata: listenBrainzTrackMetadataSchema,
+    user_name: z.string().meta({ description: "The token owner's Aurboda username" }),
+  })
+  .meta({ description: 'A stored scrobble, as ListenBrainz lists a listen', id: 'ListenBrainzStoredListen' })
+
+export type ListenBrainzStoredListen = z.infer<typeof listenBrainzStoredListenSchema>
+
+export const listenBrainzListensResponseSchema = z
+  .object({
+    payload: z.object({
+      count: z.number().int().meta({ description: 'How many listens this answer holds' }),
+      latest_listen_ts: z
+        .number()
+        .int()
+        .meta({ description: "The user's newest listen of all, in Unix seconds; 0 when there are none" }),
+      listens: z.array(listenBrainzStoredListenSchema).meta({ description: 'The listens, newest first' }),
+      oldest_listen_ts: z
+        .number()
+        .int()
+        .meta({ description: "The user's oldest listen of all, in Unix seconds; 0 when there are none" }),
+      user_id: z.string().meta({ description: "The token owner's Aurboda username" }),
+    }),
+  })
+  .meta({ description: 'ListenBrainz `listens` answer', id: 'ListenBrainzListensResponse' })
+
+export type ListenBrainzListensResponse = z.infer<typeof listenBrainzListensResponseSchema>
+
+export const listenBrainzPlayingNowResponseSchema = z
+  .object({
+    payload: z.object({
+      count: z.number().int().meta({ description: 'Always 0: now-playing is not stored' }),
+      listens: z.array(listenBrainzListenSchema).meta({ description: 'Always empty' }),
+      playing_now: z.boolean().meta({ description: 'Always true: this answers what is playing now' }),
+      user_id: z.string().meta({ description: "The token owner's Aurboda username" }),
+    }),
+  })
+  .meta({ description: 'ListenBrainz `playing-now` answer', id: 'ListenBrainzPlayingNowResponse' })
+
+export type ListenBrainzPlayingNowResponse = z.infer<typeof listenBrainzPlayingNowResponseSchema>
+
+export const listenBrainzListenCountResponseSchema = z
+  .object({
+    payload: z.object({ count: z.number().int().meta({ description: 'How many scrobbles the user has' }) }),
+  })
+  .meta({ description: 'ListenBrainz `listen-count` answer', id: 'ListenBrainzListenCountResponse' })
+
+export type ListenBrainzListenCountResponse = z.infer<typeof listenBrainzListenCountResponseSchema>
+
 export const audioscrobblerRequestSchema = z
   .object({
     api_key: z.string().optional().meta({ description: "The app's own Last.fm API key; not checked" }),

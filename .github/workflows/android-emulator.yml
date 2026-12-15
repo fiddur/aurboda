@@ -143,6 +143,7 @@ jobs:
           working-directory: apps/android
           script: |
             adb logcat -c
+            adb shell settings put global hide_error_dialogs 1
             adb shell rm -rf "$SCREENSHOT_DIR"
             ./gradlew connectedGithubDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.serverUrl="http://10.0.2.2:$BACKEND_PORT" -Pandroid.testInstrumentationRunnerArguments.username="$TEST_USER" -Pandroid.testInstrumentationRunnerArguments.password="$TEST_PASSWORD" -Pandroid.testInstrumentationRunnerArguments.screenshotDir="$SCREENSHOT_DIR" || touch ../../emulator-tests-failed
             mkdir -p ../../emulator-output

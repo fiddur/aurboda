@@ -21,7 +21,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.json.JsonObject
 import net.aurboda.api.models.AddMetricBody
 import net.aurboda.api.models.AddMetricResponse
-import net.aurboda.api.models.UserSettingsResponse
+import net.aurboda.api.models.MenuSettingsResponse
 
 sealed class DataResult<out T> {
     data class Success<T>(val data: T) : DataResult<T>()
@@ -53,19 +53,27 @@ data class WidgetGoalsProgressResponse(
 data class MenuSettings(val hiddenPages: List<String>, val isAdmin: Boolean?)
 
 /**
- * The user's [MenuSettings], or null when the call failed. The body is not logged: it holds stored keys.
- * The generated model requires `hidden_pages`, so a server from before it existed counts as a failed call.
+ * The user's [MenuSettings] from `GET /user/settings/menu`, or null when the call failed. A server from
+ * before that route answers 404, and then the full `GET /user/settings` carries the same two fields.
+ * Either body is read with the small generated model: the full settings' `goals` (`GoalOutput`) does not
+ * decode natively, and the defaulted fields are optional, so an older body without them still reads.
+ * The body is not logged: the full settings hold stored keys.
  */
 suspend fun fetchMenuSettings(httpClient: HttpClient, apiUrl: String, authToken: String): MenuSettings? =
     try {
-        val response = httpClient.get("$apiUrl/user/settings") {
+        var response = httpClient.get("$apiUrl/user/settings/menu") {
             headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
         }
+        if (response.status == HttpStatusCode.NotFound) {
+            response = httpClient.get("$apiUrl/user/settings") {
+                headers { append(HttpHeaders.Authorization, "Bearer $authToken") }
+            }
+        }
         if (response.status == HttpStatusCode.OK) {
-            val settings = appJson.decodeFromString<UserSettingsResponse>(response.bodyAsText())
-            MenuSettings(settings.hiddenPages, settings.isAdmin)
+            val settings = appJson.decodeFromString<MenuSettingsResponse>(response.bodyAsText())
+            MenuSettings(settings.hiddenPages ?: emptyList(), settings.isAdmin)
         } else {
-            Log.w("DataApi", "User settings returned ${response.status}")
+            Log.w("DataApi", "Menu settings returned ${response.status}")
             null
         }
     } catch (e: CancellationException) {

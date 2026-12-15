@@ -1,13 +1,18 @@
 import type {
   ListenBrainzError,
+  ListenBrainzListenCountResponse,
+  ListenBrainzListensQuery,
+  ListenBrainzListensResponse,
+  ListenBrainzPlayingNowResponse,
   ListenBrainzStatusResponse,
   ListenBrainzValidateTokenResponse,
 } from '@aurboda/api-spec'
-import type { ErrorRequestHandler } from 'express'
+import type { ErrorRequestHandler, Request, Response } from 'express'
 
 import { json } from 'express'
 
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
+import { parseListensQuery, scrobbleRowToListen, unixSeconds } from './listenbrainz-read.ts'
 import { checkListenBrainzSubmission, listenBrainzToken, listensToScrobbles } from './listenbrainz.ts'
 import {
   bodyErrorStatus,
@@ -22,7 +27,41 @@ export const MAX_LISTENBRAINZ_BODY = '2mb'
 const NO_HEADER: ListenBrainzError = { code: 401, error: 'You need to provide an Authorization header.' }
 const BAD_TOKEN: ListenBrainzError = { code: 401, error: 'Invalid authorization token.' }
 const NOT_STORED: ListenBrainzError = { code: 500, error: 'The listens could not be stored.' }
+const NOT_READ: ListenBrainzError = { code: 500, error: 'The listens could not be read.' }
 const OK: ListenBrainzStatusResponse = { status: 'ok' }
+
+const noSuchUser = (name: string): ListenBrainzError => ({ code: 404, error: `Cannot find user: ${name}` })
+
+/**
+ * The token's user when it is the one named in the path; otherwise answers the error and gives null.
+ * Only one's own listens are listed, so another name is answered as ListenBrainz answers an unknown user.
+ */
+const authorizeUserRead = async (
+  deps: ScrobbleReceiverDeps,
+  req: Request<{ user_name: string }>,
+  res: Response<ListenBrainzError>,
+): Promise<string | null> => {
+  const token = listenBrainzToken(req.get('authorization'))
+  if (!token) {
+    res.status(401).json(NO_HEADER)
+    return null
+  }
+  const user = await resolveToken(deps, token)
+  if (!user) {
+    res.status(401).json(BAD_TOKEN)
+    return null
+  }
+  if (user !== req.params.user_name) {
+    res.status(404).json(noSuchUser(req.params.user_name))
+    return null
+  }
+  return user
+}
+
+const readFailed = (res: Response<ListenBrainzError>, error: unknown): void => {
+  console.error('ListenBrainz listens could not be read:', errorKind(error))
+  res.status(500).json(NOT_READ)
+}
 
 const listenBrainzBodyErrors: ErrorRequestHandler = (err, _req, res, next) => {
   const status = bodyErrorStatus(err)
@@ -37,7 +76,10 @@ const listenBrainzBodyErrors: ErrorRequestHandler = (err, _req, res, next) => {
   next(err)
 }
 
-/** A ListenBrainz-compatible receiver: `submit-listens` and `validate-token`, authenticated with an API token. */
+/**
+ * A ListenBrainz-compatible receiver: `submit-listens`, `validate-token` and the token user's own listens,
+ * authenticated with an API token.
+ */
 export const createListenBrainzRouter = (deps: ScrobbleReceiverDeps): TypedRouter => {
   const router = typedRouter()
   const now = deps.now ?? (() => new Date())
@@ -94,6 +136,62 @@ export const createListenBrainzRouter = (deps: ScrobbleReceiverDeps): TypedRoute
           ? { code: 200, message: 'Token valid.', user_name: user, valid: true }
           : { code: 200, message: 'Token invalid.', valid: false },
       )
+    },
+  )
+
+  router.get<
+    { user_name: string },
+    ListenBrainzListensResponse | ListenBrainzError,
+    unknown,
+    ListenBrainzListensQuery
+  >('/1/user/:user_name/listens', async (req, res) => {
+    try {
+      const user = await authorizeUserRead(deps, req, res)
+      if (!user) return
+      const parsed = parseListensQuery(req.query)
+      if (!parsed.ok) {
+        res.status(400).json({ code: 400, error: parsed.error })
+        return
+      }
+      const [rows, span] = await Promise.all([deps.listScrobbles(user, parsed.page), deps.scrobbleSpan(user)])
+      res.json({
+        payload: {
+          count: rows.length,
+          latest_listen_ts: span.latest ? unixSeconds(span.latest) : 0,
+          listens: rows.map((row) => scrobbleRowToListen(row, user)),
+          oldest_listen_ts: span.oldest ? unixSeconds(span.oldest) : 0,
+          user_id: user,
+        },
+      })
+    } catch (error) {
+      readFailed(res, error)
+    }
+  })
+
+  router.get<{ user_name: string }, ListenBrainzPlayingNowResponse | ListenBrainzError>(
+    '/1/user/:user_name/playing-now',
+    async (req, res) => {
+      try {
+        const user = await authorizeUserRead(deps, req, res)
+        if (!user) return
+        res.json({ payload: { count: 0, listens: [], playing_now: true, user_id: user } })
+      } catch (error) {
+        readFailed(res, error)
+      }
+    },
+  )
+
+  router.get<{ user_name: string }, ListenBrainzListenCountResponse | ListenBrainzError>(
+    '/1/user/:user_name/listen-count',
+    async (req, res) => {
+      try {
+        const user = await authorizeUserRead(deps, req, res)
+        if (!user) return
+        const { count } = await deps.scrobbleSpan(user)
+        res.json({ payload: { count } })
+      } catch (error) {
+        readFailed(res, error)
+      }
     },
   )
 

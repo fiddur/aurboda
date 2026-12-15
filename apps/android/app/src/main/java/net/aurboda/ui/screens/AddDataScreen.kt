@@ -35,6 +35,7 @@ import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -101,11 +102,13 @@ import net.aurboda.isPermanentRefusal
 import net.aurboda.markPendingEntryFailed
 import net.aurboda.metricUnitOptions
 import net.aurboda.metricUnitToSend
+import net.aurboda.observePendingEntries
 import net.aurboda.pendingEntryCount
 import net.aurboda.postActivity
 import net.aurboda.postEntityComment
 import net.aurboda.postMetric
 import net.aurboda.recordCreatedActivity
+import net.aurboda.refreshInUseLists
 import net.aurboda.removePendingEntry
 import net.aurboda.resolveActivityType
 import net.aurboda.sendPendingActivity
@@ -784,6 +787,7 @@ private fun SchemaDataFields(
 private fun PendingEntriesSection(
     apiUrl: String,
     authToken: String,
+    onInUseListsChanged: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -791,8 +795,10 @@ private fun PendingEntriesSection(
     var editingEntry by remember { mutableStateOf<PendingEntry?>(null) }
     var editingTimeMillis by remember { mutableLongStateOf(nowEpochMillis()) }
 
-    LaunchedEffect(Unit) {
+    DisposableEffect(context) {
         entries = getPendingEntries(context)
+        val stop = observePendingEntries(context) { entries = getPendingEntries(context) }
+        onDispose { stop() }
     }
 
     if (entries.isEmpty()) return
@@ -907,6 +913,18 @@ private fun PendingEntriesSection(
                         }
                         if (error == null) {
                             removePendingEntry(context, entry.id)
+                            if (
+                                refreshInUseLists(
+                                    context,
+                                    httpClient,
+                                    apiUrl,
+                                    authToken,
+                                    listOf(entry.data),
+                                    getCachedActivityTypes(context),
+                                )
+                            ) {
+                                onInUseListsChanged()
+                            }
                         } else {
                             markPendingEntryFailed(context, entry.id, error.message, error.statusCode)
                         }
@@ -1338,7 +1356,14 @@ private fun AddActivityTab(
             Text(addSubmitLabel(whenMode, submitting))
         }
 
-        PendingEntriesSection(apiUrl = apiUrl, authToken = authToken)
+        PendingEntriesSection(
+            apiUrl = apiUrl,
+            authToken = authToken,
+            onInUseListsChanged = {
+                activityTypes = getCachedActivityTypes(context)
+                activityTypeCatalog = getCachedActivityTypeCatalog(context)
+            },
+        )
     }
 }
 
@@ -1530,6 +1555,13 @@ private fun AddMetricTab(
             Text(if (submitting) "Adding..." else "Add Metric")
         }
 
-        PendingEntriesSection(apiUrl = apiUrl, authToken = authToken)
+        PendingEntriesSection(
+            apiUrl = apiUrl,
+            authToken = authToken,
+            onInUseListsChanged = {
+                customMetrics = getCachedCustomMetrics(context)
+                metricCatalog = getCachedMetricCatalog(context)
+            },
+        )
     }
 }

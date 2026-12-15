@@ -1,3 +1,5 @@
+import type { QueryResultRow } from 'pg'
+
 import type { Queryable } from './pool.ts'
 import type { Activity } from './types.ts'
 
@@ -858,53 +860,66 @@ export const listPeopleNamed = async (user: string, names: string[]): Promise<Br
 
 /**
  * A LATERAL join giving `ppl.person_id`, `ppl.person_name` and `ppl.person_created_at` for each live
- * person linked to activity row `alias` or to a live row it supersedes: one joined row per person, or
- * one row of NULLs when there is none, so a merge group counts its people once. Two lookups in a
- * UNION rather than one `OR`, which made Postgres scan all of `activity_people` per activity row.
+ * person linked to any row of the activity group of row `alias` (see `activityGroupRowsSql`): one
+ * joined row per person, however many rows of the group carry the link, or one row of NULLs when
+ * there is none.
  */
 export const activityPeopleLateralSql = (alias: string): string => `
   LEFT JOIN LATERAL (
+    WITH RECURSIVE targets AS (SELECT ${alias}.id AS id), ${activityGroupRowsSql('targets')}
     SELECT p.id AS person_id, p.name AS person_name, p.created_at AS person_created_at
       FROM (
-        SELECT ap.person_id FROM activity_people ap WHERE ap.activity_id = ${alias}.id
-        UNION
-        SELECT ap.person_id
-          FROM activities s JOIN activity_people ap ON ap.activity_id = s.id
-         WHERE s.superseded_by = ${alias}.id AND s.deleted_at IS NULL
+        -- OFFSET 0 keeps this an index lookup per group row: the planner takes the group for ~400 rows
+        -- and would otherwise hash all of activity_people once per activity row.
+        SELECT DISTINCT ap.person_id FROM group_rows g
+         CROSS JOIN LATERAL (
+           SELECT x.person_id FROM activity_people x WHERE x.activity_id = g.row_id OFFSET 0
+         ) ap
       ) linked
       JOIN people p ON p.id = linked.person_id AND p.deleted_at IS NULL
   ) ppl ON true`
 
 /**
- * Two CTEs, `group_roots` and `group_rows`, for the ids in `targets` (a relation with an `id`
+ * Two CTEs, `group_walk` and `group_rows`, for the ids in `targets` (a relation with an `id`
  * column): `group_rows(target_id, row_id)` is every live row the user sees as one activity with the
- * target — the target, the row it is superseded by, the live rows superseded by either, and the
- * override and target rows linked to any of them through `activity_override_targets`. The union of
- * what `activityPeopleLateralSql` reads and what `updateActivity` replaces.
+ * target, the transitive closure over supersession (`superseded_by`) and override
+ * (`activity_override_targets`) links, followed in both directions. The walk steps only onto live
+ * rows, so a soft-deleted override does not join its former targets; the target itself may be
+ * deleted and still finds its live neighbours. From any live member the set is the same. The
+ * caller's `WITH` must be `WITH RECURSIVE`.
  */
 export const activityGroupRowsSql = (targets: string): string => `
-  group_roots AS (
-    SELECT t.id AS target_id, t.id AS root_id FROM ${targets} t
+  group_walk(target_id, row_id) AS (
+    SELECT t.id, t.id FROM ${targets} t
     UNION
-    SELECT t.id, a.superseded_by FROM ${targets} t JOIN activities a ON a.id = t.id
-     WHERE a.superseded_by IS NOT NULL
-    UNION
-    SELECT t.id, ot.override_id FROM ${targets} t JOIN activity_override_targets ot ON ot.target_id = t.id
+    SELECT w.target_id, n.id FROM group_walk w
+    CROSS JOIN LATERAL (
+      SELECT a.superseded_by AS id FROM activities a WHERE a.id = w.row_id AND a.superseded_by IS NOT NULL
+      UNION ALL SELECT s.id FROM activities s WHERE s.superseded_by = w.row_id
+      UNION ALL SELECT ot.override_id FROM activity_override_targets ot WHERE ot.target_id = w.row_id
+      UNION ALL SELECT ot.target_id FROM activity_override_targets ot WHERE ot.override_id = w.row_id
+    ) n
+    JOIN activities live ON live.id = n.id AND live.deleted_at IS NULL
   ),
   group_rows AS (
-    SELECT DISTINCT m.target_id, m.row_id FROM (
-      SELECT target_id, root_id AS row_id FROM group_roots
-      UNION ALL
-      SELECT r.target_id, s.id FROM group_roots r JOIN activities s ON s.superseded_by = r.root_id
-      UNION ALL
-      SELECT r.target_id, ot.target_id FROM group_roots r
-        JOIN activity_override_targets ot ON ot.override_id = r.root_id
-      UNION ALL
-      SELECT r.target_id, ot.override_id FROM group_roots r
-        JOIN activity_override_targets ot ON ot.target_id = r.root_id
-    ) m
-    JOIN activities live ON live.id = m.row_id AND live.deleted_at IS NULL
+    SELECT g.target_id, g.row_id FROM group_walk g
+    JOIN activities live ON live.id = g.row_id AND live.deleted_at IS NULL
   )`
+
+/**
+ * Runs a read that goes through `activityGroupRowsSql` with JIT off. The planner estimates the
+ * recursive walk at ~400 rows per start row where there are one or two, and the inflated cost
+ * switches JIT compilation on, which takes longer than the query itself.
+ */
+export const queryActivityGroups = <T extends QueryResultRow = QueryResultRow>(
+  user: string,
+  sql: string,
+  params: unknown[],
+) =>
+  withUserTransaction(user, async (tx) => {
+    await query(tx, 'SET LOCAL jit = off')
+    return query<T>(tx, sql, params)
+  })
 
 /** Every live row the user sees as one activity with `activityId` (see `activityGroupRowsSql`). */
 export const listActivityGroupRowIds = async (
@@ -913,30 +928,34 @@ export const listActivityGroupRowIds = async (
 ): Promise<string[]> => {
   const result = await query<{ row_id: string }>(
     tx,
-    `WITH targets AS (SELECT $1::uuid AS id), ${activityGroupRowsSql('targets')}
+    `WITH RECURSIVE targets AS (SELECT $1::uuid AS id), ${activityGroupRowsSql('targets')}
      SELECT row_id FROM group_rows ORDER BY row_id`,
     [activityId],
   )
   return result.rows.map((row) => row.row_id)
 }
 
+/** The live people of the activity group of each of `activityIds`, each once, oldest first. */
 export const getPeopleForActivityGroups = async (
   user: string,
   activityIds: string[],
 ): Promise<Map<string, BreakdownPerson[]>> => {
   const out = new Map<string, BreakdownPerson[]>()
   if (activityIds.length === 0) return out
-  const result = await query<{
+  const result = await queryActivityGroups<{
     activity_id: string
     person_id: string
     person_name: string
     person_created_at: Date
   }>(
     user,
-    `SELECT a.id AS activity_id, ppl.person_id, ppl.person_name, ppl.person_created_at
-       FROM activities a ${activityPeopleLateralSql('a')}
-      WHERE a.id = ANY($1::uuid[]) AND ppl.person_id IS NOT NULL
-      ORDER BY ppl.person_created_at, ppl.person_id`,
+    `WITH RECURSIVE targets AS (SELECT DISTINCT unnest($1::uuid[]) AS id), ${activityGroupRowsSql('targets')}
+     SELECT DISTINCT g.target_id AS activity_id, p.id AS person_id, p.name AS person_name,
+            p.created_at AS person_created_at
+       FROM group_rows g
+       JOIN activity_people ap ON ap.activity_id = g.row_id
+       JOIN people p ON p.id = ap.person_id AND p.deleted_at IS NULL
+      ORDER BY person_created_at, person_id`,
     [activityIds],
   )
   for (const row of result.rows) {
@@ -1062,9 +1081,10 @@ export interface PersonActivityGroup extends PersonActivityCursor {
 }
 
 /**
- * The person's activities as merge groups, one row per group: a linked row stands for the live
- * row that supersedes it, so a synced row and its override, or the members of a cross-source
- * merge, count once whichever of them carries the link.
+ * The person's activities as activity groups (see `activityGroupRowsSql`), one row per group: the
+ * group's representative, chosen by an order that depends only on the group's rows (unsuperseded
+ * first, then an override, then the earliest start, then the id), so every member of the group
+ * picks the same one and the activity counts once whichever of its rows carry the link.
  */
 const personActivityGroupsSql = (filter: PersonActivityFilter, params: unknown[]): string => {
   const clauses: string[] = []
@@ -1080,12 +1100,20 @@ const personActivityGroupsSql = (filter: PersonActivityFilter, params: unknown[]
     params.push(filter.end)
     clauses.push(`g.start_time <= $${params.length}`)
   }
-  return `WITH group_ids AS (
-      SELECT DISTINCT COALESCE(w.id, a.id) AS id
+  return `WITH RECURSIVE targets AS (
+      SELECT DISTINCT ap.activity_id AS id
         FROM activity_people ap
         JOIN activities a ON a.id = ap.activity_id AND a.deleted_at IS NULL
-        LEFT JOIN activities w ON w.id = a.superseded_by AND w.deleted_at IS NULL
        WHERE ap.person_id = $1
+    ), ${activityGroupRowsSql('targets')},
+    representatives AS (
+      SELECT DISTINCT ON (g.target_id) g.target_id, r.id
+        FROM group_rows g JOIN activities r ON r.id = g.row_id
+       ORDER BY g.target_id, (r.superseded_by IS NULL) DESC,
+                EXISTS (SELECT 1 FROM activity_override_targets ot WHERE ot.override_id = r.id) DESC,
+                r.start_time, r.id
+    ), group_ids AS (
+      SELECT DISTINCT id FROM representatives
     ), groups AS (
       SELECT g.id, g.activity_type, (extract(epoch FROM g.start_time) * 1000000)::bigint AS start_us
         FROM group_ids JOIN activities g ON g.id = group_ids.id
@@ -1108,7 +1136,7 @@ export const listPersonActivityGroups = async (
     after = `WHERE (start_us, id) < ($${params.length - 1}::bigint, $${params.length}::uuid)`
   }
   params.push(page.limit)
-  const result = await query<PersonActivityGroup>(
+  const result = await queryActivityGroups<PersonActivityGroup>(
     user,
     `${groups}
      SELECT id, activity_type, start_us::text AS start_us FROM groups ${after}
@@ -1125,7 +1153,7 @@ export const countPersonActivityGroups = async (
   filter: PersonActivityFilter,
 ): Promise<number> => {
   const params: unknown[] = [personId]
-  const result = await query<{ count: number }>(
+  const result = await queryActivityGroups<{ count: number }>(
     user,
     `${personActivityGroupsSql(filter, params)} SELECT COUNT(*)::int AS count FROM groups`,
     params,
@@ -1139,7 +1167,7 @@ export const countPersonActivityGroupsByType = async (
   personId: string,
 ): Promise<{ activity_type: string; count: number }[]> => {
   const params: unknown[] = [personId]
-  const result = await query<{ activity_type: string; count: number }>(
+  const result = await queryActivityGroups<{ activity_type: string; count: number }>(
     user,
     `${personActivityGroupsSql({}, params)}
      SELECT activity_type, COUNT(*)::int AS count FROM groups
@@ -1149,17 +1177,23 @@ export const countPersonActivityGroupsByType = async (
   return result.rows
 }
 
-/** The live rows of each group in `groupIds`: the group's own row and the rows it supersedes. */
-export const listActivityGroupMembers = async (user: string, groupIds: string[]): Promise<Activity[]> => {
-  if (groupIds.length === 0) return []
-  const result = await query(
+/** The live rows of the activity group of each of `groupIds` (see `activityGroupRowsSql`), by start. */
+export const listActivityGroupMembers = async (
+  user: string,
+  groupIds: string[],
+): Promise<Map<string, Activity[]>> => {
+  const out = new Map<string, Activity[]>()
+  if (groupIds.length === 0) return out
+  const result = await queryActivityGroups(
     user,
-    `SELECT ${activityColumns('a')} FROM activities a
-      WHERE a.deleted_at IS NULL AND (a.id = ANY($1::uuid[]) OR a.superseded_by = ANY($1::uuid[]))
+    `WITH RECURSIVE targets AS (SELECT DISTINCT unnest($1::uuid[]) AS id), ${activityGroupRowsSql('targets')}
+     SELECT g.target_id AS group_id, ${activityColumns('a')}
+       FROM group_rows g JOIN activities a ON a.id = g.row_id
       ORDER BY a.start_time`,
     [groupIds],
   )
-  return result.rows.map(mapActivityRow)
+  for (const row of result.rows) out.getOrInsert(row.group_id as string, []).push(mapActivityRow(row))
+  return out
 }
 
 /** Those of `activityIds` that are live activity rows linked to the person. */

@@ -109,6 +109,20 @@ describe('hidden_pages over GET/PATCH /user/settings', () => {
   })
 })
 
+describe('GET /user/settings/menu', () => {
+  test('returns the hidden pages and the admin flag, and nothing else of the settings', async () => {
+    store.settings = { hidden_pages: ['/meals'], rescue_time_key: 'k' }
+    const res = await supertest(app()).get('/user/settings/menu')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ hidden_pages: ['/meals'], is_admin: false, success: true })
+  })
+
+  test('is an empty list until set', async () => {
+    const res = await supertest(app()).get('/user/settings/menu')
+    expect(res.body.hidden_pages).toEqual([])
+  })
+})
+
 describe('ffmi_ignored_sources over GET/PATCH /user/settings', () => {
   test('is an empty list until set, stores the sources and reads them back', async () => {
     expect((await supertest(app()).get('/user/settings')).body.ffmi_ignored_sources).toEqual([])

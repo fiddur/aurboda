@@ -1,18 +1,26 @@
 package net.aurboda
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
+import net.aurboda.api.models.OidcPublicProvider
 import net.aurboda.ui.screens.LoginScreen
 import org.junit.Assert.*
 import org.junit.Rule
@@ -24,6 +32,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class LoginScreenTest {
+    private class TestLifecycleOwner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle
+            get() = registry
+    }
 
     @get:Rule
     val composeTestRule = createComposeRule()
@@ -270,5 +283,43 @@ class LoginScreenTest {
         composeTestRule.waitForIdle()
 
         coVerify { mockAuthApi.login("https://example.com", "testuser", "testpass") }
+    }
+
+    @Test
+    fun `a provider list that failed to load is tried again when the screen resumes`() {
+        val provider = OidcPublicProvider(allowSignup = true, displayName = "Work SSO", id = "work", preset = null)
+        val mockAuthApi = mockk<AuthApi>()
+        var providerCalls = 0
+        coEvery { mockAuthApi.isEmailEnabled(any()) } returns false
+        coEvery { mockAuthApi.oidcProviders(any()) } answers {
+            providerCalls += 1
+            if (providerCalls == 1) null else listOf(provider)
+        }
+        val owner = TestLifecycleOwner()
+        composeTestRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                LoginScreen(
+                    authApi = mockAuthApi,
+                    onSaveCredentials = { _, _, _ -> },
+                    onLoginSuccess = {}
+                )
+            }
+        }
+
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { providerCalls == 1 }
+        composeTestRule.onAllNodesWithText("Continue with Work SSO").assertCountEquals(0)
+
+        composeTestRule.runOnUiThread {
+            owner.registry.currentState = Lifecycle.State.CREATED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+        }
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText("Continue with Work SSO").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertEquals(2, providerCalls)
     }
 }

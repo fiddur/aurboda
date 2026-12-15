@@ -96,6 +96,10 @@ fun PendingActivityPayload.toAddActivityBody(types: List<ActivityTypeDefinition>
         people = people?.ifEmpty { null },
     )
 
+const val ACTIVITY_ID_MISSING_MESSAGE =
+    "The activity was added, but the server did not say which one, so the comment was not attached. " +
+        "Add it on the web and delete this entry."
+
 sealed interface PendingActivityOutcome {
     data object Sent : PendingActivityOutcome
     data class ActivityFailed(val error: DataResult.Error) : PendingActivityOutcome
@@ -119,7 +123,9 @@ suspend fun sendPendingActivity(
         is DataResult.Error -> return PendingActivityOutcome.ActivityFailed(result)
         is DataResult.Success -> result.data.data?.id
     }
-    if (comment == null || activityId == null) return PendingActivityOutcome.Sent
+    if (comment == null) return PendingActivityOutcome.Sent
+    // A 422 marks the entry refused (isPermanentRefusal), so a sync never resends it and creates a second activity.
+    if (activityId == null) return PendingActivityOutcome.CommentFailed(DataResult.Error(ACTIVITY_ID_MISSING_MESSAGE, 422))
     if (payload.created_activity_id == null) saveActivityId(activityId)
     return when (val result = sendComment(activityId, comment)) {
         is DataResult.Error -> PendingActivityOutcome.CommentFailed(result)

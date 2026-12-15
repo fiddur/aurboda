@@ -7,6 +7,12 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-15.3
+
+- **Pano Scrobbler shows your listens from Aurboda.** The Last.fm page gives each scrobbler app the server address it expects, and Pano's history and scrobble count read what Aurboda has stored. [Read more](docs/lastfm.md#scrobble-straight-to-aurboda)
+- **The Android menu follows your settings.** Hidden pages and the Admin entry now apply in the app, and the Add tab's list of waiting entries updates as they are sent. [Read more](docs/android-app.md)
+- **Smaller fixes.** A person on a merged or edited activity counts once in charts and on their page, and the app's sign-in buttons come back after it was opened offline.
+
 ## 2026-12-15.2
 
 - **Scrobble straight to Aurboda.** Web Scrobbler, Pano Scrobbler, Navidrome, Jellyfin and other apps that speak ListenBrainz or GNU FM send your plays to Aurboda with an API token. [Read more](docs/lastfm.md#scrobble-straight-to-aurboda)

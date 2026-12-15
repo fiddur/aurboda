@@ -188,3 +188,130 @@ describe('GET /listenbrainz/1/validate-token', () => {
     }
   })
 })
+
+describe('GET /listenbrainz/1/user/:user_name/…', () => {
+  const read = (app: express.Express, path: string, authorization: string | null = `Token ${TOKEN}`) => {
+    const req = request(app).get(`/listenbrainz/1/user/${path}`)
+    return authorization === null ? req : req.set('Authorization', authorization)
+  }
+
+  const PATHS = ['alice/listens', 'alice/playing-now', 'alice/listen-count']
+
+  test.each(PATHS)('%s needs the Authorization header', async (path) => {
+    const res = await read(appWith(fakeReceiverDeps().deps), path, null)
+    expect(res.status).toBe(401)
+    expect(res.body).toEqual({ code: 401, error: 'You need to provide an Authorization header.' })
+  })
+
+  test.each(PATHS)('%s refuses an unknown token', async (path) => {
+    const res = await read(appWith(fakeReceiverDeps().deps), path, 'Token aur_pat_unknown')
+    expect(res.status).toBe(401)
+    expect(res.body).toEqual({ code: 401, error: 'Invalid authorization token.' })
+  })
+
+  test.each(['bob/listens', 'Alice/playing-now', 'bob/listen-count'])(
+    "%s is another user's, answered as not found",
+    async (path) => {
+      const res = await read(appWith(fakeReceiverDeps().deps), path)
+      expect(res.status).toBe(404)
+      expect(res.body).toEqual({ code: 404, error: `Cannot find user: ${path.split('/')[0]}` })
+    },
+  )
+
+  test('listens: the page with the span of all listens', async () => {
+    const pages: unknown[] = []
+    const { deps } = fakeReceiverDeps({
+      listScrobbles: async (_user, page) => {
+        pages.push(page)
+        return [
+          {
+            data: { album: 'Album', artist: 'Artist', client: 'Pano Scrobbler', track: 'Track' },
+            received_at: new Date((AT + 5) * 1000),
+            recorded_at: new Date(AT * 1000),
+          },
+        ]
+      },
+      scrobbleSpan: async () => ({
+        count: 40,
+        latest: new Date(AT * 1000),
+        oldest: new Date((AT - 86400) * 1000),
+      }),
+    })
+    const res = await read(appWith(deps), `alice/listens?count=10&max_ts=${AT + 1}`)
+
+    expect(res.status).toBe(200)
+    expect(pages).toEqual([{ count: 10, maxTs: new Date((AT + 1) * 1000) }])
+    expect(res.body).toEqual({
+      payload: {
+        count: 1,
+        latest_listen_ts: AT,
+        listens: [
+          {
+            inserted_at: AT + 5,
+            listened_at: AT,
+            track_metadata: {
+              additional_info: { submission_client: 'Pano Scrobbler' },
+              artist_name: 'Artist',
+              release_name: 'Album',
+              track_name: 'Track',
+            },
+            user_name: 'alice',
+          },
+        ],
+        oldest_listen_ts: AT - 86400,
+        user_id: 'alice',
+      },
+    })
+  })
+
+  test('listens: min_ts is passed on, and no listens at all answer zeros', async () => {
+    const pages: unknown[] = []
+    const { deps } = fakeReceiverDeps({
+      listScrobbles: async (_user, page) => {
+        pages.push(page)
+        return []
+      },
+    })
+    const res = await read(appWith(deps), `alice/listens?min_ts=${AT}`)
+
+    expect(pages).toEqual([{ count: 25, minTs: new Date(AT * 1000) }])
+    expect(res.body).toEqual({
+      payload: { count: 0, latest_listen_ts: 0, listens: [], oldest_listen_ts: 0, user_id: 'alice' },
+    })
+  })
+
+  test('listens: a bad count is a 400', async () => {
+    const res = await read(appWith(fakeReceiverDeps().deps), 'alice/listens?count=lots')
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ code: 400, error: 'count should be a non-negative integer.' })
+  })
+
+  test('listens: a storage error is a 500 without its message', async () => {
+    const { deps } = fakeReceiverDeps({
+      scrobbleSpan: async () => {
+        throw new Error('connection refused')
+      },
+    })
+    const res = await read(appWith(deps), 'alice/listens')
+
+    expect(res.status).toBe(500)
+    expect(res.body).toEqual({ code: 500, error: 'The listens could not be read.' })
+  })
+
+  test('playing-now: nothing is playing', async () => {
+    const res = await read(appWith(fakeReceiverDeps().deps), 'alice/playing-now')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ payload: { count: 0, listens: [], playing_now: true, user_id: 'alice' } })
+  })
+
+  test('listen-count: the number of stored scrobbles', async () => {
+    const { deps } = fakeReceiverDeps({
+      scrobbleSpan: async () => ({ count: 1234, latest: new Date(), oldest: new Date() }),
+    })
+    const res = await read(appWith(deps), 'alice/listen-count')
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ payload: { count: 1234 } })
+  })
+})

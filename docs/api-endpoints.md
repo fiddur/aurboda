@@ -13,9 +13,9 @@ every operation without a bearer token names its audience in `x-audience`.
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
 | `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 14         |
+| `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 462        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 463        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -170,22 +170,25 @@ The ActivityPub library (Fedify) serves these too, at the site root, outside the
 
 Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura and Strava push and OwnTracks' location updates; the syncs that pull keep working.
 
-| Method | Path                                   | Summary                                   |
-| ------ | -------------------------------------- | ----------------------------------------- |
-| GET    | `/api/audioscrobbler/2.0`              | Last.fm 2.0 API call (query)              |
-| POST   | `/api/audioscrobbler/2.0`              | Last.fm 2.0 API call                      |
-| GET    | `/api/health-bridge/health`            | Health Bridge health probe                |
-| POST   | `/api/health-bridge/v1/batches`        | Upload a Health Bridge batch              |
-| GET    | `/api/health-bridge/v1/capabilities`   | Health Bridge receiver capabilities       |
-| POST   | `/api/health-bridge/v1/pairing/redeem` | Redeem a Health Bridge pairing invitation |
-| POST   | `/api/listenbrainz/1/submit-listens`   | Submit ListenBrainz listens               |
-| GET    | `/api/listenbrainz/1/validate-token`   | Validate a ListenBrainz token             |
-| POST   | `/api/ownTracks`                       | Receive an OwnTracks message              |
-| POST   | `/api/webhooks/garmin/{token}`         | Receive a Garmin push                     |
-| GET    | `/api/webhooks/oura`                   | Verify the Oura webhook subscription      |
-| POST   | `/api/webhooks/oura`                   | Receive an Oura webhook event             |
-| GET    | `/api/webhooks/strava`                 | Verify the Strava webhook subscription    |
-| POST   | `/api/webhooks/strava`                 | Receive a Strava webhook event            |
+| Method | Path                                                | Summary                                   |
+| ------ | --------------------------------------------------- | ----------------------------------------- |
+| GET    | `/api/audioscrobbler/2.0`                           | Last.fm 2.0 API call (query)              |
+| POST   | `/api/audioscrobbler/2.0`                           | Last.fm 2.0 API call                      |
+| GET    | `/api/health-bridge/health`                         | Health Bridge health probe                |
+| POST   | `/api/health-bridge/v1/batches`                     | Upload a Health Bridge batch              |
+| GET    | `/api/health-bridge/v1/capabilities`                | Health Bridge receiver capabilities       |
+| POST   | `/api/health-bridge/v1/pairing/redeem`              | Redeem a Health Bridge pairing invitation |
+| POST   | `/api/listenbrainz/1/submit-listens`                | Submit ListenBrainz listens               |
+| GET    | `/api/listenbrainz/1/user/{user_name}/listen-count` | Count a user's ListenBrainz listens       |
+| GET    | `/api/listenbrainz/1/user/{user_name}/listens`      | List a user's ListenBrainz listens        |
+| GET    | `/api/listenbrainz/1/user/{user_name}/playing-now`  | A user's ListenBrainz now-playing         |
+| GET    | `/api/listenbrainz/1/validate-token`                | Validate a ListenBrainz token             |
+| POST   | `/api/ownTracks`                                    | Receive an OwnTracks message              |
+| POST   | `/api/webhooks/garmin/{token}`                      | Receive a Garmin push                     |
+| GET    | `/api/webhooks/oura`                                | Verify the Oura webhook subscription      |
+| POST   | `/api/webhooks/oura`                                | Receive an Oura webhook event             |
+| GET    | `/api/webhooks/strava`                              | Verify the Strava webhook subscription    |
+| POST   | `/api/webhooks/strava`                              | Receive a Strava webhook event            |
 
 ### Token URLs (`token_url`)
 
@@ -810,6 +813,7 @@ endpoints too.
 | POST   | `/api/sync/outbound/fail`                 | `user`       | Report outbound sync failures            |
 | POST   | `/api/sync/{recordType}`                  | `user`       | Sync Health Connect records              |
 | GET    | `/api/user/settings`                      | `user`       | Get user settings                        |
+| GET    | `/api/user/settings/menu`                 | `user`       | Get the menu settings                    |
 | POST   | `/api/webauthn/auth/options`              | `login`      | Get authentication options               |
 | POST   | `/api/webauthn/auth/verify`               | `login`      | Verify authentication assertion          |
 
@@ -1257,7 +1261,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
 ```
 
 ### `token_url`

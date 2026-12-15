@@ -40,12 +40,17 @@ save the When choice stays and the times go back to their defaults.
 As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
 **Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
 your [people](features/people.md) (archived ones left out, at most 20), cached so it works offline
-after one successful load; with no people it only says "Add people on the People page", since people
-are created on the web. **Comment** is posted as a comment (a note) on the new activity once it is
-saved. A queued activity keeps both: when it is sent the activity goes first, its id is stored in the
+after one successful load and refreshed when the tab opens and by the background sync; with no
+people it only says "Add people on the People page", since people are created on the web. **Comment**
+is posted as a comment (a note) on the new activity once it is saved. A queued activity keeps both: when it is sent the activity goes first, its id is stored in the
 queued entry, and then the comment is posted, so a comment that fails is retried on its own and never
 creates a second activity. Such an entry shows as "Comment for" and its type in the pending list, and the
-form says "Activity added. The comment will be sent later."
+form says "Activity added. The comment will be sent later." If the server adds the activity but does not
+say which one, the comment cannot be attached: the entry is kept as refused, saying so, and a sync never
+sends it again (that would add a second activity); the comment is added on the web.
+
+The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
+by Retry or by the background sync shows up or goes away without leaving the tab.
 
 Like the web Add data form, the Add tab offers the built-in catalogues. The activity type picker lists
 the [activity type catalogue](features/activity-type-catalog.md)'s types not in use yet under
@@ -55,7 +60,8 @@ picked one shows its fields at once; saving the activity adds the type. The metr
 catalogue metric gets a **Unit** choice next to the value, offering the same units as the web form,
 the unit the metric is stored in preselected. A unit is sent only when another one is picked, and a
 queued metric keeps it. Both catalogues are cached, so the pickers offer them offline after one
-successful load; after logging a type or metric not in use yet, the tab reloads the lists.
+successful load; after logging a type or metric not in use yet, the tab reloads the lists, whether it was
+sent at once, by **Retry** in the pending list, or by the background sync.
 
 There are far more web pages than fit on a bottom bar, so the **More** tab is a
 hub (`MoreScreen.kt`, `moreMenu`) that shows the web's phone menu (☰). Its sections are not kept by
@@ -73,7 +79,7 @@ Setup, as in the web menu (see [Reminders](features/reminders.md)); at the botto
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
 the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
 logout). Home and Add are bottom tabs, not hub entries. The admin-only entries (**Admin**, under
-Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings`
+Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings/menu`
 (`AppState.isAdmin`, unknown and so hidden until the server has answered) and hands it to embedded
 pages through the auth bridge, where the web admin pages read it. Selecting an entry pushes it in place; the system back gesture returns
 to the hub (after any embedded page has exhausted its own WebView history), and so does tapping
@@ -90,7 +96,8 @@ the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, A
 `/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
 removes the entry: a notification or widget link still opens the page. The app holds the last list
 it fetched in `AppState.hiddenPages` (and `is_admin` in `AppState.isAdmin`), fetched with
-`GET /user/settings` when the main screen starts
+`GET /user/settings/menu` (`fetchMenuSettings`; a server from before that route answers 404, and the
+app then reads the same two fields from `GET /user/settings`) when the main screen starts
 or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
 are) is closed; a failed fetch keeps the last list, and before the first one nothing is hidden.
 
@@ -136,9 +143,11 @@ wait, 10 minutes by default, which is shorter than the poll interval. The period
 `checkSoon` are two unique works, so they share one lock and never post the same notification
 at once. A [reminder](features/reminders.md) should arrive on time too, so after each successful
 poll the worker reads `GET /reminders` and, when `next_due_at` is set, schedules one more poll a
-minute after it (`NotificationWorker.scheduleReminderPoll`, the delay from the pure
-`reminderPollDelaySeconds` in `ReminderPoll.kt`): a third unique work with its own name, replaced
-each time, so it and `checkSoon` never cancel each other. A failed read schedules nothing and
+minute after it (`NotificationWorker.scheduleReminderPoll`, the time and delay from the pure
+`nextReminderPoll` in `ReminderPoll.kt`): a third unique work with its own name, so it and
+`checkSoon` never cancel each other. It is replaced each time, except while an earlier extra poll
+still waits (its time is kept as `reminderPollAt`): a poll between a reminder's time and the server
+tick that raises it already reads the next day's time, and must not push that reminder's poll away. A failed read schedules nothing and
 never fails the poll.
 
 **Keeping the shade current.** Every poll also re-reads the server notifications still in the
@@ -288,7 +297,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   client-side navigation that drops the query string.
 - **Auth is shared, not re-entered.** The WebView exposes a JavaScript bridge,
   `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
-  once the app knows it, from `GET /user/settings`). The web app
+  once the app knows it, from `GET /user/settings/menu`). The web app
   reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
   falling back to browser-stored credentials when the bridge is absent. When the payload changes
   in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
@@ -320,7 +329,7 @@ external.
 The native screens read the API through the Kotlin models `pnpm generate` writes from the
 `@aurboda/api-spec` OpenAPI document (`net.aurboda.api.models`, under
 `packages/api-spec/generated/kotlin`). Two parts of that document are not usable natively, and the
-app embeds the web pages for both:
+app embeds the web pages for both; two more rules apply to what it does read:
 
 - **The feed is not in the Kotlin models.** The OpenAPI document (`generated/openapi.yaml`)
   describes `/feed/*` and `GET /people/{id}/posts` in full, but the Kotlin generator cannot express
@@ -335,6 +344,15 @@ app embeds the web pages for both:
   union-valued classes (`GenericCorrelationBodyOutcome`, `GenericCorrelationDataOutcome`,
   `GenericCorrelationDataBaseline`). The app embeds the correlation pages and reads none of them;
   they need hand-written serializers before it ever reads correlations natively.
+- **A defaulted field that is not a plain boolean, number or string is optional in Kotlin.** The
+  server always sends a field with a default, but the generator only writes the default into
+  Kotlin for a plain boolean, number or string (and an inline enum). For the rest (a list, a map,
+  a referenced enum or object, a nullable) `openapi-kotlin-filter.ts` takes the field out of
+  `required`, so it reads `T? = null` and a server from before the field still decodes. Read such a
+  field with a fallback (`hiddenPages ?: emptyList()`).
+- **`GoalOutput` does not decode.** It is a union the generator writes as a sealed class whose
+  discriminator kotlinx does not find, so the app never decodes `UserSettingsResponse` (whose
+  `goals` is one); the menus read the small `MenuSettingsResponse` instead.
 
 ## Login screen
 
@@ -342,7 +360,9 @@ The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged 
 URL, **Sign in with passkey** (Credential Manager), one button per
 [sign-in provider](sso.md#in-the-android-app) the server offers, and username and password. The
 providers load with the email check, half a second after the server URL stops changing
-(`AuthApi.oidcProviders`; an older server without them shows none).
+(`AuthApi.oidcProviders`; an older server without them shows none). A list that failed to load
+(offline, or the server failing) is tried again on each `ON_RESUME`, so coming back to the app
+brings the buttons.
 
 A provider button starts an app sign-in (`AuthApi.oidcStart`, `{"client": "app"}`), keeps the
 verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and opens the provider in a
@@ -352,7 +372,10 @@ filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the
 rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
 copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
 the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
-Linking a provider is web-only: the embedded Settings page shows no Link buttons.
+A callback that arrives while signed in is dropped together with any pending sign-in
+(`OidcLogin.deliver`), so a later login screen shows no stale error. Linking a provider is web-only:
+the embedded Settings page shows no Link buttons (in-app linking is
+[#2396](https://github.com/fiddur/aurboda/issues/2396)).
 
 ## Refused tokens and read-only accounts
 
@@ -369,8 +392,8 @@ Linking a provider is web-only: the embedded Settings page shows no Link buttons
   "Signed out of Aurboda" notification says so, in its own **Sign-in** channel,
   and goes away at the next sign-in. The embedded pages never tell
   the app about a `401` (they get the token through the auth bridge), so the app
-  checks the stored token itself (`GET /api/user/settings`) whenever the main
-  screen resumes. Background sync that hits a `401` stops without a retry.
+  checks the stored token itself whenever the main screen resumes: the menu settings
+  read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
   Changing the password on the embedded Settings page signs the app out as well:
   the new token stays with the page and the bridge only passes tokens from the app
   to the page, so the app's own token is refused at its next check.
@@ -393,7 +416,9 @@ Linking a provider is web-only: the embedded Settings page shows no Link buttons
   attempt gets no answer at all (offline), in which case the reason is kept too.
   Its sync stage then reads "1 entry needs attention" when nothing else is
   queued. Other failures (offline, timeouts, `5xx`) keep being
-  retried, counted as "Failed Nx".
+  retried, counted as "Failed Nx". A queued activity with a comment whose answer
+  names no created activity is refused the same way, with its own reason and a
+  `422`, since sending it again would add the activity twice.
 
 ## Live sensors
 

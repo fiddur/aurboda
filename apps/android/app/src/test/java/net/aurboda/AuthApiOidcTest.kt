@@ -12,6 +12,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
 import net.aurboda.api.models.OidcPreset
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,7 +46,7 @@ class AuthApiOidcTest {
         )
         val providers = api.oidcProviders("https://aurboda.example/")
         assertEquals("https://aurboda.example/api/auth/oidc/providers", seen.single().url)
-        assertEquals(listOf("google", "work"), providers.map { it.id })
+        assertEquals(listOf("google", "work"), providers!!.map { it.id })
         assertEquals(OidcPreset.google, providers[0].preset)
         assertEquals(null, providers[1].preset)
     }
@@ -54,6 +55,22 @@ class AuthApiOidcTest {
     fun `oidcProviders is empty for a server without the route`() = runTest {
         val api = authApi(HttpStatusCode.NotFound, """{"error":"Not found"}""", mutableListOf())
         assertEquals(emptyList<Any>(), api.oidcProviders("https://old.example"))
+    }
+
+    @Test
+    fun `oidcProviders is null when the server fails`() = runTest {
+        val api = authApi(HttpStatusCode.ServiceUnavailable, """{"error":"Unavailable"}""", mutableListOf())
+        assertNull(api.oidcProviders("https://aurboda.example"))
+    }
+
+    @Test
+    fun `oidcProviders is null when the server cannot be reached`() = runTest {
+        val api = AuthApi(
+            HttpClient(MockEngine { throw java.io.IOException("offline") }) {
+                install(ContentNegotiation) { json(appJson) }
+            },
+        )
+        assertNull(api.oidcProviders("https://aurboda.example"))
     }
 
     @Test
