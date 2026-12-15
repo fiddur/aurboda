@@ -20,9 +20,13 @@ export interface DailyTotalWriteOptions {
   legacyTime?: Date
   /**
    * For a source that stores nothing but daily totals: when the date is first indexed, its unindexed rows within
-   * half a day of `time` are the same date stored before the index existed, perhaps in another zone.
+   * half a day of `time` are the same date stored before the index existed, perhaps in another zone. After a
+   * zone jump of more than 12 h east between consecutive dates, that can take the neighbouring date's pre-index
+   * row: nothing tells the two apart by time, and that date's next send writes it again.
    */
   sweepUnindexed?: boolean
+  /** For a date already indexed: write at the indexed instant rather than move the row to `time`. */
+  keepIndexedTime?: boolean
 }
 
 const SWEEP_MS = 12 * 3_600_000
@@ -38,11 +42,12 @@ const SWEEP_MS = 12 * 3_600_000
  */
 export const writeDailyTotalIn = async (
   client: Queryable,
-  total: DailyTotal,
+  totalIn: DailyTotal,
   options: DailyTotalWriteOptions = {},
 ): Promise<void> => {
-  const indexed = await claimIndexRow(client, total)
+  const indexed = await claimIndexRow(client, totalIn)
   const firstWrite = indexed === undefined
+  const total = !firstWrite && options.keepIndexedTime ? { ...totalIn, time: indexed } : totalIn
   const removed = [
     ...(await removeRowAt(client, total, firstWrite ? options.legacyTime : indexed)),
     ...(firstWrite && options.sweepUnindexed ? await sweepUnindexed(client, total) : []),
@@ -141,10 +146,10 @@ export const hasDailyTotalIn = async (
 export const writeDailyTotals = async (
   user: string,
   totals: DailyTotal[],
-  legacyTime?: Date,
+  options: DailyTotalWriteOptions = {},
 ): Promise<void> => {
   if (totals.length === 0) return
   await withUserTransaction(user, async (tx) => {
-    for (const total of totals) await writeDailyTotalIn(tx, total, { legacyTime })
+    for (const total of totals) await writeDailyTotalIn(tx, total, options)
   })
 }

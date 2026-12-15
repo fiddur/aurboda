@@ -391,7 +391,7 @@ const syncOneDetail = async (
     if (synced === null && now.getTime() - startTime.getTime() < NO_FILE_GRACE_MS) return
     await markActivityDetailSynced(user, activityId)
     if (synced === null) {
-      auditInfo(user, 'sync', `📄 Garmin has no activity file for activity ${garminActivityId}`)
+      auditInfo(user, 'sync', `📄 Garmin has no ${detailVia(source)} for activity ${garminActivityId}`)
       return
     }
     if (!hadDetail) onDetailSynced?.(user, activityId)

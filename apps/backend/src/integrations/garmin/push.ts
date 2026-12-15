@@ -340,7 +340,6 @@ const countsOf = (refs: GarminPushRecordRef[]) => {
   return counts
 }
 
-/** Runs one step the 200 waits for; a failure is logged for Garmin to resend and answers false. */
 const succeeded = async (deps: GarminPushDeps, what: string, step: () => Promise<void>): Promise<boolean> => {
   try {
     await step()

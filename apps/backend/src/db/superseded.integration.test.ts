@@ -380,6 +380,7 @@ describe('superseded_by materialization', () => {
       const user = getTestUser()
       await insertActivities(user, hcDays(3))
       expect(await countActive(user, 'menstruation')).toBe(1)
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(24, 5)
     })
 
     test("a later window never rewrites a context row's own mark", async () => {

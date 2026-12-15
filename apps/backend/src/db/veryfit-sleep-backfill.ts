@@ -12,7 +12,7 @@ interface CandidateRow {
 }
 
 /**
- * Re-parses VeryFit sleep results stored as Health Connect notes before ingest parsed them (#2229):
+ * Re-parses VeryFit sleep results stored as Health Connect notes before ingest parsed them:
  * the activity gets the parsed data, the wake-up instant a `sleep_score` point, and the synced note
  * is cut to its leftover text or deleted (unless it has replies, attachments, links or revisions). Idempotent. Returns the activities
  * whose data or note changed. Writes the point itself, as `insertTimeSeries` does: its module

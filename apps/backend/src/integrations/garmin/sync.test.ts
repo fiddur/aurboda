@@ -563,7 +563,7 @@ describe('syncActivityDetails', () => {
       })
 
       expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'a1')
-      expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no activity file for activity 1')
+      expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no detail for activity 1')
       expect(auditError).not.toHaveBeenCalled()
       expect(onDetailSynced).not.toHaveBeenCalled()
     })
@@ -723,7 +723,7 @@ describe('syncActivityDetails from the FIT file', () => {
 
     expect(db.markActivityDetailSynced).toHaveBeenCalledTimes(1)
     expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'act-1')
-    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no activity file for activity 12345')
+    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no FIT file for activity 12345')
     expect(garmin.getActivityDetail).not.toHaveBeenCalled()
     expect(onDetailSynced).not.toHaveBeenCalled()
   })
@@ -751,7 +751,7 @@ describe('syncActivityDetails from the FIT file', () => {
     await syncActivityDetails(user, garmin as never, { now: new Date(start.getTime() + 25 * 3_600_000) })
 
     expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'act-1')
-    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no activity file for activity 12345')
+    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no FIT file for activity 12345')
   })
 
   test('a fresh activity with a file is processed and marked as before', async () => {
@@ -826,7 +826,7 @@ describe('syncActivityDetails from the FIT file', () => {
     await syncActivityDetails(user, garmin as never, { now: new Date(start.getTime() + 25 * 3_600_000) })
 
     expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'act-1')
-    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no activity file for activity 12345')
+    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no FIT file for activity 12345')
     expect(auditError).not.toHaveBeenCalled()
   })
 

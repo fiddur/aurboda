@@ -104,3 +104,7 @@ export const listSyncAuthFailures = async (
     provider: row.provider,
   }))
 }
+
+export const clearSyncAuthFailures = async (user: string, providers: string[]): Promise<void> => {
+  await query(user, `UPDATE sync_state SET auth_failed_at = NULL WHERE provider = ANY($1)`, [providers])
+}

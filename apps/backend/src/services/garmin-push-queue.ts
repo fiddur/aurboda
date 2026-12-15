@@ -49,65 +49,54 @@ export const chunkGarminPushJob = (
   return chunks
 }
 
-export interface GarminPushJobRun {
+export interface QueuedJobRun<T> {
   id: string
-  data: GarminPushJob
+  data: T
   retryCount: number
   retryLimit: number
 }
 
-/** A failure on the attempt that used the last retry is audited for the user, then rethrown so pg-boss marks the job failed. */
-export const runGarminPushJob = async (
-  job: GarminPushJobRun,
-  process: (job: GarminPushJob) => Promise<void>,
-  audit: typeof auditError = auditError,
+/** A failure on the attempt that used the last retry goes to `lastFailure`, then is rethrown so pg-boss marks the job failed. */
+export const runAuditingLastAttempt = async <T>(
+  job: QueuedJobRun<T>,
+  process: (data: T) => Promise<void>,
+  lastFailure: (job: QueuedJobRun<T>, error: unknown) => void,
 ): Promise<void> => {
   try {
     await process(job.data)
   } catch (error) {
-    if (job.retryCount >= job.retryLimit) {
-      audit(job.data.user, 'sync', 'Garmin push processing failed after its last retry', {
-        attempts: job.retryCount + 1,
-        data_types: [...new Set(job.data.records.map((r) => r.type))].sort(),
-        error: error instanceof Error ? error.message : String(error),
-        job_id: job.id,
-        record_count: job.data.records.length,
-      })
-    }
+    if (job.retryCount >= job.retryLimit) lastFailure(job, error)
     throw error
   }
 }
 
-export interface GarminLifecycleJobRun {
-  id: string
-  data: GarminLifecycleJob
-  retryCount: number
-  retryLimit: number
-}
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-/** A failure on the attempt that used the last retry is audited for the user, then rethrown so pg-boss marks the job failed. */
-export const runGarminLifecycleJob = async (
-  job: GarminLifecycleJobRun,
-  process: (job: GarminLifecycleJob) => Promise<void>,
-  audit: typeof auditError = auditError,
-): Promise<void> => {
-  try {
-    await process(job.data)
-  } catch (error) {
-    if (job.retryCount >= job.retryLimit) {
-      audit(job.data.user, 'auth', 'Garmin: handling a connection notice failed', {
-        attempts: job.retryCount + 1,
-        error: error instanceof Error ? error.message : String(error),
-        job_id: job.id,
-        notices: [
-          ...(job.data.deregistration ? ['deregistration'] : []),
-          ...(job.data.permissions ? ['permissions'] : []),
-        ].sort(),
-      })
-    }
-    throw error
+export const auditPushJobFailure =
+  (audit: typeof auditError = auditError) =>
+  (job: QueuedJobRun<GarminPushJob>, error: unknown): void => {
+    void audit(job.data.user, 'sync', 'Garmin push processing failed after its last retry', {
+      attempts: job.retryCount + 1,
+      data_types: [...new Set(job.data.records.map((r) => r.type))].sort(),
+      error: errorText(error),
+      job_id: job.id,
+      record_count: job.data.records.length,
+    })
   }
-}
+
+export const auditLifecycleJobFailure =
+  (audit: typeof auditError = auditError) =>
+  (job: QueuedJobRun<GarminLifecycleJob>, error: unknown): void => {
+    void audit(job.data.user, 'auth', 'Garmin: handling a connection notice failed', {
+      attempts: job.retryCount + 1,
+      error: errorText(error),
+      job_id: job.id,
+      notices: [
+        ...(job.data.deregistration ? ['deregistration'] : []),
+        ...(job.data.permissions ? ['permissions'] : []),
+      ].sort(),
+    })
+  }
 
 /* v8 ignore start -- requires real pg-boss instance */
 export const createGarminPushQueue = async (
@@ -122,14 +111,14 @@ export const createGarminPushQueue = async (
     GARMIN_PUSH_QUEUE,
     { batchSize: 1, includeMetadata: true, localConcurrency: 1, pollingIntervalSeconds: 2 },
     async ([job]) => {
-      if (job) await runGarminPushJob(job, push)
+      if (job) await runAuditingLastAttempt(job, push, auditPushJobFailure())
     },
   )
   await boss.work<GarminLifecycleJob>(
     GARMIN_LIFECYCLE_QUEUE,
     { batchSize: 1, includeMetadata: true, localConcurrency: 1, pollingIntervalSeconds: 10 },
     async ([job]) => {
-      if (job) await runGarminLifecycleJob(job, lifecycle)
+      if (job) await runAuditingLastAttempt(job, lifecycle, auditLifecycleJobFailure())
     },
   )
 
@@ -158,7 +147,11 @@ export const inProcessGarminPushQueue = (
     },
     enqueueLifecycle: async (job) => {
       void run(() =>
-        runGarminLifecycleJob({ data: job, id: 'in-process', retryCount: 0, retryLimit: 0 }, lifecycle),
+        runAuditingLastAttempt(
+          { data: job, id: 'in-process', retryCount: 0, retryLimit: 0 },
+          lifecycle,
+          auditLifecycleJobFailure(),
+        ),
       )
     },
   }

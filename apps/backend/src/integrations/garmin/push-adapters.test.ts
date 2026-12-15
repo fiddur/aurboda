@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 
-import type { DailyTotal } from '../../db/index.ts'
+import type { DailyTotal, DailyTotalWriteOptions } from '../../db/index.ts'
 import type { GarminProcessDeps } from './process.ts'
 
 import { processGarminData } from './process.ts'
@@ -35,7 +35,9 @@ const recordingDeps = () => {
     softDeleteSupersededLocations: vi.fn(async () => 0),
     storeGarminHrZones: vi.fn(async () => {}),
     upsertActivityTrack: vi.fn(),
-    writeDailyTotals: vi.fn(async (_user: string, _totals: DailyTotal[], _legacyTime?: Date) => {}),
+    writeDailyTotals: vi.fn(
+      async (_user: string, _totals: DailyTotal[], _options?: DailyTotalWriteOptions) => {},
+    ),
   }
   return deps as typeof deps & GarminProcessDeps
 }

@@ -115,7 +115,7 @@ export const healthConnectNotes = (data: Record<string, unknown>): string | unde
   return trimmed === '' || trimmed === 'null' ? undefined : notes
 }
 
-/** A sleep session's notes may be VeryFit's sleep result (#2229): parsed into data, a score, and leftover text. */
+/** A sleep session's notes may be VeryFit's sleep result: parsed into data, a score, and leftover text. */
 const recordNotes = (
   recordType: string,
   data: Record<string, unknown>,
@@ -125,31 +125,40 @@ const recordNotes = (
   return veryfit ?? { data, notes, score: undefined }
 }
 
-/** The app that wrote a Health Connect record. */
 const dataOriginOf = (data: Record<string, unknown>): string => {
   const origin = (data.metadata as Record<string, unknown> | undefined)?.dataOrigin
   return typeof origin === 'string' && origin !== '' ? origin : 'unknown'
 }
 
+type GatedSleep = { data: Record<string, unknown>; rejected: Implausible | null }
+
 /**
- * A sleep's data with an implausible deep/light/REM split taken out (#1723). A plain row gets its timeline
- * collapsed to asleep/awake rather than losing the key, since the upsert merge would keep an earlier upload's
- * stages; a row under a provider identity leaves `stages` to the provider (#1831).
+ * A sleep's data with an implausible deep/light/REM split taken out, whether it comes as a timeline or as
+ * per-stage totals; one rejection is reported, the timeline's first. A plain row gets its timeline collapsed
+ * to asleep/awake rather than losing the key, since the upsert merge would keep an earlier upload's stages;
+ * a row under a provider identity leaves `stages` to the provider.
  */
-const gateSleepData = (
+const gateSleepData = (data: Record<string, unknown>, options: { providerIdentity: boolean }): GatedSleep => {
+  const timeline = gateSleepTimeline(data, options)
+  const totals = gateStageTotals(timeline.data)
+  return { data: totals.data, rejected: timeline.rejected ?? totals.rejected }
+}
+
+const gateSleepTimeline = (
   data: Record<string, unknown>,
   { providerIdentity }: { providerIdentity: boolean },
-): { data: Record<string, unknown>; rejected: Implausible | null } => {
+): GatedSleep => {
   const timeline = breakdownOfTimeline(data.stages)
-  if (timeline) {
-    const rejected = judgeSleepStages(timeline)
-    if (!rejected) return { data, rejected: null }
-    const { stages, ...rest } = data
-    return {
-      data: providerIdentity ? rest : { ...rest, stages: withoutStageSplit(stages as unknown[]) },
-      rejected,
-    }
+  const rejected = timeline && judgeSleepStages(timeline)
+  if (!rejected) return { data, rejected: null }
+  const { stages, ...rest } = data
+  return {
+    data: providerIdentity ? rest : { ...rest, stages: withoutStageSplit(stages as unknown[]) },
+    rejected,
   }
+}
+
+const gateStageTotals = (data: Record<string, unknown>): GatedSleep => {
   const totals = breakdownOfTotals(data)
   const rejected = totals && judgeSleepStages(totals)
   if (!rejected) return { data, rejected: null }
@@ -466,7 +475,7 @@ export const processHealthConnectBatch = async (
         recordType === 'SleepSessionRecord'
           ? gateSleepData(parsed.data, { providerIdentity: identity !== null })
           : { data: parsed.data, rejected: null }
-      if (gated.rejected) rejected.push({ ...gated.rejected, origin, time: startTime })
+      if (gated.rejected) rejected.push({ ...gated.rejected, origin, time: endTime ?? startTime })
       const activity: Activity = {
         activity_type: resolvedType,
         data: { ...stripExerciseTypeFromData(gated.data), ...singleLiftSets(data), ...identity?.data },

@@ -22,6 +22,7 @@ import {
 } from '@aurboda/api-spec'
 
 import {
+  clearSyncAuthFailures,
   getActivityTypeDefinitions,
   getAllSyncStates,
   getGoals,
@@ -530,6 +531,20 @@ export const shouldClearHomeAssistantToken = (before: UserSettings, data: Update
   !!before.home_assistant_token &&
   originOf(data.home_assistant_url) !== originOf(before.home_assistant_url)
 
+const CREDENTIAL_PROVIDERS: [keyof UpdateSettingsInput, string][] = [
+  ['rescue_time_key', 'rescuetime'],
+  ['lastfm_username', 'lastfm'],
+  ['calendars', 'calendar'],
+  ['home_assistant_token', 'home_assistant'],
+  ['home_assistant_url', 'home_assistant'],
+  ['gravl_api_token', 'gravl'],
+]
+
+/** The sync providers whose credentials an update sets or removes, so that their old refusals no longer stand. */
+export const syncProvidersWithNewCredentials = (data: UpdateSettingsInput): string[] => [
+  ...new Set(CREDENTIAL_PROVIDERS.filter(([key]) => data[key] !== undefined).map(([, provider]) => provider)),
+]
+
 interface SettingsHooks {
   onHrSettingsChanged?: HrSettingsChanged
   onProfileChanged?: ProfileChanged
@@ -647,6 +662,8 @@ export const validateAndUpdateSettings = async (
 
   const iconIndex = updates.item_icons ? await loadItemIconIndex(user) : undefined
   await upsertUserSettings(user, mergedUpdate(updates, clear, staleDaysPatch, iconIndex), clear)
+  const recredentialed = syncProvidersWithNewCredentials(parsed.data)
+  if (recredentialed.length > 0) await clearSyncAuthFailures(user, recredentialed)
 
   if (before) fireChangedHooks(user, before, applyUpdate(before, updates, clear), hooks)
 

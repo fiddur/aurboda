@@ -234,7 +234,6 @@ export const createGarminPushProcessor = ({
   return (job) => processGarminPushJob(deps, job)
 }
 
-/** The worker of the Garmin connection notice queue. */
 export const createGarminLifecycleProcessor = ({
   centralDb,
   garminOAuth,
