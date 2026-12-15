@@ -8,17 +8,22 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { query } from '../../db/connection.ts'
 import {
   findActivityByGarminActivityId,
+  getOAuthToken,
   getRawRecordsByExternalIds,
   insertRawRecords,
   insertTimeSeries,
   markActivityDetailSynced,
   queryRawRecords,
+  updateOAuthTokenScopes,
+  upsertOAuthToken,
   upsertSyncState,
 } from '../../db/index.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
+import { GARMIN_OAUTH_PROVIDER } from './oauth-status.ts'
 import { defaultGarminProcessDeps, processActivityFit, processGarminData } from './process.ts'
 import { syncPushedActivityFile } from './push-activity-file.ts'
+import { type GarminLifecycleJob, processGarminLifecycleJob } from './push-lifecycle.ts'
 import {
   type GarminPushJob,
   type GarminPushProcessDeps,
@@ -150,15 +155,16 @@ const pushBody = async (
 ) => {
   const onActivitySynced = vi.fn()
   const jobs: GarminPushJob[] = []
+  const lifecycleJobs: GarminLifecycleJob[] = []
   const result = await receiveGarminPush(
     {
-      auditError,
       auditInfo,
-      auditWarn,
+      enqueueLifecycle: async (job) => {
+        lifecycleJobs.push(job)
+      },
       enqueuePush: async (job) => {
         jobs.push(job)
       },
-      forgetGrant: vi.fn(),
       getClientId: async () => 'fake-client-id',
       getDisabledDataTypes: async () => [],
       getUsernameByGarminUserId: async () => user,
@@ -166,9 +172,7 @@ const pushBody = async (
       isReadOnly: async () => false,
       logWarn: vi.fn(),
       now: () => new Date('2026-11-17T10:00:00Z'),
-      probeGrant: vi.fn(),
       pushToken: TOKEN,
-      updateGrantScopes: vi.fn(),
     },
     { body, clientIdHeader: undefined, token: TOKEN },
   )
@@ -214,7 +218,7 @@ const pushBody = async (
     upsertSyncState,
   }
   for (const job of jobs) await processGarminPushJob(processDeps, job)
-  return { onActivitySynced }
+  return { lifecycleJobs, onActivitySynced }
 }
 
 const pushOnce = (user: string) => pushBody(user, { dailies: [pushDaily], sleeps: [pushSleep] })
@@ -275,6 +279,31 @@ describe('Garmin push against the pull (integration)', () => {
     expect(raw.rows.find((r) => r.record_type === 'garmin_daily_summary')!.data).toEqual(pullDaily)
     expect(JSON.stringify(raw.rows)).not.toContain('fake-user-access-token')
     expect(JSON.stringify(raw.rows)).not.toContain('garmin-user-1')
+  })
+
+  test('a permission change reaches the stored grant through its queued job', async () => {
+    const user = getTestUser()
+    await upsertOAuthToken(user, {
+      access_token: 'fake-access-token',
+      provider: GARMIN_OAUTH_PROVIDER,
+      scopes: ['HEALTH_EXPORT'],
+    })
+    const { lifecycleJobs } = await pushBody(user, {
+      userPermissionsChange: [{ permissions: ['ACTIVITY_EXPORT'], userId: 'g-1' }],
+    })
+    expect(lifecycleJobs).toHaveLength(1)
+    const deps = {
+      auditInfo,
+      auditWarn,
+      forgetGrant: vi.fn(async () => {}),
+      getGarminUserIdByUsername: vi.fn(async () => 'g-1'),
+      probeGrant: vi.fn(async () => ({ status: 'gone' as const })),
+      updateGrantScopes: (owner: string, scopes: string[]) =>
+        updateOAuthTokenScopes(owner, GARMIN_OAUTH_PROVIDER, scopes),
+    }
+    for (const job of lifecycleJobs) await processGarminLifecycleJob(deps, job)
+    expect((await getOAuthToken(user, GARMIN_OAUTH_PROVIDER))?.scopes).toEqual(['ACTIVITY_EXPORT'])
+    expect(deps.probeGrant).not.toHaveBeenCalled()
   })
 
   test('writes a garmin_push sync state per type', async () => {

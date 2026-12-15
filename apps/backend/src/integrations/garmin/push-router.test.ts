@@ -9,11 +9,9 @@ const TOKEN = garminPushToken('fake-session-secret')
 const CLIENT_ID = 'fake-client-id'
 
 const makeDeps = (overrides: Partial<GarminPushDeps> = {}): GarminPushDeps => ({
-  auditError: vi.fn(async () => {}),
   auditInfo: vi.fn(async () => {}),
-  auditWarn: vi.fn(async () => {}),
+  enqueueLifecycle: vi.fn(async () => {}),
   enqueuePush: vi.fn(async () => {}),
-  forgetGrant: vi.fn(async () => {}),
   getClientId: vi.fn(async () => CLIENT_ID),
   getDisabledDataTypes: vi.fn(async () => []),
   getUsernameByGarminUserId: vi.fn(async () => 'alice'),
@@ -21,26 +19,22 @@ const makeDeps = (overrides: Partial<GarminPushDeps> = {}): GarminPushDeps => ({
   isReadOnly: vi.fn(async () => false),
   logWarn: vi.fn(),
   now: () => new Date('2026-11-17T10:00:00Z'),
-  probeGrant: vi.fn(async () => ({ status: 'gone' as const })),
   pushToken: TOKEN,
-  updateGrantScopes: vi.fn(async () => true),
   ...overrides,
 })
 
 const makeApp = (deps: GarminPushDeps) => {
-  const jobs: (() => Promise<void>)[] = []
   const logError = vi.fn()
   const app = express()
   app.use(express.json())
   app.use(
     '/webhooks/garmin',
     createGarminPushRouter({
-      enqueue: (job) => jobs.push(job),
       logError,
       receive: (req) => receiveGarminPush(deps, req),
     }),
   )
-  return { app, jobs, logError }
+  return { app, logError }
 }
 
 const body = {
@@ -50,7 +44,7 @@ const body = {
 describe('Garmin push router', () => {
   test('answers 200 with an empty body once the records are stored and their processing is queued', async () => {
     const deps = makeDeps()
-    const { app, jobs } = makeApp(deps)
+    const { app } = makeApp(deps)
     const res = await request(app).post(`/webhooks/garmin/${TOKEN}`).send(body)
     expect(res.status).toBe(200)
     expect(res.text).toBe('')
@@ -61,20 +55,25 @@ describe('Garmin push router', () => {
       records: [{ external_id: 'sd-1', type: 'dailies' }],
       user: 'alice',
     })
-    expect(jobs).toHaveLength(0)
+    expect(deps.enqueueLifecycle).not.toHaveBeenCalled()
   })
 
-  test('a connection notice is handled in this process after the answer', async () => {
+  test('a connection notice is queued before the answer', async () => {
     const deps = makeDeps()
-    const { app, jobs } = makeApp(deps)
-    const res = await request(app)
+    const res = await request(makeApp(deps).app)
       .post(`/webhooks/garmin/${TOKEN}`)
       .send({ deregistrations: [{ userId: 'garmin-user-1' }] })
     expect(res.status).toBe(200)
-    expect(deps.probeGrant).not.toHaveBeenCalled()
-    expect(jobs).toHaveLength(1)
-    await jobs[0]!()
-    expect(deps.probeGrant).toHaveBeenCalledWith('alice')
+    expect(deps.enqueueLifecycle).toHaveBeenCalledWith({ deregistration: true, user: 'alice' })
+  })
+
+  test('a failure to queue a connection notice is a 500 with an empty body', async () => {
+    const deps = makeDeps({ enqueueLifecycle: vi.fn().mockRejectedValue(new Error('queue down')) })
+    const res = await request(makeApp(deps).app)
+      .post(`/webhooks/garmin/${TOKEN}`)
+      .send({ deregistrations: [{ userId: 'garmin-user-1' }] })
+    expect(res.status).toBe(500)
+    expect(res.text).toBe('')
   })
 
   test('a failure to queue the processing is a 500', async () => {
@@ -114,10 +113,9 @@ describe('Garmin push router', () => {
 
   test('a failure to store raw records is a 500 and queues nothing', async () => {
     const deps = makeDeps({ insertRawRecords: vi.fn().mockRejectedValue(new Error('db down')) })
-    const { app, jobs } = makeApp(deps)
-    const res = await request(app).post(`/webhooks/garmin/${TOKEN}`).send(body)
+    const res = await request(makeApp(deps).app).post(`/webhooks/garmin/${TOKEN}`).send(body)
     expect(res.status).toBe(500)
-    expect(jobs).toHaveLength(0)
+    expect(deps.enqueuePush).not.toHaveBeenCalled()
   })
 
   test('an unexpected failure is a 500 and the log line holds no token', async () => {

@@ -7,6 +7,7 @@
 import type { Express } from 'express'
 
 import type { GarminOAuthClient } from '../integrations/garmin/oauth-client.ts'
+import type { GarminLifecycleDeps, GarminLifecycleJob } from '../integrations/garmin/push-lifecycle.ts'
 import type { GarminPushJob, GarminPushProcessDeps } from '../integrations/garmin/push.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { OuraDataType } from '../integrations/oura/sync.ts'
@@ -35,9 +36,9 @@ import {
   processGarminData,
 } from '../integrations/garmin/process.ts'
 import { downloadGarminFile, syncPushedActivityFile } from '../integrations/garmin/push-activity-file.ts'
+import { processGarminLifecycleJob } from '../integrations/garmin/push-lifecycle.ts'
 import { createGarminPushRouter } from '../integrations/garmin/push-router.ts'
 import {
-  createSerialQueue,
   garminPushRecordType,
   garminPushToken,
   processGarminPushJob,
@@ -233,11 +234,29 @@ export const createGarminPushProcessor = ({
   return (job) => processGarminPushJob(deps, job)
 }
 
+/** The worker of the Garmin connection notice queue. */
+export const createGarminLifecycleProcessor = ({
+  centralDb,
+  garminOAuth,
+}: {
+  centralDb: CentralDb
+  garminOAuth: GarminOAuthClient
+}): ((job: GarminLifecycleJob) => Promise<void>) => {
+  const deps: GarminLifecycleDeps = {
+    auditInfo,
+    auditWarn,
+    forgetGrant: (user) => garminOAuth.forget(user),
+    getGarminUserIdByUsername: (user) => centralDb.getGarminUserIdByUsername(user),
+    probeGrant: (user) => garminOAuth.probeGrant(user),
+    updateGrantScopes: (user, scopes) => updateOAuthTokenScopes(user, GARMIN_OAUTH_PROVIDER, scopes),
+  }
+  return (job) => processGarminLifecycleJob(deps, job)
+}
+
 interface GarminPushSetupDeps {
   httpd: Express
   sessionSecret: string
   centralDb: CentralDb
-  garminOAuth: GarminOAuthClient
   pushQueue: GarminPushQueue
   /** Pushes for a read-only account are acknowledged but not stored. */
   isReadOnly?: (user: string) => Promise<boolean>
@@ -248,31 +267,21 @@ export const setupGarminPush = ({
   httpd,
   sessionSecret,
   centralDb,
-  garminOAuth,
   pushQueue,
   isReadOnly = async () => false,
 }: GarminPushSetupDeps): void => {
-  const handleNotices = createSerialQueue((error) => {
-    console.error(
-      'Garmin push: handling a connection notice failed:',
-      error instanceof Error ? error.message : error,
-    )
-  })
   const pushToken = garminPushToken(sessionSecret)
 
   httpd.use(
     '/webhooks/garmin',
     createGarminPushRouter({
-      enqueue: handleNotices,
       logError: (message) => console.error(message),
       receive: (request) =>
         receiveGarminPush(
           {
-            auditError,
             auditInfo,
-            auditWarn,
+            enqueueLifecycle: (job) => pushQueue.enqueueLifecycle(job),
             enqueuePush: (job) => pushQueue.enqueue(job),
-            forgetGrant: (user) => garminOAuth.forget(user),
             getClientId: () => centralDb.getServerSetting('garmin_client_id'),
             getDisabledDataTypes: async (user) => (await getSettings(user)).garmin_disabled_data_types ?? [],
             getUsernameByGarminUserId: (garminUserId) => centralDb.getUsernameByGarminUserId(garminUserId),
@@ -280,9 +289,7 @@ export const setupGarminPush = ({
             isReadOnly,
             logWarn: (message) => console.warn(message),
             now: () => new Date(),
-            probeGrant: (user) => garminOAuth.probeGrant(user),
             pushToken,
-            updateGrantScopes: (user, scopes) => updateOAuthTokenScopes(user, GARMIN_OAUTH_PROVIDER, scopes),
           },
           request,
         ),

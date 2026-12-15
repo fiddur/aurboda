@@ -2,14 +2,14 @@
  * The receiving end of the Garmin Developer Program's push: Garmin POSTs each user's new
  * summaries to one secret URL. Every item is kept as a raw record and a job naming those
  * records is put on a durable queue before the answer, so Garmin's 30 s deadline never waits
- * on processing and a restart between the answer and the processing loses nothing.
+ * on processing and a restart between the answer and the processing loses nothing. Connection
+ * notices are queued the same way, as a job of their own (`push-lifecycle.ts`).
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
 import type { RawRecord, SyncState, TimeSeriesPoint } from '../../db/types.ts'
-import type { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
-import type { GarminGrantProbe } from './oauth-client.ts'
+import type { auditError, auditInfo } from '../../services/audit-log.ts'
 import type { GarminDataType } from './process.ts'
 
 import { GARMIN_PUSH_PROVIDER } from './oauth-status.ts'
@@ -23,6 +23,7 @@ import {
   noonUtc,
   pushedGarminActivityId,
 } from './push-adapters.ts'
+import { garminLifecycleJob, type GarminLifecycleJob, isGarminLifecycleType } from './push-lifecycle.ts'
 
 export const garminPushToken = (sessionSecret: string): string =>
   createHmac('sha256', sessionSecret).update('garmin-push').digest('base64url')
@@ -64,13 +65,9 @@ export interface GarminPushDeps {
   insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
   /** Puts the processing of stored records on the durable queue; a failure is answered 500. */
   enqueuePush: (job: GarminPushJob) => Promise<void>
-  probeGrant: (user: string) => Promise<GarminGrantProbe>
-  /** Drops the grant, the mapping and the push sync states without calling Garmin. */
-  forgetGrant: (user: string) => Promise<void>
-  updateGrantScopes: (user: string, scopes: string[]) => Promise<unknown>
+  /** Puts a user's connection notices on the durable queue; a failure is answered 500. */
+  enqueueLifecycle: (job: GarminLifecycleJob) => Promise<void>
   auditInfo: typeof auditInfo
-  auditWarn: typeof auditWarn
-  auditError: typeof auditError
   /** Server log, for what belongs to no user. Counts only. */
   logWarn: (message: string) => void
   now: () => Date
@@ -100,8 +97,6 @@ export interface GarminPushRequest {
 
 export interface GarminPushResult {
   status: 200 | 403 | 404 | 500
-  /** The connection notices, handled after the answer is sent; never throws. */
-  process?: () => Promise<void>
 }
 
 type Item = Record<string, unknown>
@@ -169,17 +164,9 @@ const stripped = (item: Item): Item => {
 
 const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error))
 
-const isLifecycle = (type: string) => type === 'deregistrations' || type === 'userPermissionsChange'
-
 interface StoredItem {
   item: Item
   feeds: GarminDataType[]
-}
-
-interface UserPush {
-  user: string
-  garminUserId: string
-  lifecycle: Map<string, Item[]>
 }
 
 const groupByGarminUser = (body: Item) => {
@@ -331,7 +318,7 @@ export const processGarminPushJob = async (
   const stored = new Map<string, StoredItem[]>()
 
   for (const [type, externalIds] of groupRefsByType(records)) {
-    if (isLifecycle(type) || !PUSH_TYPE.test(type)) continue
+    if (isGarminLifecycleType(type) || !PUSH_TYPE.test(type)) continue
     const feeds = garminPushFeeds(type)
     if (feeds.length > 0 && feeds.every((feed) => disabled.includes(feed))) continue
     const enabled = [...feeds, ...garminPushSideFeeds(type)].filter((feed) => !disabled.includes(feed))
@@ -347,58 +334,35 @@ export const processGarminPushJob = async (
   if (failed.length > 0) throw new Error(`Garmin push: processing ${failed.join(', ')} failed`)
 }
 
-const handleDeregistration = async (deps: GarminPushDeps, { garminUserId, user }: UserPush) => {
-  const probe = await deps.probeGrant(user)
-  if (probe.status === 'alive') {
-    if (probe.garminUserId === garminUserId) {
-      await deps.auditInfo(user, 'auth', 'Garmin: deregistration ignored, the connection still works')
-    } else {
-      await deps.auditWarn(
-        user,
-        'auth',
-        'Garmin: deregistration ignored, the connection belongs to another Garmin account',
-      )
-    }
-    return
-  }
-  if (probe.status === 'gone') {
-    await deps.forgetGrant(user)
-    await deps.auditWarn(user, 'auth', 'Garmin: access removed from the Garmin side')
-    return
-  }
-  await deps.auditWarn(user, 'auth', 'Garmin: could not check a deregistration; the connection is kept', {
-    error: probe.error,
-  })
-}
-
-const handlePermissionsChange = async (deps: GarminPushDeps, user: string, items: Item[]) => {
-  const latest = items.findLast((item) => Array.isArray(item.permissions))
-  if (!latest) return
-  const permissions = (latest.permissions as unknown[]).filter((p): p is string => typeof p === 'string')
-  await deps.updateGrantScopes(user, permissions)
-  await deps.auditInfo(user, 'auth', 'Garmin: shared data changed', { permissions })
-}
-
-const processLifecycle = async (deps: GarminPushDeps, push: UserPush): Promise<void> => {
-  const { lifecycle, user } = push
-  try {
-    const permissionChanges = lifecycle.get('userPermissionsChange')
-    if (permissionChanges) await handlePermissionsChange(deps, user, permissionChanges)
-    if (lifecycle.has('deregistrations')) await handleDeregistration(deps, push)
-  } catch (error) {
-    await deps.auditError(user, 'auth', 'Garmin: handling a connection notice failed', {
-      error: errorText(error),
-    })
-  }
-}
-
 const countsOf = (refs: GarminPushRecordRef[]) => {
   const counts: Record<string, number> = {}
   for (const { type } of refs) counts[type] = (counts[type] ?? 0) + 1
   return counts
 }
 
-/** Stores and enqueues what is needed for the 200, and answers how to handle the connection notices afterwards. */
+/** Runs one step the 200 waits for; a failure is logged for Garmin to resend and answers false. */
+const succeeded = async (deps: GarminPushDeps, what: string, step: () => Promise<void>): Promise<boolean> => {
+  try {
+    await step()
+    return true
+  } catch (error) {
+    deps.logWarn(`Garmin push: ${what} failed, Garmin will retry: ${errorText(error)}`)
+    return false
+  }
+}
+
+const queuedLifecycle = (
+  deps: GarminPushDeps,
+  user: string,
+  types: Map<string, Item[]>,
+): Promise<boolean> => {
+  const job = garminLifecycleJob(user, types)
+  return job
+    ? succeeded(deps, 'queueing a connection notice', () => deps.enqueueLifecycle(job))
+    : Promise.resolve(true)
+}
+
+/** Stores and enqueues everything a push asks for before the 200, connection notices included. */
 // eslint-disable-next-line complexity -- one pass over Garmin's envelope: gate, group, resolve, store, enqueue
 export const receiveGarminPush = async (
   deps: GarminPushDeps,
@@ -413,7 +377,6 @@ export const receiveGarminPush = async (
   const { byUser, dropped } = groupByGarminUser(body)
   let unmapped = 0
   let unidentified = dropped
-  const pushes: UserPush[] = []
   const now = deps.now()
 
   for (const [garminUserId, types] of byUser) {
@@ -422,24 +385,19 @@ export const receiveGarminPush = async (
       unmapped += [...types.values()].reduce((sum, items) => sum + items.length, 0)
       continue
     }
-    const push: UserPush = { garminUserId, lifecycle: new Map(), user }
     // A read-only account stores nothing, but Garmin withdrawing its access is still acted on.
     if (await deps.isReadOnly(user)) {
-      for (const [type, items] of types) if (isLifecycle(type)) push.lifecycle.set(type, items)
-      if (push.lifecycle.size > 0) pushes.push(push)
+      if (!(await queuedLifecycle(deps, user, types))) return { status: 500 }
       continue
     }
-    const dataTypes = [...types.keys()].filter((type) => !isLifecycle(type))
+    const dataTypes = [...types.keys()].filter((type) => !isGarminLifecycleType(type))
     const disabled = dataTypes.length > 0 ? await deps.getDisabledDataTypes(user) : []
     const skipped: Record<string, number> = {}
     const records: RawRecord[] = []
     const refs: GarminPushRecordRef[] = []
 
     for (const [type, items] of types) {
-      if (isLifecycle(type)) {
-        push.lifecycle.set(type, items)
-        continue
-      }
+      if (isGarminLifecycleType(type)) continue
       const feeds = garminPushFeeds(type)
       if (feeds.length > 0 && feeds.every((feed) => disabled.includes(feed))) {
         skipped[type] = items.length
@@ -462,20 +420,16 @@ export const receiveGarminPush = async (
       }
     }
 
-    try {
-      await deps.insertRawRecords(user, records)
-    } catch (error) {
-      deps.logWarn(`Garmin push: storing failed, Garmin will retry: ${errorText(error)}`)
+    if (!(await succeeded(deps, 'storing', () => deps.insertRawRecords(user, records)))) {
       return { status: 500 }
     }
-    if (refs.length > 0) {
-      try {
-        await deps.enqueuePush({ records: uniqueRefs(refs), user })
-      } catch (error) {
-        deps.logWarn(`Garmin push: queueing failed, Garmin will retry: ${errorText(error)}`)
-        return { status: 500 }
-      }
+    if (
+      refs.length > 0 &&
+      !(await succeeded(deps, 'queueing', () => deps.enqueuePush({ records: uniqueRefs(refs), user })))
+    ) {
+      return { status: 500 }
     }
+    if (!(await queuedLifecycle(deps, user, types))) return { status: 500 }
 
     if (refs.length > 0 || Object.keys(skipped).length > 0) {
       void deps
@@ -485,7 +439,6 @@ export const receiveGarminPush = async (
         })
         .catch(() => {})
     }
-    if (push.lifecycle.size > 0) pushes.push(push)
   }
 
   if (unmapped > 0) {
@@ -494,14 +447,7 @@ export const receiveGarminPush = async (
   if (unidentified > 0) {
     deps.logWarn(`Garmin push: ${unidentified} item(s) without a user or summary id dropped`)
   }
-
-  if (pushes.length === 0) return { status: 200 }
-  return {
-    process: async () => {
-      for (const push of pushes) await processLifecycle(deps, push)
-    },
-    status: 200,
-  }
+  return { status: 200 }
 }
 
 /** One promise chain: each job starts when the one before it has finished, whatever it did. */
