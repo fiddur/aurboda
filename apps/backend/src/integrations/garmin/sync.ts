@@ -9,9 +9,11 @@ import {
   getGarminActivitiesNeedingSets,
   getSyncState,
   markActivityDetailSynced,
+  mergeActivityData,
   upsertSyncState,
 } from '../../db/index.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
+import { isGarminNotFound } from './client.ts'
 import { importActivityExerciseSets } from './exercise-sets.ts'
 import { parseActivityFit } from './fit.ts'
 import { type GarminKeyOnlyDataType, isGarminKeyOnlyDataType } from './key-only-types.ts'
@@ -321,7 +323,17 @@ const syncFitDetail = async ({ garmin, garminActivityId, options, user }: Detail
   return fit ? processActivityFit(user, { fit, garminActivityId }, options) : null
 }
 
-/** The written point count and where it came from; null when the key found no file and there is no session. */
+/** The JSON detail's point count, or null when Garmin answers 404 for it (an activity deleted there, say). */
+const jsonDetailOrNull = async (context: DetailContext): Promise<number | null> => {
+  try {
+    return await syncJsonDetail(context)
+  } catch (error) {
+    if (isGarminNotFound(error)) return null
+    throw error
+  }
+}
+
+/** The written point count and where it came from; null when Garmin has no file or detail. */
 const fetchDetail = async (
   context: DetailContext,
   source: GarminSource,
@@ -332,7 +344,8 @@ const fetchDetail = async (
     if (count !== null) return { count, fromFile: true }
     if (!hasSession) return null
   }
-  return { count: await syncJsonDetail(context), fromFile: false }
+  const count = await jsonDetailOrNull(context)
+  return count === null ? null : { count, fromFile: false }
 }
 
 /** With a session to fall back on, a refused or failed download counts as no file; without one it throws, so the activity is retried. */
@@ -474,8 +487,9 @@ export const resyncActivityDetail = async (
  * haven't been processed yet: from the activity's FIT file through a usable Personal API key,
  * else from the session's JSON detail. An activity Garmin has no usable file for, or whose
  * download fails, falls back to the JSON detail when there is a session; without one a failure is
- * retried on the next run and a missing file is asked for again while the activity
- * is under a day old, and then marked done, so a manual activity is not asked for every run.
+ * retried on the next run. A missing file, or a 404 for the login's detail, is asked for again
+ * while the activity is under a day old, and then marked done, so a manual activity is not asked
+ * for every run.
  * When fullResync is true, re-fetches detail for all activities (e.g. to pick up
  * newly added data extraction like GPS locations); `onDetailSynced` still fires
  * only for activities that had no detail before, so a full re-sync does not
@@ -533,7 +547,8 @@ export const syncActivityDetails = async (
 
 /**
  * Read the exercise sets of Garmin strength activities, before their detail so a share composed
- * when the detail lands already carries them. A failed activity stays unmarked for the next run.
+ * when the detail lands already carries them. A failed activity stays unmarked for the next run,
+ * except a 404, which is marked read with no sets so it does not hold a place on every run.
  */
 export const syncActivitySets = async (
   user: string,
@@ -547,10 +562,24 @@ export const syncActivitySets = async (
     if (!garminActivityId || !activity.id) continue
 
     try {
-      const response = await garmin.getActivityExerciseSets(user, garminActivityId)
-      const count = await importActivityExerciseSets(user, activity, response)
-      if (count !== null) {
-        auditInfo(user, 'sync', `🏋️ Synced ${count} sets for Garmin activity ${garminActivityId}`)
+      const response = await garmin
+        .getActivityExerciseSets(user, garminActivityId)
+        .catch((error: unknown) => {
+          if (isGarminNotFound(error)) return null
+          throw error
+        })
+      if (response === null) {
+        await mergeActivityData(user, activity.id, { garmin_sets_synced: true })
+        auditInfo(
+          user,
+          'sync',
+          `🏋️ Garmin has no exercise sets for activity ${garminActivityId} (404), marked read`,
+        )
+      } else {
+        const count = await importActivityExerciseSets(user, activity, response)
+        if (count !== null) {
+          auditInfo(user, 'sync', `🏋️ Synced ${count} sets for Garmin activity ${garminActivityId}`)
+        }
       }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)

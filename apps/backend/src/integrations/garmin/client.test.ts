@@ -28,7 +28,13 @@ import garminConnectPkg from '@fiddur/garmin-connect'
 const { GarminConnect } = garminConnectPkg
 
 import { auditError, auditInfo } from '../../services/audit-log.ts'
-import { garminClient, type GarminClientDeps, isGarminSessionAuthError, redactSecret } from './client.ts'
+import {
+  garminClient,
+  type GarminClientDeps,
+  isGarminNotFound,
+  isGarminSessionAuthError,
+  redactSecret,
+} from './client.ts'
 
 const testUser = 'test-user'
 const storedTokens = { oauth1: 'stored-token1', oauth2: 'stored-token2' }
@@ -521,6 +527,20 @@ describe('garminClient', () => {
       [null, false],
     ])('%o is %s', (error, expected) => {
       expect(isGarminSessionAuthError(error)).toBe(expected)
+    })
+  })
+
+  describe('isGarminNotFound', () => {
+    it.each([
+      [new Error('ERROR: (404), Not Found, {}'), true],
+      [{ response: { status: 404 } }, true],
+      [{ status: 404 }, true],
+      [new Error('ERROR: (500), Internal Server Error, {}'), false],
+      [new Error('ERROR: (401), Unauthorized, {}'), false],
+      [new Error('404'), false],
+      [null, false],
+    ])('%o is %s', (error, expected) => {
+      expect(isGarminNotFound(error)).toBe(expected)
     })
   })
 })
