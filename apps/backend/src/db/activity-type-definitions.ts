@@ -10,6 +10,7 @@ import type { Queryable } from './pool.ts'
 import {
   catalogAdoptionChain,
   findCatalogActivityType,
+  getCatalogActivityType,
   loadActivityTypeCatalog,
 } from '../services/activity-type-catalog.ts'
 import { query, withUserTransaction } from './connection.ts'
@@ -364,6 +365,27 @@ export const findActivityTypeForName = async (
   const existing = await getActivityTypeDefinition(db, activityTypeSafeName(displayName))
   if (existing) return existing.name
   return resolveActivityTypeByAlias(db, displayName)
+}
+
+/**
+ * The type a record of the catalogue type `name` lands on, without splitting a type the user already has:
+ * the user's type of that name, else the type it was merged into (which keeps it as an alias), else the
+ * user's type one of the catalogue entry's aliases resolves to, else the catalogue type adopted. Null when
+ * none exists.
+ */
+export const landCatalogActivityType = async (
+  db: Queryable | string,
+  name: string,
+  catalog: StoredActivityTypeCatalog = loadActivityTypeCatalog(),
+): Promise<string | null> => {
+  if (await activityTypeExists(db, name)) return name
+  const merged = await resolveActivityTypeByAlias(db, name)
+  if (merged) return merged
+  for (const alias of getCatalogActivityType(catalog, name)?.aliases ?? []) {
+    const found = await findActivityTypeForName(db, alias)
+    if (found) return found
+  }
+  return (await adoptCatalogActivityType(db, name, catalog))?.name ?? null
 }
 
 /**

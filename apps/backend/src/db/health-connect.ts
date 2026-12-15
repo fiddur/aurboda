@@ -1,4 +1,4 @@
-import { type DataSource, getExerciseTypeName, type MetricType } from '@aurboda/api-spec'
+import { type DataSource, getExerciseTypeName, isKnownTimezone, type MetricType } from '@aurboda/api-spec'
 
 import type { Queryable } from './pool.ts'
 import type { Activity, DailyAggregate, MealFoodItem, RawRecord, TimeSeriesPoint } from './types.ts'
@@ -15,6 +15,11 @@ import {
   metricUnits,
 } from '../schema.ts'
 import { dayKey, dayStartInTz, shiftDayKey } from '../services/day-keys.ts'
+import {
+  healthConnectEventActivity,
+  healthConnectEventTypes,
+  mindfulnessActivityType,
+} from '../services/health-connect-events.ts'
 import { singleLiftExerciseName, singleLiftTypeForHealthConnect } from '../services/single-lift-types.ts'
 import { applyVeryFitSleepNotes } from '../services/veryfit-sleep-notes.ts'
 
@@ -25,6 +30,52 @@ const resolveExerciseActivityType = (data: Record<string, unknown>): string => {
   if (exerciseType === undefined || exerciseType === EXERCISE_TYPE_OTHER_WORKOUT) return 'exercise'
   if (singleLiftTypeForHealthConnect(exerciseType)) return 'strength_training'
   return getExerciseTypeName(exerciseType) ?? 'exercise'
+}
+
+/** The activity type of a session record that `healthConnectActivityMapping` maps to `baseActivityType`. */
+const sessionActivityType = (
+  recordType: string,
+  baseActivityType: string,
+  data: Record<string, unknown>,
+): string => {
+  if (baseActivityType === 'exercise') return resolveExerciseActivityType(data)
+  if (recordType === 'MindfulnessSessionRecord') return mindfulnessActivityType(data)
+  return baseActivityType
+}
+
+/** A built-in type the user can neither merge nor delete, but a missing definition would fail the batch's FK. */
+const ensureGuidedBreathing = async (user: string, activityTypes: string[]): Promise<void> => {
+  if (activityTypes.includes('guided_breathing')) await landCatalogActivityType(user, 'guided_breathing')
+}
+
+/** The user's device time zone, else UTC: the rule Garmin's period uses, so both land on the same days. */
+const healthConnectTimezone = async (user: string): Promise<string> => {
+  const tz = (await getUserSettings(user))?.device_timezone
+  return tz && isKnownTimezone(tz) ? tz : 'UTC'
+}
+
+/**
+ * The menstruation and sexual-activity activities a batch of one record type becomes, on the type each
+ * lands on (#1703). Empty for any other record type, and when the type cannot be landed.
+ */
+export const healthConnectEventActivities = async (
+  user: string,
+  recordType: string,
+  records: Record<string, unknown>[],
+): Promise<Activity[]> => {
+  const target = healthConnectEventTypes[recordType]
+  if (!target || records.length === 0) return []
+  const tz = await healthConnectTimezone(user)
+  const activities = records
+    .map((data) => healthConnectEventActivity(recordType, data, tz))
+    .filter((a) => a !== undefined)
+  if (activities.length === 0) return []
+  const activityType = await landCatalogActivityType(user, target)
+  if (!activityType) {
+    console.warn(`Health Connect ${recordType}: no activity type "${target}" to land on, dropped`)
+    return []
+  }
+  return activities.map((a) => ({ ...a, activity_type: activityType }))
 }
 
 /**
@@ -145,13 +196,20 @@ import {
   toArrival,
 } from '../services/source-identity.ts'
 import { pushAll } from '../utils.ts'
-import { adoptLegacyActivity, insertActivities, insertActivity } from './activities/index.ts'
+import {
+  adoptLegacyActivity,
+  insertActivities,
+  insertActivity,
+  materializeSupersededOnDays,
+} from './activities/index.ts'
+import { landCatalogActivityType } from './activity-type-definitions.ts'
 import { query, withUserTransaction } from './connection.ts'
 import { hasDailyTotalIn, writeDailyTotalIn } from './daily-totals.ts'
 import { energySourcesFor } from './energy-sources.ts'
 import { insertMeal } from './meals.ts'
 import { deleteNotesForEntitiesIn, upsertSyncedNote, upsertSyncedNoteIn } from './notes.ts'
 import { insertRawRecord, insertRawRecords } from './raw-records.ts'
+import { getUserSettings } from './settings.ts'
 import { insertTimeSeries } from './time-series.ts'
 
 /**
@@ -168,7 +226,8 @@ const storeHealthConnectActivity = async (
   const baseActivityType = healthConnectActivityMapping[recordType]
   if (!baseActivityType) return []
 
-  const activityType = baseActivityType === 'exercise' ? resolveExerciseActivityType(data) : baseActivityType
+  const activityType = sessionActivityType(recordType, baseActivityType, data)
+  await ensureGuidedBreathing(user, [activityType])
   const startTime = new Date(data.startTime as string)
   const endTime = data.endTime ? new Date(data.endTime as string) : undefined
   const identity = resolveHealthConnectIdentity(recordType, data)
@@ -239,6 +298,9 @@ export const processHealthConnectData = async (
   if (recordType === 'NutritionRecord') {
     await processNutritionRecord(user, data)
   }
+
+  const events = await healthConnectEventActivities(user, recordType, [data])
+  if (events.length > 0) await insertActivities(user, events)
 
   return storeHealthConnectActivity(user, recordType, data)
 }
@@ -317,8 +379,7 @@ export const processHealthConnectBatch = async (
 
     const baseActivityType = healthConnectActivityMapping[recordType]
     if (baseActivityType) {
-      const resolvedType =
-        baseActivityType === 'exercise' ? resolveExerciseActivityType(data) : baseActivityType
+      const resolvedType = sessionActivityType(recordType, baseActivityType, data)
       const startTime = new Date(data.startTime as string)
       const endTime = data.endTime ? new Date(data.endTime as string) : undefined
       const identity = resolveHealthConnectIdentity(recordType, data)
@@ -348,6 +409,11 @@ export const processHealthConnectBatch = async (
   }
 
   await insertRawRecords(user, rawRecords)
+  pushAll(activities, await healthConnectEventActivities(user, recordType, records))
+  await ensureGuidedBreathing(
+    user,
+    activities.map((a) => a.activity_type),
+  )
 
   if (allTimeSeriesPoints.length > 0) {
     await insertTimeSeries(user, allTimeSeriesPoints)
@@ -546,91 +612,147 @@ const processNutritionRecord = async (user: string, data: Record<string, unknown
   })
 }
 
+interface HealthConnectDeletes {
+  activities: { activityType: string; startTime: Date }[]
+  eventExternalIds: string[]
+  timeSeries: { time: Date; metric: string }[]
+}
+
+interface DeletedRawRecord {
+  data: Record<string, unknown>
+  external_id: string | null
+  record_type: string
+}
+
+const timeSeriesDeletesOf = (
+  recordType: string,
+  data: Record<string, unknown>,
+): HealthConnectDeletes['timeSeries'] => {
+  const metric = healthConnectMetricMapping[recordType]
+  const points = metric
+    ? extractTimeSeriesPoints(recordType, metric, data).map((p) => ({
+        metric: p.metric as string,
+        time: p.time,
+      }))
+    : []
+  if (recordType === 'BloodPressureRecord') {
+    const time = new Date((data.time as string) || (data.startTime as string))
+    points.push({ metric: 'blood_pressure_systolic', time }, { metric: 'blood_pressure_diastolic', time })
+  }
+  return points
+}
+
+const sessionDeletesOf = (
+  recordType: string,
+  data: Record<string, unknown>,
+): HealthConnectDeletes['activities'] => {
+  const baseActivityType = healthConnectActivityMapping[recordType]
+  if (!baseActivityType || !data.startTime) return []
+  const activityType = sessionActivityType(recordType, baseActivityType, data)
+  const startTime = new Date(data.startTime as string)
+  // A breathing session stored as meditation before #1703, which the history one-off may not have retyped yet.
+  return activityType === 'guided_breathing'
+    ? [
+        { activityType, startTime },
+        { activityType: 'meditation', startTime },
+      ]
+    : [{ activityType, startTime }]
+}
+
+/** What deleted raw records leave behind: time-series points, session rows by type and start, event rows by id. */
+const collectDeletes = (rows: DeletedRawRecord[]): HealthConnectDeletes => {
+  const deletes: HealthConnectDeletes = { activities: [], eventExternalIds: [], timeSeries: [] }
+  for (const { data, external_id: externalId, record_type: recordType } of rows) {
+    pushAll(deletes.timeSeries, timeSeriesDeletesOf(recordType, data))
+    pushAll(deletes.activities, sessionDeletesOf(recordType, data))
+    if (healthConnectEventTypes[recordType] && externalId) deletes.eventExternalIds.push(externalId)
+  }
+  return deletes
+}
+
+const deleteTimeSeriesPoints = async (tx: Queryable, points: HealthConnectDeletes['timeSeries']) => {
+  if (points.length === 0) return
+  const params: unknown[] = []
+  const conditions = points.map((d, i) => {
+    params.push(d.time, d.metric)
+    return `($${i * 2 + 1}::timestamptz, $${i * 2 + 2}::text)`
+  })
+  await query(
+    tx,
+    `DELETE FROM time_series
+     WHERE source = 'health_connect'
+       AND (time, metric) IN (VALUES ${conditions.join(', ')})`,
+    params,
+  )
+}
+
+/** Deletes the matched `health_connect` activity rows and their notes, returning the rows' starts. */
+const deleteActivitiesWhere = async (
+  tx: Queryable,
+  condition: string,
+  params: unknown[],
+): Promise<Date[]> => {
+  const deleted = await query<{ id: string; start_time: Date }>(
+    tx,
+    `DELETE FROM activities
+     WHERE source = 'health_connect' AND ${condition}
+     RETURNING id, start_time`,
+    params,
+  )
+  await deleteNotesForEntitiesIn(
+    tx,
+    'activity',
+    deleted.rows.map((r) => r.id),
+  )
+  return deleted.rows.map((r) => r.start_time)
+}
+
+const deleteSessionActivities = async (
+  tx: Queryable,
+  sessions: HealthConnectDeletes['activities'],
+): Promise<Date[]> => {
+  if (sessions.length === 0) return []
+  const params: unknown[] = []
+  const conditions = sessions.map((d, i) => {
+    params.push(d.activityType, d.startTime)
+    return `($${i * 2 + 1}::text, $${i * 2 + 2}::timestamptz)`
+  })
+  return deleteActivitiesWhere(tx, `(activity_type, start_time) IN (VALUES ${conditions.join(', ')})`, params)
+}
+
+const deleteEventActivities = async (tx: Queryable, externalIds: string[]): Promise<Date[]> =>
+  externalIds.length === 0 ? [] : deleteActivitiesWhere(tx, `external_id = ANY($1)`, [externalIds])
+
 /**
  * Removes the raw_record and cleans up corresponding time_series and activity entries.
  * Only deletes time_series entries with source='health_connect' (preserves aggregates).
+ * Supersession is then re-materialized on the deleted activities' days, so a row that pointed at
+ * a deleted one is released.
  *
  * @returns Number of raw records actually deleted.
  */
-export const deleteHealthConnectRecords = async (user: string, externalIds: string[]): Promise<number> =>
-  withUserTransaction(user, async (tx) => {
-    const result = await query(
+export const deleteHealthConnectRecords = async (user: string, externalIds: string[]): Promise<number> => {
+  const { deleted, startTimes } = await withUserTransaction(user, async (tx) => {
+    const result = await query<DeletedRawRecord>(
       tx,
       `DELETE FROM raw_records
        WHERE source = 'health_connect' AND external_id = ANY($1)
-       RETURNING record_type, data`,
+       RETURNING record_type, data, external_id`,
       [externalIds],
     )
+    if (result.rows.length === 0) return { deleted: 0, startTimes: [] }
 
-    const deleted = result.rows.length
-    if (deleted === 0) return 0
-
-    const timeSeriesDeletes: { time: Date; metric: string }[] = []
-    const activityDeletes: { activityType: string; startTime: Date }[] = []
-
-    for (const row of result.rows as { record_type: string; data: Record<string, unknown> }[]) {
-      const { record_type: recordType, data } = row
-
-      const metric = healthConnectMetricMapping[recordType]
-      if (metric) {
-        const points = extractTimeSeriesPoints(recordType, metric, data)
-        for (const point of points) {
-          timeSeriesDeletes.push({ metric: point.metric, time: point.time })
-        }
-      }
-
-      if (recordType === 'BloodPressureRecord') {
-        const time = new Date((data.time as string) || (data.startTime as string))
-        timeSeriesDeletes.push({ metric: 'blood_pressure_systolic', time })
-        timeSeriesDeletes.push({ metric: 'blood_pressure_diastolic', time })
-      }
-
-      const baseActivityType = healthConnectActivityMapping[recordType]
-      if (baseActivityType && data.startTime) {
-        const activityType =
-          baseActivityType === 'exercise' ? resolveExerciseActivityType(data) : baseActivityType
-        activityDeletes.push({ activityType, startTime: new Date(data.startTime as string) })
-      }
-    }
-
-    if (timeSeriesDeletes.length > 0) {
-      const params: unknown[] = []
-      const conditions = timeSeriesDeletes.map((d, i) => {
-        params.push(d.time, d.metric)
-        return `($${i * 2 + 1}::timestamptz, $${i * 2 + 2}::text)`
-      })
-      await query(
-        tx,
-        `DELETE FROM time_series
-         WHERE source = 'health_connect'
-           AND (time, metric) IN (VALUES ${conditions.join(', ')})`,
-        params,
-      )
-    }
-
-    if (activityDeletes.length > 0) {
-      const params: unknown[] = []
-      const conditions = activityDeletes.map((d, i) => {
-        params.push(d.activityType, d.startTime)
-        return `($${i * 2 + 1}::text, $${i * 2 + 2}::timestamptz)`
-      })
-      const deletedActivities = await query<{ id: string }>(
-        tx,
-        `DELETE FROM activities
-         WHERE source = 'health_connect'
-           AND (activity_type, start_time) IN (VALUES ${conditions.join(', ')})
-         RETURNING id`,
-        params,
-      )
-      await deleteNotesForEntitiesIn(
-        tx,
-        'activity',
-        deletedActivities.rows.map((r) => r.id),
-      )
-    }
-
-    return deleted
+    const deletes = collectDeletes(result.rows)
+    await deleteTimeSeriesPoints(tx, deletes.timeSeries)
+    const starts = [
+      ...(await deleteSessionActivities(tx, deletes.activities)),
+      ...(await deleteEventActivities(tx, deletes.eventExternalIds)),
+    ]
+    return { deleted: result.rows.length, startTimes: starts }
   })
+  if (startTimes.length > 0) await materializeSupersededOnDays(user, startTimes)
+  return deleted
+}
 
 /**
  * Convert a date string (YYYY-MM-DD) to midnight in the given IANA timezone, returned as UTC.

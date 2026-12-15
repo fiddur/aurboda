@@ -79,6 +79,7 @@ import {
   pruneDeletedPeople,
   pruneSyncedOutboundSync,
   purgeDeletedCheckIns,
+  rederiveHealthConnectEventsOnce,
   rematerializeSupersededOnce,
   resolveOrCreateActivityType,
   retireSingleLiftTypes,
@@ -373,6 +374,19 @@ declare global {
     interface Request {
       user?: string
     }
+  }
+}
+
+const rederiveHealthConnectHistory = async (user: string): Promise<void> => {
+  try {
+    const { created, duplicates, retyped, skipped } = await rederiveHealthConnectEventsOnce(user)
+    if (skipped) return
+    console.info(
+      `🩸 Health Connect cycle, sexual activity and breathing history for ${user}: ${created} activit(ies), ` +
+        `${retyped} breathing session(s) retyped, ${duplicates} duplicate(s) removed`,
+    )
+  } catch (error) {
+    console.error(`⚠️ Health Connect cycle and breathing history failed for ${user}:`, error)
   }
 }
 
@@ -756,6 +770,7 @@ const main = async () => {
         console.error(`⚠️ Supersession re-materialization failed for ${user}:`, error)
       }
     }
+    for (const user of users) await rederiveHealthConnectHistory(user)
     for (const user of users) {
       try {
         const { converted, deleted, kept } = await retireSingleLiftTypes(user)

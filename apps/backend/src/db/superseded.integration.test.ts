@@ -9,6 +9,7 @@ import {
   materializeSuperseded,
   rematerializeSupersededOnce,
 } from './activities/index.ts'
+import { landCatalogActivityType } from './activity-type-definitions.ts'
 import { ensureSchemaMigrationsTable, getDbForUser, query } from './connection.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -303,5 +304,97 @@ describe('superseded_by materialization', () => {
 
     // Day 10: two sources overlap → 1 active. Day 11: only garmin → 1 active.
     expect(await countActive(user, 'running')).toBe(2)
+  })
+
+  describe('rows reaching into a window from before it', () => {
+    const DAY_MS = 24 * 60 * 60 * 1000
+    /** Local midnight in Europe/Stockholm (UTC+2 in May) of 10 May 2026 + `n` days. */
+    const localDay = (n: number): Date => new Date(Date.parse('2026-05-09T22:00:00Z') + n * DAY_MS)
+
+    const garminPeriod = {
+      activity_type: 'menstruation',
+      end_time: localDay(5),
+      external_id: 'garmin-period-2026-05-10',
+      source: 'garmin' as const,
+      start_time: localDay(0),
+    }
+    const hcDays = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        activity_type: 'menstruation',
+        data: { flow: 'medium' },
+        end_time: localDay(i + 1),
+        external_id: `hc-flow-${i + 1}`,
+        source: 'health_connect' as const,
+        start_time: localDay(i),
+      }))
+    const hcDayRow = async (user: string, n: number) =>
+      (
+        await query(
+          user,
+          `SELECT id, superseded_by FROM activities WHERE source = 'health_connect' AND external_id = $1`,
+          [`hc-flow-${n}`],
+        )
+      ).rows[0] as { id: string; superseded_by: string | null }
+
+    beforeEach(async () => {
+      await landCatalogActivityType(getTestUser(), 'menstruation')
+    })
+
+    test('a Garmin period and Health Connect day rows count once, Garmin first', async () => {
+      const user = getTestUser()
+      const garminId = await insertActivity(user, garminPeriod)
+      await insertActivities(user, hcDays(5))
+      expect(await countActive(user, 'menstruation')).toBe(1)
+      expect((await getActivityById(user, garminId!))?.superseded_by).toBeUndefined()
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(5 * 24, 5)
+    })
+
+    test('a Garmin period and Health Connect day rows count once, Health Connect first', async () => {
+      const user = getTestUser()
+      await insertActivities(user, hcDays(5))
+      const garminId = await insertActivity(user, garminPeriod)
+      expect(await countActive(user, 'menstruation')).toBe(1)
+      expect((await getActivityById(user, garminId!))?.superseded_by).toBeUndefined()
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(5 * 24, 5)
+    })
+
+    test('an unrelated write on a later day keeps its day row superseded', async () => {
+      const user = getTestUser()
+      await insertActivity(user, garminPeriod)
+      await insertActivities(user, hcDays(5))
+      expect((await hcDayRow(user, 3)).superseded_by).not.toBeNull()
+
+      await insertActivity(user, {
+        activity_type: 'sleep',
+        end_time: new Date('2026-05-12T04:00:00Z'),
+        source: 'oura',
+        start_time: new Date('2026-05-11T20:00:00Z'),
+      })
+
+      expect((await hcDayRow(user, 3)).superseded_by).not.toBeNull()
+      expect(await countActive(user, 'menstruation')).toBe(1)
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(5 * 24, 5)
+    })
+
+    test('touching Health Connect day rows alone count once', async () => {
+      const user = getTestUser()
+      await insertActivities(user, hcDays(3))
+      expect(await countActive(user, 'menstruation')).toBe(1)
+    })
+
+    test("a later window never rewrites a context row's own mark", async () => {
+      const user = getTestUser()
+      await insertActivity(user, garminPeriod)
+      await insertActivities(user, hcDays(3))
+      const day1 = await hcDayRow(user, 1)
+      const day2 = await hcDayRow(user, 2)
+      await query(user, `UPDATE activities SET superseded_by = $1 WHERE id = $2`, [day1.id, day2.id])
+
+      // The window [05-11 00:00Z, 05-12 12:00Z] holds day 3 and reads day 2 and the Garmin period as context.
+      await materializeSuperseded(user, new Date('2026-05-11T12:00:00Z'))
+
+      expect((await hcDayRow(user, 2)).superseded_by).toBe(day1.id)
+      expect((await hcDayRow(user, 3)).superseded_by).not.toBeNull()
+    })
   })
 })

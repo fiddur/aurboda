@@ -8,7 +8,12 @@ export {
   pickOverrideWinner,
 } from './merge.ts'
 
-export { backfillSuperseded, materializeSuperseded, rematerializeSupersededOnce } from './supersession.ts'
+export {
+  backfillSuperseded,
+  materializeSuperseded,
+  materializeSupersededOnDays,
+  rematerializeSupersededOnce,
+} from './supersession.ts'
 
 export { retireSingleLiftTypes, type RetireSingleLiftTypesResult } from './single-lift-types.ts'
 

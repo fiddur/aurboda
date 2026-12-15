@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { getActivities, getActivityById, insertActivity, upsertActivity } from './activities/index.ts'
+import { getActivityTypeDefinition, insertActivityTypeDefinition } from './activity-type-definitions.ts'
 import { query } from './connection.ts'
 import {
   deleteHealthConnectRecords,
@@ -1312,6 +1313,243 @@ describe('Health Connect Integration Tests', () => {
       expect(losers).toHaveLength(1)
       const [loserId, winnerId] = losers[0]
       expect(new Set([loserId, winnerId])).toEqual(new Set([garminId, hcId]))
+    })
+  })
+
+  describe('menstruation, sexual activity and breathing (#1703)', () => {
+    const TZ = 'Europe/Stockholm'
+    const DAY_MS = 24 * 60 * 60 * 1000
+    /** Local midnight in Stockholm (UTC+2 in May) of 10 May 2026 + `n` days. */
+    const localDay = (n: number): Date => new Date(Date.parse('2026-05-09T22:00:00Z') + n * DAY_MS)
+    const flowRecord = (id: string, time: string, flow = 2) => ({
+      flow,
+      metadata: { dataOrigin: 'com.cycle.app', id },
+      time,
+    })
+    const periodRecord = (id: string, startTime: string, endTime: string) => ({
+      endTime,
+      metadata: { dataOrigin: 'com.cycle.app', id },
+      startTime,
+    })
+    const rowsOf = async (user: string, activityType: string) =>
+      (
+        await query(
+          user,
+          `SELECT id, activity_type, source, external_id, start_time, end_time, title, data, superseded_by
+             FROM activities WHERE deleted_at IS NULL AND activity_type = $1 ORDER BY start_time, external_id`,
+          [activityType],
+        )
+      ).rows
+
+    beforeEach(async () => {
+      const user = getTestUser()
+      await query(user, `DELETE FROM activity_type_definitions WHERE is_builtin = false`)
+      await upsertUserSettings(user, { device_timezone: TZ })
+    })
+
+    test('flow records become menstruation rows on whole local days', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-10T06:00:00Z', 3),
+        flowRecord('flow-2', '2026-05-11T21:30:00Z', 1),
+      ])
+
+      expect((await getActivityTypeDefinition(user, 'menstruation'))?.name).toBe('menstruation')
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toMatchObject({
+        data: { flow: 'heavy' },
+        end_time: localDay(1),
+        external_id: 'flow-1',
+        source: 'health_connect',
+        start_time: localDay(0),
+        title: null,
+      })
+      expect(rows[1]).toMatchObject({
+        data: { flow: 'light' },
+        end_time: localDay(2),
+        external_id: 'flow-2',
+        start_time: localDay(1),
+      })
+    })
+
+    test('a period and the flow of its first day, both at local midnight, are two rows', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationPeriodRecord', [
+        periodRecord('period-1', localDay(0).toISOString(), localDay(4).toISOString()),
+      ])
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', localDay(0).toISOString()),
+      ])
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows.map((r) => [r.external_id, r.start_time, r.end_time])).toEqual([
+        ['flow-1', localDay(0), localDay(1)],
+        ['period-1', localDay(0), localDay(4)],
+      ])
+    })
+
+    test('re-sending a record with a changed flow or a moved time updates its one row', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-10T06:00:00Z', 1),
+      ])
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-11T06:00:00Z', 3),
+      ])
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ data: { flow: 'heavy' }, start_time: localDay(1) })
+    })
+
+    test('deleting a flow record removes only its row, not the period at the same start', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationPeriodRecord', [
+        periodRecord('period-1', localDay(0).toISOString(), localDay(3).toISOString()),
+      ])
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', localDay(0).toISOString()),
+      ])
+
+      expect(await deleteHealthConnectRecords(user, ['flow-1'])).toBe(1)
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows.map((r) => r.external_id)).toEqual(['period-1'])
+      expect(rows[0].superseded_by).toBeNull()
+    })
+
+    test("merges with Garmin's period over the same days into one", async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-10T06:00:00Z'),
+      ])
+      await insertActivity(user, {
+        activity_type: 'menstruation',
+        data: { period_length_days: 5 },
+        end_time: localDay(5),
+        external_id: 'garmin-period-2026-05-10',
+        source: 'garmin',
+        start_time: localDay(0),
+        title: 'Menstruation',
+      })
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-2', '2026-05-11T06:00:00Z'),
+        flowRecord('flow-3', '2026-05-12T06:00:00Z'),
+        flowRecord('flow-4', '2026-05-13T06:00:00Z'),
+        flowRecord('flow-5', '2026-05-14T06:00:00Z'),
+      ])
+
+      const merged = await getActivities(user, 'menstruation', localDay(-1), localDay(7))
+      expect(merged).toHaveLength(1)
+      expect(merged[0].start_time).toEqual(localDay(0))
+      expect(merged[0].end_time).toEqual(localDay(5))
+      const live = (await rowsOf(user, 'menstruation')).filter((r) => r.superseded_by === null)
+      expect(live.map((r) => r.source)).toEqual(['garmin'])
+    })
+
+    test('a sexual activity record becomes a point row with protection_used', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'SexualActivityRecord', [
+        { metadata: { id: 'sex-1' }, protectionUsed: 2, time: '2026-05-10T20:15:00Z' },
+      ])
+
+      const rows = await rowsOf(user, 'sexual_activity')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        data: { protection_used: false },
+        end_time: null,
+        external_id: 'sex-1',
+        source: 'health_connect',
+        start_time: new Date('2026-05-10T20:15:00Z'),
+      })
+    })
+
+    test("lands on the user's own sex type", async () => {
+      const user = getTestUser()
+      await insertActivityTypeDefinition(user, {
+        display_category: 'other',
+        display_name: 'Sex',
+        name: 'sex',
+      })
+
+      await processHealthConnectBatch(user, 'SexualActivityRecord', [
+        { metadata: { id: 'sex-1' }, protectionUsed: 1, time: '2026-05-10T20:15:00Z' },
+      ])
+
+      expect(await rowsOf(user, 'sexual_activity')).toHaveLength(0)
+      expect((await rowsOf(user, 'sex')).map((r) => r.data)).toEqual([{ protection_used: true }])
+    })
+
+    const mindfulness = (mindfulnessSessionType: number) => ({
+      endTime: '2026-05-10T07:10:00Z',
+      metadata: { dataOrigin: 'com.wakingup.android', id: `mind-${mindfulnessSessionType}` },
+      mindfulnessSessionType,
+      notes: 'calm',
+      startTime: '2026-05-10T07:00:00Z',
+      title: 'Box breathing',
+    })
+
+    test('a breathing session becomes guided_breathing, keeping its title and note', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [mindfulness(2)])
+
+      const rows = await rowsOf(user, 'guided_breathing')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ external_id: null, source: 'health_connect', title: 'Box breathing' })
+      const notes = await query(user, `SELECT content FROM notes WHERE entity_id = $1`, [rows[0].id])
+      expect(notes.rows).toEqual([{ content: 'calm' }])
+      expect(await rowsOf(user, 'meditation')).toHaveLength(0)
+    })
+
+    test('a meditation session stays meditation', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [mindfulness(1)])
+
+      expect(await rowsOf(user, 'meditation')).toHaveLength(1)
+      expect(await rowsOf(user, 'guided_breathing')).toHaveLength(0)
+    })
+
+    test('deleting a breathing record removes its guided_breathing row and a legacy meditation row', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [mindfulness(2)])
+      await insertActivity(user, {
+        activity_type: 'meditation',
+        data: { mindfulnessSessionType: 2 },
+        end_time: new Date('2026-05-10T07:10:00Z'),
+        source: 'health_connect',
+        start_time: new Date('2026-05-10T07:00:00Z'),
+      })
+
+      expect(await deleteHealthConnectRecords(user, ['mind-2'])).toBe(1)
+
+      const left = await query(user, `SELECT 1 FROM activities`)
+      expect(left.rows).toHaveLength(0)
+    })
+
+    test('the single-record path creates a flow row too', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectData(
+        user,
+        'MenstruationFlowRecord',
+        flowRecord('flow-1', '2026-05-10T06:00:00Z'),
+      )
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        data: { flow: 'medium' },
+        external_id: 'flow-1',
+        start_time: localDay(0),
+      })
     })
   })
 

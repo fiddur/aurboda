@@ -19,12 +19,12 @@ const fakeDeps = (tz = 'Europe/Stockholm') => {
     auditWarn: vi.fn(),
     deleteGarminActivityWithWrongType: vi.fn(),
     deleteMeal: vi.fn(async () => ({ success: true })),
-    ensureActivityType: vi.fn(async () => true),
     getUserTimezone: vi.fn(async () => tz),
     insertActivity: vi.fn(),
     insertLocations: vi.fn(),
     insertRawRecord: vi.fn(),
     insertTimeSeries: vi.fn(),
+    landCatalogActivityType: vi.fn(async (_user: string, name: string): Promise<string | null> => name),
     softDeleteSupersededLocations: vi.fn(async () => 0),
     upsertActivityTrack: vi.fn(),
   }
@@ -400,7 +400,7 @@ describe('menstrualCycle', () => {
         record_type: 'garmin_menstrual_cycle',
       }),
     ])
-    expect(deps.ensureActivityType).toHaveBeenCalledWith(user, 'menstruation')
+    expect(deps.landCatalogActivityType).toHaveBeenCalledWith(user, 'menstruation')
     expect(deps.insertActivity).toHaveBeenCalledWith(user, {
       activity_type: 'menstruation',
       data: { cycle_type: 'REGULAR', period_length_days: 5, predicted_cycle_length_days: 28 },
@@ -440,6 +440,20 @@ describe('menstrualCycle', () => {
       user,
       expect.objectContaining({ external_id: 'garmin-period-2025-01-10' }),
     )
+  })
+
+  test('the period lands on the type the resolver names, and is dropped when there is none', async () => {
+    const deps = fakeDeps('UTC')
+    deps.landCatalogActivityType.mockResolvedValueOnce('period')
+    await processGarminData(user, 'menstrualCycle', { daySummary: summary() }, deps, '2025-01-15')
+    expect(deps.insertActivity).toHaveBeenCalledWith(
+      user,
+      expect.objectContaining({ activity_type: 'period' }),
+    )
+
+    deps.landCatalogActivityType.mockResolvedValueOnce(null)
+    await processGarminData(user, 'menstrualCycle', { daySummary: summary() }, deps, '2025-01-15')
+    expect(deps.insertActivity).toHaveBeenCalledTimes(1)
   })
 
   test('a predicted cycle or a pregnancy is not a period', async () => {
