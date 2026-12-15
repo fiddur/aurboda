@@ -30,6 +30,13 @@ const filled = (value: string | undefined): string | undefined =>
 
 const UTS = /^\d+$/
 
+/** The time of a `uts` cell, or null for one that is not whole seconds above zero that a date can hold. */
+const utsTime = (uts: string): Date | null => {
+  if (!UTS.test(uts)) return null
+  const time = new Date(Number(uts) * 1000)
+  return time.getTime() > 0 ? time : null
+}
+
 /**
  * The rows of the CSV that mainstream.ghan.nl and lastfm.ghan.nl export, as scrobbles: columns found by their
  * header name, the time from `uts` (Unix seconds; `utc_time` is the same time in words), empty fields left out.
@@ -48,11 +55,10 @@ export const parseLastfmScrobblesCsv = (text: string): LastfmScrobblesCsv => {
   let leftOut = 0
   for (const row of rows) {
     if (isBlank(row)) continue
-    const uts = at(row, 'uts')?.trim() ?? ''
     const artist = filled(at(row, 'artist'))
     const track = filled(at(row, 'track'))
-    const seconds = UTS.test(uts) ? Number(uts) : 0
-    if (seconds <= 0 || !Number.isFinite(new Date(seconds * 1000).getTime()) || !artist || !track) {
+    const timestamp = utsTime(at(row, 'uts')?.trim() ?? '')
+    if (!timestamp || !artist || !track) {
       leftOut++
       continue
     }
@@ -62,7 +68,7 @@ export const parseLastfmScrobblesCsv = (text: string): LastfmScrobblesCsv => {
     const artistMbid = filled(at(row, 'artist_mbid'))
     scrobbles.push({
       artist,
-      timestamp: new Date(seconds * 1000),
+      timestamp,
       track,
       ...(album ? { album } : {}),
       ...(mbid ? { mbid } : {}),
