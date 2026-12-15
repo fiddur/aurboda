@@ -17,6 +17,7 @@ import type { CentralDb } from './central-db.ts'
 import type { RelayRecord, RelaysApi } from './central-relays.ts'
 
 import { UUID_RE } from '../utils.ts'
+import { orderedFrom } from './activitypub/delivery-order.ts'
 import {
   INSTANCE_ACTOR_ID,
   instanceActorFollowId,
@@ -157,7 +158,7 @@ const sendFollow = async (deps: RelayDeps, record: RelayRecord): Promise<RelayRe
       relayRecipient(record),
       relayFollow(ctx.getActorUri(INSTANCE_ACTOR_ID), deps.origin, record),
       // Sent now, not queued: the admin adding the relay sees this delivery's error as `last_error`.
-      { immediate: true },
+      { ...orderedFrom(ctx, INSTANCE_ACTOR_ID), immediate: true },
     )
     if (record.last_error == null) return record
     return (await deps.store.setRelayError(record.id, null)) ?? record
@@ -231,6 +232,7 @@ export const removeRelay = async (deps: RelayDeps, id: string): Promise<boolean>
       { identifier: INSTANCE_ACTOR_ID },
       relayRecipient(record),
       relayUndo(ctx.getActorUri(INSTANCE_ACTOR_ID), deps.origin, record),
+      orderedFrom(ctx, INSTANCE_ACTOR_ID),
     )
   } catch (error) {
     console.error(`⚠️ Relay Undo{Follow} delivery failed → ${record.inbox_uri}:`, error)

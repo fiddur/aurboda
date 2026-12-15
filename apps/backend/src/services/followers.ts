@@ -20,6 +20,7 @@ import type { FeedFollowerRecord } from '../db/index.ts'
 import type { FollowDeps } from './following.ts'
 
 import { removeFeedFollowerById, setFeedFollowerAccepted } from '../db/index.ts'
+import { orderedFrom } from './activitypub/delivery-order.ts'
 
 /**
  * The network-requiring follower operations, injected into the REST router + MCP
@@ -88,6 +89,7 @@ export const approveFollower = async (
         actor: ctx.getActorUri(user),
         object: reconstructFollow(record.actor_uri, ctx.getActorUri(user), record.follow_activity_uri),
       }),
+      orderedFrom(ctx, user),
     )
   } catch (error) {
     console.error(`⚠️ Accept delivery failed for ${user} ← ${record.actor_uri}:`, error)
@@ -114,6 +116,7 @@ export const rejectFollower = async (deps: FollowDeps, user: string, id: string)
         actor: ctx.getActorUri(user),
         object: reconstructFollow(removed.actor_uri, ctx.getActorUri(user), removed.follow_activity_uri),
       }),
+      orderedFrom(ctx, user),
     )
   } catch (error) {
     console.error(`⚠️ Reject delivery failed for ${user} ← ${removed.actor_uri}:`, error)

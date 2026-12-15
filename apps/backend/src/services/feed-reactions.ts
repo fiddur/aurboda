@@ -57,6 +57,7 @@ import {
   listFeedPostReactions,
   removeFeedReaction,
 } from '../db/index.ts'
+import { orderedFrom } from './activitypub/delivery-order.ts'
 import { AS_PUBLIC } from './activitypub/object.ts'
 import { actorUriToHandle } from './activitypub/reply-object.ts'
 import { signedFetchOptions } from './activitypub/signed-lookup.ts'
@@ -263,8 +264,8 @@ const sendBoost = async (
   const ctx = await deps.federation.createContext(new URL(deps.origin))
   const legs = ['followers', 'the author'] as const
   const results = await Promise.allSettled([
-    ctx.sendActivity({ identifier: user }, 'followers', activity),
-    ctx.sendActivity({ identifier: user }, rowRecipient(row), activity),
+    ctx.sendActivity({ identifier: user }, 'followers', activity, orderedFrom(ctx, user)),
+    ctx.sendActivity({ identifier: user }, rowRecipient(row), activity, orderedFrom(ctx, user)),
   ])
   results.forEach((result, index) => {
     if (result.status !== 'rejected') return
@@ -283,7 +284,7 @@ const sendLike = async (
   activity: Announce | Like | Undo,
 ): Promise<void> => {
   const ctx = await deps.federation.createContext(new URL(deps.origin))
-  await ctx.sendActivity({ identifier: user }, rowRecipient(row), activity)
+  await ctx.sendActivity({ identifier: user }, rowRecipient(row), activity, orderedFrom(ctx, user))
 }
 
 const deliverReaction = async (
