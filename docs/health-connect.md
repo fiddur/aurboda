@@ -58,11 +58,13 @@ set over the API (see [Reminders: When a reminder fires](features/reminders.md#w
 
 ### Activities
 
-| Health Connect Record    | Aurboda Activity Type                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| ExerciseSessionRecord    | `exercise` (with exercise type, title, notes, GPS route)                                                      |
-| MindfulnessSessionRecord | `meditation` (with title, session type and notes; merged with an overlapping Garmin meditation at query time) |
-| SleepSessionRecord       | `sleep` (with sleep stage breakdowns; VeryFit's sleep score from the notes, see below)                        |
+| Health Connect Record                            | Aurboda Activity Type                                                                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ExerciseSessionRecord                            | `exercise` (with exercise type, title, notes, GPS route)                                                                                                     |
+| MindfulnessSessionRecord                         | `meditation`, or `guided_breathing` for a breathing session (with title, session type and notes; merged with an overlapping Garmin meditation at query time) |
+| SleepSessionRecord                               | `sleep` (with sleep stage breakdowns; VeryFit's sleep score from the notes, see below)                                                                       |
+| MenstruationFlowRecord, MenstruationPeriodRecord | `menstruation` (whole local days, with `flow`; see below)                                                                                                    |
+| SexualActivityRecord                             | `sexual_activity` (a point in time, with `protection_used`)                                                                                                  |
 
 An exercise session is stored under the activity type of its Health Connect exercise type
 (`running`, `strength_training`, `yoga`, ...); the other-workout type stays the generic
@@ -75,8 +77,36 @@ session's data but not read as sets yet.
 
 Mindfulness sessions (written by apps such as Waking Up) are read only when Health Connect reports
 `FEATURE_MINDFULNESS_SESSION` available; older Health Connect versions do not have the record type, so the
-app neither requests the permission nor reads it there. Every mindfulness session type becomes a `meditation`
-activity, with the raw `mindfulnessSessionType` integer kept in the activity's `data`.
+app neither requests the permission nor reads it there. A breathing session (`mindfulnessSessionType` 2)
+becomes a `guided_breathing` activity and every other session type a `meditation` activity, with the raw
+`mindfulnessSessionType` integer kept in the activity's `data`.
+
+#### Menstruation and sexual activity
+
+A cycle-tracking app's records become activities of the catalogue types `menstruation` and
+`sexual_activity`, one row per Health Connect record, keyed by the record's Health Connect id
+(`external_id` is `metadata.id`), so an edited record updates its row and a deleted one removes it.
+
+- **Menstruation** covers whole local days in the user's time zone (the device time zone from settings,
+  else UTC). A `MenstruationFlowRecord` is the local day its `time` falls on, with `flow` `light`,
+  `medium` or `heavy` (left out for an unknown flow). A `MenstruationPeriodRecord` is snapped outward
+  to whole days: from the local midnight of its start to the local midnight after its last day (an end
+  exactly at midnight is not a day of its own).
+- **Sexual activity** is a point at the record's `time`, with `protection_used` `true` or `false`
+  (left out when unknown).
+- **The type a record lands on** follows the user's types: the type of that name, else the type it
+  was merged into, else the user's type one of the catalogue entry's aliases names (a user's own `sex`
+  type takes `sexual_activity`), else the catalogue type is adopted. Garmin's period lands the same
+  way.
+- **With Garmin:** the day rows line up with the period [Garmin's menstrual cycle](./garmin.md#unverified-the-data-only-the-key-serves)
+  stores over the same days, so the merged view, the charts and the daily summary show one period.
+  Consecutive Health Connect days join into one period on their own too.
+- **Deletions** remove the row of the deleted record and its notes.
+
+Records stored before these became activities are built into activities once, at the first start
+of a server that has this change (`health_connect_events_v1`, see [Data storage: One-offs outside
+the sweep](./data-storage.md#one-offs-outside-the-sweep)); the same run retypes breathing sessions
+stored as `meditation` to `guided_breathing`.
 
 ## Admin Setup
 
@@ -173,7 +203,7 @@ The app uses Health Connect's **Changes API** with token-based tracking:
 2. Cumulative metrics (steps, distance, etc.) are sent as deduplicated **daily aggregates** to `POST /api/sync/daily-aggregates`
 3. All other records are sent as raw data to `POST /api/sync/{recordType}` (e.g., `/api/sync/HeartRateRecord`)
 4. Deleted records are reported to `POST /api/sync/deletions`
-5. Backend processes each record: stores raw JSON, extracts metrics to time series, creates activities for exercise/sleep
+5. Backend processes each record: stores raw JSON, extracts metrics to time series, creates activities for exercise, sleep, mindfulness, menstruation and sexual activity
 
 ### Source identity
 

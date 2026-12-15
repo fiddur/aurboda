@@ -435,13 +435,14 @@ const storePeriod = async (user: string, summary: Item, deps: GarminProcessDeps)
   const start = connectDay(summary.startDate)
   const days = num(summary.periodLength)
   if (!start || days === undefined || days <= 0) return
-  if (!(await deps.ensureActivityType(user, MENSTRUATION))) return
+  const activityType = await deps.landCatalogActivityType(user, MENSTRUATION)
+  if (!activityType) return
 
   const tz = await deps.getUserTimezone(user)
   const cycleType = text(summary.cycleType)
   const predictedLength = num(summary.predictedCycleLength)
   await deps.insertActivity(user, {
-    activity_type: MENSTRUATION,
+    activity_type: activityType,
     data: {
       ...(cycleType ? { cycle_type: cycleType } : {}),
       period_length_days: days,

@@ -29,7 +29,7 @@ import { defaultGarminProcessDeps, processGarminData } from './process.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
-const { addMeal, deleteMeal, ensureActivityType, getUserTimezone } = defaultGarminProcessDeps
+const { addMeal, deleteMeal, getUserTimezone, landCatalogActivityType } = defaultGarminProcessDeps
 
 const realDeps = {
   activityTypeExists,
@@ -40,12 +40,12 @@ const realDeps = {
   auditWarn,
   deleteGarminActivityWithWrongType,
   deleteMeal,
-  ensureActivityType,
   getUserTimezone,
   insertActivity,
   insertLocations,
   insertRawRecord,
   insertTimeSeries,
+  landCatalogActivityType,
   softDeleteSupersededLocations,
   upsertActivityTrack,
   writeDailyTotals,

@@ -52,7 +52,7 @@ describe('Garmin resync integration', () => {
     await cleanTestDb()
   })
 
-  const { addMeal, deleteMeal, ensureActivityType, getUserTimezone } = defaultGarminProcessDeps
+  const { addMeal, deleteMeal, getUserTimezone, landCatalogActivityType } = defaultGarminProcessDeps
   const realDeps = {
     activityTypeExists,
     addMeal,
@@ -62,12 +62,12 @@ describe('Garmin resync integration', () => {
     auditWarn,
     deleteGarminActivityWithWrongType: async () => null as string | null,
     deleteMeal,
-    ensureActivityType,
     getUserTimezone,
     insertActivity: async () => '' as string,
     insertLocations,
     insertRawRecord,
     insertTimeSeries,
+    landCatalogActivityType,
     softDeleteSupersededLocations,
     upsertActivityTrack,
     writeDailyTotals: async () => {},

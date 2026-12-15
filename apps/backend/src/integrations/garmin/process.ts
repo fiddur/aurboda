@@ -22,13 +22,13 @@ import {
   activityTypeExists,
   adoptLegacyActivity,
   deleteGarminActivityWithWrongType,
-  ensureActivityType,
   findActivityByExternalId,
   hasRawRecord,
   insertActivity,
   insertLocations,
   insertRawRecord,
   insertTimeSeries,
+  landCatalogActivityType,
   replaceTimeSeriesInWindow,
   setGarminActivityFitSets,
   softDeleteSupersededLocations,
@@ -123,8 +123,6 @@ export interface GarminProcessDeps {
   auditWarn: typeof auditWarn
   deleteGarminActivityWithWrongType: typeof deleteGarminActivityWithWrongType
   deleteMeal: (user: string, id: string) => Promise<{ success: boolean }>
-  /** Adopts a catalogue activity type the user does not have yet; false when there is no such type. */
-  ensureActivityType: (user: string, name: string) => Promise<boolean>
   /** Absent, a FIT file's strength sets are not stored. */
   fitSets?: GarminFitSetsDeps
   /** Absent, a FIT file's samples are written next to any the JSON detail left. */
@@ -136,6 +134,8 @@ export interface GarminProcessDeps {
   insertLocations: typeof insertLocations
   insertRawRecord: typeof insertRawRecord
   insertTimeSeries: typeof insertTimeSeries
+  /** The type a catalogue type's rows land on (see `landCatalogActivityType`); null when there is none. */
+  landCatalogActivityType: (user: string, name: string) => Promise<string | null>
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
   upsertActivityTrack: typeof upsertActivityTrack
   writeDailyTotals: typeof writeDailyTotals
@@ -166,7 +166,6 @@ const defaultDeps: GarminProcessDeps = {
   auditWarn,
   deleteGarminActivityWithWrongType,
   deleteMeal: async (user, id) => (await import('../../services/meals.ts')).deleteMealById(user, id),
-  ensureActivityType: (user, name) => ensureActivityType(user, name),
   findActivityByExternalId,
   /** Built on use, so importing this module reads no export of a test's partial `db` mock. */
   get fitSets(): GarminFitSetsDeps {
@@ -180,6 +179,7 @@ const defaultDeps: GarminProcessDeps = {
   insertLocations,
   insertRawRecord,
   insertTimeSeries,
+  landCatalogActivityType: (user, name) => landCatalogActivityType(user, name),
   softDeleteSupersededLocations,
   upsertActivityTrack,
   writeDailyTotals: (user, totals, legacyTime) => writeDailyTotals(user, totals, legacyTime),

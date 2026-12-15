@@ -936,6 +936,18 @@ changed which touching same-type sessions merge are cleared (#1491). It records
 `rematerialize_superseded_v1` in `schema_migrations` only after a complete run,
 so a user whose run failed is logged and tried again at the next start.
 
+Right after it, `rederiveHealthConnectEventsOnce` builds the `menstruation` and
+`sexual_activity` activities of the Health Connect records stored before #1703
+made them activities, and retypes stored breathing sessions from `meditation` to
+`guided_breathing` (soft-deleting a `meditation` copy where a `guided_breathing`
+row already holds the session). It records `health_connect_events_v1` the same
+way, only after a complete run.
+
+Supersession is materialized per window around a write (12 hours back, 24 ahead).
+A window also reads, as context, the rows that started up to 31 days before it and
+reach into it, so a long row such as a period keeps superseding the rows of its
+later days; it never rewrites those context rows' own marks.
+
 ## Migration Notes
 
 This schema replaces the previous ad-hoc table creation. Key changes:

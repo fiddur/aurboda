@@ -197,6 +197,7 @@ export {
   getDescendantTypes,
   getHealthConnectExerciseType,
   insertActivityTypeDefinition,
+  landCatalogActivityType,
   mergeActivityTypeDefinition,
   renameActivityTypeDefinition,
   resolveActivityTypeByAlias,
@@ -871,6 +872,8 @@ export {
   processHealthConnectBatch,
   processHealthConnectData,
 } from './health-connect.ts'
+
+export { rederiveHealthConnectEventsOnce } from './health-connect-history.ts'
 
 export {
   ackOutboundSync,
