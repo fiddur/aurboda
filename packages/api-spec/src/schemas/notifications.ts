@@ -29,6 +29,7 @@ export const notificationTypes = [
   'garmin_history',
   'sync_auth_failed',
   'sync_stale',
+  'implausible_values',
   'reminder',
   'check_in_due',
   'important_date',
@@ -204,6 +205,13 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
       'A data source that usually sends data has sent nothing for the number of days set on its page under Data sources',
     group: 'data_sources',
     label: 'No new data',
+  },
+  implausible_values: {
+    admin_only: false,
+    description:
+      'Health Connect or Apple Health brought a value that cannot be true (such as a night that is mostly deep sleep, or an impossible HRV), which was left out; once per kind of value and app',
+    group: 'data_sources',
+    label: 'Implausible values',
   },
   reminder: {
     admin_only: false,

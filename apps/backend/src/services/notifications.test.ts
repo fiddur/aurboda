@@ -591,6 +591,7 @@ describe('listNotificationTypeSettings', () => {
       'garmin_history',
       'sync_auth_failed',
       'sync_stale',
+      'implausible_values',
       'reminder',
       'check_in_due',
       'important_date',

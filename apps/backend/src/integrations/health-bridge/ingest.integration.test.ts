@@ -500,4 +500,55 @@ describe('Health Bridge ingest', () => {
       expect(await rawRecords()).toContain('health_bridge_sample hk-bmi-1')
     })
   })
+
+  test('a night mostly deep and an impossible HRV are kept raw, audit-logged and notified once (#1723)', async () => {
+    const deepNight = sleepSession({
+      client_record_id: 'hk-sleep-deep',
+      stage_intervals: [
+        { end_time: '2025-12-31T23:00:00Z', stage: 'core', start_time: '2025-12-31T22:00:00Z' },
+        { end_time: '2026-01-01T05:00:00Z', stage: 'deep', start_time: '2025-12-31T23:00:00Z' },
+        { end_time: '2026-01-01T06:00:00Z', stage: 'rem', start_time: '2026-01-01T05:00:00Z' },
+      ],
+    })
+    const hrv = (id: string, value: number) =>
+      sample({ client_record_id: id, type_code: 'heart_rate_variability_sdnn', unit: 'ms', value })
+    const implausible = () =>
+      batch({ samples: [hrv('hk-hrv-1', 900), hrv('hk-hrv-2', 40)], sleep_sessions: [deepNight] })
+
+    await ingest(implausible())
+    await ingest(implausible())
+
+    expect(await rawRecords()).toEqual([
+      'health_bridge_sample hk-hrv-1',
+      'health_bridge_sleep_session hk-sleep-deep',
+    ])
+    expect((await series()).filter((row) => row.startsWith('hrv_sdnn'))).toEqual([
+      'hrv_sdnn apple_health 2026-01-01T07:00:00.000Z 40',
+    ])
+    const sleep = await getTestDbClient().query<{ data: { stages: { stage: number }[] } }>(
+      `SELECT data FROM activities WHERE activity_type = 'sleep'`,
+    )
+    expect(sleep.rows[0].data.stages.map((s) => s.stage)).toEqual([2, 2, 2])
+
+    const audit = await getTestDbClient().query<{ message: string }>(
+      `SELECT message FROM audit_log WHERE category = 'sync' ORDER BY timestamp`,
+    )
+    expect(audit.rows.map((r) => r.message)).toEqual([
+      'Health Bridge batch: left out 2 implausible values',
+      'Health Bridge batch: left out 2 implausible values',
+    ])
+    const notifications = await getTestDbClient().query<{ dedupe_key: string; link: string }>(
+      `SELECT dedupe_key, link FROM notifications WHERE type = 'implausible_values' ORDER BY dedupe_key`,
+    )
+    expect(notifications.rows).toEqual([
+      {
+        dedupe_key: 'implausible_values:health_bridge:hrv_sdnn:Synthetic phone',
+        link: '/data-sources/health-bridge',
+      },
+      {
+        dedupe_key: 'implausible_values:health_bridge:sleep_stages:Synthetic phone',
+        link: '/data-sources/health-bridge',
+      },
+    ])
+  })
 })

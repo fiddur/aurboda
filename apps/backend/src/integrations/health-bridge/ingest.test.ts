@@ -1135,3 +1135,136 @@ describe('activities', () => {
     })
   })
 })
+
+describe('plausibility gates (#1723)', () => {
+  const hrv = (value: number, overrides: Parameters<typeof sample>[0] = {}) =>
+    sample({
+      client_record_id: `hk-hrv-${value}`,
+      type_code: 'heart_rate_variability_sdnn',
+      unit: 'ms',
+      value,
+      ...overrides,
+    })
+
+  const deepNight = sleepSession({
+    client_record_id: 'hk-sleep-deep',
+    end_time: '2026-01-01T06:30:00Z',
+    stage_intervals: [
+      { end_time: '2025-12-31T23:00:00Z', stage: 'core', start_time: '2025-12-31T22:00:00Z' },
+      { end_time: '2026-01-01T04:00:00Z', stage: 'deep', start_time: '2025-12-31T23:00:00Z' },
+      { end_time: '2026-01-01T04:15:00Z', stage: 'awake', start_time: '2026-01-01T04:00:00Z' },
+      { end_time: '2026-01-01T04:45:00Z', stage: 'rem', start_time: '2026-01-01T04:15:00Z' },
+    ],
+    start_time: '2025-12-31T22:00:00Z',
+  })
+
+  const stagesOf = (activity: Activity) =>
+    ((activity.data ?? {}).stages as { stage: number }[]).map((s) => s.stage)
+
+  const sources = [
+    { bundle_id: 'com.example.sleep', kind: 'app' as const, name: 'Sleep app', source_key: PHONE },
+  ]
+
+  test('an HRV past 300 ms makes no point and no stream row, but keeps a raw record', () => {
+    const plan = planSamples([hrv(900)])
+    expect(plan.points).toEqual([])
+    expect(plan.streams).toEqual([])
+    expect(plan.raw.map((r) => [r.record_type, r.external_id])).toEqual([
+      ['health_bridge_sample', 'hk-hrv-900'],
+    ])
+    expect(plan.rejected).toEqual([
+      { implausible: { kind: 'hrv_sdnn', limit: 300, value: 900 }, sample: hrv(900) },
+    ])
+  })
+
+  test('an HRV of 40 ms is stored as before', () => {
+    const plan = planSamples([hrv(40)])
+    expect(plan.points).toEqual([
+      { metric: 'hrv_sdnn', source: 'apple_health', time: new Date('2026-01-01T07:00:00Z'), value: 40 },
+    ])
+    expect(plan.streams).toEqual([
+      { external_id: 'hk-hrv-40', metric: 'hrv_sdnn', time: new Date('2026-01-01T07:00:00Z') },
+    ])
+    expect(plan.raw).toEqual([])
+    expect(plan.rejected).toEqual([])
+  })
+
+  test('a night mostly deep is stored without its split, and the rejections are reported with their apps', async () => {
+    const reported: unknown[][] = []
+    const { deps, r } = fakeDeps({
+      onImplausibleValues: async (user, rejected) => {
+        reported.push([user, rejected])
+      },
+    })
+
+    await ingest(
+      batch({
+        samples: [hrv(900, { metadata: { healthkit_source_name: 'HRV app', sample_kind: 'raw_quantity' } })],
+        sleep_sessions: [deepNight],
+        sources,
+      }),
+      deps,
+    )
+
+    expect(r.activities).toHaveLength(1)
+    expect(stagesOf(r.activities[0])).toEqual([2, 2, 1, 2])
+    expect(r.activities[0].data).toMatchObject({ minutes_asleep: 390, minutes_awake: 15 })
+    expect(r.raw.find((x) => x.external_id === 'hk-sleep-deep')?.data.stage_intervals).toEqual(
+      deepNight.stage_intervals,
+    )
+    expect(reported).toEqual([
+      [
+        USER,
+        [
+          {
+            kind: 'hrv_sdnn',
+            limit: 300,
+            origin: 'HRV app',
+            time: new Date('2026-01-01T07:00:00Z'),
+            value: 900,
+          },
+          {
+            kind: 'sleep_stages',
+            limit: 0.5,
+            origin: 'com.example.sleep',
+            time: new Date('2026-01-01T06:30:00Z'),
+            value: 300 / 390,
+          },
+        ],
+      ],
+    ])
+  })
+
+  test('without a HealthKit source name or bundle id, the source name, then the key, names the app', async () => {
+    const reported: { origin: string }[] = []
+    const { deps } = fakeDeps({
+      onImplausibleValues: async (_u, rejected) => {
+        reported.push(...rejected)
+      },
+    })
+
+    await ingest(
+      batch({
+        samples: [hrv(900), hrv(0.5, { source_key: 'apple_health.watch' })],
+        sources: [{ kind: 'phone', name: 'Synthetic phone', source_key: PHONE }],
+      }),
+      deps,
+    )
+
+    expect(reported.map((x) => x.origin)).toEqual(['Synthetic phone', 'apple_health.watch'])
+  })
+
+  test('a batch with nothing past the limits reports nothing', async () => {
+    let called = false
+    const { deps, r } = fakeDeps({
+      onImplausibleValues: async () => {
+        called = true
+      },
+    })
+
+    await ingest(batch({ samples: [hrv(40)], sleep_sessions: [sleepSession()] }), deps)
+
+    expect(called).toBe(false)
+    expect(stagesOf(r.activities[0])).toEqual([4, 1, 5, 6])
+  })
+})

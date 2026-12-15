@@ -38,6 +38,15 @@ import {
   valueForWrite,
 } from '../../services/metric-resolution.ts'
 import {
+  breakdownOfTimeline,
+  type Implausible,
+  judgeHrv,
+  judgeSleepStages,
+  type Rejection,
+  withoutStageSplit,
+} from '../../services/plausibility.ts'
+import {
+  type BuiltInMetricMapping,
   type CatalogPoint,
   catalogPointOf,
   type DailyEnergy,
@@ -165,6 +174,8 @@ export interface HealthBridgeIngestDeps {
     dailyTotals: TimeSeriesPoint[],
   ) => Promise<{ error: string } | { result: unknown }>
   onActivitySynced?: (user: string, activityType: string, start: Date, end: Date) => void
+  /** Values the plausibility gates left out of one batch (#1723). */
+  onImplausibleValues?: (user: string, rejected: Rejection[]) => Promise<void>
   log: (message: string) => void
 }
 
@@ -273,6 +284,8 @@ export interface SamplePlan {
   raw: RawRecord[]
   /** Samples stored nowhere, by type: unmapped streams, and single samples of types taken as daily totals only. */
   not_stored: Map<string, number>
+  /** Values past the plausibility limits: kept as raw records only. */
+  rejected: { implausible: Implausible; sample: HealthBridgeBatchSample }[]
 }
 
 const isUsable = (value: number): boolean => Number.isFinite(value) && value > 0
@@ -292,6 +305,26 @@ const planDailyTotal = (plan: SamplePlan, sample: HealthBridgeBatchSample): void
   if (point) plan.catalog.push(point)
 }
 
+/** A built-in metric's point, and its stream row unless it keeps a raw record; only a raw record past the limits. */
+const planPoint = (
+  plan: SamplePlan,
+  found: BuiltInMetricMapping,
+  sample: HealthBridgeBatchSample,
+  value: number,
+): void => {
+  const implausible = found.metric === 'hrv_sdnn' ? judgeHrv('hrv_sdnn', value) : null
+  if (implausible) {
+    if (!found.keep_raw) plan.raw.push(rawRecord(HEALTH_BRIDGE_RECORD_TYPES.sample, sample))
+    plan.rejected.push({ implausible, sample })
+    return
+  }
+  const time = new Date(sample.start_time)
+  plan.points.push({ metric: found.metric, source: SOURCE, time, value })
+  if (!found.keep_raw) {
+    plan.streams.push({ external_id: sample.client_record_id, metric: found.metric, time })
+  }
+}
+
 /** Where each sample goes: a metric point, a minute of a cumulative series, a day's total, a raw record, or nowhere. */
 export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
   const plan: SamplePlan = {
@@ -301,6 +334,7 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
     not_stored: new Map(),
     points: [],
     raw: [],
+    rejected: [],
     streams: [],
     totals: [],
   }
@@ -337,11 +371,7 @@ export const planSamples = (samples: HealthBridgeBatchSample[]): SamplePlan => {
         value,
       })
     } else if (isUsable(value)) {
-      const time = new Date(sample.start_time)
-      plan.points.push({ metric: found.metric, source: SOURCE, time, value })
-      if (!found.keep_raw) {
-        plan.streams.push({ external_id: sample.client_record_id, metric: found.metric, time })
-      }
+      planPoint(plan, found, sample, value)
     }
   }
   return plan
@@ -508,21 +538,47 @@ const totalEnergy = async (deps: HealthBridgeIngestDeps, user: string, plan: Sam
   )
 }
 
+/** The app that wrote a record: HealthKit's source name, else the batch source's bundle id or name, else its key. */
+const healthBridgeOrigins = (
+  batch: HealthBridgeBatch,
+): ((record: { source_key: string; metadata?: Record<string, string> }) => string) => {
+  const sources = new Map(batch.sources.map((s) => [s.source_key, s.bundle_id ?? s.name]))
+  return (record) =>
+    record.metadata?.healthkit_source_name ?? sources.get(record.source_key) ?? record.source_key
+}
+
+type ActivityWithEnd = Activity & { end_time: Date }
+
+/** A night whose deep sleep cannot be true keeps its times and asleep/awake timeline, without the split (#1723). */
+const gateSleepActivity = (
+  activity: ActivityWithEnd,
+): { activity: ActivityWithEnd; implausible: Implausible | null } => {
+  const stages = activity.data?.stages
+  const breakdown = breakdownOfTimeline(stages)
+  const implausible = breakdown && judgeSleepStages(breakdown)
+  if (!implausible) return { activity, implausible: null }
+  return {
+    activity: { ...activity, data: { ...activity.data, stages: withoutStageSplit(stages as unknown[]) } },
+    implausible,
+  }
+}
+
 /** The batch's workouts and nights, less those an `export.zip` import already stored under its own ids. */
 const newActivities = async (
   deps: HealthBridgeIngestDeps,
   user: string,
   workouts: HealthBridgeBatchWorkout[],
   sessions: HealthBridgeBatchSleepSession[],
-): Promise<(Activity & { end_time: Date })[]> => {
-  const planned = [
+  originOf: (record: { source_key: string }) => string,
+): Promise<{ activities: ActivityWithEnd[]; rejected: Rejection[] }> => {
+  const planned: { activity: ActivityWithEnd; key: string; origin?: string }[] = [
     ...workouts.map((w) => ({ activity: workoutActivity(w), key: `workout:${w.client_record_id}` })),
     ...sessions.flatMap((s) => {
       const activity = sleepActivity(s)
-      return activity ? [{ activity, key: `sleep:${s.client_record_id}` }] : []
+      return activity ? [{ activity, key: `sleep:${s.client_record_id}`, origin: originOf(s) }] : []
     }),
   ]
-  if (planned.length === 0) return []
+  if (planned.length === 0) return { activities: [], rejected: [] }
   const equivalent = await deps.findEquivalentsInSource(
     user,
     SOURCE,
@@ -536,7 +592,21 @@ const newActivities = async (
     })),
     EQUIVALENT_WORKOUT_MS,
   )
-  return planned.filter(({ key }) => !equivalent.has(key)).map(({ activity }) => activity)
+  const activities: ActivityWithEnd[] = []
+  const rejected: Rejection[] = []
+  for (const { activity, key, origin } of planned) {
+    if (equivalent.has(key)) continue
+    if (activity.activity_type !== 'sleep') {
+      activities.push(activity)
+      continue
+    }
+    const gated = gateSleepActivity(activity)
+    activities.push(gated.activity)
+    if (gated.implausible) {
+      rejected.push({ ...gated.implausible, origin: origin ?? 'unknown', time: activity.end_time })
+    }
+  }
+  return { activities, rejected }
 }
 
 /** The point a deleted sample's raw record says it was written as; null for a cumulative or an unmapped one. */
@@ -625,6 +695,14 @@ export const withoutSynthetic = (batch: HealthBridgeBatch): HealthBridgeBatch =>
   workouts: batch.workouts.filter((r) => !isSynthetic(r)),
 })
 
+const reportImplausible = async (
+  deps: HealthBridgeIngestDeps,
+  user: string,
+  rejected: Rejection[],
+): Promise<void> => {
+  if (rejected.length > 0) await deps.onImplausibleValues?.(user, rejected)
+}
+
 /**
  * Stores a batch the app sent. Every write is idempotent, so a batch sent again after a failure part way ends the
  * same; deletions come after the records, and the sleep baseline's epoch is recorded last.
@@ -660,7 +738,14 @@ export const ingestHealthBridgeBatch = async (
     ...workouts.map((w) => rawRecord(HEALTH_BRIDGE_RECORD_TYPES.workout, w)),
     ...sessions.map((s) => sleepRawRecord(s, device)),
   ])
-  const activities = await newActivities(deps, user, workouts, sessions)
+  const originOf = healthBridgeOrigins(batch)
+  const { activities, rejected: rejectedSleeps } = await newActivities(
+    deps,
+    user,
+    workouts,
+    sessions,
+    originOf,
+  )
   if (activities.length > 0) await deps.insertActivities(user, activities)
 
   await deleteRecords(deps, user, batch)
@@ -708,5 +793,13 @@ export const ingestHealthBridgeBatch = async (
   if (plan.not_stored.size > 0) {
     deps.log(`Health Bridge batch for ${user}: samples not stored: ${notStoredLine(plan.not_stored)}`)
   }
+  await reportImplausible(deps, user, [
+    ...plan.rejected.map(({ implausible, sample }) => ({
+      ...implausible,
+      origin: originOf(sample),
+      time: new Date(sample.start_time),
+    })),
+    ...rejectedSleeps,
+  ])
   return { kind: 'stored', receipt: batchReceipt(received) }
 }

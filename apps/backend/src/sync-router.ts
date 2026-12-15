@@ -90,7 +90,9 @@ import {
   type WeatherSyncStatusResponse,
 } from '@aurboda/api-spec'
 
+import type { HealthConnectBatchResult } from './db/index.ts'
 import type { SpanWindow } from './services/activitywatch-spans.ts'
+import type { Rejection } from './services/plausibility.ts'
 import type { SourceArrival } from './services/source-identity.ts'
 import type { SyncStatus } from './services/sync-status.ts'
 
@@ -133,7 +135,7 @@ export interface SyncRouterDeps {
     user: string,
     recordType: string,
     records: HealthConnectRecord[],
-  ) => Promise<SourceArrival[] | void>
+  ) => Promise<HealthConnectBatchResult | void>
   processHealthConnectData: (
     user: string,
     recordType: string,
@@ -239,6 +241,8 @@ export interface SyncRouterDeps {
    * so the enrichment queue can fetch the source's own detail right away.
    */
   onSourceArrivals?: (user: string, arrivals: SourceArrival[]) => void
+  /** Values the plausibility gates left out of one upload (#1723): audit-logged, and the first of each kind notified. */
+  onImplausibleValues?: (user: string, recordType: string, rejected: Rejection[]) => Promise<void>
 }
 
 /**
@@ -1044,8 +1048,12 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       const records = Array.isArray(data) ? data : [data]
       const user = req.user!
 
-      const arrivals = (await deps.processHealthConnectBatch(user, recordType, records)) ?? []
+      const { arrivals, rejected } = (await deps.processHealthConnectBatch(user, recordType, records)) ?? {
+        arrivals: [],
+        rejected: [],
+      }
       if (arrivals.length > 0) deps.onSourceArrivals?.(user, arrivals)
+      if (rejected.length > 0) await deps.onImplausibleValues?.(user, recordType, rejected)
 
       deps.onActivitySynced?.(user, '*', new Date(Date.now() - 86400000), new Date())
 
