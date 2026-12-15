@@ -114,13 +114,15 @@ See [Activity timers](features/activity-timers.md).
 
 See [Strength plans](features/strength-plans.md).
 
-| Tool                   | What it does                                                                                                                                                                                                                                  |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_strength_plans`  | Planned strength workouts with their sets, `muscle_groups` and the sessions started from them; `status` `open` (default: routines and plans with a day without a session) or `all`; days first, then routines by name                         |
-| `get_strength_plan`    | One plan by `id`                                                                                                                                                                                                                              |
-| `create_strength_plan` | Plan a workout: `name`, `sets` in order (`exercise`, `exercise_key`, `reps` or `time`, `weight` in kg, `set_type`, `note`), `planned_for` for a day (left out for a routine), `note`; it shows on the strength start page with a Start button |
-| `update_strength_plan` | Change a plan: fields left out stay, an empty `planned_for` or `note` clears it, `sets` replaces the list                                                                                                                                     |
-| `delete_strength_plan` | Delete a plan; sessions started from it are kept                                                                                                                                                                                              |
+| Tool                        | What it does                                                                                                                                                                                                                                  |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_strength_plans`       | Planned strength workouts with their sets, `muscle_groups` and the sessions started from them; `status` `open` (default: routines and plans with a day without a session) or `all`; days first, then routines by name                         |
+| `get_strength_plan`         | One plan by `id`                                                                                                                                                                                                                              |
+| `create_strength_plan`      | Plan a workout: `name`, `sets` in order (`exercise`, `exercise_key`, `reps` or `time`, `weight` in kg, `set_type`, `note`), `planned_for` for a day (left out for a routine), `note`; it shows on the strength start page with a Start button |
+| `update_strength_plan`      | Change a plan: fields left out stay, an empty `planned_for` or `note` clears it, `sets` replaces the list                                                                                                                                     |
+| `delete_strength_plan`      | Delete a plan; sessions started from it are kept                                                                                                                                                                                              |
+| `get_training_instructions` | The user's private training instructions (`text`, `updated_at`): goals, split, equipment, injuries; read before planning                                                                                                                      |
+| `set_training_instructions` | Replace the training instructions with `text` (at most 10000 characters; empty clears them)                                                                                                                                                   |
 
 ### Fitness scorecard tools
 

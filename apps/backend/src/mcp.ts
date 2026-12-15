@@ -104,6 +104,7 @@ import { registerStrengthPlanTools } from './mcp/strength-plan-tools.ts'
 import { registerSyncTools } from './mcp/sync-tools.ts'
 import { registerTestRunTools } from './mcp/test-run-tools.ts'
 import { installToolCatalogue } from './mcp/tool-catalogue.ts'
+import { registerTrainingInstructionsTools } from './mcp/training-instructions-tools.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
@@ -325,6 +326,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   registerSharedExerciseTools(server, user, deps.webHost)
   registerExerciseCatalogTools(server)
   registerStrengthPlanTools(server, user)
+  registerTrainingInstructionsTools(server, user)
   registerScorecardTools(server, user)
   registerFeedTools(server, user, {
     apiBaseUrl: deps.apiBaseUrl,

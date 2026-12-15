@@ -294,6 +294,7 @@
     "GET /sync/strava/status",
     "GET /sync/weather/status",
     "GET /test-runs",
+    "GET /training-instructions",
     "GET /training-load",
     "GET /trends",
     "GET /u/{username}/avatar.png",
@@ -499,6 +500,7 @@
     "PUT /scorecard",
     "PUT /screentime-categories/{id}",
     "PUT /shared-dashboards/{id}",
-    "PUT /shared-exercises/{id}"
+    "PUT /shared-exercises/{id}",
+    "PUT /training-instructions"
   ]
 }

@@ -528,7 +528,8 @@ button.strength-set-row:hover {
   gap: 0.25rem;
 }
 
-.strength-plan-fields textarea {
+.strength-plan-fields textarea,
+.strength-instructions-input {
   width: 100%;
   box-sizing: border-box;
   padding: 0.5rem 0.625rem;
@@ -1123,4 +1124,10 @@ button.strength-set-row:hover {
 
 .strength-unfinished-line p {
   margin: 0;
+}
+
+.strength-instructions-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

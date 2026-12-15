@@ -53,6 +53,10 @@ import {
   mergeItemValuesBodySchema,
   mergeItemValuesResponseSchema,
 } from '../schemas/item-value-aliases.ts'
+import {
+  setTrainingInstructionsBodySchema,
+  trainingInstructionsResponseSchema,
+} from '../schemas/training-instructions.ts'
 import { errorResponse, unknownPeopleErrorResponse } from './responses.ts'
 
 const resyncRefusal = (description: string): ZodOpenApiResponseObject => ({
@@ -606,6 +610,36 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Get activity type summary',
+      tags: ['Activities'],
+    },
+  },
+  '/training-instructions': {
+    get: {
+      description:
+        "The user's training instructions: the text they write once for anyone planning their training (goals, split, equipment at hand, injuries to work around). An assistant reads it before planning a workout. It is private: never shared or federated. `text` is empty and `updated_at` null when none are written.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: trainingInstructionsResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get training instructions',
+      tags: ['Activities'],
+    },
+    put: {
+      description:
+        "Replace the user's training instructions with `text`; an empty or blank text clears them. The text is private: never shared or federated. An assistant reads it before planning a workout.",
+      requestBody: { content: { 'application/json': { schema: setTrainingInstructionsBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: trainingInstructionsResponseSchema } },
+          description: 'The stored instructions',
+        },
+        400: errorResponse('Invalid body or a text over 10000 characters'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Set training instructions',
       tags: ['Activities'],
     },
   },

@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 463        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 465        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -749,6 +749,8 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/test-runs`                                            | `user`   | Save a test run                              |
 | DELETE | `/api/test-runs/{id}`                                       | `user`   | Delete a test run                            |
 | POST   | `/api/test-runs/{id}/restore`                               | `user`   | Restore a test run                           |
+| GET    | `/api/training-instructions`                                | `user`   | Get training instructions                    |
+| PUT    | `/api/training-instructions`                                | `user`   | Set training instructions                    |
 | GET    | `/api/training-load`                                        | `user`   | Get training load                            |
 | GET    | `/api/trends`                                               | `user`   | Get trend                                    |
 | GET    | `/api/user/audit-log`                                       | `user`   | Query audit log                              |
@@ -996,6 +998,7 @@ bearer token, so a proxy sees only that path.
 | `get_sync_status`                   | GET    | `/api/sync/status`                                          | Get sync status                              |
 | `get_tag_mappings`                  | GET    | `/api/user/settings`                                        | Get user settings                            |
 | `get_timeline_replies`              | GET    | `/api/feed/timeline/{id}/replies`                           | Read a timeline post's replies               |
+| `get_training_instructions`         | GET    | `/api/training-instructions`                                | Get training instructions                    |
 | `get_training_load`                 | GET    | `/api/training-load`                                        | Get training load                            |
 | `get_trend`                         | GET    | `/api/trends`                                               | Get trend                                    |
 | `get_unique_tags`                   | GET    | `/api/activity-types`                                       | List activity types                          |
@@ -1178,6 +1181,7 @@ bearer token, so a proxy sees only that path.
 | `set_scorecard`                     | PUT    | `/api/scorecard`                                            | Set fitness scorecard                        |
 | `set_shared_food_item_override`     | PUT    | `/api/food-items/{id}/override`                             | Set shared food item override                |
 | `set_tag_mapping`                   | PUT    | `/api/user/tag-mappings/{tag_key}`                          | Set a tag mapping                            |
+| `set_training_instructions`         | PUT    | `/api/training-instructions`                                | Set training instructions                    |
 | `set_user_plan`                     | PATCH  | `/api/admin/users/{username}/plan`                          | Change a user's plan                         |
 | `share_activity`                    | POST   | `/api/feed/activities/{id}/share`                           | Share an activity                            |
 | `share_challenge`                   | POST   | `/api/feed/challenges`                                      | Share a challenge                            |
