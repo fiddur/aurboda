@@ -89,14 +89,10 @@ const fakeActivityDeps = (activities: Map<string, Activity[]>): PersonActivities
         )
         .slice(0, limit)
         .map((a) => ({ activity_type: a.activity_type, id: a.id!, start_us: String(startUs(a)) })),
-    members: async (_user, ids) => [
-      ...new Map(
-        [...activities.values()]
-          .flat()
-          .filter((a) => ids.includes(a.id!))
-          .map((a) => [a.id, a]),
-      ).values(),
-    ],
+    members: async (_user, ids) => {
+      const rows = [...activities.values()].flat()
+      return new Map(ids.map((id) => [id, rows.filter((a) => a.id === id).slice(0, 1)]))
+    },
     typeDefinitions: async () => [],
   }
 }
