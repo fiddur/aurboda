@@ -1,0 +1,74 @@
+import type { Activity, RawRecord } from '../db/types.ts'
+
+import { insertActivities, insertRawRecords } from '../db/index.ts'
+
+export type ScrobbleReceiver = 'listenbrainz' | 'audioscrobbler'
+
+export interface Scrobble {
+  timestamp: Date
+  artist: string
+  track: string
+  album?: string
+  mbid?: string
+  albumMbid?: string
+  artistMbid?: string
+  /** The app that sent a pushed scrobble, when it says. */
+  client?: string
+  /** Absent for a scrobble pulled from Last.fm. */
+  received_via?: ScrobbleReceiver
+}
+
+export interface ScrobbleStoreDeps {
+  insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
+  insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
+}
+
+export const defaultScrobbleStoreDeps: ScrobbleStoreDeps = { insertActivities, insertRawRecords }
+
+/** Shared by the Last.fm pull and the receivers, so a play that arrives both ways is one row. */
+export const scrobbleExternalId = (scrobble: Pick<Scrobble, 'artist' | 'timestamp' | 'track'>): string =>
+  `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`
+
+const toActivity = (scrobble: Scrobble): Activity => ({
+  activity_type: 'music_scrobble',
+  data: {
+    artist: scrobble.artist,
+    ...(scrobble.album ? { album: scrobble.album } : {}),
+    track: scrobble.track,
+  },
+  external_id: scrobbleExternalId(scrobble),
+  source: 'lastfm',
+  start_time: scrobble.timestamp,
+})
+
+const toRawRecord = (scrobble: Scrobble): RawRecord => ({
+  data: {
+    album: scrobble.album,
+    albumMbid: scrobble.albumMbid,
+    artist: scrobble.artist,
+    artistMbid: scrobble.artistMbid,
+    mbid: scrobble.mbid,
+    track: scrobble.track,
+    ...(scrobble.received_via ? { received_via: scrobble.received_via } : {}),
+    ...(scrobble.client ? { client: scrobble.client } : {}),
+  },
+  external_id: scrobbleExternalId(scrobble),
+  record_type: 'scrobble',
+  recorded_at: scrobble.timestamp,
+  source: 'lastfm',
+})
+
+/**
+ * Activities go first: a crash between the two writes must not leave raw records without their
+ * activities, since the raw records are what tells a later sync the play is already stored.
+ */
+export const storeScrobbles = async (
+  deps: ScrobbleStoreDeps,
+  user: string,
+  scrobbles: Scrobble[],
+): Promise<{ stored: number }> => {
+  if (scrobbles.length === 0) return { stored: 0 }
+  await deps.insertActivities(user, scrobbles.map(toActivity))
+  await deps.insertRawRecords(user, scrobbles.map(toRawRecord))
+  return { stored: scrobbles.length }
+}

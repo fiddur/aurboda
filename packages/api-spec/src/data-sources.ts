@@ -201,9 +201,9 @@ export const dataSources: DataSourceInfo[] = [
     homepage: 'https://www.last.fm/',
     doc: 'lastfm.md',
     provides: 'Music scrobbles with auto-generated tags from configurable rules',
-    how: 'Pull (API)',
-    adminSetup: 'API key (admin setting)',
-    userSetup: 'Last.fm username',
+    how: 'Push from scrobbler apps (ListenBrainz or Last.fm protocol); Pull (API)',
+    adminSetup: 'None to receive; API key (admin setting) to pull',
+    userSetup: 'API token in the scrobbler app, or Last.fm username',
   },
   {
     name: 'Media players (MPRIS)',

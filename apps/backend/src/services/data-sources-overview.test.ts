@@ -36,6 +36,7 @@ const noActivity: RecentSourceActivity = {
   location_sources: [],
   media_plays: false,
   productivity: [],
+  scrobbles_received: false,
 }
 
 const signals = (
@@ -276,6 +277,25 @@ describe('buildDataSourcesOverview', () => {
     expect(source(overview, 'gravl').status).toBe('active')
     expect(source(overview, 'lastfm')).toMatchObject({ detail: 'Connected', status: 'active' })
     expect(source(overview, 'strava').status).toBe('active')
+  })
+
+  test('Last.fm is active with pushed scrobbles and no username', () => {
+    expect(
+      source(buildDataSourcesOverview(signals({}, { scrobbles_received: true })), 'lastfm'),
+    ).toMatchObject({
+      detail: 'Scrobbles received in the last 7 days',
+      status: 'active',
+    })
+    expect(
+      source(
+        buildDataSourcesOverview(signals({ lastfm_username: 'me' }, { scrobbles_received: true })),
+        'lastfm',
+      ),
+    ).toMatchObject({ detail: 'Connected', status: 'active' })
+    expect(source(buildDataSourcesOverview(signals()), 'lastfm')).toMatchObject({
+      detail: 'Not configured',
+      status: 'not_set_up',
+    })
   })
 
   test('lists the groups in display order', () => {
