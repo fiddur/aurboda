@@ -1300,6 +1300,13 @@ export {
 } from './strength-plans.ts'
 
 export {
+  clearTrainingInstructions,
+  getTrainingInstructions,
+  setTrainingInstructions,
+  type TrainingInstructionsRecord,
+} from './training-instructions.ts'
+
+export {
   deleteScorecard,
   getScorecard,
   getScorecardReminded,

@@ -60,6 +60,24 @@ On the day a plan is planned for, a [notification](notifications.md#planned-work
 from the time set in Settings → **Notifications** under **Reminders** (default 07:00, local time)
 and links to the live session of the plan. Routines are never reminded.
 
+## Training instructions
+
+A user writes their training instructions once: one private free text (at most 10,000 characters)
+of what anyone planning their training should know, such as goals, split, equipment at hand and
+injuries to work around. An assistant reads it before it plans a workout. It is stored in the
+user's own database (`training_instructions`, one row with the text and `updated_at`), apart from
+the settings, and nothing that shares or federates reads it: no feed post, share, public page,
+ActivityPub object or settings payload carries it.
+
+- **REST:** `GET /api/training-instructions` answers `{ text, updated_at }` (`text` empty and
+  `updated_at` null when none are written). `PUT /api/training-instructions` with `{ text }`
+  replaces the whole text; an empty or blank text clears it, and a text over 10,000 characters is 400.
+- **MCP:** `get_training_instructions` and `set_training_instructions` (`text`), as the REST pair.
+  `create_strength_plan`, `update_strength_plan` and `list_strength_plans` tell an assistant to
+  read the instructions first.
+- **Web:** a "Training instructions" card on the Workouts tab (`/strength/workouts`) shows the text
+  (or a prompt to write it) with **Edit**, which opens a text box with **Save** and **Cancel**.
+
 ## In the web app
 
 - **Strength page, Workouts tab** (`/strength/workouts`, see [strength
@@ -98,24 +116,29 @@ The Android app shows the same pages, embedded.
 | `PATCH /strength-plans/:id`  | Change it: a field left out stays, `planned_for: null` and `note: null` clear, `sets` replaces the list; an empty body is 400 |
 | `DELETE /strength-plans/:id` | Delete it                                                                                                                     |
 
+The training instructions have their own pair, `GET` and `PUT /training-instructions` (see
+[Training instructions](#training-instructions)).
+
 ## MCP
 
 `list_strength_plans` (`status`), `get_strength_plan` (`id`), `create_strength_plan` (`name`,
 `sets`, `planned_for`, `note`), `update_strength_plan` (`id` and the fields to change, as the
 PATCH, except that an empty string instead of `null` clears `planned_for` or `note`) and
-`delete_strength_plan` (`id`).
+`delete_strength_plan` (`id`). `get_training_instructions` and `set_training_instructions`
+(`text`) read and replace the [training instructions](#training-instructions).
 
 ## Letting an assistant plan
 
-The user's own instructions for how to plan (goals, split, how hard to go) stay with the
-assistant; nothing of them is stored here. With them, an assistant combines:
+An assistant combines:
 
-1. `get_muscle_recovery`: which muscle groups are ready (80 and above), also at a later `at` for
+1. `get_training_instructions`: the user's own [instructions](#training-instructions) for how to
+   plan (goals, split, equipment at hand, injuries to work around), which the plan follows.
+2. `get_muscle_recovery`: which muscle groups are ready (80 and above), also at a later `at` for
    the day of a plan ahead.
-2. `get_strength_score`: the best recent sets per reference lift, to pick weights.
-3. `get_activity_item_history` or `query_activities`: what was done last time.
-4. `list_activity_field_values` (`field: "sets.exercise"`): the user's own exercise names, used
+3. `get_strength_score`: the best recent sets per reference lift, to pick weights.
+4. `get_activity_item_history` or `query_activities`: what was done last time.
+5. `list_activity_field_values` (`field: "sets.exercise"`): the user's own exercise names, used
    first so the history continues; otherwise `search_exercise_catalog` (with `muscle` for the
    ready groups) for a catalogue name and its key as `exercise_key`.
-5. `list_strength_plans`: not to plan the same workout twice.
-6. `create_strength_plan`: the plan, which then waits on the strength start page.
+6. `list_strength_plans`: not to plan the same workout twice.
+7. `create_strength_plan`: the plan, which then waits on the strength start page.

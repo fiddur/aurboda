@@ -128,6 +128,7 @@ export const tableCreationOrder = [
   'item_value_identities_indexes',
   'strength_plans',
   'strength_plans_indexes',
+  'training_instructions',
   'scorecards',
   'scorecards_reminded',
   'meals',

@@ -98,8 +98,9 @@ filtered on the page:
 ### The Workouts tab
 
 Top to bottom: the unfinished session card, if any, then the [planned and saved
-workouts](strength-plans.md#in-the-web-app), then the sessions without a plan, then **Recent
-sessions** and a link to all strength sessions. Every Start and Repeat asks to finish an unfinished
+workouts](strength-plans.md#in-the-web-app), then the sessions without a plan, then the
+[training instructions](strength-plans.md#training-instructions), then **Recent sessions** and a
+link to all strength sessions. Every Start and Repeat asks to finish an unfinished
 session first (**Finish it and start**), or, when it has no logged set, to discard it (**Discard it
 and start**).
 
