@@ -21,7 +21,7 @@ import {
   type TrendSourceType,
 } from '@aurboda/api-spec'
 
-import { inWindowsSql, query, sourceFilterFor, windowParams } from '../db/index.ts'
+import { inWindowsSql, query, queryActivityGroups, sourceFilterFor, windowParams } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
 import { resolveChartLookbackDays } from './chart-first-day.ts'
 import { dayEndInTz, dayKey, dayKeysEndingAt, dayStartInTz } from './day-keys.ts'
@@ -569,7 +569,7 @@ const calculateActivityTypeBreakdownTrend = async (
   const warmupDays = lookbackDays + warmupCount
   const params: unknown[] = [pattern, warmupDays, tz]
   const today = anchorDaySql(params, 3, anchorDay)
-  const result = await query(
+  const result = await (breakdown.join ? queryActivityGroups : query)(
     user,
     `SELECT date_trunc('day', a.start_time AT TIME ZONE $3::text)::date::text AS day,
             ${breakdown.columns.join(', ')},

@@ -72,7 +72,7 @@ export const decodeCursor = (raw: string): PersonActivityCursor | null => {
 }
 
 /**
- * The merged activity of one group: its own row with the rows it supersedes, merged the way the
+ * The merged activity of one group: its rows (see `activityGroupRowsSql`), merged the way the
  * activity list merges them, so the id is the one the detail page takes. Undefined when the
  * group's row is gone.
  */
@@ -106,15 +106,6 @@ export const serializePersonActivity = (activity: MergedActivity): Activity => (
   title: activity.title,
 })
 
-const membersByGroup = (groupIds: string[], rows: DbActivity[]): Map<string, DbActivity[]> => {
-  const groups = new Map(groupIds.map((id) => [id, [] as DbActivity[]]))
-  for (const row of rows) {
-    const key = row.id && groups.has(row.id) ? row.id : row.superseded_by
-    if (key) groups.get(key)?.push(row)
-  }
-  return groups
-}
-
 const splitTypes = (types: string): string[] =>
   types
     .split(',')
@@ -142,10 +133,9 @@ export const listPersonActivityPage = async (
   ])
   const page = groups.slice(0, limit)
   const ids = page.map((g) => g.id)
-  const [rows, categoryMap] = await Promise.all([deps.members(user, ids), deps.categoryMap(user)])
-  const byGroup = membersByGroup(ids, rows)
+  const [members, categoryMap] = await Promise.all([deps.members(user, ids), deps.categoryMap(user)])
   const data = page
-    .map((g) => collapseGroup(g.id, byGroup.get(g.id) ?? [], categoryMap))
+    .map((g) => collapseGroup(g.id, members.get(g.id) ?? [], categoryMap))
     .filter((a): a is MergedActivity => a !== undefined)
     .map(serializePersonActivity)
   const last = page.at(-1)
