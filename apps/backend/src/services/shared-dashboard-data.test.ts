@@ -1330,6 +1330,21 @@ describe('resolveDashboardData: activity_timer', () => {
   })
 })
 
+describe('resolveDashboardData: challenge_card', () => {
+  const challenge: DashboardWidget = {
+    config: { challenge_url: 'https://aurboda.net/u/anna/run-may' },
+    id: 'challenge',
+    type: 'challenge_card',
+  }
+
+  test('neither a visitor nor the owner gets an entry for it', async () => {
+    const now = new Date('2026-03-15T10:00:00.000Z')
+
+    expect(await resolveDashboardData('alice', board(challenge), { now })).toEqual({})
+    expect(await resolveDashboardData('alice', board(challenge), { now, viewer: 'owner' })).toEqual({})
+  })
+})
+
 describe('dayOverviewSpan', () => {
   const now = new Date('2026-03-15T10:00:00.000Z')
 

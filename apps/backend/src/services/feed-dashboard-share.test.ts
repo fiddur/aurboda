@@ -20,6 +20,11 @@ const config: DashboardConfig = {
         { config: { metric: 'steps', title: 'Steps' }, id: 'w1', type: 'metric_card' },
         { config: { href: '/settings', label: 'Settings' }, id: 'w2', type: 'quick_link' },
         { config: { activity_types: ['meditation'] }, id: 'w3', type: 'activity_timer' },
+        {
+          config: { challenge_url: 'https://aurboda.example/u/anna/run-may' },
+          id: 'w4',
+          type: 'challenge_card',
+        },
       ],
     },
   ],

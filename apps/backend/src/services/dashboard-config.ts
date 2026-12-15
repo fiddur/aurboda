@@ -43,10 +43,12 @@ export const dashboardConfigError = (config: DashboardConfig): string | undefine
  * card their fitness, so visitors see them only when the owner opted in; a stored config without the flag
  * keeps them private. The owner's own reads always get the latest activities and fitness scorecard
  * cards, and a day overview only with its flag. Activity timers
- * start and stop the owner's activities, so visitors never get them.
+ * start and stop the owner's activities, so visitors never get them. A challenge card shows other
+ * members' standings, who agreed to the challenge's audience and not the dashboard's (a public dashboard
+ * would publish an unlisted challenge), so visitors never get it either.
  */
 export const isShownToVisitors = (widget: DashboardWidget): boolean => {
-  if (widget.type === 'activity_timer') return false
+  if (widget.type === 'activity_timer' || widget.type === 'challenge_card') return false
   if (
     widget.type === 'day_overview' ||
     widget.type === 'recent_activities' ||

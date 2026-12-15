@@ -926,6 +926,8 @@ const resolveWidget = async (
       return resolveRecentActivities(user, widget.config, tz, options)
     case 'activity_timer':
       return { data: null, type: 'activity_timer' }
+    case 'challenge_card':
+      return { data: null, type: 'challenge_card' }
     case 'fitness_scorecard':
       return resolveFitnessScorecard(user, widget.config, options)
   }
@@ -972,6 +974,8 @@ const nullData = (type: DashboardWidget['type']): WidgetData => {
     case 'recent_activities':
       return { data: null, type }
     case 'activity_timer':
+      return { data: null, type }
+    case 'challenge_card':
       return { data: null, type }
     case 'fitness_scorecard':
       return { data: null, type }

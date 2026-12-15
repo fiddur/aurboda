@@ -138,6 +138,7 @@ export function PublicWidgetRenderer({
         />
       )
     case 'activity_timer':
+    case 'challenge_card':
       return null
     case 'fitness_scorecard':
       return (

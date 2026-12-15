@@ -15,6 +15,7 @@ import { getMetricDisplayName } from '../../utils/metricLabels'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { MetricPicker } from '../MetricPicker'
 import { ActivityTimerConfigForm } from './ActivityTimerConfigForm'
+import { ChallengeCardConfigForm } from './ChallengeCardConfigForm'
 import { type ConfigValues, editConfigValues, withConfigValue } from './configValues'
 import { FitnessScorecardConfigForm } from './FitnessScorecardConfigForm'
 import { offeredWidgetTypes } from './periodWidgets'
@@ -222,6 +223,13 @@ const widgetTemplates: WidgetTemplate[] = [
     description: 'Your fitness score, its areas and, if you like, each test.',
     label: 'Fitness scorecard',
     type: 'fitness_scorecard',
+  },
+  {
+    allowedSections: ['charts'],
+    defaultConfig: () => ({}),
+    description: 'The race chart and leaderboard of a challenge you host or joined',
+    label: 'Challenge',
+    type: 'challenge_card',
   },
   {
     allowedSections: ['charts'],
@@ -914,6 +922,16 @@ export function DashboardEditor({
 
       case 'activity_timer':
         return <ActivityTimerConfigForm configValues={configValues} setConfigValues={setConfigValues} />
+
+      case 'challenge_card':
+        return (
+          <ChallengeCardConfigForm
+            configValues={configValues}
+            setConfigValues={setConfigValues}
+            sharedBoard={sharedBoard}
+            isNew={!existingWidget}
+          />
+        )
 
       case 'fitness_scorecard':
         return (

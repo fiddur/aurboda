@@ -2,6 +2,7 @@ export { ActivitySummaryView, ActivitySummaryWidget } from './ActivitySummaryWid
 export { ActivityTimerWidget } from './ActivityTimerWidget'
 export { ActivityTypeCardView, ActivityTypeCardWidget } from './ActivityTypeCardWidget'
 export { BarChartView, BarChartWidget } from './BarChartWidget'
+export { ChallengeCardWidget } from './ChallengeCardWidget'
 export { CombinedChartView, CombinedChartWidget } from './CombinedChartWidget'
 export { CorrelationView, CorrelationWidget } from './CorrelationWidget'
 export { DayOverviewWidget } from './DayOverviewWidget'

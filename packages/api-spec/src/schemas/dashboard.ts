@@ -623,6 +623,22 @@ export const activityTimerConfigSchema = z
 
 export type ActivityTimerConfig = z.infer<typeof activityTimerConfigSchema>
 
+export const challengeCardConfigSchema = z
+  .object({
+    challenge_url: z.string().url().meta({
+      description:
+        "The challenge's absolute URL: its share_url when you host it, its challenge_url when you joined it (the same key the Android Challenge widget stores)",
+    }),
+    title: z.string().optional().meta({ description: "Card title (default: the challenge's name)" }),
+  })
+  .meta({
+    description:
+      "One challenge you host or joined: its race chart and leaderboard, as on its page; final standings with medals once it has ended. Shows other members' standings, so it is never shown to visitors of a shared dashboard",
+    id: 'ChallengeCardConfig',
+  })
+
+export type ChallengeCardConfig = z.infer<typeof challengeCardConfigSchema>
+
 const typeNameListQuerySchema = z.string().max(4000).optional()
 
 export const recentActivitiesQuerySchema = z
@@ -685,6 +701,7 @@ export const widgetTypeSchema = z.enum([
   'recent_activities',
   'activity_timer',
   'fitness_scorecard',
+  'challenge_card',
 ])
 
 export type WidgetType = z.infer<typeof widgetTypeSchema>
@@ -789,6 +806,11 @@ export const dashboardWidgetSchema = z.discriminatedUnion('type', [
     config: fitnessScorecardConfigSchema,
     id: z.string().min(1).meta({ description: 'Unique widget ID' }),
     type: z.literal('fitness_scorecard'),
+  }),
+  z.object({
+    config: challengeCardConfigSchema,
+    id: z.string().min(1).meta({ description: 'Unique widget ID' }),
+    type: z.literal('challenge_card'),
   }),
 ])
 

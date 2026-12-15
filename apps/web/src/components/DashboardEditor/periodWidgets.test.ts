@@ -32,4 +32,10 @@ describe('offeredWidgetTypes', () => {
     expect(offeredWidgetTypes(withTimer, false)).toEqual(withTimer)
     expect(offeredWidgetTypes(withTimer, true)).toEqual([{ type: 'metric_card' }])
   })
+
+  it('offers challenge cards on a rolling dashboard only', () => {
+    const withChallenge = [{ type: 'metric_card' as const }, { type: 'challenge_card' as const }]
+    expect(offeredWidgetTypes(withChallenge, false)).toEqual(withChallenge)
+    expect(offeredWidgetTypes(withChallenge, true)).toEqual([{ type: 'metric_card' }])
+  })
 })

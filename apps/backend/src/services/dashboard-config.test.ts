@@ -208,6 +208,35 @@ describe('activity timer visibility', () => {
   })
 })
 
+describe('challenge card visibility', () => {
+  const challenge: DashboardWidget = {
+    config: { challenge_url: 'https://aurboda.net/u/anna/run-may', title: 'May run' },
+    id: 'challenge',
+    type: 'challenge_card',
+  }
+  const metric: DashboardWidget = {
+    config: { metric: 'hrv_7day', title: 'HRV' },
+    id: 'mc',
+    type: 'metric_card',
+  }
+  const config: DashboardConfig = {
+    sections: [{ id: 's1', title: 'Social', type: 'charts', widgets: [challenge, metric] }],
+    version: 1,
+  }
+
+  test('is never shown to visitors, and never resolved for anyone', () => {
+    expect(isShownToVisitors(challenge)).toBe(false)
+    expect(isResolvedFor(challenge, 'visitor')).toBe(false)
+    expect(isResolvedFor(challenge, 'owner')).toBe(false)
+  })
+
+  test("sanitizeConfig drops it and leaves the owner's stored config as it was", () => {
+    expect(sanitizeConfig(config).sections[0].widgets.map((w) => w.id)).toEqual(['mc'])
+    expect(config.sections[0].widgets.map((w) => w.id)).toEqual(['challenge', 'mc'])
+    expect(dashboardConfigError(config)).toBeUndefined()
+  })
+})
+
 describe('dashboardConfigError', () => {
   const muscleBars: BarChartConfig = {
     bucket_size: '1w',

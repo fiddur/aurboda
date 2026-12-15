@@ -29,6 +29,8 @@ export interface ChallengeRaceRow {
   name: string
   total: string
   stale: boolean
+  /** A podium medal shown in place of the rank, once the challenge has ended. */
+  medal?: string
 }
 
 export interface ChallengeRaceView {

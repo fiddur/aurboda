@@ -367,6 +367,41 @@ dashboard.
   (MCP: `start_activity`, `stop_activity`, `delete_activity`, `add_activity`,
   `list_running_activities`, `query_activities`).
 
+### Challenge
+
+One challenge you host or joined, as its page shows it: the spec and the challenge's window in one line, the
+cumulative race chart and the leaderboard. The title is the challenge's name and links to its page (for a
+challenge joined on another server, the joined-challenge page here). It is the web counterpart of the Android
+[Challenge widget](challenges.md#android-widget), keyed by the same challenge URL.
+
+- **Ended.** The card keeps showing the challenge: it does not move on to the next one. Once the window has
+  closed and anyone has logged something, it says "🏁 Finished — standings settle once the host has
+  announced the result", and the podium gets medals (🏆 🥈 🥉; equal totals share one) in the rank column,
+  as on the challenge page.
+- **Left or gone.** When you have left the challenge, been removed or it was deleted, the card says "You're
+  no longer in this challenge." with a link to your challenges.
+- **Host unreadable.** When the host of a joined challenge cannot be read, the card shows the spec and window,
+  "Standings are on the host's page." and an "Open on <host>" link.
+
+**Configuration:** `challenge_url`, the challenge's absolute URL (required): its `share_url` when you host it,
+its `challenge_url` when you joined it; optional `title` (default: the challenge's name). The editor lists the
+challenges you host and the ones you are still in, grouped Ongoing, Upcoming and Ended, and picks the first for
+a new card (the ongoing one ending soonest, else the upcoming one starting soonest, else the most recently
+ended). A stored challenge you are no longer in stays selected, marked "(no longer in this challenge)". It is
+offered in chart sections, not on a period dashboard.
+
+- **Never shown to visitors.** A shared dashboard leaves the card out for visitors whatever its settings, as
+  does a dashboard shared to your feed; on a dashboard other than home it carries the note "Only you see this
+  card". The leaderboard holds other members' names and totals: they agreed to the challenge's audience,
+  not the dashboard's, and a public dashboard would publish an unlisted challenge. Showing a joined
+  challenge also means reading its host, which anonymous visitors should not drive. To show a challenge to
+  others, share the challenge itself (`share_challenge`, its public `/u/:user/:slug` page).
+- **API.** It has no server-resolved data: `/dashboard/data`, `/shared-dashboards/:id/data` and
+  `get_dashboard_data` give no entry for it. The layout is saved with `PUT /dashboard`
+  (`set_dashboard_layout`); the card reads `GET /challenges`, `GET /challenges/participations/mine`,
+  `GET /challenges/participations/:id` and `GET /public/:user/:slug` with its `/standings` (MCP:
+  `list_challenges`, `list_joined_challenges`, `get_joined_challenge`, `get_challenge_standings`).
+
 ### Correlation Impact
 
 Shows how a specific activity, tag, or location affects your HRV. Displays three bars: "before" (baseline), "during" (the activity), and "after" (recovery), showing the average HRV in each phase. Includes an occurrence count so you can judge the statistical weight.
@@ -461,6 +496,7 @@ widget renders against that one window, ignoring the lookbacks in its configurat
   **Latest activities** does apply: it lists the latest activities that overlap the period.
   **Fitness scorecard** applies too: it shows the scorecard as it stood at the period's end.
   **Activity timers** are not offered either, and an existing one is not drawn on a period dashboard.
+  **Challenge** cards are not offered either.
 - **API.** `GET /dashboard/data?period=2026-10` (the home dashboard) and
   `GET /shared-dashboards/:id/data?period=2026-10` (a shared one) return `period`, `window`
   (`start`/`end`, ISO) and `widget_data`; without `period` they answer the latest finished one, and

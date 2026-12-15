@@ -4,6 +4,7 @@ import { ActivitySummaryWidget } from './ActivitySummaryWidget'
 import { ActivityTimerWidget } from './ActivityTimerWidget'
 import { ActivityTypeCardWidget } from './ActivityTypeCardWidget'
 import { BarChartWidget } from './BarChartWidget'
+import { ChallengeCardWidget } from './ChallengeCardWidget'
 import { CombinedChartWidget } from './CombinedChartWidget'
 import { CorrelationWidget } from './CorrelationWidget'
 import { DayOverviewWidget } from './DayOverviewWidget'
@@ -85,6 +86,8 @@ export function WidgetRenderer({ widget, isEditing, onRemove, boardId, sectionId
         )
       case 'activity_timer':
         return <ActivityTimerWidget config={widget.config} note={ownerOnlyNote(false)} />
+      case 'challenge_card':
+        return <ChallengeCardWidget config={widget.config} note={ownerOnlyNote(false)} />
       case 'fitness_scorecard':
         return (
           <FitnessScorecardWidget

@@ -548,6 +548,8 @@ These `AppWidgetProvider`s live in `widget/`:
   falling back to the finished challenge's final standings when there is none,
   or to "No open challenges — tap to pick one" (opens the picker) when there
   isn't even that.
+  The web counterpart is the dashboard's [Challenge card](features/dashboard.md#challenge),
+  which the Home tab shows through the embedded dashboard.
 - **Activity timer** and **Activity timers**: tap to start a timer for an
   activity, tap again to stop it and save the activity. See
   [Activity timer widgets](#activity-timer-widgets).
