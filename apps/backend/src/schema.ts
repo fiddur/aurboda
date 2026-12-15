@@ -22,6 +22,7 @@ import { remindersTables } from './schema/reminders.ts'
 import { reportsTables } from './schema/reports.ts'
 import { socialTables } from './schema/social.ts'
 import { systemTables } from './schema/system.ts'
+import { testRunsTables } from './schema/test-runs.ts'
 import { tracksTables } from './schema/tracks.ts'
 
 export {
@@ -72,6 +73,7 @@ export const createTableStatements: Record<string, string> = {
   ...reportsTables,
   ...socialTables,
   ...systemTables,
+  ...testRunsTables,
   ...tracksTables,
 }
 
@@ -325,6 +327,8 @@ export const tableCreationOrder = [
   'archive_import_runs_indexes',
   'archive_import_items',
   'archive_import_items_indexes',
+  'test_runs',
+  'test_runs_indexes',
 ]
 
 // Health Connect mappings are in schema-health-connect.ts — re-export for convenience

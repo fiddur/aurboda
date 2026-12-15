@@ -909,6 +909,28 @@ describe('bulkAddMetrics with the metric catalogue', () => {
     ])
   })
 
+  test('a reaction time test result is stored under aurboda_tests and adopts the catalogue metric', async () => {
+    const result = await bulkAddMetrics(
+      'testuser',
+      [{ metric: 'reaction_time_median_ms_keyboard', time: new Date('2024-01-15T08:00:00Z'), value: 287.5 }],
+      'aurboda_tests',
+    )
+
+    expect(result.inserted).toBe(1)
+    expect(db.adoptCatalogMetric).toHaveBeenCalledWith(
+      TX,
+      expect.objectContaining({ name: 'reaction_time_median_ms_keyboard', unit: 'ms' }),
+    )
+    expect(db.insertTimeSeries).toHaveBeenCalledWith(TX, [
+      expect.objectContaining({
+        metric: 'reaction_time_median_ms_keyboard',
+        source: 'aurboda_tests',
+        unit: 'ms',
+        value: 287.5,
+      }),
+    ])
+  })
+
   test('adopts nothing when every item of the metric is refused', async () => {
     const result = await bulkAddMetrics('testuser', [
       { metric: 'ferritin', time: new Date('2024-01-15T08:00:00Z'), unit: 'mmol/L', value: 1 },

@@ -18,6 +18,7 @@ import { paths as server } from './server.ts'
 import { paths as shares } from './shares.ts'
 import { paths as site } from './site.ts'
 import { paths as sync } from './sync.ts'
+import { paths as tests } from './tests.ts'
 
 /** Paths documented outside `openapi-document.ts`, one module per domain. */
 export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
@@ -39,4 +40,5 @@ export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   shares,
   site,
   sync,
+  tests,
 ]

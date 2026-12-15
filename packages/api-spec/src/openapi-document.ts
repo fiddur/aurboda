@@ -7402,6 +7402,7 @@ export const openApiDocument = createDocument({
       name: 'Check-ins',
     },
     { description: 'Recurring reminders delivered as notifications', name: 'Reminders' },
+    { description: 'Built-in tests (reaction time) whose results become metrics', name: 'Tests' },
     {
       description: 'Private profiles of people, their important dates and who an activity was with',
       name: 'People',

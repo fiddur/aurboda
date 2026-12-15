@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 10         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 457        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 461        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -737,6 +737,10 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/sync/strava/status`                                   | `user`   | Get Strava sync status                       |
 | POST   | `/api/sync/weather`                                         | `user`   | Sync weather                                 |
 | GET    | `/api/sync/weather/status`                                  | `user`   | Get weather sync status                      |
+| GET    | `/api/test-runs`                                            | `user`   | List test runs                               |
+| POST   | `/api/test-runs`                                            | `user`   | Save a test run                              |
+| DELETE | `/api/test-runs/{id}`                                       | `user`   | Delete a test run                            |
+| POST   | `/api/test-runs/{id}/restore`                               | `user`   | Restore a test run                           |
 | GET    | `/api/training-load`                                        | `user`   | Get training load                            |
 | GET    | `/api/trends`                                               | `user`   | Get trend                                    |
 | GET    | `/api/user/audit-log`                                       | `user`   | Query audit log                              |
@@ -893,6 +897,7 @@ bearer token, so a proxy sees only that path.
 | `delete_shared_dashboard`           | DELETE | `/api/shared-dashboards/{id}`                               | Delete a shared dashboard                    |
 | `delete_shared_exercise`            | DELETE | `/api/shared-exercises/{id}`                                | Delete a shared exercise                     |
 | `delete_strength_plan`              | DELETE | `/api/strength-plans/{id}`                                  | Delete strength plan                         |
+| `delete_test_run`                   | DELETE | `/api/test-runs/{id}`                                       | Delete a test run                            |
 | `delete_user`                       | DELETE | `/api/admin/users/{username}`                               | Delete a user                                |
 | `discover_challenges`               | GET    | `/api/challenges/discover`                                  | Discover challenges from people I follow     |
 | `dismiss_note_link_suggestion`      | POST   | `/api/notes/{id}/link-suggestions/dismissals`               | Dismiss a link suggestion                    |
@@ -1104,6 +1109,7 @@ bearer token, so a proxy sees only that path.
 | `query_raw_records`                 | GET    | `/api/raw-records`                                          | Query raw sync records                       |
 | `query_reports`                     | GET    | `/api/reports`                                              | Query reports                                |
 | `query_tags`                        | GET    | `/api/activities`                                           | Get activities                               |
+| `query_test_runs`                   | GET    | `/api/test-runs`                                            | List test runs                               |
 | `query_top_apps`                    | GET    | `/api/productivity/top-apps`                                | Top apps by screen time                      |
 | `query_top_media`                   | GET    | `/api/media/plays/top`                                      | Top artists, albums or tracks                |
 | `query_uncategorized_apps`          | GET    | `/api/productivity/uncategorized-apps`                      | Uncategorized apps                           |
@@ -1138,6 +1144,7 @@ bearer token, so a proxy sees only that path.
 | `restore_note_template`             | POST   | `/api/note-templates/{id}/restore`                          | Restore an entry template                    |
 | `restore_person`                    | POST   | `/api/people/{id}/restore`                                  | Restore a person                             |
 | `restore_scorecard`                 | POST   | `/api/scorecard/restore`                                    | Restore fitness scorecard                    |
+| `restore_test_run`                  | POST   | `/api/test-runs/{id}/restore`                               | Restore a test run                           |
 | `resync_garmin_activity_detail`     | POST   | `/api/activities/{id}/resync-detail`                        | Re-sync Garmin activity detail               |
 | `revoke_health_bridge_device`       | DELETE | `/api/health-bridge/devices/{id}`                           | Revoke a Health Bridge device                |
 | `run_notification_action`           | POST   | `/api/notifications/{id}/actions/{key}`                     | Run a notification action                    |
