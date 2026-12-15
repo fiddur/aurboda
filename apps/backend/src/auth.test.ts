@@ -1,7 +1,16 @@
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
-import { createAuth, IAT_MAX_SKEW_MS, IAT_SINCE_MS, isSessionCurrent, issuedAtOf, sessionIv } from './auth.ts'
+import {
+  createAuth,
+  IAT_MAX_SKEW_MS,
+  IAT_SINCE_MS,
+  isSessionCurrent,
+  issuedAtOf,
+  SESSION_IV_LENGTH,
+  sessionAfter,
+  sessionIv,
+} from './auth.ts'
 
 const VALID_SALT = 'test-secret-key-32-bytes-long!!!' // exactly 32 bytes
 
@@ -180,7 +189,9 @@ describe('auth', () => {
       expect(issuedAtOf(sessionIv(IAT_SINCE_MS - 1), NOW)).toBeNull()
       expect(issuedAtOf(sessionIv(NOW + IAT_MAX_SKEW_MS + 1), NOW)).toBeNull()
       expect(issuedAtOf(sessionIv(NOW + IAT_MAX_SKEW_MS), NOW)).toBe(NOW + IAT_MAX_SKEW_MS)
-      expect(issuedAtOf(sessionIv(NOW).subarray(0, 11), NOW)).toBeNull()
+      expect(issuedAtOf(sessionIv(NOW).subarray(0, SESSION_IV_LENGTH - 1), NOW)).toBeNull()
+      expect(issuedAtOf(sessionIv(NOW).subarray(0, 12), NOW)).toBeNull()
+      expect(sessionIv(NOW)).toHaveLength(20)
     })
 
     test('a legacy token is accepted until the account has a valid-from', () => {
@@ -192,13 +203,16 @@ describe('auth', () => {
       expect(() => checked.getUsernameFromToken(token)).toThrow('unauthenticated')
     })
 
-    test('a new token is refused when issued before valid-from, accepted at or after it', () => {
+    test('a new token is refused when issued at or before valid-from, accepted after it', () => {
       const validFrom = new Date(NOW - 1000)
       const checked = createAuth(VALID_SALT, { now: () => NOW, sessionsValidFrom: () => validFrom })
       expect(() => checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW - 1001)))).toThrow(
         'unauthenticated',
       )
-      expect(checked.getUsernameFromToken(checked.createToken('ada', validFrom))).toBe('ada')
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', validFrom))).toThrow(
+        'unauthenticated',
+      )
+      expect(checked.getUsernameFromToken(checked.createToken('ada', sessionAfter(validFrom)))).toBe('ada')
       expect(checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW)))).toBe('ada')
     })
 
@@ -222,13 +236,19 @@ describe('auth', () => {
       )
     })
 
+    test('two tokens minted in one millisecond do not share a nonce', () => {
+      const ivs = new Set(Array.from({ length: 1000 }, () => sessionIv(NOW).toString('hex')))
+      expect(ivs.size).toBe(1000)
+      expect(sessionIv(NOW).subarray(8)).toHaveLength(12)
+    })
+
     test('isSessionCurrent', () => {
       const validFrom = new Date(NOW)
       expect(isSessionCurrent(null, null)).toBe(true)
       expect(isSessionCurrent(NOW - 1, null)).toBe(true)
       expect(isSessionCurrent(null, validFrom)).toBe(false)
       expect(isSessionCurrent(NOW - 1, validFrom)).toBe(false)
-      expect(isSessionCurrent(NOW, validFrom)).toBe(true)
+      expect(isSessionCurrent(NOW, validFrom)).toBe(false)
       expect(isSessionCurrent(NOW + 1, validFrom)).toBe(true)
     })
   })

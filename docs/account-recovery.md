@@ -89,7 +89,8 @@ token stays with the page: sign in again with the new password.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token
-issued before it is refused. Tokens from before this release carry no issue time and keep working
+issued at or before it is refused. The process making the change starts refusing older tokens
+before it writes the time, so a token an old session mints while the change runs is refused too. Tokens from before this release carry no issue time and keep working
 until the account's first reset or change, which refuses them. Each backend process keeps the times
 in memory: the one that sets the password knows at once, another learns within two minutes. During
 a deploy, an older version still running does not check the time until it stops, and a sign-in made

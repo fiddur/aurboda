@@ -6,6 +6,7 @@ import type { UserAccount } from './central-user-accounts.ts'
 import type { Mailer } from './email.ts'
 import type { TokenBucketLimiter } from './rate-limit.ts'
 
+import { sessionAfter } from '../auth.ts'
 import {
   type RecoveryNoticeKind,
   recoveryEmail,
@@ -145,8 +146,7 @@ export const createAccountRecovery = ({
 
   return {
     completeRecovery: async (token, newPassword) => {
-      const validFrom = now()
-      const recovered: { account?: UserAccount & { email: string } } = {}
+      const recovered: { account?: UserAccount & { email: string }; validFrom?: Date } = {}
       await centralDb.consumeAccountEmailToken(
         hashEmailLinkToken(token),
         'reset',
@@ -156,7 +156,12 @@ export const createAccountRecovery = ({
           if (!isVerified(found) || found.email !== consumed.email) return
           if (newPassword !== undefined) {
             await setPassword(found.username, newPassword, accounts)
+            // As in a password change: no await between the time and refusing older tokens here.
+            // Should the transaction roll back after this, this process has ended the sessions anyway.
+            const validFrom = now()
+            sessionsEnded(found.username, validFrom)
             await accounts.setSessionsValidFrom(found.username, validFrom)
+            recovered.validFrom = validFrom
           }
           recovered.account = found
         },
@@ -165,10 +170,7 @@ export const createAccountRecovery = ({
       if (!account) return { ok: false }
       const { username } = account
       const reset = newPassword !== undefined
-      if (reset) {
-        clearFailedLogins(username)
-        sessionsEnded(username, validFrom)
-      }
+      if (reset) clearFailedLogins(username)
       const kind: RecoveryNoticeKind = reset ? 'password_reset' : 'recovery_sign_in'
       await audit(username, reset ? 'Password reset by email; other sessions signed out' : 'Recovery sign-in')
       sendNotice(account.email, username, kind)
@@ -176,7 +178,9 @@ export const createAccountRecovery = ({
       return {
         is_admin: await centralDb.isAdmin(username),
         ok: true,
-        token: reset ? createSessionToken(username, validFrom) : createSessionToken(username),
+        token: recovered.validFrom
+          ? createSessionToken(username, sessionAfter(recovered.validFrom))
+          : createSessionToken(username),
         username,
       }
     },

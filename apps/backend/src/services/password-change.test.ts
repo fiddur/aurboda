@@ -47,14 +47,14 @@ describe('createPasswordChange', () => {
     const { attempt, beginAttempt, change, deps, sent, steps } = setup()
     expect(await change('alice', body, beginAttempt)).toEqual({
       ok: true,
-      token: `session-for-alice@${NOW.getTime()}`,
+      token: `session-for-alice@${NOW.getTime() + 1}`,
     })
     expect(deps.checkPassword).toHaveBeenCalledWith('alice', 'old secret')
     expect(deps.setPassword).toHaveBeenCalledWith('alice', 'new secret')
     expect(deps.setSessionsValidFrom).toHaveBeenCalledWith('alice', NOW)
     expect(deps.sessionsEnded).toHaveBeenCalledWith('alice', NOW)
-    expect(steps).toEqual(['setPassword', 'setSessionsValidFrom', 'sessionsEnded'])
-    expect(deps.createSessionToken).toHaveBeenCalledWith('alice', NOW)
+    expect(steps).toEqual(['setPassword', 'sessionsEnded', 'setSessionsValidFrom'])
+    expect(deps.createSessionToken).toHaveBeenCalledWith('alice', new Date(NOW.getTime() + 1))
     expect(attempt.succeeded).toHaveBeenCalled()
     expect(deps.audit).toHaveBeenCalledWith(
       'alice',
@@ -63,6 +63,12 @@ describe('createPasswordChange', () => {
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]).toMatchObject({ kind: 'recovery_notice', username: 'alice' })
     expect(sent[0].message.subject).toBe('Your Aurboda password was changed')
+  })
+
+  test('an account without a row fails loudly instead of ending sessions in memory only', async () => {
+    const { beginAttempt, change, deps } = setup()
+    deps.setSessionsValidFrom.mockResolvedValueOnce(false)
+    await expect(change('alice', body, beginAttempt)).rejects.toThrow('No account row for alice')
   })
 
   test('a wrong current password changes nothing and keeps the failed login booked', async () => {

@@ -105,8 +105,10 @@ describe('createBearerUser with sessions valid-from', () => {
     expect(await bearerUser(request(`Bearer ${token}`))).toBeNull()
   })
 
-  test('a session token issued at or after valid-from is accepted', async () => {
-    expect(await bearerUser(request(`Bearer ${auth.createToken('alice', validFrom)}`))).toBe('alice')
+  test('a session token issued after valid-from is accepted', async () => {
+    expect(
+      await bearerUser(request(`Bearer ${auth.createToken('alice', new Date(validFrom.getTime() + 1))}`)),
+    ).toBe('alice')
   })
 
   test('an API token is resolved whatever the valid-from', async () => {

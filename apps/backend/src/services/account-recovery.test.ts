@@ -309,8 +309,8 @@ describe('completeRecovery', () => {
     expect(txAccounts.setSessionsValidFrom).toHaveBeenCalledWith('alice', validFrom)
     expect(sessionsEnded).toHaveBeenCalledTimes(1)
     expect(sessionsEnded).toHaveBeenCalledWith('alice', validFrom)
-    expect(writesInTransaction).toEqual(['setSessionsValidFrom', 'commit', 'sessionsEnded'])
-    expect(createSessionToken).toHaveBeenCalledWith('alice', validFrom)
+    expect(writesInTransaction).toEqual(['sessionsEnded', 'setSessionsValidFrom', 'commit'])
+    expect(createSessionToken).toHaveBeenCalledWith('alice', new Date(T0 + 1))
   })
 
   test('without a password: ends no sessions', async () => {

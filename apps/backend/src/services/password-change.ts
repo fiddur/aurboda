@@ -2,6 +2,7 @@ import type { ChangePasswordBody } from '@aurboda/api-spec'
 
 import type { Mailer } from './email.ts'
 
+import { sessionAfter } from '../auth.ts'
 import { recoveryNoticeEmail } from './email-templates.ts'
 
 /** A failed-login attempt as `FailedLogins.begin` books it, before the password is checked. */
@@ -72,10 +73,14 @@ export const createPasswordChange =
     if (!right) return { error: 'wrong_password', ok: false }
     attempt.succeeded()
 
-    const validFrom = now()
     await setPassword(username, new_password)
-    await setSessionsValidFrom(username, validFrom)
+    // No await between taking the time and refusing older tokens here: a token an old session
+    // mints while the change runs is then issued at or before `validFrom`, and refused.
+    const validFrom = now()
     sessionsEnded(username, validFrom)
+    if (!(await setSessionsValidFrom(username, validFrom))) {
+      throw new Error(`No account row for ${username}: its other sessions were ended in this process only`)
+    }
     await audit(username, 'Password changed in Settings; other sessions signed out')
     void mailer
       .sendAccountEmail(
@@ -84,5 +89,5 @@ export const createPasswordChange =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password change notice mail failed'))
-    return { ok: true, token: createSessionToken(username, validFrom) }
+    return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
   }
