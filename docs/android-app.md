@@ -360,7 +360,9 @@ The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged 
 URL, **Sign in with passkey** (Credential Manager), one button per
 [sign-in provider](sso.md#in-the-android-app) the server offers, and username and password. The
 providers load with the email check, half a second after the server URL stops changing
-(`AuthApi.oidcProviders`; an older server without them shows none).
+(`AuthApi.oidcProviders`; an older server without them shows none). A list that failed to load
+(offline, or the server failing) is tried again on each `ON_RESUME`, so coming back to the app
+brings the buttons.
 
 A provider button starts an app sign-in (`AuthApi.oidcStart`, `{"client": "app"}`), keeps the
 verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and opens the provider in a
@@ -370,7 +372,10 @@ filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the
 rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
 copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
 the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
-Linking a provider is web-only: the embedded Settings page shows no Link buttons.
+A callback that arrives while signed in is dropped together with any pending sign-in
+(`OidcLogin.deliver`), so a later login screen shows no stale error. Linking a provider is web-only:
+the embedded Settings page shows no Link buttons (in-app linking is
+[#2396](https://github.com/fiddur/aurboda/issues/2396)).
 
 ## Refused tokens and read-only accounts
 

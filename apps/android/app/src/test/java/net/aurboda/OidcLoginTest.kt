@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -13,6 +14,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class OidcLoginTest {
+    @Before
+    fun clearOidcLogin() {
+        OidcLogin.consumeCallback()
+        OidcLogin.pending.take()
+    }
+
+    @Test
+    fun `a callback while signed in is dropped with the pending sign-in`() {
+        OidcLogin.pending.start("https://aurboda.example", "verifier")
+        OidcLogin.deliver(OidcCallback.Code("c"), signedIn = true)
+        assertNull(OidcLogin.callback.value)
+        assertNull(OidcLogin.pending.take())
+    }
+
+    @Test
+    fun `a callback while signed out waits for the login screen`() {
+        OidcLogin.deliver(OidcCallback.Failure("failed"), signedIn = false)
+        assertEquals(OidcCallback.Failure("failed"), OidcLogin.callback.value)
+    }
+
     @Test
     fun `a callback with a code is a Code`() {
         assertEquals(

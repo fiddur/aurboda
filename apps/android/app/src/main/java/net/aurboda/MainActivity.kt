@@ -167,14 +167,18 @@ class MainActivity : ComponentActivity() {
   }
 
   /**
-   * Routes a `net.aurboda.oidc://callback` intent to the login screen through [OidcLogin], and
-   * clears the intent's data so a rotation does not replay it. False for any other intent.
+   * Routes a `net.aurboda.oidc://callback` intent to the login screen through [OidcLogin] (which
+   * drops it while signed in), and clears the intent's data so a rotation does not replay it.
+   * False for any other intent.
    */
   private fun takeOidcCallback(intent: Intent?): Boolean {
     val uri = intent?.data ?: return false
     if (!isOidcCallbackUri(uri)) return false
     intent.data = null
-    OidcLogin.deliver(parseOidcCallback(uri) ?: OidcCallback.Failure("failed"))
+    OidcLogin.deliver(
+      parseOidcCallback(uri) ?: OidcCallback.Failure("failed"),
+      signedIn = CredentialsManager.hasCredentials(this),
+    )
     return true
   }
 
