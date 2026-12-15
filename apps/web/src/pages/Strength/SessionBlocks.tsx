@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks'
 
+import { unitLabel, unitToKg, type WeightUnit } from '../../utils/weightUnit'
 import { ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
 import { parseNumber } from './formModel'
@@ -21,9 +22,11 @@ const MAX_QUICK_SETS = 50
 
 const QuickEntry = ({
   blockId,
+  weightUnit,
   onAdd,
 }: {
   blockId: string
+  weightUnit: WeightUnit
   onAdd: (count: number, reps?: number, weight?: number) => void
 }) => {
   const [sets, setSets] = useState('3')
@@ -51,7 +54,8 @@ const QuickEntry = ({
       onSubmit={(e) => {
         e.preventDefault()
         if (!valid) return
-        onAdd(count, parseNumber(reps), parseNumber(weight))
+        const typed = parseNumber(weight)
+        onAdd(count, parseNumber(reps), typed === undefined ? undefined : unitToKg(typed, weightUnit))
         setReps('')
       }}
     >
@@ -64,7 +68,7 @@ const QuickEntry = ({
         <span class="strength-quick-sep" aria-hidden="true">
           at
         </span>
-        {field('weight', 'Weight (kg)', weight, setWeight, true)}
+        {field('weight', `Weight (${unitLabel(weightUnit)})`, weight, setWeight, true)}
       </div>
       <button type="submit" class="btn-secondary strength-wide-btn" disabled={!valid}>
         {countValid ? `Add ${count} ${count === 1 ? 'set' : 'sets'}` : 'Add sets'}
@@ -79,12 +83,14 @@ const PastBlock = ({
   blocks,
   superset,
   weightStep,
+  weightUnit,
   onChange,
 }: {
   block: ExerciseBlock
   blocks: ExerciseBlock[]
   superset: boolean
   weightStep: number
+  weightUnit: WeightUnit
   onChange: (fn: (blocks: ExerciseBlock[]) => ExerciseBlock[]) => void
 }) => {
   const muscles = useExerciseMuscles(block.exercise)
@@ -97,6 +103,7 @@ const PastBlock = ({
       superset={superset}
       timed={isTimedBlock(block)}
       weightStep={weightStep}
+      weightUnit={weightUnit}
       onUpdateSet={(i, set) => onChange((bs) => updateSet(bs, block.id, i, set))}
       onDeleteSet={(i) => onChange((bs) => deleteSet(bs, block.id, i))}
       onRemove={() => onChange((bs) => removeBlock(bs, block.id))}
@@ -104,6 +111,7 @@ const PastBlock = ({
     >
       <QuickEntry
         blockId={block.id}
+        weightUnit={weightUnit}
         onAdd={(count, reps, weight) =>
           onChange((bs) => appendSets(bs, block.id, expandQuickEntry(count, reps, weight)))
         }
@@ -124,7 +132,7 @@ export const BlocksEditor = ({
   sessionId?: string
 }) => {
   const [picking, setPicking] = useState(false)
-  const { weight_step } = useStrengthPrefs()
+  const { weight_step, weight_unit } = useStrengthPrefs()
   const supersets = supersetBlockIds(blocks)
   return (
     <>
@@ -135,6 +143,7 @@ export const BlocksEditor = ({
           blocks={blocks}
           superset={supersets.has(block.id)}
           weightStep={weight_step}
+          weightUnit={weight_unit}
           onChange={onChange}
         />
       ))}

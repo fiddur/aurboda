@@ -1,10 +1,13 @@
-import { defaultStrengthWeightStep, strengthWeightSteps } from '@aurboda/api-spec'
+import { defaultStrengthWeightSteps, strengthWeightStepsByUnit } from '@aurboda/api-spec'
 import { addMinutes, differenceInMinutes, format, subHours } from 'date-fns'
 
 import type { SetPrefill, SetRow } from './sessionModel'
 
-export const WEIGHT_STEPS: readonly number[] = strengthWeightSteps
-export const DEFAULT_WEIGHT_STEP = defaultStrengthWeightStep
+import { unitToKg, type WeightUnit, weightInUnit } from '../../utils/weightUnit'
+
+export const weightSteps = (unit: WeightUnit): readonly number[] => strengthWeightStepsByUnit[unit]
+export const defaultWeightStep = (unit: WeightUnit): number => defaultStrengthWeightSteps[unit]
+export const DEFAULT_WEIGHT_STEP = defaultWeightStep('kg')
 
 export const SET_TYPES = [
   { label: 'Normal', value: 'normal' },
@@ -43,7 +46,11 @@ export interface SetFields {
 
 const text = (v: unknown): string => (typeof v === 'number' || typeof v === 'string' ? String(v) : '')
 
-export const fieldsFromSet = (set: SetRow | SetPrefill): SetFields => {
+const weightText = (v: unknown, unit: WeightUnit): string =>
+  typeof v === 'number' && Number.isFinite(v) ? String(weightInUnit(v, unit)) : text(v)
+
+/** The form's text for a set, its weight in the unit. */
+export const fieldsFromSet = (set: SetRow | SetPrefill, unit: WeightUnit = 'kg'): SetFields => {
   const row = set as SetRow
   return {
     distance: text(row.distance),
@@ -53,17 +60,33 @@ export const fieldsFromSet = (set: SetRow | SetPrefill): SetFields => {
     rpe: text(row.rpe),
     set_type: text(row.set_type),
     time: text(row.time),
-    weight: text(row.weight),
+    weight: weightText(row.weight, unit),
   }
 }
 
 const NUMERIC_FIELDS = ['weight', 'reps', 'time', 'rpe', 'rir', 'distance'] as const
 
-/** Every field is present so an edit can clear one; undefined means "not set". */
-export const setFromFields = (fields: SetFields): SetRow => ({
+const weightKg = (fields: SetFields, unit: WeightUnit, initial: SetRow | SetPrefill | undefined) => {
+  const shown = (initial as SetRow | undefined)?.weight
+  const unchanged = typeof shown === 'number' && fields.weight === weightText(shown, unit)
+  if (unchanged) return shown
+  const typed = parseNumber(fields.weight)
+  return typed === undefined ? undefined : unitToKg(typed, unit)
+}
+
+/**
+ * Every field is present so an edit can clear one; undefined means "not set". The weight is typed in the unit and
+ * stored in kg; a weight left as the form showed it keeps its stored kg exactly, so it cannot drift into a record.
+ */
+export const setFromFields = (
+  fields: SetFields,
+  unit: WeightUnit = 'kg',
+  initial?: SetRow | SetPrefill,
+): SetRow => ({
   ...Object.fromEntries(NUMERIC_FIELDS.map((f) => [f, parseNumber(fields[f])])),
   note: fields.note.trim() === '' ? undefined : fields.note.trim(),
   set_type: fields.set_type === '' ? undefined : fields.set_type,
+  weight: weightKg(fields, unit, initial),
 })
 
 export const hasMeasure = (fields: SetFields): boolean =>

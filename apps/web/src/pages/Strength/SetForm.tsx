@@ -2,41 +2,42 @@ import { useState } from 'preact/hooks'
 
 import type { SetPrefill, SetRow } from './sessionModel'
 
-import {
-  fieldsFromSet,
-  hasMeasure,
-  SET_TYPES,
-  type SetFields,
-  setFromFields,
-  WEIGHT_STEPS,
-} from './formModel'
+import { unitLabel, type WeightUnit } from '../../utils/weightUnit'
+import { fieldsFromSet, hasMeasure, SET_TYPES, type SetFields, setFromFields, weightSteps } from './formModel'
 import { Stepper } from './Stepper'
 
 const hasExtras = (f: SetFields): boolean =>
   [f.set_type, f.rpe, f.rir, f.distance, f.note].some((v) => v !== '' && v !== 'normal')
 
-export const SetForm = ({
-  idPrefix,
-  initial,
-  timed,
-  submitLabel,
-  weightStep,
-  onWeightStepChange,
-  onSubmit,
-  onCancel,
-  onDelete,
-}: {
+interface SetFormProps {
   idPrefix: string
   initial: SetRow | SetPrefill
   timed: boolean
   submitLabel: string
   weightStep: number
+  weightUnit: WeightUnit
   onWeightStepChange?: (step: number) => void
   onSubmit: (set: SetRow) => void
   onCancel?: () => void
   onDelete?: () => void
-}) => {
-  const [fields, setFields] = useState<SetFields>(() => fieldsFromSet(initial))
+}
+
+/** The form's fields hold the weight in the unit, so a change of unit starts the form over from `initial`. */
+export const SetForm = (props: SetFormProps) => <UnitSetForm key={props.weightUnit} {...props} />
+
+const UnitSetForm = ({
+  idPrefix,
+  initial,
+  timed,
+  submitLabel,
+  weightStep,
+  weightUnit,
+  onWeightStepChange,
+  onSubmit,
+  onCancel,
+  onDelete,
+}: SetFormProps) => {
+  const [fields, setFields] = useState<SetFields>(() => fieldsFromSet(initial, weightUnit))
   const [open, setOpen] = useState(() => hasExtras(fieldsFromSet(initial)))
   const [confirmDelete, setConfirmDelete] = useState(false)
   const set = (key: keyof SetFields) => (value: string) => setFields((f) => ({ ...f, [key]: value }))
@@ -44,7 +45,7 @@ export const SetForm = ({
 
   const submit = (e: Event) => {
     e.preventDefault()
-    if (hasMeasure(fields)) onSubmit(setFromFields(fields))
+    if (hasMeasure(fields)) onSubmit(setFromFields(fields, weightUnit, initial))
   }
 
   return (
@@ -52,7 +53,7 @@ export const SetForm = ({
       <div class="strength-set-form-main">
         <Stepper
           id={`${idPrefix}-weight`}
-          label="Weight (kg)"
+          label={`Weight (${unitLabel(weightUnit)})`}
           value={fields.weight}
           step={weightStep}
           decimal
@@ -77,9 +78,9 @@ export const SetForm = ({
             value={String(weightStep)}
             onChange={(e) => onWeightStepChange(Number((e.target as HTMLSelectElement).value))}
           >
-            {WEIGHT_STEPS.map((s) => (
+            {weightSteps(weightUnit).map((s) => (
               <option key={s} value={String(s)}>
-                {s} kg
+                {s} {unitLabel(weightUnit)}
               </option>
             ))}
           </select>

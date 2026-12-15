@@ -147,6 +147,38 @@ describe('strength_rest_seconds and strength_weight_step through the settings MC
   })
 })
 
+describe('strength_weight_unit through the settings MCP tools', () => {
+  test('reads as kg until set, moves the default step with the unit, and null resets it', async () => {
+    const call = setup()
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_weight_step: 2.5,
+      strength_weight_unit: 'kg',
+    })
+
+    const updated = await call('update_user_settings', { strength_weight_unit: 'lb' })
+    expect(updated).toMatchObject({ strength_weight_step: 5, strength_weight_unit: 'lb', success: true })
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_weight_step: 5,
+      strength_weight_unit: 'lb',
+    })
+
+    await call('update_user_settings', { strength_weight_unit: null })
+    expect(store.settings).not.toHaveProperty('strength_weight_unit')
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_weight_step: 2.5,
+      strength_weight_unit: 'kg',
+    })
+  })
+
+  test('refuses a unit other than kg or lb, without saving', async () => {
+    const call = setup()
+    expect(await call('update_user_settings', { strength_weight_unit: 'stone' })).toMatchObject({
+      success: false,
+    })
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('tz through the settings MCP tools', () => {
   test('update_user_settings sets the time zone and null clears it', async () => {
     const call = setup()

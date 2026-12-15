@@ -1,6 +1,7 @@
 import type { StrengthScore, StrengthScoreHistory } from '@aurboda/api-spec'
 
 import { itemPageHref } from '../../components/sessions/sessionView'
+import { useWeightUnit } from '../../components/useWeightUnit'
 import {
   MuscleGroupSetsChart,
   MuscleGroupSetsControls,
@@ -25,6 +26,7 @@ const Scores = ({ row }: { row: MovedRow }) => {
 }
 
 const Reason = ({ row }: { row: MovedRow }) => {
+  const unit = useWeightUnit()
   const reason = row.reason
   if (!reason) return null
   if (reason.kind === 'all_left') return <p class="strength-muted">Every lift left the 90 days.</p>
@@ -33,12 +35,12 @@ const Reason = ({ row }: { row: MovedRow }) => {
       <p class="strength-muted">
         A better lift left the 90 days.
         {reason.best_now &&
-          ` Best now: ${reason.best_now.name}, ${liftDetailParts(reason.best_now.best).set}.`}
+          ` Best now: ${reason.best_now.name}, ${liftDetailParts(reason.best_now.best, unit).set}.`}
       </p>
     )
   }
   const { best } = reason.lift
-  const { day, set } = liftDetailParts(best)
+  const { day, set } = liftDetailParts(best, unit)
   return (
     <p class="strength-muted">
       New best: {reason.lift.name}, {set} on <a href={`/detail/activity/${best.session_id}`}>{day}</a>
@@ -88,6 +90,7 @@ export const LeavingSection = ({
   name: string
   score: StrengthScore
 }) => {
+  const unit = useWeightUnit()
   const now = new Date()
   const leaving = leavingSoon(score, now)
   if (leaving.length === 0) return null
@@ -106,7 +109,7 @@ export const LeavingSection = ({
               <span class="strength-score-points">{pointsLabel(l.lift.score)}</span>
             </div>
             <p class="strength-muted">
-              {l.groups.join(', ')} · {liftDetailParts(l.lift.best).set} · leaves {leavesIn(l.days)}
+              {l.groups.join(', ')} · {liftDetailParts(l.lift.best, unit).set} · leaves {leavesIn(l.days)}
             </p>
           </li>
         ))}

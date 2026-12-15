@@ -29,7 +29,7 @@ import {
 import { auth } from '../../state/auth'
 import { muscleTiers } from '../ActivityTypeItem/catalogEntryView'
 import { SETS_PATH, STRENGTH_QUERY_KEYS, STRENGTH_TYPE } from './constants'
-import { browserStorage, readLegacyPrefs, readLiveDraft } from './draftStorage'
+import { browserStorage, clearLegacyPref, readLegacyPrefs, readLiveDraft } from './draftStorage'
 import { createLegacyPrefsCarrier, type StrengthPrefs, strengthPrefs } from './prefsModel'
 import { isInProgress, type SetRow } from './sessionModel'
 import { REPEAT_DAYS, unfinishedDraft, unfinishedOnServer } from './startModel'
@@ -175,7 +175,7 @@ export const useExerciseContext = (
 
 const carryLegacyPrefs = createLegacyPrefsCarrier()
 
-/** The user's rest length and weight step, carrying values older versions kept in the browser into the settings. */
+/** The user's rest length, weight step and weight unit, carrying values older versions kept in the browser into the settings. */
 export const useStrengthPrefs = () => {
   const queryClient = useQueryClient()
   const { token, user } = auth.value
@@ -186,7 +186,7 @@ export const useStrengthPrefs = () => {
     staleTime: FIVE_MIN,
   })
   const [legacy] = useState(() => readLegacyPrefs())
-  const [chosen, setChosen] = useState<Partial<StrengthPrefs>>({})
+  const [chosen, setChosen] = useState<Partial<Pick<StrengthPrefs, 'rest_s' | 'weight_step'>>>({})
 
   useEffect(() => {
     if (!data || !user) return
@@ -208,10 +208,12 @@ export const useStrengthPrefs = () => {
     ...strengthPrefs(data, legacy, chosen),
     setRestS: (rest_s: number) => {
       setChosen((c) => ({ ...c, rest_s }))
+      clearLegacyPref('rest_s')
       void save({ strength_rest_seconds: rest_s })
     },
     setWeightStep: (weight_step: number) => {
       setChosen((c) => ({ ...c, weight_step }))
+      clearLegacyPref('weight_step')
       void save({ strength_weight_step: weight_step })
     },
   }

@@ -1,6 +1,6 @@
 import type { ExerciseBlock, SessionDraft } from './sessionModel'
 
-import { WEIGHT_STEPS } from './formModel'
+import { weightSteps } from './formModel'
 import { REST_LENGTHS_S } from './restTimer'
 
 export type DraftStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>
@@ -141,14 +141,20 @@ export const readLegacyPrefs = (storage = browserStorage()): LegacyPrefs => {
     return {
       found: rest !== null || step !== null,
       rest_s: allowedNumber(rest, REST_LENGTHS_S),
-      weight_step: allowedNumber(step, WEIGHT_STEPS),
+      weight_step: allowedNumber(step, weightSteps('kg')),
     }
   } catch {
     return { found: false }
   }
 }
 
+const LEGACY_KEYS = { rest_s: REST_LENGTH_KEY, weight_step: WEIGHT_STEP_KEY } as const
+
 export const clearLegacyPrefs = (storage = browserStorage()): void => {
   remove(storage, REST_LENGTH_KEY)
   remove(storage, WEIGHT_STEP_KEY)
 }
+
+/** Removes one of the browser's older values, so a carry-over still pending cannot overwrite a value chosen since. */
+export const clearLegacyPref = (pref: keyof typeof LEGACY_KEYS, storage = browserStorage()): void =>
+  remove(storage, LEGACY_KEYS[pref])

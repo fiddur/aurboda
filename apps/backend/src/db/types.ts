@@ -505,7 +505,8 @@ export interface UserSettings {
   sex?: BiologicalSex // Biological sex for calorie calculation
   sleep_need_minutes?: number // Sleep need per night in minutes; sleep debt is judged against it (default 480)
   strength_rest_seconds?: number // Rest after a logged set in a live strength session, seconds (unset = 120)
-  strength_weight_step?: number // Weight step of the strength set form, in the weight unit (unset = 2.5)
+  strength_weight_step?: number // Weight step of the strength set form, in the weight unit (unset = 2.5 kg or 5 lb)
+  strength_weight_unit?: 'kg' | 'lb' // Unit the strength pages show and take; stored weights stay kg (unset = kg)
   timeline_daily_metrics?: TimelineDailyMetric[] // Daily metric tracks the Timeline draws at week and month spans
   timeline_show_replies?: boolean // Show followed actors' replies to posts outside your timeline as own cards
   item_icons?: Record<string, string> // Unified icon mappings for all timeline items (tags, activities, exercise types)

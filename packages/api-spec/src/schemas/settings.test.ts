@@ -8,7 +8,10 @@ import {
 } from './data-sources-overview.ts'
 import {
   defaultSearchIndexing,
+  defaultStrengthWeightSteps,
   searchIndexingKinds,
+  strengthWeightSteps,
+  strengthWeightStepsByUnit,
   updateSettingsInputSchema,
   userSettingsResponseSchema,
 } from './settings.ts'
@@ -106,24 +109,45 @@ describe('strength_rest_seconds and strength_weight_step', () => {
     for (const strength_rest_seconds of [60, 300, null]) {
       assert.equal(parse({ strength_rest_seconds }).success, true, String(strength_rest_seconds))
     }
-    for (const strength_weight_step of [0.5, 5, null]) {
+    for (const strength_weight_step of [0.5, 5, 10, null]) {
       assert.equal(parse({ strength_weight_step }).success, true, String(strength_weight_step))
     }
   })
 
   it('refuses a rest length or a weight step outside the lists', () => {
     const rest = 'The rest length must be one of 60, 90, 120, 150, 180, 240, 300 seconds'
-    const step = 'The weight step must be one of 0.5, 1, 2.5, 5'
+    const step = 'The weight step must be one of 0.5, 1, 2.5, 5, 10'
     assert.deepEqual(messages({ strength_rest_seconds: 75 }), [[['strength_rest_seconds'], rest]])
     assert.deepEqual(messages({ strength_rest_seconds: 0 }), [[['strength_rest_seconds'], rest]])
     assert.equal(parse({ strength_rest_seconds: 120.5 }).success, false)
     assert.deepEqual(messages({ strength_weight_step: 2 }), [[['strength_weight_step'], step]])
-    assert.deepEqual(messages({ strength_weight_step: 10 }), [[['strength_weight_step'], step]])
+    assert.deepEqual(messages({ strength_weight_step: 20 }), [[['strength_weight_step'], step]])
   })
 
   it('reads as 120 seconds and 2.5 when nothing is stored', () => {
     const { strength_rest_seconds, strength_weight_step } = userSettingsResponseSchema.shape
     assert.equal(strength_rest_seconds.parse(undefined), 120)
     assert.equal(strength_weight_step.parse(undefined), 2.5)
+  })
+})
+
+describe('strength_weight_unit', () => {
+  it('takes kg, lb and null, and refuses anything else', () => {
+    for (const strength_weight_unit of ['kg', 'lb', null]) {
+      assert.equal(updateSettingsInputSchema.safeParse({ strength_weight_unit }).success, true)
+    }
+    assert.equal(updateSettingsInputSchema.safeParse({ strength_weight_unit: 'stone' }).success, false)
+  })
+
+  it('reads as kg when nothing is stored', () => {
+    assert.equal(userSettingsResponseSchema.shape.strength_weight_unit.parse(undefined), 'kg')
+  })
+
+  it("lists each unit's weight steps within the steps the input takes", () => {
+    assert.deepEqual(strengthWeightStepsByUnit, { kg: [0.5, 1, 2.5, 5], lb: [1, 2.5, 5, 10] })
+    assert.deepEqual(defaultStrengthWeightSteps, { kg: 2.5, lb: 5 })
+    for (const step of [...strengthWeightStepsByUnit.kg, ...strengthWeightStepsByUnit.lb]) {
+      assert.ok((strengthWeightSteps as readonly number[]).includes(step), String(step))
+    }
   })
 })

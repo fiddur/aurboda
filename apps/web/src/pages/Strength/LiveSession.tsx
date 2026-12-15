@@ -5,6 +5,8 @@ import { format } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
+
 import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { formatMeasure } from '../../utils/measures'
@@ -106,6 +108,7 @@ const CurrentBlock = ({
   history,
   superset,
   weightStep,
+  weightUnit,
   onWeightStepChange,
   onChange,
 }: {
@@ -114,6 +117,7 @@ const CurrentBlock = ({
   history: ActivityItemHistory | undefined
   superset: boolean
   weightStep: number
+  weightUnit: WeightUnit
   onWeightStepChange: (step: number) => void
   onChange: (fn: (blocks: ExerciseBlock[]) => ExerciseBlock[], opts?: { logged?: boolean }) => void
 }) => {
@@ -125,14 +129,14 @@ const CurrentBlock = ({
   const info = [
     ...(ctx.lastTime
       ? [
-          `Last time, ${format(new Date(ctx.lastTime.start_time), 'EEE d MMM')}: ${lastItems.map(setLabel).join(', ')}`,
+          `Last time, ${format(new Date(ctx.lastTime.start_time), 'EEE d MMM')}: ${lastItems.map((set) => setLabel(set, weightUnit)).join(', ')}`,
         ]
       : []),
-    ...(ctx.bestE1rm !== undefined ? [`Best e1RM ${formatMeasure('e1rm', ctx.bestE1rm)}`] : []),
+    ...(ctx.bestE1rm !== undefined ? [`Best e1RM ${formatMeasure('e1rm', ctx.bestE1rm, weightUnit)}`] : []),
   ]
   const records =
     group?.previous && group.records.length > 0
-      ? recordLines(group.records, group.measures, setsOfExercise(draft.blocks, block.exercise))
+      ? recordLines(group.records, group.measures, setsOfExercise(draft.blocks, block.exercise), weightUnit)
       : undefined
   const setNumber = block.sets.length + 1
 
@@ -147,6 +151,7 @@ const CurrentBlock = ({
       records={records}
       timed={timed}
       weightStep={weightStep}
+      weightUnit={weightUnit}
       onUpdateSet={(i, set) => onChange((blocks) => updateSet(blocks, block.id, i, set))}
       onDeleteSet={(i) => onChange((blocks) => deleteSet(blocks, block.id, i))}
       onRemove={() => onChange((blocks) => removeBlock(blocks, block.id))}
@@ -161,6 +166,7 @@ const CurrentBlock = ({
           timed={timed}
           submitLabel={`Log set ${setNumber}`}
           weightStep={weightStep}
+          weightUnit={weightUnit}
           onWeightStepChange={onWeightStepChange}
           onSubmit={(set) => onChange((blocks) => logSet(blocks, block.id, set), { logged: true })}
         />
@@ -402,6 +408,7 @@ export const LiveSession = ({
             history={history.data}
             superset={supersets.has(block.id)}
             weightStep={prefs.weight_step}
+            weightUnit={prefs.weight_unit}
             onWeightStepChange={prefs.setWeightStep}
             onChange={changeBlocks}
           />
@@ -409,7 +416,7 @@ export const LiveSession = ({
           <CollapsedBlock
             key={block.id}
             block={block}
-            summary={blockSummary(block)}
+            summary={blockSummary(block, prefs.weight_unit)}
             superset={supersets.has(block.id)}
             onSelect={() => change((d) => ({ ...d, current_block_id: block.id }), false)}
           />

@@ -141,6 +141,7 @@ describe('getSettingsResponse', () => {
     expect(result.sleep_need_minutes).toBe(480)
     expect(result.strength_rest_seconds).toBe(120)
     expect(result.strength_weight_step).toBe(2.5)
+    expect(result.strength_weight_unit).toBe('kg')
     expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '07:00' })
   })
 
@@ -152,6 +153,20 @@ describe('getSettingsResponse', () => {
 
     expect(result.strength_rest_seconds).toBe(180)
     expect(result.strength_weight_step).toBe(1)
+  })
+
+  test.each([
+    { expected: 5, stored: { strength_weight_unit: 'lb' as const } },
+    { expected: 2.5, stored: { strength_weight_unit: 'kg' as const } },
+    { expected: 10, stored: { strength_weight_step: 10, strength_weight_unit: 'lb' as const } },
+  ])('gives the weight step $expected for the stored $stored', async ({ expected, stored }) => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(stored)
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.strength_weight_unit).toBe(stored.strength_weight_unit)
+    expect(result.strength_weight_step).toBe(expected)
   })
 
   test('passes stored goal_streak_reminders through', async () => {
@@ -1006,7 +1021,23 @@ describe('validateAndUpdateSettings', () => {
     ])
   })
 
-  test.each([{ strength_rest_seconds: 75 }, { strength_weight_step: 2 }])(
+  test('stores the strength weight unit and a step of 10, and resets the unit to kg with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { strength_weight_step: 10, strength_weight_unit: 'lb' })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { strength_weight_step: 10, strength_weight_unit: 'lb' },
+      [],
+    )
+
+    await validateAndUpdateSettings('testuser', { strength_weight_unit: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['strength_weight_unit'])
+  })
+
+  test.each([{ strength_rest_seconds: 75 }, { strength_weight_step: 2 }, { strength_weight_unit: 'stone' }])(
     'rejects a strength setting outside its list: %o',
     async (input) => {
       vi.mocked(db.getOAuthToken).mockResolvedValue(null)

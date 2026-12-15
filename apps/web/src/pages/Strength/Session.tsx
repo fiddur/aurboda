@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import type { Activity } from '../../state/api/types'
 
+import { useWeightUnit } from '../../components/useWeightUnit'
 import { fetchActivityById } from '../../state/api'
 import { safeBackPath } from './backPath'
 import { detailUrl, sessionUrl, STRENGTH_TYPE } from './constants'
@@ -37,32 +38,35 @@ interface LiveState {
 
 const PLAN_GONE = 'That plan no longer exists. Starting an empty session.'
 
-const ReadOnlySession = ({ activity, id }: { activity: Activity; id: string }) => (
-  <div class="page page--narrow strength-page">
-    <header class="strength-sticky-header">
-      <h1>Session</h1>
-      <a class="btn-secondary" href={detailUrl(id)}>
-        Open the session
-      </a>
-    </header>
-    <p class="strength-muted">
-      This session comes from {activity.source ?? 'another source'}; change it on the session page.
-    </p>
-    {blocksFromSets(setsOfData(activity.data)).map((block) => (
-      <section key={block.id} class="strength-card strength-block">
-        <h2>{block.exercise}</h2>
-        <ol class="strength-sets">
-          {block.sets.map((set, i) => (
-            <li key={i} class="strength-set strength-set-row">
-              <span class="strength-set-number">{i + 1}</span>
-              <span class="strength-set-label">{setLabel(set)}</span>
-            </li>
-          ))}
-        </ol>
-      </section>
-    ))}
-  </div>
-)
+const ReadOnlySession = ({ activity, id }: { activity: Activity; id: string }) => {
+  const unit = useWeightUnit()
+  return (
+    <div class="page page--narrow strength-page">
+      <header class="strength-sticky-header">
+        <h1>Session</h1>
+        <a class="btn-secondary" href={detailUrl(id)}>
+          Open the session
+        </a>
+      </header>
+      <p class="strength-muted">
+        This session comes from {activity.source ?? 'another source'}; change it on the session page.
+      </p>
+      {blocksFromSets(setsOfData(activity.data)).map((block) => (
+        <section key={block.id} class="strength-card strength-block">
+          <h2>{block.exercise}</h2>
+          <ol class="strength-sets">
+            {block.sets.map((set, i) => (
+              <li key={i} class="strength-set strength-set-row">
+                <span class="strength-set-number">{i + 1}</span>
+                <span class="strength-set-label">{setLabel(set, unit)}</span>
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </div>
+  )
+}
 
 const OtherDraftNotice = ({ draft }: { draft: SessionDraft }) => (
   <div class="page page--narrow strength-page">

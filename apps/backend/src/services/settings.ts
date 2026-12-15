@@ -2,6 +2,7 @@ import {
   blankToNull,
   defaultGoals,
   defaultSearchIndexing,
+  defaultStrengthWeightSteps,
   effectiveSyncStaleDays,
   type Goal,
   isKnownTimezone,
@@ -249,6 +250,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sleep_need_minutes: true,
   strength_rest_seconds: true,
   strength_weight_step: true,
+  strength_weight_unit: true,
   sync_intervals: true,
   sync_stale_days: true,
   tag_icons: true,
@@ -271,6 +273,8 @@ const withDefaults = (settings: UserSettings) =>
   settingsWithDefaultsSchema.parse({
     ...settings,
     search_indexing: { ...defaultSearchIndexing, ...settings.search_indexing },
+    strength_weight_step:
+      settings.strength_weight_step ?? defaultStrengthWeightSteps[settings.strength_weight_unit ?? 'kg'],
     sync_stale_days: effectiveSyncStaleDays(settings.sync_stale_days),
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,

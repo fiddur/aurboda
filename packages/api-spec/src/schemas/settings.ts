@@ -335,8 +335,20 @@ export const syncStaleDaysValueSchema = z.number().int().min(0).max(365)
 
 export const strengthRestLengthsSeconds = [60, 90, 120, 150, 180, 240, 300] as const
 export const defaultStrengthRestSeconds = 120
-export const strengthWeightSteps = [0.5, 1, 2.5, 5] as const
-export const defaultStrengthWeightStep = 2.5
+export const strengthWeightUnits = ['kg', 'lb'] as const
+export type StrengthWeightUnit = (typeof strengthWeightUnits)[number]
+export const defaultStrengthWeightUnit: StrengthWeightUnit = 'kg'
+export const strengthWeightStepsByUnit = {
+  kg: [0.5, 1, 2.5, 5],
+  lb: [1, 2.5, 5, 10],
+} as const satisfies Record<StrengthWeightUnit, readonly number[]>
+export const defaultStrengthWeightSteps = { kg: 2.5, lb: 5 } as const satisfies Record<
+  StrengthWeightUnit,
+  number
+>
+/** Every step either unit offers; the input takes any of them whatever the unit. */
+export const strengthWeightSteps = [0.5, 1, 2.5, 5, 10] as const
+export const defaultStrengthWeightStep = defaultStrengthWeightSteps.kg
 
 const strengthRestSecondsInputSchema = z
   .number()
@@ -464,8 +476,12 @@ export const updateSettingsInputSchema = z
       .nullable()
       .optional()
       .meta({
-        description: `How much the weight buttons of a strength set add or take away, in the weight unit (kg): one of ${strengthWeightSteps.join(', ')} (set to null to reset to the default, ${defaultStrengthWeightStep})`,
+        description: `How much the weight buttons of a strength set add or take away, in the weight unit (kg or lb): one of ${strengthWeightSteps.join(', ')} (set to null to reset to the default, ${defaultStrengthWeightSteps.kg} for kg, ${defaultStrengthWeightSteps.lb} for lb)`,
       }),
+    strength_weight_unit: z.enum(strengthWeightUnits).nullable().optional().meta({
+      description:
+        'The weight unit the strength pages show and take: kg or lb. Stored weights stay in kg everywhere, the API included (set to null to reset to the default, kg)',
+    }),
     tag_icons: tagIconsSchema.nullable().optional().meta({
       description: 'Tag icon mappings (deprecated, use item_icons instead; set to null to clear all)',
     }),
@@ -782,8 +798,15 @@ export const userSettingsResponseSchema = baseResponseSchema
     strength_rest_seconds: z.number().int().default(defaultStrengthRestSeconds).meta({
       description: 'The rest after a logged set in a live strength session, in seconds',
     }),
-    strength_weight_step: z.number().default(defaultStrengthWeightStep).meta({
-      description: 'How much the weight buttons of a strength set add or take away, in the weight unit (kg)',
+    strength_weight_step: z
+      .number()
+      .default(defaultStrengthWeightStep)
+      .meta({
+        description: `How much the weight buttons of a strength set add or take away, in the weight unit (kg or lb); unset, ${defaultStrengthWeightSteps.kg} for kg and ${defaultStrengthWeightSteps.lb} for lb`,
+      }),
+    strength_weight_unit: z.enum(strengthWeightUnits).default(defaultStrengthWeightUnit).meta({
+      description:
+        'The weight unit the strength pages show and take: kg or lb. Stored weights stay in kg everywhere, the API included',
     }),
     tag_icons: tagIconsSchema.default({}).meta({
       description: 'Tag icon mappings (deprecated, use item_icons)',

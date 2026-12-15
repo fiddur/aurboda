@@ -1,5 +1,7 @@
 import type { ActivityItemGroup, ActivityItemHistory, StrengthScore } from '@aurboda/api-spec'
 
+import type { WeightUnit } from '../../utils/weightUnit'
+
 import { isSameName } from '../../components/knownValueSuggestions'
 import { formatMeasure } from '../../utils/measures'
 import { recordLines } from './records'
@@ -19,6 +21,7 @@ export interface SummaryInput {
   scoreBefore?: StrengthScore | null
   scoreAfter?: StrengthScore | null
   activeCalories?: number
+  unit?: WeightUnit
 }
 
 export interface SummaryStat {
@@ -89,6 +92,7 @@ const groupOf = (history: ActivityItemHistory | undefined, exercise: string): Ac
 const exerciseRecords = (
   blocks: ExerciseBlock[],
   history: ActivityItemHistory | undefined,
+  unit: WeightUnit,
 ): SummaryExercise[] => {
   const seen: string[] = []
   return blocks.map((block) => {
@@ -97,17 +101,22 @@ const exerciseRecords = (
     const group = first ? groupOf(history, block.exercise) : undefined
     const lines =
       group?.previous && group.records.length > 0
-        ? recordLines(group.records, group.measures, setsOfExercise(blocks, block.exercise))
+        ? recordLines(group.records, group.measures, setsOfExercise(blocks, block.exercise), unit)
         : undefined
     return {
       name: block.exercise,
       records: lines ? [...lines.session, ...[...lines.bySet.values()].flat()] : [],
-      summary: blockSummary(block),
+      summary: blockSummary(block, unit),
     }
   })
 }
 
-const sessionStats = (sets: SetRow[], minutes: number, activeCalories: number | undefined): SummaryStat[] => {
+const sessionStats = (
+  sets: SetRow[],
+  minutes: number,
+  activeCalories: number | undefined,
+  unit: WeightUnit,
+): SummaryStat[] => {
   const working = sets.filter((s) => !isWarmup(s))
   const warmups = sets.length - working.length
   const volume = working.reduce((sum, s) => sum + num(s.weight) * num(s.reps), 0)
@@ -117,7 +126,7 @@ const sessionStats = (sets: SetRow[], minutes: number, activeCalories: number | 
     { label: 'Exercises', value: String(exerciseNames(sets).length) },
     { label: warmups > 0 ? `Sets (+${warmups} warmup)` : 'Sets', value: String(working.length) },
     ...(volume > 0
-      ? [{ label: 'Volume', value: formatMeasure('volume', volume) }]
+      ? [{ label: 'Volume', value: formatMeasure('volume', volume, unit) }]
       : reps > 0
         ? [{ label: 'Total reps', value: String(reps) }]
         : []),
@@ -136,10 +145,11 @@ export const sessionSummaryView = ({
   scoreBefore,
   scoreAfter,
   activeCalories,
+  unit = 'kg',
 }: SummaryInput): SessionSummaryView => {
   const sets = setsOfData(activity.data)
   const minutes = sessionMinutes(activity.start_time, activity.end_time)
-  const exercises = exerciseRecords(blocksFromSets(sets), history)
+  const exercises = exerciseRecords(blocksFromSets(sets), history, unit)
   const recordCount = exercises.reduce((n, e) => n + e.records.length, 0)
   const recordsLine = recordCount > 0 ? plural(recordCount, 'new record', 'new records') : undefined
   const moves = scoreMoves(scoreBefore, scoreAfter)
@@ -150,5 +160,5 @@ export const sessionSummaryView = ({
   const highlights = [...moves.map(moveLine), ...(recordsLine ? [recordsLine] : [])].filter(
     (l) => l !== headline,
   )
-  return { exercises, headline, highlights, stats: sessionStats(sets, minutes, activeCalories) }
+  return { exercises, headline, highlights, stats: sessionStats(sets, minutes, activeCalories, unit) }
 }
