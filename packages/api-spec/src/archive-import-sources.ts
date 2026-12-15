@@ -9,6 +9,7 @@ const GOOGLE_FIT_DATA = '(?:^|/)Fit/All Data'
 const NOT_MAC_METADATA = '^(?!(?:.*/)?__MACOSX/)(?!(?:.*/)?\\._)'
 /** `export.xml`, named in the phone's language, at the root or in one folder; not the clinical `export_cda.xml`. */
 const APPLE_HEALTH_XML = '^(?:[^/]+/)?(?![^/]*_cda\\.xml$)[^/]+\\.xml$'
+const LASTFM_CSV = `${NOT_MAC_METADATA}.*\\.csv$`
 
 export const archiveImportSources: ArchiveImportSourceInfo[] = [
   {
@@ -24,6 +25,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     item_paths: ['^(?:[^/]+/)?activities/[^/]+\\.(?:fit|gpx|tcx|bin)(?:\\.gz)?$'],
     name: 'Strava',
     nested_zip_paths: [],
+    split_csv_paths: [],
     split_json_paths: [],
     split_xml_paths: [],
   },
@@ -44,6 +46,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Garmin Connect',
     nested_zip_paths: ['(?:^|/)DI-Connect-Uploaded-Files/[^/]*\\.zip$'],
+    split_csv_paths: [],
     split_json_paths: [],
     split_xml_paths: [],
   },
@@ -80,6 +83,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Google (Fit and Health)',
     nested_zip_paths: [],
+    split_csv_paths: [],
     split_json_paths: [`${GOOGLE_FIT_DATA}/[^/]*\\.json$`],
     split_xml_paths: [],
   },
@@ -101,6 +105,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Polar Flow',
     nested_zip_paths: [],
+    split_csv_paths: [],
     split_json_paths: [],
     split_xml_paths: [],
   },
@@ -117,6 +122,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     item_paths: [APPLE_HEALTH_XML, '^(?:[^/]+/)?workout-routes/[^/]+\\.gpx$'],
     name: 'Apple Health',
     nested_zip_paths: [],
+    split_csv_paths: [],
     split_json_paths: [],
     split_xml_paths: [APPLE_HEALTH_XML],
   },
@@ -134,6 +140,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     loose_files: true,
     name: 'Oura',
     nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
+    split_csv_paths: [],
     split_json_paths: [`${NOT_MAC_METADATA}.*\\.json$`],
     split_xml_paths: [],
   },
@@ -157,6 +164,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     ],
     name: 'Withings',
     nested_zip_paths: [],
+    split_csv_paths: [],
     split_json_paths: [],
     split_xml_paths: [],
   },
@@ -172,6 +180,25 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
     loose_files: true,
     name: 'Activity files',
     nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
+    split_csv_paths: [],
+    split_json_paths: [],
+    split_xml_paths: [],
+  },
+  {
+    archive_name: 'Last.fm scrobbles CSV',
+    how_to_export: [
+      'Open mainstream.ghan.nl/export.html (or lastfm.ghan.nl/export) in a browser.',
+      'Enter your Last.fm username, choose Scrobbles (not Loved tracks) and CSV, and download the file.',
+      'Choose the CSV file here, or a ZIP of it. It is read in your browser and sent in parts if it is large.',
+      'A later export can be imported again: scrobbles already in Aurboda are not stored twice.',
+    ],
+    id: 'lastfm',
+    index_paths: [],
+    item_paths: [LASTFM_CSV],
+    loose_files: true,
+    name: 'Last.fm',
+    nested_zip_paths: [`${NOT_MAC_METADATA}.*\\.zip$`],
+    split_csv_paths: [LASTFM_CSV],
     split_json_paths: [],
     split_xml_paths: [],
   },
@@ -219,5 +246,13 @@ export const isSplitJsonPath = (info: ArchiveImportSourceInfo, path: string): bo
 export const isSplitXmlPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
   matchesAny(info.split_xml_paths, archivePartBasePath(path))
 
+export const isSplitCsvPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
+  matchesAny(info.split_csv_paths, archivePartBasePath(path))
+
+const paddedPartPath = (path: string, k: number): string => `${path}#${String(k).padStart(5, '0')}`
+
 /** The path of part `k` (from 1) of a file sent in parts as XML: `<path>#<k>`, the number zero-padded to five digits. */
-export const xmlPartPath = (path: string, k: number): string => `${path}#${String(k).padStart(5, '0')}`
+export const xmlPartPath = paddedPartPath
+
+/** The path of part `k` (from 1) of a file sent in parts as CSV: `<path>#<k>`, the number zero-padded to five digits. */
+export const csvPartPath = paddedPartPath

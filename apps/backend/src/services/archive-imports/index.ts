@@ -62,12 +62,14 @@ import { defaultGarminProcessDeps } from '../../integrations/garmin/process.ts'
 import { processOuraData } from '../../integrations/oura/process.ts'
 import { gunzipCapped, MAX_ACTIVITY_FILE_BYTES } from '../activity-files/parse.ts'
 import { auditInfo } from '../audit-log.ts'
+import { defaultScrobbleStoreDeps, storeScrobbles } from '../scrobbles.ts'
 import { getUserTimezone } from '../settings.ts'
 import { activityFilesAdapter } from './activity-files.ts'
 import { appleHealthAdapter } from './apple-health.ts'
 import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
+import { lastfmAdapter } from './lastfm.ts'
 import { ouraAdapter } from './oura.ts'
 import { polarAdapter } from './polar.ts'
 import { stravaAdapter } from './strava.ts'
@@ -80,6 +82,7 @@ const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   apple_health: appleHealthAdapter,
   garmin: garminAdapter,
   google: googleAdapter,
+  lastfm: lastfmAdapter,
   oura: ouraAdapter,
   polar: polarAdapter,
   strava: stravaAdapter,
@@ -347,6 +350,10 @@ export const defaultArchiveImportDeps = ({
       onTrackWritten,
       rebuildActivityTrack: (...args) => rebuildActivityTrackFromLocations(...args),
       writeCumulativeImport: (...args) => writeCumulativeImport(...args),
+    },
+    lastfm: {
+      findRawRecordExternalIds: (...args) => findRawRecordExternalIds(...args),
+      storeScrobbles: (user, scrobbles) => storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),
     },
     onActivityMutated,
     oura: {
