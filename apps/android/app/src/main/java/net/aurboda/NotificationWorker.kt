@@ -80,12 +80,16 @@ class NotificationWorker(
 
     /**
      * The periodic poll runs every 15 minutes; a reminder should arrive on time, so one extra poll
-     * runs just after the next one is due. A failed read schedules nothing and never fails the run.
+     * runs just after the next one is due, unless an earlier one still waits (see [nextReminderPoll]).
+     * A failed read schedules nothing and never fails the run.
      */
     private suspend fun scheduleNextReminderPoll(ctx: Context, httpClient: HttpClient, apiUrl: String, authToken: String) {
         try {
             val nextDueAt = fetchReminders(httpClient, apiUrl, authToken)?.nextDueAt
-            reminderPollDelaySeconds(nextDueAt, Instant.now())?.let { scheduleReminderPoll(ctx, it) }
+            nextReminderPoll(nextDueAt, getReminderPollAt(ctx), Instant.now())?.let {
+                scheduleReminderPoll(ctx, it.delaySeconds)
+                setReminderPollAt(ctx, it.at)
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Reminder poll scheduling failed: ${e.message}")
         }

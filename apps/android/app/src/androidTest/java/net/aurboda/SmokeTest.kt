@@ -3,6 +3,7 @@ package net.aurboda
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.os.ParcelFileDescriptor
+import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
@@ -164,10 +165,19 @@ class SmokeTest {
         inFront = 0
         screenshot("other-window")
         // Each back is given time to land: pressing on through a closing window leaves the app.
-        if (backs++ < MAX_BACKS) ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        if (!answerNotResponding() && backs++ < MAX_BACKS) ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
         Thread.sleep(SETTLE_MS)
       }
     }
+  }
+
+  /** Taps Wait on a system "isn't responding" dialog, which back does not always close. */
+  private fun answerNotResponding(): Boolean {
+    val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
+    if (root.findAccessibilityNodeInfosByText("isn't responding").isEmpty()) return false
+    var node: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
+    while (node != null && !node.isClickable) node = node.parent
+    return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
   }
 
   private fun screenshot(name: String) {

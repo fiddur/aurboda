@@ -93,3 +93,59 @@ describe('kotlinOpenApiDocument', () => {
     assert.deepEqual(filtered.components.responses, fullDocument.components.responses)
   })
 })
+
+describe('kotlinOpenApiDocument and defaults', () => {
+  const withDefaults = {
+    components: {
+      schemas: {
+        AllDefaulted: {
+          properties: { pages: { default: [], items: { type: 'string' }, type: 'array' } },
+          required: ['pages'],
+          type: 'object',
+        },
+        Settings: {
+          properties: {
+            enabled: { default: false, type: 'boolean' },
+            limit: { default: 3, type: 'number' },
+            mode: { default: 'a', enum: ['a', 'b'], type: 'string' },
+            name: { type: 'string' },
+            nullable: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null },
+            pages: { default: [], items: { type: 'string' }, type: 'array' },
+            source: { $ref: '#/components/schemas/Source', default: 'default' },
+          },
+          required: ['enabled', 'limit', 'mode', 'name', 'nullable', 'pages', 'source'],
+          type: 'object',
+        },
+        Source: { enum: ['default', 'custom'], type: 'string' },
+      },
+    },
+    paths: {
+      '/all': { get: jsonResponse(ref('AllDefaulted')) },
+      '/settings': { get: jsonResponse(ref('Settings')) },
+    },
+  }
+  const schemas = kotlinOpenApiDocument(withDefaults).components.schemas as Record<
+    string,
+    Record<string, unknown>
+  >
+
+  it('drops a defaulted $ref, array or nullable from required', () => {
+    const required = schemas.Settings.required as string[]
+    for (const name of ['nullable', 'pages', 'source']) {
+      assert.ok(!required.includes(name), `${name} stays required`)
+    }
+  })
+
+  it('keeps a defaulted boolean, number or inline enum, and a property without a default', () => {
+    assert.deepEqual(schemas.Settings.required, ['enabled', 'limit', 'mode', 'name'])
+  })
+
+  it('removes a required list that ends up empty', () => {
+    assert.ok(!('required' in schemas.AllDefaulted))
+    assert.deepEqual(schemas.AllDefaulted.properties, withDefaults.components.schemas.AllDefaulted.properties)
+  })
+
+  it('leaves the input document alone', () => {
+    assert.deepEqual(withDefaults.components.schemas.AllDefaulted.required, ['pages'])
+  })
+})

@@ -12,6 +12,7 @@ private const val POST_NOTIF_PREFS = "AurbodaAppPrefs"
 private const val POST_NOTIF_ENABLED_KEY = "postNotificationsEnabled"
 private const val POST_NOTIF_HIGH_WATER_KEY = "postNotificationsHighWater"
 private const val CENTRAL_NOTIF_HIGH_WATER_KEY = "centralNotificationsHighWater"
+private const val REMINDER_POLL_AT_KEY = "reminderPollAt"
 
 private fun postNotifPrefs(context: Context) =
     context.getSharedPreferences(POST_NOTIF_PREFS, Context.MODE_PRIVATE)
@@ -49,4 +50,14 @@ fun getCentralNotifyHighWater(context: Context): Instant? {
 
 fun setCentralNotifyHighWater(context: Context, highWater: Instant) {
     postNotifPrefs(context).edit().putString(CENTRAL_NOTIF_HIGH_WATER_KEY, highWater.toString()).apply()
+}
+
+/** When the extra reminder poll last scheduled runs, or null before the first one. */
+fun getReminderPollAt(context: Context): Instant? {
+    val raw = postNotifPrefs(context).getString(REMINDER_POLL_AT_KEY, null) ?: return null
+    return runCatching { Instant.parse(raw) }.getOrNull()
+}
+
+fun setReminderPollAt(context: Context, at: Instant) {
+    postNotifPrefs(context).edit().putString(REMINDER_POLL_AT_KEY, at.toString()).apply()
 }

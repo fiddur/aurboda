@@ -426,7 +426,11 @@ import {
   updateSegmentBodySchema,
 } from './schemas/segments.ts'
 import { setFoodItemSensitivitiesBodySchema } from './schemas/sensitivities.ts'
-import { updateSettingsInputSchema, userSettingsResponseSchema } from './schemas/settings.ts'
+import {
+  menuSettingsResponseSchema,
+  updateSettingsInputSchema,
+  userSettingsResponseSchema,
+} from './schemas/settings.ts'
 import { latestSleepResponseSchema, sleepDebtQuerySchema, sleepDebtResponseSchema } from './schemas/sleep.ts'
 import { recentActivitiesResponseSchema } from './schemas/social.ts'
 import {
@@ -7270,6 +7274,23 @@ export const openApiDocument = createDocument({
           },
           security: [{ bearerAuth: [] }],
           summary: 'Update user settings',
+          tags: ['Settings'],
+        },
+      },
+      '/user/settings/menu': {
+        get: {
+          description:
+            'Only what the menus need: the paths hidden from the menus and whether the user is an admin. The Android app reads it whenever it resumes; GET /user/settings carries the same fields.',
+          responses: {
+            200: {
+              content: {
+                'application/json': { schema: menuSettingsResponseSchema },
+              },
+              description: 'Successful response',
+            },
+          },
+          security: [{ bearerAuth: [] }],
+          summary: 'Get the menu settings',
           tags: ['Settings'],
         },
       },

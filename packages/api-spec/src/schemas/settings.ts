@@ -842,6 +842,24 @@ export const userSettingsResponseSchema = baseResponseSchema
 
 export type UserSettingsResponse = z.infer<typeof userSettingsResponseSchema>
 
+export const menuSettingsResponseSchema = baseResponseSchema
+  .extend({
+    hidden_pages: hiddenPagesSchema.default([]).meta({
+      description:
+        'Menu paths hidden from the menus (empty = every page shows); Home, Settings, Help, Notifications and the admin pages always show',
+    }),
+    is_admin: z
+      .boolean()
+      .optional()
+      .meta({ description: 'Whether you are an admin of this server (read-only)' }),
+  })
+  .meta({
+    description: 'What the menus need from the user settings: the hidden pages and whether you are an admin',
+    id: 'MenuSettingsResponse',
+  })
+
+export type MenuSettingsResponse = z.infer<typeof menuSettingsResponseSchema>
+
 export const uploadIconResponseSchema = baseResponseSchema
   .extend({
     id: z.string().uuid().optional().meta({ description: 'Icon ID' }),

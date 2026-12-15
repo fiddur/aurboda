@@ -5,6 +5,7 @@ import {
   type GoalHistoryResponse,
   type GoalsProgressResponse,
   type GoalStreaksResponse,
+  type MenuSettingsResponse,
   type PutTagMappingBody,
   putTagMappingBodySchema,
   type SetTagMappingResponse,
@@ -18,6 +19,7 @@ import { getGoalHistory } from '../services/goal-history.ts'
 import { getGoalStreaks, getWidgetGoalsProgress } from '../services/goal-streaks.ts'
 import { getGoalsProgress } from '../services/goals.ts'
 import {
+  getMenuSettings,
   getSettingsResponse,
   type HrSettingsChanged,
   type ProfileChanged,
@@ -39,6 +41,14 @@ export const createSettingsRouter = (
     async (req, res) => {
       const result = await getSettingsResponse(req.user!)
       res.json(result)
+    },
+  )
+
+  router.get<Record<string, never>, MenuSettingsResponse>(
+    '/user/settings/menu',
+    authMiddleware,
+    async (req, res) => {
+      res.json(await getMenuSettings(req.user!))
     },
   )
 
