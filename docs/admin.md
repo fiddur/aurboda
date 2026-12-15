@@ -468,8 +468,13 @@ answer came, e.g. a refused connection) and a short status line (status code and
 network error, never a response body), the number of failed attempts since the host last accepted a
 delivery, and when the run of failures started. The list shows hosts whose latest attempts failed,
 most recent first; a host leaves it once it accepts a delivery again. A `404` or `410` is given up on
-at once. Removing followers on dead servers is not automatic. A server without a job queue delivers
-synchronously and records nothing here.
+at once. A host whose failures span a week (`last_failed_at` at least 7 days after `first_failed_at`)
+is paused: it gets one attempt a day, and the other deliveries to it are dropped. Once they span 30
+days, the nightly `federation-dead-server-sweep` (03:29) removes its followers from every account,
+with an audit entry in each (category `data`) naming the host, the count and the actor URIs. The host
+stays in the list until it accepts a delivery; `last_probe_at` and `followers_removed_at` in the table
+show the day's attempt and the removal. See [Delivery queue](features/feed.md#delivery-queue). A
+server without a job queue delivers synchronously and records nothing here.
 
 **Public tag pages** (`public_tag_pages`, `public_tag_retention_days`, Admin Settings → **Public
 tag pages**, `PATCH /admin/settings`): up to 20 hashtags, each with a public page at

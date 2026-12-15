@@ -578,20 +578,39 @@ has its deliveries held by Fedify's circuit breaker (dropped after three days). 
 retries a job itself. A job is deleted the moment it is handled, because it carries the sender's
 signing key; one that a dying process left behind is gone within the hour. Deliveries from one
 account to one server go one at a time, in the order they were queued, so an edit does not
-overtake its post and an undo does not overtake what it undoes. A delivery waiting for its retry
-does not hold the later ones back, so those can arrive first. The order holds within one backend
-process; two processes during an overlapping deploy do not coordinate. Followers-only posts are
+overtake its post and an undo does not overtake what it undoes. The order is best effort: a
+delivery waiting for its retry does not hold the later ones back, so those can arrive first;
+pg-boss applies the one-at-a-time rule in memory after it fetches jobs, so two workers polling in
+the same moment can each take one delivery for the same server; and two processes during an
+overlapping deploy do not coordinate. A send to five or more inboxes is fanned out first
+(`fedify-fanout`) and only then queued per inbox, so a later send to fewer inboxes (a like, a
+follow, a mention) can reach a server before an earlier fanned-out post. The pairs that matter go
+the same way, a post and its edit or delete, a like and its undo, a follow and its undo, unless the
+follower count crosses five between the two. Followers-only posts are
 queued like public ones; nothing of a payload is logged. Failing servers are recorded for
 admins in `federation_delivery_failures` (see [admin docs](../admin.md#federation)). Only the
 relay `Follow` is sent at once, so its error shows on the relay. Inbound activities are not
 queued. A server without a job queue delivers synchronously, without retries, as before; the
 startup log says which (`📮 Federation delivery: …`).
 
+**Servers that stay down.** A server whose deliveries have failed without a break for a week is
+paused: from then on it gets one attempt a day, the first delivery to it after 24 hours, and every
+other delivery to it, that attempt's retries included, is dropped rather than kept. The state is
+read from `federation_delivery_failures`, so every process agrees and a deploy does not reset it.
+Once its failures span 30 days, a nightly job (`federation-dead-server-sweep`, 03:29) removes every
+follower, accepted or pending, whose inbox or shared inbox is on that server, from every account;
+each affected account gets an audit entry and no notification. Any accepted delivery ends the
+pause and starts the count over, and a removed follower whose server comes back can follow again.
+A server only gets there while something is still sent to it. Fedify's circuit breaker, in each
+process's memory, still holds deliveries to a server that fails repeatedly within minutes. Like the
+rest of this section, this needs the job queue.
+
 ### Publishing & lifecycle delivery
 
 Sharing, editing, or unsharing a post federates the matching activity to the user's
 followers (fire-and-forget; the activity is queued and a failed inbox is retried with
-backoff for about two to three days, see [Delivery queue](#delivery-queue)):
+backoff for about two to three days; a server failing for a week gets one attempt a day, see
+[Delivery queue](#delivery-queue)):
 
 | Action  | Federated activity  | Effect on followers                       |
 | ------- | ------------------- | ----------------------------------------- |
