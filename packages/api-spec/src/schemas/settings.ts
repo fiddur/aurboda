@@ -135,17 +135,20 @@ export const tagIconsSchema = z.record(z.string(), z.string()).meta({
 })
 
 /**
- * Keys use a prefix convention:
- * - Tag names or tag_keys: "Coffee", "meditation" (no prefix, backwards-compatible with tag_icons)
- * - Activity types: "activity:sleep", "activity:nap", "activity:meditation"
- * - Exercise types: "exercise:Running", "exercise:Biking", etc.
- * - Screentime categories: "category:Work", "category:Work > Programming"
+ * Keys name the item by its id, so a renamed item keeps its icon:
+ * - Activity types: `activity:<activity type name>`, e.g. "activity:sleep"
+ * - Screen time categories: `category:<screen time category id>`
+ * - Exercise types: `exercise:<exercise name>`, e.g. "exercise:Running"
+ * - Meal types: `meal:<meal type>`
+ *
+ * Name keys from before (a tag's display name such as "Coffee", or a category path such as
+ * "category:Work > Programming") are still read, and are re-keyed when the map is written.
  *
  * Values are emoji characters or image URLs. An empty string explicitly clears the default icon.
  */
 export const itemIconsSchema = z.record(z.string(), z.string()).meta({
   description:
-    'Unified icon mappings for all timeline items (tags, activities, exercise types, screentime categories). Keys use prefix convention: activity:sleep, exercise:Running, category:Work > Programming, or plain tag names.',
+    'Unified icon mappings for all timeline items. Keys: activity:<activity type name>, category:<screen time category id>, exercise:<exercise name>, meal:<meal type>. Name keys from before (a tag display name such as Coffee, or category:Work > Programming) are still read, and are re-keyed by id when written.',
   id: 'ItemIcons',
 })
 
@@ -396,7 +399,7 @@ export const updateSettingsInputSchema = z
     }),
     item_icons: itemIconsSchema.nullable().optional().meta({
       description:
-        'Unified icon mappings for all timeline items — tags, activities, exercise types (set to null to clear all)',
+        'Icons for timeline items, merged into the stored map, keyed activity:<activity type name>, category:<screen time category id>, exercise:<exercise name> or meal:<meal type>; a name key from before is re-keyed by id when it matches an item. An empty string clears an icon; null clears all',
     }),
     energy_source: energySourceSchema.nullable().optional().meta({
       description:
@@ -719,7 +722,7 @@ export const userSettingsResponseSchema = baseResponseSchema
     }),
     item_icons: itemIconsSchema.default({}).meta({
       description:
-        'Unified icon mappings for all timeline items — tags, activities, exercise types (tag key or name -> emoji/URL)',
+        'Icons for timeline items, keyed activity:<activity type name>, category:<screen time category id>, exercise:<exercise name> or meal:<meal type> (-> emoji/URL); name keys from before may still be present',
     }),
     journal_context: journalContextItemsSchema.default([]).meta({
       description: 'The journal context line: the figures shown under a journal entry for its day, in order',

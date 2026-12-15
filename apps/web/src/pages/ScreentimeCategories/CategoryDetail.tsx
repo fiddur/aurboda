@@ -2,8 +2,7 @@
  * All fields auto-save on blur. Also handles creation of new categories
  * when navigating to a UUID that doesn't exist yet.
  */
-import type { ScreentimeCategory } from '@aurboda/api-spec'
-
+import { categoryIconKey, type ScreentimeCategory } from '@aurboda/api-spec'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { format, subDays } from 'date-fns'
 import { useRoute } from 'preact-iso'
@@ -37,7 +36,9 @@ import '../../components/page-layout.css'
 import '../EntityDetail/style.css'
 import './style.css'
 
-const categoryIconKey = (name: string[]): string => `category:${name.join(' > ')}`
+/** The category's own icon: its id key, else the path key from before. */
+const ownCategoryIcon = (icons: Record<string, string>, category: ScreentimeCategory): string =>
+  icons[categoryIconKey(category.id)] ?? icons[`category:${category.name.join(' > ')}`] ?? ''
 
 const getChildren = (categories: ScreentimeCategory[], parent: ScreentimeCategory): ScreentimeCategory[] =>
   categories.filter(
@@ -186,10 +187,12 @@ function AutoSaveColor({
 }
 
 function CategoryIconEditor({
+  categoryId,
   categoryName,
   currentIcon,
   onSaved,
 }: {
+  categoryId: string
   categoryName: string[]
   currentIcon: string
   onSaved: () => void
@@ -200,17 +203,9 @@ function CategoryIconEditor({
   const suggested = !shownIcon ? suggestEmoji(leafName) : undefined
 
   const saveMutation = useMutation({
+    // The server merges the map, so clearing writes an empty string rather than leaving the key out.
     mutationFn: async (icon: string) => {
-      const settings = await fetchUserSettings()
-      const currentIcons = settings.item_icons ?? {}
-      const key = categoryIconKey(categoryName)
-      const newIcons = { ...currentIcons }
-      if (icon) {
-        newIcons[key] = icon
-      } else {
-        delete newIcons[key]
-      }
-      await updateUserSettings({ item_icons: newIcons })
+      await updateUserSettings({ item_icons: { [categoryIconKey(categoryId)]: icon } })
     },
     onSuccess: onSaved,
   })
@@ -326,7 +321,12 @@ function EditableFields({
   return (
     <div class="category-details">
       <div class="entity-fields">
-        <CategoryIconEditor categoryName={category.name} currentIcon={currentIcon} onSaved={onIconSaved} />
+        <CategoryIconEditor
+          categoryId={category.id}
+          categoryName={category.name}
+          currentIcon={currentIcon}
+          onSaved={onIconSaved}
+        />
         <AutoSaveText
           label="Name"
           value={category.name[category.name.length - 1]}
@@ -631,7 +631,7 @@ function ChildCategoriesList({
       </h3>
       <div class="children-list">
         {children.map((child) => {
-          const childIcon = icons[categoryIconKey(child.name)] ?? ''
+          const childIcon = ownCategoryIcon(icons, child)
           const childTime = getAllMatchedApps(distinctApps, child.name).reduce(
             (sum, a) => sum + a.total_duration_sec,
             0,
@@ -880,7 +880,7 @@ function ExistingCategoryPage({
   const allMatched = getAllMatchedApps(distinctApps, category.name)
   const totalTime = allMatched.reduce((sum, a) => sum + a.total_duration_sec, 0)
   const icons = userSettings?.item_icons ?? {}
-  const currentIcon = icons[categoryIconKey(category.name)] ?? ''
+  const currentIcon = ownCategoryIcon(icons, category)
 
   return (
     <div class="page page--full data-sources-page">

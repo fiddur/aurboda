@@ -3,6 +3,7 @@
  * (e.g. a meditation session from Oura), they are merged into one item instead
  * of showing as duplicates.
  */
+import { activityIconKey } from '@aurboda/api-spec'
 import { format } from 'date-fns'
 
 import type { Activity } from '../../state/api'
@@ -15,6 +16,7 @@ import {
 } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
+import { activityItemIcon } from '../../utils/itemIcons'
 
 export const ACTIVITY_TYPE_MERGE_MAP: Record<string, string[]> = {
   breathwork: ['meditation'],
@@ -108,7 +110,7 @@ export const createDurationActivityItem = (
   const actEnd = activity.end_time!
   const displayName = activity.title ?? toDisplayName(activity.activity_type)
   const icon =
-    itemIcons[activity.activity_type] ??
+    activityItemIcon(itemIcons, activity.activity_type) ??
     typeDefinitions?.get(activity.activity_type)?.icon ??
     itemIcons[displayName] ??
     itemIcons[displayName.toLowerCase()]
@@ -243,7 +245,7 @@ const getActivityIconKey = (a: Activity, getExerciseTypeName: (a: Activity) => s
   if (a.activity_type === 'exercise') {
     return `exercise:${getExerciseTypeName(a)}`
   }
-  return `activity:${a.activity_type}`
+  return activityIconKey(a.activity_type)
 }
 
 const unionPeople = (a: Activity['people'] = [], b: Activity['people'] = []): Activity['people'] => {
@@ -535,6 +537,7 @@ export const buildActivityColumnItems = (
     const icon =
       resolveItemIcon(iconKey, itemIcons) ??
       resolveItemIcon(`exercise:${formattedType}`, itemIcons) ??
+      resolveItemIcon(a.activity_type, itemIcons) ??
       typeDefinitions?.get(a.activity_type)?.icon
 
     items.push({

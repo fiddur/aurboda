@@ -5,6 +5,7 @@ import type * as CentralDbModule from './central-db.ts'
 import { query } from '../db/connection.ts'
 import {
   activityTypeExists,
+  findActivityTypeForName,
   getActivityById,
   insertActivity,
   insertActivityTypeDefinition,
@@ -69,7 +70,16 @@ describe('setTagMapping (integration)', () => {
     expect((await getActivityById(user, id))?.activity_type).toBe('sauna')
     const settings = await getUserSettings(user)
     expect(settings?.tag_mappings).toEqual({ tag_generic_sauna: 'sauna' })
-    expect(settings?.item_icons).toEqual({ sauna: '🧖' })
+    expect(settings?.item_icons).toEqual({ 'activity:sauna': '🧖' })
+  })
+
+  test('the icon is stored under the id key of the type the name resolves to (#2366)', async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { item_icons: { Coffee: '🍵' } })
+
+    await setTagMapping(user, 'tag_x', 'Coffee', '☕')
+
+    expect((await getUserSettings(user))?.item_icons).toEqual({ 'activity:coffee': '☕' })
   })
 
   test('a display name moves the activities to its snake-cased type and keeps the name in the mapping', async () => {
@@ -105,7 +115,7 @@ describe('setTagMapping (integration)', () => {
 
     const settings = await getUserSettings(user)
     expect(settings?.tag_mappings).toEqual(Object.fromEntries(keys.map((key) => [key, 'Infrared Sauna'])))
-    expect(settings?.item_icons).toEqual({ 'Infrared Sauna': '🧖' })
+    expect(settings?.item_icons).toEqual({ 'activity:infrared_sauna': '🧖' })
   })
 
   test('concurrent mappings to different names keep every name and icon (#2299)', async () => {
@@ -121,7 +131,10 @@ describe('setTagMapping (integration)', () => {
 
     const settings = await getUserSettings(user)
     expect(settings?.tag_mappings).toEqual(Object.fromEntries(mappings.map(({ key, name }) => [key, name])))
-    expect(settings?.item_icons).toEqual(Object.fromEntries(mappings.map(({ icon, name }) => [name, icon])))
+    const typeIcons = await Promise.all(
+      mappings.map(async ({ icon, name }) => [`activity:${await findActivityTypeForName(user, name)}`, icon]),
+    )
+    expect(settings?.item_icons).toEqual(Object.fromEntries(typeIcons))
   })
 })
 

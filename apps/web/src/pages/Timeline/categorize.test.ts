@@ -89,6 +89,16 @@ describe('categorizeOtherActivities', () => {
     expect(items[0]!.icon).toBe('🧘')
   })
 
+  it('reads the type id key before a name key from before and the type definition icon', () => {
+    const typeDefsMap = new Map([['custom', { icon: '🎯' }]])
+    const items = categorizeOtherActivities(
+      [makeActivity({ title: 'Yoga' })],
+      { 'activity:custom': '⭐', Yoga: '🧘', custom: '🔵' },
+      typeDefsMap,
+    )
+    expect(items[0]!.icon).toBe('⭐')
+  })
+
   it('resolves icon from type definition map', () => {
     const typeDefsMap = new Map([['custom', { icon: '🎯' }]])
     const items = categorizeOtherActivities([makeActivity()], {}, typeDefsMap)
@@ -315,6 +325,17 @@ describe('categorizeScreentimeActivities', () => {
     expect(items[0]!.href).toBeUndefined()
   })
 
+  it('uses the category icon keyed by the category id, before a path key from before', () => {
+    const items = categorizeScreentimeActivities(
+      [makeActivity()],
+      [makeCategory({ id: 'cat-prog' })],
+      { 'category:Work > Programming': '⌨️', 'category:cat-prog': '💻' },
+      new Set(),
+      new Map(),
+    )
+    expect(items[0]!.icon).toBe('💻')
+  })
+
   it('uses category icon from itemIcons', () => {
     const items = categorizeScreentimeActivities(
       [makeActivity()],
@@ -423,6 +444,17 @@ describe('categorizeScreentimeActivities', () => {
           'category:Work & Dev': '🏢',
           'category:Work & Dev > Communications': '💬',
         },
+        new Set(['work_dev', 'communications']),
+        new Map(),
+      )
+      expect(items[0]!.icon).toBe('🏢')
+    })
+
+    it('icon comes from the parent category id key, not the first child', () => {
+      const items = categorizeScreentimeActivities(
+        [collapsedToWorkDev],
+        [workCategory, commsCategory],
+        { 'category:cat-comms': '💬', 'category:cat-work-dev': '🏢' },
         new Set(['work_dev', 'communications']),
         new Map(),
       )

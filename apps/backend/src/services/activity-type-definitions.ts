@@ -13,10 +13,12 @@ import {
   ensureActivityType,
   getActivityTypeDefinition as dbGet,
   getActivityTypeDefinitions as dbList,
+  getUserSettings,
   insertActivityTypeDefinition as dbInsert,
   mergeActivityTypeDefinition as dbMerge,
   renameActivityTypeDefinition as dbRename,
   updateActivityTypeDefinition as dbUpdate,
+  upsertUserSettings,
 } from '../db/index.ts'
 import {
   catalogVariantHint,
@@ -27,6 +29,7 @@ import {
   toActivityTypeCatalogEntry,
 } from './activity-type-catalog.ts'
 import { validatePartialActivityData } from './data-schema-validation.ts'
+import { renamedActivityIcons } from './item-icons.ts'
 import { trackWorkoutTypeChanges } from './training-load/dirty.ts'
 
 export interface ActivityTypeDefinitionResult {
@@ -205,6 +208,15 @@ const renameRefused = (error_code: RenameActivityTypeErrorCode, error: string): 
   success: false,
 })
 
+const moveActivityIcon = async (user: string, oldName: string, newName: string): Promise<void> => {
+  const icons = (await getUserSettings(user))?.item_icons
+  if (!icons || !renamedActivityIcons(icons, oldName, newName)) return
+  await upsertUserSettings(user, (stored) => {
+    const moved = stored.item_icons && renamedActivityIcons(stored.item_icons, oldName, newName)
+    return moved ? { item_icons: moved } : {}
+  })
+}
+
 export const renameActivityTypeDefinition = async (
   user: string,
   oldName: string,
@@ -230,6 +242,7 @@ export const renameActivityTypeDefinition = async (
   if (!result) {
     return renameRefused('conflict', `Activity type "${oldName}" changed while renaming it; try again.`)
   }
+  await moveActivityIcon(user, oldName, newName)
 
   return {
     activities_updated: result.activities_updated,
