@@ -19,7 +19,7 @@ export interface StoredScrobbleRow {
 
 const nonNegativeInteger = (value: unknown): number | null | undefined => {
   if (value === undefined) return undefined
-  if (typeof value !== 'string' || !/^\d{1,15}$/.test(value)) return null
+  if (typeof value !== 'string' || !/^\d{1,12}$/.test(value)) return null
   return Number(value)
 }
 

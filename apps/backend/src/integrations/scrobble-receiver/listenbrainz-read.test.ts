@@ -26,6 +26,7 @@ describe('parseListensQuery', () => {
     [{ count: '2.5' }, 'count'],
     [{ max_ts: '' }, 'max_ts'],
     [{ max_ts: '1e9' }, 'max_ts'],
+    [{ max_ts: '9999999999999' }, 'max_ts'],
     [{ min_ts: '-5' }, 'min_ts'],
     [{ count: ['1', '2'] as unknown as string }, 'count'],
   ])('refuses %o', (query, name) => {
