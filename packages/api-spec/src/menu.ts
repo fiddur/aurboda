@@ -40,6 +40,11 @@ export const NAV_SECTIONS: NavSection[] = [
         label: 'Check-ins',
         description: 'Short forms you fill in, like a morning check-in, logged as metrics.',
       },
+      {
+        href: '/tests',
+        label: 'Tests',
+        description: 'A short reaction time test you take any time, logged as metrics.',
+      },
       { href: '/reports', label: 'Reports', description: 'Lab results and other values you enter by hand.' },
       {
         href: '/people',

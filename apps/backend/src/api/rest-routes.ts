@@ -137,6 +137,7 @@ import { createShareHtmlRouter, createShareResolvers } from '../routes/share-htm
 import { createSharedDashboardsRouter } from '../routes/shared-dashboards-router.ts'
 import { createSharedExercisesRouter } from '../routes/shared-exercises-router.ts'
 import { createStrengthPlansRouter } from '../routes/strength-plans-router.ts'
+import { createTestRunsRouter } from '../routes/test-runs-router.ts'
 import { createTracksRouter } from '../routes/tracks-router.ts'
 import { createTrainingLoadRouter } from '../routes/training-load-router.ts'
 import { createTrendsRouter } from '../routes/trends-router.ts'
@@ -354,6 +355,7 @@ export const mountRestRouters = ({
     }),
   )
   httpd.use('/reminders', createRemindersRouter(authMiddleware))
+  httpd.use('/test-runs', createTestRunsRouter(authMiddleware))
   httpd.use(createCheckInsRouter(authMiddleware, { ...checkInDeps, activityMutated: activityNotifier }))
   httpd.use('/people', createPeopleRouter(authMiddleware, defaultPeopleDeps(followActions.resolve)))
   httpd.use('/media', createMediaRouter(authMiddleware))

@@ -79,6 +79,7 @@ import {
   pruneDeletedPeople,
   pruneSyncedOutboundSync,
   purgeDeletedCheckIns,
+  purgeDeletedTestRuns,
   rederiveHealthConnectEventsOnce,
   rematerializeSupersededOnce,
   resolveOrCreateActivityType,
@@ -1480,6 +1481,8 @@ const main = async () => {
         pruneDeletedCheckIns: (user, retentionDays) =>
           purgeDeletedCheckIns(user, new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)),
         pruneDeletedPeople,
+        pruneDeletedTestRuns: (user, retentionDays) =>
+          purgeDeletedTestRuns(user, new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)),
         pruneSyncedOutboundSync,
         pruneUsageBefore: (day) => centralDb.pruneUsageBefore(day),
       })

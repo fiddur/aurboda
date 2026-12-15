@@ -1169,6 +1169,17 @@ export {
   updateReminder,
 } from './reminders.ts'
 export {
+  deleteTestRunPoints,
+  getTestRun,
+  insertTestRun,
+  listTestRuns,
+  type ListTestRunsOptions,
+  purgeDeletedTestRuns,
+  setTestRunDeleted,
+  type TestRunInsert,
+  type TestRunRecord,
+} from './test-runs.ts'
+export {
   type CheckInFormInsert,
   type CheckInFormPatch,
   type CheckInFormRecord,

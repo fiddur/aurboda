@@ -18,7 +18,10 @@ import {
   trimPushSubscriptions,
   upsertPushSubscription,
 } from '../db/index.ts'
+import { browserLabel } from './browser-label.ts'
 import { assertPublicUrl, createPublicOnlyLookup } from './safe-fetch.ts'
+
+export { browserLabel }
 
 export const MAX_PUSH_SUBSCRIPTIONS = 20
 export const MAX_PUSH_FAILURES = 20
@@ -57,36 +60,6 @@ export const vapidSubject = (webHost: string): string => {
 /** A push service keeps one pending message per topic, so a revised notification replaces the unsent one. */
 export const pushTopic = (dedupeKey: string): string =>
   createHash('sha256').update(dedupeKey).digest('base64url').slice(0, PUSH_TOPIC_MAX_LENGTH)
-
-const BROWSERS: [RegExp, string][] = [
-  [/\bEdg(?:e|A|iOS)?\//, 'Edge'],
-  [/\b(?:OPR|Opera)\//, 'Opera'],
-  [/\bSamsungBrowser\//, 'Samsung Internet'],
-  [/\b(?:Firefox|FxiOS)\//, 'Firefox'],
-  [/\b(?:Chrome|CriOS|Chromium)\//, 'Chrome'],
-  [/\bVersion\/[\d.]+.*\bSafari\//, 'Safari'],
-]
-
-const SYSTEMS: [RegExp, string][] = [
-  [/\bAndroid\b/, 'Android'],
-  [/\biPhone\b/, 'iPhone'],
-  [/\biPad\b/, 'iPad'],
-  [/\bCrOS\b/, 'ChromeOS'],
-  [/\bWindows\b/, 'Windows'],
-  [/\bMac OS X\b|\bMacintosh\b/, 'macOS'],
-  [/\bLinux\b/, 'Linux'],
-]
-
-const firstMatch = (value: string, table: [RegExp, string][]): string | undefined =>
-  table.find(([pattern]) => pattern.test(value))?.[1]
-
-/** "Firefox on Android", "Chrome on Windows", or "Browser" when the user agent says nothing usable. */
-export const browserLabel = (userAgent: string | null | undefined): string => {
-  if (!userAgent) return 'Browser'
-  const browser = firstMatch(userAgent, BROWSERS) ?? 'Browser'
-  const system = firstMatch(userAgent, SYSTEMS)
-  return system ? `${browser} on ${system}` : browser
-}
 
 /** Why this endpoint may not be pushed to, or null when it may: HTTPS only, then the same outbound check federation uses. */
 export const pushEndpointProblem = async (

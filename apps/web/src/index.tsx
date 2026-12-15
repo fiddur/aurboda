@@ -156,6 +156,7 @@ const StrengthMusclesRedirect = lazyPage(
 )
 const StrengthWorkouts = lazyPage(() => import('./pages/Strength/Workouts.jsx'), 'StrengthWorkouts')
 const Terms = lazyPage(() => import('./pages/Terms/index.jsx'), 'Terms')
+const Tests = lazyPage(() => import('./pages/Tests/index.jsx'), 'Tests')
 const Timeline = lazyPage(() => import('./pages/Timeline/index.jsx'), 'Timeline')
 const TrainingLoad = lazyPage(() => import('./pages/TrainingLoad/index.jsx'), 'TrainingLoad')
 
@@ -281,6 +282,7 @@ function AppShell() {
             <Route path="/check-ins/:id/edit" component={CheckInEditor} />
             <Route path="/check-ins/:id" component={CheckInFill} />
             <Route path="/check-ins" component={CheckIns} />
+            <Route path="/tests" component={Tests} />
             <Route path="/journal" component={Journal} />
             <Route path="/journal/:id" component={Journal} />
             <Route path="/people" component={People} />
