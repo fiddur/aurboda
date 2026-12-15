@@ -7,6 +7,8 @@ describe('scrobbleReceiverUrls', () => {
     expect(scrobbleReceiverUrls('/api', 'https://aurboda.example')).toEqual({
       audioscrobbler: 'https://aurboda.example/api/audioscrobbler/2.0/',
       listenbrainz: 'https://aurboda.example/api/listenbrainz/1/',
+      listenbrainzRoot: 'https://aurboda.example/api/listenbrainz/',
+      listenbrainzSubmit: 'https://aurboda.example/api/listenbrainz/1/submit-listens',
     })
   })
 
@@ -14,6 +16,8 @@ describe('scrobbleReceiverUrls', () => {
     expect(scrobbleReceiverUrls('http://192.168.1.10:3000/', 'http://localhost:5173')).toEqual({
       audioscrobbler: 'http://192.168.1.10:3000/audioscrobbler/2.0/',
       listenbrainz: 'http://192.168.1.10:3000/listenbrainz/1/',
+      listenbrainzRoot: 'http://192.168.1.10:3000/listenbrainz/',
+      listenbrainzSubmit: 'http://192.168.1.10:3000/listenbrainz/1/submit-listens',
     })
   })
 })
