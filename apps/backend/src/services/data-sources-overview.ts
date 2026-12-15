@@ -74,6 +74,11 @@ const calendarsState = ({ settings }: DataSourceSignals): SourceState => {
   return activeIf(count > 0, `${count} calendar(s) configured`, 'No calendars added')
 }
 
+const lastFmState = ({ settings, activity }: DataSourceSignals): SourceState => {
+  if (lastFmUserSet(settings)) return { detail: 'Connected', status: 'active' }
+  return activeIf(activity.scrobbles_received, 'Scrobbles received in the last 7 days', 'Not configured')
+}
+
 const healthBridgeState = ({ health_bridge_devices: count }: DataSourceSignals): SourceState =>
   activeIf(count > 0, `${count} iPhone${count === 1 ? '' : 's'} paired`, 'Not set up')
 
@@ -94,7 +99,7 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
   gravl: ({ settings }) => connected(gravlConnected(settings)),
   health_bridge: healthBridgeState,
   home_assistant: ({ settings }) => connected(homeAssistantConfigured(settings)),
-  lastfm: ({ settings }) => activeIf(lastFmUserSet(settings), 'Connected', 'Not configured'),
+  lastfm: lastFmState,
   mpris: ({ activity }) =>
     activeIf(activity.media_plays, 'Data received in the last 7 days', 'No data in the last 7 days'),
   oura: ({ settings }) => connected(settings.oura_connected),

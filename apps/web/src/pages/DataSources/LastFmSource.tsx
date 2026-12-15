@@ -1,8 +1,18 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'preact/hooks'
 
-import { fetchUserSettings, type UpdateSettingsInput, updateUserSettings } from '../../state/api'
+import { NewApiToken } from '../../components/NewApiToken'
+import { API_URL } from '../../config'
+import {
+  apiErrorMessage,
+  createApiToken,
+  fetchDataSourcesOverview,
+  fetchUserSettings,
+  type UpdateSettingsInput,
+  updateUserSettings,
+} from '../../state/api'
 import { auth } from '../../state/auth'
+import { lastFmBanner, scrobbleReceiverUrls } from './lastFm'
 import {
   DataTypesList,
   LoginRequired,
@@ -26,6 +36,17 @@ export function LastFmSource() {
     queryFn: fetchUserSettings,
     queryKey: ['userSettings'],
   })
+
+  const { data: overview } = useQuery({
+    enabled: !!isLoggedIn,
+    queryFn: fetchDataSourcesOverview,
+    queryKey: ['dataSourcesOverview'],
+    staleTime: 60 * 1000,
+  })
+  const banner = lastFmBanner(
+    userSettings?.lastfm_username,
+    overview?.sources.find((source) => source.id === 'lastfm'),
+  )
 
   const isConfigured = !!userSettings?.lastfm_username
 
@@ -75,15 +96,12 @@ export function LastFmSource() {
             Last.fm
           </a>{' '}
           (Audioscrobbler) tracks your music listening across Spotify, Apple Music, and other players. Aurboda
-          syncs your scrobbles. Use deduction rules with scrobble conditions to automatically create
-          activities from what you listen to.
+          stores your scrobbles, sent straight from your scrobbler app or pulled from Last.fm. Use deduction
+          rules with scrobble conditions to automatically create activities from what you listen to.
         </p>
 
         <DataTypesList types={DATA_TYPES} />
-        <StatusBanner
-          connected={isConfigured}
-          label={isConfigured ? `Connected as ${userSettings?.lastfm_username}` : 'Not configured'}
-        />
+        <StatusBanner connected={banner.connected} label={banner.label} />
 
         <div class="links-row">
           <a
@@ -96,13 +114,19 @@ export function LastFmSource() {
           </a>
         </div>
 
+        <ScrobbleStraightSection />
+
         {!isLoading && (
           <>
             <section class="settings-section">
               <div class="section-header-row">
-                <h2>Username</h2>
+                <h2>Pull from Last.fm</h2>
                 <SaveStatusIndicator state={saveStatus} />
               </div>
+              <p class="section-description">
+                Aurboda can also fetch your scrobbles from Last.fm by username. That needs a Last.fm API key
+                on the server, which Last.fm now only gives Last.fm Pro subscribers.
+              </p>
               {userSettings?.lastfm_configured === false ? (
                 <p class="field-description warning">
                   Last.fm API key is not configured on the server. Ask your administrator to configure the
@@ -134,5 +158,71 @@ export function LastFmSource() {
         )}
       </div>
     </div>
+  )
+}
+
+function UrlField({ label, value }: { label: string; value: string }) {
+  return (
+    <div class="form-field">
+      <label>{label}</label>
+      <input
+        class="token-display mcp-url"
+        type="text"
+        readOnly
+        aria-label={label}
+        value={value}
+        onClick={(e) => (e.target as HTMLInputElement).select()}
+      />
+    </div>
+  )
+}
+
+function ScrobbleStraightSection() {
+  const urls = scrobbleReceiverUrls(API_URL, window.location.origin)
+  const createTokenMut = useMutation({ mutationFn: () => createApiToken('Scrobbler') })
+  return (
+    <section class="settings-section" id="scrobble-straight">
+      <h2>Scrobble straight to Aurboda</h2>
+      <p class="section-description">
+        Point your scrobbler app at Aurboda instead of, or as well as, Last.fm. No Last.fm account is needed.
+        Use the ListenBrainz URL where the app lets you set a custom ListenBrainz server, or the Last.fm / GNU
+        FM one where it takes a GNU FM or Libre.fm-style server.
+      </p>
+      <UrlField label="ListenBrainz URL" value={urls.listenbrainz} />
+      <UrlField label="Last.fm / GNU FM API root" value={urls.audioscrobbler} />
+      <p class="section-description">
+        The app authenticates with an API token: as the user token for ListenBrainz, or as the password, with
+        any username, for GNU FM.
+      </p>
+      <button
+        type="button"
+        class="connect-button"
+        onClick={() => createTokenMut.mutate()}
+        disabled={createTokenMut.isPending}
+      >
+        {createTokenMut.isPending ? 'Creating…' : 'Create a token for scrobbling'}
+      </button>
+      {createTokenMut.data && <NewApiToken token={createTokenMut.data.token} />}
+      {createTokenMut.isError && (
+        <p class="field-description warning">
+          {apiErrorMessage(createTokenMut.error, 'The token could not be created')}
+        </p>
+      )}
+      <ul class="field-description">
+        <li>
+          Web Scrobbler: a custom ListenBrainz account, with the API URL ending in{' '}
+          <code>/1/submit-listens</code>.
+        </li>
+        <li>Pano Scrobbler: a custom ListenBrainz account, or a GNU FM one with the API root above.</li>
+        <li>
+          Navidrome: set <code>ND_LISTENBRAINZ_BASEURL</code> to the ListenBrainz URL, then link ListenBrainz
+          with the token.
+        </li>
+        <li>Jellyfin ListenBrainz plugin and multi-scrobbler: the ListenBrainz URL and the token.</li>
+      </ul>
+      <p class="field-description">
+        <a href="/settings#api-tokens">Manage tokens in Settings</a>
+      </p>
+    </section>
   )
 }

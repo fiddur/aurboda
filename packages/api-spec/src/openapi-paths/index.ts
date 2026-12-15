@@ -14,6 +14,7 @@ import { paths as profile } from './profile.ts'
 import { paths as publicPages } from './public-pages.ts'
 import { paths as rules } from './rules.ts'
 import { paths as scorecard } from './scorecard.ts'
+import { paths as scrobbleReceiver } from './scrobble-receiver.ts'
 import { paths as server } from './server.ts'
 import { paths as shares } from './shares.ts'
 import { paths as site } from './site.ts'
@@ -36,6 +37,7 @@ export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   publicPages,
   rules,
   scorecard,
+  scrobbleReceiver,
   server,
   shares,
   site,

@@ -7461,6 +7461,11 @@ export const openApiDocument = createDocument({
       name: 'Health Bridge',
     },
     {
+      description:
+        'Receivers for scrobbler apps, in the ListenBrainz and Last.fm (Audioscrobbler 2.0) protocols (see docs/lastfm.md)',
+      name: 'Scrobble receivers',
+    },
+    {
       description: 'The Model Context Protocol endpoint, JSON-RPC over HTTP (see docs/mcp-server.md)',
       name: 'MCP',
     },

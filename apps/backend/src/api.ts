@@ -130,6 +130,8 @@ import {
 import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
 import { ouraClient } from './integrations/oura/client.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
+import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/audioscrobbler-router.ts'
+import { createListenBrainzRouter } from './integrations/scrobble-receiver/listenbrainz-router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
 import { stravaWebhookBodyParser } from './integrations/strava/webhook-router.ts'
 import { createMcpRouter } from './mcp.ts'
@@ -329,6 +331,7 @@ import { raiseDueReminders, reminderDeps } from './services/reminders.ts'
 import { infoPagesIndexable } from './services/robots.ts'
 import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
+import { defaultScrobbleStoreDeps, type Scrobble, storeScrobbles } from './services/scrobbles.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
 import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import {
@@ -1716,6 +1719,18 @@ const main = async () => {
       userExists: (username) => userExists(userDb, username),
     }),
   )
+
+  // Scrobbler apps' own protocols, authenticated with an API token in the request; ahead of the
+  // global parser so their routers' smaller body limits and protocol-shaped body errors apply.
+  const scrobbleReceiverDeps = {
+    onActivitySynced: activityNotifier,
+    readOnlyRefusal: (user: string) => safeRefusal(accountGate, user),
+    resolveApiToken: resolveUserApiToken,
+    storeScrobbles: (user: string, scrobbles: Scrobble[]) =>
+      storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),
+  }
+  httpd.use('/listenbrainz', createListenBrainzRouter(scrobbleReceiverDeps))
+  httpd.use('/audioscrobbler', createAudioscrobblerRouter(scrobbleReceiverDeps))
 
   // Ahead of the global parser, which skips a body already parsed: Garmin pushes can be large,
   // and Strava's 64-bit ids need the lossless parse.
