@@ -9,11 +9,13 @@ import {
   measureGoalTitle,
   type MeasureGoal,
   type MeasureGoalAggregation,
+  measureFilterSubject,
   type MuscleGroupMeasures,
   shownItemTrend,
 } from '@aurboda/api-spec'
 
 import { categoricalItemFields, fieldLabel, itemPath, listFields } from '../components/sessions/sessionView'
+import { formatWeight, kgToUnit, unitLabel, type WeightUnit, weightInUnit } from './weightUnit'
 
 type Item = Record<string, unknown>
 
@@ -24,8 +26,6 @@ const num = (v: unknown): number | undefined => (typeof v === 'number' && Number
 const groupThousands = (n: number): string =>
   String(Math.round(n)).replaceAll(/\B(?=(\d{3})+(?!\d))/g, THIN_SPACE)
 
-const formatKg = (n: number): string => `${Number(n.toFixed(1))} kg`
-
 const formatSeconds = (seconds: number): string => {
   const total = Math.round(seconds)
   const m = Math.floor(total / 60)
@@ -33,18 +33,23 @@ const formatSeconds = (seconds: number): string => {
 }
 
 /** A weighted set as `80 kg × 5`. */
-export const formatBestSet = ({ weight, reps }: { weight: number; reps: number }): string =>
-  `${formatKg(weight)} × ${reps}`
+export const formatBestSet = (
+  { weight, reps }: { weight: number; reps: number },
+  unit: WeightUnit = 'kg',
+): string => `${formatWeight(weight, unit)} × ${reps}`
 
-export const formatMeasure = (measure: ActivityMeasure, value: number): string => {
+/** A set count that can be fractional, a muscle group's share of sets: one decimal, `.0` dropped. */
+export const formatSetCount = (value: number): string => String(Number(value.toFixed(1)))
+
+export const formatMeasure = (measure: ActivityMeasure, value: number, unit: WeightUnit = 'kg'): string => {
   switch (measure) {
     case 'volume':
-      return `${groupThousands(value)} kg`
+      return `${groupThousands(kgToUnit(value, unit))} ${unitLabel(unit)}`
     case 'e1rm':
     case 'max_weight':
-      return formatKg(value)
+      return formatWeight(value, unit)
     case 'set_count':
-      return String(Math.round(value))
+      return formatSetCount(value)
     case 'max_time':
       return formatSeconds(value)
     case 'total_reps':
@@ -68,35 +73,38 @@ export const recordBadge = (measure: ActivityMeasure): string => `PR ${RECORD_BA
 
 const TREND_UP = '↗'
 
-const trendPart = ({ after, before, measure }: ActivityItemTrend): string => {
-  const label = itemTrendLabels[measure]
-  const value =
-    before !== undefined && after > before
-      ? `${formatMeasure(measure, before)} ${TREND_UP} ${formatMeasure(measure, after)}`
-      : formatMeasure(measure, after)
-  return `${label} ${value}`
-}
+const trendPart =
+  (unit: WeightUnit) =>
+  ({ after, before, measure }: ActivityItemTrend): string => {
+    const label = itemTrendLabels[measure]
+    const value =
+      before !== undefined && after > before
+        ? `${formatMeasure(measure, before, unit)} ${TREND_UP} ${formatMeasure(measure, after, unit)}`
+        : formatMeasure(measure, after, unit)
+    return `${label} ${value}`
+  }
 
 /**
  * The exercise's decaying-best trend around this session, one part per measure: `e1RM 12.2 kg ↗ 15.2 kg`,
  * `volume 250 kg ↗ 296 kg`; just the value where the session did not lift it. Undefined when no shown measure
  * has an earlier trend (a first time).
  */
-export const trendParts = (trend: ActivityItemTrend[]): string[] | undefined =>
-  shownItemTrend(trend)?.map(trendPart)
+export const trendParts = (trend: ActivityItemTrend[], unit: WeightUnit = 'kg'): string[] | undefined =>
+  shownItemTrend(trend)?.map(trendPart(unit))
 
 const SET_TYPE_FLAGS: Record<string, string> = { drop_set: ' (drop)', failure: ' (f)', warmup: ' (w)' }
 
 /** One set as the Gravl sync writes it in the activity note: `8×80 kg (w)`. */
-export const formatSet = (item: Item): string => {
+export const formatSet = (item: Item, unit: WeightUnit = 'kg'): string => {
   const reps = num(item.reps)
-  const weight = num(item.weight)
+  const kg = num(item.weight)
+  const weight = kg === undefined ? undefined : `${weightInUnit(kg, unit)} ${unitLabel(unit)}`
   const time = num(item.time)
   const distance = num(item.distance)
   const parts: string[] = []
-  if (reps !== undefined && weight !== undefined) parts.push(`${reps}×${weight} kg`)
+  if (reps !== undefined && weight !== undefined) parts.push(`${reps}×${weight}`)
   else if (reps !== undefined) parts.push(`${reps} reps`)
-  else if (weight !== undefined) parts.push(`${weight} kg`)
+  else if (weight !== undefined) parts.push(weight)
   if (time !== undefined) parts.push(formatSeconds(time))
   if (distance !== undefined) parts.push(`${distance} m`)
   if (parts.length === 0) parts.push('—')
@@ -104,7 +112,8 @@ export const formatSet = (item: Item): string => {
   return `${parts.join(' ')}${flag}`
 }
 
-export const formatSets = (items: Item[]): string => items.map(formatSet).join(', ')
+export const formatSets = (items: Item[], unit: WeightUnit = 'kg'): string =>
+  items.map((item) => formatSet(item, unit)).join(', ')
 
 const isWorking = (item: Item): boolean => String(item.set_type).trim().toLowerCase() !== 'warmup'
 
@@ -170,10 +179,16 @@ export const defaultAggregation = (measure: ActivityMeasure): MeasureGoalAggrega
   measureDefaultAggregation(measure)
 
 export const measureGoalLabel = (
-  goal: Pick<MeasureGoal, 'activity_type' | 'filter_value' | 'measure'> & { activity_type_name?: string },
+  goal: Pick<MeasureGoal, 'activity_type' | 'filter_field' | 'filter_value' | 'measure'> & {
+    activity_type_name?: string
+  },
   typeName?: string,
 ): string =>
-  measureGoalTitle(goal.measure, goal.filter_value, goal.activity_type_name ?? typeName ?? goal.activity_type)
+  measureGoalTitle(
+    goal.measure,
+    measureFilterSubject(goal.filter_field, goal.filter_value),
+    goal.activity_type_name ?? typeName ?? goal.activity_type,
+  )
 
 export const measureOptions = (): { label: string; value: ActivityMeasure }[] =>
   activityMeasures.map((value) => ({ label: activityMeasureLabels[value], value }))
@@ -193,9 +208,6 @@ export const measureFilter = (
 
 export const measureFilterPath = (definition: WithSchema | undefined): string | undefined =>
   measureFilter(definition)?.path
-
-/** A set count that can be fractional, a muscle group's share of sets: one decimal, `.0` dropped. */
-export const formatSetCount = (value: number): string => String(Number(value.toFixed(1)))
 
 /**
  * `Chest 4`, `Triceps 2.5`: each muscle group with its set count and its key (null for the groups

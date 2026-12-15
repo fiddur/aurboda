@@ -82,4 +82,6 @@ export interface GravlProblem {
   status?: number
   title?: string
   detail?: string
+  /** The OAuth error code a token endpoint answers with, e.g. `invalid_grant`. */
+  error?: unknown
 }

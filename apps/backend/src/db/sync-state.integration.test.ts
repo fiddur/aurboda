@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { getAllSyncStates, getSyncState, setSyncHistory, upsertSyncState } from './sync-state.ts'
+import {
+  getAllSyncStates,
+  getSyncState,
+  listSyncAuthFailures,
+  setSyncHistory,
+  upsertSyncState,
+} from './sync-state.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -63,6 +69,66 @@ describe('sync state history', () => {
     ).toEqual([
       ['sleep', 1],
       ['tags', undefined],
+    ])
+  })
+})
+
+describe('sync state auth failures', () => {
+  const t1 = new Date('2026-11-01T10:00:00Z')
+  const t2 = new Date('2026-11-02T10:00:00Z')
+
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('keeps the first refusal through later failing writes and clears it on a successful one', async () => {
+    const user = getTestUser()
+    const write = (status: 'error' | 'syncing' | 'rate_limited' | 'idle', auth_failed_at?: Date) =>
+      upsertSyncState(user, { auth_failed_at, data_type: 'workouts', provider: 'gravl', status })
+
+    await write('error', t1)
+    expect((await getSyncState(user, 'gravl', 'workouts'))?.auth_failed_at).toEqual(t1)
+
+    await write('error', t2)
+    await write('syncing')
+    await write('rate_limited')
+    await write('error')
+    expect((await getSyncState(user, 'gravl', 'workouts'))?.auth_failed_at).toEqual(t1)
+
+    await write('idle')
+    expect((await getSyncState(user, 'gravl', 'workouts'))?.auth_failed_at).toBeUndefined()
+
+    await write('error', t2)
+    expect((await getSyncState(user, 'gravl', 'workouts'))?.auth_failed_at).toEqual(t2)
+  })
+
+  test('a first write that succeeds has no refusal', async () => {
+    const user = getTestUser()
+    await upsertSyncState(user, { data_type: 'scrobbles', provider: 'lastfm', status: 'idle' })
+    expect((await getSyncState(user, 'lastfm', 'scrobbles'))?.auth_failed_at).toBeUndefined()
+  })
+
+  test('listSyncAuthFailures lists only the rows with a refusal', async () => {
+    const user = getTestUser()
+    await upsertSyncState(user, {
+      auth_failed_at: t1,
+      data_type: 'workouts',
+      provider: 'gravl',
+      status: 'error',
+    })
+    await upsertSyncState(user, { data_type: 'scrobbles', provider: 'lastfm', status: 'error' })
+    await upsertSyncState(user, { data_type: 'Work', provider: 'calendar', status: 'idle' })
+
+    expect(await listSyncAuthFailures(user)).toEqual([
+      { auth_failed_at: t1, data_type: 'workouts', provider: 'gravl' },
     ])
   })
 })

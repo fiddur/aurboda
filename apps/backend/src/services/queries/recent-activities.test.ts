@@ -58,6 +58,9 @@ const deps = (activities: MergedActivity[] = []): RecentActivitiesDeps => ({
   getActivities: vi.fn(async (_user: string, _types: string | string[], start: Date, end: Date) =>
     activities.filter((a) => a.start_time >= start && a.start_time <= end),
   ),
+  getMetricMeansForWindows: vi.fn(async (_user: string, _metric: string, windows: unknown[]) =>
+    windows.map(() => undefined),
+  ),
   listActivityTypeDefinitions: vi.fn().mockResolvedValue(definitions),
 })
 
@@ -305,6 +308,61 @@ describe('getRecentActivities: rows', () => {
       ],
       tz,
     })
+  })
+
+  test('takes the average heart rate from the samples when the activity stores none', async () => {
+    const d = deps([
+      activity('2026-11-21T11:46:00Z', { end_time: new Date('2026-11-21T11:57:00Z'), id: 'recorded' }),
+      activity('2026-11-21T09:00:00Z', {
+        data: { average_hr: 130 },
+        end_time: new Date('2026-11-21T09:30:00Z'),
+        id: 'stored',
+      }),
+      activity('2026-11-21T08:00:00Z', { end_time: new Date('2026-11-21T08:10:00Z'), id: 'no-samples' }),
+      activity('2026-11-21T14:30:00Z', { data: { in_progress: true }, id: 'running' }),
+      activity('2026-11-21T14:00:00Z', { id: 'point' }),
+    ])
+    vi.mocked(d.getMetricMeansForWindows).mockResolvedValue([121, 108.6, undefined])
+
+    const result = await getRecentActivities('u', {}, { now, tz }, d)
+
+    expect(vi.mocked(d.getMetricMeansForWindows).mock.calls).toEqual([
+      [
+        'u',
+        'heart_rate',
+        [
+          expect.objectContaining({ end: now, start: new Date('2026-11-21T14:30:00Z') }),
+          expect.objectContaining({
+            end: new Date('2026-11-21T11:57:00Z'),
+            start: new Date('2026-11-21T11:46:00Z'),
+          }),
+          expect.objectContaining({
+            end: new Date('2026-11-21T08:10:00Z'),
+            start: new Date('2026-11-21T08:00:00Z'),
+          }),
+        ],
+      ],
+    ])
+    expect(result.activities.map((a) => [a.id, a.avg_hr])).toEqual([
+      ['running', 121],
+      ['point', undefined],
+      ['recorded', 109],
+      ['stored', 130],
+      ['no-samples', undefined],
+    ])
+  })
+
+  test('reads no samples when every listed activity stores its average heart rate', async () => {
+    const d = deps([
+      activity('2026-11-21T09:00:00Z', {
+        data: { average_hr: 130 },
+        end_time: new Date('2026-11-21T09:30:00Z'),
+      }),
+    ])
+
+    await getRecentActivities('u', {}, { now, tz }, d)
+
+    expect(vi.mocked(d.getMetricMeansForWindows).mock.calls[0]?.[2]).toEqual([])
   })
 
   test('counts sets and leaves out absent and junk figures', async () => {

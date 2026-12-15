@@ -1,4 +1,10 @@
-import type { ImpactBucket, ImpactGroup, WindowEffect } from '@aurboda/api-spec'
+import type {
+  ControlDifference,
+  ImpactBucket,
+  ImpactControl,
+  ImpactGroup,
+  WindowEffect,
+} from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
@@ -7,9 +13,11 @@ import {
   breakdownMetricOptions,
   chartableGroups,
   describeFilterCount,
+  formatFieldGroups,
   formatLimits,
   isFilterKeyOn,
   metricAccessors,
+  parseFieldGroupsInput,
   parseLimitsInput,
   resolveBreakdownMetric,
   toggleFilterKey,
@@ -94,12 +102,48 @@ describe('limits', () => {
 })
 
 describe('chartableGroups', () => {
-  test('keeps groups with at least 3 sessions, at most 8', () => {
+  test('keeps the 8 largest groups with at least 3 sessions', () => {
     const groups = [group('a', 2), ...Array.from({ length: 10 }, (_, i) => group(`g${i}`, 3 + i))]
     const chartable = chartableGroups(groups)
     expect(chartable).toHaveLength(8)
-    expect(chartable[0].key).toBe('g0')
+    expect(chartable[0].key).toBe('g2')
     expect(chartable.some((g) => g.key === 'a')).toBe(false)
+  })
+
+  test('keeps the largest in their order, so a large (other) at the end is drawn', () => {
+    const groups = [
+      ...Array.from({ length: 9 }, (_, i) => group(`g${i}`, 12 - i)),
+      group('(other)', 20),
+      group('(none)', 3),
+    ]
+    expect(chartableGroups(groups).map((g) => g.key)).toEqual([
+      'g0',
+      'g1',
+      'g2',
+      'g3',
+      'g4',
+      'g5',
+      'g6',
+      '(other)',
+    ])
+  })
+})
+
+describe('field groups input', () => {
+  test('blank is no words', () => {
+    expect(parseFieldGroupsInput('  ')).toEqual({ groups: [] })
+  })
+
+  test('words are trimmed and kept once, ignoring case and accents', () => {
+    expect(parseFieldGroupsInput(' flow, Yin, , FLÓW ')).toEqual({ groups: ['flow', 'Yin'] })
+    expect(formatFieldGroups(['flow', 'Yin'])).toBe('flow, Yin')
+  })
+
+  test('too many words or a reserved key is an error', () => {
+    expect(parseFieldGroupsInput('a,b,c,d,e,f,g,h,i')).toEqual({
+      error: 'Give 1 to 8 words for field_groups.',
+    })
+    expect(parseFieldGroupsInput('(other)')).toHaveProperty('error')
   })
 })
 
@@ -144,6 +188,28 @@ describe('metricAccessors', () => {
     expect(extra.during(g)).toBe(55)
     expect(extra.effect(g).change).toBe(5)
     expect(extra).toMatchObject({ decimals: 1, direction: 'up' })
+  })
+
+  test('reads the difference from the control, for a fixed metric and an extra', () => {
+    const difference = (value: number): ControlDifference => ({
+      control_change: -10,
+      difference: value,
+      difference_stddev: 1,
+      p_value: 0.01,
+      paired_occurrences: 5,
+      session_change: -10 + value,
+    })
+    const control = {
+      hr_difference: difference(1),
+      hrv_difference: difference(2),
+      metric_differences: { body_battery: difference(-3) },
+      stress_difference: difference(-4),
+    } as unknown as ImpactControl
+    const withControl = { ...g, control }
+    expect(metricAccessors('stress').difference(withControl)?.difference).toBe(-4)
+    expect(metricAccessors('body_battery').difference(withControl)?.difference).toBe(-3)
+    expect(metricAccessors('skin_temp').difference(withControl)).toBeUndefined()
+    expect(metricAccessors('stress').difference(g)).toBeUndefined()
   })
 
   test('an extra without data reads as nothing', () => {

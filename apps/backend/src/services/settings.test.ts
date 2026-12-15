@@ -14,6 +14,7 @@ import {
   hrZonesFromSettings,
   type HrZoneThresholds,
   lowHrCeiling,
+  mergeSyncStaleDays,
   normalizeHomeAssistantUrl,
   setTagMapping,
   shouldClearHomeAssistantToken,
@@ -138,7 +139,34 @@ describe('getSettingsResponse', () => {
     expect(result.rescue_time_key).toBeNull()
     expect(result.maf_hr).toBeNull()
     expect(result.sleep_need_minutes).toBe(480)
+    expect(result.strength_rest_seconds).toBe(120)
+    expect(result.strength_weight_step).toBe(2.5)
+    expect(result.strength_weight_unit).toBe('kg')
     expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '07:00' })
+  })
+
+  test('passes the stored strength rest length and weight step through', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ strength_rest_seconds: 180, strength_weight_step: 1 })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.strength_rest_seconds).toBe(180)
+    expect(result.strength_weight_step).toBe(1)
+  })
+
+  test.each([
+    { expected: 5, stored: { strength_weight_unit: 'lb' as const } },
+    { expected: 2.5, stored: { strength_weight_unit: 'kg' as const } },
+    { expected: 10, stored: { strength_weight_step: 10, strength_weight_unit: 'lb' as const } },
+  ])('gives the weight step $expected for the stored $stored', async ({ expected, stored }) => {
+    vi.mocked(db.getUserSettings).mockResolvedValue(stored)
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.strength_weight_unit).toBe(stored.strength_weight_unit)
+    expect(result.strength_weight_step).toBe(expected)
   })
 
   test('passes stored goal_streak_reminders through', async () => {
@@ -226,6 +254,34 @@ describe('getSettingsResponse', () => {
     expect(result.hr_zone_start).toEqual(customZones)
     expect(result.oura_connected).toBe(true)
     expect(result.rescue_time_key).toBe('test-key')
+  })
+})
+
+describe('sync_stale_days', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  test('mergeSyncStaleDays sets, resets and keeps sources, and answers undefined when none is left', () => {
+    expect(mergeSyncStaleDays(undefined, { oura: 5 })).toEqual({ oura: 5 })
+    expect(mergeSyncStaleDays({ oura: 5, owntracks: 2 }, { garmin: 0, oura: null })).toEqual({
+      garmin: 0,
+      owntracks: 2,
+    })
+    expect(mergeSyncStaleDays({ oura: 5 }, {})).toEqual({ oura: 5 })
+    expect(mergeSyncStaleDays({ oura: 5 }, { oura: null })).toBeUndefined()
+  })
+
+  test('getSettingsResponse answers the effective days, a stored value (0 included) winning', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ sync_stale_days: { oura: 0, owntracks: 2 } })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const days = (await getSettingsResponse('testuser')).sync_stale_days
+
+    expect(days.oura).toBe(0)
+    expect(days.owntracks).toBe(2)
+    expect(days.garmin).toBe(3)
+    expect(days.android_app).toBe(7)
   })
 })
 
@@ -945,6 +1001,53 @@ describe('validateAndUpdateSettings', () => {
     await validateAndUpdateSettings('testuser', { sleep_need_minutes: null })
     expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['sleep_need_minutes'])
   })
+
+  test('stores the strength rest length and weight step and resets them to the default with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { strength_rest_seconds: 90, strength_weight_step: 5 })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { strength_rest_seconds: 90, strength_weight_step: 5 },
+      [],
+    )
+
+    await validateAndUpdateSettings('testuser', { strength_rest_seconds: null, strength_weight_step: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, [
+      'strength_rest_seconds',
+      'strength_weight_step',
+    ])
+  })
+
+  test('stores the strength weight unit and a step of 10, and resets the unit to kg with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { strength_weight_step: 10, strength_weight_unit: 'lb' })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { strength_weight_step: 10, strength_weight_unit: 'lb' },
+      [],
+    )
+
+    await validateAndUpdateSettings('testuser', { strength_weight_unit: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['strength_weight_unit'])
+  })
+
+  test.each([{ strength_rest_seconds: 75 }, { strength_weight_step: 2 }, { strength_weight_unit: 'stone' }])(
+    'rejects a strength setting outside its list: %o',
+    async (input) => {
+      vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+      const result = await validateAndUpdateSettings('testuser', input)
+
+      expect(result.success).toBe(false)
+      expect(db.upsertUserSettings).not.toHaveBeenCalled()
+    },
+  )
 
   test('stores goal_streak_reminders and resets them to the default with null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({})

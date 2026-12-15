@@ -40,6 +40,7 @@ import {
   upsertChallengeMember,
 } from '../db/index.ts'
 import { fetchChallengeEntry, MAX_CHALLENGE_MEMBERS } from '../services/challenge-federation.ts'
+import { notifyChallengeJoined } from '../services/challenge-notifications.ts'
 import {
   buildChallengeDocument,
   buildChallengeListItem,
@@ -78,6 +79,30 @@ const orMissing = async (res: Response, error: string, handler: () => Promise<un
 
 const findChallenge = async (username: string, slug: string): Promise<ChallengeRecord | null> =>
   isValidUsername(username) ? getChallengeBySlug(username, slug) : null
+
+/** Why the entry cannot join this challenge, or null when it can. */
+const checkJoinEntry = async (
+  entryUrl: string,
+  challenge: ChallengeRecord,
+): Promise<{ status: 400 | 409; error: string } | null> => {
+  let entry: QuantChallengeEntry
+  try {
+    entry = await fetchChallengeEntry(entryUrl)
+  } catch {
+    return { error: 'Entry URL unreachable or not a challenge entry', status: 400 }
+  }
+  const { key } = quantMetricForSpec(challenge.spec)
+  if (entry.metric !== key || entry.scoring !== challenge.spec.aggregation) {
+    return {
+      error: `The entry scores ${entry.metric} (${entry.scoring}); this challenge scores ${key} (${challenge.spec.aggregation})`,
+      status: 409,
+    }
+  }
+  const data = entryToMemberData(entry, challenge)
+  return memberEchoMatches(challenge.spec, data)
+    ? null
+    : { error: echoMismatchMessage(challenge.spec, data), status: 409 }
+}
 
 export const createChallengeQuantpubRouter = (config: ChallengeQuantpubRouterConfig): TypedRouter => {
   const router = typedRouter()
@@ -151,29 +176,16 @@ export const createChallengeQuantpubRouter = (config: ChallengeQuantpubRouterCon
             return res.status(409).json({ error: 'Challenge is full' })
           }
         }
-        let entry: QuantChallengeEntry
-        try {
-          entry = await fetchChallengeEntry(req.body.entryUrl)
-        } catch {
-          return res.status(400).json({ error: 'Entry URL unreachable or not a challenge entry' })
-        }
-        const { key } = quantMetricForSpec(challenge.spec)
-        if (entry.metric !== key || entry.scoring !== challenge.spec.aggregation) {
-          return res.status(409).json({
-            error: `The entry scores ${entry.metric} (${entry.scoring}); this challenge scores ${key} (${challenge.spec.aggregation})`,
-          })
-        }
-        const data = entryToMemberData(entry, challenge)
-        if (!memberEchoMatches(challenge.spec, data)) {
-          return res.status(409).json({ error: echoMismatchMessage(challenge.spec, data) })
-        }
-        await upsertChallengeMember(username, challenge.id, {
+        const refusal = await checkJoinEntry(req.body.entryUrl, challenge)
+        if (refusal) return res.status(refusal.status).json({ error: refusal.error })
+        const member = await upsertChallengeMember(username, challenge.id, {
           actor: req.body.actor ?? null,
           data_endpoint_url: req.body.entryUrl,
           display_name: req.body.name,
           identity_base_url: req.body.url,
           kind: 'remote',
         })
+        if (!existing) await notifyChallengeJoined()(username, challenge, member)
         res.json({ status: 'member' })
       })
     },

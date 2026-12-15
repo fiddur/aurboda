@@ -1,8 +1,13 @@
-import type { ActivityItemGroup, ActivityItemHistory, ExerciseCatalogEntry } from '@aurboda/api-spec'
+import type {
+  ActivityItemGroup,
+  ActivityItemHistory,
+  ExerciseCatalogEntry,
+  UpdateSettingsInput,
+} from '@aurboda/api-spec'
 
-import { type QueryClient, useQuery } from '@tanstack/react-query'
+import { type QueryClient, useQuery, useQueryClient } from '@tanstack/react-query'
 import { subDays } from 'date-fns'
-import { useState } from 'preact/hooks'
+import { useEffect, useState } from 'preact/hooks'
 
 import type { LiveApi } from './saveQueue'
 
@@ -16,12 +21,16 @@ import {
   fetchItemValueIdentity,
   fetchStrengthPlan,
   fetchStrengthPlans,
+  fetchUserSettings,
   softDeleteActivity,
   updateActivity,
+  updateUserSettings,
 } from '../../state/api'
+import { auth } from '../../state/auth'
 import { muscleTiers } from '../ActivityTypeItem/catalogEntryView'
 import { SETS_PATH, STRENGTH_QUERY_KEYS, STRENGTH_TYPE } from './constants'
-import { readLiveDraft } from './draftStorage'
+import { browserStorage, clearLegacyPref, readLegacyPrefs, readLiveDraft } from './draftStorage'
+import { createLegacyPrefsCarrier, type StrengthPrefs, strengthPrefs } from './prefsModel'
 import { isInProgress, type SetRow } from './sessionModel'
 import { REPEAT_DAYS, unfinishedDraft, unfinishedOnServer } from './startModel'
 
@@ -161,5 +170,51 @@ export const useExerciseContext = (
     bestE1rm: best.data,
     lastTime: previous ? { items: previous.items, start_time: previous.start_time } : fromSessions.data,
     muscles: useExerciseMuscles(exercise),
+  }
+}
+
+const carryLegacyPrefs = createLegacyPrefsCarrier()
+
+/** The user's rest length, weight step and weight unit, carrying values older versions kept in the browser into the settings. */
+export const useStrengthPrefs = () => {
+  const queryClient = useQueryClient()
+  const { token, user } = auth.value
+  const { data } = useQuery({
+    enabled: !!token,
+    queryFn: fetchUserSettings,
+    queryKey: ['userSettings'],
+    staleTime: FIVE_MIN,
+  })
+  const [legacy] = useState(() => readLegacyPrefs())
+  const [chosen, setChosen] = useState<Partial<Pick<StrengthPrefs, 'rest_s' | 'weight_step'>>>({})
+
+  useEffect(() => {
+    if (!data || !user) return
+    void carryLegacyPrefs({
+      onSaved: (settings) => queryClient.setQueryData(['userSettings'], settings),
+      save: updateUserSettings,
+      server: data,
+      storage: browserStorage(),
+      user,
+    })
+  }, [data, user, queryClient])
+
+  const save = (update: UpdateSettingsInput) =>
+    updateUserSettings(update)
+      .then((settings) => queryClient.setQueryData(['userSettings'], settings))
+      .catch(() => undefined)
+
+  return {
+    ...strengthPrefs(data, legacy, chosen),
+    setRestS: (rest_s: number) => {
+      setChosen((c) => ({ ...c, rest_s }))
+      clearLegacyPref('rest_s')
+      void save({ strength_rest_seconds: rest_s })
+    },
+    setWeightStep: (weight_step: number) => {
+      setChosen((c) => ({ ...c, weight_step }))
+      clearLegacyPref('weight_step')
+      void save({ strength_weight_step: weight_step })
+    },
   }
 }

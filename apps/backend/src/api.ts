@@ -55,7 +55,10 @@ import {
   findLiveUploadUrl,
   insertRawRecord,
   insertTimeSeries,
+  listChallengeMembers,
+  listChallengesAwaitingFinishNotice,
   listChallengesAwaitingResult,
+  listParticipationsAwaitingFinishNotice,
   listRawRecordKeysReceivedSince,
   listPublicFeedPosts,
   listReplyUncheckedEntries,
@@ -65,8 +68,10 @@ import {
   setUserPassword,
   userExists,
   getWebAuthnCredentialsForUser,
+  markChallengeFinishNotified,
   markChallengeResultPublished,
   markEnrichTransientFailure,
+  markParticipationFinishNotified,
   migrateAllUsers,
   openLiveChannel,
   pruneDeductionRuleRuns,
@@ -74,6 +79,8 @@ import {
   pruneDeletedPeople,
   pruneSyncedOutboundSync,
   purgeDeletedCheckIns,
+  purgeDeletedTestRuns,
+  rederiveHealthConnectEventsOnce,
   rematerializeSupersededOnce,
   resolveOrCreateActivityType,
   retireSingleLiftTypes,
@@ -83,6 +90,7 @@ import {
   softDeleteActivitiesCoveredBy,
   softDeleteSupersededLocations,
   spendUploadUrl,
+  updateChallengeParticipationSnapshot,
   updateDetectedLocation,
   upsertActivityTrack,
   upsertSyncState,
@@ -193,6 +201,10 @@ import { triggerCalorieComputation } from './services/calorie-computation.ts'
 import { createCalorieQueue, type CalorieQueue } from './services/calorie-queue.ts'
 import { closeCentralDb, getCentralDb, initializeCentralDb } from './services/central-db.ts'
 import { createChallengeDiscovery, defaultChallengeDiscoveryDeps } from './services/challenge-discovery.ts'
+import {
+  notifyFinishedParticipations,
+  notifyHostedChallengeFinished,
+} from './services/challenge-notifications.ts'
 import { createChallengeResultsQueue } from './services/challenge-results-queue.ts'
 import { publishFinishedChallengeResults } from './services/challenge-results.ts'
 import { getChallengeStandings } from './services/challenge-standings.ts'
@@ -261,6 +273,7 @@ import {
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
+import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { createLiveHub } from './services/live-hub.ts'
 import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
@@ -268,6 +281,8 @@ import { runNotificationAction } from './services/notification-actions.ts'
 import {
   notificationStore,
   notifier,
+  notifyAdminsOfAccountDeletion,
+  notifyAdminsOfTrialExpiry,
   notifyAdminsOfUnfinishedSignup,
   setNotificationPushEnqueuer,
 } from './services/notifications.ts'
@@ -281,6 +296,7 @@ import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-provid
 import { createOidcService } from './services/oidc.ts'
 import { defaultPeopleDeps, raiseDueImportantDates } from './services/people.ts'
 import { createPgBoss } from './services/pg-boss.ts'
+import { createPlanNotificationScheduler } from './services/plan-notifications.ts'
 import { installProcessGuards } from './services/process-guards.ts'
 import { createPublicTagModeration } from './services/public-tag-moderation.ts'
 import { createPublicTagPruneQueue } from './services/public-tag-prune-queue.ts'
@@ -320,6 +336,8 @@ import { createStravaQueue, type StravaQueue } from './services/strava-queue.ts'
 import { defaultStrengthScoreMetricsDeps } from './services/strength-score-metrics/deps.ts'
 import { createStrengthScoreQueue, type StrengthScoreQueue } from './services/strength-score-metrics/queue.ts'
 import { refreshStrengthScoreMetrics } from './services/strength-score-metrics/refresh.ts'
+import { createSyncAlertsScheduler } from './services/sync-alerts-scheduler.ts'
+import { defaultSyncAlertDeps, raiseSyncAlerts } from './services/sync-alerts.ts'
 import { createSyncProvider } from './services/sync-provider.ts'
 import { createSyncScheduler } from './services/sync-scheduler.ts'
 import { readTagActorHost } from './services/tag-actor-host.ts'
@@ -357,6 +375,19 @@ declare global {
     interface Request {
       user?: string
     }
+  }
+}
+
+const rederiveHealthConnectHistory = async (user: string): Promise<void> => {
+  try {
+    const { created, duplicates, retyped, skipped } = await rederiveHealthConnectEventsOnce(user)
+    if (skipped) return
+    console.info(
+      `🩸 Health Connect cycle, sexual activity and breathing history for ${user}: ${created} activit(ies), ` +
+        `${retyped} breathing session(s) retyped, ${duplicates} duplicate(s) removed`,
+    )
+  } catch (error) {
+    console.error(`⚠️ Health Connect cycle and breathing history failed for ${user}:`, error)
   }
 }
 
@@ -740,6 +771,7 @@ const main = async () => {
         console.error(`⚠️ Supersession re-materialization failed for ${user}:`, error)
       }
     }
+    for (const user of users) await rederiveHealthConnectHistory(user)
     for (const user of users) {
       try {
         const { converted, deleted, kept } = await retireSingleLiftTypes(user)
@@ -966,6 +998,10 @@ const main = async () => {
       { disconnect: (user) => garminOAuth.disconnect(user), name: 'Garmin' },
     ],
     listUsers: () => listUserNames(userDb),
+    notifyAdmins: notifyAdminsOfAccountDeletion({
+      getAdmins: centralDb.getAdmins,
+      raiseBestEffort: notifier.raiseBestEffort,
+    }),
     onDeleted: (user) => deletedUsers.add(user),
   })
 
@@ -1343,6 +1379,38 @@ const main = async () => {
     console.warn('⚠️ Reminders disabled (no job queue)')
   }
 
+  if (boss) {
+    try {
+      await createSyncAlertsScheduler(boss, {
+        listUsers: () => listUserNames(userDb),
+        raiseSyncAlerts: raiseSyncAlerts(
+          defaultSyncAlertDeps({ isReadOnly, raiseBestEffort: notifier.raiseBestEffort }),
+        ),
+      })
+    } catch (error) {
+      console.error('Failed to initialize sync alerts scheduler:', error)
+    }
+  }
+
+  if (boss) {
+    try {
+      await createPlanNotificationScheduler(boss, {
+        getAdmins: centralDb.getAdmins,
+        listAccounts: centralDb.listUserAccounts,
+        notifyAdminsOfTrialExpiry: notifyAdminsOfTrialExpiry({
+          getAdmins: centralDb.getAdmins,
+          raiseBestEffort: notifier.raiseBestEffort,
+        }),
+        raise: notifier.raise,
+        readBilling: () => readBillingSettings(centralDb),
+        sendAccountEmail: mailer.sendAccountEmail,
+        webHost,
+      })
+    } catch (error) {
+      console.error('Failed to initialize plan notifications:', error)
+    }
+  }
+
   const webPush = createWebPush({ getVapidKeys: () => centralDb.getOrCreateVapidKeys(), webHost })
   if (boss && webPush.enabled) {
     try {
@@ -1364,17 +1432,36 @@ const main = async () => {
   if (boss) {
     try {
       await createChallengeResultsQueue(boss, {
-        sweep: () =>
-          publishFinishedChallengeResults({
+        sweep: async () => {
+          const published = await publishFinishedChallengeResults({
             claim: markChallengeResultPublished,
             admitToThread: (user, post) => syncThreadEntryForPost(challengeThreadDeps, user, post),
+            claimFinish: markChallengeFinishNotified,
             createPost: createChallengePost,
             deliver: feedDeliver.createdChallenge,
             listAwaiting: listChallengesAwaitingResult,
+            listAwaitingFinish: listChallengesAwaitingFinishNotice,
             listUsers: () => listUserNames(userDb),
+            notifyFinished: notifyHostedChallengeFinished({
+              listMembers: listChallengeMembers,
+              raiseBestEffort: notifier.raiseBestEffort,
+              webHost,
+            }),
             standings: (user, challenge) => getChallengeStandings(user, challenge, { refresh: true }),
             webHost,
-          }),
+          })
+          await notifyFinishedParticipations({
+            claim: markParticipationFinishNotified,
+            listAwaiting: listParticipationsAwaitingFinishNotice,
+            listUsers: () => listUserNames(userDb),
+            raiseBestEffort: notifier.raiseBestEffort,
+            readHost: (participation) =>
+              readRemoteHost(createJoinedChallengeDeps(), participation.challenge_url),
+            updateEnd: (user, id, endTs) => updateChallengeParticipationSnapshot(user, id, { end_ts: endTs }),
+            webHost,
+          })
+          return published
+        },
       })
     } catch (error) {
       console.error('Failed to initialize challenge result sweep:', error)
@@ -1394,6 +1481,8 @@ const main = async () => {
         pruneDeletedCheckIns: (user, retentionDays) =>
           purgeDeletedCheckIns(user, new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)),
         pruneDeletedPeople,
+        pruneDeletedTestRuns: (user, retentionDays) =>
+          purgeDeletedTestRuns(user, new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000)),
         pruneSyncedOutboundSync,
         pruneUsageBefore: (day) => centralDb.pruneUsageBefore(day),
       })

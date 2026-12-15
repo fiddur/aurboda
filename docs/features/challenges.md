@@ -411,6 +411,12 @@ not notified.
 The older Aurboda-only shape (`/.well-known/aurboda`, `POST /public/<user>/<slug>/members`
 with a `{ total, buckets }` data URL) still works; see the legacy table above.
 
+**Notifications.** The host gets a `challenge_joined` notification for every new member,
+whichever way they joined: from this server, by an Aurboda server registering them, or by a
+QuantPub join. A re-registration of a member raises nothing. When the challenge ends, the host's
+server tells only its own users (`challenge_finished`); a member on another server hears of the
+end from that server, if it is Aurboda. See [Notifications → Challenges](notifications.md#challenges).
+
 ## Comment thread
 
 A challenge hosted here has one comment thread, kept in the host's database
@@ -622,6 +628,12 @@ announces nothing.
   suppresses the post; switching it back on later (still inside the window) re-arms it.
   `result_published_at` and the derived `announcement_pending` are exposed on the
   hosted `Challenge`.
+- **Finish notices:** the same sweep raises `challenge_finished` for the host and every
+  active local member, with their placing, whether or not `announce_winner` is on, with the
+  same timing and stale-member deferral (`finish_notified_at` on the challenge keeps it to
+  once). A member's own server does the same for a challenge hosted elsewhere, from the
+  participation's end time, with the placing from the host's public standings when the host
+  is an Aurboda server. See [Notifications → Challenges](notifications.md#challenges).
 - **Result payload** (`ChallengeResult` on the post's `challenge.result`): a snapshot
   of names, identities, ranks and totals as of the announcement. A winner's identity
   (`<base>/u/<user>`) maps to their actor id (`<base>/users/<user>`) for the `Mention`,

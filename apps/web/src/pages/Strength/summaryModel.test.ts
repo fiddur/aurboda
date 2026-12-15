@@ -128,6 +128,10 @@ describe('sessionSummaryView', () => {
     ])
   })
 
+  it('gives the volume in the unit', () => {
+    expect(view({ unit: 'lb' }).stats).toContainEqual({ label: 'Volume', value: '2\u2009866 lb' })
+  })
+
   it('gives total reps without a weight and leaves out zero calories', () => {
     const bodyweight = {
       ...activity,

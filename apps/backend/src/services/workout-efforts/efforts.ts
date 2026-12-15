@@ -23,7 +23,6 @@ export interface EffortRules {
 
 export interface EffortWorkout {
   end_time?: Date
-  /** A continuous endurance workout: only these give a longest steady effort. */
   endurance: boolean
   start_time: Date
 }

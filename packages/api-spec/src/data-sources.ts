@@ -32,7 +32,7 @@ export const dataSources: DataSourceInfo[] = [
     name: 'Android Health Connect',
     doc: 'health-connect.md',
     provides:
-      'Heart rate, HRV, sleep, exercise (60+ types), mindfulness/meditation sessions, steps, weight, SpO2, VO2 max, calories, and more',
+      'Heart rate, HRV, sleep, exercise (60+ types), mindfulness/meditation sessions, menstruation, sexual activity, steps, weight, SpO2, VO2 max, calories, and more',
     how: 'Push from Android app',
     adminSetup: 'None',
     userSetup: 'Install Android app',
@@ -255,6 +255,14 @@ export const dataSources: DataSourceInfo[] = [
     how: 'Web UI, REST API, or MCP; scheduled forms notify when due',
     adminSetup: 'None',
     userSetup: 'Build a form or copy a template',
+  },
+  {
+    name: 'Tests',
+    doc: 'features/tests.md',
+    provides: 'Reaction time (median, lapses, false starts) from Aurboda’s own built-in test',
+    how: 'Web UI (also in the Android app)',
+    adminSetup: 'None',
+    userSetup: 'Take a test under Log → Tests',
   },
   {
     name: 'Manual Entry',

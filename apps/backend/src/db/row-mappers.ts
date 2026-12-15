@@ -152,6 +152,7 @@ export const mapDetectedLocationRow = (row: QueryResultRow): DetectedLocation =>
 })
 
 export const mapSyncStateRow = (row: QueryResultRow): SyncState => ({
+  auth_failed_at: row.auth_failed_at ? new Date(row.auth_failed_at) : undefined,
   data_type: row.data_type,
   error_message: row.error_message,
   history_cursor: row.history_cursor ? new Date(row.history_cursor) : undefined,

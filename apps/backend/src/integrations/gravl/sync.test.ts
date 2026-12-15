@@ -335,10 +335,20 @@ describe('syncGravlWorkouts', () => {
     const result = await syncGravlWorkouts('alice', client, {}, deps)
     expect(result.status).toBe('error')
     expect(vi.mocked(deps.upsertSyncState).mock.calls.at(-1)![1]).toMatchObject({
+      auth_failed_at: NOW,
       error_message: 'Gravl rejected the token: Gravl API 401',
       status: 'error',
     })
     expect(deps.auditError).toHaveBeenCalled()
+  })
+
+  it('records no auth failure on another error', async () => {
+    const client = makeClient({
+      getWorkout: vi.fn().mockRejectedValue(new GravlApiError('Gravl API 500', 500)),
+    })
+    const deps = makeDeps(null)
+    await syncGravlWorkouts('alice', client, {}, deps)
+    expect(vi.mocked(deps.upsertSyncState).mock.calls.at(-1)![1].auth_failed_at).toBeUndefined()
   })
 
   it('reports a not-connected user as an error rather than throwing', async () => {

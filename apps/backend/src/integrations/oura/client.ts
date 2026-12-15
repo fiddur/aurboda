@@ -9,6 +9,7 @@ import {
   deleteOAuthToken,
   getOAuthToken,
   initializeSchema,
+  markOAuthTokenRefused,
   schemaInitialized,
   upsertOAuthToken,
 } from '../../db/index.ts'
@@ -57,6 +58,12 @@ export type OuraSleepPeriodRaw = {
   average_heart_rate: number | null
   readiness_score_delta: number | null
   day: string
+}
+
+/** Oura turned the refresh token down; `invalid_client` and other errors are the server's, not the user's. */
+const isRefreshTokenRejected = (error: unknown): boolean => {
+  const response = (error as { response?: { status?: number; data?: { error?: unknown } } } | null)?.response
+  return (response?.status === 400 || response?.status === 401) && response.data?.error === 'invalid_grant'
 }
 
 const OURA_REVOKE_URL = 'https://api.ouraring.com/oauth/revoke'
@@ -407,7 +414,12 @@ export const ouraClient = (
       tokenUrl.searchParams.append('client_id', clientId)
       tokenUrl.searchParams.append('client_secret', clientSecret)
 
-      const response = await axios.post(tokenUrl.toString(), undefined, { headers: ouraHeaders() })
+      const response = await axios
+        .post(tokenUrl.toString(), undefined, { headers: ouraHeaders() })
+        .catch(async (error: unknown) => {
+          if (isRefreshTokenRejected(error)) await markOAuthTokenRefused(user, 'oura', token.refresh_token)
+          throw error
+        })
       const { access_token, refresh_token, expires_in } = response.data
 
       await upsertOAuthToken(user, {

@@ -15,6 +15,7 @@ import {
   getActivityTypeDefinition,
   getDescendantTypes,
   insertActivityTypeDefinition,
+  landCatalogActivityType,
   mergeActivityTypeDefinition,
   resolveOrCreateActivityType,
   updateActivityTypeDefinition,
@@ -797,6 +798,60 @@ describe('Hierarchical activity types', () => {
 
       test('is false for an unknown name', async () => {
         expect(await ensureActivityType(getTestUser(), 'not_a_catalogue_type')).toBe(false)
+        expect(await countRows('not_a_catalogue_type')).toBe(0)
+      })
+    })
+
+    describe('landCatalogActivityType', () => {
+      test('adopts a catalogue type with its definition', async () => {
+        const user = getTestUser()
+        expect(await landCatalogActivityType(user, 'menstruation')).toBe('menstruation')
+        expect((await getActivityTypeDefinition(user, 'menstruation'))?.data_schema).toEqual(
+          getCatalogActivityType(catalog, 'menstruation')?.data_schema,
+        )
+      })
+
+      test('returns an existing type of that name untouched', async () => {
+        const user = getTestUser()
+        const own = await insertActivityTypeDefinition(user, {
+          display_category: 'other',
+          display_name: 'My period',
+          name: 'menstruation',
+        })
+        expect(await landCatalogActivityType(user, 'menstruation')).toBe('menstruation')
+        expect(await getActivityTypeDefinition(user, 'menstruation')).toEqual(own)
+      })
+
+      test('lands on the type it was merged into, without re-creating it', async () => {
+        const user = getTestUser()
+        await landCatalogActivityType(user, 'menstruation')
+        await insertActivityTypeDefinition(user, {
+          display_category: 'health',
+          display_name: 'Period',
+          name: 'period',
+        })
+        await mergeActivityTypeDefinition(user, 'menstruation', 'period')
+        expect(await landCatalogActivityType(user, 'menstruation')).toBe('period')
+        expect(await countRows('menstruation')).toBe(0)
+      })
+
+      test("lands on the user's type a catalogue alias resolves to", async () => {
+        const user = getTestUser()
+        await insertActivityTypeDefinition(user, {
+          display_category: 'other',
+          display_name: 'Sex',
+          name: 'sex',
+        })
+        expect(await landCatalogActivityType(user, 'sexual_activity')).toBe('sex')
+        expect(await countRows('sexual_activity')).toBe(0)
+      })
+
+      test('returns a built-in type', async () => {
+        expect(await landCatalogActivityType(getTestUser(), 'guided_breathing')).toBe('guided_breathing')
+      })
+
+      test('is null for a name in neither the user types nor the catalogue', async () => {
+        expect(await landCatalogActivityType(getTestUser(), 'not_a_catalogue_type')).toBeNull()
         expect(await countRows('not_a_catalogue_type')).toBe(0)
       })
     })

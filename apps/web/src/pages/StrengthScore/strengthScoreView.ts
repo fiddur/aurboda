@@ -14,6 +14,7 @@ import {
 import { differenceInCalendarDays, endOfDay, startOfDay, subDays } from 'date-fns'
 
 import type { LineSeriesData } from '../../components/charts/TrendLineChart'
+import type { WeightUnit } from '../../utils/weightUnit'
 
 import { formatDay } from '../../components/RecordCard'
 import { SERIES_COLORS } from '../../theme'
@@ -143,25 +144,29 @@ export const liftNoteLabel = (lift: StrengthScoreLift, now: Date): string | unde
   }
 }
 
-const kg = (value: number): string => formatMeasure('max_weight', value)
+const weight = (value: number, unit: WeightUnit): string => formatMeasure('max_weight', value, unit)
 
-export const bestSetLabel = (best: StrengthScoreSet): string => `${kg(best.weight)} × ${best.reps}`
+export const bestSetLabel = (best: StrengthScoreSet, unit: WeightUnit = 'kg'): string =>
+  `${weight(best.weight, unit)} × ${best.reps}`
 
 /** The second line of a lift's row, split so the day can be a link: `{set} on {day}{rest}`. */
-export const liftDetailParts = (best: StrengthScoreSet): { day: string; rest: string; set: string } => ({
+export const liftDetailParts = (
+  best: StrengthScoreSet,
+  unit: WeightUnit = 'kg',
+): { day: string; rest: string; set: string } => ({
   day: formatDay(best.start_time),
   rest: [
     '',
     best.reps > STRENGTH_SCORE_MAX_REPS
-      ? `est. 1RM ${kg(best.e1rm)} (as ${STRENGTH_SCORE_MAX_REPS} reps)`
-      : `est. 1RM ${kg(best.e1rm)}`,
-    ...(best.reference_e1rm === undefined ? [] : [`100 points at ${kg(best.reference_e1rm)}`]),
+      ? `est. 1RM ${weight(best.e1rm, unit)} (as ${STRENGTH_SCORE_MAX_REPS} reps)`
+      : `est. 1RM ${weight(best.e1rm, unit)}`,
+    ...(best.reference_e1rm === undefined ? [] : [`100 points at ${weight(best.reference_e1rm, unit)}`]),
   ].join(' · '),
-  set: bestSetLabel(best),
+  set: bestSetLabel(best, unit),
 })
 
-export const liftDetail = (best: StrengthScoreSet): string => {
-  const { day, rest, set } = liftDetailParts(best)
+export const liftDetail = (best: StrengthScoreSet, unit: WeightUnit = 'kg'): string => {
+  const { day, rest, set } = liftDetailParts(best, unit)
   return `${set} on ${day}${rest}`
 }
 

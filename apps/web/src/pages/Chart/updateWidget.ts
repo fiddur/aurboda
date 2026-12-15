@@ -8,12 +8,12 @@ import {
   isPeopleBreakdownField,
   type JournalChartFilters,
   isTagsBreakdownField,
+  measureFilterSubject,
   measureGoalTitle,
 } from '@aurboda/api-spec'
 
 import type { ChartOrigin } from '../../utils/chart-url'
 
-import { filterSubject } from '../../components/widgets/chartTitle'
 import { tagList } from '../Journal/journal-list'
 
 /** Read the origin of a board chart from the chart page's query params. */
@@ -42,7 +42,9 @@ export function chartWidgetTitle(widget: DashboardWidget): string | undefined {
     const { filter_field, filter_value, measure, pattern, title } = widget.config
     return (
       title ??
-      (measure ? measureGoalTitle(measure, filterSubject(filter_field, filter_value), pattern) : undefined)
+      (measure
+        ? measureGoalTitle(measure, measureFilterSubject(filter_field, filter_value), pattern)
+        : undefined)
     )
   }
   if (widget.type === 'bar_chart') return widget.config.title

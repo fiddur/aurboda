@@ -5,21 +5,16 @@ import { format } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
+
 import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { formatMeasure } from '../../utils/measures'
 import { sessionUrl, summaryUrl } from './constants'
-import {
-  clearLiveDraft,
-  readNumberPref,
-  REST_LENGTH_KEY,
-  WEIGHT_STEP_KEY,
-  writeLiveDraft,
-  writeNumberPref,
-} from './draftStorage'
+import { clearLiveDraft, writeLiveDraft } from './draftStorage'
 import { CollapsedBlock, ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
-import { DEFAULT_WEIGHT_STEP, WEIGHT_STEPS } from './formModel'
+import { keepScreenAwake } from './keepAwake'
 import {
   groupFor,
   invalidateStrengthQueries,
@@ -27,19 +22,11 @@ import {
   useExerciseContext,
   useSessionHistory,
   useStrengthPlan,
+  useStrengthPrefs,
 } from './queries'
 import { recordLines } from './records'
 import { RestBar } from './RestBar'
-import {
-  DEFAULT_REST_S,
-  elapsedSeconds,
-  extendRest,
-  formatClock,
-  REST_LENGTHS_S,
-  type RestAdjust,
-  restState,
-  skipRest,
-} from './restTimer'
+import { elapsedSeconds, extendRest, formatClock, type RestAdjust, restState, skipRest } from './restTimer'
 import {
   createSaveQueue,
   discardLiveSession,
@@ -86,42 +73,13 @@ const isLivePath = (path: string): boolean =>
 
 type Closing = 'finishing' | 'discarding'
 
-const useWakeLock = () => {
-  useEffect(() => {
-    const wakeLock = (
-      navigator as Navigator & {
-        wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> }
-      }
-    ).wakeLock
-    if (!wakeLock) return
-    let sentinel: { release: () => Promise<void> } | undefined
-    let active = true
-    const request = () => {
-      if (document.visibilityState !== 'visible') return
-      wakeLock
-        .request('screen')
-        .then((s) => {
-          if (active) sentinel = s
-          else void s.release().catch(() => undefined)
-        })
-        .catch(() => undefined)
-    }
-    request()
-    document.addEventListener('visibilitychange', request)
-    return () => {
-      active = false
-      document.removeEventListener('visibilitychange', request)
-      void sentinel?.release().catch(() => undefined)
-    }
-  }, [])
-}
-
 const CurrentBlock = ({
   block,
   draft,
   history,
   superset,
   weightStep,
+  weightUnit,
   onWeightStepChange,
   onChange,
 }: {
@@ -130,6 +88,7 @@ const CurrentBlock = ({
   history: ActivityItemHistory | undefined
   superset: boolean
   weightStep: number
+  weightUnit: WeightUnit
   onWeightStepChange: (step: number) => void
   onChange: (fn: (blocks: ExerciseBlock[]) => ExerciseBlock[], opts?: { logged?: boolean }) => void
 }) => {
@@ -141,14 +100,14 @@ const CurrentBlock = ({
   const info = [
     ...(ctx.lastTime
       ? [
-          `Last time, ${format(new Date(ctx.lastTime.start_time), 'EEE d MMM')}: ${lastItems.map(setLabel).join(', ')}`,
+          `Last time, ${format(new Date(ctx.lastTime.start_time), 'EEE d MMM')}: ${lastItems.map((set) => setLabel(set, weightUnit)).join(', ')}`,
         ]
       : []),
-    ...(ctx.bestE1rm !== undefined ? [`Best e1RM ${formatMeasure('e1rm', ctx.bestE1rm)}`] : []),
+    ...(ctx.bestE1rm !== undefined ? [`Best e1RM ${formatMeasure('e1rm', ctx.bestE1rm, weightUnit)}`] : []),
   ]
   const records =
     group?.previous && group.records.length > 0
-      ? recordLines(group.records, group.measures, setsOfExercise(draft.blocks, block.exercise))
+      ? recordLines(group.records, group.measures, setsOfExercise(draft.blocks, block.exercise), weightUnit)
       : undefined
   const setNumber = block.sets.length + 1
 
@@ -163,6 +122,7 @@ const CurrentBlock = ({
       records={records}
       timed={timed}
       weightStep={weightStep}
+      weightUnit={weightUnit}
       onUpdateSet={(i, set) => onChange((blocks) => updateSet(blocks, block.id, i, set))}
       onDeleteSet={(i) => onChange((blocks) => deleteSet(blocks, block.id, i))}
       onRemove={() => onChange((blocks) => removeBlock(blocks, block.id))}
@@ -177,6 +137,7 @@ const CurrentBlock = ({
           timed={timed}
           submitLabel={`Log set ${setNumber}`}
           weightStep={weightStep}
+          weightUnit={weightUnit}
           onWeightStepChange={onWeightStepChange}
           onSubmit={(set) => onChange((blocks) => logSet(blocks, block.id, set), { logged: true })}
         />
@@ -222,16 +183,11 @@ export const LiveSession = ({
   const [closeError, setCloseError] = useState<string | undefined>()
   const finishingRef = useRef(false)
   const finishing = closing !== undefined
-  const [weightStep, setWeightStep] = useState(() =>
-    readNumberPref(WEIGHT_STEP_KEY, DEFAULT_WEIGHT_STEP, WEIGHT_STEPS),
-  )
-  const [restLength, setRestLength] = useState(() =>
-    readNumberPref(REST_LENGTH_KEY, DEFAULT_REST_S, REST_LENGTHS_S),
-  )
+  const prefs = useStrengthPrefs()
   const [restAdjust, setRestAdjust] = useState<RestAdjust | undefined>()
   const now = useNow(1000)
   const history = useSessionHistory(draft.id)
-  useWakeLock()
+  useEffect(() => keepScreenAwake(), [])
 
   const navigation = useRef({ onId, route })
   navigation.current = { onId, route }
@@ -304,7 +260,7 @@ export const LiveSession = ({
     }))
 
   const lastSetAt = draft.last_set_at
-  const rest = finishing ? undefined : restState(lastSetAt, restLength, now, restAdjust)
+  const rest = finishing ? undefined : restState(lastSetAt, prefs.rest_s, now, restAdjust)
   const resting = rest !== undefined
   const wasResting = useRef(resting)
   useEffect(() => {
@@ -405,11 +361,8 @@ export const LiveSession = ({
       {rest && lastSetAt && (
         <RestBar
           rest={rest}
-          lengthS={restLength}
-          onLengthChange={(s) => {
-            setRestLength(s)
-            writeNumberPref(REST_LENGTH_KEY, s)
-          }}
+          lengthS={prefs.rest_s}
+          onLengthChange={prefs.setRestS}
           onExtend={() => setRestAdjust((a) => extendRest(lastSetAt, a))}
           onSkip={() => setRestAdjust(skipRest(lastSetAt))}
         />
@@ -425,18 +378,16 @@ export const LiveSession = ({
             draft={draft}
             history={history.data}
             superset={supersets.has(block.id)}
-            weightStep={weightStep}
-            onWeightStepChange={(s) => {
-              setWeightStep(s)
-              writeNumberPref(WEIGHT_STEP_KEY, s)
-            }}
+            weightStep={prefs.weight_step}
+            weightUnit={prefs.weight_unit}
+            onWeightStepChange={prefs.setWeightStep}
             onChange={changeBlocks}
           />
         ) : (
           <CollapsedBlock
             key={block.id}
             block={block}
-            summary={blockSummary(block)}
+            summary={blockSummary(block, prefs.weight_unit)}
             superset={supersets.has(block.id)}
             onSelect={() => change((d) => ({ ...d, current_block_id: block.id }), false)}
           />

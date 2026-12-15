@@ -102,7 +102,7 @@ export const MANUAL_WEB_CALLS: readonly ManualCall[] = [
   },
   {
     file: 'apps/web/src/pages/DataSources/HealthBridgeSource.tsx',
-    line: 109,
+    line: 110,
     operations: [],
     reason:
       'The API base goes into a Health Bridge pairing as the address the iPhone uploads to; the web UI calls nothing with it',

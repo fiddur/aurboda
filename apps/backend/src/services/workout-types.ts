@@ -1,4 +1,4 @@
-import { isExerciseActivityType } from '@aurboda/api-spec'
+import { type ExerciseTypeName, isExerciseActivityType } from '@aurboda/api-spec'
 
 import { ancestorsByType, typeAndAncestors } from './correlations/type-family.ts'
 
@@ -25,7 +25,7 @@ export const workoutTypeNames = (definitions: readonly WorkoutTypeDefinition[]):
  * Workouts done as one continuous effort, where a long stretch in zone 2 is endurance; a strength session, a class,
  * a ball game or intervals can keep the heart rate up as long without being steady.
  */
-export const ENDURANCE_WORKOUT_TYPES: readonly string[] = [
+export const ENDURANCE_WORKOUT_TYPES: readonly ExerciseTypeName[] = [
   'biking',
   'biking_stationary',
   'elliptical',
@@ -50,8 +50,8 @@ export const ENDURANCE_WORKOUT_TYPES: readonly string[] = [
 /** The endurance workout types and every type that descends from one. */
 export const enduranceWorkoutTypeNames = (definitions: readonly WorkoutTypeDefinition[]): string[] => {
   const ancestors = ancestorsByType(definitions)
-  const endurance = new Set(ENDURANCE_WORKOUT_TYPES)
-  const names = new Set(ENDURANCE_WORKOUT_TYPES)
+  const endurance = new Set<string>(ENDURANCE_WORKOUT_TYPES)
+  const names = new Set<string>(ENDURANCE_WORKOUT_TYPES)
   for (const { name } of definitions) {
     if (typeAndAncestors(name, ancestors).some((t) => endurance.has(t))) names.add(name)
   }

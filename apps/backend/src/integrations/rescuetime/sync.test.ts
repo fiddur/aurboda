@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { calculateRetryAfter, isRateLimited, needsSync } from './sync.ts'
+import { calculateRetryAfter, isRateLimited, isRescueTimeAuthFailure, needsSync } from './sync.ts'
 
 describe('calculateRetryAfter', () => {
   beforeEach(() => {
@@ -122,5 +122,18 @@ describe('needsSync', () => {
         30, // 30 minute threshold
       ),
     ).toBe(false)
+  })
+})
+
+describe('isRescueTimeAuthFailure', () => {
+  test.each([
+    [{ response: { status: 401 } }, true],
+    [{ response: { status: 403 } }, true],
+    [Object.assign(new Error('key not found'), { keyRejected: true }), true],
+    [{ response: { status: 500 } }, false],
+    [new Error('network'), false],
+    [null, false],
+  ])('%o is %s', (error, expected) => {
+    expect(isRescueTimeAuthFailure(error)).toBe(expected)
   })
 })

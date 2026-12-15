@@ -138,8 +138,77 @@ export interface ChallengeResultsDeps {
   deliver: (user: string, post: FeedPostRecord) => void
   /** Enter the result post into the challenge's comment thread (best-effort). */
   admitToThread?: (user: string, post: FeedPostRecord) => Promise<unknown>
+  /** A user's hosted challenges that ended within the window and whose end nobody was told of yet. */
+  listAwaitingFinish?: (
+    user: string,
+    window: { endedAfter: Date; endedBefore: Date },
+  ) => Promise<ChallengeRecord[]>
+  /** Mark the finish notice sent; false when another sweep already claimed it. */
+  claimFinish?: (user: string, challengeId: string) => Promise<boolean>
+  /** Tell the host and the local members that the challenge ended. */
+  notifyFinished?: (user: string, challenge: ChallengeRecord, standings: ChallengeStanding[]) => Promise<void>
   webHost: string
   now?: () => Date
+}
+
+type SweepWindow = { endedAfter: Date; endedBefore: Date }
+
+/** The user's challenges awaiting a result post or a finish notice, oldest end first; null when they cannot be listed. */
+const listSweepWork = async (
+  deps: ChallengeResultsDeps,
+  user: string,
+  window: SweepWindow,
+): Promise<{ work: ChallengeRecord[]; announceIds: Set<string>; finishIds: Set<string> } | null> => {
+  let announce: ChallengeRecord[]
+  let finish: ChallengeRecord[]
+  try {
+    announce = await deps.listAwaiting(user, window)
+    finish = (await deps.listAwaitingFinish?.(user, window)) ?? []
+  } catch (error) {
+    auditError(user, 'data', 'Challenge result sweep could not list challenges', { error: String(error) })
+    return null
+  }
+  const announceIds = new Set(announce.map((c) => c.id))
+  const work = [...announce, ...finish.filter((c) => !announceIds.has(c.id))].sort(
+    (a, b) => a.end_ts.getTime() - b.end_ts.getTime(),
+  )
+  return { announceIds, finishIds: new Set(finish.map((c) => c.id)), work }
+}
+
+const sendFinishNotices = async (
+  deps: ChallengeResultsDeps,
+  user: string,
+  challenge: ChallengeRecord,
+  standings: ChallengeStanding[],
+): Promise<void> => {
+  if (deps.claimFinish == null || !(await deps.claimFinish(user, challenge.id))) return
+  await deps.notifyFinished?.(user, challenge, standings).catch((error: unknown) =>
+    auditError(user, 'data', 'Challenge finish notices failed', {
+      challenge_id: challenge.id,
+      error: String(error),
+    }),
+  )
+}
+
+/** Claims the announcement and posts the result; true when a post was published. */
+const announceResult = async (
+  deps: ChallengeResultsDeps,
+  user: string,
+  challenge: ChallengeRecord,
+  standings: ChallengeStanding[],
+): Promise<boolean> => {
+  const result = computeChallengeResult(standings, challenge.spec.unit)
+  if (!(await deps.claim(user, challenge.id))) return false
+  if (result == null) return false
+  const post = await deps.createPost(user, buildChallengeResultPost(challenge, result, deps.webHost, user))
+  deps.deliver(user, post)
+  await deps.admitToThread?.(user, post).catch((error: unknown) =>
+    auditError(user, 'data', 'Challenge result could not enter the thread', {
+      challenge_id: challenge.id,
+      error: String(error),
+    }),
+  )
+  return true
 }
 
 /**
@@ -153,6 +222,10 @@ export interface ChallengeResultsDeps {
  * without a post (nothing to announce, and no point re-checking it forever). At
  * most `MAX_ANNOUNCEMENTS_PER_SWEEP` posts per run; anything beyond waits for
  * the next tick. Returns how many posts were published.
+ *
+ * The same pass tells the host and the local members that a challenge ended
+ * (`listAwaitingFinish` / `notifyFinished`), whatever `announce_winner` says, with
+ * the same stale-member deferral; those notices do not count towards the cap.
  */
 export const publishFinishedChallengeResults = async (deps: ChallengeResultsDeps): Promise<number> => {
   const now = deps.now?.() ?? new Date()
@@ -163,34 +236,18 @@ export const publishFinishedChallengeResults = async (deps: ChallengeResultsDeps
   let published = 0
   for (const user of await deps.listUsers()) {
     if (published >= MAX_ANNOUNCEMENTS_PER_SWEEP) break
-    let awaiting: ChallengeRecord[]
-    try {
-      awaiting = await deps.listAwaiting(user, window)
-    } catch (error) {
-      auditError(user, 'data', 'Challenge result sweep could not list challenges', { error: String(error) })
-      continue
-    }
-    for (const challenge of awaiting) {
+    const sweep = await listSweepWork(deps, user, window)
+    if (sweep == null) continue
+    for (const challenge of sweep.work) {
       if (published >= MAX_ANNOUNCEMENTS_PER_SWEEP) break
       try {
         const standings = await deps.standings(user, challenge)
         const staleAcceptable = now.getTime() - challenge.end_ts.getTime() >= STALE_ACCEPT_AFTER_MS
         if (hasStaleMember(standings) && !staleAcceptable) continue
-        const result = computeChallengeResult(standings, challenge.spec.unit)
-        if (!(await deps.claim(user, challenge.id))) continue
-        if (result == null) continue
-        const post = await deps.createPost(
-          user,
-          buildChallengeResultPost(challenge, result, deps.webHost, user),
-        )
-        deps.deliver(user, post)
-        await deps.admitToThread?.(user, post).catch((error: unknown) =>
-          auditError(user, 'data', 'Challenge result could not enter the thread', {
-            challenge_id: challenge.id,
-            error: String(error),
-          }),
-        )
-        published++
+        if (sweep.finishIds.has(challenge.id)) await sendFinishNotices(deps, user, challenge, standings)
+        if (sweep.announceIds.has(challenge.id) && (await announceResult(deps, user, challenge, standings))) {
+          published++
+        }
       } catch (error) {
         auditError(user, 'data', 'Challenge result announcement failed', {
           challenge_id: challenge.id,

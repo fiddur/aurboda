@@ -2,6 +2,7 @@ import { exerciseMuscleInfo, type StrengthScoreGroupResult, type StrengthScoreLi
 import { Fragment } from 'preact'
 
 import { itemPageHref, muscleGroupHref } from '../../components/sessions/sessionView'
+import { useWeightUnit } from '../../components/useWeightUnit'
 import { liftDetailParts, liftNote, liftNoteLabel, pointsLabel } from './strengthScoreView'
 
 const LiftRow = ({
@@ -15,9 +16,10 @@ const LiftRow = ({
   name: string
   now: Date
 }) => {
+  const unit = useWeightUnit()
   const { best } = lift
   if (!best) return null
-  const detail = liftDetailParts(best)
+  const detail = liftDetailParts(best, unit)
   const note = liftNoteLabel(lift, now)
   const expiring = liftNote(lift, now) === 'expiring'
   return (

@@ -445,7 +445,6 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         auditWarn: audit('warn'),
         deleteGarminActivityWithWrongType: async () => null,
         deleteMeal: async () => ({ success: true }),
-        ensureActivityType: async (_user, name) => fake.knownTypes.has(name),
         getUserTimezone: async () => 'UTC',
         findActivityByExternalId: findLive,
         insertActivity: upsertActivity,
@@ -459,6 +458,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         insertTimeSeries: async (_user, points) => {
           fake.timeSeries.push(...points)
         },
+        landCatalogActivityType: async (_user, name) => (fake.knownTypes.has(name) ? name : null),
         softDeleteSupersededLocations: async () => 0,
         upsertActivityTrack: async (_user, input) => {
           fake.tracks.push(input)

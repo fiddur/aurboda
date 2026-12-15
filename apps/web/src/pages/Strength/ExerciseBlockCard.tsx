@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact'
 
 import { useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
 import type { RecordLines } from './records'
 
 import { exerciseItemUrl } from './constants'
@@ -18,6 +19,7 @@ export const ExerciseBlockCard = ({
   records,
   timed,
   weightStep,
+  weightUnit,
   onUpdateSet,
   onDeleteSet,
   onRemove,
@@ -33,6 +35,7 @@ export const ExerciseBlockCard = ({
   records?: RecordLines
   timed: boolean
   weightStep: number
+  weightUnit: WeightUnit
   onUpdateSet: (index: number, set: SetRow) => void
   onDeleteSet: (index: number) => void
   onRemove: () => void
@@ -116,6 +119,7 @@ export const ExerciseBlockCard = ({
                   timed={timed}
                   submitLabel={`Save set ${i + 1}`}
                   weightStep={weightStep}
+                  weightUnit={weightUnit}
                   onSubmit={(next) => {
                     onUpdateSet(i, next)
                     setEditing(undefined)
@@ -131,10 +135,10 @@ export const ExerciseBlockCard = ({
                   type="button"
                   class="strength-set-row"
                   onClick={() => setEditing(i)}
-                  aria-label={`Set ${i + 1}, ${setLabel(set)}. Edit`}
+                  aria-label={`Set ${i + 1}, ${setLabel(set, weightUnit)}. Edit`}
                 >
                   <span class="strength-set-number">{i + 1}</span>
-                  <span class="strength-set-label">{setLabel(set)}</span>
+                  <span class="strength-set-label">{setLabel(set, weightUnit)}</span>
                   {typeof set.note === 'string' && <span class="strength-set-note-text">{set.note}</span>}
                   <span class="strength-set-edit">Edit</span>
                 </button>
@@ -157,7 +161,7 @@ export const ExerciseBlockCard = ({
         <ul class="strength-planned">
           {block.planned.map((set, i) => (
             <li key={i}>
-              planned: {setLabel(set)}
+              planned: {setLabel(set, weightUnit)}
               {plannedNote(set) && <span class="strength-planned-note">{plannedNote(set)}</span>}
             </li>
           ))}

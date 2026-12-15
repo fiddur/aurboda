@@ -208,7 +208,48 @@ time (weight, reps and time). A planned set's type (warmup, drop set, failure) i
 for that set, and the planned line shows it ("planned: 14 kg × 10 (warmup)"); a set logged without
 changing it keeps that type. An exercise last done as timed holds asks for seconds instead of reps. A rest
 timer (default two minutes, **+30 s**, **Skip**) counts from `last_set_at`, so it survives a
-reload, and vibrates at zero where the browser can; the page asks to keep the screen awake.
+reload, and vibrates at zero where the browser can. The page keeps the screen awake while it is
+open, in the browser where it supports a wake lock and in the Android app (see
+[Keeping the screen on](../android-app.md#keeping-the-screen-on)); after the session the screen
+sleeps normally.
+
+The rest timer's length and the weight step of the set form are user settings,
+`strength_rest_seconds` (60, 90, 120, 150, 180, 240 or 300; default 120) and `strength_weight_step`
+(in the weight unit: 0.5, 1, 2.5 or 5 for kg, default 2.5; 1, 2.5, 5 or 10 for lb, default 5). They
+are chosen with the pickers on the live page or in the **Strength** section of Settings, follow the
+user between the browser and the app, and can also be set through `PATCH /user/settings` or the
+`update_user_settings` MCP tool. The past-session and plan editors use the same weight step.
+
+### Weight unit
+
+`strength_weight_unit` (`kg`, the default, or `lb`), chosen in the **Strength** section of Settings,
+is the unit the strength pages show and take weights in. Weights are stored in kg everywhere,
+whatever the unit: the sets, their measures (e1RM, max weight, volume), goals, shared posts, and the
+whole REST API and MCP, so a change of unit changes nothing that is logged. Changing it in Settings
+also resets the weight step to the new unit's default.
+
+The pages that follow the unit:
+
+- **Live session**: the set form (its weight field and weight step), the logged and planned sets,
+  last time's sets, the best e1RM, the records under a set, and the collapsed blocks' summaries.
+- **Session pages**: the past-session editor (its set forms and the quick "sets × reps at weight"
+  entry), a synced session's read-only sets, and the summary page (its volume, exercises and
+  records).
+- **Plans**: the plan editor, which is the same block editor.
+- **Exercises**: the Exercises tab (Best e1RM, Max weight, Best set, Volume, and the phone line), and
+  for strength sessions the exercise page's record cards and history table and the activity detail
+  page's per-exercise history (sets, e1RM, volume and the trend).
+- **Strength score**: the best set, est. 1RM and the 100-point reference of each lift, on the
+  Strength score page, the Muscles tab and the Progress tab.
+
+Goals and their forms, the feed and shared posts, shared exercise and dashboard pages, challenges,
+the muscle-group pages, dashboard record widgets, generic charts and the notes Gravl writes stay in
+kg.
+
+1 lb is 0.45359237 kg. A weight typed in lb is stored as kg rounded to 4 decimals, and a weight is
+shown in lb at 1 decimal, so 180 lb is stored as 81.6466 kg and shown as 180 lb again. A set's
+weight left as the form showed it keeps its stored kg exactly, so editing another field of a set, or
+logging a prefilled set unchanged, cannot move the weight and make a false record.
 
 **Repeat** starts a live session with another session's blocks in order and their sets as planned
 sets, greyed and not saved, which disappear one by one as sets are logged. Their notes are not
@@ -234,12 +275,14 @@ and at the end, and the active calories of the session's time range:
 
 ## What is stored on the device
 
-| Key                            | What                                                            |
-| ------------------------------ | --------------------------------------------------------------- |
-| `aurboda_strength_live`        | The live draft: its id once saved, start time, blocks, last set |
-| `aurboda_strength_log`         | The unsaved past-session form (an edit keeps nothing locally)   |
-| `aurboda_strength_weight_step` | The weight step (0.5, 1, 2.5 or 5 kg)                           |
-| `aurboda_strength_rest_s`      | The rest length                                                 |
+| Key                     | What                                                            |
+| ----------------------- | --------------------------------------------------------------- |
+| `aurboda_strength_live` | The live draft: its id once saved, start time, blocks, last set |
+| `aurboda_strength_log`  | The unsaved past-session form (an edit keeps nothing locally)   |
+
+Older versions kept the weight step and the rest length on the device too
+(`aurboda_strength_weight_step`, `aurboda_strength_rest_s`). A value stored there is carried into the
+user settings once, only over a setting still at its default, and the keys are then removed.
 
 The live page's state is the source of truth and is mirrored to the device after every change; each
 change saves the whole list. The live draft is kept until the session is finished or discarded, so a
@@ -263,6 +306,5 @@ a synced session's sets are changed with the generic edit form.
 - One live draft per device; two devices editing one live session at once is last write wins.
 - The browser's back and forward buttons are not guarded on the web (the Android app's back button
   is): they leave the live page without asking, and the session stays open to be continued.
-- Weights are in kg.
-- Supersets are shown, not created; there are no programmes, and the rest default
-  is per device, not a user setting.
+- Pounds are a display and input unit only; everything stored and sent by the API is kg.
+- Supersets are shown, not created; there are no programmes.

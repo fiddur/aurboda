@@ -15,6 +15,7 @@ import {
   MUSCLE_GROUP_MEASURES,
   muscleGroupChart,
   muscleGroupExploreHref,
+  muscleGroupGoalHref,
   type MuscleGroupPeriod,
   muscleGroupWidgetConfig,
 } from './muscleGroupView'
@@ -100,6 +101,7 @@ export const MuscleGroupChart = ({
         </select>
         <ChartMenu
           exploreHref={muscleGroupExploreHref(chart, lookbackDays)}
+          goalHref={muscleGroupGoalHref(chart)}
           widget={(title) => ({
             config: muscleGroupWidgetConfig(chart, lookbackDays, title),
             id: newWidgetId(),

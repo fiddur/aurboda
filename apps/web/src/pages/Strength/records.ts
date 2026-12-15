@@ -1,5 +1,6 @@
 import type { ActivityMeasure, ActivityMeasures } from '@aurboda/api-spec'
 
+import type { WeightUnit } from '../../utils/weightUnit'
 import type { SetRow } from './sessionModel'
 
 import { formatMeasure, measureSet, recordBadge } from '../../utils/measures'
@@ -17,13 +18,16 @@ export const recordLines = (
   records: ActivityMeasure[],
   measures: ActivityMeasures,
   sets: SetRow[],
+  unit: WeightUnit = 'kg',
 ): RecordLines => {
   const bySet = new Map<SetRow, string[]>()
   const session: string[] = []
   for (const measure of records) {
     const value = measures[measure]
     const line =
-      value === undefined ? recordBadge(measure) : `${recordBadge(measure)} ${formatMeasure(measure, value)}`
+      value === undefined
+        ? recordBadge(measure)
+        : `${recordBadge(measure)} ${formatMeasure(measure, value, unit)}`
     const set = measureSet(sets, measure)
     if (set) bySet.set(set, [...(bySet.get(set) ?? []), line])
     else session.push(line)

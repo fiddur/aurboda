@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { searchFold } from '../search-fold.ts'
 import {
   createDataResponseSchema,
   cumulativeMetrics,
@@ -130,6 +131,10 @@ export const MAX_IMPACT_GROUPS = 12
 export const MAX_IMPACT_DIMENSION_GROUPS = 50
 export const MAX_IMPACT_FILTERS = 8
 export const IMPACT_NO_VALUE_KEY = '(none)'
+export const IMPACT_OTHER_KEY = '(other)'
+export const MIN_IMPACT_GROUP_SESSIONS = 3
+export const MAX_IMPACT_FIELD_GROUPS = 8
+const MAX_IMPACT_FIELD_GROUP_LENGTH = 50
 
 const MAX_IMPACT_FILTER_KEYS = 50
 const MAX_IMPACT_FILTER_KEY_LENGTH = 200
@@ -149,6 +154,48 @@ export const parseImpactBucketLimits = (raw?: string): number[] | null => {
   if (raw === undefined || raw.trim() === '') return null
   const limits = raw.split(',').map((token) => (token.trim() === '' ? Number.NaN : Number(token.trim())))
   return limits.every((limit) => Number.isFinite(limit)) ? limits : [Number.NaN]
+}
+
+export const normalizeImpactFieldGroups = (words: string[]): string[] => {
+  const seen = new Set<string>()
+  return words
+    .map((word) => word.trim())
+    .filter((word) => {
+      if (word === '') return false
+      const folded = searchFold(word)
+      if (seen.has(folded)) return false
+      seen.add(folded)
+      return true
+    })
+}
+
+export const parseImpactFieldGroups = (raw?: string): string[] | null =>
+  raw === undefined || raw.trim() === '' ? null : normalizeImpactFieldGroups(raw.split(','))
+
+export const impactFieldGroupWordsError = (words: string[]): string | null => {
+  if (words.length < 1 || words.length > MAX_IMPACT_FIELD_GROUPS) {
+    return `Give 1 to ${MAX_IMPACT_FIELD_GROUPS} words for field_groups.`
+  }
+  const long = words.find((word) => word.length > MAX_IMPACT_FIELD_GROUP_LENGTH)
+  if (long !== undefined) {
+    return `A word for field_groups can be at most ${MAX_IMPACT_FIELD_GROUP_LENGTH} characters: ${long.slice(0, MAX_IMPACT_FIELD_GROUP_LENGTH)}…`
+  }
+  const blank = words.find((word) => !/[\p{L}\p{N}]/u.test(word))
+  if (blank !== undefined) return `A word for field_groups needs a letter or digit: ${blank}`
+  const reserved = words.find((word) => word === IMPACT_OTHER_KEY || word === IMPACT_NO_VALUE_KEY)
+  if (reserved !== undefined) return `${reserved} cannot be a word for field_groups.`
+  return null
+}
+
+/** Null when no words were given. */
+export const impactFieldGroupsError = (
+  words: string[] | null | undefined,
+  breakdown: string | undefined,
+): string | null => {
+  if (!words) return null
+  return impactFieldPath(breakdown ?? '') === null
+    ? 'field_groups needs a breakdown by a data field (breakdown=field:<path>)'
+    : impactFieldGroupWordsError(words)
 }
 
 const bucketLimitsError = (limits: number[], min: number, max: number, what: string): string | null => {
@@ -524,6 +571,15 @@ export const activityImpactMatchSchema = z.enum(['contains', 'exact']).meta({
 
 export type ActivityImpactMatch = z.infer<typeof activityImpactMatchSchema>
 
+export const IMPACT_CONTROL_DAYS = 7
+
+export const impactControlModeSchema = z.enum(['same_time']).meta({
+  description: `Compare each session with the same local clock hours on the ${IMPACT_CONTROL_DAYS} days before and the ${IMPACT_CONTROL_DAYS} days after, leaving out any day with a session of the same activity in that span`,
+  id: 'ImpactControlMode',
+})
+
+export type ImpactControlMode = z.infer<typeof impactControlModeSchema>
+
 export const activityImpactQuerySchema = z
   .object({
     activity_type: activityImpactTypeSchema,
@@ -532,6 +588,7 @@ export const activityImpactQuerySchema = z
         'Also analyse the sessions per group of this dimension: duration, time_of_day, sleep, type, year, people or field:<path> (e.g. field:session_name)',
       example: 'duration',
     }),
+    control: impactControlModeSchema.optional(),
     duration_buckets: z
       .string()
       .optional()
@@ -549,6 +606,13 @@ export const activityImpactQuerySchema = z
         'Keep only the sessions in these groups. Filters are separated by ";", each "<dimension>:<key>,<key>" with every key URL-encoded; a session passes a filter when it has any of its keys, and must pass every filter. Sessions and their windows are formed before filtering.',
       example: 'duration:15-30,30-60;sleep:none',
     }),
+    field_groups: z
+      .string()
+      .optional()
+      .meta({
+        description: `Comma-separated words (1-${MAX_IMPACT_FIELD_GROUPS}, each at most ${MAX_IMPACT_FIELD_GROUP_LENGTH} characters) to group a data-field breakdown by; needs breakdown=field:<path>. Each word is a group of the sessions with a value that contains it, ignoring case and accents; sessions with a value containing none of the words are in ${IMPACT_OTHER_KEY}, sessions with no value in ${IMPACT_NO_VALUE_KEY}. A session counts under every group it matches. Groups come in the order given.`,
+        example: 'flow,yin,stretch',
+      }),
     include_dimensions: queryBooleanSchema.optional().meta({
       description:
         'List the dimensions available for breakdown and filters, with their group keys and session counts before filters',
@@ -647,12 +711,99 @@ export const impactBucketSchema = z
 
 export type ImpactBucket = z.infer<typeof impactBucketSchema>
 
+export const controlDifferenceSchema = z
+  .object({
+    control_change: z.number().nullable().meta({
+      description: 'Mean change over the same hours on the control days of the paired sessions',
+    }),
+    difference: z.number().nullable().meta({
+      description: 'session_change minus control_change: the mean per-session difference',
+    }),
+    difference_stddev: z
+      .number()
+      .nullable()
+      .meta({ description: 'Standard deviation of the per-session differences' }),
+    p_value: z.number().nullable().meta({
+      description:
+        'Raw two-sided paired t-test p-value for the difference, not corrected for the other comparisons in the response; null with fewer than 3 paired sessions or no variation',
+    }),
+    p_value_adjusted: z.number().nullable().optional().meta({
+      description:
+        'Benjamini–Hochberg adjusted p-value over every change with a p-value in the same response (see comparisons): compare this, not p_value, with 0.05 to call a difference notable. Null when p_value is null; absent where no family was adjusted.',
+    }),
+    paired_occurrences: z.number().int().meta({
+      description:
+        'Sessions with data both before and after whose control has at least one day with data on both sides',
+    }),
+    session_change: z.number().nullable().meta({ description: 'Mean change of the paired sessions' }),
+  })
+  .meta({
+    description:
+      'How much more a metric changes across the sessions than over the same clock hours on their control days',
+    id: 'ControlDifference',
+  })
+
+export type ControlDifference = z.infer<typeof controlDifferenceSchema>
+
+export const impactControlSchema = z
+  .object({
+    days: z.number().int().meta({
+      description:
+        'Control days used, counted per session: kept days with data before and after for at least one metric',
+    }),
+    hr_difference: controlDifferenceSchema.meta({
+      description: 'Change of heart rate across the sessions against their control days',
+    }),
+    hr_effect: windowEffectSchema.meta({
+      description:
+        'Paired before -> after change of heart rate on the control days; the daily rhythm, not in the p-value family',
+    }),
+    hrv_difference: controlDifferenceSchema.meta({
+      description: 'Change of HRV across the sessions against their control days',
+    }),
+    hrv_effect: windowEffectSchema.meta({
+      description:
+        'Paired before -> after change of HRV on the control days; the daily rhythm, not in the p-value family',
+    }),
+    metric_differences: z.record(z.string(), controlDifferenceSchema).optional().meta({
+      description:
+        'Change of each requested extra metric against the control days, by name; present when extras were requested',
+    }),
+    metric_effects: z.record(z.string(), windowEffectSchema).optional().meta({
+      description:
+        'Change of each requested extra metric on the control days, by name; not in the p-value family; present when extras were requested',
+    }),
+    occurrences: z.number().int().meta({ description: 'Sessions with at least one control day used' }),
+    stress_difference: controlDifferenceSchema.meta({
+      description: 'Change of stress level across the sessions against their control days',
+    }),
+    stress_effect: windowEffectSchema.meta({
+      description:
+        'Paired before -> after change of stress level on the control days; the daily rhythm, not in the p-value family',
+    }),
+    timeline: z.array(impactBucketSchema).meta({
+      description: 'The control line: the same buckets as timeline, over the control days',
+    }),
+  })
+  .meta({
+    description: `The same local clock interval as each session (window before, session, window after, clipped like the session's) on each of the ${IMPACT_CONTROL_DAYS} days before and after it, leaving out any day with a session of the same activity anywhere in that span. With a sleep filter or a sleep breakdown group, a control day is used only when its own sleep in the window matches. The days of a session are averaged first, then the sessions.`,
+    id: 'ImpactControl',
+  })
+
+export type ImpactControl = z.infer<typeof impactControlSchema>
+
 export const impactGroupSchema = z
   .object({
     avg_duration_min: z.number().meta({ description: "Average length of this group's sessions in minutes" }),
+    control: impactControlSchema.optional().meta({
+      description: "This group's sessions against their control days; present with control",
+    }),
     hr_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of heart rate' }),
     hrv_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of HRV' }),
-    key: z.string().meta({ description: 'Group key, usable in filters', example: '15-30' }),
+    key: z.string().meta({
+      description: `Group key, usable in filters, except ${IMPACT_OTHER_KEY} and the words of field_groups`,
+      example: '15-30',
+    }),
     label: z.string().meta({ description: 'Human-readable group name', example: '15–30 min' }),
     metric_effects: z.record(z.string(), windowEffectSchema).optional().meta({
       description:
@@ -676,10 +827,15 @@ export const impactBreakdownSchema = z
   .object({
     dimension: z.string().meta({ description: 'The dimension broken down by', example: 'duration' }),
     groups: z.array(impactGroupSchema).meta({
-      description: `Non-empty groups in group order, at most ${MAX_IMPACT_GROUPS}; a session with several values (a merged session, a list field) is in each of their groups`,
+      description: `Non-empty groups in group order, at most ${MAX_IMPACT_GROUPS}; a session with several values (a merged session, a list field) is in each of their groups. For a data field, values with fewer than ${MIN_IMPACT_GROUP_SESSIONS} kept sessions, and values past the cap, are one ${IMPACT_OTHER_KEY} group just before ${IMPACT_NO_VALUE_KEY}. With field_groups there is a group per word in the order given, then ${IMPACT_OTHER_KEY}, then ${IMPACT_NO_VALUE_KEY}.`,
     }),
     label: z.string().meta({ description: 'Human-readable dimension name', example: 'Length' }),
-    omitted_groups: z.number().int().meta({ description: 'Groups beyond the cap that were not analysed' }),
+    omitted_groups: z
+      .number()
+      .int()
+      .meta({
+        description: `Groups beyond the cap that were not analysed; always 0 for a data-field breakdown, whose small and surplus values are in ${IMPACT_OTHER_KEY}`,
+      }),
   })
   .meta({ description: 'The analysis repeated per group of one dimension', id: 'ImpactBreakdown' })
 
@@ -741,7 +897,10 @@ export const activityImpactDataSchema = z
     }),
     comparisons: z.number().int().meta({
       description:
-        'How many changes in this response, the whole, every breakdown group and the comparison group, have a p-value: the family p_value_adjusted is adjusted over. At p < 0.05, about one in twenty of them would pass by chance.',
+        'How many changes in this response, the whole, every breakdown group and the comparison group, and, with control, the difference from the control of the whole and of every breakdown group, have a p-value: the family p_value_adjusted is adjusted over. At p < 0.05, about one in twenty of them would pass by chance.',
+    }),
+    control: impactControlSchema.optional().meta({
+      description: 'The sessions against their control days; present with control',
     }),
     hr_effect: windowEffectSchema.meta({ description: 'Paired before -> after change of heart rate' }),
     hr_timeline: impactTimelineSchema,
@@ -1227,6 +1386,7 @@ export const activityImpactInputSchema = z
     }),
     activity_type: activityImpactTypeSchema.meta({ description: 'Type of activity to search for' }),
     breakdown: impactDimensionSchema.optional(),
+    control: impactControlModeSchema.optional(),
     duration_buckets: z
       .array(z.number().int())
       .optional()
@@ -1246,6 +1406,14 @@ export const activityImpactInputSchema = z
         description:
           'Keep only the sessions passing every filter; a session passes a filter when it has any of its keys. Sessions and their windows are formed before filtering.',
         example: [{ dimension: 'duration', keys: ['15-30', '30-60'] }],
+      }),
+    field_groups: z
+      .array(z.string().min(1).max(MAX_IMPACT_FIELD_GROUP_LENGTH))
+      .max(MAX_IMPACT_FIELD_GROUPS)
+      .optional()
+      .meta({
+        description: `Words (1-${MAX_IMPACT_FIELD_GROUPS}, each at most ${MAX_IMPACT_FIELD_GROUP_LENGTH} characters) to group a data-field breakdown by; needs breakdown=field:<path>. Each word is a group of the sessions with a value that contains it, ignoring case and accents; sessions with a value containing none of the words are in ${IMPACT_OTHER_KEY}, sessions with no value in ${IMPACT_NO_VALUE_KEY}. A session counts under every group it matches. Groups come in the order given.`,
+        example: ['flow', 'yin'],
       }),
     include_dimensions: z.boolean().optional().meta({
       description: 'List the dimensions available for breakdown and filters, with group keys and counts',

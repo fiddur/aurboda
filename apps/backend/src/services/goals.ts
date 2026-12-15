@@ -10,6 +10,7 @@ import {
   isCalendarBasedUnit,
   type MeasureGoal,
   type MeasureGoalProgress,
+  measureFilterSubject,
   metricUnits,
   parseDuration,
   type GoalProgress,
@@ -29,7 +30,7 @@ import {
 } from '../db/index.ts'
 import { getCustomMetrics } from './custom-metrics.ts'
 import { dayEndInTz, dayKey, dayStartInTz, shiftDayKey } from './day-keys.ts'
-import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
+import { measureGoalRound, measureGoalSessions } from './measure-goal-sessions.ts'
 import { getEffectiveGoals, getEffectiveHrZones, getUserTimezone } from './settings.ts'
 import { getTrend } from './trends.ts'
 
@@ -159,18 +160,15 @@ const computeMeasureGoalProgress = async (
   now: Date,
 ): Promise<MeasureGoalProgress> => {
   const { oldestDayEnd, windowStart } = goalWindow(goal.window, now, tz)
-  const measured = await queryMeasuredActivities(
-    user,
-    goal.activity_type,
-    windowStart,
-    now,
-    measureFilter(goal.filter_field, goal.filter_value),
-  )
+  const measured = await measureGoalSessions(user, goal, windowStart, now)
   const values = measured.flatMap(({ activity, measures }) => {
     const value = measures[goal.measure]
     return value === undefined ? [] : [{ time: activity.start_time, value }]
   })
-  const { current, losing_tomorrow } = measureGoalValues(values, goal.aggregation, oldestDayEnd)
+  const round = measureGoalRound(goal)
+  const totals = measureGoalValues(values, goal.aggregation, oldestDayEnd)
+  const current = round(totals.current)
+  const losing_tomorrow = round(totals.losing_tomorrow)
 
   return {
     activity_type: goal.activity_type,
@@ -178,6 +176,7 @@ const computeMeasureGoalProgress = async (
       definitions.find((d) => d.name === goal.activity_type)?.display_name ?? goal.activity_type,
     aggregation: goal.aggregation,
     current,
+    filter_field: goal.filter_field,
     filter_value: goal.filter_value,
     goal_type: 'measure',
     id: goal.id,
@@ -292,7 +291,11 @@ export const toWidgetProgress = (p: GoalProgress, streak?: GoalStreak): WidgetGo
       losing_tomorrow: p.losing_tomorrow,
       max: p.max,
       min: p.min,
-      title: measureGoalTitle(p.measure, p.filter_value, p.activity_type_name),
+      title: measureGoalTitle(
+        p.measure,
+        measureFilterSubject(p.filter_field, p.filter_value),
+        p.activity_type_name,
+      ),
       unit: p.unit,
       ...widgetStreakFields(streak),
     }

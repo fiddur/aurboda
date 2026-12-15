@@ -72,12 +72,9 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
-import kotlin.reflect.KClass
 
 private const val PREFS_NAME = "AurbodaAppPrefs"
-private const val CHANGES_TOKEN_KEY = "healthConnectChangesToken"
 private const val BACKGROUND_SYNC_ENABLED_KEY = "backgroundSyncEnabled"
-private const val GRANTED_TYPES_KEY = "grantedRecordTypeNames"
 
 private fun isBackgroundSyncEnabled(context: Context): Boolean {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -94,29 +91,6 @@ private fun setBackgroundSyncEnabled(
     SyncWorker.schedule(context)
   } else {
     SyncWorker.cancel(context)
-  }
-}
-
-/**
- * If changed, invalidate the changes token to force a full re-fetch.
- */
-private fun invalidateTokenIfGrantedTypesChanged(
-  context: Context,
-  currentGrantedTypes: List<KClass<out Record>>,
-) {
-  val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-  val currentNames = currentGrantedTypes.map { it.simpleName ?: "" }.sorted().joinToString(",")
-  val savedNames = prefs.getString(GRANTED_TYPES_KEY, null)
-
-  if (savedNames != null && savedNames != currentNames) {
-    Log.d("TokenManager", "Granted types changed, invalidating changes token")
-    prefs
-      .edit()
-      .remove(CHANGES_TOKEN_KEY)
-      .putString(GRANTED_TYPES_KEY, currentNames)
-      .apply()
-  } else {
-    prefs.edit().putString(GRANTED_TYPES_KEY, currentNames).apply()
   }
 }
 
@@ -525,9 +499,9 @@ fun HealthConnectScreen(
   val countForegroundRequest = { syncStore.countRequest(LocalDate.now(), background = false) }
 
   /**
-   * With no changes token, runs [runHealthConnectImport] (all the history Health Connect allows,
-   * resumable across runs) first; then [runHealthConnectSync] (changes since the token, then the
-   * totals of the days they touched).
+   * With no changes token, or types granted since it was taken, runs [runHealthConnectImport] (all the
+   * history Health Connect allows, of every type or only the added ones, resumable across runs) first;
+   * then [runHealthConnectSync] (changes since the token, then the totals of the days they touched).
    * [manual] (Sync Now) refreshes every day's totals and reads even while a rate-limit pause lasts.
    */
   suspend fun syncHealthData(
@@ -543,9 +517,10 @@ fun HealthConnectScreen(
     }
     val typesToFetch = grantedRecordTypes
     Log.d("SyncData", "Starting sync for ${typesToFetch.size} granted types...")
-    invalidateTokenIfGrantedTypesChanged(currentActiveContext, typesToFetch)
+    val grantedNames = typesToFetch.map { it.simpleName.orEmpty() }.sorted()
+    syncStore.noteGrantedTypes(grantedNames)
 
-    if (syncStore.loadToken() == null) {
+    if (syncStore.needsImport(grantedNames)) {
       val pausedUntil = if (manual) null else syncStore.activePause(Instant.now())
       if (pausedUntil != null) {
         reporter.updateStage(SyncStage.HealthConnect) {
@@ -553,7 +528,7 @@ fun HealthConnectScreen(
         }
         return
       }
-      Log.d("SyncData", "No token found. Importing from Health Connect.")
+      Log.d("SyncData", "Importing from Health Connect.")
       try {
         val result =
           runHealthConnectImport(
@@ -566,7 +541,8 @@ fun HealthConnectScreen(
             reporter = reporter,
           )
         Log.d("SyncData", "Health Connect import: $result")
-        if (result != HealthConnectSyncResult.Done) return
+        if (result is HealthConnectSyncResult.Paused) return
+        if (syncStore.loadToken() == null && result != HealthConnectSyncResult.Done) return
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {

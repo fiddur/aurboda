@@ -9,6 +9,7 @@ import {
   iso8601DateTimeSchema,
 } from './common.ts'
 import { dashboardConfigSchema } from './dashboard.ts'
+import { effectiveSyncStaleDays, staleAlertSourceIdSchema } from './data-sources-overview.ts'
 import { hashtagInputSchema } from './feed.ts'
 import { goalsSchema } from './goals.ts'
 import { journalContextItemsSchema } from './journal-context.ts'
@@ -330,6 +331,38 @@ export const defaultSearchIndexing = {
   profile: false,
 } as const satisfies SearchIndexing
 
+export const syncStaleDaysValueSchema = z.number().int().min(0).max(365)
+
+export const strengthRestLengthsSeconds = [60, 90, 120, 150, 180, 240, 300] as const
+export const defaultStrengthRestSeconds = 120
+export const strengthWeightUnits = ['kg', 'lb'] as const
+export type StrengthWeightUnit = (typeof strengthWeightUnits)[number]
+export const defaultStrengthWeightUnit: StrengthWeightUnit = 'kg'
+export const strengthWeightStepsByUnit = {
+  kg: [0.5, 1, 2.5, 5],
+  lb: [1, 2.5, 5, 10],
+} as const satisfies Record<StrengthWeightUnit, readonly number[]>
+export const defaultStrengthWeightSteps = { kg: 2.5, lb: 5 } as const satisfies Record<
+  StrengthWeightUnit,
+  number
+>
+/** Every step either unit offers; the input takes any of them whatever the unit. */
+export const strengthWeightSteps = [0.5, 1, 2.5, 5, 10] as const
+export const defaultStrengthWeightStep = defaultStrengthWeightSteps.kg
+
+const strengthRestSecondsInputSchema = z
+  .number()
+  .int()
+  .refine((v) => (strengthRestLengthsSeconds as readonly number[]).includes(v), {
+    message: `The rest length must be one of ${strengthRestLengthsSeconds.join(', ')} seconds`,
+  })
+
+const strengthWeightStepInputSchema = z
+  .number()
+  .refine((v) => (strengthWeightSteps as readonly number[]).includes(v), {
+    message: `The weight step must be one of ${strengthWeightSteps.join(', ')}`,
+  })
+
 export const updateSettingsInputSchema = z
   .object({
     birth_date: birthDateSchema.nullable().optional().meta({
@@ -433,6 +466,22 @@ export const updateSettingsInputSchema = z
       description:
         'How much sleep you need per night, in minutes (180–720); sleep debt is judged against it (set to null to reset to the default, 480)',
     }),
+    strength_rest_seconds: strengthRestSecondsInputSchema
+      .nullable()
+      .optional()
+      .meta({
+        description: `The rest after a logged set in a live strength session, in seconds: one of ${strengthRestLengthsSeconds.join(', ')} (set to null to reset to the default, ${defaultStrengthRestSeconds})`,
+      }),
+    strength_weight_step: strengthWeightStepInputSchema
+      .nullable()
+      .optional()
+      .meta({
+        description: `How much the weight buttons of a strength set add or take away, in the weight unit (kg or lb): one of ${strengthWeightSteps.join(', ')} (set to null to reset to the default, ${defaultStrengthWeightSteps.kg} for kg, ${defaultStrengthWeightSteps.lb} for lb)`,
+      }),
+    strength_weight_unit: z.enum(strengthWeightUnits).nullable().optional().meta({
+      description:
+        'The weight unit the strength pages show and take: kg or lb. Stored weights stay in kg everywhere, the API included (set to null to reset to the default, kg)',
+    }),
     tag_icons: tagIconsSchema.nullable().optional().meta({
       description: 'Tag icon mappings (deprecated, use item_icons instead; set to null to clear all)',
     }),
@@ -469,6 +518,14 @@ export const updateSettingsInputSchema = z
       description:
         'Background sync poll intervals in minutes per provider (set to null to reset to server defaults)',
     }),
+    sync_stale_days: z
+      .partialRecord(staleAlertSourceIdSchema, syncStaleDaysValueSchema.nullable())
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          'Per data source, after how many days without new data a sync_stale notification is raised (0 turns it off for that source; a key set to null goes back to its default, 3 days for pulled sources and 7 for pushed ones). Keys left out keep their value; set the whole field to null to reset every source.',
+      }),
     home_assistant_url: homeAssistantUrlSchema.nullable().optional().meta({
       description: 'Home Assistant base URL, as reachable from the Aurboda server (set to null to clear)',
     }),
@@ -725,12 +782,31 @@ export const userSettingsResponseSchema = baseResponseSchema
     sync_intervals: syncIntervalsSchema.default({}).meta({
       description: 'Background sync poll intervals in minutes per provider (empty = server defaults)',
     }),
+    sync_stale_days: z
+      .record(staleAlertSourceIdSchema, syncStaleDaysValueSchema)
+      .default(effectiveSyncStaleDays({}))
+      .meta({
+        description: 'Effective days without new data before sync_stale is raised, per data source (0 = off)',
+      }),
     sex: biologicalSexSchema
       .nullable()
       .default(null)
       .meta({ description: 'Biological sex for calorie calculation' }),
     sleep_need_minutes: sleepNeedMinutesSchema.default(defaultSleepNeedMinutes).meta({
       description: 'How much sleep you need per night, in minutes; sleep debt is judged against it',
+    }),
+    strength_rest_seconds: z.number().int().default(defaultStrengthRestSeconds).meta({
+      description: 'The rest after a logged set in a live strength session, in seconds',
+    }),
+    strength_weight_step: z
+      .number()
+      .default(defaultStrengthWeightStep)
+      .meta({
+        description: `How much the weight buttons of a strength set add or take away, in the weight unit (kg or lb); unset, ${defaultStrengthWeightSteps.kg} for kg and ${defaultStrengthWeightSteps.lb} for lb`,
+      }),
+    strength_weight_unit: z.enum(strengthWeightUnits).default(defaultStrengthWeightUnit).meta({
+      description:
+        'The weight unit the strength pages show and take: kg or lb. Stored weights stay in kg everywhere, the API included',
     }),
     tag_icons: tagIconsSchema.default({}).meta({
       description: 'Tag icon mappings (deprecated, use item_icons)',

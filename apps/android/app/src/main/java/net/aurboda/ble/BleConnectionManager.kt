@@ -58,6 +58,14 @@ class BleConnectionManager(
   private val _currentSpeed = MutableStateFlow<Float?>(null)
   val currentSpeed: StateFlow<Float?> = _currentSpeed.asStateFlow()
 
+  private val _treadmillReadings = MutableSharedFlow<TreadmillReading>(extraBufferCapacity = 64)
+  val treadmillReadings: SharedFlow<TreadmillReading> = _treadmillReadings.asSharedFlow()
+
+  private val _currentTreadmill = MutableStateFlow<TreadmillReading?>(null)
+  val currentTreadmill: StateFlow<TreadmillReading?> = _currentTreadmill.asStateFlow()
+
+  private var climbState = ClimbState()
+
   // Step tracking - cumulative steps since connection started
   private var stepTrackingStartTime: java.time.Instant? = null
   private var lastCadenceTime: java.time.Instant? = null
@@ -103,6 +111,8 @@ class BleConnectionManager(
             _batteryLevel.value = null
             _currentCadence.value = null
             _currentSpeed.value = null
+            _currentTreadmill.value = null
+            climbState = ClimbState()
             _stepsSinceStart.value = 0
             _lastDataReceivedTime.value = null
             stepTrackingStartTime = null
@@ -128,6 +138,22 @@ class BleConnectionManager(
           if (batteryCharacteristic != null) {
             pendingReads.add(batteryCharacteristic)
             Log.d(TAG, "Battery service found, will read after setup")
+          }
+
+          val treadmillData = gatt.getService(FITNESS_MACHINE_SERVICE_UUID)?.getCharacteristic(TREADMILL_DATA_UUID)
+          if (treadmillData != null) {
+            climbState = ClimbState()
+            enableNotifications(gatt, treadmillData)
+            _connectionState.value = BleConnectionState.Connected
+            _connectedDeviceInfo.value =
+              ConnectedDevice(
+                address = gatt.device.address,
+                name = gatt.device.name,
+                type = SensorType.TREADMILL,
+              )
+            startRssiPolling()
+            Log.d(TAG, "FTMS treadmill data found and notifications enabled")
+            return
           }
 
           val hrService = gatt.getService(HEART_RATE_SERVICE_UUID)
@@ -186,6 +212,21 @@ class BleConnectionManager(
         value: ByteArray,
       ) {
         when (characteristic.uuid) {
+          TREADMILL_DATA_UUID -> {
+            val reading = parseTreadmillData(value)
+            if (reading != null) {
+              climbState = climbState.next(reading)
+              val merged = reading.copy(climbMeters = climbState.climbMeters).mergedOnto(_currentTreadmill.value)
+              _currentTreadmill.value = merged
+              _lastDataReceivedTime.value = reading.timestamp
+              if (reading.speedKmh != null) {
+                Log.d(TAG, "Treadmill: ${reading.speedKmh} km/h")
+                _treadmillReadings.tryEmit(merged)
+              }
+            } else {
+              Log.w(TAG, "Treadmill: Failed to parse data (${value.size} bytes)")
+            }
+          }
           HEART_RATE_MEASUREMENT_UUID -> {
             val sample = parseHeartRateMeasurement(value)
             if (sample != null) {
@@ -401,6 +442,8 @@ class BleConnectionManager(
     _batteryLevel.value = null
     _currentCadence.value = null
     _currentSpeed.value = null
+    _currentTreadmill.value = null
+    climbState = ClimbState()
   }
 
   @SuppressLint("MissingPermission")
@@ -421,6 +464,8 @@ class BleConnectionManager(
     _batteryLevel.value = null
     _currentCadence.value = null
     _currentSpeed.value = null
+    _currentTreadmill.value = null
+    climbState = ClimbState()
     _stepsSinceStart.value = 0
     _rssi.value = null
     _lastDataReceivedTime.value = null

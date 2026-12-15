@@ -16,6 +16,7 @@ import {
   subDays,
 } from 'date-fns'
 
+import { goalsHref } from '../../components/goalPrefill'
 import { buildChartUrl } from '../../utils/chart-url'
 
 export const MUSCLE_GROUP_PERIODS = [
@@ -124,6 +125,16 @@ export const muscleGroupChart = ({
 
 export const muscleGroupExploreHref = (chart: MuscleGroupChart, lookbackDays: number): string =>
   buildChartUrl({ ...chart, chart_type: 'bar', lookback_days: lookbackDays })
+
+/** A new measure goal on the chart's group and measure, prefilled with the window of a week. */
+export const muscleGroupGoalHref = (chart: MuscleGroupChart): string =>
+  goalsHref({
+    activity_type: chart.pattern,
+    filter_field: chart.filter_field,
+    filter_value: chart.filter_value,
+    measure: chart.measure,
+    new: 'measure',
+  })
 
 export const muscleGroupWidgetConfig = (
   chart: MuscleGroupChart,

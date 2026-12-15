@@ -311,6 +311,12 @@ describe('exerciseSummaryLine', () => {
     expect(exerciseSummaryLine(bench)).toBe('10× · 9\u2009000 kg · best set 90 kg × 5 · e1RM 105 kg')
     expect(exerciseSummaryLine(dips)).toBe('6×')
   })
+
+  test('in lb', () => {
+    expect(exerciseSummaryLine(bench, 'lb')).toBe(
+      '10× · 19\u2009842 lb · best set 198.4 lb × 5 · e1RM 231.5 lb',
+    )
+  })
 })
 
 describe('liftsNotDone', () => {

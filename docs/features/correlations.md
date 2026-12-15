@@ -78,15 +78,24 @@ Above the chart, two controls slice the selected row's sessions. They apply to t
 - **Sleep in the window**: whether a sleep or nap overlaps the window before or after the session (no sleep, sleep before, sleep after, both).
 - **Type**: the activity type of each session, which splits a parent type's sessions by subtype. Offered when the sessions have more than one type.
 - **Year**: the local calendar year the session starts in. Offered when the sessions span more than one year, as with a long Period.
-- **A data field** of the activity type, for its categorical fields, such as a yoga session's name. A session with several values counts under each.
+- **A data field** of the activity type, for its categorical fields, such as a yoga session's name. A session with several values counts under each. Values with fewer than 3 sessions are counted together under **Other**, so a field with many one-off names still gives groups to compare. **Group by words** groups the values by words you give instead, comma-separated (up to 8), such as `flow, yin`: each word is a group of the sessions whose value contains it, ignoring case and accents, so "flow" takes "Morning flow" and "Evening Flów". Sessions whose value contains none of the words are under Other, sessions with no value under No value, and a session counts under every word its value contains.
 
-With a breakdown on, a chart draws one metric (pick it with **Chart**; stress by default) with a thick line for all sessions and one line per group, and a table lists During and Change for every shown metric, one row for all sessions and one per group. Only groups with at least 3 sessions are drawn, at most 8; the rest are in the table, greyed out. With several groups one can look clear by chance; the line under the table says how many comparisons it holds (see [How many comparisons](#how-many-comparisons)). Read small groups as hints.
+With a breakdown on, a chart draws one metric (pick it with **Chart**; stress by default) with a thick line for all sessions and one line per group, and a table lists During and Change for every shown metric, one row for all sessions and one per group. Only groups with at least 3 sessions are drawn, at most 8, the largest; the rest are in the table, greyed out. With several groups one can look clear by chance; the line under the table says how many comparisons it holds (see [How many comparisons](#how-many-comparisons)). Read small groups as hints.
 
-**Filter sessions** opens a panel with one row of chips per dimension, each with its session count before filters. Pick chips to keep only those sessions: within a dimension any picked chip passes, and every dimension with a picked chip must pass. The heading shows how many sessions remain, e.g. "70 of 151 sessions". Changing the Length or Time of day limits clears that dimension's filter, since its buckets change. Selecting another row clears the filters and a data-field breakdown.
+**Filter sessions** opens a panel with one row of chips per dimension, each with its session count before filters. Pick chips to keep only those sessions: within a dimension any picked chip passes, and every dimension with a picked chip must pass. The heading shows how many sessions remain, e.g. "70 of 151 sessions". Changing the Length or Time of day limits clears that dimension's filter, since its buckets change. Selecting another row clears the filters, a data-field breakdown and its words; picking another breakdown clears the words.
 
 Sessions and their before/after windows are formed before filtering, so a window is still cut at every neighbouring session, including ones a filter leaves out.
 
-With a long window, the after window of an evening session is mostly sleep. Filter **Sleep in the window** to **No sleep in the window** to leave those sessions out.
+With a long window, the after window of an evening session is mostly sleep. Filter **Sleep in the window** to **No sleep in the window** to leave those sessions out, or tick **Compare with days without it** (below), which takes the daily rhythm out instead.
+
+#### Compared with days without it
+
+A metric changes over the day by itself: stress falls in the evening and heart rate drops at night, with or without the activity. **Compare with days without it**, a checkbox next to the window select, sets each session against the same clock hours (the window before, the session, the window after) on up to 7 days before and 7 days after it. A day is left out when a session of the same activity falls anywhere in those hours, including sessions just outside the period. So with a window of 12 hours or more the days right next to a session drop out, since the session itself falls in their hours.
+
+- The chart draws the days without it as a **dashed line** in each metric's colour, averaged per session first and then over the sessions.
+- Under the chart, a line per metric reads the difference, e.g. "Stress falls 4.0 more than on days without it (−14.0 vs −10.0) · 12 sessions with a control": the sessions' change against the change over the same hours on their days without it. Hover it for its n and p.
+- With a breakdown, the table gets a **vs days without** column per metric: each group's difference from its own days without it, coloured like a Change when its adjusted p is below 0.05. The comparison group of a meal flag has none.
+- Sleep is matched too: with a **Sleep in the window** filter or breakdown group, a day without it counts only when its own sleep in the same hours matches, so "no sleep in the window" is compared with days that had no sleep then either.
 
 ### How many comparisons
 
@@ -104,9 +113,11 @@ The page keeps its tab and every selection in the URL, so a view can be bookmark
 | `metrics`                         | Shown metrics: `hrv`, `hr`, `stress` and up to 4 other metric names, e.g. `hr,stress,body_battery`   |
 | `item`, `item_type`               | The selected row: its name and kind (`activity_type`, `location`, `meal_sensitivity` with flag id)   |
 | `breakdown`                       | Break down by: `duration`, `time_of_day`, `sleep`, `type`, `year`, `people` or `field:<path>`        |
+| `groups`                          | The words a data-field breakdown is grouped by, e.g. `flow,yin,stretch`                              |
 | `lengths`, `hours`                | Length limits in minutes (default `15,30,60`) and time-of-day limits in hours (default `0,6,12,18`)  |
 | `filter`                          | Session filters, e.g. `duration:15-30,30-60;sleep:none`; each key URL-encoded                        |
 | `breakdown_metric`                | The metric the breakdown chart draws (`hrv`, `hr`, `stress` or a metric name); default stress        |
+| `control`                         | `same_time` when **Compare with days without it** is ticked                                          |
 | `mode`                            | Explore mode: `event` (default) or `continuous`                                                      |
 | `trigger`, `outcome`              | Explore selectors as `kind:value`, e.g. `activity:alcohol`, `metric:sleep_score`, `sensitivity:<id>` |
 | `outcome_source`, `outcome_value` | Event-mode outcome: `metric` or `tag`, and its name or pattern                                       |

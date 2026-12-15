@@ -29,6 +29,7 @@ import { auditError, auditInfo } from '../../services/audit-log.ts'
 import { getSettings } from '../../services/settings.ts'
 import { withStaleSyncingAsIdle } from '../../services/stale-syncing.ts'
 import { activityTrackSources } from '../gps-precedence.ts'
+import { HomeAssistantApiError } from './client.ts'
 import { historySlices, stateToLocation } from './process.ts'
 
 export const HOME_ASSISTANT_PROVIDER = 'home_assistant'
@@ -141,9 +142,14 @@ const pullWindow = async ({ user, deps, connection, start, now, counts }: SyncRu
   }
 }
 
-const recordFailure = async ({ user, deps, now }: SyncRun, message: string): Promise<void> => {
+const recordFailure = async (
+  { user, deps, now }: SyncRun,
+  message: string,
+  authFailed: boolean,
+): Promise<void> => {
   try {
     await deps.upsertSyncState(user, {
+      auth_failed_at: authFailed ? now : undefined,
       data_type: HOME_ASSISTANT_DATA_TYPE,
       error_message: message,
       provider: HOME_ASSISTANT_PROVIDER,
@@ -200,7 +206,9 @@ export const syncHomeAssistantLocations = async (
     return { ...counts, status: 'success' }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    await recordFailure(run, message)
+    const authFailed =
+      error instanceof HomeAssistantApiError && (error.status === 401 || error.status === 403)
+    await recordFailure(run, message, authFailed)
     announceNewLocations(run)
     return { ...counts, error: message, status: 'error' }
   }

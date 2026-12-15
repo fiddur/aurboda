@@ -1107,7 +1107,8 @@ function buildWidgetFromState(
 
 /** The Goals page prefilled with a goal on this chart: its trend, or its measure for a measure's bars. */
 function chartGoalHref(state: ChartState): string | undefined {
-  if (state.source_type === 'journal' || !state.pattern || muscleFilterOf(state)) return undefined
+  const trendOnMuscleGroup = state.chart_type === 'trend' && muscleFilterOf(state)
+  if (state.source_type === 'journal' || !state.pattern || trendOnMuscleGroup) return undefined
   if (state.chart_type === 'trend') {
     return goalsHref({
       ...(state.measure

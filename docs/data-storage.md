@@ -74,9 +74,12 @@ it, and an import's per-minute points of that metric and day are retired (`daily
 `packages/api-spec/src/schemas/common.ts`).
 
 `daily_total_days` (`source`, `metric`, `date`, `time`, keyed by the first three) records the instant each
-provider's daily total of a date was stored at: the two sources above and the totals of Garmin's daily summary
-(source `garmin`). A total sent again for the date at another instant, as after travel, deletes the row at the
-recorded one before it is written, so a day holds one total per source.
+provider's daily total of a date was stored at: the two sources above and Garmin's daily values (source
+`garmin`: the daily summary's totals, resting heart rate, stress and SpO2). A total sent again for the date at
+another instant, as after travel, deletes the row at the recorded one before it is written, so a day holds one
+total per source. When a date of the two daily-total sources is first recorded, their rows of that metric within
+12 hours of it that no date records are deleted too: the same total stored before the index, perhaps in another
+zone. The date's index row is claimed first, so two first writes of one date cannot each leave a row.
 
 **Supported metrics:**
 | Metric | Unit | Sources |
@@ -932,6 +935,18 @@ task runs `rematerializeSupersededOnce` for each user: it re-materializes
 changed which touching same-type sessions merge are cleared (#1491). It records
 `rematerialize_superseded_v1` in `schema_migrations` only after a complete run,
 so a user whose run failed is logged and tried again at the next start.
+
+Right after it, `rederiveHealthConnectEventsOnce` builds the `menstruation` and
+`sexual_activity` activities of the Health Connect records stored before #1703
+made them activities, and retypes stored breathing sessions from `meditation` to
+`guided_breathing` (soft-deleting a `meditation` copy where a `guided_breathing`
+row already holds the session). It records `health_connect_events_v1` the same
+way, only after a complete run.
+
+Supersession is materialized per window around a write (12 hours back, 24 ahead).
+A window also reads, as context, the rows that started up to 31 days before it and
+reach into it, so a long row such as a period keeps superseding the rows of its
+later days; it never rewrites those context rows' own marks.
 
 ## Migration Notes
 

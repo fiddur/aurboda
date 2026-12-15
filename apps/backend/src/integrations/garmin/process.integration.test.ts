@@ -29,7 +29,7 @@ import { defaultGarminProcessDeps, processGarminData } from './process.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
-const { addMeal, deleteMeal, ensureActivityType, getUserTimezone } = defaultGarminProcessDeps
+const { addMeal, deleteMeal, getUserTimezone, landCatalogActivityType } = defaultGarminProcessDeps
 
 const realDeps = {
   activityTypeExists,
@@ -40,12 +40,12 @@ const realDeps = {
   auditWarn,
   deleteGarminActivityWithWrongType,
   deleteMeal,
-  ensureActivityType,
   getUserTimezone,
   insertActivity,
   insertLocations,
   insertRawRecord,
   insertTimeSeries,
+  landCatalogActivityType,
   softDeleteSupersededLocations,
   upsertActivityTrack,
   writeDailyTotals,
@@ -229,10 +229,64 @@ describe('Garmin daily summary (integration)', () => {
     )
     expect(rows.rows).toEqual([
       { metric: 'calories_total', time: new Date('2025-01-14T11:00:00Z'), value: 2100 },
-      { metric: 'resting_heart_rate', time: noon, value: 52 },
+      { metric: 'resting_heart_rate', time: new Date('2025-01-14T11:00:00Z'), value: 52 },
     ])
     const auckland15th = new Date('2025-01-15T00:00:00Z')
     expect(await getDailyAggregateValue(user, 'calories_total', auckland15th, 'Pacific/Auckland')).toBe(2100)
+  })
+
+  test("sleep's resting heart rate replaces the daily summary's, one row for the day", async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { device_timezone: 'Europe/Stockholm' })
+    await insertTimeSeries(user, [
+      { metric: 'resting_heart_rate', source: 'garmin', time: new Date('2025-01-15T12:00:00Z'), value: 50 },
+    ])
+    const summary = { calendarDate: '2025-01-15', restingHeartRate: 52 }
+    const sleep = { dailySleepDTO: { calendarDate: '2025-01-15' }, restingHeartRate: 53 }
+
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'sleep', sleep, realDeps)).toBe(1)
+
+    const rows = await query(
+      user,
+      `SELECT metric, time, value FROM time_series WHERE source = 'garmin' ORDER BY metric, time`,
+      [],
+    )
+    expect(rows.rows).toEqual([
+      { metric: 'resting_heart_rate', time: new Date('2025-01-14T23:00:00Z'), value: 53 },
+    ])
+  })
+  test('a stress or SpO2 sample at noon UTC survives the day figures written after it', async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { device_timezone: 'Europe/Stockholm' })
+    const noon = Date.parse('2025-01-15T12:00:00Z')
+    const stress = { calendarDate: '2025-01-15', stressValuesArray: [[noon, 40]] }
+    const spo2 = {
+      averageSpO2: 96,
+      calendarDate: '2025-01-15',
+      spO2SingleValues: [[95, noon]],
+      spO2ValueDescriptorsDTOList: [
+        { spo2ValueDescriptorIndex: 0, spo2ValueDescriptorKey: 'spo2Reading' },
+        { spo2ValueDescriptorIndex: 1, spo2ValueDescriptorKey: 'timestamp' },
+      ],
+    }
+    const summary = { averageSpo2: 97, averageStressLevel: 32, calendarDate: '2025-01-15' }
+
+    expect(await processGarminData(user, 'stress', stress, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'spo2', spo2, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+
+    const rows = await query(
+      user,
+      `SELECT metric, time, value FROM time_series WHERE source = 'garmin' ORDER BY metric, time`,
+      [],
+    )
+    expect(rows.rows).toEqual([
+      { metric: 'spo2', time: new Date('2025-01-14T23:00:00Z'), value: 97 },
+      { metric: 'spo2', time: new Date(noon), value: 95 },
+      { metric: 'stress_level', time: new Date('2025-01-14T23:00:00Z'), value: 32 },
+      { metric: 'stress_level', time: new Date(noon), value: 40 },
+    ])
   })
 })
 

@@ -6,6 +6,7 @@ import {
   lastTrainedLabel,
   muscleGroupChart,
   muscleGroupExploreHref,
+  muscleGroupGoalHref,
   muscleGroupPeriod,
   muscleGroupWidgetConfig,
   recruitmentLabel,
@@ -150,6 +151,12 @@ describe('the chart config', () => {
       pattern: 'strength_training',
       source_type: 'activity_type',
     })
+  })
+
+  test('sets a measure goal on the group and the measure', () => {
+    expect(muscleGroupGoalHref(chart)).toBe(
+      '/goals?new=measure&activity_type=strength_training&measure=set_count&filter_field=sets.exercise.muscle_group&filter_value=chest',
+    )
   })
 
   test('adds to a dashboard as a bar chart with the lookback and an optional title', () => {

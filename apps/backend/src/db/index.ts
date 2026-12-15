@@ -197,6 +197,7 @@ export {
   getDescendantTypes,
   getHealthConnectExerciseType,
   insertActivityTypeDefinition,
+  landCatalogActivityType,
   mergeActivityTypeDefinition,
   renameActivityTypeDefinition,
   resolveActivityTypeByAlias,
@@ -492,11 +493,15 @@ export {
   listChallengeMembers,
   listChallengeParticipations,
   listChallenges,
+  listChallengesAwaitingFinishNotice,
   listChallengesAwaitingResult,
   listLeftChallengeUrls,
+  listParticipationsAwaitingFinishNotice,
   listPublicChallenges,
   markChallengeMemberActorVerified,
+  markChallengeFinishNotified,
   markChallengeResultPublished,
+  markParticipationFinishNotified,
   removeChallengeMember,
   updateChallenge,
   updateChallengeMemberCache,
@@ -841,6 +846,7 @@ export {
 export {
   deleteOAuthToken,
   getOAuthToken,
+  listRefusedOAuthGrants,
   markOAuthTokenRefused,
   updateOAuthAccessToken,
   updateOAuthTokenScopes,
@@ -850,6 +856,7 @@ export {
 export {
   getAllSyncStates,
   getSyncState,
+  listSyncAuthFailures,
   resetSyncState,
   setSyncHistory,
   upsertSyncState,
@@ -860,11 +867,14 @@ export {
   deleteHealthConnectRecords,
   getDailyAggregateValue,
   getDailyAggregateValues,
+  type HealthConnectBatchResult,
   processDailyAggregate,
   processDailyAggregates,
   processHealthConnectBatch,
   processHealthConnectData,
 } from './health-connect.ts'
+
+export { rederiveHealthConnectEventsOnce } from './health-connect-history.ts'
 
 export {
   ackOutboundSync,
@@ -947,7 +957,11 @@ export {
   getFirstMetricDay,
 } from './first-day.ts'
 
-export { getRecentSourceActivity, type RecentSourceActivity } from './data-source-activity.ts'
+export {
+  getLastSourceData,
+  getRecentSourceActivity,
+  type RecentSourceActivity,
+} from './data-source-activity.ts'
 
 export {
   deleteExpiredMcpSessions,
@@ -1154,6 +1168,17 @@ export {
   type ReminderRecord,
   updateReminder,
 } from './reminders.ts'
+export {
+  deleteTestRunPoints,
+  getTestRun,
+  insertTestRun,
+  listTestRuns,
+  type ListTestRunsOptions,
+  purgeDeletedTestRuns,
+  setTestRunDeleted,
+  type TestRunInsert,
+  type TestRunRecord,
+} from './test-runs.ts'
 export {
   type CheckInFormInsert,
   type CheckInFormPatch,

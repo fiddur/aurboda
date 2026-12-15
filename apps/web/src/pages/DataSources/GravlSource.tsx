@@ -21,6 +21,7 @@ import {
   OAuthFinishLines,
   type SaveStatus,
   SaveStatusIndicator,
+  StaleAlertField,
   StatusBanner,
   SyncIntervalField,
   SyncStatusBar,
@@ -333,6 +334,7 @@ export function GravlSource() {
             />
             <GravlTokenSection connection={connection} />
             <SyncIntervalField provider="gravl" />
+            <StaleAlertField sourceId="gravl" />
           </>
         )}
       </div>

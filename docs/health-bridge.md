@@ -242,6 +242,11 @@ Not stored: single energy, stand time and exercise time samples (`energy`, `acti
 [Catalogue metrics](#catalogue-metrics)), `dietary_*` and any other type not in the tables. Unmapped streams are
 counted per type in the log, nothing more.
 
+A `heart_rate_variability_sdnn` sample past the [plausibility limits](./health-connect.md#plausibility-limits)
+(below 1 ms or above 300 ms) makes no point and no stream row, and is kept as a `health_bridge_sample` raw record
+instead, so the limit can be applied again later. Its deletion then also deletes a `hrv_sdnn` point at the same
+start time, which exists only if another sample shared that exact start, as for every type kept raw.
+
 #### Workouts
 
 A workout becomes an activity, source `apple_health`, its external id the app's `client_record_id`. Its type
@@ -256,6 +261,8 @@ training), through the export import's table; one not in it, `other` or `healthk
 A sleep session becomes a `sleep` activity with the stages of its intervals (awake 1, core 4, deep 5, REM 6,
 as Health Connect numbers them; time in bed is left out), `minutes_asleep`, `minutes_awake` and
 `source_name: "Health Bridge"`. A session without any asleep stage is no sleep (its raw record is kept).
+A night whose deep sleep is past the [plausibility limits](./health-connect.md#plausibility-limits) keeps its
+times and asleep/awake minutes, with its light, deep and REM stages turned into plain sleeping (2).
 
 #### With the Apple Health export
 

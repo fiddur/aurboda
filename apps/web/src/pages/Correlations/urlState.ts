@@ -9,10 +9,13 @@ import {
   formatImpactFilters,
   IMPACT_WINDOW_OPTIONS,
   impactDurationBucketsError,
+  impactFieldGroupWordsError,
+  impactFieldPath,
   impactTimeBucketsError,
   isImpactDimension,
   MAX_IMPACT_EXTRA_METRICS,
   parseImpactBucketLimits,
+  parseImpactFieldGroups,
   parseImpactFilters,
   selectorSchema,
 } from '@aurboda/api-spec'
@@ -61,11 +64,15 @@ export interface AnalyzeState {
   explore: ExploreState
   /** '' for none, else an impact dimension such as `duration` or `field:session_name`. */
   breakdown: string
+  /** The words a data-field breakdown is grouped by; empty for its values. */
+  fieldGroups: string[]
   lengths: number[]
   hours: number[]
   filters: ImpactFilter[]
   /** '' picks the chart's metric automatically. */
   breakdownMetric: string
+  /** Compare with the same hours on nearby days without the activity. */
+  control: boolean
 }
 
 export const PERIOD_DAY_OPTIONS = [14, 30, 60, 90] as const
@@ -95,9 +102,11 @@ export const DEFAULT_EXPLORE_STATE: ExploreState = {
 export const DEFAULT_ANALYZE_STATE: AnalyzeState = {
   breakdown: '',
   breakdownMetric: '',
+  control: false,
   days: 30,
   explore: DEFAULT_EXPLORE_STATE,
   extras: [],
+  fieldGroups: [],
   filters: [],
   hours: [...DEFAULT_IMPACT_TIME_BUCKETS],
   impactDays: null,
@@ -219,13 +228,25 @@ const parseLimits = (raw: string | null, error: (limits: number[]) => string | n
 
 const parseSlicing = (
   params: URLSearchParams,
-): Pick<AnalyzeState, 'breakdown' | 'breakdownMetric' | 'filters' | 'hours' | 'lengths'> => {
-  const breakdown = params.get('breakdown') ?? ''
+): Pick<
+  AnalyzeState,
+  'breakdown' | 'breakdownMetric' | 'control' | 'fieldGroups' | 'filters' | 'hours' | 'lengths'
+> => {
+  const raw = params.get('breakdown') ?? ''
+  const breakdown = isImpactDimension(raw) ? raw : ''
   const breakdownMetric = params.get('breakdown_metric') ?? ''
+  const fieldGroups = parseImpactFieldGroups(params.get('groups') ?? undefined)
   return {
-    breakdown: isImpactDimension(breakdown) ? breakdown : '',
+    breakdown,
     breakdownMetric:
       EXTRA_METRIC_NAME.test(breakdownMetric) && breakdownMetric.length <= 50 ? breakdownMetric : '',
+    control: params.get('control') === 'same_time',
+    fieldGroups:
+      fieldGroups !== null &&
+      impactFieldPath(breakdown) !== null &&
+      impactFieldGroupWordsError(fieldGroups) === null
+        ? fieldGroups
+        : [],
     filters: parseImpactFilters(params.get('filter') ?? undefined) ?? [],
     hours: parseLimits(params.get('hours'), impactTimeBucketsError, DEFAULT_IMPACT_TIME_BUCKETS),
     lengths: parseLimits(params.get('lengths'), impactDurationBucketsError, DEFAULT_IMPACT_DURATION_BUCKETS),
@@ -289,10 +310,12 @@ const paramValues = (state: AnalyzeState): [string, string, string][] => {
     ['item', state.item?.name ?? '', ''],
     ['item_type', state.item?.type ?? '', ''],
     ['breakdown', state.breakdown, d.breakdown],
+    ['groups', state.fieldGroups.join(','), ''],
     ['lengths', state.lengths.join(','), d.lengths.join(',')],
     ['hours', state.hours.join(','), d.hours.join(',')],
     ['filter', formatImpactFilters(state.filters), ''],
     ['breakdown_metric', state.breakdownMetric, d.breakdownMetric],
+    ['control', state.control ? 'same_time' : '', ''],
     ['mode', e.mode, de.mode],
     ['trigger', encodeSelector(e.trigger), encodeSelector(de.trigger)],
     ['min_minutes', peopleMinMinutes(e.mode, e.trigger, e.minMinutes), de.minMinutes],

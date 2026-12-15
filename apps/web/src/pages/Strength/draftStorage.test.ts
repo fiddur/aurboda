@@ -3,16 +3,19 @@ import { describe, expect, it } from 'vitest'
 import type { SessionDraft } from './sessionModel'
 
 import {
+  clearLegacyPref,
+  clearLegacyPrefs,
   clearLiveDraft,
   type DraftStorage,
   LIVE_DRAFT_KEY,
   LOG_DRAFT_KEY,
+  readLegacyPrefs,
   readLiveDraft,
   readLogDraft,
-  readNumberPref,
+  REST_LENGTH_KEY,
+  WEIGHT_STEP_KEY,
   writeLiveDraft,
   writeLogDraft,
-  writeNumberPref,
 } from './draftStorage'
 
 const memory = (initial: Record<string, string> = {}): DraftStorage & { data: Record<string, string> } => {
@@ -96,14 +99,46 @@ describe('log draft', () => {
   })
 })
 
-describe('number preferences', () => {
-  it('reads an allowed stored value, else the fallback', () => {
-    const storage = memory()
-    expect(readNumberPref('k', 2.5, [0.5, 2.5, 5], storage)).toBe(2.5)
-    writeNumberPref('k', 5, storage)
-    expect(readNumberPref('k', 2.5, [0.5, 2.5, 5], storage)).toBe(5)
-    writeNumberPref('k', 7, storage)
-    expect(readNumberPref('k', 2.5, [0.5, 2.5, 5], storage)).toBe(2.5)
-    expect(readNumberPref('k', 2.5, [0.5], throwing)).toBe(2.5)
+describe('legacy preferences', () => {
+  it('reads the stored rest length and weight step', () => {
+    const storage = memory({ [REST_LENGTH_KEY]: '90', [WEIGHT_STEP_KEY]: '5' })
+    expect(readLegacyPrefs(storage)).toEqual({ found: true, rest_s: 90, weight_step: 5 })
+  })
+
+  it('reads one key alone', () => {
+    expect(readLegacyPrefs(memory({ [WEIGHT_STEP_KEY]: '1' }))).toEqual({
+      found: true,
+      rest_s: undefined,
+      weight_step: 1,
+    })
+  })
+
+  it('finds a value that is no longer a choice, but gives no number for it', () => {
+    expect(readLegacyPrefs(memory({ [REST_LENGTH_KEY]: '7', [WEIGHT_STEP_KEY]: '' }))).toEqual({
+      found: true,
+      rest_s: undefined,
+      weight_step: undefined,
+    })
+  })
+
+  it('finds nothing in empty or blocked storage', () => {
+    expect(readLegacyPrefs(memory()).found).toBe(false)
+    expect(readLegacyPrefs(throwing)).toEqual({ found: false })
+  })
+
+  it('clears both keys, and does not throw when storage is blocked', () => {
+    const storage = memory({ [REST_LENGTH_KEY]: '90', [WEIGHT_STEP_KEY]: '5', other: 'x' })
+    clearLegacyPrefs(storage)
+    expect(storage.data).toEqual({ other: 'x' })
+    expect(() => clearLegacyPrefs(throwing)).not.toThrow()
+  })
+
+  it('clears one key alone, and does not throw when storage is blocked', () => {
+    const storage = memory({ [REST_LENGTH_KEY]: '90', [WEIGHT_STEP_KEY]: '5' })
+    clearLegacyPref('rest_s', storage)
+    expect(storage.data).toEqual({ [WEIGHT_STEP_KEY]: '5' })
+    clearLegacyPref('weight_step', storage)
+    expect(storage.data).toEqual({})
+    expect(() => clearLegacyPref('rest_s', throwing)).not.toThrow()
   })
 })

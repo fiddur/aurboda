@@ -66,12 +66,15 @@ import net.aurboda.ble.DeviceState
 import net.aurboda.ble.DiscoveredDevice
 import net.aurboda.ble.SensorService
 import net.aurboda.ble.SensorType
+import net.aurboda.ble.TreadmillReading
 import net.aurboda.ble.hasBlePermissions
 import net.aurboda.ble.isBleEnabled
 import net.aurboda.ble.isBleSupported
+import net.aurboda.ble.paceMinPerKm
 import net.aurboda.ble.scanForSensors
 import java.time.Duration
 import java.time.Instant
+import java.util.Locale
 
 @Composable
 fun LiveScreen(modifier: Modifier = Modifier) {
@@ -269,17 +272,20 @@ fun LiveScreen(modifier: Modifier = Modifier) {
           when (deviceState.device.type) {
             SensorType.HEART_RATE -> hasHrWritePermission == true
             SensorType.RUNNING_SPEED_CADENCE -> hasStepsWritePermission == true
+            SensorType.TREADMILL -> true
           }
         val requiredPermissions =
           when (deviceState.device.type) {
             SensorType.HEART_RATE -> setOf(hrWritePermission)
             SensorType.RUNNING_SPEED_CADENCE -> setOf(stepsWritePermission)
+            SensorType.TREADMILL -> emptySet<String>()
           }
         val autoReconnectEnabled = AutoReconnectPrefs.isAutoReconnectEnabled(context, address)
         ConnectedDeviceCard(
           deviceState = deviceState,
           serviceRunning = serviceState.isRunning,
-          pendingSamples = serviceState.pendingSamples + serviceState.pendingCadenceSamples,
+          pendingSamples =
+            serviceState.pendingSamples + serviceState.pendingCadenceSamples + serviceState.pendingSpeedSamples,
           healthConnectEnabled = healthConnectEnabled,
           autoReconnectEnabled = autoReconnectEnabled,
           currentHrv = serviceState.currentHrv,
@@ -366,11 +372,13 @@ fun LiveScreen(modifier: Modifier = Modifier) {
           when (device.sensorType) {
             SensorType.HEART_RATE -> hasHrWritePermission
             SensorType.RUNNING_SPEED_CADENCE -> hasStepsWritePermission
+            SensorType.TREADMILL -> true
           }
         val requiredPermissions =
           when (device.sensorType) {
             SensorType.HEART_RATE -> setOf(hrWritePermission)
             SensorType.RUNNING_SPEED_CADENCE -> setOf(stepsWritePermission)
+            SensorType.TREADMILL -> emptySet<String>()
           }
 
         when (hasPermission) {
@@ -450,12 +458,14 @@ private fun ConnectedDeviceCard(
               when (device.type) {
                 SensorType.HEART_RATE -> Icons.Default.Favorite
                 SensorType.RUNNING_SPEED_CADENCE -> Icons.Default.PlayArrow
+                SensorType.TREADMILL -> Icons.Default.PlayArrow
               },
             contentDescription = null,
             tint =
               when (device.type) {
                 SensorType.HEART_RATE -> MaterialTheme.colorScheme.error
                 SensorType.RUNNING_SPEED_CADENCE -> MaterialTheme.colorScheme.primary
+                SensorType.TREADMILL -> MaterialTheme.colorScheme.primary
               },
           )
           Spacer(modifier = Modifier.width(8.dp))
@@ -550,6 +560,7 @@ private fun ConnectedDeviceCard(
               }
             }
           }
+          SensorType.TREADMILL -> TreadmillReadout(deviceState.currentTreadmill)
         }
 
         if (serviceRunning) {
@@ -606,6 +617,70 @@ private fun ConnectedDeviceCard(
         }
       }
     }
+  }
+}
+
+@Composable
+private fun TreadmillReadout(reading: TreadmillReading?) {
+  val labelColor = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+  Column(horizontalAlignment = Alignment.CenterHorizontally) {
+    Row(
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.Center,
+    ) {
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+          text = reading?.speedKmh?.let { String.format(Locale.ROOT, "%.1f", it) } ?: "--",
+          fontSize = 48.sp,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+          text = "km/h",
+          style = MaterialTheme.typography.bodySmall,
+          color = labelColor,
+        )
+      }
+      Spacer(modifier = Modifier.width(24.dp))
+      Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+          text = paceMinPerKm(reading?.speedKmh) ?: "--",
+          fontSize = 32.sp,
+          fontWeight = FontWeight.Bold,
+          color = MaterialTheme.colorScheme.onPrimaryContainer,
+        )
+        Text(
+          text = "min/km",
+          style = MaterialTheme.typography.bodySmall,
+          color = labelColor,
+        )
+      }
+    }
+    val details =
+      listOfNotNull(
+        reading?.totalDistanceMeters?.let { String.format(Locale.ROOT, "%.2f km", it / 1000.0) },
+        reading?.inclinationPercent?.let { String.format(Locale.ROOT, "%.1f %%", it) },
+        reading?.elapsedTimeSeconds?.let { formatElapsed(it) },
+      )
+    if (details.isNotEmpty()) {
+      Spacer(modifier = Modifier.height(4.dp))
+      Text(
+        text = details.joinToString(" • "),
+        style = MaterialTheme.typography.bodyMedium,
+        color = labelColor,
+      )
+    }
+  }
+}
+
+private fun formatElapsed(totalSeconds: Int): String {
+  val hours = totalSeconds / 3600
+  val minutes = (totalSeconds % 3600) / 60
+  val seconds = totalSeconds % 60
+  return if (hours > 0) {
+    String.format(Locale.ROOT, "%d:%02d:%02d", hours, minutes, seconds)
+  } else {
+    String.format(Locale.ROOT, "%d:%02d", minutes, seconds)
   }
 }
 
@@ -872,12 +947,14 @@ private fun DiscoveredDeviceItem(
           when (device.sensorType) {
             SensorType.HEART_RATE -> Icons.Default.Favorite
             SensorType.RUNNING_SPEED_CADENCE -> Icons.Default.PlayArrow
+            SensorType.TREADMILL -> Icons.Default.PlayArrow
           },
         contentDescription = null,
         tint =
           when (device.sensorType) {
             SensorType.HEART_RATE -> MaterialTheme.colorScheme.error
             SensorType.RUNNING_SPEED_CADENCE -> MaterialTheme.colorScheme.primary
+            SensorType.TREADMILL -> MaterialTheme.colorScheme.primary
           },
       )
 
@@ -894,6 +971,7 @@ private fun DiscoveredDeviceItem(
             when (device.sensorType) {
               SensorType.HEART_RATE -> "Heart Rate Monitor"
               SensorType.RUNNING_SPEED_CADENCE -> "Step Sensor"
+              SensorType.TREADMILL -> "Treadmill"
             },
           style = MaterialTheme.typography.bodySmall,
           color = MaterialTheme.colorScheme.onSurfaceVariant,

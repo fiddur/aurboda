@@ -1,12 +1,15 @@
 import type { ImpactDimensionOption, ImpactFilter } from '@aurboda/api-spec'
 
+import { IMPACT_FIELD_DIMENSION_PREFIX } from '@aurboda/api-spec'
 import { useEffect, useState } from 'preact/hooks'
 
 import { impactPeriodLabel } from './occurrences'
 import {
   describeFilterCount,
+  formatFieldGroups,
   formatLimits,
   isFilterKeyOn,
+  parseFieldGroupsInput,
   parseLimitsInput,
   toggleFilterKey,
 } from './slicing'
@@ -21,18 +24,27 @@ const LIMITS_UNIT: Record<LimitsKind, string> = { duration: 'min', time_of_day: 
 const isLimitsKind = (dimension: string): dimension is LimitsKind =>
   dimension === 'duration' || dimension === 'time_of_day'
 
-function LimitsInput({
-  kind,
+type Parsed<T> = { value: T } | { error: string }
+
+/** A text input that commits a parsed value on blur and Enter, and shows why the text does not parse. */
+function CommitInput<T>({
   label,
-  limits,
+  value,
+  format,
+  parse,
   onChange,
+  inputMode,
+  placeholder,
 }: {
-  kind: LimitsKind
   label: string
-  limits: readonly number[]
-  onChange: (limits: number[]) => void
+  value: T
+  format: (value: T) => string
+  parse: (text: string) => Parsed<T>
+  onChange: (value: T) => void
+  inputMode?: 'numeric' | 'text'
+  placeholder?: string
 }) {
-  const formatted = formatLimits(limits)
+  const formatted = format(value)
   const [text, setText] = useState(formatted)
   const [error, setError] = useState<string | null>(null)
 
@@ -42,14 +54,14 @@ function LimitsInput({
   }, [formatted])
 
   const commit = () => {
-    const parsed = parseLimitsInput(text, kind)
+    const parsed = parse(text)
     if ('error' in parsed) {
       setError(parsed.error)
       return
     }
     setError(null)
-    if (formatLimits(parsed.limits) === formatted) setText(formatted)
-    else onChange(parsed.limits)
+    if (format(parsed.value) === formatted) setText(formatted)
+    else onChange(parsed.value)
   }
 
   return (
@@ -57,7 +69,8 @@ function LimitsInput({
       <span class="limits-label">{label}</span>
       <input
         type="text"
-        inputMode="numeric"
+        inputMode={inputMode}
+        placeholder={placeholder}
         value={text}
         aria-invalid={error !== null}
         onInput={(e) => setText((e.target as HTMLInputElement).value)}
@@ -72,6 +85,54 @@ function LimitsInput({
         </span>
       )}
     </label>
+  )
+}
+
+function LimitsInput({
+  kind,
+  label,
+  limits,
+  onChange,
+}: {
+  kind: LimitsKind
+  label: string
+  limits: readonly number[]
+  onChange: (limits: number[]) => void
+}) {
+  return (
+    <CommitInput<readonly number[]>
+      label={label}
+      value={limits}
+      format={formatLimits}
+      parse={(text) => {
+        const parsed = parseLimitsInput(text, kind)
+        return 'error' in parsed ? parsed : { value: parsed.limits }
+      }}
+      onChange={(value) => onChange([...value])}
+      inputMode="numeric"
+    />
+  )
+}
+
+function FieldGroupsInput({
+  groups,
+  onChange,
+}: {
+  groups: readonly string[]
+  onChange: (groups: string[]) => void
+}) {
+  return (
+    <CommitInput<readonly string[]>
+      label="Group by words"
+      value={groups}
+      format={formatFieldGroups}
+      parse={(text) => {
+        const parsed = parseFieldGroupsInput(text)
+        return 'error' in parsed ? parsed : { value: parsed.groups }
+      }}
+      onChange={(value) => onChange([...value])}
+      placeholder="e.g. flow, yin"
+    />
   )
 }
 
@@ -186,10 +247,12 @@ function ImpactPeriodSelect({ impactDays, tableDays, onImpactDaysChange }: Perio
 export function ImpactSlicer({
   dimensions,
   breakdown,
+  fieldGroups,
   filters,
   occurrences,
   totalOccurrences,
   onBreakdownChange,
+  onFieldGroupsChange,
   onFiltersChange,
   impactDays,
   tableDays,
@@ -199,10 +262,12 @@ export function ImpactSlicer({
   PeriodProps & {
     dimensions: readonly ImpactDimensionOption[] | undefined
     breakdown: string
+    fieldGroups: readonly string[]
     filters: readonly ImpactFilter[]
     occurrences: number
     totalOccurrences: number
     onBreakdownChange: (dimension: string) => void
+    onFieldGroupsChange: (groups: string[]) => void
     onFiltersChange: (filters: ImpactFilter[]) => void
   }) {
   const [open, setOpen] = useState(filters.length > 0)
@@ -238,6 +303,9 @@ export function ImpactSlicer({
             label={breakdown === 'duration' ? 'Length limits (min)' : 'Time of day limits (hour)'}
             {...limits}
           />
+        )}
+        {breakdown.startsWith(IMPACT_FIELD_DIMENSION_PREFIX) && (
+          <FieldGroupsInput groups={fieldGroups} onChange={onFieldGroupsChange} />
         )}
       </div>
       <details

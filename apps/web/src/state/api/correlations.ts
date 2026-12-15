@@ -25,6 +25,7 @@ import {
   DEFAULT_IMPACT_DURATION_BUCKETS,
   DEFAULT_IMPACT_TIME_BUCKETS,
   formatImpactFilters,
+  IMPACT_FIELD_DIMENSION_PREFIX,
 } from '@aurboda/api-spec'
 import axios from 'axios'
 
@@ -63,6 +64,10 @@ export const fetchHrvActivitiesCorrelation = async (
 
 export interface ImpactSlicingParams {
   breakdown?: string
+  /** Compare with the same hours on nearby days without the activity. */
+  control?: boolean
+  /** Words a data-field breakdown is grouped by; sent only with a field breakdown. */
+  fieldGroups?: string[]
   lengths?: number[]
   hours?: number[]
   filters?: ImpactFilter[]
@@ -78,8 +83,13 @@ const slicingQuery = (slicing: ImpactSlicingParams): Partial<ActivityImpactQuery
   const timeBuckets = customLimits(slicing.hours, DEFAULT_IMPACT_TIME_BUCKETS)
   return {
     ...(slicing.breakdown && { breakdown: slicing.breakdown }),
+    ...(slicing.control && { control: 'same_time' as const }),
     ...(durationBuckets && { duration_buckets: durationBuckets }),
     ...(timeBuckets && { time_buckets: timeBuckets }),
+    ...(slicing.fieldGroups?.length &&
+      slicing.breakdown?.startsWith(IMPACT_FIELD_DIMENSION_PREFIX) && {
+        field_groups: slicing.fieldGroups.join(','),
+      }),
     ...(slicing.filters?.length && { filters: formatImpactFilters(slicing.filters) }),
     ...(slicing.includeDimensions && { include_dimensions: true }),
     ...(slicing.tz && { tz: slicing.tz }),

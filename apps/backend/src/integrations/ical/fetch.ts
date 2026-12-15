@@ -40,6 +40,17 @@ const httpUrl = (raw: string): URL => {
   return url
 }
 
+/** A failed fetch; `status` is the HTTP status when the server answered, so a refusal (401/403) can be told apart. */
+export class IcsFetchError extends Error {
+  readonly status?: number
+
+  constructor(message: string, status?: number) {
+    super(message)
+    this.name = 'IcsFetchError'
+    this.status = status
+  }
+}
+
 /**
  * Messages come from the status or the error code only: an ICS URL usually
  * carries the calendar's secret token, an axios error carries the URL, and
@@ -54,7 +65,12 @@ const toFetchError = (error: unknown): Error => {
   if (isAxiosError(error)) {
     if (error.code === 'private_address') return new Error(PRIVATE_CALENDAR_ADDRESS_MESSAGE)
     const response = error.response
-    if (response) return new Error(`Failed to fetch ICS: ${response.status} ${response.statusText}`.trim())
+    if (response) {
+      return new IcsFetchError(
+        `Failed to fetch ICS: ${response.status} ${response.statusText}`.trim(),
+        response.status,
+      )
+    }
     return new Error(`Failed to fetch ICS (${error.code ?? 'no response'})`)
   }
   return error instanceof Error ? error : new Error('Failed to fetch ICS')

@@ -68,7 +68,7 @@ export const smtpTransport: MailTransportFactory = (settings) =>
   })
 
 /** What kind of mail is being sent: the only thing about a message that is logged. */
-export type MailKind = 'verification' | 'recovery' | 'recovery_notice' | 'test' | 'account'
+export type MailKind = 'verification' | 'recovery' | 'recovery_notice' | 'test' | 'account' | 'trial_ending'
 
 export type SendResult =
   | { ok: true }

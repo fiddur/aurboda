@@ -9,6 +9,9 @@ import { baseResponseSchema, iso8601DateTimeSchema, queryBooleanSchema, UUID_RE 
  */
 export const notificationTypes = [
   'admin_signup',
+  'admin_trial_expired',
+  'admin_account_deleted',
+  'import_finished',
   'feed_follow_request',
   'feed_new_follower',
   'feed_follow_accepted',
@@ -19,14 +22,20 @@ export const notificationTypes = [
   'feed_post',
   'challenge_comment',
   'challenge_reply',
+  'challenge_joined',
+  'challenge_finished',
   'autoshare_pending',
   'garmin_key_expiring',
   'garmin_history',
+  'sync_auth_failed',
+  'sync_stale',
+  'implausible_values',
   'reminder',
   'check_in_due',
   'important_date',
   'scorecard_retest',
   'goal_streak',
+  'plan_trial_ending',
   'release',
 ] as const
 
@@ -71,6 +80,24 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Someone created an account on this server',
     group: 'admin',
     label: 'New signups',
+  },
+  admin_trial_expired: {
+    admin_only: true,
+    description: 'An account’s free trial ended without a payment',
+    group: 'admin',
+    label: 'Expired trials',
+  },
+  admin_account_deleted: {
+    admin_only: true,
+    description: 'A user deleted their own account',
+    group: 'admin',
+    label: 'Deleted accounts',
+  },
+  import_finished: {
+    admin_only: true,
+    description: 'A shared food library import (Livsmedelsverket) finished or failed',
+    group: 'admin',
+    label: 'Import jobs',
   },
   feed_follow_request: {
     admin_only: false,
@@ -134,6 +161,18 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     group: 'feed',
     label: 'Replies in challenges',
   },
+  challenge_joined: {
+    admin_only: false,
+    description: 'Someone joined a challenge you host',
+    group: 'feed',
+    label: 'Challenge joins',
+  },
+  challenge_finished: {
+    admin_only: false,
+    description: 'A challenge you host or take part in has ended, with where you placed',
+    group: 'feed',
+    label: 'Finished challenges',
+  },
   autoshare_pending: {
     admin_only: false,
     description:
@@ -152,6 +191,27 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'Garmin did not send all of your history through Connect with Garmin',
     group: 'data_sources',
     label: 'Garmin history',
+  },
+  sync_auth_failed: {
+    admin_only: false,
+    description:
+      'A data source refused Aurboda’s sync (its sign-in, token or key was turned down), once until a sync works again',
+    group: 'data_sources',
+    label: 'Refused syncs',
+  },
+  sync_stale: {
+    admin_only: false,
+    description:
+      'A data source that usually sends data has sent nothing for the number of days set on its page under Data sources',
+    group: 'data_sources',
+    label: 'No new data',
+  },
+  implausible_values: {
+    admin_only: false,
+    description:
+      'Health Connect or Apple Health brought a value that cannot be true (such as a night that is mostly deep sleep, or an impossible HRV), which was left out; once per kind of value and app',
+    group: 'data_sources',
+    label: 'Implausible values',
   },
   reminder: {
     admin_only: false,
@@ -182,6 +242,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'A streak on one of your goals needs something today, or reached a milestone',
     group: 'goals',
     label: 'Goal streaks',
+  },
+  plan_trial_ending: {
+    admin_only: false,
+    description: 'Your free trial ends in 14, 3 or 1 days (also mailed to a confirmed email address)',
+    group: 'app',
+    label: 'Trial ending',
   },
   release: {
     admin_only: false,

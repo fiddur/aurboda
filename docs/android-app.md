@@ -211,6 +211,18 @@ link (widget, notification) and logout do not. Only a page on the signed-in
 server's origin is asked. The live strength session uses it, so a tab tap does not
 lose an unsaved session.
 
+### Keeping the screen on
+
+The WebView is not known to support the Screen Wake Lock API, so a page that must
+keep the screen on asks the app through `window.AurbodaKeepAwake.set(true)` and lets
+it sleep again with `set(false)` (`ui/screens/WebKeepAwake.kt`). The app sets
+`keepScreenOn` on the WebView, which only applies while the WebView is on screen:
+leaving the screen or putting the app in the background lets the screen sleep,
+and every full page load starts with it off. Like the auth bridge, it is installed
+only for a page on the signed-in server's origin. The live strength session uses it
+while it is open (`apps/web/src/pages/Strength/keepAwake.ts`, which falls back to
+`navigator.wakeLock` in a browser).
+
 ### Camera and microphone (barcode scanning, voice notes)
 
 The food pages can read a product barcode with the camera (see
@@ -240,36 +252,16 @@ pending when the screen leaves is denied.
 
 ### Page height and `vh` units
 
-The WebView can resolve CSS viewport units (`100vh`, `40vh`) and the `%` height
-chain to 0 even when the view itself is sized correctly, collapsing full-height
-pages. `EmbeddedWebScreen` injects a viewport fix that pins `<html>` to
-`window.innerHeight` in px (re-applied on resize and page finish) so `body` and
-`#app` fill via `%`. Page CSS that must work embedded should therefore size from
-that flex chain (`%`, `flex`) rather than from `vh`: a `vh` cap on an
-`overflow: hidden` panel renders it empty in the app while looking fine in a
-desktop browser (the Places list did exactly this). A page that fills the shell
-(`height: 100%`, internal scrolling) must also not let its content size the
-shell: on narrow screens `.app-content` is `height: auto`, so a tall list would
-inflate it past the viewport and the page would scroll instead. `contain: size`
-on the page root prevents that (see the Places page).
+`EmbeddedWebScreen` gives the WebView `MATCH_PARENT` layout params. Without them it gets
+`WRAP_CONTENT`, for which Chromium forces a zero layout height, so CSS viewport units (`100vh`) and
+the `%` height chain resolved to 0 and full-height pages and `vh`-capped dialogs collapsed. With
+them `100vh` equals `window.innerHeight` (measured on a phone, #1356), so page CSS can use `vh` in
+the app as in a browser.
 
-Modal dialogs cap their height with `%` of their `position: fixed` backdrop (or,
-for a dialog that is itself fixed, `%` of the viewport it resolves against)
-rather than `vh`: a `max-height: 90vh` share dialog collapsed to its own padding
-in the app, showing only half its title. `apps/web/src/no-viewport-height-units.test.ts`
-fails on any viewport-height unit in the web CSS outside a short allowlist; the
-allowlisted uses only apply at tablet widths and are tracked in #1356.
-
-The likely native root cause is that a WebView created without layout params
-gets `WRAP_CONTENT`, which makes Chromium force a zero layout height.
-`EmbeddedWebScreen` therefore gives the WebView `MATCH_PARENT` layout params
-(what Accompanist's WebView does). Until that is confirmed on a device, the
-injected viewport fix and the `vh` allowlist stay; #1356 tracks dropping them.
-To confirm it, open **More → Help & support** in the app: in embed mode the
-bottom of that page shows `Viewport: 100vh = … · innerHeight = … · html = …` in
-px. If `100vh` equals `innerHeight`, the `MATCH_PARENT` fix works and `vh`
-resolves in the WebView; `0` means it still does not (`html` always matches
-`innerHeight`, since the viewport fix pins it).
+A page that fills the shell (`height: 100%`, internal scrolling) must not let its content size the
+shell: on narrow screens `.app-content` is `height: auto`, so a tall list would inflate it past the
+viewport and the page would scroll instead. `contain: size` on the page root prevents that (see the
+Places page).
 
 ### Soft keyboard
 
@@ -283,8 +275,8 @@ not leave it behind the keyboard. Two mechanisms cover the supported API range:
   screen by `WindowInsets.ime` (injectable, so tests can supply a fixed inset).
 
 Both paths shrink the WebView rather than sliding it, which is what makes it
-scroll the focused element into view; the injected viewport fix re-pins the page
-height to the new `window.innerHeight`. `KeyboardInsetsTest` covers both.
+scroll the focused element into view, and the page's height chain follows the
+smaller WebView. `KeyboardInsetsTest` covers both.
 
 ### The embed contract (web ↔ native)
 
@@ -405,15 +397,32 @@ and steps, the sync state (with **Enable HC** while Health Connect writes are no
 RR intervals, with a five-minute chart) once enough intervals are in. The **Phone Step Counter**
 card counts steps from the phone's own step sensor instead.
 
+Treadmills that speak the Fitness Machine profile (FTMS service `0x1826`, Treadmill Data
+characteristic `0x2ACD`, e.g. a Star Trac OpenHub console once its Bluetooth button is pressed)
+connect the same way; a device that offers FTMS as well as heart rate or RSC is taken as a
+treadmill. Its card shows the belt speed in km/h and the pace in min/km, with the distance,
+incline and elapsed time the console reports. Every moving sample is stored, plus the first zero
+after one to mark the stop, while the zeros of a standing belt are dropped. Each goes to
+`POST /metrics/bulk` with `source: "ftms"` as two metrics at the same time: `speed` (m/s) and
+`elevation`, the climb in metres since the treadmill connected (from 0, rising with the incline:
+the console's own elevation gain when it reports one and fills it in, else the distance, or the
+speed over time, times the incline). A treadmill activity in the same time window so shows the
+average speed, the pace, the climb as its elevation gain and, when the activity has no distance of
+its own, the distance integrated from the speed samples. Distance and incline themselves are not
+stored, and the console's own heart rate is not used.
+
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
 seconds the service sends the new samples to the backend as Health Connect records
 (`POST /sync/HeartRateRecord`, `/sync/StepsRecord`, and `/sync/HeartRateVariabilityRmssdRecord`
-when the RR window is reliable). What the backend took is gathered for Health Connect and written
-where permitted once a minute, in one call (`ble/LiveHealthConnectWrites.kt`): one heart-rate
+when the RR window is reliable), and a treadmill's readings as above. What the backend took is
+gathered for Health Connect and written where permitted once a minute, in one call (`ble/LiveHealthConnectWrites.kt`): one heart-rate
 record and one HRV record (the minute's latest reading) per clock minute, plus the step minutes,
 and once more when the service stops. A write Health Connect refuses for its rate limit is kept
 and tried again at the next minute, up to 6 hours of it; a backlog is written an hour per call.
+Treadmill readings go to the backend only: writing the speed to Health Connect would need the
+`WRITE_SPEED` permission, which has to be declared in the Play Console first, so its card has no
+**Enable HC**.
 
 A sensor with auto-reconnect on is reconnected with backoff after a drop, and after a reboot or
 when Bluetooth comes back on (`ble/BleAutoConnectReceiver.kt`). **Disconnect**, **Stop All
@@ -639,3 +648,33 @@ channel. The tag is `beta`, not `develop`: a tag named like a branch shadows the
 git ref resolution (`git fetch origin develop` would fetch the tag). `versionCode` is `git rev-list --count HEAD` (`scripts/release-version.sh`), monotonic within each channel. On `main`
 every release builds the APK, whether or not it touches `apps/android`, because `v1.0.<versionCode>` is also the
 release's Docker image tag (`.github/workflows/release.yml`); its release notes are the release PR's change list.
+
+## Emulator runs
+
+A cloud session has no emulator of its own (its VM has no hardware virtualization), so
+`.github/workflows/android-emulator.yml` runs one on a GitHub runner, which has KVM. Start it with the
+`emulator` label on a pull request (it runs again on every push while the label stays) or by hand
+for a branch (_Actions → Android emulator → Run workflow_). It is not a required check.
+
+The job builds the backend image from the same commit, starts it with a throwaway PostGIS
+(`tryouts/docker-compose.yml`) on port 8080 and signs up the user `emulator`. It then builds the
+`github` debug APK and its tests, boots an API 34 `google_apis` x86_64 emulator (Pixel 6 profile,
+AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the server, user and
+password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
+The self-updater points at an unreachable URL, so no update prompt covers the screens.
+
+`SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, and opens
+**Notifications** as an embedded page, with a screenshot after each step (by `screencap` to
+`/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
+Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
+Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.
+
+The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
+(the whole device log), `backend.log` and the instrumented test report; the job summary lists the
+files. A session that has `gh` (REST calls only) lists it with
+`gh api repos/<owner>/<repo>/actions/runs/<run>/artifacts` and downloads the zip from
+`gh api repos/<owner>/<repo>/actions/artifacts/<id>/zip`; with only the GitHub MCP tools,
+`download_workflow_run_artifact` gives its download URL.
+
+It cannot show what needs a real phone: Health Connect with real data, BLE sensors, the timing of
+real notifications, or Google Play services beyond what the `google_apis` image has.

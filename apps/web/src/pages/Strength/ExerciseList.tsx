@@ -12,9 +12,11 @@ import { format } from 'date-fns'
 import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
 import type { ItemGroupSortKey } from '../ActivityTypeMeta/itemGroups'
 
 import { fieldLabel, type ListFieldDefinition } from '../../components/sessions/sessionView'
+import { useWeightUnit } from '../../components/useWeightUnit'
 import { fetchActivitySessions } from '../../state/api'
 import { formatBestSet, formatMeasure } from '../../utils/measures'
 import { ItemValueAliases } from '../ActivityTypeMeta/ItemGroupsSection'
@@ -91,20 +93,19 @@ const Name = ({ group, noValueLabel }: { group: ActivitySessionGroup; noValueLab
     </a>
   )
 
-const measure = (group: ActivitySessionGroup, m: ActivityMeasure): string => {
+const measure = (group: ActivitySessionGroup, m: ActivityMeasure, unit: WeightUnit): string => {
   const value = group.measures?.[m]
-  return value === undefined ? '–' : formatMeasure(m, value)
+  return value === undefined ? '–' : formatMeasure(m, value, unit)
 }
 
-const ExerciseTable = ({
-  groups,
-  noValueLabel,
-  score,
-}: {
+interface ExerciseGroupsProps {
   groups: ActivitySessionGroup[]
   noValueLabel: string
   score: StrengthScore | undefined
-}) => (
+  unit: WeightUnit
+}
+
+const ExerciseTable = ({ groups, noValueLabel, score, unit }: ExerciseGroupsProps) => (
   <div class="strength-exercises-wide">
     <table class="strength-exercises-table">
       <thead>
@@ -143,11 +144,11 @@ const ExerciseTable = ({
             </td>
             <td class="strength-exercise-num">{g.count}×</td>
             <td class="strength-exercise-date">{format(new Date(g.last_start_time), 'yyyy-MM-dd')}</td>
-            <td class="strength-exercise-num">{measure(g, 'e1rm')}</td>
-            <td class="strength-exercise-num">{measure(g, 'max_weight')}</td>
-            <td class="strength-exercise-num">{g.best_set ? formatBestSet(g.best_set) : '–'}</td>
-            <td class="strength-exercise-num">{measure(g, 'volume')}</td>
-            <td class="strength-exercise-num">{measure(g, 'set_count')}</td>
+            <td class="strength-exercise-num">{measure(g, 'e1rm', unit)}</td>
+            <td class="strength-exercise-num">{measure(g, 'max_weight', unit)}</td>
+            <td class="strength-exercise-num">{g.best_set ? formatBestSet(g.best_set, unit) : '–'}</td>
+            <td class="strength-exercise-num">{measure(g, 'volume', unit)}</td>
+            <td class="strength-exercise-num">{measure(g, 'set_count', unit)}</td>
             <td class="strength-exercise-num">
               <Points group={g} score={score} />
             </td>
@@ -158,15 +159,7 @@ const ExerciseTable = ({
   </div>
 )
 
-const ExerciseRows = ({
-  groups,
-  noValueLabel,
-  score,
-}: {
-  groups: ActivitySessionGroup[]
-  noValueLabel: string
-  score: StrengthScore | undefined
-}) => (
+const ExerciseRows = ({ groups, noValueLabel, score, unit }: ExerciseGroupsProps) => (
   <ul class="strength-exercises-narrow">
     {groups.map((g) => (
       <li key={JSON.stringify(g.value)} class="strength-exercise-row">
@@ -181,7 +174,7 @@ const ExerciseRows = ({
             <Muscles group={g} />
           </div>
         )}
-        <div class="strength-exercise-muted">{exerciseSummaryLine(g)}</div>
+        <div class="strength-exercise-muted">{exerciseSummaryLine(g, unit)}</div>
       </li>
     ))}
   </ul>
@@ -228,6 +221,7 @@ export function ExerciseList({ item, list }: { item: DataItemFieldDefinition; li
   })
   const scoreQuery = useStrengthScore(STRENGTH_TYPE, SETS_PATH)
   const score = scoreQuery.data ?? undefined
+  const unit = useWeightUnit()
 
   const groups = sessions.data?.groups ?? []
   const pointsOf = (g: ActivitySessionGroup) => exercisePoints(score, g.catalog_key)?.points
@@ -332,8 +326,8 @@ export function ExerciseList({ item, list }: { item: DataItemFieldDefinition; li
               )
             ) : (
               <>
-                <ExerciseTable groups={shown} noValueLabel={noValueLabel} score={score} />
-                <ExerciseRows groups={shown} noValueLabel={noValueLabel} score={score} />
+                <ExerciseTable groups={shown} noValueLabel={noValueLabel} score={score} unit={unit} />
+                <ExerciseRows groups={shown} noValueLabel={noValueLabel} score={score} unit={unit} />
               </>
             )}
           </>

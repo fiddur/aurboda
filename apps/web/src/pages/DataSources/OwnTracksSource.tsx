@@ -4,7 +4,7 @@ import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 import { NewApiToken } from '../../components/NewApiToken'
 import { apiErrorMessage, createApiToken, hasLocationsFromSource } from '../../state/api'
 import { auth } from '../../state/auth'
-import { OverlapNote } from './shared'
+import { OverlapNote, StaleAlertField } from './shared'
 import './style.css'
 
 const DATA_TYPES = ['GPS location', 'Visited places', 'Geofence regions']
@@ -83,6 +83,8 @@ export function OwnTracksSource() {
             OwnTracks website
           </a>
         </div>
+
+        <StaleAlertField sourceId="owntracks" />
 
         {!hasLocations && (
           <div class="setup-instructions">

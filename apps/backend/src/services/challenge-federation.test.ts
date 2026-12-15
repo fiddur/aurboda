@@ -38,6 +38,10 @@ vi.mock('../db/index.ts', async (importOriginal) => ({
   upsertChallengeMember: vi.fn(),
 }))
 
+const joinedNotify = vi.hoisted(() => vi.fn(async () => {}))
+
+vi.mock('./challenge-notifications.ts', () => ({ notifyChallengeJoined: () => joinedNotify }))
+
 const safeFetch = await import('./safe-fetch.ts')
 const db = await import('../db/index.ts')
 const {
@@ -514,14 +518,17 @@ describe('joinChallenge idempotency', () => {
 
 describe('joinChallenge on this instance', () => {
   test('joins the host challenge directly and records the Aurboda protocol', async () => {
-    vi.mocked(db.getChallengeBySlug).mockResolvedValue({
+    const hosted = {
       end_ts: new Date('2026-11-30T23:00:00Z'),
       id: 'c1',
       name: 'November steps',
       spec: stepsSpec,
       start_ts: new Date('2026-10-31T23:00:00Z'),
       timezone: 'Europe/Stockholm',
-    } as ChallengeRecord)
+    } as ChallengeRecord
+    const joined = { id: 'm-ola', kind: 'local', local_user: 'ola' } as ChallengeMemberRecord
+    vi.mocked(db.getChallengeBySlug).mockResolvedValue(hosted)
+    vi.mocked(db.upsertChallengeMember).mockResolvedValue(joined)
     await joinChallenge({
       apiBaseUrl: 'https://home.example/api',
       challengeUrl: 'https://home.example/u/freja/nov',
@@ -533,6 +540,7 @@ describe('joinChallenge on this instance', () => {
       'c1',
       expect.objectContaining({ kind: 'local' }),
     )
+    expect(joinedNotify).toHaveBeenCalledWith('freja', hosted, joined)
     expect(db.createChallengeParticipation).toHaveBeenCalledWith(
       'ola',
       expect.objectContaining({ protocol: 'aurboda' }),

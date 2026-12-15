@@ -3,6 +3,7 @@ import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
 import { fetchProductivity } from '../../state/api'
 import { auth } from '../../state/auth'
+import { StaleAlertField } from './shared'
 import './style.css'
 
 const DATA_TYPES = ['App usage (mobile)', 'Per-app screen time', 'Productivity categories']
@@ -80,6 +81,8 @@ export function ActivityWatchAndroidSource() {
             Download Aurboda APK
           </a>
         </div>
+
+        <StaleAlertField sourceId="activitywatch_android" />
 
         {!hasData && (
           <div class="setup-instructions">

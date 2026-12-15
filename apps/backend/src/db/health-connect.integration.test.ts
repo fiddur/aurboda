@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { getActivities, getActivityById, insertActivity, upsertActivity } from './activities/index.ts'
+import { getActivityTypeDefinition, insertActivityTypeDefinition } from './activity-type-definitions.ts'
 import { query } from './connection.ts'
 import {
   deleteHealthConnectRecords,
@@ -797,7 +798,7 @@ describe('Health Connect Integration Tests', () => {
     test('stores a Garmin-origin exercise under the garmin identity and reports the arrival', async () => {
       const user = getTestUser()
 
-      const arrivals = await processHealthConnectBatch(user, 'ExerciseSessionRecord', [
+      const { arrivals } = await processHealthConnectBatch(user, 'ExerciseSessionRecord', [
         garminSession('24218667980'),
       ])
 
@@ -854,7 +855,7 @@ describe('Health Connect Integration Tests', () => {
 
     test('keys a Garmin sleep by its local calendar date', async () => {
       const user = getTestUser()
-      const arrivals = await processHealthConnectBatch(user, 'SleepSessionRecord', [
+      const { arrivals } = await processHealthConnectBatch(user, 'SleepSessionRecord', [
         {
           endTime: '2026-09-03T06:40:43+02:00',
           metadata: {
@@ -873,7 +874,7 @@ describe('Health Connect Integration Tests', () => {
 
     test('leaves sessions from unknown apps as plain health_connect rows', async () => {
       const user = getTestUser()
-      const arrivals = await processHealthConnectBatch(user, 'ExerciseSessionRecord', [
+      const { arrivals } = await processHealthConnectBatch(user, 'ExerciseSessionRecord', [
         {
           endTime: '2026-09-03T07:43:57+02:00',
           exerciseType: 56,
@@ -1156,7 +1157,7 @@ describe('Health Connect Integration Tests', () => {
     test('stores a session as a plain health_connect meditation activity with its note', async () => {
       const user = getTestUser()
 
-      const arrivals = await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [
+      const { arrivals } = await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [
         mindfulnessSession(),
       ])
 
@@ -1312,6 +1313,243 @@ describe('Health Connect Integration Tests', () => {
       expect(losers).toHaveLength(1)
       const [loserId, winnerId] = losers[0]
       expect(new Set([loserId, winnerId])).toEqual(new Set([garminId, hcId]))
+    })
+  })
+
+  describe('menstruation, sexual activity and breathing (#1703)', () => {
+    const TZ = 'Europe/Stockholm'
+    const DAY_MS = 24 * 60 * 60 * 1000
+    /** Local midnight in Stockholm (UTC+2 in May) of 10 May 2026 + `n` days. */
+    const localDay = (n: number): Date => new Date(Date.parse('2026-05-09T22:00:00Z') + n * DAY_MS)
+    const flowRecord = (id: string, time: string, flow = 2) => ({
+      flow,
+      metadata: { dataOrigin: 'com.cycle.app', id },
+      time,
+    })
+    const periodRecord = (id: string, startTime: string, endTime: string) => ({
+      endTime,
+      metadata: { dataOrigin: 'com.cycle.app', id },
+      startTime,
+    })
+    const rowsOf = async (user: string, activityType: string) =>
+      (
+        await query(
+          user,
+          `SELECT id, activity_type, source, external_id, start_time, end_time, title, data, superseded_by
+             FROM activities WHERE deleted_at IS NULL AND activity_type = $1 ORDER BY start_time, external_id`,
+          [activityType],
+        )
+      ).rows
+
+    beforeEach(async () => {
+      const user = getTestUser()
+      await query(user, `DELETE FROM activity_type_definitions WHERE is_builtin = false`)
+      await upsertUserSettings(user, { device_timezone: TZ })
+    })
+
+    test('flow records become menstruation rows on whole local days', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-10T06:00:00Z', 3),
+        flowRecord('flow-2', '2026-05-11T21:30:00Z', 1),
+      ])
+
+      expect((await getActivityTypeDefinition(user, 'menstruation'))?.name).toBe('menstruation')
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toMatchObject({
+        data: { flow: 'heavy' },
+        end_time: localDay(1),
+        external_id: 'flow-1',
+        source: 'health_connect',
+        start_time: localDay(0),
+        title: null,
+      })
+      expect(rows[1]).toMatchObject({
+        data: { flow: 'light' },
+        end_time: localDay(2),
+        external_id: 'flow-2',
+        start_time: localDay(1),
+      })
+    })
+
+    test('a period and the flow of its first day, both at local midnight, are two rows', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationPeriodRecord', [
+        periodRecord('period-1', localDay(0).toISOString(), localDay(4).toISOString()),
+      ])
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', localDay(0).toISOString()),
+      ])
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows.map((r) => [r.external_id, r.start_time, r.end_time])).toEqual([
+        ['flow-1', localDay(0), localDay(1)],
+        ['period-1', localDay(0), localDay(4)],
+      ])
+    })
+
+    test('re-sending a record with a changed flow or a moved time updates its one row', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-10T06:00:00Z', 1),
+      ])
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-11T06:00:00Z', 3),
+      ])
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ data: { flow: 'heavy' }, start_time: localDay(1) })
+    })
+
+    test('deleting a flow record removes only its row, not the period at the same start', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MenstruationPeriodRecord', [
+        periodRecord('period-1', localDay(0).toISOString(), localDay(3).toISOString()),
+      ])
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', localDay(0).toISOString()),
+      ])
+
+      expect(await deleteHealthConnectRecords(user, ['flow-1'])).toBe(1)
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows.map((r) => r.external_id)).toEqual(['period-1'])
+      expect(rows[0].superseded_by).toBeNull()
+    })
+
+    test("merges with Garmin's period over the same days into one", async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-1', '2026-05-10T06:00:00Z'),
+      ])
+      await insertActivity(user, {
+        activity_type: 'menstruation',
+        data: { period_length_days: 5 },
+        end_time: localDay(5),
+        external_id: 'garmin-period-2026-05-10',
+        source: 'garmin',
+        start_time: localDay(0),
+        title: 'Menstruation',
+      })
+      await processHealthConnectBatch(user, 'MenstruationFlowRecord', [
+        flowRecord('flow-2', '2026-05-11T06:00:00Z'),
+        flowRecord('flow-3', '2026-05-12T06:00:00Z'),
+        flowRecord('flow-4', '2026-05-13T06:00:00Z'),
+        flowRecord('flow-5', '2026-05-14T06:00:00Z'),
+      ])
+
+      const merged = await getActivities(user, 'menstruation', localDay(-1), localDay(7))
+      expect(merged).toHaveLength(1)
+      expect(merged[0].start_time).toEqual(localDay(0))
+      expect(merged[0].end_time).toEqual(localDay(5))
+      const live = (await rowsOf(user, 'menstruation')).filter((r) => r.superseded_by === null)
+      expect(live.map((r) => r.source)).toEqual(['garmin'])
+    })
+
+    test('a sexual activity record becomes a point row with protection_used', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'SexualActivityRecord', [
+        { metadata: { id: 'sex-1' }, protectionUsed: 2, time: '2026-05-10T20:15:00Z' },
+      ])
+
+      const rows = await rowsOf(user, 'sexual_activity')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        data: { protection_used: false },
+        end_time: null,
+        external_id: 'sex-1',
+        source: 'health_connect',
+        start_time: new Date('2026-05-10T20:15:00Z'),
+      })
+    })
+
+    test("lands on the user's own sex type", async () => {
+      const user = getTestUser()
+      await insertActivityTypeDefinition(user, {
+        display_category: 'other',
+        display_name: 'Sex',
+        name: 'sex',
+      })
+
+      await processHealthConnectBatch(user, 'SexualActivityRecord', [
+        { metadata: { id: 'sex-1' }, protectionUsed: 1, time: '2026-05-10T20:15:00Z' },
+      ])
+
+      expect(await rowsOf(user, 'sexual_activity')).toHaveLength(0)
+      expect((await rowsOf(user, 'sex')).map((r) => r.data)).toEqual([{ protection_used: true }])
+    })
+
+    const mindfulness = (mindfulnessSessionType: number) => ({
+      endTime: '2026-05-10T07:10:00Z',
+      metadata: { dataOrigin: 'com.wakingup.android', id: `mind-${mindfulnessSessionType}` },
+      mindfulnessSessionType,
+      notes: 'calm',
+      startTime: '2026-05-10T07:00:00Z',
+      title: 'Box breathing',
+    })
+
+    test('a breathing session becomes guided_breathing, keeping its title and note', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [mindfulness(2)])
+
+      const rows = await rowsOf(user, 'guided_breathing')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({ external_id: null, source: 'health_connect', title: 'Box breathing' })
+      const notes = await query(user, `SELECT content FROM notes WHERE entity_id = $1`, [rows[0].id])
+      expect(notes.rows).toEqual([{ content: 'calm' }])
+      expect(await rowsOf(user, 'meditation')).toHaveLength(0)
+    })
+
+    test('a meditation session stays meditation', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [mindfulness(1)])
+
+      expect(await rowsOf(user, 'meditation')).toHaveLength(1)
+      expect(await rowsOf(user, 'guided_breathing')).toHaveLength(0)
+    })
+
+    test('deleting a breathing record removes its guided_breathing row and a legacy meditation row', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'MindfulnessSessionRecord', [mindfulness(2)])
+      await insertActivity(user, {
+        activity_type: 'meditation',
+        data: { mindfulnessSessionType: 2 },
+        end_time: new Date('2026-05-10T07:10:00Z'),
+        source: 'health_connect',
+        start_time: new Date('2026-05-10T07:00:00Z'),
+      })
+
+      expect(await deleteHealthConnectRecords(user, ['mind-2'])).toBe(1)
+
+      const left = await query(user, `SELECT 1 FROM activities`)
+      expect(left.rows).toHaveLength(0)
+    })
+
+    test('the single-record path creates a flow row too', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectData(
+        user,
+        'MenstruationFlowRecord',
+        flowRecord('flow-1', '2026-05-10T06:00:00Z'),
+      )
+
+      const rows = await rowsOf(user, 'menstruation')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        data: { flow: 'medium' },
+        external_id: 'flow-1',
+        start_time: localDay(0),
+      })
     })
   })
 
@@ -1472,6 +1710,216 @@ describe('Health Connect Integration Tests', () => {
       expect(await sleepScores(user)).toEqual([
         { source: 'health_connect', time: '2026-12-05T09:00:00.000Z', value: 77 },
       ])
+    })
+  })
+
+  describe('plausibility gates (#1723)', () => {
+    const NIGHT_START = '2026-12-04T23:00:00Z'
+    const MIN = 60_000
+
+    /** Consecutive HC stage entries from `start`, each `[stage, minutes]`. */
+    const timeline = (start: string, ...entries: [number, number][]) => {
+      let at = Date.parse(start)
+      return entries.map(([stage, minutes]) => {
+        const startTime = new Date(at).toISOString()
+        at += minutes * MIN
+        return { endTime: new Date(at).toISOString(), stage, startTime }
+      })
+    }
+
+    const night = (stages: ReturnType<typeof timeline>, metadata: Record<string, unknown> = {}) => ({
+      endTime: stages[stages.length - 1].endTime,
+      metadata: { dataOrigin: 'com.example.writer', id: 'hc-night', ...metadata },
+      stages,
+      startTime: stages[0].startTime,
+    })
+
+    const implausibleStages = timeline(NIGHT_START, [4, 90], [5, 300], [6, 90])
+
+    const hrvRecord = (id: string, ms: number, time: string) => ({
+      heartRateVariabilityMillis: ms,
+      metadata: { dataOrigin: 'com.example.writer', id },
+      time,
+    })
+
+    const storedSleep = async (user: string) => {
+      const rows = await query(
+        user,
+        `SELECT source, start_time, end_time, data FROM activities WHERE deleted_at IS NULL AND activity_type = 'sleep'`,
+      )
+      expect(rows.rows).toHaveLength(1)
+      return rows.rows[0] as {
+        source: string
+        start_time: Date
+        end_time: Date
+        data: Record<string, unknown>
+      }
+    }
+
+    const stagesOf = (data: Record<string, unknown>) =>
+      (data.stages as { stage: number }[]).map((s) => s.stage)
+
+    const asleepMinutes = (stages: { stage: number; startTime: string; endTime: string }[]) =>
+      stages
+        .filter((s) => [2, 4, 5, 6].includes(s.stage))
+        .reduce((sum, s) => sum + (Date.parse(s.endTime) - Date.parse(s.startTime)) / MIN, 0)
+
+    test('an HRV outside 1–300 ms keeps its raw record but stores no point', async () => {
+      const user = getTestUser()
+
+      const { rejected } = await processHealthConnectBatch(user, 'HeartRateVariabilityRmssdRecord', [
+        hrvRecord('hrv-ok', 40, '2026-12-05T01:00:00Z'),
+        hrvRecord('hrv-bad', 500, '2026-12-05T02:00:00Z'),
+      ])
+
+      const raw = await query(user, `SELECT external_id FROM raw_records ORDER BY external_id`)
+      expect(raw.rows.map((r) => r.external_id)).toEqual(['hrv-bad', 'hrv-ok'])
+      const points = await query(user, `SELECT value FROM time_series WHERE metric = 'hrv_rmssd'`)
+      expect(points.rows.map((r) => Number(r.value))).toEqual([40])
+      expect(rejected).toEqual([
+        {
+          kind: 'hrv_rmssd',
+          limit: 300,
+          origin: 'com.example.writer',
+          time: new Date('2026-12-05T02:00:00Z'),
+          value: 500,
+        },
+      ])
+    })
+
+    test('a night mostly deep keeps its times and total but loses the split', async () => {
+      const user = getTestUser()
+
+      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        night(implausibleStages),
+      ])
+
+      const row = await storedSleep(user)
+      expect(row.start_time.toISOString()).toBe('2026-12-04T23:00:00.000Z')
+      expect(row.end_time.toISOString()).toBe('2026-12-05T07:00:00.000Z')
+      expect(stagesOf(row.data)).toEqual([2, 2, 2])
+      expect(asleepMinutes(row.data.stages as Parameters<typeof asleepMinutes>[0])).toBe(480)
+      const raw = await query(user, `SELECT data FROM raw_records WHERE record_type = 'SleepSessionRecord'`)
+      expect(stagesOf(raw.rows[0].data)).toEqual([4, 5, 6])
+      expect(rejected).toEqual([
+        {
+          kind: 'sleep_stages',
+          limit: 0.5,
+          origin: 'com.example.writer',
+          time: new Date(NIGHT_START),
+          value: 300 / 480,
+        },
+      ])
+    })
+
+    test('a re-sent night with implausible stages replaces the stages stored before', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        night(timeline(NIGHT_START, [4, 240], [5, 90], [6, 150])),
+      ])
+      expect(stagesOf((await storedSleep(user)).data)).toEqual([4, 5, 6])
+
+      await processHealthConnectBatch(user, 'SleepSessionRecord', [night(implausibleStages)])
+
+      expect(stagesOf((await storedSleep(user)).data)).toEqual([2, 2, 2])
+    })
+
+    test('a sleep under the Garmin identity keeps the stages the Garmin sync wrote', async () => {
+      const user = getTestUser()
+      const garminStart = '2026-09-02T22:49:43Z'
+      const garminStages = timeline(garminStart, [4, 200], [5, 80], [6, 100])
+      await insertActivity(user, {
+        activity_type: 'sleep',
+        data: { stages: garminStages },
+        end_time: new Date(garminStages[garminStages.length - 1].endTime),
+        external_id: 'garmin-sleep-2026-09-03',
+        source: 'garmin',
+        start_time: new Date(garminStart),
+      })
+
+      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        {
+          endTime: garminStages[garminStages.length - 1].endTime,
+          metadata: {
+            clientRecordId: '1788386400000',
+            dataOrigin: 'com.garmin.android.apps.connectmobile',
+            id: 'hc-sleep-garmin',
+          },
+          stages: timeline(garminStart, [4, 60], [5, 300], [6, 20]),
+          startTime: '2026-09-03T00:49:43+02:00',
+        },
+      ])
+
+      const row = await storedSleep(user)
+      expect(row.source).toBe('garmin')
+      expect(row.data.stages).toEqual(garminStages)
+      expect(rejected).toHaveLength(1)
+      expect(rejected[0]).toMatchObject({
+        kind: 'sleep_stages',
+        origin: 'com.garmin.android.apps.connectmobile',
+      })
+    })
+
+    test('a short nap is not judged', async () => {
+      const user = getTestUser()
+      const nap = timeline('2026-12-05T12:00:00Z', [4, 24], [5, 96])
+
+      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [night(nap)])
+
+      expect((await storedSleep(user)).data.stages).toEqual(nap)
+      expect(rejected).toEqual([])
+    })
+
+    test('a VeryFit night mostly deep drops the stage totals and keeps the score', async () => {
+      const user = getTestUser()
+
+      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        {
+          endTime: '2026-12-05T08:37:00Z',
+          metadata: { dataOrigin: 'com.veryfit.ring', id: 'hc-sleep-veryfit' },
+          notes: 'deep=18000;light=7200;awake=300;rem=1800;score=70;',
+          stages: [],
+          startTime: '2026-12-05T01:06:00Z',
+        },
+      ])
+
+      const row = await storedSleep(user)
+      expect(row.data).not.toHaveProperty('deep_sleep_seconds')
+      expect(row.data).not.toHaveProperty('light_sleep_seconds')
+      expect(row.data).not.toHaveProperty('rem_sleep_seconds')
+      expect(row.data).toMatchObject({ awake_seconds: 300, sleep_score: 70 })
+      const scores = await query(user, `SELECT value FROM time_series WHERE metric = 'sleep_score'`)
+      expect(scores.rows.map((r) => Number(r.value))).toEqual([70])
+      expect(rejected).toEqual([
+        expect.objectContaining({ kind: 'sleep_stages', origin: 'com.veryfit.ring', value: 18000 / 27000 }),
+      ])
+    })
+
+    test('the single-record path stores the same as the batch', async () => {
+      const user = getTestUser()
+
+      await processHealthConnectData(user, 'SleepSessionRecord', night(implausibleStages))
+      await processHealthConnectData(
+        user,
+        'HeartRateVariabilityRmssdRecord',
+        hrvRecord('hrv-bad', 0.5, '2026-12-05T02:00:00Z'),
+      )
+
+      expect(stagesOf((await storedSleep(user)).data)).toEqual([2, 2, 2])
+      const points = await query(user, `SELECT value FROM time_series WHERE metric = 'hrv_rmssd'`)
+      expect(points.rows).toEqual([])
+    })
+
+    test('deleting a rejected HRV record removes its raw record', async () => {
+      const user = getTestUser()
+      await processHealthConnectBatch(user, 'HeartRateVariabilityRmssdRecord', [
+        hrvRecord('hrv-bad', 500, '2026-12-05T02:00:00Z'),
+      ])
+
+      expect(await deleteHealthConnectRecords(user, ['hrv-bad'])).toBe(1)
+
+      const raw = await query(user, `SELECT external_id FROM raw_records`)
+      expect(raw.rows).toEqual([])
     })
   })
 })

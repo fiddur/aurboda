@@ -4,8 +4,6 @@ import { hasAdminContact } from '../../components/admin-contact'
 import { AdminContact, useAdminContactLinks } from '../../components/AdminContact'
 import { HelpTabs } from '../../components/HelpTabs'
 import '../../components/StaticPage.css'
-import { ViewportReadout } from '../../components/ViewportReadout'
-import { isEmbedded } from '../../embed'
 import { auth, ensureStatusLoaded, serverVersion, signupMode } from '../../state/auth'
 import { BUG_REPORT_LINK, DISCUSSION_LINKS, DOCS_LINKS, type HelpLink, versionLink } from './help-links'
 
@@ -181,8 +179,6 @@ export function Help() {
           )}
         </p>
       </section>
-
-      {isEmbedded() && <ViewportReadout />}
     </div>
   )
 }

@@ -1,4 +1,11 @@
-import type { ActivityMeasure, MeasureGoal, MeasureGoalAggregation } from '@aurboda/api-spec'
+import {
+  type ActivityMeasure,
+  isSummedActivityMeasure,
+  type MeasureGoal,
+  type MeasureGoalAggregation,
+  MUSCLE_GROUP_SUFFIX,
+  muscleGroupFilter,
+} from '@aurboda/api-spec'
 
 import { defaultAggregation } from '../utils/measures'
 
@@ -34,11 +41,28 @@ export const setActivityType = (goal: MeasureGoal, activity_type: string): Measu
 export const setExerciseFilter = (goal: MeasureGoal, path: string | undefined, value: string): MeasureGoal =>
   path && value ? { ...goal, filter_field: path, filter_value: value } : withoutFilter(goal)
 
-export const setMeasure = (goal: MeasureGoal, measure: ActivityMeasure): MeasureGoal => ({
-  ...goal,
-  aggregation: defaultAggregation(measure),
-  measure,
-})
+/** An empty group is "All"; a group with a measure that is not summed switches to set_count. */
+export const setMuscleGroupFilter = (
+  goal: MeasureGoal,
+  path: string | undefined,
+  group: string,
+): MeasureGoal => {
+  if (!path || !group) return withoutFilter(goal)
+  const filtered = { ...goal, filter_field: `${path}${MUSCLE_GROUP_SUFFIX}`, filter_value: group }
+  return isSummedActivityMeasure(goal.measure)
+    ? filtered
+    : { ...filtered, aggregation: 'sum', measure: 'set_count' }
+}
+
+/** A muscle-group filter takes only a summed measure, so another measure drops it. */
+export const setMeasure = (goal: MeasureGoal, measure: ActivityMeasure): MeasureGoal => {
+  const onMuscleGroup = muscleGroupFilter(goal.filter_field, goal.filter_value) !== undefined
+  return {
+    ...(onMuscleGroup && !isSummedActivityMeasure(measure) ? withoutFilter(goal) : goal),
+    aggregation: defaultAggregation(measure),
+    measure,
+  }
+}
 
 export const setAggregation = (goal: MeasureGoal, aggregation: MeasureGoalAggregation): MeasureGoal => ({
   ...goal,

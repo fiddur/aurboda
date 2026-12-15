@@ -311,6 +311,15 @@ describe('liftNote', () => {
   })
 })
 
+describe('bestSetLabel and liftDetail in lb', () => {
+  test('give every weight in the unit', () => {
+    expect(bestSetLabel(best({ reps: 5, weight: 100 }), 'lb')).toBe('220.5 lb × 5')
+    expect(liftDetail(best(), 'lb')).toBe(
+      '26.5 lb × 12 on 3 Nov 2026 · est. 1RM 37 lb · 100 points at 26.5 lb',
+    )
+  })
+})
+
 describe('bestSetLabel and liftDetail', () => {
   test('reads weight times reps', () => {
     expect(bestSetLabel(best())).toBe('12 kg × 12')

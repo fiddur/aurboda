@@ -108,3 +108,48 @@ export const testEmail = (): MailMessage => ({
   subject: 'Aurboda test mail',
   text: 'This is a test mail from your Aurboda server. Its email settings work.',
 })
+
+const trialEndsIn = (daysLeft: number): string => (daysLeft <= 1 ? 'within a day' : `in ${daysLeft} days`)
+
+export const trialEndingEmail = ({
+  username,
+  endsAt,
+  daysLeft,
+  link,
+  priceText,
+  paymentUrl,
+}: {
+  username: string
+  endsAt: Date
+  daysLeft: number
+  link: string
+  priceText: string
+  paymentUrl: string
+}): MailMessage => {
+  const endDate = endsAt.toISOString().slice(0, 10)
+  const opening = `The free trial of the Aurboda account ${username} ends on ${endDate} (UTC).`
+  const price = priceText ? `Price: ${priceText}` : null
+  const settings = 'Your plan is in Settings:'
+  return {
+    html: page(
+      [
+        paragraphs([
+          `The free trial of the Aurboda account <strong>${escapeHtml(username)}</strong> ends on ${endDate} (UTC).`,
+          ...(price ? [escapeHtml(price)] : []),
+        ]),
+        ...(paymentUrl ? [linkParagraph(paymentUrl, 'Pay for Aurboda')] : []),
+        paragraphs([settings]),
+        linkParagraph(link, 'Open your plan'),
+      ].join('\n'),
+    ),
+    subject: `Your Aurboda trial ends ${trialEndsIn(daysLeft)}`,
+    text: [
+      opening,
+      ...(price ? ['', price] : []),
+      ...(paymentUrl ? ['', 'Pay for Aurboda:', paymentUrl] : []),
+      '',
+      settings,
+      link,
+    ].join('\n'),
+  }
+}

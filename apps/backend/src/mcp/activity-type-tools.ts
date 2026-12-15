@@ -246,7 +246,7 @@ export const registerActivityTypeTools = (server: McpServer, user: string) => {
 
   server.tool(
     'list_muscle_groups',
-    'List every muscle group of the exercise catalogue with when it was last trained: the start of the latest session of the activity type (or its subtypes) in which an exercise of the catalogue-backed item path (sets.exercise) trained it, null when never. An exercise trains a group when its catalogue entry recruits a muscle in it; each set counts by that recruitment weight (bench press: 1 set for the chest, 0.5 for the shoulders). For a group\'s sets over time use query_chart_data with filter_field="sets.exercise.muscle_group" and the group as filter_value.',
+    'List every muscle group of the exercise catalogue with when it was last trained: the start of the latest session of the activity type (or its subtypes) in which an exercise of the catalogue-backed item path (sets.exercise) trained it, null when never. An exercise trains a group when its catalogue entry recruits a muscle in it; each set counts by that recruitment weight (bench press: 1 set for the chest, 0.5 for the shoulders). For a group\'s sets over time use query_chart_data with filter_field="sets.exercise.muscle_group" and the group as filter_value. For a weekly target on a group, a measure goal (update_user_settings goals) takes the same filter_field and filter_value.',
     {
       activity_type: z.string().describe('Activity type the item path belongs to, e.g. strength_training'),
       ...muscleGroupsQuerySchema.shape,

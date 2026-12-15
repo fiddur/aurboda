@@ -58,9 +58,10 @@ suspend fun postPhoneSensorReadings(
   apiUrl: String,
   authToken: String,
   readings: List<PhoneSensorReading>,
+  source: String = PHONE_SENSOR_SOURCE,
 ): PhoneSensorUploadOutcome =
   try {
-    val body = PhoneSensorBulkBody(data = readings.map { PhoneSensorBulkItem(metric = it.metric, time = it.time, value = it.value) })
+    val body = PhoneSensorBulkBody(source = source, data = readings.map { PhoneSensorBulkItem(metric = it.metric, time = it.time, value = it.value) })
     val response =
       httpClient.post("$apiUrl/metrics/bulk") {
         headers { append(HttpHeaders.Authorization, "Bearer $authToken") }

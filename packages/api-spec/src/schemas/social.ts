@@ -345,7 +345,10 @@ export const recentActivitySummaryFieldSchema = z
 export const recentActivitySchema = z
   .object({
     activity_type: z.string().meta({ description: 'The activity type name' }),
-    avg_hr: z.number().optional().meta({ description: 'Average heart rate (bpm), when recorded' }),
+    avg_hr: z.number().optional().meta({
+      description:
+        'Average heart rate (bpm): the stored average, else the mean of the heart rate samples in the activity (so far, for a running timer); absent when there is neither, and for an activity logged as a point in time',
+    }),
     calories: z.number().optional().meta({ description: 'Calories (kcal), when recorded' }),
     color: z.string().optional().meta({ description: "The activity type's colour, when set" }),
     distance_m: z.number().optional().meta({ description: 'Distance in metres, when recorded' }),

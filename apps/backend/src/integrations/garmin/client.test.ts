@@ -28,7 +28,13 @@ import garminConnectPkg from '@fiddur/garmin-connect'
 const { GarminConnect } = garminConnectPkg
 
 import { auditError, auditInfo } from '../../services/audit-log.ts'
-import { garminClient, type GarminClientDeps, redactSecret } from './client.ts'
+import {
+  garminClient,
+  type GarminClientDeps,
+  isGarminNotFound,
+  isGarminSessionAuthError,
+  redactSecret,
+} from './client.ts'
 
 const testUser = 'test-user'
 const storedTokens = { oauth1: 'stored-token1', oauth2: 'stored-token2' }
@@ -38,6 +44,7 @@ const createMockDeps = (): GarminClientDeps => ({
     access_token: JSON.stringify(storedTokens),
     provider: 'garmin',
   }),
+  markOAuthTokenRefused: vi.fn().mockResolvedValue(undefined),
   upsertOAuthToken: vi.fn().mockResolvedValue(undefined),
 })
 
@@ -468,6 +475,72 @@ describe('garminClient', () => {
       )
       expect(result).toEqual(imData)
       expect(deps.upsertOAuthToken).toHaveBeenCalled()
+    })
+  })
+
+  describe('session refusals', () => {
+    const garmin401 = new Error('ERROR: (401), Unauthorized, {"message":"token expired"}')
+
+    it('marks the session refused when Garmin answers 401, and still throws', async () => {
+      mockGarminConnect.get.mockRejectedValueOnce(garmin401)
+
+      const client = garminClient(deps)
+      await expect(client.getStress(testUser, new Date('2024-06-15'))).rejects.toBe(garmin401)
+      expect(deps.markOAuthTokenRefused).toHaveBeenCalledWith(testUser, 'garmin')
+      expect(deps.upsertOAuthToken).not.toHaveBeenCalled()
+    })
+
+    it('does not mark the session on another error', async () => {
+      mockGarminConnect.getHeartRate.mockRejectedValueOnce(new Error('ERROR: (403), Forbidden, "cloudflare"'))
+
+      const client = garminClient(deps)
+      await expect(client.getHeartRate(testUser, new Date('2024-06-15'))).rejects.toThrow('(403)')
+      expect(deps.markOAuthTokenRefused).not.toHaveBeenCalled()
+    })
+
+    it('throws the Garmin error even when marking fails', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.mocked(deps.markOAuthTokenRefused).mockRejectedValueOnce(new Error('db down'))
+      mockGarminConnect.get.mockRejectedValueOnce(garmin401)
+
+      const client = garminClient(deps)
+      await expect(client.getHrv(testUser, new Date('2024-06-15'))).rejects.toBe(garmin401)
+    })
+
+    it('does not mark anything when no session is stored', async () => {
+      vi.mocked(deps.getOAuthToken).mockResolvedValue(null)
+
+      const client = garminClient(deps)
+      await expect(client.getHrv(testUser, new Date('2024-06-15'))).rejects.toThrow('no Garmin session')
+      expect(deps.markOAuthTokenRefused).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('isGarminSessionAuthError', () => {
+    it.each([
+      [new Error('ERROR: (401), Unauthorized, {}'), true],
+      [Object.assign(new Error('Request failed with status code 401'), { response: { status: 401 } }), true],
+      [new Error('ERROR: (403), Forbidden, {}'), false],
+      [Object.assign(new Error('Request failed with status code 403'), { response: { status: 403 } }), false],
+      [new Error('ERROR: (500), Internal Server Error, {}'), false],
+      ['(401)', false],
+      [null, false],
+    ])('%o is %s', (error, expected) => {
+      expect(isGarminSessionAuthError(error)).toBe(expected)
+    })
+  })
+
+  describe('isGarminNotFound', () => {
+    it.each([
+      [new Error('ERROR: (404), Not Found, {}'), true],
+      [{ response: { status: 404 } }, true],
+      [{ status: 404 }, true],
+      [new Error('ERROR: (500), Internal Server Error, {}'), false],
+      [new Error('ERROR: (401), Unauthorized, {}'), false],
+      [new Error('404'), false],
+      [null, false],
+    ])('%o is %s', (error, expected) => {
+      expect(isGarminNotFound(error)).toBe(expected)
     })
   })
 })

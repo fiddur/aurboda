@@ -6,7 +6,7 @@ import { ActivityWatchInstall } from '../../components/ActivityWatchInstall'
 import { NewApiToken } from '../../components/NewApiToken'
 import { createApiToken, fetchProductivity } from '../../state/api'
 import { auth } from '../../state/auth'
-import { OverlapNote } from './shared'
+import { OverlapNote, StaleAlertField } from './shared'
 import './style.css'
 
 const DATA_TYPES = ['App usage (desktop)', 'Window titles', 'Per-device tracking', 'Productivity categories']
@@ -103,6 +103,8 @@ export function ActivityWatchDesktopSource() {
             ActivityWatch website
           </a>
         </div>
+
+        <StaleAlertField sourceId="activitywatch_desktop" />
 
         <section class="settings-section">
           <h2>Install with one command</h2>

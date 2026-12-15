@@ -43,6 +43,10 @@ private const val KEY_IMPORT_TYPES = "hcImportTypes"
 private const val KEY_IMPORT_REMAINING = "hcImportRemaining"
 private const val KEY_IMPORT_PAGE_TOKEN = "hcImportPageToken"
 private const val KEY_IMPORT_GENERATION = "hcImportGeneration"
+private const val KEY_IMPORT_FAILED_ONCE = "hcImportFailedOnce"
+private const val KEY_IMPORT_ADDED_TYPES = "hcImportAddedTypes"
+private const val KEY_PENDING_CHANGES_TOKEN = "hcPendingChangesToken"
+private const val KEY_GRANTED_TYPES = "grantedRecordTypeNames"
 private const val MAX_CAUSE_DEPTH = 8
 
 const val HEALTH_CONNECT_WINDOW_DAYS = 7
@@ -178,7 +182,8 @@ fun requestCountLine(count: HealthConnectRequestCount): String =
 /**
  * The first sync in progress. Every read is of records before [startedAt], so a resumed [pageToken]
  * reads the same ordering. [types] are the record types' simple names, sorted; [remaining] those not
- * finished yet, the first of them being read at [pageToken] (null: its first page).
+ * finished yet, the first of them being read at [pageToken] (null: its first page). [failedOnce] are
+ * the types whose read failed in an earlier run, skipped if it fails again.
  */
 data class HealthConnectImport(
   val token: String,
@@ -186,6 +191,7 @@ data class HealthConnectImport(
   val types: List<String>,
   val remaining: List<String>,
   val pageToken: String?,
+  val failedOnce: List<String> = emptyList(),
 )
 
 interface HealthConnectSyncStore {
@@ -216,6 +222,21 @@ interface HealthConnectSyncStore {
   fun importGeneration(): Int
 
   fun saveImportGeneration(generation: Int)
+
+  /** The granted record types' simple names, sorted, as last seen; null before the first sync. */
+  fun grantedTypeNames(): List<String>?
+
+  fun saveGrantedTypeNames(names: List<String>)
+
+  /** Types granted since the stored token was taken, not imported yet. */
+  fun addedTypes(): List<String>
+
+  fun saveAddedTypes(names: List<String>)
+
+  /** The token a finished import of [addedTypes] took, stored once the current token is drained. */
+  fun pendingToken(): String?
+
+  fun savePendingToken(token: String?)
 }
 
 fun healthConnectSyncStore(context: Context): HealthConnectSyncStore {
@@ -292,6 +313,7 @@ fun healthConnectSyncStore(context: Context): HealthConnectSyncStore {
         types = parseNames(prefs.getString(KEY_IMPORT_TYPES, null)),
         remaining = parseNames(prefs.getString(KEY_IMPORT_REMAINING, null)),
         pageToken = prefs.getString(KEY_IMPORT_PAGE_TOKEN, null),
+        failedOnce = parseNames(prefs.getString(KEY_IMPORT_FAILED_ONCE, null)),
       )
     }
 
@@ -304,6 +326,7 @@ fun healthConnectSyncStore(context: Context): HealthConnectSyncStore {
           .remove(KEY_IMPORT_TYPES)
           .remove(KEY_IMPORT_REMAINING)
           .remove(KEY_IMPORT_PAGE_TOKEN)
+          .remove(KEY_IMPORT_FAILED_ONCE)
       } else {
         edit
           .putString(KEY_IMPORT_TOKEN, state.token)
@@ -311,6 +334,7 @@ fun healthConnectSyncStore(context: Context): HealthConnectSyncStore {
           .putString(KEY_IMPORT_TYPES, state.types.joinToString(","))
           .putString(KEY_IMPORT_REMAINING, state.remaining.joinToString(","))
           .putString(KEY_IMPORT_PAGE_TOKEN, state.pageToken)
+          .putString(KEY_IMPORT_FAILED_ONCE, state.failedOnce.joinToString(","))
       }
       edit.apply()
     }
@@ -319,6 +343,36 @@ fun healthConnectSyncStore(context: Context): HealthConnectSyncStore {
 
     override fun saveImportGeneration(generation: Int) {
       prefs.edit().putInt(KEY_IMPORT_GENERATION, generation).apply()
+    }
+
+    override fun grantedTypeNames(): List<String>? = prefs.getString(KEY_GRANTED_TYPES, null)?.let { parseNames(it) }
+
+    override fun saveGrantedTypeNames(names: List<String>) {
+      prefs.edit().putString(KEY_GRANTED_TYPES, names.joinToString(",")).apply()
+    }
+
+    override fun addedTypes(): List<String> = parseNames(prefs.getString(KEY_IMPORT_ADDED_TYPES, null))
+
+    override fun saveAddedTypes(names: List<String>) {
+      val edit = prefs.edit()
+      if (names.isEmpty()) {
+        edit.remove(KEY_IMPORT_ADDED_TYPES)
+      } else {
+        edit.putString(KEY_IMPORT_ADDED_TYPES, names.joinToString(","))
+      }
+      edit.apply()
+    }
+
+    override fun pendingToken(): String? = prefs.getString(KEY_PENDING_CHANGES_TOKEN, null)
+
+    override fun savePendingToken(token: String?) {
+      val edit = prefs.edit()
+      if (token == null) {
+        edit.remove(KEY_PENDING_CHANGES_TOKEN)
+      } else {
+        edit.putString(KEY_PENDING_CHANGES_TOKEN, token)
+      }
+      edit.apply()
     }
   }
 }
@@ -351,8 +405,33 @@ fun HealthConnectSyncStore.restartImport() {
     saveImportGeneration(importGeneration() + 1)
     removeToken()
     saveImportState(null)
+    saveAddedTypes(emptyList())
+    savePendingToken(null)
   }
 }
+
+/**
+ * Notes the granted types' simple names. With a token, types only added are imported on their own
+ * while the token keeps syncing; a removed type, or a change before any token, imports everything again.
+ */
+fun HealthConnectSyncStore.noteGrantedTypes(current: List<String>) {
+  val names = current.sorted()
+  synchronized(generationLock) {
+    val saved = grantedTypeNames()
+    if (saved != null && saved != names) {
+      if (loadToken() != null && names.containsAll(saved)) {
+        saveAddedTypes((addedTypes() + (names - saved.toSet())).distinct().sorted())
+      } else {
+        restartImport()
+      }
+    }
+    saveGrantedTypeNames(names)
+  }
+}
+
+/** No token yet, or types added since the token was taken and no import of them waiting to take over. */
+fun HealthConnectSyncStore.needsImport(grantedNames: Collection<String>): Boolean =
+  loadToken() == null || (pendingToken() == null && addedTypes().any { it in grantedNames })
 
 /** Runs [save] and answers true only while no [restartImport] has moved the generation on from [generation]. */
 private inline fun HealthConnectSyncStore.saveIfCurrent(
@@ -442,6 +521,11 @@ sealed class HealthConnectSyncResult {
   data class UploadFailed(
     val result: PostResult,
   ) : HealthConnectSyncResult()
+
+  /** The import could not read [type]; the next run tries it once more before skipping it. */
+  data class ReadFailed(
+    val type: String,
+  ) : HealthConnectSyncResult()
 }
 
 private sealed class HealthConnectRead<out T> {
@@ -489,10 +573,13 @@ private sealed class ImportAttempt {
  * come through the changes feed; it becomes the stored token once every type is done. The progress
  * is saved after each uploaded page, so a run that pauses for the rate limit or fails to upload
  * resumes at the same page. A saved import for other types than [grantedTypes] starts over.
+ * With a stored token, only the [HealthConnectSyncStore.addedTypes] are imported, and the token taken
+ * for all of [grantedTypes] becomes the pending token, stored once the current one is drained.
  * A type whose read fails at a saved page, which can go stale over a long pause, starts over from
- * its first page once per run; a type that fails otherwise is skipped. An import overtaken by
- * [restartImport] starts over in the same run instead of saving its progress.
- * One import runs at a time; a run that waited for another finds its token and reads nothing.
+ * its first page once per run; a type that fails otherwise ends the run with
+ * [HealthConnectSyncResult.ReadFailed], and is skipped if it fails again on the next one. An import
+ * overtaken by [restartImport] starts over in the same run instead of saving its progress.
+ * One import runs at a time; a run that waited for another finds nothing left to import and reads nothing.
  */
 suspend fun runHealthConnectImport(
   reader: HealthConnectReader,
@@ -503,10 +590,10 @@ suspend fun runHealthConnectImport(
   clock: Clock = Clock.systemDefaultZone(),
 ): HealthConnectSyncResult =
   importLock.withLock {
-    if (store.loadToken() != null) {
-      HealthConnectSyncResult.Done
-    } else {
+    if (store.needsImport(grantedTypes.map { it.simpleName.orEmpty() })) {
       importAll(reader, store, grantedTypes, uploadPage, reporter, clock)
+    } else {
+      HealthConnectSyncResult.Done
     }
   }
 
@@ -531,6 +618,9 @@ private suspend fun importAll(
 
   suspend fun importOnce(): ImportAttempt {
     val generation = store.importGeneration()
+    val partial = store.loadToken() != null
+    val toImport = if (partial) store.addedTypes().filter(typesByName::containsKey).sorted() else names
+    if (partial && toImport.isEmpty()) return ImportAttempt.Finished(HealthConnectSyncResult.Done)
 
     var state =
       store.importState()?.takeIf { it.types == names && it.remaining.all(typesByName::containsKey) }
@@ -540,7 +630,7 @@ private suspend fun importAll(
               is HealthConnectRead.Ok -> read.value
               is HealthConnectRead.Limited -> return reportPaused(read.retryAt)
             }
-          val fresh = HealthConnectImport(token, clock.instant(), names, names, pageToken = null)
+          val fresh = HealthConnectImport(token, clock.instant(), names, toImport, pageToken = null)
           if (!store.saveIfCurrent(generation) { saveImportState(fresh) }) return ImportAttempt.Restarted
           fresh
         }
@@ -569,15 +659,22 @@ private suspend fun importAll(
         } catch (e: CancellationException) {
           throw e
         } catch (e: Exception) {
-          state =
-            if (state.pageToken != null && restarted.add(name)) {
-              Log.w(TAG, "Failed to read $name at its saved page, starting it over: ${e.message}", e)
-              currentType = null
-              state.copy(pageToken = null)
-            } else {
-              Log.w(TAG, "Failed to import $name, skipping it: ${e.message}", e)
-              state.copy(remaining = state.remaining.drop(1), pageToken = null)
+          if (state.pageToken != null && restarted.add(name)) {
+            Log.w(TAG, "Failed to read $name at its saved page, starting it over: ${e.message}", e)
+            currentType = null
+            state = state.copy(pageToken = null)
+          } else if (name !in state.failedOnce) {
+            Log.w(TAG, "Failed to import $name, the next sync tries again: ${e.message}", e)
+            val failed = state.copy(failedOnce = state.failedOnce + name)
+            if (!store.saveIfCurrent(generation) { saveImportState(failed) }) return ImportAttempt.Restarted
+            reporter.updateStage(SyncStage.HealthConnect) {
+              it.copy(status = SyncStageStatus.Failed, errorMessage = "Couldn't read $name; the next sync tries again")
             }
+            return ImportAttempt.Finished(HealthConnectSyncResult.ReadFailed(name))
+          } else {
+            Log.w(TAG, "Failed to import $name again, skipping it: ${e.message}", e)
+            state = state.copy(remaining = state.remaining.drop(1), pageToken = null, failedOnce = state.failedOnce - name)
+          }
           if (!store.saveIfCurrent(generation) { saveImportState(state) }) return ImportAttempt.Restarted
           continue
         }
@@ -597,15 +694,24 @@ private suspend fun importAll(
         reporter.updateStage(SyncStage.HealthConnect) { it.copy(sentRecords = sent) }
       }
 
+      // A page read after the type started over is not the page that failed, so the mark stays.
+      val failedOnce = if (name in restarted) state.failedOnce else state.failedOnce - name
       state =
-        page.nextPageToken?.let { state.copy(pageToken = it) }
-          ?: state.copy(remaining = state.remaining.drop(1), pageToken = null)
+        page.nextPageToken?.let { state.copy(pageToken = it, failedOnce = failedOnce) }
+          ?: state.copy(remaining = state.remaining.drop(1), pageToken = null, failedOnce = failedOnce)
       if (!store.saveIfCurrent(generation) { saveImportState(state) }) return ImportAttempt.Restarted
     }
 
     val finished =
       store.saveIfCurrent(generation) {
-        markTokenCreated(state.token)
+        if (partial) {
+          savePendingToken(state.token)
+          saveAddedTypes(addedTypes().filterNot(typesByName::containsKey))
+        } else {
+          markTokenCreated(state.token)
+          saveAddedTypes(emptyList())
+          savePendingToken(null)
+        }
         saveImportState(null)
       }
     if (!finished) return ImportAttempt.Restarted
@@ -699,6 +805,7 @@ suspend fun runHealthConnectSync(
     it.copy(status = SyncStageStatus.Active, message = "Fetching incremental changes…", sentRecords = 0, sentDeletions = 0)
   }
 
+  val pending = store.pendingToken()
   var token: String = storedToken
   var pageNum = 0
   var totalRecords = 0
@@ -716,6 +823,9 @@ suspend fun runHealthConnectSync(
 
     if (page.tokenExpired) {
       store.removeToken()
+      store.savePendingToken(null)
+      store.saveAddedTypes(emptyList())
+      store.saveImportState(null)
       forgetUnreadDays()
       skip("Changes token expired; the next sync imports again", SyncStage.HealthConnect, SyncStage.DailyAggregates)
       return HealthConnectSyncResult.TokenExpired
@@ -756,6 +866,16 @@ suspend fun runHealthConnectSync(
       return HealthConnectSyncResult.NoToken
     }
   } while (page.hasMore)
+
+  // Read before the drain: the pending token was taken before it, so nothing falls between the two.
+  if (pending != null) {
+    store.saveIfCurrent(generation) {
+      if (pendingToken() == pending) {
+        markTokenCreated(pending)
+        savePendingToken(null)
+      }
+    }
+  }
 
   reporter.updateStage(SyncStage.HealthConnect) {
     if (totalRecords > 0 || totalDeletions > 0) {
@@ -847,8 +967,10 @@ suspend fun runHealthConnectSync(
 }
 
 /**
- * The background job's run: with no changes token, [runHealthConnectImport] first (not while a
- * rate-limit pause lasts, nor while the app is importing), then [runHealthConnectSync].
+ * The background job's run: with no changes token, or types added since it was taken,
+ * [runHealthConnectImport] first (not while a rate-limit pause lasts, nor while the app is importing),
+ * then [runHealthConnectSync]. After an import of only the added types the stored token syncs whatever
+ * that import returned, unless it paused.
  */
 suspend fun runBackgroundHealthConnectSync(
   reader: HealthConnectReader,
@@ -859,7 +981,7 @@ suspend fun runBackgroundHealthConnectSync(
   reporter: SyncProgressReporter = NoOpSyncProgressReporter,
   clock: Clock = Clock.systemDefaultZone(),
 ): HealthConnectSyncResult {
-  if (store.loadToken() == null && store.activePause(clock.instant()) == null) {
+  if (store.needsImport(grantedTypes.map { it.simpleName.orEmpty() }) && store.activePause(clock.instant()) == null) {
     if (healthConnectImportRunning()) {
       listOf(SyncStage.HealthConnect, SyncStage.DailyAggregates).forEach { stage ->
         reporter.updateStage(stage) {
@@ -868,16 +990,14 @@ suspend fun runBackgroundHealthConnectSync(
       }
       return HealthConnectSyncResult.NoToken
     }
-    when (val imported = runHealthConnectImport(reader, store, grantedTypes, uploadPage, reporter, clock)) {
-      HealthConnectSyncResult.Done -> Unit
-      is HealthConnectSyncResult.Paused -> {
-        reporter.updateStage(SyncStage.DailyAggregates) {
-          it.copy(status = SyncStageStatus.Skipped, message = pausedMessage(imported.retryAt, clock.zone), errorMessage = null)
-        }
-        return imported
+    val imported = runHealthConnectImport(reader, store, grantedTypes, uploadPage, reporter, clock)
+    if (imported is HealthConnectSyncResult.Paused) {
+      reporter.updateStage(SyncStage.DailyAggregates) {
+        it.copy(status = SyncStageStatus.Skipped, message = pausedMessage(imported.retryAt, clock.zone), errorMessage = null)
       }
-      else -> return imported
+      return imported
     }
+    if (store.loadToken() == null && imported != HealthConnectSyncResult.Done) return imported
   }
   return runHealthConnectSync(
     reader = reader,

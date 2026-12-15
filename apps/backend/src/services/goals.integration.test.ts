@@ -3,8 +3,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { insertActivity, insertGoal, insertTimeSeries } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { dayKey, dayStartInTz, shiftDayKey } from './day-keys.ts'
+import { getGoalHistory } from './goal-history.ts'
 import { getGoalStreaks } from './goal-streaks.ts'
 import { getGoalsProgress } from './goals.ts'
+import { loadExerciseEntryResolver, setItemValueIdentity } from './item-value-identities.ts'
+import { muscleGroupWeights, round2 } from './muscle-group-measures.ts'
 import { firstPeriodWeight } from './trends.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -128,5 +131,115 @@ describe('goal streaks integration', () => {
         { completed_days: 3, id: goalId, streak: { days: 3, state: 'on_target' } },
       ])
     })
+  })
+})
+
+describe('muscle-group measure goal integration', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  const type = 'strength_training'
+  const field = 'sets.exercise'
+  const chestId = '00000000-0000-4000-8000-000000001684'
+  const forearmsId = '00000000-0000-4000-8000-000000001685'
+  const bench = { exercise: 'Barbell Bench Press', reps: 5, weight: 60 }
+
+  const resolver = async (user: string) => {
+    const resolve = await loadExerciseEntryResolver(user, type, field)
+    if (!resolve) throw new Error('strength_training has no catalogue-backed sets.exercise')
+    return resolve
+  }
+
+  const setUp = async () => {
+    const user = getTestUser()
+    const today = dayKey(new Date(), 'UTC')
+    const start = new Date(dayStartInTz(shiftDayKey(today, -2), 'UTC').getTime() + 12 * 3_600_000)
+    await insertActivity(user, {
+      activity_type: type,
+      data: { sets: [bench, bench, bench] },
+      end_time: new Date(start.getTime() + 3_600_000),
+      external_id: 'bench-day',
+      source: 'gravl',
+      start_time: start,
+    })
+    const benchEntry = (await resolver(user))('Barbell Bench Press')
+    if (!benchEntry) throw new Error('Barbell Bench Press is not in the catalogue')
+    const { chest: chestWeight = 0, forearms: forearmsWeight = 0 } = muscleGroupWeights(benchEntry)
+    const chest = round2(3 * chestWeight)
+    const forearms = round2(3 * forearmsWeight)
+    const goal = (id: string, group: string, min: number) => ({
+      activity_type: type,
+      aggregation: 'sum' as const,
+      filter_field: `${field}.muscle_group`,
+      filter_value: group,
+      goal_type: 'measure' as const,
+      id,
+      measure: 'set_count' as const,
+      min,
+      window: '7d',
+    })
+    await insertGoal(user, goal(chestId, 'chest', chest))
+    await insertGoal(user, goal(forearmsId, 'forearms', forearms))
+    return { chest, forearms, user }
+  }
+
+  const currentOf = async (user: string) =>
+    Object.fromEntries((await getGoalsProgress(user)).map((p) => [p.id, p.current]))
+
+  test('progress sums the weighted working sets, fractions as they are', async () => {
+    const { chest, forearms, user } = await setUp()
+
+    expect(chest).toBeGreaterThan(0)
+    expect(forearms % 1).not.toBe(0)
+    expect(await currentOf(user)).toEqual({ [chestId]: chest, [forearmsId]: forearms })
+  })
+
+  test('the history judges each day by its rolling weighted sum', async () => {
+    const { chest, user } = await setUp()
+
+    const history = await getGoalHistory(user, chestId, { bucket: 'day', lookback_days: 3 })
+
+    expect(history?.days?.map((d) => [d.value, d.status])).toEqual([
+      [0, 'below'],
+      [chest, 'met'],
+      [chest, 'met'],
+      [chest, 'met'],
+    ])
+  })
+
+  test('the streak counts the days since the first session, locked once met today', async () => {
+    const { user } = await setUp()
+
+    const streaks = await getGoalStreaks(user)
+
+    expect(streaks.find((s) => s.id === chestId)).toMatchObject({
+      completed_days: 2,
+      streak: { state: 'locked' },
+    })
+  })
+
+  test('remapping the exercise moves the goal on the next read', async () => {
+    const { user } = await setUp()
+    const squat = (await resolver(user))('Barbell Squat')
+    if (!squat) throw new Error('Barbell Squat is not in the catalogue')
+    expect(muscleGroupWeights(squat).chest).toBeUndefined()
+
+    const remapped = await setItemValueIdentity(user, type, {
+      field,
+      key: squat.key,
+      value: 'Barbell Bench Press',
+    })
+
+    expect(remapped.success).toBe(true)
+    expect((await currentOf(user))[chestId]).toBe(0)
   })
 })

@@ -13,6 +13,9 @@ import { activityColumns, fetchCategoryMap } from './queries.ts'
 /** Window (half-day) used when materializing supersession around a given time. */
 const MATERIALIZE_WINDOW_MS = 12 * 60 * 60 * 1000
 
+/** How far back a row reaching into a window may start and still be merged with it (a month-long period). */
+const CONTEXT_LOOKBACK_MS = 31 * 24 * 60 * 60 * 1000
+
 const computeDesiredSupersession = (
   raw: Activity[],
   merged: MergedActivity[],
@@ -66,6 +69,12 @@ const diffSupersessionChanges = (
  * merge window around `aroundTime`. Reuses the same merge pipeline as the
  * timeline/daily-summary view so the two stay consistent.
  *
+ * Rows that started before the window and reach into it (touching its start counts) take part in
+ * the merge as context but are never written here: without them a long row, such as a period that
+ * started days earlier, is invisible to the later windows it covers, and any write there would clear
+ * the marks of the rows it supersedes. Only rows starting inside the window are diffed and updated;
+ * an in-window loser may point at a context row.
+ *
  * Idempotent: running twice produces the same result. Safe to call after any
  * upsert/delete/update that could change the merge topology.
  *
@@ -77,25 +86,27 @@ export const materializeSuperseded = async (user: string, aroundTime: Date): Pro
   // session crossing midnight UTC is covered from either boundary.
   const windowStart = new Date(aroundTime.getTime() - MATERIALIZE_WINDOW_MS)
   const windowEnd = new Date(aroundTime.getTime() + 2 * MATERIALIZE_WINDOW_MS)
+  const contextStart = new Date(windowStart.getTime() - CONTEXT_LOOKBACK_MS)
 
   const result = await query(
     user,
-    `SELECT ${activityColumns()}
+    `SELECT ${activityColumns()}, start_time >= $1 AS in_window
      FROM activities
      WHERE deleted_at IS NULL
-       AND start_time >= $1
        AND start_time <= $2
+       AND (start_time >= $1 OR (start_time >= $3 AND end_time >= $1))
      ORDER BY start_time`,
-    [windowStart, windowEnd],
+    [windowStart, windowEnd, contextStart],
   )
 
-  const raw = result.rows.map(mapActivityRow)
-  if (raw.length === 0) return
+  const all = result.rows.map(mapActivityRow)
+  const windowRows = all.filter((_, i) => result.rows[i].in_window === true)
+  if (windowRows.length === 0) return
 
   const categoryMap = await fetchCategoryMap(user)
-  const merged = mergeOverlappingActivities(raw, categoryMap)
-  const desired = computeDesiredSupersession(raw, merged)
-  const { toClear, toLoserByWinner } = diffSupersessionChanges(raw, desired)
+  const merged = mergeOverlappingActivities(all, categoryMap)
+  const desired = computeDesiredSupersession(windowRows, merged)
+  const { toClear, toLoserByWinner } = diffSupersessionChanges(windowRows, desired)
 
   for (const [winner, losers] of toLoserByWinner) {
     await query(user, `UPDATE activities SET superseded_by = $1 WHERE id = ANY($2::uuid[])`, [winner, losers])

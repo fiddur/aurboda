@@ -5,6 +5,7 @@ import {
   type AuditLogPruneDeps,
   DEDUCTION_RULE_RUN_RETENTION_DAYS,
   DELETED_CHECK_IN_RETENTION_DAYS,
+  DELETED_TEST_RUN_RETENTION_DAYS,
   pruneAllAuditLogs,
   SYNCED_OUTBOUND_SYNC_RETENTION_DAYS,
 } from './audit-log-prune-queue.ts'
@@ -17,6 +18,7 @@ const deps = (overrides: Partial<AuditLogPruneDeps>): AuditLogPruneDeps => ({
   pruneDeletedNotes: async () => 0,
   pruneDeletedCheckIns: async () => 0,
   pruneDeletedPeople: async () => 0,
+  pruneDeletedTestRuns: async () => 0,
   pruneSyncedOutboundSync: async () => 0,
   pruneUsageBefore: async () => 0,
   ...overrides,
@@ -80,6 +82,16 @@ describe('pruneAllAuditLogs', () => {
     await pruneAllAuditLogs(deps({ pruneDeletedPeople }))
     expect(DELETED_PERSON_RETENTION_DAYS).toBe(30)
     expect(pruneDeletedPeople.mock.calls).toEqual([
+      ['alice', 30],
+      ['bob', 30],
+    ])
+  })
+
+  test('purges every user’s test runs deleted over 30 days ago', async () => {
+    const pruneDeletedTestRuns = vi.fn(async () => 0)
+    await pruneAllAuditLogs(deps({ pruneDeletedTestRuns }))
+    expect(DELETED_TEST_RUN_RETENTION_DAYS).toBe(30)
+    expect(pruneDeletedTestRuns.mock.calls).toEqual([
       ['alice', 30],
       ['bob', 30],
     ])

@@ -16,7 +16,12 @@ vi.mock('../db/index.ts', () => ({
   getOAuthToken: async () => null,
   getUserSettings: async () => store.settings,
   replaceGoals: async () => {},
-  upsertUserSettings: async (_user: string, updates: Record<string, unknown>, clear: string[] = []) => {
+  upsertUserSettings: async (
+    _user: string,
+    update: Record<string, unknown> | ((stored: Record<string, unknown>) => Record<string, unknown>),
+    clear: string[] = [],
+  ) => {
+    const updates = typeof update === 'function' ? update(store.settings) : update
     const next = { ...store.settings, ...updates }
     for (const key of clear) delete next[key]
     store.settings = next
@@ -108,6 +113,72 @@ describe('weather_enabled through the settings MCP tools', () => {
   })
 })
 
+describe('strength_rest_seconds and strength_weight_step through the settings MCP tools', () => {
+  test('read as the defaults until set, store and read back, and null resets them', async () => {
+    const call = setup()
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_rest_seconds: 120,
+      strength_weight_step: 2.5,
+    })
+
+    const updated = await call('update_user_settings', {
+      strength_rest_seconds: 180,
+      strength_weight_step: 1,
+    })
+    expect(updated).toMatchObject({ strength_rest_seconds: 180, strength_weight_step: 1, success: true })
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_rest_seconds: 180,
+      strength_weight_step: 1,
+    })
+
+    await call('update_user_settings', { strength_rest_seconds: null, strength_weight_step: null })
+    expect(store.settings).not.toHaveProperty('strength_rest_seconds')
+    expect(store.settings).not.toHaveProperty('strength_weight_step')
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_rest_seconds: 120,
+      strength_weight_step: 2.5,
+    })
+  })
+
+  test('refuses a weight step outside the list, without saving', async () => {
+    const call = setup()
+    expect(await call('update_user_settings', { strength_weight_step: 2 })).toMatchObject({ success: false })
+    expect(store.settings).toEqual({})
+  })
+})
+
+describe('strength_weight_unit through the settings MCP tools', () => {
+  test('reads as kg until set, moves the default step with the unit, and null resets it', async () => {
+    const call = setup()
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_weight_step: 2.5,
+      strength_weight_unit: 'kg',
+    })
+
+    const updated = await call('update_user_settings', { strength_weight_unit: 'lb' })
+    expect(updated).toMatchObject({ strength_weight_step: 5, strength_weight_unit: 'lb', success: true })
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_weight_step: 5,
+      strength_weight_unit: 'lb',
+    })
+
+    await call('update_user_settings', { strength_weight_unit: null })
+    expect(store.settings).not.toHaveProperty('strength_weight_unit')
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_weight_step: 2.5,
+      strength_weight_unit: 'kg',
+    })
+  })
+
+  test('refuses a unit other than kg or lb, without saving', async () => {
+    const call = setup()
+    expect(await call('update_user_settings', { strength_weight_unit: 'stone' })).toMatchObject({
+      success: false,
+    })
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('tz through the settings MCP tools', () => {
   test('update_user_settings sets the time zone and null clears it', async () => {
     const call = setup()
@@ -159,5 +230,21 @@ describe('a weather journal_context item through the settings MCP tools', () => 
     const updated = await call('update_user_settings', { journal_context: [item] })
     expect(updated.success).toBe(true)
     expect((await call('get_user_settings')).journal_context).toEqual([item])
+  })
+})
+
+describe('sync_stale_days through the settings MCP tools', () => {
+  test('get reads the effective days; update sets one source and keeps the others', async () => {
+    const call = setup()
+    const before = (await call('get_user_settings')).sync_stale_days as Record<string, number>
+    expect(before.oura).toBe(3)
+    expect(before.owntracks).toBe(7)
+
+    const updated = await call('update_user_settings', { sync_stale_days: { oura: 5, owntracks: 0 } })
+    expect(updated.success).toBe(true)
+    await call('update_user_settings', { sync_stale_days: { garmin: 10 } })
+
+    const after = (await call('get_user_settings')).sync_stale_days as Record<string, number>
+    expect(after).toMatchObject({ garmin: 10, oura: 5, owntracks: 0, strava: 3 })
   })
 })

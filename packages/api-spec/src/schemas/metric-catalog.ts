@@ -15,6 +15,7 @@ export const metricCatalogGroups = [
   'body_composition',
   'fitness_tests',
   'mobility',
+  'cognitive_tests',
   'environment',
   'wearable',
 ] as const

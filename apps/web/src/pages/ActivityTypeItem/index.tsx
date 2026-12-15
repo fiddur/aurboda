@@ -3,10 +3,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 import { useMemo, useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
+
 import { BarChart } from '../../components/charts/BarChart'
 import { ChartMenu } from '../../components/charts/ChartMenu'
 import { goalsHref } from '../../components/goalPrefill'
 import { RecordCard } from '../../components/RecordCard'
+import { useActivityWeightUnit } from '../../components/useWeightUnit'
 import {
   fetchActivitySessions,
   fetchActivityTypeDefinitions,
@@ -50,7 +53,15 @@ interface ItemRef {
   value: string
 }
 
-const Records = ({ item, sessions }: { item: ItemRef; sessions: ActivitySession[] }) => {
+const Records = ({
+  item,
+  sessions,
+  unit,
+}: {
+  item: ItemRef
+  sessions: ActivitySession[]
+  unit: WeightUnit
+}) => {
   const done = doneSummary(sessions)
   return (
     <div class="activity-type-item-cards">
@@ -58,6 +69,7 @@ const Records = ({ item, sessions }: { item: ItemRef; sessions: ActivitySession[
         <RecordCard
           key={r.measure}
           record={r}
+          unit={unit}
           menu={
             <ChartMenu
               widget={(title) => ({
@@ -277,6 +289,7 @@ export function ActivityTypeItem() {
   const value = params.value as string
   const [lookback, setLookback] = useState(365)
   const item = useMemo(() => ({ field, name, value }), [field, name, value])
+  const unit = useActivityWeightUnit(name)
 
   const { data: definitions } = useQuery({
     queryFn: fetchActivityTypeDefinitions,
@@ -332,7 +345,7 @@ export function ActivityTypeItem() {
 
       {sessions.length > 0 && (
         <>
-          <Records item={item} sessions={sessions} />
+          <Records item={item} sessions={sessions} unit={unit} />
 
           <label class="activity-type-item-period">
             Period
@@ -355,7 +368,7 @@ export function ActivityTypeItem() {
             {shown.length === 0 ? (
               <p class="activity-type-item-empty">No sessions in this period.</p>
             ) : (
-              <ItemSessionsTable sessions={shown} />
+              <ItemSessionsTable sessions={shown} unit={unit} />
             )}
           </section>
         </>

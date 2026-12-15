@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { activityMeasureSchema, isSummedActivityMeasure } from './activity-measures.ts'
 import { isPeopleBreakdownField } from './breakdown-fields.ts'
 import { baseResponseSchema, timeWeightedAveragesNote } from './common.ts'
-import { type ExerciseMuscleGroup, exerciseMuscleGroups } from './exercise-catalog.ts'
+import { type ExerciseMuscleGroup, exerciseMuscleGroups, exerciseMuscleInfo } from './exercise-catalog.ts'
 import {
   isTagsBreakdownField,
   JOURNAL_BREAKDOWN_NOTE,
@@ -100,13 +100,21 @@ export const chartFilterFieldSchema = z
 const isMuscleGroupKey = (value: unknown): value is ExerciseMuscleGroup =>
   (exerciseMuscleGroups as readonly unknown[]).includes(value)
 
+export type MuscleGroupFilter = { path: string; group: ExerciseMuscleGroup }
+
 /** `{ path: 'sets.exercise', group: 'chest' }` when the pair is a muscle-group filter. */
 export const muscleGroupFilter = (
   field: string | undefined,
   value: string | undefined,
-): { path: string; group: ExerciseMuscleGroup } | undefined => {
+): MuscleGroupFilter | undefined => {
   const path = field === undefined ? undefined : muscleGroupBreakdownPath(field)
   return path !== undefined && isMuscleGroupKey(value) ? { group: value, path } : undefined
+}
+
+/** What a measure's filter reads as: the exercise as logged, or a muscle group's display name. */
+export const measureFilterSubject = (field?: string, value?: string): string | undefined => {
+  const muscle = muscleGroupFilter(field, value)
+  return muscle ? exerciseMuscleInfo[muscle.group].name : value
 }
 
 const isMuscleGroupFilterField = (field: string | undefined): boolean =>

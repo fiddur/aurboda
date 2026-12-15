@@ -5,6 +5,7 @@ import { useEffect, useMemo } from 'preact/hooks'
 
 import type { Activity } from '../../state/api/types'
 
+import { useWeightUnit } from '../../components/useWeightUnit'
 import { fetchActivityById, fetchMetricTimeSeries, fetchStrengthScore } from '../../state/api'
 import { detailUrl, sessionUrl, SETS_PATH, STRENGTH_TYPE } from './constants'
 import { useSessionHistory } from './queries'
@@ -48,6 +49,7 @@ const useSummary = (finished: Activity | undefined, id: string): SessionSummaryV
   const scoreAfter = useScoreAt(end?.toISOString())
   const history = useSessionHistory(finished ? id : undefined)
   const calories = useActiveCalories(id, finished?.start_time, end)
+  const unit = useWeightUnit()
   const settled = !scoreBefore.isLoading && !scoreAfter.isLoading && !history.isLoading
   return useMemo(
     () =>
@@ -58,9 +60,10 @@ const useSummary = (finished: Activity | undefined, id: string): SessionSummaryV
             history: history.data,
             scoreAfter: scoreAfter.data,
             scoreBefore: scoreBefore.data,
+            unit,
           })
         : undefined,
-    [finished, settled, calories.data, history.data, scoreAfter.data, scoreBefore.data],
+    [finished, settled, calories.data, history.data, scoreAfter.data, scoreBefore.data, unit],
   )
 }
 

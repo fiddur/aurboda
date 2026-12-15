@@ -28,13 +28,16 @@ Each measure goal has:
 
 - An **activity type** whose sessions are measured (its sub-types included), e.g. `strength_training`.
 - Optionally an **exercise filter**: an item path and value, e.g. `sets.exercise` = `Bench Press`. Only that exercise's sets are measured (compared trimmed and case-insensitively), and sessions without it don't count. Without one, every working set of the session counts.
+- Or instead a **muscle-group filter**: the muscle-group path of a catalogue-backed item path and a muscle group key, e.g. `sets.exercise.muscle_group` = `chest` — the same pair the [muscle-group charts](activity-types.md#muscle-groups) take. Only the exercises that train the group count, each exercise's working sets, volume and reps times its recruitment weight for the group, so a bench press set is 1 chest set and 0.5 shoulder sets and a goal's value can be fractional. It takes a summed measure only (`set_count`, `volume` or `total_reps`; any other is rejected), and its values are rounded to two decimals, as the charts round them. Nothing is stored per set: the goal is recomputed on every read, so remapping an exercise to another catalogue entry moves the goal at once.
 - A **measure**.
 - An **aggregation**: `max` (the default) takes the best session in the window — right for `e1rm`, `max_weight`, `max_time` and `max_reps`; `sum` totals the window — right for `volume`, `set_count` and `total_reps`.
 - A **minimum** and/or **maximum**, and a **window** (default `30d`), as for metric goals.
 
 Example: **Bench Press e1RM ≥ 100 kg over 30 days** — activity type `strength_training`, filter `sets.exercise` = `Bench Press`, measure `e1rm`, aggregation `max`, min 100, window `30d`. It is met while some Bench Press session in the last 30 days has an estimated one-rep max of at least 100 kg.
 
-A measure goal's progress is 0 when no session in the window has the measure. The Goals page and the widget title it by the exercise (or the activity type's name) and the measure, e.g. "Bench Press Best e1RM".
+Example: **Chest ≥ 10 sets per week** — activity type `strength_training`, filter `sets.exercise.muscle_group` = `chest`, measure `set_count`, aggregation `sum`, min 10, window `7d`. With `max: 12` as well it is a range, between 10 and 12 chest sets. The `7d` window is rolling, the last seven days including today, not the charts' Monday-based week, so mid-week it can differ from the type page's "This week" column.
+
+A measure goal's progress is 0 when no session in the window has the measure. The Goals page and the widget title it by the exercise or the muscle group (or the activity type's name) and the measure, e.g. "Bench Press Best e1RM" or "Chest · Sets".
 
 ### Trend Goals
 
@@ -148,11 +151,11 @@ For each goal you can set:
 | **Max**    | Maximum target. Same display conversion. At least one of min or max required.                                                     |
 | **Window** | Rolling window duration. Default `7d`. Supports: `s` (seconds), `m` (minutes), `h` (hours), `d` (days), `w` (weeks), `M` (months) |
 
-A **measure goal** instead sets the activity type, an optional exercise filter (`filter_field` such as `sets.exercise` and `filter_value` such as `Bench Press`, given together), the measure, the aggregation (`max` or `sum`) and the window (default `30d`); min and max are in the measure's unit (kg, s, or a count). Over the API it is a goal with `goal_type: "measure"`.
+A **measure goal** instead sets the activity type, an optional exercise filter (`filter_field` such as `sets.exercise` and `filter_value` such as `Bench Press`, given together), the measure, the aggregation (`max` or `sum`) and the window (default `30d`); min and max are in the measure's unit (kg, s, or a count). For a type with a catalogue-backed exercise field, a **Muscle group** select next to the exercise one sets a muscle-group filter instead (`filter_field` `sets.exercise.muscle_group`, `filter_value` the group key); choosing a group while the measure is not summed switches it to `set_count` with `sum`, and choosing a measure that is not summed clears the group. Over the API it is a goal with `goal_type: "measure"`.
 
 A **trend goal** targets a trend's current value: an EMA of an activity type or metric, or the decaying best of a measure (`measure`, with `filter_field` and `filter_value` for one exercise; half-life 120 days by default), such as "Squat e1RM trend at least 100 kg".
 
-A goal can be created from a chart's ⋮ menu (**Set a goal**, in the Chart Explorer and on an exercise's page): the Goals page opens with the new goal prefilled from the chart — a trend goal for a trend, a measure goal for a measure's bars — and only the min or max is left to type. The prefill comes in the URL (`/goals?new=trend&source_type=…&pattern=…&half_life_days=…&measure=…` or `/goals?new=measure&activity_type=…&measure=…`), which the page drops once read so a reload does not add it again.
+A goal can be created from a chart's ⋮ menu (**Set a goal**, in the Chart Explorer, on an exercise's page and on a muscle group's page): the Goals page opens with the new goal prefilled from the chart — a trend goal for a trend, a measure goal for a measure's bars — and only the min or max is left to type. A muscle group's chart, or a Chart Explorer bar chart filtered to one muscle group, prefills a measure goal on that group and measure with the window `7d`. The prefill comes in the URL (`/goals?new=trend&source_type=…&pattern=…&half_life_days=…&measure=…` or `/goals?new=measure&activity_type=…&measure=…`), which the page drops once read so a reload does not add it again.
 
 Goals can be **drag-reordered** -- the order determines how they appear on the Goals page and in the Android widget. Changes save automatically.
 

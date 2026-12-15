@@ -172,8 +172,11 @@ export interface OutboundSyncDeleteItem {
  * reached the phone, so it is dropped rather than marked synced: a synced row with the point's
  * payload would read as "already written" to `enqueueOutboundSyncInsertsIfChanged`. Then an entity
  * whose newest written row (a synced row with a record id, or a delete) is a record and not a
- * delete gets a `delete` carrying that record id; an entity never written, or already deleted or
- * being deleted, gets nothing.
+ * delete gets a `delete` carrying that record id; an entity already deleted or being deleted, or
+ * whose insert the phone acknowledged without a record, gets nothing. An entity with no row at all,
+ * for a user whose phone has acknowledged a write, had its rows pruned after the retention: it gets
+ * a `delete` without a record id, which the phone resolves by the `clientRecordId` it writes every
+ * record with, so it can only reach a record Aurboda wrote.
  */
 export const enqueueOutboundSyncDeletes = async (
   user: string,
@@ -208,10 +211,18 @@ export const enqueueOutboundSyncDeletes = async (
          ORDER BY q.created_at DESC
          LIMIT 1
        ) latest ON latest.operation <> 'delete'
+       UNION ALL
+       SELECT i.entity_id, i.hc_record_type, NULL
+       FROM items i
+       WHERE EXISTS (SELECT 1 FROM outbound_sync_queue WHERE status = 'synced')
+         AND NOT EXISTS (
+           SELECT 1 FROM outbound_sync_queue q WHERE q.entity_type = $1 AND q.entity_id = i.entity_id
+         )
      ),
      enqueued AS (
        INSERT INTO outbound_sync_queue (entity_type, entity_id, operation, hc_record_type, payload)
-       SELECT $1, entity_id, 'delete', hc_record_type, jsonb_build_object('hc_record_id', hc_record_id)
+       SELECT $1, entity_id, 'delete', hc_record_type,
+              jsonb_strip_nulls(jsonb_build_object('hc_record_id', hc_record_id))
        FROM targets
        RETURNING id
      )
@@ -227,7 +238,8 @@ export const enqueueOutboundSyncDeletes = async (
  * never touched. An activity's newest row carrying an `hc_record_id` is kept
  * whatever its age, because `findHcRecordId` reads it to delete or replace the
  * Health Connect record when the activity changes later. Time-series records
- * are written with a stable `clientRecordId` and are never looked up that way.
+ * are written with a stable `clientRecordId`, by which `enqueueOutboundSyncDeletes`
+ * still deletes one whose rows are gone.
  */
 export const pruneSyncedOutboundSync = async (user: string, retentionDays: number): Promise<number> => {
   const result = await query(

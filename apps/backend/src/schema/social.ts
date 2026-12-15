@@ -223,6 +223,11 @@ export const socialTables: Record<string, string> = {
       ON challenge_participations (challenge_object_uri);
   `,
 
+  challenge_finish_notice_columns: `
+    ALTER TABLE challenges ADD COLUMN IF NOT EXISTS finish_notified_at TIMESTAMPTZ;
+    ALTER TABLE challenge_participations ADD COLUMN IF NOT EXISTS finish_notified_at TIMESTAMPTZ;
+  `,
+
   // The member's copy of the comment thread of a challenge hosted on another server. Apart from
   // challenge_thread_entries, which holds only threads hosted here.
   challenge_thread_copies: `

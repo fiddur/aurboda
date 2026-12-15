@@ -15,9 +15,6 @@
   padding: 1.25rem;
   max-width: 520px;
   width: 100%;
-  /* Not vh: the Android WebView resolves viewport units to 0, which collapsed
-     this dialog to its padding (see docs/android-app.md). % resolves against
-     the fixed backdrop instead; border-box keeps the padding inside it. */
   box-sizing: border-box;
   max-height: 100%;
   overflow-y: auto;

@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
+import { measureFilterSubject } from './chart-data.ts'
 import {
   type GoalProgress,
   goalStatus,
   goalStreak,
+  measureGoalSchema,
   type MeasureGoalProgress,
   type MetricGoalProgress,
   type TrendGoalProgress,
@@ -159,5 +161,87 @@ describe('goalStreak', () => {
   it('below, rolling window: open without an amount', () => {
     const progress: GoalProgress = metric({ current: 100, window: '24h' })
     assert.deepEqual(goalStreak(progress, 4), { days: 5, state: 'open' })
+  })
+})
+
+describe('measureGoalSchema with a muscle-group filter', () => {
+  const chestGoal = {
+    activity_type: 'strength_training',
+    aggregation: 'sum',
+    filter_field: 'sets.exercise.muscle_group',
+    filter_value: 'chest',
+    goal_type: 'measure',
+    id,
+    measure: 'set_count',
+    min: 10,
+    window: '7d',
+  }
+
+  it('accepts a weekly set count on a muscle group', () => {
+    assert.equal(measureGoalSchema.safeParse(chestGoal).success, true)
+  })
+
+  it('accepts a range', () => {
+    assert.equal(measureGoalSchema.safeParse({ ...chestGoal, max: 12 }).success, true)
+  })
+
+  it('accepts volume', () => {
+    assert.equal(measureGoalSchema.safeParse({ ...chestGoal, measure: 'volume' }).success, true)
+  })
+
+  it('rejects a value that is not a muscle group key', () => {
+    const result = measureGoalSchema.safeParse({ ...chestGoal, filter_value: 'chests' })
+    assert.equal(result.success, false)
+    assert.deepEqual(result.error?.issues[0].path, ['filter_value'])
+  })
+
+  it('rejects a measure that is not summed', () => {
+    const result = measureGoalSchema.safeParse({ ...chestGoal, aggregation: 'max', measure: 'e1rm' })
+    assert.equal(result.success, false)
+    assert.deepEqual(result.error?.issues[0].path, ['measure'])
+  })
+
+  it('rejects a path that is neither an item path nor a muscle-group path', () => {
+    assert.equal(
+      measureGoalSchema.safeParse({ ...chestGoal, filter_field: 'sets.exercise.foo' }).success,
+      false,
+    )
+  })
+
+  it('still accepts an exercise filter', () => {
+    const goal = {
+      activity_type: 'strength_training',
+      filter_field: 'sets.exercise',
+      filter_value: 'Bench Press',
+      goal_type: 'measure',
+      id,
+      measure: 'e1rm',
+      min: 100,
+    }
+    assert.equal(measureGoalSchema.safeParse(goal).success, true)
+  })
+})
+
+describe('measureFilterSubject', () => {
+  it("is the muscle group's display name for a muscle-group filter", () => {
+    assert.equal(measureFilterSubject('sets.exercise.muscle_group', 'chest'), 'Chest')
+  })
+
+  it('is the value for an exercise filter', () => {
+    assert.equal(measureFilterSubject('sets.exercise', 'Bench Press'), 'Bench Press')
+  })
+})
+
+describe('goalStreak on a muscle-group goal', () => {
+  it('below a weekly set count: open with the fractional sets today needs', () => {
+    const progress = measure({
+      aggregation: 'sum',
+      current: 7.5,
+      measure: 'set_count',
+      min: 10,
+      unit: '',
+      window: '7d',
+    })
+    assert.deepEqual(goalStreak(progress, 3), { days: 4, needed_today: 2.5, state: 'open' })
   })
 })

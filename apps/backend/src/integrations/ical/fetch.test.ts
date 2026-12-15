@@ -7,6 +7,7 @@ import { SafeFetchError } from '../../services/safe-fetch.ts'
 import {
   calendarAllowsPrivateAddresses,
   createFetchIcs,
+  IcsFetchError,
   type IcsHttp,
   PRIVATE_CALENDAR_ADDRESS_MESSAGE,
 } from './fetch.ts'
@@ -170,6 +171,30 @@ describe('createFetchIcs', () => {
       createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http: failing })(SECRET_URL),
     )
     expect(message).toBe('Failed to fetch ICS: 404 Not Found')
+  })
+
+  test('an error status keeps the status, so a refusal can be told apart', async () => {
+    const config = { headers: new AxiosHeaders(), url: SECRET_URL }
+    const failing: IcsHttp = async () => {
+      throw new AxiosError(
+        'Request failed',
+        'ERR_BAD_REQUEST',
+        config,
+        {},
+        {
+          config,
+          data: '',
+          headers: {},
+          status: 401,
+          statusText: 'Unauthorized',
+        },
+      )
+    }
+    const error = await createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http: failing })(
+      SECRET_URL,
+    ).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(IcsFetchError)
+    expect(error).toMatchObject({ message: 'Failed to fetch ICS: 401 Unauthorized', status: 401 })
   })
 
   test('a network failure is reported by its code, without the URL', async () => {

@@ -58,11 +58,13 @@ set over the API (see [Reminders: When a reminder fires](features/reminders.md#w
 
 ### Activities
 
-| Health Connect Record    | Aurboda Activity Type                                                                                         |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------- |
-| ExerciseSessionRecord    | `exercise` (with exercise type, title, notes, GPS route)                                                      |
-| MindfulnessSessionRecord | `meditation` (with title, session type and notes; merged with an overlapping Garmin meditation at query time) |
-| SleepSessionRecord       | `sleep` (with sleep stage breakdowns; VeryFit's sleep score from the notes, see below)                        |
+| Health Connect Record                            | Aurboda Activity Type                                                                                                                                        |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| ExerciseSessionRecord                            | `exercise` (with exercise type, title, notes, GPS route)                                                                                                     |
+| MindfulnessSessionRecord                         | `meditation`, or `guided_breathing` for a breathing session (with title, session type and notes; merged with an overlapping Garmin meditation at query time) |
+| SleepSessionRecord                               | `sleep` (with sleep stage breakdowns; VeryFit's sleep score from the notes, see below)                                                                       |
+| MenstruationFlowRecord, MenstruationPeriodRecord | `menstruation` (whole local days, with `flow`; see below)                                                                                                    |
+| SexualActivityRecord                             | `sexual_activity` (a point in time, with `protection_used`)                                                                                                  |
 
 An exercise session is stored under the activity type of its Health Connect exercise type
 (`running`, `strength_training`, `yoga`, ...); the other-workout type stays the generic
@@ -75,8 +77,39 @@ session's data but not read as sets yet.
 
 Mindfulness sessions (written by apps such as Waking Up) are read only when Health Connect reports
 `FEATURE_MINDFULNESS_SESSION` available; older Health Connect versions do not have the record type, so the
-app neither requests the permission nor reads it there. Every mindfulness session type becomes a `meditation`
-activity, with the raw `mindfulnessSessionType` integer kept in the activity's `data`.
+app neither requests the permission nor reads it there. A breathing session (`mindfulnessSessionType` 2)
+becomes a `guided_breathing` activity and every other session type a `meditation` activity, with the raw
+`mindfulnessSessionType` integer kept in the activity's `data`.
+
+A sleep whose deep sleep cannot be true is kept without its deep, light and REM split, and an HRV value
+outside what a person has is not stored; see [Plausibility limits](#plausibility-limits).
+
+#### Menstruation and sexual activity
+
+A cycle-tracking app's records become activities of the catalogue types `menstruation` and
+`sexual_activity`, one row per Health Connect record, keyed by the record's Health Connect id
+(`external_id` is `metadata.id`), so an edited record updates its row and a deleted one removes it.
+
+- **Menstruation** covers whole local days in the user's time zone (the device time zone from settings,
+  else UTC). A `MenstruationFlowRecord` is the local day its `time` falls on, with `flow` `light`,
+  `medium` or `heavy` (left out for an unknown flow). A `MenstruationPeriodRecord` is snapped outward
+  to whole days: from the local midnight of its start to the local midnight after its last day (an end
+  exactly at midnight is not a day of its own).
+- **Sexual activity** is a point at the record's `time`, with `protection_used` `true` or `false`
+  (left out when unknown).
+- **The type a record lands on** follows the user's types: the type of that name, else the type it
+  was merged into, else the user's type one of the catalogue entry's aliases names (a user's own `sex`
+  type takes `sexual_activity`), else the catalogue type is adopted. Garmin's period lands the same
+  way.
+- **With Garmin:** the day rows line up with the period [Garmin's menstrual cycle](./garmin.md#unverified-the-data-only-the-key-serves)
+  stores over the same days, so the merged view, the charts and the daily summary show one period.
+  Consecutive Health Connect days join into one period on their own too.
+- **Deletions** remove the row of the deleted record and its notes.
+
+Records stored before these became activities are built into activities once, at the first start
+of a server that has this change (`health_connect_events_v1`, see [Data storage: One-offs outside
+the sweep](./data-storage.md#one-offs-outside-the-sweep)); the same run retypes breathing sessions
+stored as `meditation` to `guided_breathing`.
 
 ## Admin Setup
 
@@ -137,13 +170,17 @@ With no change token, a sync imports what Health Connect holds:
    type and the page, is saved after each upload. A run that stops for the rate limit, a failed
    upload or the app closing resumes at that page the next time, with the same token. A type that
    fails to read for any other reason at a saved page, whose token can go stale over a long pause,
-   starts over from its first page, once per run; a type that fails otherwise is skipped
+   starts over from its first page, once per run. A type that fails otherwise ends the run, and the
+   next sync tries it once more before skipping it
 4. When every type is done, the token becomes the change token, and the next run re-reads the
    daily totals of the whole window
 
-A new import starts when the granted data types change, when history access is granted, and after
-an expired token. The app and the background job both run it: the background job imports when it
-finds no change token (with the background read permission, and not during a rate-limit pause),
+Granting more data types imports only the new ones: the import takes a new change token for every
+granted type first, then reads the new types' history. The old token keeps syncing meanwhile; once
+that import is done and the next sync has drained the old token, the new one takes over. Removing a
+data type, granting history access and an expired token still import everything again. The app and
+the background job both run the import: the background job imports when it finds no change token,
+or new types to import (with the background read permission, and not during a rate-limit pause),
 and both resume the same saved import. One import runs at a time: the background job skips Health
 Connect while the app imports.
 
@@ -169,7 +206,49 @@ The app uses Health Connect's **Changes API** with token-based tracking:
 2. Cumulative metrics (steps, distance, etc.) are sent as deduplicated **daily aggregates** to `POST /api/sync/daily-aggregates`
 3. All other records are sent as raw data to `POST /api/sync/{recordType}` (e.g., `/api/sync/HeartRateRecord`)
 4. Deleted records are reported to `POST /api/sync/deletions`
-5. Backend processes each record: stores raw JSON, extracts metrics to time series, creates activities for exercise/sleep
+5. Backend processes each record: stores raw JSON, extracts metrics to time series, drops values past the [plausibility limits](#plausibility-limits), creates activities for exercise, sleep, mindfulness, menstruation and sexual activity
+
+### Plausibility limits
+
+Health Connect takes writes from any Android app and checks little, so Aurboda holds what arrives to a
+fixed, wide set of limits for values that cannot be true ([#1723](https://github.com/fiddur/aurboda/issues/1723)).
+The limits are the same for every app, and catch the impossible, not the unusual:
+
+| Kind           | Rejected when                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `sleep_stages` | Deep sleep is more than 50 % of the asleep time (light, deep, REM and plain sleeping), on a sleep of at least 180 minutes asleep |
+| `hrv_rmssd`    | An HRV (RMSSD) below 1 ms or above 300 ms                                                                                        |
+| `hrv_sdnn`     | An HRV (SDNN) from [Health Bridge](./health-bridge.md) below 1 ms or above 300 ms                                                |
+
+Deep sleep is normally about 13–25 % of a night and recovery sleep pushes it higher, but not past half of
+three hours or more. A shorter sleep swings too much to judge, so a nap is never rejected. Health Connect
+itself already holds `HeartRateVariabilityRmssdRecord` to 1–200 ms when an app writes one, so the HRV limit
+is a backstop there; it matters more for Apple Health, which enforces no range.
+
+What a rejection does:
+
+- The **raw record is always kept**, so a changed limit can be applied later by reprocessing it. Nothing
+  already stored is reprocessed when the limits change.
+- A rejected **HRV** value is not stored as a metric point.
+- A rejected **sleep** keeps its times, its asleep/awake timeline and its total sleep; only the split goes:
+  light, deep and REM stages become plain "sleeping", as a Fitbit night looks.
+  - A sleep stored under a provider's identity (a Garmin sleep, see [Source identity](#source-identity))
+    leaves its stages to the provider: Health Connect's copy brings no stages, and the ones Garmin's own
+    sync wrote stay.
+  - A VeryFit night ([VeryFit sleep results](#veryfit-sleep-results)) is judged by its per-stage seconds
+    when it has no timeline; a rejected one loses `deep_sleep_seconds`, `light_sleep_seconds` and
+    `rem_sleep_seconds`, and keeps its sleep score and the rest.
+- Each upload (one `POST /api/sync/{recordType}`) that rejected anything writes one `warn` line to the
+  audit log, category `sync`: `Health Connect <RecordType>: left out <n> implausible value(s)`, with the
+  count per kind and writing app (`metadata.dataOrigin`) in its details.
+- The first rejection of a kind from a writing app raises an **Implausible values** notification
+  (`implausible_values`, see [Notifications](./features/notifications.md)), which opens the Android app's
+  page under Data sources. Later ones from that app are only counted in the audit log. The notification
+  can come again only once the earlier one is pruned (read and 90 days old, or 365 days old), and nothing
+  is remembered while the type is switched off.
+
+Sleep efficiency is not gated: neither Health Connect nor Health Bridge writes it (Health Connect has no
+such field, and VeryFit's `sleepEfficiency` stays in `data.veryfit`). Only Oura writes the metric.
 
 ### Source identity
 
@@ -241,7 +320,9 @@ Removing such a point takes it back off Health Connect ([#1904](https://github.c
 `delete_metric` of an `aurboda` or `check_in` point, `delete_metric_data`, and deleting or editing a
 check-in (an edit that keeps a point's metric and time just overwrites it). A point the phone already
 wrote gets a `delete` entry carrying the record id the app acknowledged; a point still waiting in the
-queue is dropped from it, so the phone never writes it; a point that was never queued is left alone.
+queue is dropped from it, so the phone never writes it. A point with no queue entry left, its
+acknowledged insert pruned after 14 days, gets a `delete` without a record id, as long as the queue
+holds any acknowledged entry (so a phone is syncing; otherwise nothing is queued).
 A later write of the same point (restoring the check-in, say) drops a pending delete of it and is queued
 as a fresh insert. The app deletes by the entry's record id, or, for a `delete` without one (an activity
 deleted before the phone acknowledged its insert, say), by the `clientRecordId` it writes every record
@@ -252,8 +333,6 @@ Not covered:
 - Two points of one metric at the same instant from different sources (an `aurboda` point and a
   `check_in` answer, say): they share one Health Connect record, since the record is keyed by metric
   and time, so deleting either takes the shared record off the phone.
-- A point whose insert was acknowledged more than 14 days ago: synced time-series queue rows are pruned
-  then, and with them the record of the write, so no delete is queued.
 - An acknowledged insert the app wrote without returning a record id (skipped for a missing
   permission, say): there is nothing to delete.
 - Points removed by a source's own sync or by the rebuild paths (calorie and training-load recomputes),
@@ -285,8 +364,8 @@ platform's defaults (they refill continuously):
 
 What a run costs:
 
-- The import: 1 read for the token, plus 1 per page of up to 1000 records per data type (at
-  least 1 per type).
+- The import: 1 read for the token, plus 1 per page of up to 1000 records per data type it
+  imports (at least 1 per type).
 - Nothing new: 1 read (`getChanges`).
 - New records: 1 read per page of changes, plus 1 per local day they touched.
 - The first run of a day, a deletion, a time-zone change or **Sync Now**: 1 + 7 reads.

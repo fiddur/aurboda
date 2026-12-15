@@ -29,7 +29,7 @@ import {
 import { type ChartFirstDaySource, getChartFirstDay } from './chart-first-day.ts'
 import { getCustomMetrics } from './custom-metrics.ts'
 import { dayKey, dayKeysEndingAt, dayStartInTz, shiftDayKey } from './day-keys.ts'
-import { measureFilter, queryMeasuredActivities } from './queries/activity-measure-series.ts'
+import { measureGoalRound, measureGoalSessions } from './measure-goal-sessions.ts'
 import { getEffectiveGoals, getEffectiveHrZones, getUserTimezone } from './settings.ts'
 import { getTrend } from './trends.ts'
 
@@ -212,13 +212,7 @@ const measureGoalDays = async (
 ): Promise<GoalHistoryDay[]> => {
   const w = windowDays(goal.window)
   const start = dayStartInTz(shiftDayKey(days[0], -(w - 1)), tz)
-  const measured = await queryMeasuredActivities(
-    user,
-    goal.activity_type,
-    start,
-    today,
-    measureFilter(goal.filter_field, goal.filter_value),
-  )
+  const measured = await measureGoalSessions(user, goal, start, today)
   const combine = goal.aggregation === 'max' ? Math.max : (a: number, b: number) => a + b
   const daily = new Map<string, number>()
   for (const { activity, measures } of measured) {
@@ -229,10 +223,16 @@ const measureGoalDays = async (
     daily.set(key, prev === undefined ? value : combine(prev, value))
   }
   const series = goal.aggregation === 'max' ? rollingMaxSeries : rollingSeries
-  return series(daily, days, w, dayKey(today, tz)).map((d) => ({
-    ...d,
-    status: goalStatus(d.value, goal.min, goal.max),
-  }))
+  const round = measureGoalRound(goal)
+  return series(daily, days, w, dayKey(today, tz)).map((d) => {
+    const value = round(d.value)
+    return {
+      ...d,
+      ...(d.contribution === undefined ? {} : { contribution: round(d.contribution) }),
+      status: goalStatus(value, goal.min, goal.max),
+      value,
+    }
+  })
 }
 
 const trendGoalHistory = async (

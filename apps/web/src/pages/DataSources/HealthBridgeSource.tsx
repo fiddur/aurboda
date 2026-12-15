@@ -14,6 +14,7 @@ import {
   revokeHealthBridgeDevice,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { docsUrl } from '../../utils/docs-url'
 import {
   type DeviceSnapshot,
   deviceSnapshot,
@@ -23,7 +24,7 @@ import {
   pairingHostProblem,
   pairingServerUrl,
 } from './healthBridgePairing'
-import { DataTypesList, LoginRequired, OverlapNote, StatusBanner } from './shared'
+import { DataTypesList, LoginRequired, OverlapNote, StaleAlertField, StatusBanner } from './shared'
 import './healthBridge.scss'
 import './style.css'
 
@@ -302,6 +303,14 @@ export function HealthBridgeSource() {
           <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" class="doc-link">
             Health Bridge documentation
           </a>
+          <a
+            href={docsUrl('health-connect.md#plausibility-limits')}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="doc-link"
+          >
+            Plausibility limits
+          </a>
         </div>
 
         <OverlapNote sourceId="health_bridge" />
@@ -313,6 +322,8 @@ export function HealthBridgeSource() {
         <PairSection />
 
         <PairedDevices devices={devicesQuery.data} loading={devicesQuery.isLoading} />
+
+        <StaleAlertField sourceId="health_bridge" />
 
         <section class="settings-section">
           <h2>Good to know</h2>

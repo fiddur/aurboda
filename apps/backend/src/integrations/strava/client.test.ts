@@ -3,7 +3,13 @@ import type { Request, Response } from 'express'
 import axios from 'axios'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { getOAuthToken, initializeSchema, schemaInitialized, upsertOAuthToken } from '../../db/index.ts'
+import {
+  getOAuthToken,
+  initializeSchema,
+  markOAuthTokenRefused,
+  schemaInitialized,
+  upsertOAuthToken,
+} from '../../db/index.ts'
 import {
   SIGNED_STATE_MAX_AGE_MS,
   signOAuthState,
@@ -15,6 +21,7 @@ vi.mock('axios')
 vi.mock('../../db/index.ts', () => ({
   getOAuthToken: vi.fn(),
   initializeSchema: vi.fn(),
+  markOAuthTokenRefused: vi.fn(),
   schemaInitialized: vi.fn(),
   upsertOAuthToken: vi.fn(),
 }))
@@ -409,5 +416,47 @@ describe('stravaClient requests', () => {
       expect.objectContaining({ grant_type: 'refresh_token' }),
       { transformResponse: stravaResponseTransform },
     )
+  })
+})
+
+describe('stravaClient.getAccessToken', () => {
+  const client = stravaClient(
+    async () => ({ clientId: 'client-id', clientSecret: 'client-secret' }),
+    'https://example.com/api',
+  )
+  const rejection = (errors: unknown[]) =>
+    Object.assign(new Error('Request failed with status code 400'), {
+      response: { data: { errors, message: 'Bad Request' }, status: 400 },
+    })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getOAuthToken).mockResolvedValue({
+      access_token: 'old',
+      expires_at: new Date('2020-01-01T00:00:00Z'),
+      provider: 'strava',
+      refresh_token: 'refresh-1',
+    })
+  })
+
+  test.each([
+    [{ code: 'invalid', field: 'refresh_token', resource: 'RefreshToken' }],
+    [{ code: 'invalid', resource: 'RefreshToken' }],
+    [{ code: 'invalid', field: 'refresh_token', resource: 'Application' }],
+  ])('marks the grant refused when Strava turns the refresh token down (%o)', async (entry) => {
+    const error = rejection([entry])
+    mockedAxios.post = vi.fn().mockRejectedValue(error)
+
+    await expect(client.getAccessToken('alice')).rejects.toBe(error)
+    expect(markOAuthTokenRefused).toHaveBeenCalledWith('alice', 'strava', 'refresh-1')
+  })
+
+  test('does not mark the grant on another error', async () => {
+    mockedAxios.post = vi
+      .fn()
+      .mockRejectedValue(rejection([{ code: 'invalid', field: 'client_secret', resource: 'Application' }]))
+
+    await expect(client.getAccessToken('alice')).rejects.toThrow()
+    expect(markOAuthTokenRefused).not.toHaveBeenCalled()
   })
 })

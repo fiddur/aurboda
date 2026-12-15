@@ -15,6 +15,7 @@ const setup = (
     stravaDisconnect?: () => Promise<void>
     blogUsername?: string
     officialFeed?: { tags: string[]; users: string[] }
+    notifyAdmins?: () => Promise<void>
   } = {},
 ) => {
   const calls: string[] = []
@@ -66,6 +67,7 @@ const setup = (
     ],
     listUsers: async () => users,
     log: silent,
+    ...(overrides.notifyAdmins ? { notifyAdmins: step('notifyAdmins', overrides.notifyAdmins) } : {}),
     onDeleted: (username) => calls.push(`deleted(${username})`),
   }
   return { calls, deleteAccount: createAccountDeleter(deps) }
@@ -220,5 +222,44 @@ describe('createAccountDeleter', () => {
     expect(result).toMatchObject({ error: 'drop_failed', ok: false })
     expect(calls).toContain('reserve(alice,alice)')
     expect(calls).not.toContain('central(alice)')
+  })
+
+  test('tells the admins after a user deleted their own account', async () => {
+    const { calls, deleteAccount } = setup({ notifyAdmins: async () => {} })
+    expect(await deleteAccount('alice', { actor: 'alice', confirmUsername: 'alice' })).toEqual({ ok: true })
+    expect(calls.slice(-3)).toEqual(['drop(alice)', 'central(alice)', 'notifyAdmins(alice)'])
+  })
+
+  test('tells nobody when an admin deleted the account', async () => {
+    const { calls, deleteAccount } = setup({ notifyAdmins: async () => {} })
+    expect(await deleteAccount('alice', { actor: 'root1', confirmUsername: 'alice' })).toEqual({ ok: true })
+    expect(calls).not.toContain('notifyAdmins(alice)')
+  })
+
+  test('tells nobody when the drop failed', async () => {
+    const { calls, deleteAccount } = setup({
+      drop: async () => {
+        throw new Error('database is being accessed by other users')
+      },
+      notifyAdmins: async () => {},
+    })
+    await deleteAccount('alice', { actor: 'alice', confirmUsername: 'alice' })
+    expect(calls).not.toContain('notifyAdmins(alice)')
+  })
+
+  test('tells the admins when a user finishes their own unfinished deletion', async () => {
+    const { calls, deleteAccount } = setup({ notifyAdmins: async () => {}, reserved: ['ghost'] })
+    expect(await deleteAccount('ghost', { actor: 'ghost', confirmUsername: 'ghost' })).toEqual({ ok: true })
+    expect(calls).toEqual(['deleted(ghost)', 'drop(ghost)', 'central(ghost)', 'notifyAdmins(ghost)'])
+  })
+
+  test('still succeeds when the admin notice throws', async () => {
+    const { calls, deleteAccount } = setup({
+      notifyAdmins: async () => {
+        throw new Error('central db down')
+      },
+    })
+    expect(await deleteAccount('alice', { actor: 'alice', confirmUsername: 'alice' })).toEqual({ ok: true })
+    expect(calls).toContain('notifyAdmins(alice)')
   })
 })

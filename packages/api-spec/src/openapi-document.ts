@@ -3415,7 +3415,7 @@ export const openApiDocument = createDocument({
       '/correlations/activity-impact/{activity}': {
         get: {
           description:
-            'How metrics before, during and after occurrences of an activity, tag or event compare with the baseline, optionally broken down by a dimension and bucketed by duration or time of day.',
+            'How metrics before, during and after occurrences of an activity, tag or event compare with the baseline, optionally broken down by a dimension, grouped by words of a data field (field_groups) and bucketed by duration or time of day, and optionally compared with the same clock hours on nearby days without it (control=same_time).',
           requestParams: { path: activityImpactPathSchema, query: activityImpactQuerySchema },
           responses: {
             200: {
@@ -3424,7 +3424,7 @@ export const openApiDocument = createDocument({
             },
             400: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Invalid period, metrics, buckets, breakdown or filters',
+              description: 'Invalid period, metrics, buckets, breakdown, field_groups or filters',
             },
           },
           security: [{ bearerAuth: [] }],
@@ -7402,6 +7402,7 @@ export const openApiDocument = createDocument({
       name: 'Check-ins',
     },
     { description: 'Recurring reminders delivered as notifications', name: 'Reminders' },
+    { description: 'Built-in tests (reaction time) whose results become metrics', name: 'Tests' },
     {
       description: 'Private profiles of people, their important dates and who an activity was with',
       name: 'People',

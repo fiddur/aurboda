@@ -209,6 +209,27 @@ describe('streakNudgeText', () => {
     )
   })
 
+  test('a muscle-group goal is titled by the group and rounds the fractional sets up', () => {
+    const chest: GoalProgress = {
+      activity_type: 'strength_training',
+      activity_type_name: 'Strength Training',
+      aggregation: 'sum',
+      current: 7.5,
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      goal_type: 'measure',
+      id: 'a0000006-0000-4000-8000-000000000006',
+      losing_tomorrow: 0,
+      measure: 'set_count',
+      min: 10,
+      unit: '',
+      window: '7d',
+    }
+    expect(streakNudgeText([nudge(chest, 3, 2.5)], 'morning').title).toBe(
+      'Chest · Sets: 3 more today for a 4-day streak',
+    )
+  })
+
   test('last call, several goals', () => {
     expect(streakNudgeText([nudge(zoneGoal, 10, 1260), nudge(stepsGoal, 4, 4141)], 'last_call')).toEqual({
       body: 'Zone 2: 21 more minutes for day 11\nSteps: 4,141 more steps for day 5',

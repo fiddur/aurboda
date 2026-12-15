@@ -3,6 +3,8 @@ import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
 import { fetchActivities, fetchHeartRate } from '../../state/api'
 import { auth } from '../../state/auth'
+import { docsUrl } from '../../utils/docs-url'
+import { StaleAlertField } from './shared'
 import './style.css'
 
 const DATA_TYPES = [
@@ -118,7 +120,17 @@ export function AndroidAppSource() {
           >
             Health Connect documentation
           </a>
+          <a
+            href={docsUrl('health-connect.md#plausibility-limits')}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="doc-link"
+          >
+            Plausibility limits
+          </a>
         </div>
+
+        <StaleAlertField sourceId="android_app" />
 
         {!hasData && (
           <div class="setup-instructions">

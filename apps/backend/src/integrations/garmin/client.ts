@@ -10,7 +10,7 @@ import type { IGarminTokens } from '@fiddur/garmin-connect'
 import garminConnectPkg from '@fiddur/garmin-connect'
 const { GarminConnect } = garminConnectPkg
 
-import { getOAuthToken, upsertOAuthToken } from '../../db/index.ts'
+import { getOAuthToken, markOAuthTokenRefused, upsertOAuthToken } from '../../db/index.ts'
 import { auditError, auditInfo } from '../../services/audit-log.ts'
 
 export const redactSecret = (message: string, secret: string): string => {
@@ -128,8 +128,8 @@ export interface GarminActivityDetailResponse {
 }
 
 /**
- * Exercise sets from /activity-service/activity/{id}/exerciseSets. The shape comes from
- * community clients and is unverified here, so every field is optional.
+ * Exercise sets from /activity-service/activity/{id}/exerciseSets, checked against real answers
+ * (December 2026) except `weight`'s unit: only `null` or `0` has been seen, so grams is unconfirmed.
  */
 export interface GarminExerciseSet {
   exercises?: Array<{ category?: string | null; name?: string | null; probability?: number | null }> | null
@@ -216,10 +216,22 @@ export type LoginResult = GarminLoginSuccess | GarminMfaRequired
 
 export interface GarminClientDeps {
   getOAuthToken: typeof getOAuthToken
+  markOAuthTokenRefused: typeof markOAuthTokenRefused
   upsertOAuthToken: typeof upsertOAuthToken
 }
 
-const defaultDeps: GarminClientDeps = { getOAuthToken, upsertOAuthToken }
+const defaultDeps: GarminClientDeps = { getOAuthToken, markOAuthTokenRefused, upsertOAuthToken }
+
+/**
+ * Garmin turned the login session down: an axios 401, or the `ERROR: (401), …` message that
+ * `@fiddur/garmin-connect` throws. A 403 is left out, since Garmin's is commonly a Cloudflare block.
+ */
+export const isGarminSessionAuthError = (error: unknown): boolean =>
+  (error as { response?: { status?: unknown } } | null)?.response?.status === 401 ||
+  (error instanceof Error && /\(401\)/.test(error.message))
+
+/** Garmin answered 404: the library's `ERROR: (404), …` message or an axios-style status. */
+export const isGarminNotFound = (error: unknown): boolean => errorStatus(error) === 404
 
 /**
  * Pending MFA sessions, keyed by user.
@@ -269,6 +281,26 @@ export const garminClient = (deps: GarminClientDeps = defaultDeps) => {
     })
   }
 
+  const withSession = async <T>(
+    user: string,
+    run: (gc: InstanceType<typeof GarminConnect>) => Promise<T>,
+  ) => {
+    const gc = await restoreSession(user)
+    let result: T
+    try {
+      result = await run(gc)
+    } catch (error) {
+      if (isGarminSessionAuthError(error)) {
+        await deps.markOAuthTokenRefused(user, 'garmin').catch((markError: unknown) => {
+          console.error('Failed to mark the Garmin session refused:', markError)
+        })
+      }
+      throw error
+    }
+    await saveSession(user, gc)
+    return result
+  }
+
   /** Helper to format a Date as YYYY-MM-DD. */
   const fmt = (d: Date): string => d.toISOString().slice(0, 10)
 
@@ -283,118 +315,87 @@ export const garminClient = (deps: GarminClientDeps = defaultDeps) => {
       })
     },
     async getActivityDetail(user: string, activityId: number): Promise<GarminActivityDetailResponse> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminActivityDetailResponse>(
-        `${GC_API}/activity-service/activity/${activityId}/details?maxChartSize=10000&maxPolylineSize=4000`,
+      return withSession(user, (gc) =>
+        gc.get<GarminActivityDetailResponse>(
+          `${GC_API}/activity-service/activity/${activityId}/details?maxChartSize=10000&maxPolylineSize=4000`,
+        ),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getActivityExerciseSets(user: string, activityId: number): Promise<GarminExerciseSetsResponse> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminExerciseSetsResponse>(
-        `${GC_API}/activity-service/activity/${activityId}/exerciseSets`,
+      return withSession(user, (gc) =>
+        gc.get<GarminExerciseSetsResponse>(`${GC_API}/activity-service/activity/${activityId}/exerciseSets`),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getActivities(user: string, start: number, limit: number): Promise<unknown[]> {
-      const gc = await restoreSession(user)
-      const result = await gc.getActivities(start, limit)
-      await saveSession(user, gc)
-      return result
+      return withSession(user, (gc) => gc.getActivities(start, limit))
     },
 
     async getBodyBattery(user: string, startDate: Date, endDate: Date): Promise<GarminBodyBatteryData[]> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminBodyBatteryData[]>(
-        `${GC_API}/wellness-service/wellness/bodyBattery/reports/daily?startDate=${fmt(startDate)}&endDate=${fmt(endDate)}`,
+      return withSession(user, (gc) =>
+        gc.get<GarminBodyBatteryData[]>(
+          `${GC_API}/wellness-service/wellness/bodyBattery/reports/daily?startDate=${fmt(startDate)}&endDate=${fmt(endDate)}`,
+        ),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getDailySummary(user: string, date: Date): Promise<GarminDailySummary> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminDailySummary>(
-        `${GC_API}/usersummary-service/usersummary/daily/${await displayName(user, gc)}?calendarDate=${fmt(date)}`,
+      return withSession(user, async (gc) =>
+        gc.get<GarminDailySummary>(
+          `${GC_API}/usersummary-service/usersummary/daily/${await displayName(user, gc)}?calendarDate=${fmt(date)}`,
+        ),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getHeartRate(user: string, date: Date): Promise<unknown> {
-      const gc = await restoreSession(user)
-      const result = await gc.getHeartRate(date)
-      await saveSession(user, gc)
-      return result
+      return withSession(user, (gc) => gc.getHeartRate(date))
     },
 
     async getHrv(user: string, date: Date): Promise<GarminHrvData> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminHrvData>(`${GC_API}/hrv-service/hrv/${fmt(date)}`)
-      await saveSession(user, gc)
-      return result
+      return withSession(user, (gc) => gc.get<GarminHrvData>(`${GC_API}/hrv-service/hrv/${fmt(date)}`))
     },
 
     async getIntensityMinutes(user: string, date: Date): Promise<GarminIntensityMinutes> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminIntensityMinutes>(
-        `${GC_API}/wellness-service/wellness/daily/im/${fmt(date)}`,
+      return withSession(user, (gc) =>
+        gc.get<GarminIntensityMinutes>(`${GC_API}/wellness-service/wellness/daily/im/${fmt(date)}`),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getRespiration(user: string, date: Date): Promise<GarminRespirationData> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminRespirationData>(
-        `${GC_API}/wellness-service/wellness/daily/respiration/${fmt(date)}`,
+      return withSession(user, (gc) =>
+        gc.get<GarminRespirationData>(`${GC_API}/wellness-service/wellness/daily/respiration/${fmt(date)}`),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getSleep(user: string, date: Date): Promise<unknown> {
-      const gc = await restoreSession(user)
       // Call the endpoint directly (instead of gc.getSleepData) so we can pass
       // nonSleepBufferMinutes=60, which ensures daytime naps are included in
       // dailyNapDTOS, and so network/HTTP errors surface with their actual
       // message instead of being wrapped as "Invalid or empty sleep data".
-      const result = await gc.get<unknown>(
-        `${GC_API}/sleep-service/sleep/dailySleepData?date=${fmt(date)}&nonSleepBufferMinutes=60`,
+      return withSession(user, (gc) =>
+        gc.get<unknown>(
+          `${GC_API}/sleep-service/sleep/dailySleepData?date=${fmt(date)}&nonSleepBufferMinutes=60`,
+        ),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getSpo2(user: string, date: Date): Promise<GarminSpo2Data> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminSpo2Data>(
-        `${GC_API}/wellness-service/wellness/daily/spo2/${fmt(date)}`,
+      return withSession(user, (gc) =>
+        gc.get<GarminSpo2Data>(`${GC_API}/wellness-service/wellness/daily/spo2/${fmt(date)}`),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getStress(user: string, date: Date): Promise<GarminStressData> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminStressData>(
-        `${GC_API}/wellness-service/wellness/dailyStress/${fmt(date)}`,
+      return withSession(user, (gc) =>
+        gc.get<GarminStressData>(`${GC_API}/wellness-service/wellness/dailyStress/${fmt(date)}`),
       )
-      await saveSession(user, gc)
-      return result
     },
 
     async getTrainingReadiness(user: string, date: Date): Promise<GarminTrainingReadiness> {
-      const gc = await restoreSession(user)
-      const result = await gc.get<GarminTrainingReadiness>(
-        `${GC_API}/metrics-service/metrics/trainingreadiness/${fmt(date)}`,
+      return withSession(user, (gc) =>
+        gc.get<GarminTrainingReadiness>(`${GC_API}/metrics-service/metrics/trainingreadiness/${fmt(date)}`),
       )
-      await saveSession(user, gc)
-      return result
     },
     /**
      * Credentials are used only for this call and never stored.

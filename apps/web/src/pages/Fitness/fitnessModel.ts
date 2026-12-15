@@ -156,7 +156,6 @@ export const rowActions = (row: ScorecardComputedRow): RowAction[] => {
 
 const metricHref = (metric: string): string => `/metric/${encodeURIComponent(metric)}`
 
-/** A left/right test has no one metric to show, so its sides link instead (see `rowSides`). */
 export const rowNameHref = (row: ScorecardComputedRow): string | null =>
   row.source.type === 'metric' && !row.paired_source ? metricHref(row.source.metric) : null
 
@@ -276,14 +275,20 @@ export const templateAreas = (template: Pick<ScorecardTemplate, 'areas'>): Templ
   template.areas.map((a) => ({ name: a.name, tests: a.rows.map((r) => r.name).join(', ') }))
 
 export interface RowHowTo extends MetricHowTo {
-  /** A left/right test shows the left side's text; the right side is its mirror image. */
   mirrored: boolean
 }
 
-/** How to take the test, from the catalogue entry of its metric (the left one of a left/right test). */
+const swapSides = (metric: string): string =>
+  metric.replaceAll(
+    /(^|_)(left|right)(?=_|$)/g,
+    (_, before: string, side: string) => before + (side === 'left' ? 'right' : 'left'),
+  )
+
 export const rowHowTo = (row: ScorecardComputedRow, entries: MetricCatalogEntry[]): RowHowTo | null => {
   if (row.source.type !== 'metric') return null
-  const howTo = metricHowTo(entries, row.source.metric)
-  if (!howTo) return null
-  return { ...howTo, mirrored: row.paired_source?.type === 'metric' }
+  const right = row.paired_source?.type === 'metric' ? row.paired_source.metric : undefined
+  const left = metricHowTo(entries, row.source.metric)
+  if (left) return { ...left, mirrored: right !== undefined && swapSides(row.source.metric) === right }
+  const rightHowTo = right === undefined ? null : metricHowTo(entries, right)
+  return rightHowTo && { ...rightHowTo, mirrored: false }
 }

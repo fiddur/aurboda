@@ -89,6 +89,9 @@ Reset: `DELETE /api/sync/strava/state` (optionally `?data_type=activities` or `a
 `reset_sync_state(provider: "strava", data_type?)`. Both set the state idle, clearing an error and a
 rate-limit wait, and keep the last sync time, so the next sync continues from it.
 
+When Strava turns the refresh token down (an error naming `RefreshToken` or `refresh_token`), the grant is marked
+refused and Aurboda raises a `sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)).
+
 ### How Sync Works
 
 Sync uses a **fire-and-forget** pattern (like Garmin):

@@ -299,6 +299,17 @@ Check-in forms whose answers are logged as metrics or activities, with schedules
 | `preview_check_in_schedule`                                                                                                              | A schedule's summary, next dates and whether it stays due, without saving it, like `POST /check-ins/schedule-preview`                                                                 |
 | `get_check_in_adherence`                                                                                                                 | A form's slots done, skipped and missed and how often each question was answered, like `GET /check-in-forms/{id}/adherence`                                                           |
 
+### Test tools
+
+Runs of Aurboda's built-in tests, whose results become metrics. Taking a test needs a screen, so
+`POST /test-runs` (the web page `/tests`) has no MCP twin. See [Tests](features/tests.md).
+
+| Tool               | What it does                                                                                       |
+| ------------------ | -------------------------------------------------------------------------------------------------- |
+| `query_test_runs`  | The runs, newest first, with their summary and the metric points they wrote, like `GET /test-runs` |
+| `delete_test_run`  | Delete a run and its metric points, restorable for 30 days, like `DELETE /test-runs/{id}`          |
+| `restore_test_run` | Restore a deleted run; its metric points are written again, like `POST /test-runs/{id}/restore`    |
+
 ### People tools
 
 Private profiles of the people in your life, their dates and the activities you did with them.

@@ -2,7 +2,7 @@ import type { ActivityImpactData, ImpactGroup } from '@aurboda/api-spec'
 
 import { Fragment } from 'preact'
 
-import { changeClass, changeTitle, columnTitles, formatDelta } from './effects'
+import { changeClass, changeTitle, columnTitles, differenceTitle, formatDelta } from './effects'
 import { formatAvgDuration } from './occurrences'
 import {
   type BreakdownMetricOption,
@@ -56,7 +56,8 @@ const toRows = (
 
 /**
  * One row for every session and one per group, with During and Change for each shown metric.
- * Without durations (point events such as meals) the rows leave out the average length.
+ * Without durations (point events such as meals) the rows leave out the average length. With
+ * differences and a control on the response, each metric also gets its difference from days without it.
  */
 export function BreakdownTable({
   overall,
@@ -64,12 +65,14 @@ export function BreakdownTable({
   metrics: shown,
   overallLabel = 'All sessions',
   durations = true,
+  differences = true,
 }: {
   overall: ActivityImpactData
   groups: readonly ImpactGroup[]
   metrics: readonly BreakdownMetricOption[]
   overallLabel?: string
   durations?: boolean
+  differences?: boolean
 }) {
   const titles = columnTitles(overall.window_minutes)
   const rows = toRows(overall, groups, overallLabel).map((row) =>
@@ -78,6 +81,7 @@ export function BreakdownTable({
   const metrics = shown
     .map((m) => ({ ...m, ...metricAccessors(m.key) }))
     .filter((m) => rows.some((row) => m.during(row.slice) !== null || m.effect(row.slice).change !== null))
+  const withDifference = differences && overall.control !== undefined
   return (
     <div class="table-container">
       <table class="correlations-table context-table breakdown-table">
@@ -85,7 +89,7 @@ export function BreakdownTable({
           <tr>
             <th rowSpan={2}>Group</th>
             {metrics.map((m) => (
-              <th key={m.key} colSpan={2} class="group-header group-start">
+              <th key={m.key} colSpan={withDifference ? 3 : 2} class="group-header group-start">
                 {m.label}
               </th>
             ))}
@@ -99,6 +103,11 @@ export function BreakdownTable({
                 <th class="sub-header" title={titles.change}>
                   Change
                 </th>
+                {withDifference && (
+                  <th class="sub-header" title={titles.difference}>
+                    vs days without
+                  </th>
+                )}
               </Fragment>
             ))}
           </tr>
@@ -113,6 +122,7 @@ export function BreakdownTable({
               {metrics.map((m) => {
                 const during = m.during(row.slice)
                 const effect = m.effect(row.slice)
+                const d = m.difference(row.slice)
                 return (
                   <Fragment key={m.key}>
                     <td class="value-cell group-start">{during?.toFixed(m.decimals) ?? '--'}</td>
@@ -122,6 +132,25 @@ export function BreakdownTable({
                     >
                       {formatDelta(effect.change, 1)}
                     </td>
+                    {withDifference && (
+                      <td
+                        class={`delta-cell change-cell ${
+                          d
+                            ? changeClass(
+                                {
+                                  change: d.difference,
+                                  p_value: d.p_value,
+                                  p_value_adjusted: d.p_value_adjusted,
+                                },
+                                m.direction,
+                              )
+                            : ''
+                        }`}
+                        title={d ? differenceTitle(d) : undefined}
+                      >
+                        {d ? formatDelta(d.difference, 1) : '--'}
+                      </td>
+                    )}
                   </Fragment>
                 )
               })}

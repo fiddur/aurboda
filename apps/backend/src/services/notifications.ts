@@ -13,6 +13,8 @@ import {
   type NotificationTypeSetting,
 } from '@aurboda/api-spec'
 
+import type { CentralImportJobEntity } from './central-import-jobs.ts'
+
 import {
   countUnreadNotifications,
   emitLiveNotify,
@@ -309,58 +311,139 @@ export const listNotificationTypeSettings = (
 export const canConfigureNotificationType = (type: string, isAdmin: boolean): type is NotificationType =>
   isNotificationType(type) && (isAdmin || !notificationTypeInfo[type].admin_only)
 
-export interface NotifyAdminsOfSignupDeps {
+export interface NotifyAdminsDeps {
   getAdmins: () => Promise<string[]>
   raiseBestEffort: Notifier['raiseBestEffort']
   logError?: (message: string, error: unknown) => void
 }
 
-const raiseSignupNoticeForAdmins = async (
-  deps: NotifyAdminsOfSignupDeps,
-  username: string,
-  notice: { body: string; dedupe_key: string; title: string },
+export type NotifyAdminsOfSignupDeps = NotifyAdminsDeps
+
+/** Raises `notice` for every admin but `exclude`. Never throws: an unreadable admin list is only logged. */
+const raiseForAdmins = async (
+  deps: NotifyAdminsDeps,
+  notice: RaiseNotificationInput,
+  { about, exclude }: { about: string; exclude?: string },
 ): Promise<void> => {
   let admins: string[]
   try {
     admins = await deps.getAdmins()
   } catch (error) {
-    const logError = deps.logError ?? ((message, e) => console.error(message, e))
-    logError(`⚠️ Could not list admins to notify of ${username}'s signup:`, error)
+    const logError = deps.logError ?? defaultLogError
+    logError(`⚠️ Could not list admins to notify of ${about}:`, error)
     return
   }
   await Promise.all(
-    admins
-      .filter((admin) => admin !== username)
-      .map((admin) =>
-        deps.raiseBestEffort(admin, {
-          ...notice,
-          data: { username },
-          link: `/admin/users/${username}`,
-          type: 'admin_signup',
-        }),
-      ),
+    admins.filter((admin) => admin !== exclude).map((admin) => deps.raiseBestEffort(admin, notice)),
   )
 }
 
+const signupNotice = (
+  username: string,
+  notice: { body: string; dedupe_key: string; title: string },
+): RaiseNotificationInput => ({
+  ...notice,
+  data: { username },
+  link: `/admin/users/${username}`,
+  type: 'admin_signup',
+})
+
 /** Best-effort: never throws, whatever fails. The new account itself is never notified. */
 export const notifyAdminsOfSignup =
-  (deps: NotifyAdminsOfSignupDeps) =>
+  (deps: NotifyAdminsDeps) =>
   (username: string): Promise<void> =>
-    raiseSignupNoticeForAdmins(deps, username, {
-      body: `${username} created an account.`,
-      dedupe_key: `admin_signup:${username}`,
-      title: `New signup: ${username}`,
-    })
+    raiseForAdmins(
+      deps,
+      signupNotice(username, {
+        body: `${username} created an account.`,
+        dedupe_key: `admin_signup:${username}`,
+        title: `New signup: ${username}`,
+      }),
+      { about: `${username}'s signup`, exclude: username },
+    )
 
 /** Best-effort like `notifyAdminsOfSignup`, for a sign-up that left an account nobody can sign in to. */
 export const notifyAdminsOfUnfinishedSignup =
-  (deps: NotifyAdminsOfSignupDeps) =>
+  (deps: NotifyAdminsDeps) =>
   (username: string): Promise<void> =>
-    raiseSignupNoticeForAdmins(deps, username, {
-      body: 'Single sign-on sign-up could not link the identity and rolling back failed; the account was kept and has no way to sign in.',
-      dedupe_key: `admin_signup_unfinished:${username}`,
-      title: `Sign-up of ${username} needs attention`,
-    })
+    raiseForAdmins(
+      deps,
+      signupNotice(username, {
+        body: 'Single sign-on sign-up could not link the identity and rolling back failed; the account was kept and has no way to sign in.',
+        dedupe_key: `admin_signup_unfinished:${username}`,
+        title: `Sign-up of ${username} needs attention`,
+      }),
+      { about: `${username}'s signup`, exclude: username },
+    )
+
+/** Best-effort. A deleted name stays reserved, so the dedupe key is never reused by another account. */
+export const notifyAdminsOfAccountDeletion =
+  (deps: NotifyAdminsDeps) =>
+  (username: string): Promise<void> =>
+    raiseForAdmins(
+      deps,
+      {
+        body: `${username} deleted their account.`,
+        data: { username },
+        dedupe_key: `admin_account_deleted:${username}`,
+        link: '/admin/users',
+        title: `Account deleted: ${username}`,
+        type: 'admin_account_deleted',
+      },
+      { about: `${username}'s account deletion`, exclude: username },
+    )
+
+const isoDate = (date: Date): string => date.toISOString().slice(0, 10)
+
+/** Best-effort. Keyed on the end date, so a trial that is extended and runs out again notifies again. */
+export const notifyAdminsOfTrialExpiry =
+  (deps: NotifyAdminsDeps, now: () => Date = () => new Date()) =>
+  (username: string, endsAt: Date, readOnlyAt: Date | null): Promise<void> => {
+    const readOnly =
+      readOnlyAt != null && readOnlyAt.getTime() > now().getTime()
+        ? ` The account turns read-only on ${isoDate(readOnlyAt)}.`
+        : ' The account is read-only.'
+    return raiseForAdmins(
+      deps,
+      {
+        body: `${username}'s free trial ended on ${isoDate(endsAt)} without a payment.${readOnly}`,
+        data: { ends_at: endsAt.toISOString(), username },
+        dedupe_key: `admin_trial_expired:${username}:${endsAt.toISOString()}`,
+        link: `/admin/users/${username}`,
+        title: `Trial ended: ${username}`,
+        type: 'admin_trial_expired',
+      },
+      { about: `${username}'s expired trial`, exclude: username },
+    )
+  }
+
+const importSourceLabels: Record<string, string> = { livsmedelsverket: 'Livsmedelsverket' }
+
+const IMPORT_ERROR_MAX_LENGTH = 200
+
+/** Best-effort. Every admin hears of it, the one who started the job too: it ran in the background. */
+export const notifyAdminsOfImportFinished =
+  (deps: NotifyAdminsDeps) =>
+  (job: CentralImportJobEntity): Promise<void> => {
+    const label = importSourceLabels[job.source] ?? job.source
+    const failed = job.status === 'failed'
+    return raiseForAdmins(
+      deps,
+      {
+        body: failed
+          ? job.error
+            ? job.error.slice(0, IMPORT_ERROR_MAX_LENGTH)
+            : 'No error was recorded.'
+          : `Processed ${job.processed_items} items (${job.skipped_items} skipped).`,
+        data: { job_id: job.id, source: job.source, status: job.status },
+        dedupe_key: `import_finished:${job.id}`,
+        link: '/admin#shared-food-library',
+        title: failed ? `${label} import failed` : `${label} import finished`,
+        type: 'import_finished',
+      },
+      { about: `import job ${job.id}` },
+    )
+  }
 
 export interface NotificationStore {
   get: (user: string, id: string) => Promise<NotificationRecord | null>

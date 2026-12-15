@@ -63,6 +63,11 @@ describe('get_activity_impact', () => {
     )
   })
 
+  test('control passes through', async () => {
+    await impactTool()({ activity: 'yoga', activity_type: 'activity_type', control: 'same_time' })
+    expect(vi.mocked(getActivityImpact).mock.calls[0][10]).toMatchObject({ control: 'same_time' })
+  })
+
   test('breakdown, buckets, filters and dimensions pass through with the tool timezone', async () => {
     await impactTool()({
       activity: 'yoga',
@@ -111,6 +116,30 @@ describe('get_activity_impact', () => {
     expect(duration.content[0].text).toMatch(/strictly ascending/)
     const time = await impactTool()({ activity: 'yoga', activity_type: 'activity_type', time_buckets: [25] })
     expect(time.content[0].text).toMatch(/0 to 23/)
+    expect(getActivityImpact).not.toHaveBeenCalled()
+  })
+
+  test('field_groups pass through, normalised', async () => {
+    await impactTool()({
+      activity: 'yoga',
+      activity_type: 'activity_type',
+      breakdown: 'field:session_name',
+      field_groups: [' flow', 'Yin', 'flów'],
+    })
+    expect(vi.mocked(getActivityImpact).mock.calls[0][10]).toMatchObject({
+      breakdown: 'field:session_name',
+      fieldGroups: ['flow', 'Yin'],
+    })
+  })
+
+  test('field_groups without a field breakdown is an error', async () => {
+    const result = await impactTool()({
+      activity: 'yoga',
+      activity_type: 'activity_type',
+      breakdown: 'duration',
+      field_groups: ['flow'],
+    })
+    expect(result.content[0].text).toMatch(/needs a breakdown by a data field/)
     expect(getActivityImpact).not.toHaveBeenCalled()
   })
 

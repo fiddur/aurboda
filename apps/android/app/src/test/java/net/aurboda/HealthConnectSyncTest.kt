@@ -111,6 +111,7 @@ private class FakeReader(
   val daysRead = mutableListOf<LocalDate>()
   val importRequests = mutableListOf<String>()
   val readBefore = mutableListOf<Instant>()
+  val tokenTypes = mutableListOf<Set<KClass<out Record>>>()
 
   override suspend fun getChanges(token: String): HealthConnectChangesPage {
     calls++
@@ -124,6 +125,7 @@ private class FakeReader(
     if (calls == failAtCall) throw rateLimitError()
     val taken = importRequests.count { it == "changesToken" }
     importRequests += "changesToken"
+    tokenTypes += types
     return changesTokens[minOf(taken, changesTokens.lastIndex)]
   }
 
@@ -161,6 +163,9 @@ private class FakeStore(
   var count: HealthConnectRequestCount = HealthConnectRequestCount(),
   var savedImport: HealthConnectImport? = null,
   var generation: Int = 0,
+  var grantedNames: List<String>? = null,
+  var added: List<String> = emptyList(),
+  var pending: String? = null,
 ) : HealthConnectSyncStore {
   val savedTokens = mutableListOf<String>()
 
@@ -203,6 +208,24 @@ private class FakeStore(
 
   override fun saveImportGeneration(generation: Int) {
     this.generation = generation
+  }
+
+  override fun grantedTypeNames(): List<String>? = grantedNames
+
+  override fun saveGrantedTypeNames(names: List<String>) {
+    grantedNames = names
+  }
+
+  override fun addedTypes(): List<String> = added
+
+  override fun saveAddedTypes(names: List<String>) {
+    added = names
+  }
+
+  override fun pendingToken(): String? = pending
+
+  override fun savePendingToken(token: String?) {
+    pending = token
   }
 }
 
@@ -687,16 +710,61 @@ class HealthConnectSyncTest {
     }
 
   @Test
-  fun `a type that fails to read is skipped and the others are imported`() =
+  fun `a type that fails to read ends the run, and is tried once more on the next`() =
     runTest {
       val reader = FakeReader(recordPages = importPages, failingTypes = setOf(RestingHeartRateRecord::class))
       val store = FakeStore(token = null)
-      val uploads = Uploads()
+      val firstUploads = Uploads()
+      val reporter = DefaultSyncProgressReporter()
 
-      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
-      assertEquals(listOf<Record>(s1, s2, s3), uploads.records)
+      val failed =
+        runHealthConnectImport(
+          reader = reader,
+          store = store,
+          grantedTypes = importTypes,
+          uploadPage = firstUploads::page,
+          reporter = reporter,
+          clock = testClock,
+        )
+
+      assertEquals(HealthConnectSyncResult.ReadFailed("RestingHeartRateRecord"), failed)
+      assertEquals(listOf("changesToken", "RestingHeartRateRecord first"), reader.importRequests)
+      assertTrue(firstUploads.records.isEmpty())
+      assertNull(store.token)
+      assertEquals(listOf("RestingHeartRateRecord", "StepsRecord"), store.savedImport?.remaining)
+      assertNull(store.savedImport?.pageToken)
+      assertEquals(listOf("RestingHeartRateRecord"), store.savedImport?.failedOnce)
+      assertEquals(SyncStageStatus.Failed, reporter.stage(SyncStage.HealthConnect)?.status)
+      assertEquals("Couldn't read RestingHeartRateRecord; the next sync tries again", reporter.stage(SyncStage.HealthConnect)?.errorMessage)
+
+      val secondUploads = Uploads()
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, secondUploads))
+      assertEquals(
+        listOf("changesToken", "RestingHeartRateRecord first", "RestingHeartRateRecord first", "StepsRecord first", "StepsRecord p2", "StepsRecord p3"),
+        reader.importRequests,
+      )
+      assertEquals(listOf<Record>(s1, s2, s3), secondUploads.records)
       assertEquals(IMPORT_TOKEN, store.token)
       assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `a type read again after failing once is imported and loses its mark`() =
+    runTest {
+      val store = FakeStore(token = null)
+      val failing = FakeReader(recordPages = importPages, failingTypes = setOf(StepsRecord::class))
+
+      assertEquals(HealthConnectSyncResult.ReadFailed("StepsRecord"), runImport(failing, store))
+      assertEquals(listOf("StepsRecord"), store.savedImport?.failedOnce)
+
+      val reader = FakeReader(recordPages = importPages, failAtCall = 2)
+      val uploads = Uploads()
+
+      assertTrue(runImport(reader, store, uploads) is HealthConnectSyncResult.Paused)
+      assertEquals(listOf("StepsRecord first"), reader.importRequests)
+      assertEquals(listOf<Record>(s1), uploads.records)
+      assertEquals("p2", store.savedImport?.pageToken)
+      assertEquals(emptyList<String>(), store.savedImport?.failedOnce)
     }
 
   @Test
@@ -724,7 +792,7 @@ class HealthConnectSyncTest {
     }
 
   @Test
-  fun `a type that fails again after starting over is skipped`() =
+  fun `a type that fails again after starting over gets one more run, then is skipped`() =
     runTest {
       val saved =
         HealthConnectImport(
@@ -738,8 +806,15 @@ class HealthConnectSyncTest {
       val store = FakeStore(token = null, savedImport = saved)
       val uploads = Uploads()
 
-      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(HealthConnectSyncResult.ReadFailed("StepsRecord"), runImport(reader, store, uploads))
       assertEquals(listOf("StepsRecord stale", "StepsRecord first"), reader.importRequests)
+      assertNull(store.token)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.remaining)
+      assertNull(store.savedImport?.pageToken)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.failedOnce)
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("StepsRecord stale", "StepsRecord first", "StepsRecord first"), reader.importRequests)
       assertTrue(uploads.records.isEmpty())
       assertEquals("saved-token", store.token)
       assertNull(store.savedImport)
@@ -760,10 +835,35 @@ class HealthConnectSyncTest {
       val store = FakeStore(token = null, savedImport = saved)
       val uploads = Uploads()
 
-      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(HealthConnectSyncResult.ReadFailed("StepsRecord"), runImport(reader, store, uploads))
       assertEquals(listOf("StepsRecord stale", "StepsRecord first", "StepsRecord p2"), reader.importRequests)
       assertEquals(listOf<Record>(s1), uploads.records)
+      assertNull(store.token)
+      assertEquals("p2", store.savedImport?.pageToken)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.failedOnce)
+    }
+
+  @Test
+  fun `a type that failed once and fails again at its saved page and after starting over is skipped`() =
+    runTest {
+      val saved =
+        HealthConnectImport(
+          token = "saved-token",
+          startedAt = testNow,
+          types = listOf("RestingHeartRateRecord", "StepsRecord"),
+          remaining = listOf("StepsRecord"),
+          pageToken = "p2",
+          failedOnce = listOf("StepsRecord"),
+        )
+      val reader = FakeReader(recordPages = importPages, stalePageTokens = setOf("p2"))
+      val store = FakeStore(token = null, savedImport = saved)
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("StepsRecord p2", "StepsRecord first", "StepsRecord p2"), reader.importRequests)
+      assertEquals(listOf<Record>(s1), uploads.records)
       assertEquals("saved-token", store.token)
+      assertNull(store.savedImport)
     }
 
   @Test
@@ -942,14 +1042,181 @@ class HealthConnectSyncTest {
   @Test
   fun `restartImport moves the generation on and forgets the token and the import`() {
     val saved = HealthConnectImport(IMPORT_TOKEN, testNow, listOf("StepsRecord"), listOf("StepsRecord"), pageToken = "p2")
-    val store = FakeStore(token = "t0", savedImport = saved)
+    val store = FakeStore(token = "t0", savedImport = saved, added = listOf("StepsRecord"), pending = "pending-token")
 
     store.restartImport()
 
     assertEquals(1, store.generation)
     assertNull(store.token)
     assertNull(store.savedImport)
+    assertTrue(store.added.isEmpty())
+    assertNull(store.pending)
   }
+
+  @Test
+  fun `noteGrantedTypes saves the first set it sees, sorted, and nothing else`() {
+    val store = FakeStore()
+
+    store.noteGrantedTypes(listOf("StepsRecord", "RestingHeartRateRecord"))
+
+    assertEquals(listOf("RestingHeartRateRecord", "StepsRecord"), store.grantedNames)
+    assertEquals("t0", store.token)
+    assertEquals(0, store.generation)
+    assertTrue(store.added.isEmpty())
+  }
+
+  @Test
+  fun `noteGrantedTypes with the same set changes nothing`() {
+    val store = FakeStore(grantedNames = listOf("RestingHeartRateRecord", "StepsRecord"))
+
+    store.noteGrantedTypes(listOf("RestingHeartRateRecord", "StepsRecord"))
+
+    assertEquals("t0", store.token)
+    assertEquals(0, store.generation)
+    assertTrue(store.added.isEmpty())
+  }
+
+  @Test
+  fun `noteGrantedTypes keeps the token when types are only added, and notes them`() {
+    val store = FakeStore(grantedNames = listOf("StepsRecord"), added = listOf("DistanceRecord"))
+
+    store.noteGrantedTypes(listOf("RestingHeartRateRecord", "StepsRecord"))
+
+    assertEquals("t0", store.token)
+    assertEquals(0, store.generation)
+    assertEquals(listOf("DistanceRecord", "RestingHeartRateRecord"), store.added)
+    assertEquals(listOf("RestingHeartRateRecord", "StepsRecord"), store.grantedNames)
+  }
+
+  @Test
+  fun `noteGrantedTypes restarts the import when a type is removed`() {
+    val store = FakeStore(grantedNames = listOf("RestingHeartRateRecord", "StepsRecord"), added = listOf("RestingHeartRateRecord"))
+
+    store.noteGrantedTypes(listOf("DistanceRecord", "StepsRecord"))
+
+    assertNull(store.token)
+    assertEquals(1, store.generation)
+    assertTrue(store.added.isEmpty())
+    assertEquals(listOf("DistanceRecord", "StepsRecord"), store.grantedNames)
+  }
+
+  @Test
+  fun `noteGrantedTypes restarts the import when types are added before there is a token`() {
+    val store = FakeStore(token = null, grantedNames = listOf("StepsRecord"))
+
+    store.noteGrantedTypes(listOf("RestingHeartRateRecord", "StepsRecord"))
+
+    assertEquals(1, store.generation)
+    assertTrue(store.added.isEmpty())
+  }
+
+  @Test
+  fun `with a token, the import reads only the added types and leaves its token pending`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, changesTokens = listOf(SECOND_IMPORT_TOKEN))
+      val store = FakeStore(token = "t0", added = listOf("StepsRecord"))
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store, uploads))
+      assertEquals(listOf("changesToken", "StepsRecord first", "StepsRecord p2", "StepsRecord p3"), reader.importRequests)
+      assertEquals(listOf(importTypes), reader.tokenTypes)
+      assertEquals(listOf<Record>(s1, s2, s3), uploads.records)
+      assertEquals("t0", store.token)
+      assertTrue(store.savedTokens.isEmpty())
+      assertEquals(SECOND_IMPORT_TOKEN, store.pending)
+      assertTrue(store.added.isEmpty())
+      assertNull(store.savedImport)
+      assertEquals(FullRefreshStamp(testToday, testZone.id), store.stamp)
+    }
+
+  @Test
+  fun `with a pending token, the import of added types waits for it to take over`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = "t0", added = listOf("RestingHeartRateRecord"), pending = SECOND_IMPORT_TOKEN)
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store))
+      assertEquals(0, reader.calls)
+      assertEquals(listOf("RestingHeartRateRecord"), store.added)
+    }
+
+  @Test
+  fun `a full import's finish clears the added types and the pending token`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages)
+      val store = FakeStore(token = null, added = listOf("StepsRecord"), pending = "stale-pending")
+
+      assertEquals(HealthConnectSyncResult.Done, runImport(reader, store))
+      assertEquals(allImportRequests, reader.importRequests)
+      assertEquals(IMPORT_TOKEN, store.token)
+      assertTrue(store.added.isEmpty())
+      assertNull(store.pending)
+    }
+
+  @Test
+  fun `a sync drains the stored token, then the pending token takes over`() =
+    runTest {
+      val reader =
+        FakeReader(
+          listOf(
+            page(nextToken = "t1", hasMore = true),
+            page(nextToken = "t2"),
+          ),
+        )
+      val store = FakeStore(pending = SECOND_IMPORT_TOKEN)
+
+      assertEquals(HealthConnectSyncResult.Done, sync(reader, store))
+      assertEquals(listOf("t0", "t1"), reader.tokensRead)
+      assertEquals(listOf("t1", "t2", SECOND_IMPORT_TOKEN), store.savedTokens)
+      assertEquals(SECOND_IMPORT_TOKEN, store.token)
+      assertNull(store.pending)
+      assertEquals("the new token refreshes the whole window", FullRefreshStamp(testToday, testZone.id), store.stamp)
+      assertEquals(7, reader.daysRead.size)
+    }
+
+  @Test
+  fun `an expired token forgets the pending token, the added types and the import of them`() =
+    runTest {
+      val saved = HealthConnectImport(IMPORT_TOKEN, testNow, listOf("RestingHeartRateRecord", "StepsRecord"), listOf("StepsRecord"), pageToken = "p2")
+      val store = FakeStore(added = listOf("StepsRecord"), pending = SECOND_IMPORT_TOKEN, savedImport = saved)
+
+      assertEquals(HealthConnectSyncResult.TokenExpired, sync(FakeReader(listOf(page(nextToken = "", tokenExpired = true))), store))
+      assertNull(store.token)
+      assertNull(store.pending)
+      assertTrue(store.added.isEmpty())
+      assertNull(store.savedImport)
+    }
+
+  @Test
+  fun `the background run with added types imports them, then syncs and hands over to the new token`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, changesTokens = listOf(SECOND_IMPORT_TOKEN))
+      val store = FakeStore(token = "t0", added = listOf("StepsRecord"))
+      val uploads = Uploads()
+
+      assertEquals(HealthConnectSyncResult.Done, backgroundSync(reader, store, uploads))
+      assertEquals(listOf("changesToken", "StepsRecord first", "StepsRecord p2", "StepsRecord p3"), reader.importRequests)
+      assertEquals(listOf<Record>(s1, s2, s3), uploads.records)
+      assertEquals(listOf("t0"), reader.tokensRead)
+      assertEquals(SECOND_IMPORT_TOKEN, store.token)
+      assertNull(store.pending)
+      assertTrue(store.added.isEmpty())
+    }
+
+  @Test
+  fun `the background run syncs the stored token when the import of added types fails to read`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, failingTypes = setOf(StepsRecord::class))
+      val store = FakeStore(token = "t0", added = listOf("StepsRecord"))
+
+      assertEquals(HealthConnectSyncResult.Done, backgroundSync(reader, store))
+      assertEquals(listOf("changesToken", "StepsRecord first"), reader.importRequests)
+      assertEquals(listOf("t0"), reader.tokensRead)
+      assertEquals("t1", store.token)
+      assertNull(store.pending)
+      assertEquals(listOf("StepsRecord"), store.added)
+      assertEquals(listOf("StepsRecord"), store.savedImport?.failedOnce)
+    }
 
   @Test
   fun `nextRetryDelay doubles from two minutes and stops at thirty`() {
