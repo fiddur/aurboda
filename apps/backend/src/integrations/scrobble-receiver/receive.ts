@@ -15,9 +15,12 @@ export interface ScrobbleReceiverDeps {
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** A clock a little off is fine; a play more than a day ahead is a client bug, and stored would sit on the timeline. */
+/**
+ * A clock a little off is fine; a play more than a day ahead is a client bug, and stored would sit on the timeline.
+ * A time past what a Date holds is an Invalid Date, whose NaN would pass a plain `>` and fail in the database.
+ */
 export const isTooFarAhead = (timestamp: Date, now: Date): boolean =>
-  timestamp.getTime() - now.getTime() > DAY_MS
+  !(timestamp.getTime() - now.getTime() <= DAY_MS)
 
 export const resolveToken = async (
   deps: Pick<ScrobbleReceiverDeps, 'resolveApiToken'>,
