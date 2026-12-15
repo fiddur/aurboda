@@ -1,6 +1,7 @@
 package net.aurboda
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -70,6 +71,18 @@ fun getPendingEntries(context: Context): List<PendingEntry> {
         Log.e(TAG, "Failed to decode pending entries", e)
         emptyList()
     }
+}
+
+/**
+ * Calls [onChange] on the main thread whenever the queue is written (a submit, Retry, a sync in
+ * this process); returns the call that stops it. The returned lambda holds the listener:
+ * SharedPreferences keeps listeners only weakly.
+ */
+fun observePendingEntries(context: Context, onChange: () -> Unit): () -> Unit {
+    val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key -> if (key == ENTRIES_KEY) onChange() }
+    prefs.registerOnSharedPreferenceChangeListener(listener)
+    return { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
 }
 
 fun removePendingEntry(context: Context, id: String) {

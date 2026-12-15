@@ -88,6 +88,25 @@ class PendingActivitySendTest {
   }
 
   @Test
+  fun `a comment for an activity the server did not name is refused, not posted`() = runTest {
+    val calls = Calls()
+    val unnamed = DataResult.Success(AddActivityResponse(success = true))
+    val outcome = send(payload.copy(comment = "Nice walk"), calls, activityResult = unnamed)
+    assertEquals(PendingActivityOutcome.CommentFailed(DataResult.Error(ACTIVITY_ID_MISSING_MESSAGE, 422)), outcome)
+    assertEquals(1, calls.activities.size)
+    assertEquals(emptyList<Pair<String, String>>(), calls.comments)
+    assertEquals(emptyList<String>(), calls.saved)
+  }
+
+  @Test
+  fun `an activity the server did not name is sent when it has no comment`() = runTest {
+    val calls = Calls()
+    val unnamed = DataResult.Success(AddActivityResponse(success = true))
+    assertEquals(PendingActivityOutcome.Sent, send(payload, calls, activityResult = unnamed))
+    assertEquals(emptyList<String>(), calls.saved)
+  }
+
+  @Test
   fun `a stored entry gets the created activity's id`() {
     val entry = PendingEntry(id = "e1", data = PendingPayload.Activity(payload), created_at = "2026-11-01T08:00:00Z")
     val updated = entry.withCreatedActivityId("a1")
