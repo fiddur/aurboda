@@ -3,6 +3,7 @@ import { endOfDay, formatISO, startOfDay, subDays } from 'date-fns'
 
 import { fetchActivities, fetchHeartRate } from '../../state/api'
 import { auth } from '../../state/auth'
+import { docsUrl } from '../../utils/docs-url'
 import { StaleAlertField } from './shared'
 import './style.css'
 
@@ -118,6 +119,14 @@ export function AndroidAppSource() {
             class="doc-link"
           >
             Health Connect documentation
+          </a>
+          <a
+            href={docsUrl('health-connect.md#plausibility-limits')}
+            target="_blank"
+            rel="noopener noreferrer"
+            class="doc-link"
+          >
+            Plausibility limits
           </a>
         </div>
 

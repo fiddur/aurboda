@@ -45,6 +45,7 @@ import { syncAllOuraData } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
 import { getStravaSyncStates, syncStrava } from '../integrations/strava/sync.ts'
 import { triggerCalorieComputation } from '../services/calorie-computation.ts'
+import { defaultImplausibleValueDeps, reportImplausibleValues } from '../services/implausible-values.ts'
 import { getSettings } from '../services/settings.ts'
 import { resetProviderSyncState } from '../services/sync-reset.ts'
 import { getVisibleSyncStates } from '../services/sync-states.ts'
@@ -197,6 +198,8 @@ export const mountSyncRouter = ({
         onSourceArrivals: sourceEnrichQueue
           ? (user, arrivals) => void sourceEnrichQueue.enqueue(user, arrivals)
           : undefined,
+        onImplausibleValues: (user, recordType, rejected) =>
+          reportImplausibleValues(defaultImplausibleValueDeps)(user, 'health_connect', recordType, rejected),
         triggerCalorieComputation: (user: string, start: Date, end: Date) =>
           triggerCalorieComputation(user, start, end),
         enqueueCalorieComputation: calorieQueue?.enqueueComputation,

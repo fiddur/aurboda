@@ -867,6 +867,7 @@ export {
   deleteHealthConnectRecords,
   getDailyAggregateValue,
   getDailyAggregateValues,
+  type HealthConnectBatchResult,
   processDailyAggregate,
   processDailyAggregates,
   processHealthConnectBatch,

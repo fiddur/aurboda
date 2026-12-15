@@ -21,6 +21,7 @@ import {
 } from '../../db/index.ts'
 import { writeCumulativeImport } from '../../services/archive-imports/dedupe.ts'
 import { getCustomMetrics, writeWithCatalogAdoption } from '../../services/custom-metrics.ts'
+import { defaultImplausibleValueDeps, reportImplausibleValues } from '../../services/implausible-values.ts'
 import { loadMetricCatalog } from '../../services/metric-catalog.ts'
 import { getSettings, getUserTimezone } from '../../services/settings.ts'
 
@@ -49,6 +50,8 @@ export const createHealthBridgeIngestDeps = ({
   insertTimeSeriesSkippingEqual,
   loadMetricCatalog,
   onActivitySynced,
+  onImplausibleValues: (user, rejected) =>
+    reportImplausibleValues(defaultImplausibleValueDeps)(user, 'health_bridge', undefined, rejected),
   processDailyAggregates,
   setSleepResetEpoch: (deviceId, epoch) => centralDb.setHealthBridgeSleepResetEpoch(deviceId, epoch),
   softDeleteActivitiesByExternalIds,

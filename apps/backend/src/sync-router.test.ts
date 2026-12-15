@@ -126,6 +126,68 @@ describe('sync router', () => {
     })
   })
 
+  describe('implausible values (#1723)', () => {
+    const rejection = {
+      kind: 'hrv_rmssd' as const,
+      limit: 300,
+      origin: 'com.example.writer',
+      time: new Date('2026-12-05T01:00:00Z'),
+      value: 500,
+    }
+
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    const send = (app: express.Express) =>
+      request(app)
+        .post('/sync/HeartRateVariabilityRmssdRecord')
+        .send({
+          data: [{ heartRateVariabilityMillis: 500, metadata: { id: 'h1' }, time: '2026-12-05T01:00:00Z' }],
+        })
+
+    test('reports the rejections with the record type and still answers success', async () => {
+      const onImplausibleValues = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(mockDeps.processHealthConnectBatch).mockResolvedValueOnce({
+        arrivals: [],
+        rejected: [rejection],
+      })
+
+      const response = await send(appWith({ onImplausibleValues }))
+
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ success: true })
+      expect(onImplausibleValues).toHaveBeenCalledWith('testuser', 'HeartRateVariabilityRmssdRecord', [
+        rejection,
+      ])
+    })
+
+    test('reports nothing when nothing was rejected', async () => {
+      const onImplausibleValues = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(mockDeps.processHealthConnectBatch).mockResolvedValueOnce({ arrivals: [], rejected: [] })
+
+      const response = await send(appWith({ onImplausibleValues }))
+
+      expect(response.status).toBe(200)
+      expect(onImplausibleValues).not.toHaveBeenCalled()
+    })
+
+    test('answers success without the dependency', async () => {
+      vi.mocked(mockDeps.processHealthConnectBatch).mockResolvedValueOnce({
+        arrivals: [],
+        rejected: [rejection],
+      })
+
+      const response = await send(appWith({ onImplausibleValues: undefined }))
+
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ success: true })
+    })
+  })
+
   describe('daily-aggregates endpoint', () => {
     test('processes multiple aggregates', async () => {
       const app = createTestApp()

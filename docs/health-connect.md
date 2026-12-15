@@ -81,6 +81,9 @@ app neither requests the permission nor reads it there. A breathing session (`mi
 becomes a `guided_breathing` activity and every other session type a `meditation` activity, with the raw
 `mindfulnessSessionType` integer kept in the activity's `data`.
 
+A sleep whose deep sleep cannot be true is kept without its deep, light and REM split, and an HRV value
+outside what a person has is not stored; see [Plausibility limits](#plausibility-limits).
+
 #### Menstruation and sexual activity
 
 A cycle-tracking app's records become activities of the catalogue types `menstruation` and
@@ -203,7 +206,49 @@ The app uses Health Connect's **Changes API** with token-based tracking:
 2. Cumulative metrics (steps, distance, etc.) are sent as deduplicated **daily aggregates** to `POST /api/sync/daily-aggregates`
 3. All other records are sent as raw data to `POST /api/sync/{recordType}` (e.g., `/api/sync/HeartRateRecord`)
 4. Deleted records are reported to `POST /api/sync/deletions`
-5. Backend processes each record: stores raw JSON, extracts metrics to time series, creates activities for exercise, sleep, mindfulness, menstruation and sexual activity
+5. Backend processes each record: stores raw JSON, extracts metrics to time series, drops values past the [plausibility limits](#plausibility-limits), creates activities for exercise, sleep, mindfulness, menstruation and sexual activity
+
+### Plausibility limits
+
+Health Connect takes writes from any Android app and checks little, so Aurboda holds what arrives to a
+fixed, wide set of limits for values that cannot be true ([#1723](https://github.com/fiddur/aurboda/issues/1723)).
+The limits are the same for every app, and catch the impossible, not the unusual:
+
+| Kind           | Rejected when                                                                                                                    |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `sleep_stages` | Deep sleep is more than 50 % of the asleep time (light, deep, REM and plain sleeping), on a sleep of at least 180 minutes asleep |
+| `hrv_rmssd`    | An HRV (RMSSD) below 1 ms or above 300 ms                                                                                        |
+| `hrv_sdnn`     | An HRV (SDNN) from [Health Bridge](./health-bridge.md) below 1 ms or above 300 ms                                                |
+
+Deep sleep is normally about 13–25 % of a night and recovery sleep pushes it higher, but not past half of
+three hours or more. A shorter sleep swings too much to judge, so a nap is never rejected. Health Connect
+itself already holds `HeartRateVariabilityRmssdRecord` to 1–200 ms when an app writes one, so the HRV limit
+is a backstop there; it matters more for Apple Health, which enforces no range.
+
+What a rejection does:
+
+- The **raw record is always kept**, so a changed limit can be applied later by reprocessing it. Nothing
+  already stored is reprocessed when the limits change.
+- A rejected **HRV** value is not stored as a metric point.
+- A rejected **sleep** keeps its times, its asleep/awake timeline and its total sleep; only the split goes:
+  light, deep and REM stages become plain "sleeping", as a Fitbit night looks.
+  - A sleep stored under a provider's identity (a Garmin sleep, see [Source identity](#source-identity))
+    leaves its stages to the provider: Health Connect's copy brings no stages, and the ones Garmin's own
+    sync wrote stay.
+  - A VeryFit night ([VeryFit sleep results](#veryfit-sleep-results)) is judged by its per-stage seconds
+    when it has no timeline; a rejected one loses `deep_sleep_seconds`, `light_sleep_seconds` and
+    `rem_sleep_seconds`, and keeps its sleep score and the rest.
+- Each upload (one `POST /api/sync/{recordType}`) that rejected anything writes one `warn` line to the
+  audit log, category `sync`: `Health Connect <RecordType>: left out <n> implausible value(s)`, with the
+  count per kind and writing app (`metadata.dataOrigin`) in its details.
+- The first rejection of a kind from a writing app raises an **Implausible values** notification
+  (`implausible_values`, see [Notifications](./features/notifications.md)), which opens the Android app's
+  page under Data sources. Later ones from that app are only counted in the audit log. The notification
+  can come again only once the earlier one is pruned (read and 90 days old, or 365 days old), and nothing
+  is remembered while the type is switched off.
+
+Sleep efficiency is not gated: neither Health Connect nor Health Bridge writes it (Health Connect has no
+such field, and VeryFit's `sleepEfficiency` stays in `data.veryfit`). Only Oura writes the metric.
 
 ### Source identity
 

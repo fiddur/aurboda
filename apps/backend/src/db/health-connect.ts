@@ -20,6 +20,16 @@ import {
   healthConnectEventTypes,
   mindfulnessActivityType,
 } from '../services/health-connect-events.ts'
+import {
+  breakdownOfTimeline,
+  breakdownOfTotals,
+  type Implausible,
+  judgeHrv,
+  judgeSleepStages,
+  type Rejection,
+  STAGE_TOTAL_KEYS,
+  withoutStageSplit,
+} from '../services/plausibility.ts'
 import { singleLiftExerciseName, singleLiftTypeForHealthConnect } from '../services/single-lift-types.ts'
 import { applyVeryFitSleepNotes } from '../services/veryfit-sleep-notes.ts'
 
@@ -113,6 +123,57 @@ const recordNotes = (
   const notes = healthConnectNotes(data)
   const veryfit = recordType === 'SleepSessionRecord' ? applyVeryFitSleepNotes(data, notes) : undefined
   return veryfit ?? { data, notes, score: undefined }
+}
+
+/** The app that wrote a Health Connect record. */
+const dataOriginOf = (data: Record<string, unknown>): string => {
+  const origin = (data.metadata as Record<string, unknown> | undefined)?.dataOrigin
+  return typeof origin === 'string' && origin !== '' ? origin : 'unknown'
+}
+
+/**
+ * A sleep's data with an implausible deep/light/REM split taken out (#1723). A plain row gets its timeline
+ * collapsed to asleep/awake rather than losing the key, since the upsert merge would keep an earlier upload's
+ * stages; a row under a provider identity leaves `stages` to the provider (#1831).
+ */
+const gateSleepData = (
+  data: Record<string, unknown>,
+  { providerIdentity }: { providerIdentity: boolean },
+): { data: Record<string, unknown>; rejected: Implausible | null } => {
+  const timeline = breakdownOfTimeline(data.stages)
+  if (timeline) {
+    const rejected = judgeSleepStages(timeline)
+    if (!rejected) return { data, rejected: null }
+    const { stages, ...rest } = data
+    return {
+      data: providerIdentity ? rest : { ...rest, stages: withoutStageSplit(stages as unknown[]) },
+      rejected,
+    }
+  }
+  const totals = breakdownOfTotals(data)
+  const rejected = totals && judgeSleepStages(totals)
+  if (!rejected) return { data, rejected: null }
+  return {
+    data: Object.fromEntries(
+      Object.entries(data).filter(([key]) => !(STAGE_TOTAL_KEYS as readonly string[]).includes(key)),
+    ),
+    rejected,
+  }
+}
+
+const gateHrvPoints = (
+  recordType: string,
+  points: TimeSeriesPoint[],
+): { points: TimeSeriesPoint[]; rejected: (Implausible & { time: Date })[] } => {
+  if (recordType !== 'HeartRateVariabilityRmssdRecord') return { points, rejected: [] }
+  const accepted: TimeSeriesPoint[] = []
+  const rejected: (Implausible & { time: Date })[] = []
+  for (const point of points) {
+    const implausible = judgeHrv('hrv_rmssd', point.value)
+    if (implausible) rejected.push({ ...implausible, time: point.time })
+    else accepted.push(point)
+  }
+  return { points: accepted, rejected }
 }
 
 interface ScoredSleep {
@@ -233,9 +294,13 @@ const storeHealthConnectActivity = async (
   const identity = resolveHealthConnectIdentity(recordType, data)
   if (identity) await adoptForIdentity(user, identity, activityType, startTime)
   const parsed = recordNotes(recordType, data)
+  const gated =
+    recordType === 'SleepSessionRecord'
+      ? gateSleepData(parsed.data, { providerIdentity: identity !== null }).data
+      : parsed.data
   const activity: Activity = {
     activity_type: activityType,
-    data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
+    data: { ...stripExerciseTypeFromData(gated), ...singleLiftSets(data), ...identity?.data },
     end_time: endTime,
     external_id: identity?.external_id,
     source: identity?.source ?? 'health_connect',
@@ -271,7 +336,8 @@ export const processHealthConnectData = async (
 
   const metric = healthConnectMetricMapping[recordType]
   if (metric) {
-    const points = extractTimeSeriesPoints(recordType, metric, data)
+    // The batch path reports what the gate rejects; this path, which no route calls, only stores the same.
+    const { points } = gateHrvPoints(recordType, extractTimeSeriesPoints(recordType, metric, data))
     if (points.length > 0) {
       await insertTimeSeries(user, points)
     }
@@ -305,6 +371,11 @@ export const processHealthConnectData = async (
   return storeHealthConnectActivity(user, recordType, data)
 }
 
+export interface HealthConnectBatchResult {
+  arrivals: SourceArrival[]
+  rejected: Rejection[]
+}
+
 /**
  * Process a batch of Health Connect records efficiently using bulk inserts.
  *
@@ -320,8 +391,8 @@ export const processHealthConnectBatch = async (
   user: string,
   recordType: string,
   records: Record<string, unknown>[],
-): Promise<SourceArrival[]> => {
-  if (records.length === 0) return []
+): Promise<HealthConnectBatchResult> => {
+  if (records.length === 0) return { arrivals: [], rejected: [] }
 
   const rawRecords: RawRecord[] = []
   const allTimeSeriesPoints: TimeSeriesPoint[] = []
@@ -337,8 +408,10 @@ export const processHealthConnectBatch = async (
   }[] = []
   const mealRecords: Record<string, unknown>[] = []
   const sleepScores: ScoredSleep[] = []
+  const rejected: Rejection[] = []
 
   for (const data of records) {
+    const origin = dataOriginOf(data)
     const externalId = (data.metadata as Record<string, unknown>)?.id as string | undefined
 
     rawRecords.push({
@@ -351,8 +424,12 @@ export const processHealthConnectBatch = async (
 
     const metric = healthConnectMetricMapping[recordType]
     if (metric) {
-      const points = extractTimeSeriesPoints(recordType, metric, data)
-      pushAll(allTimeSeriesPoints, points)
+      const gated = gateHrvPoints(recordType, extractTimeSeriesPoints(recordType, metric, data))
+      pushAll(allTimeSeriesPoints, gated.points)
+      pushAll(
+        rejected,
+        gated.rejected.map((r) => ({ ...r, origin })),
+      )
     }
 
     if (recordType === 'BloodPressureRecord') {
@@ -385,9 +462,14 @@ export const processHealthConnectBatch = async (
       const identity = resolveHealthConnectIdentity(recordType, data)
       if (identity) identified.push({ activityType: resolvedType, identity, startTime })
       const parsed = recordNotes(recordType, data)
+      const gated =
+        recordType === 'SleepSessionRecord'
+          ? gateSleepData(parsed.data, { providerIdentity: identity !== null })
+          : { data: parsed.data, rejected: null }
+      if (gated.rejected) rejected.push({ ...gated.rejected, origin, time: startTime })
       const activity: Activity = {
         activity_type: resolvedType,
-        data: { ...stripExerciseTypeFromData(parsed.data), ...singleLiftSets(data), ...identity?.data },
+        data: { ...stripExerciseTypeFromData(gated.data), ...singleLiftSets(data), ...identity?.data },
         end_time: endTime,
         external_id: identity?.external_id,
         source: identity?.source ?? 'health_connect',
@@ -479,7 +561,7 @@ export const processHealthConnectBatch = async (
     await processNutritionRecord(user, data)
   }
 
-  return identified.map(({ identity }) => toArrival(identity))
+  return { arrivals: identified.map(({ identity }) => toArrival(identity)), rejected }
 }
 
 // eslint-disable-next-line complexity -- TODO: refactor

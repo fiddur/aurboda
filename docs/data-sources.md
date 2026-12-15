@@ -121,6 +121,9 @@ An hourly job (cron `7 * * * *`) checks every account that is not read-only:
 - **`sync_stale`**: a connected source that has delivered data sent nothing for N days, once per quiet
   period; new data ends it. Not raised while the source's sync is being refused.
 
+A third, **`implausible_values`**, says when Health Connect or Health Bridge brought a value that cannot be
+true, which was left out; see [Plausibility limits](./health-connect.md#plausibility-limits).
+
 "Connected" and "last data" per source:
 
 | Source                            | Connected when                                     | Last data                                                                                           |
