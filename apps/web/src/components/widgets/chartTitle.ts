@@ -1,9 +1,4 @@
-import {
-  type ActivityMeasure,
-  exerciseMuscleInfo,
-  measureGoalTitle,
-  muscleGroupFilter,
-} from '@aurboda/api-spec'
+import { type ActivityMeasure, measureFilterSubject, measureGoalTitle } from '@aurboda/api-spec'
 
 import { tagList } from '../../pages/Journal/journal-list'
 import { toDisplayName } from '../../utils/displayName'
@@ -14,12 +9,6 @@ interface ChartSource {
   measure?: ActivityMeasure
   pattern?: string
   source_type: string
-}
-
-/** What a chart's filter reads as: the exercise, or a muscle group's display name. */
-export const filterSubject = (filter_field?: string, filter_value?: string): string | undefined => {
-  const muscle = muscleGroupFilter(filter_field, filter_value)
-  return muscle ? exerciseMuscleInfo[muscle.group].name : filter_value
 }
 
 /** `Bench Press · Best e1RM` or `Chest · Sets` for an activity-measure chart; undefined for any other source. */
@@ -34,7 +23,7 @@ export const measureChartTitle = ({
     return undefined
   }
   const typeName = pattern ? toDisplayName(pattern) : undefined
-  const subject = filterSubject(filter_field, filter_value)
+  const subject = measureFilterSubject(filter_field, filter_value)
   return measure ? measureGoalTitle(measure, subject, typeName) : (subject ?? typeName)
 }
 

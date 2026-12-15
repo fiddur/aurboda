@@ -85,6 +85,23 @@ describe('goalFormat', () => {
     expect(goalFormat({ ...measure, losing_tomorrow: 0 }).losingTomorrow).toBe('')
   })
 
+  test('a muscle-group goal takes the group as its subject and shows fractional sets', () => {
+    const f = goalFormat({
+      ...measure,
+      aggregation: 'sum',
+      current: 9.5,
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      losing_tomorrow: 0,
+      measure: 'set_count',
+      min: 10,
+      unit: '',
+      window: '7d',
+    })
+    expect(f.label).toBe('Chest · Sets')
+    expect(f.format(9.5)).toBe('9.5')
+  })
+
   test('a volume goal groups thousands', () => {
     const f = goalFormat({ ...measure, aggregation: 'sum', current: 12_000, measure: 'volume' })
     expect(f.format(12_000)).toBe(`12${THIN}000 kg`)

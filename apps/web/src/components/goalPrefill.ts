@@ -3,6 +3,9 @@ import {
   activityMeasures,
   type Goal,
   type GoalTrendSourceType,
+  isSummedActivityMeasure,
+  muscleGroupBreakdownPath,
+  muscleGroupFilter,
   type TrendDisplayPeriod,
   type TrendGoal,
 } from '@aurboda/api-spec'
@@ -105,13 +108,18 @@ export const goalFromQuery = (query: Record<string, string>, id: string): Goal |
   if (query.new !== 'measure') return undefined
   const measure = parseMeasure(query.measure)
   if (!measure || !query.activity_type) return undefined
+  const filter = filterOf(query)
+  const onMuscleGroup =
+    isSummedActivityMeasure(measure) &&
+    muscleGroupFilter(filter?.filter_field, filter?.filter_value) !== undefined
+  const musclePath = filter !== undefined && muscleGroupBreakdownPath(filter.filter_field) !== undefined
   return {
     activity_type: query.activity_type,
     aggregation: defaultAggregation(measure),
-    ...filterOf(query),
+    ...(musclePath && !onMuscleGroup ? {} : filter),
     goal_type: 'measure',
     id,
     measure,
-    window: '30d',
+    window: onMuscleGroup ? '7d' : '30d',
   }
 }

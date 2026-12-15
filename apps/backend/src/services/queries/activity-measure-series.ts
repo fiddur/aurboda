@@ -3,12 +3,13 @@
  * series over time: charting a measure per bucket, and measure goals.
  */
 
-import type { ActivityMeasures } from '@aurboda/api-spec'
+import type { ActivityMeasures, MuscleGroupFilter } from '@aurboda/api-spec'
 
 import type { MergedActivity } from '../../db/types.ts'
 
 import { expandActivityTypes, getActivities, getActivityTypeDefinitions } from '../../db/index.ts'
 import {
+  combineMeasures,
   groupItemsByKey,
   listFieldOf,
   listItems,
@@ -17,7 +18,13 @@ import {
   normalizeItemValue,
   parseFieldPath,
 } from '../activity-measures.ts'
-import { type ExerciseEntryResolver, measuresByMuscleGroup } from '../muscle-group-measures.ts'
+import {
+  type ExerciseEntryResolver,
+  type MuscleGroupContribution,
+  measuresByMuscleGroup,
+  muscleGroupContributions,
+} from '../muscle-group-measures.ts'
+import { loadMuscleGroupResolvers } from '../muscle-group-resolvers.ts'
 import { itemPath, matchesFilter, sessionId } from './activity-sessions.ts'
 
 export interface MeasuredActivity {
@@ -123,4 +130,49 @@ export const measuresByMuscleGroupOf = (
   const { field, key } = parseFieldPath(path)
   if (key === undefined) return []
   return measuresByMuscleGroup(measuredItems(activity, field, filter) ?? [], key, resolveEntry)
+}
+
+/** The exercises of the activity's items that train `muscle.group`, each times its recruitment weight. */
+export const muscleGroupContributionsOf = (
+  activity: MergedActivity,
+  muscle: MuscleGroupFilter,
+  resolveEntry: ExerciseEntryResolver,
+): MuscleGroupContribution[] => {
+  const { field, key } = parseFieldPath(muscle.path)
+  if (key === undefined) return []
+  return muscleGroupContributions(listItems(activity.data, field), key, resolveEntry, muscle.group)
+}
+
+/** The sessions with measures over the group's exercises only; sessions none of which trains it are dropped. */
+export const muscleGroupMeasured = (
+  measured: MeasuredActivity[],
+  muscle: MuscleGroupFilter,
+  resolverOf: (activityType: string) => ExerciseEntryResolver,
+): MeasuredActivity[] =>
+  measured.flatMap((m) => {
+    const contributions = muscleGroupContributionsOf(m.activity, muscle, resolverOf(m.activity.activity_type))
+    return contributions.length > 0
+      ? [{ ...m, measures: combineMeasures(contributions.map((c) => c.measures)) }]
+      : []
+  })
+
+/**
+ * Sessions of `activityType` started in `[start, end]` with the summed measures of the exercises
+ * that train one muscle group, each weighted by its recruitment, as the muscle-group charts count them.
+ */
+export const queryMuscleGroupMeasuredActivities = async (
+  user: string,
+  activityType: string,
+  start: Date,
+  end: Date,
+  muscle: MuscleGroupFilter,
+): Promise<MeasuredActivity[]> => {
+  const measured = await queryMeasuredActivities(user, activityType, start, end)
+  const resolvers = await loadMuscleGroupResolvers(
+    user,
+    activityType,
+    measured.map((m) => m.activity.activity_type),
+    [muscle.path],
+  )
+  return muscleGroupMeasured(measured, muscle, (type) => resolvers(type, muscle.path))
 }

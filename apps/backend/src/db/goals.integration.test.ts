@@ -106,4 +106,23 @@ describe('goals', () => {
 
     expect(await getGoals(user)).toEqual([goal])
   })
+
+  test('a muscle-group measure goal round-trips with its range', async () => {
+    const user = getTestUser()
+    const goal: Goal = {
+      activity_type: 'strength_training',
+      aggregation: 'sum',
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      goal_type: 'measure',
+      id: ID,
+      max: 12,
+      measure: 'set_count',
+      min: 6,
+      window: '7d',
+    }
+    await insertGoal(user, goal)
+
+    expect(await getGoals(user)).toEqual([goal])
+  })
 })

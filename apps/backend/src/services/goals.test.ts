@@ -29,6 +29,7 @@ vi.mock('./settings', () => ({
 vi.mock('./queries/activity-measure-series', async (importOriginal) => ({
   ...(await importOriginal<typeof measureSeries>()),
   queryMeasuredActivities: vi.fn(),
+  queryMuscleGroupMeasuredActivities: vi.fn(),
 }))
 
 vi.mock('./trends', () => ({
@@ -715,6 +716,7 @@ describe('measure goal progress', () => {
       activity_type_name: 'Strength Training',
       aggregation: 'max',
       current: 98,
+      filter_field: 'sets.exercise',
       filter_value: 'Bench Press',
       goal_type: 'measure',
       id: 'goal-measure-1',
@@ -776,6 +778,80 @@ describe('measure goal progress', () => {
       losing_tomorrow: 0,
       title: 'Bench Press · Best e1RM',
       unit: 'kg',
+    })
+  })
+
+  describe('on a muscle group', () => {
+    const chestGoal = {
+      activity_type: 'strength_training',
+      aggregation: 'sum' as const,
+      filter_field: 'sets.exercise.muscle_group',
+      filter_value: 'chest',
+      goal_type: 'measure' as const,
+      id: 'goal-measure-chest',
+      measure: 'set_count' as const,
+      min: 10,
+      window: '7d',
+    }
+
+    test('sums the weighted sets of the window, rounded as the charts round them', async () => {
+      vi.mocked(settings.getEffectiveGoals).mockResolvedValue([chestGoal])
+      vi.mocked(measureSeries.queryMuscleGroupMeasuredActivities).mockResolvedValue([
+        measured('2026-01-27T09:00:00Z', { set_count: 0.1 }),
+        measured('2026-01-27T17:00:00Z', { set_count: 0.2 }),
+        measured('2026-01-30T17:00:00Z', { set_count: 0.3 }),
+        measured('2026-02-01T17:00:00Z', { set_count: 0.3 }),
+        measured('2026-02-02T09:00:00Z', { set_count: 0.3 }),
+      ])
+
+      const [progress] = await getGoalsProgress('testuser')
+
+      expect(progress).toEqual({
+        activity_type: 'strength_training',
+        activity_type_name: 'Strength Training',
+        aggregation: 'sum',
+        current: 1.2,
+        filter_field: 'sets.exercise.muscle_group',
+        filter_value: 'chest',
+        goal_type: 'measure',
+        id: 'goal-measure-chest',
+        losing_tomorrow: 0.3,
+        max: undefined,
+        measure: 'set_count',
+        min: 10,
+        unit: '',
+        window: '7d',
+      })
+      expect(measureSeries.queryMuscleGroupMeasuredActivities).toHaveBeenCalledWith(
+        'testuser',
+        'strength_training',
+        new Date('2026-01-27T00:00:00Z'),
+        new Date('2026-02-02T12:00:00Z'),
+        { group: 'chest', path: 'sets.exercise' },
+      )
+      expect(measureSeries.queryMeasuredActivities).not.toHaveBeenCalled()
+    })
+
+    test('three sets at a weight of 0.3 make 0.9', async () => {
+      vi.mocked(settings.getEffectiveGoals).mockResolvedValue([chestGoal])
+      vi.mocked(measureSeries.queryMuscleGroupMeasuredActivities).mockResolvedValue([
+        measured('2026-01-30T17:00:00Z', { set_count: 0.3 }),
+        measured('2026-01-31T17:00:00Z', { set_count: 0.3 }),
+        measured('2026-02-01T17:00:00Z', { set_count: 0.3 }),
+      ])
+
+      const [progress] = await getGoalsProgress('testuser')
+
+      expect(progress?.current).toBe(0.9)
+    })
+
+    test("the widget title names the muscle group's display name and the measure", async () => {
+      vi.mocked(settings.getEffectiveGoals).mockResolvedValue([chestGoal])
+      vi.mocked(measureSeries.queryMuscleGroupMeasuredActivities).mockResolvedValue([])
+
+      const [widget] = await widgetProgress('testuser')
+
+      expect(widget).toMatchObject({ current: 0, title: 'Chest · Sets' })
     })
   })
 })

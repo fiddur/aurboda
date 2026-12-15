@@ -1,11 +1,16 @@
-import type { ActivityTypeDefinition } from '@aurboda/api-spec'
+import type { ActivityTypeDefinition, StoredExerciseCatalogEntry } from '@aurboda/api-spec'
 
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import type { MergedActivity } from '../../db/types.ts'
 
 import * as db from '../../db/index.ts'
-import { measuresByItemValue, queryMeasuredActivities } from './activity-measure-series.ts'
+import {
+  type MeasuredActivity,
+  measuresByItemValue,
+  muscleGroupMeasured,
+  queryMeasuredActivities,
+} from './activity-measure-series.ts'
 
 vi.mock('../../db', () => ({
   expandActivityTypes: vi.fn().mockImplementation((_user: string, types: string[]) => Promise.resolve(types)),
@@ -163,5 +168,54 @@ describe('measuresByItemValue', () => {
 
   test('a scalar path has no item values', () => {
     expect(measuresByItemValue(s1, 'location')).toEqual([])
+  })
+})
+
+describe('muscleGroupMeasured', () => {
+  const catalogue: Record<string, StoredExerciseCatalogEntry> = {
+    'bench press': { key: 'bench', muscles: { chest: 1, front_delts: 0.5 } } as StoredExerciseCatalogEntry,
+    squat: { key: 'squat', muscles: { glutes: 0.5, quadriceps: 1 } } as StoredExerciseCatalogEntry,
+  }
+  const resolveEntry = (value: string) => catalogue[value.trim().toLowerCase()]
+  const session = (a: MergedActivity): MeasuredActivity => ({ activity: a, id: a.id ?? '', measures: {} })
+  const benchDay = lift('b1', '2026-08-01T17:00:00Z', [
+    bench(40, 10, { set_type: 'warmup' }),
+    bench(80, 5),
+    bench(80, 5),
+    bench(80, 5),
+    squat(100, 5),
+  ])
+  const squatDay = lift('q1', '2026-08-02T17:00:00Z', [squat(100, 5)])
+  const mysteryDay = lift('m1', '2026-08-03T17:00:00Z', [{ exercise: 'Mystery Press', reps: 5, weight: 50 }])
+  const chest = { group: 'chest' as const, path: 'sets.exercise' }
+
+  test("counts the working sets of the group's exercises by their recruitment weight", () => {
+    const [chestSession] = muscleGroupMeasured([session(benchDay)], chest, () => resolveEntry)
+    const [shoulderSession] = muscleGroupMeasured(
+      [session(benchDay)],
+      { group: 'shoulders', path: 'sets.exercise' },
+      () => resolveEntry,
+    )
+    expect(chestSession?.measures).toMatchObject({ set_count: 3, total_reps: 15, volume: 1200 })
+    expect(shoulderSession?.measures).toMatchObject({ set_count: 1.5, total_reps: 7.5, volume: 600 })
+  })
+
+  test('drops sessions none of whose exercises trains the group, and exercises outside the catalogue', () => {
+    const measured = muscleGroupMeasured(
+      [session(benchDay), session(squatDay), session(mysteryDay)],
+      chest,
+      () => resolveEntry,
+    )
+    expect(measured.map((m) => m.id)).toEqual(['b1'])
+  })
+
+  test("resolves each session's exercises by its own activity type", () => {
+    const resolverOf = vi.fn(() => resolveEntry)
+    muscleGroupMeasured(
+      [session(benchDay), session({ ...squatDay, activity_type: 'gym' })],
+      chest,
+      resolverOf,
+    )
+    expect(resolverOf.mock.calls).toEqual([['strength_training'], ['gym']])
   })
 })
