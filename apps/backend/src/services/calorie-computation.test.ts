@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
-import { enqueueCalorieSync } from './calorie-computation.ts'
+import { enqueueCalorieSync, resolveZoneMetsContext } from './calorie-computation.ts'
 
 const mockEnqueueInserts = vi.fn().mockResolvedValue(0)
 vi.mock('../db/index.ts', () => ({
@@ -61,5 +61,24 @@ describe('enqueueCalorieSync', () => {
     await expect(
       enqueueCalorieSync('test-user', [{ end_time: new Date(), kcal_active: 1, time: new Date() }]),
     ).resolves.toBeUndefined()
+  })
+})
+
+describe('resolveZoneMetsContext', () => {
+  const garminZones = { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 }
+  const ownZones = { 1: 86, 2: 103, 3: 121, 4: 138, 5: 155 }
+
+  test("uses Garmin's zones when the user follows them", () => {
+    const ctx = resolveZoneMetsContext(
+      { garmin_hr_zones: garminZones, hr_zone_source: 'garmin', hr_zone_start: ownZones },
+      40,
+      55,
+    )
+    expect(ctx.zones).toEqual(garminZones)
+  })
+
+  test("uses the custom zones when Garmin's are stored but not chosen", () => {
+    const ctx = resolveZoneMetsContext({ garmin_hr_zones: garminZones, hr_zone_start: ownZones }, 40, 55)
+    expect(ctx.zones).toEqual(ownZones)
   })
 })

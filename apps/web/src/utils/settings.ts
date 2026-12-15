@@ -88,7 +88,6 @@ export const selectedHrZoneSource = (
   settings: Pick<UserSettingsResponse, 'hr_zone_source'> | undefined,
 ): HrZoneSourceValue => (settings?.hr_zone_source === 'garmin' ? 'garmin' : 'aurboda')
 
-/** Whether the effective zones are Garmin's; the zone inputs are then read-only and show them. */
 export const followsGarminZones = (
   settings: Pick<UserSettingsResponse, 'hr_zone_start_source'> | undefined,
 ): boolean => settings?.hr_zone_start_source === 'garmin'
@@ -100,12 +99,10 @@ export const displayedHrZones = (
 ): HrZoneThresholds =>
   (followsGarminZones(settings) ? settings?.hr_zone_start : formZones) ?? defaultHrZoneThresholds
 
-/** What saving a "Zones from" choice sends. */
 export const hrZoneSourceUpdate = (value: HrZoneSourceValue): UpdateSettingsInput => ({
   hr_zone_source: value === 'garmin' ? 'garmin' : null,
 })
 
-/** The line under the zone inputs, from where the effective zones come from. */
 export const hrZoneSourceHint = (
   source: UserSettingsResponse['hr_zone_start_source'] | undefined,
 ): string => {
