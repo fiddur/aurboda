@@ -187,7 +187,7 @@ export const archiveImportSources: ArchiveImportSourceInfo[] = [
   {
     archive_name: 'Last.fm scrobbles CSV',
     how_to_export: [
-      'Open mainstream.ghan.nl/export.html (or lastfm.ghan.nl/export) in a browser.',
+      'Open lastfm.ghan.nl/export (or the older mainstream.ghan.nl/export.html) in a browser.',
       'Enter your Last.fm username, choose Scrobbles (not Loved tracks) and CSV, and download the file.',
       'Choose the CSV file here, or a ZIP of it. It is read in your browser and sent in parts if it is large.',
       'A later export can be imported again: scrobbles already in Aurboda are not stored twice.',

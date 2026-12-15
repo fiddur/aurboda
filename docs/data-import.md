@@ -927,10 +927,11 @@ is not available (it needs Last.fm Pro since December 2026) or for the years bef
 
 ### Getting the file
 
-1. Open [mainstream.ghan.nl/export.html](https://mainstream.ghan.nl/export.html) (or
-   [lastfm.ghan.nl/export](https://lastfm.ghan.nl/export/)) in a browser.
+1. Open [lastfm.ghan.nl/export](https://lastfm.ghan.nl/export/) (or the older
+   [mainstream.ghan.nl/export.html](https://mainstream.ghan.nl/export.html)) in a browser.
 2. Enter your Last.fm username, choose **Scrobbles** (not Loved tracks) and **CSV**, and download the file,
-   `scrobbles-<user>-<time>.csv`. A long history takes a while to fetch.
+   `recenttracks-<user>-<time>.csv` (the older tool names it `scrobbles-<user>-<time>.csv`). A long history
+   takes a while to fetch: 20 years, about 120,000 scrobbles, is a 20 MB file.
 3. In Aurboda, open **Data sources → Import → Last.fm** (the Last.fm page links there too) and choose the CSV file,
    or a ZIP of it, or drop it on the page.
 
