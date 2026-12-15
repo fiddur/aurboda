@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 14         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 462        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 463        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -810,6 +810,7 @@ endpoints too.
 | POST   | `/api/sync/outbound/fail`                 | `user`       | Report outbound sync failures            |
 | POST   | `/api/sync/{recordType}`                  | `user`       | Sync Health Connect records              |
 | GET    | `/api/user/settings`                      | `user`       | Get user settings                        |
+| GET    | `/api/user/settings/menu`                 | `user`       | Get the menu settings                    |
 | POST   | `/api/webauthn/auth/options`              | `login`      | Get authentication options               |
 | POST   | `/api/webauthn/auth/verify`               | `login`      | Verify authentication assertion          |
 

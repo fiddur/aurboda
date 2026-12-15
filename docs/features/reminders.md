@@ -60,7 +60,9 @@ open: none, one of the app's pages, or another in-app path.
 
 The app opens the same page from **More → Inbox → Reminders**. Its notification poll runs every 15
 minutes, which would make a reminder up to 15 minutes late, so after each poll it reads
-`GET /reminders` and schedules one extra poll a minute after `next_due_at`. See
+`GET /reminders` and schedules one extra poll a minute after `next_due_at`, keeping an earlier extra
+poll that has not run yet (a poll just after a reminder's time, before the server has raised it,
+already reads the next day's time). See
 [Android app](../android-app.md#notifications).
 
 ## API

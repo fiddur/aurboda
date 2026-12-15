@@ -73,7 +73,7 @@ Setup, as in the web menu (see [Reminders](features/reminders.md)); at the botto
 **Settings** (in the web menu's footer), the **Audit log** (reached from Settings on the web), and
 the two native-only screens, **Live** sensors ([BLE](#live-sensors)) and **Account** (server URL,
 logout). Home and Add are bottom tabs, not hub entries. The admin-only entries (**Admin**, under
-Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings`
+Setup) show only to admins, as on the web: the app learns it from `is_admin` in `GET /user/settings/menu`
 (`AppState.isAdmin`, unknown and so hidden until the server has answered) and hands it to embedded
 pages through the auth bridge, where the web admin pages read it. Selecting an entry pushes it in place; the system back gesture returns
 to the hub (after any embedded page has exhausted its own WebView history), and so does tapping
@@ -90,7 +90,8 @@ the bottom bar each embedded tab maps to its web page (`tabWebPath`: Home `/`, A
 `/feed`) and `visibleMainTabs` drops the hidden ones; Home, Sync and More always stay. Hiding only
 removes the entry: a notification or widget link still opens the page. The app holds the last list
 it fetched in `AppState.hiddenPages` (and `is_admin` in `AppState.isAdmin`), fetched with
-`GET /user/settings` when the main screen starts
+`GET /user/settings/menu` (`fetchMenuSettings`; a server from before that route answers 404, and the
+app then reads the same two fields from `GET /user/settings`) when the main screen starts
 or resumes, when More is tapped and when an embedded page (such as Settings, where the switches
 are) is closed; a failed fetch keeps the last list, and before the first one nothing is hidden.
 
@@ -136,9 +137,11 @@ wait, 10 minutes by default, which is shorter than the poll interval. The period
 `checkSoon` are two unique works, so they share one lock and never post the same notification
 at once. A [reminder](features/reminders.md) should arrive on time too, so after each successful
 poll the worker reads `GET /reminders` and, when `next_due_at` is set, schedules one more poll a
-minute after it (`NotificationWorker.scheduleReminderPoll`, the delay from the pure
-`reminderPollDelaySeconds` in `ReminderPoll.kt`): a third unique work with its own name, replaced
-each time, so it and `checkSoon` never cancel each other. A failed read schedules nothing and
+minute after it (`NotificationWorker.scheduleReminderPoll`, the time and delay from the pure
+`nextReminderPoll` in `ReminderPoll.kt`): a third unique work with its own name, so it and
+`checkSoon` never cancel each other. It is replaced each time, except while an earlier extra poll
+still waits (its time is kept as `reminderPollAt`): a poll between a reminder's time and the server
+tick that raises it already reads the next day's time, and must not push that reminder's poll away. A failed read schedules nothing and
 never fails the poll.
 
 **Keeping the shade current.** Every poll also re-reads the server notifications still in the
@@ -288,7 +291,7 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   client-side navigation that drops the query string.
 - **Auth is shared, not re-entered.** The WebView exposes a JavaScript bridge,
   `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
-  once the app knows it, from `GET /user/settings`). The web app
+  once the app knows it, from `GET /user/settings/menu`). The web app
   reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
   falling back to browser-stored credentials when the bridge is absent. When the payload changes
   in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
@@ -320,7 +323,7 @@ external.
 The native screens read the API through the Kotlin models `pnpm generate` writes from the
 `@aurboda/api-spec` OpenAPI document (`net.aurboda.api.models`, under
 `packages/api-spec/generated/kotlin`). Two parts of that document are not usable natively, and the
-app embeds the web pages for both:
+app embeds the web pages for both; two more rules apply to what it does read:
 
 - **The feed is not in the Kotlin models.** The OpenAPI document (`generated/openapi.yaml`)
   describes `/feed/*` and `GET /people/{id}/posts` in full, but the Kotlin generator cannot express
@@ -335,6 +338,15 @@ app embeds the web pages for both:
   union-valued classes (`GenericCorrelationBodyOutcome`, `GenericCorrelationDataOutcome`,
   `GenericCorrelationDataBaseline`). The app embeds the correlation pages and reads none of them;
   they need hand-written serializers before it ever reads correlations natively.
+- **A defaulted field that is not a plain boolean, number or string is optional in Kotlin.** The
+  server always sends a field with a default, but the generator only writes the default into
+  Kotlin for a plain boolean, number or string (and an inline enum). For the rest (a list, a map,
+  a referenced enum or object, a nullable) `openapi-kotlin-filter.ts` takes the field out of
+  `required`, so it reads `T? = null` and a server from before the field still decodes. Read such a
+  field with a fallback (`hiddenPages ?: emptyList()`).
+- **`GoalOutput` does not decode.** It is a union the generator writes as a sealed class whose
+  discriminator kotlinx does not find, so the app never decodes `UserSettingsResponse` (whose
+  `goals` is one); the menus read the small `MenuSettingsResponse` instead.
 
 ## Login screen
 
@@ -369,8 +381,8 @@ Linking a provider is web-only: the embedded Settings page shows no Link buttons
   "Signed out of Aurboda" notification says so, in its own **Sign-in** channel,
   and goes away at the next sign-in. The embedded pages never tell
   the app about a `401` (they get the token through the auth bridge), so the app
-  checks the stored token itself (`GET /api/user/settings`) whenever the main
-  screen resumes. Background sync that hits a `401` stops without a retry.
+  checks the stored token itself whenever the main screen resumes: the menu settings
+  read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
   Changing the password on the embedded Settings page signs the app out as well:
   the new token stays with the page and the bridge only passes tokens from the app
   to the page, so the app's own token is refused at its next check.

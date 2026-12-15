@@ -10,13 +10,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import io.ktor.client.HttpClient
 import io.ktor.client.plugins.api.ClientPlugin
 import io.ktor.client.plugins.api.createClientPlugin
-import io.ktor.client.request.get
-import io.ktor.client.request.headers
 import io.ktor.http.HttpHeaders
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -119,20 +115,3 @@ fun clearSessionRefused(context: Context) {
 
 fun sessionRefusedFlow(context: Context): StateFlow<Boolean> =
   (context.applicationContext as? AurbodaApplication)?.sessionRefused ?: MutableStateFlow(isSessionRefused(context))
-
-/**
- * The embedded pages get the stored token through the auth bridge and never tell the app when the
- * server refuses it, so the app asks itself: a 401 here reaches [tokenRefusalPlugin] on [httpClient].
- */
-suspend fun verifyStoredToken(context: Context, httpClient: HttpClient) {
-  val credentials = CredentialsManager.getCredentials(context) ?: return
-  try {
-    httpClient.get("${credentials.apiUrl}/user/settings") {
-      headers { append(HttpHeaders.Authorization, "Bearer ${credentials.authToken}") }
-    }
-  } catch (e: CancellationException) {
-    throw e
-  } catch (e: Exception) {
-    Log.d(TAG, "Token check failed: ${e.message}")
-  }
-}

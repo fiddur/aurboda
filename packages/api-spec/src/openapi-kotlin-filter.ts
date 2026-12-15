@@ -2,7 +2,10 @@
  * The OpenAPI document the Kotlin models are generated from: the full document without the
  * paths whose payloads the Kotlin generator cannot express (timeline and feed entries' structured
  * payload, the dashboard widgets' `data: null` variant), and without every schema only those
- * paths reached.
+ * paths reached. A property with a `default` is required in the document (the server always sends
+ * it), but the generator writes that default into Kotlin only for a plain boolean, number or
+ * string; any other such property leaves `required`, so that a server without the field still
+ * decodes (into `null`).
  */
 
 export const kotlinSkippedPaths: readonly string[] = [
@@ -63,6 +66,23 @@ const componentRefs = (components: Components): string[] =>
     Object.keys(entries ?? {}).map((name) => `${REF_PREFIX}${kind}/${name}`),
   )
 
+const generatorKeepsDefault = (property: Record<string, unknown>): boolean =>
+  !('$ref' in property) &&
+  typeof property.type === 'string' &&
+  ['boolean', 'integer', 'number', 'string'].includes(property.type)
+
+const withoutUndefaultedRequired = (schema: unknown): unknown => {
+  if (schema == null || typeof schema !== 'object') return schema
+  const { properties, required, ...rest } = schema as Record<string, unknown>
+  if (properties == null || typeof properties !== 'object' || !Array.isArray(required)) return schema
+  const props = properties as Record<string, Record<string, unknown> | undefined>
+  const stillRequired = required.filter((name: unknown) => {
+    const property = typeof name === 'string' ? props[name] : undefined
+    return property == null || !('default' in property) || generatorKeepsDefault(property)
+  })
+  return stillRequired.length > 0 ? { ...rest, properties, required: stillRequired } : { ...rest, properties }
+}
+
 /**
  * Components no path reaches in the full document (a model registered for clients, such as
  * `WellKnownAurboda`) stay, with everything they reach: they were never there for a path.
@@ -75,7 +95,9 @@ export const kotlinOpenApiDocument = <T extends OpenApiLike>(document: T): T => 
   const paths = Object.fromEntries(Object.entries(allPaths).filter(([path]) => !isKotlinSkippedPath(path)))
   const kept = reachableRefs(components, [paths], registered)
   const schemas = Object.fromEntries(
-    Object.entries(components.schemas ?? {}).filter(([name]) => kept.has(`${REF_PREFIX}schemas/${name}`)),
+    Object.entries(components.schemas ?? {})
+      .filter(([name]) => kept.has(`${REF_PREFIX}schemas/${name}`))
+      .map(([name, schema]) => [name, withoutUndefaultedRequired(schema)]),
   )
   return {
     ...document,

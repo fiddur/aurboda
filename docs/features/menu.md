@@ -57,7 +57,8 @@ the menu and get none.
 
 The setting is `hidden_pages` in the user settings: `GET /user/settings` returns it (an empty list
 when nothing is hidden) and `PATCH /user/settings { "hidden_pages": ["/meals", "/strength"] }`
-replaces it; `null` or `[]` shows every page again. The MCP tools `get_user_settings` and
+replaces it; `null` or `[]` shows every page again. `GET /user/settings/menu` returns only it and
+`is_admin`, which is what the Android app reads on every resume. The MCP tools `get_user_settings` and
 `update_user_settings` carry the same field. Each entry is a menu path starting with `/`, at most 200
 characters, and the list holds at most 200. When the list is saved, the server drops each path that
 no menu offers a switch for any more (a page that left the menus, such as the per-source data-source

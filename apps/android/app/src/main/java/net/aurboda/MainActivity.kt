@@ -255,7 +255,6 @@ fun AurbodaApp(
       val observer =
         LifecycleEventObserver { _, event ->
           if (event == Lifecycle.Event.ON_RESUME) {
-            scope.launch { verifyStoredToken(context, ktorHttpClient) }
             scope.launch { appState.refreshUnreadNotifications(ktorHttpClient) }
             scope.launch { appState.refreshMenuSettings(ktorHttpClient) }
             net.aurboda.widget.ActivityTimerSyncWorker.enqueue(context)

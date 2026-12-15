@@ -10,6 +10,7 @@ import {
   type HrZoneSecs,
   type HrZoneSource,
   type HrZoneThresholds,
+  type MenuSettingsResponse,
   normalizeTags,
   type SearchIndexing,
   type StaleAlertSourceId,
@@ -279,6 +280,11 @@ const withDefaults = (settings: UserSettings) =>
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,
   })
+
+export const getMenuSettings = async (user: string): Promise<MenuSettingsResponse> => {
+  const [settings, isAdmin] = await Promise.all([getSettings(user), getCentralDb().isAdmin(user)])
+  return { hidden_pages: settings.hidden_pages ?? [], is_admin: isAdmin, success: true }
+}
 
 export const getSettingsResponse = async (user: string): Promise<SettingsResponse> => {
   const centralDb = getCentralDb()
