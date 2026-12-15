@@ -1,8 +1,8 @@
 import type { DashboardWidget } from '@aurboda/api-spec'
 
-import { goalsHref } from '../../components/goalPrefill'
+import { halfLifeOptions } from '../../pages/Chart/chartMeasures'
 import { buildChartUrl } from '../../utils/chart-url'
-import { halfLifeOptions } from '../Chart/chartMeasures'
+import { goalsHref } from '../goalPrefill'
 
 const SCORE_HALF_LIFE = Math.min(...halfLifeOptions('').map((o) => o.value))
 

@@ -358,6 +358,13 @@ export const defaultStrengthWeightSteps = { kg: 2.5, lb: 5 } as const satisfies 
   StrengthWeightUnit,
   number
 >
+export const effectiveStrengthWeightStep = (
+  step: number | null | undefined,
+  unit: StrengthWeightUnit,
+): number =>
+  step != null && (strengthWeightStepsByUnit[unit] as readonly number[]).includes(step)
+    ? step
+    : defaultStrengthWeightSteps[unit]
 /** Every step either unit offers; the input takes any of them whatever the unit. */
 export const strengthWeightSteps = [0.5, 1, 2.5, 5, 10] as const
 export const defaultStrengthWeightStep = defaultStrengthWeightSteps.kg

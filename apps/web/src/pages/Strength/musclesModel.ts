@@ -15,7 +15,7 @@ import {
 import { differenceInCalendarDays, endOfDay, format, startOfDay, subDays } from 'date-fns'
 
 import { readyLabel, tiredGroups } from '../../components/muscleRecovery/recoveryView'
-import { formatSetCount } from '../../utils/measures'
+import { formatOneDecimal, formatSetCount } from '../../utils/measures'
 import {
   changeLabel,
   scoreChange,
@@ -231,7 +231,7 @@ const setsWord = (count: string): string => (count === '1' ? 'set' : 'sets')
 
 export const setsText = (row: Pick<MuscleRow, 'avg' | 'sets7'>): string => {
   const sets = formatSetCount(row.sets7)
-  return `${sets} ${setsWord(sets)} in the last 7 days · ${formatSetCount(row.avg)} a week on average over ${SET_WINDOWS} weeks`
+  return `${sets} ${setsWord(sets)} in the last 7 days · ${formatOneDecimal(row.avg)} a week on average over ${SET_WINDOWS} weeks`
 }
 
 export const windowHeights = (windows: number[]): number[] => {

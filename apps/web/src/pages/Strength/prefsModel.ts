@@ -1,9 +1,13 @@
-import type { UpdateSettingsInput, UserSettingsResponse } from '@aurboda/api-spec'
+import {
+  effectiveStrengthWeightStep,
+  type UpdateSettingsInput,
+  type UserSettingsResponse,
+} from '@aurboda/api-spec'
 
 import type { WeightUnit } from '../../utils/weightUnit'
 
 import { clearLegacyPrefs, type DraftStorage, readLegacyPrefs } from './draftStorage'
-import { DEFAULT_WEIGHT_STEP, defaultWeightStep, weightSteps } from './formModel'
+import { DEFAULT_WEIGHT_STEP } from './formModel'
 import { DEFAULT_REST_S } from './restTimer'
 
 export interface StrengthPrefs {
@@ -38,10 +42,6 @@ export const legacyPrefsUpdate = (server: ServerPrefs, legacy: LegacyPrefs): Upd
   }
 }
 
-/** A step the unit offers, else the unit's default, so the step picker always shows one of its choices. */
-const unitStep = (step: number, unit: WeightUnit): number =>
-  weightSteps(unit).includes(step) ? step : defaultWeightStep(unit)
-
 /** The values to use: one chosen on this page, else the server's (with what is being carried over), else the browser's. */
 export const strengthPrefs = (
   server: ServerPrefs | undefined,
@@ -51,7 +51,7 @@ export const strengthPrefs = (
   const base = server ? serverPrefs(server, legacy) : browserPrefs(legacy)
   return {
     rest_s: chosen.rest_s ?? base.rest_s,
-    weight_step: unitStep(chosen.weight_step ?? base.weight_step, base.weight_unit),
+    weight_step: effectiveStrengthWeightStep(chosen.weight_step ?? base.weight_step, base.weight_unit),
     weight_unit: base.weight_unit,
   }
 }

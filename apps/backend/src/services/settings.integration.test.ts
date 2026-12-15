@@ -177,6 +177,17 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect((await getUserSettings(user))?.sync_stale_days).toEqual({ oura: 5, owntracks: 0 })
   })
 
+  test("a unit change reads the other unit's step as the new unit's default", async () => {
+    const user = getTestUser()
+    await validateAndUpdateSettings(user, { strength_weight_step: 0.5 })
+
+    const lb = await validateAndUpdateSettings(user, { strength_weight_unit: 'lb' })
+
+    expect(lb.strength_weight_unit).toBe('lb')
+    expect(lb.strength_weight_step).toBe(5)
+    expect((await getUserSettings(user))?.strength_weight_step).toBe(0.5)
+  })
+
   test('null on a source resets it to its default, and null for the field resets every source', async () => {
     const user = getTestUser()
     await validateAndUpdateSettings(user, { sync_stale_days: { oura: 5, owntracks: 0 } })

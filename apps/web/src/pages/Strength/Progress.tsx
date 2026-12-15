@@ -1,5 +1,6 @@
 import { type StrengthScore, strengthScoreMetricOf } from '@aurboda/api-spec'
 
+import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
 import {
   MissingNotice,
   ScoreCaption,
@@ -9,14 +10,13 @@ import {
 } from '../StrengthScore/index'
 import { useStrengthScoreHistory } from '../StrengthScore/queries'
 import { ScoreHistory } from '../StrengthScore/ScoreHistory'
-import { STRENGTH_SCORE_PERIODS } from '../StrengthScore/strengthScoreView'
 import { SETS_PATH, STRENGTH_TYPE } from './constants'
 import { LeavingSection, MovedSection, SetsPerWeekSection } from './ProgressSections'
 import { StrengthHeader } from './StrengthHeader'
 import './style.css'
 
 const Scored = ({ score }: { score: StrengthScore }) => {
-  const history = useStrengthScoreHistory(STRENGTH_TYPE, SETS_PATH, STRENGTH_SCORE_PERIODS[0].value)
+  const history = useStrengthScoreHistory(STRENGTH_TYPE, SETS_PATH, SCORE_CHART_PERIODS[0].value)
   return (
     <>
       <ScoreCards field={SETS_PATH} name={STRENGTH_TYPE} score={score} />

@@ -1,3 +1,4 @@
+import { AxiosError, type AxiosResponse } from 'axios'
 import { describe, expect, it } from 'vitest'
 
 import type { SessionDraft } from './sessionModel'
@@ -141,11 +142,20 @@ const draft = (extra: Partial<SessionDraft> = {}): SessionDraft => ({
   ...extra,
 })
 
-const recordingApi = (open?: string) => {
+const refusal = (error: string) =>
+  new AxiosError(error, '400', undefined, undefined, {
+    data: { error, success: false },
+    status: 400,
+  } as AxiosResponse)
+
+const planGone = () => refusal('Unknown strength plan: "plan1"')
+
+const recordingApi = (open?: string, refuseWithPlan?: () => unknown) => {
   const calls: unknown[][] = []
   const api: LiveApi = {
     create: async (body) => {
       calls.push(['create', body])
+      if (refuseWithPlan && body.data?.plan_id) throw refuseWithPlan()
       return 'new-id'
     },
     findOpen: async (start) => {
@@ -164,11 +174,16 @@ const recordingApi = (open?: string) => {
 
 const sentSets = [{ exercise: 'Squat', exercise_key: 'barbell_squat', reps: 5, weight: 100 }]
 
+const noop = { dropPlan: () => undefined, markAttempt: () => undefined }
+
 describe('saveLiveSession', () => {
   it('creates an open session on the first save, marking the attempt first', async () => {
     const { api, calls } = recordingApi()
     const order: string[] = []
-    const id = await saveLiveSession(draft(), api, () => order.push('marked'))
+    const id = await saveLiveSession(draft(), api, {
+      dropPlan: () => undefined,
+      markAttempt: () => order.push('marked'),
+    })
     expect(id).toBe('new-id')
     expect(order).toEqual(['marked'])
     expect(calls).toEqual([
@@ -185,7 +200,7 @@ describe('saveLiveSession', () => {
 
   it('patches the sets once the session has an id', async () => {
     const { api, calls } = recordingApi()
-    expect(await saveLiveSession(draft({ id: 'act1' }), api, () => undefined)).toBe('act1')
+    expect(await saveLiveSession(draft({ id: 'act1' }), api, noop)).toBe('act1')
     expect(calls).toEqual([
       ['update', 'act1', { data: { last_set_at: '2026-11-10T17:30:00.000Z', sets: sentSets } }],
     ])
@@ -193,8 +208,8 @@ describe('saveLiveSession', () => {
 
   it('sends the plan the session was started from on every save', async () => {
     const { api, calls } = recordingApi()
-    await saveLiveSession(draft({ plan_id: 'plan1' }), api, () => undefined)
-    await saveLiveSession(draft({ id: 'act1', plan_id: 'plan1' }), api, () => undefined)
+    await saveLiveSession(draft({ plan_id: 'plan1' }), api, noop)
+    await saveLiveSession(draft({ id: 'act1', plan_id: 'plan1' }), api, noop)
     expect(calls[0][1]).toMatchObject({ data: { in_progress: true, plan_id: 'plan1' } })
     expect(calls[1][2]).toMatchObject({ data: { plan_id: 'plan1' } })
     const finished = recordingApi()
@@ -204,13 +219,44 @@ describe('saveLiveSession', () => {
 
   it('adopts the session an earlier create of unknown outcome made instead of creating again', async () => {
     const { api, calls } = recordingApi('made-before')
-    expect(await saveLiveSession(draft({ create_attempted: true }), api, () => undefined)).toBe('made-before')
+    expect(await saveLiveSession(draft({ create_attempted: true }), api, noop)).toBe('made-before')
     expect(calls.map((c) => c[0])).toEqual(['findOpen', 'update'])
+  })
+
+  it('creates the session without its plan when the plan was deleted', async () => {
+    const { api, calls } = recordingApi(undefined, planGone)
+    let dropped = 0
+    const id = await saveLiveSession(draft({ plan_id: 'plan1' }), api, {
+      dropPlan: () => dropped++,
+      markAttempt: () => undefined,
+    })
+    expect(id).toBe('new-id')
+    expect(dropped).toBe(1)
+    expect(calls.map((c) => c[0])).toEqual(['create', 'create'])
+    expect(calls[0][1]).toMatchObject({ data: { plan_id: 'plan1' } })
+    expect((calls[1][1] as { data: Record<string, unknown> }).data).not.toHaveProperty('plan_id')
+    expect(calls[1][1]).toMatchObject({ data: { in_progress: true } })
+  })
+
+  it.each([
+    ['another refusal', () => refusal('Invalid data')],
+    ['a network error', () => new AxiosError('Network Error', 'ERR_NETWORK')],
+  ])('rethrows %s and keeps the plan', async (_, error) => {
+    const { api, calls } = recordingApi(undefined, error)
+    let dropped = 0
+    await expect(
+      saveLiveSession(draft({ plan_id: 'plan1' }), api, {
+        dropPlan: () => dropped++,
+        markAttempt: () => undefined,
+      }),
+    ).rejects.toBeInstanceOf(AxiosError)
+    expect(dropped).toBe(0)
+    expect(calls.map((c) => c[0])).toEqual(['create'])
   })
 
   it('creates again when the earlier attempt made nothing', async () => {
     const { api, calls } = recordingApi(undefined)
-    expect(await saveLiveSession(draft({ create_attempted: true }), api, () => undefined)).toBe('new-id')
+    expect(await saveLiveSession(draft({ create_attempted: true }), api, noop)).toBe('new-id')
     expect(calls.map((c) => c[0])).toEqual(['findOpen', 'create'])
   })
 })
@@ -236,6 +282,16 @@ describe('finishLiveSession', () => {
     expect(await finishLiveSession(draft(), api, '2026-11-10T17:30:00.000Z')).toBe('new-id')
     expect(calls[0][0]).toBe('create')
     expect(calls[0][1]).toMatchObject({ data: { in_progress: false }, end_time: '2026-11-10T17:30:00.000Z' })
+  })
+
+  it('creates the finished session without its plan when the plan was deleted', async () => {
+    const { api, calls } = recordingApi(undefined, planGone)
+    expect(await finishLiveSession(draft({ plan_id: 'plan1' }), api, '2026-11-10T17:30:00.000Z')).toBe(
+      'new-id',
+    )
+    expect(calls.map((c) => c[0])).toEqual(['create', 'create'])
+    expect((calls[1][1] as { data: Record<string, unknown> }).data).not.toHaveProperty('plan_id')
+    expect(calls[1][1]).toMatchObject({ data: { in_progress: false }, end_time: '2026-11-10T17:30:00.000Z' })
   })
 
   it('never ends before the start and leaves nothing behind when no set was logged', async () => {

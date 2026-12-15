@@ -10,7 +10,7 @@ import {
 import { isSameDay } from 'date-fns'
 
 import { formatDay } from '../../components/RecordCard'
-import { formatSetCount } from '../../utils/measures'
+import { formatOneDecimal } from '../../utils/measures'
 import { type MetricHowTo, metricHowTo } from '../MetricMeta/howTo'
 
 export const BAR_MAX_POINTS = 150
@@ -22,7 +22,7 @@ export const unitLabel = (unit: string | undefined): string | undefined =>
 /** A number with at most one decimal and no trailing zero, and its unit when there is one. */
 export const valueText = (value: number, unit: string | undefined): string => {
   const label = unitLabel(unit)
-  return label ? `${formatSetCount(value)} ${label}` : formatSetCount(value)
+  return label ? `${formatOneDecimal(value)} ${label}` : formatOneDecimal(value)
 }
 
 /** "Today", else the day as the app writes it elsewhere ("26 Nov 2026"). */
@@ -204,7 +204,7 @@ export const rowSides = (row: ScorecardComputedRow, withValues = true): SidesVie
   const apart =
     row.side_difference_percent === undefined
       ? null
-      : `${formatSetCount(row.side_difference_percent)} % apart`
+      : `${formatOneDecimal(row.side_difference_percent)} % apart`
   return { apart, sides }
 }
 
@@ -284,11 +284,21 @@ const swapSides = (metric: string): string =>
     (_, before: string, side: string) => before + (side === 'left' ? 'right' : 'left'),
   )
 
+const isRightSide = (metric: string): boolean => /(^|_)right(?=_|$)/.test(metric)
+
+const leftAndRight = (source: string, paired: string | undefined): { left: string; right?: string } =>
+  paired !== undefined && isRightSide(source) && paired === swapSides(source)
+    ? { left: paired, right: source }
+    : { left: source, right: paired }
+
 export const rowHowTo = (row: ScorecardComputedRow, entries: MetricCatalogEntry[]): RowHowTo | null => {
   if (row.source.type !== 'metric') return null
-  const right = row.paired_source?.type === 'metric' ? row.paired_source.metric : undefined
-  const left = metricHowTo(entries, row.source.metric)
-  if (left) return { ...left, mirrored: right !== undefined && swapSides(row.source.metric) === right }
+  const { left, right } = leftAndRight(
+    row.source.metric,
+    row.paired_source?.type === 'metric' ? row.paired_source.metric : undefined,
+  )
+  const leftHowTo = metricHowTo(entries, left)
+  if (leftHowTo) return { ...leftHowTo, mirrored: right !== undefined && swapSides(left) === right }
   const rightHowTo = right === undefined ? null : metricHowTo(entries, right)
   return rightHowTo && { ...rightHowTo, mirrored: false }
 }

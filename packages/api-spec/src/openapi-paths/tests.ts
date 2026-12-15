@@ -39,10 +39,10 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The saved run',
         },
         400: errorResponse(
-          'Invalid body or trials: finished_at not after started_at, a run shorter than 170 s or longer than 10 minutes, finished_at more than 5 minutes ahead, no response or miss, a trial out of order or after the run, a reaction_ms outside 0–2000 for a response or not null for a false start or miss, or a wait_ms outside its range. For span-v1: finished_at not after started_at, a run longer than 30 minutes, finished_at more than 5 minutes ahead, a try whose length does not follow the ladder (2,2,3,3,…, up a length when one of the two tries was right, ending after two misses at a length or after length 9), a try after the run should have ended or a run that ended early, a sequence of the wrong length or with a repeated block, a response of the wrong length, or an at_ms out of order or after the run',
+          'Invalid body or trials: finished_at not after started_at, a run shorter than 170 s or longer than 10 minutes, finished_at more than 5 minutes ahead, no response or miss, a trial out of order or after the run, a reaction_ms outside 0–2000 for a response or not null for a false start or miss, or a wait_ms outside its range. For span-v1: finished_at not after started_at, finished_at more than 5 minutes ahead, a try whose length does not follow the ladder (2,2,3,3,…, up a length when one of the two tries was right, ending after two misses at a length or after length 9), a try after the run should have ended or a run that ended early, a sequence of the wrong length or with a repeated block, a response of the wrong length, or an at_ms out of order or after the run',
         ),
         409: errorResponse(
-          'A deleted run has this ID (restore it with POST /test-runs/{id}/restore), or another live run of the same test and input started at the same time',
+          'A deleted run has this ID (restore it with POST /test-runs/{id}/restore), or another live run writing the same metric (the same test and input, or any memory span run) started at the same time',
         ),
       },
       security: [{ bearerAuth: [] }],
@@ -76,7 +76,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The restored run',
         },
         404: errorResponse('No deleted test run with that ID'),
-        409: errorResponse('Another live run of the same test and input started at the same time'),
+        409: errorResponse(
+          'Another live run writing the same metric (the same test and input, or any memory span run) started at the same time',
+        ),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Restore a test run',

@@ -5,6 +5,8 @@ import { exerciseMuscleGroupSchema } from './exercise-catalog.ts'
 
 export const STRENGTH_PLAN_MAX_SETS = 200
 
+export const UNKNOWN_STRENGTH_PLAN_ERROR = 'Unknown strength plan'
+
 export const strengthPlanSetTypes = ['normal', 'warmup', 'drop_set', 'failure'] as const
 
 export const strengthPlanSetSchema = z

@@ -416,6 +416,18 @@ describe('rowHowTo', () => {
     })
   })
 
+  test('a left/right test with its source on the right shows the left side, mirrored', () => {
+    const row = pairedRow({
+      paired_source: { metric: 'grip_strength_left', pick: 'best', type: 'metric' },
+      source: { metric: 'grip_strength_right', pick: 'best', type: 'metric' },
+    })
+    expect(rowHowTo(row, entries)).toEqual({
+      links: [],
+      mirrored: true,
+      paragraphs: ['Squeeze with the left hand.'],
+    })
+  })
+
   test('two metrics paired that are not left and right of one test are not mirrored', () => {
     const row = pairedRow({ paired_source: { metric: 'vo2_max', pick: 'best', type: 'metric' } })
     expect(rowHowTo(row, entries)?.mirrored).toBe(false)

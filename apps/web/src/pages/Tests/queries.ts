@@ -3,6 +3,7 @@ import type { AddTestRunBody, TestProtocol, TestRun } from '@aurboda/api-spec'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'preact/hooks'
 
+import { scoreChartPeriod } from '../../components/charts/scoreChart'
 import {
   addTestRun,
   deleteTestRun,
@@ -11,7 +12,6 @@ import {
   restoreTestRun,
 } from '../../state/api'
 import { auth } from '../../state/auth'
-import { strengthScorePeriod } from '../StrengthScore/strengthScoreView'
 import { chartPoints } from './testRunView'
 
 const TEST_RUNS_KEY = ['test-runs'] as const
@@ -33,7 +33,7 @@ export const useTestRuns = <P extends TestProtocol>(
   })
 
 export const useMetricSeries = (metric: string, days: number) => {
-  const period = useMemo(() => strengthScorePeriod(days, new Date()), [days])
+  const period = useMemo(() => scoreChartPeriod(days, new Date()), [days])
   return useQuery({
     enabled: Boolean(auth.value.token),
     placeholderData: keepPreviousData,

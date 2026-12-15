@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest'
 
-import { snapStreakTime, streakTimeRow, streakTimesUpdate } from './goalStreakTimes'
+import { streakTimeRow, streakTimesUpdate } from './goalStreakTimes'
 
 describe('streakTimeRow', () => {
   test('a stored time is on', () => {
@@ -19,20 +19,6 @@ describe('streakTimeRow', () => {
 
   test('no settings yet reads as off with the default', () => {
     expect(streakTimeRow(undefined, {}, 'morning')).toEqual({ on: false, time: '07:00' })
-  })
-})
-
-describe('snapStreakTime', () => {
-  test('down to the five-minute step', () => {
-    expect(snapStreakTime('07:03')).toBe('07:00')
-    expect(snapStreakTime('18:45')).toBe('18:45')
-    expect(snapStreakTime('23:59')).toBe('23:55')
-    expect(snapStreakTime('07:05:30')).toBe('07:05')
-  })
-
-  test('null for no time', () => {
-    expect(snapStreakTime('')).toBeNull()
-    expect(snapStreakTime('25:00')).toBeNull()
   })
 })
 

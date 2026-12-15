@@ -615,12 +615,12 @@
   height: 1.1rem;
 }
 
-.goal-streak-times {
+.reminder-times {
   padding: 0.5rem 0;
   border-top: 1px solid var(--color-border);
 }
 
-.goal-streak-time {
+.reminder-time {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -628,7 +628,7 @@
   padding: 0.25rem 0;
 }
 
-.goal-streak-time input[type='time'] {
+.reminder-time input[type='time'] {
   width: auto;
 }
 

@@ -126,12 +126,12 @@ const fakeDeps = (rows: TestRunRecord[] = []) => {
       deleted.push(points)
       return points.length
     },
-    findLiveAt: async (_user, protocol, input, startedAt) =>
+    findLiveAt: async (_user, protocol, inputs, startedAt) =>
       [...store.values()].find(
         (row) =>
           row.deleted_at === null &&
           row.protocol === protocol &&
-          row.input === input &&
+          inputs.includes(row.input) &&
           row.started_at.getTime() === startedAt.getTime(),
       )?.id ?? null,
     get: async (_user, id) => store.get(id) ?? null,
@@ -489,12 +489,15 @@ describe('spanRunProblem', () => {
     expect(spanRunProblem(spanBody(), NOW)).toBeNull()
   })
 
+  test('a run of any length has none', () => {
+    expect(spanRunProblem(spanBody({ started_at: '2026-12-15T08:00:00.000Z' }), NOW)).toBeNull()
+  })
+
   const replace = (index: number, trial: SpanTrial): SpanTrial[] =>
     spanTrials().map((t, i) => (i === index ? trial : t))
 
   test.each<[string, Partial<AddSpanRunBody>, RegExp]>([
     ['finished before started', { finished_at: '2026-12-15T09:59:00.000Z' }, /^finished_at must be after/],
-    ['over 30 minutes', { finished_at: '2026-12-15T10:30:00.001Z' }, /at most 30 minutes/],
     [
       'in the future',
       { finished_at: '2026-12-15T10:16:00.000Z', started_at: '2026-12-15T10:15:00.000Z' },
@@ -620,6 +623,15 @@ describe('addTestRun with another run at the same start', () => {
     expect(await addTestRun(deps, 'alice', body({ id: undefined }))).toMatchObject({ status: 409 })
     expect(inserts()).toBe(0)
     expect(written).toEqual([])
+  })
+
+  test('answers 409 for a memory span run beside a live one of the other input, which writes the same metric', async () => {
+    const { deps, inserts } = fakeDeps([spanRecord({ id: OTHER, input: 'touch' })])
+    expect(await addTestRun(deps, 'alice', spanBody({ input: 'mouse' }))).toMatchObject({
+      ok: false,
+      status: 409,
+    })
+    expect(inserts()).toBe(0)
   })
 
   test('saves it when that run is deleted, or of another input or protocol', async () => {

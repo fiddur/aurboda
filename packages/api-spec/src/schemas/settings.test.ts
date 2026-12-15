@@ -9,6 +9,7 @@ import {
 import {
   defaultSearchIndexing,
   defaultStrengthWeightSteps,
+  effectiveStrengthWeightStep,
   searchIndexingKinds,
   strengthWeightSteps,
   strengthWeightStepsByUnit,
@@ -167,5 +168,14 @@ describe('strength_weight_unit', () => {
     for (const step of [...strengthWeightStepsByUnit.kg, ...strengthWeightStepsByUnit.lb]) {
       assert.ok((strengthWeightSteps as readonly number[]).includes(step), String(step))
     }
+  })
+
+  it("keeps a step the unit offers and reads any other as the unit's default", () => {
+    assert.equal(effectiveStrengthWeightStep(1, 'kg'), 1)
+    assert.equal(effectiveStrengthWeightStep(10, 'lb'), 10)
+    assert.equal(effectiveStrengthWeightStep(10, 'kg'), 2.5)
+    assert.equal(effectiveStrengthWeightStep(0.5, 'lb'), 5)
+    assert.equal(effectiveStrengthWeightStep(null, 'lb'), 5)
+    assert.equal(effectiveStrengthWeightStep(undefined, 'kg'), 2.5)
   })
 })

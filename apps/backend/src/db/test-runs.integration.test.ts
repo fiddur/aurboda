@@ -81,18 +81,20 @@ describe('test runs (integration)', () => {
     expect(await getTestRun(getTestUser(), MISSING)).toBeNull()
   })
 
-  test('findLiveTestRunAt finds a live run of that protocol and input at exactly that start', async () => {
+  test('findLiveTestRunAt finds a live run of that protocol and one of the inputs at exactly that start', async () => {
     const user = getTestUser()
     const time = new Date('2026-12-01T10:00:00Z')
     await insertTestRun(user, run('2026-12-01T10:00:00Z', { id: ID }))
-    expect(await findLiveTestRunAt(user, 'reaction-v1', 'keyboard', time)).toBe(ID)
-    expect(await findLiveTestRunAt(user, 'reaction-v1', 'touch', time)).toBeNull()
-    expect(await findLiveTestRunAt(user, 'span-v1', 'keyboard', time)).toBeNull()
+    expect(await findLiveTestRunAt(user, 'reaction-v1', ['keyboard'], time)).toBe(ID)
+    expect(await findLiveTestRunAt(user, 'reaction-v1', ['touch', 'keyboard'], time)).toBe(ID)
+    expect(await findLiveTestRunAt(user, 'reaction-v1', ['touch'], time)).toBeNull()
+    expect(await findLiveTestRunAt(user, 'reaction-v1', [], time)).toBeNull()
+    expect(await findLiveTestRunAt(user, 'span-v1', ['keyboard'], time)).toBeNull()
     expect(
-      await findLiveTestRunAt(user, 'reaction-v1', 'keyboard', new Date('2026-12-01T10:00:00.001Z')),
+      await findLiveTestRunAt(user, 'reaction-v1', ['keyboard'], new Date('2026-12-01T10:00:00.001Z')),
     ).toBeNull()
     await setTestRunDeleted(user, ID, true)
-    expect(await findLiveTestRunAt(user, 'reaction-v1', 'keyboard', time)).toBeNull()
+    expect(await findLiveTestRunAt(user, 'reaction-v1', ['keyboard'], time)).toBeNull()
   })
 
   test('listTestRuns lists newest first, filtered, with trials only when asked', async () => {

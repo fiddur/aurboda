@@ -22,7 +22,6 @@ export interface ChallengeCardPick {
   name: string
   status: ChallengeTimeStatus
   detail: string
-  source: ChallengeItem
 }
 
 const itemUrl = (item: ChallengeItem): string =>
@@ -55,7 +54,6 @@ export const challengeCardPicks = (
         {
           detail: `${describeSpec(summary.spec)} · ${formatChallengeWindow(summary.start_ts, summary.end_ts, summary.timezone)}`,
           name: summary.name,
-          source: item,
           status,
           url,
         },

@@ -7,6 +7,7 @@ import {
   formatBestSet,
   formatMeasure,
   formatSet,
+  formatOneDecimal,
   formatSetCount,
   formatSets,
   measurableTypes,
@@ -332,8 +333,22 @@ describe('formatSetCount', () => {
   test('one decimal, a trailing .0 dropped', () => {
     expect(formatSetCount(4)).toBe('4')
     expect(formatSetCount(2.5)).toBe('2.5')
-    expect(formatSetCount(1.75)).toBe('1.8')
     expect(formatSetCount(0.33)).toBe('0.3')
+  })
+
+  test('rounds down, so a count short of a whole set never shows as one', () => {
+    expect(formatSetCount(9.96)).toBe('9.9')
+    expect(formatSetCount(1.75)).toBe('1.7')
+    expect(formatSetCount(2.3)).toBe('2.3')
+    expect(formatSetCount(10)).toBe('10')
+  })
+})
+
+describe('formatOneDecimal', () => {
+  test('rounds to one decimal, a trailing .0 dropped', () => {
+    expect(formatOneDecimal(24.06)).toBe('24.1')
+    expect(formatOneDecimal(9.96)).toBe('10')
+    expect(formatOneDecimal(3)).toBe('3')
   })
 })
 

@@ -11,7 +11,7 @@ import {
   type StrengthScoreMissing,
   type StrengthScoreSet,
 } from '@aurboda/api-spec'
-import { differenceInCalendarDays, endOfDay, startOfDay, subDays } from 'date-fns'
+import { differenceInCalendarDays } from 'date-fns'
 
 import type { LineSeriesData } from '../../components/charts/TrendLineChart'
 import type { WeightUnit } from '../../utils/weightUnit'
@@ -22,29 +22,6 @@ import { formatMeasure } from '../../utils/measures'
 
 const DAY_MS = 86_400_000
 const EXPIRING_DAYS = 14
-
-export const STRENGTH_SCORE_PERIODS = [
-  { label: '1 year', value: 365 },
-  { label: '90 days', value: 90 },
-  { label: '3 years', value: 1095 },
-]
-
-export interface StrengthScorePeriod {
-  end: string
-  start: string
-  step_days: number
-}
-
-const stepDays = (days: number): number => {
-  if (days <= 90) return 1
-  return days <= 365 ? 7 : 14
-}
-
-export const strengthScorePeriod = (days: number, now: Date): StrengthScorePeriod => ({
-  end: endOfDay(now).toISOString(),
-  start: startOfDay(subDays(now, days)).toISOString(),
-  step_days: stepDays(days),
-})
 
 export type ScoreSeriesKey = StrengthScoreGroup | 'overall'
 

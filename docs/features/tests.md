@@ -156,14 +156,15 @@ minutes and did not finish in the future, it has at least one response or miss a
 trials, the trials are in order and within the run, a response's time is between 0 and 2000 ms, and
 each wait is within the protocol's range (with half a second to spare for a late timer).
 
-A memory span run must finish after it started, last at most 30 minutes and not finish in the future.
+A memory span run must finish after it started and not finish in the future.
 Each try's length must follow the ladder, its sequence must have that many squares with none
 repeated, and its response that many taps; `at_ms` must not go backwards nor pass the end of the run.
 The run must end exactly where the ladder says: no try after it should have ended, and none missing.
 
-Two live runs of the same protocol and input cannot share a start time, since their metric points
-would be one and the same: saving the second answers `409`, and so does restoring a deleted run while
-another live run of the same protocol and input has its start time.
+Two live runs that write the same metric cannot share a start time, since their metric points would
+be one and the same: a reaction run of the same input, and any memory span run, since both inputs write
+`memory_span`. Saving the second answers `409`, and so does restoring a deleted run while such a live
+run has its start time.
 
 ## Deleting and restoring
 

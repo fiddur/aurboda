@@ -164,6 +164,7 @@ describe('getSettingsResponse', () => {
     { expected: 5, stored: { strength_weight_unit: 'lb' as const } },
     { expected: 2.5, stored: { strength_weight_unit: 'kg' as const } },
     { expected: 10, stored: { strength_weight_step: 10, strength_weight_unit: 'lb' as const } },
+    { expected: 5, stored: { strength_weight_step: 0.5, strength_weight_unit: 'lb' as const } },
   ])('gives the weight step $expected for the stored $stored', async ({ expected, stored }) => {
     vi.mocked(db.getUserSettings).mockResolvedValue(stored)
     vi.mocked(db.getOAuthToken).mockResolvedValue(null)

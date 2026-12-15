@@ -1,8 +1,8 @@
 import { useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
 import type { SetPrefill, SetRow } from './sessionModel'
 
-import { unitLabel, type WeightUnit } from '../../utils/weightUnit'
 import { fieldsFromSet, hasMeasure, SET_TYPES, type SetFields, setFromFields, weightSteps } from './formModel'
 import { Stepper } from './Stepper'
 
@@ -53,7 +53,7 @@ const UnitSetForm = ({
       <div class="strength-set-form-main">
         <Stepper
           id={`${idPrefix}-weight`}
-          label={`Weight (${unitLabel(weightUnit)})`}
+          label={`Weight (${weightUnit})`}
           value={fields.weight}
           step={weightStep}
           decimal
@@ -80,7 +80,7 @@ const UnitSetForm = ({
           >
             {weightSteps(weightUnit).map((s) => (
               <option key={s} value={String(s)}>
-                {s} {unitLabel(weightUnit)}
+                {s} {weightUnit}
               </option>
             ))}
           </select>
