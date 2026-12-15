@@ -1219,6 +1219,20 @@ class HealthConnectSyncTest {
     }
 
   @Test
+  fun `a sync after an added type fails to import ends Done without the import's error`() =
+    runTest {
+      val reader = FakeReader(recordPages = importPages, failingTypes = setOf(StepsRecord::class))
+      val store = FakeStore(token = "t0", added = listOf("StepsRecord"))
+      val reporter = DefaultSyncProgressReporter()
+
+      assertEquals(HealthConnectSyncResult.Done, backgroundSync(reader, store, reporter = reporter))
+      assertEquals(listOf("StepsRecord"), store.savedImport?.failedOnce)
+      val stage = reporter.stage(SyncStage.HealthConnect)
+      assertEquals(SyncStageStatus.Done, stage?.status)
+      assertNull(stage?.errorMessage)
+    }
+
+  @Test
   fun `nextRetryDelay doubles from two minutes and stops at thirty`() {
     assertEquals(listOf(2L, 4L, 8L, 16L, 30L, 30L, 30L), listOf(0, 1, 2, 3, 4, 5, 40).map { nextRetryDelay(it).toMinutes() })
   }

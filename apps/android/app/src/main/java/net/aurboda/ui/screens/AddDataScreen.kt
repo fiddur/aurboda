@@ -37,6 +37,7 @@ import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -72,6 +73,7 @@ import net.aurboda.PendingEntry
 import net.aurboda.PendingMetricPayload
 import net.aurboda.PendingPayload
 import net.aurboda.PersonOption
+import net.aurboda.activityCreated
 import net.aurboda.addActivityTimes
 import net.aurboda.addLengthLabel
 import net.aurboda.addPendingEntry
@@ -84,8 +86,10 @@ import net.aurboda.cacheActivityTypes
 import net.aurboda.cacheCustomMetrics
 import net.aurboda.cacheMetricCatalog
 import net.aurboda.cachePeople
+import net.aurboda.cachedPeopleVersion
 import net.aurboda.catalogMetricsToOffer
 import net.aurboda.catalogTypesToOffer
+import net.aurboda.commentRefusalMessage
 import net.aurboda.defaultMetricUnit
 import net.aurboda.fetchActivityTypeCatalog
 import net.aurboda.fetchActivityTypes
@@ -879,6 +883,7 @@ private fun PendingEntriesSection(
                 }
                 OutlinedButton(onClick = {
                     scope.launch {
+                        var created = false
                         val error: DataResult.Error? = when (val data = entry.data) {
                             is PendingPayload.Activity -> {
                                 val outcome = sendPendingActivity(
@@ -892,6 +897,7 @@ private fun PendingEntriesSection(
                                         recordCreatedActivity(context, entry.id, activityId)
                                     },
                                 )
+                                created = outcome.activityCreated()
                                 when (outcome) {
                                     PendingActivityOutcome.Sent -> null
                                     is PendingActivityOutcome.ActivityFailed -> outcome.error
@@ -913,20 +919,21 @@ private fun PendingEntriesSection(
                         }
                         if (error == null) {
                             removePendingEntry(context, entry.id)
-                            if (
-                                refreshInUseLists(
-                                    context,
-                                    httpClient,
-                                    apiUrl,
-                                    authToken,
-                                    listOf(entry.data),
-                                    getCachedActivityTypes(context),
-                                )
-                            ) {
-                                onInUseListsChanged()
-                            }
                         } else {
                             markPendingEntryFailed(context, entry.id, error.message, error.statusCode)
+                        }
+                        if (
+                            (error == null || created) &&
+                            refreshInUseLists(
+                                context,
+                                httpClient,
+                                apiUrl,
+                                authToken,
+                                listOf(entry.data),
+                                getCachedActivityTypes(context),
+                            )
+                        ) {
+                            onInUseListsChanged()
                         }
                         entries = getPendingEntries(context)
                     }
@@ -1066,6 +1073,8 @@ private fun AddActivityTab(
     var comment by remember { mutableStateOf("") }
     var showComment by remember { mutableStateOf(false) }
     var people by remember { mutableStateOf(getCachedPeople(context)) }
+    val peopleVersion by cachedPeopleVersion.collectAsState()
+    LaunchedEffect(peopleVersion) { people = getCachedPeople(context) }
     var withPeople by remember { mutableStateOf<List<String>>(emptyList()) }
     var structuredData by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
@@ -1321,7 +1330,7 @@ private fun AddActivityTab(
                                 val refused = isPermanentRefusal(outcome.error.statusCode)
                                 markPendingEntryFailed(context, pendingEntry.id, outcome.error.message, outcome.error.statusCode)
                                 message = if (refused) {
-                                    "Activity added. The comment was refused: ${outcome.error.message}"
+                                    commentRefusalMessage(outcome.error)
                                 } else {
                                     "Activity added. The comment will be sent later."
                                 }

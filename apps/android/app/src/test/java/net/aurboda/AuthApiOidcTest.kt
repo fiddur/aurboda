@@ -74,6 +74,44 @@ class AuthApiOidcTest {
     }
 
     @Test
+    fun `isEmailEnabled reads the server's status`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"signup_allowed":true,"signup_mode":"open","email_enabled":true}""",
+            seen,
+        )
+        assertEquals(true, api.isEmailEnabled("https://aurboda.example/"))
+        assertEquals("https://aurboda.example/api/status", seen.single().url)
+    }
+
+    @Test
+    fun `isEmailEnabled is false for a server that does not say`() = runTest {
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"signup_allowed":true,"signup_mode":"open"}""",
+            mutableListOf(),
+        )
+        assertEquals(false, api.isEmailEnabled("https://aurboda.example"))
+    }
+
+    @Test
+    fun `isEmailEnabled is null when the server fails`() = runTest {
+        val api = authApi(HttpStatusCode.ServiceUnavailable, """{"error":"Unavailable"}""", mutableListOf())
+        assertNull(api.isEmailEnabled("https://aurboda.example"))
+    }
+
+    @Test
+    fun `isEmailEnabled is null when the server cannot be reached`() = runTest {
+        val api = AuthApi(
+            HttpClient(MockEngine { throw java.io.IOException("offline") }) {
+                install(ContentNegotiation) { json(appJson) }
+            },
+        )
+        assertNull(api.isEmailEnabled("https://aurboda.example"))
+    }
+
+    @Test
     fun `oidcStart asks for an app flow and returns the URL and the verifier`() = runTest {
         val seen = mutableListOf<Seen>()
         val api = authApi(

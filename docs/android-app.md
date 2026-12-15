@@ -40,8 +40,9 @@ save the When choice stays and the times go back to their defaults.
 As on the web form, the Activity form has **With** and **Comment**, the Comment field folded behind
 **Add a comment** until it is wanted (and folded again after a save). **With** opens a checklist of
 your [people](features/people.md) (archived ones left out, at most 20), cached so it works offline
-after one successful load and refreshed when the tab opens and by the background sync; with no
-people it only says "Add people on the People page", since people are created on the web. **Comment**
+after one successful load and refreshed when the tab opens and by the background sync, which an
+open tab picks up; with no people it only says "Add people on the People page", since people are
+created on the web. **Comment**
 is posted as a comment (a note) on the new activity once it is saved. A queued activity keeps both: when it is sent the activity goes first, its id is stored in the
 queued entry, and then the comment is posted, so a comment that fails is retried on its own and never
 creates a second activity. Such an entry shows as "Comment for" and its type in the pending list, and the
@@ -148,7 +149,7 @@ minute after it (`NotificationWorker.scheduleReminderPoll`, the time and delay f
 `checkSoon` never cancel each other. It is replaced each time, except while an earlier extra poll
 still waits (its time is kept as `reminderPollAt`): a poll between a reminder's time and the server
 tick that raises it already reads the next day's time, and must not push that reminder's poll away. A failed read schedules nothing and
-never fails the poll.
+never fails the poll. Turning post notifications off cancels the extra poll and forgets its time.
 
 **Keeping the shade current.** Every poll also re-reads the server notifications still in the
 shade: their server id and a key of what they show (title, body, link and actions,
@@ -360,9 +361,10 @@ The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged 
 URL, **Sign in with passkey** (Credential Manager), one button per
 [sign-in provider](sso.md#in-the-android-app) the server offers, and username and password. The
 providers load with the email check, half a second after the server URL stops changing
-(`AuthApi.oidcProviders`; an older server without them shows none). A list that failed to load
-(offline, or the server failing) is tried again on each `ON_RESUME`, so coming back to the app
-brings the buttons.
+(`AuthApi.oidcProviders`; an older server without them shows none). A list or an email check that
+failed to load (offline, or the server failing) is tried again on each `ON_RESUME` and each time a
+network becomes available, so coming back to the app or online brings the buttons and the recovery
+link.
 
 A provider button starts an app sign-in (`AuthApi.oidcStart`, `{"client": "app"}`), keeps the
 verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and opens the provider in a

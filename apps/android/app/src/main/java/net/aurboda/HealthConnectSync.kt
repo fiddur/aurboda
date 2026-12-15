@@ -802,7 +802,13 @@ suspend fun runHealthConnectSync(
   }
 
   reporter.updateStage(SyncStage.HealthConnect) {
-    it.copy(status = SyncStageStatus.Active, message = "Fetching incremental changes…", sentRecords = 0, sentDeletions = 0)
+    it.copy(
+      status = SyncStageStatus.Active,
+      message = "Fetching incremental changes…",
+      sentRecords = 0,
+      sentDeletions = 0,
+      errorMessage = null,
+    )
   }
 
   val pending = store.pendingToken()
