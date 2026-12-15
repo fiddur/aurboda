@@ -23,7 +23,11 @@ export interface ScrobbleStoreDeps {
   insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
 }
 
-export const defaultScrobbleStoreDeps: ScrobbleStoreDeps = { insertActivities, insertRawRecords }
+/** Looked up per call, not at import: a test that mocks the db module without these must still load this one. */
+export const defaultScrobbleStoreDeps: ScrobbleStoreDeps = {
+  insertActivities: (user, activities) => insertActivities(user, activities),
+  insertRawRecords: (user, records) => insertRawRecords(user, records),
+}
 
 /** Shared by the Last.fm pull and the receivers, so a play that arrives both ways is one row. */
 export const scrobbleExternalId = (scrobble: Pick<Scrobble, 'artist' | 'timestamp' | 'track'>): string =>
