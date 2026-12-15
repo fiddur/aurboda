@@ -3,7 +3,12 @@ import type { DataSourceOverviewItem } from '@aurboda/api-spec'
 import { absoluteApiUrl } from '../../components/activitywatch-install'
 
 export interface ScrobbleReceiverUrls {
+  /** For apps that add `1/` themselves: Pano Scrobbler, multi-scrobbler, the Jellyfin plugin. */
+  listenbrainzRoot: string
+  /** With the API version, for Navidrome. */
   listenbrainz: string
+  /** The full submit URL, for Web Scrobbler. */
+  listenbrainzSubmit: string
   audioscrobbler: string
 }
 
@@ -13,6 +18,8 @@ export const scrobbleReceiverUrls = (apiUrl: string, origin: string): ScrobbleRe
   return {
     audioscrobbler: `${base}/audioscrobbler/2.0/`,
     listenbrainz: `${base}/listenbrainz/1/`,
+    listenbrainzRoot: `${base}/listenbrainz/`,
+    listenbrainzSubmit: `${base}/listenbrainz/1/submit-listens`,
   }
 }
 

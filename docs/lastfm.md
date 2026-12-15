@@ -46,9 +46,10 @@ Aurboda answers the two protocols scrobbler apps let you point at your own serve
    shown once.
 2. In your scrobbler app, add a custom ListenBrainz server or a GNU FM (Libre.fm-style) server with the URL shown
    on that page, for this installation:
-   - **ListenBrainz**: `https://<your server>/api/listenbrainz/1/`, with the token as the user token. An app that
-     asks for the server without the API version (it adds `1/` itself) takes `https://<your server>/api/listenbrainz/`;
-     one that asks for the full submit URL takes `https://<your server>/api/listenbrainz/1/submit-listens`.
+   - **ListenBrainz**, with the token as the user token: most apps (Pano Scrobbler, multi-scrobbler, the Jellyfin
+     plugin) add `1/` themselves and take the server `https://<your server>/api/listenbrainz/`; given `…/1/` they
+     call `…/1/1/…` and fail. Navidrome takes the API URL with the version, `https://<your server>/api/listenbrainz/1/`.
+     Web Scrobbler takes the full submit URL, `https://<your server>/api/listenbrainz/1/submit-listens`.
    - **Last.fm / GNU FM**: API root `https://<your server>/api/audioscrobbler/2.0/`, any username, and the token as
      the password.
 
@@ -62,7 +63,7 @@ speak Last.fm's.
 | [Web Scrobbler](https://web-scrobbler.com/) (browser extension)                          | Accounts → ListenBrainz (custom): API URL `…/api/listenbrainz/1/submit-listens`, the token as user token                                                                |
 | [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler)                          | Add a custom ListenBrainz account (`…/api/listenbrainz/` and the token), or a GNU FM account (`…/api/audioscrobbler/2.0/`, any username, the token as password)         |
 | [Navidrome](https://www.navidrome.org/)                                                  | `ND_LISTENBRAINZ_ENABLED=true` and `ND_LISTENBRAINZ_BASEURL=https://<your server>/api/listenbrainz/1/`, then link ListenBrainz in your Navidrome profile with the token |
-| [Jellyfin ListenBrainz plugin](https://github.com/lyarenei/jellyfin-plugin-listenbrainz) | Set the plugin's ListenBrainz API URL to `…/api/listenbrainz/` (or with `1/`, as its field asks) and the token as the user token                                        |
+| [Jellyfin ListenBrainz plugin](https://github.com/lyarenei/jellyfin-plugin-listenbrainz) | Set the plugin's ListenBrainz API URL to `…/api/listenbrainz/` and the token as the user token                                                                          |
 | [multi-scrobbler](https://github.com/FoxxMD/multi-scrobbler)                             | A ListenBrainz client with `url` `…/api/listenbrainz/` and the token                                                                                                    |
 
 Apps with Last.fm built in and no server setting (Spotify's own Last.fm link, Last.fm's official apps) cannot be
@@ -72,12 +73,22 @@ pointed elsewhere; for those the pull is the only way in.
 
 Under `/api` behind the bundled nginx. They answer the apps' own protocols, not Aurboda's `{ success, … }` envelope.
 
-| Endpoint                              | Authentication                                              | Purpose                                                                                    |
-| ------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| `POST /listenbrainz/1/submit-listens` | `Authorization: Token <API token>` (or `Bearer`)            | Submit listens: `single`, `import` (up to 1000) stored; `playing_now` accepted, not stored |
-| `GET /listenbrainz/1/validate-token`  | the token in `Authorization` or `?token=`                   | `{ code: 200, message: "Token valid.", valid: true, user_name }` (200 when invalid too)    |
-| `POST /audioscrobbler/2.0/`           | `auth.getMobileSession`: the token as `password`; then `sk` | Last.fm 2.0 calls, form-encoded; `format=json` for JSON, XML otherwise                     |
-| `GET /audioscrobbler/2.0/`            | as above, in the query                                      | The same over GET                                                                          |
+| Endpoint                                       | Authentication                                               | Purpose                                                                                    |
+| ---------------------------------------------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------ |
+| `POST /listenbrainz/1/submit-listens`          | `Authorization: Token <API token>` (or `Bearer`)             | Submit listens: `single`, `import` (up to 1000) stored; `playing_now` accepted, not stored |
+| `GET /listenbrainz/1/validate-token`           | the token in `Authorization` or `?token=`                    | `{ code: 200, message: "Token valid.", valid: true, user_name }` (200 when invalid too)    |
+| `GET /listenbrainz/1/user/<user>/listens`      | `Authorization: Token <API token>`; `<user>` the token's own | Stored scrobbles, newest first: `count` (default 25, at most 1000), `max_ts`, `min_ts`     |
+| `GET /listenbrainz/1/user/<user>/playing-now`  | as above                                                     | Always nothing playing: now-playing is not stored                                          |
+| `GET /listenbrainz/1/user/<user>/listen-count` | as above                                                     | `{ payload: { count } }`: how many scrobbles are stored                                    |
+| `POST /audioscrobbler/2.0/`                    | `auth.getMobileSession`: the token as `password`; then `sk`  | Last.fm 2.0 calls, form-encoded; `format=json` for JSON, XML otherwise                     |
+| `GET /audioscrobbler/2.0/`                     | as above, in the query                                       | The same over GET                                                                          |
+
+The three `user/<user>` endpoints list the scrobbles Aurboda has stored, however they arrived (pushed or pulled
+from Last.fm; media plays are not included), and only the token's own user's: `<user>` is the username
+`validate-token` answers, and any other is a `404`. So Pano Scrobbler's history and scrobble count show Aurboda's
+data. `listens` takes `max_ts` and `min_ts` in Unix seconds, both exclusive; with `min_ts` alone it answers the
+`count` listens right after it, newest first, and every answer carries `oldest_listen_ts` and `latest_listen_ts`
+of all the user's listens.
 
 The Last.fm 2.0 endpoint answers three methods:
 

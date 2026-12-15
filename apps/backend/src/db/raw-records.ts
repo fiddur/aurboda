@@ -299,6 +299,70 @@ export const getScrobbles = async (user: string, start: Date, end: Date): Promis
   }))
 }
 
+export interface ScrobblePageRow {
+  recorded_at: Date
+  received_at: Date
+  data: Record<string, unknown>
+}
+
+export interface ScrobblePageParams {
+  maxTs?: Date
+  minTs?: Date
+  count: number
+}
+
+/**
+ * Stored scrobbles strictly between the bounds, newest first. With only `minTs`, the `count` closest after it,
+ * so a client paging forward from a time gets the plays right after it rather than the newest ones.
+ */
+export const getScrobblePage = async (
+  user: string,
+  { count, maxTs, minTs }: ScrobblePageParams,
+): Promise<ScrobblePageRow[]> => {
+  const ascending = minTs !== undefined && maxTs === undefined
+  const result = await query(
+    user,
+    `SELECT recorded_at, received_at, data FROM (
+       SELECT recorded_at, received_at, data, id
+       FROM raw_records
+       WHERE source = 'lastfm' AND record_type = 'scrobble'
+         AND ($1::timestamptz IS NULL OR recorded_at > $1)
+         AND ($2::timestamptz IS NULL OR recorded_at < $2)
+       ORDER BY recorded_at ${ascending ? 'ASC' : 'DESC'}, id ${ascending ? 'ASC' : 'DESC'}
+       LIMIT $3
+     ) page
+     ORDER BY recorded_at DESC, id DESC`,
+    [minTs ?? null, maxTs ?? null, count],
+  )
+  return result.rows.map((row) => ({
+    data: row.data as Record<string, unknown>,
+    received_at: row.received_at as Date,
+    recorded_at: row.recorded_at as Date,
+  }))
+}
+
+export interface ScrobbleSpan {
+  count: number
+  oldest: Date | null
+  latest: Date | null
+}
+
+export const getScrobbleSpan = async (user: string): Promise<ScrobbleSpan> => {
+  const result = await query(
+    user,
+    `SELECT COUNT(*)::int AS count, MIN(recorded_at) AS oldest, MAX(recorded_at) AS latest
+     FROM raw_records
+     WHERE source = 'lastfm' AND record_type = 'scrobble'`,
+    [],
+  )
+  const row = result.rows[0]
+  return {
+    count: (row?.count as number) ?? 0,
+    latest: (row?.latest as Date | null) ?? null,
+    oldest: (row?.oldest as Date | null) ?? null,
+  }
+}
+
 export interface StepRecord {
   start: Date
   end: Date

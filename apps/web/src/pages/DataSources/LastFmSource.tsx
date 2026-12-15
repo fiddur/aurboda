@@ -1,3 +1,5 @@
+import type { ComponentChildren } from 'preact'
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useState } from 'preact/hooks'
 
@@ -169,7 +171,7 @@ export function LastFmSource() {
   )
 }
 
-function UrlField({ label, value }: { label: string; value: string }) {
+function UrlField({ hint, label, value }: { hint?: ComponentChildren; label: string; value: string }) {
   return (
     <div class="form-field">
       <label>{label}</label>
@@ -181,27 +183,15 @@ function UrlField({ label, value }: { label: string; value: string }) {
         value={value}
         onClick={(e) => (e.target as HTMLInputElement).select()}
       />
+      {hint && <p class="field-description">{hint}</p>}
     </div>
   )
 }
 
-function ScrobbleStraightSection() {
-  const urls = scrobbleReceiverUrls(API_URL, window.location.origin)
+function ScrobbleTokenButton() {
   const createTokenMut = useMutation({ mutationFn: () => createApiToken('Scrobbler') })
   return (
-    <section class="settings-section" id="scrobble-straight">
-      <h2>Scrobble straight to Aurboda</h2>
-      <p class="section-description">
-        Point your scrobbler app at Aurboda instead of, or as well as, Last.fm. No Last.fm account is needed.
-        Use the ListenBrainz URL where the app lets you set a custom ListenBrainz server, or the Last.fm / GNU
-        FM one where it takes a GNU FM or Libre.fm-style server.
-      </p>
-      <UrlField label="ListenBrainz URL" value={urls.listenbrainz} />
-      <UrlField label="Last.fm / GNU FM API root" value={urls.audioscrobbler} />
-      <p class="section-description">
-        The app authenticates with an API token: as the user token for ListenBrainz, or as the password, with
-        any username, for GNU FM.
-      </p>
+    <>
       <button
         type="button"
         class="connect-button"
@@ -216,18 +206,64 @@ function ScrobbleStraightSection() {
           {apiErrorMessage(createTokenMut.error, 'The token could not be created')}
         </p>
       )}
-      <ul class="field-description">
-        <li>
-          Web Scrobbler: a custom ListenBrainz account, with the API URL ending in{' '}
-          <code>/1/submit-listens</code>.
-        </li>
-        <li>Pano Scrobbler: a custom ListenBrainz account, or a GNU FM one with the API root above.</li>
-        <li>
-          Navidrome: set <code>ND_LISTENBRAINZ_BASEURL</code> to the ListenBrainz URL, then link ListenBrainz
-          with the token.
-        </li>
-        <li>Jellyfin ListenBrainz plugin and multi-scrobbler: the ListenBrainz URL and the token.</li>
-      </ul>
+    </>
+  )
+}
+
+function ScrobbleApps({ submitUrl }: { submitUrl: string }) {
+  return (
+    <ul class="field-description">
+      <li>
+        Web Scrobbler: a custom ListenBrainz account, with the API URL <code>{submitUrl}</code>.
+      </li>
+      <li>
+        Pano Scrobbler: a custom ListenBrainz account with the server URL (no <code>1/</code>), or a GNU FM
+        one with the API root above.
+      </li>
+      <li>
+        Navidrome: set <code>ND_LISTENBRAINZ_BASEURL</code> to the ListenBrainz API URL (with <code>1/</code>
+        ), then link ListenBrainz with the token.
+      </li>
+      <li>Jellyfin ListenBrainz plugin and multi-scrobbler: the ListenBrainz server URL and the token.</li>
+    </ul>
+  )
+}
+
+function ScrobbleStraightSection() {
+  const urls = scrobbleReceiverUrls(API_URL, window.location.origin)
+  return (
+    <section class="settings-section" id="scrobble-straight">
+      <h2>Scrobble straight to Aurboda</h2>
+      <p class="section-description">
+        Point your scrobbler app at Aurboda instead of, or as well as, Last.fm. No Last.fm account is needed.
+        Use a ListenBrainz URL where the app lets you set a custom ListenBrainz server, or the Last.fm / GNU
+        FM one where it takes a GNU FM or Libre.fm-style server.
+      </p>
+      <UrlField
+        label="ListenBrainz server"
+        value={urls.listenbrainzRoot}
+        hint={
+          <>
+            Pano Scrobbler, multi-scrobbler and the Jellyfin plugin add <code>1/</code> themselves.
+          </>
+        }
+      />
+      <UrlField
+        label="ListenBrainz API URL (with 1/)"
+        value={urls.listenbrainz}
+        hint={
+          <>
+            For Navidrome (<code>ND_LISTENBRAINZ_BASEURL</code>).
+          </>
+        }
+      />
+      <UrlField label="Last.fm / GNU FM API root" value={urls.audioscrobbler} />
+      <p class="section-description">
+        The app authenticates with an API token: as the user token for ListenBrainz, or as the password, with
+        any username, for GNU FM.
+      </p>
+      <ScrobbleTokenButton />
+      <ScrobbleApps submitUrl={urls.listenbrainzSubmit} />
       <p class="field-description">
         <a href="/settings#api-tokens">Manage tokens in Settings</a>
       </p>

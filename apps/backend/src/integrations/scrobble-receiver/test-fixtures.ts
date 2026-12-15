@@ -10,8 +10,10 @@ export const fakeReceiverDeps = (overrides: Partial<ScrobbleReceiverDeps> = {}) 
   const deps: ScrobbleReceiverDeps = {
     now: () => NOW,
     onActivitySynced: (user, _type, start, end) => notified.push({ end, start, user }),
+    listScrobbles: async () => [],
     readOnlyRefusal: async () => null,
     resolveApiToken: async (token) => (token === TOKEN ? 'alice' : null),
+    scrobbleSpan: async () => ({ count: 0, latest: null, oldest: null }),
     storeScrobbles: async (user, scrobbles) => {
       stored.push({ scrobbles, user })
       return { stored: scrobbles.length }

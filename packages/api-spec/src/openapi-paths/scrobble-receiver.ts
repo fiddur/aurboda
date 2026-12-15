@@ -9,6 +9,10 @@ import {
   audioscrobblerScrobblesResponseSchema,
   audioscrobblerSessionResponseSchema,
   listenBrainzErrorSchema,
+  listenBrainzListenCountResponseSchema,
+  listenBrainzListensQuerySchema,
+  listenBrainzListensResponseSchema,
+  listenBrainzPlayingNowResponseSchema,
   listenBrainzStatusResponseSchema,
   listenBrainzSubmitListensBodySchema,
   listenBrainzValidateTokenResponseSchema,
@@ -54,6 +58,22 @@ const asResponses = () => ({
   ),
   403: asError('The password (4) or session key (9) is not a live API token'),
   500: asError('Storing failed (16); the app sends the plays again'),
+})
+
+const lbUserName = () =>
+  z.object({
+    user_name: z
+      .string()
+      .meta({ description: "The token owner's Aurboda username, as `validate-token` answers it" }),
+  })
+
+const lbRead = `Authenticates with \`Authorization: Token <API token>\` (or \`Bearer\`); \`user_name\` must be the token's own user. Lists the stored scrobbles (\`raw_records\` with source \`lastfm\`, record type \`scrobble\`), however they arrived; media plays are not included. ${lbNote}`
+
+/** Fresh objects per operation: shared ones become YAML aliases, which the Kotlin generator caps. */
+const lbReadErrors = () => ({
+  401: lbError('No Authorization header, or not a live API token'),
+  404: lbError("`user_name` is not the token's user"),
+  500: lbError('The scrobbles could not be read'),
 })
 
 export const paths: ZodOpenApiPathsObject = {
@@ -117,6 +137,55 @@ export const paths: ZodOpenApiPathsObject = {
         },
       },
       summary: 'Validate a ListenBrainz token',
+      tags: ['Scrobble receivers'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/listenbrainz/1/user/{user_name}/listens': {
+    get: {
+      description: `The user's listens, newest first: the newest \`count\` by default; before \`max_ts\`; or, with \`min_ts\` alone, the \`count\` right after it. Both bounds are exclusive. ${lbRead}`,
+      requestParams: { path: lbUserName(), query: listenBrainzListensQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: listenBrainzListensResponseSchema } },
+          description: 'The listens, with the times of the oldest and newest of all',
+        },
+        400: lbError('`count`, `max_ts` or `min_ts` is not a non-negative integer'),
+        ...lbReadErrors(),
+      },
+      summary: "List a user's ListenBrainz listens",
+      tags: ['Scrobble receivers'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/listenbrainz/1/user/{user_name}/playing-now': {
+    get: {
+      description: `What the user is playing now: always nothing, as now-playing is accepted and not stored. ${lbRead}`,
+      requestParams: { path: lbUserName() },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: listenBrainzPlayingNowResponseSchema } },
+          description: 'No listen',
+        },
+        ...lbReadErrors(),
+      },
+      summary: "A user's ListenBrainz now-playing",
+      tags: ['Scrobble receivers'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/listenbrainz/1/user/{user_name}/listen-count': {
+    get: {
+      description: `How many scrobbles the user has. ${lbRead}`,
+      requestParams: { path: lbUserName() },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: listenBrainzListenCountResponseSchema } },
+          description: 'The count',
+        },
+        ...lbReadErrors(),
+      },
+      summary: "Count a user's ListenBrainz listens",
       tags: ['Scrobble receivers'],
       'x-audience': 'webhook',
     },
