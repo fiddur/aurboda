@@ -14,7 +14,7 @@ import '../Challenges/style.css'
 import './FeedPostCard.css'
 import './TimelineStructured.css'
 
-export const ChallengeRace = ({ view }: { view: ChallengeRaceView }) => (
+export const ChallengeRace = ({ view, height = 280 }: { view: ChallengeRaceView; height?: number }) => (
   <>
     <p class="timeline-challenge-spec">{view.specLabel}</p>
     {view.series.length > 0 ? (
@@ -23,7 +23,7 @@ export const ChallengeRace = ({ view }: { view: ChallengeRaceView }) => (
           data={[]}
           color={memberColor(0)}
           multiSeries={view.series}
-          height={280}
+          height={height}
           xDomain={view.xDomain}
         />
       </div>
@@ -42,7 +42,7 @@ export const ChallengeRace = ({ view }: { view: ChallengeRaceView }) => (
         <tbody>
           {view.rows.map((row) => (
             <tr key={row.key}>
-              <td>{row.rank}</td>
+              <td>{row.medal ? <span title={`#${row.rank}`}>{row.medal}</span> : row.rank}</td>
               <td>
                 <span aria-hidden="true" class="challenge-member-color" style={{ background: row.color }} />
                 {row.name}
