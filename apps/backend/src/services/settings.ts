@@ -1,4 +1,5 @@
 import {
+  activityIconKey,
   blankToNull,
   defaultGoals,
   defaultSearchIndexing,
@@ -21,9 +22,11 @@ import {
 } from '@aurboda/api-spec'
 
 import {
+  getActivityTypeDefinitions,
   getAllSyncStates,
   getGoals,
   getOAuthToken,
+  getScreentimeCategories,
   getUserSettings,
   replaceGoals,
   resolveOrCreateActivityType,
@@ -49,9 +52,11 @@ import {
 } from '../integrations/garmin/source.ts'
 import { getCentralDb } from './central-db.ts'
 import { dashboardConfigError } from './dashboard-config.ts'
+import { type ItemIconIndex, rekeyItemIcons } from './item-icons.ts'
 
 export type { HrZoneSecs, HrZoneSource, HrZoneThresholds }
 
+import type { SettingsUpdate } from '../db/settings.ts'
 import type { UserSettings } from '../db/types.ts'
 export type { UserSettings }
 
@@ -161,11 +166,13 @@ export const getEffectiveGoals = async (user: string): Promise<Goal[]> => {
   return goals.length > 0 ? goals : defaultGoals
 }
 
+/** The icon goes under the id key of the type the name resolved to; an empty icon clears it. */
 export const buildTagMappingUpdates = (
   currentSettings: UserSettings,
   tagKey: string,
   name: string,
-  icon?: string,
+  icon: string | undefined,
+  activityType: string,
 ): Partial<UserSettings> => {
   const currentMappings = currentSettings.tag_mappings ?? {}
   const updates: Partial<UserSettings> = {
@@ -173,16 +180,12 @@ export const buildTagMappingUpdates = (
   }
 
   if (icon !== undefined) {
-    const currentIcons = currentSettings.item_icons ?? {}
-    if (icon) {
-      updates.item_icons = { ...currentIcons, [name]: icon }
-    } else {
-      // Empty string clears the icon — remove entries for both display name and tag_key
-      const newIcons = { ...currentIcons }
-      delete newIcons[name]
-      delete newIcons[tagKey]
-      updates.item_icons = newIcons
-    }
+    const newIcons = { ...currentSettings.item_icons }
+    delete newIcons[name]
+    delete newIcons[tagKey]
+    if (icon) newIcons[activityIconKey(activityType)] = icon
+    else delete newIcons[activityIconKey(activityType)]
+    updates.item_icons = newIcons
   }
 
   return updates
@@ -203,7 +206,7 @@ export const setTagMapping = (
     const activityType = await resolveOrCreateActivityType(tx, name)
     await updateActivityTypeByTagKey(tx, tagKey, activityType)
     const stored = await upsertUserSettingsIn(tx, (current) =>
-      buildTagMappingUpdates(current, tagKey, name, icon),
+      buildTagMappingUpdates(current, tagKey, name, icon, activityType),
     )
     return stored.tag_mappings ?? {}
   })
@@ -538,6 +541,55 @@ const fireChangedHooks = (user: string, before: UserSettings, after: UserSetting
 }
 
 /**
+ * Setting one icon keeps the others, and one source's stale-data days keeps the other sources': merged into the
+ * maps as stored under the settings lock, so concurrent updates all land. A merge that leaves no source is
+ * cleared; `upsertUserSettingsIn` reads `clear` after calling the update.
+ */
+const mergedUpdate = (
+  updates: Partial<UserSettings>,
+  clear: (keyof UserSettings)[],
+  staleDaysPatch: NonNullable<UpdateSettingsInput['sync_stale_days']> | undefined,
+  iconIndex: ItemIconIndex | undefined,
+): SettingsUpdate => {
+  const icons = updates.item_icons
+  if (!icons && !staleDaysPatch) return updates
+  return (stored) => {
+    const merged: Partial<UserSettings> = { ...updates }
+    if (icons && iconIndex) merged.item_icons = mergeItemIcons(stored.item_icons, icons, iconIndex)
+    if (staleDaysPatch) {
+      const days = mergeSyncStaleDays(stored.sync_stale_days, staleDaysPatch)
+      if (days) merged.sync_stale_days = days
+      else clear.push('sync_stale_days')
+    }
+    return merged
+  }
+}
+
+/**
+ * The incoming icons are re-keyed before the merge, so a name key sent by an older client replaces the stored
+ * id key it stands for rather than losing to it. A name key that names no item is kept.
+ */
+const mergeItemIcons = (
+  stored: Record<string, string> | undefined,
+  incoming: Record<string, string>,
+  index: ItemIconIndex,
+): Record<string, string> => {
+  const keep = { dropUnmatched: false }
+  return rekeyItemIcons({ ...stored, ...rekeyItemIcons(incoming, index, keep).icons }, index, keep).icons
+}
+
+const loadItemIconIndex = async (user: string): Promise<ItemIconIndex> => {
+  const [types, categories] = await Promise.all([
+    getActivityTypeDefinitions(user),
+    getScreentimeCategories(user),
+  ])
+  return {
+    categories,
+    types: types.map(({ aliases, display_name, name }) => ({ aliases: aliases ?? [], display_name, name })),
+  }
+}
+
+/**
  * `onHrSettingsChanged` fires when the update changes what the activity features depend on: the
  * effective HR zones (custom, or from the birth date) or the low-HR ceiling (`maf_hr`).
  * `onProfileChanged` fires when the update changes the display name.
@@ -575,25 +627,8 @@ export const validateAndUpdateSettings = async (
     clear.push('home_assistant_token')
   }
 
-  // Setting one icon keeps the others, and one source's stale-data days keeps the other sources':
-  // merged into the maps as stored under the settings lock, so concurrent updates all land. A merge
-  // that leaves no source is cleared; `upsertUserSettingsIn` reads `clear` after calling this.
-  await upsertUserSettings(
-    user,
-    updates.item_icons || staleDaysPatch
-      ? (stored) => {
-          const merged: Partial<UserSettings> = { ...updates }
-          if (updates.item_icons) merged.item_icons = { ...stored.item_icons, ...updates.item_icons }
-          if (staleDaysPatch) {
-            const days = mergeSyncStaleDays(stored.sync_stale_days, staleDaysPatch)
-            if (days) merged.sync_stale_days = days
-            else clear.push('sync_stale_days')
-          }
-          return merged
-        }
-      : updates,
-    clear,
-  )
+  const iconIndex = updates.item_icons ? await loadItemIconIndex(user) : undefined
+  await upsertUserSettings(user, mergedUpdate(updates, clear, staleDaysPatch, iconIndex), clear)
 
   if (before) fireChangedHooks(user, before, applyUpdate(before, updates, clear), hooks)
 

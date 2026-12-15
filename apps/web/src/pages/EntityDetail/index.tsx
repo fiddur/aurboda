@@ -49,6 +49,7 @@ import {
 import { HR_ZONE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
+import { activityItemIcon } from '../../utils/itemIcons'
 import { renderMarkdown } from '../../utils/markdown'
 import { ActivityCheckIns } from '../CheckIns/ActivityCheckIns'
 import { garminConnectionFlags } from '../DataSources/garminConnection'
@@ -367,7 +368,7 @@ const ActivityDetailContent = ({
     (exerciseIconKey && resolveItemIcon(exerciseIconKey, itemIcons)) ??
     resolveItemIcon(`exercise:${formattedType}`, itemIcons) ??
     typeDef?.icon ??
-    resolveItemIcon(`activity:${activity.activity_type}`, itemIcons)
+    activityItemIcon(itemIcons, activity.activity_type, typeDisplayName)
 
   // Data-driven: what exists on this activity? `stages` is memoised because it
   // is a dep of the chart's render effect, and `onHoverTime` re-renders this

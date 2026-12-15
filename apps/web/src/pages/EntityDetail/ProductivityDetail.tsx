@@ -3,7 +3,7 @@ import type { ScreentimeCategory } from '@aurboda/api-spec'
 import type { ProductivityRecord } from '../../state/api'
 
 import { IconPreview } from '../../components/IconPreview'
-import { resolveItemIcon } from '../../utils/emojiLookup'
+import { categoryPathIcon } from '../../utils/itemIcons'
 import { formatDuration, formatTime } from './format-utils'
 import { partForSegment } from './productivityParts'
 
@@ -100,21 +100,6 @@ const resolveProductivityScore = (
   return record.productivity
 }
 
-/** Resolve icon for a productivity record by walking its category path. */
-const resolveCategoryIcon = (
-  record: ProductivityRecord,
-  categories: ScreentimeCategory[],
-  itemIcons: Record<string, string>,
-): string | undefined => {
-  if (!record.resolved_category || record.resolved_category.length === 0) return undefined
-  for (let depth = record.resolved_category.length; depth > 0; depth--) {
-    const path = record.resolved_category.slice(0, depth).join(' > ')
-    const icon = resolveItemIcon(`category:${path}`, itemIcons)
-    if (icon) return icon
-  }
-  return undefined
-}
-
 export const ProductivityDetail = ({
   record,
   categories = [],
@@ -125,7 +110,7 @@ export const ProductivityDetail = ({
   itemIcons?: Record<string, string>
 }) => {
   const titleHref = getTitleHref(record, categories)
-  const icon = resolveCategoryIcon(record, categories, itemIcons)
+  const icon = categoryPathIcon(record.resolved_category, categories, itemIcons)
 
   return (
     <div class="entity-info">

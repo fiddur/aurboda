@@ -8,8 +8,9 @@ import type { ChartItem, Column } from './types'
 import { TIMELINE_COLORS } from '../../theme'
 import { toDisplayName } from '../../utils/displayName'
 import { resolveItemIcon } from '../../utils/emojiLookup'
+import { activityItemIcon, categoryPathIcon } from '../../utils/itemIcons'
 import { formatCollapsedTypesLine, restatesOwnType } from './activityMerge'
-import { getActivityColor, getPlaceColor, getProductivityColor, resolveCategoryIcon } from './colors'
+import { getActivityColor, getPlaceColor, getProductivityColor } from './colors'
 import { formatDuration, formatTime } from './formatting'
 
 /** A stay no known place or address explains ("Somewhere") is drawn grey and links to the day alone. */
@@ -49,7 +50,7 @@ export const categorizeOtherActivities = (
       const sourceLabel = a.source ? ` (${a.source})` : ''
       const displayName = a.title ?? toDisplayName(a.activity_type)
       const icon =
-        itemIcons[a.activity_type] ??
+        activityItemIcon(itemIcons, a.activity_type) ??
         typeDefsMap?.get(a.activity_type)?.icon ??
         itemIcons[displayName] ??
         itemIcons[displayName.toLowerCase()]
@@ -217,7 +218,7 @@ export const categorizeScreentimeActivities = (
       const href = linkedCategory ? `/screentime-categories/${linkedCategory.id}` : undefined
 
       const iconPath = matchedByType?.name ?? path
-      const icon = resolveCategoryIcon(iconPath, itemIcons) ?? def?.icon
+      const icon = categoryPathIcon(iconPath, categories, itemIcons) ?? def?.icon
 
       // Sub-category names without counts: a count here tallies raw sampling
       // spans, not sessions. A lone entry naming the bar's own type says nothing.

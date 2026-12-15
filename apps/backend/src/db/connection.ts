@@ -4,6 +4,7 @@ import format from 'pg-format'
 
 import { createTableStatements, schemaFingerprint, tableCreationOrder } from '../schema.ts'
 import { normalizeStructuredActivity } from '../services/activitypub/quant-wire.ts'
+import { rekeyStoredItemIcons } from './item-icons-migration.ts'
 import { createRolePool, type Queryable, type UserDb, withTransaction } from './pool.ts'
 import { repairGarminSleepStages } from './repair-garmin-sleep-stages.ts'
 import { repairGarminSleepTimes } from './repair-garmin-sleep-times.ts'
@@ -1844,6 +1845,23 @@ export const migrateSchema = async (user: string, opts?: { force?: boolean }): P
       await query(
         tx,
         `INSERT INTO schema_migrations (name) VALUES ('strava_activity_id_to_string_v1') ON CONFLICT DO NOTHING`,
+      )
+    })
+  }
+
+  const itemIconsApplied = await query(
+    db,
+    `SELECT 1 FROM schema_migrations WHERE name = 'item_icons_by_id_v1'`,
+  )
+  if (itemIconsApplied.rows.length === 0) {
+    await withTransaction(db, async (tx) => {
+      const counts = await rekeyStoredItemIcons(tx)
+      console.info(
+        `item_icons for ${user}: ${counts.rekeyed} re-keyed by id, ${counts.dropped} dropped (no matching item)`,
+      )
+      await query(
+        tx,
+        `INSERT INTO schema_migrations (name) VALUES ('item_icons_by_id_v1') ON CONFLICT DO NOTHING`,
       )
     })
   }

@@ -1,4 +1,5 @@
 import {
+  activityIconKey,
   isContextualHrvMetric,
   isHrZoneMetric,
   isJournalContextDerivedMetric,
@@ -165,8 +166,8 @@ const emojiOnly = (icon: string | undefined): string | undefined =>
 
 /** The emoji the app shows for an activity type or tag, as the timeline picks it. */
 const patternIcon = (pattern: string, { itemIcons, typeIcons }: IconSources): string | undefined =>
+  emojiOnly(resolveItemIcon(activityIconKey(pattern), itemIcons)) ??
   emojiOnly(resolveItemIcon(pattern, itemIcons)) ??
-  emojiOnly(resolveItemIcon(`activity:${pattern}`, itemIcons)) ??
   emojiOnly(typeIcons.get(pattern)) ??
   suggestEmoji(pattern)
 

@@ -287,7 +287,7 @@ describe('PUT /user/tag-mappings/:tag_key', () => {
     const res = await supertest(app()).put('/user/tag-mappings/tag_sauna').send({ icon: '🧖', name: 'Sauna' })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ mapping: { tag_other: 'Other', tag_sauna: 'Sauna' }, success: true })
-    expect(store.settings.item_icons).toEqual({ Sauna: '🧖' })
+    expect(store.settings.item_icons).toEqual({ 'activity:sauna': '🧖' })
     expect(store.renamed).toEqual([{ name: 'sauna', tagKey: 'tag_sauna', user: 'tester' }])
   })
 

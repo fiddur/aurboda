@@ -61,10 +61,15 @@ export const registerSettingsTools = (
     },
   )
 
-  server.tool('get_tag_mappings', 'Get all current tag mappings (tag key -> display name).', {}, async () => {
-    const result = await getTagMappings(user)
-    return jsonResponse({ ...result, success: true })
-  })
+  server.tool(
+    'get_tag_mappings',
+    'Get all current tag mappings (tag key -> display name) and the icons (`item_icons`, keyed `activity:<activity type name>`).',
+    {},
+    async () => {
+      const result = await getTagMappings(user)
+      return jsonResponse({ ...result, success: true })
+    },
+  )
 
   server.tool(
     'get_goal_progress',

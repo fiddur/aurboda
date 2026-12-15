@@ -12,7 +12,7 @@ export const setTagMappingBodySchema = z
   .object({
     icon: z.string().optional().meta({
       description:
-        'Emoji character, unicode name, or URL (http/https) to an image (SVG/PNG) to use as tag icon',
+        'Emoji character, unicode name, or URL (http/https) to an image (SVG/PNG) to use as tag icon. Stored in item_icons under activity:<the activity type the name resolves to>; an empty string clears it.',
     }),
     name: z.string().trim().min(1).meta({
       description:

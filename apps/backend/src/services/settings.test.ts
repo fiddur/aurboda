@@ -22,9 +22,11 @@ import {
 } from './settings.ts'
 
 vi.mock('../db', () => ({
+  getActivityTypeDefinitions: vi.fn().mockResolvedValue([]),
   getAllSyncStates: vi.fn().mockResolvedValue([]),
   getGoals: vi.fn().mockResolvedValue([]),
   getOAuthToken: vi.fn(),
+  getScreentimeCategories: vi.fn().mockResolvedValue([]),
   getUserSettings: vi.fn(),
   replaceGoals: vi.fn(),
   resolveOrCreateActivityType: vi.fn(),
@@ -1281,6 +1283,22 @@ describe('validateAndUpdateSettings', () => {
     })
   })
 
+  test('re-keys name keys by id when merging, keeping those that name no item (#2366)', async () => {
+    const work = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { aliases: ['coffee'], display_name: 'Coffee', name: 'coffee' } as never,
+    ])
+    vi.mocked(db.getScreentimeCategories).mockResolvedValueOnce([{ id: work, name: ['Work'] } as never])
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { item_icons: { Coffee: '🍵', 'category:Work': '💼' } })
+
+    expect(storedUpdate()({ item_icons: { 'activity:coffee': '☕', Nowhere: '❓' } })).toEqual({
+      item_icons: { 'activity:coffee': '🍵', [`category:${work}`]: '💼', Nowhere: '❓' },
+    })
+  })
+
   test('clears item_icons when set to null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: { Coffee: '☕' } })
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})
@@ -1368,53 +1386,59 @@ describe('search_indexing', () => {
 
 describe('buildTagMappingUpdates', () => {
   test('builds mapping update without icon', () => {
-    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee')
+    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee', undefined, 'coffee')
 
     expect(result).toEqual({ tag_mappings: { tag_abc123: 'Coffee' } })
     expect(result.item_icons).toBeUndefined()
   })
 
-  test('builds mapping update with icon', () => {
-    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee', '☕')
+  test('stores the icon under the id key of the type', () => {
+    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee', '☕', 'coffee')
 
     expect(result).toEqual({
-      item_icons: { Coffee: '☕' },
+      item_icons: { 'activity:coffee': '☕' },
       tag_mappings: { tag_abc123: 'Coffee' },
     })
   })
 
   test('preserves existing mappings and icons', () => {
     const settings = {
-      item_icons: { Running: '🏃' },
+      item_icons: { 'activity:running': '🏃' },
       tag_mappings: { tag_xyz: 'Running' },
     }
 
-    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '☕')
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '☕', 'coffee')
 
     expect(result.tag_mappings).toEqual({ tag_abc: 'Coffee', tag_xyz: 'Running' })
-    expect(result.item_icons).toEqual({ Coffee: '☕', Running: '🏃' })
+    expect(result.item_icons).toEqual({ 'activity:coffee': '☕', 'activity:running': '🏃' })
+  })
+
+  test('replaces the name keys from before with the id key', () => {
+    const settings = { item_icons: { Coffee: '🍵', tag_abc: '🍵' } }
+
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '☕', 'coffee')
+
+    expect(result.item_icons).toEqual({ 'activity:coffee': '☕' })
   })
 
   test('clears icon when empty string is provided', () => {
     const settings = {
-      item_icons: { Coffee: '☕', Running: '🏃' },
+      item_icons: { 'activity:coffee': '☕', Running: '🏃' },
       tag_mappings: { tag_abc: 'Coffee' },
     }
 
-    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '')
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '', 'coffee')
 
     expect(result.item_icons).toEqual({ Running: '🏃' })
-    expect(result.item_icons).not.toHaveProperty('Coffee')
-    expect(result.item_icons).not.toHaveProperty('tag_abc')
   })
 
-  test('clears icon by both display name and tag_key', () => {
+  test('clears icon by id key, display name and tag_key', () => {
     const settings = {
-      item_icons: { Coffee: '☕', tag_abc: '☕' },
+      item_icons: { Coffee: '☕', 'activity:coffee': '☕', tag_abc: '☕' },
       tag_mappings: { tag_abc: 'Coffee' },
     }
 
-    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '')
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '', 'coffee')
 
     expect(result.item_icons).toEqual({})
   })
@@ -1434,7 +1458,7 @@ describe('setTagMapping', () => {
   test('resolves the type, moves the activities to it and saves the mapping in one transaction', async () => {
     vi.mocked(db.resolveOrCreateActivityType).mockResolvedValue('morning_coffee')
     vi.mocked(db.upsertUserSettingsIn).mockResolvedValue({
-      item_icons: { 'Morning Coffee': '☕' },
+      item_icons: { 'activity:morning_coffee': '☕' },
       tag_mappings: { concurrent: 'Concurrent', existing: 'Existing', tag_abc: 'Morning Coffee' },
     })
     vi.mocked(db.updateActivityTypeByTagKey).mockResolvedValue(1)
@@ -1447,7 +1471,7 @@ describe('setTagMapping', () => {
     expect(db.updateActivityTypeByTagKey).toHaveBeenCalledWith('tx', 'tag_abc', 'morning_coffee')
     expect(db.upsertUserSettingsIn).toHaveBeenCalledWith('tx', expect.any(Function))
     expect(settingsUpdate()({ tag_mappings: { existing: 'Existing' } })).toEqual({
-      item_icons: { 'Morning Coffee': '☕' },
+      item_icons: { 'activity:morning_coffee': '☕' },
       tag_mappings: { existing: 'Existing', tag_abc: 'Morning Coffee' },
     })
     expect(db.getUserSettings).not.toHaveBeenCalled()

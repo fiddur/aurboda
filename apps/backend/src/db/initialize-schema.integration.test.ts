@@ -36,6 +36,7 @@ const UNKNOWN_EXERCISE = `unknown_exercise_${suffix}`
 const YOGA_DEFINITION = `yoga_definition_${suffix}`
 const SLEEP_TIMES = `sleep_times_${suffix}`
 const STRAVA_IDS = `strava_ids_${suffix}`
+const ITEM_ICONS = `item_icons_${suffix}`
 
 /** A new database prepared the way `makeNewUserDb` prepares one, routed to `user`. */
 const freshUserDb = async (user: string, database = `init_${user}`): Promise<UserDb> => {
@@ -252,6 +253,42 @@ describe('initializeSchema', () => {
       await db.query(`UPDATE activities SET data = '{"strava_activity_id": 777}' WHERE id = $1`, [without])
       await migrateSchema(STRAVA_IDS, { force: true })
       expect(await dataOf(without)).toEqual({ strava_activity_id: 777 })
+    },
+    SCHEMA_TIMEOUT,
+  )
+
+  test(
+    'an unforced migration from the previous revision re-keys item_icons by id, once (#2366)',
+    async () => {
+      const db = await freshUserDb(ITEM_ICONS, `aurboda_${ITEM_ICONS}`)
+      await initializeSchema(ITEM_ICONS)
+      const previous = _hashSchema(
+        MIGRATION_REVISION - 1,
+        tableCreationOrder.map((key) => [key, createTableStatements[key]]),
+      )
+      await db.query(
+        `DELETE FROM schema_migrations WHERE name LIKE 'schema@%' OR name = 'item_icons_by_id_v1'`,
+      )
+      await db.query(`INSERT INTO schema_migrations (name) VALUES ($1)`, [`schema@${previous}`])
+      await db.query(
+        `INSERT INTO activity_type_definitions (name, display_name, aliases) VALUES ('coffee', 'Coffee', '{coffee}')
+         ON CONFLICT (name) DO NOTHING`,
+      )
+      await db.query(`INSERT INTO user_settings (settings) VALUES ($1)`, [
+        { item_icons: { Coffee: '☕', Nowhere: '❓' } },
+      ])
+      const icons = async (): Promise<unknown> =>
+        (await db.query(`SELECT settings FROM user_settings`)).rows[0].settings.item_icons
+
+      expect(await migrateSchema(ITEM_ICONS)).toBe(true)
+
+      expect(await icons()).toEqual({ 'activity:coffee': '☕' })
+      const applied = await db.query(`SELECT 1 FROM schema_migrations WHERE name = 'item_icons_by_id_v1'`)
+      expect(applied.rowCount).toBe(1)
+
+      await db.query(`UPDATE user_settings SET settings = $1`, [{ item_icons: { Coffee: '🍵' } }])
+      await migrateSchema(ITEM_ICONS, { force: true })
+      expect(await icons()).toEqual({ Coffee: '🍵' })
     },
     SCHEMA_TIMEOUT,
   )

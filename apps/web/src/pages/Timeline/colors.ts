@@ -34,16 +34,3 @@ export const getActivityColor = (activity: Activity): string =>
 
 export const getProductivityColor = (score: number | undefined): string =>
   PRODUCTIVITY_COLORS[score ?? 0] ?? PRODUCTIVITY_COLORS[0]!
-
-export const resolveCategoryIcon = (
-  resolvedCategory: string[] | undefined,
-  itemIcons: Record<string, string>,
-): string | undefined => {
-  if (!resolvedCategory || resolvedCategory.length === 0) return undefined
-  for (let depth = resolvedCategory.length; depth > 0; depth--) {
-    const path = resolvedCategory.slice(0, depth).join(' > ')
-    const icon = itemIcons[`category:${path}`]
-    if (icon) return icon
-  }
-  return undefined
-}
