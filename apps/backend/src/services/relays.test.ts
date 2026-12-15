@@ -181,7 +181,7 @@ describe('addRelay', () => {
     expect(recipient.inboxId.href).toBe(TAGS_RELAY)
     expect(follow).toBeInstanceOf(Follow)
     expect(follow.id.href).toBe(result.record.follow_activity_id)
-    expect(options).toEqual({ immediate: true })
+    expect(options).toEqual({ immediate: true, orderingKey: INSTANCE.href })
   })
 
   test('a litepub relay is resolved for its actor and inbox', async () => {

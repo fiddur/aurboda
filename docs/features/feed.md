@@ -575,8 +575,12 @@ overlapping deploy both processes may. A failed inbox is retried by Fedify's pol
 retry after one to two minutes, each wait four times the last, capped at 12 hours, ten attempts
 in all; `404` and `410` are given up on at once, and a server failing repeatedly within minutes
 has its deliveries held by Fedify's circuit breaker (dropped after three days). pg-boss never
-retries a job itself, and a finished job is deleted after an hour, because a queued delivery
-carries the sender's signing key. Followers-only posts are
+retries a job itself. A job is deleted the moment it is handled, because it carries the sender's
+signing key; one that a dying process left behind is gone within the hour. Deliveries from one
+account to one server go one at a time, in the order they were queued, so an edit does not
+overtake its post and an undo does not overtake what it undoes. A delivery waiting for its retry
+does not hold the later ones back, so those can arrive first. The order holds within one backend
+process; two processes during an overlapping deploy do not coordinate. Followers-only posts are
 queued like public ones; nothing of a payload is logged. Failing servers are recorded for
 admins in `federation_delivery_failures` (see [admin docs](../admin.md#federation)). Only the
 relay `Follow` is sent at once, so its error shows on the relay. Inbound activities are not

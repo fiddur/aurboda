@@ -35,6 +35,7 @@ import {
 } from '../db/index.ts'
 import { isUniqueViolation } from '../db/pg-errors.ts'
 import { extractActorPresentation } from './activitypub/actor-presentation.ts'
+import { orderedFrom } from './activitypub/delivery-order.ts'
 import { signedFetchOptions } from './activitypub/signed-lookup.ts'
 import { withTimeout } from './with-timeout.ts'
 
@@ -185,6 +186,7 @@ const follow = async (
         id: followActivityId(deps.origin, user, record.id),
         object: actor.id,
       }),
+      orderedFrom(ctx, user),
     )
   } catch (error) {
     console.error(`⚠️ Follow delivery failed for ${user} → ${record.actor_uri}:`, error)
@@ -281,6 +283,7 @@ export const unfollowActor = async (deps: FollowDeps, user: string, id: string):
           object: new URL(existing.actor_uri),
         }),
       }),
+      orderedFrom(ctx, user),
     )
   } catch (error) {
     console.error(`⚠️ Undo{Follow} delivery failed for ${user} → ${existing.actor_uri}:`, error)
