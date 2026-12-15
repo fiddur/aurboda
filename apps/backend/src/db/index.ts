@@ -1260,6 +1260,7 @@ export {
   type PersonRestoreResult,
   pruneDeletedPeople,
   purgePerson,
+  queryActivityGroups,
   resolveLivePersonIds,
   restorePerson,
   setActivityGroupPeople,

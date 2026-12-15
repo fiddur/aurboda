@@ -371,8 +371,8 @@ const addActivityPeople = async (
   const result = await query<{ activity_id: string }>(
     user,
     dryRun
-      ? `WITH ${decisions} SELECT DISTINCT activity_id FROM to_link`
-      : `WITH ${decisions},
+      ? `WITH RECURSIVE ${decisions} SELECT DISTINCT activity_id FROM to_link`
+      : `WITH RECURSIVE ${decisions},
          recorded AS (
            INSERT INTO rule_activity_people (rule_id, activity_id, person_id, added)
            SELECT $3::text::uuid, u.activity_id, u.person_id,

@@ -88,9 +88,10 @@ A bar or trend chart of an activity type can be broken down by **With** in the C
 (offered once you have a person, or when the chart already uses it): one series per person by their
 current name, an activity with several people counted in each of their series (so the series can add
 up to more than the total), and `(none)` for an activity with no one. It combines with the data
-fields (`Anna / happy`) and, with a measure, with a per-exercise or per-muscle-group breakdown. A
-synced activity and its override, or the members of a merge, count once with the people of all of
-them; deleted people are left out and archived ones kept, and two people with the same name get
+fields (`Anna / happy`) and, with a measure, with a per-exercise or per-muscle-group breakdown. An
+activity's people are those of every row linked to it through a merge or an override, however many
+steps away, and each person counts once per activity; deleted people are left out and archived ones
+kept, and two people with the same name get
 separate series (`Anna`, `Anna (2)`, numbered by who was added first among all your people with that
 name, so a person keeps the same label in every chart and period, even one the other Anna is not
 in). Clicking a bar opens its activities filtered by the other fields only.
@@ -229,7 +230,9 @@ malformed one is a `400`), `types` (comma separated, with subtypes), `start` and
 carries `data`, `next_cursor` (absent on the last page) and `total` (what matches the filter over
 all pages). These lists are the merged view: a synced row and its override, or the members of a
 cross-source merge, count once, under the id the activity's page takes, whichever of their rows
-carries the link (they are grouped by the materialised `superseded_by`). `GET /activities` and
+carries the link. The rows of an activity are every live row linked to it through a merge or an
+override, however many steps away, the same group that editing an activity's people and a rule's
+`output_people` use. `GET /activities` and
 `query_activities` take `person_id` to keep the activities with that person, combinable with the
 period, `types` and `data_filter`; an unknown or deleted person is a `400` naming it, and one
 merged into another keeps the kept person's activities (see [Merging](#merging)).

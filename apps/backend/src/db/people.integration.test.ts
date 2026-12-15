@@ -69,6 +69,23 @@ const insertActivity = async (
   return result.rows[0]!.id
 }
 
+/**
+ * An override of `target` that `target` is superseded by, and a third live row superseded by
+ * `target`: one activity whose rows are linked more than one step apart.
+ */
+const linkedChain = async (user: string): Promise<{ override: string; target: string; third: string }> => {
+  const target = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'garmin' })
+  const third = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'strava' })
+  const override = (await insertOverride(user, [target], {
+    activity_type: 'walking',
+    end_time: new Date('2026-11-01T11:00:00Z'),
+    start_time: new Date('2026-11-01T10:00:00Z'),
+  }))!.id!
+  await query(user, 'UPDATE activities SET superseded_by = $1 WHERE id = $2', [override, target])
+  await query(user, 'UPDATE activities SET superseded_by = $1 WHERE id = $2', [target, third])
+  return { override, target, third }
+}
+
 describe('People Integration Tests', () => {
   beforeAll(async () => {
     await startTestDb()
@@ -402,6 +419,50 @@ describe('People Integration Tests', () => {
     expect(await listActivityGroupRowIds(user, MISSING)).toEqual([])
   })
 
+  test('the group is the closure over its links, the same from every member', async () => {
+    const user = getTestUser()
+    const { override, target, third } = await linkedChain(user)
+    const alone = await insertActivity(user, '2026-11-02T10:00:00Z')
+    const group = [override, target, third].toSorted()
+
+    for (const member of group) expect(await listActivityGroupRowIds(user, member)).toEqual(group)
+    expect(await listActivityGroupRowIds(user, alone)).toEqual([alone])
+  })
+
+  test('a soft-deleted override does not join its former targets', async () => {
+    const user = getTestUser()
+    const first = await insertActivity(user, '2026-11-01T10:00:00Z', false, { source: 'garmin' })
+    const second = await insertActivity(user, '2026-11-01T10:01:00Z', false, { source: 'strava' })
+    const override = (await insertOverride(user, [first, second], {
+      activity_type: 'walking',
+      end_time: new Date('2026-11-01T11:00:00Z'),
+      start_time: new Date('2026-11-01T10:00:00Z'),
+    }))!.id!
+    await query(user, 'UPDATE activities SET deleted_at = NOW() WHERE id = $1', [override])
+    await query(user, 'UPDATE activities SET superseded_by = NULL WHERE id = ANY($1::uuid[])', [
+      [first, second],
+    ])
+
+    expect(await listActivityGroupRowIds(user, first)).toEqual([first])
+    expect(await listActivityGroupRowIds(user, second)).toEqual([second])
+  })
+
+  test("a group's people are the same from every member, each person once", async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    const bo = await insertPerson(user, { name: 'Bo' })
+    const { override, target, third } = await linkedChain(user)
+    await addActivityPeople(user, third, [anna.id])
+    await addActivityPeople(user, override, [anna.id])
+    await addActivityPeople(user, target, [bo.id])
+
+    const people = await getPeopleForActivityGroups(user, [override, target, third])
+
+    for (const member of [override, target, third]) {
+      expect(people.get(member)?.map((p) => p.id)).toEqual([anna.id, bo.id])
+    }
+  })
+
   test("setting a group's people from any member writes them on one row and clears the others", async () => {
     const user = getTestUser()
     const anna = await insertPerson(user, { name: 'Anna' })
@@ -492,9 +553,13 @@ describe('People Integration Tests', () => {
       const groups = await listPersonActivityGroups(user, anna.id, {}, { limit: 10 })
       expect(groups.map((g) => g.id)).toEqual([override!.id])
       expect(await countPersonActivityGroups(user, anna.id, {})).toBe(1)
-      expect((await listActivityGroupMembers(user, [override!.id!])).map((a) => a.id).toSorted()).toEqual(
-        [synced, override!.id].toSorted(),
-      )
+      const members = await listActivityGroupMembers(user, [override!.id!])
+      expect(
+        members
+          .get(override!.id!)
+          ?.map((a) => a.id)
+          .toSorted(),
+      ).toEqual([synced, override!.id].toSorted())
     })
 
     test('deleted activities are left out, and only linked live rows are listed by id', async () => {
@@ -509,11 +574,38 @@ describe('People Integration Tests', () => {
         live,
       ])
       expect(await countPersonActivityGroups(user, anna.id, {})).toBe(1)
-      expect(await listActivityGroupMembers(user, [gone])).toEqual([])
+      expect((await listActivityGroupMembers(user, [gone])).get(gone) ?? []).toEqual([])
+      expect(await listActivityGroupMembers(user, [])).toEqual(new Map())
       const unlinked = await insertActivity(user, '2026-11-03T10:00:00Z')
       expect((await listLinkedActivityIds(user, anna.id, [live, gone, unlinked])).toSorted()).toEqual([live])
       expect(await listLinkedActivityIds(user, anna.id, [unlinked])).toEqual([])
       expect(await listLinkedActivityIds(user, anna.id, [])).toEqual([])
+    })
+
+    test('an activity linked on rows more than one step apart counts once, under the override', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const { override, target, third } = await linkedChain(user)
+      await query(user, 'UPDATE activities SET superseded_by = NULL WHERE id = ANY($1::uuid[])', [
+        [override, target],
+      ])
+      await addActivityPeople(user, third, [anna.id])
+      await addActivityPeople(user, override, [anna.id])
+
+      expect(await countPersonActivityGroups(user, anna.id, {})).toBe(1)
+      expect((await listPersonActivityGroups(user, anna.id, {}, { limit: 10 })).map((g) => g.id)).toEqual([
+        override,
+      ])
+      expect(await countPersonActivityGroupsByType(user, anna.id)).toEqual([
+        { activity_type: 'walking', count: 1 },
+      ])
+      const members = await listActivityGroupMembers(user, [override])
+      expect(
+        members
+          .get(override)
+          ?.map((a) => a.id)
+          .toSorted(),
+      ).toEqual([override, target, third].toSorted())
     })
   })
 

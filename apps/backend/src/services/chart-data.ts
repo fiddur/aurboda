@@ -21,6 +21,7 @@ import {
   getHrZoneSecs,
   getPeopleForActivityGroups,
   query,
+  queryActivityGroups,
   sourceFilterFor,
 } from '../db/index.ts'
 import { sampleRowsSql } from '../db/time-weighted.ts'
@@ -309,7 +310,7 @@ const queryActivityTypeBreakdown = async (
   const bucket = buildBucketExpr(bucketSize, 'a.start_time', 1, tz)
   const valueExpr = activityValueExprs[aggregation]
 
-  const result = await query(
+  const result = await (breakdown.join ? queryActivityGroups : query)(
     user,
     `SELECT ${bucket.expr} AS bucket_start,
             ${breakdown.columns.join(', ')},

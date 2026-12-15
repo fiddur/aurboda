@@ -7,6 +7,7 @@ import {
   insertActivity,
   insertActivityTypeDefinition,
   insertNote,
+  insertOverride,
   insertPerson,
   insertTimeSeries,
   softDeletePerson,
@@ -606,6 +607,47 @@ describe('breaking a chart down by who the activity was with (@people)', () => {
           'Bo / Bench Press': 2,
         },
       },
+    ])
+  })
+
+  test('the SQL and measure paths read the people of rows linked more than one step apart', async () => {
+    const user = getTestUser()
+    const anna = await insertPerson(user, { name: 'Anna' })
+    const sets = [{ exercise: 'Squat', reps: 5, set_type: 'normal', weight: 80 }]
+    const startTime = new Date('2026-06-02T17:00:00Z')
+    const endTime = new Date('2026-06-02T18:00:00Z')
+    const lift = (source: 'garmin' | 'gravl') =>
+      insertActivity(user, {
+        activity_type: 'strength_training',
+        data: { sets },
+        end_time: endTime,
+        source,
+        start_time: startTime,
+      })
+    const target = await lift('gravl')
+    const third = await lift('garmin')
+    const override = (await insertOverride(user, [target], {
+      activity_type: 'strength_training',
+      data: { sets },
+      end_time: endTime,
+      start_time: startTime,
+    }))!.id!
+    await query(user, 'UPDATE activities SET superseded_by = $1 WHERE id = $2', [override, target])
+    await query(user, 'UPDATE activities SET superseded_by = $1 WHERE id = $2', [target, third])
+    await addActivityPeople(user, third, [anna.id])
+    const input = { ...juneInput, breakdown_fields: ['@people'], pattern: 'strength_training' }
+    const counted = () => getChartData(user, { ...input, aggregation: 'count' })
+
+    expect((await counted()).buckets).toEqual([
+      { bucket_start: '2026-06-01T00:00:00.000Z', series: { Anna: 1 } },
+    ])
+    const measured = await getChartData(user, { ...input, aggregation: 'sum', measure: 'set_count' })
+    expect(measured.breakdown_series).toEqual(['Anna'])
+
+    await addActivityPeople(user, target, [anna.id])
+    await addActivityPeople(user, override, [anna.id])
+    expect((await counted()).buckets).toEqual([
+      { bucket_start: '2026-06-01T00:00:00.000Z', series: { Anna: 1 } },
     ])
   })
 })
