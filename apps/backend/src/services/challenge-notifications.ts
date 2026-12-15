@@ -56,15 +56,15 @@ export const challengeJoinedNotice = (
     kind: member.kind,
     member_id: member.id,
   },
-  dedupe_key: `challenge_joined:${member.id}`,
+  dedupe_key: `challenge_joined:${challenge.id}:${member.identity_base_url}`,
   link: `/u/${enc(host)}/${enc(challenge.slug)}`,
   title: `${member.display_name} joined ${challenge.name}`,
   type: 'challenge_joined',
 })
 
 /**
- * Tells the host that someone joined. Keyed on the member row, so a re-registration (same row)
- * raises nothing, while a leave and rejoin (a new row) does. Never throws.
+ * Tells the host that someone joined. Keyed on the challenge and the member's identity, so a
+ * re-registration, or a leave and rejoin (a new row), raises nothing. Never throws.
  */
 export const notifyChallengeJoined =
   (raise: RaiseBestEffort = defaultRaise) =>

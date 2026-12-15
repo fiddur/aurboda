@@ -15,12 +15,17 @@ const startingWithLetter = (key: string): string => (/^[a-z]/.test(key) ? key : 
 /** The key every name got before #2366: `unknown` for a name without an ASCII letter or digit. */
 export const legacyActivityTypeKey = (name: string): string => startingWithLetter(snake(name) || 'unknown')
 
-export const HASHED_ACTIVITY_TYPE_PREFIX = 'type_'
+const HASHED_ACTIVITY_TYPE_PREFIX = 'type_'
 
-/** Transliterated (marks dropped, as `searchFold`), else `type_` and 10 hex chars of the name's hash. */
+/**
+ * Transliterated (marks dropped, as `searchFold`), else `type_` and 10 hex chars of the name's hash;
+ * `unknown` for a blank name, which has nothing to hash.
+ */
 export const activityTypeKey = (name: string): string => {
   const folded = snake(searchFold(name))
   if (folded) return startingWithLetter(folded)
-  const digest = createHash('sha256').update(name.normalize('NFC').trim().toLowerCase()).digest('hex')
+  const trimmed = name.normalize('NFC').trim()
+  if (trimmed === '') return 'unknown'
+  const digest = createHash('sha256').update(trimmed.toLowerCase()).digest('hex')
   return `${HASHED_ACTIVITY_TYPE_PREFIX}${digest.slice(0, 10)}`
 }

@@ -643,6 +643,7 @@ describe('breaking a chart down by who the activity was with (@people)', () => {
     ])
     const measured = await getChartData(user, { ...input, aggregation: 'sum', measure: 'set_count' })
     expect(measured.breakdown_series).toEqual(['Anna'])
+    expect(measured.buckets).toEqual([{ bucket_start: '2026-06-01T00:00:00.000Z', series: { Anna: 1 } }])
 
     await addActivityPeople(user, target, [anna.id])
     await addActivityPeople(user, override, [anna.id])

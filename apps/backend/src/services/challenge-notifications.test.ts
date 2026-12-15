@@ -145,7 +145,7 @@ describe('ordinal', () => {
 })
 
 describe('challengeJoinedNotice', () => {
-  test('names the member and the challenge, links to the challenge and keys on the member row', () => {
+  test('names the member and the challenge, links to the challenge and keys on the identity', () => {
     expect(challengeJoinedNotice('alice', challenge(), member())).toEqual({
       data: {
         challenge_id: 'c1',
@@ -153,11 +153,17 @@ describe('challengeJoinedNotice', () => {
         kind: 'remote',
         member_id: 'm1',
       },
-      dedupe_key: 'challenge_joined:m1',
+      dedupe_key: 'challenge_joined:c1:https://other.example/u/bob',
       link: '/u/alice/aug%20run',
       title: 'Bob joined August run',
       type: 'challenge_joined',
     })
+  })
+
+  test('a rejoin, a new member row with the same identity, has the same key', () => {
+    const first = challengeJoinedNotice('alice', challenge(), member({ id: 'm1' }))
+    const rejoin = challengeJoinedNotice('alice', challenge(), member({ id: 'm2' }))
+    expect(rejoin.dedupe_key).toBe(first.dedupe_key)
   })
 })
 

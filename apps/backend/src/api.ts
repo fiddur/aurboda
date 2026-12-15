@@ -430,7 +430,7 @@ const main = async () => {
   const stopDeletedUsersRefresh = deletedUsers.startRefreshing()
   const isDeletedUser = (user: string) => deletedUsers.has(user)
   const sessionsValidFrom = createSessionsValidFrom({ list: () => centralDb.listSessionsValidFrom() })
-  await sessionsValidFrom.refresh()
+  await sessionsValidFrom.load()
   const stopSessionsValidFromRefresh = sessionsValidFrom.startRefreshing()
   const auth = createAuth(sessionSecret, { sessionsValidFrom: sessionsValidFrom.get })
   // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
@@ -881,6 +881,7 @@ const main = async () => {
       },
       createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
       getPasswordLogin: centralDb.getPasswordLogin,
+      hasAccountRow: async (user) => (await centralDb.getUserAccount(user)) !== null,
       mailer,
       sessionsEnded: sessionsValidFrom.set,
       setPassword: (user, password) => setUserPassword(userDb, user, password),

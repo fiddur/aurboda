@@ -15,6 +15,23 @@ describe('createSessionsValidFrom', () => {
     expect(cache.get('bob')).toBeNull()
   })
 
+  test('load throws when the stored times cannot be read, so startup fails rather than letting old tokens in', async () => {
+    const cache = createSessionsValidFrom({
+      list: async () => {
+        throw new Error('db down')
+      },
+    })
+    await expect(cache.load()).rejects.toThrow('db down')
+  })
+
+  test('load reads the stored times', async () => {
+    const cache = createSessionsValidFrom({
+      list: async () => [{ sessions_valid_from: at(0), username: 'ada' }],
+    })
+    await cache.load()
+    expect(cache.get('ada')).toEqual(at(0))
+  })
+
   test('a set time is visible at once', () => {
     const cache = createSessionsValidFrom({ list: async () => [] })
     cache.set('ada', at(5))

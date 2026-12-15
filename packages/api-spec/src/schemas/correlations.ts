@@ -187,7 +187,6 @@ export const impactFieldGroupWordsError = (words: string[]): string | null => {
   return null
 }
 
-/** Null when no words were given. */
 export const impactFieldGroupsError = (
   words: string[] | null | undefined,
   breakdown: string | undefined,
@@ -827,7 +826,7 @@ export const impactBreakdownSchema = z
   .object({
     dimension: z.string().meta({ description: 'The dimension broken down by', example: 'duration' }),
     groups: z.array(impactGroupSchema).meta({
-      description: `Non-empty groups in group order, at most ${MAX_IMPACT_GROUPS}; a session with several values (a merged session, a list field) is in each of their groups. For a data field, values with fewer than ${MIN_IMPACT_GROUP_SESSIONS} kept sessions, and values past the cap, are one ${IMPACT_OTHER_KEY} group just before ${IMPACT_NO_VALUE_KEY}. With field_groups there is a group per word in the order given, then ${IMPACT_OTHER_KEY}, then ${IMPACT_NO_VALUE_KEY}.`,
+      description: `Non-empty groups in group order, at most ${MAX_IMPACT_GROUPS}; a session with several values (a merged session, a list field) is in each of their groups. For a data field, values with fewer than ${MIN_IMPACT_GROUP_SESSIONS} kept sessions, and values past the cap, are one ${IMPACT_OTHER_KEY} group just before ${IMPACT_NO_VALUE_KEY}, or that value's own group when only one value folds. A value spelled ${IMPACT_OTHER_KEY} or ${IMPACT_NO_VALUE_KEY} has the key =${IMPACT_OTHER_KEY} or =${IMPACT_NO_VALUE_KEY}. With field_groups there is a group per word in the order given, then ${IMPACT_OTHER_KEY}, then ${IMPACT_NO_VALUE_KEY}.`,
     }),
     label: z.string().meta({ description: 'Human-readable dimension name', example: 'Length' }),
     omitted_groups: z

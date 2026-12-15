@@ -167,13 +167,20 @@ export const orderFieldGroups = (groups: DimensionGroup[], counts: Map<string, n
 const valueLabel = (value: string | number | boolean): string =>
   typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
 
+/** A value spelled like a reserved group key gets a key of its own, so it is not merged into that group. */
+const valueKey = (value: string): string =>
+  value === IMPACT_OTHER_KEY || value === IMPACT_NO_VALUE_KEY ? `=${value}` : value
+
 const memberValues = (data: Record<string, unknown> | undefined, path: string): DimensionGroup[] => {
   const { field, key } = parseFieldPath(path)
   if (key !== undefined) {
-    return groupItemsByKey(listItems(data, field), key).map((g) => ({ key: g.normalized, label: g.value }))
+    return groupItemsByKey(listItems(data, field), key).map((g) => ({
+      key: valueKey(g.normalized),
+      label: g.value,
+    }))
   }
   const value = fieldValue(data?.[field])
-  return value === undefined ? [] : [{ key: String(value), label: valueLabel(value) }]
+  return value === undefined ? [] : [{ key: valueKey(String(value)), label: valueLabel(value) }]
 }
 
 export const fieldLabel = (path: string, labels: Map<string, string>): string => {
@@ -311,9 +318,22 @@ const withIndices = (c: Classification, selected: readonly number[], g: Dimensio
 
 const OTHER_GROUP: DimensionGroup = { key: IMPACT_OTHER_KEY, label: 'Other' }
 
+const foldedGroup = (
+  c: Classification,
+  selected: readonly number[],
+  folded: DimensionGroup[],
+): GroupSelection | null => {
+  if (folded.length === 0) return null
+  if (folded.length === 1) return withIndices(c, selected, folded[0])
+  const keys = new Set(folded.map((g) => g.key))
+  return { ...OTHER_GROUP, indices: selected.filter((i) => c.keys[i].some((key) => keys.has(key))) }
+}
+
 /**
  * The values of a data field with at least MIN_IMPACT_GROUP_SESSIONS sessions among `selected`, within
  * the cap, and one (other) group of the sessions with a value that was folded, before the no-value group.
+ * A single value that would fold keeps its own group in that slot, since an (other) of one value hides
+ * its name for nothing.
  */
 const foldedFieldGroups = (c: Classification, selected: readonly number[], max: number): GroupSelection[] => {
   const counts = groupCounts(c, selected)
@@ -324,14 +344,14 @@ const foldedFieldGroups = (c: Classification, selected: readonly number[], max: 
   const large = values.filter((g) => (counts.get(g.key) ?? 0) >= MIN_IMPACT_GROUP_SESSIONS)
   const kept = large.length === values.length && values.length <= room ? values : large.slice(0, room - 1)
   const keptKeys = new Set(kept.map((g) => g.key))
-  const folded = new Set(values.filter((g) => !keptKeys.has(g.key)).map((g) => g.key))
-  const other = {
-    ...OTHER_GROUP,
-    indices: selected.filter((i) => c.keys[i].some((key) => folded.has(key))),
-  }
+  const folded = foldedGroup(
+    c,
+    selected,
+    values.filter((g) => !keptKeys.has(g.key)),
+  )
   return [
     ...kept.map((g) => withIndices(c, selected, g)),
-    ...(other.indices.length > 0 ? [other] : []),
+    ...(folded && folded.indices.length > 0 ? [folded] : []),
     ...(none ? [withIndices(c, selected, none)] : []),
   ]
 }

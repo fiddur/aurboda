@@ -42,6 +42,10 @@ describe('activityTypeKey', () => {
     expect(activityTypeKey('日本語'.normalize('NFD'))).toBe(key)
   })
 
+  test.each([[''], ['   '], ['\t\n']])('a blank name %j gives unknown, not a hash', (name) => {
+    expect(activityTypeKey(name)).toBe('unknown')
+  })
+
   test('every key is a valid type name', () => {
     for (const name of ['Löpning', 'Smørrebrød', 'Straße', '5k run', '日本語', '!!!', '中文', 'Yoga (hot)']) {
       expect(activityTypeKey(name)).toMatch(validKey)

@@ -53,6 +53,9 @@ const groupOf = (options?: MessageQueueEnqueueOptions) =>
  * out of one statement. pg-boss's own group limits are applied after the fetch, in memory or within
  * a batch, and so let a newer job overtake an older one.
  *
+ * A handler still running in a live process past its job's expiry (15 minutes) no longer holds its
+ * group, so the next job of the group can start beside it.
+ *
  * Across processes, a delayed retry that falls due in the instant between two concurrent fetch
  * snapshots can still start beside a newer job of its group; closing that would need a transaction
  * or an advisory lock that `executeSql` cannot hold.
@@ -95,7 +98,6 @@ export const createPgBossMessageQueue = async (
   const logWarn = options.logWarn ?? console.warn
   await boss.createQueue(name, { ...JOB_OPTIONS, deleteAfterSeconds: LEFTOVER_JOB_RETENTION_SECONDS })
   const table = (await boss.getQueue(name))?.table ?? PARENT_JOB_TABLE
-  if (!TABLE_NAME.test(table)) throw new Error(`Unexpected pg-boss job table name: ${table}`)
   return {
     enqueue: async (message: unknown, enqueueOptions?: MessageQueueEnqueueOptions) => {
       const startAfter = delaySeconds(enqueueOptions)

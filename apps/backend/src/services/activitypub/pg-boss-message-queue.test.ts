@@ -80,11 +80,6 @@ describe('pg-boss message queue', () => {
     expect((await createPgBossMessageQueue(boss, 'q')).nativeRetrial).toBe(false)
   })
 
-  test('refuses a queue table name it could not put in SQL as it is', async () => {
-    const { boss } = fakeBoss({ table: 'job; DROP TABLE x' })
-    await expect(createPgBossMessageQueue(boss, 'q')).rejects.toThrow('table name')
-  })
-
   test('enqueues a message to start at once', async () => {
     const { boss, calls } = fakeBoss()
     const queue = await createPgBossMessageQueue(boss, 'q')

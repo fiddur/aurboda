@@ -883,6 +883,7 @@ describe('notifyAdminsOfTrialExpiry', () => {
 
 describe('notifyAdminsOfImportFinished', () => {
   const job = {
+    completed_at: NOW,
     id: 'job-1',
     last_progress_at: NOW,
     processed_items: 2400,
@@ -907,6 +908,17 @@ describe('notifyAdminsOfImportFinished', () => {
       link: '/admin#shared-food-library',
       title: 'Livsmedelsverket import finished',
       type: 'import_finished',
+    })
+  })
+
+  test('says the counts were not recorded when the completion could not be read back', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    const { completed_at: _, ...inserted } = job
+    await notifyAdminsOfImportFinished({ getAdmins: async () => ['root_admin'], raiseBestEffort })(inserted)
+
+    expect(raised[0]![1]).toMatchObject({
+      body: 'The import finished; its counts were not recorded.',
+      title: 'Livsmedelsverket import finished',
     })
   })
 

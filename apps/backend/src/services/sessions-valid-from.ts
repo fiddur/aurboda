@@ -10,7 +10,9 @@ export const SESSIONS_VALID_FROM_REFRESH_MS = 2 * 60_000
 export interface SessionsValidFrom {
   get: (username: string) => Date | null
   set: (username: string, at: Date) => void
-  /** Replaces the map with the stored times, keeping a later local one. A failed load keeps the map. */
+  /** Replaces the map with the stored times, keeping a later local one. Throws when they cannot be read. */
+  load: () => Promise<void>
+  /** `load`, but a failure is logged and keeps the map. */
   refresh: () => Promise<void>
   /** Refreshes every `intervalMs` until the returned function is called. */
   startRefreshing: (intervalMs?: number) => () => void
@@ -32,12 +34,16 @@ export const createSessionsValidFrom = ({
   let times = new Map<string, Date>()
   const local = new Map<string, Date>()
 
+  const load = async () => {
+    const loaded = new Map<string, Date>()
+    for (const row of await list()) loaded.set(row.username, row.sessions_valid_from)
+    for (const [username, at] of local) loaded.set(username, later(loaded.get(username), at))
+    times = loaded
+  }
+
   const refresh = async () => {
     try {
-      const loaded = new Map<string, Date>()
-      for (const row of await list()) loaded.set(row.username, row.sessions_valid_from)
-      for (const [username, at] of local) loaded.set(username, later(loaded.get(username), at))
-      times = loaded
+      await load()
     } catch (error) {
       console.error('⚠️ Failed to load session valid-from times:', error)
     }
@@ -45,6 +51,7 @@ export const createSessionsValidFrom = ({
 
   return {
     get: (username) => times.get(username) ?? null,
+    load,
     refresh,
     set: (username, at) => {
       local.set(username, later(local.get(username), at))

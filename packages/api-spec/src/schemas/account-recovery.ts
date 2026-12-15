@@ -88,3 +88,6 @@ export type ChangePasswordResponse = z.infer<typeof changePasswordResponseSchema
 
 export const NO_PASSWORD_TO_CHANGE_ERROR =
   'This account has no password yet; set one with a recovery link from the login page'
+
+export const NO_ACCOUNT_RECORD_ERROR =
+  "This account has no account record to store the change on; ask the server's admin"
