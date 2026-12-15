@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -58,8 +60,17 @@ fun forgetRefusedToken(context: Context, refusedToken: String, notify: Boolean =
     .edit()
     .putBoolean(SESSION_REFUSED_KEY, true)
     .apply()
-  (context.applicationContext as? AurbodaApplication)?.sessionRefused?.value = true
+  (context.applicationContext as? AurbodaApplication)?.sessionRefused?.let { flag -> onMainThread { flag.value = true } }
   if (notify) notifySignedOut(context)
+}
+
+/**
+ * The refusal arrives on an HTTP worker thread, and a collector of the flag can resume right there
+ * (Compose's test dispatcher is unconfined) and tear down views, so the flag is set on the main thread.
+ */
+private fun onMainThread(block: () -> Unit) {
+  val main = Looper.getMainLooper()
+  if (Looper.myLooper() == main) block() else Handler(main).post(block)
 }
 
 /** Says, outside the app, that background sync stopped because the app was signed out. */
