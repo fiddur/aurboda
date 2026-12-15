@@ -2,7 +2,6 @@ import type { CheckInForm, CheckInQuestionType, DataSchemaDefinition } from '@au
 
 import { describeRecurrence, parseRecurrence } from '@aurboda/api-spec'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { useLocation, useRoute } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
@@ -18,7 +17,7 @@ import {
 } from '../../state/api'
 import { auth } from '../../state/auth'
 import { roundTime, toggleDay, WEEKDAYS } from '../Reminders/reminder-form'
-import { checkInScheduleLine, localToday } from './check-in-view'
+import { checkInScheduleLine, localToday, nextDatesLine } from './check-in-view'
 import {
   type ActivityFieldDraft,
   buildForm,
@@ -749,8 +748,6 @@ function QuestionEditor({
   )
 }
 
-const formatDay = (date: string): string => format(new Date(`${date}T12:00:00`), 'EEE d MMM yyyy')
-
 function WeekdayToggles({ draft, set }: { draft: FormDraft; set: (patch: Partial<FormDraft>) => void }) {
   return (
     <div class="checkin-days">
@@ -887,7 +884,7 @@ function SchedulePreviewLines({ draft }: { draft: FormDraft }) {
       {preview.data && (
         <p class="checkins-muted checkin-small">
           {preview.data.next_dates.length > 0
-            ? `Next: ${preview.data.next_dates.map(formatDay).join(', ')}`
+            ? nextDatesLine(preview.data.next_dates)
             : 'No more dates: the schedule has ended.'}
         </p>
       )}

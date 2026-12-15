@@ -5,21 +5,9 @@ import java.net.URI
 import java.time.Duration
 import java.time.Instant
 import java.util.Locale
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-
-@Serializable
-data class AwBrowserSegment(
-  val offset_sec: Double,
-  val duration_sec: Double,
-  val hostname: String,
-  val path: String? = null,
-  val title: String? = null,
-  val tab_group: String? = null,
-  val tab_group_color: String? = null,
-  val audible: Boolean? = null,
-)
+import net.aurboda.api.models.BrowserSegment
 
 private data class Site(val host: String, val path: String?)
 private val scheme = Regex("^[a-z][a-z0-9+.-]*://", RegexOption.IGNORE_CASE)
@@ -82,21 +70,21 @@ internal fun enrichAwEvent(parent: AwEvent, tabs: List<AwEvent>): AurbodaAwEvent
     boundaries.add(maxOf(start, tab.startInstant()))
     boundaries.add(minOf(end, tab.endInstant()))
   }
-  val segments = mutableListOf<AwBrowserSegment>()
+  val segments = mutableListOf<BrowserSegment>()
   for ((from, until) in boundaries.zipWithNext()) {
     val active = sameApp.filter { it.startInstant() < until && it.endInstant() > from }
     if (active.any { it.privateTab() }) continue
     val tab = active.maxWithOrNull(compareBy<AwEvent> { it.startInstant() }.thenBy { it.id ?: -1 })
     val location = if (tab == null) site(parent.field("url")) else site(tab.field("url"))
     if (location == null) continue
-    segments.add(AwBrowserSegment(
-      offset_sec = secBetween(start, from),
-      duration_sec = secBetween(from, until),
+    segments.add(BrowserSegment(
+      offsetSec = secBetween(start, from),
+      durationSec = secBetween(from, until),
       hostname = location.host,
       path = location.path,
       title = safeAwTitle(tab?.field("title")) ?: basic.title,
-      tab_group = safeAwTitle(tab?.field("tab_group")),
-      tab_group_color = tab?.field("tab_group_color"),
+      tabGroup = safeAwTitle(tab?.field("tab_group")),
+      tabGroupColor = tab?.field("tab_group_color"),
       // aw-android currently hardcodes false for audible. A true reading is meaningful.
       audible = true.takeIf { tab?.field("audible") == "true" },
     ))

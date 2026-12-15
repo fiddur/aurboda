@@ -5,6 +5,7 @@ import { describe, expect, test } from 'vitest'
 import {
   answeredLine,
   checkInScheduleLine,
+  nextDatesLine,
   checkInSeries,
   fillHref,
   formatAnswer,
@@ -75,58 +76,69 @@ describe('checkInScheduleLine', () => {
       }),
     ).toBe('Every day at 08:00 and 21:00')
     expect(
-      checkInScheduleLine(
-        {
-          day_starts_at: '04:00',
-          start_date: '2026-12-01',
-          times: ['07:30'],
-          weekdays: [1, 2, 3, 4, 5],
-        },
-        'en-US',
-      ),
-    ).toBe('Weekdays at 07:30, from Dec 1, 2026')
+      checkInScheduleLine({
+        day_starts_at: '04:00',
+        start_date: '2026-12-01',
+        times: ['07:30'],
+        weekdays: [1, 2, 3, 4, 5],
+      }),
+    ).toBe('Weekdays at 07:30, from 1 December 2026')
     expect(
-      checkInScheduleLine(
-        {
-          day_starts_at: '04:00',
-          end_date: '2027-01-31',
-          times: ['07:30'],
-          weekdays: [6, 7],
-        },
-        'en-US',
-      ),
-    ).toBe('Weekends at 07:30, until Jan 31, 2027')
+      checkInScheduleLine({
+        day_starts_at: '04:00',
+        end_date: '2027-01-31',
+        times: ['07:30'],
+        weekdays: [6, 7],
+      }),
+    ).toBe('Weekends at 07:30, until 31 January 2027')
   })
 
-  test('formats the dates in the locale, as the calendar dates they are', () => {
-    expect(
-      checkInScheduleLine(
-        {
-          day_starts_at: '04:00',
-          end_date: '2027-01-31',
-          start_date: '2027-01-01',
-          times: ['07:30'],
-          weekdays: [1, 2, 3, 4, 5, 6, 7],
-        },
-        'en-GB',
-      ),
-    ).toBe('Every day at 07:30, from 1 Jan 2027 to 31 Jan 2027')
+  test('writes the dates the same way whatever the locale, as the calendar dates they are', () => {
+    const schedule = {
+      day_starts_at: '04:00',
+      end_date: '2027-01-31',
+      start_date: '2027-01-01',
+      times: ['07:30'],
+      weekdays: [1, 2, 3, 4, 5, 6, 7],
+    }
+    const expected = 'Every day at 07:30, from 1 January 2027 to 31 January 2027'
+    const DateTimeFormat = Intl.DateTimeFormat
+    try {
+      for (const locale of ['en-US', 'de-DE', 'sv-SE']) {
+        Intl.DateTimeFormat = ((requested?: string | string[], options?: Intl.DateTimeFormatOptions) =>
+          new DateTimeFormat(requested ?? locale, options)) as typeof Intl.DateTimeFormat
+        expect(checkInScheduleLine(schedule)).toBe(expected)
+      }
+    } finally {
+      Intl.DateTimeFormat = DateTimeFormat
+    }
   })
 
-  test('says a recurrence in words, with its times before its end', () => {
+  test('says a recurrence in words, with its times before its end, in the format of its until', () => {
     const repeat = { day_starts_at: '04:00', times: ['20:00', '08:00'], weekdays: [1, 2, 3, 4, 5, 6, 7] }
     expect(
-      checkInScheduleLine(
-        { ...repeat, recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO', start_date: '2026-12-07' },
-        'en-GB',
-      ),
-    ).toBe('Every 2 weeks on Monday at 08:00 and 20:00, from 7 Dec 2026')
+      checkInScheduleLine({
+        ...repeat,
+        recurrence: 'FREQ=WEEKLY;INTERVAL=2;BYDAY=MO',
+        start_date: '2026-12-07',
+      }),
+    ).toBe('Every 2 weeks on Monday at 08:00 and 20:00, from 7 December 2026')
     expect(
-      checkInScheduleLine(
-        { ...repeat, recurrence: 'FREQ=MONTHLY;BYDAY=-1FR;COUNT=6', start_date: '2026-12-01' },
-        'en-GB',
-      ),
-    ).toBe('Monthly on the last Friday at 08:00 and 20:00, 6 times, from 1 Dec 2026')
+      checkInScheduleLine({
+        ...repeat,
+        recurrence: 'FREQ=MONTHLY;BYDAY=-1FR;COUNT=6',
+        start_date: '2026-12-01',
+      }),
+    ).toBe('Monthly on the last Friday at 08:00 and 20:00, 6 times, from 1 December 2026')
+    expect(
+      checkInScheduleLine({ ...repeat, recurrence: 'FREQ=DAILY;UNTIL=20270601', start_date: '2026-12-01' }),
+    ).toBe('Every day at 08:00 and 20:00, until 1 June 2027, from 1 December 2026')
+  })
+})
+
+describe('nextDatesLine', () => {
+  test('lists the next dates in the long date format', () => {
+    expect(nextDatesLine(['2026-12-07', '2026-12-21'])).toBe('Next: 7 December 2026, 21 December 2026')
   })
 })
 

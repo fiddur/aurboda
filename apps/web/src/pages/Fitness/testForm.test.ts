@@ -208,6 +208,17 @@ describe('form and row', () => {
     expect(rowOf(form, 'v').reference).toEqual({ male: 50 })
   })
 
+  test('by sex, the plain value is kept as the fallback for no sex set', () => {
+    const form = metricForm({ by_sex: true, reference: { female: '40', male: '50', value: '45' } })
+    expect(rowOf(form, 'v').reference).toEqual({ female: 40, male: 50, value: 45 })
+  })
+
+  test('by sex with only the no-sex-set fallback filled keeps it', () => {
+    const form = metricForm({ by_sex: true, reference: { female: '', male: '', value: '45' } })
+    expect(formErrors(form)).toEqual({})
+    expect(rowOf(form, 'v').reference).toEqual({ value: 45 })
+  })
+
   test('a plain level opened by sex shows in both, as a level by sex', () => {
     const form = formOf(
       row({ id: 'x', minimum: { value: 5 }, name: 'X', reference: { male: 10 }, source: latest('vo2_max') }),
@@ -332,8 +343,15 @@ describe('formErrors', () => {
       formErrors(metricForm({ by_sex: true, minimum: { female: '1,5', male: 'x', value: '' } })).minimum,
     ).toBe('Type a number.')
     expect(
-      formErrors(metricForm({ by_sex: true, minimum: { female: '1,5', male: '', value: 'x' } })),
+      formErrors(metricForm({ by_sex: true, minimum: { female: '1,5', male: '', value: '2' } })),
     ).toEqual({})
+  })
+
+  test('by sex, the no-sex-set fallback must be a number too', () => {
+    expect(
+      formErrors(metricForm({ by_sex: true, reference: { female: '40', male: '50', value: 'abc' } }))
+        .reference,
+    ).toBe('Type a number.')
   })
 
   test('0 points at a number, on the worse side of every fixed 100 points level', () => {

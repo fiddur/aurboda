@@ -32,6 +32,7 @@ import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import net.aurboda.api.models.BrowserSegment
 
 private const val TAG = "ActivityWatchSync"
 private const val PREFS_NAME = "AurbodaAppPrefs"
@@ -82,7 +83,7 @@ data class AurbodaAwEvent(
   val duration: Double,
   val timestamp: String,
   val title: String? = null,
-  val browser_segments: List<AwBrowserSegment>? = null,
+  val browser_segments: List<BrowserSegment>? = null,
 )
 
 @Serializable
