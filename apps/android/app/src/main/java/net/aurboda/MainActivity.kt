@@ -277,6 +277,7 @@ fun AurbodaApp(
         notice = appState.loginNotice,
         onSaveCredentials = { serverUrl, username, token ->
           CredentialsManager.saveCredentials(context, serverUrl, username, token)
+          cancelSignedOutNotification(context)
         },
         onLoginSuccess = { appState.onLoginSuccess() },
       )

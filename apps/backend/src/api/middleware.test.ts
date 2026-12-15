@@ -15,6 +15,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Auth } from '../auth.ts'
 import type { AccountGate } from '../services/account-gate.ts'
 
+import { createAuth } from '../auth.ts'
 import { httpError } from '../http-error.ts'
 import { createBearerUser } from '../services/bearer-user.ts'
 
@@ -402,5 +403,49 @@ describe('createAuditLogMiddleware', () => {
       status: 404,
     })
     expect(audited()).not.toContain('my private note')
+  })
+})
+
+describe('createAuthMiddleware with sessions valid-from', () => {
+  const validFrom = new Date('2026-12-15T12:00:00Z')
+  const realAuth = createAuth('test-secret-key-32-bytes-long!!!', {
+    now: () => validFrom.getTime() + 60_000,
+    sessionsValidFrom: (user) => (user === 'alice' ? validFrom : null),
+  })
+  const buildRealApp = () => {
+    const httpd = express()
+    const realBearerUser = createBearerUser({
+      auth: realAuth,
+      resolveApiToken: async (token) => apiTokens.get(token) ?? null,
+    })
+    httpd.use(createAuthMiddleware(realBearerUser, httpError(401, 'Unauthorized')))
+    httpd.get('/who', (req, res) => {
+      res.json({ user: req.user })
+    })
+    httpd.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      res.status(401).json({ error: err.message })
+    })
+    return httpd
+  }
+  const withToken = (token: string) =>
+    supertest(buildRealApp()).get('/who').set('Authorization', `Bearer ${token}`)
+
+  test('refuses a session token issued before the account ended its sessions', async () => {
+    const response = await withToken(realAuth.createToken('alice', new Date(validFrom.getTime() - 1000)))
+    expect(response.status).toBe(401)
+    expect(db.migrateSchemaIfNeeded).not.toHaveBeenCalled()
+  })
+
+  test('accepts one issued after', async () => {
+    const response = await withToken(realAuth.createToken('alice', new Date(validFrom.getTime() + 1000)))
+    expect(response.status).toBe(200)
+    expect(response.body.user).toBe('alice')
+  })
+
+  test('accepts an API token whatever the valid-from', async () => {
+    apiTokens.set('aur_pat_alice', 'alice')
+    const response = await withToken('aur_pat_alice')
+    expect(response.status).toBe(200)
+    expect(response.body.user).toBe('alice')
   })
 })

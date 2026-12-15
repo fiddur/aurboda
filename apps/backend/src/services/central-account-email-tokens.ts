@@ -35,7 +35,10 @@ export interface ConsumedAccountEmailToken {
 }
 
 /** The account reads and writes a token's `use` makes, on the transaction that holds the token. */
-export type AccountsInTokenTransaction = Pick<UserAccountsApi, 'getUserAccount' | 'setPasswordLogin'>
+export type AccountsInTokenTransaction = Pick<
+  UserAccountsApi,
+  'getUserAccount' | 'setPasswordLogin' | 'setSessionsValidFrom'
+>
 
 export interface AccountEmailTokensApi {
   /**

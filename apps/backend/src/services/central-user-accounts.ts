@@ -52,6 +52,11 @@ export const ALTER_USER_ACCOUNTS_LOGIN_COLUMNS = [
   'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_login BOOLEAN NOT NULL DEFAULT TRUE',
 ]
 
+/** Session tokens issued before this are refused; null while the account never reset its password. */
+export const ALTER_USER_ACCOUNTS_SESSION_COLUMNS = [
+  'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS sessions_valid_from TIMESTAMPTZ',
+]
+
 const COLUMNS =
   'username, created_at, pre_existing, inserted_at, plan, trial_ends_at, paid_until, plan_note, email, email_verified_at'
 
@@ -119,6 +124,9 @@ export interface UserAccountsApi {
   getPasswordLogin: (username: string) => Promise<boolean>
   /** Resolves to whether the account has a row to set it on. */
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
+  /** Moves the account's sessions valid-from to `at`, never earlier. Resolves to whether a row existed. */
+  setSessionsValidFrom: (username: string, at: Date) => Promise<boolean>
+  listSessionsValidFrom: () => Promise<{ username: string; sessions_valid_from: Date }[]>
 }
 
 export const createUserAccountsApi = (getClient: () => Promise<Queryable>): UserAccountsApi => ({
@@ -177,6 +185,17 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
     return result.rows.map(mapRow)
   },
 
+  listSessionsValidFrom: async () => {
+    const client = await getClient()
+    const result = await client.query<{ username: string; sessions_valid_from: Date | string }>(
+      'SELECT username, sessions_valid_from FROM user_accounts WHERE sessions_valid_from IS NOT NULL',
+    )
+    return result.rows.map((row) => ({
+      sessions_valid_from: new Date(row.sessions_valid_from),
+      username: row.username,
+    }))
+  },
+
   listUserAccounts: async () => {
     const client = await getClient()
     const result = await client.query(`SELECT ${COLUMNS} FROM user_accounts ORDER BY username`)
@@ -204,6 +223,15 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
       username,
       enabled,
     ])
+    return (result.rowCount ?? 0) > 0
+  },
+
+  setSessionsValidFrom: async (username, at) => {
+    const client = await getClient()
+    const result = await client.query(
+      'UPDATE user_accounts SET sessions_valid_from = GREATEST(sessions_valid_from, $2) WHERE username = $1',
+      [username, at],
+    )
     return (result.rowCount ?? 0) > 0
   },
 

@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assume.assumeTrue
@@ -24,9 +25,9 @@ import org.junit.runner.RunWith
 import org.junit.runners.model.Statement
 
 /**
- * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml)
- * and opens every bottom tab and one embedded page, with a screenshot after each step. Its
- * instrumentation arguments name the server and the user; without them it is skipped.
+ * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
+ * opens every bottom tab and one embedded page, then has its token refused, with a screenshot after
+ * each step. Its instrumentation arguments name the server and the user; without them it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
@@ -84,6 +85,25 @@ class SmokeTest {
     compose.onAllNodesWithText("Notifications").onFirst().performClick()
     settle()
     screenshot("notifications-page")
+
+    signedOutByTheServer()
+  }
+
+  /**
+   * A token the server refuses, as after a password change or reset elsewhere: coming back to the
+   * app checks it and lands on the login screen with the reason.
+   */
+  private fun signedOutByTheServer() {
+    val context = instrumentation.targetContext
+    val stored = CredentialsManager.getCredentials(context) ?: error("not signed in")
+    CredentialsManager.saveCredentials(context, stored.serverUrl, stored.username, "aaaa-bbbb-cccc")
+    compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+    compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+    compose.waitUntil(LOGIN_TIMEOUT_MS) {
+      compose.onAllNodesWithText(SESSION_REFUSED_MESSAGE, substring = true).fetchSemanticsNodes().isNotEmpty()
+    }
+    settle()
+    screenshot("signed-out")
   }
 
   /** Lets an embedded page load: the WebView's work is invisible to Compose's idling. */

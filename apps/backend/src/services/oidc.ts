@@ -103,6 +103,13 @@ export interface OidcServiceDeps {
   notifyAdminsOfUnfinishedSignup: (username: string) => void
   /** Records an event in the account's own audit log. */
   audit: (username: string, message: string, details?: Record<string, unknown>) => Promise<void>
+  /** Records an event in every admin's own audit log but `exclude`'s; it outlives a rolled-back account. */
+  auditAdmins: (
+    level: 'warn' | 'error',
+    message: string,
+    details: Record<string, unknown>,
+    exclude: string,
+  ) => Promise<void>
   usernameTaken: (username: string) => Promise<boolean>
   loginMethods: LoginMethodCounter
   createSessionToken: (username: string) => string
@@ -420,9 +427,21 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
               provider_id: provider.id,
             },
           )
+          await deps.auditAdmins(
+            'error',
+            `Single sign-on sign-up of ${username} through ${provider.display_name} could not link the identity and rolling back failed; the account was kept`,
+            { provider_id: provider.id, username },
+            username,
+          )
           return unfinished
         }
         log.warn(`⚠️ OIDC signup of ${username}: the identity was not linked; the account was rolled back`)
+        await deps.auditAdmins(
+          'warn',
+          `Single sign-on sign-up of ${username} through ${provider.display_name} could not link the identity; the account was rolled back`,
+          { provider_id: provider.id, username },
+          username,
+        )
         await store.saveOidcCode(record).catch(logFailure('keeping the code for another try'))
         return unfinished
       }

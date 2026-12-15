@@ -54,6 +54,9 @@ export const verificationEmail = ({ username, link }: { username: string; link: 
   ].join('\n'),
 })
 
+const RESET_SIGNS_OUT =
+  'Setting a new password signs you out on every other device and browser, the Android app included. API tokens and MCP connections keep working.'
+
 export const recoveryEmail = ({ username, link }: { username: string; link: string }): MailMessage => ({
   html: page(
     [
@@ -62,7 +65,7 @@ export const recoveryEmail = ({ username, link }: { username: string; link: stri
         'With this link you can set a new password, or sign in and add a new passkey. It works once, within 30 minutes:',
       ]),
       linkParagraph(link, 'Recover the account'),
-      paragraphs(['If you did not ask for this, ignore this mail: nothing changes.']),
+      paragraphs([RESET_SIGNS_OUT, 'If you did not ask for this, ignore this mail: nothing changes.']),
     ].join('\n'),
   ),
   subject: 'Recover your Aurboda account',
@@ -72,21 +75,29 @@ export const recoveryEmail = ({ username, link }: { username: string; link: stri
     'With this link you can set a new password, or sign in and add a new passkey. It works once, within 30 minutes:',
     link,
     '',
+    RESET_SIGNS_OUT,
+    '',
     'If you did not ask for this, ignore this mail: nothing changes.',
   ].join('\n'),
 })
 
-export type RecoveryNoticeKind = 'password_reset' | 'recovery_sign_in'
+export type RecoveryNoticeKind = 'password_reset' | 'password_changed' | 'recovery_sign_in'
 
 const NOTICE_SUBJECTS: Record<RecoveryNoticeKind, string> = {
+  password_changed: 'Your Aurboda password was changed',
   password_reset: 'Your Aurboda password was reset',
   recovery_sign_in: 'Your Aurboda account was signed in to with a recovery link',
 }
 
 const noticeSentence = (kind: RecoveryNoticeKind, username: string): string =>
-  kind === 'password_reset'
-    ? `The password of the Aurboda account ${username} was just reset with a recovery link sent to this address.`
-    : `The Aurboda account ${username} was just signed in to with a recovery link sent to this address.`
+  ({
+    password_changed: `The password of the Aurboda account ${username} was just changed in Settings.`,
+    password_reset: `The password of the Aurboda account ${username} was just reset with a recovery link sent to this address.`,
+    recovery_sign_in: `The Aurboda account ${username} was just signed in to with a recovery link sent to this address.`,
+  })[kind]
+
+const SIGNED_OUT_NOTICE =
+  'Every other device and browser that was signed in, the Android app included, has been signed out. API tokens and MCP connections were kept: revoke any you do not recognise under Settings.'
 
 export const recoveryNoticeEmail = ({
   username,
@@ -96,10 +107,13 @@ export const recoveryNoticeEmail = ({
   kind: RecoveryNoticeKind
 }): MailMessage => {
   const closing = 'If that was not you, recover the account again and tell the server admin.'
+  const signedOut = kind === 'recovery_sign_in' ? [] : [SIGNED_OUT_NOTICE]
   return {
-    html: page(paragraphs([escapeHtml(noticeSentence(kind, username)), closing])),
+    html: page(paragraphs([escapeHtml(noticeSentence(kind, username)), ...signedOut, closing])),
     subject: NOTICE_SUBJECTS[kind],
-    text: [noticeSentence(kind, username), '', closing].join('\n'),
+    text: [noticeSentence(kind, username), ...signedOut.flatMap((line) => ['', line]), '', closing].join(
+      '\n',
+    ),
   }
 }
 

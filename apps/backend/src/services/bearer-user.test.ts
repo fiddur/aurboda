@@ -2,6 +2,7 @@ import type { Request } from 'express'
 
 import { describe, expect, test } from 'vitest'
 
+import { createAuth } from '../auth.ts'
 import { createBearerUser, isApiTokenRequest } from './bearer-user.ts'
 
 const request = (authorization?: string) =>
@@ -84,5 +85,31 @@ describe('isApiTokenRequest', () => {
     expect(isApiTokenRequest(request('Bearer session:alice'))).toBe(false)
     expect(isApiTokenRequest(request('Basic aur_pat_abc'))).toBe(false)
     expect(isApiTokenRequest(request())).toBe(false)
+  })
+})
+
+describe('createBearerUser with sessions valid-from', () => {
+  const SECRET = 'test-secret-key-32-bytes-long!!!'
+  const validFrom = new Date('2026-12-15T12:00:00Z')
+  const auth = createAuth(SECRET, {
+    now: () => validFrom.getTime() + 60_000,
+    sessionsValidFrom: (username) => (username === 'alice' ? validFrom : null),
+  })
+  const bearerUser = createBearerUser({
+    auth,
+    resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
+  })
+
+  test('a session token issued before valid-from is refused', async () => {
+    const token = auth.createToken('alice', new Date(validFrom.getTime() - 1))
+    expect(await bearerUser(request(`Bearer ${token}`))).toBeNull()
+  })
+
+  test('a session token issued at or after valid-from is accepted', async () => {
+    expect(await bearerUser(request(`Bearer ${auth.createToken('alice', validFrom)}`))).toBe('alice')
+  })
+
+  test('an API token is resolved whatever the valid-from', async () => {
+    expect(await bearerUser(request('Bearer aur_pat_alice'))).toBe('alice')
   })
 })

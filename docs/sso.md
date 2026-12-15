@@ -105,8 +105,9 @@ backend with `OIDC_ALLOW_HTTP_ISSUER=true`. Never set it in production.
 
 If the identity cannot be linked once the account exists (it was linked to another account in the
 meantime), the new account is removed again and the sign-up answers "Could not finish the sign-up;
-try again". Should that removal fail, the account is kept for the admin and the failure is written to
-its audit log.
+try again". Every admin's own audit log records it, naming the user and the provider, since the
+account's audit log is removed with it. Should that removal fail, the account is kept for the admin,
+the admins' entry says so, and the failure is also written to the account's own audit log.
 
 An account created through a provider has a password nobody knows. Setting one through the emailed
 [password reset](account-recovery.md) makes the password a way in again.

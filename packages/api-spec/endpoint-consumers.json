@@ -336,6 +336,7 @@
     "POST /account/email/verify",
     "POST /account/oidc/link/complete",
     "POST /account/oidc/{provider}/link/start",
+    "POST /account/password",
     "POST /account/recovery/complete",
     "POST /account/recovery/request",
     "POST /activities",

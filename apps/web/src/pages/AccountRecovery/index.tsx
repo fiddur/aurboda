@@ -176,6 +176,10 @@ export function Recover() {
 
       <form class="login-form" onSubmit={onSetPassword}>
         <h2>Set a new password</h2>
+        <p class="recovery-message">
+          This signs you out on every other device and browser, the Android app included. API tokens and MCP
+          connections keep working.
+        </p>
         <div class="form-field">
           <label for="new-password">New password</label>
           <input

@@ -90,7 +90,7 @@ class ActivityTimerRenderWorker(
  */
 suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean {
     val credentials = CredentialsManager.getCredentials(context) ?: return false
-    val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it) })
+    val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) })
     try {
         val api = timerApiOf(httpClient, credentials)
         val result = syncTimers(ActivityTimerStore.records(context), api) { ActivityTimerStore.applySyncStep(context, it) }

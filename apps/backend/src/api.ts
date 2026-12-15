@@ -56,6 +56,7 @@ import {
   findLiveUploadUrl,
   insertRawRecord,
   insertTimeSeries,
+  isInvalidPasswordError,
   listChallengeMembers,
   listChallengesAwaitingFinishNotice,
   listChallengesAwaitingResult,
@@ -187,12 +188,13 @@ import { configureFederationLogging } from './services/activitypub/logging.ts'
 import { createPostUpdateResender, deliverPostUpdate } from './services/activitypub/post-update-resend.ts'
 import { createTimelineBackfiller } from './services/activitypub/timeline-backfill.ts'
 import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enrich.ts'
+import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
 import { resolveApiToken } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { createArticlePreviewer } from './services/article-preview.ts'
 import { createAuditLogPruneQueue } from './services/audit-log-prune-queue.ts'
-import { auditError, auditInfo, auditWarn, pruneAuditLog } from './services/audit-log.ts'
+import { auditError, auditInfo, auditLog, auditWarn, pruneAuditLog } from './services/audit-log.ts'
 import { autoshareSkipDeps, createAutoshareDeps } from './services/autoshare-deps.ts'
 import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-queue.ts'
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
@@ -297,6 +299,7 @@ import {
 import { allowHttpIssuer, createDiscoveryCache, createOidcClient } from './services/oidc-client.ts'
 import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-providers.ts'
 import { createOidcService } from './services/oidc.ts'
+import { createPasswordChange } from './services/password-change.ts'
 import { defaultPeopleDeps, raiseDueImportantDates } from './services/people.ts'
 import { createPgBoss } from './services/pg-boss.ts'
 import { createPlanNotificationScheduler } from './services/plan-notifications.ts'
@@ -327,6 +330,7 @@ import { infoPagesIndexable } from './services/robots.ts'
 import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
+import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import {
   closeHttpServer,
   createShutdownHandler,
@@ -400,7 +404,6 @@ const main = async () => {
   const forbidden = httpError(403, 'Forbidden')
 
   const sessionSecret = process.env.SESSION_SECRET ?? ''
-  const auth = createAuth(sessionSecret)
   const invitationAuth = createInvitationAuth(sessionSecret)
   const exportTokens = createExportTokens(sessionSecret)
 
@@ -415,6 +418,10 @@ const main = async () => {
   await deletedUsers.refresh()
   const stopDeletedUsersRefresh = deletedUsers.startRefreshing()
   const isDeletedUser = (user: string) => deletedUsers.has(user)
+  const sessionsValidFrom = createSessionsValidFrom({ list: () => centralDb.listSessionsValidFrom() })
+  await sessionsValidFrom.refresh()
+  const stopSessionsValidFromRefresh = sessionsValidFrom.startRefreshing()
+  const auth = createAuth(sessionSecret, { sessionsValidFrom: sessionsValidFrom.get })
   // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
   const resolveUserApiToken = async (token: string) => {
     const user = await resolveApiToken({ centralDb, now: () => new Date() }, token)
@@ -829,11 +836,12 @@ const main = async () => {
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     clearFailedLogins: rateLimits.failedLogins.clear,
-    createSessionToken: (user) => auth.createToken(user),
+    createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
     isValidUsername,
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
     recoveryLimiter: createTokenBucketLimiter(RATE_LIMITS.recovery_mails, Date.now),
+    sessionsEnded: sessionsValidFrom.set,
     setPassword: async (user, password, accounts) => {
       await setUserPassword(userDb, user, password)
       await accounts.setPasswordLogin(user, true)
@@ -847,6 +855,28 @@ const main = async () => {
     sendVerification: accountRecovery.sendVerification,
   }
   const startEmailVerification = (user: string) => startVerification(accountEmail, user)
+  const accountPassword = {
+    beginAttempt: rateLimits.failedLogins.begin,
+    change: createPasswordChange({
+      audit: (user, message) => auditInfo(user, 'auth', message),
+      checkPassword: async (user, password) => {
+        try {
+          await loginToUserDb(user, password)
+          return true
+        } catch (error) {
+          if (isInvalidPasswordError(error)) return false
+          throw error
+        }
+      },
+      createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
+      getPasswordLogin: centralDb.getPasswordLogin,
+      mailer,
+      sessionsEnded: sessionsValidFrom.set,
+      setPassword: (user, password) => setUserPassword(userDb, user, password),
+      setSessionsValidFrom: centralDb.setSessionsValidFrom,
+    }),
+  }
+  const adminAudit = createAdminAudit({ getAdmins: () => centralDb.getAdmins(), write: auditLog })
 
   const loginMethods = createLoginMethodCounter({
     countOidcLinks: centralDb.countOidcLinks,
@@ -868,6 +898,8 @@ const main = async () => {
     }),
     service: createOidcService({
       audit: (user, message, details) => auditError(user, 'auth', message, details),
+      auditAdmins: (level, message, details, exclude) =>
+        adminAudit(level, 'auth', message, details, { exclude }),
       createAccount: (input) => createAccount(signupDeps, input),
       createSessionToken: (user) => auth.createToken(user),
       discardAccount: async (user) => {
@@ -1837,6 +1869,7 @@ const main = async () => {
   mountRestRouters({
     accountDeleter,
     accountEmail,
+    accountPassword,
     accountRecovery,
     adminTestEmail: {
       mailer,
@@ -1938,6 +1971,7 @@ const main = async () => {
     stopTimers: () => {
       stopUsageFlushing()
       stopDeletedUsersRefresh()
+      stopSessionsValidFromRefresh()
       detectionTrigger.clearPendingDetections()
       ouraWebhookManager?.shutdown()
     },

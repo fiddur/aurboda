@@ -14,6 +14,7 @@ import { MealPreferencesSettings } from '../../components/MealPreferencesSetting
 import { MenuSettings } from '../../components/MenuSettings'
 import { NotificationSettings } from '../../components/NotificationSettings'
 import { PasskeySettings } from '../../components/PasskeySettings'
+import { PasswordSettings } from '../../components/PasswordSettings'
 import { PlanSettings } from '../../components/PlanSettings'
 import { ProfileSettings } from '../../components/ProfileSettings'
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
@@ -378,6 +379,8 @@ export function Settings() {
       <SharingSettings />
 
       <MealPreferencesSettings />
+
+      <PasswordSettings />
 
       <PasskeySettings recovered={query.recovered === 'passkey'} />
 

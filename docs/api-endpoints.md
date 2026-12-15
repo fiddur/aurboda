@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 10         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 461        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 462        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -312,6 +312,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/account/oidc/links`                                   | `user`   | List linked providers                        |
 | DELETE | `/api/account/oidc/links/{id}`                              | `user`   | Unlink a provider                            |
 | POST   | `/api/account/oidc/{provider}/link/start`                   | `user`   | Start linking a provider                     |
+| POST   | `/api/account/password`                                     | `user`   | Change my password                           |
 | GET    | `/api/account/plan`                                         | `user`   | Get my plan                                  |
 | POST   | `/api/account/recovery/complete`                            | `login`  | Complete account recovery                    |
 | POST   | `/api/account/recovery/request`                             | `login`  | Request an account recovery link             |
