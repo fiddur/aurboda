@@ -3,6 +3,8 @@ package net.aurboda
 import android.Manifest
 import android.accessibilityservice.AccessibilityService
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -10,7 +12,6 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -34,14 +35,15 @@ class SmokeTest {
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
   private var step = 0
 
-  // Granted before the activity starts, so no permission dialog covers it.
+  // Granted before the activity starts, so no permission dialog covers it. One Health Connect
+  // permission is enough for the Sync tab not to ask (and open Health Connect's own screens); on
+  // Android 14 they are platform runtime permissions, older images keep the system screen.
   private val grantNotifications = TestRule { base, _ ->
     object : Statement() {
       override fun evaluate() {
-        instrumentation.uiAutomation.grantRuntimePermission(
-          instrumentation.targetContext.packageName,
-          Manifest.permission.POST_NOTIFICATIONS,
-        )
+        val pkg = instrumentation.targetContext.packageName
+        instrumentation.uiAutomation.grantRuntimePermission(pkg, Manifest.permission.POST_NOTIFICATIONS)
+        runCatching { instrumentation.uiAutomation.grantRuntimePermission(pkg, HC_READ_STEPS) }
         base.evaluate()
       }
     }
@@ -63,8 +65,8 @@ class SmokeTest {
     )
 
     compose.onNodeWithText("Server URL").performTextReplacement(serverUrl!!)
-    compose.onNodeWithText("Username").performTextInput(username!!)
-    compose.onNodeWithText("Password").performTextInput(password!!)
+    enterText("Username", username!!)
+    enterText("Password", password!!)
     screenshot("login")
     compose.onNode(hasText("Login") and hasClickAction()).performClick()
     compose.waitUntil(LOGIN_TIMEOUT_MS) { compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty() }
@@ -90,13 +92,41 @@ class SmokeTest {
     Thread.sleep(SETTLE_MS)
   }
 
-  /** The Sync tab asks for Health Connect access, which opens the system's screen over the app. */
+  /**
+   * The emulator's keyboard can swallow text typed while it connects (seen as an empty password and
+   * a disabled Login), so type again until the field holds as many characters as were typed.
+   */
+  private fun enterText(label: String, value: String) {
+    repeat(TYPE_ATTEMPTS) {
+      compose.onNodeWithText(label).performTextReplacement(value)
+      compose.waitForIdle()
+      val held = compose.onNodeWithText(label).fetchSemanticsNode().config
+        .getOrNull(SemanticsProperties.EditableText)?.text?.length
+      if (held == value.length) return
+      Thread.sleep(SETTLE_MS / 4)
+    }
+  }
+
+  /**
+   * The Sync tab asks for Health Connect access, which opens the system's screen over the app, and
+   * a slow emulator can stack a launcher "isn't responding" dialog on top. Press back until the app
+   * is in front on two checks in a row, since the system screen can open after the first one.
+   */
   private fun dismissForeignWindow() {
     val ui = instrumentation.uiAutomation
-    if (ui.rootInActiveWindow?.packageName?.toString() != instrumentation.targetContext.packageName) {
-      screenshot("other-window")
-      ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-      Thread.sleep(SETTLE_MS / 2)
+    var inFront = 0
+    var backs = 0
+    repeat(FOREGROUND_CHECKS) {
+      if (ui.rootInActiveWindow?.packageName?.toString() == instrumentation.targetContext.packageName) {
+        if (++inFront == 2) return
+        Thread.sleep(SETTLE_MS / 4)
+      } else {
+        inFront = 0
+        screenshot("other-window")
+        // Each back is given time to land: pressing on through a closing window leaves the app.
+        if (backs++ < MAX_BACKS) ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        Thread.sleep(SETTLE_MS)
+      }
     }
   }
 
@@ -115,5 +145,9 @@ class SmokeTest {
   private companion object {
     const val LOGIN_TIMEOUT_MS = 30_000L
     const val SETTLE_MS = 4_000L
+    const val TYPE_ATTEMPTS = 3
+    const val FOREGROUND_CHECKS = 8
+    const val MAX_BACKS = 2
+    const val HC_READ_STEPS = "android.permission.health.READ_STEPS"
   }
 }

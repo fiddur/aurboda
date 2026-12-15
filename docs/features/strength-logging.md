@@ -208,7 +208,10 @@ time (weight, reps and time). A planned set's type (warmup, drop set, failure) i
 for that set, and the planned line shows it ("planned: 14 kg × 10 (warmup)"); a set logged without
 changing it keeps that type. An exercise last done as timed holds asks for seconds instead of reps. A rest
 timer (default two minutes, **+30 s**, **Skip**) counts from `last_set_at`, so it survives a
-reload, and vibrates at zero where the browser can; the page asks to keep the screen awake.
+reload, and vibrates at zero where the browser can. The page keeps the screen awake while it is
+open, in the browser where it supports a wake lock and in the Android app (see
+[Keeping the screen on](../android-app.md#keeping-the-screen-on)); after the session the screen
+sleeps normally.
 
 The rest timer's length and the weight step of the set form are user settings,
 `strength_rest_seconds` (60, 90, 120, 150, 180, 240 or 300; default 120) and `strength_weight_step`
