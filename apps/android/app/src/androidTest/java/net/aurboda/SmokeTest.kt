@@ -65,12 +65,7 @@ class SmokeTest {
       serverUrl != null && username != null && password != null,
     )
 
-    compose.onNodeWithText("Server URL").performTextReplacement(serverUrl!!)
-    enterText("Username", username!!)
-    enterText("Password", password!!)
-    screenshot("login")
-    compose.onNode(hasText("Login") and hasClickAction()).performClick()
-    compose.waitUntil(LOGIN_TIMEOUT_MS) { compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty() }
+    logIn(serverUrl!!, username!!, password!!)
     settle()
     screenshot("home")
 
@@ -105,6 +100,31 @@ class SmokeTest {
     settle()
     screenshot("signed-out")
   }
+
+  /**
+   * A freshly installed app can be relaunched by a system overlay change while the emulator settles
+   * (seen as the login form coming back empty a few seconds after the click), so the form is filled
+   * again when it reappears empty.
+   */
+  private fun logIn(serverUrl: String, username: String, password: String) {
+    repeat(LOGIN_ATTEMPTS) { attempt ->
+      compose.onNodeWithText("Server URL").performTextReplacement(serverUrl)
+      enterText("Username", username)
+      enterText("Password", password)
+      if (attempt == 0) screenshot("login")
+      compose.onNode(hasText("Login") and hasClickAction()).performClick()
+      compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() || isEmptyLoginForm() }
+      if (isHome()) return
+    }
+    compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() }
+  }
+
+  private fun isHome(): Boolean = compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty()
+
+  private fun isEmptyLoginForm(): Boolean =
+    compose.onAllNodesWithText("Username").fetchSemanticsNodes().any {
+      it.config.getOrNull(SemanticsProperties.EditableText)?.text?.isEmpty() == true
+    }
 
   /** Lets an embedded page load: the WebView's work is invisible to Compose's idling. */
   private fun settle() {
@@ -166,6 +186,7 @@ class SmokeTest {
     const val LOGIN_TIMEOUT_MS = 30_000L
     const val SETTLE_MS = 4_000L
     const val TYPE_ATTEMPTS = 3
+    const val LOGIN_ATTEMPTS = 3
     const val FOREGROUND_CHECKS = 8
     const val MAX_BACKS = 2
     const val HC_READ_STEPS = "android.permission.health.READ_STEPS"
