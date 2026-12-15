@@ -276,6 +276,10 @@ const LevelInputs = ({
             <span class="fitness-sublabel">Men</span>
             {input('male', `${label}, men`)}
           </label>
+          <label>
+            <span class="fitness-sublabel">No sex set</span>
+            {input('value', `${label}, no sex set`)}
+          </label>
         </div>
       ) : (
         input('value', label)
@@ -346,6 +350,11 @@ const Points = ({
         onChange={(minimum) => set({ minimum })}
       />
     </div>
+    {form.by_sex && (
+      <p class="fitness-muted">
+        No sex set: used when your sex is not set in Settings, and for a sex left empty.
+      </p>
+    )}
     {PER_HELP[form.per] && <p class="fitness-muted">{PER_HELP[form.per]}</p>}
     <p class="fitness-muted">
       Leave 100 points at empty to show the value without points. The minimum is only a mark on the test.

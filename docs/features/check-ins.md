@@ -298,9 +298,12 @@ most 366 days; default the 30 days up to the form's current day):
 
 - `days`: each day of the window with its slots counted `done`, `skipped`, `missed` and `upcoming`
   (today's slots still open, due or not), for a simple chart, and `totals` for the window,
-- `questions`: per question of the current version, how many of the answered check-ins in the
-  window (`answered_check_ins`, scheduled or not) answered it with something other than 0 or no
-  (or with 0 or no too, when the question has `log_zero`); for a routine, how often each item was taken.
+- `questions`: per question of the current version, how many of the answered check-ins whose day
+  is in the window (`answered_check_ins`, scheduled or not) answered it with something other than 0
+  or no (or with 0 or no too, when the question has `log_zero`); for a routine, how often each item
+  was taken. A check-in's day is the day of its scheduled slot, or the day whose open slot it was
+  answered in, the same day a slot it takes is `done` on, so a late answer to a sparse slot counts
+  on the slot's day both ways.
 
 Schedules are not versioned: past days are read against the form's **current** schedule, so a
 changed schedule changes how earlier days count. Slots before the form was created count only when

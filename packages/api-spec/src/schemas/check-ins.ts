@@ -797,10 +797,10 @@ export const checkInAdherenceQuestionSchema = z
 
 export const checkInAdherenceSchema = z
   .object({
-    answered_check_ins: z
-      .number()
-      .int()
-      .meta({ description: 'The answered check-ins of the form in the window (scheduled or not)' }),
+    answered_check_ins: z.number().int().meta({
+      description:
+        'The answered check-ins of the form whose day is in the window: the day of their scheduled slot, or the day whose open slot they were answered in',
+    }),
     days: z.array(checkInAdherenceDaySchema).meta({ description: 'Each day of the window, in order' }),
     form_id: z.string().uuid(),
     from: dateOnlySchema,
