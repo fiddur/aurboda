@@ -112,18 +112,22 @@
   },
   "webhook": {
     "endpoints": [
+      "GET /api/audioscrobbler/2.0",
       "GET /api/health-bridge/health",
       "GET /api/health-bridge/v1/capabilities",
+      "GET /api/listenbrainz/1/validate-token",
       "GET /api/webhooks/oura",
       "GET /api/webhooks/strava",
+      "POST /api/audioscrobbler/2.0",
       "POST /api/health-bridge/v1/batches",
       "POST /api/health-bridge/v1/pairing/redeem",
+      "POST /api/listenbrainz/1/submit-listens",
       "POST /api/ownTracks",
       "POST /api/webhooks/garmin/{token}",
       "POST /api/webhooks/oura",
       "POST /api/webhooks/strava"
     ],
-    "pattern": "^(?:/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$"
+    "pattern": "^(?:/api/audioscrobbler/2\\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$"
   },
   "token_url": {
     "endpoints": [

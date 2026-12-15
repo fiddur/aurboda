@@ -42,6 +42,7 @@ describe('getRecentSourceActivity', () => {
       location_sources: [],
       media_plays: false,
       productivity: [],
+      scrobbles_received: false,
     })
   })
 
@@ -141,6 +142,29 @@ describe('getRecentSourceActivity', () => {
     })
 
     expect((await getRecentSourceActivity(user, { since30d, since7d })).media_plays).toBe(true)
+  })
+
+  test('counts a scrobble pushed to a receiver within the last 7 days, not one pulled from Last.fm', async () => {
+    const user = getTestUser()
+    const scrobble = (external_id: string, data: Record<string, unknown>) =>
+      insertRawRecord(user, {
+        data: { artist: 'Artist', track: 'Track', ...data },
+        external_id,
+        record_type: 'scrobble',
+        recorded_at: new Date('2026-11-20T10:00:00Z'),
+        source: 'lastfm',
+      })
+    await scrobble('pulled', {})
+    await scrobble('pushed-long-ago', { received_via: 'listenbrainz' })
+    await query(user, `UPDATE raw_records SET received_at = $1 WHERE external_id = 'pushed-long-ago'`, [
+      new Date('2026-11-01T00:00:00Z'),
+    ])
+
+    expect((await getRecentSourceActivity(user, { since30d, since7d })).scrobbles_received).toBe(false)
+
+    await scrobble('pushed', { received_via: 'audioscrobbler' })
+
+    expect((await getRecentSourceActivity(user, { since30d, since7d })).scrobbles_received).toBe(true)
   })
 })
 
