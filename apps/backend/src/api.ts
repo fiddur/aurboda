@@ -381,6 +381,7 @@ import {
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
+import { withTimeout } from './services/with-timeout.ts'
 import { defaultWorkoutEffortsDeps } from './services/workout-efforts/deps.ts'
 import { refreshWorkoutEfforts } from './services/workout-efforts/refresh.ts'
 import { baseUrlSetting } from './utils.ts'
@@ -971,11 +972,14 @@ const main = async () => {
     queuedDelivery ?? undefined,
     tagActorHost,
   )
-  if (queuedDelivery != null) {
-    feedFederation
-      .startQueue(undefined, { signal: federationQueueAbort.signal })
-      .catch((error: unknown) => console.error('⚠️ Federation delivery queue stopped:', error))
-  }
+  // Resolves once every delivery in flight has ended; boss.stop must wait for it, since these
+  // workers are not pg-boss's own and a closed pool would leave their jobs active.
+  const federationQueueStopped =
+    queuedDelivery == null
+      ? Promise.resolve()
+      : feedFederation
+          .startQueue(undefined, { signal: federationQueueAbort.signal })
+          .catch((error: unknown) => console.error('⚠️ Federation delivery queue stopped:', error))
   const backfill = createTimelineBackfiller(feedFederation, webHost)
   const feedDeps = {
     apiBaseUrl,
@@ -1990,8 +1994,13 @@ const main = async () => {
     now: () => Date.now(),
     startTimer: startUnrefTimer,
     stopJobs: async () => {
+      const startedAt = Date.now()
       federationQueueAbort.abort()
-      await boss?.stop({ graceful: true, timeout: JOB_STOP_TIMEOUT_MS })
+      await withTimeout(federationQueueStopped, JOB_STOP_TIMEOUT_MS).catch(() =>
+        console.warn(`⚠️ Federation deliveries still running after ${JOB_STOP_TIMEOUT_MS} ms`),
+      )
+      const remaining = JOB_STOP_TIMEOUT_MS - (Date.now() - startedAt)
+      await boss?.stop({ graceful: true, timeout: Math.max(1000, remaining) })
     },
     stopTimers: () => {
       stopUsageFlushing()
