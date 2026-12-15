@@ -28,6 +28,10 @@
   border-radius: 8px;
 }
 
+.tests-card + .tests-card {
+  margin-top: 1rem;
+}
+
 .tests-card h2 {
   margin: 0 0 0.5rem;
   font-size: 1.2rem;
@@ -82,6 +86,14 @@
 
 .tests-run-device {
   font-size: 0.85rem;
+}
+
+.tests-chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+  margin: 0 0 0.5rem;
 }
 
 .tests-deleted {
@@ -167,4 +179,28 @@
 .test-run-actions {
   display: flex;
   gap: 0.75rem;
+}
+
+.span-prompt {
+  min-height: 1.5em;
+}
+
+.span-board {
+  position: relative;
+  width: min(90vw, 70vh, 32rem);
+  aspect-ratio: 1;
+}
+
+.span-block {
+  position: absolute;
+  box-sizing: border-box;
+  background: var(--color-surface-strong);
+  border: 1px solid var(--color-border-strong);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.span-block[data-lit],
+.span-block[data-tap] {
+  background: var(--amber-400);
 }

@@ -25,6 +25,7 @@ import type { CentralDb } from './central-db.ts'
 import type { InstanceTagFollowRecord, PublicTagPostRecord, PublicTagsApi } from './central-public-tags.ts'
 
 import { extractActorPresentation } from './activitypub/actor-presentation.ts'
+import { orderedFrom } from './activitypub/delivery-order.ts'
 import {
   INSTANCE_ACTOR_ID,
   instanceTagFollowId,
@@ -168,6 +169,7 @@ const sendTagFollow = async (
       { identifier: INSTANCE_ACTOR_ID },
       recipientOf(target),
       new Follow({ actor: ctx.getActorUri(INSTANCE_ACTOR_ID), id, object: new URL(target.actor_uri) }),
+      orderedFrom(ctx, INSTANCE_ACTOR_ID),
     )
   } catch (error) {
     console.error(`⚠️ Tag actor Follow delivery failed → ${target.inbox_uri}:`, error)
@@ -187,6 +189,7 @@ const unfollowTagActor = async (ctx: Context<void>, store: PublicTagStore, row: 
       { identifier: INSTANCE_ACTOR_ID },
       recipientOf(row),
       new Undo({ actor: actorUri, id: new URL(`${row.follow_activity_id}#undo`), object: follow }),
+      orderedFrom(ctx, INSTANCE_ACTOR_ID),
     )
   } catch (error) {
     console.error(`⚠️ Tag actor Undo{Follow} delivery failed → ${row.inbox_uri}:`, error)

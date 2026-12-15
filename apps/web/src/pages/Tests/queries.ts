@@ -1,20 +1,47 @@
-import type { AddTestRunBody, TestProtocol } from '@aurboda/api-spec'
+import type { AddTestRunBody, TestProtocol, TestRun } from '@aurboda/api-spec'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMemo } from 'preact/hooks'
 
-import { addTestRun, deleteTestRun, fetchTestRuns, restoreTestRun } from '../../state/api'
+import {
+  addTestRun,
+  deleteTestRun,
+  fetchMetricTimeSeries,
+  fetchTestRuns,
+  restoreTestRun,
+} from '../../state/api'
 import { auth } from '../../state/auth'
+import { strengthScorePeriod } from '../StrengthScore/strengthScoreView'
+import { chartPoints } from './testRunView'
 
 const TEST_RUNS_KEY = ['test-runs'] as const
 const RECENT_LIMIT = 10
 
-export const useTestRuns = (protocol: TestProtocol, { deleted = false }: { deleted?: boolean } = {}) =>
+export type TestRunOf<P extends TestProtocol> = Extract<TestRun, { protocol: P }>
+
+export const useTestRuns = <P extends TestProtocol>(
+  protocol: P,
+  { deleted = false }: { deleted?: boolean } = {},
+) =>
   useQuery({
     enabled: Boolean(auth.value.token),
     queryFn: async () =>
-      (await fetchTestRuns({ deleted, protocol, ...(deleted ? {} : { limit: RECENT_LIMIT }) })).test_runs,
+      (
+        await fetchTestRuns({ deleted, protocol, ...(deleted ? {} : { limit: RECENT_LIMIT }) })
+      ).test_runs.filter((run): run is TestRunOf<P> => run.protocol === protocol),
     queryKey: [...TEST_RUNS_KEY, protocol, deleted],
   })
+
+export const useMetricSeries = (metric: string, days: number) => {
+  const period = useMemo(() => strengthScorePeriod(days, new Date()), [days])
+  return useQuery({
+    enabled: Boolean(auth.value.token),
+    placeholderData: keepPreviousData,
+    queryFn: async () =>
+      chartPoints(await fetchMetricTimeSeries(metric, new Date(period.start), new Date(period.end))),
+    queryKey: [...TEST_RUNS_KEY, 'chart', metric, period.start, period.end],
+  })
+}
 
 const useRefresh = () => {
   const queryClient = useQueryClient()

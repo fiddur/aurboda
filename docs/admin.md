@@ -30,7 +30,9 @@ Every admin gets an `admin_signup` [notification](features/notifications.md) whe
 created, by password, passkey or single sign-on: "New signup: alice", linking to the account on
 the Users page. A single sign-on sign-up notifies only once the identity is linked, so one that is
 rolled back notifies nobody; if rolling it back fails, the admins instead get "Sign-up of alice needs
-attention", since the kept account has no way to sign in.
+attention", since the kept account has no way to sign in. Either way every admin's own
+audit log (**Audit log** in the menu) gets an entry naming the user and the provider, a warning for a
+rolled-back sign-up and an error for a kept one, since the account's own audit log goes with it.
 The very first account, which becomes the admin, notifies nobody. An admin can turn it off under the
 bell or as a push in Settings → **Notifications**.
 
@@ -115,7 +117,8 @@ settings it has no MCP tool. Settings are read at every send, so a change applie
 connection gives up after a few seconds. The backend logs only "Sent <kind> mail" or the SMTP error
 class, never a recipient, a link or a token.
 
-Session tokens are stateless, so a password reset does not sign out the account's other sessions.
+A password reset or change ends the account's other session tokens; API tokens, MCP sign-ins and
+Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
 ## Single sign-on providers
 
@@ -468,8 +471,13 @@ answer came, e.g. a refused connection) and a short status line (status code and
 network error, never a response body), the number of failed attempts since the host last accepted a
 delivery, and when the run of failures started. The list shows hosts whose latest attempts failed,
 most recent first; a host leaves it once it accepts a delivery again. A `404` or `410` is given up on
-at once. Removing followers on dead servers is not automatic. A server without a job queue delivers
-synchronously and records nothing here.
+at once. A host whose failures span a week (`last_failed_at` at least 7 days after `first_failed_at`)
+is paused: it gets one attempt a day, and the other deliveries to it are dropped. Once they span 30
+days, the nightly `federation-dead-server-sweep` (03:29) removes its followers from every account,
+with an audit entry in each (category `data`) naming the host, the count and the actor URIs. The host
+stays in the list until it accepts a delivery; `last_probe_at` and `followers_removed_at` in the table
+show the day's attempt and the removal. See [Delivery queue](features/feed.md#delivery-queue). A
+server without a job queue delivers synchronously and records nothing here.
 
 **Public tag pages** (`public_tag_pages`, `public_tag_retention_days`, Admin Settings → **Public
 tag pages**, `PATCH /admin/settings`): up to 20 hashtags, each with a public page at

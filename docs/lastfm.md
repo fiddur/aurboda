@@ -1,18 +1,108 @@
 # Last.fm
 
-[Last.fm](https://www.last.fm/) tracks music listening history ("scrobbles"). Aurboda syncs scrobbles and can automatically create tags based on configurable rules, enabling correlation analysis between music and health metrics.
+Aurboda stores your music listening history ("scrobbles") and can automatically create tags based on configurable
+rules, enabling correlation analysis between music and health metrics.
 
-## Data Synced
+## Two ways in
 
-Scrobbles are stored as raw records with:
+1. **[Scrobble straight to Aurboda](#scrobble-straight-to-aurboda)** (recommended): point your scrobbler app at
+   Aurboda, instead of or as well as Last.fm. No Last.fm account or API key is needed.
+2. **[Pull from Last.fm](#pull-from-lastfm)**: Aurboda fetches your scrobbles from [Last.fm](https://www.last.fm/)
+   by username. This needs a Last.fm API key on the server, and since 1 December 2026 Last.fm requires the key's
+   owner to have Last.fm Pro for reading a user's scrobbles: on a key without it every pull fails with
+   "Pro Required".
 
-- Track name, artist, album
-- MusicBrainz IDs (when available)
-- Timestamp
+Both store a play the same way, so everything below (tag rules, deduction rules, the music lane on the timeline,
+charts, media plays) works whichever way it came in.
 
-Scrobbles can be queried directly via API or MCP. The **auto-tagging rules** system creates tags from matching scrobbles, which appear on the timeline and can be used in correlations.
+The history from before either can be [imported from a CSV export](data-import.md#lastfm) (Data sources → Import →
+Last.fm), which stores each play the same way again, so an imported play and a pulled or pushed one are one row.
 
-## Admin Setup
+## Data stored
+
+Each scrobble is stored twice, in the same shape for both ways in:
+
+- a raw record (source `lastfm`, record type `scrobble`): track, artist, album, the MusicBrainz ids when the app
+  or Last.fm sends them, and the time it was played. A pushed one also keeps how it arrived (`received_via`:
+  `listenbrainz` or `audioscrobbler`) and, when the app says, which app sent it (`client`).
+- a `music_scrobble` activity (source `lastfm`) with the artist, album and track.
+
+Both are keyed by the play's time (to the millisecond), track and artist, so a play that arrives twice, by push
+and by pull or from two apps, is stored once. The limit: Last.fm may correct a name (its spelling of an artist,
+say), and a pulled copy with a corrected name has another key, so then both copies are kept.
+
+Scrobbles can be queried directly via API or MCP. The **auto-tagging rules** system creates tags from matching
+scrobbles, which appear on the timeline and can be used in correlations.
+
+## Scrobble straight to Aurboda
+
+Aurboda answers the two protocols scrobbler apps let you point at your own server, the way
+[Maloja](https://github.com/krateng/maloja), Koito and Libre.fm do. Both authenticate with a named
+[API token](mcp-server.md#authentication); revoking the token in **Settings → API tokens** stops the app.
+
+### Setup
+
+1. Go to **Setup → Data sources → Last.fm** and press **Create a token for scrobbling**. Copy the token: it is
+   shown once.
+2. In your scrobbler app, add a custom ListenBrainz server or a GNU FM (Libre.fm-style) server with the URL shown
+   on that page, for this installation:
+   - **ListenBrainz**: `https://<your server>/api/listenbrainz/1/`, with the token as the user token. An app that
+     asks for the server without the API version (it adds `1/` itself) takes `https://<your server>/api/listenbrainz/`;
+     one that asks for the full submit URL takes `https://<your server>/api/listenbrainz/1/submit-listens`.
+   - **Last.fm / GNU FM**: API root `https://<your server>/api/audioscrobbler/2.0/`, any username, and the token as
+     the password.
+
+The ListenBrainz protocol is the simpler one and the one most apps offer; use the GNU FM one for apps that only
+speak Last.fm's.
+
+### Apps
+
+| App                                                                                      | How                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [Web Scrobbler](https://web-scrobbler.com/) (browser extension)                          | Accounts → ListenBrainz (custom): API URL `…/api/listenbrainz/1/submit-listens`, the token as user token                                                                |
+| [Pano Scrobbler](https://github.com/kawaiiDango/pano-scrobbler)                          | Add a custom ListenBrainz account (`…/api/listenbrainz/` and the token), or a GNU FM account (`…/api/audioscrobbler/2.0/`, any username, the token as password)         |
+| [Navidrome](https://www.navidrome.org/)                                                  | `ND_LISTENBRAINZ_ENABLED=true` and `ND_LISTENBRAINZ_BASEURL=https://<your server>/api/listenbrainz/1/`, then link ListenBrainz in your Navidrome profile with the token |
+| [Jellyfin ListenBrainz plugin](https://github.com/lyarenei/jellyfin-plugin-listenbrainz) | Set the plugin's ListenBrainz API URL to `…/api/listenbrainz/` (or with `1/`, as its field asks) and the token as the user token                                        |
+| [multi-scrobbler](https://github.com/FoxxMD/multi-scrobbler)                             | A ListenBrainz client with `url` `…/api/listenbrainz/` and the token                                                                                                    |
+
+Apps with Last.fm built in and no server setting (Spotify's own Last.fm link, Last.fm's official apps) cannot be
+pointed elsewhere; for those the pull is the only way in.
+
+### Endpoints
+
+Under `/api` behind the bundled nginx. They answer the apps' own protocols, not Aurboda's `{ success, … }` envelope.
+
+| Endpoint                              | Authentication                                              | Purpose                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| `POST /listenbrainz/1/submit-listens` | `Authorization: Token <API token>` (or `Bearer`)            | Submit listens: `single`, `import` (up to 1000) stored; `playing_now` accepted, not stored |
+| `GET /listenbrainz/1/validate-token`  | the token in `Authorization` or `?token=`                   | `{ code: 200, message: "Token valid.", valid: true, user_name }` (200 when invalid too)    |
+| `POST /audioscrobbler/2.0/`           | `auth.getMobileSession`: the token as `password`; then `sk` | Last.fm 2.0 calls, form-encoded; `format=json` for JSON, XML otherwise                     |
+| `GET /audioscrobbler/2.0/`            | as above, in the query                                      | The same over GET                                                                          |
+
+The Last.fm 2.0 endpoint answers three methods:
+
+- `auth.getMobileSession` (`username`, `password`, `api_key`, `api_sig`): the username is ignored; a `password`
+  that is an API token gets a session whose key is the token itself. Otherwise error 4.
+- `track.scrobble` (`sk`, and `artist[i]`, `track[i]`, `timestamp[i]` in Unix seconds, optional `album[i]`,
+  `mbid[i]`, … for i = 0…49, or one un-indexed `artist`, `track`, `timestamp`): stores the plays. One without an
+  artist, track or valid timestamp, or more than a day in the future, is answered as ignored and not stored. No
+  plays at all, or more than 50, is error 6.
+- `track.updateNowPlaying` (`sk`, `artist`, `track`, …): accepted and not stored.
+
+`api_key` and `api_sig` are accepted and not checked: each app signs its requests with its own Last.fm secret,
+which no other server can know (GNU FM does the same). A bad `sk` is error 9, an unknown method error 3. A
+ListenBrainz error is `{ code, error }`.
+
+After storing, the plays go through the same [deduction rules](features/deduction-rules.md) and tag rules as
+pulled ones. An account whose plan has expired past the grace period stores nothing: ListenBrainz gets a `402`,
+Last.fm error 16 with HTTP `402`, and the app keeps the plays to send again.
+
+A proxy that lets only some paths through (see [API endpoints](api-endpoints.md)) matches `/api/audioscrobbler/2.0`
+without the trailing slash; allow the slash too if your apps use it.
+
+## Pull from Last.fm
+
+### Admin Setup
 
 The server administrator must configure a Last.fm API key:
 
@@ -20,9 +110,10 @@ The server administrator must configure a Last.fm API key:
 2. Go to **Admin Settings > Integrations > Last.fm API Key**
 3. Enter the key (saves automatically on blur)
 
-This is a server-wide key shared by all users.
+This is a server-wide key shared by all users. Since December 2026 Last.fm only answers `user.getRecentTracks`,
+the method the pull uses, for a key whose owner has Last.fm Pro.
 
-## User Setup
+### User Setup
 
 1. Go to **Settings > Data Sources > Last.fm**
 2. Enter your Last.fm username
@@ -94,7 +185,7 @@ MPRIS play supersedes the scrobble in media queries (`GET /media/plays`, `query_
 deduction-rule conditions: a scrobble with the same title and artist within five minutes of an MPRIS play is
 dropped there. The scrobble itself stays stored, and `scrobble` conditions and auto-tagging are unaffected.
 
-## Sync
+## Pull sync
 
 ### Auto-Sync
 
@@ -120,6 +211,7 @@ Options:
 
 Currently-playing tracks are skipped (no timestamp yet).
 
-A `401` or `403` from Last.fm is recorded as a refused sync and raises a `sync_auth_failed` notification
-([sync alerts](./data-sources.md#sync-alerts)), unless Last.fm's error code is 10 or 26, which mean the server's own API key is invalid or suspended
-(an admin matter).
+A `401` or `403` from Last.fm with its error code 17 (the profile is private) is recorded as a refused sync and
+raises a `sync_auth_failed` notification ([sync alerts](./data-sources.md#sync-alerts)). Every other code, such as
+10 or 26 (the key is invalid or suspended) or "Pro Required", is about the server's own API key, an admin matter:
+the user is not asked to reconnect, and the sync status shows Last.fm's own message.

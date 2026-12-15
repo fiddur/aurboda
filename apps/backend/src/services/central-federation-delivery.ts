@@ -12,9 +12,22 @@ export const CREATE_FEDERATION_DELIVERY_FAILURES_TABLE = `
     failures          INT NOT NULL DEFAULT 0,
     first_failed_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_failed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    last_succeeded_at TIMESTAMPTZ
+    last_succeeded_at TIMESTAMPTZ,
+    last_probe_at     TIMESTAMPTZ,
+    followers_removed_at TIMESTAMPTZ
   )
 `
+
+export const ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS = [
+  'ALTER TABLE federation_delivery_failures ADD COLUMN IF NOT EXISTS last_probe_at TIMESTAMPTZ',
+  'ALTER TABLE federation_delivery_failures ADD COLUMN IF NOT EXISTS followers_removed_at TIMESTAMPTZ',
+]
+
+export const DELIVERY_PAUSE_AFTER_DAYS = 7
+export const DELIVERY_PROBE_EVERY_HOURS = 24
+export const DEAD_HOST_AFTER_DAYS = 30
+
+export type DeliveryAdmission = 'send' | 'probe' | 'skip'
 
 export interface FederationDeliveryFailureRecord {
   inbox_host: string
@@ -35,6 +48,10 @@ export interface FederationDeliveryFailureInput {
 }
 
 export interface FederationDeliveryFailuresApi {
+  /** A paused host gets one attempt a day, which `probe` claims; `skip` means drop this delivery. */
+  admitDelivery: (inboxHost: string) => Promise<DeliveryAdmission>
+  listDeadDeliveryHosts: () => Promise<string[]>
+  markDeadHostFollowersRemoved: (inboxHost: string) => Promise<void>
   recordDeliveryFailure: (input: FederationDeliveryFailureInput) => Promise<void>
   recordDeliverySuccess: (inboxHost: string) => Promise<void>
   /** Hosts whose latest attempts failed, most recent failure first. */
@@ -49,6 +66,39 @@ const DEFAULT_LIST_LIMIT = 200
 export const createFederationDeliveryFailuresApi = (
   getClient: () => Promise<Queryable>,
 ): FederationDeliveryFailuresApi => ({
+  admitDelivery: async (inboxHost) => {
+    const client = await getClient()
+    const result = await client.query<{ claimed: boolean; paused: boolean }>(
+      `WITH claimed AS (
+         UPDATE federation_delivery_failures SET last_probe_at = NOW()
+         WHERE inbox_host = $1 AND failures > 0
+           AND last_failed_at >= first_failed_at + make_interval(days => $2::int)
+           AND (last_probe_at IS NULL OR last_probe_at <= NOW() - make_interval(hours => $3::int))
+         RETURNING 1
+       )
+       SELECT EXISTS (SELECT 1 FROM claimed) AS claimed,
+              EXISTS (SELECT 1 FROM federation_delivery_failures
+                      WHERE inbox_host = $1 AND failures > 0
+                        AND last_failed_at >= first_failed_at + make_interval(days => $2::int)) AS paused`,
+      [inboxHost, DELIVERY_PAUSE_AFTER_DAYS, DELIVERY_PROBE_EVERY_HOURS],
+    )
+    const { claimed, paused } = result.rows[0]
+    return claimed ? 'probe' : paused ? 'skip' : 'send'
+  },
+
+  listDeadDeliveryHosts: async () => {
+    const client = await getClient()
+    const result = await client.query<{ inbox_host: string }>(
+      `SELECT inbox_host FROM federation_delivery_failures
+       WHERE failures > 0
+         AND last_failed_at >= first_failed_at + make_interval(days => $1::int)
+         AND (followers_removed_at IS NULL OR followers_removed_at < first_failed_at)
+       ORDER BY inbox_host`,
+      [DEAD_HOST_AFTER_DAYS],
+    )
+    return result.rows.map((row) => row.inbox_host)
+  },
+
   listFailingDeliveryHosts: async (limit = DEFAULT_LIST_LIMIT) => {
     const client = await getClient()
     const result = await client.query<FederationDeliveryFailureRecord>(
@@ -59,6 +109,14 @@ export const createFederationDeliveryFailuresApi = (
       [limit],
     )
     return result.rows
+  },
+
+  markDeadHostFollowersRemoved: async (inboxHost) => {
+    const client = await getClient()
+    await client.query(
+      'UPDATE federation_delivery_failures SET followers_removed_at = NOW() WHERE inbox_host = $1',
+      [inboxHost],
+    )
   },
 
   recordDeliveryFailure: async (input) => {

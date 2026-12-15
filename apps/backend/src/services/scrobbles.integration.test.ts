@@ -1,0 +1,65 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
+
+import { query } from '../db/connection.ts'
+import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { defaultScrobbleStoreDeps, storeScrobbles } from './scrobbles.ts'
+
+const CONTAINER_TIMEOUT = 120_000
+
+describe('storeScrobbles', () => {
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('a play both pushed and pulled is one raw record and one activity', async () => {
+    const user = getTestUser()
+    const timestamp = new Date('2026-12-10T20:15:00Z')
+    const play = { album: 'Album', artist: 'Artist', timestamp, track: 'Track' }
+
+    await storeScrobbles(defaultScrobbleStoreDeps, user, [
+      { ...play, client: 'Web Scrobbler', received_via: 'listenbrainz' },
+    ])
+    await storeScrobbles(defaultScrobbleStoreDeps, user, [play])
+
+    const raw = await query<{ external_id: string }>(
+      user,
+      `SELECT external_id FROM raw_records WHERE source = 'lastfm' AND record_type = 'scrobble'`,
+    )
+    const activities = await query<{ external_id: string; data: Record<string, unknown> }>(
+      user,
+      `SELECT external_id, data FROM activities WHERE activity_type = 'music_scrobble' AND deleted_at IS NULL`,
+    )
+
+    expect(raw.rows).toEqual([{ external_id: `${timestamp.getTime()}-Track-Artist` }])
+    expect(activities.rows).toEqual([
+      {
+        data: { album: 'Album', artist: 'Artist', track: 'Track' },
+        external_id: `${timestamp.getTime()}-Track-Artist`,
+      },
+    ])
+  })
+
+  test('keeps how a pushed play arrived', async () => {
+    const user = getTestUser()
+    await storeScrobbles(defaultScrobbleStoreDeps, user, [
+      {
+        artist: 'Artist',
+        client: 'Navidrome',
+        received_via: 'listenbrainz',
+        timestamp: new Date('2026-12-10T20:15:00Z'),
+        track: 'Track',
+      },
+    ])
+
+    const raw = await query<{ data: Record<string, unknown> }>(user, `SELECT data FROM raw_records`)
+    expect(raw.rows[0]?.data).toMatchObject({ client: 'Navidrome', received_via: 'listenbrainz' })
+  })
+})

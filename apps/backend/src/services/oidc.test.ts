@@ -166,8 +166,17 @@ const setup = ({
   const audit = vi.fn(async (_username: string, _message: string, _details?: Record<string, unknown>) => {})
   const notifyAdminsOfSignup = vi.fn((_username: string) => {})
   const notifyAdminsOfUnfinishedSignup = vi.fn((_username: string) => {})
+  const auditAdmins = vi.fn(
+    async (
+      _level: 'warn' | 'error',
+      _message: string,
+      _details: Record<string, unknown>,
+      _exclude: string,
+    ) => {},
+  )
   const deps: OidcServiceDeps = {
     audit,
+    auditAdmins,
     createAccount,
     createSessionToken: (username) => `session-${username}`,
     discardAccount,
@@ -207,6 +216,7 @@ const setup = ({
       clock += ms
     },
     audit,
+    auditAdmins,
     authorizationUrl,
     createAccount,
     deps,
@@ -557,11 +567,32 @@ describe('OIDC flow service', () => {
       })
     })
 
+    test("a rolled-back sign-up writes to the admins' audit logs, naming the provider", async () => {
+      const { auditAdmins, service, startAndCallback, memory, verifier } = signupSetup()
+      const code = fragmentCode(await startAndCallback())
+      memory.store.insertOidcLink.mockImplementationOnce(async () => null)
+      await service.signup({ code, username: 'ada', verifier: verifier() })
+      expect(auditAdmins).toHaveBeenCalledTimes(1)
+      const [level, message, details, exclude] = auditAdmins.mock.calls[0]
+      expect(level).toBe('warn')
+      expect(message).toContain('through Google')
+      expect(message).toContain('rolled back')
+      expect(details).toEqual({ provider_id: 'google', username: 'ada' })
+      expect(exclude).toBe('ada')
+    })
+
     test('a linked sign-up notifies the admins once', async () => {
-      const { service, startAndCallback, notifyAdminsOfSignup, notifyAdminsOfUnfinishedSignup, verifier } =
-        signupSetup()
+      const {
+        auditAdmins,
+        service,
+        startAndCallback,
+        notifyAdminsOfSignup,
+        notifyAdminsOfUnfinishedSignup,
+        verifier,
+      } = signupSetup()
       const code = fragmentCode(await startAndCallback())
       await service.signup({ code, username: 'ada', verifier: verifier() })
+      expect(auditAdmins).not.toHaveBeenCalled()
       expect(notifyAdminsOfSignup).toHaveBeenCalledTimes(1)
       expect(notifyAdminsOfSignup).toHaveBeenCalledWith('ada')
       expect(notifyAdminsOfUnfinishedSignup).not.toHaveBeenCalled()
@@ -602,6 +633,7 @@ describe('OIDC flow service', () => {
         memory,
         discardAccount,
         audit,
+        auditAdmins,
         notifyAdminsOfSignup,
         notifyAdminsOfUnfinishedSignup,
         verifier,
@@ -621,6 +653,12 @@ describe('OIDC flow service', () => {
       expect(notifyAdminsOfUnfinishedSignup).toHaveBeenCalledTimes(1)
       expect(notifyAdminsOfUnfinishedSignup).toHaveBeenCalledWith('ada')
       expect(notifyAdminsOfSignup).not.toHaveBeenCalled()
+      expect(auditAdmins).toHaveBeenCalledWith(
+        'error',
+        expect.stringMatching(/through Google.*the account was kept/),
+        { provider_id: 'google', username: 'ada' },
+        'ada',
+      )
       expect(await service.signup({ code, username: 'ada2', verifier: verifier() })).toMatchObject({
         ok: false,
         status: 400,

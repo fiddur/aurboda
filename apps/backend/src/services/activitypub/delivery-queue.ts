@@ -11,7 +11,7 @@ import {
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { STATUS_CODES } from 'node:http'
 
-import type { FederationDeliveryFailuresApi } from '../central-federation-delivery.ts'
+import type { DeliveryAdmission, FederationDeliveryFailuresApi } from '../central-federation-delivery.ts'
 import type { PgBoss } from '../pg-boss.ts'
 
 import { createPgBossMessageQueue, type PgBossMessageQueueOptions } from './pg-boss-message-queue.ts'
@@ -77,7 +77,10 @@ interface AttemptState {
 }
 
 export interface DeliveryObserverDeps {
-  store: Pick<FederationDeliveryFailuresApi, 'recordDeliveryFailure' | 'recordDeliverySuccess'>
+  store: Pick<
+    FederationDeliveryFailuresApi,
+    'admitDelivery' | 'recordDeliveryFailure' | 'recordDeliverySuccess'
+  >
   logError?: (message: string, error: unknown) => void
 }
 
@@ -98,11 +101,22 @@ const isOutboxMessage = (message: unknown): message is { type: 'outbox'; inbox: 
  * Fedify's error hook sees no inbox for a transport error (a refused connection), and it has no
  * success hook at all, so each outbox attempt runs in an async context that carries its inbox: a
  * failure is recorded against that host, and an attempt that neither failed nor was put back on the
- * queue (a circuit-breaker hold) clears it.
+ * queue (a circuit-breaker hold) clears it. A host failing for a week gets one attempt a day, judged
+ * from the database so every process and every deploy agrees, and the other deliveries to it are
+ * dropped rather than held.
  */
 export const createDeliveryObserver = (deps: DeliveryObserverDeps): DeliveryObserver => {
   const attempts = new AsyncLocalStorage<AttemptState>()
   const logError = deps.logError ?? ((message, error) => console.error(message, error))
+
+  const admit = async (host: string): Promise<DeliveryAdmission> => {
+    try {
+      return await deps.store.admitDelivery(host)
+    } catch (error) {
+      logError(`⚠️ Could not check whether ${host} is paused:`, error)
+      return 'send'
+    }
+  }
 
   const recordFailure = async (inbox: string, status: number | null, line: string) => {
     const host = hostOf(inbox)
@@ -130,11 +144,11 @@ export const createDeliveryObserver = (deps: DeliveryObserverDeps): DeliveryObse
       listen: (handler: (message: unknown) => Promise<void> | void, options?: MessageQueueListenOptions) =>
         queue.listen(async (message: unknown) => {
           if (!isOutboxMessage(message)) return await handler(message)
+          const host = hostOf(message.inbox)
+          if (host != null && (await admit(host)) === 'skip') return
           const state: AttemptState = { failed: false, inbox: message.inbox, requeued: false }
           await attempts.run(state, async () => await handler(message))
-          if (state.failed || state.requeued) return
-          const host = hostOf(message.inbox)
-          if (host == null) return
+          if (state.failed || state.requeued || host == null) return
           await deps.store.recordDeliverySuccess(host).catch((error: unknown) => {
             logError(`⚠️ Could not record the delivery success for ${host}:`, error)
           })

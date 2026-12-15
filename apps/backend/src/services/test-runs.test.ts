@@ -1,4 +1,4 @@
-import type { AddReactionRunBody, ReactionTrial } from '@aurboda/api-spec'
+import type { AddReactionRunBody, AddSpanRunBody, ReactionTrial, SpanTrial } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
@@ -12,7 +12,9 @@ import {
   reactionRunProblem,
   restoreTestRunById,
   serializeTestRun,
+  spanRunProblem,
   summarizeReactionTrials,
+  summarizeSpanTrials,
   type TestRunDeps,
   testRunMetricPoints,
 } from './test-runs.ts'
@@ -69,6 +71,51 @@ const record = (overrides: Partial<TestRunRecord> = {}): TestRunRecord => ({
   ...overrides,
 })
 
+const SPAN_FINISHED = '2026-12-15T10:01:00.000Z'
+
+const spanTry = (sequence: number[], right: boolean, at_ms: number): SpanTrial => ({
+  at_ms,
+  length: sequence.length,
+  response: right ? sequence : [...sequence].reverse(),
+  response_ms: 1500.5,
+  sequence,
+})
+
+const spanTrials = (): SpanTrial[] => [
+  spanTry([0, 1], true, 1500),
+  spanTry([2, 3], false, 6000),
+  spanTry([4, 5, 6], true, 11000),
+  spanTry([7, 8, 0], true, 17000),
+  spanTry([1, 2, 3, 4], false, 23000),
+  spanTry([5, 6, 7, 8], false, 30000),
+]
+
+const spanBody = (overrides: Partial<AddSpanRunBody> = {}): AddSpanRunBody => ({
+  device: { refresh_hz: 60, user_agent: ANDROID_CHROME },
+  finished_at: SPAN_FINISHED,
+  id: ID,
+  input: 'mouse',
+  protocol: 'span-v1',
+  started_at: STARTED,
+  trials: spanTrials(),
+  ...overrides,
+})
+
+const spanRecord = (overrides: Partial<TestRunRecord> = {}): TestRunRecord =>
+  record({
+    finished_at: new Date(SPAN_FINISHED),
+    input: 'touch',
+    protocol: 'span-v1',
+    summary: {
+      correct_tries: 3,
+      device: { refresh_hz: 60, user_agent: ANDROID_CHROME },
+      span: 3,
+      tries: 6,
+    },
+    trials: spanTrials(),
+    ...overrides,
+  })
+
 const fakeDeps = (rows: TestRunRecord[] = []) => {
   const store = new Map(rows.map((row) => [row.id, row]))
   const written: BulkMetricItem[][] = []
@@ -79,6 +126,14 @@ const fakeDeps = (rows: TestRunRecord[] = []) => {
       deleted.push(points)
       return points.length
     },
+    findLiveAt: async (_user, protocol, input, startedAt) =>
+      [...store.values()].find(
+        (row) =>
+          row.deleted_at === null &&
+          row.protocol === protocol &&
+          row.input === input &&
+          row.started_at.getTime() === startedAt.getTime(),
+      )?.id ?? null,
     get: async (_user, id) => store.get(id) ?? null,
     insert: async (_user, input) => {
       const existing = input.id ? store.get(input.id) : undefined
@@ -384,6 +439,24 @@ describe('restoreTestRunById', () => {
     expect(await restoreTestRunById(deps, 'alice', 'nope')).toMatchObject({ ok: false, status: 404 })
   })
 
+  test('answers 409 when another live run of the same test and input started then', async () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222'
+    const { deps, store, written } = fakeDeps([record({ deleted_at: NOW }), record({ id: OTHER })])
+    expect(await restoreTestRunById(deps, 'alice', ID)).toEqual({
+      error: 'Another run of this test started at the same time',
+      ok: false,
+      status: 409,
+    })
+    expect(store.get(ID)?.deleted_at).toEqual(NOW)
+    expect(written).toEqual([])
+  })
+
+  test('restores beside a live run of another input at the same start', async () => {
+    const OTHER = '22222222-2222-4222-8222-222222222222'
+    const { deps } = fakeDeps([record({ deleted_at: NOW }), record({ id: OTHER, input: 'touch' })])
+    expect(await restoreTestRunById(deps, 'alice', ID)).toMatchObject({ ok: true })
+  })
+
   test('restores the run and writes its points again', async () => {
     const { deps, store, written } = fakeDeps([record({ deleted_at: NOW })])
     const outcome = await restoreTestRunById(deps, 'alice', ID)
@@ -394,5 +467,176 @@ describe('restoreTestRunById', () => {
       'reaction_time_lapses_keyboard',
       'reaction_time_false_starts_keyboard',
     ])
+  })
+})
+
+describe('summarizeSpanTrials', () => {
+  test('the span is the longest length with a right try', () => {
+    expect(summarizeSpanTrials(spanTrials())).toEqual({ correct_tries: 3, span: 3, tries: 6 })
+  })
+
+  test('two misses at length 2 give a span of 0', () => {
+    expect(summarizeSpanTrials([spanTry([0, 1], false, 1500), spanTry([2, 3], false, 6000)])).toEqual({
+      correct_tries: 0,
+      span: 0,
+      tries: 2,
+    })
+  })
+})
+
+describe('spanRunProblem', () => {
+  test('a valid run has none', () => {
+    expect(spanRunProblem(spanBody(), NOW)).toBeNull()
+  })
+
+  const replace = (index: number, trial: SpanTrial): SpanTrial[] =>
+    spanTrials().map((t, i) => (i === index ? trial : t))
+
+  test.each<[string, Partial<AddSpanRunBody>, RegExp]>([
+    ['finished before started', { finished_at: '2026-12-15T09:59:00.000Z' }, /^finished_at must be after/],
+    ['over 30 minutes', { finished_at: '2026-12-15T10:30:00.001Z' }, /at most 30 minutes/],
+    [
+      'in the future',
+      { finished_at: '2026-12-15T10:16:00.000Z', started_at: '2026-12-15T10:15:00.000Z' },
+      /in the future/,
+    ],
+    ['a wrong length', { trials: replace(2, spanTry([4, 5], true, 11000)) }, /^Trial 3: length must be 3$/],
+    [
+      'a try after the stop',
+      { trials: [...spanTrials(), spanTry([0, 1, 2, 3, 4], true, 40000)] },
+      /^Trial 7: the run should have ended before this try$/,
+    ],
+    ['ended early', { trials: spanTrials().slice(0, 4) }, /^The run ended before the protocol says it does$/],
+    [
+      'a repeated block',
+      { trials: replace(2, spanTry([4, 5, 4], true, 11000)) },
+      /^Trial 3: the sequence must not repeat a block$/,
+    ],
+    [
+      'a sequence of the wrong length',
+      { trials: replace(2, { ...spanTry([4, 5, 6], true, 11000), sequence: [4, 5] }) },
+      /^Trial 3: the sequence must have 3 blocks$/,
+    ],
+    [
+      'a response of the wrong length',
+      { trials: replace(2, { ...spanTry([4, 5, 6], true, 11000), response: [4, 5] }) },
+      /^Trial 3: the response must have 3 taps$/,
+    ],
+    [
+      'at_ms out of order',
+      { trials: replace(2, spanTry([4, 5, 6], true, 5000)) },
+      /^Trial 3: at_ms must not be less than the trial before it$/,
+    ],
+    [
+      'at_ms past the run',
+      { trials: replace(5, spanTry([5, 6, 7, 8], false, 61001)) },
+      /^Trial 6: at_ms must be at most 61000$/,
+    ],
+  ])('%s', (_name, overrides, message) => {
+    expect(spanRunProblem(spanBody(overrides), NOW)).toMatch(message)
+  })
+
+  test('a run ends after the two tries at length 9', () => {
+    const blocks = [0, 1, 2, 3, 4, 5, 6, 7, 8]
+    const trials = [2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9].map((length, i) =>
+      spanTry(blocks.slice(0, length), i % 2 === 0, i * 3000),
+    )
+    expect(spanRunProblem(spanBody({ finished_at: '2026-12-15T10:02:00.000Z', trials }), NOW)).toBeNull()
+  })
+})
+
+describe('span runs', () => {
+  test('a span run writes memory_span, even when it is 0', () => {
+    expect(testRunMetricPoints({ input: 'touch', protocol: 'span-v1', summary: { span: 3 } })).toEqual([
+      { metric: 'memory_span', value: 3 },
+    ])
+    expect(testRunMetricPoints({ input: 'mouse', protocol: 'span-v1', summary: { span: 0 } })).toEqual([
+      { metric: 'memory_span', value: 0 },
+    ])
+  })
+
+  test('serializeTestRun answers a span run with its browser and metric, trials only when asked', () => {
+    const run = serializeTestRun(spanRecord(), false)
+    expect(run).toMatchObject({
+      input: 'touch',
+      metrics: [{ metric: 'memory_span', value: 3 }],
+      protocol: 'span-v1',
+      summary: {
+        correct_tries: 3,
+        device: { browser: 'Chrome on Android', refresh_hz: 60, user_agent: ANDROID_CHROME },
+        span: 3,
+        tries: 6,
+      },
+    })
+    expect(run).not.toHaveProperty('trials')
+    expect(serializeTestRun(spanRecord(), true).trials).toEqual(spanTrials())
+  })
+
+  test('addTestRun stores the server summary and writes memory_span at started_at', async () => {
+    const { deps, store, written } = fakeDeps()
+    const outcome = await addTestRun(deps, 'alice', {
+      ...spanBody(),
+      summary: { span: 9 },
+    } as AddSpanRunBody)
+    expect(outcome).toMatchObject({ ok: true, value: { test_run: { protocol: 'span-v1' } } })
+    expect(store.get(ID)?.summary).toEqual({
+      correct_tries: 3,
+      device: { refresh_hz: 60, user_agent: ANDROID_CHROME },
+      span: 3,
+      tries: 6,
+    })
+    expect(written).toEqual([[{ metric: 'memory_span', time: new Date(STARTED), value: 3 }]])
+  })
+
+  test('addTestRun answers 400 for a run off the ladder', async () => {
+    const { deps, written } = fakeDeps()
+    expect(await addTestRun(deps, 'alice', spanBody({ trials: spanTrials().slice(0, 4) }))).toMatchObject({
+      error: 'The run ended before the protocol says it does',
+      ok: false,
+      status: 400,
+    })
+    expect(written).toEqual([])
+  })
+
+  test('delete takes memory_span away and restore writes it back', async () => {
+    const { deleted, deps, written } = fakeDeps([spanRecord()])
+    await deleteTestRunById(deps, 'alice', ID)
+    expect(deleted).toEqual([[{ metric: 'memory_span', time: new Date(STARTED) }]])
+    await restoreTestRunById(deps, 'alice', ID)
+    expect(written).toEqual([[{ metric: 'memory_span', time: new Date(STARTED), value: 3 }]])
+  })
+})
+
+describe('addTestRun with another run at the same start', () => {
+  const OTHER = '22222222-2222-4222-8222-222222222222'
+
+  test('answers 409 when another live run of the same test and input started then', async () => {
+    const { deps, inserts, written } = fakeDeps([record({ id: OTHER, input: 'touch' })])
+    expect(await addTestRun(deps, 'alice', body())).toEqual({
+      error: 'Another run of this test started at the same time',
+      ok: false,
+      status: 409,
+    })
+    expect(await addTestRun(deps, 'alice', body({ id: undefined }))).toMatchObject({ status: 409 })
+    expect(inserts()).toBe(0)
+    expect(written).toEqual([])
+  })
+
+  test('saves it when that run is deleted, or of another input or protocol', async () => {
+    for (const other of [
+      record({ deleted_at: NOW, id: OTHER, input: 'touch' }),
+      record({ id: OTHER, input: 'keyboard' }),
+      spanRecord({ id: OTHER }),
+    ]) {
+      const { deps } = fakeDeps([other])
+      expect(await addTestRun(deps, 'alice', body())).toMatchObject({ ok: true })
+    }
+  })
+
+  test('a retry with the same id is still answered as stored', async () => {
+    const { deps, inserts } = fakeDeps()
+    await addTestRun(deps, 'alice', body())
+    expect(await addTestRun(deps, 'alice', body())).toMatchObject({ ok: true })
+    expect(inserts()).toBe(1)
   })
 })

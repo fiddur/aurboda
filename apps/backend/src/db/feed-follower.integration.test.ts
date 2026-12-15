@@ -8,6 +8,7 @@ import {
   listFeedFollowers,
   removeFeedFollower,
   removeFeedFollowerById,
+  removeFeedFollowersOnHost,
   setFeedFollowerAccepted,
   updateFeedFollowerPresentation,
   upsertFeedFollower,
@@ -177,5 +178,55 @@ describe('Feed followers integration', () => {
         handle: '@bob@remote.example',
       }),
     ).toBe(false)
+  })
+
+  describe('removeFeedFollowersOnHost', () => {
+    const on = (name: string, inbox: string, shared: string | null = null, accepted = true) => ({
+      accepted,
+      actor_uri: `https://actors.example/${name}`,
+      inbox_uri: inbox,
+      shared_inbox_uri: shared,
+    })
+
+    test('removes accepted and pending followers whose inbox or shared inbox is on the host, and no other', async () => {
+      const user = getTestUser()
+      for (const follower of [
+        on('accepted', 'https://dead.example/users/a/inbox'),
+        on('pending', 'https://dead.example/users/p/inbox', null, false),
+        on('shared', 'https://elsewhere.example/users/s/inbox', 'https://dead.example/inbox'),
+        on('sub', 'https://sub.dead.example/users/x/inbox'),
+        on('evil', 'https://dead.example.evil/users/x/inbox'),
+        on('other', 'https://other.example/users/x/inbox'),
+        on('port', 'https://dead.example:8443/users/x/inbox'),
+      ]) {
+        await upsertFeedFollower(user, follower)
+      }
+
+      const removed = await removeFeedFollowersOnHost(user, 'dead.example')
+      expect(removed.map((row) => row.actor_uri).sort()).toEqual([
+        'https://actors.example/accepted',
+        'https://actors.example/pending',
+        'https://actors.example/shared',
+      ])
+      expect((await listFeedFollowers(user)).map((row) => row.actor_uri).sort()).toEqual([
+        'https://actors.example/evil',
+        'https://actors.example/other',
+        'https://actors.example/port',
+        'https://actors.example/sub',
+      ])
+      expect(await removeFeedFollowersOnHost(user, 'dead.example')).toEqual([])
+    })
+
+    test('a host with a port matches only inboxes on that port', async () => {
+      const user = getTestUser()
+      await upsertFeedFollower(user, on('plain', 'https://dead.example/users/x/inbox'))
+      await upsertFeedFollower(user, on('port', 'https://dead.example:8443/users/x/inbox'))
+
+      const removed = await removeFeedFollowersOnHost(user, 'dead.example:8443')
+      expect(removed.map((row) => row.actor_uri)).toEqual(['https://actors.example/port'])
+      expect((await listFeedFollowers(user)).map((row) => row.actor_uri)).toEqual([
+        'https://actors.example/plain',
+      ])
+    })
   })
 })

@@ -25,6 +25,7 @@ import { robotsNoindex } from './api/robots-header.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import {
+  createGarminLifecycleProcessor,
   createGarminPushProcessor,
   setupGarminPush,
   setupOuraWebhook,
@@ -55,6 +56,7 @@ import {
   findLiveUploadUrl,
   insertRawRecord,
   insertTimeSeries,
+  isInvalidPasswordError,
   listChallengeMembers,
   listChallengesAwaitingFinishNotice,
   listChallengesAwaitingResult,
@@ -82,6 +84,7 @@ import {
   purgeDeletedTestRuns,
   rederiveHealthConnectEventsOnce,
   rematerializeSupersededOnce,
+  removeFeedFollowersOnHost,
   resolveOrCreateActivityType,
   retireSingleLiftTypes,
   markTimelineEntryReplyChecked,
@@ -127,6 +130,8 @@ import {
 import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
 import { ouraClient } from './integrations/oura/client.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
+import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/audioscrobbler-router.ts'
+import { createListenBrainzRouter } from './integrations/scrobble-receiver/listenbrainz-router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
 import { stravaWebhookBodyParser } from './integrations/strava/webhook-router.ts'
 import { createMcpRouter } from './mcp.ts'
@@ -185,12 +190,13 @@ import { configureFederationLogging } from './services/activitypub/logging.ts'
 import { createPostUpdateResender, deliverPostUpdate } from './services/activitypub/post-update-resend.ts'
 import { createTimelineBackfiller } from './services/activitypub/timeline-backfill.ts'
 import { createAurbodaEnrichAttempt } from './services/activitypub/timeline-enrich.ts'
+import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
 import { resolveApiToken } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
 import { createArticlePreviewer } from './services/article-preview.ts'
 import { createAuditLogPruneQueue } from './services/audit-log-prune-queue.ts'
-import { auditError, auditInfo, auditWarn, pruneAuditLog } from './services/audit-log.ts'
+import { auditError, auditInfo, auditLog, auditWarn, pruneAuditLog } from './services/audit-log.ts'
 import { autoshareSkipDeps, createAutoshareDeps } from './services/autoshare-deps.ts'
 import { type AutoshareQueue, createAutoshareQueue } from './services/autoshare-queue.ts'
 import { autosharePendingSkipHandler, skipAutoshare } from './services/autoshare-skip.ts'
@@ -218,6 +224,7 @@ import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
 import { refreshComputedMetrics } from './services/computed-metrics-refresh.ts'
+import { createDeadServerSweepQueue } from './services/dead-server-sweep.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { buildFullWindow, evaluateAllRules } from './services/deduction-engine.ts'
 import {
@@ -294,6 +301,7 @@ import {
 import { allowHttpIssuer, createDiscoveryCache, createOidcClient } from './services/oidc-client.ts'
 import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-providers.ts'
 import { createOidcService } from './services/oidc.ts'
+import { createPasswordChange } from './services/password-change.ts'
 import { defaultPeopleDeps, raiseDueImportantDates } from './services/people.ts'
 import { createPgBoss } from './services/pg-boss.ts'
 import { createPlanNotificationScheduler } from './services/plan-notifications.ts'
@@ -323,7 +331,9 @@ import { raiseDueReminders, reminderDeps } from './services/reminders.ts'
 import { infoPagesIndexable } from './services/robots.ts'
 import { safeFetchGet } from './services/safe-fetch.ts'
 import { defaultScorecardReminderDeps, raiseScorecardRetests } from './services/scorecard/reminders.ts'
+import { defaultScrobbleStoreDeps, type Scrobble, storeScrobbles } from './services/scrobbles.ts'
 import { initSentry, Sentry } from './services/sentry.ts'
+import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
 import {
   closeHttpServer,
   createShutdownHandler,
@@ -397,7 +407,6 @@ const main = async () => {
   const forbidden = httpError(403, 'Forbidden')
 
   const sessionSecret = process.env.SESSION_SECRET ?? ''
-  const auth = createAuth(sessionSecret)
   const invitationAuth = createInvitationAuth(sessionSecret)
   const exportTokens = createExportTokens(sessionSecret)
 
@@ -412,6 +421,10 @@ const main = async () => {
   await deletedUsers.refresh()
   const stopDeletedUsersRefresh = deletedUsers.startRefreshing()
   const isDeletedUser = (user: string) => deletedUsers.has(user)
+  const sessionsValidFrom = createSessionsValidFrom({ list: () => centralDb.listSessionsValidFrom() })
+  await sessionsValidFrom.refresh()
+  const stopSessionsValidFromRefresh = sessionsValidFrom.startRefreshing()
+  const auth = createAuth(sessionSecret, { sessionsValidFrom: sessionsValidFrom.get })
   // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
   const resolveUserApiToken = async (token: string) => {
     const user = await resolveApiToken({ centralDb, now: () => new Date() }, token)
@@ -826,11 +839,12 @@ const main = async () => {
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     clearFailedLogins: rateLimits.failedLogins.clear,
-    createSessionToken: (user) => auth.createToken(user),
+    createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
     isValidUsername,
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
     recoveryLimiter: createTokenBucketLimiter(RATE_LIMITS.recovery_mails, Date.now),
+    sessionsEnded: sessionsValidFrom.set,
     setPassword: async (user, password, accounts) => {
       await setUserPassword(userDb, user, password)
       await accounts.setPasswordLogin(user, true)
@@ -844,6 +858,28 @@ const main = async () => {
     sendVerification: accountRecovery.sendVerification,
   }
   const startEmailVerification = (user: string) => startVerification(accountEmail, user)
+  const accountPassword = {
+    beginAttempt: rateLimits.failedLogins.begin,
+    change: createPasswordChange({
+      audit: (user, message) => auditInfo(user, 'auth', message),
+      checkPassword: async (user, password) => {
+        try {
+          await loginToUserDb(user, password)
+          return true
+        } catch (error) {
+          if (isInvalidPasswordError(error)) return false
+          throw error
+        }
+      },
+      createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
+      getPasswordLogin: centralDb.getPasswordLogin,
+      mailer,
+      sessionsEnded: sessionsValidFrom.set,
+      setPassword: (user, password) => setUserPassword(userDb, user, password),
+      setSessionsValidFrom: centralDb.setSessionsValidFrom,
+    }),
+  }
+  const adminAudit = createAdminAudit({ getAdmins: () => centralDb.getAdmins(), write: auditLog })
 
   const loginMethods = createLoginMethodCounter({
     countOidcLinks: centralDb.countOidcLinks,
@@ -865,6 +901,8 @@ const main = async () => {
     }),
     service: createOidcService({
       audit: (user, message, details) => auditError(user, 'auth', message, details),
+      auditAdmins: (level, message, details, exclude) =>
+        adminAudit(level, 'auth', message, details, { exclude }),
       createAccount: (input) => createAccount(signupDeps, input),
       createSessionToken: (user) => auth.createToken(user),
       discardAccount: async (user) => {
@@ -1275,8 +1313,9 @@ const main = async () => {
     )
   }
 
-  // Garmin pushes (#1806) are processed from a durable queue, so a restart between the answer
-  // and the processing loses nothing. Without pg-boss they are processed in this process.
+  // Garmin pushes (#1806) and their connection notices are processed from durable queues, so a
+  // restart between the answer and the processing loses nothing. Without pg-boss they are
+  // processed in this process.
   const processGarminPush = createGarminPushProcessor({
     garminOAuth,
     isReadOnly,
@@ -1286,10 +1325,14 @@ const main = async () => {
   })
   const onGarminPushError = (error: unknown) =>
     console.error('Garmin push: processing failed:', error instanceof Error ? error.message : error)
-  let garminPushQueue: GarminPushQueue = inProcessGarminPushQueue(processGarminPush, onGarminPushError)
+  const garminProcessors = {
+    lifecycle: createGarminLifecycleProcessor({ centralDb, garminOAuth }),
+    push: processGarminPush,
+  }
+  let garminPushQueue: GarminPushQueue = inProcessGarminPushQueue(garminProcessors, onGarminPushError)
   if (boss) {
     try {
-      garminPushQueue = await createGarminPushQueue(boss, processGarminPush)
+      garminPushQueue = await createGarminPushQueue(boss, garminProcessors)
     } catch (error) {
       console.error('Failed to initialize the Garmin push queue:', error)
     }
@@ -1512,6 +1555,20 @@ const main = async () => {
     }
   }
 
+  if (boss && queuedDelivery != null) {
+    try {
+      await createDeadServerSweepQueue(boss, {
+        audit: (user, message, details) => auditInfo(user, 'data', message, details),
+        listDeadHosts: () => centralDb.listDeadDeliveryHosts(),
+        listUsers: () => listUserNames(userDb),
+        markFollowersRemoved: (host) => centralDb.markDeadHostFollowersRemoved(host),
+        removeFollowersOnHost: removeFeedFollowersOnHost,
+      })
+    } catch (error) {
+      console.error('Failed to initialize the dead server sweep:', error)
+    }
+  }
+
   // The network-requiring follow operations, bound to the same federation +
   // origin, shared by the REST following router and the MCP follow tools.
   const followActions: FollowActions = {
@@ -1663,6 +1720,18 @@ const main = async () => {
     }),
   )
 
+  // Scrobbler apps' own protocols, authenticated with an API token in the request; ahead of the
+  // global parser so their routers' smaller body limits and protocol-shaped body errors apply.
+  const scrobbleReceiverDeps = {
+    onActivitySynced: activityNotifier,
+    readOnlyRefusal: (user: string) => safeRefusal(accountGate, user),
+    resolveApiToken: resolveUserApiToken,
+    storeScrobbles: (user: string, scrobbles: Scrobble[]) =>
+      storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),
+  }
+  httpd.use('/listenbrainz', createListenBrainzRouter(scrobbleReceiverDeps))
+  httpd.use('/audioscrobbler', createAudioscrobblerRouter(scrobbleReceiverDeps))
+
   // Ahead of the global parser, which skips a body already parsed: Garmin pushes can be large,
   // and Strava's 64-bit ids need the lossless parse.
   httpd.use('/webhooks/garmin', garminPushBodyParser(garminPushToken(sessionSecret)))
@@ -1732,7 +1801,6 @@ const main = async () => {
 
   setupGarminPush({
     centralDb,
-    garminOAuth,
     httpd,
     isReadOnly,
     pushQueue: garminPushQueue,
@@ -1816,6 +1884,7 @@ const main = async () => {
   mountRestRouters({
     accountDeleter,
     accountEmail,
+    accountPassword,
     accountRecovery,
     adminTestEmail: {
       mailer,
@@ -1917,6 +1986,7 @@ const main = async () => {
     stopTimers: () => {
       stopUsageFlushing()
       stopDeletedUsersRefresh()
+      stopSessionsValidFromRefresh()
       detectionTrigger.clearPendingDetections()
       ouraWebhookManager?.shutdown()
     },

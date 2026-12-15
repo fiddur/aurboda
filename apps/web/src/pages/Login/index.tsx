@@ -73,6 +73,12 @@ export function Login() {
       <h1>Login</h1>
 
       {oidcError && <p class="error oidc-error">{oidcError}</p>}
+      {query.signed_out === '1' && (
+        <p class="error">
+          You were signed out. This happens when the account&apos;s password is changed or reset. Sign in
+          again.
+        </p>
+      )}
 
       <button type="button" class="primary" onClick={onPasskey} disabled={passkeyLoading || loading}>
         {passkeyLoading ? 'Waiting for passkey…' : 'Sign in with passkey'}

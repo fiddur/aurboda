@@ -578,6 +578,7 @@ export {
   listFeedFollowers,
   removeFeedFollower,
   removeFeedFollowerById,
+  removeFeedFollowersOnHost,
   setFeedFollowerAccepted,
   updateFeedFollowerPresentation,
   upsertFeedFollower,
@@ -1170,6 +1171,7 @@ export {
 } from './reminders.ts'
 export {
   deleteTestRunPoints,
+  findLiveTestRunAt,
   getTestRun,
   insertTestRun,
   listTestRuns,

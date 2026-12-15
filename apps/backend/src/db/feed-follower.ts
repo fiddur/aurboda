@@ -43,6 +43,9 @@ export interface FeedFollowerInput {
 const FEED_FOLLOWER_COLUMNS =
   'id, actor_uri, inbox_uri, shared_inbox_uri, handle, display_name, avatar_url, follow_activity_uri, accepted, created_at'
 
+// Stored inboxes are `URL.href`s, so this is `new URL(uri).host`, port included: the value the delivery-failure table keys on.
+const URI_HOST = (column: string) => `substring(${column} FROM '^[a-z][a-z0-9+.-]*://([^/?#]+)')`
+
 /**
  * Insert or update a follower by actor URI. A re-delivered Follow refreshes the
  * cached inboxes, presentation, and Follow-activity id and updates the
@@ -189,4 +192,19 @@ export const removeFeedFollowerById = async (
     [id],
   )
   return result.rows[0] ?? null
+}
+
+/** Remove every follower, accepted or pending, whose inbox or shared inbox is on `host`; returns the removed rows. */
+export const removeFeedFollowersOnHost = async (
+  user: string,
+  host: string,
+): Promise<FeedFollowerRecord[]> => {
+  const result = await query<FeedFollowerRecord>(
+    user,
+    `DELETE FROM feed_follower
+     WHERE ${URI_HOST('inbox_uri')} = $1 OR ${URI_HOST('shared_inbox_uri')} = $1
+     RETURNING ${FEED_FOLLOWER_COLUMNS}`,
+    [host],
+  )
+  return result.rows
 }

@@ -4,7 +4,6 @@ import { type GarminPushRequest, type GarminPushResult, isGarminPushToken } from
 
 export interface GarminPushRouterDeps {
   receive: (request: GarminPushRequest) => Promise<GarminPushResult>
-  enqueue: (job: () => Promise<void>) => unknown
   logError: (message: string) => void
 }
 
@@ -61,7 +60,6 @@ export const createGarminPushRouter = (deps: GarminPushRouterDeps): Router => {
       return
     }
     res.status(result.status).end()
-    if (result.process) deps.enqueue(result.process)
   })
 
   return router

@@ -131,6 +131,7 @@ import {
   toDeliverableExercise,
   toDeliverableReply,
 } from './deliver.ts'
+import { orderedFrom } from './delivery-order.ts'
 import { exerciseNoteContent } from './exercise-object.ts'
 import {
   buildInstanceActor,
@@ -570,6 +571,7 @@ export const handleInboundFollow = async (
     { identifier: target.identifier },
     sender,
     new Accept({ actor: follow.objectId, object: follow }),
+    orderedFrom(ctx, target.identifier),
   )
 }
 
@@ -718,7 +720,12 @@ export const handleInboundQuoteRequest = async (
   const sender = await request.getActor(ctx)
   if (sender?.id == null || sender.inboxId == null) return
   try {
-    await ctx.sendActivity({ identifier: target.me }, sender, await answerQuoteRequest(ctx, request, target))
+    await ctx.sendActivity(
+      { identifier: target.me },
+      sender,
+      await answerQuoteRequest(ctx, request, target),
+      orderedFrom(ctx, target.me),
+    )
   } catch (error) {
     if (isMissingDatabase(error)) return
     throw error
@@ -1219,7 +1226,7 @@ export const deliverActorUpdate = async (
     object: person,
     to: new URL(AS_PUBLIC),
   })
-  await ctx.sendActivity({ identifier: user }, 'followers', update)
+  await ctx.sendActivity({ identifier: user }, 'followers', update, orderedFrom(ctx, user))
 }
 
 /**
@@ -1244,7 +1251,7 @@ export const deliverActorDelete = async (
   })
   // Relays received the user's public posts, so they hear of the account's end too.
   const [followers] = await Promise.allSettled([
-    ctx.sendActivity({ identifier: user }, 'followers', del),
+    ctx.sendActivity({ identifier: user }, 'followers', del, orderedFrom(ctx, user)),
     deliverToRelays(deps, ctx, user, del),
   ])
   if (followers.status === 'rejected') throw followers.reason

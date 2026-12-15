@@ -31,6 +31,7 @@ describe('archive import service', () => {
       'oura',
       'withings',
       'activity_files',
+      'lastfm',
     ])
   })
 

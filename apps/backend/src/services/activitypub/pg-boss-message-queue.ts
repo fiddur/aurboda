@@ -2,21 +2,28 @@ import type { MessageQueue, MessageQueueEnqueueOptions, MessageQueueListenOption
 
 import type { PgBoss } from '../pg-boss.ts'
 
-export type PgBossQueueClient = Pick<PgBoss, 'createQueue' | 'insert' | 'offWork' | 'send' | 'work'>
+export type PgBossQueueClient = Pick<
+  PgBoss,
+  'createQueue' | 'deleteJob' | 'insert' | 'offWork' | 'send' | 'work'
+>
 
 export interface PgBossMessageQueueOptions {
   pollingIntervalSeconds?: number
   localConcurrency?: number
+  logWarn?: (message: string, error: unknown) => void
 }
 
 const DEFAULT_POLLING_INTERVAL_SECONDS = 2
 const DEFAULT_LOCAL_CONCURRENCY = 4
-// A Fedify outbox message carries the sender's private key, so a finished job is not kept around.
-const COMPLETED_JOB_RETENTION_SECONDS = 60 * 60
+// A job is deleted as soon as its handler is done. The retention only clears what a process that died
+// mid-job, or a failed delete, left behind, which still carries the sender's private key.
+const LEFTOVER_JOB_RETENTION_SECONDS = 60 * 60
 
 /**
  * Fedify owns the retry policy: a failed delivery is re-enqueued by Fedify with its own delay, so the
  * pg-boss job itself is never retried (retry limit 0) and a delivery is never retried twice over.
+ * An `orderingKey` becomes a pg-boss group worked one job at a time, which orders it within this
+ * process only.
  */
 const JOB_OPTIONS = { retryLimit: 0 } as const
 
@@ -24,6 +31,9 @@ const delaySeconds = (options?: MessageQueueEnqueueOptions): number | undefined 
   const ms = options?.delay?.total('millisecond') ?? 0
   return ms > 0 ? ms / 1000 : undefined
 }
+
+const groupOf = (options?: MessageQueueEnqueueOptions) =>
+  options?.orderingKey ? { group: { id: options.orderingKey } } : {}
 
 const untilAborted = (signal: AbortSignal | undefined): Promise<void> =>
   new Promise((resolve) => {
@@ -41,13 +51,15 @@ export const createPgBossMessageQueue = async (
   name: string,
   options: PgBossMessageQueueOptions = {},
 ): Promise<MessageQueue> => {
-  await boss.createQueue(name, { ...JOB_OPTIONS, deleteAfterSeconds: COMPLETED_JOB_RETENTION_SECONDS })
+  const logWarn = options.logWarn ?? console.warn
+  await boss.createQueue(name, { ...JOB_OPTIONS, deleteAfterSeconds: LEFTOVER_JOB_RETENTION_SECONDS })
   return {
     enqueue: async (message: unknown, enqueueOptions?: MessageQueueEnqueueOptions) => {
       const startAfter = delaySeconds(enqueueOptions)
       await boss.send(name, message as object, {
         ...JOB_OPTIONS,
         ...(startAfter == null ? {} : { startAfter }),
+        ...groupOf(enqueueOptions),
       })
     },
     enqueueMany: async (messages: readonly unknown[], enqueueOptions?: MessageQueueEnqueueOptions) => {
@@ -59,6 +71,7 @@ export const createPgBossMessageQueue = async (
           ...JOB_OPTIONS,
           data: data as object,
           ...(startAfter == null ? {} : { startAfter }),
+          ...groupOf(enqueueOptions),
         })),
       )
     },
@@ -73,10 +86,19 @@ export const createPgBossMessageQueue = async (
         {
           batchSize: 1,
           localConcurrency: options.localConcurrency ?? DEFAULT_LOCAL_CONCURRENCY,
+          localGroupConcurrency: 1,
           pollingIntervalSeconds: options.pollingIntervalSeconds ?? DEFAULT_POLLING_INTERVAL_SECONDS,
         },
         async (jobs) => {
-          for (const job of jobs) await handler(job.data)
+          for (const job of jobs) {
+            try {
+              await handler(job.data)
+            } finally {
+              await boss
+                .deleteJob(name, job.id)
+                .catch((error: unknown) => logWarn(`⚠️ Could not delete a finished ${name} job:`, error))
+            }
+          }
         },
       )
       await untilAborted(signal)

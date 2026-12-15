@@ -19,10 +19,20 @@ export const ARCHIVE_IMPORT_ITEMS_MAX_LIMIT = 500
 export const ARCHIVE_IMPORT_COMPLETE_BATCH = 200
 
 export const archiveImportSourceSchema = z
-  .enum(['strava', 'garmin', 'google', 'polar', 'apple_health', 'oura', 'withings', 'activity_files'])
+  .enum([
+    'strava',
+    'garmin',
+    'google',
+    'polar',
+    'apple_health',
+    'oura',
+    'withings',
+    'activity_files',
+    'lastfm',
+  ])
   .meta({
     description:
-      'The service whose data export is imported; apple_health: the export of the Health app on an iPhone; oura: the JSON or CSV files of the Oura data export; withings: the CSV files of the Withings data export; activity_files: FIT, GPX and TCX files from any device or app',
+      'The service whose data export is imported; apple_health: the export of the Health app on an iPhone; oura: the JSON or CSV files of the Oura data export; withings: the CSV files of the Withings data export; activity_files: FIT, GPX and TCX files from any device or app; lastfm: the scrobbles CSV of a Last.fm history export (mainstream.ghan.nl or lastfm.ghan.nl)',
     id: 'ArchiveImportSource',
   })
 
@@ -117,6 +127,10 @@ export const archiveImportSourceInfoSchema = z
     nested_zip_paths: z.array(z.string()).meta({
       description:
         'Regular expressions of ZIP entries to open as ZIPs; a file inside one has the path <outer path>/<inner path>',
+    }),
+    split_csv_paths: z.array(z.string()).meta({
+      description:
+        'Regular expressions of item files that may be too large for one request: a CSV file with a header row. Such a file is sent in parts, part k as <path>#<k> (k from 1, zero-padded to five digits), each the header line followed by whole rows in file order; a file small enough for one request is sent whole as <path>. check is asked about <path>',
     }),
     split_json_paths: z.array(z.string()).meta({
       description:

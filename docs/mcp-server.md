@@ -301,7 +301,7 @@ Check-in forms whose answers are logged as metrics or activities, with schedules
 
 ### Test tools
 
-Runs of Aurboda's built-in tests, whose results become metrics. Taking a test needs a screen, so
+Runs of Aurboda's built-in tests (reaction time or memory span), whose results become metrics. Taking a test needs a screen, so
 `POST /test-runs` (the web page `/tests`) has no MCP twin. See [Tests](features/tests.md).
 
 | Tool               | What it does                                                                                       |
@@ -470,7 +470,8 @@ revoked there at any time.
 
 What an API token cannot do is change how the account is signed in to. `GET /api/auth/token`,
 creating and revoking API tokens, adding or removing a passkey or a linked sign-in provider, allowing an MCP
-client (`POST /api/oauth/authorizations`) and `PUT /api/account/email` answer `403` to an API token, and the
+client (`POST /api/oauth/authorizations`), `PUT /api/account/email` and changing the password
+(`POST /api/account/password`, which has no MCP tool) answer `403` to an API token, and the
 `set_my_email` tool answers a tool error. Each of those hands out, or removes, a way into the account, and
 one handed out to a leaked token would keep working after the token is revoked. The list is
 `SESSION_ONLY_OPERATIONS` in `packages/api-spec/src/session-only.ts`; the OpenAPI document marks each
@@ -481,7 +482,8 @@ A session token works too:
 1. Obtain a token via `POST /api/login`
 2. Include the token in the `Authorization` header: `Authorization: Bearer <token>`
 
-A session token cannot be listed or revoked, so prefer an API token for anything long-lived.
+A session token cannot be listed or revoked one by one, and it ends when the account's password is
+changed or reset; API tokens and MCP sign-ins do not. Prefer an API token for anything long-lived.
 
 All these authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
 

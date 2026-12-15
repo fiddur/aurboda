@@ -10,6 +10,8 @@ import { Accept, Application, Endpoints, type Follow, type Reject } from '@fedif
 
 import type { PublicTagPostInput } from '../central-public-tags.ts'
 
+import { orderedFrom } from './delivery-order.ts'
+
 export const INSTANCE_ACTOR_ID = '~actor'
 export const INSTANCE_ACTOR_PATH = '/actor'
 
@@ -134,5 +136,6 @@ export const handleInstanceActorFollow = async (
     { identifier: INSTANCE_ACTOR_ID },
     sender,
     new Accept({ actor: ctx.getActorUri(INSTANCE_ACTOR_ID), object: follow }),
+    orderedFrom(ctx, INSTANCE_ACTOR_ID),
   )
 }

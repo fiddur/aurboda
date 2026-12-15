@@ -54,6 +54,7 @@ describe('listArchiveEntries', () => {
       item_paths: ['^export\\.zip/items/[^/]+\\.json$'],
       name: 'Test',
       nested_zip_paths: ['^export\\.zip$'],
+      split_csv_paths: [],
       split_json_paths: [],
       split_xml_paths: [],
     }

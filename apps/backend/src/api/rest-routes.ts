@@ -68,7 +68,7 @@ import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
 import { createAccountRecoveryRouter } from '../routes/account-recovery-router.ts'
-import { createAccountRouter } from '../routes/account-router.ts'
+import { type AccountPasswordDeps, createAccountRouter } from '../routes/account-router.ts'
 import { createActivitiesRouter } from '../routes/activities-router.ts'
 import { createActivityTypeCatalogRouter } from '../routes/activity-type-catalog-router.ts'
 import { createActivityTypesRouter } from '../routes/activity-types-router.ts'
@@ -187,6 +187,7 @@ interface RestRoutesDeps {
   httpd: Express
   accountDeleter: AccountDeleter
   accountEmail: AccountEmailDeps
+  accountPassword: AccountPasswordDeps
   accountRecovery: AccountRecovery
   /** The admin's "Send test mail". */
   adminTestEmail: { mailer: Pick<Mailer, 'send'>; testLimiter: TokenBucketLimiter }
@@ -284,6 +285,7 @@ export const mountRestRouters = ({
   httpd,
   accountDeleter,
   accountEmail,
+  accountPassword,
   accountRecovery,
   adminTestEmail,
   startEmailVerification,
@@ -394,7 +396,10 @@ export const mountRestRouters = ({
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
   httpd.use('/export', createExportRouter({ authMiddleware, ...dataExport }))
-  httpd.use('/account', createAccountRouter(authMiddleware, accountDeleter, accountPlans, accountEmail))
+  httpd.use(
+    '/account',
+    createAccountRouter(authMiddleware, accountDeleter, accountPlans, accountEmail, accountPassword),
+  )
   httpd.use('/account', createAccountRecoveryRouter(accountRecovery))
   httpd.use(createRawRecordsRouter(authMiddleware))
   httpd.use('/dashboard', createDashboardRouter(authMiddleware))

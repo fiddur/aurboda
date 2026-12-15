@@ -1,6 +1,8 @@
 import { type MessageQueue, SendActivityError } from '@fedify/fedify'
 import { describe, expect, test, vi } from 'vitest'
 
+import type { DeliveryAdmission } from '../central-federation-delivery.ts'
+
 import {
   createDeliveryObserver,
   deliveryErrorLine,
@@ -25,6 +27,7 @@ const fakeQueue = () => {
 }
 
 const fakeStore = () => ({
+  admitDelivery: vi.fn(async (_host: string): Promise<DeliveryAdmission> => 'send'),
   recordDeliveryFailure: vi.fn(async () => {}),
   recordDeliverySuccess: vi.fn(async () => {}),
 })
@@ -149,6 +152,61 @@ describe('delivery observer', () => {
     await deliver({ type: 'fanout' })
     expect(seen).toEqual([{ type: 'fanout' }])
     expect(store.recordDeliverySuccess).not.toHaveBeenCalled()
+    expect(store.admitDelivery).not.toHaveBeenCalled()
+  })
+
+  test('an outbox delivery is admitted against its inbox host', async () => {
+    const store = fakeStore()
+    const observer = createDeliveryObserver({ store })
+    const deliver = await listening(observer, () => async () => {})
+    await deliver(outbox)
+    expect(store.admitDelivery).toHaveBeenCalledWith('down.example')
+  })
+
+  test('a delivery to a paused host whose day’s attempt is taken is dropped unrecorded', async () => {
+    const store = fakeStore()
+    store.admitDelivery.mockResolvedValue('skip')
+    const observer = createDeliveryObserver({ store })
+    const handler = vi.fn(async () => {})
+    const deliver = await listening(observer, () => handler)
+    await deliver(outbox)
+    expect(handler).not.toHaveBeenCalled()
+    expect(store.recordDeliverySuccess).not.toHaveBeenCalled()
+    expect(store.recordDeliveryFailure).not.toHaveBeenCalled()
+  })
+
+  test('a paused host’s day’s attempt is delivered, and a clean one records success', async () => {
+    const store = fakeStore()
+    store.admitDelivery.mockResolvedValue('probe')
+    const observer = createDeliveryObserver({ store })
+    const handler = vi.fn(async () => {})
+    const deliver = await listening(observer, () => handler)
+    await deliver(outbox)
+    expect(handler).toHaveBeenCalledOnce()
+    expect(store.recordDeliverySuccess).toHaveBeenCalledWith('down.example')
+  })
+
+  test('when the pause cannot be checked, the delivery goes ahead and the error is logged', async () => {
+    const store = fakeStore()
+    store.admitDelivery.mockRejectedValue(new Error('db down'))
+    const logError = vi.fn()
+    const observer = createDeliveryObserver({ logError, store })
+    const handler = vi.fn(async () => {})
+    const deliver = await listening(observer, () => handler)
+    await deliver(outbox)
+    expect(handler).toHaveBeenCalledOnce()
+    expect(logError).toHaveBeenCalledOnce()
+    expect(logError).toHaveBeenCalledWith(expect.stringContaining('down.example'), expect.any(Error))
+  })
+
+  test('an outbox message whose inbox is not a URL is not admitted, and still delivered', async () => {
+    const store = fakeStore()
+    const observer = createDeliveryObserver({ store })
+    const handler = vi.fn(async () => {})
+    const deliver = await listening(observer, () => handler)
+    await deliver({ inbox: 'not a url', type: 'outbox' })
+    expect(store.admitDelivery).not.toHaveBeenCalled()
+    expect(handler).toHaveBeenCalledOnce()
   })
 
   test('a store failure is logged, not thrown', async () => {

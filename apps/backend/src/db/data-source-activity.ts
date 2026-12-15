@@ -7,6 +7,8 @@ export interface RecentSourceActivity {
   productivity: { source: string; is_mobile: boolean }[]
   health_connect: boolean
   media_plays: boolean
+  /** A scrobble pushed to one of the receivers (not pulled from Last.fm) arrived in the last 7 days. */
+  scrobbles_received: boolean
 }
 
 export const getRecentSourceActivity = async (
@@ -31,7 +33,11 @@ export const getRecentSourceActivity = async (
        ) AS health_connect,
        EXISTS (
          SELECT 1 FROM raw_records WHERE source = 'mpris' AND record_type = 'media_play' AND recorded_at >= $1
-       ) AS media_plays`,
+       ) AS media_plays,
+       EXISTS (
+         SELECT 1 FROM raw_records
+          WHERE source = 'lastfm' AND record_type = 'scrobble' AND data ? 'received_via' AND received_at >= $1
+       ) AS scrobbles_received`,
     [since7d, since30d],
   )
   const row = result.rows[0]
@@ -40,6 +46,7 @@ export const getRecentSourceActivity = async (
     location_sources: row?.location_sources ?? [],
     media_plays: row?.media_plays ?? false,
     productivity: row?.productivity ?? [],
+    scrobbles_received: row?.scrobbles_received ?? false,
   }
 }
 

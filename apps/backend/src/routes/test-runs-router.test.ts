@@ -52,11 +52,35 @@ const body = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 })
 
+const spanBody = (overrides: Record<string, unknown> = {}) => ({
+  device: { refresh_hz: 60, user_agent: 'curl/8.0' },
+  finished_at: '2026-12-15T10:00:30Z',
+  id: ID,
+  input: 'touch',
+  protocol: 'span-v1',
+  started_at: STARTED,
+  trials: [
+    { at_ms: 1500, length: 2, response: [0, 1], response_ms: 900, sequence: [0, 1] },
+    { at_ms: 6000, length: 2, response: [2, 3], response_ms: 900, sequence: [3, 2] },
+    { at_ms: 11000, length: 3, response: [4, 5, 6], response_ms: 900, sequence: [6, 5, 4] },
+    { at_ms: 17000, length: 3, response: [7, 8, 0], response_ms: 900, sequence: [0, 8, 7] },
+  ],
+  ...overrides,
+})
+
 const fakeDeps = (rows: TestRunRecord[] = []) => {
   const store = new Map(rows.map((row) => [row.id, row]))
   const listed: unknown[] = []
   const deps: TestRunDeps = {
     deletePoints: async (_user, points) => points.length,
+    findLiveAt: async (_user, protocol, input, startedAt) =>
+      [...store.values()].find(
+        (row) =>
+          row.deleted_at === null &&
+          row.protocol === protocol &&
+          row.input === input &&
+          row.started_at.getTime() === startedAt.getTime(),
+      )?.id ?? null,
     get: async (_user, id) => store.get(id) ?? null,
     insert: async (_user, input) => {
       const existing = input.id ? store.get(input.id) : undefined
@@ -144,6 +168,29 @@ describe('POST /test-runs', () => {
     expect(res.body).toEqual({ error: 'A run must last between 170 seconds and 10 minutes', success: false })
   })
 
+  test('saves a memory span run', async () => {
+    const { deps } = fakeDeps()
+    const res = await app(deps).post('/test-runs').send(spanBody())
+    expect(res.status).toBe(200)
+    expect(res.body.test_run).toMatchObject({
+      input: 'touch',
+      metrics: [{ metric: 'memory_span', value: 2 }],
+      protocol: 'span-v1',
+      summary: { correct_tries: 1, span: 2, tries: 4 },
+    })
+  })
+
+  test('answers 400 for keyboard input to a memory span run', async () => {
+    const { deps } = fakeDeps()
+    expect(
+      (
+        await app(deps)
+          .post('/test-runs')
+          .send(spanBody({ input: 'keyboard' }))
+      ).status,
+    ).toBe(400)
+  })
+
   test('answers 409 when a deleted run has the id', async () => {
     const { deps } = fakeDeps([record({ deleted_at: NOW })])
     expect((await app(deps).post('/test-runs').send(body())).status).toBe(409)
@@ -170,6 +217,13 @@ describe('POST /test-runs/:id/restore', () => {
     const res = await app(deps).post(`/test-runs/${ID}/restore`)
     expect(res.status).toBe(200)
     expect(res.body.test_run.deleted_at).toBeNull()
+  })
+
+  test('answers 409 when another live run of the same test and input started then', async () => {
+    const { deps } = fakeDeps([record({ deleted_at: NOW }), record({ id: MISSING })])
+    const res = await app(deps).post(`/test-runs/${ID}/restore`)
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: 'Another run of this test started at the same time', success: false })
   })
 
   test('answers 404 for a live run', async () => {

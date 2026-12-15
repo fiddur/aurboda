@@ -13,9 +13,9 @@ every operation without a bearer token names its audience in `x-audience`.
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
 | `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 10         |
+| `webhook`    | Data providers and devices pushing data                                             | 14         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 461        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 462        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -172,10 +172,14 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 
 | Method | Path                                   | Summary                                   |
 | ------ | -------------------------------------- | ----------------------------------------- |
+| GET    | `/api/audioscrobbler/2.0`              | Last.fm 2.0 API call (query)              |
+| POST   | `/api/audioscrobbler/2.0`              | Last.fm 2.0 API call                      |
 | GET    | `/api/health-bridge/health`            | Health Bridge health probe                |
 | POST   | `/api/health-bridge/v1/batches`        | Upload a Health Bridge batch              |
 | GET    | `/api/health-bridge/v1/capabilities`   | Health Bridge receiver capabilities       |
 | POST   | `/api/health-bridge/v1/pairing/redeem` | Redeem a Health Bridge pairing invitation |
+| POST   | `/api/listenbrainz/1/submit-listens`   | Submit ListenBrainz listens               |
+| GET    | `/api/listenbrainz/1/validate-token`   | Validate a ListenBrainz token             |
 | POST   | `/api/ownTracks`                       | Receive an OwnTracks message              |
 | POST   | `/api/webhooks/garmin/{token}`         | Receive a Garmin push                     |
 | GET    | `/api/webhooks/oura`                   | Verify the Oura webhook subscription      |
@@ -312,6 +316,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/account/oidc/links`                                   | `user`   | List linked providers                        |
 | DELETE | `/api/account/oidc/links/{id}`                              | `user`   | Unlink a provider                            |
 | POST   | `/api/account/oidc/{provider}/link/start`                   | `user`   | Start linking a provider                     |
+| POST   | `/api/account/password`                                     | `user`   | Change my password                           |
 | GET    | `/api/account/plan`                                         | `user`   | Get my plan                                  |
 | POST   | `/api/account/recovery/complete`                            | `login`  | Complete account recovery                    |
 | POST   | `/api/account/recovery/request`                             | `login`  | Request an account recovery link             |
@@ -1252,7 +1257,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
 ```
 
 ### `token_url`

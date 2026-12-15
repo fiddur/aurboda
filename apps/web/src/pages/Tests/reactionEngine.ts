@@ -46,8 +46,24 @@ export const stimulusDue = (engine: ReactionEngine, now: number): 'show' | 'wait
   return now - engine.wait_start >= engine.wait_ms_planned ? 'show' : 'wait'
 }
 
-export const onStimulus = (engine: ReactionEngine, onset: number): ReactionEngine =>
-  engine.phase === 'waiting' ? { ...engine, onset, phase: 'stimulus' } : engine
+/**
+ * The longest wait the server accepts. A stalled main thread can bring the stimulus frame later
+ * than that, and a run holding such a trial could never be saved, so that wait starts over.
+ */
+export const MAX_SHOWN_WAIT_MS = REACTION_V1.max_wait_ms + 500
+
+/** Shows the stimulus, or, when its frame came too late, starts a new wait of `nextWaitMs` at `onset`. */
+export const onStimulus = (
+  engine: ReactionEngine,
+  onset: number,
+  nextWaitMs: number = randomWaitMs(),
+): ReactionEngine => {
+  if (engine.phase !== 'waiting') return engine
+  if (onset - engine.wait_start > MAX_SHOWN_WAIT_MS) {
+    return { ...engine, wait_ms_planned: nextWaitMs, wait_start: onset }
+  }
+  return { ...engine, onset, phase: 'stimulus' }
+}
 
 const withTrial = (engine: ReactionEngine, trial: ReactionTrial): ReactionEngine => ({
   ...engine,
@@ -68,10 +84,20 @@ const stimulusTrial = (
   wait_ms: round1(onset - engine.wait_start),
 })
 
-/** A press at `at`. One from before the current wait began (queued during feedback) is ignored. */
-export const onPress = (engine: ReactionEngine, at: number): ReactionEngine => {
+/**
+ * A press at `at`. One from before the current wait began (queued during feedback) is ignored. One
+ * during a wait stalled past `MAX_SHOWN_WAIT_MS` starts a new wait of `nextWaitMs` and records nothing.
+ */
+export const onPress = (
+  engine: ReactionEngine,
+  at: number,
+  nextWaitMs: number = randomWaitMs(),
+): ReactionEngine => {
   if (engine.phase !== 'waiting' && engine.phase !== 'stimulus') return engine
   if (at < engine.wait_start) return engine
+  if (engine.phase === 'waiting' && at - engine.wait_start > MAX_SHOWN_WAIT_MS) {
+    return { ...engine, wait_ms_planned: nextWaitMs, wait_start: at }
+  }
   const onset = engine.onset
   if (engine.phase === 'waiting' || onset === null || at < onset) {
     return withTrial(engine, {

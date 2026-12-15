@@ -13,12 +13,14 @@ import { useBrowserTimezoneDefault } from './components/useBrowserTimezoneDefaul
 import { useLiveNotifications } from './components/useLiveNotifications.js'
 import { useNotificationReadParam } from './components/useNotificationReadParam.js'
 import { usePushReconcile } from './components/usePushReconcile.js'
+import { API_URL } from './config.js'
 import { isEmbedded } from './embed.js'
 import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
-import { auth } from './state/auth.js'
+import { auth, logout } from './state/auth.js'
 import { queryClient } from './state/queryClient.js'
+import { createSessionCheck } from './state/session-check.js'
 import './style.scss'
 
 const ActivityTypeItem = lazyPage(() => import('./pages/ActivityTypeItem/index.jsx'), 'ActivityTypeItem')
@@ -315,10 +317,43 @@ export function App() {
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
+const storedAuth = (): { token?: string } => {
+  try {
+    return JSON.parse(localStorage.getItem('auth') ?? '{}') ?? {}
+  } catch {
+    return {}
+  }
+}
+
+const checkSession = createSessionCheck({
+  adopt: () => {
+    auth.value = storedAuth()
+  },
+  currentToken: () => auth.value.token,
+  embedded: isEmbedded,
+  probe: async (token) =>
+    (
+      await axios.get(`${API_URL}/user/settings`, {
+        headers: { Authorization: `Bearer ${token}` },
+        validateStatus: () => true,
+      })
+    ).status,
+  signOut: () => {
+    logout()
+    const next = encodeURIComponent(window.location.pathname + window.location.search)
+    window.location.assign(`/login?signed_out=1&next=${next}`)
+  },
+  storedToken: () => storedAuth().token,
+})
+
 // A 402 means the account just turned read-only: refresh the plan so the banner says so.
+// A 401 may mean the session was ended (a password change or reset elsewhere).
 axios.interceptors.response.use(undefined, (error: unknown) => {
   if (axios.isAxiosError(error) && error.response?.status === 402) {
     void queryClient.invalidateQueries({ queryKey: ['myPlan'] })
+  }
+  if (axios.isAxiosError(error) && error.response?.status === 401) {
+    checkSession(error.config?.headers?.Authorization)
   }
   return Promise.reject(error)
 })

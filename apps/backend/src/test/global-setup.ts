@@ -26,7 +26,18 @@ const withClient = async (connectionString: string, fn: (client: Client) => Prom
 }
 
 export default async (project: TestProject) => {
+  // Every DROP DATABASE in a file's teardown forces a server-wide checkpoint; with fsync on, that
+  // waits on every other file's dirty pages and can outlast the 10 s hook timeout under CI load.
   const container = await new PostgreSqlContainer('postgis/postgis:16-3.4-alpine')
+    .withCommand([
+      'postgres',
+      '-c',
+      'fsync=off',
+      '-c',
+      'synchronous_commit=off',
+      '-c',
+      'full_page_writes=off',
+    ])
     .withDatabase('test_db')
     .withUsername('test_user')
     .withPassword('test_pass')

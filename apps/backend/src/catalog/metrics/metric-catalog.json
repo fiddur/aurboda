@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.8",
+  "version": "2026.12.9",
   "groups": [
     {
       "key": "lipids",
@@ -1858,6 +1858,15 @@
       "instructions": "Measured by the reaction time test under Log → Tests, taken by tapping the screen: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the number of false starts in one run: presses before the circle appeared.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
       "unit": "count",
       "aliases": [],
+      "units": []
+    },
+    {
+      "name": "memory_span",
+      "display_name": "Memory span",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the memory span test under Log → Tests, with touch or a mouse: nine squares on the screen light up one at a time, and you tap them back in the same order. Sequences start at two squares and grow by one while you get at least one of the two tries at a length right; the test ends after two misses at one length. The value is the longest sequence you repeated correctly, 0 when none.\n\nDevice, screen size and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "blocks",
+      "aliases": ["corsi span", "corsi block span"],
       "units": []
     },
     {

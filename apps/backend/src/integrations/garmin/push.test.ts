@@ -1,8 +1,8 @@
 import { describe, expect, test, vi } from 'vitest'
 
 import type { RawRecord, SyncState } from '../../db/types.ts'
-import type { GarminGrantProbe } from './oauth-client.ts'
 import type { GarminDataType } from './process.ts'
+import type { GarminLifecycleJob } from './push-lifecycle.ts'
 
 import {
   createSerialQueue,
@@ -31,18 +31,20 @@ const makeDeps = (
     users?: Record<string, string>
     readOnly?: string[]
     disabled?: GarminDataType[]
-    probe?: GarminGrantProbe
     clientId?: string | null
   } = {},
 ) => {
   const users = options.users ?? { [GARMIN_USER]: 'alice' }
   const rawStore = new Map<string, unknown>()
   const jobs: GarminPushJob[] = []
+  const lifecycleJobs: GarminLifecycleJob[] = []
   const deps = {
     auditError: vi.fn(async () => {}),
     auditInfo: vi.fn(async () => {}),
     auditWarn: vi.fn(async () => {}),
-    forgetGrant: vi.fn(async () => {}),
+    enqueueLifecycle: vi.fn(async (job: GarminLifecycleJob) => {
+      lifecycleJobs.push(job)
+    }),
     getClientId: vi.fn(async () => (options.clientId === undefined ? CLIENT_ID : options.clientId)),
     enqueuePush: vi.fn(async (job: GarminPushJob) => {
       jobs.push(job)
@@ -65,17 +67,16 @@ const makeDeps = (
       }
     }),
     jobs,
+    lifecycleJobs,
     rawStore,
     insertTimeSeries: vi.fn(async () => {}),
     isReadOnly: vi.fn(async (user: string) => (options.readOnly ?? []).includes(user)),
     logWarn: vi.fn(),
     now: () => NOW,
     onActivitySynced: vi.fn((_user: string, _start: Date, _end: Date) => {}),
-    probeGrant: vi.fn(async () => options.probe ?? { garminUserId: GARMIN_USER, status: 'alive' as const }),
     processGarminData: vi.fn(async (_user: string, _dataType: GarminDataType, _data: unknown) => 1),
     pushToken: TOKEN,
     syncActivityFile: vi.fn(async (_user: string, _garminActivityId: number) => {}),
-    updateGrantScopes: vi.fn(async () => true),
     upsertSyncState: vi.fn(async (_user: string, _state: SyncState) => {}),
   }
   return deps satisfies GarminPushDeps & GarminPushProcessDeps
@@ -268,14 +269,13 @@ describe('storing', () => {
     expect(deps.insertRawRecords).not.toHaveBeenCalled()
   })
 
-  test('still acts on a deregistration for a read-only account', async () => {
+  test('still queues a deregistration for a read-only account', async () => {
     const deps = makeDeps({ readOnly: ['alice'] })
     const result = await receive(deps, { dailies: [daily()], deregistrations: [{ userId: GARMIN_USER }] })
-    expect(result.status).toBe(200)
+    expect(result).toEqual({ status: 200 })
     expect(deps.insertRawRecords).not.toHaveBeenCalled()
-    await result.process?.()
-    expect(deps.probeGrant).toHaveBeenCalledWith('alice')
-    expect(deps.processGarminData).not.toHaveBeenCalled()
+    expect(deps.lifecycleJobs).toEqual([{ deregistration: true, user: 'alice' }])
+    expect(deps.enqueuePush).not.toHaveBeenCalled()
   })
 
   test('skips a type whose every feed is disabled, with no raw record', async () => {
@@ -284,7 +284,8 @@ describe('storing', () => {
       stressDetails: [{ calendarDate: '2026-11-16', summaryId: 's-1', userId: GARMIN_USER }],
     })
     expect(storedRecords(deps)).toEqual([])
-    expect(result.process).toBeUndefined()
+    expect(result).toEqual({ status: 200 })
+    expect(deps.lifecycleJobs).toEqual([])
     expect(deps.auditInfo).toHaveBeenCalledWith('alice', 'sync', 'Garmin: data received', {
       counts: {},
       skipped_disabled: { stressDetails: 1 },
@@ -665,7 +666,8 @@ describe('activities and their files', () => {
       manuallyUpdatedActivities: [activity({ summaryId: 'm-1' })],
     })
     expect(storedRecords(deps)).toEqual([])
-    expect(result.process).toBeUndefined()
+    expect(result).toEqual({ status: 200 })
+    expect(deps.lifecycleJobs).toEqual([])
     expect(deps.syncActivityFile).not.toHaveBeenCalled()
   })
 
@@ -756,76 +758,83 @@ describe('lifecycle', () => {
     expect(storedRecords(deps)).toEqual([])
   })
 
-  test('a deregistration is ignored while the grant still answers the same Garmin user', async () => {
-    const deps = makeDeps()
-    const result = await receive(deps, deregistration)
-    await result.process!()
-    expect(deps.probeGrant).toHaveBeenCalledWith('alice')
-    expect(deps.forgetGrant).not.toHaveBeenCalled()
-    expect(deps.auditInfo).toHaveBeenCalledWith('alice', 'auth', expect.stringContaining('ignored'))
-  })
-
-  test('a deregistration is honoured when the grant is gone, without calling Garmin', async () => {
-    const deps = makeDeps({ probe: { status: 'gone' } })
-    const result = await receive(deps, deregistration)
-    await result.process!()
-    expect(deps.forgetGrant).toHaveBeenCalledWith('alice')
-    expect(deps.auditWarn).toHaveBeenCalledWith(
-      'alice',
-      'auth',
-      'Garmin: access removed from the Garmin side',
-    )
-  })
-
-  test('a deregistration is left alone when Garmin could not be asked', async () => {
-    const deps = makeDeps({ probe: { error: 'Garmin user id request 503', status: 'unknown' } })
-    const result = await receive(deps, deregistration)
-    await result.process!()
-    expect(deps.forgetGrant).not.toHaveBeenCalled()
-    expect(deps.auditWarn).toHaveBeenCalledWith('alice', 'auth', expect.any(String), {
-      error: 'Garmin user id request 503',
-    })
-  })
-
-  test('a deregistration is ignored when the grant belongs to another Garmin user', async () => {
-    const deps = makeDeps({ probe: { garminUserId: 'garmin-user-2', status: 'alive' } })
-    const result = await receive(deps, deregistration)
-    await result.process!()
-    expect(deps.forgetGrant).not.toHaveBeenCalled()
-  })
-
-  test('a permissions change is stored as the grant scopes and audited by name', async () => {
+  test("a user's notices are queued as one job before the answer", async () => {
     const deps = makeDeps()
     const result = await receive(deps, {
-      userPermissionsChange: [{ permissions: ['HEALTH_EXPORT', 7, 'ACTIVITY_EXPORT'], userId: GARMIN_USER }],
+      ...deregistration,
+      userPermissionsChange: [{ permissions: ['HEALTH_EXPORT'], userId: GARMIN_USER }],
     })
-    await result.process!()
-    expect(deps.updateGrantScopes).toHaveBeenCalledWith('alice', ['HEALTH_EXPORT', 'ACTIVITY_EXPORT'])
-    expect(deps.auditInfo).toHaveBeenCalledWith('alice', 'auth', expect.any(String), {
-      permissions: ['HEALTH_EXPORT', 'ACTIVITY_EXPORT'],
-    })
+    expect(result).toEqual({ status: 200 })
+    expect(deps.lifecycleJobs).toEqual([
+      { deregistration: true, permissions: ['HEALTH_EXPORT'], user: 'alice' },
+    ])
   })
 
-  test('a failing lifecycle step is audited and does not reject', async () => {
+  test('two Garmin users get a job each', async () => {
+    const deps = makeDeps({ users: { [GARMIN_USER]: 'alice', 'garmin-user-2': 'bob' } })
+    await receive(deps, {
+      deregistrations: [{ userId: GARMIN_USER }, { userId: 'garmin-user-2' }],
+    })
+    expect(deps.lifecycleJobs).toEqual([
+      { deregistration: true, user: 'alice' },
+      { deregistration: true, user: 'bob' },
+    ])
+  })
+
+  test('the data job is queued before the notice job', async () => {
     const deps = makeDeps()
-    deps.updateGrantScopes.mockRejectedValueOnce(new Error('db down'))
-    const result = await receive(deps, { userPermissionsChange: [{ permissions: [], userId: GARMIN_USER }] })
-    await expect(result.process!()).resolves.toBeUndefined()
-    expect(deps.auditError).toHaveBeenCalledWith('alice', 'auth', expect.any(String), { error: 'db down' })
+    const order: string[] = []
+    deps.enqueuePush.mockImplementationOnce(async () => {
+      order.push('data')
+    })
+    deps.enqueueLifecycle.mockImplementationOnce(async () => {
+      order.push('notice')
+    })
+    await receive(deps, { dailies: [daily()], ...deregistration })
+    expect(order).toEqual(['data', 'notice'])
+  })
+
+  test.each([
+    ['a connected account', []],
+    ['a read-only account', ['alice']],
+  ])('a failure to queue a notice for %s is a 500 so Garmin retries', async (_name, readOnly) => {
+    const deps = makeDeps({ readOnly })
+    deps.enqueueLifecycle.mockRejectedValueOnce(new Error('queue down'))
+    expect(await receive(deps, deregistration)).toEqual({ status: 500 })
+    expect(deps.logWarn).toHaveBeenCalledTimes(1)
+    expect(deps.logWarn).toHaveBeenCalledWith(expect.stringContaining('connection notice'))
+  })
+
+  test('a push of data only queues no notice job', async () => {
+    const deps = makeDeps()
+    await receive(deps, { dailies: [daily()] })
+    expect(deps.enqueueLifecycle).not.toHaveBeenCalled()
+  })
+
+  test('a notice job holds no token and no Garmin user id', async () => {
+    const deps = makeDeps()
+    await receive(deps, {
+      ...deregistration,
+      userPermissionsChange: [
+        { permissions: ['HEALTH_EXPORT'], userAccessToken: OLD_TOKEN, userId: GARMIN_USER },
+      ],
+    })
+    const queued = JSON.stringify(deps.lifecycleJobs)
+    expect(queued).not.toContain(OLD_TOKEN)
+    expect(queued).not.toContain('garmin-user-')
   })
 })
 
 describe('what is said', () => {
   test('no audit or log call contains the token, the URL, the old access token or a Garmin user id', async () => {
-    const deps = makeDeps({ probe: { status: 'gone' } })
-    const result = await receive(deps, {
+    const deps = makeDeps()
+    await receive(deps, {
       'bad key!': [{ userId: 'garmin-user-x' }],
       dailies: [daily(), daily({ userId: 'garmin-user-unknown' })],
       deregistrations: [{ userAccessToken: OLD_TOKEN, userId: GARMIN_USER }],
       userPermissionsChange: [{ permissions: ['HEALTH_EXPORT'], userId: GARMIN_USER }],
     })
     deps.processGarminData.mockRejectedValueOnce(new Error('boom'))
-    await result.process!()
     await expect(processJobs(deps)).rejects.toThrow()
     const said = everythingSaid(deps)
     expect(said).not.toContain(TOKEN)

@@ -26,7 +26,7 @@ class SyncWorker(
   params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
   private val healthConnectClient by lazy { HealthConnectClient.getOrCreate(applicationContext) }
-  private val httpClient by lazy { syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it) }) }
+  private val httpClient by lazy { syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) }) }
 
   override suspend fun doWork(): Result {
     Log.d(TAG, "Starting background sync")

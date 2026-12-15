@@ -61,6 +61,7 @@ import { getSettings } from '../settings.ts'
 import { type ArticleFigure, articleFigureName, renderArticleNote } from './article-object.ts'
 import { identityToActorUri, identityToHandle, renderChallengeShareHtml } from './challenge-object.ts'
 import { dashboardNoteContent } from './dashboard-object.ts'
+import { orderedFrom } from './delivery-order.ts'
 import { exerciseNoteContent } from './exercise-object.ts'
 import { resolveActivityScalars } from './feed-activity.ts'
 import { type HashtagLinks, hashtagLinks, hashtagObjects, linkifyHashtags } from './hashtag-html.ts'
@@ -522,9 +523,11 @@ export const deliverQuoteStampDeletes = async (
       const del = buildQuoteStampDelete(ctx, user, stamp)
       await Promise.all([
         deliverToMentioned(ctx, user, [{ actorUri: new URL(stamp.actor_uri), handle: stamp.actor_uri }], del),
-        ctx.sendActivity({ identifier: user }, 'followers', del).catch((error: unknown) => {
-          console.warn(`⚠️ Quote stamp Delete to ${user}'s followers failed:`, error)
-        }),
+        ctx
+          .sendActivity({ identifier: user }, 'followers', del, orderedFrom(ctx, user))
+          .catch((error: unknown) => {
+            console.warn(`⚠️ Quote stamp Delete to ${user}'s followers failed:`, error)
+          }),
       ])
     }),
   )
@@ -972,7 +975,12 @@ const deliverToMentioned = async (
           ? await ctx.lookupObject(mention.actorUri, await signedFetchOptions(ctx, user))
           : mention.inbox
       if (recipient != null && 'inbox_uri' in recipient) {
-        await ctx.sendActivity({ identifier: user }, inboxRecipient(mention.actorUri, recipient), activity)
+        await ctx.sendActivity(
+          { identifier: user },
+          inboxRecipient(mention.actorUri, recipient),
+          activity,
+          orderedFrom(ctx, user),
+        )
         continue
       }
       if (!isActor(recipient)) {
@@ -981,7 +989,7 @@ const deliverToMentioned = async (
         console.warn(`⚠️ Mention delivery to ${mention.handle} skipped: actor not resolvable`)
         continue
       }
-      await ctx.sendActivity({ identifier: user }, recipient, activity)
+      await ctx.sendActivity({ identifier: user }, recipient, activity, orderedFrom(ctx, user))
     } catch (error) {
       console.warn(`⚠️ Mention delivery to ${mention.handle} failed:`, error)
     }
@@ -1027,9 +1035,11 @@ export const deliverToRelays = async (
   }
   await Promise.all(
     relays.map((relay) =>
-      ctx.sendActivity({ identifier: user }, relay, activity).catch((error: unknown) => {
-        console.warn(`⚠️ Relay delivery to ${relay.inboxId.href} failed:`, error)
-      }),
+      ctx
+        .sendActivity({ identifier: user }, relay, activity, orderedFrom(ctx, user))
+        .catch((error: unknown) => {
+          console.warn(`⚠️ Relay delivery to ${relay.inboxId.href} failed:`, error)
+        }),
     ),
   )
 }
@@ -1090,6 +1100,7 @@ const deliverToLocalCardHolders = async (
           { identifier: user },
           { id: ctx.getActorUri(holder), inboxId: ctx.getInboxUri(holder) },
           toSend,
+          orderedFrom(ctx, user),
         )
       } catch (error) {
         console.warn(`⚠️ Edit delivery to local card holder ${holder} failed:`, error)
@@ -1116,7 +1127,7 @@ const fanOut = async (
   { mentions = [], relayActivity }: { mentions?: MentionRecipient[]; relayActivity: Activity | null },
 ): Promise<void> => {
   const [followers] = await Promise.allSettled([
-    ctx.sendActivity({ identifier: user }, 'followers', activity),
+    ctx.sendActivity({ identifier: user }, 'followers', activity, orderedFrom(ctx, user)),
     mentions.length > 0 ? deliverToMentioned(ctx, user, mentions, activity) : Promise.resolve(),
     relayActivity == null ? Promise.resolve() : deliverToRelays(deps, ctx, user, relayActivity),
     relayActivity == null ? Promise.resolve() : recordPublicTagPost(deps, ctx, user, relayActivity),

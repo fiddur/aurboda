@@ -39,6 +39,14 @@ const setup = (rows: TestRunRecord[] = [record()]) => {
   const deps: TestRunDeps = {
     deletePoints: async (_user, points) => points.length,
     get: async (_user, id) => store.get(id) ?? null,
+    findLiveAt: async (_user, protocol, input, startedAt) =>
+      [...store.values()].find(
+        (row) =>
+          row.deleted_at === null &&
+          row.protocol === protocol &&
+          row.input === input &&
+          row.started_at.getTime() === startedAt.getTime(),
+      )?.id ?? null,
     insert: async () => {
       throw new Error('not used')
     },
@@ -96,6 +104,16 @@ describe('test run MCP tools', () => {
     expect(
       JSON.parse((await call('restore_test_run', { id: ID })).content[0]!.text).test_run.deleted_at,
     ).toBeNull()
+  })
+
+  test('restore answers an error when another live run started at the same time', async () => {
+    const { call } = setup([
+      record({ deleted_at: NOW }),
+      record({ id: '22222222-2222-4222-8222-222222222222' }),
+    ])
+    const result = await call('restore_test_run', { id: ID })
+    expect(result.isError).toBe(true)
+    expect(result.content[0]!.text).toContain('Another run of this test started at the same time')
   })
 
   test('delete and restore answer an error for a missing id', async () => {
