@@ -468,6 +468,13 @@ const applyUpdate = (
   return next
 }
 
+/** The deprecated `tag_icons` map is written as `item_icons`, so its name keys are re-keyed the same way. */
+const foldTagIcons = (updates: Partial<UserSettings>): void => {
+  if (!updates.tag_icons) return
+  updates.item_icons = { ...updates.item_icons, ...updates.tag_icons }
+  delete updates.tag_icons
+}
+
 /**
  * The stored keys an update writes and the ones it clears. A `null` (or an empty display name)
  * clears the stored key so the field falls back to its default — `undefined` would be dropped by
@@ -497,6 +504,7 @@ const storedUpdates = (
     if (input.tz === null) clear.push('tz_follows_device')
     else if (input.tz !== undefined) updates.tz_follows_device = false
   }
+  foldTagIcons(updates)
   if (updates.feed_default_tags) updates.feed_default_tags = normalizeTags(updates.feed_default_tags)
   if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
   const haUrl = updates.home_assistant_url

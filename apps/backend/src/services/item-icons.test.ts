@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
-import { type ItemIconIndex, rekeyItemIcons, renamedActivityIcons } from './item-icons.ts'
+import {
+  type ItemIconIndex,
+  mergedActivityIcons,
+  rekeyItemIcons,
+  renamedActivityIcons,
+  withoutCategoryIcons,
+} from './item-icons.ts'
 
 const WORK = '11111111-1111-4111-8111-111111111111'
 const PROGRAMMING = '22222222-2222-4222-8222-222222222222'
@@ -24,6 +30,7 @@ const drop = { dropUnmatched: true }
 describe('rekeyItemIcons', () => {
   test('a plain type name moves to its activity key', () => {
     expect(rekeyItemIcons({ meditation: '🧘' }, index, keep)).toEqual({
+      discarded: 0,
       dropped: 0,
       icons: { 'activity:meditation': '🧘' },
       rekeyed: 1,
@@ -50,6 +57,7 @@ describe('rekeyItemIcons', () => {
     expect(
       rekeyItemIcons({ 'category:Work': '💼', 'category:work > programming': '💻' }, index, keep),
     ).toEqual({
+      discarded: 0,
       dropped: 0,
       icons: { [`category:${PROGRAMMING}`]: '💻', [`category:${WORK}`]: '💼' },
       rekeyed: 2,
@@ -65,31 +73,37 @@ describe('rekeyItemIcons', () => {
       'meal:lunch': '🥗',
       'other:thing': '✨',
     }
-    expect(rekeyItemIcons(icons, index, drop)).toEqual({ dropped: 0, icons, rekeyed: 0 })
+    expect(rekeyItemIcons(icons, index, drop)).toEqual({ discarded: 0, dropped: 0, icons, rekeyed: 0 })
   })
 
   test('a name key that names no item is dropped and counted, or kept', () => {
     const icons = { 'category:Gone': '❓', Nowhere: '❓', coffee: '☕' }
     expect(rekeyItemIcons(icons, index, drop)).toEqual({
+      discarded: 0,
       dropped: 2,
       icons: { 'activity:coffee': '☕' },
       rekeyed: 1,
     })
     expect(rekeyItemIcons(icons, index, keep)).toEqual({
+      discarded: 0,
       dropped: 0,
       icons: { 'activity:coffee': '☕', 'category:Gone': '❓', Nowhere: '❓' },
       rekeyed: 1,
     })
   })
 
-  test('an id key already present wins over a name key for the same item, and the first name key wins', () => {
+  test('an id key already present wins over a name key for the same item, the first name key wins, and a losing name key is counted as discarded', () => {
     expect(rekeyItemIcons({ Coffee: '🍵', 'activity:coffee': '☕' }, index, keep)).toEqual({
+      discarded: 1,
       dropped: 0,
       icons: { 'activity:coffee': '☕' },
-      rekeyed: 1,
+      rekeyed: 0,
     })
-    expect(rekeyItemIcons({ Coffee: '🍵', coffee: '☕' }, index, keep).icons).toEqual({
-      'activity:coffee': '🍵',
+    expect(rekeyItemIcons({ Coffee: '🍵', coffee: '☕' }, index, keep)).toEqual({
+      discarded: 1,
+      dropped: 0,
+      icons: { 'activity:coffee': '🍵' },
+      rekeyed: 1,
     })
   })
 
@@ -106,9 +120,15 @@ describe('rekeyItemIcons', () => {
       index,
       keep,
     )
-    expect(rekeyItemIcons(once.icons, index, keep)).toEqual({ dropped: 0, icons: once.icons, rekeyed: 0 })
+    expect(rekeyItemIcons(once.icons, index, keep)).toEqual({
+      discarded: 0,
+      dropped: 0,
+      icons: once.icons,
+      rekeyed: 0,
+    })
     const dropped = rekeyItemIcons(once.icons, index, drop)
     expect(rekeyItemIcons(dropped.icons, index, drop)).toEqual({
+      discarded: 0,
       dropped: 0,
       icons: dropped.icons,
       rekeyed: 0,
@@ -143,5 +163,47 @@ describe('renamedActivityIcons', () => {
 
   test('is undefined when the type has no icon', () => {
     expect(renamedActivityIcons({ 'activity:yoga': '🧘' }, 'sauna', 'hot_sauna')).toBeUndefined()
+  })
+})
+
+describe('mergedActivityIcons', () => {
+  test("moves the source's icon to the target when the target has none", () => {
+    expect(mergedActivityIcons({ 'activity:beer': '🍺', 'meal:lunch': '🥗' }, 'beer', 'alcohol')).toEqual({
+      'activity:alcohol': '🍺',
+      'meal:lunch': '🥗',
+    })
+    expect(mergedActivityIcons({ beer: '🍺' }, 'beer', 'alcohol')).toEqual({ 'activity:alcohol': '🍺' })
+  })
+
+  test("drops the source's icon when the target has one, an explicit clear included", () => {
+    expect(
+      mergedActivityIcons({ 'activity:alcohol': '🍷', 'activity:beer': '🍺' }, 'beer', 'alcohol'),
+    ).toEqual({
+      'activity:alcohol': '🍷',
+    })
+    expect(mergedActivityIcons({ 'activity:alcohol': '', 'activity:beer': '🍺' }, 'beer', 'alcohol')).toEqual(
+      {
+        'activity:alcohol': '',
+      },
+    )
+  })
+
+  test('is undefined when the source has no icon', () => {
+    expect(mergedActivityIcons({ 'activity:alcohol': '🍷' }, 'beer', 'alcohol')).toBeUndefined()
+  })
+})
+
+describe('withoutCategoryIcons', () => {
+  test('drops the icons of the given categories', () => {
+    expect(
+      withoutCategoryIcons(
+        { 'activity:coffee': '☕', [`category:${PROGRAMMING}`]: '💻', [`category:${WORK}`]: '💼' },
+        [WORK, PROGRAMMING],
+      ),
+    ).toEqual({ 'activity:coffee': '☕' })
+  })
+
+  test('is undefined when none of them has an icon', () => {
+    expect(withoutCategoryIcons({ [`category:${WORK}`]: '💼' }, [PROGRAMMING])).toBeUndefined()
   })
 })

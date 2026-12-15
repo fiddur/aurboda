@@ -219,11 +219,22 @@ describe('form and row', () => {
     expect(rowOf(form, 'v').reference).toEqual({ value: 45 })
   })
 
-  test('a plain level opened by sex shows in both, as a level by sex', () => {
+  test('a plain level opened by sex shows in both and as the no-sex-set fallback', () => {
     const form = formOf(
       row({ id: 'x', minimum: { value: 5 }, name: 'X', reference: { male: 10 }, source: latest('vo2_max') }),
     )
-    expect(form.minimum).toEqual({ female: '5', male: '5', value: '' })
+    expect(form.minimum).toEqual({ female: '5', male: '5', value: '5' })
+  })
+
+  test('a plain level opened by sex and saved untouched keeps its value for no sex set', () => {
+    const r = row({
+      id: 'x',
+      minimum: { value: 5 },
+      name: 'X',
+      reference: { male: 10 },
+      source: latest('vo2_max'),
+    })
+    expect(rowOf(formOf(r), 'x').minimum).toEqual({ female: 5, male: 5, value: 5 })
   })
 
   test('a value beside levels by sex survives form to row unchanged', () => {

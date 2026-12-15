@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { query } from '../db/connection.ts'
 import { getActivityTypeDefinition, insertActivity, insertActivityTypeDefinition } from '../db/index.ts'
-import { getUserSettings } from '../db/settings.ts'
+import { getUserSettings, upsertUserSettings } from '../db/settings.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { mergeActivityType, updateActivityTypeDefinition } from './activity-type-definitions.ts'
 
@@ -54,6 +54,27 @@ describe('mergeActivityType with set_data (integration)', () => {
     expect(alcohol?.data_schema?.fields.map((field) => field.name)).toEqual(['glasses', 'kind'])
     const moved = await query(user, `SELECT data FROM activities WHERE activity_type = 'alcohol'`)
     expect(moved.rows).toEqual([{ data: { kind: 'beer' } }])
+  })
+
+  test("the source's icon moves to a target without one, and is dropped beside a target's own", async () => {
+    const user = await givenBeerAndOwnAlcohol()
+    await upsertUserSettings(user, { item_icons: { 'activity:beer': '🍺', 'meal:lunch': '🥗' } })
+
+    expect((await mergeActivityType(user, 'beer', 'alcohol')).success).toBe(true)
+    expect((await getUserSettings(user))?.item_icons).toEqual({
+      'activity:alcohol': '🍺',
+      'meal:lunch': '🥗',
+    })
+
+    await insertActivityTypeDefinition(user, {
+      display_category: 'other',
+      display_name: 'Wine',
+      name: 'wine',
+    })
+    await upsertUserSettings(user, { item_icons: { 'activity:alcohol': '🍺', 'activity:wine': '🍷' } })
+
+    expect((await mergeActivityType(user, 'wine', 'alcohol')).success).toBe(true)
+    expect((await getUserSettings(user))?.item_icons).toEqual({ 'activity:alcohol': '🍺' })
   })
 
   test('a refused merge leaves the target schema as it was', async () => {

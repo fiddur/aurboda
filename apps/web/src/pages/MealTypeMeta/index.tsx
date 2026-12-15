@@ -19,28 +19,18 @@ import {
 } from '../../state/api'
 import { resolveItemIcon, suggestEmoji } from '../../utils/emojiLookup'
 import '../ActivityTypeMeta/style.css'
+import { mealIconUpdate } from './mealIcon'
 
 const toDisplayName = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1)
 
-function IconSection({
-  mealType,
-  currentIcon,
-  itemIcons,
-}: {
-  mealType: string
-  currentIcon: string | undefined
-  itemIcons: Record<string, string>
-}) {
+function IconSection({ mealType, currentIcon }: { mealType: string; currentIcon: string | undefined }) {
   const queryClient = useQueryClient()
   const [iconValue, setIconValue] = useState<string | undefined>(undefined)
   const [saveStatus, setSaveStatus] = useSaveStatus(3000)
 
   const saveMutation = useMutation({
     mutationFn: async () => {
-      const key = `meal:${mealType}`
-      const newIcons = { ...itemIcons, [key]: iconValue ?? '' }
-      if (!iconValue) delete newIcons[key]
-      await updateUserSettings({ item_icons: newIcons })
+      await updateUserSettings(mealIconUpdate(mealType, iconValue))
     },
     onError: () => setSaveStatus({ status: 'error' }),
     onSuccess: () => {
@@ -148,7 +138,7 @@ export function MealTypeMeta() {
         </div>
       </div>
 
-      <IconSection mealType={mealType} currentIcon={icon} itemIcons={itemIcons} />
+      <IconSection mealType={mealType} currentIcon={icon} />
 
       <section class="activity-type-meta-section">
         <h2>Recent Meals</h2>

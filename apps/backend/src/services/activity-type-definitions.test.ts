@@ -713,6 +713,42 @@ describe('mergeActivityType', () => {
     expect(db.mergeActivityTypeDefinition).toHaveBeenCalledWith(user, 'old_sauna', 'sauna', undefined)
   })
 
+  test("moves the source's icon to the target, under the settings lock", async () => {
+    givenTypes(sourceDef, targetDef)
+    vi.mocked(db.mergeActivityTypeDefinition).mockResolvedValue({
+      activities_data_set: 0,
+      activities_reassigned: 1,
+      deduction_rules_updated: 0,
+      target: targetDef,
+    })
+    const stored = { item_icons: { 'activity:old_sauna': '🧖', Coffee: '☕' } }
+    vi.mocked(db.getUserSettings).mockResolvedValue(stored)
+
+    expect((await mergeActivityType(user, 'old_sauna', 'sauna')).success).toBe(true)
+
+    const update = vi.mocked(db.upsertUserSettings).mock.calls[0][1]
+    if (typeof update !== 'function') throw new Error('expected a function update')
+    expect(update(stored)).toEqual({ item_icons: { 'activity:sauna': '🧖', Coffee: '☕' } })
+    expect(update({ item_icons: { 'activity:old_sauna': '🧖', 'activity:sauna': '🔥' } })).toEqual({
+      item_icons: { 'activity:sauna': '🔥' },
+    })
+    expect(update({ item_icons: { Coffee: '☕' } })).toEqual({})
+  })
+
+  test('writes no settings when the source has no icon', async () => {
+    givenTypes(sourceDef, targetDef)
+    vi.mocked(db.mergeActivityTypeDefinition).mockResolvedValue({
+      activities_data_set: 0,
+      activities_reassigned: 1,
+      deduction_rules_updated: 0,
+      target: targetDef,
+    })
+    vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: { 'activity:sauna': '🔥' } })
+
+    expect((await mergeActivityType(user, 'old_sauna', 'sauna')).success).toBe(true)
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
+  })
+
   test('adopts a catalogue target before merging into it', async () => {
     givenTypes(sourceDef)
     vi.mocked(db.ensureActivityType).mockResolvedValue(true)

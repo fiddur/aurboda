@@ -62,7 +62,7 @@ describe('rekeyStoredItemIcons', () => {
       },
     ])
 
-    expect(await rekeyStoredItemIcons(db)).toEqual({ dropped: 2, rekeyed: 4 })
+    expect(await rekeyStoredItemIcons(db)).toEqual({ discarded: 0, dropped: 2, rekeyed: 4 })
     const expected = {
       'activity:evening_stroll': '🚶',
       'activity:l_pning': '🏃',
@@ -74,14 +74,25 @@ describe('rekeyStoredItemIcons', () => {
     }
     expect(await storedSettings()).toEqual({ item_icons: expected, timezone: 'Europe/Stockholm' })
 
-    expect(await rekeyStoredItemIcons(db)).toEqual({ dropped: 0, rekeyed: 0 })
+    expect(await rekeyStoredItemIcons(db)).toEqual({ discarded: 0, dropped: 0, rekeyed: 0 })
     expect((await storedSettings())?.item_icons).toEqual(expected)
   })
 
   test('is a no-op without a settings row', async () => {
     const db = await getDbForUser(getTestUser())
-    expect(await rekeyStoredItemIcons(db)).toEqual({ dropped: 0, rekeyed: 0 })
+    expect(await rekeyStoredItemIcons(db)).toEqual({ discarded: 0, dropped: 0, rekeyed: 0 })
     expect(await storedSettings()).toBeUndefined()
+  })
+
+  test('counts a name key that loses to the id key already stored as discarded, not re-keyed', async () => {
+    await seedItems()
+    const db = await getDbForUser(getTestUser())
+    await db.query(`INSERT INTO user_settings (settings) VALUES ($1)`, [
+      { item_icons: { 'Evening Walk': '🚶', 'activity:evening_stroll': '🌙' } },
+    ])
+
+    expect(await rekeyStoredItemIcons(db)).toEqual({ discarded: 1, dropped: 0, rekeyed: 0 })
+    expect((await storedSettings())?.item_icons).toEqual({ 'activity:evening_stroll': '🌙' })
   })
 
   test('moves a map stored only as tag_icons into item_icons', async () => {
@@ -91,7 +102,7 @@ describe('rekeyStoredItemIcons', () => {
       { tag_icons: { 'Evening Walk': '🚶', 'activity:sleep': '😴' } },
     ])
 
-    expect(await rekeyStoredItemIcons(db)).toEqual({ dropped: 0, rekeyed: 1 })
+    expect(await rekeyStoredItemIcons(db)).toEqual({ discarded: 0, dropped: 0, rekeyed: 1 })
     expect(await storedSettings()).toEqual({
       item_icons: { 'activity:evening_stroll': '🚶', 'activity:sleep': '😴' },
     })

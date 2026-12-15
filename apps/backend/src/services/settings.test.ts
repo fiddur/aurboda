@@ -1430,6 +1430,21 @@ describe('validateAndUpdateSettings', () => {
     })
   })
 
+  test('re-keys a deprecated tag_icons map like item_icons, so a name key updates the stored id key', async () => {
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { aliases: [], display_name: 'Coffee', name: 'coffee' } as never,
+    ])
+    vi.mocked(db.getScreentimeCategories).mockResolvedValueOnce([])
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { tag_icons: { Coffee: '🔥' } })
+
+    expect(storedUpdate()({ item_icons: { 'activity:coffee': '☕' } })).toEqual({
+      item_icons: { 'activity:coffee': '🔥' },
+    })
+  })
+
   test('clears item_icons when set to null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: { Coffee: '☕' } })
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})
