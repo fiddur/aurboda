@@ -333,6 +333,20 @@ describe('lookup and search', () => {
     expect(entry('longest_steady_effort')).toMatchObject({ group: 'fitness_tests', unit: 'min', units: [] })
   })
 
+  test('the cognitive tests group holds the reaction time metrics, each with instructions', () => {
+    const tests = catalog.entries.filter((e) => e.group === 'cognitive_tests')
+    expect(tests.map((e) => [e.name, e.unit])).toEqual([
+      ['reaction_time_median_ms_keyboard', 'ms'],
+      ['reaction_time_lapses_keyboard', 'count'],
+      ['reaction_time_false_starts_keyboard', 'count'],
+      ['reaction_time_median_ms_touch', 'ms'],
+      ['reaction_time_lapses_touch', 'count'],
+      ['reaction_time_false_starts_touch', 'count'],
+    ])
+    expect(tests.filter((e) => !e.instructions).map((e) => e.name)).toEqual([])
+    expect(findCatalogMetric(catalog, 'touch reaction time')?.name).toBe('reaction_time_median_ms_touch')
+  })
+
   test('searching knee finds the two knee to wall entries', () => {
     expect(searchMetricCatalog(catalog, 'knee').map((e) => e.name)).toEqual([
       'knee_to_wall_left',

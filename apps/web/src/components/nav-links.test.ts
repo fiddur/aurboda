@@ -137,7 +137,7 @@ describe('visibleSections', () => {
 
   test('leaves out hidden links', () => {
     const log = visibleSections(['/meals'], false).find((s) => s.id === 'log')
-    expect(log?.links.map((l) => l.href)).toEqual(['/journal', '/check-ins', '/reports', '/people'])
+    expect(log?.links.map((l) => l.href)).toEqual(['/journal', '/check-ins', '/tests', '/reports', '/people'])
   })
 
   test('drops a section with no visible links', () => {

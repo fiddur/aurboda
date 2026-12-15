@@ -102,6 +102,7 @@ import { registerSharedDashboardTools } from './mcp/shared-dashboard-tools.ts'
 import { registerSharedExerciseTools } from './mcp/shared-exercise-tools.ts'
 import { registerStrengthPlanTools } from './mcp/strength-plan-tools.ts'
 import { registerSyncTools } from './mcp/sync-tools.ts'
+import { registerTestRunTools } from './mcp/test-run-tools.ts'
 import { installToolCatalogue } from './mcp/tool-catalogue.ts'
 import { registerTrainingLoadTools } from './mcp/training-load-tools.ts'
 import { registerTrendTools } from './mcp/trend-tools.ts'
@@ -285,6 +286,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   })
   registerReminderTools(server, user)
   registerCheckInTools(server, user, { ...checkInDeps, activityMutated: deps.onActivityMutated })
+  registerTestRunTools(server, user)
   registerPeopleTools(server, user, defaultPeopleDeps(deps.followActions?.resolve))
   registerMealTools(server, user)
   registerNutrientRecommendationTools(server, user)

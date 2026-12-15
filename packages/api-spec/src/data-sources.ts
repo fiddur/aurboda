@@ -257,6 +257,14 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Build a form or copy a template',
   },
   {
+    name: 'Tests',
+    doc: 'features/tests.md',
+    provides: 'Reaction time (median, lapses, false starts) from Aurboda’s own built-in test',
+    how: 'Web UI (also in the Android app)',
+    adminSetup: 'None',
+    userSetup: 'Take a test under Log → Tests',
+  },
+  {
     name: 'Manual Entry',
     provides: 'Any metric, tag, activity, meal, or note',
     how: 'Web UI, REST API, or MCP',

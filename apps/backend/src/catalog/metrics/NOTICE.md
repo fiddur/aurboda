@@ -13,7 +13,7 @@ and the catalogue tests recompute the molar-mass factors and check them within 0
 - Prolactin uses 21.2 mIU/L per µg/L (WHO 3rd International Standard 84/500).
 - Insulin in pmol/L is not converted, because the published factors disagree (6.945 and 6.0).
 - The inch (2.54 cm) and pound (0.45359237 kg) factors are the exact definitions of those units. The
-  fitness test and mobility descriptions are Aurboda's own.
+  fitness test, mobility and cognitive test descriptions are Aurboda's own.
 - The air pressure factors follow from the definitions of the pascal, the standard inch and millimetre
   of mercury (3386.38866667 Pa and 133.322368 Pa), and the temperature offsets and factors from the
   definitions of the Fahrenheit and Kelvin scales.

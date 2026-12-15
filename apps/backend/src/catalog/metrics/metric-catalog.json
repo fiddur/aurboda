@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.7",
+  "version": "2026.12.8",
   "groups": [
     {
       "key": "lipids",
@@ -48,6 +48,10 @@
     {
       "key": "mobility",
       "name": "Mobility"
+    },
+    {
+      "key": "cognitive_tests",
+      "name": "Cognitive tests"
     },
     {
       "key": "environment",
@@ -1800,6 +1804,60 @@
       ],
       "unit": "score",
       "aliases": ["deep squat", "overhead squat score"],
+      "units": []
+    },
+    {
+      "name": "reaction_time_median_ms_keyboard",
+      "display_name": "Reaction time, median (keyboard)",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the reaction time test under Log → Tests, taken with the space bar: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the median time from the circle appearing to the response, over the responses within 2 seconds; a press before the circle is a false start and is left out.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "ms",
+      "aliases": ["keyboard reaction time"],
+      "units": []
+    },
+    {
+      "name": "reaction_time_lapses_keyboard",
+      "display_name": "Reaction time lapses (keyboard)",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the reaction time test under Log → Tests, taken with the space bar: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the number of lapses in one run: responses slower than 500 ms, plus circles with no response within 2 seconds.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "count",
+      "aliases": [],
+      "units": []
+    },
+    {
+      "name": "reaction_time_false_starts_keyboard",
+      "display_name": "Reaction time false starts (keyboard)",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the reaction time test under Log → Tests, taken with the space bar: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the number of false starts in one run: presses before the circle appeared.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "count",
+      "aliases": [],
+      "units": []
+    },
+    {
+      "name": "reaction_time_median_ms_touch",
+      "display_name": "Reaction time, median (touch)",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the reaction time test under Log → Tests, taken by tapping the screen: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the median time from the circle appearing to the response, over the responses within 2 seconds; a press before the circle is a false start and is left out.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "ms",
+      "aliases": ["touch reaction time"],
+      "units": []
+    },
+    {
+      "name": "reaction_time_lapses_touch",
+      "display_name": "Reaction time lapses (touch)",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the reaction time test under Log → Tests, taken by tapping the screen: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the number of lapses in one run: responses slower than 500 ms, plus circles with no response within 2 seconds.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "count",
+      "aliases": [],
+      "units": []
+    },
+    {
+      "name": "reaction_time_false_starts_touch",
+      "display_name": "Reaction time false starts (touch)",
+      "group": "cognitive_tests",
+      "instructions": "Measured by the reaction time test under Log → Tests, taken by tapping the screen: three minutes of responding as soon as a circle appears, after a random wait of 1 to 4 seconds each time. The value is the number of false starts in one run: presses before the circle appeared.\n\nDevice, screen, browser, input and practice all move the number, so compare runs taken the same way and expect the first few to improve. It is for following yourself over time and has no clinical meaning.",
+      "unit": "count",
+      "aliases": [],
       "units": []
     },
     {
