@@ -942,6 +942,8 @@ export {
 
 export { deleteGoal, getGoals, insertGoal, replaceGoals } from './goals.ts'
 
+export { listGoalRangeStates, saveGoalRangeStates } from './goal-range-state.ts'
+
 export {
   adoptCatalogMetric,
   bulkInsertCustomMetricDefinitions,

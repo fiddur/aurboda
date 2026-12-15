@@ -48,6 +48,7 @@ type this user can receive.
 | `important_date`        | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The person's owner                                                                                    |
 | `scorecard_retest`      | Reminders    | A result a [fitness scorecard](fitness-scorecard.md#reminders) test stands on leaves its window within the test's lead (default 30 days, or a quarter of the window when that is shorter), from 08:00 local time, once per result; see [Fitness scorecard](#fitness-scorecard)                                                                                                                                                                                                                                                                                                                                               | The scorecard's owner                                                                                 |
 | `strength_plan_due`     | Reminders    | A [strength workout planned](strength-plans.md#reminder-on-the-planned-day) for today has no session yet, from the time set (default 07:00 local) to the end of the day, once per plan and day; see [Planned workouts](#planned-workouts)                                                                                                                                                                                                                                                                                                                                                                                    | The plan's owner                                                                                      |
+| `goal_out_of_range`     | Goals        | A goal with a maximum (metric, measure or trend) goes from in range to over it, checked by the reminder scheduler at most every 15 minutes; once per goal and window (dedupe key `goal_out_of_range:<goal>:<window's first day>`), never for a goal first seen over it; marked read once back in range; see [Goals over their maximum](#goals-over-their-maximum)                                                                                                                                                                                                                                                            | The goal's owner                                                                                      |
 | `goal_streak`           | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                                                                                                                                                                                                                                       | The goal's owner                                                                                      |
 | `plan_trial_ending`     | Aurboda      | A free trial ends in 14, 3 or 1 days (once per threshold and end date, so an extended trial starts over), also mailed to a confirmed email address; checked by the hourly [plan reminders](#plan-reminders) job                                                                                                                                                                                                                                                                                                                                                                                                              | The trial account (an admin never has a trial)                                                        |
 | `release`               | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Every user                                                                                            |
@@ -220,6 +221,36 @@ the morning plan, and otherwise once per run), and every notification has a dedu
 (`goal_streak:<day>:<slot>`, `goal_streak:milestone:<goal>:<day>`), so a restart can at worst
 recompute, never notify twice. The pure parts are in
 `apps/backend/src/services/goal-streak-nudges.ts`, the tick in `goal-streak-notifications.ts`.
+
+## Goals over their maximum
+
+`goal_out_of_range` tells you when a goal with a maximum (a metric, measure or trend goal, your own
+or a default one such as Zone 5) goes from in range to **over** its maximum: "Zone 5: 12 min, over
+your 10 min" (or "Zone 5: over your 10 min" when the two round to the same text). It links to the
+goal's history, `/goals?history=<goal id>`. Exactly the maximum is in range, and so is a value below
+the minimum: falling short is what the [streak nudges](#goal-streaks) are for.
+
+- **Once per goal and window.** The dedupe key is `goal_out_of_range:<goal>:<window's first day>`,
+  where the window's first day is the first day of the goal's rolling window as of when the progress
+  was read, in your timezone, so it moves on a day each day; a trend goal has no window, so its day
+  is the day itself. A goal going in and out of range within one window notifies once.
+- **Only on the way over.** A goal that is already over its maximum when it is first seen (when this
+  type shipped, when the goal is new, or when its maximum changed) does not notify until it has been
+  back in range once.
+- **It clears itself**: once the goal is back in range, or is removed or loses its maximum, the
+  notification is marked read. A goal that stays over keeps its one unread notification, with the
+  amounts from when it was raised.
+- **Checked every 15 minutes at most.** The reminder scheduler's five-minute tick runs it right after
+  the streak check and shares that check's progress read, the one the Goals page shows, at most once
+  per 15 minutes per user; history is never read.
+- **What is stored**: the `goal_range_state` table holds, per goal with a maximum, the maximum and
+  whether it was last seen over it, so a restart or an overlapping deploy neither misses nor repeats
+  one.
+- With both of the type's switches off the check is skipped altogether: nothing is read or stored.
+  Turned back on, a goal that went over meanwhile notifies then.
+
+The pure parts are in `apps/backend/src/services/goal-out-of-range.ts`, the tick in
+`goal-streak-notifications.ts`.
 
 ## Fitness scorecard
 

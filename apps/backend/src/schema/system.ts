@@ -331,6 +331,16 @@ export const systemTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_goals_metric ON goals (metric)
   `,
 
+  // Whether each goal with a maximum was last seen over it, for `goal_out_of_range`
+  goal_range_state: `
+    CREATE TABLE IF NOT EXISTS goal_range_state (
+      goal_id     UUID PRIMARY KEY,
+      max_value   DOUBLE PRECISION NOT NULL,
+      over_max    BOOLEAN NOT NULL,
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+
   // Sync state tracking for incremental data pulls
   sync_state: `
     CREATE TABLE IF NOT EXISTS sync_state (

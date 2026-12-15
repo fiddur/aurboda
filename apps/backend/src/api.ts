@@ -279,6 +279,7 @@ import {
 import { createGeocodeQueue } from './services/geocode-queue.ts'
 import {
   defaultGoalStreakNotificationDeps,
+  raiseGoalOutOfRangeNotifications,
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
@@ -1422,6 +1423,7 @@ const main = async () => {
         listUsers: () => listUserNames(userDb),
         raiseDue: (user) => raiseDueReminders(reminderDeps, user),
         raiseDueCheckIns: (user) => raiseDueCheckIns(checkInServiceDeps, user),
+        raiseGoalRanges: (user) => raiseGoalOutOfRangeNotifications(goalStreakDeps, user),
         raiseGoalStreaks: (user) => raiseGoalStreakNotifications(goalStreakDeps, user),
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
         raiseScorecardRetests: (user) => raiseScorecardRetests(scorecardReminderDeps, user),

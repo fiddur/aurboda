@@ -568,3 +568,9 @@ export interface NotificationPreferenceRecord {
   push: boolean
   updated_at: Date
 }
+
+export interface GoalRangeStateRecord {
+  goal_id: string
+  max: number
+  over: boolean
+}
