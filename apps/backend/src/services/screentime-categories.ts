@@ -14,6 +14,7 @@ import type { AxiosRequestConfig } from 'axios'
 
 import axios, { isAxiosError } from 'axios'
 
+import type { Queryable } from '../db/pool.ts'
 import type { ScreentimeCategory, ScreentimeCategoryInput } from '../db/types.ts'
 
 import { query, withUserTransaction } from '../db/connection.ts'
@@ -382,6 +383,15 @@ export const modifyCategory = async (user: string, id: string, input: Partial<Sc
   return result
 }
 
+const dropCategoryIconsIn = async (tx: Queryable, user: string, deleted: string[]): Promise<void> => {
+  const icons = deleted.length > 0 ? (await getUserSettings(user))?.item_icons : undefined
+  if (!icons || !withoutCategoryIcons(icons, deleted)) return
+  await upsertUserSettingsIn(tx, (stored) => {
+    const kept = stored.item_icons && withoutCategoryIcons(stored.item_icons, deleted)
+    return kept ? { item_icons: kept } : {}
+  })
+}
+
 /**
  * Delete a screentime category (and its descendants), with their icons. The linked activity type
  * stays. Screentime spans are derived from the productivity records, so the
@@ -392,13 +402,7 @@ export const modifyCategory = async (user: string, id: string, input: Partial<Sc
 export const removeCategory = async (user: string, id: string): Promise<number> => {
   const ids = await withUserTransaction(user, async (tx) => {
     const deleted = await deleteScreentimeCategoryWithChildren(tx, id)
-    const icons = deleted.length > 0 ? (await getUserSettings(user))?.item_icons : undefined
-    if (icons && withoutCategoryIcons(icons, deleted)) {
-      await upsertUserSettingsIn(tx, (stored) => {
-        const kept = stored.item_icons && withoutCategoryIcons(stored.item_icons, deleted)
-        return kept ? { item_icons: kept } : {}
-      })
-    }
+    await dropCategoryIconsIn(tx, user, deleted)
     return deleted
   })
   const count = ids.length
@@ -536,7 +540,9 @@ export const importFromActivityWatch = async (
   const converted = convertAwCategories(awCategories)
 
   if (replace) {
-    await deleteAllScreentimeCategories(user)
+    await withUserTransaction(user, async (tx) => {
+      await dropCategoryIconsIn(tx, user, await deleteAllScreentimeCategories(tx))
+    })
   }
 
   const result = await bulkInsertScreentimeCategories(

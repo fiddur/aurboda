@@ -157,9 +157,12 @@ export function Settings() {
   }
 
   const handleZoneSourceChange = async (e: Event) => {
-    const value = (e.target as HTMLSelectElement).value as HrZoneSourceValue
-    await saveSection(hrZoneSourceUpdate(value), setHrZonesStatus)
-    setHrZones(queryClient.getQueryData<UserSettingsResponse>(['userSettings'])?.hr_zone_start ?? null)
+    const select = e.target as HTMLSelectElement
+    await saveSection(hrZoneSourceUpdate(select.value as HrZoneSourceValue), setHrZonesStatus)
+    const stored = queryClient.getQueryData<UserSettingsResponse>(['userSettings'])
+    // A refused save leaves the controlled value unchanged, so Preact never puts the stored choice back.
+    select.value = selectedHrZoneSource(stored)
+    setHrZones(stored?.hr_zone_start ?? null)
   }
 
   const handleMafHrBlur = () => {

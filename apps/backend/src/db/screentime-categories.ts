@@ -247,8 +247,9 @@ export const deleteScreentimeCategoryWithChildren = async (
 }
 
 /** Used before import. */
-export const deleteAllScreentimeCategories = async (user: string): Promise<void> => {
-  await query(user, `DELETE FROM screentime_categories`)
+export const deleteAllScreentimeCategories = async (dbOrUser: Queryable | string): Promise<string[]> => {
+  const result = await query<{ id: string }>(dbOrUser, `DELETE FROM screentime_categories RETURNING id`)
+  return result.rows.map((row) => row.id)
 }
 
 /** Used for import. */

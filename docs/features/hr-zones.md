@@ -45,8 +45,7 @@ With a Garmin [Personal API key](../garmin.md), each sync reads the heart rate z
 - It is never the default: nothing changes until you choose it.
 - Your custom zones stay stored and are not changed. Switching back to Aurboda uses them again (else age-based, else default).
 - In the REST API (`PATCH /user/settings`) and MCP (`update_user_settings`) the choice is `hr_zone_source`: `"garmin"`, or `null` to clear it. `"garmin"` is refused while Garmin has reported no zones. `garmin_hr_zones` in the settings answer holds the zones Garmin last reported and is read-only; `hr_zone_start_source` is `garmin` while they are followed.
-- Choosing or clearing it recomputes every activity's features, as changing your own zones does.
-- Known limit: when Garmin later reports changed zones, they apply to what is computed from then on; past workouts are recomputed only at your next change of the zone settings.
+- Choosing or clearing it recomputes every activity's features, as changing your own zones does. While Garmin's zones are followed, a sync that brings changed zones from Garmin recomputes them too.
 
 ### Low-HR ceiling (MAF)
 

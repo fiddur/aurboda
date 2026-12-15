@@ -103,6 +103,7 @@ import {
 import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
 import { garminBackfill } from './integrations/garmin/backfill.ts'
 import { garminClient } from './integrations/garmin/client.ts'
+import { setGarminFollowedZonesChanged } from './integrations/garmin/hr-zones-store.ts'
 import { defaultGarminKeyReminderDeps, remindGarminKey } from './integrations/garmin/key-reminder.ts'
 import { garminOAuthClient } from './integrations/garmin/oauth-client.ts'
 import { garminPersonalClient } from './integrations/garmin/personal-client.ts'
@@ -1287,6 +1288,7 @@ const main = async () => {
   const onHrSettingsChanged = (user: string): void => {
     void trackBackfillQueue?.enqueue(user, 0, { recomputeFeatures: true })
   }
+  setGarminFollowedZonesChanged(onHrSettingsChanged)
   // Source enrichment (#1080): a Health Connect session from Garmin or Gravl
   // triggers that provider's own sync for it, so the row Health Connect just
   // created gets its sets / detail within minutes instead of at the next poll.

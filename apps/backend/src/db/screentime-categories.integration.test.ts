@@ -269,12 +269,12 @@ describe('Screentime Categories Integration Tests', () => {
   })
 
   describe('deleteAllScreentimeCategories', () => {
-    test('deletes all categories', async () => {
+    test('deletes all categories and returns their ids', async () => {
       const user = getTestUser()
-      await insertScreentimeCategory(user, { name: ['Work'], rule_type: 'none' })
-      await insertScreentimeCategory(user, { name: ['Media'], rule_type: 'none' })
+      const work = await insertScreentimeCategory(user, { name: ['Work'], rule_type: 'none' })
+      const media = await insertScreentimeCategory(user, { name: ['Media'], rule_type: 'none' })
 
-      await deleteAllScreentimeCategories(user)
+      expect((await deleteAllScreentimeCategories(user)).toSorted()).toEqual([work.id, media.id].toSorted())
 
       const categories = await getScreentimeCategories(user)
       expect(categories).toHaveLength(0)
