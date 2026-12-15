@@ -92,8 +92,20 @@ object OidcLogin {
   /** The latest callback from the browser, until the login screen takes it with [consumeCallback]. */
   val callback: StateFlow<OidcCallback?> = callbackState.asStateFlow()
 
-  fun deliver(callback: OidcCallback) {
-    callbackState.value = callback
+  /**
+   * Hands [callback] to the login screen. A signed-in app has no sign-in to finish, so then the
+   * callback and any pending sign-in are dropped rather than left for a later login screen.
+   */
+  fun deliver(
+    callback: OidcCallback,
+    signedIn: Boolean,
+  ) {
+    if (signedIn) {
+      pending.take()
+      callbackState.value = null
+    } else {
+      callbackState.value = callback
+    }
   }
 
   fun consumeCallback() {

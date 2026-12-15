@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,8 +51,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.aurboda.AuthApi
 import net.aurboda.LoginResult
@@ -93,6 +99,20 @@ private fun openInBrowser(
     false
   }
 }
+
+/** The server's sign-in providers, or null when they could not be loaded. */
+private suspend fun loadOidcProviders(
+  authApi: AuthApi,
+  serverUrl: String,
+): List<OidcPublicProvider>? =
+  try {
+    authApi.oidcProviders(serverUrl)
+  } catch (e: CancellationException) {
+    throw e
+  } catch (e: Exception) {
+    Log.d(TAG, "Sign-in providers unavailable: ${e.message}")
+    null
+  }
 
 @Composable
 private fun OidcProviderButton(
@@ -160,6 +180,20 @@ fun LoginScreen(
   val saveCredentials by rememberUpdatedState(onSaveCredentials)
   val loginSucceeded by rememberUpdatedState(onLoginSuccess)
 
+  // Counts the screen's resumes, so a provider list that failed to load is tried again when the app is back in front.
+  val resumes = remember { MutableStateFlow(0) }
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer =
+      LifecycleEventObserver { _, event ->
+        if (event == Lifecycle.Event.ON_RESUME) {
+          resumes.value += 1
+        }
+      }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+
   LaunchedEffect(serverUrl) {
     emailEnabled = false
     oidcProviders = emptyList()
@@ -174,14 +208,15 @@ fun LoginScreen(
       } catch (e: Exception) {
         false
       }
-    oidcProviders =
-      try {
-        authApi.oidcProviders(normalizedUrl)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        emptyList()
+    while (true) {
+      val loaded = loadOidcProviders(authApi, normalizedUrl)
+      if (loaded != null) {
+        oidcProviders = loaded
+        break
       }
+      val seen = resumes.value
+      resumes.first { it > seen }
+    }
   }
 
   // Collected rather than keyed on: consuming the callback must not cancel the exchange it starts.

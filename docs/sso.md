@@ -176,7 +176,9 @@ provider under **Sign in with passkey**: "Continue with …", or Google's **Sign
 with the "G" mark. A tap starts the sign-in with `{"client": "app"}`, keeps the verifier the start
 answered with in memory, and opens the provider's page in a browser tab (a Custom Tab, or the
 default browser; Google refuses OAuth inside an app's WebView). No Google sign-in SDK or Play
-services are involved, so it works the same in every build.
+services are involved, so it works the same in every build. A provider list that failed to load
+(offline, or the server failing) is tried again whenever the app comes back to the front; a server
+without the route shows no buttons.
 
 The callback sends an app flow to `net.aurboda.oidc://callback` rather than to the web:
 
@@ -195,7 +197,8 @@ the app cannot declare them all. Any app can claim the same scheme and so may se
 code is useless without the verifier, which only the app that called start has
 ([How a sign-in is tied to your browser](#how-a-sign-in-is-tied-to-your-browser)). If Android
 stopped the app while the browser was open, the verifier is gone with it and the app says "The
-sign-in could not be completed. Try again."
+sign-in could not be completed. Try again." A callback that arrives while the app is signed in is
+ignored, and any pending sign-in with it, rather than kept for the next login screen.
 
 - **A first-time user creates the account on the web** (the signup page needs the verifier in the
   browser's storage, and for an app sign-in the app holds it), then signs in in the app. An unlinked
@@ -204,7 +207,8 @@ sign-in could not be completed. Try again."
 - **Linking is done from a browser.** The app's embedded Settings page lists the linked providers
   and can unlink them, but has no **Link** buttons: the provider's page would open in the system
   browser, which has neither the app's session nor the verifier to complete the link. It says
-  "To link a sign-in provider, open Aurboda in a browser and go to Settings."
+  "To link a sign-in provider, open Aurboda in a browser and go to Settings." Linking from inside
+  the app is [#2396](https://github.com/fiddur/aurboda/issues/2396).
 
 ## REST and MCP
 
