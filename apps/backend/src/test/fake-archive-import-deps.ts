@@ -6,6 +6,7 @@ import type { OuraDataType } from '../integrations/oura/process.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
 
 import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
+import { type Scrobble, storeScrobbles } from '../services/scrobbles.ts'
 
 export interface FakeArchiveImport {
   deps: ArchiveImportDeps
@@ -40,6 +41,8 @@ export interface FakeArchiveImport {
   timezone: string
   /** The calls to the Oura sync's processing; each also stores the raw records it would. */
   ouraProcessed: { type: OuraDataType; data: unknown[] }[]
+  /** Each call to store scrobbles; the scrobbles are also stored as `storeScrobbles` stores them. */
+  scrobbleWrites: Scrobble[][]
   /** What the Oura import reads as the user's tag mappings. */
   tagMappings?: Record<string, string>
   items: (runId: string) => ArchiveImportItemRecord[]
@@ -69,6 +72,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     mutated: [] as FakeArchiveImport['mutated'],
     ouraProcessed: [] as FakeArchiveImport['ouraProcessed'],
     rawRecords: [] as RawRecord[],
+    scrobbleWrites: [] as Scrobble[][],
     states: new Map<string, 'live' | 'deleted'>(),
     timeSeries: [] as TimeSeriesPoint[],
     tombstones: new Set<string>(),
@@ -501,6 +505,22 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         return true
       },
       writeCumulativeImport: writeCumulative,
+    },
+    lastfm: {
+      findRawRecordExternalIds: findRawIds,
+      storeScrobbles: async (user, scrobbles) => {
+        fake.scrobbleWrites.push(scrobbles)
+        return storeScrobbles(
+          {
+            insertActivities: async (_user, activities) => fake.activities.push(...activities),
+            insertRawRecords: async (_user, records) => {
+              fake.rawRecords.push(...records)
+            },
+          },
+          user,
+          scrobbles,
+        )
+      },
     },
     onActivityMutated: (user, type, start, end) => fake.mutated.push({ end, start, type, user }),
     oura: {

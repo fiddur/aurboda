@@ -4,7 +4,9 @@ import {
   type ArchiveImportRun,
   type ArchiveImportSource,
   type ArchiveImportSourceInfo,
+  csvPartPath,
   type ImportArchiveFileBody,
+  isSplitCsvPath,
   isSplitJsonPath,
   isSplitXmlPath,
   xmlPartPath,
@@ -13,6 +15,7 @@ import {
 import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
 
 import { type ArchiveFile, fileStream, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
+import { splitCsvRows } from './csvSplit'
 import { ARCHIVE_IMPORT_JSON_PART_BYTES, splitJsonArray } from './jsonSplit'
 import { countXmlSources, keepHealthElement, splitXml, textOf, type XmlSplitOptions } from './xmlSplit'
 
@@ -228,9 +231,9 @@ const sendPool = (limit: number) => {
 /**
  * Starts an import, sends the index files, asks which item files are needed and sends those as the archive
  * hands them over (a few at a time, the reader kept no further ahead), then completes it, a batch per call. A
- * file the source splits is sent in parts, `<path>#<k>`, each counted as a file; one it splits as XML is read a
- * piece at a time, cut into parts of whole elements (those of `excludedSources` left out), and every part is
- * answered before the next item is read. A request that timed out or met a busy server is sent again after
+ * file the source splits is sent in parts, `<path>#<k>` (zero-padded to five digits for CSV and XML), each counted
+ * as a file; one it splits as XML is read a piece at a time, cut into parts of whole elements (those of
+ * `excludedSources` left out), and every part is answered before the next item is read. A request that timed out or met a busy server is sent again after
  * `retryDelaysMs`. A request for an item that still fails is counted and the import goes on, until
  * `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing to check the
  * items against. Aborting stops it where it is, leaving the run open.
@@ -388,15 +391,21 @@ export const runArchiveImport = async ({
       report({ sent: progress.sent + 1 })
       return
     }
-    const parts = isSplitJsonPath(info, file.path) ? splitJsonArray(bytes, partBytes) : [bytes]
+    const csv = isSplitCsvPath(info, file.path)
+    const parts = csv
+      ? splitCsvRows(bytes, partBytes)
+      : isSplitJsonPath(info, file.path)
+        ? splitJsonArray(bytes, partBytes)
+        : [bytes]
     if (parts.length === 1) {
       pool.add(sendOne(runId, file.path, bytes))
       return
     }
+    const partPath = csv ? csvPartPath : (path: string, k: number) => `${path}#${k}`
     report({ total: progress.total + parts.length - 1 })
     for (const [i, part] of parts.entries()) {
       if (i > 0) await pool.slot(goOn)
-      pool.add(sendOne(runId, `${file.path}#${i + 1}`, part))
+      pool.add(sendOne(runId, partPath(file.path, i + 1), part))
     }
   }
 

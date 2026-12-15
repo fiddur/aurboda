@@ -7,6 +7,14 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-15.2
+
+- **Scrobble straight to Aurboda.** Web Scrobbler, Pano Scrobbler, Navidrome, Jellyfin and other apps that speak ListenBrainz or GNU FM send your plays to Aurboda with an API token. [Read more](docs/lastfm.md#scrobble-straight-to-aurboda)
+- **Import your whole Last.fm history.** Data sources, Import reads the scrobbles CSV from lastfm.ghan.nl, and plays already in Aurboda are not stored twice. [Read more](docs/data-import.md#lastfm)
+- **Change your password in Settings.** Settings has a Password section, and a change or a reset now signs out your other sessions. [Read more](docs/account-recovery.md#changing-the-password-in-settings)
+- **A memory span test.** Log, Tests has a test where you tap back a sequence of lit squares, and both tests chart their results right on their cards. [Read more](docs/features/tests.md#memory-span-span-v1)
+- **Followers on servers that are gone get removed.** Posts reach each server in order, a server down for a week is tried once a day, and after 30 days its followers are removed. [Read more](docs/features/feed.md#delivery-queue)
+
 ## 2026-12-15
 
 - **Treadmill speed and climb over Bluetooth.** The Android Live screen connects to a treadmill that speaks Bluetooth FTMS, such as many gym consoles, and records speed, climb and distance. [Read more](docs/android-app.md#live-sensors)

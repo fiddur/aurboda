@@ -48,6 +48,10 @@ const LOOSE_FILE_CHOICES: Partial<Record<ArchiveImportSource, LooseFileChoice>> 
     accept: ['.fit', '.gpx', '.tcx', '.gz', '.zip', 'application/zip', 'application/gzip'].join(','),
     text: 'Choose the files (.fit, .gpx, .tcx, gzipped or not) or ZIPs of them, or drop them here.',
   },
+  lastfm: {
+    accept: ['.csv', '.zip', 'text/csv', 'application/zip'].join(','),
+    text: 'Choose the scrobbles CSV, or a ZIP of it, or drop it here.',
+  },
   oura: {
     accept: ['.zip', '.json', '.csv', 'application/zip', 'application/json', 'text/csv'].join(','),
     text: 'Choose the export (.zip), or the .json and .csv files in it, or drop them here.',

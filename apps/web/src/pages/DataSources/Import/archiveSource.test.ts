@@ -16,6 +16,7 @@ const info: ArchiveImportSourceInfo = {
   item_paths: ['^Takeout/Fit/All Data/[^/]+\\.json$', '^Takeout/Fit/Activities/[^/]+\\.tcx$'],
   name: 'Test',
   nested_zip_paths: [],
+  split_csv_paths: [],
   split_json_paths: ['^Takeout/Fit/All Data/'],
   split_xml_paths: [],
 }
