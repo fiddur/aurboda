@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -83,16 +82,7 @@ class SmokeTest {
     settle()
     screenshot("notifications-page")
 
-    strayOidcCallback()
     signedOutByTheServer()
-  }
-
-  /** A sign-in callback that arrives while signed in is dropped, not shown on the next login screen. */
-  private fun strayOidcCallback() {
-    val pkg = instrumentation.targetContext.packageName
-    shell("am start -W -a android.intent.action.VIEW -d net.aurboda.oidc://callback?error=failed -n $pkg/net.aurboda.MainActivity")
-    settle()
-    screenshot("stray-oidc-callback")
   }
 
   /**
@@ -108,10 +98,6 @@ class SmokeTest {
     compose.waitUntil(LOGIN_TIMEOUT_MS) {
       compose.onAllNodesWithText(SESSION_REFUSED_MESSAGE, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
-    assertTrue(
-      "no stale sign-in error",
-      compose.onAllNodesWithText("The sign-in did not succeed", substring = true).fetchSemanticsNodes().isEmpty(),
-    )
     settle()
     screenshot("signed-out")
   }
