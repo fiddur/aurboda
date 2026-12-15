@@ -9,6 +9,8 @@ import * as PgBossModule from 'pg-boss'
 export type PgBoss = InstanceType<typeof PgBossModule.PgBoss>
 export type { Job } from 'pg-boss'
 
+export const PGBOSS_SCHEMA = 'pgboss'
+
 const DEFAULT_DB = 'aurboda'
 
 const getDbParams = () => ({
@@ -74,7 +76,7 @@ export const createPgBoss = async (): Promise<PgBoss | null> => {
     // Limit connection pool size. pg-boss default is 10, but we use 3 to leave
     // room for user database connections (PostgreSQL default max_connections is 100)
     max: 3,
-    schema: 'pgboss',
+    schema: PGBOSS_SCHEMA,
   })
 
   boss.on('error', (error: Error) => {

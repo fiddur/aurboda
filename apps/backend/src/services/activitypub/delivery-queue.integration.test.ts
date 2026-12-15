@@ -252,6 +252,26 @@ describe('queued federation delivery', () => {
     }
   }, 30_000)
 
+  test('four deliveries queued behind a slow one reach the server in order', async () => {
+    const inbox = await scriptedInbox([202], [1500, 0])
+    const ns = [20, 21, 22, 23, 24]
+    try {
+      for (const n of ns) {
+        await send(inbox.inbox, n, { orderingKey: 'k-burst' })
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      await waitFor(async () => (inbox.posts.length >= ns.length ? true : null))
+      expect(inbox.posts.map((post) => JSON.parse(post.body).id)).toEqual(
+        ns.map((n) => `${ORIGIN}/actor/follows/${n}`),
+      )
+      for (let i = 1; i < inbox.posts.length; i++) {
+        expect(inbox.posts[i].arrivedAt).toBeGreaterThanOrEqual(inbox.posts[i - 1].answeredAt ?? Infinity)
+      }
+    } finally {
+      await inbox.close()
+    }
+  }, 30_000)
+
   test('a delivery with another key is not held behind a slow one', async () => {
     const slow = await scriptedInbox([202], [2000])
     const fast = await scriptedInbox([202])
