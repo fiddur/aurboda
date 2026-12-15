@@ -7,6 +7,18 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-15
+
+- **Treadmill speed and climb over Bluetooth.** The Android Live screen connects to a treadmill that speaks Bluetooth FTMS, such as many gym consoles, and records speed, climb and distance. [Read more](docs/android-app.md#live-sensors)
+- **A reaction time test.** Log, Tests has a three-minute reaction time test, and its results become metrics you can chart. [Read more](docs/features/tests.md#reaction-time-reaction-v1)
+- **Strength in pounds, with your own rest and weight step.** The strength pages can show pounds, the rest timer and weight step follow your settings, and the Android app keeps the screen on in a live session. [Read more](docs/features/strength-logging.md#weight-unit)
+- **Hear when a data source stops syncing.** A notification tells you when a connected source refuses the sync or has sent nothing for a while. [Read more](docs/features/notifications.md#sync-alerts)
+- **Goals on weekly sets per muscle group.** For example at least 10 chest sets a week, or 6 to 12 shoulder sets. [Read more](docs/features/goals.md#measure-goals)
+- **Compare an activity with the same hours on days without it.** Activity impact in Analyze can show that comparison, and in a breakdown by a data field small groups fold into Other. [Read more](docs/features/correlations.md#compared-with-days-without-it)
+- **More from Health Connect, and less that can't be true.** Menstruation, sexual activity and breathing sessions are imported, and impossible values such as a night of mostly deep sleep are left out. [Read more](docs/health-connect.md#plausibility-limits)
+- **Hear when someone joins your challenge, and how you placed.** The host is told of each new member, and when a challenge ends every member gets their place in the final standings. [Read more](docs/features/notifications.md#challenges)
+- **Smaller fixes.** Garmin's resting heart rate, stress and SpO2 land on your local day, Health Connect retries a failed type once, and recent activities show the average heart rate of workouts recorded in the app.
+
 ## 2026-12-13
 
 - **How to measure, right on the Fitness page.** A test with instructions in the catalogue, such as heel to buttock or back scratch, opens a How to measure section under its row. [Read more](docs/features/fitness-scorecard.md#the-page)

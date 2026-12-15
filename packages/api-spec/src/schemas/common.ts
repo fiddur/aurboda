@@ -238,6 +238,7 @@ export const dataSourceSchema = z
     'workout_heart_rate',
     'phone_sensors',
     'aurboda_tests',
+    'ftms',
   ])
   .meta({
     description: 'Source of the data',

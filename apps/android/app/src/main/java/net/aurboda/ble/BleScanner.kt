@@ -24,11 +24,13 @@ private const val TAG = "BleScanner"
 val HEART_RATE_SERVICE_UUID: UUID = UUID.fromString("0000180d-0000-1000-8000-00805f9b34fb")
 val RUNNING_SPEED_CADENCE_SERVICE_UUID: UUID = UUID.fromString("00001814-0000-1000-8000-00805f9b34fb")
 val BATTERY_SERVICE_UUID: UUID = UUID.fromString("0000180f-0000-1000-8000-00805f9b34fb")
+val FITNESS_MACHINE_SERVICE_UUID: UUID = UUID.fromString("00001826-0000-1000-8000-00805f9b34fb")
 
 // Standard Bluetooth GATT Characteristic UUIDs
 val HEART_RATE_MEASUREMENT_UUID: UUID = UUID.fromString("00002a37-0000-1000-8000-00805f9b34fb")
 val RSC_MEASUREMENT_UUID: UUID = UUID.fromString("00002a53-0000-1000-8000-00805f9b34fb")
 val BATTERY_LEVEL_UUID: UUID = UUID.fromString("00002a19-0000-1000-8000-00805f9b34fb")
+val TREADMILL_DATA_UUID: UUID = UUID.fromString("00002acd-0000-1000-8000-00805f9b34fb")
 
 // Client Characteristic Configuration Descriptor UUID (for enabling notifications)
 val CLIENT_CHARACTERISTIC_CONFIG_UUID: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -57,6 +59,11 @@ fun isBleEnabled(context: Context): Boolean {
     return bluetoothManager?.adapter?.isEnabled == true
 }
 
+// Known FTMS treadmill name patterns (case-insensitive)
+internal val TREADMILL_NAME_PATTERNS = listOf(
+    "star trac", "startrac", "ftms"
+)
+
 // Known heart rate monitor name patterns (case-insensitive)
 internal val HR_MONITOR_NAME_PATTERNS = listOf(
     "polar", "h10", "h9", "h7", "oh1", "verity",  // Polar
@@ -78,6 +85,7 @@ internal fun detectSensorTypeFromName(name: String?): SensorType? {
     val lowerName = name.lowercase()
 
     return when {
+        TREADMILL_NAME_PATTERNS.any { lowerName.contains(it) } -> SensorType.TREADMILL
         HR_MONITOR_NAME_PATTERNS.any { lowerName.contains(it) } -> SensorType.HEART_RATE
         STEP_SENSOR_NAME_PATTERNS.any { lowerName.contains(it) } -> SensorType.RUNNING_SPEED_CADENCE
         else -> null
@@ -117,7 +125,9 @@ fun scanForSensors(context: Context, scanDurationMs: Long = 10000): Flow<BleScan
 
             if (address in discoveredAddresses) return
 
-            val serviceUuids = result.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()
+            val serviceUuids =
+                (result.scanRecord?.serviceUuids?.map { it.uuid } ?: emptyList()) +
+                    (result.scanRecord?.serviceData?.keys?.map { it.uuid } ?: emptyList())
             val scanRecordName = result.scanRecord?.deviceName
             val deviceName = scanRecordName ?: device.name
 
@@ -126,6 +136,7 @@ fun scanForSensors(context: Context, scanDurationMs: Long = 10000): Flow<BleScan
             }
 
             val sensorType = when {
+                FITNESS_MACHINE_SERVICE_UUID in serviceUuids -> SensorType.TREADMILL
                 HEART_RATE_SERVICE_UUID in serviceUuids -> SensorType.HEART_RATE
                 RUNNING_SPEED_CADENCE_SERVICE_UUID in serviceUuids -> SensorType.RUNNING_SPEED_CADENCE
                 else -> detectSensorTypeFromName(deviceName)
@@ -163,7 +174,7 @@ fun scanForSensors(context: Context, scanDurationMs: Long = 10000): Flow<BleScan
         .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
         .build()
 
-    Log.d(TAG, "Starting BLE scan for HR and RSC sensors")
+    Log.d(TAG, "Starting BLE scan for treadmill, HR and RSC sensors")
     trySend(BleScanState.Scanning)
 
     try {

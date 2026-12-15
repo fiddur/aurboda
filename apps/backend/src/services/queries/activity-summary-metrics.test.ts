@@ -78,6 +78,35 @@ describe('computeActivitySummaryMetrics', () => {
     expect(result.avg_pace).toBe(200)
   })
 
+  test('integrates distance from the speed series when the activity has none', () => {
+    const series: SummaryMetricSeries = {
+      speed: [
+        [at(0), 2],
+        [at(5), 2],
+        [at(10), 4],
+        [at(100), 4],
+        [at(105), 4],
+      ],
+    }
+    const result = computeActivitySummaryMetrics({ end_time: end, start_time: start }, series)
+    // 5 s at 2 m/s + 5 s averaging 3 m/s; the 90 s gap is skipped; 5 s at 4 m/s
+    expect(result.distance).toBe(45)
+  })
+
+  test('keeps data.distance over the speed series', () => {
+    const series: SummaryMetricSeries = {
+      speed: [
+        [at(0), 2],
+        [at(5), 2],
+      ],
+    }
+    const result = computeActivitySummaryMetrics(
+      { data: { distance: 1000 }, end_time: end, start_time: start },
+      series,
+    )
+    expect(result.distance).toBe(1000)
+  })
+
   test('computes elevation gain and loss from elevation series', () => {
     const series: SummaryMetricSeries = {
       elevation: [
