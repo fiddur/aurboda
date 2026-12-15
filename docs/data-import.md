@@ -9,8 +9,9 @@ or with a [coarse route](#coarse-routes), which it completes.
 
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
 Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Apple Health](#apple-health) (the Health
-app's export of iPhone and Apple Watch history), [Oura](#oura), [Withings](#withings), and
-[activity files](#activity-files) (FIT, GPX and TCX files from any device or app). Each source is one entry in `archiveImportSources`
+app's export of iPhone and Apple Watch history), [Oura](#oura), [Withings](#withings),
+[activity files](#activity-files) (FIT, GPX and TCX files from any device or app), and [Last.fm](#lastfm) (a CSV
+export of the whole scrobble history). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
@@ -50,6 +51,14 @@ ZIP entry as a stream and cuts it, a piece at a time, into parts of whole elemen
 _k_ as `<path>#<k>`, the number zero-padded to five digits (`export.xml#00001`). Every part is answered
 before the next item is read, so the items after it (Apple Health's routes) find what it held. See
 [Apple Health](#sending-exportxml).
+
+**Large CSV files are sent in parts too.** A source can mark CSV files with a header row that may be too
+large for one request (`split_csv_paths`: the [Last.fm](#lastfm) scrobbles export, which for a long history is
+tens of megabytes). The page cuts such a file, without parsing it, at line ends outside quotes (so a quoted field
+holding a line break stays whole) into parts of at most 4 MB, each the header line followed by whole rows in file
+order, line ends as written, and sends part _k_ as `<path>#<k>`, the number zero-padded to five digits
+(`scrobbles.csv#00001`). A file no larger than a part is sent whole as `<path>`. `check` is asked about `<path>`;
+the server classifies a part as the file it came from and processes each part on its own.
 
 **Which files** a source reads is part of its entry in `archiveImportSources`: regular expressions over
 the paths inside the archive (`/` as separator, matched case-insensitively) for its **index** files
@@ -909,6 +918,50 @@ file's positions as its locations and track (times counted from its stored start
 
 `POST /activities/upload-fit` (one FIT file as `multipart/form-data`) still works for API clients, but is
 deprecated in favour of this import; the Add page links here instead.
+
+## Last.fm
+
+The whole scrobble history, once, from a CSV export: the way in when the [Last.fm pull](./lastfm.md#pull-from-lastfm)
+is not available (it needs Last.fm Pro since December 2026) or for the years before
+[scrobbling straight to Aurboda](./lastfm.md#scrobble-straight-to-aurboda).
+
+### Getting the file
+
+1. Open [lastfm.ghan.nl/export](https://lastfm.ghan.nl/export/) (or the older
+   [mainstream.ghan.nl/export.html](https://mainstream.ghan.nl/export.html)) in a browser.
+2. Enter your Last.fm username, choose **Scrobbles** (not Loved tracks) and **CSV**, and download the file,
+   `recenttracks-<user>-<time>.csv` (the older tool names it `scrobbles-<user>-<time>.csv`). A long history
+   takes a while to fetch: 20 years, about 120,000 scrobbles, is a 20 MB file.
+3. In Aurboda, open **Data sources → Import → Last.fm** (the Last.fm page links there too) and choose the CSV file,
+   or a ZIP of it, or drop it on the page.
+
+### What is read
+
+Every CSV file, loose or in a ZIP at any depth (what macOS adds to a ZIP is left out). There is no index, so every
+file is sent; a large one in [parts](#how-it-works) of whole rows. A file, or each part of one, is an item keyed on
+its path, so one sent again in the run answers its first outcome.
+
+The columns are found by their header names: `uts` (the time in Unix seconds), `artist` and `track` are needed;
+`album`, `artist_mbid`, `album_mbid` and `track_mbid` are read when there; `utc_time` (the same time in words) is
+not. A file without `uts`, `artist` and `track` is skipped with its header in the message. A row without a time
+(a `uts` that is not a whole number of seconds above zero), an artist or a track is left out and counted.
+
+The loved tracks export of the same tool (`lovedtracks-<user>-<time>.csv`) has the same columns, but its rows are
+not plays: a file whose name starts with `lovedtracks` is skipped (`Loved tracks are not plays; export Scrobbles
+instead`).
+
+### What is imported
+
+Each row is stored exactly as the pull and the receivers store a play (see [Last.fm: Data stored](./lastfm.md#data-stored)):
+a raw record (source `lastfm`, record type `scrobble`, with the MusicBrainz ids the row has) and a `music_scrobble`
+activity, both keyed `<uts × 1000>-<track>-<artist>`. A play Aurboda has a raw record of, pulled, pushed by an app
+or imported before, is left as it is (a pushed one keeps which app sent it) and counted as already in Aurboda; a
+row repeated in the file is stored once. The rest are stored 5,000 at a time. The message of a file says
+`<n> scrobbles imported, <m> already in Aurboda`; it is a duplicate when nothing in it was new. After a file,
+the [deduction rules](./features/deduction-rules.md) run over the span of the plays it stored, as after a pull.
+
+Last.fm may have corrected a name (an artist's spelling, say) since a play was pulled; the export holds the
+corrected one, so such a play is then kept twice, as it is between a pull and a push.
 
 ## REST API and MCP
 

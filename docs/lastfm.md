@@ -15,6 +15,9 @@ rules, enabling correlation analysis between music and health metrics.
 Both store a play the same way, so everything below (tag rules, deduction rules, the music lane on the timeline,
 charts, media plays) works whichever way it came in.
 
+The history from before either can be [imported from a CSV export](data-import.md#lastfm) (Data sources → Import →
+Last.fm), which stores each play the same way again, so an imported play and a pulled or pushed one are one row.
+
 ## Data stored
 
 Each scrobble is stored twice, in the same shape for both ways in:

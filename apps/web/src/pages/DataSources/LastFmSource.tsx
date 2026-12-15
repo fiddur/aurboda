@@ -116,6 +116,14 @@ export function LastFmSource() {
 
         <ScrobbleStraightSection />
 
+        <section class="settings-section">
+          <h2>Import your history</h2>
+          <p class="field-description">
+            Bring in your whole history: <a href="/data-sources/import/lastfm">import a CSV export</a> of your
+            Last.fm scrobbles. Plays already in Aurboda are not stored twice.
+          </p>
+        </section>
+
         {!isLoading && (
           <>
             <section class="settings-section">

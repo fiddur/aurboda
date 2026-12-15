@@ -39,6 +39,7 @@ import type { GarminProcessDeps } from '../../integrations/garmin/process.ts'
 import type { processOuraData } from '../../integrations/oura/process.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
+import type { Scrobble } from '../scrobbles.ts'
 import type { writeCumulativeImport } from './dedupe.ts'
 
 export interface ArchiveImportDb {
@@ -144,6 +145,12 @@ export interface ActivityFilesArchiveImportDeps {
   onTrackWritten?: (user: string, activityId: string) => void
 }
 
+/** What the Last.fm scrobbles import writes with: the write the pull and the receivers share. */
+export interface LastfmArchiveImportDeps {
+  findRawRecordExternalIds: typeof findRawRecordExternalIds
+  storeScrobbles: (user: string, scrobbles: Scrobble[]) => Promise<{ stored: number }>
+}
+
 export interface ArchiveImportDeps {
   db: ArchiveImportDb
   strava: StravaProcessDeps
@@ -154,6 +161,7 @@ export interface ArchiveImportDeps {
   oura: OuraArchiveImportDeps
   withings: WithingsArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
+  lastfm: LastfmArchiveImportDeps
   onActivityMutated?: ActivityNotifier
 }
 

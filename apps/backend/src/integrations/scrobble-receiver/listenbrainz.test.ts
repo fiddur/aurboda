@@ -138,4 +138,12 @@ describe('listensToScrobbles', () => {
     )
     expect(scrobbles.map((s) => s.timestamp)).toEqual([new Date(AT * 1000)])
   })
+
+  test('skips a listen whose time is past what a date can hold', () => {
+    const scrobbles = listensToScrobbles(
+      { listen_type: 'import', payload: [listen(), listen({}, 9e12)] },
+      NOW,
+    )
+    expect(scrobbles.map((s) => s.timestamp)).toEqual([new Date(AT * 1000)])
+  })
 })

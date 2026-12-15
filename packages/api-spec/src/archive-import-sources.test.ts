@@ -7,6 +7,8 @@ import {
   archivePartBasePath,
   archivePartNumber,
   classifyArchivePath,
+  csvPartPath,
+  isSplitCsvPath,
   isSplitJsonPath,
   isSplitXmlPath,
   xmlPartPath,
@@ -354,6 +356,44 @@ describe('classifyArchivePath (activity files)', () => {
       '._a.gpx',
     ]) {
       assert.equal(classifyArchivePath(files, path), null, path)
+    }
+  })
+})
+
+describe('classifyArchivePath (last.fm)', () => {
+  const lastfm = archiveImportSourceInfo('lastfm')
+  const nested = (path: string) => lastfm.nested_zip_paths.some((p) => new RegExp(p, 'i').test(path))
+
+  it('takes loose files or a ZIP, and has no index', () => {
+    assert.equal(lastfm.loose_files, true)
+    assert.deepEqual(lastfm.index_paths, [])
+    assert.ok(nested('scrobbles.zip'))
+    assert.ok(!nested('scrobbles.zip/__MACOSX/inner.zip'))
+  })
+
+  it('reads every CSV file as an item, and may split it into parts', () => {
+    for (const path of ['scrobbles-someone-1765807200.csv', 'export.zip/scrobbles-someone-1.CSV']) {
+      assert.equal(classifyArchivePath(lastfm, path), 'item', path)
+      assert.equal(isSplitCsvPath(lastfm, path), true, path)
+    }
+    const part = csvPartPath('scrobbles-someone-1765807200.csv', 12)
+    assert.equal(part, 'scrobbles-someone-1765807200.csv#00012')
+    assert.equal(archivePartBasePath(part), 'scrobbles-someone-1765807200.csv')
+    assert.equal(archivePartNumber(part), 12)
+    assert.equal(classifyArchivePath(lastfm, part), 'item')
+    assert.equal(isSplitCsvPath(lastfm, part), true)
+    assert.equal(isSplitJsonPath(lastfm, part), false)
+    assert.equal(isSplitXmlPath(lastfm, part), false)
+  })
+
+  it('leaves out other files and what macOS adds to a ZIP', () => {
+    for (const path of [
+      'scrobbles.json',
+      'scrobbles.xml',
+      'export.zip/__MACOSX/scrobbles.csv',
+      '._scrobbles.csv',
+    ]) {
+      assert.equal(classifyArchivePath(lastfm, path), null, path)
     }
   })
 })

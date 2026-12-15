@@ -515,6 +515,46 @@ describe('runArchiveImport', () => {
     })
   })
 
+  describe('a file the source splits as CSV', () => {
+    const lastfm = archiveImportSourceInfo('lastfm')
+    const path = 'scrobbles-alice-1797343200.csv'
+    const header = '"uts","artist","track"\r\n'
+    const rows = Array.from({ length: 12 }, (_, i) => `"${1_797_343_200 + i}","Artist","Track ${i}"\r\n`)
+    const csv = new TextEncoder().encode(header + rows.join(''))
+    const text = (body: ImportArchiveFileBody) =>
+      new TextDecoder().decode(Uint8Array.from(atob(body.content_base64), (c) => c.charCodeAt(0)))
+
+    test('is checked as <path> and sent in parts, <path>#00001 on, each the header and whole rows', async () => {
+      const api = fakeApi()
+
+      const result = await runArchiveImport({
+        api,
+        concurrency: 1,
+        encode: identity,
+        info: lastfm,
+        partBytes: 120,
+        ...archiveOf([], [file(path, csv)]),
+      })
+
+      expect(api.checks).toEqual([[path]])
+      expect(api.sent.length).toBeGreaterThan(2)
+      expect(api.sent.map((body) => body.path)).toEqual(
+        api.sent.map((_, i) => `${path}#${String(i + 1).padStart(5, '0')}`),
+      )
+      for (const body of api.sent) expect(text(body).startsWith(header)).toBe(true)
+      expect(api.sent.map((body) => text(body).slice(header.length)).join('')).toBe(rows.join(''))
+      expect(result).toMatchObject({ sent: api.sent.length, total: api.sent.length })
+    })
+
+    test('sends a file no larger than a part as it is', async () => {
+      const api = fakeApi()
+
+      await runArchiveImport({ api, encode: identity, info: lastfm, ...archiveOf([], [file(path, csv)]) })
+
+      expect(api.sent.map((body) => body.path)).toEqual([path])
+    })
+  })
+
   test('sends the items in the order the archive hands them over', async () => {
     const api = fakeApi()
     const items = Array.from({ length: 5 }, (_, i) => file(`activities/${i}.fit`))
