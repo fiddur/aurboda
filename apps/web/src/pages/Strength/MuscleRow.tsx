@@ -1,6 +1,6 @@
 import { recoveryLevel, sourceLabel } from '../../components/muscleRecovery/recoveryView'
 import { muscleGroupHref } from '../../components/sessions/sessionView'
-import { formatSetCount } from '../../utils/measures'
+import { formatOneDecimal, formatSetCount } from '../../utils/measures'
 import { lastTrainedLabel } from '../MuscleGroup/muscleGroupView'
 import { GroupLifts } from '../StrengthScore/GroupSection'
 import { changeLabel, pointsLabel } from '../StrengthScore/strengthScoreView'
@@ -164,7 +164,7 @@ export const MuscleRow = ({
         <RecoveryCell now={now} readyPercent={readyPercent} row={row} />
         <span class="strength-muscle-cell">
           <strong>{formatSetCount(row.sets7)}</strong>
-          <span class="strength-muscle-sub strength-muscle-muted">avg {formatSetCount(row.avg)}</span>
+          <span class="strength-muscle-sub strength-muscle-muted">avg {formatOneDecimal(row.avg)}</span>
         </span>
         <ScoreCell row={row} scoreLoaded={scoreLoaded} />
         <span class="strength-muscle-chevron" aria-hidden="true">

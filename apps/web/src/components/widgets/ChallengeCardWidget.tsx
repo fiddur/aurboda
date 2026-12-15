@@ -158,8 +158,8 @@ function HostedBody({
     <Shell title={challengeCardTitle(config, challenge?.name)} href={href} note={note}>
       {resource.isLoading || (challenge && standings.isLoading) ? (
         <div class="chart-loading">Loading...</div>
-      ) : challenge ? (
-        <RaceBody challenge={challenge} standings={standings.data ?? []} />
+      ) : challenge && standings.data ? (
+        <RaceBody challenge={challenge} standings={standings.data} />
       ) : (
         <p class="challenge-card-muted">This challenge could not be loaded.</p>
       )}

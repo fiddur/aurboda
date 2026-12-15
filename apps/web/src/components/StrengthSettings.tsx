@@ -3,13 +3,14 @@ import type { UpdateSettingsInput } from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../utils/weightUnit'
+
 import { clearLegacyPref } from '../pages/Strength/draftStorage'
 import { weightSteps } from '../pages/Strength/formModel'
 import { strengthPrefs } from '../pages/Strength/prefsModel'
 import { formatClock, REST_LENGTHS_S } from '../pages/Strength/restTimer'
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
-import { unitLabel, type WeightUnit } from '../utils/weightUnit'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
 
@@ -106,7 +107,7 @@ export function StrengthSettings() {
         >
           {weightSteps(prefs.weight_unit).map((s) => (
             <option key={s} value={String(s)}>
-              {s} {unitLabel(prefs.weight_unit)}
+              {s} {prefs.weight_unit}
             </option>
           ))}
         </select>

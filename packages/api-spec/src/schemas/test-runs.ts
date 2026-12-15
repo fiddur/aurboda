@@ -24,6 +24,8 @@ export const REACTION_V1 = {
   max_wait_ms: 4_000,
   min_wait_ms: 1_000,
   response_window_ms: 2_000,
+  /** A timer or frame firing late can stretch a wait past `max_wait_ms`; the server accepts this much more. */
+  wait_slack_ms: 500,
 } as const
 
 export const reactionMetricBases = [

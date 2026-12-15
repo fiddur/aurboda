@@ -50,7 +50,7 @@ export const stimulusDue = (engine: ReactionEngine, now: number): 'show' | 'wait
  * The longest wait the server accepts. A stalled main thread can bring the stimulus frame later
  * than that, and a run holding such a trial could never be saved, so that wait starts over.
  */
-export const MAX_SHOWN_WAIT_MS = REACTION_V1.max_wait_ms + 500
+export const MAX_SHOWN_WAIT_MS = REACTION_V1.max_wait_ms + REACTION_V1.wait_slack_ms
 
 /** Shows the stimulus, or, when its frame came too late, starts a new wait of `nextWaitMs` at `onset`. */
 export const onStimulus = (

@@ -15,7 +15,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { categoricalItemFields, fieldLabel, itemPath, listFields } from '../components/sessions/sessionView'
-import { formatWeight, kgToUnit, unitLabel, type WeightUnit, weightInUnit } from './weightUnit'
+import { formatWeight, kgToUnit, type WeightUnit, weightInUnit } from './weightUnit'
 
 type Item = Record<string, unknown>
 
@@ -38,13 +38,19 @@ export const formatBestSet = (
   unit: WeightUnit = 'kg',
 ): string => `${formatWeight(weight, unit)} × ${reps}`
 
-/** A set count that can be fractional, a muscle group's share of sets: one decimal, `.0` dropped. */
-export const formatSetCount = (value: number): string => String(Number(value.toFixed(1)))
+/** One decimal, `.0` dropped. */
+export const formatOneDecimal = (value: number): string => String(Number(value.toFixed(1)))
+
+/**
+ * A set count that can be fractional, a muscle group's share of sets: one decimal, rounded down so 9.96 sets
+ * does not read as 10. The epsilon keeps a float like 2.3 × 10 = 22.999… from showing as 2.2.
+ */
+export const formatSetCount = (value: number): string => String(Math.floor(value * 10 + 1e-9) / 10)
 
 export const formatMeasure = (measure: ActivityMeasure, value: number, unit: WeightUnit = 'kg'): string => {
   switch (measure) {
     case 'volume':
-      return `${groupThousands(kgToUnit(value, unit))} ${unitLabel(unit)}`
+      return `${groupThousands(kgToUnit(value, unit))} ${unit}`
     case 'e1rm':
     case 'max_weight':
       return formatWeight(value, unit)
@@ -98,7 +104,7 @@ const SET_TYPE_FLAGS: Record<string, string> = { drop_set: ' (drop)', failure: '
 export const formatSet = (item: Item, unit: WeightUnit = 'kg'): string => {
   const reps = num(item.reps)
   const kg = num(item.weight)
-  const weight = kg === undefined ? undefined : `${weightInUnit(kg, unit)} ${unitLabel(unit)}`
+  const weight = kg === undefined ? undefined : `${weightInUnit(kg, unit)} ${unit}`
   const time = num(item.time)
   const distance = num(item.distance)
   const parts: string[] = []

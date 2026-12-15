@@ -14,10 +14,7 @@ export type ItemSessionRow = Pick<ActivitySession, 'items' | 'measures' | 'recor
   id?: string
 }
 
-/**
- * Every session with one item value (an exercise): its sets, top set, e1RM, volume and the records it set. Weights
- * are in kg unless a `unit` is given.
- */
+/** Every session with one item value (an exercise): its sets, top set, e1RM, volume and the records it set. */
 export const ItemSessionsTable = ({
   sessions,
   unit = 'kg',

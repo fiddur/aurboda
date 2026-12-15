@@ -91,6 +91,13 @@ describe('taps', () => {
     ])
     expect(engine).toMatchObject({ length: 2, phase: 'pause', phase_start: START + 4321.27, response: [] })
   })
+
+  test('a tap stamped before the response phase began counts as no time at all', () => {
+    let engine = onPresentStart(startSpan(START, seeded(1)), START + 1500)
+    engine = onPresentationOver(engine, START + 3500)
+    for (const block of engine.sequence) engine = onTap(engine, block, START + 3499)
+    expect(engine.trials[0]?.response_ms).toBe(0)
+  })
 })
 
 describe('the ladder', () => {

@@ -22,8 +22,6 @@ export const unitToKg = (value: number, unit: WeightUnit): number =>
 export const weightInUnit = (kg: number, unit: WeightUnit): number =>
   unit === 'lb' ? round(kgToUnit(kg, unit), 1) : round(kg, 2)
 
-export const unitLabel = (unit: WeightUnit): string => unit
-
 /** `80 kg`, `176.4 lb`: one decimal, `.0` dropped. */
 export const formatWeight = (kg: number, unit: WeightUnit = 'kg'): string =>
-  `${round(kgToUnit(kg, unit), 1)} ${unitLabel(unit)}`
+  `${round(kgToUnit(kg, unit), 1)} ${unit}`

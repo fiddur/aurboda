@@ -73,12 +73,12 @@ const fakeDeps = (rows: TestRunRecord[] = []) => {
   const listed: unknown[] = []
   const deps: TestRunDeps = {
     deletePoints: async (_user, points) => points.length,
-    findLiveAt: async (_user, protocol, input, startedAt) =>
+    findLiveAt: async (_user, protocol, inputs, startedAt) =>
       [...store.values()].find(
         (row) =>
           row.deleted_at === null &&
           row.protocol === protocol &&
-          row.input === input &&
+          inputs.includes(row.input) &&
           row.started_at.getTime() === startedAt.getTime(),
       )?.id ?? null,
     get: async (_user, id) => store.get(id) ?? null,

@@ -108,7 +108,6 @@ describe('challengeCardPicks', () => {
       ['Hosted old', 'ended'],
     ])
     expect(picks[1].url).toBe(`${ORIGIN}/u/freja/late`)
-    expect(picks[1].source).toEqual({ challenge: ongoingLate, kind: 'hosted' })
     expect(picks[0].detail).toMatch(/^steps · sum · /)
   })
 

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 
-import { unitLabel, unitToKg, type WeightUnit } from '../../utils/weightUnit'
+import { unitToKg, type WeightUnit } from '../../utils/weightUnit'
 import { ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
 import { parseNumber } from './formModel'
@@ -68,7 +68,7 @@ const QuickEntry = ({
         <span class="strength-quick-sep" aria-hidden="true">
           at
         </span>
-        {field('weight', `Weight (${unitLabel(weightUnit)})`, weight, setWeight, true)}
+        {field('weight', `Weight (${weightUnit})`, weight, setWeight, true)}
       </div>
       <button type="submit" class="btn-secondary strength-wide-btn" disabled={!valid}>
         {countValid ? `Add ${count} ${count === 1 ? 'set' : 'sets'}` : 'Add sets'}

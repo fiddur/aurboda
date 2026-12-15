@@ -206,9 +206,13 @@ export const LiveSession = ({
         save: async () => {
           if (finishingRef.current) return
           const snapshot = draftRef.current
-          const id = await saveLiveSession(snapshot, liveApi, () =>
-            store({ ...draftRef.current, create_attempted: true }),
-          )
+          const id = await saveLiveSession(snapshot, liveApi, {
+            dropPlan: () => {
+              const { plan_id: _, ...rest } = draftRef.current
+              store(rest)
+            },
+            markAttempt: () => store({ ...draftRef.current, create_attempted: true }),
+          })
           const current = draftRef.current
           store({
             ...current,

@@ -8,13 +8,13 @@ import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { apiErrorText } from '../utils/profile'
 import {
-  snapStreakTime,
   type StreakTimeRow,
   type StreakTimeSlot,
   streakTimeRow,
   streakTimeSlots,
   streakTimesUpdate,
 } from './goalStreakTimes'
+import { snapToFiveMinutes } from './reminderTime'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 
 const SLOT_LABELS: Record<StreakTimeSlot, string> = { last_call: 'Last call', morning: 'Morning plan' }
@@ -55,7 +55,7 @@ export function GoalStreakTimes() {
   }
 
   return (
-    <div class="goal-streak-times">
+    <div class="reminder-times">
       <div class="field-header-row">
         <p class="field-description">
           The morning plan lists the streaks you can keep today. The last call follows only for what is still
@@ -66,7 +66,7 @@ export function GoalStreakTimes() {
       {streakTimeSlots.map((slot) => {
         const row = streakTimeRow(stored, remembered, slot)
         return (
-          <div class="goal-streak-time" key={slot}>
+          <div class="reminder-time" key={slot}>
             <label class="checkbox-field">
               <input
                 type="checkbox"
@@ -82,7 +82,7 @@ export function GoalStreakTimes() {
               value={row.time}
               disabled={!row.on}
               onChange={(e) => {
-                const time = snapStreakTime((e.target as HTMLInputElement).value)
+                const time = snapToFiveMinutes((e.target as HTMLInputElement).value)
                 if (time !== null && time !== row.time) saveRow(slot, { ...row, time })
               }}
             />

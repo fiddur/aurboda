@@ -51,7 +51,7 @@ describe('training instructions MCP tools', () => {
     expect(service.set).toHaveBeenCalledWith('alice', 'Full body, twice a week.')
   })
 
-  test('the short description of get_training_instructions says to read it before planning', () => {
+  test('the description of get_training_instructions points to create_strength_plan', () => {
     const { description } = setup().tools.get('get_training_instructions')!
     expect(description).toContain('create_strength_plan')
   })

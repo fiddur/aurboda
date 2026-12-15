@@ -80,7 +80,7 @@ export const onTap = (
       at_ms: round1(engine.present_start - engine.run_start),
       length: engine.length,
       response,
-      response_ms: round1(at - engine.respond_start),
+      response_ms: round1(Math.max(0, at - engine.respond_start)),
       sequence: engine.sequence,
     },
   ]

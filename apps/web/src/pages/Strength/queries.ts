@@ -175,7 +175,7 @@ export const useExerciseContext = (
 
 const carryLegacyPrefs = createLegacyPrefsCarrier()
 
-/** The user's rest length, weight step and weight unit, carrying values older versions kept in the browser into the settings. */
+/** Carries values older versions kept in the browser into the settings. */
 export const useStrengthPrefs = () => {
   const queryClient = useQueryClient()
   const { token, user } = auth.value

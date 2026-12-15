@@ -6,7 +6,7 @@ import { useState } from 'preact/hooks'
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
 import { apiErrorText } from '../utils/profile'
-import { snapStreakTime } from './goalStreakTimes'
+import { snapToFiveMinutes } from './reminderTime'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 
 const saveError = (err: unknown): string =>
@@ -39,14 +39,14 @@ export function StrengthPlanReminderTime() {
   const stored = settings.strength_plan_reminder_time ?? defaultStrengthPlanReminderTime
 
   return (
-    <div class="goal-streak-times">
+    <div class="reminder-times">
       <div class="field-header-row">
         <p class="field-description">
           A strength workout planned for a day is reminded from this time until a session of it starts.
         </p>
         <SaveStatusIndicator state={saveStatus} />
       </div>
-      <div class="goal-streak-time">
+      <div class="reminder-time">
         <span>Planned workout reminder</span>
         <input
           type="time"
@@ -54,7 +54,7 @@ export function StrengthPlanReminderTime() {
           aria-label="Planned workout reminder time"
           value={stored}
           onChange={(e) => {
-            const time = snapStreakTime((e.target as HTMLInputElement).value)
+            const time = snapToFiveMinutes((e.target as HTMLInputElement).value)
             if (time !== null && time !== stored) save.mutate(time)
           }}
         />

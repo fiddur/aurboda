@@ -26,7 +26,8 @@ charts, dashboards, goals and correlations.
 3. **Reference.** `ratio × 75 × (bodyweight / 75) ^ 0.67`, where `ratio` is the lift's reference
    one-rep max as a multiple of bodyweight at 75 kg, by sex. The reference grows slower than
    bodyweight does. The bodyweight of a set is the latest value of the `weight` metric at or before
-   its session, or the earliest after it when there is none before.
+   its session, or the earliest after it when there is none before, within the period read: a score
+   asked for a moment before the first weigh-in has no bodyweight, and its sets have no score.
 4. **Lift score.** `100 × e1RM / reference` of the lift's best set in the 90 days up to the moment
    scored (more than 90 days before it is out): the set with the most points, and the later one on
    a tie. Whole points. The set leaves the window 90 days after its session (`expires_at`); a lower

@@ -1,7 +1,7 @@
 import type { Activity } from '../../state/api/types'
 
 import { isSameName } from '../../components/knownValueSuggestions'
-import { unitLabel, type WeightUnit, weightInUnit } from '../../utils/weightUnit'
+import { type WeightUnit, weightInUnit } from '../../utils/weightUnit'
 
 export type SetRow = Record<string, unknown>
 
@@ -182,7 +182,7 @@ const formatSeconds = (seconds: number): string => {
 
 export const setLabel = (set: SetRow, unit: WeightUnit = 'kg'): string => {
   const kg = num(set.weight)
-  const weight = kg === undefined ? undefined : `${weightInUnit(kg, unit)} ${unitLabel(unit)}`
+  const weight = kg === undefined ? undefined : `${weightInUnit(kg, unit)} ${unit}`
   const reps = num(set.reps)
   const time = num(set.time)
   const distance = num(set.distance)

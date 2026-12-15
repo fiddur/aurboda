@@ -2,6 +2,7 @@ import { CHART_ALL_TIME_FALLBACK_DAYS, CHART_ALL_TIME_LOOKBACK_DAYS } from '@aur
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo } from 'preact/hooks'
 
+import { scoreChartPeriod } from '../../components/charts/scoreChart'
 import {
   deleteScorecard,
   fetchCustomMetrics,
@@ -15,7 +16,6 @@ import {
   type ScorecardState,
   setScorecard,
 } from '../../state/api'
-import { strengthScorePeriod } from '../StrengthScore/strengthScoreView'
 import { metricDisplayName } from './editModel'
 
 export const FITNESS_SCORE_METRIC = 'fitness_score'
@@ -39,7 +39,7 @@ export const useScorecardTemplates = () =>
   })
 
 export const useFitnessScoreHistory = (days: number) => {
-  const period = useMemo(() => strengthScorePeriod(days, new Date()), [days])
+  const period = useMemo(() => scoreChartPeriod(days, new Date()), [days])
   return useQuery({
     placeholderData: keepPreviousData,
     queryFn: async () =>

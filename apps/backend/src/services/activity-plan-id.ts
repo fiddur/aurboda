@@ -1,3 +1,5 @@
+import { UNKNOWN_STRENGTH_PLAN_ERROR } from '@aurboda/api-spec'
+
 import { getStrengthPlan } from '../db/index.ts'
 import { UUID_RE } from '../utils.ts'
 
@@ -20,5 +22,5 @@ export const activityPlanIdError = async (
   if (value === null || value === previous) return null
   // strength_plans.id is a UUID column: anything else would make the lookup throw.
   if (typeof value === 'string' && UUID_RE.test(value) && (await exists(user, value))) return null
-  return `Unknown strength plan: ${JSON.stringify(value)}`
+  return `${UNKNOWN_STRENGTH_PLAN_ERROR}: ${JSON.stringify(value)}`
 }

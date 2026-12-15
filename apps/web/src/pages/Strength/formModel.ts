@@ -49,7 +49,6 @@ const text = (v: unknown): string => (typeof v === 'number' || typeof v === 'str
 const weightText = (v: unknown, unit: WeightUnit): string =>
   typeof v === 'number' && Number.isFinite(v) ? String(weightInUnit(v, unit)) : text(v)
 
-/** The form's text for a set, its weight in the unit. */
 export const fieldsFromSet = (set: SetRow | SetPrefill, unit: WeightUnit = 'kg'): SetFields => {
   const row = set as SetRow
   return {

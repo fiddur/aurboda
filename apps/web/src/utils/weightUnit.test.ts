@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { formatWeight, kgToUnit, unitLabel, unitToKg, weightInUnit } from './weightUnit'
+import { formatWeight, kgToUnit, unitToKg, weightInUnit } from './weightUnit'
 
 describe('kgToUnit and unitToKg', () => {
   it('leave kg as it is', () => {
@@ -35,12 +35,5 @@ describe('formatWeight', () => {
     expect(formatWeight(80, 'lb')).toBe('176.4 lb')
     expect(formatWeight(81.6466, 'lb')).toBe('180 lb')
     expect(formatWeight(12.25)).toBe('12.3 kg')
-  })
-})
-
-describe('unitLabel', () => {
-  it('is the unit', () => {
-    expect(unitLabel('kg')).toBe('kg')
-    expect(unitLabel('lb')).toBe('lb')
   })
 })
