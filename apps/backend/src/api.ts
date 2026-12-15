@@ -345,6 +345,10 @@ import {
 import { createSourceEnrichQueue, type SourceEnrichQueue } from './services/source-enrich-queue.ts'
 import { garminActivityExternalId } from './services/source-identity.ts'
 import { createStravaQueue, type StravaQueue } from './services/strava-queue.ts'
+import {
+  defaultStrengthPlanReminderDeps,
+  raiseStrengthPlanReminders,
+} from './services/strength-plan-reminders.ts'
 import { defaultStrengthScoreMetricsDeps } from './services/strength-score-metrics/deps.ts'
 import { createStrengthScoreQueue, type StrengthScoreQueue } from './services/strength-score-metrics/queue.ts'
 import { refreshStrengthScoreMetrics } from './services/strength-score-metrics/refresh.ts'
@@ -1408,6 +1412,7 @@ const main = async () => {
   if (boss) {
     const goalStreakDeps = defaultGoalStreakNotificationDeps()
     const scorecardReminderDeps = defaultScorecardReminderDeps()
+    const strengthPlanReminderDeps = defaultStrengthPlanReminderDeps()
     try {
       await createReminderScheduler(boss, {
         listUsers: () => listUserNames(userDb),
@@ -1416,6 +1421,7 @@ const main = async () => {
         raiseGoalStreaks: (user) => raiseGoalStreakNotifications(goalStreakDeps, user),
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
         raiseScorecardRetests: (user) => raiseScorecardRetests(scorecardReminderDeps, user),
+        raiseStrengthPlans: (user) => raiseStrengthPlanReminders(strengthPlanReminderDeps, user),
       })
     } catch (error) {
       console.error('Failed to initialize reminder scheduler:', error)

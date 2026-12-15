@@ -1291,6 +1291,7 @@ export {
   getStrengthPlan,
   listStrengthPlans,
   listStrengthPlanSessions,
+  listStrengthPlansPlannedFor,
   type StrengthPlanInput,
   type StrengthPlanPatch,
   type StrengthPlanRecord,

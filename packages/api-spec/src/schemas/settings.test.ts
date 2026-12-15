@@ -131,6 +131,24 @@ describe('strength_rest_seconds and strength_weight_step', () => {
   })
 })
 
+describe('strength_plan_reminder_time', () => {
+  const parse = (strength_plan_reminder_time: unknown) =>
+    updateSettingsInputSchema.safeParse({ strength_plan_reminder_time }).success
+
+  it('takes a time in five-minute steps, and null', () => {
+    assert.equal(parse('07:05'), true)
+    assert.equal(parse(null), true)
+  })
+
+  it('refuses anything else', () => {
+    for (const time of ['7:00', '07:03', '24:00']) assert.equal(parse(time), false, time)
+  })
+
+  it('reads as 07:00 when nothing is stored', () => {
+    assert.equal(userSettingsResponseSchema.shape.strength_plan_reminder_time.parse(undefined), '07:00')
+  })
+})
+
 describe('strength_weight_unit', () => {
   it('takes kg, lb and null, and refuses anything else', () => {
     for (const strength_weight_unit of ['kg', 'lb', null]) {

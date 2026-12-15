@@ -170,3 +170,40 @@ describe('runDueReminders with scorecard retests', () => {
     expect(visited).toEqual(['bob'])
   })
 })
+
+describe('runDueReminders with strength plans', () => {
+  test('runs the strength plan step for every user after the scorecard retests', async () => {
+    const calls: string[] = []
+    await runDueReminders({
+      listUsers: async () => ['alice', 'bob'],
+      raiseDue: async (user) => calls.push(`reminders:${user}`),
+      raiseScorecardRetests: async (user) => calls.push(`retests:${user}`),
+      raiseStrengthPlans: async (user) => calls.push(`plans:${user}`),
+    })
+    expect(calls).toEqual([
+      'reminders:alice',
+      'retests:alice',
+      'plans:alice',
+      'reminders:bob',
+      'retests:bob',
+      'plans:bob',
+    ])
+  })
+
+  test('a failing strength plan step is reported under its name and stops neither the other steps nor users', async () => {
+    const errors: [string, unknown, string][] = []
+    const visited: string[] = []
+    const boom = new Error('no strength_plans table')
+    await runDueReminders({
+      listUsers: async () => ['alice', 'bob'],
+      onUserError: (user, error, step) => errors.push([user, error, step]),
+      raiseDue: async (user) => visited.push(`reminders:${user}`),
+      raiseStrengthPlans: async (user) => {
+        if (user === 'alice') throw boom
+        visited.push(`plans:${user}`)
+      },
+    })
+    expect(errors).toEqual([['alice', boom, 'Strength plan']])
+    expect(visited).toEqual(['reminders:alice', 'reminders:bob', 'plans:bob'])
+  })
+})

@@ -334,7 +334,7 @@ export const addActivityBodySchema = z
     }),
     data: z.record(z.string(), z.unknown()).optional().meta({
       description:
-        "Structured data for this activity: the fields the type's data_schema declares (a `list` field is an array of objects, e.g. strength_training's `sets`), plus any extra keys. A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. `in_progress: true` marks a session still being logged (no end_time yet): it is not synced to Health Connect until a later update clears it; `POST /activities/start` and `POST /activities/{id}/stop` set and clear it for a timer",
+        "Structured data for this activity: the fields the type's data_schema declares (a `list` field is an array of objects, e.g. strength_training's `sets`), plus any extra keys. A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. `in_progress: true` marks a session still being logged (no end_time yet): it is not synced to Health Connect until a later update clears it; `POST /activities/start` and `POST /activities/{id}/stop` set and clear it for a timer. `plan_id`, the id of the strength plan the session was started from, must name one of the user's plans when it is set or changed (null clears it)",
     }),
     end_time: iso8601DateTimeSchema.optional().meta({
       description: 'End time (omit for point-in-time activities)',
@@ -468,7 +468,7 @@ export const updateActivityBodySchema = z
     }),
     data: z.record(z.string(), z.unknown()).optional().meta({
       description:
-        'Updated structured data fields (merged with existing data). A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. Set `in_progress: false` (with end_time) to finish a session logged live, as `POST /activities/{id}/stop` does; while the stored data has `in_progress: true` the activity is not synced to Health Connect',
+        "Updated structured data fields (merged with existing data). A set may carry `exercise_key`, a key from search_exercise_catalog, instead of or next to `exercise`: alone it names the set, next to a new name it maps that name to the catalogue entry; it is not stored on the set. Set `in_progress: false` (with end_time) to finish a session logged live, as `POST /activities/{id}/stop` does; while the stored data has `in_progress: true` the activity is not synced to Health Connect. `plan_id`, the id of the strength plan the session was started from, must name one of the user's plans when it is set or changed (null clears it)",
     }),
     end_time: iso8601DateTimeSchema
       .nullable()

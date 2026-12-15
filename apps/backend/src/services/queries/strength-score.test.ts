@@ -19,14 +19,20 @@ const curl: ExerciseSession = {
 }
 
 interface Fixture {
+  before?: Date
   periods: Period[]
+  reads?: { end: Date; start: Date }[]
   sessionsResult?: Awaited<ReturnType<typeof loadSessions>>
   sex?: 'female' | 'male' | null
   weights?: [Date, number][]
 }
 
 const depsOf = (fixture: Fixture): StrengthScoreDeps => ({
-  getTimeSeries: async () => fixture.weights ?? [[new Date(at.getTime() - 30 * DAY), 75]],
+  getLatestMetricSampleTimeBefore: async () => fixture.before,
+  getTimeSeries: async (_user, _metric, start, end) => {
+    fixture.reads?.push({ end, start })
+    return fixture.weights ?? [[new Date(at.getTime() - 30 * DAY), 75]]
+  },
   getUserSettings: async () =>
     fixture.sex === undefined ? null : ({ sex: fixture.sex } as unknown as UserSettings),
   loadSessions: async (_user, _type, _path, period) => {
@@ -76,6 +82,31 @@ describe('queryStrengthScore', () => {
     expect(result.data.score).toBeNull()
   })
 
+  test('reads the weights of the window from the last one before it', async () => {
+    const before = new Date(at.getTime() - 200 * DAY)
+    const fixture: Fixture = { before, periods: [], reads: [], sex: 'male' }
+    await queryStrengthScore('u', 'strength_training', 'sets.exercise', at, depsOf(fixture))
+    expect(fixture.reads).toEqual([{ end: at, start: before }])
+  })
+
+  test('reads the weights from the window start without an earlier one', async () => {
+    const fixture: Fixture = { periods: [], reads: [], sex: 'male' }
+    await queryStrengthScore('u', 'strength_training', 'sets.exercise', at, depsOf(fixture))
+    expect(fixture.reads).toEqual([{ end: at, start: new Date(at.getTime() - 90 * DAY) }])
+  })
+
+  test('no weight at or before the moment scored is a missing bodyweight', async () => {
+    const result = await queryStrengthScore(
+      'u',
+      'strength_training',
+      'sets.exercise',
+      at,
+      depsOf({ periods: [], sex: 'male', weights: [] }),
+    )
+    if (!result.success) throw new Error(result.error)
+    expect(result.data.missing).toEqual(['bodyweight'])
+  })
+
   test('passes on an error of the item path', async () => {
     const error = { error: 'Activity type "nope" not found', success: false as const }
     const result = await queryStrengthScore('u', 'nope', 'sets.exercise', at, {
@@ -87,7 +118,7 @@ describe('queryStrengthScore', () => {
 
 describe('queryStrengthScoreHistory', () => {
   test('loads the period widened by a window and gives a point per step', async () => {
-    const fixture: Fixture = { periods: [], sex: 'male' }
+    const fixture: Fixture = { periods: [], reads: [], sex: 'male' }
     const period = { end: at, start: new Date(at.getTime() - 14 * DAY), step_days: 7 }
     const result = await queryStrengthScoreHistory(
       'u',
@@ -97,6 +128,7 @@ describe('queryStrengthScoreHistory', () => {
       depsOf(fixture),
     )
     expect(fixture.periods).toEqual([{ end: at, start: new Date(at.getTime() - 104 * DAY) }])
+    expect(fixture.reads).toEqual([{ end: at, start: new Date(at.getTime() - 104 * DAY) }])
     if (!result.success) throw new Error(result.error)
     expect(result.data.points.map((p) => p.score)).toEqual([null, null, 112])
   })

@@ -143,6 +143,7 @@ describe('getSettingsResponse', () => {
     expect(result.strength_weight_step).toBe(2.5)
     expect(result.strength_weight_unit).toBe('kg')
     expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '07:00' })
+    expect(result.strength_plan_reminder_time).toBe('07:00')
   })
 
   test('passes the stored strength rest length and weight step through', async () => {
@@ -1060,6 +1061,37 @@ describe('validateAndUpdateSettings', () => {
 
     await validateAndUpdateSettings('testuser', { goal_streak_reminders: null })
     expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['goal_streak_reminders'])
+  })
+
+  test('stores strength_plan_reminder_time and resets it to the default with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { strength_plan_reminder_time: '06:45' })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { strength_plan_reminder_time: '06:45' },
+      [],
+    )
+
+    await validateAndUpdateSettings('testuser', { strength_plan_reminder_time: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['strength_plan_reminder_time'])
+  })
+
+  test('passes a stored strength_plan_reminder_time through', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ strength_plan_reminder_time: '06:45' })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    expect((await getSettingsResponse('testuser')).strength_plan_reminder_time).toBe('06:45')
+  })
+
+  test.each(['7:00', '07:03', '24:00'])('rejects a strength_plan_reminder_time of %s', async (time) => {
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { strength_plan_reminder_time: time })
+
+    expect(result.success).toBe(false)
   })
 
   test.each(['7:00', '07:03', '24:00'])('rejects a goal_streak_reminders time of %s', async (morning) => {

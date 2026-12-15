@@ -11,6 +11,7 @@ import { getActivityTypeDefinition } from '../db/activity-type-definitions.ts'
 import { query } from '../db/connection.ts'
 import { getPendingOutboundSync } from '../db/outbound-sync.ts'
 import { getUserSettings, mutateTrainingLoadSettings } from '../db/settings.ts'
+import { createStrengthPlan, deleteStrengthPlan } from '../db/strength-plans.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { activityWriteSchema, addActivity, deleteActivity, updateActivity } from './mutations.ts'
 
@@ -416,6 +417,65 @@ describe('updateActivity on a merged view (integration)', () => {
       const rows = await stored()
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({ data: iron, external_id: null })
+    })
+  })
+
+  describe('the plan_id of a session', () => {
+    const unknownPlan = '22222222-2222-4222-8222-222222222222'
+    const session = (plan_id: string | null, minute = 0) => ({
+      activity_type: 'strength_training',
+      data: { plan_id, sets },
+      end_time: new Date(`2026-11-25T18:${String(minute + 30).padStart(2, '0')}:00Z`),
+      start_time: new Date(`2026-11-25T18:${String(minute).padStart(2, '0')}:00Z`),
+    })
+    const plan = () =>
+      createStrengthPlan(getTestUser(), { name: 'Push', note: null, planned_for: '2026-11-25', sets: [] })
+
+    test('an add naming an unknown plan is refused', async () => {
+      expect(await addActivity(getTestUser(), session(unknownPlan))).toEqual({
+        error: `Unknown strength plan: "${unknownPlan}"`,
+        success: false,
+      })
+    })
+
+    test('an add naming a plan of the user is stored', async () => {
+      const { id } = await plan()
+      const added = await addActivity(getTestUser(), session(id))
+      expect(added.success).toBe(true)
+      expect((await getActivityById(getTestUser(), added.id!))?.data?.plan_id).toBe(id)
+    })
+
+    test('a session of a deleted plan stays editable', async () => {
+      const user = getTestUser()
+      const { id } = await plan()
+      const added = await addActivity(user, session(id))
+      await deleteStrengthPlan(user, id)
+      const edited = await updateActivity(user, added.id!, { data: { sets: sets.slice(0, 1) } })
+      expect(edited.success).toBe(true)
+      expect((await getActivityById(user, edited.id!))?.data).toMatchObject({
+        plan_id: id,
+        sets: sets.slice(0, 1),
+      })
+    })
+
+    test('an edit changing the plan to an unknown one is refused', async () => {
+      const user = getTestUser()
+      const { id } = await plan()
+      const added = await addActivity(user, session(id))
+      expect(await updateActivity(user, added.id!, { data: { plan_id: unknownPlan } })).toEqual({
+        error: `Unknown strength plan: "${unknownPlan}"`,
+        id: added.id,
+        success: false,
+      })
+    })
+
+    test('an edit clearing the plan is stored', async () => {
+      const user = getTestUser()
+      const { id } = await plan()
+      const added = await addActivity(user, session(id))
+      const edited = await updateActivity(user, added.id!, { data: { plan_id: null } })
+      expect(edited.success).toBe(true)
+      expect((await getActivityById(user, edited.id!))?.data?.plan_id).toBeNull()
     })
   })
 

@@ -47,6 +47,7 @@ type this user can receive.
 | `check_in_due`          | Reminders    | A slot of a [check-in](check-ins.md) form you scheduled is due (once per slot, within an hour of its time; marked read when a check-in does or skips the slot); a routine's lists its items and offers Done and Skip                                                                                                                                                                                                                                                                                                                                                                                                         | The form's owner                                                                                      |
 | `important_date`        | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The person's owner                                                                                    |
 | `scorecard_retest`      | Reminders    | A result a [fitness scorecard](fitness-scorecard.md#reminders) test stands on leaves its window within the test's lead (default 30 days, or a quarter of the window when that is shorter), from 08:00 local time, once per result; see [Fitness scorecard](#fitness-scorecard)                                                                                                                                                                                                                                                                                                                                               | The scorecard's owner                                                                                 |
+| `strength_plan_due`     | Reminders    | A [strength workout planned](strength-plans.md#reminder-on-the-planned-day) for today has no session yet, from the time set (default 07:00 local) to the end of the day, once per plan and day; see [Planned workouts](#planned-workouts)                                                                                                                                                                                                                                                                                                                                                                                    | The plan's owner                                                                                      |
 | `goal_streak`           | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                                                                                                                                                                                                                                       | The goal's owner                                                                                      |
 | `plan_trial_ending`     | Aurboda      | A free trial ends in 14, 3 or 1 days (once per threshold and end date, so an extended trial starts over), also mailed to a confirmed email address; checked by the hourly [plan reminders](#plan-reminders) job                                                                                                                                                                                                                                                                                                                                                                                                              | The trial account (an admin never has a trial)                                                        |
 | `release`               | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Every user                                                                                            |
@@ -235,6 +236,28 @@ Which result each test was reminded about is stored with the scorecard (`reminde
 result's time), so a result is reminded about once; the dedupe key
 `scorecard_retest:<first row id>:<its result's time>` keeps a restart from raising it twice, and
 which day was handled lives in memory. The service is `apps/backend/src/services/scorecard/reminders.ts`.
+
+## Planned workouts
+
+`strength_plan_due` reminds of a [strength workout planned](strength-plans.md#reminder-on-the-planned-day)
+for today that has no session yet. The reminder scheduler (every five minutes) raises it from the
+user setting `strength_plan_reminder_time` (`HH:MM` in five-minute steps, local time in the user's
+time zone, default 07:00; null resets it), set in Settings → **Notifications** under **Reminders**
+or through `PATCH /api/user/settings` and `update_user_settings`. It is due from that time until
+the end of the local day, so a plan made for today after the time is reminded at the next tick.
+Routines (plans without a day) are never reminded.
+
+- One notification per plan, "Planned today: Push", linking to `/strength/live?plan=<id>` to start
+  it.
+- A plan with any session is done, so it is not reminded: neither one started earlier in the day nor
+  one started early.
+- An unread reminder is marked read once a session of its plan exists, once the plan is deleted or
+  moved to another day, and the next day.
+- The dedupe key `strength_plan_due:<plan id>:<day>` keeps a restart from raising it twice, and which
+  plans were handled today lives in memory. A switched-off type is marked handled too, so it is not
+  retried all day.
+
+The service is `apps/backend/src/services/strength-plan-reminders.ts`.
 
 ## Plan reminders
 
