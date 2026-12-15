@@ -301,7 +301,7 @@ Check-in forms whose answers are logged as metrics or activities, with schedules
 
 ### Test tools
 
-Runs of Aurboda's built-in tests, whose results become metrics. Taking a test needs a screen, so
+Runs of Aurboda's built-in tests (reaction time or memory span), whose results become metrics. Taking a test needs a screen, so
 `POST /test-runs` (the web page `/tests`) has no MCP twin. See [Tests](features/tests.md).
 
 | Tool               | What it does                                                                                       |

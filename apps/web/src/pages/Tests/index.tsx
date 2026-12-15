@@ -1,5 +1,6 @@
 import { auth } from '../../state/auth'
 import { ReactionCard } from './ReactionCard'
+import { SpanCard } from './SpanCard'
 import './style.scss'
 
 export function Tests() {
@@ -16,6 +17,7 @@ export function Tests() {
             <a href="/correlations">Analyze</a>.
           </p>
           <ReactionCard />
+          <SpanCard />
         </>
       ) : (
         <p>Please log in to take a test.</p>

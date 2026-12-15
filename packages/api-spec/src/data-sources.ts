@@ -259,7 +259,8 @@ export const dataSources: DataSourceInfo[] = [
   {
     name: 'Tests',
     doc: 'features/tests.md',
-    provides: 'Reaction time (median, lapses, false starts) from Aurboda’s own built-in test',
+    provides:
+      'Reaction time (median, lapses, false starts) and memory span from Aurboda’s own built-in tests',
     how: 'Web UI (also in the Android app)',
     adminSetup: 'None',
     userSetup: 'Take a test under Log → Tests',

@@ -15,7 +15,7 @@ const issues = (error: z.ZodError): string => error.issues.map((issue) => issue.
 export const registerTestRunTools = (server: McpServer, user: string, deps: TestRunDeps = testRunDeps) => {
   server.tool(
     'query_test_runs',
-    "List the user's runs of Aurboda's built-in tests (reaction-v1: a 3-minute reaction time test), newest first, each with the summary the server computed and the metric points it wrote (source `aurboda_tests`, at its start). `include_trials` adds every trial's timing; `deleted` lists deleted runs. Taking a test needs a screen: it is done on the web page /tests.",
+    "List the user's runs of Aurboda's built-in tests (reaction-v1: a 3-minute reaction time test; span-v1: a memory span test in the style of Corsi blocks, which writes `memory_span`), newest first, each with the summary the server computed and the metric points it wrote (source `aurboda_tests`, at its start). `include_trials` adds every trial's timing; `deleted` lists deleted runs. Taking a test needs a screen: it is done on the web page /tests.",
     { ...testRunsQuerySchema.shape },
     async (params) => {
       const parsed = testRunsQuerySchema.safeParse(params)

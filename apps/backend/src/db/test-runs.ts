@@ -72,6 +72,23 @@ export const insertTestRun = async (
   return { created: false, record: existing! }
 }
 
+/** The id of a live run of this protocol and input that started at exactly this time, if any. */
+export const findLiveTestRunAt = async (
+  user: string,
+  protocol: string,
+  input: string,
+  startedAt: Date,
+): Promise<string | null> => {
+  const result = await query<{ id: string }>(
+    user,
+    `SELECT id FROM test_runs
+     WHERE protocol = $1 AND input = $2 AND started_at = $3 AND deleted_at IS NULL
+     ORDER BY id LIMIT 1`,
+    [protocol, input, startedAt],
+  )
+  return result.rows[0]?.id ?? null
+}
+
 export const listTestRuns = async (user: string, options: ListTestRunsOptions): Promise<TestRunRecord[]> => {
   const conditions = [options.deleted ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL']
   const params: unknown[] = []
