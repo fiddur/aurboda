@@ -50,6 +50,7 @@ vi.mock('../db', async () => ({
   getOverrideForActivity: vi.fn().mockResolvedValue(null),
   // Pull the real source-filter rules through so the test can't drift from production.
   getSourceFilter: (await vi.importActual<typeof TimeSeriesModule>('../db/time-series.ts')).getSourceFilter,
+  getStrengthPlan: vi.fn().mockResolvedValue(null),
   getUserNotesJoined: vi.fn().mockResolvedValue(undefined),
   getUserSettings: vi.fn(),
   insertCustomMetricDefinition: vi.fn(),

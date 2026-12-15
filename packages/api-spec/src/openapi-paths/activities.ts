@@ -93,7 +93,7 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'The added activity, or the one already stored under the given id',
         },
         400: unknownPeopleErrorResponse(
-          'Invalid body or data, an unknown activity type or person, or an end_time before start_time',
+          'Invalid body or data, an unknown activity type or person, an end_time before start_time, or an unknown strength plan id',
         ),
         409: activityConflict('The given id names a deleted activity (`activity_deleted`)'),
       },
@@ -222,7 +222,9 @@ export const paths: ZodOpenApiPathsObject = {
           content: { 'application/json': { schema: updateActivityResponseSchema } },
           description: 'The updated activity',
         },
-        400: unknownPeopleErrorResponse('Invalid body, an unknown person, or an end_time before start_time'),
+        400: unknownPeopleErrorResponse(
+          'Invalid body, an unknown person, an end_time before start_time, or an unknown strength plan id',
+        ),
         404: errorResponse('Activity not found'),
       },
       security: [{ bearerAuth: [] }],

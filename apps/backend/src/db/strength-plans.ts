@@ -64,6 +64,18 @@ export const listStrengthPlans = async (user: string): Promise<StrengthPlanRecor
   return result.rows
 }
 
+export const listStrengthPlansPlannedFor = async (
+  user: string,
+  day: string,
+): Promise<StrengthPlanRecord[]> => {
+  const result = await query<StrengthPlanRecord>(
+    user,
+    `SELECT ${COLUMNS} FROM strength_plans WHERE planned_for = $1::date ORDER BY created_at, id`,
+    [day],
+  )
+  return result.rows
+}
+
 /** A field left out of `patch` stays; `null` clears `planned_for` or `note`. Null when the plan does not exist. */
 export const updateStrengthPlan = async (
   user: string,

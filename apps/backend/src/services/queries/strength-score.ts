@@ -2,7 +2,7 @@ import { STRENGTH_SCORE_WINDOW_DAYS, type StrengthScore, type StrengthScoreHisto
 
 import type { ItemValueResult } from '../item-value-aliases.ts'
 
-import { getTimeSeries, getUserSettings } from '../../db/index.ts'
+import { getLatestMetricSampleTimeBefore, getTimeSeries, getUserSettings } from '../../db/index.ts'
 import { loadStrengthReferences, type StrengthReferences } from '../strength-references.ts'
 import {
   bodyweightLookup,
@@ -17,6 +17,7 @@ import { loadSessions, type Period } from './muscle-group-history.ts'
 const WINDOW_MS = STRENGTH_SCORE_WINDOW_DAYS * 86_400_000
 
 export interface StrengthScoreDeps {
+  getLatestMetricSampleTimeBefore: typeof getLatestMetricSampleTimeBefore
   getTimeSeries: typeof getTimeSeries
   getUserSettings: typeof getUserSettings
   loadSessions: typeof loadSessions
@@ -24,6 +25,7 @@ export interface StrengthScoreDeps {
 }
 
 export const defaultStrengthScoreDeps = (): StrengthScoreDeps => ({
+  getLatestMetricSampleTimeBefore,
   getTimeSeries,
   getUserSettings,
   loadSessions,
@@ -46,10 +48,11 @@ export const loadScoredSets = async (
 ): Promise<ItemValueResult<LoadedScoredSets>> => {
   const loaded = await deps.loadSessions(user, activityType, path, period)
   if (!loaded.success) return loaded
-  const [weights, settings] = await Promise.all([
-    deps.getTimeSeries(user, 'weight', new Date(0), new Date()),
+  const [before, settings] = await Promise.all([
+    deps.getLatestMetricSampleTimeBefore(user, 'weight', period.start),
     deps.getUserSettings(user),
   ])
+  const weights = await deps.getTimeSeries(user, 'weight', before ?? period.start, period.end)
   const references = deps.loadStrengthReferences()
   const { key, resolverOf, sessions } = loaded.data
   return {

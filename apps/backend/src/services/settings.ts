@@ -249,6 +249,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
+  strength_plan_reminder_time: true,
   strength_rest_seconds: true,
   strength_weight_step: true,
   strength_weight_unit: true,

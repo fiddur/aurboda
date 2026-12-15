@@ -482,6 +482,16 @@ the BLE `SensorService`. See [phone-sensors.md](phone-sensors.md).
 
 ## Home-screen widgets
 
+Every widget has a dashboard card that shows the same thing on the web (the
+Goals card, the [Challenge](features/dashboard.md#challenge) card, the
+[Activity Timers](features/dashboard.md#activity-timers) card). The reverse does
+not hold: a card gets a widget only where a glance or one tap without opening the
+app pays, since a widget cannot host a WebView and is a second, native
+implementation. A widget and its card share one settings schema in
+`packages/api-spec`, so the picker and the card editor offer the same choices.
+Planned: a metric widget (#2411), last sleep (#2412) and one-tap check-ins with
+their card (#2413).
+
 These `AppWidgetProvider`s live in `widget/`:
 
 - **HR Zones** (`HrZoneWidgetProvider` + `GoalsWidgetService`): the goal

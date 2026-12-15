@@ -44,9 +44,21 @@ carries the plan's id in its `data.plan_id`; a plan's `sessions` are the activit
 deleted and carry its id, newest first, each with `activity_id` and `start_time`. Deleting a plan
 deletes only the plan; its sessions keep their `plan_id`.
 
+An activity write (`POST /activities`, `/activities/start`, `PATCH /activities/{id}` and their MCP
+tools) refuses a `data.plan_id` that names no plan of the user, with a 400 `Unknown strength plan`.
+Only an id that is set or changed is checked, and null clears it, so the sessions of a deleted plan
+stay editable.
+
 Lists default to the **open** plans: routines, and plans with a day that have no session yet.
 `status=all` adds the done ones. Plans with a day come first, earliest day first, then routines by
 name (case-insensitive); ties by creation.
+
+## Reminder on the planned day
+
+On the day a plan is planned for, a [notification](notifications.md#planned-workouts),
+`strength_plan_due` ("Planned today: Push"), reminds of it until a session of it exists. It comes
+from the time set in Settings → **Notifications** under **Reminders** (default 07:00, local time)
+and links to the live session of the plan. Routines are never reminded.
 
 ## In the web app
 

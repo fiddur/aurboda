@@ -596,6 +596,7 @@ describe('listNotificationTypeSettings', () => {
       'check_in_due',
       'important_date',
       'scorecard_retest',
+      'strength_plan_due',
       'goal_streak',
       'plan_trial_ending',
       'release',

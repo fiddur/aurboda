@@ -335,6 +335,8 @@ export const syncStaleDaysValueSchema = z.number().int().min(0).max(365)
 
 export const strengthRestLengthsSeconds = [60, 90, 120, 150, 180, 240, 300] as const
 export const defaultStrengthRestSeconds = 120
+
+export const defaultStrengthPlanReminderTime = '07:00'
 export const strengthWeightUnits = ['kg', 'lb'] as const
 export type StrengthWeightUnit = (typeof strengthWeightUnits)[number]
 export const defaultStrengthWeightUnit: StrengthWeightUnit = 'kg'
@@ -466,6 +468,15 @@ export const updateSettingsInputSchema = z
       description:
         'How much sleep you need per night, in minutes (180–720); sleep debt is judged against it (set to null to reset to the default, 480)',
     }),
+    strength_plan_reminder_time: z
+      .string()
+      .regex(reminderTimeOfDayRe, 'Must be HH:MM in five-minute steps')
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          'Local time (HH:MM, five-minute steps) of the reminder of a strength workout planned for the day (set to null to reset to 07:00)',
+      }),
     strength_rest_seconds: strengthRestSecondsInputSchema
       .nullable()
       .optional()
@@ -794,6 +805,9 @@ export const userSettingsResponseSchema = baseResponseSchema
       .meta({ description: 'Biological sex for calorie calculation' }),
     sleep_need_minutes: sleepNeedMinutesSchema.default(defaultSleepNeedMinutes).meta({
       description: 'How much sleep you need per night, in minutes; sleep debt is judged against it',
+    }),
+    strength_plan_reminder_time: z.string().default(defaultStrengthPlanReminderTime).meta({
+      description: 'Local time of the planned strength workout reminder',
     }),
     strength_rest_seconds: z.number().int().default(defaultStrengthRestSeconds).meta({
       description: 'The rest after a logged set in a live strength session, in seconds',

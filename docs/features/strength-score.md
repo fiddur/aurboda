@@ -65,7 +65,8 @@ The ratios, the catalogue entries that count as each lift and where the numbers 
 ## What it needs
 
 - **Sex** in the user settings (the references differ by sex).
-- **A bodyweight**: at least one value of the `weight` metric.
+- **A bodyweight**: a value of the `weight` metric at or before the moment scored. Only the weights
+  of the period scored and the one value before it are read.
 - **Exercises matched to the catalogue**: a name that resolves to no entry, or to an entry that is
   no reference lift's, does not count.
 
