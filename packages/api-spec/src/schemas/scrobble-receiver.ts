@@ -143,7 +143,7 @@ export const listenBrainzPlayingNowResponseSchema = z
     payload: z.object({
       count: z.number().int().meta({ description: 'Always 0: now-playing is not stored' }),
       listens: z.array(listenBrainzListenSchema).meta({ description: 'Always empty' }),
-      playing_now: z.literal(true),
+      playing_now: z.boolean().meta({ description: 'Always true: this answers what is playing now' }),
       user_id: z.string().meta({ description: "The token owner's Aurboda username" }),
     }),
   })
