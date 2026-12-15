@@ -35,6 +35,7 @@ export const notificationTypes = [
   'important_date',
   'scorecard_retest',
   'strength_plan_due',
+  'goal_out_of_range',
   'goal_streak',
   'plan_trial_ending',
   'release',
@@ -243,6 +244,12 @@ export const notificationTypeInfo: Record<NotificationType, NotificationTypeInfo
     description: 'A strength workout you planned for today has no session yet',
     group: 'reminders',
     label: 'Planned workouts',
+  },
+  goal_out_of_range: {
+    admin_only: false,
+    description: 'A goal with a maximum went over it, once until it is back in range',
+    group: 'goals',
+    label: 'Goals over their maximum',
   },
   goal_streak: {
     admin_only: false,

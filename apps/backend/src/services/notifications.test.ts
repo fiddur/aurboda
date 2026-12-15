@@ -597,6 +597,7 @@ describe('listNotificationTypeSettings', () => {
       'important_date',
       'scorecard_retest',
       'strength_plan_due',
+      'goal_out_of_range',
       'goal_streak',
       'plan_trial_ending',
       'release',
@@ -637,6 +638,13 @@ describe('listNotificationTypeSettings', () => {
       group: 'reminders',
       in_app: true,
       label: 'Fitness scorecard',
+      push: true,
+    })
+    expect(settings.find((setting) => setting.type === 'goal_out_of_range')).toMatchObject({
+      admin_only: false,
+      group: 'goals',
+      in_app: true,
+      label: 'Goals over their maximum',
       push: true,
     })
   })

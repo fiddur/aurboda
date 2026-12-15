@@ -7,11 +7,24 @@ import {
   goalStreak,
 } from '@aurboda/api-spec'
 
-import type { NotificationRecord } from '../db/types.ts'
+import type { GoalRangeStateRecord, NotificationRecord } from '../db/types.ts'
 
-import { getNotificationPreference, listUnreadNotificationsByType } from '../db/index.ts'
+import {
+  getNotificationPreference,
+  listGoalRangeStates,
+  listUnreadNotificationsByType,
+  saveGoalRangeStates,
+} from '../db/index.ts'
 import { shiftDayKey } from './day-keys.ts'
 import { goalDaysAndUnit, goalFirstDay, streakDaysFrom } from './goal-history.ts'
+import {
+  goalOutOfRangeDedupeKey,
+  goalOutOfRangeText,
+  goalRangeStep,
+  goalRangeWindowDay,
+  isOverMax,
+  outOfRangeData,
+} from './goal-out-of-range.ts'
 import {
   dueStreakSlot,
   nudgeGoals,
@@ -30,7 +43,7 @@ import { getGoalsProgress, toWidgetProgress } from './goals.ts'
 import { type Notifier, notifier } from './notifications.ts'
 import { getEffectiveGoals, getSettings, getUserTimezone } from './settings.ts'
 
-const SETTLE_INTERVAL_MS = 15 * 60 * 1000
+const PROGRESS_MAX_AGE_MS = 15 * 60 * 1000
 const HISTORY_LOOKBACK_DAYS = 730
 
 export interface GoalStreakNotificationDeps {
@@ -46,8 +59,14 @@ export interface GoalStreakNotificationDeps {
   revise: Notifier['revise']
   /** user -> `${day}:${slot}` last handled; in memory, since every raise has a dedupe key. */
   handledSlots: Map<string, string>
-  /** user -> ms of the last settle that computed progress. */
-  settledAt: Map<string, number>
+  /** user -> the progress last read and when; shared by the nudge settling and the range check. */
+  progressCache: Map<string, { at: number; progress: GoalProgress[] }>
+  /** user -> the `at` of the cached progress the range check last evaluated. */
+  rangeCheckedAt: Map<string, number>
+  isRangeEnabled: (user: string) => Promise<boolean>
+  listUnreadRange: (user: string) => Promise<NotificationRecord[]>
+  getRangeStates: (user: string) => Promise<GoalRangeStateRecord[]>
+  saveRangeStates: (user: string, save: GoalRangeStateRecord[], drop: string[]) => Promise<void>
   /**
    * `${user}:${goalId}` -> the longest run before the current one, which starts on `runStart`;
    * the earlier runs cannot change while that run goes on.
@@ -66,6 +85,18 @@ const nudgeData = (row: NotificationRecord): NudgeData | null => {
   const data = row.data as Partial<NudgeData> | null
   if (data?.kind !== 'nudge' || typeof data.day !== 'string' || !Array.isArray(data.goals)) return null
   return data as NudgeData
+}
+
+const readProgress = async (
+  deps: GoalStreakNotificationDeps,
+  user: string,
+): Promise<{ at: number; progress: GoalProgress[] }> => {
+  const nowMs = deps.now().getTime()
+  const cached = deps.progressCache.get(user)
+  if (cached !== undefined && nowMs - cached.at < PROGRESS_MAX_AGE_MS) return cached
+  const fresh = { at: nowMs, progress: await deps.getProgress(user) }
+  deps.progressCache.set(user, fresh)
+  return fresh
 }
 
 const markRead = async (deps: GoalStreakNotificationDeps, user: string, dedupeKey: string | null) => {
@@ -89,11 +120,7 @@ const settle = async (
     else current.push(nudge)
   }
   if (current.length === 0) return
-  const nowMs = deps.now().getTime()
-  const last = deps.settledAt.get(user)
-  if (last !== undefined && nowMs - last < SETTLE_INTERVAL_MS) return
-  const progress = await deps.getProgress(user)
-  deps.settledAt.set(user, nowMs)
+  const { progress } = await readProgress(deps, user)
   for (const { data, row } of current) {
     const stillOpen = data.goals.some((goal) => {
       const p = progress.find((candidate) => candidate.id === goal.id)
@@ -193,6 +220,7 @@ export const raiseGoalStreakNotifications = async (
   }
 
   const { progress, streaks } = await deps.getStreaks(user)
+  deps.progressCache.set(user, { at: now.getTime(), progress })
   const goals = nudgeGoals(progress, streaks)
   // The milestones come with the morning plan, or with the last call when no morning was handled
   // today: off, missed, or before a restart (the dedupe keys keep a recompute from raising twice).
@@ -225,6 +253,45 @@ export const raiseGoalStreakNotifications = async (
   deps.handledSlots.set(user, handled)
 }
 
+/**
+ * One call per user per scheduler tick: marks read the notifications of goals back in range and
+ * raises one for each goal gone from in range to over its max since the progress last evaluated.
+ */
+export const raiseGoalOutOfRangeNotifications = async (
+  deps: GoalStreakNotificationDeps,
+  user: string,
+): Promise<void> => {
+  if (!(await deps.isRangeEnabled(user))) return
+  const { at, progress } = await readProgress(deps, user)
+  if (deps.rangeCheckedAt.get(user) === at) return
+  const [unread, stored, timezone] = await Promise.all([
+    deps.listUnreadRange(user),
+    deps.getRangeStates(user),
+    deps.getTimezone(user),
+  ])
+  for (const row of unread) {
+    const data = outOfRangeData(row)
+    if (data === null) continue
+    const p = progress.find((candidate) => candidate.id === data.goal_id)
+    if (p === undefined || !isOverMax(p)) await markRead(deps, user, row.dedupe_key)
+  }
+  const step = goalRangeStep(progress, stored)
+  // Raised before the state is saved: a failed raise saves nothing, so the next tick tries again
+  // and the dedupe key keeps it from raising twice.
+  for (const p of step.raise) {
+    const day = goalRangeWindowDay(p, new Date(at), timezone)
+    await deps.raise(user, {
+      ...goalOutOfRangeText(p),
+      data: { goal_id: p.id, kind: 'over', max: p.max, value: p.current, window_start: day },
+      dedupe_key: goalOutOfRangeDedupeKey(p.id, day),
+      link: goalLink(p.id),
+      type: 'goal_out_of_range',
+    })
+  }
+  if (step.save.length > 0 || step.drop.length > 0) await deps.saveRangeStates(user, step.save, step.drop)
+  deps.rangeCheckedAt.set(user, at)
+}
+
 const historyDays = async (user: string, goalId: string): Promise<GoalHistoryDay[]> => {
   const [goals, tz] = await Promise.all([getEffectiveGoals(user), getUserTimezone(user)])
   const goal = goals.find((g) => g.id === goalId)
@@ -240,6 +307,7 @@ export const defaultGoalStreakNotificationDeps = (): GoalStreakNotificationDeps 
   bestStreaks: new Map(),
   getHistoryDays: historyDays,
   getProgress: (user) => getGoalsProgress(user),
+  getRangeStates: listGoalRangeStates,
   getStreaks: (user) => getGoalsProgressWithStreaks(user),
   getTimes: async (user) => (await getSettings(user)).goal_streak_reminders ?? defaultGoalStreakReminders,
   getTimezone: (user) => getUserTimezone(user),
@@ -248,9 +316,16 @@ export const defaultGoalStreakNotificationDeps = (): GoalStreakNotificationDeps 
     const preference = await getNotificationPreference(user, 'goal_streak')
     return preference === null || preference.in_app || preference.push
   },
+  isRangeEnabled: async (user) => {
+    const preference = await getNotificationPreference(user, 'goal_out_of_range')
+    return preference === null || preference.in_app || preference.push
+  },
   listUnread: (user) => listUnreadNotificationsByType(user, 'goal_streak'),
+  listUnreadRange: (user) => listUnreadNotificationsByType(user, 'goal_out_of_range'),
   now: () => new Date(),
+  progressCache: new Map(),
   raise: (user, input) => notifier.raise(user, input),
+  rangeCheckedAt: new Map(),
   revise: (user, dedupeKey, patch) => notifier.revise(user, dedupeKey, patch),
-  settledAt: new Map(),
+  saveRangeStates: saveGoalRangeStates,
 })

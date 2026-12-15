@@ -187,6 +187,7 @@ export const tableCreationOrder = [
   'derived_metric_state',
   'goals',
   'goals_indexes',
+  'goal_range_state',
   'user_settings',
   'audit_log',
   'audit_log_indexes',

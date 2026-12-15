@@ -98,6 +98,9 @@ const goalWindow = (
   return { oldestDayEnd: dayEndInTz(oldestKey, tz), oldestDayStart: dayStartInTz(oldestKey, tz), windowStart }
 }
 
+export const goalWindowStartDay = (window: string, now: Date, tz: string): string =>
+  dayKey(goalWindow(window, now, tz).windowStart, tz)
+
 const computeMetricGoalProgress = async (
   user: string,
   goal: { id: string; max?: number; metric: MetricType; min?: number; window: string },

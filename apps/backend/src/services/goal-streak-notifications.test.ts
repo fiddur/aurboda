@@ -2,10 +2,14 @@ import type { GoalHistoryDay, GoalProgress, GoalStreakEntry, GoalStreakReminders
 
 import { describe, expect, test, vi } from 'vitest'
 
-import type { NotificationRecord } from '../db/types.ts'
+import type { GoalRangeStateRecord, NotificationRecord } from '../db/types.ts'
 import type { RaiseNotificationInput } from './notifications.ts'
 
-import { type GoalStreakNotificationDeps, raiseGoalStreakNotifications } from './goal-streak-notifications.ts'
+import {
+  type GoalStreakNotificationDeps,
+  raiseGoalOutOfRangeNotifications,
+  raiseGoalStreakNotifications,
+} from './goal-streak-notifications.ts'
 
 const zoneId = 'a0000003-0000-4000-8000-000000000003'
 const stepsId = 'a0000001-0000-4000-8000-000000000001'
@@ -73,7 +77,9 @@ interface Fake {
   raised: RaiseNotificationInput[]
   revised: string[]
   calls: string[]
+  rangeStore: Map<string, GoalRangeStateRecord>
   setNow: (iso: string) => void
+  setProgress: (progress: GoalProgress[]) => void
   setStreaks: (streaks: GoalStreakEntry[]) => void
 }
 
@@ -87,6 +93,10 @@ const fake = (
     history?: Record<string, GoalHistoryDay[]>
     historyError?: Error
     streaksError?: Error
+    rangeEnabled?: boolean
+    rangeStates?: GoalRangeStateRecord[]
+    rangeStore?: Map<string, GoalRangeStateRecord>
+    rangeUnread?: NotificationRecord[]
   } = {},
 ): Fake => {
   let now = new Date('2026-05-04T07:05:00Z')
@@ -94,7 +104,9 @@ const fake = (
   const raised: RaiseNotificationInput[] = []
   const revised: string[] = []
   const calls: string[] = []
-  const progress = overrides.progress ?? [zoneGoal, stepsGoal]
+  let progress = overrides.progress ?? [zoneGoal, stepsGoal]
+  const rangeStore =
+    overrides.rangeStore ?? new Map((overrides.rangeStates ?? []).map((state) => [state.goal_id, state]))
   const deps: GoalStreakNotificationDeps = {
     bestStreaks: new Map(),
     getHistoryDays: async (_user, id) => {
@@ -111,28 +123,47 @@ const fake = (
       if (overrides.streaksError) throw overrides.streaksError
       return { progress, streaks }
     },
+    getRangeStates: async () => {
+      calls.push('range-states')
+      return [...rangeStore.values()]
+    },
     getTimes: async () => overrides.times ?? { last_call: '18:00', morning: '07:00' },
     getTimezone: async () => 'UTC',
     handledSlots: new Map(),
     isEnabled: async () => overrides.enabled ?? true,
+    isRangeEnabled: async () => overrides.rangeEnabled ?? true,
     listUnread: async () => overrides.unread ?? [],
+    listUnreadRange: async () => [
+      ...(overrides.rangeUnread ?? []),
+      ...raised
+        .filter((input) => input.type === 'goal_out_of_range' && !revised.includes(input.dedupe_key ?? ''))
+        .map((input) => row(input.dedupe_key ?? '', input.data ?? {})),
+    ],
     now: () => now,
+    progressCache: new Map(),
     raise: async (_user, input) => {
       raised.push(input)
       return null
     },
+    rangeCheckedAt: new Map(),
     revise: async (_user, key, patch) => {
       if (patch.mark_read) revised.push(key)
       return null
     },
-    settledAt: new Map(),
+    saveRangeStates: async (_user, save, drop) => {
+      calls.push('save-range')
+      for (const state of save) rangeStore.set(state.goal_id, state)
+      for (const id of drop) rangeStore.delete(id)
+    },
   }
   return {
     calls,
     deps,
     raised,
+    rangeStore,
     revised,
     setNow: (iso) => (now = new Date(iso)),
+    setProgress: (next) => (progress = next),
     setStreaks: (next) => (streaks = next),
   }
 }
@@ -489,5 +520,154 @@ describe('settling the nudges', () => {
     await raiseGoalStreakNotifications(f.deps, 'alice')
     expect(f.revised).toEqual([])
     expect(f.calls).toEqual([])
+  })
+})
+
+describe('goal out of range', () => {
+  const zone5Id = 'a0000002-0000-4000-8000-000000000002'
+  const zone5 = (current: number, max: number | null = 600): GoalProgress => ({
+    current,
+    goal_type: 'metric',
+    id: zone5Id,
+    losing_tomorrow: 0,
+    max: max ?? undefined,
+    metric: 'hr_zone_5_sec',
+    min: 300,
+    unit: 'sec',
+    window: '7d',
+  })
+  const inRange = { goal_id: zone5Id, max: 600, over: false }
+  const overKey = (day: string) => `goal_out_of_range:${zone5Id}:${day}`
+  const progressCalls = (f: Fake) => f.calls.filter((c) => c === 'progress')
+
+  test('a goal already over when first seen raises nothing and is stored as over', async () => {
+    const f = fake({ progress: [zoneGoal, zone5(720)] })
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.raised).toEqual([])
+    expect([...f.rangeStore.values()]).toEqual([{ goal_id: zone5Id, max: 600, over: true }])
+  })
+
+  test('from in range to over raises once, keyed by the window’s first day', async () => {
+    const f = fake({ progress: [zoneGoal, zone5(720)], rangeStates: [inRange] })
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.raised).toEqual([
+      {
+        data: { goal_id: zone5Id, kind: 'over', max: 600, value: 720, window_start: '2026-04-28' },
+        dedupe_key: overKey('2026-04-28'),
+        link: `/goals?history=${zone5Id}`,
+        title: 'Zone 5: 12 min, over your 10 min',
+        type: 'goal_out_of_range',
+      },
+    ])
+    expect(f.rangeStore.get(zone5Id)).toEqual({ goal_id: zone5Id, max: 600, over: true })
+  })
+
+  test('staying over raises nothing more, and progress is read at most once in 15 minutes', async () => {
+    const f = fake({ progress: [zone5(720)], rangeStates: [inRange] })
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    f.calls.length = 0
+    f.setNow('2026-05-04T07:10:00Z')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.calls).toEqual([])
+    f.setNow('2026-05-04T07:20:00Z')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.calls).toEqual(['progress', 'range-states'])
+    expect(f.raised).toHaveLength(1)
+  })
+
+  test('back in range marks it read; over again in a later window raises again', async () => {
+    const f = fake({ progress: [zone5(720)], rangeStates: [inRange] })
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    f.setProgress([zone5(500)])
+    f.setNow('2026-05-04T07:20:00Z')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.revised).toEqual([overKey('2026-04-28')])
+    expect(f.rangeStore.get(zone5Id)?.over).toBe(false)
+
+    f.setProgress([zone5(720)])
+    f.setNow('2026-05-06T07:05:00Z')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => r.dedupe_key)).toEqual([overKey('2026-04-28'), overKey('2026-04-30')])
+  })
+
+  test.each([
+    ['removed', [zoneGoal]],
+    ['without its max', [zone5(720, null)]],
+  ])('a goal %s gets its notification marked read and its state dropped', async (_name, next) => {
+    const f = fake({ progress: [zone5(720)], rangeStates: [inRange] })
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    f.setProgress(next)
+    f.setNow('2026-05-04T07:20:00Z')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.revised).toEqual([overKey('2026-04-28')])
+    expect(f.rangeStore.has(zone5Id)).toBe(false)
+  })
+
+  test('with the type off nothing is read, stored or raised', async () => {
+    const f = fake({ progress: [zone5(720)], rangeEnabled: false, rangeStates: [inRange] })
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.calls).toEqual([])
+    expect(f.raised).toEqual([])
+    expect(f.rangeStore.get(zone5Id)).toEqual(inRange)
+    expect(f.deps.rangeCheckedAt.has('alice')).toBe(false)
+  })
+
+  test('a restart keeps the stored state, so the transition still raises', async () => {
+    const before = fake({ progress: [zone5(500)] })
+    await raiseGoalOutOfRangeNotifications(before.deps, 'alice')
+    expect(before.raised).toEqual([])
+    const after = fake({ progress: [zone5(720)], rangeStore: before.rangeStore })
+    after.setNow('2026-05-04T07:10:00Z')
+    await raiseGoalOutOfRangeNotifications(after.deps, 'alice')
+    expect(after.raised.map((r) => r.dedupe_key)).toEqual([overKey('2026-04-28')])
+  })
+
+  test('settling a nudge and the range check share one progress read', async () => {
+    const todayNudge = row('goal_streak:2026-05-04:morning', {
+      day: '2026-05-04',
+      goals: [{ completed_days: 10, id: zoneId }],
+      kind: 'nudge',
+      slot: 'morning',
+    })
+    const f = fake({ progress: [zoneGoal, zone5(720)], rangeStates: [inRange], unread: [todayNudge] })
+    f.setNow('2026-05-04T12:00:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(progressCalls(f)).toEqual(['progress'])
+    expect(f.raised.map((r) => r.type)).toEqual(['goal_out_of_range'])
+  })
+
+  test('the slot’s progress seeds the read', async () => {
+    const f = fake({ progress: [zoneGoal, stepsGoal, zone5(720)], rangeStates: [inRange] })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(progressCalls(f)).toEqual([])
+    expect(f.raised.map((r) => r.type)).toEqual(['goal_streak', 'goal_out_of_range'])
+  })
+
+  test('a failed raise saves nothing, and the next tick raises with the same key', async () => {
+    const f = fake({ progress: [zone5(720)], rangeStates: [inRange] })
+    const raise = f.deps.raise
+    f.deps.raise = async () => {
+      throw new Error('push gone')
+    }
+    await expect(raiseGoalOutOfRangeNotifications(f.deps, 'alice')).rejects.toThrow('push gone')
+    expect(f.calls).not.toContain('save-range')
+    expect(f.deps.rangeCheckedAt.has('alice')).toBe(false)
+    expect(f.rangeStore.get(zone5Id)).toEqual(inRange)
+
+    f.deps.raise = raise
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => r.dedupe_key)).toEqual([overKey('2026-04-28')])
+    expect(f.rangeStore.get(zone5Id)?.over).toBe(true)
+  })
+
+  test('the window is the one of when the progress was read', async () => {
+    const f = fake({ rangeStates: [inRange] })
+    f.deps.progressCache.set('alice', { at: Date.parse('2026-05-04T23:55:00Z'), progress: [zone5(720)] })
+    f.setNow('2026-05-05T00:05:00Z')
+    await raiseGoalOutOfRangeNotifications(f.deps, 'alice')
+    expect(f.calls).not.toContain('progress')
+    expect(f.raised.map((r) => r.dedupe_key)).toEqual([overKey('2026-04-28')])
   })
 })
