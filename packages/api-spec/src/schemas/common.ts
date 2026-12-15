@@ -237,6 +237,7 @@ export const dataSourceSchema = z
     'open_meteo',
     'workout_heart_rate',
     'phone_sensors',
+    'ftms',
   ])
   .meta({
     description: 'Source of the data',

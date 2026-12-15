@@ -42,9 +42,13 @@ import net.aurboda.CredentialsManager
 import net.aurboda.MainActivity
 import net.aurboda.R
 import net.aurboda.appJson
+import net.aurboda.isPermanentRefusal
+import net.aurboda.phonesensors.PhoneSensorUploadOutcome
+import net.aurboda.phonesensors.postPhoneSensorReadings
 import java.time.Instant
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.Locale
 
 private const val TAG = "SensorService"
 private const val NOTIFICATION_ID = 1001
@@ -57,6 +61,9 @@ private const val ONE_MINUTE_MS = 60_000L
 private const val RECONNECT_BASE_DELAY_MS = 2_000L
 private const val RECONNECT_MAX_DELAY_MS = 60_000L
 private const val RECONNECT_MAX_ATTEMPTS = 20
+
+/** Two bulk items each, under the server's 10,000 per request: about 80 minutes at one sample a second. */
+private const val MAX_PENDING_SPEED_SAMPLES = 4_800
 
 data class ChartDataPoint(
   val timestamp: Long, // epoch millis
@@ -73,6 +80,7 @@ data class DeviceState(
   val currentCadence: Int? = null,
   val currentSpeed: Float? = null,
   val stepsSinceStart: Int = 0,
+  val currentTreadmill: TreadmillReading? = null,
 )
 
 data class SensorServiceState(
@@ -82,6 +90,7 @@ data class SensorServiceState(
   val lastSyncTime: Instant? = null,
   val pendingSamples: Int = 0,
   val pendingCadenceSamples: Int = 0,
+  val pendingSpeedSamples: Int = 0,
   val currentHrv: Double? = null, // Latest RMSSD in ms
   val hrvReliable: Boolean = false,
   val rrIntervalCount: Int = 0,
@@ -95,6 +104,7 @@ data class SensorServiceState(
   // Convenience accessors for backward compatibility and easy access
   val hrDevice: DeviceState? get() = connectedDevices.values.find { it.device.type == SensorType.HEART_RATE }
   val rscDevice: DeviceState? get() = connectedDevices.values.find { it.device.type == SensorType.RUNNING_SPEED_CADENCE }
+  val treadmillDevice: DeviceState? get() = connectedDevices.values.find { it.device.type == SensorType.TREADMILL }
   val currentHeartRate: Int? get() = hrDevice?.currentHeartRate
   val currentCadence: Int? get() = rscDevice?.currentCadence
   val stepsSinceStart: Int get() = rscDevice?.stepsSinceStart ?: 0
@@ -196,6 +206,8 @@ class SensorService : Service() {
 
   private val sampleBuffer = mutableListOf<HeartRateSample>()
   private val cadenceSampleBuffer = mutableListOf<CadenceSample>()
+  private val speedSampleBuffer = mutableListOf<SpeedSample>()
+  private var lastRecordedSpeedKmh: Float? = null
   private val rrIntervalBuffer = ArrayDeque<Int>(RR_BUFFER_MAX_SIZE)
   private val hrChartBuffer = mutableListOf<ChartDataPoint>()
   private val hrvChartBuffer = mutableListOf<ChartDataPoint>()
@@ -353,15 +365,18 @@ class SensorService : Service() {
     val contentText =
       buildString {
         val hrText = state.currentHeartRate?.let { "HR: $it BPM" }
+        val treadmillText =
+          state.treadmillDevice
+            ?.currentTreadmill
+            ?.speedKmh
+            ?.let { String.format(Locale.ROOT, "Treadmill: %.1f km/h", it) }
         val cadenceText = state.currentCadence?.let { "Cadence: $it spm • ${state.stepsSinceStart} steps" }
         val phoneStepsText = if (state.phoneStepCounterActive) "Phone: ${state.phoneStepsSinceStart} steps" else null
+        val stepsText = cadenceText ?: phoneStepsText
+        val parts = listOfNotNull(hrText, treadmillText, stepsText)
 
         when {
-          hrText != null && cadenceText != null -> append("$hrText • $cadenceText")
-          hrText != null && phoneStepsText != null -> append("$hrText • $phoneStepsText")
-          hrText != null -> append(hrText)
-          cadenceText != null -> append(cadenceText)
-          phoneStepsText != null -> append(phoneStepsText)
+          parts.isNotEmpty() -> append(parts.joinToString(" • "))
           state.hasConnectedDevices -> append("${state.connectedDevices.size} sensor(s) connected")
           state.isConnecting -> append("Connecting...")
           reconnectJobs.isNotEmpty() -> append("Reconnecting to ${reconnectJobs.size} device(s)...")
@@ -500,6 +515,14 @@ class SensorService : Service() {
 
     jobs +=
       serviceScope.launch {
+        manager.currentTreadmill.collect { reading ->
+          updateDeviceState(deviceAddress) { it.copy(currentTreadmill = reading) }
+          updateNotification()
+        }
+      }
+
+    jobs +=
+      serviceScope.launch {
         manager.stepsSinceStart.collect { steps ->
           updateDeviceState(deviceAddress) { it.copy(stepsSinceStart = steps) }
           updateNotification()
@@ -539,10 +562,14 @@ class SensorService : Service() {
   private fun handleDeviceDisconnected(deviceAddress: String) {
     Log.d(TAG, "Device disconnected: $deviceAddress")
 
-    val wasHrDevice =
-      _serviceState.value.connectedDevices[deviceAddress]
-        ?.device
-        ?.type == SensorType.HEART_RATE
+    val disconnectedType = _serviceState.value.connectedDevices[deviceAddress]?.device?.type
+    if (disconnectedType == SensorType.TREADMILL) {
+      synchronized(bufferLock) {
+        lastRecordedSpeedKmh = null
+      }
+    }
+
+    val wasHrDevice = disconnectedType == SensorType.HEART_RATE
     if (wasHrDevice) {
       synchronized(bufferLock) {
         rrIntervalBuffer.clear()
@@ -738,6 +765,22 @@ class SensorService : Service() {
         }
       }
 
+    existingJobs +=
+      serviceScope.launch {
+        manager.treadmillReadings.collect { reading ->
+          val kmh = reading.speedKmh ?: return@collect
+          synchronized(bufferLock) {
+            if (shouldRecordSpeed(lastRecordedSpeedKmh, kmh)) {
+              speedSampleBuffer.add(
+                SpeedSample(timestamp = reading.timestamp, kmh = kmh, climbMeters = reading.climbMeters ?: 0.0),
+              )
+              lastRecordedSpeedKmh = kmh
+              updateState { it.copy(pendingSpeedSamples = speedSampleBuffer.size) }
+            }
+          }
+        }
+      }
+
     deviceJobs[deviceAddress] = existingJobs
   }
 
@@ -755,12 +798,14 @@ class SensorService : Service() {
 
   private suspend fun syncPendingSamples() {
     val hrSamplesToSync: List<HeartRateSample>
+    val speedSamplesToSync: List<SpeedSample>
     val rrIntervalsForHrv: List<Int>
     val completedStepBuckets: List<MinuteStepBucket>
     val completedPhoneStepBuckets: List<MinuteStepBucket>
 
     synchronized(bufferLock) {
       hrSamplesToSync = sampleBuffer.toList()
+      speedSamplesToSync = speedSampleBuffer.toList()
       // Copy RR intervals for HRV calculation (don't clear - rolling window)
       rrIntervalsForHrv = rrIntervalBuffer.toList()
 
@@ -790,9 +835,16 @@ class SensorService : Service() {
       // Clear raw cadence samples (they've been accumulated into buckets)
       cadenceSampleBuffer.clear()
 
-      if (hrSamplesToSync.isEmpty() && completedStepBuckets.isEmpty() && completedPhoneStepBuckets.isEmpty()) return
+      if (hrSamplesToSync.isEmpty() &&
+        speedSamplesToSync.isEmpty() &&
+        completedStepBuckets.isEmpty() &&
+        completedPhoneStepBuckets.isEmpty()
+      ) {
+        return
+      }
       sampleBuffer.clear()
-      updateState { it.copy(pendingSamples = 0, pendingCadenceSamples = 0) }
+      speedSampleBuffer.clear()
+      updateState { it.copy(pendingSamples = 0, pendingCadenceSamples = 0, pendingSpeedSamples = 0) }
     }
 
     if (hrSamplesToSync.isNotEmpty()) {
@@ -805,6 +857,21 @@ class SensorService : Service() {
         }
       } else {
         bufferForHealthConnect(LiveHealthConnectBuffer(heartRate = hrSamplesToSync))
+      }
+    }
+
+    if (speedSamplesToSync.isNotEmpty()) {
+      Log.d(TAG, "Syncing ${speedSamplesToSync.size} treadmill speed samples")
+      if (!syncSpeedToBackend(speedSamplesToSync)) {
+        synchronized(bufferLock) {
+          speedSampleBuffer.addAll(0, speedSamplesToSync)
+          val overflow = speedSampleBuffer.size - MAX_PENDING_SPEED_SAMPLES
+          if (overflow > 0) {
+            Log.w(TAG, "Dropping the $overflow oldest unsent treadmill samples")
+            speedSampleBuffer.subList(0, overflow).clear()
+          }
+          updateState { it.copy(pendingSpeedSamples = speedSampleBuffer.size) }
+        }
       }
     }
 
@@ -944,6 +1011,41 @@ class SensorService : Service() {
     } catch (e: Exception) {
       Log.e(TAG, "Backend sync error", e)
       false
+    }
+  }
+
+  private suspend fun syncSpeedToBackend(samples: List<SpeedSample>): Boolean {
+    val credentials =
+      CredentialsManager.getCredentials(this) ?: run {
+        Log.w(TAG, "No credentials, skipping backend sync")
+        return true // Don't block on missing credentials
+      }
+
+    if (samples.isEmpty()) return true
+
+    return when (
+      val outcome =
+        postPhoneSensorReadings(
+          httpClient,
+          credentials.apiUrl,
+          credentials.authToken,
+          treadmillMetricReadings(samples),
+          source = FTMS_SOURCE,
+        )
+    ) {
+      is PhoneSensorUploadOutcome.Sent -> {
+        if (outcome.refusedIndexes.isNotEmpty()) {
+          Log.w(TAG, "Backend refused ${outcome.refusedIndexes.size} treadmill readings")
+        }
+        Log.d(TAG, "Treadmill backend sync succeeded (${samples.size} samples)")
+        true
+      }
+      is PhoneSensorUploadOutcome.Failed -> {
+        // A 404 is a server without the route, so the samples wait for it; another refusal would refuse them forever.
+        val refused = outcome.status != 404 && isPermanentRefusal(outcome.status)
+        Log.w(TAG, "Treadmill backend sync failed: ${outcome.status} ${outcome.message}${if (refused) ", dropping them" else ""}")
+        refused
+      }
     }
   }
 
@@ -1306,6 +1408,8 @@ class SensorService : Service() {
     synchronized(bufferLock) {
       sampleBuffer.clear()
       cadenceSampleBuffer.clear()
+      speedSampleBuffer.clear()
+      lastRecordedSpeedKmh = null
       rrIntervalBuffer.clear()
       hrChartBuffer.clear()
       hrvChartBuffer.clear()

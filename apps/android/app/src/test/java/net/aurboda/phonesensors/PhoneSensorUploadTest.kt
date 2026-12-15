@@ -72,6 +72,16 @@ class PhoneSensorUploadTest {
     }
 
   @Test
+  fun `posts under the given source`() =
+    runTest {
+      postPhoneSensorReadings(client(), api, "tok", listOf(reading("speed", 2.5)), source = "ftms")
+      assertEquals(
+        json("""{"source":"ftms","data":[{"metric":"speed","time":"2026-12-09T10:15:30Z","value":2.5}]}"""),
+        json(seen.single().body),
+      )
+    }
+
+  @Test
   fun `a 200 with errors is sent, with the refused indexes`() =
     runTest {
       val outcome =
