@@ -1,3 +1,4 @@
+import { NO_PASSWORD_TO_CHANGE_ERROR } from '@aurboda/api-spec'
 import express, { type RequestHandler } from 'express'
 import supertest from 'supertest'
 import { describe, expect, test, vi } from 'vitest'
@@ -5,8 +6,11 @@ import { describe, expect, test, vi } from 'vitest'
 import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { VerificationSendResult } from '../services/account-recovery.ts'
 import type { UserAccount } from '../services/central-user-accounts.ts'
+import type { PasswordAttempt, PasswordChanger } from '../services/password-change.ts'
 
-import { createAccountRouter } from './account-router.ts'
+import { SESSION_ONLY_MESSAGE } from '../api/session-only.ts'
+import { errorResponseBody, isHttpError } from '../http-error.ts'
+import { createAccountRouter, WRONG_CURRENT_PASSWORD_ERROR } from './account-router.ts'
 
 const asAlice: RequestHandler = (req, _res, next) => {
   req.user = 'alice'
@@ -208,5 +212,87 @@ describe('/account/email', () => {
     const res = await supertest(app).post('/account/email/verification')
     expect(res.status).toBe(status)
     expect(res.body.success).toBe(false)
+  })
+})
+
+describe('POST /account/password', () => {
+  const buildPasswordApp = (change: PasswordChanger) => {
+    const attempt = { allowed: true as const, inconclusive: vi.fn(), succeeded: vi.fn() }
+    const beginAttempt = vi.fn((_req: unknown, _username: string): PasswordAttempt => attempt)
+    const app = express()
+    app.use(express.json())
+    app.use(
+      '/account',
+      createAccountRouter(asAlice, vi.fn<AccountDeleter>(), undefined, undefined, { beginAttempt, change }),
+    )
+    app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      const status = isHttpError(err) ? err.status : 500
+      res.status(status).json(errorResponseBody(err, status))
+    })
+    return { app, beginAttempt }
+  }
+  const body = { current_password: 'old', new_password: 'new' }
+
+  test('answers the new session token', async () => {
+    const change = vi.fn<PasswordChanger>(async (_user, _body, begin) => {
+      begin()
+      return { ok: true, token: 'new-session' }
+    })
+    const { app, beginAttempt } = buildPasswordApp(change)
+    const res = await supertest(app)
+      .post('/account/password')
+      .set('Authorization', 'Bearer old-session')
+      .send(body)
+
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ success: true, token: 'new-session' })
+    expect(change).toHaveBeenCalledWith('alice', body, expect.any(Function))
+    expect(beginAttempt).toHaveBeenCalledWith(expect.anything(), 'alice')
+  })
+
+  test.each([
+    [{ error: 'wrong_password', ok: false } as const, 401, WRONG_CURRENT_PASSWORD_ERROR],
+    [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_CHANGE_ERROR],
+  ])('maps %o to %i', async (result, status, error) => {
+    const { app } = buildPasswordApp(async () => result)
+    const res = await supertest(app).post('/account/password').send(body)
+
+    expect(res.status).toBe(status)
+    expect(res.body).toEqual({ error, success: false })
+  })
+
+  test('too many failed logins answer 429 with Retry-After', async () => {
+    const { app } = buildPasswordApp(async () => ({
+      error: 'rate_limited',
+      ok: false,
+      retry_after_seconds: 42,
+    }))
+    const res = await supertest(app).post('/account/password').send(body)
+
+    expect(res.status).toBe(429)
+    expect(res.headers['retry-after']).toBe('42')
+  })
+
+  test('refuses an API token without trying the change', async () => {
+    const change = vi.fn<PasswordChanger>()
+    const { app } = buildPasswordApp(change)
+    const res = await supertest(app)
+      .post('/account/password')
+      .set('Authorization', 'Bearer aur_pat_anything')
+      .send(body)
+
+    expect(res.status).toBe(403)
+    expect(res.body).toEqual({ error: SESSION_ONLY_MESSAGE, success: false })
+    expect(change).not.toHaveBeenCalled()
+  })
+
+  test('400 without a new password', async () => {
+    const change = vi.fn<PasswordChanger>()
+    const res = await supertest(buildPasswordApp(change).app)
+      .post('/account/password')
+      .send({ current_password: 'old', new_password: '' })
+
+    expect(res.status).toBe(400)
+    expect(change).not.toHaveBeenCalled()
   })
 })

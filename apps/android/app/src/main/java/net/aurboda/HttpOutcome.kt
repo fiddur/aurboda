@@ -16,7 +16,8 @@ fun classifyHttpStatus(status: Int): HttpOutcome =
     else -> HttpOutcome.Failed
   }
 
-const val SESSION_REFUSED_MESSAGE = "Your session is no longer valid. Please log in again."
+const val SESSION_REFUSED_MESSAGE =
+  "You were signed out, for example because the account's password was changed or reset. Please log in again."
 
 const val READ_ONLY_FALLBACK_MESSAGE = "This account is read-only until the plan is renewed"
 

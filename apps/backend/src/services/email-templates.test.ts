@@ -61,6 +61,30 @@ describe('messages', () => {
     }
   })
 
+  test('the recovery mail says a new password signs out other devices', () => {
+    const message = recoveryEmail({ link, username: 'alice' })
+    for (const part of [message.text, message.html]) {
+      expect(part).toContain('signs you out on every other device and browser, the Android app included')
+      expect(part).toContain('API tokens and MCP connections keep working')
+    }
+  })
+
+  test('the reset and change notices say other devices were signed out, the recovery sign-in does not', () => {
+    const changed = recoveryNoticeEmail({ kind: 'password_changed', username: 'alice' })
+    expect(changed.subject).toBe('Your Aurboda password was changed')
+    expect(changed.text).toContain('was just changed in Settings')
+    for (const kind of ['password_reset', 'password_changed'] as const) {
+      const message = recoveryNoticeEmail({ kind, username: 'alice' })
+      for (const part of [message.text, message.html]) {
+        expect(part).toContain('the Android app included, has been signed out')
+        expect(part).toContain('API tokens and MCP connections were kept')
+      }
+    }
+    const signIn = recoveryNoticeEmail({ kind: 'recovery_sign_in', username: 'alice' })
+    expect(signIn.text).not.toContain('signed out')
+    expect(signIn.html).not.toContain('signed out')
+  })
+
   test('the test mail is fixed', () => {
     expect(testEmail().subject).toBe('Aurboda test mail')
   })

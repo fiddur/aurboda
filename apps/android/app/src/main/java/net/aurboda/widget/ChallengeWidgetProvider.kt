@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
 import net.aurboda.MainActivity
+import net.aurboda.forgetRefusedToken
 import net.aurboda.R
 import net.aurboda.api.models.ChallengeAggregation
 import net.aurboda.api.models.ChallengeStanding
@@ -94,7 +95,8 @@ class ChallengeWidgetWorker(
         val ids = manager.getAppWidgetIds(ComponentName(applicationContext, ChallengeWidgetProvider::class.java))
         if (ids.isEmpty()) return Result.success()
         val credentials = CredentialsManager.getCredentials(applicationContext)
-        val httpClient: HttpClient = syncHttpClient()
+        val httpClient: HttpClient =
+            syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) })
         try {
             // The user's own challenges are the same for every widget: one round-trip per refresh.
             val lists = credentials?.let { fetchChallengeWidgetLists(httpClient, it) }

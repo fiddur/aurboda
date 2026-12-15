@@ -357,14 +357,23 @@ Linking a provider is web-only: the embedded Settings page shows no Link buttons
 ## Refused tokens and read-only accounts
 
 - **401: logged out.** The HTTP clients that carry the stored token (background
-  sync, the Sync tab, the app shell) install `tokenRefusalPlugin`
-  (`SessionRefusal.kt`): a `401` to a request whose bearer token is the stored one
-  clears the credentials and flags the session as refused. The app then shows the
-  login screen with "Your session is no longer valid. Please log in again." — at
-  once when it is open, otherwise on the next open. The embedded pages never tell
+  sync, the Sync tab, the app shell, the notification poll, the widgets, the phone
+  sensors) install `tokenRefusalPlugin` (`SessionRefusal.kt`): a `401` to a
+  request whose bearer token is the stored one clears the credentials and flags
+  the session as refused. That is what happens after the account's password is
+  changed or reset elsewhere ([account-recovery.md](account-recovery.md#existing-sessions)).
+  The app then shows the login screen with "You were signed out, for example
+  because the account's password was changed or reset. Please log in again." — at
+  once when it is open, otherwise on the next open. When background work (sync,
+  the notification poll, a widget, the phone sensors) is the one refused, a
+  "Signed out of Aurboda" notification says so, in its own **Sign-in** channel,
+  and goes away at the next sign-in. The embedded pages never tell
   the app about a `401` (they get the token through the auth bridge), so the app
   checks the stored token itself (`GET /api/user/settings`) whenever the main
   screen resumes. Background sync that hits a `401` stops without a retry.
+  Changing the password on the embedded Settings page signs the app out as well:
+  the new token stays with the page and the bridge only passes tokens from the app
+  to the page, so the app's own token is refused at its next check.
 - **402: read-only.** A read-only account (plan or trial expired) is answered
   `402` with `{ error, payment_url }` on every write. Sync stops that run without
   a retry or backoff, keeps the queued data (the Add Data queue, the Health Connect
@@ -663,8 +672,10 @@ AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the ser
 password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
 The self-updater points at an unreachable URL, so no update prompt covers the screens.
 
-`SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, and opens
-**Notifications** as an embedded page, with a screenshot after each step (by `screencap` to
+`SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, opens
+**Notifications** as an embedded page, and then stores a token the server refuses and brings the app
+back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
+a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
 Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.

@@ -12,6 +12,8 @@ import {
 } from './openapi-paths/responses.ts'
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import {
+  changePasswordBodySchema,
+  changePasswordResponseSchema,
   recoveryCompleteBodySchema,
   recoveryCompleteResponseSchema,
   recoveryRequestBodySchema,
@@ -6794,6 +6796,38 @@ export const openApiDocument = createDocument({
           tags: ['Settings'],
         },
       },
+      '/account/password': {
+        post: {
+          description:
+            "Change the signed-in account's password, given the current one. It ends every other session token of the account (other browsers, the Android app, `GET /auth/token` tokens); API tokens, MCP sign-ins and Health Bridge devices keep working. The answer's token is the new session: the client replaces the token it holds with it. A wrong current password counts as a failed login. An account without a password sign-in (created through single sign-on, or passkey-only) sets its first password with a recovery link instead. Allowed for a read-only account. No MCP twin: it is session-only.",
+          requestBody: { content: { 'application/json': { schema: changePasswordBodySchema } } },
+          responses: {
+            200: {
+              content: { 'application/json': { schema: changePasswordResponseSchema } },
+              description: 'The password is changed; the answer carries the new session token',
+            },
+            400: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Validation error',
+            },
+            401: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Not signed in, or the current password is wrong',
+            },
+            409: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'The account has no password sign-in; set one with a recovery link',
+            },
+            429: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Too many failed logins; try again later',
+            },
+          },
+          security: [{ bearerAuth: [] }],
+          summary: 'Change my password',
+          tags: ['Settings'],
+        },
+      },
       '/account/email/verification': {
         post: {
           description:
@@ -6864,7 +6898,7 @@ export const openApiDocument = createDocument({
       '/account/recovery/complete': {
         post: {
           description:
-            "Use a recovery link: with `new_password`, sets the account's password; without it, changes nothing about the password. Either way the answer is a session token like `/login`'s, with the username, so the user can then add a new passkey. The link works once, within 30 minutes, and only while the address it went to is still the account's verified email. Works for a read-only account. Public and rate-limited per client IP. No MCP twin, like `/login`.",
+            "Use a recovery link: with `new_password`, sets the account's password and ends every other session token of the account (browsers, the Android app, `GET /auth/token` tokens; API tokens and MCP sign-ins keep working); without it, changes nothing about the password and ends nothing. Either way the answer is a session token like `/login`'s, with the username, so the user can then add a new passkey. The link works once, within 30 minutes, and only while the address it went to is still the account's verified email. Works for a read-only account. Public and rate-limited per client IP. No MCP twin, like `/login`.",
           requestBody: { content: { 'application/json': { schema: recoveryCompleteBodySchema } } },
           responses: {
             200: {

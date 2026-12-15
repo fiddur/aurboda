@@ -48,20 +48,53 @@ and REST only, like `/login`.
 
    Either way you are signed in. A read-only account (an expired plan) can recover too.
 
-5. A short notice goes to the address afterwards: "Your Aurboda password was reset", or "Your Aurboda
-   account was signed in to with a recovery link". It carries no link. The account's audit log records
-   "Password reset by email" or "Recovery sign-in", and is trimmed to its retention as on any sign-in.
+5. A short notice goes to the address afterwards: "Your Aurboda password was reset", which also says
+   that every other device and browser was signed out and that API tokens and MCP connections were
+   kept, or "Your Aurboda account was signed in to with a recovery link". It carries no link. The
+   account's audit log records "Password reset by email; other sessions signed out" or "Recovery
+   sign-in", and is trimmed to its retention as on any sign-in.
 
 Over the API, both steps are public and REST only, like `/login`, and limited per client IP like it
 (see [admin.md](admin.md#rate-limits)): `POST /account/recovery/request` `{ identifier }` and
 `POST /account/recovery/complete` `{ token, new_password? }`, which answers like `/login`
 (`{ token, is_admin }`) plus the `username`.
 
+## Changing the password in Settings
+
+**Settings → Password** changes the password of the signed-in account: the current password, the new
+one, and the new one again. A wrong current password counts as a failed sign-in, against the same
+limits as the login page. An account with no password sign-in (created through a
+[sign-in provider](sso.md), or with passkeys only) is refused there; it sets its first password with a
+recovery link instead, so a stolen session cannot add a password to it. Like a reset, a change ends
+the account's other sessions (below), records "Password changed in Settings; other sessions signed
+out" in the audit log and mails "Your Aurboda password was changed" to a verified address.
+
+Over the API it is `POST /account/password` `{ current_password, new_password }`, which answers
+`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
+sign-in, `429` after too many failed sign-ins. It needs a signed-in session: an API token is refused
+with `403`, and there is no MCP tool. A read-only account can change its password.
+
 ## Existing sessions
 
-Resetting a password does **not** sign out other sessions: Aurboda's session tokens are stateless and
-cannot be revoked one user at a time yet, so a browser or app that was signed in stays signed in. If
-you reset the password because someone else may know it, also tell the server admin.
+Setting a new password, by a reset link or in Settings, ends every **other session token** of the
+account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
+page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
+sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under
+**Settings**. A recovery sign-in without a new password (to add a passkey) ends nothing.
+
+A browser whose session was ended goes to the login page with "You were signed out", and the
+Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
+Changing the password from the Android app's own Settings page signs the app out too, since the new
+token stays with the page: sign in again with the new password.
+
+How: each session token carries the time it was issued, authenticated by its encryption, and
+`user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token
+issued at or before it is refused. The process making the change starts refusing older tokens
+before it writes the time, so a token an old session mints while the change runs is refused too. Tokens from before this release carry no issue time and keep working
+until the account's first reset or change, which refuses them. Each backend process keeps the times
+in memory: the one that sets the password knows at once, another learns within two minutes. During
+a deploy, an older version still running does not check the time until it stops, and a sign-in made
+on it right after a reset is refused by the new version, so sign in once more.
 
 ## What is never sent or kept
 

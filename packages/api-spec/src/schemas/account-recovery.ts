@@ -43,7 +43,7 @@ export const recoveryCompleteBodySchema = z
   .object({
     new_password: accountPasswordSchema.optional().meta({
       description:
-        'The new password. Leave it out to sign in without changing the password (for adding a new passkey)',
+        "The new password. Leave it out to sign in without changing the password (for adding a new passkey). Setting it ends the account's other session tokens (browsers, the Android app, `GET /auth/token` tokens); API tokens and MCP sign-ins keep working. The answer's token is the new session.",
     }),
     token: emailLinkTokenSchema,
   })
@@ -62,3 +62,29 @@ export const recoveryCompleteResponseSchema = loginResponseSchema
   })
 
 export type RecoveryCompleteResponse = z.infer<typeof recoveryCompleteResponseSchema>
+
+export const changePasswordBodySchema = z
+  .object({
+    current_password: accountPasswordSchema.meta({ description: "The account's password now" }),
+    new_password: accountPasswordSchema.meta({ description: 'The new password' }),
+  })
+  .meta({
+    description: "Changes the signed-in account's password, given the current one",
+    id: 'ChangePasswordBody',
+  })
+
+export type ChangePasswordBody = z.infer<typeof changePasswordBodySchema>
+
+export const changePasswordResponseSchema = baseResponseSchema
+  .extend({
+    token: z.string().meta({
+      description:
+        'The new session token. Every other session token of the account no longer works, so the client replaces the one it holds with this one.',
+    }),
+  })
+  .meta({ id: 'ChangePasswordResponse' })
+
+export type ChangePasswordResponse = z.infer<typeof changePasswordResponseSchema>
+
+export const NO_PASSWORD_TO_CHANGE_ERROR =
+  'This account has no password yet; set one with a recovery link from the login page'

@@ -88,6 +88,7 @@ import {
   ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
   ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
   ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
+  ALTER_USER_ACCOUNTS_SESSION_COLUMNS,
   createUserAccountsApi,
   CREATE_USER_ACCOUNTS_TABLE,
   type UserAccountsApi,
@@ -578,6 +579,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
         ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
         ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
         ...ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+        ...ALTER_USER_ACCOUNTS_SESSION_COLUMNS,
       ]) {
         await client.query(stmt)
       }

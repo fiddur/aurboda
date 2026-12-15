@@ -1,6 +1,16 @@
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto'
 import { describe, expect, test } from 'vitest'
 
-import { createAuth } from './auth.ts'
+import {
+  createAuth,
+  IAT_MAX_SKEW_MS,
+  IAT_SINCE_MS,
+  isSessionCurrent,
+  issuedAtOf,
+  SESSION_IV_LENGTH,
+  sessionAfter,
+  sessionIv,
+} from './auth.ts'
 
 const VALID_SALT = 'test-secret-key-32-bytes-long!!!' // exactly 32 bytes
 
@@ -134,6 +144,112 @@ describe('auth', () => {
       const token = auth1.createToken('testuser')
 
       expect(() => auth2.getUsernameFromToken(token)).toThrow('unauthenticated')
+    })
+  })
+
+  describe('issued-at', () => {
+    const NOW = Date.UTC(2026, 11, 15, 12)
+    const auth = createAuth(VALID_SALT, { now: () => NOW })
+    const ivOf = (token: string) => Buffer.from(token.split('-')[1], 'base64')
+
+    const legacyDecode = (token: string): string => {
+      const [encrypted, iv, tag] = token.split('-')
+      const decipher = createDecipheriv('aes-256-gcm', VALID_SALT, Buffer.from(iv, 'base64'))
+      decipher.setAuthTag(Buffer.from(tag, 'base64'))
+      return decipher.update(encrypted, 'base64', 'utf8') + decipher.final('utf8')
+    }
+
+    const legacyToken = (username: string): string => {
+      const iv = randomBytes(12)
+      iv[0] = 0x00
+      const cipher = createCipheriv('aes-256-gcm', VALID_SALT, iv)
+      return (
+        cipher.update(username, 'utf8', 'base64') +
+        cipher.final('base64') +
+        `-${iv.toString('base64')}-${cipher.getAuthTag().toString('base64')}`
+      )
+    }
+
+    test('a new token keeps three parts and decodes with the old algorithm', () => {
+      const token = auth.createToken('ada')
+      expect(token.split('-')).toHaveLength(3)
+      expect(legacyDecode(token)).toBe('ada')
+    })
+
+    test('issuedAtOf reads the time createToken wrote, defaulting to now', () => {
+      const at = new Date(NOW - 60_000)
+      expect(issuedAtOf(ivOf(auth.createToken('ada', at)), NOW)).toBe(at.getTime())
+      expect(issuedAtOf(ivOf(auth.createToken('ada')), NOW)).toBe(NOW)
+    })
+
+    test('issuedAtOf is null without the mark, for implausible times and for a wrong length', () => {
+      const unmarked = sessionIv(NOW)
+      unmarked[0] = 0x00
+      expect(issuedAtOf(unmarked, NOW)).toBeNull()
+      expect(issuedAtOf(sessionIv(IAT_SINCE_MS - 1), NOW)).toBeNull()
+      expect(issuedAtOf(sessionIv(NOW + IAT_MAX_SKEW_MS + 1), NOW)).toBeNull()
+      expect(issuedAtOf(sessionIv(NOW + IAT_MAX_SKEW_MS), NOW)).toBe(NOW + IAT_MAX_SKEW_MS)
+      expect(issuedAtOf(sessionIv(NOW).subarray(0, SESSION_IV_LENGTH - 1), NOW)).toBeNull()
+      expect(issuedAtOf(sessionIv(NOW).subarray(0, 12), NOW)).toBeNull()
+      expect(sessionIv(NOW)).toHaveLength(20)
+    })
+
+    test('a legacy token is accepted until the account has a valid-from', () => {
+      const token = legacyToken('ada')
+      let validFrom: Date | null = null
+      const checked = createAuth(VALID_SALT, { now: () => NOW, sessionsValidFrom: () => validFrom })
+      expect(checked.getUsernameFromToken(token)).toBe('ada')
+      validFrom = new Date(IAT_SINCE_MS)
+      expect(() => checked.getUsernameFromToken(token)).toThrow('unauthenticated')
+    })
+
+    test('a new token is refused when issued at or before valid-from, accepted after it', () => {
+      const validFrom = new Date(NOW - 1000)
+      const checked = createAuth(VALID_SALT, { now: () => NOW, sessionsValidFrom: () => validFrom })
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW - 1001)))).toThrow(
+        'unauthenticated',
+      )
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', validFrom))).toThrow(
+        'unauthenticated',
+      )
+      expect(checked.getUsernameFromToken(checked.createToken('ada', sessionAfter(validFrom)))).toBe('ada')
+      expect(checked.getUsernameFromToken(checked.createToken('ada', new Date(NOW)))).toBe('ada')
+    })
+
+    test('valid-from is looked up for the decrypted user', () => {
+      const checked = createAuth(VALID_SALT, {
+        now: () => NOW,
+        sessionsValidFrom: (username) => (username === 'ada' ? new Date(NOW) : null),
+      })
+      const before = new Date(NOW - 1)
+      expect(() => checked.getUsernameFromToken(checked.createToken('ada', before))).toThrow()
+      expect(checked.getUsernameFromToken(checked.createToken('bob', before))).toBe('bob')
+    })
+
+    test('flipping a bit of the issued-at breaks the token', () => {
+      const token = auth.createToken('ada', new Date(NOW - 5000))
+      const [encrypted, iv, tag] = token.split('-')
+      const ivBuf = Buffer.from(iv, 'base64')
+      ivBuf[7] ^= 0x01
+      expect(() => auth.getUsernameFromToken(`${encrypted}-${ivBuf.toString('base64')}-${tag}`)).toThrow(
+        'unauthenticated',
+      )
+    })
+
+    test('two tokens minted in one millisecond do not share a nonce', () => {
+      const ivs = new Set(Array.from({ length: 1000 }, () => sessionIv(NOW).toString('hex')))
+      expect(ivs.size).toBe(1000)
+      expect(sessionIv(NOW).subarray(8)).toHaveLength(12)
+    })
+
+    test('isSessionCurrent', () => {
+      const validFrom = new Date(NOW)
+      expect(isSessionCurrent(null, null)).toBe(true)
+      expect(isSessionCurrent(NOW - 1, null)).toBe(true)
+      expect(isSessionCurrent(null, validFrom)).toBe(false)
+      expect(isSessionCurrent(NOW - 1, validFrom)).toBe(false)
+      expect(isSessionCurrent(NOW, validFrom)).toBe(false)
+      expect(isSessionCurrent(NOW + 1, validFrom)).toBe(true)
     })
   })
 })

@@ -19,6 +19,8 @@ import net.aurboda.DataResult
 import net.aurboda.R
 import net.aurboda.WidgetGoalProgress
 import net.aurboda.fetchGoalsProgress
+import net.aurboda.forgetRefusedToken
+import net.aurboda.tokenRefusalPlugin
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -74,6 +76,7 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
 
         val httpClient = HttpClient(Android) {
             install(ContentNegotiation) { json(appJson) }
+            install(tokenRefusalPlugin { forgetRefusedToken(context, it, notify = true) })
         }
 
         return try {

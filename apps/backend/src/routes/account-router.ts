@@ -1,9 +1,15 @@
+import type { Request } from 'express'
+
 import {
   type AccountEmailResponse,
   type AccountPlanResponse,
   type BaseResponse,
+  type ChangePasswordBody,
+  changePasswordBodySchema,
+  type ChangePasswordResponse,
   type DeleteAccountBody,
   deleteAccountBodySchema,
+  NO_PASSWORD_TO_CHANGE_ERROR,
   type SendEmailVerificationResponse,
   type UpdateAccountEmailBody,
   updateAccountEmailBodySchema,
@@ -12,10 +18,13 @@ import {
 import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountPlans } from '../services/account-plan.ts'
 import type { VerificationSendResult } from '../services/account-recovery.ts'
+import type { PasswordAttempt, PasswordChanger } from '../services/password-change.ts'
 
+import { sendTooManyRequests } from '../api/rate-limit-middleware.ts'
 import { sessionOnly } from '../api/session-only.ts'
 import { accountDeletionStatus } from '../services/account-deletion.ts'
 import { type AccountEmailDeps, getAccountEmail, setAccountEmail } from '../services/account-email.ts'
+import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
 
@@ -29,11 +38,20 @@ const VERIFICATION_FAILURES: Record<
   rate_limited: [429, 'Too many verification mails in the last hour; try again later'],
 }
 
+export const WRONG_CURRENT_PASSWORD_ERROR = 'The current password is wrong'
+
+export interface AccountPasswordDeps {
+  change: PasswordChanger
+  /** Books a failed login for the request's client and the username, as `/login` does. */
+  beginAttempt: (req: Request, username: string) => PasswordAttempt
+}
+
 export const createAccountRouter = (
   authMiddleware: AnyMiddleware,
   deleteAccount: AccountDeleter,
   accountPlans?: Pick<AccountPlans, 'getMyPlan'>,
   accountEmail?: AccountEmailDeps,
+  accountPassword?: AccountPasswordDeps,
 ): TypedRouter => {
   const router = typedRouter()
 
@@ -86,6 +104,30 @@ export const createAccountRouter = (
         }
         const [status, error] = VERIFICATION_FAILURES[result]
         res.status(status).json({ error, success: false })
+      },
+    )
+  }
+
+  if (accountPassword) {
+    router.post<Record<string, never>, ChangePasswordResponse | BaseResponse, ChangePasswordBody>(
+      '/password',
+      authMiddleware,
+      sessionOnly,
+      validateBody(changePasswordBodySchema),
+      async (req, res) => {
+        const user = req.user!
+        const result = await accountPassword.change(user, req.body, () =>
+          accountPassword.beginAttempt(req, user),
+        )
+        if (result.ok) return res.json({ success: true, token: result.token })
+        if (result.error === 'rate_limited') {
+          const wait = result.retry_after_seconds
+          return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
+        }
+        if (result.error === 'no_password') {
+          return res.status(409).json({ error: NO_PASSWORD_TO_CHANGE_ERROR, success: false })
+        }
+        res.status(401).json({ error: WRONG_CURRENT_PASSWORD_ERROR, success: false })
       },
     )
   }

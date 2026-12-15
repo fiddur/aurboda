@@ -162,6 +162,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     }
     const service = createOidcService({
       audit: async () => {},
+      auditAdmins: async () => {},
       createAccount: async (input) => {
         const result = await createAccount(input)
         if (result.ok) {

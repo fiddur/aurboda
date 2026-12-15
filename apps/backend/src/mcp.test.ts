@@ -269,6 +269,22 @@ describe('MCP Server', () => {
       // Stateless mode: no session ID in response
       expect(response.headers['mcp-session-id']).toBeUndefined()
     })
+
+    test('returns 401 for a session token issued before the account ended its sessions', async () => {
+      const validFrom = new Date()
+      const checked = createAuth('very very secretvery very secret', {
+        sessionsValidFrom: (user) => (user === 'testuser' ? validFrom : null),
+      })
+      const app = express()
+      app.use('/mcp', createMcpRouter(checked))
+      const token = checked.createToken('testuser', new Date(validFrom.getTime() - 1000))
+
+      const response = await mcpPost(app)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ id: 1, jsonrpc: '2.0', method: 'initialize' })
+
+      expect(response.status).toBe(401)
+    })
   })
 
   describe('API tokens - POST /mcp', () => {

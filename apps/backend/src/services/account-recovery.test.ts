@@ -45,9 +45,14 @@ const setup = ({
   const tokens: StoredToken[] = []
   let counter = 0
   const sent: { to: string; message: MailMessage; kind: string }[] = []
+  const writesInTransaction: string[] = []
   const txAccounts = {
     getUserAccount: vi.fn(async (username: string) => rows.get(username) ?? null),
     setPasswordLogin: vi.fn(async (_username: string, _enabled: boolean) => true),
+    setSessionsValidFrom: vi.fn(async (_username: string, _at: Date) => {
+      writesInTransaction.push('setSessionsValidFrom')
+      return true
+    }),
   }
 
   const centralDb = {
@@ -63,6 +68,7 @@ const setup = ({
         if (!token) return null
         const consumed = { email: token.email, username: token.username }
         await use?.(consumed, txAccounts)
+        writesInTransaction.push('commit')
         token.used = true
         return consumed
       },
@@ -92,13 +98,17 @@ const setup = ({
     async (_username: string, _password: string, _accounts: AccountsInTokenTransaction) => {},
   )
   const clearFailedLogins = vi.fn()
+  const sessionsEnded = vi.fn((_username: string, _validFrom: Date) => {
+    writesInTransaction.push('sessionsEnded')
+  })
+  const createSessionToken = vi.fn((username: string, _issuedAt?: Date) => `session-for-${username}`)
   const audit = vi.fn(async () => {})
   const pruneAuditLog = vi.fn(async (_username: string) => {})
   const recovery = createAccountRecovery({
     audit,
     centralDb,
     clearFailedLogins,
-    createSessionToken: (username) => `session-for-${username}`,
+    createSessionToken,
     isValidUsername: (username) => /^[a-z][a-z0-9_]{2,30}$/.test(username),
     log: { error: vi.fn() },
     mailer: {
@@ -112,6 +122,7 @@ const setup = ({
     now,
     pruneAuditLog,
     recoveryLimiter: createTokenBucketLimiter({ capacity: mailCapacity, refill_per_second: 0 }, () => clock),
+    sessionsEnded,
     setPassword,
     verificationLimiter: createTokenBucketLimiter(
       { capacity: mailCapacity, refill_per_second: 0 },
@@ -126,13 +137,16 @@ const setup = ({
     audit,
     centralDb,
     clearFailedLogins,
+    createSessionToken,
     pruneAuditLog,
     recovery,
     rows,
     sent,
+    sessionsEnded,
     setPassword,
     tokens,
     txAccounts,
+    writesInTransaction,
   }
 }
 
@@ -281,11 +295,38 @@ describe('completeRecovery', () => {
     })
     expect(setPassword).toHaveBeenCalledWith('alice', 'new secret', expect.anything())
     expect(clearFailedLogins).toHaveBeenCalledWith('alice')
-    expect(audit).toHaveBeenCalledWith('alice', 'Password reset by email')
+    expect(audit).toHaveBeenCalledWith('alice', 'Password reset by email; other sessions signed out')
     expect(pruneAuditLog).toHaveBeenCalledWith('alice')
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]).toMatchObject({ kind: 'recovery_notice', to: 'alice@example.com' })
     expect(sent[0].message.subject).toBe('Your Aurboda password was reset')
+  })
+
+  test('with a password: ends the other sessions in the transaction and issues the new one at that time', async () => {
+    const { createSessionToken, recovery, sessionsEnded, txAccounts, writesInTransaction } = await requested()
+    expect((await recovery.completeRecovery('token-1', 'new secret')).ok).toBe(true)
+    const validFrom = new Date(T0)
+    expect(txAccounts.setSessionsValidFrom).toHaveBeenCalledWith('alice', validFrom)
+    expect(sessionsEnded).toHaveBeenCalledTimes(1)
+    expect(sessionsEnded).toHaveBeenCalledWith('alice', validFrom)
+    expect(writesInTransaction).toEqual(['sessionsEnded', 'setSessionsValidFrom', 'commit'])
+    expect(createSessionToken).toHaveBeenCalledWith('alice', new Date(T0 + 1))
+  })
+
+  test('without a password: ends no sessions', async () => {
+    const { recovery, sessionsEnded, txAccounts } = await requested()
+    expect((await recovery.completeRecovery('token-1')).ok).toBe(true)
+    expect(txAccounts.setSessionsValidFrom).not.toHaveBeenCalled()
+    expect(sessionsEnded).not.toHaveBeenCalled()
+  })
+
+  test('a refused link ends no sessions', async () => {
+    const { recovery, sessionsEnded, txAccounts } = await requested()
+    expect((await recovery.completeRecovery('not-a-token', 'pw')).ok).toBe(false)
+    expect((await recovery.completeRecovery('token-1', 'pw')).ok).toBe(true)
+    expect((await recovery.completeRecovery('token-1', 'pw')).ok).toBe(false)
+    expect(txAccounts.setSessionsValidFrom).toHaveBeenCalledTimes(1)
+    expect(sessionsEnded).toHaveBeenCalledTimes(1)
   })
 
   test('reads the account and sets the password on the transaction holding the token', async () => {
