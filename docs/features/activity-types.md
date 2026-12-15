@@ -28,6 +28,17 @@ Custom activity types can be created on the **Activity Types** page (`/activity-
 `add_activity_type`) with only that name creates the type from its catalogue definition, and any
 field you give overrides the catalogue's.
 
+### Types made from a name
+
+An import or a tag mapping that names a type you do not have yet creates one from that name:
+
+- The name becomes a snake_case type name with accents dropped: `Löpning` → `lopning`,
+  `Morning Walk` → `morning_walk`.
+- A name with no letter or digit left (`!!!`, `日本語`) gets `type_` and a short hash of the name.
+  The hash is stable, so the same name always lands on the same type and two names get two types.
+- Types created earlier keep their names and are still found by the same names, even where the
+  rule above would now give another name.
+
 ### Built-in types
 
 Every user starts with a seeded set of types, marked `is_builtin` in `GET /activity-types`

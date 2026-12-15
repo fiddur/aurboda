@@ -42,7 +42,7 @@ yourself in the Oura app, a custom name. It becomes an activity whose `data` kee
 1. **Your tag mapping** for the code, if you have one: the mapped name resolves to one of your
    types by name or alias, else to a [built-in catalogue type](features/activity-type-catalog.md)
    whose name, display name or alias matches (a "Sauna" mapping lands on `sauna`, with its fields),
-   else to a new custom type of that name.
+   else to a [new custom type of that name](features/activity-types.md#types-made-from-a-name).
 2. Else the tag's **custom name**, resolved the same way.
 3. Else, when the code is in the table below **and you have no type the code itself resolves to**
    (no type named after the code, no type with the code as an alias), the **table's type**. It is
