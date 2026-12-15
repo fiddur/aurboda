@@ -11,6 +11,7 @@ import java.time.Instant
 enum class SensorType {
   HEART_RATE,
   RUNNING_SPEED_CADENCE,
+  TREADMILL,
 }
 
 data class HeartRateSample(
@@ -26,6 +27,12 @@ data class CadenceSample(
   val strideLengthCm: Int? = null,
   val totalDistanceMeters: Float? = null,
   val isRunning: Boolean = false,
+)
+
+data class SpeedSample(
+  val timestamp: Instant,
+  val kmh: Float,
+  val climbMeters: Double,
 )
 
 data class DiscoveredDevice(

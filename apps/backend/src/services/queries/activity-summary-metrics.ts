@@ -105,6 +105,20 @@ const elevationGainLoss = (
   return { gain, loss }
 }
 
+/** A gap longer than this between two speed samples is a pause or a dropout, not distance covered. */
+const MAX_SPEED_GAP_MS = 30_000
+
+/** Distance in metres from integrating speed (m/s) over `[lo, hi)` by the trapezoid rule, skipping long gaps. */
+const distanceFromSpeed = (points: TimeSeriesPoint[], lo: number, hi: number): number | undefined => {
+  let metres = 0
+  for (let i = lo + 1; i < hi; i++) {
+    const gapMs = points[i][0].getTime() - points[i - 1][0].getTime()
+    if (gapMs <= 0 || gapMs > MAX_SPEED_GAP_MS) continue
+    metres += ((Math.max(points[i][1], 0) + Math.max(points[i - 1][1], 0)) / 2) * (gapMs / 1000)
+  }
+  return metres > 0 ? metres : undefined
+}
+
 const numericFromData = (data: Record<string, unknown> | undefined, key: string): number | undefined => {
   const v = data?.[key]
   return typeof v === 'number' && Number.isFinite(v) ? v : undefined
@@ -207,6 +221,11 @@ export const computeActivitySummaryMetrics = (
   const hr = window('heart_rate')
   const elevation = window('elevation')
   const bodyBattery = window('body_battery')
+
+  if (result.distance === undefined) {
+    const integrated = distanceFromSpeed(speed.points, speed.lo, speed.hi)
+    if (integrated !== undefined) result.distance = Math.round(integrated)
+  }
 
   Object.assign(
     result,
