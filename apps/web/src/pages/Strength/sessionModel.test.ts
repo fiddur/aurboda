@@ -226,6 +226,12 @@ describe('labels and summaries', () => {
     expect(setLabel({})).toBe('—')
   })
 
+  it('shows the weight in the unit', () => {
+    expect(setLabel({ reps: 8, weight: 81.6466 }, 'lb')).toBe('180 lb × 8')
+    expect(setLabel({ weight: 20 }, 'lb')).toBe('44.1 lb')
+    expect(blockSummary(block('A', [{ time: 30, weight: 20 }]), 'lb')).toBe('1 set: 44.1 lb, 0:30')
+  })
+
   it('labels a planned warmup with its type and keeps its cue apart', () => {
     const planned = plannedOf(
       { note: 'pause at the bottom', reps: 10, set_type: 'warmup', weight: 14 },

@@ -11,6 +11,8 @@ import {
   type StrengthScoreLift,
 } from '@aurboda/api-spec'
 
+import type { WeightUnit } from '../../utils/weightUnit'
+
 import { formatBestSet, formatMeasure } from '../../utils/measures'
 import { filterItemGroups, type ItemGroupSortKey, sortItemGroups } from '../ActivityTypeMeta/itemGroups'
 import { scoreGroupOf } from '../StrengthScore/strengthScoreView'
@@ -160,14 +162,14 @@ export const exercisePoints = (
 }
 
 /** The phone row's third line: `{count}× · {volume} · best set {set} · e1RM {e1rm}`, without what is missing. */
-export const exerciseSummaryLine = (g: ActivitySessionGroup): string => {
+export const exerciseSummaryLine = (g: ActivitySessionGroup, unit: WeightUnit = 'kg'): string => {
   const volume = g.measures?.volume
   const e1rm = g.measures?.e1rm
   return [
     `${g.count}×`,
-    ...(volume === undefined ? [] : [formatMeasure('volume', volume)]),
-    ...(g.best_set ? [`best set ${formatBestSet(g.best_set)}`] : []),
-    ...(e1rm === undefined ? [] : [`e1RM ${formatMeasure('e1rm', e1rm)}`]),
+    ...(volume === undefined ? [] : [formatMeasure('volume', volume, unit)]),
+    ...(g.best_set ? [`best set ${formatBestSet(g.best_set, unit)}`] : []),
+    ...(e1rm === undefined ? [] : [`e1RM ${formatMeasure('e1rm', e1rm, unit)}`]),
   ].join(' · ')
 }
 

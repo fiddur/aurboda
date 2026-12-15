@@ -183,6 +183,33 @@ describe('strength_rest_seconds and strength_weight_step over GET/PATCH /user/se
   })
 })
 
+describe('strength_weight_unit over GET/PATCH /user/settings', () => {
+  const get = async () => (await supertest(app()).get('/user/settings')).body
+
+  test('reads as kg until set, moves the default step with the unit, and resets with null', async () => {
+    expect(await get()).toMatchObject({ strength_weight_step: 2.5, strength_weight_unit: 'kg' })
+
+    const patched = await supertest(app()).patch('/user/settings').send({ strength_weight_unit: 'lb' })
+    expect(patched.status).toBe(200)
+    expect(patched.body).toMatchObject({ strength_weight_step: 5, strength_weight_unit: 'lb' })
+
+    await supertest(app()).patch('/user/settings').send({ strength_weight_step: 10 })
+    expect(await get()).toMatchObject({ strength_weight_step: 10, strength_weight_unit: 'lb' })
+
+    const reset = await supertest(app())
+      .patch('/user/settings')
+      .send({ strength_weight_step: null, strength_weight_unit: null })
+    expect(reset.status).toBe(200)
+    expect(await get()).toMatchObject({ strength_weight_step: 2.5, strength_weight_unit: 'kg' })
+  })
+
+  test('refuses a unit other than kg or lb', async () => {
+    const res = await supertest(app()).patch('/user/settings').send({ strength_weight_unit: 'stone' })
+    expect(res.status).toBe(400)
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('weather_enabled over GET/PATCH /user/settings', () => {
   test('is false until set, and reads back what was stored', async () => {
     expect((await supertest(app()).get('/user/settings')).body.weather_enabled).toBe(false)

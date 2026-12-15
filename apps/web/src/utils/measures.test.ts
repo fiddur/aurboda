@@ -46,6 +46,13 @@ describe('formatMeasure', () => {
     expect(formatMeasure('max_reps', 41.6)).toBe('42 reps')
   })
 
+  test('weights and volume follow the unit, stored kg converted', () => {
+    expect(formatMeasure('e1rm', 100, 'lb')).toBe('220.5 lb')
+    expect(formatMeasure('max_weight', 81.6466, 'lb')).toBe('180 lb')
+    expect(formatMeasure('volume', 1000, 'lb')).toBe(`2${THIN}205 lb`)
+    expect(formatMeasure('total_reps', 120, 'lb')).toBe('120 reps')
+  })
+
   test('max time is m:ss', () => {
     expect(formatMeasure('max_time', 90)).toBe('1:30')
     expect(formatMeasure('max_time', 5)).toBe('0:05')
@@ -57,6 +64,10 @@ describe('formatBestSet', () => {
   test('weight then reps', () => {
     expect(formatBestSet({ reps: 5, weight: 80 })).toBe('80 kg × 5')
     expect(formatBestSet({ reps: 3, weight: 102.5 })).toBe('102.5 kg × 3')
+  })
+
+  test('in lb', () => {
+    expect(formatBestSet({ reps: 5, weight: 81.6466 }, 'lb')).toBe('180 lb × 5')
   })
 })
 
@@ -103,6 +114,14 @@ describe('formatSets', () => {
       ]),
     ).toBe('8×60 kg (w), 8×80 kg')
     expect(formatSets([])).toBe('')
+  })
+
+  test('in lb, at one decimal', () => {
+    expect(formatSets([{ reps: 8, weight: 81.6466 }, { weight: 20 }], 'lb')).toBe('8×180 lb, 44.1 lb')
+  })
+
+  test('in kg, a weight typed in lb shows at two decimals', () => {
+    expect(formatSets([{ reps: 8, weight: 81.6466 }])).toBe('8×81.65 kg')
   })
 })
 
@@ -284,6 +303,18 @@ describe('trendParts', () => {
         { after: 12, before: 12, measure: 'max_reps' },
       ]),
     ).toEqual(['best set 12 reps'])
+  })
+
+  test('follows the unit', () => {
+    expect(
+      trendParts(
+        [
+          { after: 1000, before: 500, measure: 'volume' },
+          { after: 100, before: 100, measure: 'e1rm' },
+        ],
+        'lb',
+      ),
+    ).toEqual(['e1RM 220.5 lb', `volume 1${THIN}102 lb ↗ 2${THIN}205 lb`])
   })
 
   test('is undefined the first time, or with nothing to show', () => {

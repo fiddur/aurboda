@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import {
   defaultTimes,
+  defaultWeightStep,
   fieldsFromSet,
   hasMeasure,
   parseNumber,
@@ -9,6 +10,7 @@ import {
   setFromFields,
   stepValue,
   timesFromActivity,
+  weightSteps,
 } from './formModel'
 
 describe('parseNumber', () => {
@@ -17,6 +19,15 @@ describe('parseNumber', () => {
     expect(parseNumber(' 8 ')).toBe(8)
     expect(parseNumber('')).toBeUndefined()
     expect(parseNumber('abc')).toBeUndefined()
+  })
+})
+
+describe('weight steps', () => {
+  it('offers each unit its own steps and default', () => {
+    expect(weightSteps('kg')).toEqual([0.5, 1, 2.5, 5])
+    expect(weightSteps('lb')).toEqual([1, 2.5, 5, 10])
+    expect(defaultWeightStep('kg')).toBe(2.5)
+    expect(defaultWeightStep('lb')).toBe(5)
   })
 })
 
@@ -54,6 +65,22 @@ describe('set fields', () => {
       time: undefined,
       weight: 60,
     })
+  })
+
+  it('shows the weight in lb and stores what is typed in kg', () => {
+    const fields = fieldsFromSet({ reps: 5, weight: 100 }, 'lb')
+    expect(fields.weight).toBe('220.5')
+    expect(setFromFields({ ...fields, weight: '225' }, 'lb')).toMatchObject({ reps: 5, weight: 102.0583 })
+  })
+
+  it('keeps the stored kg of a weight left as the form showed it', () => {
+    const initial = { reps: 5, weight: 100 }
+    expect(setFromFields(fieldsFromSet(initial, 'lb'), 'lb', initial).weight).toBe(100)
+    const typedInLb = { reps: 5, weight: 81.6466 }
+    expect(setFromFields(fieldsFromSet(typedInLb), 'kg', typedInLb).weight).toBe(81.6466)
+    expect(
+      setFromFields({ ...fieldsFromSet(initial, 'lb'), weight: '' }, 'lb', initial).weight,
+    ).toBeUndefined()
   })
 
   it('needs a weight, reps, time or distance', () => {

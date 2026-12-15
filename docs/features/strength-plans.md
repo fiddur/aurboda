@@ -16,8 +16,9 @@ session from one, prefilled with the planned sets.
 ## Sets
 
 Each planned set has the item fields of a logged strength set: `exercise` (required), and as needed
-`reps` or `time` (seconds), `weight` (kg; for a dumbbell exercise the weight of one dumbbell, as
-sets are logged), `set_type` (`normal`, `warmup`, `drop_set`, `failure`) and a `note` as a cue.
+`reps` or `time` (seconds), `weight` (kg, also for a user whose
+[weight unit](strength-logging.md#weight-unit) is lb; for a dumbbell exercise the weight of one
+dumbbell, as sets are logged), `set_type` (`normal`, `warmup`, `drop_set`, `failure`) and a `note` as a cue.
 Consecutive sets of one exercise form a block, as on the logging pages. At most 200 sets.
 
 `exercise_key` may name an entry of the [exercise catalogue](exercise-catalog.md); a key the

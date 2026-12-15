@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { SessionDraft } from './sessionModel'
 
 import {
+  clearLegacyPref,
   clearLegacyPrefs,
   clearLiveDraft,
   type DraftStorage,
@@ -130,5 +131,14 @@ describe('legacy preferences', () => {
     clearLegacyPrefs(storage)
     expect(storage.data).toEqual({ other: 'x' })
     expect(() => clearLegacyPrefs(throwing)).not.toThrow()
+  })
+
+  it('clears one key alone, and does not throw when storage is blocked', () => {
+    const storage = memory({ [REST_LENGTH_KEY]: '90', [WEIGHT_STEP_KEY]: '5' })
+    clearLegacyPref('rest_s', storage)
+    expect(storage.data).toEqual({ [WEIGHT_STEP_KEY]: '5' })
+    clearLegacyPref('weight_step', storage)
+    expect(storage.data).toEqual({})
+    expect(() => clearLegacyPref('rest_s', throwing)).not.toThrow()
   })
 })

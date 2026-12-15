@@ -20,6 +20,7 @@ import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatu
 import { SearchIndexingSettings } from '../../components/SearchIndexingSettings'
 import { SettingsSection } from '../../components/SettingsSection'
 import { SharingSettings } from '../../components/SharingSettings'
+import { StrengthSettings } from '../../components/StrengthSettings'
 import { TimeZoneSettings } from '../../components/TimeZoneSettings'
 import { TrainingLoadSettings } from '../../components/TrainingLoadSettings'
 import { fetchUserSettings, updateUserSettings } from '../../state/api'
@@ -305,6 +306,8 @@ export function Settings() {
       </SettingsSection>
 
       <TrainingLoadSettings />
+
+      <StrengthSettings />
 
       <SettingsSection
         title="Sleep"

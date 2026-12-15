@@ -2,7 +2,7 @@ import type { UserSettingsResponse } from '@aurboda/api-spec'
 
 import { describe, expect, it, vi } from 'vitest'
 
-import { type DraftStorage, REST_LENGTH_KEY, WEIGHT_STEP_KEY } from './draftStorage'
+import { clearLegacyPref, type DraftStorage, REST_LENGTH_KEY, WEIGHT_STEP_KEY } from './draftStorage'
 import { createLegacyPrefsCarrier, legacyPrefsUpdate, strengthPrefs } from './prefsModel'
 
 const memory = (initial: Record<string, string> = {}): DraftStorage & { data: Record<string, string> } => {
@@ -19,9 +19,14 @@ const memory = (initial: Record<string, string> = {}): DraftStorage & { data: Re
   }
 }
 
-const server = (strength_rest_seconds = 120, strength_weight_step = 2.5) => ({
+const server = (
+  strength_rest_seconds = 120,
+  strength_weight_step = 2.5,
+  strength_weight_unit: 'kg' | 'lb' = 'kg',
+) => ({
   strength_rest_seconds,
   strength_weight_step,
+  strength_weight_unit,
 })
 
 describe('legacyPrefsUpdate', () => {
@@ -41,6 +46,12 @@ describe('legacyPrefsUpdate', () => {
     expect(legacyPrefsUpdate(server(), {})).toBeNull()
   })
 
+  it("carries no weight step into lb, since the browser's step was in kg", () => {
+    expect(legacyPrefsUpdate(server(120, 5, 'lb'), { rest_s: 90, weight_step: 1 })).toEqual({
+      strength_rest_seconds: 90,
+    })
+  })
+
   it('judges each field on its own', () => {
     expect(legacyPrefsUpdate(server(180), { rest_s: 90, weight_step: 5 })).toEqual({
       strength_weight_step: 5,
@@ -53,22 +64,37 @@ describe('legacyPrefsUpdate', () => {
 
 describe('strengthPrefs', () => {
   it('uses the browser value, else the default, before the settings load', () => {
-    expect(strengthPrefs(undefined, { rest_s: 90 }, {})).toEqual({ rest_s: 90, weight_step: 2.5 })
+    expect(strengthPrefs(undefined, { rest_s: 90 }, {})).toEqual({
+      rest_s: 90,
+      weight_step: 2.5,
+      weight_unit: 'kg',
+    })
   })
 
   it('uses the server value once loaded, unless it is the default and the browser value differs', () => {
     expect(strengthPrefs(server(180, 1), { rest_s: 90, weight_step: 5 }, {})).toEqual({
       rest_s: 180,
       weight_step: 1,
+      weight_unit: 'kg',
     })
-    expect(strengthPrefs(server(), { rest_s: 90 }, {})).toEqual({ rest_s: 90, weight_step: 2.5 })
-    expect(strengthPrefs(server(240, 0.5), {}, {})).toEqual({ rest_s: 240, weight_step: 0.5 })
+    expect(strengthPrefs(server(), { rest_s: 90 }, {})).toMatchObject({ rest_s: 90, weight_step: 2.5 })
+    expect(strengthPrefs(server(240, 0.5), {}, {})).toMatchObject({ rest_s: 240, weight_step: 0.5 })
   })
 
   it('always uses a value chosen on the page', () => {
     const chosen = { rest_s: 60, weight_step: 0.5 }
-    expect(strengthPrefs(undefined, { rest_s: 90 }, chosen)).toEqual(chosen)
-    expect(strengthPrefs(server(180, 1), {}, chosen)).toEqual(chosen)
+    expect(strengthPrefs(undefined, { rest_s: 90 }, chosen)).toEqual({ ...chosen, weight_unit: 'kg' })
+    expect(strengthPrefs(server(180, 1), {}, chosen)).toEqual({ ...chosen, weight_unit: 'kg' })
+  })
+
+  it('gives the unit, and a step the unit offers', () => {
+    expect(strengthPrefs(server(120, 10, 'lb'), { weight_step: 1 }, {})).toEqual({
+      rest_s: 120,
+      weight_step: 10,
+      weight_unit: 'lb',
+    })
+    expect(strengthPrefs(server(120, 0.5, 'lb'), {}, {}).weight_step).toBe(5)
+    expect(strengthPrefs(server(120, 10), {}, {}).weight_step).toBe(2.5)
   })
 })
 
@@ -132,6 +158,23 @@ describe('createLegacyPrefsCarrier', () => {
 
     expect(onSaved).not.toHaveBeenCalled()
     expect(storage.data).toEqual({ [WEIGHT_STEP_KEY]: '5' })
+  })
+
+  it('does not carry a value over one chosen on the page since a failed try', async () => {
+    const storage = memory({ [REST_LENGTH_KEY]: '90' })
+    await createLegacyPrefsCarrier()({
+      onSaved: vi.fn(),
+      save: vi.fn().mockRejectedValue(new Error('offline')),
+      server: server(),
+      storage,
+      user: 'a',
+    })
+
+    clearLegacyPref('rest_s', storage)
+    const save = vi.fn()
+    await createLegacyPrefsCarrier()({ onSaved: vi.fn(), save, server: server(), storage, user: 'a' })
+
+    expect(save).not.toHaveBeenCalled()
   })
 
   it('does not count a call without keys as the one try', async () => {

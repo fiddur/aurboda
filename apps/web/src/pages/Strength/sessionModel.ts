@@ -1,6 +1,7 @@
 import type { Activity } from '../../state/api/types'
 
 import { isSameName } from '../../components/knownValueSuggestions'
+import { unitLabel, type WeightUnit, weightInUnit } from '../../utils/weightUnit'
 
 export type SetRow = Record<string, unknown>
 
@@ -179,14 +180,15 @@ const formatSeconds = (seconds: number): string => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
 }
 
-export const setLabel = (set: SetRow): string => {
-  const weight = num(set.weight)
+export const setLabel = (set: SetRow, unit: WeightUnit = 'kg'): string => {
+  const kg = num(set.weight)
+  const weight = kg === undefined ? undefined : `${weightInUnit(kg, unit)} ${unitLabel(unit)}`
   const reps = num(set.reps)
   const time = num(set.time)
   const distance = num(set.distance)
   const parts: string[] = []
-  if (weight !== undefined && reps !== undefined) parts.push(`${weight} kg × ${reps}`)
-  else if (weight !== undefined) parts.push(`${weight} kg`)
+  if (weight !== undefined && reps !== undefined) parts.push(`${weight} × ${reps}`)
+  else if (weight !== undefined) parts.push(weight)
   else if (reps !== undefined) parts.push(`${reps} reps`)
   if (time !== undefined) parts.push(formatSeconds(time))
   if (distance !== undefined) parts.push(`${distance} m`)
@@ -197,14 +199,17 @@ export const setLabel = (set: SetRow): string => {
 
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
-export const blockSummary = (block: Pick<ExerciseBlock, 'sets' | 'planned'>): string => {
+export const blockSummary = (
+  block: Pick<ExerciseBlock, 'sets' | 'planned'>,
+  unit: WeightUnit = 'kg',
+): string => {
   if (block.sets.length === 0) {
     return block.planned.length > 0 ? `${plural(block.planned.length, 'set', 'sets')} planned` : 'No sets yet'
   }
   const reps = block.sets.map((s) => num(s.reps))
   const head = plural(block.sets.length, 'set', 'sets')
   if (reps.every((r) => r !== undefined)) return `${head}: ${reps.join(', ')} reps`
-  return `${head}: ${block.sets.map(setLabel).join(', ')}`
+  return `${head}: ${block.sets.map((set) => setLabel(set, unit)).join(', ')}`
 }
 
 export const sessionSummary = (blocks: ExerciseBlock[]): string => {

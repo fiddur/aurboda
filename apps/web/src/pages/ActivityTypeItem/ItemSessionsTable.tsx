@@ -2,6 +2,8 @@ import { type ActivitySession, activityMeasureLabels } from '@aurboda/api-spec'
 import { format } from 'date-fns'
 import { useState } from 'preact/hooks'
 
+import type { WeightUnit } from '../../utils/weightUnit'
+
 import { formatMeasure, formatSet, formatSets, recordBadge, topSet } from '../../utils/measures'
 import '../../components/sessions/sessions.css'
 
@@ -12,8 +14,17 @@ export type ItemSessionRow = Pick<ActivitySession, 'items' | 'measures' | 'recor
   id?: string
 }
 
-/** Every session with one item value (an exercise): its sets, top set, e1RM, volume and the records it set. */
-export const ItemSessionsTable = ({ sessions }: { sessions: ItemSessionRow[] }) => {
+/**
+ * Every session with one item value (an exercise): its sets, top set, e1RM, volume and the records it set. Weights
+ * are in kg unless a `unit` is given.
+ */
+export const ItemSessionsTable = ({
+  sessions,
+  unit = 'kg',
+}: {
+  sessions: ItemSessionRow[]
+  unit?: WeightUnit
+}) => {
   const [shown, setShown] = useState(PAGE)
   const sorted = sessions.toSorted((a, b) => b.start_time.localeCompare(a.start_time))
 
@@ -47,11 +58,13 @@ export const ItemSessionsTable = ({ sessions }: { sessions: ItemSessionRow[] }) 
                 <td class="session-date">
                   {s.id === undefined ? date : <a href={`/detail/activity/${s.id}`}>{date}</a>}
                 </td>
-                <td class="activity-type-item-sets">{formatSets(items)}</td>
-                <td class="session-opt">{top ? formatSet(top) : <span class="session-muted">–</span>}</td>
-                <td class="session-num">{e1rm === undefined ? '–' : formatMeasure('e1rm', e1rm)}</td>
+                <td class="activity-type-item-sets">{formatSets(items, unit)}</td>
+                <td class="session-opt">
+                  {top ? formatSet(top, unit) : <span class="session-muted">–</span>}
+                </td>
+                <td class="session-num">{e1rm === undefined ? '–' : formatMeasure('e1rm', e1rm, unit)}</td>
                 <td class="session-num session-opt">
-                  {volume === undefined ? '–' : formatMeasure('volume', volume)}
+                  {volume === undefined ? '–' : formatMeasure('volume', volume, unit)}
                 </td>
                 <td class="activity-type-item-badges">
                   {s.records?.map((m) => (
