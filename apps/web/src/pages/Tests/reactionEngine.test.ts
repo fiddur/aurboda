@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  MAX_SHOWN_WAIT_MS,
   onFeedbackOver,
   onMissCheck,
   onPress,
@@ -127,5 +128,58 @@ describe('randomWaitMs', () => {
     expect(randomWaitMs(() => 0)).toBe(1000)
     expect(randomWaitMs(() => 1)).toBe(4000)
     expect(randomWaitMs(() => 0.5)).toBe(2500)
+  })
+})
+
+describe('a stimulus frame that comes too late', () => {
+  test('starts a new wait at that frame and records no trial', () => {
+    const engine = startReaction(START, 4000)
+    const late = START + MAX_SHOWN_WAIT_MS + 0.1
+    const next = onStimulus(engine, late, 1500)
+    expect(next).toMatchObject({
+      onset: null,
+      phase: 'waiting',
+      trials: [],
+      wait_ms_planned: 1500,
+      wait_start: late,
+    })
+    expect(stimulusDue(next, late + 1499)).toBe('wait')
+    expect(stimulusDue(next, late + 1500)).toBe('show')
+  })
+
+  test('a frame at exactly the limit still shows the stimulus', () => {
+    const engine = startReaction(START, 4000)
+    const next = onStimulus(engine, START + MAX_SHOWN_WAIT_MS, 1500)
+    expect(next.phase).toBe('stimulus')
+    expect(onPress(next, START + MAX_SHOWN_WAIT_MS + 300).trials).toEqual([
+      { at_ms: 4500, kind: 'response', reaction_ms: 300, wait_ms: 4500 },
+    ])
+  })
+
+  test('a press in a wait stalled past the limit starts a new wait and records nothing', () => {
+    const engine = startReaction(START, 4000)
+    const at = START + MAX_SHOWN_WAIT_MS + 0.1
+    const next = onPress(engine, at, 2000)
+    expect(next).toMatchObject({
+      onset: null,
+      phase: 'waiting',
+      trials: [],
+      wait_ms_planned: 2000,
+      wait_start: at,
+    })
+    expect(onPress(next, at + 500).trials).toEqual([
+      { at_ms: 5000.1, kind: 'false_start', reaction_ms: null, wait_ms: 500 },
+    ])
+  })
+
+  test('a press in the wait at exactly the limit is still a false start', () => {
+    const engine = startReaction(START, 4000)
+    expect(onPress(engine, START + MAX_SHOWN_WAIT_MS, 2000).trials).toEqual([
+      { at_ms: 4500, kind: 'false_start', reaction_ms: null, wait_ms: 4500 },
+    ])
+  })
+
+  test('the limit is the longest wait the server accepts', () => {
+    expect(MAX_SHOWN_WAIT_MS).toBe(4500)
   })
 })

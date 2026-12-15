@@ -1,10 +1,19 @@
-import type { TestRun } from '@aurboda/api-spec'
+import type { ReactionTestRun, SpanTestRun } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { defaultReactionInput, newRunId, reactionResultLine, reactionRunRow } from './testRunView'
+import {
+  chartPoints,
+  defaultReactionInput,
+  newRunId,
+  reactionMeasureLabel,
+  reactionResultLine,
+  reactionRunRow,
+  spanResultLine,
+  spanRunRow,
+} from './testRunView'
 
-const run = (summary: Partial<TestRun['summary']> = {}): TestRun => ({
+const run = (summary: Partial<ReactionTestRun['summary']> = {}): ReactionTestRun => ({
   created_at: '2026-12-15T10:03:02.000Z',
   deleted_at: null,
   finished_at: '2026-12-15T10:03:01.000Z',
@@ -78,4 +87,72 @@ describe('defaultReactionInput', () => {
 
 test('newRunId is a uuid', () => {
   expect(newRunId()).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+})
+
+const spanRun = (overrides: Partial<SpanTestRun> = {}): SpanTestRun => ({
+  created_at: '2026-12-15T10:01:02.000Z',
+  deleted_at: null,
+  finished_at: '2026-12-15T10:01:01.000Z',
+  id: '22222222-2222-4222-8222-222222222222',
+  input: 'mouse',
+  metrics: [{ metric: 'memory_span', value: 6 }],
+  protocol: 'span-v1',
+  started_at: new Date(2026, 11, 15, 10, 0).toISOString(),
+  summary: {
+    correct_tries: 9,
+    device: { browser: 'Firefox on Linux', refresh_hz: 144, user_agent: 'Mozilla/5.0' },
+    span: 6,
+    tries: 12,
+  },
+  ...overrides,
+})
+
+describe('spanRunRow', () => {
+  test('formats a run', () => {
+    expect(spanRunRow(spanRun(), new Date(2026, 11, 15, 12, 0))).toEqual({
+      device: 'Firefox on Linux · 144 Hz',
+      input: 'Mouse',
+      span: 'Span 6',
+      tries: '9 of 12 tries right',
+      when: 'today 10:00',
+    })
+  })
+
+  test('names touch input', () => {
+    expect(spanRunRow(spanRun({ input: 'touch' }), new Date(2026, 11, 15, 12, 0)).input).toBe('Touch')
+  })
+})
+
+describe('spanResultLine', () => {
+  test('names the span and the right tries', () => {
+    expect(spanResultLine({ correct_tries: 9, span: 6, tries: 12 })).toBe('Span 6 · 9 of 12 tries right')
+  })
+
+  test('a span of 0', () => {
+    expect(spanResultLine({ correct_tries: 0, span: 0, tries: 2 })).toBe('Span 0 · 0 of 2 tries right')
+  })
+
+  test('one right of two', () => {
+    expect(spanResultLine({ correct_tries: 1, span: 2, tries: 2 })).toBe('Span 2 · 1 of 2 tries right')
+  })
+})
+
+test('reactionMeasureLabel names each measure', () => {
+  expect(
+    (['reaction_time_median_ms', 'reaction_time_lapses', 'reaction_time_false_starts'] as const).map(
+      reactionMeasureLabel,
+    ),
+  ).toEqual(['Median (ms)', 'Lapses', 'False starts'])
+})
+
+test('chartPoints maps a series to dated points', () => {
+  expect(
+    chartPoints([
+      [new Date('2026-12-14T10:00:00Z'), 5],
+      [new Date('2026-12-15T10:00:00Z'), 6],
+    ]),
+  ).toEqual([
+    { date: '2026-12-14T10:00:00.000Z', value: 5 },
+    { date: '2026-12-15T10:00:00.000Z', value: 6 },
+  ])
 })

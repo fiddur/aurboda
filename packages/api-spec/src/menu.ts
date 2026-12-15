@@ -43,7 +43,7 @@ export const NAV_SECTIONS: NavSection[] = [
       {
         href: '/tests',
         label: 'Tests',
-        description: 'A short reaction time test you take any time, logged as metrics.',
+        description: 'Short reaction time and memory tests you take any time, logged as metrics.',
       },
       { href: '/reports', label: 'Reports', description: 'Lab results and other values you enter by hand.' },
       {

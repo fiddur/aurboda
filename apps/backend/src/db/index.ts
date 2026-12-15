@@ -1170,6 +1170,7 @@ export {
 } from './reminders.ts'
 export {
   deleteTestRunPoints,
+  findLiveTestRunAt,
   getTestRun,
   insertTestRun,
   listTestRuns,

@@ -1,5 +1,6 @@
 import {
   type AddReactionRunBody,
+  type AddSpanRunBody,
   type AddTestRunBody,
   REACTION_V1,
   reactionMetricBases,
@@ -7,6 +8,12 @@ import {
   type ReactionInput,
   type ReactionRunSummary,
   type ReactionTrial,
+  SPAN_METRIC,
+  spanNextLength,
+  type SpanInput,
+  type SpanRunSummary,
+  type SpanTrial,
+  spanTryCorrect,
   type TestDevice,
   TEST_RUN_SOURCE,
   type TestRun,
@@ -19,6 +26,7 @@ import type { BulkAddMetricsResult, BulkMetricItem } from './mutations.ts'
 
 import {
   deleteTestRunPoints,
+  findLiveTestRunAt,
   getTestRun,
   insertTestRun,
   listTestRuns,
@@ -32,6 +40,7 @@ import { bulkAddMetrics } from './mutations.ts'
 
 export interface TestRunDeps {
   insert: (user: string, input: TestRunInsert) => Promise<{ record: TestRunRecord; created: boolean }>
+  findLiveAt: (user: string, protocol: string, input: string, startedAt: Date) => Promise<string | null>
   get: (user: string, id: string) => Promise<TestRunRecord | null>
   list: (user: string, options: ListTestRunsOptions) => Promise<TestRunRecord[]>
   setDeleted: (user: string, id: string, deleted: boolean) => Promise<boolean>
@@ -43,6 +52,7 @@ export interface TestRunDeps {
 /** Resolved at call time, so importing this module never touches the db module's bindings. */
 export const testRunDeps: TestRunDeps = {
   deletePoints: (user, points) => deleteTestRunPoints(user, points),
+  findLiveAt: (user, protocol, input, startedAt) => findLiveTestRunAt(user, protocol, input, startedAt),
   get: (user, id) => getTestRun(user, id),
   insert: (user, input) => insertTestRun(user, input),
   list: (user, options) => listTestRuns(user, options),
@@ -62,6 +72,9 @@ const FUTURE_SLACK_MS = 5 * 60_000
 /** A timer or frame firing late can stretch a wait past its planned maximum. */
 const WAIT_SLACK_MS = 500
 const MAX_AT_MS = REACTION_V1.duration_ms + REACTION_V1.response_window_ms + 1_000
+const SAME_START_ERROR = 'Another run of this test started at the same time'
+const MAX_SPAN_RUN_MS = 30 * 60_000
+const SPAN_AT_SLACK_MS = 1_000
 
 const round1 = (value: number): number => Math.round(value * 10) / 10
 
@@ -132,49 +145,121 @@ export const reactionRunProblem = (body: AddReactionRunBody, now: Date): string 
   return null
 }
 
-type MetricSummary = Pick<ReactionRunSummary, 'false_starts' | 'lapses' | 'median_ms'>
+export const summarizeSpanTrials = (trials: readonly SpanTrial[]): Omit<SpanRunSummary, 'device'> => {
+  const correct = trials.filter(spanTryCorrect)
+  return {
+    correct_tries: correct.length,
+    span: Math.max(0, ...correct.map((trial) => trial.length)),
+    tries: trials.length,
+  }
+}
+
+const spanTrialProblem = (
+  trial: SpanTrial,
+  before: readonly SpanTrial[],
+  previousAt: number,
+  maxAt: number,
+): string | null => {
+  const expected = spanNextLength(before)
+  if (expected === null) return 'the run should have ended before this try'
+  if (trial.length !== expected) return `length must be ${expected}`
+  if (trial.sequence.length !== trial.length) return `the sequence must have ${trial.length} blocks`
+  if (new Set(trial.sequence).size !== trial.sequence.length) return 'the sequence must not repeat a block'
+  if (trial.response.length !== trial.length) return `the response must have ${trial.length} taps`
+  if (trial.at_ms < previousAt) return 'at_ms must not be less than the trial before it'
+  if (trial.at_ms > maxAt) return `at_ms must be at most ${maxAt}`
+  return null
+}
+
+/** The first thing wrong with a memory span run, as a sentence; null when it is valid. */
+export const spanRunProblem = (body: AddSpanRunBody, now: Date): string | null => {
+  const started = Date.parse(body.started_at)
+  const finished = Date.parse(body.finished_at)
+  if (!(finished > started)) return 'finished_at must be after started_at'
+  const length = finished - started
+  if (length > MAX_SPAN_RUN_MS) return 'A run must last at most 30 minutes'
+  if (finished > now.getTime() + FUTURE_SLACK_MS) return 'finished_at is in the future'
+  const maxAt = length + SPAN_AT_SLACK_MS
+  let previousAt = 0
+  for (const [index, trial] of body.trials.entries()) {
+    const problem = spanTrialProblem(trial, body.trials.slice(0, index), previousAt, maxAt)
+    if (problem) return `Trial ${index + 1}: ${problem}`
+    previousAt = trial.at_ms
+  }
+  if (spanNextLength(body.trials) !== null) return 'The run ended before the protocol says it does'
+  return null
+}
+
+type ReactionMetricSummary = Pick<ReactionRunSummary, 'false_starts' | 'lapses' | 'median_ms'>
+
+type MetricRun =
+  | { protocol: 'reaction-v1'; input: string; summary: ReactionMetricSummary }
+  | { protocol: 'span-v1'; input: string; summary: Pick<SpanRunSummary, 'span'> }
 
 const summaryValue = {
-  reaction_time_false_starts: (summary: MetricSummary) => summary.false_starts,
-  reaction_time_lapses: (summary: MetricSummary) => summary.lapses,
-  reaction_time_median_ms: (summary: MetricSummary) => summary.median_ms,
+  reaction_time_false_starts: (summary: ReactionMetricSummary) => summary.false_starts,
+  reaction_time_lapses: (summary: ReactionMetricSummary) => summary.lapses,
+  reaction_time_median_ms: (summary: ReactionMetricSummary) => summary.median_ms,
 } as const
 
-export const testRunMetricPoints = (run: {
-  protocol: string
-  input: string
-  summary: MetricSummary
-}): TestRunMetric[] =>
-  reactionMetricBases.flatMap((base) => {
-    const value = summaryValue[base](run.summary)
+export const testRunMetricPoints = (run: MetricRun): TestRunMetric[] => {
+  if (run.protocol === 'span-v1') return [{ metric: SPAN_METRIC, value: run.summary.span }]
+  const { summary } = run
+  return reactionMetricBases.flatMap((base) => {
+    const value = summaryValue[base](summary)
     return value === null ? [] : [{ metric: reactionMetricName(base, run.input as ReactionInput), value }]
   })
+}
 
 type StoredReactionSummary = Omit<ReactionRunSummary, 'device'> & { device: TestDevice }
+type StoredSpanSummary = Omit<SpanRunSummary, 'device'> & { device: TestDevice }
 
-const storedSummary = (record: TestRunRecord): StoredReactionSummary =>
-  record.summary as unknown as StoredReactionSummary
+type StoredRun =
+  | { protocol: 'reaction-v1'; input: string; summary: StoredReactionSummary }
+  | { protocol: 'span-v1'; input: string; summary: StoredSpanSummary }
+
+const storedRun = (record: TestRunRecord): StoredRun =>
+  record.protocol === 'span-v1'
+    ? { input: record.input, protocol: 'span-v1', summary: record.summary as unknown as StoredSpanSummary }
+    : {
+        input: record.input,
+        protocol: 'reaction-v1',
+        summary: record.summary as unknown as StoredReactionSummary,
+      }
+
+const withBrowser = (device: TestDevice) => ({ ...device, browser: browserLabel(device.user_agent) })
 
 export const serializeTestRun = (record: TestRunRecord, includeTrials: boolean): TestRun => {
-  const summary = storedSummary(record)
-  return {
+  const run = storedRun(record)
+  const common = {
     created_at: record.created_at.toISOString(),
     deleted_at: record.deleted_at?.toISOString() ?? null,
     finished_at: record.finished_at.toISOString(),
     id: record.id,
-    input: record.input as ReactionInput,
-    metrics: testRunMetricPoints({ input: record.input, protocol: record.protocol, summary }),
-    protocol: 'reaction-v1',
+    metrics: testRunMetricPoints(run),
     started_at: record.started_at.toISOString(),
-    summary: { ...summary, device: { ...summary.device, browser: browserLabel(summary.device.user_agent) } },
-    ...(includeTrials && record.trials ? { trials: record.trials as ReactionTrial[] } : {}),
+  }
+  const trials = includeTrials && record.trials ? record.trials : null
+  if (run.protocol === 'span-v1') {
+    return {
+      ...common,
+      input: record.input as SpanInput,
+      protocol: 'span-v1',
+      summary: { ...run.summary, device: withBrowser(run.summary.device) },
+      ...(trials ? { trials: trials as SpanTrial[] } : {}),
+    }
+  }
+  return {
+    ...common,
+    input: record.input as ReactionInput,
+    protocol: 'reaction-v1',
+    summary: { ...run.summary, device: withBrowser(run.summary.device) },
+    ...(trials ? { trials: trials as ReactionTrial[] } : {}),
   }
 }
 
 const runPoints = (record: TestRunRecord): { metric: string; time: Date; value: number }[] =>
-  testRunMetricPoints({ input: record.input, protocol: record.protocol, summary: storedSummary(record) }).map(
-    (point) => ({ ...point, time: record.started_at }),
-  )
+  testRunMetricPoints(storedRun(record)).map((point) => ({ ...point, time: record.started_at }))
 
 const writeRunPoints = async (deps: TestRunDeps, user: string, record: TestRunRecord): Promise<string[]> => {
   const points = runPoints(record)
@@ -187,18 +272,25 @@ export const addTestRun = async (
   user: string,
   body: AddTestRunBody,
 ): Promise<Outcome<{ test_run: TestRun; metric_errors: string[] }>> => {
-  const problem = reactionRunProblem(body, deps.now())
+  const now = deps.now()
+  const problem = body.protocol === 'span-v1' ? spanRunProblem(body, now) : reactionRunProblem(body, now)
   if (problem) return fail(400, problem)
-  const summary: StoredReactionSummary = {
-    ...summarizeReactionTrials(body.trials),
-    device: { refresh_hz: body.device.refresh_hz, user_agent: body.device.user_agent },
+  const device: TestDevice = { refresh_hz: body.device.refresh_hz, user_agent: body.device.user_agent }
+  const summary: StoredReactionSummary | StoredSpanSummary =
+    body.protocol === 'span-v1'
+      ? { ...summarizeSpanTrials(body.trials), device }
+      : { ...summarizeReactionTrials(body.trials), device }
+  const startedAt = new Date(body.started_at)
+  const sameStart = await deps.findLiveAt(user, body.protocol, body.input, startedAt)
+  if (sameStart !== null && sameStart !== body.id) {
+    return fail(409, SAME_START_ERROR)
   }
   const { record } = await deps.insert(user, {
     ...(body.id ? { id: body.id } : {}),
     finished_at: new Date(body.finished_at),
     input: body.input,
     protocol: body.protocol,
-    started_at: new Date(body.started_at),
+    started_at: startedAt,
     summary,
     trials: body.trials,
   })
@@ -253,6 +345,8 @@ export const restoreTestRunById = async (
   if (!UUID_RE.test(id)) return notFound
   const record = await deps.get(user, id)
   if (!record?.deleted_at) return notFound
+  const sameStart = await deps.findLiveAt(user, record.protocol, record.input, record.started_at)
+  if (sameStart !== null && sameStart !== id) return fail(409, SAME_START_ERROR)
   if (!(await deps.setDeleted(user, id, false))) return notFound
   await writeRunPoints(deps, user, record)
   const restored = await deps.get(user, id)

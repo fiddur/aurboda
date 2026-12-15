@@ -18,11 +18,10 @@ import {
   stimulusDue,
 } from './reactionEngine'
 import { refreshRateHz } from './refreshRate'
+import { RunOutcome, type RunStage } from './RunOutcome'
 import { newRunId, reactionResultLine } from './testRunView'
 
 const GET_READY_MS = 3000
-
-type Stage = 'ready' | 'running' | 'saving' | 'result' | 'error'
 
 type SpotState = 'hidden' | 'stimulus' | 'feedback'
 
@@ -39,7 +38,7 @@ const feedbackText = (feedback: ReactionFeedback | null): string => {
 const eventTime = (event: Event): number => (event.timeStamp > 0 ? event.timeStamp : performance.now())
 
 export function ReactionRun({ input, onClose }: Props) {
-  const [stage, setStage] = useState<Stage>('ready')
+  const [stage, setStage] = useState<RunStage>('ready')
   const [response, setResponse] = useState<TestRunResponse | null>(null)
   const [error, setError] = useState<string | null>(null)
   const overlay = useRef<HTMLDivElement>(null)
@@ -141,7 +140,7 @@ export function ReactionRun({ input, onClose }: Props) {
         frame = requestAnimationFrame(checkStimulus)
         return
       }
-      step(due === 'done' ? onTimeUp(engine) : onStimulus(engine, now))
+      step(due === 'done' ? onTimeUp(engine) : onStimulus(engine, now, randomWaitMs()))
     }
 
     const scheduleMissCheck = (current: ReactionEngine) => {
@@ -189,7 +188,7 @@ export function ReactionRun({ input, onClose }: Props) {
     }
 
     function press(event: Event) {
-      if (engine && live) step(onPress(engine, eventTime(event)))
+      if (engine && live) step(onPress(engine, eventTime(event), randomWaitMs()))
     }
 
     const begin = () => {
@@ -219,6 +218,7 @@ export function ReactionRun({ input, onClose }: Props) {
     return stop
   }, [input])
 
+  const run = response?.test_run
   const action = input === 'keyboard' ? 'Press the space bar' : 'Tap the screen'
 
   return (
@@ -243,33 +243,15 @@ export function ReactionRun({ input, onClose }: Props) {
       {stage === 'ready' && (
         <p class="test-run-message">Get ready. {action} as soon as the circle appears.</p>
       )}
-      {stage === 'saving' && <p class="test-run-message">Saving…</p>}
-      {stage === 'result' && response?.test_run && (
-        <div class="test-run-message test-run-result">
-          <p>
-            <strong>{reactionResultLine(response.test_run.summary)}</strong>
-          </p>
-          {response.metric_errors && response.metric_errors.length > 0 && (
-            <small class="test-run-errors">Not logged: {response.metric_errors.join('; ')}</small>
-          )}
-          <button type="button" class="btn-primary" onClick={() => onClose(response.test_run)}>
-            Done
-          </button>
-        </div>
-      )}
-      {stage === 'error' && (
-        <div class="test-run-message test-run-result">
-          <p role="alert">{error}</p>
-          <div class="test-run-actions">
-            <button type="button" class="btn-primary" onClick={() => body.current && void save(body.current)}>
-              Try again
-            </button>
-            <button type="button" class="btn-secondary" onClick={() => onClose()}>
-              Discard
-            </button>
-          </div>
-        </div>
-      )}
+      <RunOutcome
+        stage={stage}
+        resultLine={run?.protocol === 'reaction-v1' ? reactionResultLine(run.summary) : null}
+        metricErrors={response?.metric_errors}
+        error={error}
+        onDone={() => onClose(run)}
+        onRetry={() => body.current && void save(body.current)}
+        onDiscard={() => onClose()}
+      />
     </div>
   )
 }

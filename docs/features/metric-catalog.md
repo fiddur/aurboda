@@ -3,7 +3,7 @@
 Aurboda ships a built-in, versioned catalogue of metrics for the values you get from a lab, a tape
 measure or a fitness test rather than from a watch: lab values (lipids, glucose, blood count,
 vitamins, hormones, liver and kidney markers, inflammation), circumferences, body composition, fitness
-tests and mobility measures, the results of Aurboda's own [reaction time test](tests.md), the environment readings of a phone's own sensors, and the readings of a watch
+tests and mobility measures, the results of Aurboda's own [reaction time and memory span tests](tests.md), the environment readings of a phone's own sensors, and the readings of a watch
 that Apple Health keeps but Aurboda has no built-in metric for. Each entry has a name, a
 display name, aliases, the one unit it is stored in and the other units it accepts, each with its
 conversion to the stored unit. The catalogue is data in the repository
@@ -30,7 +30,7 @@ one you made yourself. The link between your metric and the catalogue is the met
 | `body_composition`  | skeletal muscle mass, visceral fat, BMI, ECW ratio, phase angle, bone mineral density                                                  |
 | `fitness_tests`     | broad jump, vertical jump, grip strength (one number, or left and right), heart rate recovery, longest steady effort                   |
 | `mobility`          | knee to wall, sit and reach, back scratch, heel to buttock (left and right where sided), deep squat score                              |
-| `cognitive_tests`   | reaction time median, lapses and false starts, each for keyboard and touch ([Tests](tests.md))                                         |
+| `cognitive_tests`   | reaction time median, lapses and false starts, each for keyboard and touch, and memory span ([Tests](tests.md))                        |
 | `environment`       | ambient light, air pressure, temperature, relative humidity, sound level ([phone sensors](../phone-sensors.md)), headphone sound level |
 | `wearable`          | wrist temperature, walking speed, step length, asymmetry, double support and steadiness, stand and exercise time                       |
 

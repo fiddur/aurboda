@@ -1,4 +1,12 @@
-import type { ReactionInput, ReactionRunSummary, TestRun } from '@aurboda/api-spec'
+import type {
+  ReactionInput,
+  ReactionMetricBase,
+  ReactionRunSummary,
+  ReactionTestRun,
+  SpanInput,
+  SpanRunSummary,
+  SpanTestRun,
+} from '@aurboda/api-spec'
 
 import { whenLine } from '../CheckIns/check-in-view'
 
@@ -30,7 +38,7 @@ export interface ReactionRunRow {
   device: string
 }
 
-export const reactionRunRow = (run: TestRun, now: Date): ReactionRunRow => ({
+export const reactionRunRow = (run: ReactionTestRun, now: Date): ReactionRunRow => ({
   device: deviceLabel(run.summary.device),
   false_starts: falseStartsLabel(run.summary.false_starts),
   input: reactionInputLabel(run.input),
@@ -48,5 +56,41 @@ export const reactionResultLine = (
     lapsesLabel(summary.lapses),
     falseStartsLabel(summary.false_starts),
   ].join(' · ')
+
+export const reactionMeasureLabel = (base: ReactionMetricBase): string =>
+  ({
+    reaction_time_false_starts: 'False starts',
+    reaction_time_lapses: 'Lapses',
+    reaction_time_median_ms: 'Median (ms)',
+  })[base]
+
+export const spanInputLabel = (input: SpanInput): string => (input === 'mouse' ? 'Mouse' : 'Touch')
+
+export const spanLabel = (span: number): string => `Span ${span}`
+
+export const triesLabel = (correct: number, tries: number): string => `${correct} of ${tries} tries right`
+
+export interface SpanRunRow {
+  when: string
+  input: string
+  span: string
+  tries: string
+  device: string
+}
+
+export const spanRunRow = (run: SpanTestRun, now: Date): SpanRunRow => ({
+  device: deviceLabel(run.summary.device),
+  input: spanInputLabel(run.input),
+  span: spanLabel(run.summary.span),
+  tries: triesLabel(run.summary.correct_tries, run.summary.tries),
+  when: whenLine(new Date(run.started_at), now),
+})
+
+/** "Span 6 · 9 of 12 tries right" */
+export const spanResultLine = (summary: Pick<SpanRunSummary, 'correct_tries' | 'span' | 'tries'>): string =>
+  `${spanLabel(summary.span)} · ${triesLabel(summary.correct_tries, summary.tries)}`
+
+export const chartPoints = (series: readonly [Date, number][]): { date: string; value: number }[] =>
+  series.map(([date, value]) => ({ date: date.toISOString(), value }))
 
 export const newRunId = (): string => crypto.randomUUID()
