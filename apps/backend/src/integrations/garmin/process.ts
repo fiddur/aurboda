@@ -1,4 +1,4 @@
-import type { StoredExerciseCatalog } from '@aurboda/api-spec'
+import type { HrZoneThresholds, StoredExerciseCatalog } from '@aurboda/api-spec'
 import type { IActivity } from '@fiddur/garmin-connect/dist/garmin/types/activity'
 import type { GarminNapDTO, SleepData } from '@fiddur/garmin-connect/dist/garmin/types/sleep'
 
@@ -51,6 +51,7 @@ import { pushAll } from '../../utils.ts'
 import { activityTrackSources, gpsPrecedenceSpan } from '../gps-precedence.ts'
 import { type GarminSetNamingDeps, nameGarminSets } from './exercise-names.ts'
 import { type FitActivity, fitToDetail, fitToSets } from './fit.ts'
+import { storeGarminHrZones } from './hr-zones-store.ts'
 import {
   garminKeyOnlyDataTypes,
   type GarminKeyOnlyDataType,
@@ -137,6 +138,7 @@ export interface GarminProcessDeps {
   /** The type a catalogue type's rows land on (see `landCatalogActivityType`); null when there is none. */
   landCatalogActivityType: (user: string, name: string) => Promise<string | null>
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
+  storeGarminHrZones: (user: string, zones: HrZoneThresholds) => Promise<void>
   upsertActivityTrack: typeof upsertActivityTrack
   writeDailyTotals: typeof writeDailyTotals
 }
@@ -181,6 +183,7 @@ const defaultDeps: GarminProcessDeps = {
   insertTimeSeries,
   landCatalogActivityType: (user, name) => landCatalogActivityType(user, name),
   softDeleteSupersededLocations,
+  storeGarminHrZones,
   upsertActivityTrack,
   writeDailyTotals: (user, totals, legacyTime) => writeDailyTotals(user, totals, legacyTime),
 }

@@ -137,6 +137,8 @@ describe('getSettingsResponse', () => {
     expect(result.birth_date).toBeNull()
     expect(result.hr_zone_start_source).toBe('default')
     expect(result.hr_zone_start).toEqual({ 1: 90, 2: 108, 3: 126, 4: 144, 5: 162 })
+    expect(result.garmin_hr_zones).toBeNull()
+    expect(result.hr_zone_source).toBeNull()
     expect(result.oura_connected).toBe(false)
     expect(result.rescue_time_key).toBeNull()
     expect(result.maf_hr).toBeNull()
@@ -925,6 +927,96 @@ describe('validateAndUpdateSettings', () => {
     expect(onHrSettingsChanged).not.toHaveBeenCalled()
   })
 
+  const garminZones: HrZoneThresholds = { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 }
+
+  test('calls the HR settings hook when Garmin zones are chosen', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ garmin_hr_zones: garminZones, hr_zone_start: zones })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+    const onHrSettingsChanged = vi.fn()
+
+    await validateAndUpdateSettings('testuser', { hr_zone_source: 'garmin' }, onHrSettingsChanged)
+
+    expect(onHrSettingsChanged).toHaveBeenCalledWith('testuser')
+  })
+
+  test('calls the HR settings hook when the Garmin choice is cleared', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      garmin_hr_zones: garminZones,
+      hr_zone_source: 'garmin',
+      hr_zone_start: zones,
+    })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+    const onHrSettingsChanged = vi.fn()
+
+    await validateAndUpdateSettings('testuser', { hr_zone_source: null }, onHrSettingsChanged)
+
+    expect(onHrSettingsChanged).toHaveBeenCalledWith('testuser')
+  })
+
+  test('choosing Garmin zones stores the choice and leaves the custom zones alone', async () => {
+    const stored = { garmin_hr_zones: garminZones, hr_zone_start: zones }
+    vi.mocked(db.getUserSettings).mockResolvedValueOnce(stored)
+    vi.mocked(db.getUserSettings).mockResolvedValue({ ...stored, hr_zone_source: 'garmin' })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { hr_zone_source: 'garmin' })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { hr_zone_source: 'garmin' }, [])
+    expect(result).toMatchObject({
+      garmin_hr_zones: garminZones,
+      hr_zone_source: 'garmin',
+      hr_zone_start: garminZones,
+      hr_zone_start_source: 'garmin',
+    })
+  })
+
+  test('choosing Garmin zones is refused while Garmin has reported none', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ hr_zone_start: zones })
+    const onHrSettingsChanged = vi.fn()
+
+    const result = await validateAndUpdateSettings(
+      'testuser',
+      { hr_zone_source: 'garmin' },
+      onHrSettingsChanged,
+    )
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Garmin has not reported heart rate zones for this account')
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
+    expect(onHrSettingsChanged).not.toHaveBeenCalled()
+  })
+
+  test('clearing the Garmin choice brings back the untouched custom zones', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ garmin_hr_zones: garminZones, hr_zone_start: zones })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { hr_zone_source: null })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['hr_zone_source'])
+    expect(result).toMatchObject({
+      garmin_hr_zones: garminZones,
+      hr_zone_source: null,
+      hr_zone_start: zones,
+      hr_zone_start_source: 'custom',
+    })
+  })
+
+  test('a client cannot write the Garmin zones', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { garmin_hr_zones: garminZones, maf_hr: 140 })
+
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { maf_hr: 140 }, [])
+  })
+
   test('stores a trimmed display name and clears it with null or an empty string', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({})
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})
@@ -1527,6 +1619,38 @@ describe('getTagMappings', () => {
 })
 
 describe('hrZonesFromSettings', () => {
+  const garminZones: HrZoneThresholds = { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 }
+  const ownZones: HrZoneThresholds = { 1: 86, 2: 103, 3: 121, 4: 138, 5: 155 }
+
+  test('the Garmin choice wins over custom and age-based zones', () => {
+    expect(
+      hrZonesFromSettings({
+        birth_date: '1985-03-15',
+        garmin_hr_zones: garminZones,
+        hr_zone_source: 'garmin',
+        hr_zone_start: ownZones,
+      }),
+    ).toEqual({ source: 'garmin', zones: garminZones })
+  })
+
+  test('without stored Garmin zones the Garmin choice falls back', () => {
+    expect(hrZonesFromSettings({ hr_zone_source: 'garmin', hr_zone_start: ownZones })).toEqual({
+      source: 'custom',
+      zones: ownZones,
+    })
+    expect(hrZonesFromSettings({ birth_date: '1985-03-15', hr_zone_source: 'garmin' })).toEqual({
+      source: 'age_based',
+      zones: calculateDefaultHrZones('1985-03-15'),
+    })
+  })
+
+  test('stored Garmin zones are not used without the choice', () => {
+    expect(hrZonesFromSettings({ garmin_hr_zones: garminZones, hr_zone_start: ownZones })).toEqual({
+      source: 'custom',
+      zones: ownZones,
+    })
+  })
+
   test('custom zones win over a birth date', () => {
     const customZones: HrZoneThresholds = { 1: 86, 2: 103, 3: 121, 4: 138, 5: 155 }
     expect(hrZonesFromSettings({ birth_date: '1985-03-15', hr_zone_start: customZones })).toEqual({

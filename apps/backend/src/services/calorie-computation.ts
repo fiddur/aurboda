@@ -32,7 +32,7 @@ import {
   type ZoneMetsCaloriePoint,
   type ZoneMetsContext,
 } from './calories.ts'
-import { calculateDefaultHrZones } from './settings.ts'
+import { hrZonesFromSettings } from './settings.ts'
 import { markImpulsesDirty } from './training-load/dirty.ts'
 
 const calculateAge = (birthDate: string): number => {
@@ -157,16 +157,17 @@ const resolveBmr = async (
 /**
  * Resolve the zone-METs context for a user from already-loaded settings.
  * Picks the most-recent observed HR max (settings.training_load.observed_hr_max)
- * with a 220-age fallback. Defers to `getEffectiveHrZones` for the
- * custom → age-based → default zones priority, then applies one more
- * post-hoc fallback if the resolved zones look unusable for this user
+ * with a 220-age fallback and the zones `hrZonesFromSettings` picks, then applies
+ * one more post-hoc fallback if those zones look unusable for this user
  * (e.g. zone-1 start at or below resting HR).
  */
-const resolveZoneMetsContext = (settings: UserSettings, age: number, restingHr: number): ZoneMetsContext => {
+export const resolveZoneMetsContext = (
+  settings: UserSettings,
+  age: number,
+  restingHr: number,
+): ZoneMetsContext => {
   const observedMax = settings.training_load?.observed_hr_max ?? 220 - age
-  // Mirror getEffectiveHrZones' priority without going back to the DB:
-  // custom (settings.hr_zone_start) → age-based (from birth_date) → default.
-  let zones = settings.hr_zone_start ?? calculateDefaultHrZones(settings.birth_date ?? null)
+  let { zones } = hrZonesFromSettings(settings)
   if (zones[1] <= restingHr) zones = defaultHrZoneThresholds(restingHr, observedMax)
   return { observed_hr_max: observedMax, resting_hr: restingHr, zones }
 }
