@@ -26,6 +26,7 @@ import {
   type DeletedUsernamesApi,
 } from './central-deleted-usernames.ts'
 import {
+  ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS,
   createFederationDeliveryFailuresApi,
   CREATE_FEDERATION_DELIVERY_FAILURES_TABLE,
   type FederationDeliveryFailuresApi,
@@ -573,9 +574,13 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       for (const stmt of CREATE_IMPORT_JOBS_INDEXES) await client.query(stmt)
 
       await client.query(CREATE_USER_ACCOUNTS_TABLE)
-      for (const stmt of ALTER_USER_ACCOUNTS_PLAN_COLUMNS) await client.query(stmt)
-      for (const stmt of ALTER_USER_ACCOUNTS_PROFILE_COLUMNS) await client.query(stmt)
-      for (const stmt of ALTER_USER_ACCOUNTS_LOGIN_COLUMNS) await client.query(stmt)
+      for (const stmt of [
+        ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
+        ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
+        ...ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+      ]) {
+        await client.query(stmt)
+      }
       await client.query(CREATE_ACCOUNT_EMAIL_TOKENS_TABLE)
       for (const stmt of CREATE_ACCOUNT_EMAIL_TOKENS_INDEXES) await client.query(stmt)
       await client.query(CREATE_DELETED_USERNAMES_TABLE)
@@ -585,6 +590,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_INSTANCE_ACTOR_TABLE)
       await client.query(CREATE_RELAYS_TABLE)
       await client.query(CREATE_FEDERATION_DELIVERY_FAILURES_TABLE)
+      for (const stmt of ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS) await client.query(stmt)
       await client.query(CREATE_INSTANCE_TAG_FOLLOWS_TABLE)
       await client.query(CREATE_PUBLIC_TAG_POSTS_TABLE)
       await client.query(ADD_PUBLIC_TAG_POSTS_ANNOUNCE_ACTORS)

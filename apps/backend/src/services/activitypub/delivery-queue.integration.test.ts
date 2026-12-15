@@ -11,6 +11,7 @@ import type { PgBoss } from '../pg-boss.ts'
 
 import { getTestConnectionUri, getTestDbClient, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
 import {
+  ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS,
   createFederationDeliveryFailuresApi,
   CREATE_FEDERATION_DELIVERY_FAILURES_TABLE,
   type FederationDeliveryFailureRecord,
@@ -114,6 +115,15 @@ describe('queued federation delivery', () => {
 
   const noJobsLeftFor = (inbox: string) => waitFor(async () => ((await jobsFor(inbox)) === 0 ? true : null))
 
+  const pauseHost = async (host: string, inbox: string) => {
+    await getTestDbClient().query(
+      `INSERT INTO federation_delivery_failures
+         (inbox_host, last_inbox, last_status, last_error, failures, first_failed_at, last_failed_at)
+       VALUES ($1, $2, 503, 'HTTP 503 Service Unavailable', 30, NOW() - interval '8 days', NOW() - interval '1 hour')`,
+      [host, inbox],
+    )
+  }
+
   const send = async (inbox: string, n: number, options?: SendActivityOptions) => {
     const ctx = federation.createContext(new URL(ORIGIN))
     await ctx.sendActivity(
@@ -131,6 +141,7 @@ describe('queued federation delivery', () => {
   beforeAll(async () => {
     await startTestDb()
     await getTestDbClient().query(CREATE_FEDERATION_DELIVERY_FAILURES_TABLE)
+    for (const stmt of ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS) await getTestDbClient().query(stmt)
     boss = new PgBossModule.PgBoss(getTestConnectionUri())
     await boss.start()
     const delivery = await createQueuedDelivery({
@@ -253,6 +264,50 @@ describe('queued federation delivery', () => {
       expect(fast.posts[0].arrivedAt).toBeLessThan(slow.posts[0].answeredAt ?? -Infinity)
     } finally {
       await Promise.all([slow.close(), fast.close()])
+    }
+  }, 30_000)
+
+  test('a server failing for a week gets one attempt, and the rest is dropped', async () => {
+    const inbox = await scriptedInbox([503])
+    try {
+      await pauseHost(inbox.host, inbox.inbox)
+      await send(inbox.inbox, 10)
+      await waitFor(async () => {
+        const r = await failureRow(inbox.host)
+        return r != null && r.failures >= 31 ? r : null
+      })
+      await send(inbox.inbox, 11)
+      await noJobsLeftFor(inbox.inbox)
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+      await noJobsLeftFor(inbox.inbox)
+      expect(inbox.received).toHaveLength(2)
+      expect(JSON.parse(inbox.received[0]).id).toBe(`${ORIGIN}/actor/follows/10`)
+      const row = (await failureRow(inbox.host)) as FederationDeliveryFailureRecord & {
+        last_probe_at: Date | null
+      }
+      expect(row.last_probe_at).not.toBeNull()
+    } finally {
+      await inbox.close()
+    }
+  }, 30_000)
+
+  test('a paused server that accepts the day’s attempt is no longer paused', async () => {
+    const inbox = await scriptedInbox([202])
+    try {
+      await pauseHost(inbox.host, inbox.inbox)
+      await send(inbox.inbox, 12)
+      await waitFor(async () => {
+        const r = await failureRow(inbox.host)
+        return r != null && r.failures === 0 && r.last_succeeded_at != null ? r : null
+      })
+      await send(inbox.inbox, 13)
+      await waitFor(async () => (inbox.received.length >= 2 ? true : null))
+      expect(inbox.received.map((body) => JSON.parse(body).id)).toEqual([
+        `${ORIGIN}/actor/follows/12`,
+        `${ORIGIN}/actor/follows/13`,
+      ])
+    } finally {
+      await inbox.close()
     }
   }, 30_000)
 })

@@ -83,6 +83,7 @@ import {
   purgeDeletedTestRuns,
   rederiveHealthConnectEventsOnce,
   rematerializeSupersededOnce,
+  removeFeedFollowersOnHost,
   resolveOrCreateActivityType,
   retireSingleLiftTypes,
   markTimelineEntryReplyChecked,
@@ -219,6 +220,7 @@ import { announceChangelog, readChangelogFile } from './services/changelog.ts'
 import { checkInDueActionHandlers } from './services/check-in-actions.ts'
 import { type CheckInDeps, checkInDeps, raiseDueCheckIns } from './services/check-ins.ts'
 import { refreshComputedMetrics } from './services/computed-metrics-refresh.ts'
+import { createDeadServerSweepQueue } from './services/dead-server-sweep.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
 import { buildFullWindow, evaluateAllRules } from './services/deduction-engine.ts'
 import {
@@ -1515,6 +1517,20 @@ const main = async () => {
       })
     } catch (error) {
       console.error('Failed to initialize public tag page prune:', error)
+    }
+  }
+
+  if (boss && queuedDelivery != null) {
+    try {
+      await createDeadServerSweepQueue(boss, {
+        audit: (user, message, details) => auditInfo(user, 'data', message, details),
+        listDeadHosts: () => centralDb.listDeadDeliveryHosts(),
+        listUsers: () => listUserNames(userDb),
+        markFollowersRemoved: (host) => centralDb.markDeadHostFollowersRemoved(host),
+        removeFollowersOnHost: removeFeedFollowersOnHost,
+      })
+    } catch (error) {
+      console.error('Failed to initialize the dead server sweep:', error)
     }
   }
 

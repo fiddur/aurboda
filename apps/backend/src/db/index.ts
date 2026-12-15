@@ -578,6 +578,7 @@ export {
   listFeedFollowers,
   removeFeedFollower,
   removeFeedFollowerById,
+  removeFeedFollowersOnHost,
   setFeedFollowerAccepted,
   updateFeedFollowerPresentation,
   upsertFeedFollower,
