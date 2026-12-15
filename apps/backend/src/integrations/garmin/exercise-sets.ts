@@ -39,10 +39,19 @@ const defaultDeps = (): GarminExerciseSetsDeps => ({
 
 const fitPart = (value: string | null | undefined): string => (value ?? '').trim().toLowerCase()
 
+type Exercise = NonNullable<GarminExerciseSet['exercises']>[number]
+
+const hasName = (exercise: Exercise) => fitPart(exercise.name) !== ''
+
+/** Garmin lists a category alone and with a name at the same probability; the named one is more specific. */
+const outranks = (candidate: Exercise, best: Exercise) => {
+  const [p, q] = [candidate.probability ?? 0, best.probability ?? 0]
+  return p > q || (p === q && hasName(candidate) && !hasName(best))
+}
+
 const likeliestExercise = (set: GarminExerciseSet) =>
-  (set.exercises ?? []).reduce<NonNullable<GarminExerciseSet['exercises']>[number] | undefined>(
-    (best, candidate) =>
-      best === undefined || (candidate.probability ?? 0) > (best.probability ?? 0) ? candidate : best,
+  (set.exercises ?? []).reduce<Exercise | undefined>(
+    (best, candidate) => (best === undefined || outranks(candidate, best) ? candidate : best),
     undefined,
   )
 

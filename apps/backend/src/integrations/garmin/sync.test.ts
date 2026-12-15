@@ -34,8 +34,11 @@ vi.mock('../../db/index.ts', () => ({
   insertRawRecord: vi.fn(),
   insertTimeSeries: vi.fn(),
   markActivityDetailSynced: vi.fn().mockResolvedValue(undefined),
+  markOAuthTokenRefused: vi.fn(),
+  mergeActivityData: vi.fn().mockResolvedValue(undefined),
   softDeleteSupersededLocations: vi.fn().mockResolvedValue(0),
   upsertActivityTrack: vi.fn().mockResolvedValue(undefined),
+  upsertOAuthToken: vi.fn(),
   upsertSyncState: vi.fn(),
 }))
 
@@ -531,13 +534,48 @@ describe('syncActivityDetails', () => {
       garminActivity('a1', { garmin_activity_id: 1 }),
     ])
     const mockGarmin = createMockGarmin()
-    mockGarmin.getActivityDetail.mockRejectedValue(new Error('404'))
+    mockGarmin.getActivityDetail.mockRejectedValue(new Error('ERROR: (500), Internal Server Error, {}'))
     const onDetailSynced = vi.fn()
 
     await syncActivityDetails(user, mockGarmin as never, { onDetailSynced })
 
     expect(db.markActivityDetailSynced).not.toHaveBeenCalled()
     expect(onDetailSynced).not.toHaveBeenCalled()
+  })
+
+  describe('a 404 for the login detail', () => {
+    const start = new Date('2026-05-01T08:00:00Z')
+    const notFound = () => {
+      vi.mocked(db.getActivitiesNeedingDetail).mockResolvedValue([
+        { ...garminActivity('a1', { garmin_activity_id: 1 }), start_time: start },
+      ])
+      const mockGarmin = createMockGarmin()
+      mockGarmin.getActivityDetail.mockRejectedValue(new Error('ERROR: (404), Not Found, {}'))
+      return mockGarmin
+    }
+
+    test('marks an activity over a day old as having no file', async () => {
+      const onDetailSynced = vi.fn()
+
+      await syncActivityDetails(user, notFound() as never, {
+        now: new Date(start.getTime() + 25 * 3_600_000),
+        onDetailSynced,
+      })
+
+      expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'a1')
+      expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no activity file for activity 1')
+      expect(auditError).not.toHaveBeenCalled()
+      expect(onDetailSynced).not.toHaveBeenCalled()
+    })
+
+    test('leaves a fresh activity for the next run, without an error', async () => {
+      await syncActivityDetails(user, notFound() as never, {
+        now: new Date(start.getTime() + 23 * 3_600_000),
+      })
+
+      expect(db.markActivityDetailSynced).not.toHaveBeenCalled()
+      expect(auditError).not.toHaveBeenCalled()
+    })
   })
 
   test('a full re-sync does not report activities that already had their detail', async () => {
@@ -780,6 +818,18 @@ describe('syncActivityDetails from the FIT file', () => {
     expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'act-1')
   })
 
+  test('with a key and a session, no file and a 404 for the detail mark the activity after a day', async () => {
+    const garmin = garminWith({ session: true })
+    garmin.getActivityFile.mockResolvedValue(null)
+    garmin.getActivityDetail.mockRejectedValue(new Error('ERROR: (404), Not Found, {}'))
+
+    await syncActivityDetails(user, garmin as never, { now: new Date(start.getTime() + 25 * 3_600_000) })
+
+    expect(db.markActivityDetailSynced).toHaveBeenCalledWith(user, 'act-1')
+    expect(auditInfo).toHaveBeenCalledWith(user, 'sync', '📄 Garmin has no activity file for activity 12345')
+    expect(auditError).not.toHaveBeenCalled()
+  })
+
   test('an activity that already had its detail is not reported again', async () => {
     vi.mocked(db.getActivitiesNeedingDetail).mockResolvedValue([activity({ detail_synced: true })])
     const onDetailSynced = vi.fn()
@@ -824,16 +874,48 @@ describe('syncActivitySets', () => {
     expect(importActivityExerciseSets).toHaveBeenCalledWith(user, activity, response)
   })
 
-  test('an error on one activity is audited and does not stop the next', async () => {
+  test('an error on one activity is audited, leaves it unmarked and does not stop the next', async () => {
     vi.mocked(db.getGarminActivitiesNeedingSets).mockResolvedValue([strength('s1', 11), strength('s2', 12)])
     const mockGarmin = createMockGarmin()
-    mockGarmin.getActivityExerciseSets.mockRejectedValueOnce(new Error('500'))
+    mockGarmin.getActivityExerciseSets.mockRejectedValueOnce(
+      new Error('ERROR: (500), Internal Server Error, {}'),
+    )
 
     await syncActivitySets(user, mockGarmin as never)
 
     expect(auditError).toHaveBeenCalledWith(user, 'sync', 'Failed to sync sets for Garmin activity 11', {
-      error: '500',
+      error: 'ERROR: (500), Internal Server Error, {}',
     })
+    expect(db.mergeActivityData).not.toHaveBeenCalled()
+    expect(importActivityExerciseSets).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(importActivityExerciseSets).mock.calls[0][1].id).toBe('s2')
+  })
+
+  test('a 404 marks the activity read with no sets, without an error', async () => {
+    vi.mocked(db.getGarminActivitiesNeedingSets).mockResolvedValue([strength('s1', 11)])
+    const mockGarmin = createMockGarmin()
+    mockGarmin.getActivityExerciseSets.mockRejectedValue(new Error('ERROR: (404), Not Found, {}'))
+
+    await syncActivitySets(user, mockGarmin as never)
+
+    expect(db.mergeActivityData).toHaveBeenCalledWith(user, 's1', { garmin_sets_synced: true })
+    expect(importActivityExerciseSets).not.toHaveBeenCalled()
+    expect(auditError).not.toHaveBeenCalled()
+    expect(auditInfo).toHaveBeenCalledWith(
+      user,
+      'sync',
+      '🏋️ Garmin has no exercise sets for activity 11 (404), marked read',
+    )
+  })
+
+  test('a 404 does not stop the next activity', async () => {
+    vi.mocked(db.getGarminActivitiesNeedingSets).mockResolvedValue([strength('s1', 11), strength('s2', 12)])
+    const mockGarmin = createMockGarmin()
+    mockGarmin.getActivityExerciseSets.mockRejectedValueOnce(new Error('ERROR: (404), Not Found, {}'))
+
+    await syncActivitySets(user, mockGarmin as never)
+
+    expect(db.mergeActivityData).toHaveBeenCalledTimes(1)
     expect(importActivityExerciseSets).toHaveBeenCalledTimes(1)
     expect(vi.mocked(importActivityExerciseSets).mock.calls[0][1].id).toBe('s2')
   })
@@ -1232,6 +1314,17 @@ describe('resyncActivityDetail', () => {
       'sync',
       '📊 Re-synced 3 detail metrics for Garmin activity 12345',
     )
+  })
+
+  test('a 404 for the login detail answers no_file and marks nothing', async () => {
+    const garmin = garminWith({ key: false, session: true })
+    garmin.getActivityDetail.mockRejectedValue(new Error('ERROR: (404), Not Found, {}'))
+
+    const result = await resyncActivityDetail(user, garmin as never, activity)
+
+    expect(result).toEqual({ status: 'no_file' })
+    expect(db.markActivityDetailSynced).not.toHaveBeenCalled()
+    expect(auditError).not.toHaveBeenCalled()
   })
 
   test('a Garmin error answers failed and is audited, not thrown', async () => {

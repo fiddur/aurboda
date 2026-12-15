@@ -128,8 +128,8 @@ export interface GarminActivityDetailResponse {
 }
 
 /**
- * Exercise sets from /activity-service/activity/{id}/exerciseSets. The shape comes from
- * community clients and is unverified here, so every field is optional.
+ * Exercise sets from /activity-service/activity/{id}/exerciseSets, checked against real answers
+ * (December 2026) except `weight`'s unit: only `null` or `0` has been seen, so grams is unconfirmed.
  */
 export interface GarminExerciseSet {
   exercises?: Array<{ category?: string | null; name?: string | null; probability?: number | null }> | null
@@ -229,6 +229,9 @@ const defaultDeps: GarminClientDeps = { getOAuthToken, markOAuthTokenRefused, up
 export const isGarminSessionAuthError = (error: unknown): boolean =>
   (error as { response?: { status?: unknown } } | null)?.response?.status === 401 ||
   (error instanceof Error && /\(401\)/.test(error.message))
+
+/** Garmin answered 404: the library's `ERROR: (404), …` message or an axios-style status. */
+export const isGarminNotFound = (error: unknown): boolean => errorStatus(error) === 404
 
 /**
  * Pending MFA sessions, keyed by user.

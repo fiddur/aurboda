@@ -36,7 +36,7 @@ describe('buildGarminSets', () => {
     expect(build(set({ setType: 'REST' }), set({ setType: undefined }))).toHaveLength(1)
   })
 
-  test('the exercise with the highest probability wins, the first on a tie', () => {
+  test('the exercise with the highest probability wins, on a tie the one with a name, else the first', () => {
     const exercises = [
       { category: 'SQUAT', name: 'SQUAT', probability: 20 },
       { category: 'PULL_UP', name: 'PULL_UP', probability: 70 },
@@ -44,6 +44,39 @@ describe('buildGarminSets', () => {
       { category: 'PLANK', name: 'PLANK' },
     ]
     expect(build(set({ exercises }))[0].exercise_key).toBe('pull_up')
+
+    const tied = [
+      { category: 'LATERAL_RAISE', name: null, probability: 64.453125 },
+      { category: 'LATERAL_RAISE', name: 'SEATED_REAR_LATERAL_RAISE', probability: 64.453125 },
+      { category: 'UNKNOWN', name: null, probability: 34.765625 },
+    ]
+    expect(build(set({ exercises: tied }))[0].exercise_key).toBe('seated_rear_lateral_raise')
+    expect(build(set({ exercises: [tied[1], tied[0], tied[2]] }))[0].exercise_key).toBe(
+      'seated_rear_lateral_raise',
+    )
+
+    const unnamed = [
+      { category: 'SQUAT', name: null, probability: 50 },
+      { category: 'SLED', name: null, probability: 50 },
+    ]
+    expect(build(set({ exercises: unnamed }))[0].exercise_key).toBe('squat')
+  })
+
+  test('a real answer: an UNKNOWN active set with no weight, and an empty rest set', () => {
+    const active = {
+      avgVelocity: null,
+      duration: 19.583,
+      exercises: [{ category: 'UNKNOWN', name: null, probability: 99.609375 }],
+      messageIndex: 0,
+      repetitionCount: 4,
+      setType: 'ACTIVE',
+      startTime: '2026-11-27T17:02:11.0',
+      weight: 0,
+      wktStepIndex: null,
+    }
+    const rest = { duration: 60.001, exercises: [], repetitionCount: null, setType: 'REST', weight: null }
+    const response = { activityId: 25214120683, exerciseSets: [active, rest] as GarminExerciseSet[] }
+    expect(buildGarminSets(response, catalog)).toEqual([{ exercise: 'Unknown exercise', reps: 4 }])
   })
 
   test('a weighted variant key resolves to its base entry', () => {
