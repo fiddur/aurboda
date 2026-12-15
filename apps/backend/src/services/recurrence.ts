@@ -64,6 +64,7 @@ export const isOccurrenceDate = (schedule: RecurringSchedule, date: string): boo
 export const firstOccurrence = (schedule: RecurringSchedule): string | null =>
   nextOccurrenceAfter(schedule, Temporal.PlainDate.from(schedule.start_date).subtract({ days: 1 }).toString())
 
+/** The first occurrence after `date`, or null when the rule has none. */
 export const nextOccurrenceAfter = (schedule: RecurringSchedule, date: string): string | null => {
   const after = date < schedule.start_date ? undefined : date
   const rule = ruleFor(schedule.start_date, schedule.recurrence)
@@ -77,6 +78,7 @@ export const nextOccurrenceAfter = (schedule: RecurringSchedule, date: string): 
   return day <= lastDay(schedule) ? day : null
 }
 
+/** The last occurrence on or before `date`, or null when the rule has none by then. */
 export const occurrenceOnOrBefore = (schedule: RecurringSchedule, date: string): string | null => {
   if (date < schedule.start_date) return null
   const last = lastDay(schedule)

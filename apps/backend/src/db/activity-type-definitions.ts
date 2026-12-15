@@ -13,6 +13,7 @@ import {
   getCatalogActivityType,
   loadActivityTypeCatalog,
 } from '../services/activity-type-catalog.ts'
+import { activityTypeKey, legacyActivityTypeKey } from '../services/activity-type-name.ts'
 import { query, withUserTransaction } from './connection.ts'
 import { markSuggestionsUnscanned } from './suggested-segments.ts'
 
@@ -212,7 +213,11 @@ const insertDefinitionRow = async (
 export const insertActivityTypeDefinition = async (
   db: Queryable | string,
   def: NewActivityTypeDefinition,
-): Promise<ActivityTypeDefinition> => (await insertDefinitionRow(db, def, '')) as ActivityTypeDefinition
+): Promise<ActivityTypeDefinition> => {
+  const row = await insertDefinitionRow(db, def, '')
+  if (!row) throw new Error(`activity type "${def.name}" was not inserted`)
+  return row
+}
 
 export const updateActivityTypeDefinition = async (
   user: string,
@@ -343,28 +348,18 @@ export const ensureActivityType = async (
 ): Promise<boolean> =>
   (await activityTypeExists(user, name)) || (await adoptCatalogActivityType(user, name, catalog)) !== null
 
-const activityTypeSafeName = (displayName: string): string => {
-  const snakeName =
-    displayName
-      .replaceAll(/[[\]()]/g, '')
-      .trim()
-      .toLowerCase()
-      .replaceAll(/[^a-z0-9]+/g, '_')
-      .replaceAll(/^_|_$/g, '')
-      .replaceAll(/_+/g, '_') || 'unknown'
-
-  // Ensure name starts with a letter (activity_type schema requires ^[a-z])
-  return /^[a-z]/.test(snakeName) ? snakeName : `t_${snakeName}`
-}
-
-/** The user's type a name resolves to, by its snake-cased name or an alias, without creating one. */
+/** The user's type a name resolves to, by its snake-cased name, an alias, or its transliterated or hashed key, without creating one. */
 export const findActivityTypeForName = async (
   db: Queryable | string,
   displayName: string,
 ): Promise<string | null> => {
-  const existing = await getActivityTypeDefinition(db, activityTypeSafeName(displayName))
-  if (existing) return existing.name
-  return resolveActivityTypeByAlias(db, displayName)
+  const legacy = legacyActivityTypeKey(displayName)
+  if (legacy !== 'unknown' && (await activityTypeExists(db, legacy))) return legacy
+  const aliased = await resolveActivityTypeByAlias(db, displayName)
+  if (aliased) return aliased
+  const key = activityTypeKey(displayName)
+  if (key !== legacy && (await activityTypeExists(db, key))) return key
+  return null
 }
 
 /**
@@ -408,7 +403,7 @@ export const resolveOrCreateActivityType = async (
 
   // A failed insert would abort the caller's transaction, so a concurrent call that created the same name first is
   // met with ON CONFLICT and its row read back.
-  const name = activityTypeSafeName(displayName)
+  const name = activityTypeKey(displayName)
   const created = await insertDefinitionRow(
     db,
     {

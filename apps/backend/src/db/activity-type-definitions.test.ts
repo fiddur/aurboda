@@ -143,6 +143,18 @@ describe('activity-type-definitions db', () => {
     expect(result.color).toBe('#ef4444')
   })
 
+  test('insertActivityTypeDefinition rejects when the insert returns no row', async () => {
+    mockQuery.mockResolvedValue({ command: 'INSERT', fields: [], oid: 0, rowCount: 0, rows: [] })
+
+    await expect(
+      insertActivityTypeDefinition(user, {
+        display_category: 'wellness',
+        display_name: 'Sauna',
+        name: 'sauna',
+      }),
+    ).rejects.toThrow('activity type "sauna" was not inserted')
+  })
+
   test('updateActivityTypeDefinition returns null when not found', async () => {
     mockQuery.mockResolvedValue({ command: 'UPDATE', fields: [], oid: 0, rowCount: 0, rows: [] })
 
