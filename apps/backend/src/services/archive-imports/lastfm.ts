@@ -52,7 +52,7 @@ export const parseLastfmScrobblesCsv = (text: string): LastfmScrobblesCsv => {
     const artist = filled(at(row, 'artist'))
     const track = filled(at(row, 'track'))
     const seconds = UTS.test(uts) ? Number(uts) : 0
-    if (seconds <= 0 || !artist || !track) {
+    if (seconds <= 0 || !Number.isFinite(new Date(seconds * 1000).getTime()) || !artist || !track) {
       leftOut++
       continue
     }

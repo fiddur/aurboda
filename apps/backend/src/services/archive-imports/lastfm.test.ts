@@ -69,7 +69,7 @@ describe('parseLastfmScrobblesCsv', () => {
     })
   })
 
-  test('leaves out a row whose uts is not a whole number of seconds above zero', () => {
+  test('leaves out a row whose uts is not a whole number of seconds above zero that a date can hold', () => {
     const parsed = parseLastfmScrobblesCsv(
       csv(
         ['0', '', 'A', '', '', '', 'T', ''],
@@ -77,9 +77,10 @@ describe('parseLastfmScrobblesCsv', () => {
         ['12.5', '', 'A', '', '', '', 'T', ''],
         ['soon', '', 'A', '', '', '', 'T', ''],
         ['   ', '', 'A', '', '', '', 'T', ''],
+        ['9000000000000', '', 'A', '', '', '', 'T', ''],
       ),
     )
-    expect(parsed).toMatchObject({ left_out: 5, scrobbles: [] })
+    expect(parsed).toMatchObject({ left_out: 6, scrobbles: [] })
   })
 
   test('has no scrobbles without the uts, artist and track columns', () => {
