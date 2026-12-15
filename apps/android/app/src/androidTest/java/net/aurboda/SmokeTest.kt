@@ -35,14 +35,15 @@ class SmokeTest {
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
   private var step = 0
 
-  // Granted before the activity starts, so no permission dialog covers it.
+  // Granted before the activity starts, so no permission dialog covers it. One Health Connect
+  // permission is enough for the Sync tab not to ask (and open Health Connect's own screens); on
+  // Android 14 they are platform runtime permissions, older images keep the system screen.
   private val grantNotifications = TestRule { base, _ ->
     object : Statement() {
       override fun evaluate() {
-        instrumentation.uiAutomation.grantRuntimePermission(
-          instrumentation.targetContext.packageName,
-          Manifest.permission.POST_NOTIFICATIONS,
-        )
+        val pkg = instrumentation.targetContext.packageName
+        instrumentation.uiAutomation.grantRuntimePermission(pkg, Manifest.permission.POST_NOTIFICATIONS)
+        runCatching { instrumentation.uiAutomation.grantRuntimePermission(pkg, HC_READ_STEPS) }
         base.evaluate()
       }
     }
@@ -114,15 +115,18 @@ class SmokeTest {
   private fun dismissForeignWindow() {
     val ui = instrumentation.uiAutomation
     var inFront = 0
+    var backs = 0
     repeat(FOREGROUND_CHECKS) {
       if (ui.rootInActiveWindow?.packageName?.toString() == instrumentation.targetContext.packageName) {
         if (++inFront == 2) return
+        Thread.sleep(SETTLE_MS / 4)
       } else {
         inFront = 0
         screenshot("other-window")
-        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        // Each back is given time to land: pressing on through a closing window leaves the app.
+        if (backs++ < MAX_BACKS) ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
+        Thread.sleep(SETTLE_MS)
       }
-      Thread.sleep(SETTLE_MS / 4)
     }
   }
 
@@ -143,5 +147,7 @@ class SmokeTest {
     const val SETTLE_MS = 4_000L
     const val TYPE_ATTEMPTS = 3
     const val FOREGROUND_CHECKS = 8
+    const val MAX_BACKS = 2
+    const val HC_READ_STEPS = "android.permission.health.READ_STEPS"
   }
 }
