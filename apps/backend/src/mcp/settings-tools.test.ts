@@ -113,6 +113,40 @@ describe('weather_enabled through the settings MCP tools', () => {
   })
 })
 
+describe('strength_rest_seconds and strength_weight_step through the settings MCP tools', () => {
+  test('read as the defaults until set, store and read back, and null resets them', async () => {
+    const call = setup()
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_rest_seconds: 120,
+      strength_weight_step: 2.5,
+    })
+
+    const updated = await call('update_user_settings', {
+      strength_rest_seconds: 180,
+      strength_weight_step: 1,
+    })
+    expect(updated).toMatchObject({ strength_rest_seconds: 180, strength_weight_step: 1, success: true })
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_rest_seconds: 180,
+      strength_weight_step: 1,
+    })
+
+    await call('update_user_settings', { strength_rest_seconds: null, strength_weight_step: null })
+    expect(store.settings).not.toHaveProperty('strength_rest_seconds')
+    expect(store.settings).not.toHaveProperty('strength_weight_step')
+    expect(await call('get_user_settings')).toMatchObject({
+      strength_rest_seconds: 120,
+      strength_weight_step: 2.5,
+    })
+  })
+
+  test('refuses a weight step outside the list, without saving', async () => {
+    const call = setup()
+    expect(await call('update_user_settings', { strength_weight_step: 2 })).toMatchObject({ success: false })
+    expect(store.settings).toEqual({})
+  })
+})
+
 describe('tz through the settings MCP tools', () => {
   test('update_user_settings sets the time zone and null clears it', async () => {
     const call = setup()

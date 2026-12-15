@@ -96,3 +96,34 @@ describe('sync_stale_days', () => {
     assert.equal(stored.garmin, 3)
   })
 })
+
+describe('strength_rest_seconds and strength_weight_step', () => {
+  const parse = (input: Record<string, unknown>) => updateSettingsInputSchema.safeParse(input)
+  const messages = (input: Record<string, unknown>) =>
+    parse(input).error?.issues.map((issue) => [issue.path, issue.message])
+
+  it('takes the listed rest lengths and weight steps, and null', () => {
+    for (const strength_rest_seconds of [60, 300, null]) {
+      assert.equal(parse({ strength_rest_seconds }).success, true, String(strength_rest_seconds))
+    }
+    for (const strength_weight_step of [0.5, 5, null]) {
+      assert.equal(parse({ strength_weight_step }).success, true, String(strength_weight_step))
+    }
+  })
+
+  it('refuses a rest length or a weight step outside the lists', () => {
+    const rest = 'The rest length must be one of 60, 90, 120, 150, 180, 240, 300 seconds'
+    const step = 'The weight step must be one of 0.5, 1, 2.5, 5'
+    assert.deepEqual(messages({ strength_rest_seconds: 75 }), [[['strength_rest_seconds'], rest]])
+    assert.deepEqual(messages({ strength_rest_seconds: 0 }), [[['strength_rest_seconds'], rest]])
+    assert.equal(parse({ strength_rest_seconds: 120.5 }).success, false)
+    assert.deepEqual(messages({ strength_weight_step: 2 }), [[['strength_weight_step'], step]])
+    assert.deepEqual(messages({ strength_weight_step: 10 }), [[['strength_weight_step'], step]])
+  })
+
+  it('reads as 120 seconds and 2.5 when nothing is stored', () => {
+    const { strength_rest_seconds, strength_weight_step } = userSettingsResponseSchema.shape
+    assert.equal(strength_rest_seconds.parse(undefined), 120)
+    assert.equal(strength_weight_step.parse(undefined), 2.5)
+  })
+})

@@ -1,9 +1,10 @@
+import { defaultStrengthWeightStep, strengthWeightSteps } from '@aurboda/api-spec'
 import { addMinutes, differenceInMinutes, format, subHours } from 'date-fns'
 
 import type { SetPrefill, SetRow } from './sessionModel'
 
-export const WEIGHT_STEPS = [0.5, 1, 2.5, 5]
-export const DEFAULT_WEIGHT_STEP = 2.5
+export const WEIGHT_STEPS: readonly number[] = strengthWeightSteps
+export const DEFAULT_WEIGHT_STEP = defaultStrengthWeightStep
 
 export const SET_TYPES = [
   { label: 'Normal', value: 'normal' },
