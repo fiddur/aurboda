@@ -488,8 +488,10 @@ export interface UserSettings {
   feed_default_tags?: string[] // Hashtags every feed post gets automatically (lowercase, no `#`)
   feed_type_tag?: boolean // Whether a share also gets its activity type / exercise / `challenge` as a hashtag
   ffmi_ignored_sources?: string[] // Sources whose body fat and lean body mass the fat-free mass index leaves out
+  garmin_hr_zones?: { 1: number; 2: number; 3: number; 4: number; 5: number } // Written by the Garmin sync only
   goal_streak_reminders?: GoalStreakReminders // Local times of the goal streak morning plan and last call (null = off)
   hidden_pages?: string[] // Menu paths left out of the menus
+  hr_zone_source?: 'garmin' // Follow garmin_hr_zones while they are stored; unset = custom > age-based > default
   hr_zone_start?: { 1: number; 2: number; 3: number; 4: number; 5: number }
   journal_context?: JournalContextItem[] // The journal context line's items, in order
   journal_strip_metadata?: boolean // Remove the metadata of pictures added to the Journal

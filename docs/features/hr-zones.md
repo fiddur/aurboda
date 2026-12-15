@@ -17,9 +17,9 @@ Zone boundaries are defined by BPM thresholds. Everything below the Zone 1 thres
 
 ## Configuring Zone Thresholds
 
-Aurboda determines your zone thresholds using a three-tier priority:
+Aurboda determines your zone thresholds using a three-tier priority, which the zones Garmin reports can stand in front of when you choose them:
 
-### 1. Custom zones (highest priority)
+### 1. Custom zones (highest priority unless you follow Garmin's)
 
 Set your own thresholds in **Settings > HR Zone Thresholds**. Enter the starting BPM for Zones 1 through 5. Values must be between 40 and 220 BPM, in strictly ascending order. Changes save automatically.
 
@@ -37,6 +37,16 @@ For example, at age 40: max HR = 180, so Zone 2 starts at 108 bpm and Zone 5 at 
 If neither custom zones nor birth date are configured, Aurboda uses default thresholds based on an assumed max HR of 180 (approximately age 40).
 
 You can always see which mode is active in Settings. The "Reset to defaults" button clears any custom zones, falling back to age-based or default.
+
+### 4. Garmin's zones (when you choose them)
+
+With a Garmin [Personal API key](../garmin.md), each sync reads the heart rate zones set in your Garmin account and keeps them as your Garmin zones (see [Garmin, Unverified](../garmin.md#unverified-the-data-only-the-key-serves) for how they are read). Once Garmin has reported some, **Settings > HR Zone Thresholds** offers **Zones from**: _Aurboda (your own, else from your birth date)_ or _Garmin_. Choosing Garmin makes Garmin's zones the effective ones, in front of all three tiers above; the zone inputs then show them read-only and "Reset to defaults" is hidden.
+
+- It is never the default: nothing changes until you choose it.
+- Your custom zones stay stored and are not changed. Switching back to Aurboda uses them again (else age-based, else default).
+- In the REST API (`PATCH /user/settings`) and MCP (`update_user_settings`) the choice is `hr_zone_source`: `"garmin"`, or `null` to clear it. `"garmin"` is refused while Garmin has reported no zones. `garmin_hr_zones` in the settings answer holds the zones Garmin last reported and is read-only; `hr_zone_start_source` is `garmin` while they are followed.
+- Choosing or clearing it recomputes every activity's features, as changing your own zones does.
+- Known limit: when Garmin later reports changed zones, they apply to what is computed from then on; past workouts are recomputed only at your next change of the zone settings.
 
 ### Low-HR ceiling (MAF)
 

@@ -42,6 +42,7 @@ const mockDeps: GarminProcessDeps = {
   insertTimeSeries: vi.fn().mockResolvedValue(undefined),
   landCatalogActivityType: vi.fn(async (_user: string, name: string) => name),
   softDeleteSupersededLocations: vi.fn().mockResolvedValue(0),
+  storeGarminHrZones: vi.fn().mockResolvedValue(undefined),
   upsertActivityTrack: vi.fn().mockResolvedValue(undefined),
   writeDailyTotals: vi.fn().mockResolvedValue(undefined),
 }

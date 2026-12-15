@@ -33,6 +33,7 @@ const recordingDeps = () => {
     insertTimeSeries: vi.fn(),
     landCatalogActivityType: vi.fn(async (_user: string, name: string) => name),
     softDeleteSupersededLocations: vi.fn(async () => 0),
+    storeGarminHrZones: vi.fn(async () => {}),
     upsertActivityTrack: vi.fn(),
     writeDailyTotals: vi.fn(async (_user: string, _totals: DailyTotal[], _legacyTime?: Date) => {}),
   }

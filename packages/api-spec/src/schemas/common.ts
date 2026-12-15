@@ -715,8 +715,9 @@ export const geocodeStatusSchema = z.enum(['pending', 'geocoding', 'success', 'f
 
 export type GeocodeStatus = z.infer<typeof geocodeStatusSchema>
 
-export const hrZoneSourceSchema = z.enum(['custom', 'age_based', 'default']).meta({
-  description: 'Source of HR zone thresholds',
+export const hrZoneSourceSchema = z.enum(['custom', 'age_based', 'default', 'garmin']).meta({
+  description:
+    'custom (your own), age_based (from your birth date), default, or garmin (the zones Garmin reports, when you chose them)',
   example: 'age_based',
   id: 'HrZoneSource',
 })

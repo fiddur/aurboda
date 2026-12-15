@@ -1,3 +1,5 @@
+import type { HrZoneThresholds } from '@aurboda/api-spec'
+
 import { describe, expect, test, vi } from 'vitest'
 
 import type { TimeSeriesPoint } from '../../db/types.ts'
@@ -26,6 +28,7 @@ const fakeDeps = (tz = 'Europe/Stockholm') => {
     insertTimeSeries: vi.fn(),
     landCatalogActivityType: vi.fn(async (_user: string, name: string): Promise<string | null> => name),
     softDeleteSupersededLocations: vi.fn(async () => 0),
+    storeGarminHrZones: vi.fn(async (_user: string, _zones: HrZoneThresholds) => {}),
     upsertActivityTrack: vi.fn(),
   }
   return deps as typeof deps & GarminProcessDeps
@@ -221,10 +224,50 @@ describe('heartRateZones', () => {
     expect(deps.insertTimeSeries).not.toHaveBeenCalled()
   })
 
+  test('stores readable zones as the Garmin zones of the account', async () => {
+    const deps = fakeDeps()
+    const zones = [
+      {
+        sport: 'RUNNING',
+        trainingMethod: 'HR_MAX',
+        zone1Floor: 100,
+        zone2Floor: 120,
+        zone3Floor: 140,
+        zone4Floor: 160,
+        zone5Floor: 180,
+      },
+      {
+        sport: 'DEFAULT',
+        trainingMethod: 'HR_MAX',
+        zone1Floor: 98,
+        zone2Floor: 117,
+        zone3Floor: 137,
+        zone4Floor: 156,
+        zone5Floor: 176,
+      },
+    ]
+
+    expect(await processGarminData(user, 'heartRateZones', zones, deps)).toBe(1)
+
+    expect(deps.storeGarminHrZones).toHaveBeenCalledWith(user, { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 })
+    expect(deps.insertRawRecord).toHaveBeenCalledTimes(1)
+  })
+
+  test('unreadable zones store none, and the raw record is still kept', async () => {
+    const deps = fakeDeps()
+    const zones = [{ sport: 'DEFAULT', trainingMethod: 'HR_MAX', zone1Floor: 100, zone2Floor: 120 }]
+
+    expect(await processGarminData(user, 'heartRateZones', zones, deps)).toBe(1)
+
+    expect(deps.storeGarminHrZones).not.toHaveBeenCalled()
+    expect(rawOf(deps)).toEqual([expect.objectContaining({ record_type: 'garmin_heart_rate_zones' })])
+  })
+
   test('an empty answer stores nothing', async () => {
     const deps = fakeDeps()
     expect(await processGarminData(user, 'heartRateZones', [], deps)).toBe(0)
     expect(deps.insertRawRecord).not.toHaveBeenCalled()
+    expect(deps.storeGarminHrZones).not.toHaveBeenCalled()
   })
 })
 

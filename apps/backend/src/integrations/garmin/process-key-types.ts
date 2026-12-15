@@ -13,6 +13,7 @@ import type { GarminProcessDeps } from './process.ts'
 
 import { uuidFromText } from '../../services/cronometer-parse.ts'
 import { dayStartInTz, shiftDayKey } from '../../services/day-keys.ts'
+import { garminHrZoneThresholds } from './hr-zones.ts'
 import { dateAt, isEmptyPayload, makeRaw, rawData, recordUnplaced, warnUnplaced } from './process-shared.ts'
 import { isCalendarDate, isPlainObject } from './push-adapters.ts'
 import { toEpochMs } from './sleep-stages.ts'
@@ -200,7 +201,10 @@ export const processFitnessAge = async (
   return 1
 }
 
-/** Kept as Garmin sends them; Aurboda's own zones are not changed. */
+/**
+ * Kept as Garmin sends them, and the account-wide zones are stored in the settings, where they are a zone source the
+ * user can choose; a custom choice is not changed, and an unreadable answer keeps the zones stored before.
+ */
 export const processHeartRateZones = async (
   user: string,
   data: unknown,
@@ -216,6 +220,8 @@ export const processHeartRateZones = async (
       Array.isArray(data) ? { entries: data } : rawData(data),
     ),
   )
+  const zones = garminHrZoneThresholds(data)
+  if (zones) await deps.storeGarminHrZones(user, zones)
   return 1
 }
 
