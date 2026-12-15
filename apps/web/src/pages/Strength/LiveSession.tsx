@@ -9,17 +9,9 @@ import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { formatMeasure } from '../../utils/measures'
 import { sessionUrl, summaryUrl } from './constants'
-import {
-  clearLiveDraft,
-  readNumberPref,
-  REST_LENGTH_KEY,
-  WEIGHT_STEP_KEY,
-  writeLiveDraft,
-  writeNumberPref,
-} from './draftStorage'
+import { clearLiveDraft, writeLiveDraft } from './draftStorage'
 import { CollapsedBlock, ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
-import { DEFAULT_WEIGHT_STEP, WEIGHT_STEPS } from './formModel'
 import {
   groupFor,
   invalidateStrengthQueries,
@@ -27,19 +19,11 @@ import {
   useExerciseContext,
   useSessionHistory,
   useStrengthPlan,
+  useStrengthPrefs,
 } from './queries'
 import { recordLines } from './records'
 import { RestBar } from './RestBar'
-import {
-  DEFAULT_REST_S,
-  elapsedSeconds,
-  extendRest,
-  formatClock,
-  REST_LENGTHS_S,
-  type RestAdjust,
-  restState,
-  skipRest,
-} from './restTimer'
+import { elapsedSeconds, extendRest, formatClock, type RestAdjust, restState, skipRest } from './restTimer'
 import {
   createSaveQueue,
   discardLiveSession,
@@ -222,12 +206,7 @@ export const LiveSession = ({
   const [closeError, setCloseError] = useState<string | undefined>()
   const finishingRef = useRef(false)
   const finishing = closing !== undefined
-  const [weightStep, setWeightStep] = useState(() =>
-    readNumberPref(WEIGHT_STEP_KEY, DEFAULT_WEIGHT_STEP, WEIGHT_STEPS),
-  )
-  const [restLength, setRestLength] = useState(() =>
-    readNumberPref(REST_LENGTH_KEY, DEFAULT_REST_S, REST_LENGTHS_S),
-  )
+  const prefs = useStrengthPrefs()
   const [restAdjust, setRestAdjust] = useState<RestAdjust | undefined>()
   const now = useNow(1000)
   const history = useSessionHistory(draft.id)
@@ -304,7 +283,7 @@ export const LiveSession = ({
     }))
 
   const lastSetAt = draft.last_set_at
-  const rest = finishing ? undefined : restState(lastSetAt, restLength, now, restAdjust)
+  const rest = finishing ? undefined : restState(lastSetAt, prefs.rest_s, now, restAdjust)
   const resting = rest !== undefined
   const wasResting = useRef(resting)
   useEffect(() => {
@@ -405,11 +384,8 @@ export const LiveSession = ({
       {rest && lastSetAt && (
         <RestBar
           rest={rest}
-          lengthS={restLength}
-          onLengthChange={(s) => {
-            setRestLength(s)
-            writeNumberPref(REST_LENGTH_KEY, s)
-          }}
+          lengthS={prefs.rest_s}
+          onLengthChange={prefs.setRestS}
           onExtend={() => setRestAdjust((a) => extendRest(lastSetAt, a))}
           onSkip={() => setRestAdjust(skipRest(lastSetAt))}
         />
@@ -425,11 +401,8 @@ export const LiveSession = ({
             draft={draft}
             history={history.data}
             superset={supersets.has(block.id)}
-            weightStep={weightStep}
-            onWeightStepChange={(s) => {
-              setWeightStep(s)
-              writeNumberPref(WEIGHT_STEP_KEY, s)
-            }}
+            weightStep={prefs.weight_step}
+            onWeightStepChange={prefs.setWeightStep}
             onChange={changeBlocks}
           />
         ) : (

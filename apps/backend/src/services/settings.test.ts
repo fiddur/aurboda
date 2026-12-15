@@ -139,7 +139,19 @@ describe('getSettingsResponse', () => {
     expect(result.rescue_time_key).toBeNull()
     expect(result.maf_hr).toBeNull()
     expect(result.sleep_need_minutes).toBe(480)
+    expect(result.strength_rest_seconds).toBe(120)
+    expect(result.strength_weight_step).toBe(2.5)
     expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '07:00' })
+  })
+
+  test('passes the stored strength rest length and weight step through', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ strength_rest_seconds: 180, strength_weight_step: 1 })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await getSettingsResponse('testuser')
+
+    expect(result.strength_rest_seconds).toBe(180)
+    expect(result.strength_weight_step).toBe(1)
   })
 
   test('passes stored goal_streak_reminders through', async () => {
@@ -974,6 +986,37 @@ describe('validateAndUpdateSettings', () => {
     await validateAndUpdateSettings('testuser', { sleep_need_minutes: null })
     expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['sleep_need_minutes'])
   })
+
+  test('stores the strength rest length and weight step and resets them to the default with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { strength_rest_seconds: 90, strength_weight_step: 5 })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { strength_rest_seconds: 90, strength_weight_step: 5 },
+      [],
+    )
+
+    await validateAndUpdateSettings('testuser', { strength_rest_seconds: null, strength_weight_step: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, [
+      'strength_rest_seconds',
+      'strength_weight_step',
+    ])
+  })
+
+  test.each([{ strength_rest_seconds: 75 }, { strength_weight_step: 2 }])(
+    'rejects a strength setting outside its list: %o',
+    async (input) => {
+      vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+      const result = await validateAndUpdateSettings('testuser', input)
+
+      expect(result.success).toBe(false)
+      expect(db.upsertUserSettings).not.toHaveBeenCalled()
+    },
+  )
 
   test('stores goal_streak_reminders and resets them to the default with null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({})

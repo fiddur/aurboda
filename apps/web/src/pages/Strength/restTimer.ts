@@ -1,6 +1,8 @@
-export const DEFAULT_REST_S = 120
+import { defaultStrengthRestSeconds, strengthRestLengthsSeconds } from '@aurboda/api-spec'
+
+export const DEFAULT_REST_S = defaultStrengthRestSeconds
 export const REST_EXTEND_S = 30
-export const REST_LENGTHS_S = [60, 90, 120, 150, 180, 240, 300]
+export const REST_LENGTHS_S: readonly number[] = strengthRestLengthsSeconds
 
 export interface RestAdjust {
   for_set_at: string

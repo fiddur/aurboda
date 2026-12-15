@@ -210,6 +210,12 @@ changing it keeps that type. An exercise last done as timed holds asks for secon
 timer (default two minutes, **+30 s**, **Skip**) counts from `last_set_at`, so it survives a
 reload, and vibrates at zero where the browser can; the page asks to keep the screen awake.
 
+The rest timer's length and the weight step of the set form are user settings,
+`strength_rest_seconds` (60, 90, 120, 150, 180, 240 or 300; default 120) and `strength_weight_step`
+(0.5, 1, 2.5 or 5 kg; default 2.5). They are chosen with the pickers on the live page, follow the
+user between the browser and the app, and can also be set through `PATCH /user/settings` or the
+`update_user_settings` MCP tool. The past-session and plan editors use the same weight step.
+
 **Repeat** starts a live session with another session's blocks in order and their sets as planned
 sets, greyed and not saved, which disappear one by one as sets are logged. Their notes are not
 carried over.
@@ -234,12 +240,14 @@ and at the end, and the active calories of the session's time range:
 
 ## What is stored on the device
 
-| Key                            | What                                                            |
-| ------------------------------ | --------------------------------------------------------------- |
-| `aurboda_strength_live`        | The live draft: its id once saved, start time, blocks, last set |
-| `aurboda_strength_log`         | The unsaved past-session form (an edit keeps nothing locally)   |
-| `aurboda_strength_weight_step` | The weight step (0.5, 1, 2.5 or 5 kg)                           |
-| `aurboda_strength_rest_s`      | The rest length                                                 |
+| Key                     | What                                                            |
+| ----------------------- | --------------------------------------------------------------- |
+| `aurboda_strength_live` | The live draft: its id once saved, start time, blocks, last set |
+| `aurboda_strength_log`  | The unsaved past-session form (an edit keeps nothing locally)   |
+
+Older versions kept the weight step and the rest length on the device too
+(`aurboda_strength_weight_step`, `aurboda_strength_rest_s`). A value stored there is carried into the
+user settings once, only over a setting still at its default, and the keys are then removed.
 
 The live page's state is the source of truth and is mirrored to the device after every change; each
 change saves the whole list. The live draft is kept until the session is finished or discarded, so a
@@ -264,5 +272,4 @@ a synced session's sets are changed with the generic edit form.
 - The browser's back and forward buttons are not guarded on the web (the Android app's back button
   is): they leave the live page without asking, and the session stays open to be continued.
 - Weights are in kg.
-- Supersets are shown, not created; there are no programmes, and the rest default
-  is per device, not a user setting.
+- Supersets are shown, not created; there are no programmes.

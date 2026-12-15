@@ -2,8 +2,8 @@ import { useState } from 'preact/hooks'
 
 import { ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
-import { DEFAULT_WEIGHT_STEP, parseNumber } from './formModel'
-import { useExerciseMuscles } from './queries'
+import { parseNumber } from './formModel'
+import { useExerciseMuscles, useStrengthPrefs } from './queries'
 import {
   addBlock,
   appendSets,
@@ -78,11 +78,13 @@ const PastBlock = ({
   block,
   blocks,
   superset,
+  weightStep,
   onChange,
 }: {
   block: ExerciseBlock
   blocks: ExerciseBlock[]
   superset: boolean
+  weightStep: number
   onChange: (fn: (blocks: ExerciseBlock[]) => ExerciseBlock[]) => void
 }) => {
   const muscles = useExerciseMuscles(block.exercise)
@@ -94,7 +96,7 @@ const PastBlock = ({
       muscles={muscles}
       superset={superset}
       timed={isTimedBlock(block)}
-      weightStep={DEFAULT_WEIGHT_STEP}
+      weightStep={weightStep}
       onUpdateSet={(i, set) => onChange((bs) => updateSet(bs, block.id, i, set))}
       onDeleteSet={(i) => onChange((bs) => deleteSet(bs, block.id, i))}
       onRemove={() => onChange((bs) => removeBlock(bs, block.id))}
@@ -122,6 +124,7 @@ export const BlocksEditor = ({
   sessionId?: string
 }) => {
   const [picking, setPicking] = useState(false)
+  const { weight_step } = useStrengthPrefs()
   const supersets = supersetBlockIds(blocks)
   return (
     <>
@@ -131,6 +134,7 @@ export const BlocksEditor = ({
           block={block}
           blocks={blocks}
           superset={supersets.has(block.id)}
+          weightStep={weight_step}
           onChange={onChange}
         />
       ))}

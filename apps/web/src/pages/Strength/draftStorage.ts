@@ -1,5 +1,8 @@
 import type { ExerciseBlock, SessionDraft } from './sessionModel'
 
+import { WEIGHT_STEPS } from './formModel'
+import { REST_LENGTHS_S } from './restTimer'
+
 export type DraftStorage = Pick<Storage, 'getItem' | 'removeItem' | 'setItem'>
 
 export interface PastDraft {
@@ -118,24 +121,34 @@ export const writeLogDraft = (draft: PastDraft, storage = browserStorage()): voi
 
 export const clearLogDraft = (storage = browserStorage()): void => remove(storage, LOG_DRAFT_KEY)
 
-export const readNumberPref = (
-  key: string,
-  fallback: number,
-  allowed: number[],
-  storage = browserStorage(),
-): number => {
+export interface LegacyPrefs {
+  found: boolean
+  rest_s?: number
+  weight_step?: number
+}
+
+const allowedNumber = (raw: string | null, allowed: readonly number[]): number | undefined => {
+  if (raw === null) return undefined
+  const value = Number(raw)
+  return allowed.includes(value) ? value : undefined
+}
+
+/** The rest length and weight step older versions kept in the browser, each only when still a valid choice. */
+export const readLegacyPrefs = (storage = browserStorage()): LegacyPrefs => {
   try {
-    const value = Number(storage?.getItem(key))
-    return allowed.includes(value) ? value : fallback
+    const rest = storage?.getItem(REST_LENGTH_KEY) ?? null
+    const step = storage?.getItem(WEIGHT_STEP_KEY) ?? null
+    return {
+      found: rest !== null || step !== null,
+      rest_s: allowedNumber(rest, REST_LENGTHS_S),
+      weight_step: allowedNumber(step, WEIGHT_STEPS),
+    }
   } catch {
-    return fallback
+    return { found: false }
   }
 }
 
-export const writeNumberPref = (key: string, value: number, storage = browserStorage()): void => {
-  try {
-    storage?.setItem(key, String(value))
-  } catch {
-    // A preference that cannot be stored is only lost for the next visit.
-  }
+export const clearLegacyPrefs = (storage = browserStorage()): void => {
+  remove(storage, REST_LENGTH_KEY)
+  remove(storage, WEIGHT_STEP_KEY)
 }

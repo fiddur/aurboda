@@ -247,6 +247,8 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
+  strength_rest_seconds: true,
+  strength_weight_step: true,
   sync_intervals: true,
   sync_stale_days: true,
   tag_icons: true,
