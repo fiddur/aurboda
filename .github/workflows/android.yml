@@ -12,6 +12,7 @@ on:
       - develop
     paths:
       - 'apps/android/**'
+      - 'apps/web/public/sounds/**'
       - '.github/workflows/android.yml'
   workflow_call:
   workflow_dispatch:

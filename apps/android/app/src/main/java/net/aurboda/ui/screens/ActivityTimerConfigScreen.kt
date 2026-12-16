@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,22 +44,27 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import net.aurboda.R
+import net.aurboda.widget.TimerSpec
 import net.aurboda.widget.TimerTypeDisplay
 import net.aurboda.widget.TimerWidgetConfig
 import net.aurboda.widget.isValidTimerSelection
+import net.aurboda.widget.pickedTimerIds
+import net.aurboda.widget.timerSummary
 import net.aurboda.widget.toggleTimerPick
 
-/** The switches and types the picker returns; the activity turns them into a [TimerWidgetConfig]. */
+/** The switches, types and timers the picker returns; the activity turns them into a [TimerWidgetConfig]. */
 data class ActivityTimerChoice(
     val activityTypes: List<String>,
     val singleTap: Boolean,
     val notify: Boolean,
     val openAfterStop: Boolean,
+    val timerIds: Map<String, String> = emptyMap(),
 )
 
 /**
- * The timer widgets' picker: the user's types and the built-in ones not in use yet, and the widget's switches.
- * The single widget takes exactly one type, the multi widget 2–4 in tap order. Pure presentation apart from the
+ * The timer widgets' picker: the user's types and the built-in ones not in use yet, a **Timer** choice for each
+ * picked type that has timers with sounds ([timersByType]; not with single tap), and the widget's switches. The
+ * single widget takes exactly one type, the multi widget 2–4 in tap order. Pure presentation apart from the
  * notification permission request; the activity loads the types and stores the choice.
  */
 @Composable
@@ -70,10 +76,11 @@ fun ActivityTimerConfigScreen(
     initial: TimerWidgetConfig?,
     onSave: (ActivityTimerChoice) -> Unit,
     modifier: Modifier = Modifier,
+    timersByType: Map<String, List<TimerSpec>> = emptyMap(),
 ) {
     Column(modifier = modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         if (signedIn) {
-            Picker(multi, yourTypes, builtIn, initial, onSave)
+            Picker(multi, yourTypes, builtIn, timersByType, initial, onSave)
         } else {
             Header(multi, singleTap = false)
             Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
@@ -88,10 +95,12 @@ private fun ColumnScope.Picker(
     multi: Boolean,
     yourTypes: List<TimerTypeDisplay>,
     builtIn: List<TimerTypeDisplay>,
+    timersByType: Map<String, List<TimerSpec>>,
     initial: TimerWidgetConfig?,
     onSave: (ActivityTimerChoice) -> Unit,
 ) {
     var picked by remember { mutableStateOf(initial?.activity_types?.let { if (multi) it else it.take(1) } ?: emptyList()) }
+    var timerIds by remember { mutableStateOf(initial?.timer_ids ?: emptyMap()) }
     var singleTap by remember { mutableStateOf(!multi && initial?.single_tap == true) }
     var notify by remember { mutableStateOf(initial?.notify == true) }
     var openAfterStop by remember { mutableStateOf(initial?.open_after_stop == true) }
@@ -129,6 +138,25 @@ private fun ColumnScope.Picker(
                 }
             }
         }
+        if (!singleTap) {
+            val names = (yourTypes + builtIn).associate { it.name to it.displayName }
+            for (type in picked.filter { timersByType[it].orEmpty().isNotEmpty() }) {
+                val timers = timersByType[type].orEmpty()
+                item(key = "timer:$type") {
+                    SectionHeader(stringResource(R.string.activity_timer_config_timer, names[type] ?: type))
+                }
+                item(key = "timer:$type:none") {
+                    ChoiceRow(stringResource(R.string.activity_timer_config_no_timer), timerIds[type] == null, "timer_none_$type") {
+                        timerIds = timerIds - type
+                    }
+                }
+                items(timers, key = { "timer:$type:" + it.id }) { timer ->
+                    ChoiceRow(timerSummary(timer), timerIds[type] == timer.id, "timer_${type}_${timer.id}") {
+                        timerIds = timerIds + (type to timer.id)
+                    }
+                }
+            }
+        }
         item { HorizontalDivider(modifier = Modifier.padding(top = 8.dp)) }
         if (!multi) {
             item {
@@ -161,7 +189,10 @@ private fun ColumnScope.Picker(
         }
     }
     Button(
-        onClick = { onSave(ActivityTimerChoice(picked, singleTap, notify && !singleTap, openAfterStop)) },
+        onClick = {
+            val timers = if (singleTap) emptyMap() else pickedTimerIds(timerIds, picked, timersByType)
+            onSave(ActivityTimerChoice(picked, singleTap, notify && !singleTap, openAfterStop, timers))
+        },
         enabled = isValidTimerSelection(picked, multi),
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp).testTag("timer_save"),
     ) {
@@ -245,6 +276,22 @@ private fun TypeRow(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 4.dp).testTag(tag),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 8.dp))
     }
 }
 

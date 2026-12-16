@@ -13,9 +13,11 @@
     <string name="activity_timer_add_details">Add details ›</string>
     <string name="activity_timer_undo">Undo ✕</string>
     <string name="activity_timer_channel_name">Activity timers</string>
-    <string name="activity_timer_channel_description">A running timer from an Activity timer widget, with Stop and save</string>
+    <string name="activity_timer_channel_description">A running timer from an Activity timer widget, with Stop and save, and a timer playing its sounds</string>
     <string name="activity_timer_stop_and_save">Stop and save</string>
     <string name="activity_timer_discard">Discard</string>
+    <string name="activity_timer_cancel">Cancel</string>
+    <string name="activity_timer_stop_sounds">Stop sounds</string>
     <string name="activity_timer_saved_offline">Saved on the phone; it will be sent when online</string>
     <string name="activity_timer_config_title_single">Choose an activity</string>
     <string name="activity_timer_config_title_multi">Choose up to 4 activities</string>
@@ -27,6 +29,8 @@
     <string name="activity_timer_config_built_in_subtitle">Added to your types on first use</string>
     <string name="activity_timer_config_single_tap">Log with one tap</string>
     <string name="activity_timer_config_single_tap_subtitle">For things without a duration, like taking medication: each tap logs it, no timer</string>
+    <string name="activity_timer_config_timer">Timer · %1$s</string>
+    <string name="activity_timer_config_no_timer">No timer</string>
     <string name="activity_timer_config_notify">Notification while running</string>
     <string name="activity_timer_config_notify_subtitle">Timer and Stop button in the shade</string>
     <string name="activity_timer_config_open_after_stop">Open the activity after stopping</string>

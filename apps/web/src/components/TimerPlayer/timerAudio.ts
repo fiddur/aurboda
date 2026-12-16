@@ -1,4 +1,25 @@
-import { type TimerCue, type TimerCueSound, type TimerSound, TIMER_STRIKE_GAP_S } from '@aurboda/api-spec'
+import {
+  type Timer,
+  type TimerCue,
+  type TimerCueSound,
+  type TimerSound,
+  TIMER_STRIKE_GAP_S,
+} from '@aurboda/api-spec'
+
+/** A whole run, for a device that plays it on its own. Times are epoch ms; `run_id` is the run's activity id. */
+export interface TimerAudioRun {
+  activity_type: string
+  count_in_from_ms: number
+  run_id: string
+  start_sound_at_ms: number
+  timer: Timer
+}
+
+/** The device's hold on a run it plays: tell it the started activity, or stop its sounds. */
+export interface TimerRunSounds {
+  attach: (activityId: string) => void
+  cancel: () => void
+}
 
 /** What a run needs of the sound: wall-clock times in, a cancel function out. */
 export interface TimerAudio {
@@ -6,6 +27,52 @@ export interface TimerAudio {
   unlock: () => void
   /** Plays each cue at `startSoundAtMs + at_s`; cues already past are skipped. */
   schedule: (cues: TimerCue[], startSoundAtMs: number, options: { vibrate: boolean }) => () => void
+  /**
+   * Hands the whole run to the device's own player, which rings with the screen off (the Android app);
+   * undefined where there is none or it would not play, and the page plays the cues itself.
+   */
+  playRun?: (run: TimerAudioRun) => TimerRunSounds | undefined
+}
+
+/** The Android app's player, installed on its embedded pages (`ui/screens/WebTimerSounds.kt`). */
+export interface TimerSoundsBridge {
+  attach: (runId: string, activityId: string) => void
+  cancel: (runId: string) => void
+  /** Answers "ok" when it plays the run. */
+  play: (json: string) => string
+}
+
+declare global {
+  interface Window {
+    /** Installed by the Android app on the signed-in server's pages: plays a timer's sounds natively. */
+    AurbodaTimer?: TimerSoundsBridge
+  }
+}
+
+/** The app's player when the page is embedded in the Android app. */
+export const timerSoundsBridge = (): TimerSoundsBridge | undefined =>
+  typeof window === 'undefined' ? undefined : window.AurbodaTimer
+
+/** Runs go to the device's player through `bridge` when there is one; previews and the rest stay on `audio`. */
+export const withNativeTimerSounds = (
+  audio: TimerAudio,
+  bridge: TimerSoundsBridge | undefined,
+): TimerAudio => {
+  if (!bridge) return audio
+  const playRun = (run: TimerAudioRun): TimerRunSounds | undefined => {
+    let answer: string
+    try {
+      answer = bridge.play(JSON.stringify(run))
+    } catch {
+      return undefined
+    }
+    if (answer !== 'ok') return undefined
+    return {
+      attach: (activityId) => bridge.attach(run.run_id, activityId),
+      cancel: () => bridge.cancel(run.run_id),
+    }
+  }
+  return { ...audio, playRun }
 }
 
 export const timerSoundUrl = (sound: TimerCueSound): string => `/sounds/timer/${sound}.mp3`

@@ -74,6 +74,7 @@ fun renderActivityTimers(context: Context) {
         }
     }
     val placed = (singles + multis).toSet()
+    TimerSoundService.followTimerRecords(context, state.records)
     ActivityTimerNotifications.update(context, state.records, state.configs.filterKeys { it in placed }, resolve)
 }
 
@@ -92,10 +93,12 @@ private fun singleTimerViews(
     val type = config?.let { singleTimerType(it, state.records) }?.let(resolve)
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val totals = type?.let { timerTotalsFor(state.totals, it.name, today) }
+    val types = getCachedActivityTypes(context)
+    val timerOf = { record: TimerRecord -> typeTimer(types, record.activity_type, record.timer_id) }
     val perSize =
         widgetSizes(manager, widgetId).associateWith { size ->
             val bucket = timerBucket(size.width)
-            val view = timerWidgetView(config, type, state.records, state.lasts[widgetId], totals, bucket, now, zone)
+            val view = timerWidgetView(config, type, state.records, state.lasts[widgetId], totals, bucket, now, zone, timerOf)
             if (bucket == TimerBucket.Small) {
                 smallViews(context, widgetId, config, type, view)
             } else {
@@ -123,7 +126,11 @@ private fun RemoteViews.paintRunning(tintId: Int, outlineId: Int, color: Int?) {
 private fun rootIntent(context: Context, widgetId: Int, config: TimerWidgetConfig?, view: TimerWidgetView): PendingIntent =
     when {
         config == null -> configureIntent(context, widgetId)
-        else -> tapIntent(context, widgetId, 0, view.activityType, trampoline = config.open_after_stop && view.tapFinishes)
+        else ->
+            tapIntent(
+                context, widgetId, 0, view.activityType,
+                trampoline = (config.open_after_stop && view.tapFinishes) || tapStartsTimerSound(config, view.activityType),
+            )
     }
 
 private fun smallViews(
@@ -141,6 +148,7 @@ private fun smallViews(
         setViewVisibility(R.id.timer_name, if (running == null) View.VISIBLE else View.GONE)
         setViewVisibility(R.id.timer_chrono, if (running != null) View.VISIBLE else View.GONE)
         setChronometer(R.id.timer_chrono, chronometerBase(running ?: System.currentTimeMillis()), null, running != null)
+        setChronometerCountDown(R.id.timer_chrono, view.countDown)
         setOnClickPendingIntent(R.id.widget_root, rootIntent(context, widgetId, config, view))
     }
 
@@ -160,6 +168,7 @@ private fun timerViews(
         setViewVisibility(R.id.timer_title, if (running == null) View.VISIBLE else View.GONE)
         setViewVisibility(R.id.timer_chrono, if (running != null) View.VISIBLE else View.GONE)
         setChronometer(R.id.timer_chrono, chronometerBase(running ?: System.currentTimeMillis()), null, running != null)
+        setChronometerCountDown(R.id.timer_chrono, view.countDown)
         setTextViewText(R.id.timer_subtitle, view.subtitle)
 
         setViewVisibility(R.id.timer_discard, if (view.showDiscard) View.VISIBLE else View.GONE)
@@ -201,7 +210,7 @@ private fun multiTimerViews(
             return@apply
         }
         setViewVisibility(R.id.timer_status, View.GONE)
-        val slots = timerSlotViews(config, config.activity_types.map(resolve), state.records)
+        val slots = timerSlotViews(config, config.activity_types.map(resolve), state.records, System.currentTimeMillis())
         slots.forEachIndexed { index, slot -> addView(R.id.timer_slots, slotViews(context, widgetId, index, config, slot)) }
     }
 
@@ -220,11 +229,15 @@ private fun slotViews(
         setViewVisibility(R.id.slot_name, if (running == null) View.VISIBLE else View.GONE)
         setViewVisibility(R.id.slot_chrono, if (running != null) View.VISIBLE else View.GONE)
         setChronometer(R.id.slot_chrono, chronometerBase(running ?: System.currentTimeMillis()), null, running != null)
+        setChronometerCountDown(R.id.slot_chrono, view.countDown)
         setViewVisibility(R.id.slot_discard, if (running != null) View.VISIBLE else View.GONE)
         if (running != null) setOnClickPendingIntent(R.id.slot_discard, discardIntent(context, widgetId))
         setOnClickPendingIntent(
             R.id.slot_root,
-            tapIntent(context, widgetId, slot, view.type.name, trampoline = config.open_after_stop && running != null),
+            tapIntent(
+                context, widgetId, slot, view.type.name,
+                trampoline = (config.open_after_stop && running != null && !view.countDown) || tapStartsTimerSound(config, view.type.name),
+            ),
         )
     }
 

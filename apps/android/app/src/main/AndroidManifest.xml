@@ -32,6 +32,9 @@
     -->
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Timers with sounds: the player is a foreground service of type mediaPlayback, and buzzes with its bells -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
@@ -250,7 +253,7 @@
             </intent-filter>
         </activity>
 
-        <!-- A timer widget's stop or log that opens the activity afterwards; no UI of its own -->
+        <!-- A timer widget's tap that starts a timer with sounds, or a stop or log that opens the activity afterwards; no UI of its own -->
         <activity
             android:name=".widget.ActivityTimerTapActivity"
             android:excludeFromRecents="true"
@@ -258,6 +261,12 @@
             android:noHistory="true"
             android:taskAffinity=""
             android:theme="@style/Theme.Aurboda.Translucent" />
+
+        <!-- Plays a timer's sounds with the screen off, for the timer widgets and embedded pages -->
+        <service
+            android:name=".widget.TimerSoundService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- Widget RemoteViews Service for scrollable goals list -->
         <service

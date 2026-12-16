@@ -46,20 +46,34 @@ class ActivityTimerSyncWorker(
     override suspend fun doWork(): Result {
         val retry = runActivityTimerSync(applicationContext, reconcile = true)
         renderActivityTimers(applicationContext)
+        nextHeldStart(ActivityTimerStore.records(applicationContext), System.currentTimeMillis())?.let { enqueueAt(applicationContext, it) }
         return if (retry) Result.retry() else Result.success()
     }
 
     companion object {
         private const val WORK_NAME = "activity_timer_sync"
+        private const val HELD_WORK_NAME = "activity_timer_sync_held"
+        private const val HELD_MARGIN_MILLIS = 500L
 
         fun enqueue(context: Context) {
-            val request =
-                OneTimeWorkRequestBuilder<ActivityTimerSyncWorker>()
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
-                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-                    .build()
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request)
+            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request(0))
         }
+
+        /**
+         * A sync once [atMillis] has passed: the start sound of a run held in its count-in. Its own unique work, so
+         * an immediate [enqueue] does not replace it.
+         */
+        fun enqueueAt(context: Context, atMillis: Long) {
+            val delay = (atMillis - System.currentTimeMillis()).coerceAtLeast(0) + HELD_MARGIN_MILLIS
+            WorkManager.getInstance(context).enqueueUniqueWork(HELD_WORK_NAME, ExistingWorkPolicy.REPLACE, request(delay))
+        }
+
+        private fun request(delayMillis: Long) =
+            OneTimeWorkRequestBuilder<ActivityTimerSyncWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
+                .build()
     }
 }
 
@@ -93,7 +107,7 @@ suspend fun runActivityTimerSync(context: Context, reconcile: Boolean): Boolean 
     val httpClient = syncHttpClient(onTokenRefused = { forgetRefusedToken(context, it, notify = true) })
     try {
         val api = timerApiOf(httpClient, credentials)
-        val result = syncTimers(ActivityTimerStore.records(context), api) { ActivityTimerStore.applySyncStep(context, it) }
+        val result = syncTimers(ActivityTimerStore.records(context), api, System.currentTimeMillis()) { ActivityTimerStore.applySyncStep(context, it) }
         result.stop?.let {
             Log.w(TAG, "Timer sync stopped: ${it.message}")
             return false
@@ -138,7 +152,7 @@ private fun timerApiOf(httpClient: HttpClient, credentials: CredentialsManager.C
     val apiUrl = credentials.apiUrl
     val token = credentials.authToken
     return TimerApi(
-        start = { id, type, start -> startTimerActivity(httpClient, apiUrl, token, TimerStartBody(id, type, start)) },
+        start = { id, type, start, timerId -> startTimerActivity(httpClient, apiUrl, token, TimerStartBody(id, type, start, timerId)) },
         create = { id, type, start, end ->
             val result = postActivity(httpClient, apiUrl, token, AddActivityBody(activityType = type, startTime = start, endTime = end, id = id))
             // postActivity turns a cancellation into an error result; a cancelled run must not count it as a failure.

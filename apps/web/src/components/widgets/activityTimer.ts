@@ -143,3 +143,13 @@ export const isSingleTap = (config: Pick<ActivityTimerConfig, 'activity_types' |
   config.single_tap === true && config.activity_types.length === 1
 
 export const canUndo = (loggedAt: Date, now: number): boolean => now - loggedAt.getTime() < UNDO_MS
+
+/**
+ * Whether starting `type` on the card cancels the page's run: another type's run still in its count-in, so
+ * nothing of it is logged yet, since the card runs one at a time.
+ */
+export const cancelsCountIn = (
+  playing: { activity_type: string; start_sound_at: number } | null,
+  type: string,
+  now: number,
+): boolean => playing !== null && playing.activity_type !== type && now < playing.start_sound_at
