@@ -185,7 +185,9 @@ data type, granting history access and an expired token still import everything 
 the background job both run the import: the background job imports when it finds no change token,
 or new types to import (with the background read permission, and not during a rate-limit pause),
 and both resume the same saved import. One import runs at a time: the background job skips Health
-Connect while the app imports.
+Connect while the app imports. If a new type's import fails, it is tried again on the next sync; the
+Sync tab's Health Connect stage shows the latest step of the run, so when the incremental sync that
+follows in the same run succeeds, the stage ends Done and the failed read is only in the log.
 
 ### Incremental Sync (Background)
 
