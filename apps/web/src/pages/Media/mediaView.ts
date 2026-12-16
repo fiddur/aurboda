@@ -67,6 +67,10 @@ export const mediaLink = (path: string, query: Record<string, string | undefined
   return search ? `${path}?${search}` : path
 }
 
+/** Changes with the period and kinds shown, so a list that was expanded for one view starts short in the next. */
+export const mediaViewKey = (query: Record<string, string | undefined>): string =>
+  [query.period, query.from, query.to, query.kinds].map((value) => value ?? '').join('|')
+
 /** The kind the user set for the artist, matched like the backend does; null when none. */
 export const kindSetFor = (
   settings: readonly { artist: string; kind: MediaKind | null }[] | undefined,

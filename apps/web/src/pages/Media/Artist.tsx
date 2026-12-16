@@ -12,7 +12,7 @@ import { CHART_PRIMARY } from '../../theme'
 import { timelineHref } from '../Timeline/viewHash'
 import { KindSelect, useMediaArtistKinds } from './KindSelect'
 import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
-import { formatChange, hrefWithQuery, kindSetFor, mediaLink, percentChange } from './mediaView'
+import { formatChange, hrefWithQuery, kindSetFor, mediaLink, mediaViewKey, percentChange } from './mediaView'
 import { NameWithArtist, PlaysOverTime, Stat, TopList } from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
@@ -145,16 +145,18 @@ const PeriodContent = ({
   allTime,
   isAllTimePeriod,
   stale,
+  listsKey,
 }: {
   period: MediaSummary
   allTime: MediaSummary
   isAllTimePeriod: boolean
   stale: boolean
+  listsKey: string
 }) => (
   <div class={stale ? 'media-content media-content--stale' : 'media-content'}>
     <ArtistStats period={period} allTime={allTime} isAllTimePeriod={isAllTimePeriod} />
     <PlaysOverTime summary={allTime} heading="Plays per year" note="All time, whatever period is chosen" />
-    <PeriodLists period={period} />
+    <PeriodLists key={listsKey} period={period} />
   </div>
 )
 
@@ -197,6 +199,7 @@ const ArtistBody = ({
           allTime={allTime}
           isAllTimePeriod={isAllTime(mediaPeriod)}
           stale={period.isPlaceholderData}
+          listsKey={mediaViewKey(query)}
         />
       )}
       {latest && <LatestPlays plays={latest} />}

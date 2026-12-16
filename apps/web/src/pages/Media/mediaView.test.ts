@@ -13,6 +13,7 @@ import {
   kindsQuery,
   mediaArtistHref,
   mediaLink,
+  mediaViewKey,
   percentChange,
   playsText,
   settingsNotIn,
@@ -71,6 +72,16 @@ describe('mediaArtistHref', () => {
       expect(new URL(mediaArtistHref(artist), 'https://example.test').pathname).toBe(mediaArtistHref(artist))
     },
   )
+})
+
+describe('mediaViewKey', () => {
+  test('changes with the period and the kinds, not with other parameters', () => {
+    const base = mediaViewKey({ embed: '1', period: '30d' })
+    expect(mediaViewKey({ period: '30d' })).toBe(base)
+    expect(mediaViewKey({ period: '90d' })).not.toBe(base)
+    expect(mediaViewKey({ kinds: 'spoken', period: '30d' })).not.toBe(base)
+    expect(mediaViewKey({ from: '2026-01-01', to: '2026-01-31' })).not.toBe(mediaViewKey({}))
+  })
 })
 
 describe('mediaLink', () => {

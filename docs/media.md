@@ -143,14 +143,17 @@ artists, albums and tracks, 10 shown at first.
 
 Its state is in the URL, so a view can be linked and the back button steps through it:
 
-| Parameter    | Meaning                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------ |
-| `period`     | `7d`, `30d`, `90d`, `12m` or `all`: the last N local days including today; `12m` when absent                 |
-| `from`, `to` | A custom range of local dates (`yyyy-MM-dd`), both inclusive; they win over `period`                         |
-| `kinds`      | Comma-separated kinds to show (`music`, `spoken`, `video`, `unsorted`); `music` when absent, none when empty |
+| Parameter    | Meaning                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `period`     | `7d`, `30d`, `90d` (the last N local days including today), `12m` (from the same date a year ago through today) or `all`; `12m` when absent |
+| `from`, `to` | A custom range of local dates (`yyyy-MM-dd`), both inclusive; they win over `period`                                                        |
+| `kinds`      | Comma-separated kinds to show (`music`, `spoken`, `video`, `unsorted`); `music` when absent, none when empty                                |
 
 The earlier and later arrows step the window by its own length and turn a preset into `from` and `to`; a
 later window never runs past today.
+
+The window's days are the browser's local days, while the summary's buckets and `days_with_plays` use the time
+zone in the user's settings; where the two differ, the first or last bar can lie a day outside the dates shown.
 
 An artist's name in the top lists, and the artist line under an album or a track, links to the artist's page.
 Under the lists, **Kinds** links to the page that sorts artists by kind and says how many plays in the period

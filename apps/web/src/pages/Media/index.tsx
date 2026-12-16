@@ -24,6 +24,7 @@ import {
   MEDIA_KIND_ORDER,
   mediaArtistHref,
   mediaLink,
+  mediaViewKey,
   percentChange,
   toggleKind,
 } from './mediaView'
@@ -191,7 +192,7 @@ const SummaryContent = ({
       <>
         <Stats summary={summary} allTime={allTime} />
         <PlaysOverTime summary={summary} />
-        <TopLists summary={summary} query={query} />
+        <TopLists key={mediaViewKey(query)} summary={summary} query={query} />
         <KindsSection summary={summary} query={query} />
       </>
     )}
