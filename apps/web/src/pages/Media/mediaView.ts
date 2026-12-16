@@ -71,6 +71,49 @@ export const mediaLink = (path: string, query: Record<string, string | undefined
 export const mediaViewKey = (query: Record<string, string | undefined>): string =>
   [query.period, query.from, query.to, query.kinds].map((value) => value ?? '').join('|')
 
+export const MEDIA_FIRST_ROWS = 10
+export const MEDIA_FETCH_LIMITS = [100, 500, 1000] as const
+
+/** How many rows a list shows after one more Show more: 10, 50, 100, then 100 more each time. */
+export const nextShown = (shown: number): number => {
+  if (shown < 50) return 50
+  if (shown < 100) return 100
+  return shown + 100
+}
+
+/** The next longer list to ask the server for, null when the longest is already asked for. */
+export const nextFetchLimit = (limit: number): number | null =>
+  MEDIA_FETCH_LIMITS.find((next) => next > limit) ?? null
+
+/** The limit before `limit`, the one a list on screen was fetched with while a longer one loads. */
+export const previousFetchLimit = (limit: number): number =>
+  MEDIA_FETCH_LIMITS.findLast((previous) => previous < limit) ?? limit
+
+/**
+ * The line under a top list and whether Show more can go on. `total` is the summary's distinct
+ * count; `fetchLimit` is the limit the list was fetched with, so a list as long as it was cut by the server.
+ */
+export const listFooter = ({
+  shown,
+  loaded,
+  total,
+  fetchLimit,
+}: {
+  shown: number
+  loaded: number
+  total: number
+  fetchLimit: number
+}): { text: string | null; more: boolean } => {
+  const visible = Math.min(shown, loaded)
+  const all = Math.max(total, loaded)
+  const more = visible < loaded || (loaded >= fetchLimit && nextFetchLimit(fetchLimit) !== null)
+  if (visible >= all) return { more, text: null }
+  const text = more
+    ? `Showing ${visible.toLocaleString()} of ${all.toLocaleString()}`
+    : `Showing the top ${visible.toLocaleString()} of ${all.toLocaleString()}`
+  return { more, text }
+}
+
 /** The kind the user set for the artist, matched like the backend does; null when none. */
 export const kindSetFor = (
   settings: readonly { artist: string; kind: MediaKind | null }[] | undefined,
