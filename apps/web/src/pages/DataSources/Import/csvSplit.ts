@@ -1,3 +1,6 @@
+/** The largest part a split CSV file is cut into: about 6,000 scrobbles, which a slow server answers well inside a proxy's timeout. */
+export const ARCHIVE_IMPORT_CSV_PART_BYTES = 1024 * 1024
+
 const QUOTE = 0x22
 const LINE_FEED = 0x0a
 

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { query } from '../db/connection.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { defaultScrobbleStoreDeps, storeScrobbles } from './scrobbles.ts'
+import { defaultScrobbleStoreDeps, SCROBBLE_EXTERNAL_ID_MAX, storeScrobbles } from './scrobbles.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
@@ -61,5 +61,27 @@ describe('storeScrobbles', () => {
 
     const raw = await query<{ data: Record<string, unknown> }>(user, `SELECT data FROM raw_records`)
     expect(raw.rows[0]?.data).toMatchObject({ client: 'Navidrome', received_via: 'listenbrainz' })
+  })
+
+  test('a play whose track is too long for the id column stores, once however often it is stored', async () => {
+    const user = getTestUser()
+    const play = { artist: 'Artist', timestamp: new Date('2026-12-10T20:15:00Z'), track: 't'.repeat(300) }
+
+    await storeScrobbles(defaultScrobbleStoreDeps, user, [play])
+    await storeScrobbles(defaultScrobbleStoreDeps, user, [play])
+
+    const raw = await query<{ external_id: string }>(
+      user,
+      `SELECT external_id FROM raw_records WHERE source = 'lastfm' AND record_type = 'scrobble'`,
+    )
+    const activities = await query<{ external_id: string; data: Record<string, unknown> }>(
+      user,
+      `SELECT external_id, data FROM activities WHERE activity_type = 'music_scrobble' AND deleted_at IS NULL`,
+    )
+    expect(raw.rows).toHaveLength(1)
+    expect(raw.rows[0].external_id).toHaveLength(SCROBBLE_EXTERNAL_ID_MAX)
+    expect(activities.rows).toEqual([
+      { data: { artist: 'Artist', track: 't'.repeat(300) }, external_id: raw.rows[0].external_id },
+    ])
   })
 })

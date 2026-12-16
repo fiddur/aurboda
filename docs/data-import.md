@@ -55,7 +55,8 @@ before the next item is read, so the items after it (Apple Health's routes) find
 **Large CSV files are sent in parts too.** A source can mark CSV files with a header row that may be too
 large for one request (`split_csv_paths`: the [Last.fm](#lastfm) scrobbles export, which for a long history is
 tens of megabytes). The page cuts such a file, without parsing it, at line ends outside quotes (so a quoted field
-holding a line break stays whole) into parts of at most 4 MB, each the header line followed by whole rows in file
+holding a line break stays whole) into parts of at most 1 MB (about 6,000 scrobbles, which a slow server
+answers well inside a proxy's timeout), each the header line followed by whole rows in file
 order, line ends as written, and sends part _k_ as `<path>#<k>`, the number zero-padded to five digits
 (`scrobbles.csv#00001`). A file no larger than a part is sent whole as `<path>`. `check` is asked about `<path>`;
 the server classifies a part as the file it came from and processes each part on its own.
@@ -87,7 +88,11 @@ serves it to other clients.
 A request that gets no answer, or a 408, 429, 502, 503 or 504 (a proxy that gave up waiting, or a busy
 server), is sent again after 5, 15 and 45 seconds before it counts as failed; the page says `Retrying…`
 while it waits. Sending a file again is safe: whatever the first request already stored is found as
-already there. A complete whose answer was lost may still have completed the run, so that its repeat
+already there. A file the server has not finished within 25 seconds is answered 503 with `Retry-After: 5`
+(`Still importing this file: …`) while the work goes on; sending the same file again joins that work rather than
+starting it again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The
+page waits as told and sends it again, saying `Aurboda is still importing a large file`, for up to 30 minutes per
+file before it falls back to the retries above; those waits use none of them. The join is per server process. A complete whose answer was lost may still have completed the run, so that its repeat
 answers 409 (the run is no longer open): the page then reads the run (`GET /archive-imports/{id}`) and
 shows its result when it is completed, and the error only when it is not.
 
@@ -954,7 +959,8 @@ instead`).
 
 Each row is stored exactly as the pull and the receivers store a play (see [Last.fm: Data stored](./lastfm.md#data-stored)):
 a raw record (source `lastfm`, record type `scrobble`, with the MusicBrainz ids the row has) and a `music_scrobble`
-activity, both keyed `<uts × 1000>-<track>-<artist>`. A play Aurboda has a raw record of, pulled, pushed by an app
+activity, both keyed `<uts × 1000>-<track>-<artist>`. A play whose key would be longer than 255 characters is
+stored under a shortened one: its first 190 characters, `-` and the SHA-256 of the whole key. A play Aurboda has a raw record of, pulled, pushed by an app
 or imported before, is left as it is (a pushed one keeps which app sent it) and counted as already in Aurboda; a
 row repeated in the file is stored once. The rest are stored 5,000 at a time. The message of a file says
 `<n> scrobbles imported, <m> already in Aurboda`; it is a duplicate when nothing in it was new. After a file,

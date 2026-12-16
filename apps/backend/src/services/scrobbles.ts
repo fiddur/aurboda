@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import type { Activity, RawRecord } from '../db/types.ts'
 
 import { insertActivities, insertRawRecords } from '../db/index.ts'
@@ -29,9 +31,20 @@ export const defaultScrobbleStoreDeps: ScrobbleStoreDeps = {
   insertRawRecords: (user, records) => insertRawRecords(user, records),
 }
 
-/** Shared by the Last.fm pull and the receivers, so a play that arrives both ways is one row. */
-export const scrobbleExternalId = (scrobble: Pick<Scrobble, 'artist' | 'timestamp' | 'track'>): string =>
-  `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`
+/** `external_id` is `varchar(255)` on `activities` and `raw_records`. */
+export const SCROBBLE_EXTERNAL_ID_MAX = 255
+const HASH_HEX_LENGTH = 64
+
+/**
+ * Shared by the Last.fm pull and the receivers, so a play that arrives both ways is one row. An id too long for
+ * the column keeps its start and ends in a hash of the whole; a shorter one is as it always was.
+ */
+export const scrobbleExternalId = (scrobble: Pick<Scrobble, 'artist' | 'timestamp' | 'track'>): string => {
+  const id = `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`
+  if (id.length <= SCROBBLE_EXTERNAL_ID_MAX) return id
+  const hash = createHash('sha256').update(id).digest('hex')
+  return `${id.slice(0, SCROBBLE_EXTERNAL_ID_MAX - HASH_HEX_LENGTH - 1)}-${hash}`
+}
 
 const toActivity = (scrobble: Scrobble): Activity => ({
   activity_type: 'music_scrobble',
