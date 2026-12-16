@@ -46,3 +46,15 @@
   font-size: 0.75rem;
   color: var(--color-text-muted);
 }
+
+.activity-timer-form-types .activity-timer-form-timer {
+  max-width: 12rem;
+  min-width: 0;
+  padding: 0.2rem 0.3rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.8rem;
+}

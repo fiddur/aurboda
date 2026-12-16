@@ -65,6 +65,31 @@ describe('runDueReminders', () => {
   })
 })
 
+describe('runDueReminders with overdue timers', () => {
+  test('stops overdue timers for every user as its own step', async () => {
+    const calls: string[] = []
+    await runDueReminders({
+      listUsers: async () => ['alice', 'bob'],
+      raiseDue: async (user) => calls.push(`reminders:${user}`),
+      stopOverdueTimers: async (user) => calls.push(`timers:${user}`),
+    })
+    expect(calls).toEqual(['reminders:alice', 'timers:alice', 'reminders:bob', 'timers:bob'])
+  })
+
+  test('a failing timer stop is reported as Timer stop', async () => {
+    const steps: string[] = []
+    await runDueReminders({
+      listUsers: async () => ['alice'],
+      onUserError: (_user, _error, step) => steps.push(step),
+      raiseDue: async () => {},
+      stopOverdueTimers: async () => {
+        throw new Error('db gone')
+      },
+    })
+    expect(steps).toEqual(['Timer stop'])
+  })
+})
+
 describe('runDueReminders with check-ins', () => {
   test('runs the check-in step for every user after the reminders', async () => {
     const calls: string[] = []

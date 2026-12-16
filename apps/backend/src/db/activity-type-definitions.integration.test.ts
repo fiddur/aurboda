@@ -17,6 +17,7 @@ import {
   insertActivityTypeDefinition,
   landCatalogActivityType,
   mergeActivityTypeDefinition,
+  renameActivityTypeDefinition,
   resolveOrCreateActivityType,
   updateActivityTypeDefinition,
 } from './activity-type-definitions.ts'
@@ -1058,6 +1059,110 @@ describe('Hierarchical activity types', () => {
           await updateActivityTypeDefinition(user, 'guided_breathing', { display_name: 'Breathwork' })
         }
       })
+    })
+  })
+
+  describe('timers', () => {
+    const timer = {
+      at_length: 'stop' as const,
+      bells: [{ every_s: 120, sound: { sound: 'gong' as const, strikes: 1 } }],
+      count_in_s: 10,
+      count_in_ticks: true,
+      end_sound: { sound: 'bell' as const, strikes: 3 },
+      length_s: 720,
+      start_sound: { sound: 'gong' as const, strikes: 1 },
+      vibrate: false,
+    }
+    const KEPT = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c'
+
+    let typeCount = 0
+    const fresh = (base: string) => `${base}_${++typeCount}`
+    const addType = (user: string, name: string) =>
+      insertActivityTypeDefinition(user, { display_category: 'meditation', display_name: name, name })
+
+    test('a type has no timers until some are set', async () => {
+      const user = getTestUser()
+      const sit = fresh('sit')
+      expect((await addType(user, sit)).timers).toEqual([])
+      expect((await getActivityTypeDefinition(user, sit))?.timers).toEqual([])
+    })
+
+    test('setting the timers replaces the list, keeps given ids and gives the rest new ones', async () => {
+      const user = getTestUser()
+      const sit = fresh('sit')
+      await addType(user, sit)
+      const first = await updateActivityTypeDefinition(user, sit, {
+        timers: [
+          { ...timer, id: KEPT },
+          { ...timer, name: 'Long sit', length_s: 1800 },
+        ],
+      })
+      expect(first?.timers).toHaveLength(2)
+      expect(first?.timers[0]).toEqual({ ...timer, id: KEPT })
+      expect(first?.timers[1]).toMatchObject({ length_s: 1800, name: 'Long sit' })
+      expect(first?.timers[1]?.id).toMatch(/^[0-9a-f-]{36}$/)
+
+      const second = await updateActivityTypeDefinition(user, sit, { timers: [first!.timers[1]!] })
+      expect((await getActivityTypeDefinition(user, sit))?.timers).toEqual(second?.timers)
+      expect(second?.timers.map((t) => t.id)).toEqual([first!.timers[1]!.id])
+
+      expect((await updateActivityTypeDefinition(user, sit, { display_name: 'Sitting' }))?.timers).toEqual(
+        second?.timers,
+      )
+    })
+
+    test('refuses two timers with the same id', async () => {
+      const user = getTestUser()
+      const sit = fresh('sit')
+      await addType(user, sit)
+      await expect(
+        updateActivityTypeDefinition(user, sit, {
+          timers: [
+            { ...timer, id: KEPT },
+            { ...timer, id: KEPT },
+          ],
+        }),
+      ).rejects.toThrow('Timer ids must be unique')
+      expect((await getActivityTypeDefinition(user, sit))?.timers).toEqual([])
+    })
+
+    test('a merge target keeps its own timers', async () => {
+      const user = getTestUser()
+      const sit_a = fresh('sit_a')
+      const sit_b = fresh('sit_b')
+      await addType(user, sit_a)
+      await addType(user, sit_b)
+      await updateActivityTypeDefinition(user, sit_a, { timers: [{ ...timer, id: KEPT }] })
+      const own = await updateActivityTypeDefinition(user, sit_b, { timers: [{ ...timer, length_s: 60 }] })
+
+      const merged = await mergeActivityTypeDefinition(user, sit_a, sit_b)
+
+      expect(merged?.target.timers).toEqual(own?.timers)
+    })
+
+    test('a merge target with no timers takes the source ones, ids and all', async () => {
+      const user = getTestUser()
+      const sit_a = fresh('sit_a')
+      const sit_b = fresh('sit_b')
+      await addType(user, sit_a)
+      await addType(user, sit_b)
+      await updateActivityTypeDefinition(user, sit_a, { timers: [{ ...timer, id: KEPT }] })
+
+      const merged = await mergeActivityTypeDefinition(user, sit_a, sit_b)
+
+      expect(merged?.target.timers).toEqual([{ ...timer, id: KEPT }])
+    })
+
+    test('a renamed type keeps its timers', async () => {
+      const user = getTestUser()
+      const sit = fresh('sit')
+      const zazen = fresh('zazen')
+      await addType(user, sit)
+      await updateActivityTypeDefinition(user, sit, { timers: [{ ...timer, id: KEPT }] })
+
+      const renamed = await renameActivityTypeDefinition(user, sit, zazen)
+
+      expect(renamed?.definition.timers).toEqual([{ ...timer, id: KEPT }])
     })
   })
 })

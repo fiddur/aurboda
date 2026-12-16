@@ -833,6 +833,7 @@ describe('computeTrainingLoad', () => {
           is_builtin: true,
           name: name!,
           show_on_timeline: true,
+          timers: [],
         })),
       getExercises: async () => exercises,
     })

@@ -98,6 +98,7 @@ export const tableCreationOrder = [
   'time_series_updated_at',
   'daily_total_days',
   'activity_type_definitions',
+  'activity_type_definitions_timers',
   'activity_type_definitions_indexes',
   'activity_type_definitions_seed',
   'activities',

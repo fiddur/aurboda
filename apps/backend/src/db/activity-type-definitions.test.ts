@@ -10,6 +10,7 @@ import {
   mergeActivityTypeDefinition,
   renameActivityTypeDefinition,
   updateActivityTypeDefinition,
+  withTimerIds,
 } from './activity-type-definitions.ts'
 
 vi.mock('./connection.ts', () => ({
@@ -54,6 +55,7 @@ describe('activity-type-definitions db', () => {
         is_builtin: true,
         name: 'sleep',
         show_on_timeline: true,
+        timers: [],
       },
     ])
   })
@@ -94,6 +96,7 @@ describe('activity-type-definitions db', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     })
   })
 
@@ -493,5 +496,35 @@ describe('activity-type-definitions db', () => {
       String(sql).includes('segments_suggested_at = NULL'),
     )
     expect(rescan?.[2]).toEqual([['a1', 'a2', 'a3', 'a4']])
+  })
+})
+
+describe('withTimerIds', () => {
+  const timer = {
+    at_length: 'keep_going' as const,
+    bells: [],
+    count_in_s: 0,
+    count_in_ticks: false,
+    end_sound: null,
+    length_s: null,
+    start_sound: null,
+    vibrate: false,
+  }
+  const KEPT = '3f2a1b0c-9d8e-4f7a-8b6c-5d4e3f2a1b0c'
+
+  test('keeps the ids given and gives the rest new ones', () => {
+    expect(withTimerIds([{ ...timer, id: KEPT }, timer], () => 'new-id').map((t) => t.id)).toEqual([
+      KEPT,
+      'new-id',
+    ])
+  })
+
+  test('refuses a repeated id', () => {
+    expect(() =>
+      withTimerIds([
+        { ...timer, id: KEPT },
+        { ...timer, id: KEPT.toUpperCase() },
+      ]),
+    ).toThrow('Timer ids must be unique')
   })
 })

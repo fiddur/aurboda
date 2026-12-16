@@ -27,6 +27,8 @@ import {
   fieldLabel,
   itemPath,
 } from '../../components/sessions/sessionView'
+import { timerRunner } from '../../components/TimerPlayer/runner'
+import { activityTimer } from '../../components/TimerPlayer/timerLabels'
 import { useNow } from '../../components/useNow'
 import { WithLine } from '../../components/WithPicker'
 import {
@@ -776,6 +778,7 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
 
   const timerMutation = useMutation<unknown, Error, 'discard' | 'stop'>({
     mutationFn: (kind) => (kind === 'stop' ? stopActivity(rawEntityId) : softDeleteActivity(rawEntityId)),
+    onMutate: () => timerRunner.release(rawEntityId),
     onSuccess: () => Promise.all([invalidate(), invalidateRunningViews(queryClient)]),
   })
 
@@ -908,6 +911,7 @@ const ActivityContent = ({ entityId }: { entityId: string }) => {
       {timerRunning && (
         <RunningBanner
           start={activity.start_time}
+          timer={activityTimer(activity, typeDefinitions ?? [])}
           pending={timerMutation.isPending ? timerMutation.variables : undefined}
           error={
             timerMutation.isError

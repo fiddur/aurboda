@@ -52,6 +52,7 @@ const definition: ActivityTypeDefinition = {
   is_builtin: true,
   name: 'strength_training',
   show_on_timeline: true,
+  timers: [],
 }
 
 const alias = (from: string, to: string, field = 'sets.exercise') => ({ alias: from, field, value: to })

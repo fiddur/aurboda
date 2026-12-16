@@ -12,6 +12,7 @@ import type {
   Report as ApiReport,
   DataSchemaDefinition,
   DeductionRuleMode,
+  Timer,
 } from '@aurboda/api-spec'
 
 // Frontend types with Date objects (converted from API string types)
@@ -29,6 +30,7 @@ export interface ActivityTypeDefinition {
   data_schema?: DataSchemaDefinition
   /** Snake-case name of the parent activity type, if this type is a child. */
   parent_type?: string
+  timers?: Timer[]
 }
 
 export interface DataFilter {

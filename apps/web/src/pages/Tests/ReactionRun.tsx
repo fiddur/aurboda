@@ -3,7 +3,7 @@ import type { AddTestRunBody, ReactionInput, TestRun, TestRunResponse } from '@a
 import { REACTION_V1 } from '@aurboda/api-spec'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { keepScreenAwake } from '../Strength/keepAwake'
+import { keepScreenAwake } from '../../utils/keepAwake'
 import { useAddTestRun } from './queries'
 import {
   onFeedbackOver,

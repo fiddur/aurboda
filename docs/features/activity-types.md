@@ -475,6 +475,15 @@ The Chart Explorer offers a **Muscle group** breakdown when a summed measure is 
 group breakdown and keeps the per-exercise one, which is drawn stacked there and in a dashboard bar
 chart. A trend takes no muscle filter, so switching to the trend drops it.
 
+## Timers
+
+The type page's **Timers** section holds the type's timers with sounds (at most 5): a count-in, a
+start sound, interval bells, a length with an end sound, and whether the activity stops at the
+length. Each is started from there, from the Add page or from the Activity timers card, and logs an
+activity of the type from the start sound; while one runs the section shows its player. See
+[Timers with sounds](activity-timers.md#timers-with-sounds). Renaming a type keeps its timers; a
+merge target keeps its own, and takes the source's when it has none.
+
 ## Sessions Overview
 
 The activity type page (`/activity-type/<name>`) lists the type's sessions (descendant types
@@ -543,7 +552,7 @@ types in the `exercise` display category.
   catalogue definition
 - `GET /activity-type-catalog?q=` -- The built-in [activity type catalogue](activity-type-catalog.md),
   each entry with `in_use`
-- `PATCH /activity-types/:name` -- Update display metadata
+- `PATCH /activity-types/:name` -- Update display metadata, the data schema and the `timers`
 - `POST /activity-types/:name/catalog-fields` -- Add the catalogue fields a type of a catalogue
   name lacks (see [Types you already have](activity-type-catalog.md#types-you-already-have))
 - `POST /activity-types/merge` -- Merge a custom type into another, with optional `set_data`

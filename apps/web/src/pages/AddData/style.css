@@ -418,3 +418,9 @@
   font-size: 0.85rem;
   color: var(--color-text-muted-2);
 }
+
+.add-form .add-timer-label {
+  font-weight: 500;
+  font-size: 0.9rem;
+  color: var(--color-text-default);
+}

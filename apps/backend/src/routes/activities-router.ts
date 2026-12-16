@@ -377,7 +377,7 @@ export const createActivitiesRouter = (
     AddActivityResponse | ActivityConflictError | UnknownPeopleError,
     StartActivityBody
   >('/activities/start', authMiddleware, validateBody(startActivityBodySchema), async (req, res) => {
-    const { activity_type, data, id, notes, people, start_time, title } = req.body
+    const { activity_type, data, id, notes, people, start_time, timer_id, title } = req.body
     const result = await startActivity(
       req.user!,
       {
@@ -387,6 +387,7 @@ export const createActivitiesRouter = (
         notes,
         people,
         start_time: start_time ? new Date(start_time) : undefined,
+        timer_id,
         title,
       },
       onActivityMutated,

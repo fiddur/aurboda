@@ -614,6 +614,10 @@ export const activityTimerConfigSchema = z
       description:
         'With exactly one type: each tap logs a point-in-time activity instead of running a timer. Ignored with several types',
     }),
+    timer_ids: z.record(z.string(), z.uuid()).optional().meta({
+      description:
+        "Per activity type, the id of the type's timer with sounds its tile runs; a type left out runs a plain timer. Ignored with single_tap",
+    }),
   })
   .meta({
     description:

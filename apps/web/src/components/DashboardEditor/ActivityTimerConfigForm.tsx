@@ -1,4 +1,4 @@
-import { ACTIVITY_TIMER_MAX_TYPES } from '@aurboda/api-spec'
+import { ACTIVITY_TIMER_MAX_TYPES, type ActivityTimerConfig, timerSummary } from '@aurboda/api-spec'
 import { useQuery } from '@tanstack/react-query'
 
 import { fetchActivityTypeCatalog, fetchActivityTypeDefinitions } from '../../state/api'
@@ -6,14 +6,21 @@ import { toDisplayName } from '../../utils/displayName'
 import { definitionOrCatalogEntry } from '../activityTypeCatalog'
 import { ActivityTypePicker } from '../ActivityTypePicker'
 import { IconPreview } from '../IconPreview'
+import { keptTileTimers, withTileTimer } from '../widgets/activityTimer'
 import { type ConfigValues, withConfigValue } from './configValues'
 import './ActivityTimerConfigForm.css'
 
 type SetConfigValues = (update: (prev: ConfigValues) => ConfigValues) => void
 
-/** A new list of types: one tap only ever applies to the list it was chosen for. */
+type TimerIds = ActivityTimerConfig['timer_ids']
+
+/** A new list of types: one tap only ever applies to the list it was chosen for, a timer to its type. */
 const withTypes = (config: ConfigValues, types: string[]): ConfigValues => ({
-  ...withConfigValue(config, 'single_tap', undefined),
+  ...withConfigValue(
+    withConfigValue(config, 'single_tap', undefined),
+    'timer_ids',
+    keptTileTimers(config.timer_ids as TimerIds, types),
+  ),
   activity_types: types,
 })
 
@@ -40,6 +47,12 @@ export function ActivityTimerConfigForm({
   const setTypes = (next: string[]) => setConfigValues((prev) => withTypes(prev, next))
   const typeOf = (name: string) => definitionOrCatalogEntry(name, defs, catalog)
   const nameOf = (name: string) => typeOf(name)?.display_name || toDisplayName(name)
+  const timerIds = configValues.timer_ids as TimerIds
+  const singleTap = configValues.single_tap === true && types.length === 1
+  const setTimer = (type: string, timerId: string | undefined) =>
+    setConfigValues((prev) =>
+      withConfigValue(prev, 'timer_ids', withTileTimer(prev.timer_ids as TimerIds, type, timerId)),
+    )
 
   return (
     <div class="config-form">
@@ -49,10 +62,26 @@ export function ActivityTimerConfigForm({
           <ol class="activity-timer-form-types">
             {types.map((type, i) => {
               const icon = typeOf(type)?.icon
+              const timers = defs.find((d) => d.name === type)?.timers ?? []
               return (
                 <li key={type}>
                   {icon && <IconPreview icon={icon} size={18} />}
                   <span class="activity-timer-form-type-name">{nameOf(type)}</span>
+                  {timers.length > 0 && !singleTap && (
+                    <select
+                      class="activity-timer-form-timer"
+                      aria-label={`Timer for ${nameOf(type)}`}
+                      value={timerIds?.[type] ?? ''}
+                      onChange={(e) => setTimer(type, (e.target as HTMLSelectElement).value || undefined)}
+                    >
+                      <option value="">No timer</option>
+                      {timers.map((timer) => (
+                        <option key={timer.id} value={timer.id}>
+                          {timerSummary(timer)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   {i > 0 && (
                     <button
                       type="button"
@@ -89,7 +118,8 @@ export function ActivityTimerConfigForm({
           />
         )}
         <p class="activity-timer-form-hint">
-          Up to {ACTIVITY_TIMER_MAX_TYPES}. Starting one stops any other timer running on this card.
+          Up to {ACTIVITY_TIMER_MAX_TYPES}. Starting one stops any other timer running on this card. A type
+          with timers with sounds (set on its page) can run one of them.
         </p>
       </div>
       {types.length === 1 && (
