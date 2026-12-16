@@ -93,5 +93,11 @@ export {
 
 export { getPlacesSummary, type PlacesSummaryDeps } from './places-summary.ts'
 export { getTopApps, type TopAppsDeps } from './top-apps.ts'
+export {
+  getMediaSummary,
+  type MediaSummaryDeps,
+  type MediaSummaryOptions,
+  mediaSummaryOptionsFromQuery,
+} from './media-summary.ts'
 export { getTopMedia, type TopMediaDeps } from './top-media.ts'
 export { getUncategorizedApps, type UncategorizedAppsDeps } from './uncategorized-apps.ts'

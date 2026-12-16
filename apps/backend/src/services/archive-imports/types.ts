@@ -41,6 +41,11 @@ import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
 import type { Scrobble } from '../scrobbles.ts'
 import type { writeCumulativeImport } from './dedupe.ts'
+import type { InFlightWork } from './in-flight.ts'
+
+export type ArchiveImportResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; status: 400 | 404 | 409 | 503; error: string; retry_after_seconds?: number }
 
 export interface ArchiveImportDb {
   createRun: typeof createArchiveImportRun
@@ -163,6 +168,8 @@ export interface ArchiveImportDeps {
   activityFiles: ActivityFilesArchiveImportDeps
   lastfm: LastfmArchiveImportDeps
   onActivityMutated?: ActivityNotifier
+  /** One file's import, joined by a resend while it runs; shared by every caller of the same process. */
+  inFlight: InFlightWork<ArchiveImportResult<FileOutcome>>
 }
 
 export interface ArchiveImportContext {

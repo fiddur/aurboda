@@ -28,6 +28,7 @@ import {
   type SourceCount,
 } from './runArchiveImport'
 import { retryNote, runSummary } from './runSummary'
+import { stepParts } from './stepLinks'
 import '../style.css'
 import './import.css'
 
@@ -170,6 +171,9 @@ function Progress({ progress }: { progress: ImportProgress }) {
         <p class="field-description">
           Retrying… a request got no answer in time or met a busy server, and is sent again shortly.
         </p>
+      )}
+      {progress.working > 0 && (
+        <p class="field-description">Aurboda is still importing a large file; this page waits for it.</p>
       )}
       {counts && (
         <p class="field-description">
@@ -443,7 +447,17 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
           <h2>Get your {info.archive_name}</h2>
           <ol class="archive-import-steps">
             {info.how_to_export.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>
+                {stepParts(step).map((part) =>
+                  typeof part === 'string' ? (
+                    part
+                  ) : (
+                    <a key={part.href} href={part.href} target="_blank" rel="noopener noreferrer">
+                      {part.label}
+                    </a>
+                  ),
+                )}
+              </li>
             ))}
           </ol>
         </section>

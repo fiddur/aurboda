@@ -217,7 +217,10 @@ Settings → **Notifications** under **Goals** or through `PATCH /api/user/setti
   longer than the longest earlier run in two years (when that one was at least three days), a note
   of its own ("Zone 2: 16 days on target in a row, a new best"), once per goal and day. It comes
   with the morning plan, or with the last call when the morning plan is off or was missed (the
-  server down through its three hours).
+  server down through its three hours). A goal never gets two notifications at once: when the goal
+  at a milestone is also nudged, the nudge tells it ("Zone 2: 7 days on target in a row", body "11
+  more minutes today for an 8-day streak. Best: 15."; in a nudge for several goals, its line starts
+  "Zone 2: 7 days in a row."), and the milestone has no notification of its own.
 
 Nothing is stored besides the notifications: which slot was handled lives in memory, as does each
 running streak's earlier best (two years of history are read for it on a milestone, for a goal in

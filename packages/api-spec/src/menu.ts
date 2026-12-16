@@ -86,6 +86,11 @@ export const NAV_SECTIONS: NavSection[] = [
     links: [
       { href: '/timeline', label: 'Timeline', description: 'Your day, week or month on one scrolling line.' },
       {
+        href: '/media',
+        label: 'Media',
+        description: 'What you listened to and watched: your top artists, albums and tracks.',
+      },
+      {
         href: '/data',
         label: 'Data',
         description: 'Every metric and activity you have, to browse and edit.',

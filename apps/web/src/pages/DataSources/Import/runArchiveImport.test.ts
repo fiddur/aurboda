@@ -6,6 +6,7 @@ import { describe, expect, test, vi } from 'vitest'
 import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
 
 import { type ArchiveFile, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
+import { ARCHIVE_IMPORT_CSV_PART_BYTES } from './csvSplit'
 import {
   type ArchiveImportApi,
   CHECK_CHUNK,
@@ -14,6 +15,7 @@ import {
   type ImportProgress,
   isTransientError,
   RETRY_DELAYS_MS,
+  retryAfterMs,
   runArchiveImport,
   scanXmlSources,
   sourceCounts,
@@ -24,6 +26,12 @@ import {
 /** An axios-like error: the server answered with `status`. */
 const httpError = (message: string, status: number) =>
   Object.assign(new Error(message), { response: { status } })
+
+/** An axios-like 503 whose server asks to be sent again after `seconds`. */
+const stillWorking = (seconds?: string) =>
+  Object.assign(new Error('Request failed with status code 503'), {
+    response: { headers: seconds === undefined ? {} : { 'retry-after': seconds }, status: 503 },
+  })
 
 const run = (overrides: Partial<ArchiveImportRun> = {}): ArchiveImportRun => ({
   counts: { duplicate: 0, failed: 0, imported: 0, indexed: 0, skipped: 0, updated: 0 },
@@ -459,6 +467,120 @@ describe('runArchiveImport', () => {
     expect(api.completed).toBe(0)
   })
 
+  describe('a file the server is still importing', () => {
+    /** Answers `answers` (an error to throw, or undefined for success) to the sends of `activities/1.gpx` in turn. */
+    const answering = (answers: (Error | undefined)[]) => {
+      const api = fakeApi()
+      const send = api.sendFile
+      const sends = { count: 0 }
+      api.sendFile = async (id, body, signal) => {
+        if (body.path === 'activities/1.gpx') {
+          sends.count++
+          const answer = answers.shift()
+          if (answer) throw answer
+        }
+        return send(id, body, signal)
+      }
+      return { api, sends }
+    }
+
+    test('is sent again as Retry-After asks, using up no retry, until it answers', async () => {
+      const { api, sends } = answering([...Array.from({ length: 5 }, () => stillWorking('5')), undefined])
+      const waits: number[] = []
+      let shown: ImportProgress | undefined
+      const shownWhileWaiting: [number | undefined, number | undefined][] = []
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        ...archiveOf([], [file('activities/1.gpx')]),
+        info: strava,
+        onProgress: (progress) => {
+          shown = progress
+        },
+        retryDelaysMs: [1],
+        wait: async (ms) => {
+          waits.push(ms)
+          shownWhileWaiting.push([shown?.working, shown?.retrying])
+        },
+      })
+
+      expect(sends.count).toBe(6)
+      expect(api.sent.map((body) => body.path)).toEqual(['activities/1.gpx'])
+      expect(waits).toEqual([5000, 5000, 5000, 5000, 5000])
+      expect(shownWhileWaiting).toEqual(Array.from({ length: 5 }, () => [1, 0]))
+      expect(result).toMatchObject({ local: [], retrying: 0, sent: 1, working: 0 })
+    })
+
+    test('a 503 without Retry-After uses the retries, and fails after them', async () => {
+      const { api, sends } = answering(Array.from({ length: 5 }, () => stillWorking()))
+      const waits: number[] = []
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        ...archiveOf([], [file('activities/1.gpx')]),
+        info: strava,
+        retryDelaysMs: [10, 20],
+        wait: async (ms) => {
+          waits.push(ms)
+        },
+      })
+
+      expect(sends.count).toBe(3)
+      expect(waits).toEqual([10, 20])
+      expect(result.local).toEqual([
+        { message: 'Request failed with status code 503', outcome: 'failed', path: 'activities/1.gpx' },
+      ])
+    })
+
+    test('past the limit it stops waiting as asked and falls back to the retries', async () => {
+      const { api, sends } = answering(Array.from({ length: 10 }, () => stillWorking('5')))
+      const waits: number[] = []
+      let clock = 0
+
+      const result = await runArchiveImport({
+        api,
+        encode: identity,
+        ...archiveOf([], [file('activities/1.gpx')]),
+        info: strava,
+        now: () => clock,
+        retryDelaysMs: [7],
+        stillWorkingLimitMs: 12_000,
+        wait: async (ms) => {
+          waits.push(ms)
+          clock += ms
+        },
+      })
+
+      expect(waits).toEqual([5000, 5000, 5000, 7])
+      expect(sends.count).toBe(5)
+      expect(result.local).toMatchObject([{ outcome: 'failed', path: 'activities/1.gpx' }])
+    })
+  })
+
+  describe('retryAfterMs', () => {
+    test('reads whole seconds from a 503 or 429, kept between a second and a minute', () => {
+      expect(retryAfterMs(stillWorking('5'))).toBe(5000)
+      expect(retryAfterMs(stillWorking('0'))).toBe(1000)
+      expect(retryAfterMs(stillWorking('3600'))).toBe(60_000)
+      expect(retryAfterMs({ response: { headers: { 'retry-after': '2' }, status: 429 } })).toBe(2000)
+    })
+
+    test('reads headers that have get, as AxiosHeaders do', () => {
+      const headers = { get: (name: string) => (name === 'retry-after' ? '7' : undefined) }
+      expect(retryAfterMs({ response: { headers, status: 503 } })).toBe(7000)
+    })
+
+    test('is null for an HTTP date, no header, another status or no response', () => {
+      expect(retryAfterMs(stillWorking('Wed, 16 Dec 2026 10:00:00 GMT'))).toBeNull()
+      expect(retryAfterMs(stillWorking())).toBeNull()
+      expect(retryAfterMs({ response: { headers: { 'retry-after': '5' }, status: 504 } })).toBeNull()
+      expect(retryAfterMs(new Error('Network Error'))).toBeNull()
+      expect(retryAfterMs(null)).toBeNull()
+    })
+  })
+
   describe('a file the source splits', () => {
     const fitInfo: ArchiveImportSourceInfo = { ...garmin, split_json_paths: ['^Takeout/Fit/All Data/'] }
     const path = 'Takeout/Fit/All Data/derived_com.google.heart_rate.bpm.json'
@@ -531,8 +653,8 @@ describe('runArchiveImport', () => {
         api,
         concurrency: 1,
         encode: identity,
+        csvPartBytes: 120,
         info: lastfm,
-        partBytes: 120,
         ...archiveOf([], [file(path, csv)]),
       })
 
@@ -552,6 +674,37 @@ describe('runArchiveImport', () => {
       await runArchiveImport({ api, encode: identity, info: lastfm, ...archiveOf([], [file(path, csv)]) })
 
       expect(api.sent.map((body) => body.path)).toEqual([path])
+    })
+
+    test('a large CSV goes out in parts of at most 1 MB, while a JSON file is cut by partBytes', async () => {
+      const api = fakeApi()
+      const big = new TextEncoder().encode(
+        header +
+          Array.from({ length: 100_000 }, (_, i) => `"${1_797_343_200 + i}","Artist","Track ${i}"\r\n`).join(
+            '',
+          ),
+      )
+      const jsonPath = 'points.json'
+      const json = new TextEncoder().encode(
+        JSON.stringify({ 'Data Points': Array.from({ length: 12 }, (_, i) => ({ bpm: 60 + i })) }),
+      )
+      const info = { ...lastfm, split_json_paths: ['\\.json$'] }
+
+      await runArchiveImport({
+        api,
+        encode: identity,
+        info,
+        partBytes: 80,
+        ...archiveOf([], [file(path, big), file(jsonPath, json)]),
+      })
+
+      const csvParts = api.sent.filter((body) => body.path.startsWith(`${path}#`))
+      expect(big.length).toBeGreaterThan(3.5 * ARCHIVE_IMPORT_CSV_PART_BYTES)
+      expect(csvParts.length).toBe(Math.ceil(big.length / ARCHIVE_IMPORT_CSV_PART_BYTES))
+      for (const body of csvParts) {
+        expect(text(body).length).toBeLessThanOrEqual(ARCHIVE_IMPORT_CSV_PART_BYTES)
+      }
+      expect(api.sent.filter((body) => body.path.startsWith(`${jsonPath}#`)).length).toBeGreaterThan(2)
     })
   })
 

@@ -85,6 +85,16 @@ export const metricsTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_raw_records_data ON raw_records USING GIN (data)
   `,
 
+  // The kind (music, spoken, video) the user set for an artist; artist_key is the folded trimmed name
+  media_artist_kinds: `
+    CREATE TABLE IF NOT EXISTS media_artist_kinds (
+      artist_key  TEXT PRIMARY KEY,
+      artist      TEXT NOT NULL,
+      kind        VARCHAR(20) NOT NULL,
+      updated_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+
   // Where each Health Bridge stream sample (kept as no raw record) was written, so its deletion finds the point
   health_bridge_stream_samples: `
     CREATE TABLE IF NOT EXISTS health_bridge_stream_samples (

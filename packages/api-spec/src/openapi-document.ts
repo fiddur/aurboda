@@ -5953,7 +5953,7 @@ export const openApiDocument = createDocument({
       '/media/plays': {
         get: {
           description:
-            'Media plays in a time window: MPRIS plays plus Last.fm scrobbles that are not duplicates of an MPRIS play. kind and played_ratio are derived at read time.',
+            "Media plays in a time window: MPRIS plays plus Last.fm scrobbles that are not duplicates of an MPRIS play. kind and played_ratio are derived at read time. `artist` keeps one artist's plays (case- and accent-insensitive), `order` sorts by started_at (asc by default) and `limit` keeps the first plays in that order.",
           requestParams: { query: mediaPlaysQuerySchema },
           responses: {
             200: {

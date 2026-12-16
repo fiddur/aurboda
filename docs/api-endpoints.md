@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 465        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 468        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -579,9 +579,12 @@ Which endpoints each client calls, found in its source.
 | DELETE | `/api/meals/{id}`                                           | `user`   | Delete meal                                  |
 | GET    | `/api/meals/{id}`                                           | `user`   | Get meal                                     |
 | PATCH  | `/api/meals/{id}`                                           | `user`   | Update meal                                  |
+| GET    | `/api/media/artist-kinds`                                   | `user`   | List artist kinds                            |
+| PUT    | `/api/media/artist-kinds`                                   | `user`   | Set an artist kind                           |
 | GET    | `/api/media/play`                                           | `user`   | Get a media play                             |
 | GET    | `/api/media/plays`                                          | `user`   | Query media plays                            |
 | GET    | `/api/media/plays/top`                                      | `user`   | Top artists, albums or tracks                |
+| GET    | `/api/media/summary`                                        | `user`   | Media summary                                |
 | GET    | `/api/metric-catalog`                                       | `user`   | List built-in metric catalogue               |
 | POST   | `/api/metrics`                                              | `user`   | Add manual metric                            |
 | GET    | `/api/metrics/bucketed`                                     | `user`   | Query bucketed metrics                       |
@@ -965,6 +968,7 @@ bearer token, so a proxy sees only that path.
 | `get_location_summary`              | GET    | `/api/locations/summary`                                    | Get location summary                         |
 | `get_meal`                          | GET    | `/api/meals/{id}`                                           | Get meal                                     |
 | `get_media_play`                    | GET    | `/api/media/play`                                           | Get a media play                             |
+| `get_media_summary`                 | GET    | `/api/media/summary`                                        | Media summary                                |
 | `get_metric_correlation`            | POST   | `/api/correlations/continuous`                              | Get continuous correlation                   |
 | `get_muscle_group_history`          | GET    | `/api/activity-types/{name}/muscle-groups/{group}`          | Get muscle group history                     |
 | `get_muscle_recovery`               | GET    | `/api/activity-types/{name}/muscle-groups/recovery`         | Get muscle recovery                          |
@@ -1046,6 +1050,7 @@ bearer token, so a proxy sees only that path.
 | `list_important_dates`              | GET    | `/api/people/dates`                                         | List important dates                         |
 | `list_item_value_aliases`           | GET    | `/api/activity-types/{name}/item-values/aliases`            | List item value aliases                      |
 | `list_joined_challenges`            | GET    | `/api/challenges/participations/mine`                       | List my challenge participations             |
+| `list_media_artist_kinds`           | GET    | `/api/media/artist-kinds`                                   | List artist kinds                            |
 | `list_metric_catalog`               | GET    | `/api/metric-catalog`                                       | List built-in metric catalogue               |
 | `list_muscle_groups`                | GET    | `/api/activity-types/{name}/muscle-groups`                  | List muscle groups                           |
 | `list_note_link_suggestions`        | GET    | `/api/notes/link-suggestions`                               | List link suggestions over journal entries   |
@@ -1175,6 +1180,7 @@ bearer token, so a proxy sees only that path.
 | `set_food_item_reference`           | PUT    | `/api/food-items/{id}/reference`                            | Set food item reference                      |
 | `set_food_item_sensitivities`       | PUT    | `/api/food-items/{id}/sensitivities`                        | Set food item sensitivities                  |
 | `set_item_value_identity`           | PUT    | `/api/activity-types/{name}/item-values/identity`           | Set item value identity                      |
+| `set_media_artist_kind`             | PUT    | `/api/media/artist-kinds`                                   | Set an artist kind                           |
 | `set_my_email`                      | PUT    | `/api/account/email`                                        | Set my email                                 |
 | `set_notification_preference`       | PUT    | `/api/notifications/types/{type}`                           | Set a notification preference                |
 | `set_nutrient_recommendation`       | PUT    | `/api/nutrient-recommendations/{nutrient_name}`             | Set nutrient recommendation                  |

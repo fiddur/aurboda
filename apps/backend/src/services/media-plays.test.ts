@@ -1,10 +1,11 @@
-import type { MediaCondition, MediaPlay } from '@aurboda/api-spec'
+import type { MediaCondition, MediaKind, MediaPlay } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
 import {
   dedupeAgainstLastfm,
   deriveMediaKind,
+  effectiveMediaKind,
   matchesMediaCondition,
   mergeRuleUpdate,
   mprisRecordToPlay,
@@ -12,6 +13,7 @@ import {
   playedRatio,
   playRange,
   scrobbleRecordToPlay,
+  selectMediaPlays,
   stripTitle,
   validateOutputMediaField,
   validateRuleShape,
@@ -68,9 +70,37 @@ describe('playedRatio', () => {
 })
 
 describe('deriveMediaKind', () => {
-  test('Last.fm plays are music, MPRIS plays unknown', () => {
-    expect(deriveMediaKind({ source: 'lastfm' })).toBe('music')
-    expect(deriveMediaKind({ source: 'mpris' })).toBeNull()
+  test('Last.fm plays are music, with or without names', () => {
+    expect(deriveMediaKind({ album: '', artist: '', source: 'lastfm' })).toBe('music')
+  })
+
+  test('MPRIS plays are music with an artist and an album, else unknown', () => {
+    expect(deriveMediaKind({ album: 'Debut', artist: 'Björk', source: 'mpris' })).toBe('music')
+    expect(deriveMediaKind({ album: ' ', artist: 'Björk', source: 'mpris' })).toBeNull()
+    expect(deriveMediaKind({ album: 'Debut', artist: '', source: 'mpris' })).toBeNull()
+  })
+})
+
+describe('effectiveMediaKind', () => {
+  const kinds = new Map<string, MediaKind>([['bjork', 'video']])
+
+  test("the artist's kind beats the derived one, matched by folded name", () => {
+    expect(effectiveMediaKind({ album: 'Debut', artist: ' Björk ', source: 'lastfm' }, kinds)).toBe('video')
+    expect(effectiveMediaKind({ album: '', artist: 'BJORK', source: 'mpris' }, kinds)).toBe('video')
+  })
+
+  test('without a kind set, a scrobble is music', () => {
+    expect(effectiveMediaKind({ album: '', artist: 'Satie', source: 'lastfm' }, kinds)).toBe('music')
+  })
+
+  test('without a kind set, an MPRIS play with artist and album is music, without album unknown', () => {
+    expect(effectiveMediaKind({ album: 'Piano', artist: 'Satie', source: 'mpris' }, kinds)).toBe('music')
+    expect(effectiveMediaKind({ album: '', artist: 'Satie', source: 'mpris' }, kinds)).toBeNull()
+  })
+
+  test('a blank artist never takes a kind set for the empty key', () => {
+    const blank = new Map<string, MediaKind>([['', 'spoken']])
+    expect(effectiveMediaKind({ album: '', artist: '  ', source: 'mpris' }, blank)).toBeNull()
   })
 })
 
@@ -137,6 +167,44 @@ describe('dedupeAgainstLastfm', () => {
     const b = dedupeAgainstLastfm([mpris()], [other, scrobble()])
     expect(a).toEqual(b)
     expect(a.map((p) => p.id)).toEqual(['s2', 'm1'])
+  })
+})
+
+describe('selectMediaPlays', () => {
+  const plays = [
+    mpris({ artist: 'Bjork', id: 'a', started_at: '2026-01-10T10:00:00.000Z' }),
+    mpris({ artist: 'The Paper Lanterns', id: 'b', started_at: '2026-01-10T11:00:00.000Z' }),
+    mpris({ artist: ' björk ', id: 'c', started_at: '2026-01-10T12:00:00.000Z' }),
+    mpris({ artist: '', id: 'd', started_at: '2026-01-10T13:00:00.000Z' }),
+  ]
+  const ids = (selected: MediaPlay[]) => selected.map((play) => play.id)
+
+  test('absent options change nothing', () => {
+    expect(selectMediaPlays(plays)).toEqual(plays)
+    expect(selectMediaPlays(plays, {})).toEqual(plays)
+  })
+
+  test('matches the artist case- and accent-insensitively', () => {
+    expect(ids(selectMediaPlays(plays, { artist: 'Björk' }))).toEqual(['a', 'c'])
+    expect(ids(selectMediaPlays(plays, { artist: 'BJORK' }))).toEqual(['a', 'c'])
+  })
+
+  test.each(['', '   ', '\u0301'])('an artist %j blank once folded matches nothing', (artist) => {
+    expect(selectMediaPlays(plays, { artist })).toEqual([])
+  })
+
+  test('desc with a limit gives the newest plays, newest first', () => {
+    expect(ids(selectMediaPlays(plays, { limit: 2, order: 'desc' }))).toEqual(['d', 'c'])
+    expect(ids(selectMediaPlays(plays, { artist: 'bjork', limit: 1, order: 'desc' }))).toEqual(['c'])
+  })
+
+  test('asc with a limit gives the oldest plays', () => {
+    expect(ids(selectMediaPlays(plays, { limit: 3 }))).toEqual(['a', 'b', 'c'])
+  })
+
+  test('does not reorder the input', () => {
+    selectMediaPlays(plays, { order: 'desc' })
+    expect(ids(plays)).toEqual(['a', 'b', 'c', 'd'])
   })
 })
 

@@ -18,7 +18,13 @@ import {
 import type { ArchiveImportItemRecord, ArchiveImportRunRecord } from '../../db/index.ts'
 import type { StravaProcessDeps } from '../../integrations/strava/process.ts'
 import type { ActivityNotifier } from '../deduction-queue.ts'
-import type { ArchiveImportAdapter, ArchiveImportContext, ArchiveImportDeps } from './types.ts'
+import type {
+  ArchiveImportAdapter,
+  ArchiveImportContext,
+  ArchiveImportDeps,
+  ArchiveImportResult,
+  FileOutcome,
+} from './types.ts'
 
 import {
   activityHasTrack,
@@ -69,13 +75,14 @@ import { appleHealthAdapter } from './apple-health.ts'
 import { writeCumulativeImport } from './dedupe.ts'
 import { garminAdapter } from './garmin.ts'
 import { googleAdapter } from './google.ts'
+import { createInFlightWork } from './in-flight.ts'
 import { lastfmAdapter } from './lastfm.ts'
 import { ouraAdapter } from './oura.ts'
 import { polarAdapter } from './polar.ts'
 import { stravaAdapter } from './strava.ts'
 import { withingsAdapter } from './withings.ts'
 
-export type { ArchiveImportDeps } from './types.ts'
+export type { ArchiveImportDeps, ArchiveImportResult } from './types.ts'
 
 const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   activity_files: activityFilesAdapter,
@@ -89,10 +96,6 @@ const adapters: Record<ArchiveImportSource, ArchiveImportAdapter> = {
   withings: withingsAdapter,
 }
 
-export type ArchiveImportResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; status: 400 | 404 | 409; error: string }
-
 const ok = <T>(value: T): ArchiveImportResult<T> => ({ ok: true, value })
 const fail = <T>(status: 400 | 404 | 409, error: string): ArchiveImportResult<T> => ({
   error,
@@ -102,6 +105,11 @@ const fail = <T>(status: 400 | 404 | 409, error: string): ArchiveImportResult<T>
 
 export const ARCHIVE_IMPORT_NOT_FOUND = 'Import not found'
 export const ARCHIVE_IMPORT_NOT_OPEN = 'This import is no longer open; start a new one'
+export const ARCHIVE_IMPORT_STILL_WORKING =
+  'Still importing this file: send it again in a few seconds to get its outcome'
+export const ARCHIVE_IMPORT_ANSWER_WITHIN_MS = 25_000
+export const ARCHIVE_IMPORT_RETRY_AFTER_SECONDS = 5
+export const ARCHIVE_IMPORT_KEEP_OUTCOME_MS = 10 * 60_000
 
 export const serializeArchiveImportRun = (run: ArchiveImportRunRecord): ArchiveImportRun => ({
   completed_at: run.completed_at?.toISOString(),
@@ -219,18 +227,10 @@ const decodeContent = (body: ImportArchiveFileBody): Uint8Array | null => {
   }
 }
 
-export const importArchiveFile = async (
-  user: string,
-  id: string,
-  body: ImportArchiveFileBody,
-  deps: ArchiveImportDeps,
-): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
-  const found = await findOpenRun(user, id, deps)
-  if (!found.ok) return found
-  const ctx = found.value
+const importFile = async (ctx: ArchiveImportContext, body: ImportArchiveFileBody) => {
   const bytes = decodeContent(body)
   if (!bytes) {
-    return fail(
+    return fail<FileOutcome>(
       400,
       body.encoding === 'gzip'
         ? 'content_base64 is not valid base64 of gzip within the size limit'
@@ -240,13 +240,38 @@ export const importArchiveFile = async (
 
   const adapter = adapters[ctx.run.source]
   const kind = classifyArchivePath(archiveImportSourceInfo(ctx.run.source), body.path)
-  const outcome =
+  return ok<FileOutcome>(
     kind === 'index'
       ? await adapter.ingestIndex(ctx, body.path, bytes)
       : kind === 'item'
         ? await adapter.importItem(ctx, body.path, bytes)
-        : { message: 'Not a file this import reads', outcome: 'skipped' as const }
-  return ok({ ...outcome, path: body.path, run: await currentRun(user, id, deps) })
+        : { message: 'Not a file this import reads', outcome: 'skipped' },
+  )
+}
+
+/**
+ * A resend of a file still being imported joins that import rather than starting it again; a call the import
+ * outlasts answers 503 and the import goes on, its outcome kept for the next send.
+ */
+export const importArchiveFile = async (
+  user: string,
+  id: string,
+  body: ImportArchiveFileBody,
+  deps: ArchiveImportDeps,
+): Promise<ArchiveImportResult<ArchiveImportFileResult>> => {
+  const found = await findOpenRun(user, id, deps)
+  if (!found.ok) return found
+  const joined = await deps.inFlight.join(`${user}\n${id}\n${body.path}`, () => importFile(found.value, body))
+  if (!joined.done) {
+    return {
+      error: ARCHIVE_IMPORT_STILL_WORKING,
+      ok: false,
+      retry_after_seconds: ARCHIVE_IMPORT_RETRY_AFTER_SECONDS,
+      status: 503,
+    }
+  }
+  if (!joined.value.ok) return joined.value
+  return ok({ ...joined.value.value, path: body.path, run: await currentRun(user, id, deps) })
 }
 
 /**
@@ -266,6 +291,11 @@ export const completeArchiveImport = async (
   await deps.db.updateRun(user, id, { status: 'completed' })
   return ok(await currentRun(user, id, deps))
 }
+
+const archiveImportsInFlight = createInFlightWork<ArchiveImportResult<FileOutcome>>({
+  answerWithinMs: ARCHIVE_IMPORT_ANSWER_WITHIN_MS,
+  keepMs: ARCHIVE_IMPORT_KEEP_OUTCOME_MS,
+})
 
 /** The real database behind an import, with the callbacks the syncs use for what they store. */
 export const defaultArchiveImportDeps = ({
@@ -351,6 +381,7 @@ export const defaultArchiveImportDeps = ({
       rebuildActivityTrack: (...args) => rebuildActivityTrackFromLocations(...args),
       writeCumulativeImport: (...args) => writeCumulativeImport(...args),
     },
+    inFlight: archiveImportsInFlight,
     lastfm: {
       findRawRecordExternalIds: (...args) => findRawRecordExternalIds(...args),
       storeScrobbles: (user, scrobbles) => storeScrobbles(defaultScrobbleStoreDeps, user, scrobbles),

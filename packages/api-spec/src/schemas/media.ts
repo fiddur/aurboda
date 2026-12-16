@@ -1,7 +1,13 @@
 /** Media plays: MPRIS pushes unified with non-duplicate Last.fm scrobbles, computed at read time. */
 import { z } from 'zod'
 
-import { baseResponseSchema, createDataResponseSchema, iso8601DateTimeSchema } from './common.ts'
+import { searchFold } from '../search-fold.ts'
+import {
+  baseResponseSchema,
+  createDataResponseSchema,
+  dateOnlySchema,
+  iso8601DateTimeSchema,
+} from './common.ts'
 
 export const mediaPlaySourceSchema = z
   .enum(['mpris', 'lastfm'])
@@ -9,11 +15,20 @@ export const mediaPlaySourceSchema = z
 
 export type MediaPlaySource = z.infer<typeof mediaPlaySourceSchema>
 
-export const mediaKindSchema = z
-  .enum(['music', 'podcast', 'video'])
-  .meta({ id: 'MediaKind', description: 'Kind of media, derived at read time' })
+export const mediaKindSchema = z.enum(['music', 'spoken', 'video']).meta({
+  description:
+    'Kind of media: music, spoken (podcasts, audiobooks, talks) or video. Set per artist, else derived at read time',
+  id: 'MediaKind',
+})
 
 export type MediaKind = z.infer<typeof mediaKindSchema>
+
+export const mediaKindFilterSchema = z.enum(['music', 'spoken', 'video', 'unsorted']).meta({
+  description: 'A kind a media summary can be narrowed to; unsorted is the plays with no kind',
+  id: 'MediaKindFilter',
+})
+
+export type MediaKindFilter = z.infer<typeof mediaKindFilterSchema>
 
 export const mediaPlaySchema = z
   .object({
@@ -22,9 +37,10 @@ export const mediaPlaySchema = z
     device: z.string(),
     ended_at: iso8601DateTimeSchema.nullable().meta({ description: 'End of the play (null for Last.fm)' }),
     id: z.string().meta({ description: 'Client play id (mpris) or scrobble external id (lastfm)' }),
-    kind: mediaKindSchema
-      .nullable()
-      .meta({ description: 'music for Last.fm plays; null (unknown) for MPRIS plays — classify with rules' }),
+    kind: mediaKindSchema.nullable().meta({
+      description:
+        "The artist's kind when one is set; otherwise music for Last.fm plays and for MPRIS plays with an artist and an album; null (unknown) for other MPRIS plays",
+    }),
     max_position_secs: z.number().nullable(),
     played_ratio: z
       .number()
@@ -39,13 +55,33 @@ export const mediaPlaySchema = z
     track_secs: z.number().nullable().meta({ description: 'Track length in seconds, null when unknown' }),
     url: z.string(),
   })
-  .meta({ id: 'MediaPlay', description: 'A media play (video, music, podcast) from MPRIS or Last.fm' })
+  .meta({ id: 'MediaPlay', description: 'A media play (video, music, spoken) from MPRIS or Last.fm' })
 
 export type MediaPlay = z.infer<typeof mediaPlaySchema>
 
+export const MEDIA_ARTIST_MAX_LENGTH = 500
+
+/** The key an artist's kind is stored under, so `Bjork` and `Björk` share one. */
+export const mediaArtistKey = (artist: string): string => searchFold(artist.trim())
+
 export const mediaPlaysQuerySchema = z
   .object({
+    artist: z.string().max(MEDIA_ARTIST_MAX_LENGTH).optional().meta({
+      description:
+        "Only this artist's plays, the name compared case- and accent-insensitively; a name that is blank once folded matches nothing",
+    }),
     end: iso8601DateTimeSchema.meta({ description: 'End of the window (exclusive)' }),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .meta({ description: 'Only the first limit plays in the order asked for; all when absent' }),
+    order: z
+      .enum(['asc', 'desc'])
+      .default('asc')
+      .meta({ description: 'By started_at: asc (oldest first, the default) or desc (newest first)' }),
     start: iso8601DateTimeSchema.meta({ description: 'Start of the window (inclusive)' }),
   })
   .meta({ id: 'MediaPlaysQuery' })
@@ -65,7 +101,7 @@ export const mediaPlaysResponseSchema = baseResponseSchema
     data: z
       .array(mediaPlaySchema)
       .optional()
-      .meta({ description: 'Plays in the window, sorted by started_at' }),
+      .meta({ description: 'Plays in the window, sorted by started_at in the order asked for' }),
   })
   .meta({ id: 'MediaPlaysResponse' })
 
@@ -137,3 +173,224 @@ export const topMediaResponseSchema = createDataResponseSchema(topMediaSchema).m
 })
 
 export type TopMediaResponse = z.infer<typeof topMediaResponseSchema>
+
+const mediaKindFilterValues = mediaKindFilterSchema.options as readonly string[]
+
+const splitList = (raw: string | undefined): string[] =>
+  (raw ?? '')
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+
+/** The `kinds` parameter of a media summary: all four when absent or empty, null when one is not a kind. */
+export const parseMediaKindsParam = (raw: string | undefined): MediaKindFilter[] | null => {
+  const kinds = splitList(raw)
+  if (kinds.some((kind) => !mediaKindFilterValues.includes(kind))) return null
+  return kinds.length > 0 ? [...new Set(kinds as MediaKindFilter[])] : [...mediaKindFilterSchema.options]
+}
+
+export const mediaSummaryBucketSchema = z
+  .enum(['day', 'week', 'month', 'year'])
+  .meta({ description: 'Size of the buckets of plays over time', id: 'MediaSummaryBucket' })
+
+export type MediaSummaryBucket = z.infer<typeof mediaSummaryBucketSchema>
+
+export const mediaSummaryQuerySchema = z
+  .object({
+    artist: z.string().max(MEDIA_ARTIST_MAX_LENGTH).optional().meta({
+      description: "Only this artist's plays, the name compared case- and accent-insensitively",
+    }),
+    bucket: mediaSummaryBucketSchema.optional().meta({
+      description:
+        'Size of the buckets; chosen from the window when absent: up to 31 days day, up to 183 days week, up to 5 years month, else year',
+    }),
+    end: iso8601DateTimeSchema.meta({ description: 'End of the window (exclusive)' }),
+    kinds: z.string().optional().meta({
+      description:
+        'Comma-separated kinds to count (music, spoken, video, unsorted); all when absent. kind_counts is never narrowed by it',
+      example: 'music,unsorted',
+    }),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .default(10)
+      .meta({ description: 'Length of each of the top lists (default 10)' }),
+    start: iso8601DateTimeSchema.meta({ description: 'Start of the window (inclusive)' }),
+  })
+  .check((ctx) => {
+    const query = ctx.value
+    if (parseMediaKindsParam(query.kinds) === null) {
+      ctx.issues.push({
+        code: 'custom',
+        input: query.kinds,
+        message: 'Not a list of media kinds (music, spoken, video, unsorted; comma-separated)',
+        path: ['kinds'],
+      })
+    }
+    if (Date.parse(query.end) <= Date.parse(query.start)) {
+      ctx.issues.push({ code: 'custom', input: query.end, message: 'end must be after start', path: ['end'] })
+    }
+  })
+  .meta({ id: 'MediaSummaryQuery' })
+
+export type MediaSummaryQuery = z.infer<typeof mediaSummaryQuerySchema>
+
+const playsCountSchema = z.number().int()
+
+export const mediaKindCountsSchema = z
+  .object({
+    music: playsCountSchema,
+    spoken: playsCountSchema,
+    unsorted: playsCountSchema.meta({ description: 'Plays with no kind' }),
+    video: playsCountSchema,
+  })
+  .meta({
+    description: 'Plays in the window per kind, for the artist filter but not narrowed by kinds',
+    id: 'MediaKindCounts',
+  })
+
+export type MediaKindCounts = z.infer<typeof mediaKindCountsSchema>
+
+export const mediaSummaryBucketPlaysSchema = z
+  .object({
+    plays: playsCountSchema,
+    start: dateOnlySchema.meta({ description: 'Local date the bucket starts (a Monday for weeks)' }),
+  })
+  .meta({ id: 'MediaSummaryBucketPlays' })
+
+export type MediaSummaryBucketPlays = z.infer<typeof mediaSummaryBucketPlaysSchema>
+
+const lastPlayedSchema = iso8601DateTimeSchema.meta({ description: 'Start of the latest counted play' })
+
+export const mediaTopArtistSchema = z
+  .object({
+    artist: z.string(),
+    kind: mediaKindSchema
+      .nullable()
+      .meta({ description: "The artist's kind: the kind of most of their plays" }),
+    last_played: lastPlayedSchema,
+    plays: playsCountSchema,
+    tracks: playsCountSchema.meta({ description: 'Distinct track titles played' }),
+  })
+  .meta({ id: 'MediaTopArtist' })
+
+export type MediaTopArtist = z.infer<typeof mediaTopArtistSchema>
+
+export const mediaTopAlbumSchema = z
+  .object({
+    album: z.string(),
+    artist: z.string().meta({ description: 'Empty when the plays have no artist' }),
+    last_played: lastPlayedSchema,
+    plays: playsCountSchema,
+    tracks: playsCountSchema.meta({ description: 'Distinct track titles played' }),
+  })
+  .meta({ id: 'MediaTopAlbum' })
+
+export type MediaTopAlbum = z.infer<typeof mediaTopAlbumSchema>
+
+export const mediaTopTrackSchema = z
+  .object({
+    artist: z.string().meta({ description: 'Empty when the plays have no artist' }),
+    last_played: lastPlayedSchema,
+    plays: playsCountSchema,
+    title: z.string(),
+  })
+  .meta({ id: 'MediaTopTrack' })
+
+export type MediaTopTrack = z.infer<typeof mediaTopTrackSchema>
+
+export const mediaSummarySchema = z
+  .object({
+    albums: playsCountSchema.meta({ description: 'Distinct albums among the counted plays' }),
+    artists: playsCountSchema.meta({ description: 'Distinct artists among the counted plays' }),
+    bucket: mediaSummaryBucketSchema,
+    buckets: z.array(mediaSummaryBucketPlaysSchema).meta({
+      description:
+        'Plays per bucket, from the first bucket with a play to the last, empty buckets included; empty when there are no plays',
+    }),
+    days_with_plays: playsCountSchema.meta({
+      description: "Distinct local dates (the user's time zone) with a play",
+    }),
+    first_played: iso8601DateTimeSchema
+      .nullable()
+      .meta({ description: 'Start of the earliest counted play' }),
+    kind_counts: mediaKindCountsSchema,
+    last_played: iso8601DateTimeSchema.nullable().meta({ description: 'Start of the latest counted play' }),
+    previous_total_plays: playsCountSchema.meta({
+      description: 'The same count for the window of equal length just before start',
+    }),
+    top_albums: z.array(mediaTopAlbumSchema),
+    top_artists: z.array(mediaTopArtistSchema),
+    top_tracks: z.array(mediaTopTrackSchema),
+    total_plays: playsCountSchema.meta({
+      description: 'Plays starting in the window, of the kinds and artist asked for',
+    }),
+    tracks: playsCountSchema.meta({ description: 'Distinct tracks among the counted plays' }),
+  })
+  .meta({
+    description:
+      'Media plays starting in a window: totals, plays per kind, plays over time and the most played artists, albums and tracks (most plays first)',
+    id: 'MediaSummary',
+  })
+
+export type MediaSummary = z.infer<typeof mediaSummarySchema>
+
+export const mediaSummaryResponseSchema = createDataResponseSchema(mediaSummarySchema).meta({
+  id: 'MediaSummaryResponse',
+})
+
+export type MediaSummaryResponse = z.infer<typeof mediaSummaryResponseSchema>
+
+export const mediaArtistKindSchema = z
+  .object({
+    artist: z.string().meta({ description: 'The artist as last given' }),
+    kind: mediaKindSchema,
+    updated_at: iso8601DateTimeSchema,
+  })
+  .meta({ description: 'The kind set for an artist', id: 'MediaArtistKind' })
+
+export type MediaArtistKind = z.infer<typeof mediaArtistKindSchema>
+
+export const mediaArtistKindsResponseSchema = baseResponseSchema
+  .extend({
+    data: z
+      .array(mediaArtistKindSchema)
+      .optional()
+      .meta({ description: 'Every kind set, ordered by artist' }),
+  })
+  .meta({ id: 'MediaArtistKindsResponse' })
+
+export type MediaArtistKindsResponse = z.infer<typeof mediaArtistKindsResponseSchema>
+
+export const setMediaArtistKindBodySchema = z
+  .object({
+    artist: z
+      .string()
+      .min(1)
+      .max(MEDIA_ARTIST_MAX_LENGTH)
+      .refine((artist) => mediaArtistKey(artist) !== '', 'artist must not be blank')
+      .meta({ description: 'The artist, compared case- and accent-insensitively' }),
+    kind: mediaKindSchema
+      .nullable()
+      .meta({ description: "The artist's kind; null removes it (back to the default)" }),
+  })
+  .meta({ id: 'SetMediaArtistKindBody' })
+
+export type SetMediaArtistKindBody = z.infer<typeof setMediaArtistKindBodySchema>
+
+export const mediaArtistKindSettingSchema = z
+  .object({
+    artist: z.string(),
+    kind: mediaKindSchema.nullable().meta({ description: 'null when the setting was removed' }),
+  })
+  .meta({ id: 'MediaArtistKindSetting' })
+
+export type MediaArtistKindSetting = z.infer<typeof mediaArtistKindSettingSchema>
+
+export const setMediaArtistKindResponseSchema = createDataResponseSchema(mediaArtistKindSettingSchema).meta({
+  id: 'SetMediaArtistKindResponse',
+})
+
+export type SetMediaArtistKindResponse = z.infer<typeof setMediaArtistKindResponseSchema>
