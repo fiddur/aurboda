@@ -1,10 +1,11 @@
-import type {
-  Condition,
-  MediaCondition,
-  MediaKind,
-  MediaPlay,
-  MediaPlayInput,
-  OutputMediaField,
+import {
+  type Condition,
+  type MediaCondition,
+  type MediaKind,
+  type MediaPlay,
+  type MediaPlayInput,
+  mediaArtistKey,
+  type OutputMediaField,
 } from '@aurboda/api-spec'
 
 const LASTFM_DUPLICATE_WINDOW_MS = 5 * 60 * 1000
@@ -18,8 +19,33 @@ export interface PlayRange {
 export const playedRatio = (playedSecs: number | null, trackSecs: number | null): number | null =>
   playedSecs != null && trackSecs != null && trackSecs > 0 ? playedSecs / trackSecs : null
 
-export const deriveMediaKind = (play: Pick<MediaPlay, 'source'>): MediaKind | null =>
-  play.source === 'lastfm' ? 'music' : null
+/** The kind of a play whose artist has none set: Last.fm plays and MPRIS plays with an artist and an album are music. */
+export const deriveMediaKind = (play: Pick<MediaPlay, 'album' | 'artist' | 'source'>): MediaKind | null =>
+  play.source === 'lastfm' || (play.artist.trim() !== '' && play.album.trim() !== '') ? 'music' : null
+
+/** The kind set for the play's artist (keyed by `mediaArtistKey`), else the derived one. */
+export const effectiveMediaKind = (
+  play: Pick<MediaPlay, 'album' | 'artist' | 'source'>,
+  kindsByArtistKey: ReadonlyMap<string, MediaKind>,
+  artistKey: (artist: string) => string = mediaArtistKey,
+): MediaKind | null => {
+  const key = artistKey(play.artist)
+  return (key !== '' ? kindsByArtistKey.get(key) : undefined) ?? deriveMediaKind(play)
+}
+
+/** `fn` answering a string it has seen from memory: folding a name costs more than looking it up. */
+export const remembered = (fn: (text: string) => string): ((text: string) => string) => {
+  const seen = new Map<string, string>()
+  return (text) => seen.getOrInsertComputed(text, fn)
+}
+
+export const withEffectiveKinds = (
+  plays: MediaPlay[],
+  kindsByArtistKey: ReadonlyMap<string, MediaKind>,
+): MediaPlay[] => {
+  const artistKey = remembered(mediaArtistKey)
+  return plays.map((play) => ({ ...play, kind: effectiveMediaKind(play, kindsByArtistKey, artistKey) }))
+}
 
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
@@ -27,13 +53,15 @@ const num = (value: unknown): number | null => (typeof value === 'number' ? valu
 export const mprisRecordToPlay = (externalId: string, data: Record<string, unknown>): MediaPlay => {
   const played_secs = num(data.played_secs)
   const track_secs = num(data.track_secs)
+  const album = str(data.album)
+  const artist = str(data.artist)
   return {
-    album: str(data.album),
-    artist: str(data.artist),
+    album,
+    artist,
     device: str(data.device),
     ended_at: typeof data.ended_at === 'string' ? data.ended_at : null,
     id: externalId,
-    kind: deriveMediaKind({ source: 'mpris' }),
+    kind: deriveMediaKind({ album, artist, source: 'mpris' }),
     max_position_secs: num(data.max_position_secs),
     played_ratio: playedRatio(played_secs, track_secs),
     played_secs,
@@ -57,7 +85,7 @@ export const scrobbleRecordToPlay = (
   device: '',
   ended_at: null,
   id: externalId,
-  kind: deriveMediaKind({ source: 'lastfm' }),
+  kind: deriveMediaKind({ album: '', artist: '', source: 'lastfm' }),
   max_position_secs: null,
   played_ratio: null,
   played_secs: null,

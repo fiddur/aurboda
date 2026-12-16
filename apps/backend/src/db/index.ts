@@ -191,6 +191,13 @@ export {
   updateDeductionRule,
 } from './deduction-rules.ts'
 
+export {
+  clearMediaArtistKind,
+  getMediaArtistKinds,
+  type MediaArtistKindRow,
+  setMediaArtistKind,
+} from './media-artist-kinds.ts'
+
 export { getMediaPlayById, getMediaPlays, storeMediaPlays } from './media-plays.ts'
 
 export {
