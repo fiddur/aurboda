@@ -468,6 +468,13 @@ const applyUpdate = (
   return next
 }
 
+/** The deprecated `tag_icons` map is written as `item_icons`, so its name keys are re-keyed the same way. */
+const foldTagIcons = (updates: Partial<UserSettings>): void => {
+  if (!updates.tag_icons) return
+  updates.item_icons = { ...updates.item_icons, ...updates.tag_icons }
+  delete updates.tag_icons
+}
+
 /**
  * The stored keys an update writes and the ones it clears. A `null` (or an empty display name)
  * clears the stored key so the field falls back to its default — `undefined` would be dropped by
@@ -497,6 +504,7 @@ const storedUpdates = (
     if (input.tz === null) clear.push('tz_follows_device')
     else if (input.tz !== undefined) updates.tz_follows_device = false
   }
+  foldTagIcons(updates)
   if (updates.feed_default_tags) updates.feed_default_tags = normalizeTags(updates.feed_default_tags)
   if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
   const haUrl = updates.home_assistant_url
@@ -540,9 +548,24 @@ const CREDENTIAL_PROVIDERS: [keyof UpdateSettingsInput, string][] = [
   ['gravl_api_token', 'gravl'],
 ]
 
-/** The sync providers whose credentials an update sets or removes, so that their old refusals no longer stand. */
-export const syncProvidersWithNewCredentials = (data: UpdateSettingsInput): string[] => [
-  ...new Set(CREDENTIAL_PROVIDERS.filter(([key]) => data[key] !== undefined).map(([, provider]) => provider)),
+const calendarUrls = (calendars: { url: string }[] | null | undefined): string =>
+  [...new Set((calendars ?? []).map((c) => c.url))].sort().join('\n')
+
+/**
+ * The sync providers whose credentials an update sets or removes, so that their old refusals no longer stand.
+ * Calendars count only when their URLs change: renaming one leaves a still-refused calendar's refusal standing.
+ */
+export const syncProvidersWithNewCredentials = (
+  data: UpdateSettingsInput,
+  before?: Pick<UserSettings, 'calendars'>,
+): string[] => [
+  ...new Set(
+    CREDENTIAL_PROVIDERS.filter(
+      ([key]) =>
+        data[key] !== undefined &&
+        (key !== 'calendars' || !before || calendarUrls(data.calendars) !== calendarUrls(before.calendars)),
+    ).map(([, provider]) => provider),
+  ),
 ]
 
 interface SettingsHooks {
@@ -649,7 +672,10 @@ export const validateAndUpdateSettings = async (
 
   const hooks = touchedHooks(parsed.data, { onHrSettingsChanged, onProfileChanged })
   const needsBefore =
-    hooks.onHrSettingsChanged || hooks.onProfileChanged || parsed.data.home_assistant_url !== undefined
+    hooks.onHrSettingsChanged ||
+    hooks.onProfileChanged ||
+    parsed.data.home_assistant_url !== undefined ||
+    parsed.data.calendars !== undefined
   const before = needsBefore ? await getSettings(user) : undefined
 
   if (
@@ -662,7 +688,7 @@ export const validateAndUpdateSettings = async (
 
   const iconIndex = updates.item_icons ? await loadItemIconIndex(user) : undefined
   await upsertUserSettings(user, mergedUpdate(updates, clear, staleDaysPatch, iconIndex), clear)
-  const recredentialed = syncProvidersWithNewCredentials(parsed.data)
+  const recredentialed = syncProvidersWithNewCredentials(parsed.data, before)
   if (recredentialed.length > 0) await clearSyncAuthFailures(user, recredentialed)
 
   if (before) fireChangedHooks(user, before, applyUpdate(before, updates, clear), hooks)

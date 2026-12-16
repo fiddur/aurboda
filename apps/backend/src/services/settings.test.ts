@@ -665,6 +665,27 @@ describe('syncProvidersWithNewCredentials', () => {
   ])('%j → %j', (data, expected) => {
     expect(syncProvidersWithNewCredentials(data)).toEqual(expected)
   })
+
+  const work = { name: 'Work', url: 'https://cal.example.org/work.ics' }
+  const home = { name: 'Home', url: 'https://cal.example.org/home.ics' }
+
+  test.each([
+    ['a renamed calendar', [{ ...work, name: 'Job' }, home], []],
+    ['the same calendars in another order', [home, work], []],
+    ['a changed URL', [{ ...work, url: 'https://cal.example.org/new.ics' }, home], ['calendar']],
+    ['a removed calendar', [home], ['calendar']],
+    [
+      'an added calendar',
+      [work, home, { name: 'Gym', url: 'https://cal.example.org/gym.ics' }],
+      ['calendar'],
+    ],
+  ])('calendars against the stored ones: %s', (_case, calendars, expected) => {
+    expect(syncProvidersWithNewCredentials({ calendars }, { calendars: [work, home] })).toEqual(expected)
+  })
+
+  test('clearing the calendars counts when some were stored', () => {
+    expect(syncProvidersWithNewCredentials({ calendars: null }, { calendars: [work] })).toEqual(['calendar'])
+  })
 })
 
 describe('validateAndUpdateSettings', () => {
@@ -1427,6 +1448,21 @@ describe('validateAndUpdateSettings', () => {
 
     expect(storedUpdate()({ item_icons: { 'activity:coffee': '☕', Nowhere: '❓' } })).toEqual({
       item_icons: { 'activity:coffee': '🍵', [`category:${work}`]: '💼', Nowhere: '❓' },
+    })
+  })
+
+  test('re-keys a deprecated tag_icons map like item_icons, so a name key updates the stored id key', async () => {
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { aliases: [], display_name: 'Coffee', name: 'coffee' } as never,
+    ])
+    vi.mocked(db.getScreentimeCategories).mockResolvedValueOnce([])
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { tag_icons: { Coffee: '🔥' } })
+
+    expect(storedUpdate()({ item_icons: { 'activity:coffee': '☕' } })).toEqual({
+      item_icons: { 'activity:coffee': '🔥' },
     })
   })
 

@@ -202,8 +202,7 @@ describe('Screentime Categories Integration Tests', () => {
         rule_type: 'none',
       })
 
-      const count = await deleteScreentimeCategoryWithChildren(user, inserted.id)
-      expect(count).toBe(1)
+      expect(await deleteScreentimeCategoryWithChildren(user, inserted.id)).toEqual([inserted.id])
 
       const categories = await getScreentimeCategories(user)
       expect(categories).toHaveLength(0)
@@ -215,12 +214,12 @@ describe('Screentime Categories Integration Tests', () => {
         name: ['Work'],
         rule_type: 'none',
       })
-      await insertScreentimeCategory(user, {
+      const programming = await insertScreentimeCategory(user, {
         name: ['Work', 'Programming'],
         rule_regex: 'vscode',
         rule_type: 'regex',
       })
-      await insertScreentimeCategory(user, {
+      const aw = await insertScreentimeCategory(user, {
         name: ['Work', 'Programming', 'ActivityWatch'],
         rule_regex: 'aw-',
         rule_type: 'regex',
@@ -230,8 +229,8 @@ describe('Screentime Categories Integration Tests', () => {
         rule_type: 'none',
       })
 
-      const count = await deleteScreentimeCategoryWithChildren(user, parent.id)
-      expect(count).toBe(3) // Work, Work > Programming, Work > Programming > ActivityWatch
+      const ids = await deleteScreentimeCategoryWithChildren(user, parent.id)
+      expect(ids.toSorted()).toEqual([parent.id, programming.id, aw.id].toSorted())
 
       const remaining = await getScreentimeCategories(user)
       expect(remaining).toHaveLength(1)
@@ -255,27 +254,27 @@ describe('Screentime Categories Integration Tests', () => {
         rule_type: 'regex',
       })
 
-      const count = await deleteScreentimeCategoryWithChildren(user, child.id)
-      expect(count).toBe(1) // Only Programming
+      expect(await deleteScreentimeCategoryWithChildren(user, child.id)).toEqual([child.id])
 
       const remaining = await getScreentimeCategories(user)
       expect(remaining).toHaveLength(2) // Work, Work > Design
     })
 
-    test('returns 0 for non-existent id', async () => {
+    test('deletes nothing for a non-existent id', async () => {
       const user = getTestUser()
-      const count = await deleteScreentimeCategoryWithChildren(user, '00000000-0000-0000-0000-000000000000')
-      expect(count).toBe(0)
+      expect(
+        await deleteScreentimeCategoryWithChildren(user, '00000000-0000-0000-0000-000000000000'),
+      ).toEqual([])
     })
   })
 
   describe('deleteAllScreentimeCategories', () => {
-    test('deletes all categories', async () => {
+    test('deletes all categories and returns their ids', async () => {
       const user = getTestUser()
-      await insertScreentimeCategory(user, { name: ['Work'], rule_type: 'none' })
-      await insertScreentimeCategory(user, { name: ['Media'], rule_type: 'none' })
+      const work = await insertScreentimeCategory(user, { name: ['Work'], rule_type: 'none' })
+      const media = await insertScreentimeCategory(user, { name: ['Media'], rule_type: 'none' })
 
-      await deleteAllScreentimeCategories(user)
+      expect((await deleteAllScreentimeCategories(user)).toSorted()).toEqual([work.id, media.id].toSorted())
 
       const categories = await getScreentimeCategories(user)
       expect(categories).toHaveLength(0)

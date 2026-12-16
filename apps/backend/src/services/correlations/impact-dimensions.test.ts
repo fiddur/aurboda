@@ -399,6 +399,11 @@ describe('breakdownGroups and dimensionListing', () => {
     expect(c.groups.find((g) => g.key === '=(other)')?.label).toBe('(other)')
   })
 
+  test('a value starting with = stays apart from an escaped reserved key', () => {
+    const c = classify('field:session_name', context(named(['(other)', '=(other)'])))
+    expect(c.keys).toEqual([['=(other)'], ['==(other)']])
+  })
+
   test('a type breakdown past the cap still counts the groups it leaves out', () => {
     const typed = (from: number, type: string): Occurrence => ({ ...span(from, from + 20), type })
     const c = classify(

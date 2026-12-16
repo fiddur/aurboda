@@ -90,13 +90,14 @@ const hasSex = (level: ScorecardLevel | undefined): boolean =>
   level !== undefined && (level.female !== undefined || level.male !== undefined)
 
 /**
- * By sex, a level that has only a `value` shows it for both; a `value` beside levels by sex is the
- * fallback for a user with no sex set (and for a sex left empty), shown in its own input.
+ * By sex, a level that has only a `value` shows it for both and keeps it as the fallback; a `value`
+ * beside levels by sex is the fallback for a user with no sex set (and for a sex left empty), shown in
+ * its own input.
  */
 const levelOf = (level: ScorecardLevel | undefined, bySex: boolean): LevelForm => {
   if (!level) return emptyLevel()
   if (!bySex) return { ...emptyLevel(), value: text(level.value) }
-  if (!hasSex(level)) return { female: text(level.value), male: text(level.value), value: '' }
+  if (!hasSex(level)) return { female: text(level.value), male: text(level.value), value: text(level.value) }
   return { female: text(level.female), male: text(level.male), value: text(level.value) }
 }
 

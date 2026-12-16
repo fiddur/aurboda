@@ -230,26 +230,26 @@ export const updateScreentimeCategory = async (
   return result.rows.length > 0 ? mapRow(result.rows[0]) : null
 }
 
-/** Deletes the category and every child whose name path starts with the target's name. */
-export const deleteScreentimeCategoryWithChildren = async (user: string, id: string): Promise<number> => {
-  const cat = await getScreentimeCategoryById(user, id)
-  if (!cat) return 0
-
-  // Delete all categories whose name starts with this category's name path.
-  // name[1:N] extracts a slice; compare against the parent's name array.
-  const result = await query(
-    user,
-    `DELETE FROM screentime_categories
-     WHERE name[1:$1] = $2`,
-    [cat.name.length, cat.name],
+/** Deletes the category and every child whose name path starts with the target's name; the deleted ids. */
+export const deleteScreentimeCategoryWithChildren = async (
+  dbOrUser: Queryable | string,
+  id: string,
+): Promise<string[]> => {
+  const result = await query<{ id: string }>(
+    dbOrUser,
+    `DELETE FROM screentime_categories c
+      USING screentime_categories target
+      WHERE target.id = $1 AND c.name[1:cardinality(target.name)] = target.name
+      RETURNING c.id`,
+    [id],
   )
-
-  return result.rowCount ?? 0
+  return result.rows.map((row) => row.id)
 }
 
 /** Used before import. */
-export const deleteAllScreentimeCategories = async (user: string): Promise<void> => {
-  await query(user, `DELETE FROM screentime_categories`)
+export const deleteAllScreentimeCategories = async (dbOrUser: Queryable | string): Promise<string[]> => {
+  const result = await query<{ id: string }>(dbOrUser, `DELETE FROM screentime_categories RETURNING id`)
+  return result.rows.map((row) => row.id)
 }
 
 /** Used for import. */

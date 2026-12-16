@@ -10,6 +10,7 @@ export interface ItemIconIndex {
 export interface RekeyedItemIcons {
   icons: Record<string, string>
   rekeyed: number
+  discarded: number
   dropped: number
 }
 
@@ -57,7 +58,7 @@ const idKeyFor = (key: string, index: ItemIconIndex): string | undefined => {
 /**
  * `item_icons` with every name key (a tag display name, a category path) moved to the id key of the item it
  * names, so a renamed item keeps its icon. An id key already present wins over a name key for the same item,
- * and among name keys the first wins. A name key that names no item is dropped when `dropUnmatched`, else
+ * and among name keys the first wins; a name key that loses is counted as `discarded`. A name key that names no item is dropped when `dropUnmatched`, else
  * kept. A second run changes nothing.
  */
 export const rekeyItemIcons = (
@@ -73,10 +74,13 @@ export const rekeyItemIcons = (
     else legacy.push([key, icon, idKey])
   }
   let rekeyed = 0
+  let discarded = 0
   let dropped = 0
   for (const [key, icon, idKey] of legacy) {
-    if (idKey !== undefined) {
-      if (!(idKey in result)) result[idKey] = icon
+    if (idKey !== undefined && idKey in result) {
+      discarded++
+    } else if (idKey !== undefined) {
+      result[idKey] = icon
       rekeyed++
     } else if (dropUnmatched) {
       dropped++
@@ -84,7 +88,7 @@ export const rekeyItemIcons = (
       result[key] = icon
     }
   }
-  return { dropped, icons: result, rekeyed }
+  return { discarded, dropped, icons: result, rekeyed }
 }
 
 /** The icons with the renamed type's icon (by id key, else its plain name from before) under its new id key; undefined when it has none. */
@@ -101,4 +105,34 @@ export const renamedActivityIcons = (
   delete moved[oldName]
   moved[activityIconKey(newName)] = icon
   return moved
+}
+
+/**
+ * The icons without the merged-away type's (by id key, else its plain name from before), which moves to the
+ * target's id key when the target has none; undefined when the source has none.
+ */
+export const mergedActivityIcons = (
+  icons: Record<string, string>,
+  source: string,
+  target: string,
+): Record<string, string> | undefined => {
+  const sourceKey = activityIconKey(source)
+  const icon = icons[sourceKey] ?? icons[source]
+  if (icon === undefined) return undefined
+  const merged = { ...icons }
+  delete merged[sourceKey]
+  delete merged[source]
+  const targetKey = activityIconKey(target)
+  if (merged[targetKey] === undefined && merged[target] === undefined) merged[targetKey] = icon
+  return merged
+}
+
+/** The icons without those of the given categories; undefined when none of them has one. */
+export const withoutCategoryIcons = (
+  icons: Record<string, string>,
+  ids: readonly string[],
+): Record<string, string> | undefined => {
+  const keys = ids.map(categoryIconKey).filter((key) => key in icons)
+  if (keys.length === 0) return undefined
+  return Object.fromEntries(Object.entries(icons).filter(([key]) => !keys.includes(key)))
 }

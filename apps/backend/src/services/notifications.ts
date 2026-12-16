@@ -421,7 +421,6 @@ const importSourceLabels: Record<string, string> = { livsmedelsverket: 'Livsmede
 
 const IMPORT_ERROR_MAX_LENGTH = 200
 
-/** Best-effort. Every admin hears of it, the one who started the job too: it ran in the background. */
 const importFailedBody = (job: CentralImportJobEntity): string =>
   job.error ? job.error.slice(0, IMPORT_ERROR_MAX_LENGTH) : 'No error was recorded.'
 
@@ -431,6 +430,7 @@ const importFinishedBody = (job: CentralImportJobEntity): string =>
     ? 'The import finished; its counts were not recorded.'
     : `Processed ${job.processed_items} items (${job.skipped_items} skipped).`
 
+/** Best-effort. Every admin hears of it, the one who started the job too: it ran in the background. */
 export const notifyAdminsOfImportFinished =
   (deps: NotifyAdminsDeps) =>
   (job: CentralImportJobEntity): Promise<void> => {

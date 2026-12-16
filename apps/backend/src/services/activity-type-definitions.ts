@@ -29,7 +29,7 @@ import {
   toActivityTypeCatalogEntry,
 } from './activity-type-catalog.ts'
 import { validatePartialActivityData } from './data-schema-validation.ts'
-import { renamedActivityIcons } from './item-icons.ts'
+import { mergedActivityIcons, renamedActivityIcons } from './item-icons.ts'
 import { trackWorkoutTypeChanges } from './training-load/dirty.ts'
 
 export interface ActivityTypeDefinitionResult {
@@ -208,12 +208,16 @@ const renameRefused = (error_code: RenameActivityTypeErrorCode, error: string): 
   success: false,
 })
 
-const moveActivityIcon = async (user: string, oldName: string, newName: string): Promise<void> => {
+/** Writes what `change` makes of the stored icons, under the settings lock; nothing when it changes none. */
+const changeActivityIcons = async (
+  user: string,
+  change: (icons: Record<string, string>) => Record<string, string> | undefined,
+): Promise<void> => {
   const icons = (await getUserSettings(user))?.item_icons
-  if (!icons || !renamedActivityIcons(icons, oldName, newName)) return
+  if (!icons || !change(icons)) return
   await upsertUserSettings(user, (stored) => {
-    const moved = stored.item_icons && renamedActivityIcons(stored.item_icons, oldName, newName)
-    return moved ? { item_icons: moved } : {}
+    const changed = stored.item_icons && change(stored.item_icons)
+    return changed ? { item_icons: changed } : {}
   })
 }
 
@@ -242,7 +246,7 @@ export const renameActivityTypeDefinition = async (
   if (!result) {
     return renameRefused('conflict', `Activity type "${oldName}" changed while renaming it; try again.`)
   }
-  await moveActivityIcon(user, oldName, newName)
+  await changeActivityIcons(user, (icons) => renamedActivityIcons(icons, oldName, newName))
 
   return {
     activities_updated: result.activities_updated,
@@ -347,6 +351,7 @@ const mergeType = async (
 
   const result = await dbMerge(user, source, target, data)
   if (!result) return notFound
+  await changeActivityIcons(user, (icons) => mergedActivityIcons(icons, source, target))
 
   return {
     activities_data_set: result.activities_data_set,

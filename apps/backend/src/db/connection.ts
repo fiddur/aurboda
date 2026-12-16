@@ -1857,7 +1857,7 @@ export const migrateSchema = async (user: string, opts?: { force?: boolean }): P
     await withTransaction(db, async (tx) => {
       const counts = await rekeyStoredItemIcons(tx)
       console.info(
-        `item_icons for ${user}: ${counts.rekeyed} re-keyed by id, ${counts.dropped} dropped (no matching item)`,
+        `item_icons for ${user}: ${counts.rekeyed} re-keyed by id, ${counts.discarded} discarded (id key already set), ${counts.dropped} dropped (no matching item)`,
       )
       await query(
         tx,

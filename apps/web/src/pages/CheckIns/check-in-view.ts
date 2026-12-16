@@ -36,7 +36,6 @@ export const checkInScheduleLine = (schedule: Schedule): string => {
   return base
 }
 
-/** "Next: 7 December 2026, 21 December 2026" for the preview's next dates (YYYY-MM-DD). */
 export const nextDatesLine = (dates: string[]): string => `Next: ${dates.map(formatLongDate).join(', ')}`
 
 /**
