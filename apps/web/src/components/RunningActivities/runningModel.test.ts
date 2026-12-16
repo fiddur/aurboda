@@ -5,6 +5,7 @@ import {
   elapsedLabel,
   isRunningActivity,
   runningAction,
+  runListState,
   runningWindowEnd,
   sinceLabel,
 } from './runningModel'
@@ -78,5 +79,21 @@ describe('runningWindowEnd', () => {
 
   test('never ends before the start', () => {
     expect(runningWindowEnd(START, new Date(2026, 11, 6, 9, 5, 20).getTime())).toEqual(START)
+  })
+})
+
+describe('runListState', () => {
+  const run = { activity_id: 'a1', started: false }
+
+  test('the run has its own row until the running list has it', () => {
+    expect(runListState(null, ['a1'], false)).toBe('none')
+    expect(runListState(run, [], false)).toBe('own')
+    expect(runListState({ ...run, started: true }, [], false)).toBe('own')
+    expect(runListState({ ...run, started: true }, ['b', 'a1'], false)).toBe('listed')
+  })
+
+  test('a started run gone from the list it was in was stopped elsewhere', () => {
+    expect(runListState({ ...run, started: true }, ['b'], true)).toBe('gone')
+    expect(runListState(run, ['b'], true)).toBe('own')
   })
 })

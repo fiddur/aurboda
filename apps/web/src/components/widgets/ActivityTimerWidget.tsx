@@ -30,6 +30,7 @@ import { activityTimerProgress, resumableTimer, timerProgress } from '../TimerPl
 import { ResumeSoundsLink, TimerProgressBar } from '../TimerPlayer/TimerPlayer'
 import { useNow } from '../useNow'
 import {
+  cancelsCountIn,
   canUndo,
   isMisTap,
   isSingleTap,
@@ -351,7 +352,10 @@ export function ActivityTimerWidget({ config, note }: { config: ActivityTimerCon
 
   /** Stops the card's other timers, then starts the type: through the player when its tile has a timer. */
   const startTile = async (type: string): Promise<ActionResult> => {
+    // One at a time on the card: another tile's run still counting in is cancelled, nothing of it logged.
+    if (cancelsCountIn(timerRunner.run.value, type, Date.now())) timerRunner.cancel()
     const stops = switchStops(types, runningActivities, type, Date.now())
+    for (const stop of stops) timerRunner.release(stop.id)
     const stopped = await Promise.all(
       stops.map(async (stop) => {
         const activity = runningActivities.find((a) => a.id === stop.id)

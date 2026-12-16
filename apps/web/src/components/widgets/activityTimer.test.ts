@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import type { Activity, ActivityTypeDefinition } from '../../state/api'
 
 import {
+  cancelsCountIn,
   canUndo,
   durationLabel,
   isMisTap,
@@ -197,5 +198,19 @@ describe('canUndo', () => {
     const loggedAt = at('2026-03-15T10:00:00Z')
     expect(canUndo(loggedAt, loggedAt.getTime() + 10 * 60_000 - 1)).toBe(true)
     expect(canUndo(loggedAt, loggedAt.getTime() + 10 * 60_000)).toBe(false)
+  })
+})
+
+describe('cancelsCountIn', () => {
+  const playing = { activity_type: 'meditation', start_sound_at: 10_000 }
+
+  it("cancels another tile's run in its count-in", () => {
+    expect(cancelsCountIn(playing, 'yoga', 9_999)).toBe(true)
+  })
+
+  it('leaves a run past its start sound, its own tile, and no run alone', () => {
+    expect(cancelsCountIn(playing, 'yoga', 10_000)).toBe(false)
+    expect(cancelsCountIn(playing, 'meditation', 5_000)).toBe(false)
+    expect(cancelsCountIn(null, 'yoga', 5_000)).toBe(false)
   })
 })

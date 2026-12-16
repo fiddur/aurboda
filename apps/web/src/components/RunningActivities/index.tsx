@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'preact/hooks'
 
 import type { Activity, ActivityTypeDefinition } from '../../state/api'
 import type { TimerRun } from '../TimerPlayer/timerRun'
@@ -20,7 +21,7 @@ import { ResumeSoundsLink, TimerProgressBar } from '../TimerPlayer/TimerPlayer'
 import { useNow } from '../useNow'
 import { DiscardButton } from './DiscardButton'
 import { invalidateRunningViews } from './queries'
-import { elapsedLabel, RUNNING_QUERY_KEY, runningAction, sinceLabel } from './runningModel'
+import { elapsedLabel, RUNNING_QUERY_KEY, runningAction, runListState, sinceLabel } from './runningModel'
 import './style.css'
 
 type Pending = { id: string; kind: 'discard' | 'stop' } | undefined
@@ -163,7 +164,15 @@ export function RunningActivities() {
     refetchOnWindowFocus: true,
   })
   const activities = running.data ?? []
-  const ownRun = run && !activities.some((a) => a.id === run.activity_id) ? run : null
+  const listedIds = activities.map((a) => a.id)
+  const seenRun = useRef<string | null>(null)
+  if (run && listedIds.includes(run.activity_id)) seenRun.current = run.activity_id
+  const runState = runListState(run, listedIds, seenRun.current === run?.activity_id)
+  const ownRun = runState === 'own' ? run : null
+  const goneId = runState === 'gone' ? run?.activity_id : undefined
+  useEffect(() => {
+    if (goneId) timerRunner.release(goneId)
+  }, [goneId])
   const shown = activities.length > 0 || ownRun !== null
   const { data: typeDefs = [] } = useQuery({
     enabled: shown,

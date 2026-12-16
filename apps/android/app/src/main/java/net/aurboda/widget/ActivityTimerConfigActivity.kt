@@ -27,8 +27,8 @@ import net.aurboda.ui.screens.ActivityTimerConfigScreen
 import net.aurboda.ui.theme.AurbodaAppTheme
 
 /**
- * Launched when a timer widget is placed, and from its reconfigure affordance: picks its activity types and
- * switches. The cached types show at once and are refreshed from the server, as the Add tab does. Back leaves
+ * Launched when a timer widget is placed, and from its reconfigure affordance: picks its activity types, a timer
+ * with sounds per type, and switches. The cached types show at once and are refreshed from the server, as the Add tab does. Back leaves
  * RESULT_CANCELED, so the launcher drops a half-added widget.
  */
 class ActivityTimerConfigActivity : ComponentActivity() {
@@ -75,6 +75,7 @@ class ActivityTimerConfigActivity : ComponentActivity() {
                         signedIn = credentials != null,
                         multi = multi,
                         yourTypes = types.map { timerTypeDisplay(it.name, it) },
+                        timersByType = types.filter { it.timers.isNotEmpty() }.associate { it.name to it.timers },
                         builtIn = catalogTypesToOffer(types, catalog).map { timerTypeDisplay(it.name, catalogEntryAsType(it)) },
                         initial = initial,
                         onSave = { choice ->
@@ -86,6 +87,7 @@ class ActivityTimerConfigActivity : ComponentActivity() {
                                     single_tap = choice.singleTap,
                                     notify = choice.notify,
                                     open_after_stop = choice.openAfterStop,
+                                    timer_ids = choice.timerIds,
                                 ),
                             )
                             renderActivityTimers(this)

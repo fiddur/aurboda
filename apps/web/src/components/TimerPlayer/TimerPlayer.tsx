@@ -9,6 +9,7 @@ import { apiErrorMessage } from '../../state/api'
 import { DiscardButton } from '../RunningActivities/DiscardButton'
 import { useNow } from '../useNow'
 import { timerRunner } from './runner'
+import { timerSoundsBridge } from './timerAudio'
 import { ringText, type TimerProgress, timerProgress } from './timerLabels'
 import './style.scss'
 
@@ -91,7 +92,11 @@ export const ActiveTimerPlayer = ({ label }: { label?: string }) => {
   const now = useNow(250, run !== null)
   const [error, setError] = useState('')
   const [pending, setPending] = useState<'discard' | 'stop'>()
-  if (!run) return error ? <p class="timer-player-error">{error}</p> : null
+  const failure = timerRunner.failure.value
+  if (!run) {
+    const shown = error || (failure ? `Not saved: ${failure}` : '')
+    return shown ? <p class="timer-player-error">{shown}</p> : null
+  }
 
   const progress = timerProgress(run.timer, new Date(run.start_sound_at), now)
   const ring = ringText(progress.phase)
@@ -141,9 +146,11 @@ export const ActiveTimerPlayer = ({ label }: { label?: string }) => {
             </>
           )}
         </div>
-        <p class="timer-player-hint">
-          Keep this page open: a browser may stop the sounds when the screen locks.
-        </p>
+        {!timerSoundsBridge() && (
+          <p class="timer-player-hint">
+            Keep this page open: a browser may stop the sounds when the screen locks.
+          </p>
+        )}
       </div>
     </div>
   )

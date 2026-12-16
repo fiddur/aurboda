@@ -22,7 +22,10 @@ const val TIMER_MULTI_MAX_TYPES = 4
 /** Grey for a type with no colour of its own. */
 const val TIMER_NEUTRAL_COLOR: Int = 0xFF6B7280.toInt()
 
-/** One placed timer widget. [activity_types] has one type for the single widget, 2–4 for the multi widget. */
+/**
+ * One placed timer widget. [activity_types] has one type for the single widget, 2–4 for the multi widget.
+ * [timer_ids] picks a timer with sounds per type, as the web card's `timer_ids`; single tap ignores it.
+ */
 @Serializable
 data class TimerWidgetConfig(
     val widget_id: Int,
@@ -30,12 +33,18 @@ data class TimerWidgetConfig(
     val single_tap: Boolean = false,
     val notify: Boolean = false,
     val open_after_stop: Boolean = false,
+    val timer_ids: Map<String, String> = emptyMap(),
 )
+
+/** The timer with sounds a tap on [activityType] runs, by id: none with single tap. */
+fun configTimerId(config: TimerWidgetConfig, activityType: String): String? =
+    if (config.single_tap) null else config.timer_ids[activityType]
 
 /**
  * One timer run or single-tap log, kept until the server has it in its final state. The field names are the
  * stored JSON. [create_attempted] is stored before the first create request goes out, so a discard after a lost
- * answer still deletes on the server.
+ * answer still deletes on the server. A run of a timer with sounds has its [timer_id], and [start_millis] is its
+ * start sound: [count_in_from_millis] is when its count-in began, which is not logged.
  */
 @Serializable
 data class TimerRecord(
@@ -53,8 +62,13 @@ data class TimerRecord(
     val error: String? = null,
     val refused: Boolean = false,
     val fail_count: Int = 0,
+    val timer_id: String? = null,
+    val count_in_from_millis: Long? = null,
 ) {
     val isRunning: Boolean get() = !single_tap && end_millis == null && !discarded
+
+    /** Running and still before its start sound: nothing is sent, and a tap cancels it. */
+    fun isCountingIn(now: Long): Boolean = isRunning && start_millis > now
 
     /** The id stop, delete and the detail link use: the server's when known. */
     val sendId: String get() = server_id ?: id
@@ -63,7 +77,7 @@ data class TimerRecord(
     val isSettled: Boolean get() = server_done && !discarded
 }
 
-enum class TimerTapStatus { Started, Switched, Stopped, MisTap, Discarded, Logged, Undone, None }
+enum class TimerTapStatus { Started, Switched, Stopped, MisTap, Discarded, Cancelled, Logged, Undone, None }
 
 /**
  * What a tap did: the new [records], what to tell the user, and the record it is about. [stopped] is the run a
@@ -95,20 +109,37 @@ private fun withoutRefused(records: List<TimerRecord>, widgetId: Int): List<Time
 private fun replace(records: List<TimerRecord>, updated: TimerRecord): List<TimerRecord> =
     records.map { if (it.id == updated.id) updated else it }
 
+/** A stop at [now]: in the count-in a cancel (discarded, nothing sent), else under [TIMER_MIS_TAP_MILLIS] a mis-tap. */
 private fun stoppedAt(record: TimerRecord, now: Long): TimerRecord =
-    if (now - record.start_millis < TIMER_MIS_TAP_MILLIS) {
-        record.copy(end_millis = now, discarded = true, mis_tap = true)
-    } else {
-        record.copy(end_millis = now)
+    when {
+        record.isCountingIn(now) -> record.copy(discarded = true)
+        now - record.start_millis < TIMER_MIS_TAP_MILLIS -> record.copy(end_millis = now, discarded = true, mis_tap = true)
+        else -> record.copy(end_millis = now)
     }
 
-private fun startedRecord(widgetId: Int, activityType: String, now: Long, newId: String) =
-    TimerRecord(id = newId, widget_id = widgetId, activity_type = activityType, start_millis = now)
+private fun stopStatus(before: TimerRecord, stopped: TimerRecord, now: Long): TimerTapStatus =
+    when {
+        before.isCountingIn(now) -> TimerTapStatus.Cancelled
+        stopped.mis_tap -> TimerTapStatus.MisTap
+        else -> TimerTapStatus.Stopped
+    }
+
+/** A new run at [now]; with a [timer], its start is the start sound, after the count-in. */
+private fun startedRecord(widgetId: Int, activityType: String, now: Long, newId: String, timer: TimerSpec?) =
+    TimerRecord(
+        id = newId,
+        widget_id = widgetId,
+        activity_type = activityType,
+        start_millis = now + (timer?.count_in_s ?: 0) * 1000L,
+        timer_id = timer?.id,
+        count_in_from_millis = timer?.let { now },
+    )
 
 /**
  * A tap on a timer widget, or on one slot of the multi widget. Clears the widget's refused record first. With
- * nothing running it starts [activityType]; on the running type it stops it; on another type it stops the
- * running one and starts [activityType]. A stop under [TIMER_MIS_TAP_MILLIS] is discarded as a mis-tap.
+ * nothing running it starts [activityType], with [timer]'s count-in when it has one; on the running type it stops
+ * it; on another type it stops the running one and starts [activityType]. A stop under [TIMER_MIS_TAP_MILLIS] is
+ * discarded as a mis-tap, and a stop in the count-in cancels: nothing is sent.
  */
 fun tapTimer(
     records: List<TimerRecord>,
@@ -116,19 +147,20 @@ fun tapTimer(
     activityType: String,
     now: Long,
     newId: String,
+    timer: TimerSpec? = null,
 ): TimerTap {
     val cleared = withoutRefused(records, widgetId)
     val running = cleared.firstOrNull { it.widget_id == widgetId && it.isRunning }
     if (running == null) {
-        val started = startedRecord(widgetId, activityType, now, newId)
+        val started = startedRecord(widgetId, activityType, now, newId, timer)
         return TimerTap(cleared + started, TimerTapStatus.Started, started)
     }
     val stopped = stoppedAt(running, now)
     val afterStop = replace(cleared, stopped)
     if (running.activity_type == activityType) {
-        return TimerTap(afterStop, if (stopped.mis_tap) TimerTapStatus.MisTap else TimerTapStatus.Stopped, stopped)
+        return TimerTap(afterStop, stopStatus(running, stopped, now), stopped)
     }
-    val started = startedRecord(widgetId, activityType, now, newId)
+    val started = startedRecord(widgetId, activityType, now, newId, timer)
     return TimerTap(afterStop + started, TimerTapStatus.Switched, started, stopped = stopped)
 }
 
@@ -155,11 +187,12 @@ fun tapWidget(
     activityType: String,
     now: Long,
     newId: String,
+    timer: TimerSpec? = null,
 ): TimerTap {
     return if (config.single_tap && runningTimerOf(records, config.widget_id) == null) {
         logSingleTap(records, config.widget_id, activityType, now, newId)
     } else {
-        tapTimer(records, config.widget_id, activityType, now, newId)
+        tapTimer(records, config.widget_id, activityType, now, newId, timer.takeIf { !config.single_tap })
     }
 }
 
@@ -184,11 +217,21 @@ fun discardRunning(records: List<TimerRecord>, widgetId: Int): TimerTap {
     return TimerTap(replace(records, discarded), TimerTapStatus.Discarded, discarded)
 }
 
-/** The notification's Stop and save, on the running record [recordId], with the mis-tap rule. */
+/** The notification's Stop and save, on the running record [recordId], with the mis-tap rule; a cancel in the count-in. */
 fun stopRecord(records: List<TimerRecord>, recordId: String, now: Long): TimerTap {
     val running = records.firstOrNull { it.id == recordId && it.isRunning } ?: return TimerTap(records, TimerTapStatus.None)
     val stopped = stoppedAt(running, now)
-    return TimerTap(replace(records, stopped), if (stopped.mis_tap) TimerTapStatus.MisTap else TimerTapStatus.Stopped, stopped)
+    return TimerTap(replace(records, stopped), stopStatus(running, stopped, now), stopped)
+}
+
+/**
+ * The player's stop at a timer's length: the running record [recordId] ends at exactly [endMillis], its start +
+ * length. No mis-tap rule: the length was chosen.
+ */
+fun stopRecordAt(records: List<TimerRecord>, recordId: String, endMillis: Long): TimerTap {
+    val running = records.firstOrNull { it.id == recordId && it.isRunning } ?: return TimerTap(records, TimerTapStatus.None)
+    val stopped = running.copy(end_millis = endMillis)
+    return TimerTap(replace(records, stopped), TimerTapStatus.Stopped, stopped)
 }
 
 /** The notification's Discard, on the running record [recordId]. */
@@ -344,6 +387,8 @@ data class TimerWidgetView(
     val button: TimerButton = TimerButton.Play,
     /** A tap stops a timer or logs: with open-after-stop it goes through the trampoline. */
     val tapFinishes: Boolean = false,
+    /** The chronometer counts down to [runningSince], the start sound: the count-in. */
+    val countDown: Boolean = false,
 )
 
 private val HOURS_MINUTES: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
@@ -379,6 +424,8 @@ private fun lastLogText(millis: Long, now: Long, zone: ZoneId): String {
 
 const val PENDING_TEXT = "⟳ sends when online"
 
+const val GET_READY_TEXT = "Get ready"
+
 /** The totals line: "Today 12 min", with "· yesterday 45 min" when [withYesterday]. */
 fun timerTotalsText(totals: TimerDayTotals, withYesterday: Boolean): String =
     if (withYesterday) {
@@ -400,6 +447,7 @@ fun timerWidgetView(
     bucket: TimerBucket,
     now: Long,
     zone: ZoneId,
+    timerOf: (TimerRecord) -> TimerSpec? = { null },
 ): TimerWidgetView {
     if (config == null || type == null) {
         return TimerWidgetView(TimerWidgetKind.Unconfigured, "", "Activity timer", "Tap to choose an activity")
@@ -415,13 +463,25 @@ fun timerWidgetView(
             tapFinishes = config.single_tap,
         )
     }
+    if (running != null && running.isCountingIn(now)) {
+        return TimerWidgetView(
+            TimerWidgetKind.Running, type.name, type.displayName,
+            if (wide) "$GET_READY_TEXT · ${type.displayName}" else GET_READY_TEXT,
+            runningSince = running.start_millis, showDiscard = true, button = TimerButton.Stop, countDown = true,
+        )
+    }
     if (running != null) {
         val since = "since ${timerClock(running.start_millis, zone)}"
+        val ofLength = timerOf(running)?.length_s?.let { "of ${formatTimerClock(it.toDouble())}" }
         val subtitle =
             if (wide) {
-                listOfNotNull(type.displayName, since, totals?.let { "today ${minutesText(it.today_millis)}" }).joinToString(" · ")
+                listOfNotNull(
+                    listOfNotNull(type.displayName, ofLength).joinToString(" "),
+                    since,
+                    totals?.let { "today ${minutesText(it.today_millis)}" },
+                ).joinToString(" · ")
             } else {
-                since
+                listOfNotNull(ofLength, since).joinToString(" · ")
             }
         return TimerWidgetView(
             TimerWidgetKind.Running, type.name, type.displayName, subtitle,
@@ -469,22 +529,35 @@ fun timerWidgetView(
     }
 }
 
-/** One slot of the multi widget: the type's name, or its chronometer while it runs. */
+/** One slot of the multi widget: the type's name, or its chronometer while it runs, counting down in the count-in. */
 data class TimerSlotView(
     val type: TimerTypeDisplay,
     val runningSince: Long? = null,
+    val countDown: Boolean = false,
 )
 
 fun timerSlotViews(
     config: TimerWidgetConfig,
     types: List<TimerTypeDisplay>,
     records: List<TimerRecord>,
+    now: Long,
 ): List<TimerSlotView> {
     val running = runningTimerOf(records, config.widget_id)
     return types.take(TIMER_MULTI_MAX_TYPES).map { type ->
-        TimerSlotView(type, running?.takeIf { it.activity_type == type.name }?.start_millis)
+        val mine = running?.takeIf { it.activity_type == type.name }
+        TimerSlotView(type, mine?.start_millis, countDown = mine?.isCountingIn(now) == true)
     }
 }
+
+/**
+ * Whether a tap on [activityType] can start a timer with sounds, so it goes through [ActivityTimerTapActivity]:
+ * an activity may start the player's foreground service where a broadcast might not.
+ */
+fun tapStartsTimerSound(config: TimerWidgetConfig, activityType: String): Boolean = configTimerId(config, activityType) != null
+
+/** The timer [timerId] of [activityType] among the cached [types], or null when it is gone. */
+fun typeTimer(types: List<ActivityTypeDefinition>, activityType: String, timerId: String?): TimerSpec? =
+    timerId?.let { id -> types.firstOrNull { it.name == activityType }?.timers?.firstOrNull { it.id == id } }
 
 /** The ongoing notification's text for a running record. */
 fun timerNotificationText(record: TimerRecord, zone: ZoneId): String = "Started ${timerClock(record.start_millis, zone)}"
@@ -494,6 +567,10 @@ fun timerNotificationTitle(type: TimerTypeDisplay): String = "${type.icon} ${typ
 /** Whether a config the picker built can be saved: one type, or 2–4 for the multi widget. */
 fun isValidTimerSelection(types: List<String>, multi: Boolean): Boolean =
     if (multi) types.size in TIMER_MULTI_MIN_TYPES..TIMER_MULTI_MAX_TYPES else types.size == 1
+
+/** The picker's timer per type, kept for the [picked] types whose timer still exists. */
+fun pickedTimerIds(chosen: Map<String, String>, picked: List<String>, timersByType: Map<String, List<TimerSpec>>): Map<String, String> =
+    chosen.filter { (type, id) -> type in picked && timersByType[type].orEmpty().any { it.id == id } }
 
 /** Tapping [type] in the multi picker: removes it when picked, else adds it last while there is room. */
 fun toggleTimerPick(picked: List<String>, type: String, multi: Boolean): List<String> =

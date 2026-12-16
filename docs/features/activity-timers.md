@@ -117,13 +117,35 @@ The sounds are short recordings under CC0, shipped with the web app in `apps/web
 throttled background tab still rings on time, and keeps the screen awake while the run plays. One run
 plays at a time on a page.
 
-- **Keep the page open.** A phone browser may still stop the sounds when the screen locks. Playing on
-  the phone with the screen off comes with the Android app's native player.
+- **Keep the page open.** A phone browser may still stop the sounds when the screen locks. In the
+  Android app the sounds play natively, with the screen off: see below.
+- **A start that cannot succeed** (a 4xx other than 408 or 429, say the timer was deleted in another
+  tab) ends the run and shows why; other failures are retried with the same id. A stop or discard
+  while the start is still on its way (in flight, or retrying offline) takes the run off the page at
+  once and is sent once the start lands: the stop ends the activity at the time it was pressed, and a
+  discard before any start was sent logs nothing.
+- **A timer stopped elsewhere** (another tab or device) is released from the page's running strip,
+  sounds and all, once the running list no longer has it.
 - **After a reload**, a running timer shows "Sounds paused · Resume" on its row of the running strip,
   on the card's tile and on its type's page; Resume (a tap, which a browser needs before it plays sound)
   plays the cues still ahead.
 - **Stopping or discarding** the activity on the page, from the player, the running strip, the card or
   the activity page, silences its sounds.
+
+### On Android
+
+The Android app plays the sounds itself, so a timer rings with the phone locked and face down: a
+foreground media service with a partial wake lock, the same cues as the web (`timerCues` ported to
+Kotlin) and the web app's sound files. Starting one there is not logged until the start sound, as on the
+web.
+
+- **The Activity timer widgets** can run a timer: the widget's picker offers a **Timer** per type. See
+  [the Android app](../android-app.md#activity-timer-widgets).
+- **Embedded pages** (the dashboard card, an activity type's page) hand their runs to the app's player
+  through `window.AurbodaTimer`, and drop the "Keep this page open" hint; the page still starts and
+  stops the activity. See [Timer sounds](../android-app.md#timer-sounds).
+- **The notification** shows the count-in, then the type with "of 12:00", the next bell and a
+  chronometer, with Stop and save and Discard (Cancel during the count-in).
 
 ## Android widgets
 
@@ -139,6 +161,9 @@ Two home-screen widgets start and stop timers from the phone; see
   point-in-time activity, with Undo, and no timer), **Notification while running** and **Open the
   activity after stopping**.
 - A timer stopped within 30 seconds is discarded as a mis-tap.
+- With a **Timer** picked for a type, a tap starts its count-in ("Get ready", counting down), the
+  sounds play with the screen off, and a timer that stops at its length is stopped and logged there.
+  A tap during the count-in cancels it and nothing is logged.
 - **Offline**: a tap is recorded on the phone at once. Starts, stops, discards and one-tap logs are
   sent by a background job when there is a network, retried with backoff, and made safe to repeat by
   the client-chosen `id`. A timer stopped before its start was sent is sent as one finished activity.

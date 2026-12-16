@@ -2,7 +2,9 @@ import type { StartActivityBody, StopActivityBody, Timer, TimerCue } from '@aurb
 
 import { describe, expect, test } from 'vitest'
 
-import { createTimerRunner, retryDelayMs } from './timerRun'
+import type { TimerAudioRun, TimerRunSounds } from './timerAudio'
+
+import { createTimerRunner, isPermanentStartError, retryDelayMs } from './timerRun'
 
 const TIMER_ID = '0b9f3c1e-2a4d-4e5f-8a6b-7c8d9e0f1a2b'
 const ACTIVITY_ID = '6f1c3b2a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
@@ -23,8 +25,12 @@ const sit = (over: Partial<Timer> = {}): Timer => ({
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-/** A runner on a fake clock: `advance` runs the timers that fall due, and requests answer as told. */
-const setup = () => {
+/**
+ * A runner on a fake clock: `advance` runs the timers that fall due, `jump` moves the clock without running
+ * them (a throttled tab), and requests answer as told; a promise answers when it settles. With `native`, the
+ * device plays whole runs (the Android app's player).
+ */
+const setup = ({ native }: { native?: (run: TimerAudioRun) => TimerRunSounds | undefined } = {}) => {
   let now = T0
   let pending: { at: number; id: number; run: () => void }[] = []
   let nextHandle = 1
@@ -41,6 +47,7 @@ const setup = () => {
   const answers = { start: [] as unknown[] }
   const runner = createTimerRunner({
     audio: {
+      playRun: native,
       schedule: (cues, startSoundAtMs) => {
         calls.scheduled.push({ cues, startSoundAtMs })
         return () => calls.cancelled++
@@ -68,6 +75,7 @@ const setup = () => {
     startActivity: async (body) => {
       calls.starts.push(body)
       const answer = answers.start.shift()
+      if (answer instanceof Promise) return answer
       if (answer instanceof Error || (answer && typeof answer === 'object' && 'response' in answer)) {
         throw answer
       }
@@ -89,7 +97,21 @@ const setup = () => {
     }
     now = until
   }
-  return { advance, answers, calls, runner }
+  const jump = (ms: number) => {
+    now += ms
+  }
+  return { advance, answers, calls, jump, runner }
+}
+
+/** A start request that answers when told to. */
+const deferred = () => {
+  let resolve: (value: unknown) => void = () => undefined
+  let reject: (error: unknown) => void = () => undefined
+  const promise = new Promise((res, rej) => {
+    resolve = res
+    reject = rej
+  })
+  return { promise, reject, resolve }
 }
 
 describe('a run', () => {
@@ -298,5 +320,222 @@ describe('resume', () => {
 
     expect(calls.stops).toHaveLength(1)
     expect(runner.run.value).toBeNull()
+  })
+})
+
+describe('a stop or discard while the start is on its way', () => {
+  test('a stop leaves the page at once and stops at that time once the start lands', async () => {
+    const { advance, answers, calls, runner } = setup()
+    const start = deferred()
+    answers.start.push(start.promise)
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    await advance(10_000 + 50_000)
+
+    await runner.stop()
+    expect(runner.run.value).toBeNull()
+    expect(calls.cancelled).toBe(1)
+    expect(calls.stops).toEqual([])
+
+    await advance(30_000)
+    start.resolve({ success: true })
+    await flush()
+    expect(calls.stops).toEqual([
+      { body: { end_time: new Date(T0 + 60_000).toISOString() }, id: ACTIVITY_ID },
+    ])
+  })
+
+  test('a stop while offline keeps retrying the start, then stops', async () => {
+    const { advance, answers, calls, runner } = setup()
+    answers.start.push(new Error('Network Error'), new Error('Network Error'))
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    await advance(10_000)
+
+    await runner.stop()
+    expect(runner.run.value).toBeNull()
+
+    await advance(retryDelayMs(0) + retryDelayMs(1))
+    expect(calls.starts).toHaveLength(3)
+    expect(calls.stops).toEqual([
+      { body: { end_time: new Date(T0 + 10_000).toISOString() }, id: ACTIVITY_ID },
+    ])
+    await advance(3_600_000)
+    expect(calls.starts).toHaveLength(3)
+    expect(calls.stops).toHaveLength(1)
+  })
+
+  test('a stop after the length ends at the length', async () => {
+    const { advance, answers, calls, runner } = setup()
+    const start = deferred()
+    answers.start.push(start.promise)
+    runner.start({ activity_type: 'meditation', timer: sit({ length_s: 30 }) })
+    await advance(10_000 + 40_000)
+
+    await runner.stop()
+    start.resolve({ success: true })
+    await flush()
+
+    expect(calls.stops).toEqual([
+      { body: { end_time: new Date(T0 + 40_000).toISOString() }, id: ACTIVITY_ID },
+    ])
+  })
+
+  test('a discard waits for the start, then deletes the activity', async () => {
+    const { advance, answers, calls, runner } = setup()
+    const start = deferred()
+    answers.start.push(start.promise)
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    await advance(10_000 + 5_000)
+
+    await runner.discard()
+    expect(runner.run.value).toBeNull()
+    expect(calls.discards).toEqual([])
+
+    start.resolve({ success: true })
+    await flush()
+    expect(calls.discards).toEqual([ACTIVITY_ID])
+    expect(calls.stops).toEqual([])
+  })
+
+  test('a discard before any start was sent logs nothing', async () => {
+    const { advance, calls, jump, runner } = setup()
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    jump(15_000)
+
+    await runner.discard()
+    await advance(3_600_000)
+
+    expect(runner.run.value).toBeNull()
+    expect(calls.starts).toEqual([])
+    expect(calls.discards).toEqual([])
+  })
+
+  test('a stop before any start was sent sends the start, then the stop', async () => {
+    const { advance, calls, jump, runner } = setup()
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    jump(15_000)
+
+    await runner.stop()
+    await advance(0)
+
+    expect(calls.starts).toHaveLength(1)
+    expect(calls.stops).toEqual([
+      { body: { end_time: new Date(T0 + 15_000).toISOString() }, id: ACTIVITY_ID },
+    ])
+    await advance(3_600_000)
+    expect(calls.starts).toHaveLength(1)
+  })
+
+  test('a start that fails for good after a stop sends nothing more', async () => {
+    const { advance, answers, calls, runner } = setup()
+    const start = deferred()
+    answers.start.push(start.promise)
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    await advance(20_000)
+
+    await runner.stop()
+    start.reject({ response: { data: { error: 'deleted' }, status: 409 } })
+    await advance(3_600_000)
+
+    expect(calls.starts).toHaveLength(1)
+    expect(calls.stops).toEqual([])
+  })
+})
+
+describe('a start the server refuses', () => {
+  test('ends the run and says why, without retrying', async () => {
+    const { advance, answers, calls, runner } = setup()
+    answers.start.push({ response: { data: { error: 'Unknown timer' }, status: 400 } })
+    runner.start({ activity_type: 'meditation', timer: sit() })
+
+    await advance(10_000)
+
+    expect(runner.run.value).toBeNull()
+    expect(runner.failure.value).toBe('Unknown timer')
+    expect(calls.cancelled).toBe(1)
+    await advance(3_600_000)
+    expect(calls.starts).toHaveLength(1)
+
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    expect(runner.failure.value).toBeNull()
+  })
+
+  test('retries a timeout, a rate limit, a server error and a network error', () => {
+    expect(isPermanentStartError({ response: { status: 400 } })).toBe(true)
+    expect(isPermanentStartError({ response: { status: 404 } })).toBe(true)
+    expect(isPermanentStartError({ response: { status: 408 } })).toBe(false)
+    expect(isPermanentStartError({ response: { status: 429 } })).toBe(false)
+    expect(isPermanentStartError({ response: { status: 503 } })).toBe(false)
+    expect(isPermanentStartError(new Error('Network Error'))).toBe(false)
+  })
+})
+
+describe("the device's own player", () => {
+  const nativePlayer = () => {
+    const played: TimerAudioRun[] = []
+    const events: string[] = []
+    const native = (run: TimerAudioRun): TimerRunSounds => {
+      played.push(run)
+      return {
+        attach: (activityId) => events.push(`attach ${activityId}`),
+        cancel: () => events.push('cancel'),
+      }
+    }
+    return { events, native, played }
+  }
+
+  test('plays the whole run, attaches the started activity and is cancelled by a stop', async () => {
+    const { events, native, played } = nativePlayer()
+    const { advance, calls, runner } = setup({ native })
+    runner.start({ activity_type: 'meditation', timer: sit() })
+
+    expect(played).toEqual([
+      {
+        activity_type: 'meditation',
+        count_in_from_ms: T0,
+        run_id: ACTIVITY_ID,
+        start_sound_at_ms: T0 + 10_000,
+        timer: sit(),
+      },
+    ])
+    expect(calls.scheduled).toEqual([])
+    expect(calls.awake).toBe(0)
+
+    await advance(10_000)
+    expect(events).toEqual([`attach ${ACTIVITY_ID}`])
+
+    await advance(60_000)
+    await runner.stop()
+    expect(events).toEqual([`attach ${ACTIVITY_ID}`, 'cancel'])
+  })
+
+  test('lets the end ring out when it stops at the length', async () => {
+    const { events, native } = nativePlayer()
+    const { advance, calls, runner } = setup({ native })
+    runner.start({ activity_type: 'meditation', timer: sit() })
+
+    await advance(10_000 + 720_000)
+
+    expect(calls.stops).toHaveLength(1)
+    expect(events).toEqual([`attach ${ACTIVITY_ID}`])
+  })
+
+  test('attaches a resumed activity at once', () => {
+    const { events, native, played } = nativePlayer()
+    const { runner } = setup({ native })
+    runner.resume({
+      activity_id: ACTIVITY_ID,
+      activity_type: 'meditation',
+      start_time: new Date(T0 - 60_000),
+      timer: sit(),
+    })
+    expect(played[0]?.start_sound_at_ms).toBe(T0 - 60_000)
+    expect(events).toEqual([`attach ${ACTIVITY_ID}`])
+  })
+
+  test('the page plays the cues itself when the device will not', () => {
+    const { calls, runner } = setup({ native: () => undefined })
+    runner.start({ activity_type: 'meditation', timer: sit() })
+    expect(calls.scheduled).toHaveLength(1)
+    expect(calls.awake).toBe(1)
   })
 })
