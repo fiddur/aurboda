@@ -310,7 +310,10 @@ class NotificationWorker(
         }
 
         fun cancel(context: Context) {
-            WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
+            val workManager = WorkManager.getInstance(context)
+            workManager.cancelUniqueWork(WORK_NAME)
+            workManager.cancelUniqueWork(REMINDER_POLL_WORK_NAME)
+            clearReminderPollAt(context)
             Log.d(TAG, "Post-notification poll cancelled")
         }
     }

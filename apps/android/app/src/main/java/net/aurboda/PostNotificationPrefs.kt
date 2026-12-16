@@ -61,3 +61,7 @@ fun getReminderPollAt(context: Context): Instant? {
 fun setReminderPollAt(context: Context, at: Instant) {
     postNotifPrefs(context).edit().putString(REMINDER_POLL_AT_KEY, at.toString()).apply()
 }
+
+fun clearReminderPollAt(context: Context) {
+    postNotifPrefs(context).edit().remove(REMINDER_POLL_AT_KEY).apply()
+}

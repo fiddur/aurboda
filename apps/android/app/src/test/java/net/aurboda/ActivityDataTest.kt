@@ -193,4 +193,25 @@ class ActivityDataTest {
     val text = listOf(DataFieldDefinition(name = "note", type = "string", min = 0.0, max = 1.0))
     assertTrue(buildActivityData(text, mapOf("note" to "5")) is ActivityDataInput.Valid)
   }
+
+  @Test
+  fun `an activity counts as created when it was sent, also when its comment failed`() {
+    val error = DataResult.Error("Comment too long", 422)
+    assertTrue(PendingActivityOutcome.Sent.activityCreated())
+    assertTrue(PendingActivityOutcome.CommentFailed(error).activityCreated())
+    assertFalse(PendingActivityOutcome.ActivityFailed(error).activityCreated())
+  }
+
+  @Test
+  fun `a refused comment's message names the refusal`() {
+    assertEquals(
+      "Activity added. The comment was refused: Comment too long",
+      commentRefusalMessage(DataResult.Error("Comment too long", 422)),
+    )
+  }
+
+  @Test
+  fun `a comment refused for a missing activity id says so once`() {
+    assertEquals(ACTIVITY_ID_MISSING_MESSAGE, commentRefusalMessage(DataResult.Error(ACTIVITY_ID_MISSING_MESSAGE, 422)))
+  }
 }

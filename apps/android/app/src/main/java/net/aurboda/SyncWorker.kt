@@ -246,6 +246,7 @@ class SyncWorker(
     var failed = 0
 
     for (entry in entries) {
+      var created = false
       val result: DataResult.Error? = when (val data = entry.data) {
         is PendingPayload.Activity -> {
           val outcome = sendPendingActivity(
@@ -257,6 +258,7 @@ class SyncWorker(
             },
             saveActivityId = { activityId -> recordCreatedActivity(applicationContext, entry.id, activityId) },
           )
+          created = outcome.activityCreated()
           when (outcome) {
             PendingActivityOutcome.Sent -> null
             is PendingActivityOutcome.ActivityFailed -> outcome.error
@@ -285,6 +287,7 @@ class SyncWorker(
           reporter.updateStage(SyncStage.PendingData) { it.copy(sentRecords = sent) }
         }
         is DataResult.Error -> {
+          if (created) sentPayloads.add(entry.data)
           val stop = syncStopOf(result.statusCode, result.message)
           if (countsAsEntryFailure(stop)) {
             markPendingEntryFailed(applicationContext, entry.id, result.message, result.statusCode)

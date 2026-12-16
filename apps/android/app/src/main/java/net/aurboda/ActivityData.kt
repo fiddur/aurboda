@@ -106,6 +106,16 @@ sealed interface PendingActivityOutcome {
     data class CommentFailed(val error: DataResult.Error) : PendingActivityOutcome
 }
 
+fun PendingActivityOutcome.activityCreated(): Boolean =
+    this is PendingActivityOutcome.Sent || this is PendingActivityOutcome.CommentFailed
+
+fun commentRefusalMessage(error: DataResult.Error): String =
+    if (error.message == ACTIVITY_ID_MISSING_MESSAGE) {
+        ACTIVITY_ID_MISSING_MESSAGE
+    } else {
+        "Activity added. The comment was refused: ${error.message}"
+    }
+
 /**
  * Posts a queued activity, then its comment. The created activity's id is handed to
  * [saveActivityId] before the comment is posted, so an entry that carries one posts only the
