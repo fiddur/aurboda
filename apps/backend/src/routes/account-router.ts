@@ -9,6 +9,7 @@ import {
   type ChangePasswordResponse,
   type DeleteAccountBody,
   deleteAccountBodySchema,
+  NO_ACCOUNT_RECORD_ERROR,
   NO_PASSWORD_TO_CHANGE_ERROR,
   type SendEmailVerificationResponse,
   type UpdateAccountEmailBody,
@@ -126,6 +127,9 @@ export const createAccountRouter = (
         }
         if (result.error === 'no_password') {
           return res.status(409).json({ error: NO_PASSWORD_TO_CHANGE_ERROR, success: false })
+        }
+        if (result.error === 'no_account') {
+          return res.status(409).json({ error: NO_ACCOUNT_RECORD_ERROR, success: false })
         }
         res.status(401).json({ error: WRONG_CURRENT_PASSWORD_ERROR, success: false })
       },

@@ -413,9 +413,9 @@ with a `{ total, buckets }` data URL) still works; see the legacy table above.
 
 **Notifications.** The host gets a `challenge_joined` notification for every new member,
 whichever way they joined: from this server, by an Aurboda server registering them, or by a
-QuantPub join. A re-registration of a member raises nothing. When the challenge ends, the host's
-server tells only its own users (`challenge_finished`); a member on another server hears of the
-end from that server, if it is Aurboda. See [Notifications → Challenges](notifications.md#challenges).
+QuantPub join, once per person: a re-registration raises nothing, and neither does a leave and
+rejoin. When the challenge ends, the host's server tells only its own users (`challenge_finished`);
+a member on another server hears of the end from that server, if it is Aurboda. See [Notifications → Challenges](notifications.md#challenges).
 
 ## Comment thread
 

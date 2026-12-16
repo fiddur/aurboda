@@ -13,6 +13,7 @@ export type PasswordAttempt =
 export type PasswordChangeResult =
   | { ok: true; token: string }
   | { ok: false; error: 'no_password' }
+  | { ok: false; error: 'no_account' }
   | { ok: false; error: 'wrong_password' }
   | { ok: false; error: 'rate_limited'; retry_after_seconds: number }
 
@@ -25,6 +26,8 @@ export type PasswordChanger = (
 export interface PasswordChangeDeps {
   /** False for an account whose password nobody knows (single sign-on or passkey-only). */
   getPasswordLogin: (username: string) => Promise<boolean>
+  /** Whether the account has a `user_accounts` row to store its sessions' valid-from time on. */
+  hasAccountRow: (username: string) => Promise<boolean>
   /** Resolves to whether the password is the account's; rejects when it could not be checked. */
   checkPassword: (username: string, password: string) => Promise<boolean>
   setPassword: (username: string, password: string) => Promise<void>
@@ -46,6 +49,7 @@ export interface PasswordChangeDeps {
 export const createPasswordChange =
   ({
     getPasswordLogin,
+    hasAccountRow,
     checkPassword,
     setPassword,
     setSessionsValidFrom,
@@ -73,6 +77,7 @@ export const createPasswordChange =
     if (!right) return { error: 'wrong_password', ok: false }
     attempt.succeeded()
 
+    if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     await setPassword(username, new_password)
     // No await between taking the time and refusing older tokens here: a token an old session
     // mints while the change runs is then issued at or before `validFrom`, and refused.

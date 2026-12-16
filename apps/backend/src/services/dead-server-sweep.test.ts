@@ -77,4 +77,20 @@ describe('removeFollowersOnDeadServers', () => {
     expect(calls).not.toContainEqual(['mark', 'a.example'])
     expect(calls).toContainEqual(['mark', 'b.example'])
   })
+
+  test('an audit that throws after the removal still marks the server', async () => {
+    const calls: unknown[] = []
+    const deps = sweepDeps(calls, {
+      audit: async () => {
+        throw new Error('audit down')
+      },
+    })
+    const result = await removeFollowersOnDeadServers(deps)
+    expect(result).toEqual({ followers: 2, hosts: 1 })
+    expect(calls).toContainEqual([
+      'logError',
+      '⚠️ Could not audit the followers removed on a.example for alice:',
+    ])
+    expect(calls.at(-1)).toEqual(['mark', 'a.example'])
+  })
 })

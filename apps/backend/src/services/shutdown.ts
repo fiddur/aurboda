@@ -1,10 +1,12 @@
 /**
  * SIGTERM/SIGINT handling for the backend.
  *
- * The bounds nest: pg-boss gets `JOB_STOP_TIMEOUT_MS`, the whole shutdown
- * `SHUTDOWN_HARD_TIMEOUT_MS`, `entrypoint.sh` waits a little longer than that for
- * node before SIGKILLing it, and Docker's stop timeout (30 s, see
- * docs/docker.md) is the outermost. Each inner bound must stay below the next,
+ * The bounds nest: stopping the jobs gets `JOB_STOP_TIMEOUT_MS` for the federation
+ * delivery drain and then pg-boss's graceful stop together. pg-boss gets what is
+ * left, but at least 1 s, so the jobs can take up to 1 s past `JOB_STOP_TIMEOUT_MS`.
+ * The whole shutdown gets `SHUTDOWN_HARD_TIMEOUT_MS`, `entrypoint.sh` waits a little
+ * longer than that for node before SIGKILLing it, and Docker's stop timeout (30 s,
+ * see docs/docker.md) is the outermost. Each inner bound must stay below the next,
  * or the outer one kills the process mid-drain.
  */
 

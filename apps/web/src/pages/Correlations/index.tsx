@@ -6,6 +6,7 @@ import {
   IMPACT_FIELD_DIMENSION_PREFIX,
   IMPACT_WINDOW_OPTIONS,
   type ImpactFilter,
+  MIN_IMPACT_GROUP_SESSIONS,
 } from '@aurboda/api-spec'
 import { batch, signal, useSignalEffect } from '@preact/signals'
 import { useQuery } from '@tanstack/react-query'
@@ -683,11 +684,11 @@ export function Correlations() {
               <li>
                 <strong>Break down by</strong> splits the selected row's sessions by length, time of day, a
                 data field of the activity type, subtype, year, or whether sleep falls in the window before or
-                after. A data field's values with fewer than 3 sessions are counted together under Other, and{' '}
-                <strong>Group by words</strong> groups its values by the words you give instead.{' '}
-                <strong>Period</strong> can look further back for the selected row than the table does.{' '}
-                <strong>Filter sessions</strong> keeps only the groups you pick. Before/after windows are
-                still cut at every neighbouring session, including ones a filter leaves out.
+                after. A data field's values with fewer than {MIN_IMPACT_GROUP_SESSIONS} sessions are counted
+                together under Other, and <strong>Group by words</strong> groups its values by the words you
+                give instead. <strong>Period</strong> can look further back for the selected row than the
+                table does. <strong>Filter sessions</strong> keeps only the groups you pick. Before/after
+                windows are still cut at every neighbouring session, including ones a filter leaves out.
               </li>
               <li>
                 <strong>Compare with days without it</strong> lays the same clock hours on up to 7 days before

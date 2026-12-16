@@ -10,6 +10,7 @@ import {
   type PlanNotificationDeps,
   runPlanNotifications,
   trialEndingNotice,
+  trialLengthDays,
   trialReminderThreshold,
 } from './plan-notifications.ts'
 
@@ -33,6 +34,31 @@ describe('trialReminderThreshold', () => {
     [-HOUR, null],
   ])('%i ms before the end gives %s', (left, expected) => {
     expect(trialReminderThreshold(new Date(NOW.getTime() + left), NOW)).toBe(expected)
+  })
+
+  test('a 14-day trial is not reminded at 14', () => {
+    expect(trialReminderThreshold(inDays(14), NOW, 14)).toBeNull()
+    expect(trialReminderThreshold(inDays(10), NOW, 14)).toBeNull()
+    expect(trialReminderThreshold(inDays(3), NOW, 14)).toBe(3)
+  })
+
+  test('a 7-day trial gets 3 and 1', () => {
+    expect(trialReminderThreshold(inDays(7), NOW, 7)).toBeNull()
+    expect(trialReminderThreshold(inDays(3), NOW, 7)).toBe(3)
+    expect(trialReminderThreshold(inDays(1), NOW, 7)).toBe(1)
+  })
+
+  test('a null length keeps all three', () => {
+    expect(trialReminderThreshold(inDays(14), NOW, null)).toBe(14)
+    expect(trialReminderThreshold(inDays(3), NOW, null)).toBe(3)
+    expect(trialReminderThreshold(inDays(1), NOW, null)).toBe(1)
+  })
+})
+
+describe('trialLengthDays', () => {
+  test('is the days from creation to the end, or null without a creation time', () => {
+    expect(trialLengthDays(inDays(-4), inDays(3))).toBe(7)
+    expect(trialLengthDays(null, inDays(3))).toBeNull()
   })
 })
 
@@ -138,6 +164,14 @@ describe('runPlanNotifications', () => {
     await runPlanNotifications(d)
     expect(d.raise).not.toHaveBeenCalled()
     expect(d.notifyAdminsOfTrialExpiry).not.toHaveBeenCalled()
+  })
+
+  test('does not remind a 14-day trial when it starts', async () => {
+    const d = deps({
+      listAccounts: vi.fn(async () => [account('alice', { created_at: NOW, trial_ends_at: inDays(14) })]),
+    })
+    await runPlanNotifications(d)
+    expect(d.raise).not.toHaveBeenCalled()
   })
 
   test('mails nothing when the reminder was not stored (already sent, or switched off)', async () => {

@@ -6,7 +6,7 @@ import { createPasswordChange, type PasswordAttempt } from './password-change.ts
 
 const NOW = new Date('2026-12-15T12:00:00Z')
 
-const setup = ({ passwordLogin = true, password = 'old secret' } = {}) => {
+const setup = ({ passwordLogin = true, password = 'old secret', accountRow = true } = {}) => {
   const steps: string[] = []
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
   const deps = {
@@ -16,6 +16,7 @@ const setup = ({ passwordLogin = true, password = 'old secret' } = {}) => {
       (username: string, issuedAt: Date) => `session-for-${username}@${issuedAt.getTime()}`,
     ),
     getPasswordLogin: vi.fn(async (_username: string) => passwordLogin),
+    hasAccountRow: vi.fn(async (_username: string) => accountRow),
     log: { error: vi.fn() },
     mailer: {
       sendAccountEmail: vi.fn(async (username: string, message: MailMessage, kind?: string) => {
@@ -65,7 +66,15 @@ describe('createPasswordChange', () => {
     expect(sent[0].message.subject).toBe('Your Aurboda password was changed')
   })
 
-  test('an account without a row fails loudly instead of ending sessions in memory only', async () => {
+  test('an account without a row is refused before the password is set', async () => {
+    const { beginAttempt, change, deps } = setup({ accountRow: false })
+    expect(await change('alice', body, beginAttempt)).toEqual({ error: 'no_account', ok: false })
+    expect(deps.hasAccountRow).toHaveBeenCalledWith('alice')
+    expect(deps.setPassword).not.toHaveBeenCalled()
+    expect(deps.sessionsEnded).not.toHaveBeenCalled()
+  })
+
+  test('a row gone by the time the valid-from is stored fails loudly instead of ending sessions in memory only', async () => {
     const { beginAttempt, change, deps } = setup()
     deps.setSessionsValidFrom.mockResolvedValueOnce(false)
     await expect(change('alice', body, beginAttempt)).rejects.toThrow('No account row for alice')
