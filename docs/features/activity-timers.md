@@ -139,7 +139,8 @@ foreground media service with a partial wake lock, the same cues as the web (`ti
 Kotlin) and the web app's sound files. Starting one there is not logged until the start sound, as on the
 web.
 
-- **The Activity timer widgets** can run a timer: the widget's picker offers a **Timer** per type. See
+- **The Activity timer widgets** can run a timer: the widget's picker lists your timers at the top, one
+  tap each, and offers a **Timer** per picked type below. See
   [the Android app](../android-app.md#activity-timer-widgets).
 - **Embedded pages** (the dashboard card, an activity type's page) hand their runs to the app's player
   through `window.AurbodaTimer`, and drop the "Keep this page open" hint; the page still starts and
@@ -164,8 +165,9 @@ Two home-screen widgets start and stop timers from the phone; see
   it, and ✕ discards it.
 - **Activity timers** is 4×1 with up to four types, timers only. Tapping another type switches the
   timer to it.
-- Placing a widget opens a picker: your types first, then the built-in catalogue types (added on first
-  use). It has switches for **Log with one tap** (the single-type widget only: each tap logs a
+- Placing a widget opens a picker: your timers with sounds first (each row picks its type with that
+  timer), then your types, then the built-in catalogue types (added on first use). A type whose icon is a
+  picture shows its first letter. It has switches for **Log with one tap** (the single-type widget only: each tap logs a
   point-in-time activity, with Undo, and no timer), **Notification while running** and **Open the
   activity after stopping**.
 - A timer stopped within 30 seconds is discarded as a mis-tap.

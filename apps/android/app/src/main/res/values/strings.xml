@@ -24,6 +24,9 @@
     <string name="activity_timer_config_intro_timer">Tapping the widget starts it with a timer, tapping again stops it and saves the activity.</string>
     <string name="activity_timer_config_intro_single_tap">Each tap on the widget logs the activity at once.</string>
     <string name="activity_timer_config_intro_multi">Pick 2 to 4. Tapping one starts its timer, tapping another switches to it, tapping the running one stops it.</string>
+    <string name="activity_timer_config_your_timers">Your timers</string>
+    <string name="activity_timer_config_timer_row">%1$s · %2$s</string>
+    <string name="activity_timer_config_no_timers">Timers with bells are set on an activity type\'s page in Aurboda, under Timers.</string>
     <string name="activity_timer_config_your_types">Your types</string>
     <string name="activity_timer_config_built_in">Built-in</string>
     <string name="activity_timer_config_built_in_subtitle">Added to your types on first use</string>

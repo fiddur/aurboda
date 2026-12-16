@@ -340,8 +340,14 @@ data class TimerTypeDisplay(val name: String, val displayName: String, val icon:
 
 fun timerTypeDisplay(name: String, definition: ActivityTypeDefinition?): TimerTypeDisplay {
     val displayName = definition?.displayName?.takeIf { it.isNotBlank() } ?: name
-    val icon = definition?.icon?.takeIf { it.isNotBlank() } ?: displayName.take(1).uppercase(Locale.ROOT)
+    val icon = definition?.icon?.takeIf { it.isNotBlank() && !isImageIcon(it) } ?: displayName.take(1).uppercase(Locale.ROOT)
     return TimerTypeDisplay(name, displayName, icon, parseHexColor(definition?.color) ?: TIMER_NEUTRAL_COLOR)
+}
+
+/** An icon that is a picture's address rather than an emoji or text, which a widget can't draw as text. */
+fun isImageIcon(icon: String): Boolean {
+    val trimmed = icon.trim()
+    return trimmed.contains("://") || trimmed.startsWith("/") || trimmed.startsWith("data:")
 }
 
 /** `#RGB`, `#RRGGBB` or `#AARRGGBB` as an ARGB int, or null. */
@@ -588,6 +594,28 @@ fun isValidTimerSelection(types: List<String>, multi: Boolean): Boolean =
 /** The picker's timer per type, kept for the [picked] types whose timer still exists. */
 fun pickedTimerIds(chosen: Map<String, String>, picked: List<String>, timersByType: Map<String, List<TimerSpec>>): Map<String, String> =
     chosen.filter { (type, id) -> type in picked && timersByType[type].orEmpty().any { it.id == id } }
+
+/** One of the user's timers, listed at the top of the widget picker. */
+data class TimerPickerRow(val type: TimerTypeDisplay, val timer: TimerSpec)
+
+/** Every timer of [types], in the order of the types and of their timers. */
+fun timerPickerRows(types: List<TimerTypeDisplay>, timersByType: Map<String, List<TimerSpec>>): List<TimerPickerRow> =
+    types.flatMap { type -> timersByType[type.name].orEmpty().map { TimerPickerRow(type, it) } }
+
+data class TimerPick(val picked: List<String>, val timerIds: Map<String, String>)
+
+/**
+ * Tapping a timer row: picks its type with that timer. In the multi picker a second tap on the chosen timer drops
+ * the type, and a type that is not picked yet is added only while there is room.
+ */
+fun pickTimerRow(picked: List<String>, timerIds: Map<String, String>, type: String, timerId: String, multi: Boolean): TimerPick =
+    when {
+        !multi -> TimerPick(listOf(type), timerIds + (type to timerId))
+        type in picked && timerIds[type] == timerId -> TimerPick(picked - type, timerIds - type)
+        type in picked -> TimerPick(picked, timerIds + (type to timerId))
+        picked.size >= TIMER_MULTI_MAX_TYPES -> TimerPick(picked, timerIds)
+        else -> TimerPick(picked + type, timerIds + (type to timerId))
+    }
 
 /** Tapping [type] in the multi picker: removes it when picked, else adds it last while there is room. */
 fun toggleTimerPick(picked: List<String>, type: String, multi: Boolean): List<String> =
