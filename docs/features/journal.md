@@ -220,9 +220,11 @@ changes the text.
   - for a `time` entry before noon (in your timezone), the sleep that ended that
     morning, at or before the entry (the one ending last). Reason `night_sleep`.
   - the activities other than sleep that started on the entry's day (a `day` entry's
-    date, a `time` entry's local date), in time order, at most 12. Location visits and
-    screen-time spans are left out. Reason `same_day`. Activities are read as the
-    activity list reads them, so merges and rules apply.
+    date, a `time` entry's local date), in time order, at most 12. Location visits,
+    screen-time spans and every type kept off the timeline (music scrobbles among them)
+    are left out, and so is a type and title that occurs more than three times that day:
+    a routine, not something an entry is about. Reason `same_day`. Activities are read as
+    the activity list reads them, so merges and rules apply.
 
   What the entry is already related to, and what was dismissed for it, is left out.
   Each suggestion is a `related` item (`entity_type`, `entity_id`, `label`, an

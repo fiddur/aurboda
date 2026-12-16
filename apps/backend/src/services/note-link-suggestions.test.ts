@@ -172,10 +172,36 @@ describe('suggestActivities', () => {
     expect(suggested(entry, [visit, coding, legacy, walk])).toEqual([[id(2), 'same_day']])
   })
 
+  test('a type and title repeated more than three times that day is a routine, not suggested', () => {
+    const entry = { date: '2026-11-20', entity_type: 'day' as const }
+    const at = (hour: number) => `2026-11-20T${String(hour).padStart(2, '0')}:00:00Z`
+    const coffees = [10, 11, 12, 13].map((n) => activity(n, 'drink', at(n - 3), null, { name: 'Coffee' }))
+    const teas = [20, 21, 22].map((n) => activity(n, 'drink', at(n - 10), null, { name: 'Tea' }))
+    const spelledApart = activity(30, 'drink', at(16), null, { name: 'coffee ' })
+    expect(suggested(entry, [...coffees, ...teas, walk])).toEqual([
+      [id(20), 'same_day'],
+      [id(21), 'same_day'],
+      [id(22), 'same_day'],
+      [id(2), 'same_day'],
+    ])
+    expect(suggested(entry, [...coffees.slice(1), spelledApart])).toEqual([])
+  })
+
+  test('dismissing some of a routine does not bring the rest back', () => {
+    const entry = { date: '2026-11-20', entity_type: 'day' as const }
+    const plays = [1, 2, 3, 4, 5].map((n) =>
+      activity(40 + n, 'meditation', `2026-11-20T0${n}:00:00Z`, null, { name: 'Bell' }),
+    )
+    const dismissed = new Set(plays.slice(0, 2).map((p) => suggestionKey('activity', p.id)))
+    expect(suggested(entry, plays, 'UTC', NONE, dismissed)).toEqual([])
+  })
+
   test('at most twelve of the day, and the linked or dismissed ones are skipped first', () => {
     const entry = { date: '2026-11-20', entity_type: 'day' as const }
     const many = Array.from({ length: 15 }, (_, i) =>
-      activity(100 + i, 'walking', `2026-11-20T${String(i + 5).padStart(2, '0')}:00:00Z`, null),
+      activity(100 + i, 'walking', `2026-11-20T${String(i + 5).padStart(2, '0')}:00:00Z`, null, {
+        name: `Walk ${i}`,
+      }),
     )
     const linked = new Set([suggestionKey('activity', id(100))])
     const dismissed = new Set([suggestionKey('activity', id(101))])
