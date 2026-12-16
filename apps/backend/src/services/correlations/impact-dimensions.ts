@@ -167,9 +167,12 @@ export const orderFieldGroups = (groups: DimensionGroup[], counts: Map<string, n
 const valueLabel = (value: string | number | boolean): string =>
   typeof value === 'boolean' ? (value ? 'Yes' : 'No') : String(value)
 
-/** A value spelled like a reserved group key gets a key of its own, so it is not merged into that group. */
+/**
+ * A value spelled like a reserved group key gets a key of its own, so it is not merged into that group; a
+ * leading `=` is escaped too, so `=(other)` stays apart from an escaped `(other)`.
+ */
 const valueKey = (value: string): string =>
-  value === IMPACT_OTHER_KEY || value === IMPACT_NO_VALUE_KEY ? `=${value}` : value
+  value === IMPACT_OTHER_KEY || value === IMPACT_NO_VALUE_KEY || value.startsWith('=') ? `=${value}` : value
 
 const memberValues = (data: Record<string, unknown> | undefined, path: string): DimensionGroup[] => {
   const { field, key } = parseFieldPath(path)
