@@ -58,7 +58,7 @@ describe('scorecard templates', () => {
     })
   })
 
-  test('the Galpin template ends with a mobility area of latest values, scored where a norm holds up', () => {
+  test('the Galpin template ends with a mobility area of latest values, each scored against a published norm', () => {
     const galpin = scorecardTemplates.find((t) => t.id === 'galpin')!
     const mobility = galpin.areas.at(-1)!
     expect(mobility.id).toBe('mobility')
@@ -104,18 +104,18 @@ describe('scorecard templates', () => {
       {
         better: 'higher',
         id: 'back_scratch',
-        minimum: undefined,
+        minimum: { female: -1.5, male: -8.5 },
         paired_source: latest('back_scratch_right'),
-        reference: undefined,
+        reference: { female: 2, male: -3 },
         source: latest('back_scratch_left'),
-        zero_at: undefined,
+        zero_at: -25,
       },
       {
         better: 'lower',
         id: 'heel_to_buttock',
-        minimum: undefined,
+        minimum: { value: 8 },
         paired_source: latest('heel_to_buttock_right'),
-        reference: undefined,
+        reference: { value: 5 },
         source: latest('heel_to_buttock_left'),
         zero_at: undefined,
       },

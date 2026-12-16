@@ -340,13 +340,30 @@ describe('the mobility area of the Galpin template', () => {
     })
   })
 
-  test('back scratch and heel to buttock show a value and score nothing', () => {
+  test('back scratch: the 30 to 39 year mean by sex, with 0 points at 25 cm apart', () => {
+    expect(one('back_scratch', { back_scratch_left: -3 }).points).toBe(100)
     const scratch = one('back_scratch', { back_scratch_left: -4, back_scratch_right: 2 })
-    expect(scratch.value).toBe(-4)
-    expect(scratch.points).toBeUndefined()
+    expect(scratch).toMatchObject({ points: 95, value: -4 })
+    expect(scratch.below_minimum).toBeUndefined()
+    expect(one('back_scratch', { back_scratch_left: -10 })).toMatchObject({ below_minimum: true, points: 68 })
+    expect(one('back_scratch', { back_scratch_left: 2 }, { sex: 'female' }).points).toBe(100)
+    expect(one('back_scratch', { back_scratch_left: -1.5 }, { sex: 'female' }).below_minimum).toBeUndefined()
+    expect(one('back_scratch', { back_scratch_left: -2 }, { sex: 'female' })).toMatchObject({
+      below_minimum: true,
+      points: 85,
+    })
+    expect(one('back_scratch', { back_scratch_left: -3 }, {}).missing).toEqual(['sex'])
+  })
+
+  test('heel to buttock: lower is better, 5 cm is the reference and over 8 cm below the minimum', () => {
     const heel = one('heel_to_buttock', { heel_to_buttock_left: 0, heel_to_buttock_right: 5 })
-    expect(heel.value).toBe(5)
-    expect(heel.points).toBeUndefined()
+    expect(heel).toMatchObject({ points: 100, value: 5 })
+    expect(one('heel_to_buttock', { heel_to_buttock_left: 8 }).below_minimum).toBeUndefined()
+    expect(one('heel_to_buttock', { heel_to_buttock_left: 10 })).toMatchObject({
+      below_minimum: true,
+      points: 50,
+    })
+    expect(one('heel_to_buttock', { heel_to_buttock_left: 0 }).points).toBe(200)
   })
 
   test('no percent difference when a side is 0 or negative', () => {
@@ -357,13 +374,12 @@ describe('the mobility area of the Galpin template', () => {
     expect(heel.side_difference_percent).toBeUndefined()
   })
 
-  test('the area is the mean of the scored rows; rows without points do not pull it down', () => {
+  test('the area is the mean of the scored rows; rows without a result do not pull it down', () => {
     const scored = computeScorecard(
       { areas: [mobility] },
       inputs({
         back_scratch_left: [[T, -10]],
         deep_squat_score: [[T, 0]],
-        heel_to_buttock_left: [[T, 20]],
         knee_to_wall_left: [[T, 12]],
         knee_to_wall_right: [[T, 9]],
         sit_and_reach: [[T, -1.5]],
@@ -371,7 +387,7 @@ describe('the mobility area of the Galpin template', () => {
       { sex: 'male' },
       AT,
     )
-    expect(scored.areas[0]?.score).toBe(61)
-    expect(scored.score).toBe(61)
+    expect(scored.areas[0]?.score).toBe(63)
+    expect(scored.score).toBe(63)
   })
 })
