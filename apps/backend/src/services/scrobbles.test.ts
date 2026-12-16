@@ -2,7 +2,13 @@ import { describe, expect, test } from 'vitest'
 
 import type { Activity, RawRecord } from '../db/types.ts'
 
-import { type Scrobble, scrobbleExternalId, type ScrobbleStoreDeps, storeScrobbles } from './scrobbles.ts'
+import {
+  type Scrobble,
+  SCROBBLE_EXTERNAL_ID_MAX,
+  scrobbleExternalId,
+  type ScrobbleStoreDeps,
+  storeScrobbles,
+} from './scrobbles.ts'
 
 const recordingDeps = () => {
   const calls: string[] = []
@@ -28,6 +34,28 @@ describe('scrobbleExternalId', () => {
     expect(scrobbleExternalId({ artist: 'Artist', timestamp: at, track: 'Track' })).toBe(
       `${at.getTime()}-Track-Artist`,
     )
+  })
+
+  test('an id of exactly the column length is unchanged', () => {
+    const prefix = `${at.getTime()}--Artist`
+    const track = 'x'.repeat(SCROBBLE_EXTERNAL_ID_MAX - prefix.length)
+    const id = scrobbleExternalId({ artist: 'Artist', timestamp: at, track })
+    expect(id).toBe(`${at.getTime()}-${track}-Artist`)
+    expect(id).toHaveLength(SCROBBLE_EXTERNAL_ID_MAX)
+  })
+
+  test('a longer id is cut to the column length, stable, and different for titles sharing their first 200 characters', () => {
+    const start = 'y'.repeat(250)
+    const long = { artist: 'Artist', timestamp: at, track: `${start} (part one)` }
+    const other = { artist: 'Artist', timestamp: at, track: `${start} (part two)` }
+
+    const id = scrobbleExternalId(long)
+    expect(id).toHaveLength(SCROBBLE_EXTERNAL_ID_MAX)
+    expect(id.startsWith(`${at.getTime()}-${'y'.repeat(100)}`)).toBe(true)
+    expect(id).toMatch(/-[0-9a-f]{64}$/)
+    expect(scrobbleExternalId({ ...long })).toBe(id)
+    expect(scrobbleExternalId(other)).not.toBe(id)
+    expect(scrobbleExternalId({ ...long, track: `${long.track}z` })).toHaveLength(SCROBBLE_EXTERNAL_ID_MAX)
   })
 })
 

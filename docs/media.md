@@ -88,7 +88,8 @@ Computed at read time, never sent or stored:
 - REST: `GET /api/media/plays?start=<iso>&end=<iso>` — plays overlapping the window, sorted by `started_at`.
 - REST: `GET /api/media/play?id=<id>` — one play by id (an MPRIS play id, else a Last.fm scrobble external id); 404
   when there is none. The id is a query parameter, not a path segment, because Last.fm ids (`<timestamp>-<track>-<artist>`)
-  can contain `/` (e.g. `AC/DC`), which nginx decodes before proxying.
+  can contain `/` (e.g. `AC/DC`), which nginx decodes before proxying. A play whose id would be longer than 255
+  characters is stored under a shortened one: its first 190 characters, `-` and the SHA-256 of the whole id.
 - REST: `GET /api/media/plays/top?by=artist|album|track&start=<iso>&end=<iso>&limit=<1-50, default 10>` — the
   plays in the window grouped by artist, album (`artist — album`) or track (`artist — title`): `total_plays`,
   `distinct` (artists, albums or tracks) and `items` (`name`, `plays`), most played first. Plays without the

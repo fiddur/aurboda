@@ -172,6 +172,9 @@ function Progress({ progress }: { progress: ImportProgress }) {
           Retrying… a request got no answer in time or met a busy server, and is sent again shortly.
         </p>
       )}
+      {progress.working > 0 && (
+        <p class="field-description">Aurboda is still importing a large file; this page waits for it.</p>
+      )}
       {counts && (
         <p class="field-description">
           {counts.imported} imported, {counts.updated} updated, {counts.duplicate} already in Aurboda,{' '}

@@ -95,7 +95,12 @@ export const createArchiveImportsRouter = (
     validateBody(importArchiveFileBodySchema),
     async (req, res) => {
       const result = await importArchiveFile(req.user!, req.params.id, req.body, deps)
-      if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
+      if (!result.ok) {
+        if (result.retry_after_seconds !== undefined) {
+          res.set('Retry-After', String(result.retry_after_seconds))
+        }
+        return res.status(result.status).json({ error: result.error, success: false })
+      }
       res.json({ data: result.value, success: true })
     },
   )

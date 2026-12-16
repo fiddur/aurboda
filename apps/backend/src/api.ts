@@ -832,7 +832,7 @@ const main = async () => {
   })
 
   // CORS must come first for preflight requests
-  httpd.use(cors({ origin: true }))
+  httpd.use(cors({ exposedHeaders: ['Retry-After'], origin: true }))
   httpd.use(robotsNoindex)
 
   const rateLimits = createRateLimits({

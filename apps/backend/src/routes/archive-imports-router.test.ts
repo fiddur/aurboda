@@ -4,6 +4,8 @@ import express from 'express'
 import supertest from 'supertest'
 import { describe, expect, test } from 'vitest'
 
+import type { ArchiveImportDeps } from '../services/archive-imports/index.ts'
+
 import { fakeArchiveImport } from '../test/fake-archive-import-deps.ts'
 import { createArchiveImportsRouter } from './archive-imports-router.ts'
 
@@ -12,11 +14,11 @@ const auth: RequestHandler = (req, _res, next) => {
   next()
 }
 
-const setup = () => {
+const setup = (override: Partial<ArchiveImportDeps> = {}) => {
   const fake = fakeArchiveImport()
   const server = express()
   server.use(express.json({ limit: '10mb' }))
-  server.use('/archive-imports', createArchiveImportsRouter(auth, fake.deps))
+  server.use('/archive-imports', createArchiveImportsRouter(auth, { ...fake.deps, ...override }))
   return { fake, http: supertest(server) }
 }
 
@@ -99,5 +101,21 @@ describe('/archive-imports', () => {
       .send({ content_base64: '%%%', path: 'activities.csv' })
     expect(notBase64.status).toBe(400)
     expect(notBase64.body.error).toBe('content_base64 is not valid base64')
+  })
+
+  test('a file still being imported is 503 with Retry-After', async () => {
+    const { http } = setup({ inFlight: { join: async () => ({ done: false }) } })
+    const id = (await http.post('/archive-imports').send({ source: 'strava' })).body.data.id
+
+    const response = await http
+      .post(`/archive-imports/${id}/files`)
+      .send({ content_base64: Buffer.from(CSV).toString('base64'), path: 'activities.csv' })
+
+    expect(response.status).toBe(503)
+    expect(response.headers['retry-after']).toBe('5')
+    expect(response.body).toEqual({
+      error: 'Still importing this file: send it again in a few seconds to get its outcome',
+      success: false,
+    })
   })
 })

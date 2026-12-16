@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { ArchiveImportItemRecord, ArchiveImportRunRecord, ActivityTrackInput } from '../db/index.ts'
 import type { Activity, Location, RawRecord, TimeSeriesPoint } from '../db/types.ts'
 import type { OuraDataType } from '../integrations/oura/process.ts'
+import type { InFlightWork } from '../services/archive-imports/in-flight.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
 
 import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
@@ -49,6 +50,11 @@ export interface FakeArchiveImport {
 }
 
 type StoredRun = Omit<ArchiveImportRunRecord, 'counts'>
+
+/** Runs every call's work and answers its outcome, joining nothing: the import as it was before resends joined. */
+export const inFlightAtOnce = <T>(): InFlightWork<T> => ({
+  join: async (_key, start) => ({ done: true, value: await start() }),
+})
 
 /** An in-memory stand-in for the archive import tables and what the imports of each source write. */
 export const fakeArchiveImport = (): FakeArchiveImport => {
@@ -507,6 +513,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       },
       writeCumulativeImport: writeCumulative,
     },
+    inFlight: inFlightAtOnce(),
     lastfm: {
       findRawRecordExternalIds: findRawIds,
       storeScrobbles: async (user, scrobbles) => {
