@@ -1,0 +1,22 @@
+.hold-player {
+  margin: 0.5rem 0 0.75rem;
+}
+
+.hold-sounds-editor {
+  flex-basis: 100%;
+  margin-top: 0.5rem;
+}
+
+.hold-time-it {
+  align-self: end;
+}
+
+.hold-edit-sounds {
+  align-self: flex-start;
+}
+
+.strength-hold-timer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

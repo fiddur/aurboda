@@ -31,12 +31,12 @@ class ActivityTimerSyncTest {
 
         val api =
             TimerApi(
-                start = { id, type, startTime ->
-                    calls += "start $id $type $startTime"
+                start = { id, type, startTime, timerId ->
+                    calls += "start $id $type $startTime" + (timerId?.let { " timer $it" } ?: "")
                     start(id)
                 },
-                create = { id, type, startTime, endTime ->
-                    calls += "create $id $type $startTime $endTime"
+                create = { id, type, startTime, endTime, timerId ->
+                    calls += "create $id $type $startTime $endTime" + (timerId?.let { " timer $it" } ?: "")
                     create(id, endTime)
                 },
                 stop = { id, endTime ->
@@ -77,12 +77,45 @@ class ActivityTimerSyncTest {
     }
 
     @Test
+    fun `a timer run is held through its count-in, then started with its timer`() = runTest {
+        val counting = running.copy(start_millis = t0 + 10_000, timer_id = "sit-12", count_in_from_millis = t0)
+        val fake = FakeApi().apply { start = { DataResult.Success(activity("c1")) } }
+        val held = syncTimers(listOf(counting), fake.api, now = t0 + 9_999)
+        assertTrue(fake.calls.isEmpty())
+        assertFalse(held.retry)
+        assertFalse(held.records.single().create_attempted)
+        assertEquals(t0 + 10_000, nextHeldStart(held.records, t0 + 9_999))
+
+        val sent = syncTimers(listOf(counting), fake.api, now = t0 + 10_000)
+        assertEquals(listOf("start c1 reading ${timerIso(t0 + 10_000)} timer sit-12"), fake.calls)
+        assertEquals("c1", sent.records.single().server_id)
+        assertNull(nextHeldStart(sent.records, t0 + 10_000))
+    }
+
+    @Test
+    fun `a run cancelled in its count-in is dropped without a request`() = runTest {
+        val cancelled = running.copy(start_millis = t0 + 10_000, timer_id = "sit-12", discarded = true)
+        val fake = FakeApi()
+        val result = syncTimers(listOf(cancelled), fake.api, now = t0 + 5_000)
+        assertTrue(fake.calls.isEmpty())
+        assertTrue(result.records.isEmpty())
+        assertTrue(result.finished.single().discarded)
+    }
+
+    @Test
     fun `a timer stopped before it was ever sent goes as one create with its end`() = runTest {
         val fake = FakeApi().apply { create = { _, _ -> DataResult.Success(activity("c1", endIso)) } }
         val result = syncTimers(listOf(stopped), fake.api)
         assertEquals(listOf("create c1 reading $startIso $endIso"), fake.calls)
         assertTrue(result.finished.single().server_done)
         assertEquals("c1", result.finished.single().server_id)
+    }
+
+    @Test
+    fun `a timer with sounds stopped before it was ever sent goes as one create with its timer`() = runTest {
+        val fake = FakeApi().apply { create = { _, _ -> DataResult.Success(activity("c1", endIso)) } }
+        syncTimers(listOf(stopped.copy(timer_id = "sit-12")), fake.api)
+        assertEquals(listOf("create c1 reading $startIso $endIso timer sit-12"), fake.calls)
     }
 
     @Test

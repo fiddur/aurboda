@@ -41,6 +41,7 @@ const builtinDef = (name: string, display_category: ActivityTypeDefinition['disp
   is_builtin: true,
   name,
   show_on_timeline: true,
+  timers: [],
 })
 
 const customDef = (name: string): ActivityTypeDefinition => ({
@@ -50,6 +51,7 @@ const customDef = (name: string): ActivityTypeDefinition => ({
   is_builtin: false,
   name,
   show_on_timeline: true,
+  timers: [],
 })
 
 const givenDefinitions = (...defs: ActivityTypeDefinition[]) =>
@@ -69,6 +71,7 @@ describe('listActivityTypeDefinitions', () => {
         is_builtin: true,
         name: 'sleep',
         show_on_timeline: true,
+        timers: [],
       },
       {
         color: '#ef4444',
@@ -77,6 +80,7 @@ describe('listActivityTypeDefinitions', () => {
         is_builtin: false,
         name: 'sauna',
         show_on_timeline: true,
+        timers: [],
       },
     ]
     vi.mocked(db.getActivityTypeDefinitions).mockResolvedValue(defs)
@@ -99,6 +103,7 @@ describe('addActivityTypeDefinition', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     }
     vi.mocked(db.insertActivityTypeDefinition).mockResolvedValue(created)
 
@@ -138,6 +143,7 @@ describe('addActivityTypeDefinition', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     })
 
     const result = await addActivityTypeDefinition(user, {
@@ -205,6 +211,7 @@ describe('addActivityTypeDefinition with the built-in catalogue', () => {
     is_builtin: false,
     name: 'x',
     show_on_timeline: true,
+    timers: [],
   }
 
   beforeEach(() => {
@@ -316,6 +323,7 @@ describe('addActivityTypeDefinition with the built-in catalogue', () => {
       is_builtin: false,
       name,
       show_on_timeline: true,
+      timers: [],
     })
 
     test('marks the types in use', async () => {
@@ -358,6 +366,7 @@ describe('addActivityTypeDefinition with the built-in catalogue', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     }
 
     test('is a not-found error for a type the user does not have', async () => {
@@ -417,6 +426,7 @@ describe('updateActivityTypeDefinition', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     })
     vi.mocked(db.updateActivityTypeDefinition).mockResolvedValue({
       color: '#f97316',
@@ -425,6 +435,7 @@ describe('updateActivityTypeDefinition', () => {
       is_builtin: false,
       name: 'sauna',
       show_on_timeline: true,
+      timers: [],
     })
 
     const result = await updateActivityTypeDefinition(user, 'sauna', {
@@ -556,6 +567,7 @@ describe('renameActivityTypeDefinition', () => {
       is_builtin: false,
       name: 'hot_sauna',
       show_on_timeline: true,
+      timers: [],
     }
     givenDefinitions(customDef('sauna'))
     vi.mocked(db.renameActivityTypeDefinition).mockResolvedValue({
@@ -636,6 +648,7 @@ describe('mergeActivityType', () => {
     is_builtin: false,
     name: 'sauna',
     show_on_timeline: true,
+    timers: [],
   }
   const sourceDef = { ...targetDef, aliases: ['old_sauna'], data_schema: undefined, name: 'old_sauna' }
 

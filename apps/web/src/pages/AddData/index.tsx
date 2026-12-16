@@ -1,10 +1,11 @@
-import type {
-  ActivityTypeCatalogEntry,
-  CustomMetricDefinition,
-  DataFieldDefinition,
-  MetricCatalogEntry,
+import {
+  type ActivityTypeCatalogEntry,
+  type CustomMetricDefinition,
+  type DataFieldDefinition,
+  type MetricCatalogEntry,
+  type Timer,
+  timerSummary,
 } from '@aurboda/api-spec'
-
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useRef, useState } from 'preact/hooks'
@@ -17,6 +18,8 @@ import { MetricPicker } from '../../components/MetricPicker'
 import { RunningActivities } from '../../components/RunningActivities'
 import { invalidateRunningViews } from '../../components/RunningActivities/queries'
 import { enumValueLabel, fieldLabel, listFields, scalarFields } from '../../components/sessions/sessionView'
+import { timerRunner } from '../../components/TimerPlayer/runner'
+import { ActiveTimerPlayer } from '../../components/TimerPlayer/TimerPlayer'
 import { WithPicker } from '../../components/WithPicker'
 import {
   addActivity,
@@ -37,6 +40,7 @@ import { toDisplayName } from '../../utils/displayName'
 import { buildActivityData, newTypeToCreate } from './activityData'
 import { catalogUnitOptions, chosenCatalogUnit, metricLabel, plainMetricUnit } from './metricUnit'
 import { distinctRecentTypes, recentTypesParams } from './recentTypes'
+import { chosenTimer, timerChoices } from './timerChoice'
 import {
   activityTimes,
   endsBeforeStart,
@@ -239,6 +243,45 @@ const WhenControl = ({ mode, onChange }: { mode: WhenMode; onChange: (mode: When
   </fieldset>
 )
 
+/** "No timer" and one chip per timer of the type, for Starting now; nothing when there are none. */
+const TimerChips = ({
+  choices,
+  selected,
+  onPick,
+}: {
+  choices: Timer[]
+  selected: string | undefined
+  onPick: (id: string | undefined) => void
+}) =>
+  choices.length === 0 ? null : (
+    <div class="form-field">
+      <span class="add-timer-label" id="add-timer-label">
+        Timer
+      </span>
+      <div class="add-recent-types" role="group" aria-labelledby="add-timer-label">
+        <button
+          type="button"
+          class="add-recent-chip"
+          aria-pressed={selected === undefined}
+          onClick={() => onPick(undefined)}
+        >
+          No timer
+        </button>
+        {choices.map((timer) => (
+          <button
+            key={timer.id}
+            type="button"
+            class="add-recent-chip"
+            aria-pressed={timer.id === selected}
+            onClick={() => onPick(timer.id)}
+          >
+            {timerSummary(timer)}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+
 const QUICK_LENGTHS: { label: string; minutes: number }[] = [
   { label: '15 min', minutes: 15 },
   { label: '30 min', minutes: 30 },
@@ -401,6 +444,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const [listData, setListData] = useState<Record<string, Record<string, unknown>[]>>({})
   const [success, setSuccess] = useState<Success>()
   const [error, setError] = useState('')
+  const [timerId, setTimerId] = useState<string>()
 
   const typeDefsQuery = useQuery({
     queryFn: fetchActivityTypeDefinitions,
@@ -420,12 +464,47 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
   const dataFields = scalarFields(dataSchema)
   const dataLists = listFields(dataSchema)
   const showExerciseNotesHint = activityType === 'exercise' && dataLists.length === 0
+  const timers = timerChoices(selectedTypeDef, when)
+  const timer = chosenTimer(timers, timerId)
 
   const pickType = (type: string) => {
     setActivityType(type)
     setTypeMissing(false)
     setStructuredData({})
     setListData({})
+    setTimerId(undefined)
+  }
+
+  const resetForm = () => {
+    setError('')
+    setTitle('')
+    setNotes('')
+    setComment('')
+    setCommentOpen(false)
+    setPeople([])
+    setStructuredData({})
+    setListData({})
+    setTimes(initialTimes(undefined, new Date()))
+  }
+
+  const startWithTimer = (chosen: Timer) => {
+    const data = buildActivityData(dataSchema?.fields ?? [], structuredData, listData)
+    const started = timerRunner.start({
+      activity_type: activityType,
+      fields: {
+        ...(data ? { data } : {}),
+        ...(notes ? { notes } : {}),
+        ...(people.length > 0 ? { people } : {}),
+        ...(title ? { title } : {}),
+      },
+      timer: chosen,
+    })
+    if (!started) {
+      setError('A timer is already playing on this page: stop it first.')
+      return
+    }
+    setSuccess({ text: 'Timer started: the activity is logged from the start sound.' })
+    resetForm()
   }
 
   const mutation = useMutation({
@@ -469,15 +548,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
           ? { text: 'Timer started.' }
           : { text: 'Activity added.', ...(id ? { href: `/detail/activity/${id}` } : {}) },
       )
-      setError('')
-      setTitle('')
-      setNotes('')
-      setComment('')
-      setCommentOpen(false)
-      setPeople([])
-      setStructuredData({})
-      setListData({})
-      setTimes(initialTimes(undefined, new Date()))
+      resetForm()
     },
   })
 
@@ -493,13 +564,15 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
     }
     if (when === 'earlier' && endsBeforeStart(times.start, times.end)) return
     setError('')
-    mutation.mutate(when)
+    if (timer) startWithTimer(timer)
+    else mutation.mutate(when)
   }
 
   return (
     <div class="add-form">
       {success && <SuccessBox success={success} />}
       {error && <div class="add-error">{error}</div>}
+      <ActiveTimerPlayer />
 
       <ActivityTypeField
         activityType={activityType}
@@ -512,6 +585,7 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
 
       <WhenControl mode={when} onChange={setWhen} />
       <WhenFields mode={when} times={times} onChange={setTimes} />
+      <TimerChips choices={timers} selected={timer?.id} onPick={setTimerId} />
 
       <div class="form-field">
         <label for="add-activity-title">Title</label>
@@ -573,12 +647,14 @@ const AddActivityForm = ({ prefill }: { prefill: string | undefined }) => {
         )}
       </div>
 
-      <CommentField
-        open={commentOpen}
-        value={comment}
-        onOpen={() => setCommentOpen(true)}
-        onChange={setComment}
-      />
+      {!timer && (
+        <CommentField
+          open={commentOpen}
+          value={comment}
+          onOpen={() => setCommentOpen(true)}
+          onChange={setComment}
+        />
+      )}
 
       <button class="btn-primary add-submit" onClick={submit} disabled={mutation.isPending} type="button">
         {submitLabel(mutation.isPending ? (mutation.variables ?? when) : when, mutation.isPending)}

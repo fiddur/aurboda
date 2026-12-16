@@ -253,6 +253,7 @@ describe('journal link suggestions', () => {
       'Evening walk',
     )
     await insertActivity(user, 'location_visit', '2026-11-20T10:00:00Z', '2026-11-20T11:00:00Z')
+    await insertActivity(user, 'music_scrobble', '2026-11-20T12:00:00Z', '2026-11-20T12:00:00Z')
     const request = supertest(buildApp(user))
 
     const added = await request.post('/notes').send({

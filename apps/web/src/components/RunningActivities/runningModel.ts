@@ -43,3 +43,18 @@ export const runningAction = (activity: Pick<RunningLike, 'activity_type' | 'id'
 
 export const discardNeedsConfirm = (start: Date, now: number): boolean =>
   now - start.getTime() > DISCARD_CONFIRM_MS
+
+/**
+ * Where the page's timer run stands against the running list: `own` while its start is on the way (its own
+ * row), `listed` once the list has it, and `gone` when its started activity has left the list after being in it
+ * (`seen`): stopped or discarded elsewhere, so the run is released.
+ */
+export const runListState = (
+  run: { activity_id: string; started: boolean } | null,
+  listedIds: (string | undefined)[],
+  seen: boolean,
+): 'gone' | 'listed' | 'none' | 'own' => {
+  if (!run) return 'none'
+  if (listedIds.includes(run.activity_id)) return 'listed'
+  return run.started && seen ? 'gone' : 'own'
+}

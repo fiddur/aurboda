@@ -11,6 +11,7 @@ const def = (name: string, parent_type?: string): ActivityTypeDefinition => ({
   is_builtin: false,
   name,
   show_on_timeline: true,
+  timers: [],
   ...(parent_type ? { parent_type } : {}),
 })
 

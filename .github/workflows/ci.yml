@@ -41,6 +41,7 @@ jobs:
             android:
               - 'apps/android/**'
               - 'packages/api-spec/**'
+              - 'apps/web/public/sounds/**'
               - '.github/workflows/ci.yml'
 
   format:

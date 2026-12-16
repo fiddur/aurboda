@@ -22,6 +22,7 @@ import kotlinx.serialization.json.JsonObject
 import net.aurboda.api.models.AddMetricBody
 import net.aurboda.api.models.AddMetricResponse
 import net.aurboda.api.models.MenuSettingsResponse
+import net.aurboda.widget.TimerSpec
 
 sealed class DataResult<out T> {
     data class Success<T>(val data: T) : DataResult<T>()
@@ -339,6 +340,7 @@ data class ActivityTypeDefinition(
     @SerialName("is_builtin") val isBuiltin: Boolean = false,
     @SerialName("data_schema") val dataSchema: DataSchemaDefinition? = null,
     @SerialName("parent_type") val parentType: String? = null,
+    val timers: List<TimerSpec> = emptyList(),
 )
 
 @Serializable
@@ -527,6 +529,7 @@ data class TimerStartBody(
     val id: String,
     @SerialName("activity_type") val activityType: String,
     @SerialName("start_time") val startTime: String,
+    @SerialName("timer_id") val timerId: String? = null,
 )
 
 @Serializable

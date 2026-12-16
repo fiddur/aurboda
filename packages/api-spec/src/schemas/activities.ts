@@ -372,6 +372,10 @@ export const startActivityBodySchema = z
     start_time: iso8601DateTimeSchema
       .optional()
       .meta({ description: 'When the timer started; defaults to now' }),
+    timer_id: z.uuid().optional().meta({
+      description:
+        "One of the type's timers with sounds: the server writes timer_id, planned_length_s and stops_at_length into data. The count-in is not logged: call start when the start sound plays",
+    }),
     title: z.string().optional().meta({ description: 'Activity title' }),
   })
   .meta({

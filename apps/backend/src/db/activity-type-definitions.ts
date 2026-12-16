@@ -3,7 +3,11 @@ import type {
   DataSchemaDefinition,
   DisplayCategory,
   StoredActivityTypeCatalog,
+  Timer,
+  TimerInput,
 } from '@aurboda/api-spec'
+
+import { hasDuplicateTimerIds } from '@aurboda/api-spec'
 
 import type { Queryable } from './pool.ts'
 
@@ -28,10 +32,20 @@ const mapRow = (row: Record<string, unknown>): ActivityTypeDefinition => ({
   name: row.name as string,
   ...(row.parent_type != null ? { parent_type: row.parent_type as string } : {}),
   show_on_timeline: (row.show_on_timeline as boolean) ?? true,
+  timers: Array.isArray(row.timers) ? (row.timers as Timer[]) : [],
 })
 
 const SELECT_COLS =
-  'name, display_name, display_category, color, icon, aliases, health_connect_record_type, health_connect_exercise_type, is_builtin, show_on_timeline, data_schema, parent_type'
+  'name, display_name, display_category, color, icon, aliases, health_connect_record_type, health_connect_exercise_type, is_builtin, show_on_timeline, data_schema, parent_type, timers'
+
+/** The timers with a new id for each that has none; throws on a repeated id. */
+export const withTimerIds = (
+  timers: TimerInput[],
+  newId: () => string = () => crypto.randomUUID(),
+): Timer[] => {
+  if (hasDuplicateTimerIds(timers)) throw new Error('Timer ids must be unique')
+  return timers.map((t) => ({ ...t, id: t.id ?? newId() }))
+}
 
 export const getActivityTypeDefinitions = async (user: string): Promise<ActivityTypeDefinition[]> => {
   const result = await query(
@@ -231,6 +245,7 @@ export const updateActivityTypeDefinition = async (
     show_on_timeline?: boolean
     data_schema?: DataSchemaDefinition | null
     parent_type?: string | null
+    timers?: TimerInput[]
   },
 ): Promise<ActivityTypeDefinition | null> => {
   const setClauses: string[] = []
@@ -269,6 +284,10 @@ export const updateActivityTypeDefinition = async (
     await validateParentTypeUpdate(user, name, updates.parent_type)
     setClauses.push(`parent_type = $${paramIndex++}`)
     values.push(updates.parent_type)
+  }
+  if (updates.timers !== undefined) {
+    setClauses.push(`timers = $${paramIndex++}`)
+    values.push(JSON.stringify(withTimerIds(updates.timers)))
   }
 
   if (setClauses.length === 0) return getActivityTypeDefinition(user, name)
@@ -498,10 +517,17 @@ const mergeInTransaction = async (
     ...(targetDef.aliases ?? []),
     ...(sourceDef.aliases ?? []),
   ])
-  await query(tx, `UPDATE activity_type_definitions SET aliases = $1, updated_at = NOW() WHERE name = $2`, [
-    mergedAliases,
-    targetName,
-  ])
+  // The target keeps its own timers; one with none takes the source's, ids and all, so a card or
+  // widget that picked a source timer still finds it.
+  await query(
+    tx,
+    `UPDATE activity_type_definitions
+        SET aliases = $1,
+            timers = CASE WHEN jsonb_array_length(timers) = 0 THEN $3::jsonb ELSE timers END,
+            updated_at = NOW()
+      WHERE name = $2`,
+    [mergedAliases, targetName, JSON.stringify(sourceDef.timers)],
+  )
 
   // Soft-deleted rows move too: they still reference the source definition (blocking its delete
   // below), and a restored activity should land on a type that exists. A deleted row that would

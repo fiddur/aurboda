@@ -1,4 +1,4 @@
-import type { ActivityTimerConfig, ActivityTypeCatalogEntry } from '@aurboda/api-spec'
+import type { ActivityTimerConfig, ActivityTypeCatalogEntry, Timer } from '@aurboda/api-spec'
 
 import { format } from 'date-fns'
 
@@ -16,6 +16,33 @@ export interface TimerTile {
   displayName: string
   icon?: string
   running?: Activity
+  /** The type's timer with sounds the tile starts; none for a plain timer. */
+  timer?: Timer
+}
+
+type TimerIds = ActivityTimerConfig['timer_ids']
+
+/** The timer with sounds a tile of `type` runs: the chosen one while the type still has it. */
+export const tileTimer = (
+  def: Pick<ActivityTypeDefinition, 'timers'> | undefined,
+  timerIds: TimerIds,
+  type: string,
+): Timer | undefined => {
+  const id = timerIds?.[type]
+  return id === undefined ? undefined : def?.timers?.find((t) => t.id === id)
+}
+
+/** The card's timer choices with `type` set to `timerId` (undefined: a plain timer); undefined when none is left. */
+export const withTileTimer = (timerIds: TimerIds, type: string, timerId: string | undefined): TimerIds => {
+  const { [type]: _dropped, ...rest } = timerIds ?? {}
+  const next = timerId ? { ...rest, [type]: timerId } : rest
+  return Object.keys(next).length > 0 ? next : undefined
+}
+
+/** The timer choices of the types still on the card. */
+export const keptTileTimers = (timerIds: TimerIds, types: string[]): TimerIds => {
+  const kept = Object.fromEntries(Object.entries(timerIds ?? {}).filter(([type]) => types.includes(type)))
+  return Object.keys(kept).length > 0 ? kept : undefined
 }
 
 const newestRunning = (type: string, activities: Activity[]): Activity | undefined =>
@@ -26,20 +53,30 @@ const newestRunning = (type: string, activities: Activity[]): Activity | undefin
       undefined,
     )
 
-/** One tile per configured type, in config order, with the newest running activity of that type. */
+/**
+ * One tile per configured type, in config order, with the newest running activity of that type and the
+ * timer with sounds chosen for it (never with one tap).
+ */
 export const timerTiles = (
   types: string[],
   running: Activity[],
   defs: ActivityTypeDefinition[],
   catalog: ActivityTypeCatalogEntry[],
+  timerIds?: TimerIds,
 ): TimerTile[] =>
   types.map((name) => {
     const def = definitionOrCatalogEntry(name, defs, catalog)
+    const timer = tileTimer(
+      defs.find((d) => d.name === name),
+      timerIds,
+      name,
+    )
     return {
       displayName: def?.display_name || toDisplayName(name),
       icon: def?.icon || undefined,
       name,
       running: newestRunning(name, running),
+      ...(timer ? { timer } : {}),
     }
   })
 
@@ -106,3 +143,13 @@ export const isSingleTap = (config: Pick<ActivityTimerConfig, 'activity_types' |
   config.single_tap === true && config.activity_types.length === 1
 
 export const canUndo = (loggedAt: Date, now: number): boolean => now - loggedAt.getTime() < UNDO_MS
+
+/**
+ * Whether starting `type` on the card cancels the page's run: another type's run still in its count-in, so
+ * nothing of it is logged yet, since the card runs one at a time.
+ */
+export const cancelsCountIn = (
+  playing: { activity_type: string; start_sound_at: number } | null,
+  type: string,
+  now: number,
+): boolean => playing !== null && playing.activity_type !== type && now < playing.start_sound_at

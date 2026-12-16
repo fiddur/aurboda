@@ -15,6 +15,7 @@ import {
   getItemValueAlias,
   type ItemValueAliasRow,
   listItemValueAliases,
+  moveExerciseTimer,
   moveItemValueIdentity,
   repointItemValueAliases,
   repointSharedExercises,
@@ -22,6 +23,7 @@ import {
   upsertItemValueAlias,
 } from '../db/index.ts'
 import { normalizeItemValue, parseFieldPath } from './activity-measures.ts'
+import { EXERCISE_TIMER_PATH } from './exercise-timers.ts'
 
 type Data = Record<string, unknown>
 
@@ -139,8 +141,8 @@ export const resolveCatalogItemPath = async (
  * Rewrite `source` to `target` in the item path across the type and its descendants. Unless the
  * two differ only in spelling, `source` becomes an alias of `target`: aliases that pointed at
  * `source` follow it to `target`, and an alias spelled like `target` is dropped since `target`
- * is a value again. Shares of `source` move to `target` with it, and so does its catalogue
- * identity unless `target` has its own.
+ * is a value again. Shares of `source` move to `target` with it, and so do its catalogue
+ * identity and its exercise timer unless `target` has its own.
  */
 export const mergeItemValues = async (
   user: string,
@@ -166,6 +168,7 @@ export const mergeItemValues = async (
   await repointItemValueAliases(user, body.field, source, target)
   await repointSharedExercises(user, types, body.field, source, target)
   await moveItemValueIdentity(user, body.field, source, target)
+  if (body.field === EXERCISE_TIMER_PATH) await moveExerciseTimer(user, source, target)
   if (spellingOnly) return { data: { activities_updated: activitiesUpdated, alias: null }, success: true }
 
   await deleteItemValueAliasesByAlias(user, body.field, target)

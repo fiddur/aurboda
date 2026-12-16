@@ -14,9 +14,12 @@ import net.aurboda.R
 private const val INLINE_SYNC_MILLIS = 5_000L
 
 /**
- * The tap of a widget with "Open the activity after stopping" on, when it stops a timer or logs: makes the same
- * change as [ActivityTimerActionReceiver], sends it at once (for up to five seconds), and opens the activity's
- * page, or the app with a note that it is saved on the phone when it could not be sent. No UI of its own.
+ * A widget tap that needs an activity, with no UI of its own:
+ * - one that may start a timer with sounds: an activity may start the player's foreground service, which a
+ *   broadcast might not be allowed to;
+ * - with "Open the activity after stopping" on, one that stops a timer or logs: it makes the same change as
+ *   [ActivityTimerActionReceiver], sends it at once (for up to five seconds), and opens the activity's page, or the
+ *   app with a note that it is saved on the phone when it could not be sent.
  */
 class ActivityTimerTapActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,7 +37,8 @@ class ActivityTimerTapActivity : ComponentActivity() {
         }
         val tap = performWidgetTap(app, widgetId, type)
         afterTimerTap(app, tap)
-        val record = tap.record?.takeIf { tap.status == TimerTapStatus.Stopped || tap.status == TimerTapStatus.Logged }
+        val opens = ActivityTimerStore.config(app, widgetId)?.open_after_stop == true
+        val record = tap.record?.takeIf { opens && (tap.status == TimerTapStatus.Stopped || tap.status == TimerTapStatus.Logged) }
         if (record == null) {
             if (tap.status != TimerTapStatus.None) ActivityTimerSyncWorker.enqueue(app)
             finish()

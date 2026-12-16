@@ -41,6 +41,7 @@ const strengthDef: ActivityTypeDefinition = {
   is_builtin: true,
   name: 'strength_training',
   show_on_timeline: true,
+  timers: [],
 }
 
 const lift = (

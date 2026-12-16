@@ -58,6 +58,15 @@ class ActivityTimerApiTest {
     }
 
     @Test
+    fun `start sends the timer it runs`() = runTest {
+        startTimerActivity(client(response = activity), api, "tok", TimerStartBody("a1", "reading", "2026-12-06T07:27:00Z", "sit-12"))
+        assertEquals(
+            json("""{"id":"a1","activity_type":"reading","start_time":"2026-12-06T07:27:00Z","timer_id":"sit-12"}"""),
+            json(seen.single().body),
+        )
+    }
+
+    @Test
     fun `stop posts the end to the activity's stop`() = runTest {
         stopTimerActivity(client(response = activity), api, "tok", "a1", TimerStopBody("2026-12-06T08:02:00Z"))
         val request = seen.single()

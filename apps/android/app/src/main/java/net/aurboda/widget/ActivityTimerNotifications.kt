@@ -14,7 +14,8 @@ import java.time.ZoneId
 
 /**
  * The ongoing notification of each running timer whose widget asks for one: the platform's own chronometer, and
- * Stop and save / Discard, which reach [ActivityTimerActionReceiver]. Kept in line with the records on every
+ * Stop and save / Discard, which reach [ActivityTimerActionReceiver]. Not for the run [TimerSoundService] plays,
+ * whose foreground notification it is. Kept in line with the records on every
  * render, so a render after a boot posts them again and a stopped, discarded or cleared timer loses its own.
  */
 object ActivityTimerNotifications {
@@ -28,7 +29,8 @@ object ActivityTimerNotifications {
         configs: Map<Int, TimerWidgetConfig>,
         display: (String) -> TimerTypeDisplay,
     ) {
-        val wanted = records.filter { it.isRunning && !it.refused && configs[it.widget_id]?.notify == true }
+        val playing = TimerSoundService.active?.record_id
+        val wanted = records.filter { it.isRunning && !it.refused && it.id != playing && configs[it.widget_id]?.notify == true }
         val wantedIds = wanted.map { notificationId(it) }.toSet()
         val manager = context.getSystemService(NotificationManager::class.java)
         try {
@@ -41,10 +43,7 @@ object ActivityTimerNotifications {
         if (wanted.isEmpty()) return
         val compat = NotificationManagerCompat.from(context)
         if (!compat.areNotificationsEnabled()) return
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, context.getString(R.string.activity_timer_channel_name), NotificationManager.IMPORTANCE_LOW)
-                .apply { description = context.getString(R.string.activity_timer_channel_description) },
-        )
+        ensureChannel(context)
         val zone = ZoneId.systemDefault()
         for (record in wanted) {
             try {
@@ -53,6 +52,13 @@ object ActivityTimerNotifications {
                 Log.w(TAG, "notify() denied: ${e.message}")
             }
         }
+    }
+
+    fun ensureChannel(context: Context) {
+        context.getSystemService(NotificationManager::class.java)?.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, context.getString(R.string.activity_timer_channel_name), NotificationManager.IMPORTANCE_LOW)
+                .apply { description = context.getString(R.string.activity_timer_channel_description) },
+        )
     }
 
     private fun notificationId(record: TimerRecord): Int = record.id.hashCode()

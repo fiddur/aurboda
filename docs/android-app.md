@@ -230,8 +230,30 @@ it sleep again with `set(false)` (`ui/screens/WebKeepAwake.kt`). The app sets
 leaving the screen or putting the app in the background lets the screen sleep,
 and every full page load starts with it off. Like the auth bridge, it is installed
 only for a page on the signed-in server's origin. The live strength session uses it
-while it is open (`apps/web/src/pages/Strength/keepAwake.ts`, which falls back to
+while it is open (`apps/web/src/utils/keepAwake.ts`, which falls back to
 `navigator.wakeLock` in a browser).
+
+### Timer sounds
+
+A [timer with sounds](features/activity-timers.md#timers-with-sounds) started on an embedded page (the
+dashboard's Activity timers card, an activity type's page) plays through the app's own player, so it
+rings with the screen off. The page finds `window.AurbodaTimer` (`ui/screens/WebTimerSounds.kt`, added
+like the keep-awake bridge only for a page on the signed-in server's origin) and its runner hands the
+whole run over instead of scheduling Web Audio (`withNativeTimerSounds` in
+`apps/web/src/components/TimerPlayer/timerAudio.ts`):
+
+- `play(json)` with `{run_id, timer, count_in_from_ms, start_sound_at_ms, activity_type}` starts
+  `TimerSoundService` for the run (replacing any other) and answers `"ok"`; any other answer, or no
+  bridge, and the page plays the sounds itself.
+- `attach(run_id, activity_id)` once the start has reached the server: for a timer that stops at its
+  length, the player then sends `POST /activities/{id}/stop` with `end_time` = start + length itself, in
+  case the page is gone by then (the page sends the same stop; the server takes both).
+- `cancel(run_id)` on a stop, a discard, a cancel in the count-in, or when the activity was stopped
+  elsewhere.
+
+The page still makes the start and stop requests. It does not keep the screen on while the app plays,
+and it drops the "Keep this page open" hint. The player's notification has **Stop sounds**, which
+silences it and leaves the activity to the page.
 
 ### Camera and microphone (barcode scanning, voice notes)
 
@@ -617,7 +639,10 @@ at once and shows "Logged 14:05" with **Undo ✕** and **Add details ›**. Undo
 `ActivityTimerConfigScreen`). **Your types** lists the cached activity types, refreshed from the server when it
 opens and still there offline; **Built-in** lists the [catalogue](features/activity-type-catalog.md) types not in
 use yet, "Added to your types on first use". The single widget takes one type, the multi widget 2–4, numbered
-in the order they were tapped. The switches are **Log with one tap** (single widget only), **Notification while
+in the order they were tapped. Each picked type that has timers with sounds (see **Timers with sounds on the widgets** below)
+gets a **Timer · _type_** choice: **No timer** (the default) or one of its timers by its summary ("12 min · gong
+every 2 min"), stored per type in the config's `timer_ids` like the web card's; it is hidden, and dropped, with
+**Log with one tap**. The switches are **Log with one tap** (single widget only), **Notification while
 running** (not with single tap; it asks for `POST_NOTIFICATIONS` and turns itself off when that is refused) and
 **Open the activity after stopping** ("after logging" with single tap). Signed out, it only says to sign in
 first. A timer still running when its widget is switched to another type keeps showing its own type, and the
@@ -626,7 +651,8 @@ next tap stops it.
 **Open the activity after stopping.** With that switch on, a tap that stops a timer or logs goes through
 `ActivityTimerTapActivity`, a translucent trampoline with no UI. It makes the same change, sends it at once (for
 up to five seconds) and opens the activity's page, or, when it could not be sent, the app with "Saved on the
-phone; it will be sent when online". A tap that starts a timer is always a broadcast.
+phone; it will be sent when online". A tap on a type with a timer with sounds always goes through it too, since
+an activity may start the player's foreground service; any other tap that starts a timer is a broadcast.
 
 **Offline first.** Every tap goes to `ActivityTimerActionReceiver`, which changes the stored state, re-renders at
 once and enqueues `ActivityTimerSyncWorker`; it never waits for the network. The sync is a state machine over the
@@ -634,7 +660,8 @@ stored records, not a queue of calls (`syncTimers` in `ActivityTimerSync.kt`). A
 which the server takes as the activity's `id`, so every request is idempotent and a retry never adds a second
 activity:
 
-- running, never sent: `POST /activities/start` (a 409 means it was discarded elsewhere, and it is dropped);
+- running, never sent: `POST /activities/start`, with its `timer_id` when it runs one (a 409 means it was
+  discarded elsewhere, and it is dropped); a run still in its count-in is held until its start sound;
 - stopped, never sent: one `POST /activities` with its start and end;
 - stopped, started on the server: `POST /activities/{id}/stop` (a 404 means it was deleted elsewhere, and it is
   dropped);
@@ -667,6 +694,35 @@ sync.
 notification in the low-importance "Activity timers" channel: "📖 Reading", "Started 08:27", Android's
 chronometer, and **Stop and save** and **Discard**, which go to the same receiver. It is removed when the timer is
 stopped, discarded or cleared by the server.
+
+**Timers with sounds on the widgets.** A tap on a type with a timer picked starts its count-in: the record's
+`start_millis` is the start sound (now + `count_in_s`), `count_in_from_millis` is the tap and `timer_id` the
+timer, resolved from the cached types (a timer deleted since is a plain start). The count-in is not logged:
+the sync holds the start until `start_millis`, and `ActivityTimerSyncWorker.enqueueAt` (its own unique work, so an
+immediate sync does not replace it) runs a sync then. During the count-in the widget says "Get ready" with a
+chronometer counting down, and a tap (or ✕, or the notification's **Cancel**) cancels: the record is dropped
+and nothing is sent. A tap while running stops it as any timer, the mis-tap rule counting from the start
+sound; running, the type's line adds "of 12:00".
+
+The sounds play in `TimerSoundService`, a foreground service of type `mediaPlayback` started from the tap
+(`ActivityTimerTapActivity`; if Android refuses the start, the timer still runs and logs, without sounds, and a
+warning is logged). It holds a partial wake lock until the last cue plus a minute (at most 4 h), loads the
+run's sounds into a `SoundPool` with `USAGE_MEDIA` audio attributes (so ring-silent mode does not mute them;
+the media volume does), plays each cue from a `Handler` against `SystemClock.elapsedRealtime`, asks for
+transient, ducking audio focus around each sound and vibrates on the first strike of each sound when the timer
+says so. The cues are `timerCues` ported to Kotlin (`TimerCues.kt`, tested with the api-spec's cases). The sound
+files are not copied: `apps/web/public/sounds` is an assets directory of the app (`build.gradle.kts`), so they
+are `assets/timer/<sound>.mp3`.
+
+At a stop timer's length the service stops the record at exactly start + length (`stopRecordAt`, no mis-tap
+rule), re-renders and enqueues the sync, lets the end sound ring out and stops itself; the server's reminder
+tick stops it too if the phone died. A timer that keeps going plays until the activity is stopped (4 h at
+most). Every render stops the player whose record was stopped, discarded or cleared by the server
+(`followTimerRecords`). One run plays at a time: a new one replaces it. While it plays, the service's
+notification is the timer's, whatever **Notification while running** says (a foreground service needs one):
+"Get ready" with a chronometer counting down and **Cancel**, then "🧘 Meditation of 12:00", the next bell by its
+place on the chronometer ("Next gong at 4:00", "Ends at 12:00"), a counting chronometer and **Stop and save** /
+**Discard**; `ActivityTimerNotifications` posts no second one for that record.
 
 **Storage.** The `activity_timers` SharedPreferences hold JSON (`ActivityTimerStore.kt`): `config_<widgetId>`
 (its types and switches), `timers` (the records the server does not have in their final state yet),

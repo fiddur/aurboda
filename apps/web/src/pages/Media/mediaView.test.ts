@@ -11,11 +11,17 @@ import {
   kindsFromQuery,
   kindSetFor,
   kindsQuery,
+  listFooter,
+  MEDIA_FETCH_LIMITS,
+  MEDIA_FIRST_ROWS,
   mediaArtistHref,
   mediaLink,
   mediaViewKey,
+  nextFetchLimit,
+  nextShown,
   percentChange,
   playsText,
+  previousFetchLimit,
   settingsNotIn,
   toggleKind,
   unsortedPlaysText,
@@ -207,5 +213,69 @@ describe('unsortedPlaysText', () => {
     expect(unsortedPlaysText(1234)).toBe(
       `${(1234).toLocaleString()} plays have no artist and album to sort by, so they stay Not sorted.`,
     )
+  })
+})
+
+describe('nextShown', () => {
+  test('goes 10, 50, 100, then 100 at a time', () => {
+    expect(nextShown(MEDIA_FIRST_ROWS)).toBe(50)
+    expect(nextShown(50)).toBe(100)
+    expect(nextShown(100)).toBe(200)
+    expect(nextShown(200)).toBe(300)
+  })
+})
+
+describe('nextFetchLimit', () => {
+  test('steps through the fetch limits and stops at the last', () => {
+    expect(nextFetchLimit(MEDIA_FETCH_LIMITS[0])).toBe(500)
+    expect(nextFetchLimit(500)).toBe(1000)
+    expect(nextFetchLimit(1000)).toBeNull()
+  })
+
+  test('has a previous limit for all but the first', () => {
+    expect(previousFetchLimit(1000)).toBe(500)
+    expect(previousFetchLimit(500)).toBe(100)
+    expect(previousFetchLimit(100)).toBe(100)
+  })
+})
+
+describe('listFooter', () => {
+  test('says nothing when every row fits in the first ten', () => {
+    expect(listFooter({ fetchLimit: 100, loaded: 7, shown: 10, total: 7 })).toEqual({
+      more: false,
+      text: null,
+    })
+  })
+
+  test('offers more of what is loaded', () => {
+    expect(listFooter({ fetchLimit: 100, loaded: 25, shown: 10, total: 25 })).toEqual({
+      more: true,
+      text: 'Showing 10 of 25',
+    })
+  })
+
+  test('offers more when the server cut the list, even with every loaded row shown', () => {
+    expect(listFooter({ fetchLimit: 100, loaded: 100, shown: 100, total: 1234 })).toEqual({
+      more: true,
+      text: `Showing 100 of ${(1234).toLocaleString()}`,
+    })
+  })
+
+  test('says it is the top of the list when nothing more can be loaded', () => {
+    expect(listFooter({ fetchLimit: 1000, loaded: 1000, shown: 1000, total: 1234 })).toEqual({
+      more: false,
+      text: `Showing the top ${(1000).toLocaleString()} of ${(1234).toLocaleString()}`,
+    })
+  })
+
+  test('never counts fewer than are loaded', () => {
+    expect(listFooter({ fetchLimit: 100, loaded: 30, shown: 10, total: 20 })).toEqual({
+      more: true,
+      text: 'Showing 10 of 30',
+    })
+    expect(listFooter({ fetchLimit: 100, loaded: 30, shown: 50, total: 20 })).toEqual({
+      more: false,
+      text: null,
+    })
   })
 })

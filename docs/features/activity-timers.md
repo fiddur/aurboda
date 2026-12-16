@@ -65,6 +65,96 @@ activity:
 - **Timeline.** A running activity is drawn up to now, growing each minute, and its tooltip ends in
   "now (running)", instead of a one-hour bar or a point.
 
+## Timers with sounds
+
+A timer with sounds is a count-in, a start sound, interval bells, a length with an end sound, and
+what happens at the length: a 12-minute sit with a 10-second count-in, a gong to start, a gong every
+2 minutes and a triple bell at 12 minutes, then stop. Starting one starts the type's activity timer
+when the start sound plays.
+
+### Where they are set
+
+Timers belong to the **activity type**: the **Timers** section of the type's page
+(`/activity-type/<name>`) lists them with **Start**, **Edit** and **Delete**, and **Add a timer**
+opens the editor. A type holds at most 5. There is no timers page and no menu entry. The editor
+has:
+
+- **Name** (optional; without one the timer is shown by its summary, e.g. "12 min · gong every 2 min").
+- **Count-in** in seconds (0 to 300), and **tick the last 3 s**.
+- **Start sound**, **Interval bell** (none, or every 10 s, 15 s, 30 s, 1, 2, 3, 5 or 10 min) with its
+  sound, and **End sound**: each a sound (bell, gong, singing bowl, chime, wood block or beep, or
+  none), struck 1 to 5 times, with a button that plays it.
+- **Length** in minutes and seconds, or none.
+- **At the length**: **Stop and log** or **Keep counting** (a timer with no length can only keep
+  counting).
+- **Vibrate** with each sound, where the device can.
+
+A timer is started from its type's page, from the Add page (with **Starting now** and a type that
+has timers, chips offer **No timer** and each timer; the default is No timer, and the form's title,
+notes, people and fields go with the activity), and from a tile of the
+[Activity timers card](dashboard.md#activity-timers) set to run it.
+
+### What it logs
+
+- **The count-in is not logged.** The activity starts, with `start_time` the start sound, when the
+  start sound plays; cancelling during the count-in logs nothing.
+- **Stop and log** stops the activity at exactly start + length. A stop before then logs what was
+  done.
+- **Keep counting** rings the end sound at the length and runs on until stopped; the time past the
+  length is shown as "+0:12 over".
+- **The server stops it too.** A timer that stops at its length is stopped by the server once
+  start + length has passed, ending at start + length, so a phone or tab that went away still leaves
+  a 12-minute activity. The 5-minute reminder tick does this.
+- **The activity carries the timer** in its `data`, written by the server on start: `timer_id`,
+  `planned_length_s` (when the timer has a length) and `stops_at_length`. So the running strip, the
+  activity page and the card show "4:12 of 12:00", "+0:12 over" and the next bell, also for a timer
+  started on another device.
+
+### Playing the sounds
+
+The sounds are short recordings under CC0, shipped with the web app in `apps/web/public/sounds/timer/`
+(see its `CREDITS.md`). A page schedules every cue of a run on the Web Audio clock at the start, so a
+throttled background tab still rings on time, and keeps the screen awake while the run plays. One run
+plays at a time on a page.
+
+- **Keep the page open.** A phone browser may still stop the sounds when the screen locks. In the
+  Android app the sounds play natively, with the screen off: see below.
+- **A start that cannot succeed** (a 4xx other than 408 or 429, say the timer was deleted in another
+  tab) ends the run and shows why; other failures are retried with the same id. A stop or discard
+  while the start is still on its way (in flight, or retrying offline) takes the run off the page at
+  once and is sent once the start lands: the stop ends the activity at the time it was pressed, and a
+  discard before any start was sent logs nothing.
+- **A timer stopped elsewhere** (another tab or device) is released from the page's running strip,
+  sounds and all, once the running list no longer has it.
+- **After a reload**, a running timer shows "Sounds paused · Resume" on its row of the running strip,
+  on the card's tile and on its type's page; Resume (a tap, which a browser needs before it plays sound)
+  plays the cues still ahead.
+- **Stopping or discarding** the activity on the page, from the player, the running strip, the card or
+  the activity page, silences its sounds.
+
+### On Android
+
+The Android app plays the sounds itself, so a timer rings with the phone locked and face down: a
+foreground media service with a partial wake lock, the same cues as the web (`timerCues` ported to
+Kotlin) and the web app's sound files. Starting one there is not logged until the start sound, as on the
+web.
+
+- **The Activity timer widgets** can run a timer: the widget's picker offers a **Timer** per type. See
+  [the Android app](../android-app.md#activity-timer-widgets).
+- **Embedded pages** (the dashboard card, an activity type's page) hand their runs to the app's player
+  through `window.AurbodaTimer`, and drop the "Keep this page open" hint; the page still starts and
+  stops the activity. See [Timer sounds](../android-app.md#timer-sounds).
+- **The notification** shows the count-in, then the type with "of 12:00", the next bell and a
+  chronometer, with Stop and save and Discard (Cancel during the count-in).
+
+### Hold timers for exercises
+
+A timed strength set can be timed with a timer with sounds, a **hold timer**: its length is the goal
+of the hold, set by the set rather than the timer, and it keeps counting past it until Done. A hold
+logs no activity itself; it fills the set's seconds. Each exercise can have its own hold timer, stored
+per user and matched by name ignoring case, else the `strength_hold_timer` user setting is used. See
+[Timed holds](strength-logging.md#timed-holds).
+
 ## Android widgets
 
 Two home-screen widgets start and stop timers from the phone; see
@@ -79,6 +169,9 @@ Two home-screen widgets start and stop timers from the phone; see
   point-in-time activity, with Undo, and no timer), **Notification while running** and **Open the
   activity after stopping**.
 - A timer stopped within 30 seconds is discarded as a mis-tap.
+- With a **Timer** picked for a type, a tap starts its count-in ("Get ready", counting down), the
+  sounds play with the screen off, and a timer that stops at its length is stopped and logged there.
+  A tap during the count-in cancels it and nothing is logged.
 - **Offline**: a tap is recorded on the phone at once. Starts, stops, discards and one-tap logs are
   sent by a background job when there is a network, retried with backoff, and made safe to repeat by
   the client-chosen `id`. A timer stopped before its start was sent is sent as one finished activity.
@@ -89,14 +182,25 @@ Two home-screen widgets start and stop timers from the phone; see
 
 ## API
 
-| REST                         | MCP                       | What it does                                                                                          |
-| ---------------------------- | ------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `POST /activities/start`     | `start_activity`          | Start a timer; `activity_type`, and optionally `id`, `start_time`, `title`, `notes`, `data`, `people` |
-| `POST /activities/{id}/stop` | `stop_activity`           | Stop it; optionally `end_time` and `data`                                                             |
-| `DELETE /activities/{id}`    | `delete_activity`         | Discard it                                                                                            |
-| `GET /activities/running`    | `list_running_activities` | The running activities                                                                                |
-| `POST /activities`           | `add_activity`            | Add any activity; the optional `id` makes it safe to retry                                            |
+| REST                           | MCP                       | What it does                                                                                                         |
+| ------------------------------ | ------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `POST /activities/start`       | `start_activity`          | Start a timer; `activity_type`, and optionally `id`, `start_time`, `title`, `notes`, `data`, `people` and `timer_id` |
+| `POST /activities/{id}/stop`   | `stop_activity`           | Stop it; optionally `end_time` and `data`                                                                            |
+| `DELETE /activities/{id}`      | `delete_activity`         | Discard it                                                                                                           |
+| `GET /activities/running`      | `list_running_activities` | The running activities                                                                                               |
+| `POST /activities`             | `add_activity`            | Add any activity; the optional `id` makes it safe to retry                                                           |
+| `PATCH /activity-types/{name}` | `update_activity_type`    | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
+| `GET /exercise-timers`         | `list_exercise_timers`    | The exercises' own hold timers                                                                                       |
+| `PUT /exercise-timers`         | `set_exercise_timer`      | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
+| `DELETE /exercise-timers`      | `clear_exercise_timer`    | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
 
 `POST /activities/start` answers like `POST /activities`, and `POST /activities/{id}/stop` like
 `PATCH /activities/{id}`. A refusal for the activity's state is a 409 with `error_code`
-`activity_deleted` or `not_running`; a stop of an unknown or deleted activity is a 404.
+`activity_deleted` or `not_running`; a stop of an unknown or deleted activity is a 404. A `timer_id`
+the type does not have is refused with 400.
+
+A timer (`Timer` in the OpenAPI document) is `id`, an optional `name`, `count_in_s`,
+`count_in_ticks`, `start_sound`, `bells` (at most 10, each with `every_s` or `at_s` and a `sound`),
+`length_s` (or null), `at_length` (`stop` or `keep_going`; `stop` needs a length), `end_sound` and
+`vibrate`; a sound is `{ sound, strikes }`. `PATCH /activity-types/{name}` takes the whole list:
+keep the `id` of each timer kept, so a card that chose it keeps it; a timer without one gets a new id.

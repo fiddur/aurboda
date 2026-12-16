@@ -157,6 +157,7 @@ import { createAccountGate, gateSyncProvider, safeIsReadOnly, safeRefusal } from
 import { backfillAccounts, createAccountPlans, readBillingSettings } from './services/account-plan.ts'
 import { createAccountRecovery } from './services/account-recovery.ts'
 import { createAccount, isUsernameTaken } from './services/account-signup.ts'
+import { stopOverdueTimers } from './services/activity-timers.ts'
 import {
   deliverFeedArticlePost,
   deliverFeedArticleUpdate,
@@ -1431,6 +1432,7 @@ const main = async () => {
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
         raiseScorecardRetests: (user) => raiseScorecardRetests(scorecardReminderDeps, user),
         raiseStrengthPlans: (user) => raiseStrengthPlanReminders(strengthPlanReminderDeps, user),
+        stopOverdueTimers: (user) => stopOverdueTimers(user, activityNotifier),
       })
     } catch (error) {
       console.error('Failed to initialize reminder scheduler:', error)

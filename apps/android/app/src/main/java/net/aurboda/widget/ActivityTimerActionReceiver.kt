@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
+import net.aurboda.getCachedActivityTypes
 import java.util.UUID
 
 /**
@@ -27,6 +28,10 @@ class ActivityTimerActionReceiver : BroadcastReceiver() {
                     val id = intent.getStringExtra(EXTRA_RECORD_ID) ?: return
                     ActivityTimerStore.tap(app) { records, _ -> discardRecord(records, id) }
                 }
+                ACTION_SILENCE -> {
+                    TimerSoundService.cancel(app, intent.getStringExtra(TimerSoundService.EXTRA_RUN_ID))
+                    return
+                }
                 else -> return
             }
         afterTimerTap(app, tap)
@@ -38,6 +43,9 @@ class ActivityTimerActionReceiver : BroadcastReceiver() {
         const val ACTION_DISCARD = "net.aurboda.action.TIMER_DISCARD"
         const val ACTION_STOP_RECORD = "net.aurboda.action.TIMER_STOP_RECORD"
         const val ACTION_DISCARD_RECORD = "net.aurboda.action.TIMER_DISCARD_RECORD"
+
+        /** The player's Stop sounds, on an embedded page's run: silences it, the page keeps its activity. */
+        const val ACTION_SILENCE = "net.aurboda.action.TIMER_SILENCE"
         const val EXTRA_ACTIVITY_TYPE = "net.aurboda.timer_activity_type"
         const val EXTRA_RECORD_ID = "net.aurboda.timer_record_id"
     }
@@ -45,12 +53,16 @@ class ActivityTimerActionReceiver : BroadcastReceiver() {
 
 private val noTap = TimerTap(emptyList(), TimerTapStatus.None)
 
-/** A tap on [widgetId] for [activityType]; nothing for a widget not set up, or a type it no longer has. */
+/**
+ * A tap on [widgetId] for [activityType]; nothing for a widget not set up, or a type it no longer has. A type with
+ * a timer picked starts with its count-in, when the cached types still have the timer.
+ */
 fun performWidgetTap(context: Context, widgetId: Int, activityType: String): TimerTap {
     val config = ActivityTimerStore.config(context, widgetId) ?: return noTap
+    val timer = configTimerId(config, activityType)?.let { typeTimer(getCachedActivityTypes(context), activityType, it) }
     return ActivityTimerStore.tap(context) { records, _ ->
         if (isTimerTapType(config, records, activityType)) {
-            tapWidget(records, config, activityType, System.currentTimeMillis(), UUID.randomUUID().toString())
+            tapWidget(records, config, activityType, System.currentTimeMillis(), UUID.randomUUID().toString(), timer)
         } else {
             TimerTap(records, TimerTapStatus.None)
         }
@@ -70,8 +82,16 @@ fun performWidgetDiscard(context: Context, widgetId: Int): TimerTap {
     }
 }
 
-/** Re-renders after a tap, schedules a log's Undo to go away, and says when a stop was a mis-tap. */
+/**
+ * Re-renders after a tap, schedules a log's Undo to go away, and says when a stop was a mis-tap. A run of a timer
+ * with sounds starts the player first (the render then stops a player whose run ended) and a sync at its start sound.
+ */
 fun afterTimerTap(context: Context, tap: TimerTap) {
+    val started = tap.record?.takeIf { (tap.status == TimerTapStatus.Started || tap.status == TimerTapStatus.Switched) && it.timer_id != null }
+    if (started != null) {
+        TimerSoundService.playRecord(context, started)
+        if (started.start_millis > System.currentTimeMillis()) ActivityTimerSyncWorker.enqueueAt(context, started.start_millis)
+    }
     renderActivityTimers(context)
     val record = tap.record
     if (tap.status == TimerTapStatus.Logged && record != null) ActivityTimerRenderWorker.scheduleUndoExpiry(context, record.widget_id)

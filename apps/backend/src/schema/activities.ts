@@ -142,6 +142,9 @@ export const activitiesTables: Record<string, string> = {
       updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `,
+  activity_type_definitions_timers: `
+    ALTER TABLE activity_type_definitions ADD COLUMN IF NOT EXISTS timers JSONB NOT NULL DEFAULT '[]'
+  `,
   activity_type_definitions_indexes: `
     CREATE INDEX IF NOT EXISTS idx_atd_aliases ON activity_type_definitions USING GIN (aliases);
     CREATE INDEX IF NOT EXISTS idx_atd_parent ON activity_type_definitions (parent_type)
@@ -400,6 +403,17 @@ export const activitiesTables: Record<string, string> = {
   `,
   item_value_identities_indexes: `
     CREATE UNIQUE INDEX IF NOT EXISTS idx_item_value_identities_field_value ON item_value_identities (field, lower(btrim(value)))
+  `,
+
+  exercise_timers: `
+    CREATE TABLE IF NOT EXISTS exercise_timers (
+      exercise   TEXT PRIMARY KEY,
+      timer      JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  exercise_timers_indexes: `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_exercise_timers_exercise ON exercise_timers (lower(btrim(exercise)))
   `,
 
   strength_plans: `

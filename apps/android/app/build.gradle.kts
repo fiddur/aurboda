@@ -42,6 +42,8 @@ android {
   sourceSets {
     getByName("main") {
       java.srcDir("../../../packages/api-spec/generated/kotlin/src/main/kotlin")
+      // The timer sounds are the web app's, not copied: assets/timer/<sound>.mp3 (and its CREDITS.md).
+      assets.srcDir("../../web/public/sounds")
     }
   }
 

@@ -8,8 +8,8 @@ import net.aurboda.syncStopOf
 
 /** The server calls the timer sync makes, as lambdas so tests can fake them. Times are ISO 8601. */
 data class TimerApi(
-    val start: suspend (id: String, activityType: String, startTime: String) -> DataResult<TimerActivity>,
-    val create: suspend (id: String, activityType: String, startTime: String, endTime: String?) -> DataResult<TimerActivity>,
+    val start: suspend (id: String, activityType: String, startTime: String, timerId: String?) -> DataResult<TimerActivity>,
+    val create: suspend (id: String, activityType: String, startTime: String, endTime: String?, timerId: String?) -> DataResult<TimerActivity>,
     val stop: suspend (serverId: String, endTime: String) -> DataResult<TimerActivity>,
     val delete: suspend (serverId: String) -> DataResult<Unit>,
     val running: suspend () -> DataResult<List<TimerActivity>>,
@@ -52,7 +52,7 @@ private sealed interface TimerStep {
     data class Stop(val serverId: String, val endMillis: Long) : TimerStep
 }
 
-private fun nextTimerStep(record: TimerRecord): TimerStep {
+private fun nextTimerStep(record: TimerRecord, now: Long): TimerStep {
     val serverId = record.server_id
     val end = record.end_millis
     return when {
@@ -62,7 +62,8 @@ private fun nextTimerStep(record: TimerRecord): TimerStep {
         record.refused -> TimerStep.Wait
         record.server_done -> TimerStep.Settle
         record.single_tap -> if (serverId == null) TimerStep.Create else TimerStep.Settle
-        end == null -> if (serverId == null) TimerStep.Start else TimerStep.Wait
+        // The count-in is not logged: a start is held until its start sound.
+        end == null -> if (serverId == null && record.start_millis <= now) TimerStep.Start else TimerStep.Wait
         serverId == null -> TimerStep.Create
         else -> TimerStep.Stop(serverId, end)
     }
@@ -100,13 +101,13 @@ private suspend fun perform(step: TimerStep, record: TimerRecord, api: TimerApi)
                     if (isPermanentRefusal(result.statusCode)) StepResult.Finish(record.succeeded()) else failure(record, result)
             }
         TimerStep.Start ->
-            when (val result = api.start(record.id, record.activity_type, timerIso(record.start_millis))) {
+            when (val result = api.start(record.id, record.activity_type, timerIso(record.start_millis), record.timer_id)) {
                 is DataResult.Success -> StepResult.Continue(record.succeeded().copy(server_id = result.data.id ?: record.id))
                 is DataResult.Error ->
                     if (result.statusCode == 409) StepResult.Finish(record.copy(discarded = true)) else failure(record, result)
             }
         TimerStep.Create ->
-            when (val result = api.create(record.id, record.activity_type, timerIso(record.start_millis), record.end_millis?.let(::timerIso))) {
+            when (val result = api.create(record.id, record.activity_type, timerIso(record.start_millis), record.end_millis?.let(::timerIso), record.timer_id)) {
                 is DataResult.Success -> {
                     val serverId = result.data.id ?: record.id
                     if (!record.single_tap && result.data.endTime == null) {
@@ -132,7 +133,8 @@ private suspend fun perform(step: TimerStep, record: TimerRecord, api: TimerApi)
  * - discarded: dropped if no create was attempted or the server refused it, else deleted (a 404, or any other
  *   permanent refusal of the delete, counts as done);
  * - single-tap log: created as a point;
- * - running: started (a 409 means it was discarded elsewhere and it is dropped);
+ * - running: started, with its timer (a 409 means it was discarded elsewhere and it is dropped); not before its
+ *   start sound, [now]: a run in its count-in waits;
  * - stopped and never sent: created whole, with its end;
  * - stopped and started on the server: stopped (a 404 means it was deleted elsewhere and it is dropped).
  *
@@ -143,6 +145,7 @@ private suspend fun perform(step: TimerStep, record: TimerRecord, api: TimerApi)
 suspend fun syncTimers(
     records: List<TimerRecord>,
     api: TimerApi,
+    now: Long = System.currentTimeMillis(),
     onStep: (TimerSyncStep) -> Unit = {},
 ): TimerSyncResult {
     val kept = mutableListOf<TimerRecord>()
@@ -150,7 +153,7 @@ suspend fun syncTimers(
     for ((index, original) in records.withIndex()) {
         var record = original
         while (true) {
-            val step = nextTimerStep(record)
+            val step = nextTimerStep(record, now)
             if (step == TimerStep.Wait) {
                 kept += record
                 break
@@ -251,6 +254,10 @@ fun reconcileTimers(
     }
     return TimerReconcile(kept + adopted, cleared.map { it.copy(discarded = true) }, adopted)
 }
+
+/** The earliest start sound of a run held in its count-in at [now], when the sync must run again; or null. */
+fun nextHeldStart(records: List<TimerRecord>, now: Long): Long? =
+    records.filter { it.server_id == null && it.isCountingIn(now) }.minOfOrNull { it.start_millis }
 
 /** The ids of the [records] the server has started, for [reconcileTimers]. */
 fun startedTimerIds(records: List<TimerRecord>): Set<String> = records.filter { it.server_id != null }.map { it.id }.toSet()

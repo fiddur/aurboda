@@ -177,6 +177,7 @@ const OTHER_PAGE_TITLES = [
   { href: '/notifications', label: 'Notifications' },
   { href: '/strength/live', label: 'Strength session' },
   { href: '/strength/log', label: 'Strength session' },
+  { href: '/strength/hold', label: 'Hold timer' },
   { href: '/strength/session', label: 'Strength session' },
   { href: '/strength/plan', label: 'Strength plan' },
   HELP_LINK,

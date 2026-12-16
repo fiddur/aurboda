@@ -1,5 +1,7 @@
-import { defaultGoals, MUSCLE_GROUP_FILTER_NEEDS_GROUP } from '@aurboda/api-spec'
+import { defaultGoals, defaultStrengthHoldTimer, MUSCLE_GROUP_FILTER_NEEDS_GROUP } from '@aurboda/api-spec'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
+
+import type { UserSettings } from '../db/index.ts'
 
 import * as db from '../db/index.ts'
 import {
@@ -160,6 +162,23 @@ describe('getSettingsResponse', () => {
 
     expect(result.strength_rest_seconds).toBe(180)
     expect(result.strength_weight_step).toBe(1)
+  })
+
+  test('answers the built-in hold timer and no rest sound until they are set, then the stored ones', async () => {
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    const defaults = await getSettingsResponse('testuser')
+    expect(defaults.strength_hold_timer).toEqual(defaultStrengthHoldTimer)
+    expect(defaults.strength_rest_sound).toBeNull()
+
+    const hold = { ...defaultStrengthHoldTimer, count_in_s: 10 }
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      strength_hold_timer: hold,
+      strength_rest_sound: { sound: 'chime', strikes: 1 },
+    })
+    const stored = await getSettingsResponse('testuser')
+    expect(stored.strength_hold_timer).toEqual(hold)
+    expect(stored.strength_rest_sound).toEqual({ sound: 'chime', strikes: 1 })
   })
 
   test.each([
@@ -1173,6 +1192,31 @@ describe('validateAndUpdateSettings', () => {
     expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, [
       'strength_rest_seconds',
       'strength_weight_step',
+    ])
+  })
+
+  test('stores a hold timer with an id filled in, a rest sound, and resets both with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+    const { id: _, ...hold } = { ...defaultStrengthHoldTimer, count_in_s: 3 }
+
+    await validateAndUpdateSettings('testuser', {
+      strength_hold_timer: hold,
+      strength_rest_sound: { sound: 'bell', strikes: 2 },
+    })
+    const stored = vi.mocked(db.upsertUserSettings).mock.lastCall?.[1] as Partial<UserSettings> | undefined
+    expect(stored?.strength_hold_timer).toEqual({ ...hold, id: expect.stringMatching(/^[0-9a-f-]{36}$/) })
+    expect(stored?.strength_rest_sound).toEqual({ sound: 'bell', strikes: 2 })
+
+    await validateAndUpdateSettings('testuser', { strength_hold_timer: defaultStrengthHoldTimer })
+    const kept = vi.mocked(db.upsertUserSettings).mock.lastCall?.[1] as Partial<UserSettings> | undefined
+    expect(kept?.strength_hold_timer?.id).toBe(defaultStrengthHoldTimer.id)
+
+    await validateAndUpdateSettings('testuser', { strength_hold_timer: null, strength_rest_sound: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, [
+      'strength_hold_timer',
+      'strength_rest_sound',
     ])
   })
 

@@ -1,20 +1,24 @@
-import type { ActivityTypeCatalogEntry } from '@aurboda/api-spec'
+import type { ActivityTypeCatalogEntry, Timer } from '@aurboda/api-spec'
 
 import { describe, expect, it } from 'vitest'
 
 import type { Activity, ActivityTypeDefinition } from '../../state/api'
 
 import {
+  cancelsCountIn,
   canUndo,
   durationLabel,
   isMisTap,
   isSingleTap,
+  keptTileTimers,
   loggedLabel,
   savedLabel,
   switchStops,
+  tileTimer,
   timerTiles,
   todayLabel,
   todayMinutes,
+  withTileTimer,
 } from './activityTimer'
 
 const at = (iso: string) => new Date(iso)
@@ -71,6 +75,41 @@ describe('timerTiles', () => {
     const tiles = timerTiles(['reading', 'meditation'], [older, newer, other, done], [], [])
     expect(tiles[0].running?.id).toBe('b')
     expect(tiles[1].running).toBeUndefined()
+  })
+})
+
+describe('timers with sounds on tiles', () => {
+  const sit: Timer = {
+    at_length: 'stop',
+    bells: [],
+    count_in_s: 10,
+    count_in_ticks: false,
+    end_sound: { sound: 'bell', strikes: 3 },
+    id: 't1',
+    length_s: 720,
+    start_sound: { sound: 'gong', strikes: 1 },
+    vibrate: false,
+  }
+  const meditation = { ...def('meditation', 'Meditation'), timers: [sit] }
+
+  it('gives a tile the timer chosen for its type while the type has it', () => {
+    expect(tileTimer(meditation, { meditation: 't1' }, 'meditation')).toEqual(sit)
+    expect(tileTimer(meditation, { meditation: 'gone' }, 'meditation')).toBeUndefined()
+    expect(tileTimer(meditation, undefined, 'meditation')).toBeUndefined()
+    const tiles = timerTiles(['meditation', 'reading'], [], [meditation], [], { meditation: 't1' })
+    expect(tiles.map((t) => t.timer?.id)).toEqual(['t1', undefined])
+  })
+
+  it('sets and clears a type in the choices, dropping the key when none is left', () => {
+    expect(withTileTimer(undefined, 'meditation', 't1')).toEqual({ meditation: 't1' })
+    expect(withTileTimer({ meditation: 't1', yoga: 't2' }, 'meditation', undefined)).toEqual({ yoga: 't2' })
+    expect(withTileTimer({ meditation: 't1' }, 'meditation', undefined)).toBeUndefined()
+  })
+
+  it('keeps only the choices of types still on the card', () => {
+    expect(keptTileTimers({ meditation: 't1', yoga: 't2' }, ['yoga'])).toEqual({ yoga: 't2' })
+    expect(keptTileTimers({ meditation: 't1' }, ['yoga'])).toBeUndefined()
+    expect(keptTileTimers(undefined, ['yoga'])).toBeUndefined()
   })
 })
 
@@ -159,5 +198,19 @@ describe('canUndo', () => {
     const loggedAt = at('2026-03-15T10:00:00Z')
     expect(canUndo(loggedAt, loggedAt.getTime() + 10 * 60_000 - 1)).toBe(true)
     expect(canUndo(loggedAt, loggedAt.getTime() + 10 * 60_000)).toBe(false)
+  })
+})
+
+describe('cancelsCountIn', () => {
+  const playing = { activity_type: 'meditation', start_sound_at: 10_000 }
+
+  it("cancels another tile's run in its count-in", () => {
+    expect(cancelsCountIn(playing, 'yoga', 9_999)).toBe(true)
+  })
+
+  it('leaves a run past its start sound, its own tile, and no run alone', () => {
+    expect(cancelsCountIn(playing, 'yoga', 10_000)).toBe(false)
+    expect(cancelsCountIn(playing, 'meditation', 5_000)).toBe(false)
+    expect(cancelsCountIn(null, 'yoga', 5_000)).toBe(false)
   })
 })
