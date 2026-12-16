@@ -28,11 +28,17 @@ import {
   percentChange,
   toggleKind,
 } from './mediaView'
-import { NameWithArtist, PlaysOverTime, Stat, TopList } from './parts'
+import {
+  type MoreLists,
+  NameWithArtist,
+  PlaysOverTime,
+  Stat,
+  TopList,
+  useFetchLimit,
+  usePlaceholderView,
+} from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
-
-const TOP_LIMIT = 25
 
 type Query = Record<string, string | undefined>
 
@@ -87,13 +93,15 @@ const Stats = ({ summary, allTime }: { summary: MediaSummary; allTime: boolean }
 const artistHrefFor = (artist: string, query: Query): string | undefined =>
   artist.trim() === '' ? undefined : mediaLink(mediaArtistHref(artist), query)
 
-const TopLists = ({ summary, query }: { summary: MediaSummary; query: Query }) => (
+const TopLists = ({ summary, query, more }: { summary: MediaSummary; query: Query; more: MoreLists }) => (
   <div class="media-lists">
     <div class="media-column">
       <TopList<MediaTopArtist>
         title="Top artists"
         nameHeader="Artist"
         rows={summary.top_artists}
+        total={summary.artists}
+        {...more}
         withTracks
         rowKey={(row) => row.artist}
         name={(row) => {
@@ -105,6 +113,8 @@ const TopLists = ({ summary, query }: { summary: MediaSummary; query: Query }) =
         title="Top albums"
         nameHeader="Album"
         rows={summary.top_albums}
+        total={summary.albums}
+        {...more}
         withTracks
         rowKey={(row) => `${row.artist}\u0000${row.album}`}
         name={(row) => (
@@ -121,6 +131,8 @@ const TopLists = ({ summary, query }: { summary: MediaSummary; query: Query }) =
         title="Top tracks"
         nameHeader="Track"
         rows={summary.top_tracks}
+        total={summary.tracks}
+        {...more}
         withTracks={false}
         rowKey={(row) => `${row.artist}\u0000${row.title}`}
         name={(row) => (
@@ -176,11 +188,13 @@ const SummaryContent = ({
   allTime,
   stale,
   query,
+  more,
 }: {
   summary: MediaSummary
   allTime: boolean
   stale: boolean
   query: Query
+  more: MoreLists
 }) => (
   <div class={stale ? 'media-content media-content--stale' : 'media-content'}>
     {summary.total_plays === 0 ? (
@@ -192,7 +206,7 @@ const SummaryContent = ({
       <>
         <Stats summary={summary} allTime={allTime} />
         <PlaysOverTime summary={summary} />
-        <TopLists key={mediaViewKey(query)} summary={summary} query={query} />
+        <TopLists key={mediaViewKey(query)} summary={summary} query={query} more={more} />
         <KindsSection summary={summary} query={query} />
       </>
     )}
@@ -219,12 +233,15 @@ export function Media() {
   const start = range?.start.toISOString() ?? ''
   const end = range?.end.toISOString() ?? ''
   const kindsParam = kinds.join(',')
+  const viewKey = mediaViewKey(query)
+  const fetchLimit = useFetchLimit(viewKey)
   const summary = useQuery({
     enabled: isLoggedIn && note === null,
     placeholderData: keepPreviousData,
-    queryFn: () => fetchMediaSummary({ end, kinds: kindsParam, limit: TOP_LIMIT, start }),
-    queryKey: ['media-summary', start, end, kindsParam],
+    queryFn: () => fetchMediaSummary({ end, kinds: kindsParam, limit: fetchLimit.limit, start }),
+    queryKey: ['media-summary', start, end, kindsParam, fetchLimit.limit],
   })
+  const placeholder = usePlaceholderView(viewKey, summary)
 
   if (!isLoggedIn) {
     return (
@@ -255,8 +272,13 @@ export function Media() {
         <SummaryContent
           summary={summary.data}
           allTime={isAllTime(period)}
-          stale={summary.isPlaceholderData}
+          stale={placeholder.otherView}
           query={query}
+          more={{
+            fetchLimit: fetchLimit.limit,
+            loadingMore: placeholder.longerListLoading,
+            onNeedMore: fetchLimit.raise,
+          }}
         />
       )}
     </div>

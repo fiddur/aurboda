@@ -2,7 +2,7 @@ import type { MediaSummary } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
 import { format } from 'date-fns'
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 
 import {
   axisLabelIndexes,
@@ -10,11 +10,16 @@ import {
   BUCKET_HEADINGS,
   bucketAxisLabel,
   bucketLabel,
+  listFooter,
+  MEDIA_FETCH_LIMITS,
+  MEDIA_FIRST_ROWS,
+  nextFetchLimit,
+  nextShown,
   playsText,
+  previousFetchLimit,
 } from './mediaView'
 import '../../components/sessions/sessions.css'
 
-const SHOWN_ROWS = 10
 const ALL_AXIS_LABELS_UP_TO = 12
 
 export const Stat = ({ value, label, note }: { value: number | string; label: string; note?: string }) => (
@@ -81,13 +86,77 @@ export const PlaysCell = ({ plays, max }: { plays: number; max: number }) => (
 
 const lastPlayed = (iso: string) => format(new Date(iso), 'yyyy-MM-dd')
 
-interface TopListProps<T> {
+/** The length the top lists are fetched with, back to the shortest whenever `viewKey` changes. */
+export const useFetchLimit = (viewKey: string) => {
+  const [state, setState] = useState<{ key: string; limit: number }>({
+    key: viewKey,
+    limit: MEDIA_FETCH_LIMITS[0],
+  })
+  const limit = state.key === viewKey ? state.limit : MEDIA_FETCH_LIMITS[0]
+  const raise = () => {
+    const next = nextFetchLimit(limit)
+    if (next !== null) setState({ key: viewKey, limit: next })
+  }
+  return { limit, raise }
+}
+
+/**
+ * Whether the data on screen is a placeholder from another view (period, kinds), not just a shorter
+ * list of this one: only then is the content dimmed.
+ */
+export const usePlaceholderView = (
+  viewKey: string,
+  result: { data: unknown; isPlaceholderData: boolean },
+): { otherView: boolean; longerListLoading: boolean } => {
+  const settledKey = useRef<string | null>(null)
+  if (result.data !== undefined && !result.isPlaceholderData) settledKey.current = viewKey
+  const sameView = settledKey.current === viewKey
+  return {
+    longerListLoading: result.isPlaceholderData && sameView,
+    otherView: result.isPlaceholderData && !sameView,
+  }
+}
+
+/** `loading`: this list asked for a longer one and waits for it; `busy`: some longer list is loading. */
+export const ListFooter = ({
+  text,
+  more,
+  loading,
+  busy,
+  onMore,
+}: {
+  text: string | null
+  more: boolean
+  loading: boolean
+  busy: boolean
+  onMore: () => void
+}) =>
+  text === null && !more && !loading ? null : (
+    <div class="media-list-footer">
+      {text !== null && <span class="media-list-count">{text}</span>}
+      {(more || loading) && (
+        <button type="button" class="session-more" disabled={busy || loading} onClick={onMore}>
+          {loading ? 'Loading…' : 'Show more'}
+        </button>
+      )}
+    </div>
+  )
+
+/** What a top list needs to go on past the rows loaded: the page owns the fetch limit. */
+export interface MoreLists {
+  fetchLimit: number
+  onNeedMore: () => void
+  loadingMore: boolean
+}
+
+interface TopListProps<T> extends MoreLists {
   title: string
   nameHeader: string
   rows: T[]
   withTracks: boolean
   rowKey: (row: T) => string
   name: (row: T) => ComponentChildren
+  total: number
 }
 
 export const TopList = <T extends { plays: number; last_played: string; tracks?: number }>({
@@ -97,10 +166,24 @@ export const TopList = <T extends { plays: number; last_played: string; tracks?:
   withTracks,
   rowKey,
   name,
+  total,
+  fetchLimit,
+  onNeedMore,
+  loadingMore,
 }: TopListProps<T>) => {
-  const [expanded, setExpanded] = useState(false)
+  const [shown, setShown] = useState(MEDIA_FIRST_ROWS)
+  const [askedFor, setAskedFor] = useState<number | null>(null)
   if (rows.length === 0) return null
-  const shown = expanded ? rows : rows.slice(0, SHOWN_ROWS)
+  const rowsLimit = loadingMore ? previousFetchLimit(fetchLimit) : fetchLimit
+  const footer = listFooter({ fetchLimit: rowsLimit, loaded: rows.length, shown, total })
+  const showMore = () => {
+    const next = nextShown(shown)
+    setShown(next)
+    if (next > rows.length && rows.length >= rowsLimit && !loadingMore) {
+      setAskedFor(nextFetchLimit(fetchLimit))
+      onNeedMore()
+    }
+  }
   const max = rows[0]?.plays ?? 0
   return (
     <section class="media-section">
@@ -127,7 +210,7 @@ export const TopList = <T extends { plays: number; last_played: string; tracks?:
             </tr>
           </thead>
           <tbody>
-            {shown.map((row, i) => (
+            {rows.slice(0, shown).map((row, i) => (
               <tr key={rowKey(row)}>
                 <td class="session-num session-muted">{i + 1}</td>
                 <td class="session-label media-name">{name(row)}</td>
@@ -139,11 +222,13 @@ export const TopList = <T extends { plays: number; last_played: string; tracks?:
           </tbody>
         </table>
       </div>
-      {!expanded && rows.length > SHOWN_ROWS && (
-        <button type="button" class="session-more" onClick={() => setExpanded(true)}>
-          Show all {rows.length}
-        </button>
-      )}
+      <ListFooter
+        text={footer.text}
+        more={footer.more}
+        loading={loadingMore && askedFor === fetchLimit}
+        busy={loadingMore}
+        onMore={showMore}
+      />
     </section>
   )
 }

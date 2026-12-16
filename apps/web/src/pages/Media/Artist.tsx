@@ -13,11 +13,18 @@ import { timelineHref } from '../Timeline/viewHash'
 import { KindSelect, useMediaArtistKinds } from './KindSelect'
 import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
 import { formatChange, hrefWithQuery, kindSetFor, mediaLink, mediaViewKey, percentChange } from './mediaView'
-import { NameWithArtist, PlaysOverTime, Stat, TopList } from './parts'
+import {
+  type MoreLists,
+  NameWithArtist,
+  PlaysOverTime,
+  Stat,
+  TopList,
+  useFetchLimit,
+  usePlaceholderView,
+} from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
 
-const TOP_LIMIT = 25
 const LATEST_PLAYS = 10
 
 const longDate = (iso: string) => format(new Date(iso), 'd MMM yyyy')
@@ -46,7 +53,7 @@ const ArtistStats = ({
   )
 }
 
-const PeriodLists = ({ period }: { period: MediaSummary }) =>
+const PeriodLists = ({ period, more }: { period: MediaSummary; more: MoreLists }) =>
   period.total_plays === 0 ? (
     <p class="media-note">No plays in this period.</p>
   ) : (
@@ -56,6 +63,8 @@ const PeriodLists = ({ period }: { period: MediaSummary }) =>
           title="Top tracks"
           nameHeader="Track"
           rows={period.top_tracks}
+          total={period.tracks}
+          {...more}
           withTracks={false}
           rowKey={(row) => row.title}
           name={(row) => <NameWithArtist name={row.title} artist="" />}
@@ -66,6 +75,8 @@ const PeriodLists = ({ period }: { period: MediaSummary }) =>
           title="Top albums"
           nameHeader="Album"
           rows={period.top_albums}
+          total={period.albums}
+          {...more}
           withTracks
           rowKey={(row) => row.album}
           name={(row) => <NameWithArtist name={row.album} artist="" />}
@@ -105,7 +116,7 @@ const LatestPlays = ({ plays }: { plays: MediaPlay[] }) =>
     </section>
   )
 
-const useArtistQueries = (name: string, range: MediaWindow | null, enabled: boolean) => {
+const useArtistQueries = (name: string, range: MediaWindow | null, enabled: boolean, limit: number) => {
   const allTimeRange = windowOf({ preset: 'all' }, new Date()) as MediaWindow
   const start = range?.start.toISOString() ?? ''
   const end = range?.end.toISOString() ?? ''
@@ -114,8 +125,8 @@ const useArtistQueries = (name: string, range: MediaWindow | null, enabled: bool
   const period = useQuery({
     enabled: enabled && range !== null,
     placeholderData: keepPreviousData,
-    queryFn: () => fetchMediaSummary({ artist: name, end, limit: TOP_LIMIT, start }),
-    queryKey: ['media-summary', start, end, 'artist', name],
+    queryFn: () => fetchMediaSummary({ artist: name, end, limit, start }),
+    queryKey: ['media-summary', start, end, 'artist', name, limit],
   })
   const allTime = useQuery({
     enabled,
@@ -146,17 +157,19 @@ const PeriodContent = ({
   isAllTimePeriod,
   stale,
   listsKey,
+  more,
 }: {
   period: MediaSummary
   allTime: MediaSummary
   isAllTimePeriod: boolean
   stale: boolean
   listsKey: string
+  more: MoreLists
 }) => (
   <div class={stale ? 'media-content media-content--stale' : 'media-content'}>
     <ArtistStats period={period} allTime={allTime} isAllTimePeriod={isAllTimePeriod} />
     <PlaysOverTime summary={allTime} heading="Plays per year" note="All time, whatever period is chosen" />
-    <PeriodLists key={listsKey} period={period} />
+    <PeriodLists key={listsKey} period={period} more={more} />
   </div>
 )
 
@@ -166,16 +179,21 @@ const ArtistBody = ({
   period,
   latest,
   kindSet,
+  viewKey,
+  fetchLimit,
 }: {
   shownName: string
   allTime: MediaSummary
   period: UseQueryResult<MediaSummary | null>
   latest: MediaPlay[] | undefined
   kindSet: MediaKind | null
+  viewKey: string
+  fetchLimit: ReturnType<typeof useFetchLimit>
 }) => {
   const { path, query, route } = useLocation()
   const mediaPeriod = periodFromQuery(query)
   const range = windowOf(mediaPeriod, new Date())
+  const placeholder = usePlaceholderView(viewKey, period)
   return (
     <>
       <div class="media-artist-kind">
@@ -198,8 +216,13 @@ const ArtistBody = ({
           period={period.data}
           allTime={allTime}
           isAllTimePeriod={isAllTime(mediaPeriod)}
-          stale={period.isPlaceholderData}
+          stale={placeholder.otherView}
           listsKey={mediaViewKey(query)}
+          more={{
+            fetchLimit: fetchLimit.limit,
+            loadingMore: placeholder.longerListLoading,
+            onNeedMore: fetchLimit.raise,
+          }}
         />
       )}
       {latest && <LatestPlays plays={latest} />}
@@ -213,7 +236,14 @@ export function MediaArtist() {
   const name = (params.name as string | undefined) ?? ''
   const range = windowOf(periodFromQuery(query), new Date())
   const isLoggedIn = Boolean(auth.value.token)
-  const { allTime, error, latest, loading, period } = useArtistQueries(name, range, isLoggedIn)
+  const viewKey = `${name}\u0000${mediaViewKey(query)}`
+  const fetchLimit = useFetchLimit(viewKey)
+  const { allTime, error, latest, loading, period } = useArtistQueries(
+    name,
+    range,
+    isLoggedIn,
+    fetchLimit.limit,
+  )
   const settings = useMediaArtistKinds()
 
   const back = (
@@ -253,6 +283,8 @@ export function MediaArtist() {
           period={period}
           latest={latest.data}
           kindSet={kindSetFor(settings.data, name)}
+          viewKey={viewKey}
+          fetchLimit={fetchLimit}
         />
       )}
     </div>

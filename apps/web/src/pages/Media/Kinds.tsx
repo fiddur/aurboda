@@ -12,16 +12,17 @@ import {
   hrefWithQuery,
   KINDS_INTRO,
   kindSetFor,
+  listFooter,
   mediaArtistHref,
   mediaLink,
+  mediaViewKey,
+  previousFetchLimit,
   settingsNotIn,
   unsortedPlaysText,
 } from './mediaView'
-import { PlaysCell } from './parts'
+import { ListFooter, type MoreLists, PlaysCell, useFetchLimit, usePlaceholderView } from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
-
-const TOP_LIMIT = 100
 
 type Query = Record<string, string | undefined>
 
@@ -32,48 +33,66 @@ const TopArtists = ({
   summary,
   settings,
   query,
+  more,
 }: {
   summary: MediaSummary
   settings: MediaArtistKindSetting[] | undefined
   query: Query
+  more: MoreLists
 }) => {
   const max = summary.top_artists[0]?.plays ?? 0
+  const loaded = summary.top_artists.length
+  const footer = listFooter({
+    fetchLimit: more.loadingMore ? previousFetchLimit(more.fetchLimit) : more.fetchLimit,
+    loaded,
+    shown: loaded,
+    total: summary.artists,
+  })
   return (
-    <div class="sessions-table-wrap">
-      <table class="sessions-table media-table media-kinds-table">
-        <thead>
-          <tr>
-            <th scope="col" class="session-num">
-              #
-            </th>
-            <th scope="col">Artist</th>
-            <th scope="col" class="session-num">
-              Plays
-            </th>
-            <th scope="col">Kind</th>
-          </tr>
-        </thead>
-        <tbody>
-          {summary.top_artists.map((row, i) => (
-            <tr key={row.artist}>
-              <td class="session-num session-muted">{i + 1}</td>
-              <td class="session-label media-name">
-                <ArtistLink artist={row.artist} query={query} />
-              </td>
-              <PlaysCell plays={row.plays} max={max} />
-              <td>
-                <KindSelect
-                  artist={row.artist}
-                  value={kindSetFor(settings, row.artist)}
-                  effective={row.kind}
-                  label={`Kind of ${row.artist}`}
-                />
-              </td>
+    <>
+      <div class="sessions-table-wrap">
+        <table class="sessions-table media-table media-kinds-table">
+          <thead>
+            <tr>
+              <th scope="col" class="session-num">
+                #
+              </th>
+              <th scope="col">Artist</th>
+              <th scope="col" class="session-num">
+                Plays
+              </th>
+              <th scope="col">Kind</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </thead>
+          <tbody>
+            {summary.top_artists.map((row, i) => (
+              <tr key={row.artist}>
+                <td class="session-num session-muted">{i + 1}</td>
+                <td class="session-label media-name">
+                  <ArtistLink artist={row.artist} query={query} />
+                </td>
+                <PlaysCell plays={row.plays} max={max} />
+                <td>
+                  <KindSelect
+                    artist={row.artist}
+                    value={kindSetFor(settings, row.artist)}
+                    effective={row.kind}
+                    label={`Kind of ${row.artist}`}
+                  />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ListFooter
+        text={footer.text}
+        more={footer.more}
+        loading={more.loadingMore}
+        busy={more.loadingMore}
+        onMore={more.onNeedMore}
+      />
+    </>
   )
 }
 
@@ -116,15 +135,19 @@ const KindsContent = ({
   settings,
   stale,
   query,
+  more,
 }: {
   summary: MediaSummary
   settings: MediaArtistKindSetting[] | undefined
   stale: boolean
   query: Query
+  more: MoreLists
 }) => (
   <div class={stale ? 'media-content media-content--stale' : 'media-content'}>
     {summary.total_plays === 0 && <p class="media-note">No plays in this period.</p>}
-    {summary.top_artists.length > 0 && <TopArtists summary={summary} settings={settings} query={query} />}
+    {summary.top_artists.length > 0 && (
+      <TopArtists summary={summary} settings={settings} query={query} more={more} />
+    )}
     {summary.kind_counts.unsorted > 0 && (
       <p class="media-note">{unsortedPlaysText(summary.kind_counts.unsorted)}</p>
     )}
@@ -147,12 +170,15 @@ export function MediaKinds() {
 
   const start = range?.start.toISOString() ?? ''
   const end = range?.end.toISOString() ?? ''
+  const viewKey = mediaViewKey(query)
+  const fetchLimit = useFetchLimit(viewKey)
   const summary = useQuery({
     enabled: isLoggedIn && range !== null,
     placeholderData: keepPreviousData,
-    queryFn: () => fetchMediaSummary({ end, limit: TOP_LIMIT, start }),
-    queryKey: ['media-summary', start, end, 'kinds-page'],
+    queryFn: () => fetchMediaSummary({ end, limit: fetchLimit.limit, start }),
+    queryKey: ['media-summary', start, end, 'kinds-page', fetchLimit.limit],
   })
+  const placeholder = usePlaceholderView(viewKey, summary)
   const settings = useMediaArtistKinds()
 
   const back = (
@@ -195,8 +221,13 @@ export function MediaKinds() {
         <KindsContent
           summary={summary.data}
           settings={settings.data}
-          stale={summary.isPlaceholderData}
+          stale={placeholder.otherView}
           query={query}
+          more={{
+            fetchLimit: fetchLimit.limit,
+            loadingMore: placeholder.longerListLoading,
+            onNeedMore: fetchLimit.raise,
+          }}
         />
       )}
     </div>
