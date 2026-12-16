@@ -148,6 +148,22 @@ const startOfDay = (date: string, tz: string): Date =>
 
 const NOON = 12
 
+/** More of one type and title than this in a day is a routine, not something an entry is about. */
+export const SAME_DAY_REPEAT_MAX = 3
+
+const repeatKey = (activity: SuggestionActivity): string =>
+  `${activity.activity_type}\n${activity.name.trim().toLowerCase()}`
+
+/** The keys of the type-and-title pairs that occur more than {@link SAME_DAY_REPEAT_MAX} times in `activities`. */
+const repeatedKeys = (activities: readonly SuggestionActivity[]): Set<string> => {
+  const counts = new Map<string, number>()
+  for (const activity of activities) {
+    const key = repeatKey(activity)
+    counts.set(key, (counts.get(key) ?? 0) + 1)
+  }
+  return new Set([...counts].filter(([, count]) => count > SAME_DAY_REPEAT_MAX).map(([key]) => key))
+}
+
 /** The entry's local date: a `day` entry's own, a `time` entry's start's in `tz`. */
 export const entryLocalDate = (entry: SuggestionEntry, tz: string): string | undefined =>
   entry.entity_type === 'day'
@@ -187,7 +203,9 @@ const activitySuggestion = (
  * The activities to suggest for an entry, in the user's zone `tz`: for a `time` entry before noon,
  * the sleep that ended on its date at or before it (the one ending last); then the activities other
  * than sleep starting on its date, in time order, at most {@link NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX},
- * leaving out location visits and screen-time spans. The ones in `linked` or `dismissed` are left out.
+ * leaving out location visits, screen-time spans and any type and title repeated more than
+ * {@link SAME_DAY_REPEAT_MAX} times that day.
+ * The ones in `linked` or `dismissed` are left out.
  */
 export const suggestActivities = (
   entry: SuggestionEntry,
@@ -217,16 +235,20 @@ export const suggestActivities = (
     if (sleep && !skipped(sleep)) out.push(activitySuggestion(sleep, 'night_sleep', tz))
   }
   const seen = new Set<string>()
-  const sameDay = activities
-    .filter((a) => a.activity_type !== 'sleep' && !isBackgroundActivity(a) && !skipped(a))
+  const ofTheDay = activities
+    .filter((a) => a.activity_type !== 'sleep' && !isBackgroundActivity(a))
     .filter((a) => localDate(a.start_time, tz) === date)
-    .sort((a, b) => a.start_time.getTime() - b.start_time.getTime())
     .filter((a) => {
       const key = a.id.toLowerCase()
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
+  // Counted before linked and dismissed ones are skipped, so dismissing a few does not bring the rest back.
+  const repeated = repeatedKeys(ofTheDay)
+  const sameDay = ofTheDay
+    .filter((a) => !repeated.has(repeatKey(a)) && !skipped(a))
+    .sort((a, b) => a.start_time.getTime() - b.start_time.getTime())
     .slice(0, NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX)
   return [...out, ...sameDay.map((a) => activitySuggestion(a, 'same_day', tz))]
 }
@@ -278,6 +300,7 @@ export const dateRuns = (dates: readonly string[]): { from: string; to: string }
 /**
  * The live activities of the local dates in `dates` (in `tz`), and of the day before each (the
  * night's sleep starts then), through the same read as the activity list, so merges and rules apply.
+ * Types kept off the timeline (scrobbles, screen time) are not read: hundreds a day, none worth a link.
  */
 const loadActivities = async (
   user: string,
@@ -286,23 +309,23 @@ const loadActivities = async (
 ): Promise<SuggestionActivity[]> => {
   const runs = dateRuns(dates)
   if (runs.length === 0) return []
-  const types = ((await getAllActivityTypeNames(user)) as ActivityType[]).filter(
-    (t) => t !== 'location_visit',
-  )
-  if (types.length === 0) return []
-  const [batches, definitions] = await Promise.all([
-    Promise.all(
-      runs.map(({ from, to }) =>
-        queryActivities(
-          user,
-          types,
-          new Date(startOfDay(from, tz).getTime() - DAY_MS),
-          new Date(startOfDay(plusDays(to, 1), tz).getTime() - 1),
-        ),
-      ),
-    ),
+  const [names, definitions] = await Promise.all([
+    getAllActivityTypeNames(user),
     getActivityTypeDefinitions(user),
   ])
+  const offTimeline = new Set(definitions.filter((d) => d.show_on_timeline === false).map((d) => d.name))
+  const types = (names as ActivityType[]).filter((t) => t !== 'location_visit' && !offTimeline.has(t))
+  if (types.length === 0) return []
+  const batches = await Promise.all(
+    runs.map(({ from, to }) =>
+      queryActivities(
+        user,
+        types,
+        new Date(startOfDay(from, tz).getTime() - DAY_MS),
+        new Date(startOfDay(plusDays(to, 1), tz).getTime() - 1),
+      ),
+    ),
+  )
   const displayNames = new Map(definitions.map((d) => [d.name, d.display_name]))
   return batches.flat().flatMap((a) => {
     const id = a.id?.replace(/^merged:/, '')

@@ -901,7 +901,7 @@ export type NoteLinkSuggestion = z.infer<typeof noteLinkSuggestionSchema>
 
 export const noteLinkSuggestionsResponseSchema = createDataArrayResponseSchema(noteLinkSuggestionSchema).meta(
   {
-    description: `The links suggested for one journal entry: the people named in it, then the night's sleep, then the activities of its day (at most ${NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX}). Archived people, what it is already related to and what was dismissed for it are left out.`,
+    description: `The links suggested for one journal entry: the people named in it, then the night's sleep, then the activities of its day (at most ${NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX}; none kept off the timeline, such as scrobbles, and none of a type and title repeated more than three times that day). Archived people, what it is already related to and what was dismissed for it are left out.`,
     id: 'NoteLinkSuggestionsResponse',
   },
 )
