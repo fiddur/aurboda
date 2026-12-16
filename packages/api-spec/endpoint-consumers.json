@@ -216,6 +216,7 @@
     "GET /media/play",
     "GET /media/plays",
     "GET /media/plays/top",
+    "GET /media/summary",
     "GET /metric-catalog",
     "GET /metrics/bucketed",
     "GET /metrics/custom",

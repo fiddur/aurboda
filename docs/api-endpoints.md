@@ -582,6 +582,7 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/media/play`                                           | `user`   | Get a media play                             |
 | GET    | `/api/media/plays`                                          | `user`   | Query media plays                            |
 | GET    | `/api/media/plays/top`                                      | `user`   | Top artists, albums or tracks                |
+| GET    | `/api/media/summary`                                        | `user`   | Media summary                                |
 | GET    | `/api/metric-catalog`                                       | `user`   | List built-in metric catalogue               |
 | POST   | `/api/metrics`                                              | `user`   | Add manual metric                            |
 | GET    | `/api/metrics/bucketed`                                     | `user`   | Query bucketed metrics                       |

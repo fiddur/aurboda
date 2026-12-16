@@ -1,0 +1,307 @@
+@use '../../styles/mixins';
+
+.media-page {
+  .media-heading {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+
+  .media-loading {
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+  }
+
+  .media-period {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.75rem;
+  }
+
+  .media-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.375rem;
+  }
+
+  .media-chip {
+    padding: 0.3rem 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 999px;
+    background: var(--color-surface);
+    color: var(--color-text);
+    font: inherit;
+    font-size: 0.85rem;
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--color-accent);
+    }
+
+    &[aria-pressed='true'] {
+      border-color: var(--color-primary);
+      background: var(--color-primary);
+      color: var(--white);
+    }
+  }
+
+  .media-custom {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+
+    label {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.375rem;
+      font-size: 0.85rem;
+      color: var(--color-text-muted);
+    }
+
+    input {
+      font: inherit;
+      font-size: 0.85rem;
+    }
+  }
+
+  .media-switcher {
+    margin: 0;
+  }
+
+  .media-kinds {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 1rem;
+    margin: 0 0 1.25rem;
+    padding: 0;
+    border: none;
+    font-size: 0.9rem;
+
+    legend {
+      float: left;
+      margin-right: 0.25rem;
+      padding: 0;
+      color: var(--color-text-muted);
+    }
+  }
+
+  .media-kind {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    cursor: pointer;
+  }
+
+  .media-kind-count {
+    color: var(--color-text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .media-kind--empty {
+    color: var(--color-text-muted);
+    opacity: 0.6;
+  }
+
+  .media-note {
+    color: var(--color-text-muted);
+  }
+
+  .media-content {
+    transition: opacity 0.15s;
+  }
+
+  .media-content--stale {
+    opacity: 0.55;
+  }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 1rem;
+    margin-bottom: 1.5rem;
+  }
+
+  .stat-card {
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    background: var(--color-surface-subtle);
+  }
+
+  .stat-value {
+    font-size: 1.75rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--color-text);
+  }
+
+  .stat-label {
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+  }
+
+  .stat-trend {
+    margin-top: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--color-text-muted);
+  }
+
+  .media-section {
+    margin-bottom: 1.75rem;
+
+    h2 {
+      margin: 0 0 0.5rem;
+      font-size: 1.1rem;
+    }
+  }
+
+  .media-bars,
+  .media-axis {
+    display: flex;
+    gap: 2px;
+  }
+
+  .media-bars {
+    align-items: flex-end;
+    height: 140px;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .media-bar-slot {
+    display: flex;
+    flex: 1 1 0;
+    align-items: flex-end;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .media-bar {
+    width: 100%;
+    border-radius: 2px 2px 0 0;
+    background: var(--media-bar-color);
+  }
+
+  .media-bar-slot:hover .media-bar {
+    opacity: 0.75;
+  }
+
+  .media-axis-slot {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 1.25rem;
+  }
+
+  .media-axis-label {
+    position: absolute;
+    top: 0.2rem;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 0.75rem;
+    color: var(--color-chart-axis);
+    white-space: nowrap;
+  }
+
+  .media-axis-slot:first-child .media-axis-label {
+    left: 0;
+    transform: none;
+  }
+
+  .media-axis-slot:last-child .media-axis-label {
+    right: 0;
+    left: auto;
+    transform: none;
+  }
+
+  .media-lists {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 2rem;
+  }
+
+  .media-table {
+    width: 100%;
+  }
+
+  .media-name {
+    min-width: 7rem;
+    overflow-wrap: anywhere;
+  }
+
+  .media-name-main {
+    display: block;
+  }
+
+  .media-name-artist {
+    display: block;
+    font-size: 0.8rem;
+    color: var(--color-text-muted);
+  }
+
+  .media-plays {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
+
+  .media-plays-track {
+    display: block;
+    width: 3rem;
+    height: 0.5rem;
+  }
+
+  .media-plays-bar {
+    display: block;
+    height: 100%;
+    border-radius: 2px;
+    background: var(--media-bar-color);
+    opacity: 0.6;
+  }
+
+  .media-plays-value {
+    min-width: 2.75rem;
+  }
+
+  .media-empty p {
+    margin: 0 0 0.5rem;
+  }
+
+  .media-empty a {
+    color: var(--color-accent);
+  }
+
+  @media (max-width: 900px) {
+    .media-lists {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+
+  @include mixins.phone {
+    .media-period {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .stats-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.5rem;
+    }
+
+    .stat-value {
+      font-size: 1.35rem;
+    }
+
+    .media-bars {
+      height: 110px;
+      gap: 1px;
+    }
+
+    .media-plays-track {
+      width: 2.5rem;
+    }
+  }
+}
