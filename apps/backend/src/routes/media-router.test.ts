@@ -279,7 +279,7 @@ describe('GET /summary', () => {
     ['end before start', { end: window.start, start: window.end }],
     ['end equal to start', { end: window.start, start: window.start }],
     ['an unknown bucket', { ...window, bucket: 'hour' }],
-    ['a limit out of bounds', { ...window, limit: 101 }],
+    ['a limit out of bounds', { ...window, limit: 1001 }],
   ])('rejects %s', async (_name, query) => {
     const getSummary = vi.fn()
     const res = await supertest(buildDepsApp({ getSummary })).get('/summary').query(query)

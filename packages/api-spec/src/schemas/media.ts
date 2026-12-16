@@ -214,9 +214,9 @@ export const mediaSummaryQuerySchema = z
       .number()
       .int()
       .min(1)
-      .max(100)
+      .max(1000)
       .default(10)
-      .meta({ description: 'Length of each of the top lists (default 10)' }),
+      .meta({ description: 'Length of each of the top lists (default 10, at most 1000)' }),
     start: iso8601DateTimeSchema.meta({ description: 'Start of the window (inclusive)' }),
   })
   .check((ctx) => {

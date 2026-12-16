@@ -289,6 +289,23 @@
     color: var(--color-text-muted);
   }
 
+  .media-list-footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.25rem 0.75rem;
+    margin-top: 0.5rem;
+
+    .session-more {
+      margin-top: 0;
+    }
+  }
+
+  .media-list-count {
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+  }
+
   a.media-name-artist {
     color: var(--color-text-muted);
 

@@ -114,7 +114,7 @@ before it). Parameters:
 | `kinds`        | Comma-separated `music`, `spoken`, `video`, `unsorted` (no kind): the plays counted; all when absent                          |
 | `artist`       | Only this artist's plays (matched like the artist kinds)                                                                      |
 | `bucket`       | `day`, `week`, `month` or `year`; when absent: up to 31 days `day`, up to 183 days `week`, up to 5 years `month`, else `year` |
-| `limit`        | Length of each top list, 1–100, default 10                                                                                    |
+| `limit`        | Length of each top list, 1–1000, default 10                                                                                   |
 
 The answer:
 
@@ -138,8 +138,12 @@ window.
 
 The web page **Media** (`/media`, in the menu under Explore; the Android app embeds it) shows the summary
 above for a period: the plays of the chosen kinds with the change against the period before, the distinct
-artists and tracks, the days with a play, the plays over time (by the summary's bucket), and the top 25
-artists, albums and tracks, 10 shown at first.
+artists and tracks, the days with a play, the plays over time (by the summary's bucket), and the top
+artists, albums and tracks.
+
+Each top list shows 10 at first. **Show more** goes on, to 50, to 100, then 100 at a time up to the top 1,000,
+fetching a longer list when the one loaded runs out; beside it the list says how many there are in all
+(`Showing 50 of 1,234`). Changing the period or the kinds starts the lists at 10 again.
 
 Its state is in the URL, so a view can be linked and the back button steps through it:
 
@@ -173,12 +177,13 @@ period chosen as on the Media page, counting plays of every kind:
 - the plays in the period with the change against the period before, the different tracks, the plays of all
   time (unless the period is All time) and when it was last played;
 - the plays per year of all time, whatever the period;
-- the top tracks and albums of the period, 10 shown at first of 25;
+- the top tracks and albums of the period, with **Show more** and the count as on the Media page;
 - the latest ten plays of all time, each linking to the Timeline at its time.
 
 ### Sort artists by kind
 
-`/media/kinds` lists the 100 most played artists of the period, of every kind, each with a kind select like the
+`/media/kinds` lists the 100 most played artists of the period, of every kind (with the count of all of them
+and a **Show more** that goes on to 500 and to 1,000), each with a kind select like the
 artist page's; under it, **Set by you** lists the artists with a kind set that are not in that list. A setting
 applies to every play of the artist, old and new. Plays with no kind that cannot be sorted by artist are counted
 under the list.

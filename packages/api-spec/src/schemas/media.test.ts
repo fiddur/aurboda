@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { MEDIA_ARTIST_MAX_LENGTH, mediaPlaysQuerySchema, setMediaArtistKindBodySchema } from './media.ts'
+import {
+  MEDIA_ARTIST_MAX_LENGTH,
+  mediaPlaysQuerySchema,
+  mediaSummaryQuerySchema,
+  setMediaArtistKindBodySchema,
+} from './media.ts'
 
 const window = { end: '2026-01-11T00:00:00Z', start: '2026-01-10T00:00:00Z' }
 
@@ -35,6 +40,23 @@ describe('mediaPlaysQuerySchema', () => {
       false,
     )
   })
+})
+
+describe('mediaSummaryQuerySchema', () => {
+  it('lists 10 of each by default', () => {
+    assert.equal(mediaSummaryQuerySchema.parse(window).limit, 10)
+  })
+
+  it('accepts limits 1 and 1000', () => {
+    assert.equal(mediaSummaryQuerySchema.safeParse({ ...window, limit: 1 }).success, true)
+    assert.equal(mediaSummaryQuerySchema.safeParse({ ...window, limit: '1000' }).success, true)
+  })
+
+  for (const limit of [0, 1001]) {
+    it(`rejects limit ${limit}`, () => {
+      assert.equal(mediaSummaryQuerySchema.safeParse({ ...window, limit }).success, false)
+    })
+  }
 })
 
 describe('setMediaArtistKindBodySchema', () => {
