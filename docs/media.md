@@ -79,16 +79,68 @@ two arrive in does not matter and nothing stored changes.
 
 Computed at read time, never sent or stored:
 
-- `kind` — `music` for Last.fm plays, otherwise `null` (unknown). MPRIS plays are not guessed from their fields
-  (Firefox reports YouTube channels as artists); classify them with a rule's `url_host`.
+- `kind` — see [Kinds](#kinds).
 - `played_ratio` — `played_secs / track_secs`, `null` when either is unknown.
+
+## Kinds
+
+Every play has a `kind`: `music`, `spoken` (podcasts, audiobooks, talks), `video`, or `null` (unsorted). It is
+decided at read time, so changing a setting changes every play of the artist, past ones included:
+
+1. the kind the user set for the play's artist, when the artist is not blank and has one;
+2. else `music` for a Last.fm play, and for an MPRIS play with both an artist and an album;
+3. else `null`. Other MPRIS plays are not guessed from their fields (Firefox reports YouTube channels as
+   artists); classify them with a rule's `url_host`.
+
+A kind is set once per artist and applies to plays from both sources. Artists are matched on the trimmed name,
+case- and accent-insensitively, so `Bjork` and `Björk` share one setting; the name is shown as last given.
+
+- REST: `GET /api/media/artist-kinds` — `{ data: [{ artist, kind, updated_at }] }`, every setting, ordered by
+  artist.
+- REST: `PUT /api/media/artist-kinds` with `{ "artist": "Radiolab", "kind": "spoken" }` — sets the kind;
+  `"kind": null` removes it, back to the default. Answers `{ data: { artist, kind } }`. The artist is in the body,
+  not the path, because names hold `/` and other reserved characters.
+- MCP: `list_media_artist_kinds` and `set_media_artist_kind` (`artist`, `kind`).
+
+## Summary
+
+`GET /api/media/summary?start=<iso>&end=<iso>` (MCP `get_media_summary`, with `tz` for the times in the answer)
+summarizes the plays that **start** in the window (an MPRIS play that only overlaps `start` belongs to the window
+before it). Parameters:
+
+| Parameter      | Meaning                                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `start`, `end` | The window, start inclusive, end exclusive; `end` must be after `start`                                                       |
+| `kinds`        | Comma-separated `music`, `spoken`, `video`, `unsorted` (no kind): the plays counted; all when absent                          |
+| `artist`       | Only this artist's plays (matched like the artist kinds)                                                                      |
+| `bucket`       | `day`, `week`, `month` or `year`; when absent: up to 31 days `day`, up to 183 days `week`, up to 5 years `month`, else `year` |
+| `limit`        | Length of each top list, 1–100, default 10                                                                                    |
+
+The answer:
+
+- `total_plays`, and `previous_total_plays` for the window of equal length just before `start`;
+- `kind_counts` (`music`, `spoken`, `video`, `unsorted`): the plays in the window per kind, narrowed by `artist`
+  but not by `kinds`;
+- `days_with_plays` (local dates in the user's time zone), distinct `artists`, `albums` and `tracks`,
+  `first_played` and `last_played`;
+- `bucket` and `buckets` (`start` local date, a Monday for weeks, and `plays`), from the first bucket with a play
+  to the last, empty ones included;
+- `top_artists` (`artist`, `kind`, `plays`, `tracks`, `last_played`), `top_albums` (`artist`, `album`, `plays`,
+  `tracks`, `last_played`) and `top_tracks` (`artist`, `title`, `plays`, `last_played`), most plays first, then
+  the most recently played, then by name.
+
+Names are trimmed and grouped case- and accent-insensitively (albums and tracks within their artist), shown under
+the spelling with the most plays. A play without an artist, album or title is left out of that list (an album or
+track without an artist is listed with artist `""`). An artist's `kind` is the kind of most of their plays in the
+window.
 
 ## Querying
 
 - REST: `GET /api/media/plays?start=<iso>&end=<iso>` — plays overlapping the window, sorted by `started_at`.
 - REST: `GET /api/media/play?id=<id>` — one play by id (an MPRIS play id, else a Last.fm scrobble external id); 404
   when there is none. The id is a query parameter, not a path segment, because Last.fm ids (`<timestamp>-<track>-<artist>`)
-  can contain `/` (e.g. `AC/DC`), which nginx decodes before proxying.
+  can contain `/` (e.g. `AC/DC`), which nginx decodes before proxying. A play whose id would be longer than 255
+  characters is stored under a shortened one: its first 190 characters, `-` and the SHA-256 of the whole id.
 - REST: `GET /api/media/plays/top?by=artist|album|track&start=<iso>&end=<iso>&limit=<1-50, default 10>` — the
   plays in the window grouped by artist, album (`artist — album`) or track (`artist — title`): `total_plays`,
   `distinct` (artists, albums or tracks) and `items` (`name`, `plays`), most played first. Plays without the
@@ -97,13 +149,14 @@ Computed at read time, never sent or stored:
   ones an MPRIS play would otherwise hide as duplicates, and `mpris` only the logger's plays; without it both
   are counted as in `GET /api/media/plays`. Behind the dashboard's
   [top list card](features/dashboard.md#top-list-card).
-- MCP: `query_media_plays` (`start`, `end`, `tz`) `query_top_media` (`by`, `start`, `end`, `limit`, `source`, `tz`) and `get_media_play`
-  (`id`, `tz`).
+- REST: `GET /api/media/summary` — see [Summary](#summary).
+- MCP: `query_media_plays` (`start`, `end`, `tz`) `query_top_media` (`by`, `start`, `end`, `limit`, `source`, `tz`),
+  `get_media_summary` and `get_media_play` (`id`, `tz`).
 - Web: the Data page's **Media** rows list the same plays, with played time, ratio and player for MPRIS plays.
   Clicking a row opens the play's detail page (`/detail/media/:id`): its fields, the source URL as an external
   link, the activities that overlap it (e.g. the yoga activity a rule enriched), and the places visited meanwhile.
 - Web: the [Data sources page](data-sources.md#data-sources-page) lists **Media players (MPRIS)** as a music source,
-  active when a play arrived in the last 7 days (any play counts, since MPRIS plays have no kind).
+  active when a play arrived in the last 7 days (any play counts, whatever its kind).
 
 ## Rules
 

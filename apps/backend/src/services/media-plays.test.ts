@@ -1,10 +1,11 @@
-import type { MediaCondition, MediaPlay } from '@aurboda/api-spec'
+import type { MediaCondition, MediaKind, MediaPlay } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
 import {
   dedupeAgainstLastfm,
   deriveMediaKind,
+  effectiveMediaKind,
   matchesMediaCondition,
   mergeRuleUpdate,
   mprisRecordToPlay,
@@ -68,9 +69,37 @@ describe('playedRatio', () => {
 })
 
 describe('deriveMediaKind', () => {
-  test('Last.fm plays are music, MPRIS plays unknown', () => {
-    expect(deriveMediaKind({ source: 'lastfm' })).toBe('music')
-    expect(deriveMediaKind({ source: 'mpris' })).toBeNull()
+  test('Last.fm plays are music, with or without names', () => {
+    expect(deriveMediaKind({ album: '', artist: '', source: 'lastfm' })).toBe('music')
+  })
+
+  test('MPRIS plays are music with an artist and an album, else unknown', () => {
+    expect(deriveMediaKind({ album: 'Debut', artist: 'Björk', source: 'mpris' })).toBe('music')
+    expect(deriveMediaKind({ album: ' ', artist: 'Björk', source: 'mpris' })).toBeNull()
+    expect(deriveMediaKind({ album: 'Debut', artist: '', source: 'mpris' })).toBeNull()
+  })
+})
+
+describe('effectiveMediaKind', () => {
+  const kinds = new Map<string, MediaKind>([['bjork', 'video']])
+
+  test("the artist's kind beats the derived one, matched by folded name", () => {
+    expect(effectiveMediaKind({ album: 'Debut', artist: ' Björk ', source: 'lastfm' }, kinds)).toBe('video')
+    expect(effectiveMediaKind({ album: '', artist: 'BJORK', source: 'mpris' }, kinds)).toBe('video')
+  })
+
+  test('without a kind set, a scrobble is music', () => {
+    expect(effectiveMediaKind({ album: '', artist: 'Satie', source: 'lastfm' }, kinds)).toBe('music')
+  })
+
+  test('without a kind set, an MPRIS play with artist and album is music, without album unknown', () => {
+    expect(effectiveMediaKind({ album: 'Piano', artist: 'Satie', source: 'mpris' }, kinds)).toBe('music')
+    expect(effectiveMediaKind({ album: '', artist: 'Satie', source: 'mpris' }, kinds)).toBeNull()
+  })
+
+  test('a blank artist never takes a kind set for the empty key', () => {
+    const blank = new Map<string, MediaKind>([['', 'spoken']])
+    expect(effectiveMediaKind({ album: '', artist: '  ', source: 'mpris' }, blank)).toBeNull()
   })
 })
 

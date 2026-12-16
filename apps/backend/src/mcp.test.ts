@@ -10,6 +10,7 @@ import type { AccountGate } from './services/account-gate.ts'
 import type { CentralDb } from './services/central-db.ts'
 import type * as ActivityQueries from './services/queries/activities.ts'
 import type * as SessionQueries from './services/queries/activity-sessions.ts'
+import type * as MediaSummaryQueries from './services/queries/media-summary.ts'
 
 import { SESSION_ONLY_MESSAGE } from './api/session-only.ts'
 import { createAuth } from './auth.ts'
@@ -29,6 +30,7 @@ vi.mock('./services/queries/index', async () => ({
   getActivityNeighbors: vi.fn(),
   getActivityTypeSummary: vi.fn(),
   getDailySummary: vi.fn(),
+  getMediaSummary: vi.fn(),
   getPeriodSummary: vi.fn(),
   getPlacesSummary: vi.fn(),
   getRecentActivities: vi.fn(),
@@ -39,6 +41,9 @@ vi.mock('./services/queries/index', async () => ({
     id: raw.replace(/^merged:/, ''),
     isMerged: raw.startsWith('merged:'),
   }),
+  mediaSummaryOptionsFromQuery: (
+    await vi.importActual<typeof MediaSummaryQueries>('./services/queries/media-summary.ts')
+  ).mediaSummaryOptionsFromQuery,
   parseDataFilter: (await vi.importActual<typeof ActivityQueries>('./services/queries/activities.ts'))
     .parseDataFilter,
   queryActivities: vi.fn(),
@@ -1448,6 +1453,63 @@ describe('MCP Server', () => {
         { exclude_types: ['walking'], limit: 5, manual_only: true, types: ['exercise'], window: 'latest' },
         { tz: 'Europe/Stockholm' },
       )
+    })
+
+    test('get_media_summary maps its arguments onto the service', async () => {
+      const app = createTestApp()
+      const token = auth.createToken('testuser')
+      vi.mocked(queries.getMediaSummary).mockResolvedValue({
+        albums: 0,
+        artists: 0,
+        bucket: 'week',
+        buckets: [],
+        days_with_plays: 0,
+        first_played: null,
+        kind_counts: { music: 0, spoken: 0, unsorted: 0, video: 0 },
+        last_played: null,
+        previous_total_plays: 2,
+        top_albums: [],
+        top_artists: [],
+        top_tracks: [],
+        total_plays: 0,
+        tracks: 0,
+      })
+
+      const response = await callTool(app, token, 'get_media_summary', {
+        artist: 'AC/DC',
+        bucket: 'week',
+        end: '2026-11-01T00:00:00Z',
+        kinds: 'music,unsorted',
+        start: '2026-10-01T00:00:00Z',
+        tz: 'UTC',
+      })
+
+      expect(JSON.parse(response.text).data).toMatchObject({ previous_total_plays: 2 })
+      expect(queries.getMediaSummary).toHaveBeenCalledWith('testuser', {
+        artist: 'AC/DC',
+        bucket: 'week',
+        end: new Date('2026-11-01T00:00:00Z'),
+        kinds: ['music', 'unsorted'],
+        limit: 10,
+        start: new Date('2026-10-01T00:00:00Z'),
+      })
+    })
+
+    test('get_media_summary refuses unknown kinds and an end before start', async () => {
+      const app = createTestApp()
+      const token = auth.createToken('testuser')
+      vi.mocked(queries.getMediaSummary).mockClear()
+
+      const response = await callTool(app, token, 'get_media_summary', {
+        end: '2026-10-01T00:00:00Z',
+        kinds: 'podcast',
+        start: '2026-11-01T00:00:00Z',
+        tz: 'UTC',
+      })
+
+      expect(response.text).toContain('Not a list of media kinds')
+      expect(response.text).toContain('end must be after start')
+      expect(queries.getMediaSummary).not.toHaveBeenCalled()
     })
 
     test('query_top_media, query_top_apps and get_places_summary map their arguments onto the services', async () => {

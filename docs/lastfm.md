@@ -28,7 +28,8 @@ Each scrobble is stored twice, in the same shape for both ways in:
 - a `music_scrobble` activity (source `lastfm`) with the artist, album and track.
 
 Both are keyed by the play's time (to the millisecond), track and artist, so a play that arrives twice, by push
-and by pull or from two apps, is stored once. The limit: Last.fm may correct a name (its spelling of an artist,
+and by pull or from two apps, is stored once. A play whose key would be longer than 255 characters is stored under
+a shortened one: its first 190 characters, `-` and the SHA-256 of the whole key. The limit: Last.fm may correct a name (its spelling of an artist,
 say), and a pulled copy with a corrected name has another key, so then both copies are kept.
 
 Scrobbles can be queried directly via API or MCP. The **auto-tagging rules** system creates tags from matching

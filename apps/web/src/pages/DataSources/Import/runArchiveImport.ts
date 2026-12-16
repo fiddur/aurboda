@@ -15,7 +15,7 @@ import {
 import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
 
 import { type ArchiveFile, fileStream, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
-import { splitCsvRows } from './csvSplit'
+import { ARCHIVE_IMPORT_CSV_PART_BYTES, splitCsvRows } from './csvSplit'
 import { ARCHIVE_IMPORT_JSON_PART_BYTES, splitJsonArray } from './jsonSplit'
 import { countXmlSources, keepHealthElement, splitXml, textOf, type XmlSplitOptions } from './xmlSplit'
 
@@ -51,6 +51,8 @@ export interface ImportProgress {
   read?: number
   /** Requests waiting to be sent again after a timeout or a busy server. */
   retrying: number
+  /** Requests whose file the server is still importing, waiting as it asked before being sent again. */
+  working: number
   /** The file being cut into parts as it is read, and how much of it is read, in percent. */
   splitting?: { path: string; read: number }
   run?: ArchiveImportRun
@@ -69,9 +71,17 @@ export interface RunArchiveImportOptions {
   concurrency?: number
   /** Waits before each retry of a request that timed out or met a busy server; one entry per retry. */
   retryDelaysMs?: number[]
+  /**
+   * How long after its first send a request the server answers with `Retry-After` (still importing the file) is
+   * sent again as it asks, without using up a retry.
+   */
+  stillWorkingLimitMs?: number
   wait?: (ms: number, signal?: AbortSignal) => Promise<void>
-  /** The largest part a file the source splits is cut into. */
+  now?: () => number
+  /** The largest part a file the source splits as JSON is cut into. */
   partBytes?: number
+  /** The largest part a file the source splits as CSV is cut into. */
+  csvPartBytes?: number
   /** How large a part of a file the source splits as XML may grow. */
   xmlParts?: Pick<XmlSplitOptions, 'maxChars' | 'maxElements'>
   /** The sources (`sourceName`) whose elements are left out of a file the source splits as XML. */
@@ -194,6 +204,32 @@ export const isTransientError = (error: unknown): boolean => {
   return typeof response.status === 'number' && TRANSIENT_STATUSES.has(response.status)
 }
 
+const RETRY_AFTER_STATUSES = new Set([429, 503])
+const MIN_RETRY_AFTER_MS = 1_000
+const MAX_RETRY_AFTER_MS = 60_000
+
+export const STILL_WORKING_LIMIT_MS = 30 * 60_000
+
+const headerOf = (headers: unknown, name: string): unknown => {
+  if (!headers || typeof headers !== 'object') return undefined
+  const get = (headers as { get?: unknown }).get
+  if (typeof get === 'function') return get.call(headers, name)
+  return (headers as Record<string, unknown>)[name]
+}
+
+/**
+ * How long a 503 or 429 answer asks to wait before sending again, when its `Retry-After` is a whole number of
+ * seconds, kept between one second and a minute; null for any other answer (an HTTP date is not followed).
+ */
+export const retryAfterMs = (error: unknown): number | null => {
+  const response = (error as { response?: { status?: unknown; headers?: unknown } } | null)?.response
+  if (typeof response?.status !== 'number' || !RETRY_AFTER_STATUSES.has(response.status)) return null
+  const value = headerOf(response.headers, 'retry-after')
+  const text = typeof value === 'number' ? String(value) : value
+  if (typeof text !== 'string' || !/^\s*\d+\s*$/.test(text)) return null
+  return Math.min(MAX_RETRY_AFTER_MS, Math.max(MIN_RETRY_AFTER_MS, Number(text) * 1000))
+}
+
 export const waitFor = (ms: number, signal?: AbortSignal): Promise<void> =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(abortError())
@@ -234,7 +270,8 @@ const sendPool = (limit: number) => {
  * file the source splits is sent in parts, `<path>#<k>` (zero-padded to five digits for CSV and XML), each counted
  * as a file; one it splits as XML is read a piece at a time, cut into parts of whole elements (those of
  * `excludedSources` left out), and every part is answered before the next item is read. A request that timed out or met a busy server is sent again after
- * `retryDelaysMs`. A request for an item that still fails is counted and the import goes on, until
+ * `retryDelaysMs`; one the server answers with `Retry-After` while it still imports the file is sent again as it
+ * asks, for up to `stillWorkingLimitMs`, without counting as a retry. A request for an item that still fails is counted and the import goes on, until
  * `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing to check the
  * items against. Aborting stops it where it is, leaving the run open.
  */
@@ -242,14 +279,17 @@ export const runArchiveImport = async ({
   api,
   archive,
   concurrency = 3,
+  csvPartBytes = ARCHIVE_IMPORT_CSV_PART_BYTES,
   encode = encodeForUpload,
   excludedSources = new Set(),
   info,
   listing,
+  now = Date.now,
   onProgress = () => {},
   partBytes = ARCHIVE_IMPORT_JSON_PART_BYTES,
   retryDelaysMs = RETRY_DELAYS_MS,
   signal,
+  stillWorkingLimitMs = STILL_WORKING_LIMIT_MS,
   wait = waitFor,
   xmlParts = {},
 }: RunArchiveImportOptions): Promise<ImportProgress> => {
@@ -259,6 +299,7 @@ export const runArchiveImport = async ({
     retrying: 0,
     sent: 0,
     total: listing.index.length,
+    working: 0,
   }
   const report = (changes: Partial<ImportProgress>) => {
     Object.assign(progress, changes)
@@ -268,15 +309,26 @@ export const runArchiveImport = async ({
     if (signal?.aborted) throw abortError()
   }
   const withRetry = async <T>(call: () => Promise<T>): Promise<T> => {
-    for (let attempt = 0; ; attempt++) {
+    const firstSent = now()
+    for (let attempt = 0; ; ) {
       try {
         return await call()
       } catch (error) {
         if (signal?.aborted) throw abortError()
+        const asked = retryAfterMs(error)
+        if (asked !== null && now() - firstSent < stillWorkingLimitMs) {
+          report({ working: progress.working + 1 })
+          try {
+            await wait(asked, signal)
+          } finally {
+            report({ working: progress.working - 1 })
+          }
+          continue
+        }
         if (attempt >= retryDelaysMs.length || !isTransientError(error)) throw error
         report({ retrying: progress.retrying + 1 })
         try {
-          await wait(retryDelaysMs[attempt], signal)
+          await wait(retryDelaysMs[attempt++], signal)
         } finally {
           report({ retrying: progress.retrying - 1 })
         }
@@ -393,7 +445,7 @@ export const runArchiveImport = async ({
     }
     const csv = isSplitCsvPath(info, file.path)
     const parts = csv
-      ? splitCsvRows(bytes, partBytes)
+      ? splitCsvRows(bytes, csvPartBytes)
       : isSplitJsonPath(info, file.path)
         ? splitJsonArray(bytes, partBytes)
         : [bytes]

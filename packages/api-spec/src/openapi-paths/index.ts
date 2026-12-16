@@ -8,6 +8,7 @@ import { paths as dashboard } from './dashboard.ts'
 import { paths as food } from './food.ts'
 import { paths as healthBridge } from './health-bridge.ts'
 import { paths as locations } from './locations.ts'
+import { paths as media } from './media.ts'
 import { paths as metrics } from './metrics.ts'
 import { paths as productivity } from './productivity.ts'
 import { paths as profile } from './profile.ts'
@@ -31,6 +32,7 @@ export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   food,
   healthBridge,
   locations,
+  media,
   metrics,
   productivity,
   profile,

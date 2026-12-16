@@ -80,6 +80,7 @@ import { registerHealthBridgeTools } from './mcp/health-bridge-tools.ts'
 import { registerImportTools } from './mcp/import-tools.ts'
 import { registerLocationTools } from './mcp/location-tools.ts'
 import { registerMealTools } from './mcp/meal-tools.ts'
+import { registerMediaArtistKindTools } from './mcp/media-artist-kind-tools.ts'
 import { registerMetricTools } from './mcp/metric-tools.ts'
 import { registerNoteAttachmentTools } from './mcp/note-attachment-tools.ts'
 import { registerNoteTemplateTools } from './mcp/note-template-tools.ts'
@@ -251,6 +252,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   const engineDeps = deps.engineDeps ?? createDefaultEngineDeps()
 
   registerQueryTools(server, user, deps.sync)
+  registerMediaArtistKindTools(server, user)
   registerMetricTools(server, user)
   registerActivityTools(server, user, deps.onActivityMutated)
   registerActivityTypeTools(server, user)

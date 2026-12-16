@@ -13,6 +13,7 @@ import {
   locationsQuerySchema,
   locationSummaryQuerySchema,
   mediaPlaysQuerySchema,
+  mediaSummaryQuerySchema,
   metricsBucketedTzNote,
   type MetricType,
   overnightStaysQuerySchema,
@@ -29,12 +30,13 @@ import {
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
-import { getActivityById, getAllActivityTypeNames, getMediaPlayById, getMediaPlays } from '../db/index.ts'
+import { getActivityById, getAllActivityTypeNames } from '../db/index.ts'
 import { isHttpError } from '../http-error.ts'
 import { firstActivityFeatures } from '../services/activity-features.ts'
 import { activityPeopleOf } from '../services/activity-people.ts'
 import { getActivityRecords } from '../services/activity-records.ts'
 import { getLatestSleep } from '../services/latest-sleep.ts'
+import { getMediaPlaysWithKinds, getMediaPlayWithKind } from '../services/media-artist-kinds.ts'
 import { getCustomMetrics } from '../services/mutations.ts'
 import { listJournalEntryRefs } from '../services/notes.ts'
 import {
@@ -44,12 +46,14 @@ import {
   getActivityTypeSummary,
   getDailySummary,
   getLocationSummary,
+  getMediaSummary,
   getPeriodSummary,
   getPlacesSummary,
   getRecentActivities,
   getTopApps,
   getTopMedia,
   getUncategorizedApps,
+  mediaSummaryOptionsFromQuery,
   parseActivityId,
   parseDataFilter,
   parseMetricsParam,
@@ -452,11 +456,11 @@ Source-agnostic: works for any activity that has time-series and/or GPS populate
 
   server.tool(
     'query_media_plays',
-    `Query media plays (videos, music, podcasts) for a time range: plays pushed by an MPRIS logger plus Last.fm scrobbles that are not duplicates of one.
-Each play has url, title, artist, album, player, device, started_at/ended_at, played_secs, track_secs (null when unknown), played_ratio and kind (music for Last.fm, otherwise null — classify MPRIS plays with a deduction rule's media condition, e.g. by url_host).`,
+    `Query media plays (videos, music, podcasts and other spoken media) for a time range: plays pushed by an MPRIS logger plus Last.fm scrobbles that are not duplicates of one.
+Each play has url, title, artist, album, player, device, started_at/ended_at, played_secs, track_secs (null when unknown), played_ratio and kind: the artist's kind when one is set with set_media_artist_kind, otherwise music for Last.fm plays and MPRIS plays with an artist and an album, else null (classify such plays with a deduction rule's media condition, e.g. by url_host).`,
     { ...mediaPlaysQuerySchema.shape, tz: tzSchema },
     async ({ end, start, tz }) => {
-      const plays = await getMediaPlays(user, { end: new Date(end), start: new Date(start) })
+      const plays = await getMediaPlaysWithKinds(user, { end: new Date(end), start: new Date(start) })
       return tzJsonResponse({ data: plays, success: true }, tz)
     },
   )
@@ -468,6 +472,19 @@ Each play has url, title, artist, album, player, device, started_at/ended_at, pl
     async ({ by, end, limit, source, start, tz }) => {
       const top = await getTopMedia(user, { end: new Date(end), start: new Date(start) }, by, limit, source)
       return tzJsonResponse({ data: top, success: true }, tz)
+    },
+  )
+
+  server.tool(
+    'get_media_summary',
+    `Summary of the media plays starting in a time range: total_plays and previous_total_plays (the window of equal length before start), kind_counts (music, spoken, video, unsorted; not narrowed by kinds), days_with_plays (local dates), distinct artists/albums/tracks, first_played/last_played, plays per bucket (day, week, month or year, chosen from the window unless given; each bucket from the first play to the last, empty ones included) and the limit most played artists (with their kind), albums and tracks.
+kinds (comma-separated music, spoken, video, unsorted) narrows what is counted; artist narrows everything to one artist (case- and accent-insensitive).`,
+    { ...mediaSummaryQuerySchema.shape, tz: tzSchema },
+    async ({ tz, ...params }) => {
+      const parsed = mediaSummaryQuerySchema.safeParse(params)
+      if (!parsed.success) return errorResponse(parsed.error.issues.map((issue) => issue.message).join('; '))
+      const summary = await getMediaSummary(user, mediaSummaryOptionsFromQuery(parsed.data))
+      return tzJsonResponse({ data: summary, success: true }, tz)
     },
   )
 
@@ -500,7 +517,7 @@ Each play has url, title, artist, album, player, device, started_at/ended_at, pl
     'Get one media play by id (an MPRIS play id, or a Last.fm scrobble external id), with the same fields as query_media_plays.',
     { id: z.string().describe('Play id from query_media_plays'), tz: tzSchema },
     async ({ id, tz }) => {
-      const play = await getMediaPlayById(user, id)
+      const play = await getMediaPlayWithKind(user, id)
       if (!play) return errorResponse('Media play not found')
       return tzJsonResponse({ data: play, success: true }, tz)
     },
