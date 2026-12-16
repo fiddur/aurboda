@@ -71,6 +71,7 @@ const yogaDef: ActivityTypeDefinition = {
   is_builtin: true,
   name: 'yoga',
   show_on_timeline: true,
+  timers: [],
 }
 
 describe('fieldValue', () => {

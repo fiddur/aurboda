@@ -3,7 +3,7 @@ import type { AddSpanRunBody, SpanInput, TestRun, TestRunResponse } from '@aurbo
 import { SPAN_V1, SPAN_V1_LAYOUT } from '@aurboda/api-spec'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
-import { keepScreenAwake } from '../Strength/keepAwake'
+import { keepScreenAwake } from '../../utils/keepAwake'
 import { useAddTestRun } from './queries'
 import { refreshRateHz } from './refreshRate'
 import { RunOutcome, type RunStage } from './RunOutcome'

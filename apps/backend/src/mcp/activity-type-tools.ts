@@ -94,7 +94,7 @@ export const registerActivityTypeTools = (server: McpServer, user: string) => {
 
   server.tool(
     'update_activity_type',
-    'Update an activity type definition. Can modify display_name, display_category, color, and icon for both built-in and custom types. A data_schema field of type `list` carries `item_fields` and holds an array of objects, e.g. the `sets` of a strength session (`exercise`, `weight`, `reps`, `time`).',
+    'Update an activity type definition. Can modify display_name, display_category, color, icon and timers (its timers with sounds: count-in, start sound, interval bells, length, end sound, stop or keep counting; the list is replaced as a whole, so keep the ids of the timers kept) for both built-in and custom types. A data_schema field of type `list` carries `item_fields` and holds an array of objects, e.g. the `sets` of a strength session (`exercise`, `weight`, `reps`, `time`).',
     {
       name: z.string().describe('Name of the activity type to update'),
       ...updateActivityTypeDefinitionBodySchema.shape,

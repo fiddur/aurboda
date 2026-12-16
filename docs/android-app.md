@@ -230,7 +230,7 @@ it sleep again with `set(false)` (`ui/screens/WebKeepAwake.kt`). The app sets
 leaving the screen or putting the app in the background lets the screen sleep,
 and every full page load starts with it off. Like the auth bridge, it is installed
 only for a page on the signed-in server's origin. The live strength session uses it
-while it is open (`apps/web/src/pages/Strength/keepAwake.ts`, which falls back to
+while it is open (`apps/web/src/utils/keepAwake.ts`, which falls back to
 `navigator.wakeLock` in a browser).
 
 ### Camera and microphone (barcode scanning, voice notes)

@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { baseResponseSchema, createDataArrayResponseSchema, displayCategorySchema } from './common.ts'
 import { dataSchemaDefinitionSchema } from './data-schema.ts'
+import { hasDuplicateTimerIds, TIMER_MAX_PER_TYPE, timerInputSchema, timerSchema } from './timers.ts'
 
 export const activityTypeDefinitionSchema = z
   .object({
@@ -45,6 +46,9 @@ export const activityTypeDefinitionSchema = z
       .optional()
       .meta({ description: 'Health Connect record type (e.g. ExerciseSessionRecord)' }),
     show_on_timeline: z.boolean().meta({ description: 'Whether to show on the timeline' }),
+    timers: z.array(timerSchema).max(TIMER_MAX_PER_TYPE).meta({
+      description: "The type's timers with sounds, at most 5; empty when it has none",
+    }),
   })
   .meta({ id: 'ActivityTypeDefinition', description: 'Activity type definition with display metadata' })
 
@@ -120,6 +124,15 @@ export const updateActivityTypeDefinitionBodySchema = z
       .optional()
       .meta({ description: 'New parent activity type (null to clear)' }),
     show_on_timeline: z.boolean().optional().meta({ description: 'Whether to show on the timeline' }),
+    timers: z
+      .array(timerInputSchema)
+      .max(TIMER_MAX_PER_TYPE)
+      .refine((timers) => !hasDuplicateTimerIds(timers), 'Timer ids must be unique')
+      .optional()
+      .meta({
+        description:
+          "Replaces the type's whole list of timers (at most 5). Keep each existing timer's id so a widget or card that picked it keeps it; a timer without an id gets a new one",
+      }),
   })
   .meta({ id: 'UpdateActivityTypeDefinitionBody' })
 

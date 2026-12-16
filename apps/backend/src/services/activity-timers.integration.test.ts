@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { query } from '../db/connection.ts'
-import { getActivityById } from '../db/index.ts'
+import { getActivityById, insertActivityTypeDefinition, updateActivityTypeDefinition } from '../db/index.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { listRunningActivities, startActivity, stopActivity } from './activity-timers.ts'
+import { listRunningActivities, startActivity, stopActivity, stopOverdueTimers } from './activity-timers.ts'
 import { addActivity, deleteActivity } from './mutations.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -99,5 +99,73 @@ describe('activity timers (integration)', () => {
 
     expect(added).toMatchObject({ id, success: true })
     expect((await getActivityById(user, id))?.activity_type).toBe('meditation')
+  })
+
+  describe('with a timer', () => {
+    const TIMER_ID = randomUUID()
+    const timer = {
+      at_length: 'stop' as const,
+      bells: [],
+      count_in_s: 10,
+      count_in_ticks: false,
+      end_sound: { sound: 'bell' as const, strikes: 3 },
+      id: TIMER_ID,
+      length_s: 720,
+      start_sound: { sound: 'gong' as const, strikes: 1 },
+      vibrate: false,
+    }
+
+    let typeCount = 0
+    const givenTimer = async (user: string): Promise<string> => {
+      const name = `sit_${++typeCount}`
+      await insertActivityTypeDefinition(user, { display_category: 'meditation', display_name: 'Sit', name })
+      await updateActivityTypeDefinition(user, name, { timers: [timer] })
+      return name
+    }
+
+    test("records the timer's facts in the data", async () => {
+      const user = getTestUser()
+      const sit = await givenTimer(user)
+      const started = await startActivity(user, { activity_type: sit, timer_id: TIMER_ID })
+
+      expect(started.success).toBe(true)
+      expect((await getActivityById(user, started.id!))?.data).toEqual({
+        in_progress: true,
+        planned_length_s: 720,
+        stops_at_length: true,
+        timer_id: TIMER_ID,
+      })
+    })
+
+    test('refuses a timer the type does not have', async () => {
+      const user = getTestUser()
+      await givenTimer(user)
+      const id = randomUUID()
+
+      const started = await startActivity(user, { activity_type: 'meditation', id, timer_id: TIMER_ID })
+
+      expect(started.success).toBe(false)
+      expect(await rowCount(user, id)).toBe(0)
+    })
+
+    test('the server stops an overdue timer at start + length', async () => {
+      const user = getTestUser()
+      const sit = await givenTimer(user)
+      const start = new Date('2026-12-06T09:00:00Z')
+      const started = await startActivity(user, { activity_type: sit, start_time: start, timer_id: TIMER_ID })
+      const plain = await startActivity(user, {
+        activity_type: sit,
+        start_time: new Date('2026-12-06T08:00:00Z'),
+      })
+      expect(plain.success).toBe(true)
+
+      expect(await stopOverdueTimers(user, undefined, new Date('2026-12-06T09:11:00Z'))).toEqual([])
+      expect(await stopOverdueTimers(user, undefined, new Date('2026-12-06T10:00:00Z'))).toEqual([started.id])
+
+      const stopped = await getActivityById(user, started.id!)
+      expect(stopped?.end_time).toEqual(new Date('2026-12-06T09:12:00Z'))
+      expect(stopped?.data).toMatchObject({ in_progress: false, timer_id: TIMER_ID })
+      expect((await listRunningActivities(user)).map((a) => a.id)).toEqual([plain.id])
+    })
   })
 })

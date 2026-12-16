@@ -135,3 +135,8 @@
   opacity: 0.6;
   cursor: default;
 }
+
+.activity-timer-tile .timer-progress-bar {
+  grid-column: 1 / -1;
+  margin-top: 0.25rem;
+}

@@ -7,7 +7,7 @@ internal const val KEEP_AWAKE_BRIDGE = "AurbodaKeepAwake"
 /**
  * Exposed to the embedded web app as `window.AurbodaKeepAwake`: the live strength session calls
  * `set(true)` while it is open and `set(false)` when it closes (see
- * apps/web/src/pages/Strength/keepAwake.ts), since the WebView is not known to support the Screen
+ * apps/web/src/utils/keepAwake.ts), since the WebView is not known to support the Screen
  * Wake Lock API.
  *
  * Security: like the auth bridge's fallback, it is reachable from every frame of the WebView, but it

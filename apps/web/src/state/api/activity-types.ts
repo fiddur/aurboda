@@ -2,6 +2,7 @@ import type {
   ActivityTypeDefinitionResponse,
   DataSchemaDefinition,
   MergeActivityTypeResponse,
+  TimerInput,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -47,6 +48,7 @@ export const updateActivityTypeDefinition = async (
     icon: string
     show_on_timeline: boolean
     data_schema: DataSchemaDefinition | null
+    timers: TimerInput[]
   }>,
 ): Promise<ActivityTypeDefinition> => {
   const { token } = auth.value

@@ -62,12 +62,12 @@ export const registerActivityTools = (
 
   server.tool(
     'start_activity',
-    'Start a timer for an activity now (or at start_time): it is stored running (no end, `data.in_progress: true`) until stop_activity; discard it with delete_activity. Pass `id` (a UUID you choose) to make a retry safe.',
+    "Start a timer for an activity now (or at start_time): it is stored running (no end, `data.in_progress: true`) until stop_activity; discard it with delete_activity. Pass `id` (a UUID you choose) to make a retry safe. Pass `timer_id`, one of the type's timers with sounds (list_activity_types), to record it: a timer that stops at its length is stopped by the server at start + length. The sounds play only in a client.",
     {
       ...startActivityBodySchema.shape,
       tz: tzSchema,
     },
-    async ({ activity_type, data, id, notes, people, start_time, title, tz }) => {
+    async ({ activity_type, data, id, notes, people, start_time, timer_id, title, tz }) => {
       const result = await startActivity(
         user,
         {
@@ -77,6 +77,7 @@ export const registerActivityTools = (
           notes,
           people,
           start_time: start_time ? new Date(start_time) : undefined,
+          timer_id,
           title,
         },
         onActivityMutated,

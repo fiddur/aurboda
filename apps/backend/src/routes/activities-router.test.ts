@@ -696,6 +696,22 @@ describe('activity timers', () => {
     )
   })
 
+  test('POST /activities/start passes the timer through, and answers 400 for one the type lacks', async () => {
+    const timerId = '0b9f3c1e-2a4d-4e5f-8a6b-7c8d9e0f1a2b'
+    vi.mocked(timers.startActivity).mockResolvedValue({
+      error: `Activity type "meditation" has no timer ${timerId}`,
+      success: false,
+    })
+
+    const res = await supertest(buildApp())
+      .post('/activities/start')
+      .send({ activity_type: 'meditation', timer_id: timerId })
+
+    expect(vi.mocked(timers.startActivity).mock.calls[0]?.[1].timer_id).toBe(timerId)
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: `Activity type "meditation" has no timer ${timerId}`, success: false })
+  })
+
   test('POST /activities/start answers 409 activity_deleted for the id of a deleted activity', async () => {
     vi.mocked(timers.startActivity).mockResolvedValue({
       error: 'An activity with this id was deleted',

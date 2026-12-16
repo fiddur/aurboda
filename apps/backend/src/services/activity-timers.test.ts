@@ -4,11 +4,12 @@ import type { Activity } from '../db/types.ts'
 import type * as MutationsModule from './mutations.ts'
 
 import * as db from '../db/index.ts'
-import { listRunningActivities, startActivity, stopActivity } from './activity-timers.ts'
+import { listRunningActivities, startActivity, stopActivity, stopOverdueTimers } from './activity-timers.ts'
 import { addActivity, updateActivity } from './mutations.ts'
 
 vi.mock('../db/index.ts', () => ({
   getActivityById: vi.fn(),
+  getActivityTypeDefinition: vi.fn(),
   getRunningActivities: vi.fn(),
 }))
 
@@ -21,6 +22,30 @@ vi.mock('./mutations.ts', async (importOriginal) => ({
 const ID = '6f1c3b2a-4d5e-4f60-8a7b-9c0d1e2f3a4b'
 const NOW = new Date('2026-12-06T10:00:00Z')
 const START = new Date('2026-12-06T09:00:00Z')
+
+const TIMER_ID = '0b9f3c1e-2a4d-4e5f-8a6b-7c8d9e0f1a2b'
+
+const meditation = {
+  color: '#8b5cf6',
+  display_category: 'meditation' as const,
+  display_name: 'Meditation',
+  is_builtin: false,
+  name: 'meditation',
+  show_on_timeline: true,
+  timers: [
+    {
+      at_length: 'stop' as const,
+      bells: [{ every_s: 120, sound: { sound: 'gong' as const, strikes: 1 } }],
+      count_in_s: 10,
+      count_in_ticks: true,
+      end_sound: { sound: 'bell' as const, strikes: 3 },
+      id: TIMER_ID,
+      length_s: 720,
+      start_sound: { sound: 'gong' as const, strikes: 1 },
+      vibrate: false,
+    },
+  ],
+}
 
 const row = (overrides: Partial<Activity> = {}): Activity => ({
   activity_type: 'meditation',
@@ -82,6 +107,54 @@ describe('startActivity', () => {
       error_code: 'activity_deleted',
       success: false,
     })
+  })
+})
+
+describe('startActivity with a timer', () => {
+  test("writes the timer's facts into the data", async () => {
+    vi.mocked(db.getActivityTypeDefinition).mockResolvedValue(meditation)
+    vi.mocked(addActivity).mockResolvedValue({ id: ID, success: true })
+
+    await startActivity('alice', { activity_type: 'meditation', id: ID, timer_id: TIMER_ID }, undefined, NOW)
+
+    expect(addActivity).toHaveBeenCalledWith(
+      'alice',
+      {
+        activity_type: 'meditation',
+        data: { in_progress: true, planned_length_s: 720, stops_at_length: true, timer_id: TIMER_ID },
+        id: ID,
+        start_time: NOW,
+      },
+      undefined,
+    )
+    expect(db.getActivityTypeDefinition).toHaveBeenCalledWith('alice', 'meditation')
+  })
+
+  test('refuses a timer the type does not have, adding nothing', async () => {
+    vi.mocked(db.getActivityTypeDefinition).mockResolvedValue({ ...meditation, timers: [] })
+
+    const result = await startActivity('alice', { activity_type: 'meditation', timer_id: TIMER_ID })
+
+    expect(result).toMatchObject({ success: false })
+    expect(result.error).toContain(TIMER_ID)
+    expect(addActivity).not.toHaveBeenCalled()
+  })
+
+  test('refuses a timer on an unknown type', async () => {
+    vi.mocked(db.getActivityTypeDefinition).mockResolvedValue(null)
+
+    expect(await startActivity('alice', { activity_type: 'nope', timer_id: TIMER_ID })).toMatchObject({
+      success: false,
+    })
+    expect(addActivity).not.toHaveBeenCalled()
+  })
+
+  test('looks up no type without a timer', async () => {
+    vi.mocked(addActivity).mockResolvedValue({ id: ID, success: true })
+
+    await startActivity('alice', { activity_type: 'meditation' }, undefined, NOW)
+
+    expect(db.getActivityTypeDefinition).not.toHaveBeenCalled()
   })
 })
 
@@ -167,6 +240,42 @@ describe('stopActivity', () => {
       status: 400,
       success: false,
     })
+  })
+})
+
+describe('stopOverdueTimers', () => {
+  const timerData = { in_progress: true, planned_length_s: 720, stops_at_length: true, timer_id: TIMER_ID }
+
+  test('stops a timer past its length at start + length, and leaves the rest running', async () => {
+    const OTHER = '7a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+    const PLAIN = '1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'
+    const rows = [
+      row({ data: timerData }),
+      row({ data: { ...timerData, stops_at_length: false }, id: OTHER }),
+      row({ id: PLAIN }),
+    ]
+    vi.mocked(db.getRunningActivities).mockResolvedValue(rows)
+    vi.mocked(db.getActivityById).mockImplementation(
+      async (_user, id) => rows.find((r) => r.id === id) ?? null,
+    )
+
+    expect(await stopOverdueTimers('alice', undefined, NOW)).toEqual([ID])
+    expect(updateActivity).toHaveBeenCalledTimes(1)
+    expect(updateActivity).toHaveBeenCalledWith(
+      'alice',
+      ID,
+      { data: { in_progress: false }, end_time: new Date(START.getTime() + 720_000) },
+      undefined,
+    )
+  })
+
+  test('leaves a timer still within its length', async () => {
+    vi.mocked(db.getRunningActivities).mockResolvedValue([
+      row({ data: timerData, start_time: new Date(NOW.getTime() - 60_000) }),
+    ])
+
+    expect(await stopOverdueTimers('alice', undefined, NOW)).toEqual([])
+    expect(updateActivity).not.toHaveBeenCalled()
   })
 })
 
