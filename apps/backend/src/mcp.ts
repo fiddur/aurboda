@@ -72,6 +72,7 @@ import { registerDataSourceTools } from './mcp/data-source-tools.ts'
 import { registerDebugTools } from './mcp/debug-tools.ts'
 import { registerDeductionRuleTools } from './mcp/deduction-rule-tools.ts'
 import { registerExerciseCatalogTools } from './mcp/exercise-catalog-tools.ts'
+import { registerExerciseTimerTools } from './mcp/exercise-timer-tools.ts'
 import { registerExportTools } from './mcp/export-tools.ts'
 import { registerFeedImageTools } from './mcp/feed-image-tools.ts'
 import { registerFeedTools } from './mcp/feed-tools.ts'
@@ -329,6 +330,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   registerExerciseCatalogTools(server)
   registerStrengthPlanTools(server, user)
   registerTrainingInstructionsTools(server, user)
+  registerExerciseTimerTools(server, user)
   registerScorecardTools(server, user)
   registerFeedTools(server, user, {
     apiBaseUrl: deps.apiBaseUrl,

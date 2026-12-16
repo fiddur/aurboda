@@ -147,6 +147,14 @@ web.
 - **The notification** shows the count-in, then the type with "of 12:00", the next bell and a
   chronometer, with Stop and save and Discard (Cancel during the count-in).
 
+### Hold timers for exercises
+
+A timed strength set can be timed with a timer with sounds, a **hold timer**: its length is the goal
+of the hold, set by the set rather than the timer, and it keeps counting past it until Done. A hold
+logs no activity itself; it fills the set's seconds. Each exercise can have its own hold timer, stored
+per user and matched by name ignoring case, else the `strength_hold_timer` user setting is used. See
+[Timed holds](strength-logging.md#timed-holds).
+
 ## Android widgets
 
 Two home-screen widgets start and stop timers from the phone; see
@@ -182,6 +190,9 @@ Two home-screen widgets start and stop timers from the phone; see
 | `GET /activities/running`      | `list_running_activities` | The running activities                                                                                               |
 | `POST /activities`             | `add_activity`            | Add any activity; the optional `id` makes it safe to retry                                                           |
 | `PATCH /activity-types/{name}` | `update_activity_type`    | `timers` replaces the type's timers with sounds; `GET /activity-types` answers each type with them                   |
+| `GET /exercise-timers`         | `list_exercise_timers`    | The exercises' own hold timers                                                                                       |
+| `PUT /exercise-timers`         | `set_exercise_timer`      | Set an exercise's hold timer; `exercise` and `timer` (a timer without an `id` gets one)                              |
+| `DELETE /exercise-timers`      | `clear_exercise_timer`    | Remove an exercise's hold timer (`?exercise=`), so it uses the default again; answers `cleared`                      |
 
 `POST /activities/start` answers like `POST /activities`, and `POST /activities/{id}/stop` like
 `PATCH /activities/{id}`. A refusal for the activity's state is a 409 with `error_code`

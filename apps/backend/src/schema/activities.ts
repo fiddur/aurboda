@@ -405,6 +405,17 @@ export const activitiesTables: Record<string, string> = {
     CREATE UNIQUE INDEX IF NOT EXISTS idx_item_value_identities_field_value ON item_value_identities (field, lower(btrim(value)))
   `,
 
+  exercise_timers: `
+    CREATE TABLE IF NOT EXISTS exercise_timers (
+      exercise   TEXT PRIMARY KEY,
+      timer      JSONB NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `,
+  exercise_timers_indexes: `
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_exercise_timers_exercise ON exercise_timers (lower(btrim(exercise)))
+  `,
+
   strength_plans: `
     CREATE TABLE IF NOT EXISTS strength_plans (
       id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),

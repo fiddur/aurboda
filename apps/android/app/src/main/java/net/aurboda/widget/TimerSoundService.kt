@@ -110,6 +110,7 @@ class TimerSoundService : Service() {
         scheduleNextCue()
         postAt(next.start_millis, now) { onStartSound() }
         timerRunLengthEnd(next)?.let { end -> postAt(end, now) { onLength(end) } }
+        timerRunWakeLockReleaseAt(next)?.let { at -> postAt(at, now) { releaseWakeLock() } }
         postAt(timerRunEnd(next), now) { finish() }
     }
 
@@ -161,10 +162,10 @@ class TimerSoundService : Service() {
         val current = run ?: return
         val recordId = current.record_id
         if (recordId != null) {
-            val tap = ActivityTimerStore.tap(applicationContext) { records, _ -> stopRecordAt(records, recordId, end) }
-            // The record is no longer running, but the end sound still plays out: the run lets go of it.
+            // The run lets go of the record before it stops, so a render from another thread cannot cut the end sound.
             run = current.copy(record_id = null)
             active = run
+            val tap = ActivityTimerStore.tap(applicationContext) { records, _ -> stopRecordAt(records, recordId, end) }
             if (tap.status != TimerTapStatus.None) {
                 renderActivityTimers(applicationContext)
                 ActivityTimerSyncWorker.enqueue(applicationContext)
@@ -313,13 +314,17 @@ class TimerSoundService : Service() {
                 }
     }
 
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+    }
+
     /** Stops what the current run scheduled and holds; the sounds stay loaded for the next run. */
     private fun teardown() {
         handler.removeCallbacksAndMessages(null)
         abandonFocus.run()
         soundPool?.autoPause()
-        wakeLock?.let { if (it.isHeld) it.release() }
-        wakeLock = null
+        releaseWakeLock()
         cues = emptyList()
         nextCue = 0
     }

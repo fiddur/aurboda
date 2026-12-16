@@ -18,6 +18,7 @@ import { reminderTimeOfDayRe } from './reminders.ts'
 import { reportImportMappingSchema } from './reports.ts'
 import { defaultSleepNeedMinutes, sleepNeedMinutesSchema } from './sleep.ts'
 import { garminDataTypeSchema } from './sync.ts'
+import { type Timer, timerInputSchema, timerSchema, timerSoundSchema } from './timers.ts'
 import { ianaTimezoneSchema } from './timezone.ts'
 import { trainingLoadSettingsSchema } from './training-load.ts'
 
@@ -347,6 +348,19 @@ export const strengthRestLengthsSeconds = [60, 90, 120, 150, 180, 240, 300] as c
 export const defaultStrengthRestSeconds = 120
 
 export const defaultStrengthPlanReminderTime = '07:00'
+
+/** The hold timer of an exercise that has none of its own, until the user sets `strength_hold_timer`. */
+export const defaultStrengthHoldTimer: Timer = {
+  at_length: 'keep_going',
+  bells: [],
+  count_in_s: 5,
+  count_in_ticks: true,
+  end_sound: { sound: 'gong', strikes: 1 },
+  id: '00000000-0000-4000-8000-000000002454',
+  length_s: null,
+  start_sound: { sound: 'beep', strikes: 1 },
+  vibrate: false,
+}
 export const strengthWeightUnits = ['kg', 'lb'] as const
 export type StrengthWeightUnit = (typeof strengthWeightUnits)[number]
 export const defaultStrengthWeightUnit: StrengthWeightUnit = 'kg'
@@ -498,12 +512,20 @@ export const updateSettingsInputSchema = z
         description:
           'Local time (HH:MM, five-minute steps) of the reminder of a strength workout planned for the day (set to null to reset to 07:00)',
       }),
+    strength_hold_timer: timerInputSchema.nullable().optional().meta({
+      description:
+        "The hold timer of an exercise that has none of its own (a count-in, a start sound, bells, an end sound at the hold's goal): `length_s` and `at_length` are stored but not used, as the goal comes from the set. The server fills a missing id (set to null to reset to the default: a 5 s count-in with ticks, a beep to start and a gong at the goal)",
+    }),
     strength_rest_seconds: strengthRestSecondsInputSchema
       .nullable()
       .optional()
       .meta({
         description: `The rest after a logged set in a live strength session, in seconds: one of ${strengthRestLengthsSeconds.join(', ')} (set to null to reset to the default, ${defaultStrengthRestSeconds})`,
       }),
+    strength_rest_sound: timerSoundSchema.nullable().optional().meta({
+      description:
+        'The sound played when the rest of a live strength session ends (set to null for none, the default: it only vibrates)',
+    }),
     strength_weight_step: strengthWeightStepInputSchema
       .nullable()
       .optional()
@@ -839,8 +861,15 @@ export const userSettingsResponseSchema = baseResponseSchema
     strength_plan_reminder_time: z.string().default(defaultStrengthPlanReminderTime).meta({
       description: 'Local time of the planned strength workout reminder',
     }),
+    strength_hold_timer: timerSchema.default({ ...defaultStrengthHoldTimer }).meta({
+      description:
+        'The hold timer of an exercise that has none of its own; its `length_s` and `at_length` are not used, as the goal comes from the set',
+    }),
     strength_rest_seconds: z.number().int().default(defaultStrengthRestSeconds).meta({
       description: 'The rest after a logged set in a live strength session, in seconds',
+    }),
+    strength_rest_sound: timerSoundSchema.nullable().default(null).meta({
+      description: 'The sound played when the rest of a live strength session ends; null for none',
     }),
     strength_weight_step: z
       .number()

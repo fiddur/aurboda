@@ -356,6 +356,19 @@ class ActivityTimerModelTest {
     }
 
     @Test
+    fun `a timer sent as one finished activity carries the facts a start would have`() {
+        assertEquals(
+            """{"timer_id":"sit-12","planned_length_s":720,"stops_at_length":true}""",
+            timerCreateData("sit-12", sit).toString(),
+        )
+        assertEquals(
+            """{"timer_id":"gone","stops_at_length":false}""",
+            timerCreateData("gone", null).toString(),
+        )
+        assertNull(timerCreateData(null, sit))
+    }
+
+    @Test
     fun `the picker keeps the timers of the picked types that still have them`() {
         val timers = mapOf("reading" to listOf(sit))
         assertEquals(mapOf("reading" to "sit-12"), pickedTimerIds(mapOf("reading" to "sit-12", "yoga" to "y1"), listOf("reading", "yoga"), timers))

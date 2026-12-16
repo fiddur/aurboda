@@ -148,15 +148,19 @@ const bellTimes = (bell: TimerBell, limit: number): number[] => {
 
 const kindOrder: Record<TimerCueKind, number> = { bell: 2, end: 3, start: 1, tick: 0 }
 
+const withLength = <T extends Pick<Timer, 'length_s'>>(timer: T, length_s: number | null | undefined): T =>
+  length_s === undefined ? timer : { ...timer, length_s }
+
 /**
  * Every strike the timer plays, sorted by time: count-in ticks (the last three seconds, when on), the
  * start sound at 0, the bells strictly before the length and the end sound at the length. An
- * open-ended timer's bells run up to `horizon_s`.
+ * open-ended timer's bells run up to `horizon_s`. `length_s` overrides the timer's own length.
  */
 export const timerCues = (
-  timer: Pick<Timer, 'bells' | 'count_in_s' | 'count_in_ticks' | 'end_sound' | 'length_s' | 'start_sound'>,
-  { horizon_s = TIMER_DEFAULT_HORIZON_S }: { horizon_s?: number } = {},
+  source: Pick<Timer, 'bells' | 'count_in_s' | 'count_in_ticks' | 'end_sound' | 'length_s' | 'start_sound'>,
+  { horizon_s = TIMER_DEFAULT_HORIZON_S, length_s }: { horizon_s?: number; length_s?: number | null } = {},
 ): TimerCue[] => {
+  const timer = withLength(source, length_s)
   const ticks: TimerCue[] = timer.count_in_ticks
     ? Array.from({ length: Math.min(TICK_COUNT, timer.count_in_s) }, (_, i) => ({
         at_s: -(i + 1),
@@ -213,14 +217,16 @@ export type TimerPhase =
 
 /**
  * Where a run stands at `now`. Until the start sound has a time, it is due `count_in_s` after the
- * count-in started.
+ * count-in started. `length_s` overrides the timer's own length.
  */
 export const timerPhase = (
-  timer: Pick<Timer, 'bells' | 'count_in_s' | 'end_sound' | 'length_s'>,
+  source: Pick<Timer, 'bells' | 'count_in_s' | 'end_sound' | 'length_s'>,
   startSoundAt: Date | null,
   countInStartedAt: Date,
   now: Date,
+  { length_s }: { length_s?: number | null } = {},
 ): TimerPhase => {
+  const timer = withLength(source, length_s)
   const start = startSoundAt?.getTime() ?? countInStartedAt.getTime() + timer.count_in_s * 1000
   const elapsed_s = (now.getTime() - start) / 1000
   if (elapsed_s < 0) return { phase: 'count_in', remaining_s: -elapsed_s }

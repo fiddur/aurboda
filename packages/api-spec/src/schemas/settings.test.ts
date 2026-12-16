@@ -8,6 +8,7 @@ import {
 } from './data-sources-overview.ts'
 import {
   defaultSearchIndexing,
+  defaultStrengthHoldTimer,
   defaultStrengthWeightSteps,
   effectiveStrengthWeightStep,
   searchIndexingKinds,
@@ -129,6 +130,54 @@ describe('strength_rest_seconds and strength_weight_step', () => {
     const { strength_rest_seconds, strength_weight_step } = userSettingsResponseSchema.shape
     assert.equal(strength_rest_seconds.parse(undefined), 120)
     assert.equal(strength_weight_step.parse(undefined), 2.5)
+  })
+})
+
+describe('strength_hold_timer and strength_rest_sound', () => {
+  const parse = (input: Record<string, unknown>) => updateSettingsInputSchema.safeParse(input)
+  const { id: _, ...withoutId } = defaultStrengthHoldTimer
+
+  it('takes a hold timer with or without an id, a rest sound, and null', () => {
+    assert.equal(parse({ strength_hold_timer: defaultStrengthHoldTimer }).success, true)
+    assert.equal(parse({ strength_hold_timer: withoutId }).success, true)
+    assert.equal(parse({ strength_hold_timer: null }).success, true)
+    assert.equal(parse({ strength_rest_sound: { sound: 'bell', strikes: 2 } }).success, true)
+    assert.equal(parse({ strength_rest_sound: null }).success, true)
+  })
+
+  it('refuses a rest sound it does not know and a hold timer without its fields', () => {
+    assert.equal(parse({ strength_rest_sound: { sound: 'horn', strikes: 1 } }).success, false)
+    assert.equal(parse({ strength_rest_sound: { sound: 'bell', strikes: 6 } }).success, false)
+    assert.equal(parse({ strength_hold_timer: { count_in_s: 5 } }).success, false)
+  })
+
+  it('reads as the built-in hold timer and no rest sound when nothing is stored', () => {
+    const { strength_hold_timer, strength_rest_sound } = userSettingsResponseSchema.shape
+    assert.deepEqual(strength_hold_timer.parse(undefined), defaultStrengthHoldTimer)
+    assert.equal(strength_rest_sound.parse(undefined), null)
+  })
+
+  it('is a 5 s count-in with ticks, a beep to start, a gong at the goal and no bells', () => {
+    assert.deepEqual(
+      {
+        at_length: defaultStrengthHoldTimer.at_length,
+        bells: defaultStrengthHoldTimer.bells,
+        count_in_s: defaultStrengthHoldTimer.count_in_s,
+        count_in_ticks: defaultStrengthHoldTimer.count_in_ticks,
+        end_sound: defaultStrengthHoldTimer.end_sound,
+        start_sound: defaultStrengthHoldTimer.start_sound,
+        vibrate: defaultStrengthHoldTimer.vibrate,
+      },
+      {
+        at_length: 'keep_going',
+        bells: [],
+        count_in_s: 5,
+        count_in_ticks: true,
+        end_sound: { sound: 'gong', strikes: 1 },
+        start_sound: { sound: 'beep', strikes: 1 },
+        vibrate: false,
+      },
+    )
   })
 })
 

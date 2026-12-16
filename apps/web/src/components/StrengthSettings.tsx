@@ -1,18 +1,20 @@
-import type { UpdateSettingsInput } from '@aurboda/api-spec'
-
+import { defaultStrengthHoldTimer, type Timer, type UpdateSettingsInput } from '@aurboda/api-spec'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'preact/hooks'
 
 import type { WeightUnit } from '../utils/weightUnit'
 
+import { draftFromTimer, timerFromDraft } from '../pages/ActivityTypeMeta/timerEditor'
 import { clearLegacyPref } from '../pages/Strength/draftStorage'
 import { weightSteps } from '../pages/Strength/formModel'
 import { strengthPrefs } from '../pages/Strength/prefsModel'
 import { formatClock, REST_LENGTHS_S } from '../pages/Strength/restTimer'
 import { fetchUserSettings, updateUserSettings } from '../state/api'
 import { auth } from '../state/auth'
+import { holdTimerDraft, holdTimerSummary } from './HoldTimer/holdModel'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
+import { SoundPicker, TimerEditor } from './TimerPlayer/TimerEditor'
 
 const UNITS: { label: string; value: WeightUnit }[] = [
   { label: 'Kilograms (kg)', value: 'kg' },
@@ -27,16 +29,21 @@ export function StrengthSettings() {
     queryKey: ['userSettings'],
   })
   const [status, setStatus] = useState<SaveStatus>({ status: 'idle' })
+  const [editingHold, setEditingHold] = useState(false)
   const prefs = strengthPrefs(settings, {}, {})
+  const holdTimer: Timer = settings?.strength_hold_timer ?? defaultStrengthHoldTimer
+  const holdIsDefault = holdTimer.id === defaultStrengthHoldTimer.id
 
-  const save = async (update: UpdateSettingsInput) => {
+  const save = async (update: UpdateSettingsInput): Promise<boolean> => {
     setStatus({ status: 'saving' })
     try {
       const result = await updateUserSettings(update)
       queryClient.setQueryData(['userSettings'], result)
       setStatus({ status: 'saved', time: new Date() })
+      return true
     } catch (err) {
       setStatus({ error: err instanceof Error ? err.message : 'Failed to save', status: 'error' })
+      return false
     }
   }
 
@@ -48,6 +55,12 @@ export function StrengthSettings() {
   const chooseRest = (seconds: number) => {
     clearLegacyPref('rest_s')
     void save({ strength_rest_seconds: seconds })
+  }
+
+  const saveHoldTimer = async (draft: Parameters<typeof timerFromDraft>[0]) => {
+    const checked = timerFromDraft(draft)
+    if ('error' in checked) return
+    if (await save({ strength_hold_timer: checked.timer })) setEditingHold(false)
   }
 
   const chooseStep = (step: number) => {
@@ -97,6 +110,54 @@ export function StrengthSettings() {
           ))}
         </select>
         <p class="field-description">How long the rest timer of a live session runs after each logged set.</p>
+      </div>
+      <div class="form-field">
+        <label for="strength-rest-sound">Sound when rest ends</label>
+        <SoundPicker
+          id="strength-rest-sound"
+          label="Sound when rest ends"
+          value={settings?.strength_rest_sound ?? null}
+          allowNone
+          onChange={(sound) => void save({ strength_rest_sound: sound })}
+        />
+        <p class="field-description">
+          Played when the rest timer of a live session reaches zero, besides the vibration; None only
+          vibrates.
+        </p>
+      </div>
+      <div class="form-field">
+        <h3>Hold timer</h3>
+        <p>{holdTimerSummary(holdTimer)}</p>
+        <p class="field-description">
+          Time it on a timed set (a plank, a dead hang) plays it, unless the exercise has a hold timer of its
+          own. The goal, where the end sound rings, comes from the set: the planned time, the seconds typed,
+          else the last hold.
+        </p>
+        {editingHold ? (
+          <TimerEditor
+            initial={holdIsDefault ? holdTimerDraft(holdTimer, false) : draftFromTimer(holdTimer)}
+            saving={status.status === 'saving'}
+            error={status.status === 'error' ? (status.error ?? '') : ''}
+            withLength={false}
+            onSave={(draft) => void saveHoldTimer(draft)}
+            onCancel={() => setEditingHold(false)}
+          />
+        ) : (
+          <div class="strength-hold-timer-actions">
+            <button type="button" class="btn-secondary" onClick={() => setEditingHold(true)}>
+              Edit hold timer
+            </button>
+            {!holdIsDefault && (
+              <button
+                type="button"
+                class="btn-secondary"
+                onClick={() => void save({ strength_hold_timer: null })}
+              >
+                Reset to the built-in one
+              </button>
+            )}
+          </div>
+        )}
       </div>
       <div class="form-field">
         <label for="strength-weight-step">Weight step</label>

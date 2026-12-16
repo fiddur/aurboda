@@ -206,6 +206,7 @@ export const useStrengthPrefs = () => {
 
   return {
     ...strengthPrefs(data, legacy, chosen),
+    rest_sound: data?.strength_rest_sound ?? null,
     setRestS: (rest_s: number) => {
       setChosen((c) => ({ ...c, rest_s }))
       clearLegacyPref('rest_s')

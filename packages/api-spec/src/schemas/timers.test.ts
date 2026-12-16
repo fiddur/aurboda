@@ -160,6 +160,21 @@ describe('timerCues', () => {
     assert.equal(cues.filter((c) => c.kind === 'end').length, 0)
   })
 
+  it("takes a length in place of the timer's own: the goal of a hold", () => {
+    const hold = timer({ at_length: 'keep_going', bells: [], count_in_ticks: false, length_s: null })
+    assert.deepEqual(
+      timerCues(hold, { length_s: 45 }).map((c) => [c.at_s, c.kind]),
+      [
+        [0, 'start'],
+        [45, 'end'],
+        [46.4, 'end'],
+        [47.8, 'end'],
+      ],
+    )
+    assert.equal(timerCues(timer(), { length_s: null }).filter((c) => c.kind === 'end').length, 0)
+    assert.deepEqual(timerCues(timer(), { length_s: undefined }), timerCues(timer()))
+  })
+
   it('plays nothing for a silent timer', () => {
     assert.deepEqual(
       timerCues(timer({ bells: [], count_in_ticks: false, end_sound: null, start_sound: null })),
@@ -200,6 +215,19 @@ describe('timerNextCue and timerPhase', () => {
       elapsed_s: 732,
       over_s: 12,
       phase: 'over',
+    })
+  })
+
+  it("measures against a length given in place of the timer's own", () => {
+    assert.deepEqual(timerPhase(timer(), at(0), at(0), at(50), { length_s: 45 }), {
+      elapsed_s: 50,
+      over_s: 5,
+      phase: 'over',
+    })
+    assert.deepEqual(timerPhase(timer({ bells: [] }), at(0), at(0), at(800), { length_s: null }), {
+      elapsed_s: 800,
+      length_s: null,
+      phase: 'running',
     })
   })
 

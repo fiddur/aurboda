@@ -24,6 +24,7 @@ import { defaultAggregation } from '../../utils/measures'
 import { newWidgetId } from '../../utils/widget-id'
 import { itemFieldCatalog } from './catalogEntryView'
 import { ExerciseIdentity } from './ExerciseIdentity'
+import { HoldTimerSectionFor } from './HoldTimerSection'
 import { DoneCard } from './ItemCards'
 import {
   availableMeasures,
@@ -362,6 +363,8 @@ export function ActivityTypeItem() {
           </label>
 
           <MeasureChart all={sessions} item={item} lookback={lookback} />
+
+          <HoldTimerSectionFor field={field} sessions={sessions} value={value} />
 
           <section class="activity-type-item-section">
             <h2>History</h2>

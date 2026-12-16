@@ -56,6 +56,16 @@ fun timerRunEnd(run: TimerSoundRun): Long {
     return min(cap, max(lengthEnd, lastCue) + TIMER_RING_OUT_MILLIS)
 }
 
+/**
+ * When the player of a run that keeps going (or has no length) lets go of the CPU: once its last cue has rung out,
+ * though the run itself goes on until stopped. Null for a stop timer, whose player ends then ([timerRunEnd]).
+ */
+fun timerRunWakeLockReleaseAt(run: TimerSoundRun): Long? {
+    if (timerRunLengthEnd(run) != null) return null
+    val lastCue = timerCues(run.timer).lastOrNull()?.let { run.start_millis + (it.at_s * 1000).roundToLong() } ?: run.start_millis
+    return min(run.start_millis + TIMER_SOUND_MAX_MILLIS, lastCue + TIMER_RING_OUT_MILLIS)
+}
+
 /** How long the run's wake lock is held from [now]: until it ends and a minute more, at most [TIMER_SOUND_MAX_MILLIS]. */
 fun timerRunWakeLockMillis(run: TimerSoundRun, now: Long): Long =
     (timerRunEnd(run) - now + WAKE_LOCK_SLACK_MILLIS).coerceIn(WAKE_LOCK_SLACK_MILLIS, TIMER_SOUND_MAX_MILLIS)

@@ -143,6 +143,7 @@ const Settings = lazyPage(() => import('./pages/Settings/index.jsx'), 'Settings'
 const Signup = lazyPage(() => import('./pages/Signup/index.jsx'), 'Signup')
 const Sleep = lazyPage(() => import('./pages/Sleep/index.jsx'), 'Sleep')
 const StrengthLog = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthLog')
+const StrengthHold = lazyPage(() => import('./pages/Strength/Hold.jsx'), 'StrengthHold')
 const StrengthSession = lazyPage(() => import('./pages/Strength/Session.jsx'), 'StrengthSession')
 const StrengthSessionSummary = lazyPage(
   () => import('./pages/Strength/SessionSummary.jsx'),
@@ -239,6 +240,7 @@ function AppShell() {
             <Route path="/strength/session/:id" component={StrengthSession} />
             <Route path="/strength/live" component={StrengthSession} />
             <Route path="/strength/log" component={StrengthLog} />
+            <Route path="/strength/hold" component={StrengthHold} />
             <Route path="/strength/plan/new" component={StrengthPlanEditor} />
             <Route path="/strength/plan/:id" component={StrengthPlanEditor} />
             <Route path="/strength/progress" component={StrengthProgress} />

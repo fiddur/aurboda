@@ -29,7 +29,6 @@ object ActivityTimerNotifications {
         configs: Map<Int, TimerWidgetConfig>,
         display: (String) -> TimerTypeDisplay,
     ) {
-        // The player's foreground notification is the one of the run it plays.
         val playing = TimerSoundService.active?.record_id
         val wanted = records.filter { it.isRunning && !it.refused && it.id != playing && configs[it.widget_id]?.notify == true }
         val wantedIds = wanted.map { notificationId(it) }.toSet()

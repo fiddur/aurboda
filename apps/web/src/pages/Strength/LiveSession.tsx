@@ -7,6 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import type { WeightUnit } from '../../utils/weightUnit'
 
+import { lastHoldOf } from '../../components/HoldTimer/holdModel'
+import { previewTimerSound, timerAudio } from '../../components/TimerPlayer/runner'
 import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
 import { keepScreenAwake } from '../../utils/keepAwake'
@@ -135,6 +137,11 @@ const CurrentBlock = ({
           idPrefix={`${block.id}-next`}
           initial={nextSetPrefill(block, lastItems)}
           timed={timed}
+          timeIt={{
+            exercise: block.exercise,
+            last: lastHoldOf([...lastItems, ...setsOfExercise(draft.blocks, block.exercise)]),
+            planned: block.planned[0]?.time,
+          }}
           submitLabel={`Log set ${setNumber}`}
           weightStep={weightStep}
           weightUnit={weightUnit}
@@ -256,22 +263,29 @@ export const LiveSession = ({
     [store, queue],
   )
 
-  const changeBlocks = (fn: (blocks: ExerciseBlock[]) => ExerciseBlock[], opts?: { logged?: boolean }) =>
+  const changeBlocks = (fn: (blocks: ExerciseBlock[]) => ExerciseBlock[], opts?: { logged?: boolean }) => {
+    // The rest's end sound plays without a tap; the tap that logs the set lets the page play it.
+    if (opts?.logged && prefs.rest_sound) timerAudio.unlock()
     change((d) => ({
       ...d,
       blocks: fn(d.blocks),
       ...(opts?.logged ? { last_set_at: new Date().toISOString() } : {}),
     }))
+  }
 
+  const restSound = prefs.rest_sound
   const lastSetAt = draft.last_set_at
   const rest = finishing ? undefined : restState(lastSetAt, prefs.rest_s, now, restAdjust)
   const resting = rest !== undefined
   const wasResting = useRef(resting)
   useEffect(() => {
     const skipped = restAdjust?.skipped && restAdjust.for_set_at === draft.last_set_at
-    if (wasResting.current && !resting && !skipped && !finishing) navigator.vibrate?.(VIBRATE_MS)
+    if (wasResting.current && !resting && !skipped && !finishing) {
+      navigator.vibrate?.(VIBRATE_MS)
+      if (restSound) previewTimerSound(restSound)
+    }
     wasResting.current = resting
-  }, [resting, restAdjust, draft.last_set_at, finishing])
+  }, [resting, restAdjust, draft.last_set_at, finishing, restSound])
 
   const statusRef = useRef(status)
   statusRef.current = status

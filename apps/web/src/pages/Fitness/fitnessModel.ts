@@ -4,6 +4,7 @@ import {
   type Scorecard,
   type ScorecardComputedRow,
   type ScorecardMissing,
+  type ScorecardRecordSource,
   type ScorecardSide,
   type ScorecardTemplate,
 } from '@aurboda/api-spec'
@@ -143,8 +144,29 @@ export const addMetricHref = (metric: string): string =>
 
 export const LOG_STRENGTH_HREF = '/strength/workouts'
 
+/** The hold page of a record source's exercise, with the goal when there is one. */
+export const holdHref = (source: ScorecardRecordSource, goal: number | undefined): string => {
+  const params = new URLSearchParams()
+  if (source.exercise_key !== undefined) params.set('exercise_key', source.exercise_key)
+  else if (source.exercise_name !== undefined) params.set('exercise', source.exercise_name)
+  if (goal !== undefined && goal >= 1) params.set('goal', String(Math.round(goal)))
+  return `/strength/hold?${params.toString()}`
+}
+
+/** Time it for a timed test (the longest hold): one per side of a left/right test, the reference as the goal. */
+const holdActions = (row: ScorecardComputedRow): RowAction[] => {
+  if (row.source.type !== 'record' || row.source.measure !== 'max_time') return []
+  if (row.paired_source?.type === 'record') {
+    return [
+      { href: holdHref(row.source, row.reference_value), label: 'Time it left' },
+      { href: holdHref(row.paired_source, row.reference_value), label: 'Time it right' },
+    ]
+  }
+  return [{ href: holdHref(row.source, row.reference_value), label: 'Time it' }]
+}
+
 export const rowActions = (row: ScorecardComputedRow): RowAction[] => {
-  if (row.source.type === 'record') return [{ href: LOG_STRENGTH_HREF, label: 'Log' }]
+  if (row.source.type === 'record') return [{ href: LOG_STRENGTH_HREF, label: 'Log' }, ...holdActions(row)]
   if (row.paired_source?.type === 'metric') {
     return [
       { href: addMetricHref(row.source.metric), label: 'Add left' },

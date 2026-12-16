@@ -38,6 +38,13 @@ const recordRow = (overrides: Partial<ScorecardComputedRow> = {}): ScorecardComp
     ...overrides,
   })
 
+const e1rmRow = (overrides: Partial<ScorecardComputedRow> = {}): ScorecardComputedRow =>
+  metricRow({
+    name: 'Bench press',
+    source: { exercise_key: 'bench_press', measure: 'e1rm', type: 'record' },
+    ...overrides,
+  })
+
 const pairedRow = (overrides: Partial<ScorecardComputedRow> = {}): ScorecardComputedRow =>
   metricRow({
     name: 'Grip strength',
@@ -243,7 +250,10 @@ describe('rowView', () => {
   test('expired: the result that left, how to retest, and the sides as history links', () => {
     const row = recordRow({ expired: { at: '2024-10-18T10:00:00', value: 55 }, unit: 's' })
     expect(rowView(row, NOW)).toEqual({
-      actions: [{ href: '/strength/workouts', label: 'Log' }],
+      actions: [
+        { href: '/strength/workouts', label: 'Log' },
+        { href: '/strength/hold?exercise_key=dead_hang', label: 'Time it' },
+      ],
       kind: 'expired',
       line: '18 Oct 2024 · left the 12 months',
       sides: null,
@@ -311,8 +321,34 @@ describe('links', () => {
   })
 
   test('a record row has no metric link and logs a session', () => {
-    expect(rowNameHref(recordRow())).toBeNull()
-    expect(rowActions(recordRow())).toEqual([{ href: '/strength/workouts', label: 'Log' }])
+    expect(rowNameHref(e1rmRow())).toBeNull()
+    expect(rowActions(e1rmRow())).toEqual([{ href: '/strength/workouts', label: 'Log' }])
+  })
+
+  test('a timed record row also times a hold, with the reference as the goal', () => {
+    expect(rowActions(recordRow({ reference_value: 59.6 }))).toEqual([
+      { href: '/strength/workouts', label: 'Log' },
+      { href: '/strength/hold?exercise_key=dead_hang&goal=60', label: 'Time it' },
+    ])
+    expect(
+      rowActions(recordRow({ source: { exercise_name: 'Wall sit', measure: 'max_time', type: 'record' } })),
+    ).toEqual([
+      { href: '/strength/workouts', label: 'Log' },
+      { href: '/strength/hold?exercise=Wall+sit', label: 'Time it' },
+    ])
+  })
+
+  test('a left/right timed record row times each side', () => {
+    const row = recordRow({
+      paired_source: { exercise_key: 'one_arm_hang_right', measure: 'max_time', type: 'record' },
+      reference_value: 30,
+      source: { exercise_key: 'one_arm_hang_left', measure: 'max_time', type: 'record' },
+    })
+    expect(rowActions(row)).toEqual([
+      { href: '/strength/workouts', label: 'Log' },
+      { href: '/strength/hold?exercise_key=one_arm_hang_left&goal=30', label: 'Time it left' },
+      { href: '/strength/hold?exercise_key=one_arm_hang_right&goal=30', label: 'Time it right' },
+    ])
   })
 })
 
