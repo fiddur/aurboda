@@ -221,6 +221,40 @@ are chosen with the pickers on the live page or in the **Strength** section of S
 user between the browser and the app, and can also be set through `PATCH /user/settings` or the
 `update_user_settings` MCP tool. The past-session and plan editors use the same weight step.
 
+`strength_rest_sound` (a timer sound, `{ sound, strikes }`, or null for none, the default) rings when
+the rest timer reaches zero, besides the vibration. It is chosen under **Sound when rest ends** in the
+**Strength** section of Settings.
+
+### Timed holds
+
+A timed set (a plank, a dead hang) has **Time it** under its Seconds on the live page. It plays a
+[timer with sounds](activity-timers.md#timers-with-sounds) as a **hold timer**: a count-in, a start
+sound, bells, and an end sound at the goal; the hold runs on past the goal ("+0:07 past the goal")
+until **Done**, which fills Seconds with the whole seconds held, counted from the start sound. The set
+is then logged with **Log set** as usual. **Cancel** fills nothing.
+
+- **The goal** is the set's planned time, else the Seconds typed, else the exercise's last hold;
+  without any of them the hold has no goal and no end sound. The button shows it: "Time it (goal 1:00)".
+- **The hold timer** is the exercise's own, else the default one. The default is the
+  `strength_hold_timer` setting, edited under **Hold timer** in the **Strength** section of Settings
+  (with **Reset to the built-in one**); built in it is a 5-second count-in with ticks, a beep to start,
+  no bells, a gong at the goal, keeping on counting, no vibration. Its length and "at the length" are
+  not used: the goal stands in for the length.
+- **Edit sounds**, in the player, edits the exercise's own timer; saving one gives the exercise its
+  own, and **Use my default** removes it. The exercise's page (`/activity-type/strength_training/item/…`
+  for an exercise done as timed sets) has a **Hold timer** section with the same editor.
+- An exercise's own timer is stored per user, matched by name ignoring case and surrounding spaces,
+  and follows the name when exercise names are merged. It is read and written through
+  `GET/PUT/DELETE /exercise-timers` and the `list_exercise_timers`, `set_exercise_timer` and
+  `clear_exercise_timer` MCP tools (see [Activity timers](activity-timers.md#api)).
+- **A hold logs no activity of its own**: only the set does. In the Android app the sounds play
+  natively, with the screen off.
+
+**`/strength/hold`** times one hold outside a session: the [fitness scorecard](fitness-scorecard.md)'s
+**Time it** opens it with the exercise (`exercise_key` or `exercise`) and the row's reference as the
+`goal` (else the last hold). **Done** logs a strength session of that one set, from the start sound
+to Done, and goes back to the scorecard; a failed save offers to retry or to discard the hold.
+
 ### Weight unit
 
 `strength_weight_unit` (`kg`, the default, or `lb`), chosen in the **Strength** section of Settings,

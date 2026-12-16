@@ -20,6 +20,7 @@ vi.mock('../db/index.ts', () => ({
   getActivityTypeDefinition: vi.fn(),
   getItemValueAlias: vi.fn(),
   listItemValueAliases: vi.fn(),
+  moveExerciseTimer: vi.fn().mockResolvedValue('none'),
   moveItemValueIdentity: vi.fn().mockResolvedValue('none'),
   repointItemValueAliases: vi.fn().mockResolvedValue(0),
   repointSharedExercises: vi.fn().mockResolvedValue(0),
@@ -224,6 +225,7 @@ describe('mergeItemValues', () => {
       'Dumbbell Bicep Curl',
       'Dumbbell Curl',
     )
+    expect(db.moveExerciseTimer).toHaveBeenCalledWith(user, 'Dumbbell Bicep Curl', 'Dumbbell Curl')
     expect(db.deleteItemValueAliasesByAlias).toHaveBeenCalledWith(user, 'sets.exercise', 'Dumbbell Curl')
     expect(db.upsertItemValueAlias).toHaveBeenCalledWith(
       user,
@@ -255,8 +257,15 @@ describe('mergeItemValues', () => {
       'dumbbell curl',
       'Dumbbell Curl',
     )
+    expect(db.moveExerciseTimer).toHaveBeenCalledWith(user, 'dumbbell curl', 'Dumbbell Curl')
     expect(db.deleteItemValueAliasesByAlias).not.toHaveBeenCalled()
     expect(db.upsertItemValueAlias).not.toHaveBeenCalled()
+  })
+
+  test('moves exercise timers only for the exercise path', async () => {
+    await mergeItemValues(user, 'strength_training', { field: 'sets.side', source: 'L', target: 'Left' })
+    expect(db.moveItemValueIdentity).toHaveBeenCalledWith(user, 'sets.side', 'L', 'Left')
+    expect(db.moveExerciseTimer).not.toHaveBeenCalled()
   })
 
   test('rejects equal values', async () => {
@@ -269,6 +278,7 @@ describe('mergeItemValues', () => {
     expect(db.rewriteItemValue).not.toHaveBeenCalled()
     expect(db.repointSharedExercises).not.toHaveBeenCalled()
     expect(db.moveItemValueIdentity).not.toHaveBeenCalled()
+    expect(db.moveExerciseTimer).not.toHaveBeenCalled()
   })
 
   test('rejects an unknown type with a not found error', async () => {

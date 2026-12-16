@@ -126,6 +126,9 @@ See [Strength plans](features/strength-plans.md).
 | `delete_strength_plan`      | Delete a plan; sessions started from it are kept                                                                                                                                                                                              |
 | `get_training_instructions` | The user's private training instructions (`text`, `updated_at`): goals, split, equipment, injuries; read before planning                                                                                                                      |
 | `set_training_instructions` | Replace the training instructions with `text` (at most 10000 characters; empty clears them)                                                                                                                                                   |
+| `list_exercise_timers`      | The exercises' own hold timers (`exercise`, `timer`); an exercise without one uses the `strength_hold_timer` setting                                                                                                                          |
+| `set_exercise_timer`        | Set the hold timer that Time it plays for an `exercise` (matched ignoring case): `timer` is a timer with sounds, its length unused                                                                                                            |
+| `clear_exercise_timer`      | Remove an exercise's hold timer, so it uses the default again; answers `cleared`                                                                                                                                                              |
 
 ### Fitness scorecard tools
 

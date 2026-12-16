@@ -1,6 +1,9 @@
 package net.aurboda.widget
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import net.aurboda.ActivityTypeDefinition
 import java.time.Instant
 import java.time.LocalDate
@@ -558,6 +561,20 @@ fun tapStartsTimerSound(config: TimerWidgetConfig, activityType: String): Boolea
 /** The timer [timerId] of [activityType] among the cached [types], or null when it is gone. */
 fun typeTimer(types: List<ActivityTypeDefinition>, activityType: String, timerId: String?): TimerSpec? =
     timerId?.let { id -> types.firstOrNull { it.name == activityType }?.timers?.firstOrNull { it.id == id } }
+
+/**
+ * The timer facts the server writes into an activity started with a timer (`timerActivityData` in api-spec), for a
+ * timer sent as one finished activity: its start never reached the server. [timer] is null for a timer since
+ * deleted, which keeps its id only. Null without a timer.
+ */
+fun timerCreateData(timerId: String?, timer: TimerSpec?): JsonObject? =
+    timerId?.let { id ->
+        buildJsonObject {
+            put("timer_id", id)
+            timer?.length_s?.let { put("planned_length_s", it) }
+            put("stops_at_length", timer?.stopsAtLength ?: false)
+        }
+    }
 
 /** The ongoing notification's text for a running record. */
 fun timerNotificationText(record: TimerRecord, zone: ZoneId): String = "Started ${timerClock(record.start_millis, zone)}"

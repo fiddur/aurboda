@@ -1293,6 +1293,14 @@ export {
 } from './people.ts'
 
 export {
+  deleteExerciseTimer,
+  type ExerciseTimerRow,
+  listExerciseTimers,
+  moveExerciseTimer,
+  upsertExerciseTimer,
+} from './exercise-timers.ts'
+
+export {
   deleteItemValueIdentity,
   type ItemValueIdentityRow,
   listItemValueIdentities,

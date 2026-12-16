@@ -41,7 +41,6 @@ jobs:
             android:
               - 'apps/android/**'
               - 'packages/api-spec/**'
-              # The app's timer sounds are an assets dir.
               - 'apps/web/public/sounds/**'
               - '.github/workflows/ci.yml'
 

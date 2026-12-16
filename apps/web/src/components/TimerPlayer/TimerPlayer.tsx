@@ -9,7 +9,6 @@ import { apiErrorMessage } from '../../state/api'
 import { DiscardButton } from '../RunningActivities/DiscardButton'
 import { useNow } from '../useNow'
 import { timerRunner } from './runner'
-import { timerSoundsBridge } from './timerAudio'
 import { ringText, type TimerProgress, timerProgress } from './timerLabels'
 import './style.scss'
 
@@ -146,7 +145,7 @@ export const ActiveTimerPlayer = ({ label }: { label?: string }) => {
             </>
           )}
         </div>
-        {!timerSoundsBridge() && (
+        {!run.native && (
           <p class="timer-player-hint">
             Keep this page open: a browser may stop the sounds when the screen locks.
           </p>

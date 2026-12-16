@@ -48,6 +48,13 @@ import {
 } from '../schemas/activity-type-definitions.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import {
+  clearExerciseTimerQuerySchema,
+  clearExerciseTimerResponseSchema,
+  exerciseTimerResponseSchema,
+  exerciseTimersResponseSchema,
+  setExerciseTimerBodySchema,
+} from '../schemas/exercise-timers.ts'
+import {
   itemValueAliasesQuerySchema,
   itemValueAliasesResponseSchema,
   mergeItemValuesBodySchema,
@@ -610,6 +617,51 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Get activity type summary',
+      tags: ['Activities'],
+    },
+  },
+  '/exercise-timers': {
+    delete: {
+      description:
+        "Clear an exercise's own hold timer, so it uses the default hold timer of the strength settings (`strength_hold_timer`) again. The name is matched ignoring case and surrounding spaces; `cleared` is false when it had none.",
+      requestParams: { query: clearExerciseTimerQuerySchema },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: clearExerciseTimerResponseSchema } },
+          description: 'The exercise uses the default hold timer',
+        },
+        400: errorResponse('Invalid query'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Clear an exercise timer',
+      tags: ['Activities'],
+    },
+    get: {
+      description:
+        'The exercises that have a hold timer of their own, by name. An exercise not listed uses the default hold timer of the strength settings (`strength_hold_timer`). A timer gives a hold its count-in and sounds; the goal of a hold comes from the set, so `length_s` and `at_length` are not used.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: exerciseTimersResponseSchema } },
+          description: 'Successful response',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'List exercise timers',
+      tags: ['Activities'],
+    },
+    put: {
+      description:
+        "Set an exercise's own hold timer, replacing the one it had. The exercise is the logged name, matched ignoring case and surrounding spaces; the timer is stored under the spelling given. When two exercise names are merged, the target keeps its timer or takes the source's.",
+      requestBody: { content: { 'application/json': { schema: setExerciseTimerBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: exerciseTimerResponseSchema } },
+          description: 'The stored timer',
+        },
+        400: errorResponse('Invalid body'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Set an exercise timer',
       tags: ['Activities'],
     },
   },

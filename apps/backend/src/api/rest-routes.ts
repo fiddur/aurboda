@@ -90,6 +90,7 @@ import { createDataSourcesRouter } from '../routes/data-sources-router.ts'
 import { createDeductionRulesRouter } from '../routes/deduction-rules-router.ts'
 import { createEventsRouter } from '../routes/events-router.ts'
 import { createExerciseCatalogRouter } from '../routes/exercise-catalog-router.ts'
+import { createExerciseTimersRouter } from '../routes/exercise-timers-router.ts'
 import { createExportRouter } from '../routes/export-router.ts'
 import { createFeedFollowedTagsRouter } from '../routes/feed-followed-tags-router.ts'
 import { createFeedFollowersRouter } from '../routes/feed-followers-router.ts'
@@ -418,6 +419,7 @@ export const mountRestRouters = ({
   httpd.use('/exercise-catalog', createExerciseCatalogRouter(authMiddleware))
   httpd.use('/strength-plans', createStrengthPlansRouter(authMiddleware))
   httpd.use('/training-instructions', createTrainingInstructionsRouter(authMiddleware))
+  httpd.use('/exercise-timers', createExerciseTimersRouter(authMiddleware))
   httpd.use(createScorecardRouter(authMiddleware))
   httpd.use('/metric-catalog', createMetricCatalogRouter(authMiddleware))
   httpd.use('/changelog', createChangelogRouter(changelog))

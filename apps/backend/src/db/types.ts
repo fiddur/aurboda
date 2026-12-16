@@ -21,6 +21,8 @@ import type {
   StaleAlertSourceId,
   SyncStatus,
   TimelineDailyMetric,
+  Timer,
+  TimerSound,
   TrainingLoadSettings,
 } from '@aurboda/api-spec'
 
@@ -507,7 +509,9 @@ export interface UserSettings {
   sex?: BiologicalSex // Biological sex for calorie calculation
   sleep_need_minutes?: number // Sleep need per night in minutes; sleep debt is judged against it (default 480)
   strength_plan_reminder_time?: string // Local HH:MM of the planned strength workout reminder (unset = 07:00)
+  strength_hold_timer?: Timer // Hold timer of an exercise without its own (unset = defaultStrengthHoldTimer)
   strength_rest_seconds?: number // Rest after a logged set in a live strength session, seconds (unset = 120)
+  strength_rest_sound?: TimerSound // Sound when the rest of a live strength session ends (unset = none)
   strength_weight_step?: number // Weight step of the strength set form, in the weight unit (unset = 2.5 kg or 5 lb)
   strength_weight_unit?: 'kg' | 'lb' // Unit the strength pages show and take; stored weights stay kg (unset = kg)
   timeline_daily_metrics?: TimelineDailyMetric[] // Daily metric tracks the Timeline draws at week and month spans

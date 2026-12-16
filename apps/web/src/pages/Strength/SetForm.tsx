@@ -3,16 +3,25 @@ import { useState } from 'preact/hooks'
 import type { WeightUnit } from '../../utils/weightUnit'
 import type { SetPrefill, SetRow } from './sessionModel'
 
+import { TimeIt } from '../../components/HoldTimer/TimeIt'
 import { fieldsFromSet, hasMeasure, SET_TYPES, type SetFields, setFromFields, weightSteps } from './formModel'
 import { Stepper } from './Stepper'
 
 const hasExtras = (f: SetFields): boolean =>
   [f.set_type, f.rpe, f.rir, f.distance, f.note].some((v) => v !== '' && v !== 'normal')
 
+/** Time it on a timed set of a live session: the exercise, the planned time and the last hold. */
+export interface SetTimeIt {
+  exercise: string
+  last?: number
+  planned?: unknown
+}
+
 interface SetFormProps {
   idPrefix: string
   initial: SetRow | SetPrefill
   timed: boolean
+  timeIt?: SetTimeIt
   submitLabel: string
   weightStep: number
   weightUnit: WeightUnit
@@ -29,6 +38,7 @@ const UnitSetForm = ({
   idPrefix,
   initial,
   timed,
+  timeIt,
   submitLabel,
   weightStep,
   weightUnit,
@@ -71,6 +81,16 @@ const UnitSetForm = ({
           <Stepper id={`${idPrefix}-reps`} label="Reps" value={fields.reps} step={1} onChange={set('reps')} />
         )}
       </div>
+      {timed && timeIt && (
+        <TimeIt
+          exercise={timeIt.exercise}
+          planned={timeIt.planned}
+          last={timeIt.last}
+          typed={fields.time}
+          keepAwake={false}
+          onHeld={(seconds) => set('time')(String(seconds))}
+        />
+      )}
       {onWeightStepChange && (
         <label class="strength-step-choice">
           <span>Weight step</span>

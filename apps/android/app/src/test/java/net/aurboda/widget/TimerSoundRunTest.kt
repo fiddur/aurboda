@@ -53,6 +53,15 @@ class TimerSoundRunTest {
     }
 
     @Test
+    fun `a timer that keeps going lets go of the CPU once its last cue has rung out, a stop timer when it ends`() {
+        val keepGoing = run.copy(timer = sit.copy(at_length = TIMER_AT_LENGTH_KEEP_GOING))
+        assertEquals(keepGoing.start_millis + 722_800 + TIMER_RING_OUT_MILLIS, timerRunWakeLockReleaseAt(keepGoing))
+        val silent = keepGoing.copy(timer = sit.copy(at_length = TIMER_AT_LENGTH_KEEP_GOING, bells = emptyList(), count_in_ticks = false, start_sound = null, end_sound = null))
+        assertEquals(silent.start_millis + TIMER_RING_OUT_MILLIS, timerRunWakeLockReleaseAt(silent))
+        assertNull(timerRunWakeLockReleaseAt(run))
+    }
+
+    @Test
     fun `loads only the sounds it plays, and buzzes on first strikes but not ticks`() {
         assertEquals(setOf("tick", "gong", "bell"), timerRunSounds(run))
         val cues = timerCues(sit)

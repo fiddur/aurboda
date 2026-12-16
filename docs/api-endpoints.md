@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 468        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 471        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -483,6 +483,9 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/events/stream`                                        | `user`   | Stream live update events                    |
 | GET    | `/api/exercise-catalog`                                     | `user`   | Search exercise catalogue                    |
 | GET    | `/api/exercise-catalog/{key}`                               | `user`   | Get exercise catalogue entry                 |
+| DELETE | `/api/exercise-timers`                                      | `user`   | Clear an exercise timer                      |
+| GET    | `/api/exercise-timers`                                      | `user`   | List exercise timers                         |
+| PUT    | `/api/exercise-timers`                                      | `user`   | Set an exercise timer                        |
 | POST   | `/api/export/dump-link`                                     | `user`   | Create a database export link                |
 | GET    | `/api/feed`                                                 | `user`   | List my posts                                |
 | POST   | `/api/feed/activities/{id}/preview`                         | `user`   | Preview sharing an activity                  |
@@ -861,6 +864,7 @@ bearer token, so a proxy sees only that path.
 | `backfill_activity_tracks`          | POST   | `/api/tracks/backfill`                                      | Backfill activity tracks                     |
 | `boost_timeline_post`               | POST   | `/api/feed/timeline/{id}/boost`                             | Boost a timeline post                        |
 | `check_archive_import_paths`        | POST   | `/api/archive-imports/{id}/check`                           | Check archive import paths                   |
+| `clear_exercise_timer`              | DELETE | `/api/exercise-timers`                                      | Clear an exercise timer                      |
 | `clear_food_item_ingredients`       | DELETE | `/api/food-items/{id}/ingredients`                          | Clear food item ingredients                  |
 | `clear_item_value_identity`         | DELETE | `/api/activity-types/{name}/item-values/identity`           | Clear item value identity                    |
 | `clear_nutrient_recommendation`     | DELETE | `/api/nutrient-recommendations/{nutrient_name}`             | Clear nutrient recommendation                |
@@ -1035,6 +1039,7 @@ bearer token, so a proxy sees only that path.
 | `list_deleted_note_attachments`     | GET    | `/api/notes/{id}/attachments`                               | List entry attachments                       |
 | `list_deleted_notes`                | GET    | `/api/notes/deleted`                                        | List deleted comments                        |
 | `list_due`                          | GET    | `/api/due`                                                  | List due check-ins                           |
+| `list_exercise_timers`              | GET    | `/api/exercise-timers`                                      | List exercise timers                         |
 | `list_federation_delivery_failures` | GET    | `/api/admin/federation/delivery-failures`                   | List failing delivery servers                |
 | `list_feed`                         | GET    | `/api/feed`                                                 | List my posts                                |
 | `list_feed_images`                  | GET    | `/api/feed/images`                                          | List my pictures                             |
@@ -1174,6 +1179,7 @@ bearer token, so a proxy sees only that path.
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post    |
 | `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                 |
 | `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                |
+| `set_exercise_timer`                | PUT    | `/api/exercise-timers`                                      | Set an exercise timer                        |
 | `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                    |
 | `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                              |
 | `set_food_item_ingredients`         | PUT    | `/api/food-items/{id}/ingredients`                          | Set food item ingredients                    |

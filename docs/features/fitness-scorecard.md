@@ -215,7 +215,11 @@ scorecard back.
   result that left the window shows muted with **Retest**. A test without any result says what scores 100. Every test offers **Add** (a metric, opening the Add page with that metric chosen; **Add left**
   and **Add right** for a left/right test) or **Log** (a strength record, opening the strength
   sessions): beside the level while it has no result, and under the test once it has one, for the other
-  side or a new result. A test's name links to its metric's page; a left/right test has a metric per
+  side or a new result. A timed test (a strength record of `max_time`, such as a plank) also offers
+  **Time it** (**Time it left** and **Time it right** for a left/right test), which opens
+  [`/strength/hold`](strength-logging.md#timed-holds) to time one hold with the exercise's hold timer,
+  the reference as the goal; Done logs it as a strength session of that one set and comes back here. A
+  test's name links to its metric's page; a left/right test has a metric per
   side, so each side links to its own page instead. A test whose metric has [how to
   measure](metric-catalog.md#how-to-measure) texts in the catalogue has a **How to measure** section that
   opens to show them; a left/right test shows the left side's text and says the right is the same with

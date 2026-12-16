@@ -9,7 +9,7 @@ import net.aurboda.syncStopOf
 /** The server calls the timer sync makes, as lambdas so tests can fake them. Times are ISO 8601. */
 data class TimerApi(
     val start: suspend (id: String, activityType: String, startTime: String, timerId: String?) -> DataResult<TimerActivity>,
-    val create: suspend (id: String, activityType: String, startTime: String, endTime: String?) -> DataResult<TimerActivity>,
+    val create: suspend (id: String, activityType: String, startTime: String, endTime: String?, timerId: String?) -> DataResult<TimerActivity>,
     val stop: suspend (serverId: String, endTime: String) -> DataResult<TimerActivity>,
     val delete: suspend (serverId: String) -> DataResult<Unit>,
     val running: suspend () -> DataResult<List<TimerActivity>>,
@@ -107,7 +107,7 @@ private suspend fun perform(step: TimerStep, record: TimerRecord, api: TimerApi)
                     if (result.statusCode == 409) StepResult.Finish(record.copy(discarded = true)) else failure(record, result)
             }
         TimerStep.Create ->
-            when (val result = api.create(record.id, record.activity_type, timerIso(record.start_millis), record.end_millis?.let(::timerIso))) {
+            when (val result = api.create(record.id, record.activity_type, timerIso(record.start_millis), record.end_millis?.let(::timerIso), record.timer_id)) {
                 is DataResult.Success -> {
                     val serverId = result.data.id ?: record.id
                     if (!record.single_tap && result.data.endTime == null) {

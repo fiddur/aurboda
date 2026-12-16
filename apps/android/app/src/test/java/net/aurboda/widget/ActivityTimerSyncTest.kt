@@ -35,8 +35,8 @@ class ActivityTimerSyncTest {
                     calls += "start $id $type $startTime" + (timerId?.let { " timer $it" } ?: "")
                     start(id)
                 },
-                create = { id, type, startTime, endTime ->
-                    calls += "create $id $type $startTime $endTime"
+                create = { id, type, startTime, endTime, timerId ->
+                    calls += "create $id $type $startTime $endTime" + (timerId?.let { " timer $it" } ?: "")
                     create(id, endTime)
                 },
                 stop = { id, endTime ->
@@ -109,6 +109,13 @@ class ActivityTimerSyncTest {
         assertEquals(listOf("create c1 reading $startIso $endIso"), fake.calls)
         assertTrue(result.finished.single().server_done)
         assertEquals("c1", result.finished.single().server_id)
+    }
+
+    @Test
+    fun `a timer with sounds stopped before it was ever sent goes as one create with its timer`() = runTest {
+        val fake = FakeApi().apply { create = { _, _ -> DataResult.Success(activity("c1", endIso)) } }
+        syncTimers(listOf(stopped.copy(timer_id = "sit-12")), fake.api)
+        assertEquals(listOf("create c1 reading $startIso $endIso timer sit-12"), fake.calls)
     }
 
     @Test

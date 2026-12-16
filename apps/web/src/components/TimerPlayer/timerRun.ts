@@ -18,6 +18,8 @@ export interface TimerRun {
   count_in_started_at: number
   error?: string
   fields: TimerRunFields
+  /** The device's own player plays its sounds, with the screen off too. */
+  native?: true
   /** The activity's start reached the server. */
   started: boolean
   start_sound_at: number
@@ -231,6 +233,7 @@ export const createTimerRunner = (deps: TimerRunnerDeps): TimerRunner => {
     if (state.native) {
       // The app's player rings with the screen off: the screen need not stay on.
       state.cancelSounds = state.native.cancel
+      state.run = { ...next, native: true }
     } else {
       const cues = timerCues(next.timer).filter((cue) => cue.at_s >= cuesFrom)
       state.cancelSounds = deps.audio.schedule(cues, next.start_sound_at, { vibrate: next.timer.vibrate })
@@ -238,7 +241,7 @@ export const createTimerRunner = (deps: TimerRunnerDeps): TimerRunner => {
     }
     active = state
     failure.value = null
-    run.value = next
+    run.value = state.run
     if (stopsAtLength(next.timer)) {
       const at = lengthEnd(state)
       state.lengthTimer = deps.setTimer(() => stopAtLength(state), Math.max(0, at - deps.now()))

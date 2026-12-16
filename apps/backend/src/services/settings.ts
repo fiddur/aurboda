@@ -259,8 +259,10 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
+  strength_hold_timer: true,
   strength_plan_reminder_time: true,
   strength_rest_seconds: true,
+  strength_rest_sound: true,
   strength_weight_step: true,
   strength_weight_unit: true,
   sync_intervals: true,
@@ -475,6 +477,10 @@ const foldTagIcons = (updates: Partial<UserSettings>): void => {
   delete updates.tag_icons
 }
 
+/** A hold timer sent without an id is stored with a new one. */
+const holdTimerUpdate = (timer: UpdateSettingsInput['strength_hold_timer']): Partial<UserSettings> =>
+  timer ? { strength_hold_timer: { ...timer, id: timer.id ?? crypto.randomUUID() } } : {}
+
 /**
  * The stored keys an update writes and the ones it clears. A `null` (or an empty display name)
  * clears the stored key so the field falls back to its default — `undefined` would be dropped by
@@ -505,6 +511,7 @@ const storedUpdates = (
     else if (input.tz !== undefined) updates.tz_follows_device = false
   }
   foldTagIcons(updates)
+  Object.assign(updates, holdTimerUpdate(input.strength_hold_timer))
   if (updates.feed_default_tags) updates.feed_default_tags = normalizeTags(updates.feed_default_tags)
   if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
   const haUrl = updates.home_assistant_url

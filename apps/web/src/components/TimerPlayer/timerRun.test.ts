@@ -499,6 +499,7 @@ describe("the device's own player", () => {
     ])
     expect(calls.scheduled).toEqual([])
     expect(calls.awake).toBe(0)
+    expect(runner.run.value?.native).toBe(true)
 
     await advance(10_000)
     expect(events).toEqual([`attach ${ACTIVITY_ID}`])
@@ -537,5 +538,6 @@ describe("the device's own player", () => {
     runner.start({ activity_type: 'meditation', timer: sit() })
     expect(calls.scheduled).toHaveLength(1)
     expect(calls.awake).toBe(1)
+    expect(runner.run.value?.native).toBeUndefined()
   })
 })
