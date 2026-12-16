@@ -114,6 +114,8 @@ export const TimerEditor = ({
       class="timer-editor"
       onSubmit={(e) => {
         e.preventDefault()
+        // The editor can sit inside another form (a strength set's): its submit must not log that set.
+        e.stopPropagation()
         if (!problem) onSave(draft)
       }}
     >

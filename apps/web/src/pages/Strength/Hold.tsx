@@ -124,7 +124,12 @@ const HoldTimerOf = ({ exercise, target }: { exercise: string; target: HoldTarge
         </HoldPlayer>
       ) : (
         <>
-          <button type="button" class="btn-primary strength-wide-btn" onClick={() => start(timer, goal)}>
+          <button
+            type="button"
+            class="btn-primary strength-wide-btn"
+            disabled={saving}
+            onClick={() => start(timer, goal)}
+          >
             Start
           </button>
           {editor}
