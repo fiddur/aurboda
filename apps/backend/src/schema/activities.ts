@@ -142,6 +142,9 @@ export const activitiesTables: Record<string, string> = {
       updated_at        TIMESTAMPTZ NOT NULL DEFAULT NOW()
     )
   `,
+  activity_type_definitions_timers: `
+    ALTER TABLE activity_type_definitions ADD COLUMN IF NOT EXISTS timers JSONB NOT NULL DEFAULT '[]'
+  `,
   activity_type_definitions_indexes: `
     CREATE INDEX IF NOT EXISTS idx_atd_aliases ON activity_type_definitions USING GIN (aliases);
     CREATE INDEX IF NOT EXISTS idx_atd_parent ON activity_type_definitions (parent_type)

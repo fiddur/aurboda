@@ -256,6 +256,7 @@ describe('queryActivities with comments', () => {
         is_builtin: false,
         name: 'maffetone_run',
         show_on_timeline: true,
+        timers: [],
       },
     ])
     vi.mocked(db.getActivities).mockResolvedValue([

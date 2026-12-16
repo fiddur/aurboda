@@ -77,6 +77,7 @@ describe('queryActivityItemHistory', () => {
       is_builtin: true,
       name: 'strength_training',
       show_on_timeline: true,
+      timers: [],
     })
     vi.mocked(db.listItemValueIdentities).mockResolvedValue([
       {

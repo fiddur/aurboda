@@ -351,11 +351,17 @@ after the start is a mis-tap: the activity is deleted and the tile says "Under 3
 the tile says "Saved · 35 min" with **Add details**, linking to the activity, until its next tap. The running
 state comes from the server, shared with the running strip, so a timer started elsewhere shows here too.
 
+A tile can run one of its type's [timers with sounds](activity-timers.md#timers-with-sounds): the idle tile
+names the timer, a tap starts its count-in ("Get ready 0:07" with **Cancel**), and once it runs the tile
+shows "4:12 of 12:00" (or "+0:12 over"), the next bell and a progress bar. The 30-second mis-tap rule counts
+from the start sound.
+
 **Configuration:** `activity_types`, one to four type names (required); optional `single_tap`, with exactly
 one type (the editor's **Log with one tap**): each tap logs a point-in-time activity instead of running a
 timer, and the tile says "Logged 14:05" with **Undo** (for 10 minutes) and **Add details**; optional
 `open_after_stop` (**Open the activity after stopping**): open the activity's page after a stop or a logged
-tap. The editor lists the chosen types with a picker that offers your types and the built-in ones, and
+tap; optional `timer_ids`, per type the id of the timer its tile runs (a **Timer** select next to each type
+that has timers; a type left out runs a plain timer, and one tap ignores it). The editor lists the chosen types with a picker that offers your types and the built-in ones, and
 refuses to save the card without a type. It is offered in metric and link sections, not on a period
 dashboard.
 

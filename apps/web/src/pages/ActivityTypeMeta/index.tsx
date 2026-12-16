@@ -41,6 +41,7 @@ import {
 } from './schemaFields'
 import { SessionsSection } from './SessionsSection'
 import { StrengthScoreSection } from './StrengthScoreSection'
+import { TimersSection } from './TimersSection'
 import { UnmappedItemValuesSection } from './UnmappedItemValuesSection'
 import './style.css'
 
@@ -797,6 +798,8 @@ export function ActivityTypeMeta() {
         </div>
         <ActivityTypeTrendSection name={name} isDuration={isDuration} lookback={lookback} />
       </section>
+
+      {typeDef && <TimersSection name={name} typeDef={typeDef} />}
 
       <SessionsSection name={name} fields={categoricalFields(typeDef?.data_schema)} />
 

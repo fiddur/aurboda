@@ -141,14 +141,14 @@ export const paths: ZodOpenApiPathsObject = {
   '/activities/start': {
     post: {
       description:
-        'Start a timer: add an activity stored running (no end_time, `data.in_progress: true`) from start_time, by default now, until `POST /activities/{id}/stop`; `DELETE /activities/{id}` discards it. A running activity is not synced to Health Connect and not merged with others. A client-chosen `id` makes the start safe to retry: an activity with that id is answered unchanged, and one that was deleted is refused with 409 `activity_deleted`.',
+        "Start a timer: add an activity stored running (no end_time, `data.in_progress: true`) from start_time, by default now, until `POST /activities/{id}/stop`; `DELETE /activities/{id}` discards it. A running activity is not synced to Health Connect and not merged with others. A client-chosen `id` makes the start safe to retry: an activity with that id is answered unchanged, and one that was deleted is refused with 409 `activity_deleted`. With `timer_id`, one of the type's timers with sounds, the server writes `timer_id`, `planned_length_s` and `stops_at_length` into data; a timer that stops at its length is stopped by the server at start + length if no client has stopped it.",
       requestBody: { content: { 'application/json': { schema: startActivityBodySchema } } },
       responses: {
         200: {
           content: { 'application/json': { schema: addActivityResponseSchema } },
           description: 'The started activity, or the one already stored under the given id',
         },
-        400: unknownPeopleErrorResponse('Invalid body or data, or an unknown activity type or person'),
+        400: unknownPeopleErrorResponse('Invalid body or data, or an unknown activity type, timer or person'),
         409: activityConflict('The given id names a deleted activity (`activity_deleted`)'),
       },
       security: [{ bearerAuth: [] }],
@@ -435,7 +435,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     patch: {
       description:
-        'Update an activity type definition: display_name, display_category, color, icon and data_schema, for built-in and custom types alike. A data_schema field of type `list` carries `item_fields` and holds an array of objects, e.g. the `sets` of a strength session (`exercise`, `weight`, `reps`, `time`).',
+        'Update an activity type definition: display_name, display_category, color, icon, data_schema and timers (the timers with sounds, replaced as a whole list), for built-in and custom types alike. A data_schema field of type `list` carries `item_fields` and holds an array of objects, e.g. the `sets` of a strength session (`exercise`, `weight`, `reps`, `time`).',
       requestBody: { content: { 'application/json': { schema: updateActivityTypeDefinitionBodySchema } } },
       requestParams: { path: activityTypeNamePathSchema },
       responses: {

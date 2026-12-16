@@ -9,12 +9,12 @@ import type { WeightUnit } from '../../utils/weightUnit'
 
 import { useNow } from '../../components/useNow'
 import { setLeaveGuard } from '../../leaveGuard'
+import { keepScreenAwake } from '../../utils/keepAwake'
 import { formatMeasure } from '../../utils/measures'
 import { sessionUrl, summaryUrl } from './constants'
 import { clearLiveDraft, writeLiveDraft } from './draftStorage'
 import { CollapsedBlock, ExerciseBlockCard } from './ExerciseBlockCard'
 import { ExercisePicker } from './ExercisePicker'
-import { keepScreenAwake } from './keepAwake'
 import {
   groupFor,
   invalidateStrengthQueries,

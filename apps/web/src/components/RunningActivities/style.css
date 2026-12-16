@@ -71,6 +71,19 @@
   font-size: 0.9rem;
 }
 
+.running-activity-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--color-accent);
+  cursor: pointer;
+}
+
+.running-activity-link:hover {
+  text-decoration: underline;
+}
+
 .running-activity-elapsed {
   font-size: 1.25rem;
   font-weight: 600;
