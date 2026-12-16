@@ -43,6 +43,7 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import net.aurboda.R
+import net.aurboda.widget.TimerSoundService
 import org.json.JSONObject
 
 /**
@@ -278,6 +279,15 @@ fun EmbeddedWebScreen(
                         addJavascriptInterface(
                             KeepAwakeBridge { on -> post { keepScreenOn = on } },
                             KEEP_AWAKE_BRIDGE,
+                        )
+                        val app = ctx.applicationContext
+                        addJavascriptInterface(
+                            TimerSoundsBridge(
+                                onPlay = { run -> TimerSoundService.play(app, run) },
+                                onAttach = { runId, activityId -> TimerSoundService.attach(app, runId, activityId) },
+                                onCancel = { runId -> TimerSoundService.cancel(app, runId) },
+                            ),
+                            TIMER_BRIDGE,
                         )
                     }
                     webChromeClient = embeddedWebChromeClient(

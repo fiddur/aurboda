@@ -4,11 +4,14 @@ import { softDeleteActivity, startActivity, stopActivity } from '../../state/api
 import { queryClient } from '../../state/queryClient'
 import { keepScreenAwake } from '../../utils/keepAwake'
 import { invalidateRunningViews } from '../RunningActivities/queries'
-import { createTimerAudio, previewCues } from './timerAudio'
+import { createTimerAudio, previewCues, timerSoundsBridge, withNativeTimerSounds } from './timerAudio'
 import { createTimerRunner } from './timerRun'
 
-/** The page's one audio player, shared by the runner and the editor's previews. */
-export const timerAudio = createTimerAudio()
+/**
+ * The page's one audio player, shared by the runner and the editor's previews. Embedded in the Android app, runs
+ * play through the app's player, which rings with the screen off.
+ */
+export const timerAudio = withNativeTimerSounds(createTimerAudio(), timerSoundsBridge())
 
 /** Plays a sound now, struck as often as set: the editor's preview button. */
 export const previewTimerSound = (sound: TimerSound): void => {

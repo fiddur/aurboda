@@ -243,8 +243,132 @@ class ActivityTimerModelTest {
         val types = listOf("yoga", "walk").map { TimerTypeDisplay(it, it, "•", TIMER_NEUTRAL_COLOR) }
         val config = TimerWidgetConfig(widget_id = 9, activity_types = listOf("yoga", "walk"))
         val records = tapTimer(emptyList(), 9, "walk", t0, "a").records
-        val slots = timerSlotViews(config, types, records)
+        val slots = timerSlotViews(config, types, records, t0 + 1_000)
         assertEquals(listOf(null, t0), slots.map { it.runningSince })
+        assertEquals(listOf(false, false), slots.map { it.countDown })
+    }
+
+    // --- Timers with sounds -----------------------------------------------------------------------------
+
+    private val sit =
+        TimerSpec(
+            id = "sit-12",
+            at_length = TIMER_AT_LENGTH_STOP,
+            bells = listOf(TimerBellSpec(TimerSoundSpec("gong", 1), every_s = 120)),
+            count_in_s = 10,
+            end_sound = TimerSoundSpec("bell", 3),
+            length_s = 720,
+            start_sound = TimerSoundSpec("gong", 1),
+        )
+
+    private fun startedWithTimer(at: Long = t0) = tapTimer(emptyList(), 7, "reading", at, "r1", sit)
+
+    @Test
+    fun `a tap with a timer starts at the start sound, after the count-in`() {
+        val tap = startedWithTimer()
+        assertEquals(TimerTapStatus.Started, tap.status)
+        val record = tap.records.single()
+        assertEquals(t0 + 10_000, record.start_millis)
+        assertEquals(t0, record.count_in_from_millis)
+        assertEquals("sit-12", record.timer_id)
+        assertTrue(record.isCountingIn(t0 + 9_999))
+        assertFalse(record.isCountingIn(t0 + 10_000))
+    }
+
+    @Test
+    fun `a tap in the count-in cancels, and nothing is ever sent`() {
+        val tap = tapTimer(startedWithTimer().records, 7, "reading", t0 + 5_000, "r2", sit)
+        assertEquals(TimerTapStatus.Cancelled, tap.status)
+        val record = tap.records.single()
+        assertTrue(record.discarded)
+        assertFalse(record.mis_tap)
+        assertFalse(record.create_attempted)
+        assertNull(timerTapNotice(tap))
+    }
+
+    @Test
+    fun `a tap while running stops, the mis-tap rule counting from the start sound`() {
+        val misTap = tapTimer(startedWithTimer().records, 7, "reading", t0 + 10_000 + 29_000, "r2", sit)
+        assertEquals(TimerTapStatus.MisTap, misTap.status)
+        val stop = tapTimer(startedWithTimer().records, 7, "reading", t0 + 10_000 + 30_000, "r2", sit)
+        assertEquals(TimerTapStatus.Stopped, stop.status)
+        assertEquals(t0 + 40_000, stop.records.single().end_millis)
+    }
+
+    @Test
+    fun `the notification's stop in the count-in cancels`() {
+        val tap = stopRecord(startedWithTimer().records, "r1", t0 + 2_000)
+        assertEquals(TimerTapStatus.Cancelled, tap.status)
+        assertTrue(tap.records.single().discarded)
+    }
+
+    @Test
+    fun `the player stops a timer at exactly its length`() {
+        val tap = stopRecordAt(startedWithTimer().records, "r1", t0 + 10_000 + 720_000)
+        assertEquals(TimerTapStatus.Stopped, tap.status)
+        assertEquals(t0 + 730_000, tap.records.single().end_millis)
+        assertFalse(tap.records.single().discarded)
+        assertEquals(TimerTapStatus.None, stopRecordAt(tap.records, "r1", t0 + 999_000).status)
+    }
+
+    @Test
+    fun `single tap ignores the timer`() {
+        val config = single.copy(timer_ids = mapOf("reading" to "sit-12"))
+        val tap = tapWidget(emptyList(), config, "reading", t0, "r1", sit)
+        assertEquals(TimerTapStatus.Logged, tap.status)
+        assertNull(tap.records.single().timer_id)
+        assertNull(configTimerId(config, "reading"))
+        assertFalse(tapStartsTimerSound(config, "reading"))
+        assertTrue(tapStartsTimerSound(timer.copy(timer_ids = mapOf("reading" to "sit-12")), "reading"))
+    }
+
+    @Test
+    fun `the widget shows get ready and counts down in the count-in, then the length`() {
+        val records = startedWithTimer().records
+        val counting = timerWidgetView(timer, reading, records, null, null, TimerBucket.Medium, t0 + 3_000, zone) { sit }
+        assertEquals(TimerWidgetKind.Running, counting.kind)
+        assertEquals(GET_READY_TEXT, counting.subtitle)
+        assertTrue(counting.countDown)
+        assertEquals(t0 + 10_000, counting.runningSince)
+
+        val running = timerWidgetView(timer, reading, records, null, null, TimerBucket.Medium, t0 + 60_000, zone) { sit }
+        assertFalse(running.countDown)
+        assertEquals("of 12:00 · since 08:27", running.subtitle)
+        val wide = timerWidgetView(timer, reading, records, null, null, TimerBucket.Wide, t0 + 60_000, zone) { sit }
+        assertEquals("Reading of 12:00 · since 08:27", wide.subtitle)
+    }
+
+    @Test
+    fun `the multi widget counts down the slot in its count-in`() {
+        val types = listOf("yoga", "walk").map { TimerTypeDisplay(it, it, "•", TIMER_NEUTRAL_COLOR) }
+        val config = TimerWidgetConfig(widget_id = 9, activity_types = listOf("yoga", "walk"))
+        val records = tapTimer(emptyList(), 9, "walk", t0, "a", sit).records
+        assertEquals(listOf(false, true), timerSlotViews(config, types, records, t0 + 1_000).map { it.countDown })
+    }
+
+    @Test
+    fun `finds a type's timer among the cached types`() {
+        val types = listOf(ActivityTypeDefinition(name = "reading", displayName = "Reading", timers = listOf(sit)))
+        assertEquals(sit, typeTimer(types, "reading", "sit-12"))
+        assertNull(typeTimer(types, "reading", "gone"))
+        assertNull(typeTimer(types, "yoga", "sit-12"))
+        assertNull(typeTimer(types, "reading", null))
+    }
+
+    @Test
+    fun `the picker keeps the timers of the picked types that still have them`() {
+        val timers = mapOf("reading" to listOf(sit))
+        assertEquals(mapOf("reading" to "sit-12"), pickedTimerIds(mapOf("reading" to "sit-12", "yoga" to "y1"), listOf("reading", "yoga"), timers))
+        assertEquals(emptyMap<String, String>(), pickedTimerIds(mapOf("reading" to "gone"), listOf("reading"), timers))
+        assertEquals(emptyMap<String, String>(), pickedTimerIds(mapOf("reading" to "sit-12"), listOf("yoga"), timers))
+    }
+
+    @Test
+    fun `a config with timers and a record with a timer round-trip through JSON`() {
+        val config = timer.copy(timer_ids = mapOf("reading" to "sit-12"))
+        assertEquals(config, appJson.decodeFromString<TimerWidgetConfig>(appJson.encodeToString(config)))
+        val record = startedWithTimer().records.single()
+        assertEquals(record, appJson.decodeFromString<TimerRecord>(appJson.encodeToString(record)))
     }
 
     @Test
