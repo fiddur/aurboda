@@ -59,9 +59,29 @@ export const mediaPlaySchema = z
 
 export type MediaPlay = z.infer<typeof mediaPlaySchema>
 
+export const MEDIA_ARTIST_MAX_LENGTH = 500
+
+/** The key an artist's kind is stored under, so `Bjork` and `Björk` share one. */
+export const mediaArtistKey = (artist: string): string => searchFold(artist.trim())
+
 export const mediaPlaysQuerySchema = z
   .object({
+    artist: z.string().max(MEDIA_ARTIST_MAX_LENGTH).optional().meta({
+      description:
+        "Only this artist's plays, the name compared case- and accent-insensitively; a name that is blank once folded matches nothing",
+    }),
     end: iso8601DateTimeSchema.meta({ description: 'End of the window (exclusive)' }),
+    limit: z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(500)
+      .optional()
+      .meta({ description: 'Only the first limit plays in the order asked for; all when absent' }),
+    order: z
+      .enum(['asc', 'desc'])
+      .default('asc')
+      .meta({ description: 'By started_at: asc (oldest first, the default) or desc (newest first)' }),
     start: iso8601DateTimeSchema.meta({ description: 'Start of the window (inclusive)' }),
   })
   .meta({ id: 'MediaPlaysQuery' })
@@ -81,7 +101,7 @@ export const mediaPlaysResponseSchema = baseResponseSchema
     data: z
       .array(mediaPlaySchema)
       .optional()
-      .meta({ description: 'Plays in the window, sorted by started_at' }),
+      .meta({ description: 'Plays in the window, sorted by started_at in the order asked for' }),
   })
   .meta({ id: 'MediaPlaysResponse' })
 
@@ -153,11 +173,6 @@ export const topMediaResponseSchema = createDataResponseSchema(topMediaSchema).m
 })
 
 export type TopMediaResponse = z.infer<typeof topMediaResponseSchema>
-
-export const MEDIA_ARTIST_MAX_LENGTH = 500
-
-/** The key an artist's kind is stored under, so `Bjork` and `Björk` share one. */
-export const mediaArtistKey = (artist: string): string => searchFold(artist.trim())
 
 const mediaKindFilterValues = mediaKindFilterSchema.options as readonly string[]
 
@@ -355,7 +370,7 @@ export const setMediaArtistKindBodySchema = z
       .string()
       .min(1)
       .max(MEDIA_ARTIST_MAX_LENGTH)
-      .refine((artist) => artist.trim() !== '', 'artist must not be blank')
+      .refine((artist) => mediaArtistKey(artist) !== '', 'artist must not be blank')
       .meta({ description: 'The artist, compared case- and accent-insensitively' }),
     kind: mediaKindSchema
       .nullable()

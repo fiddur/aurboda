@@ -212,6 +212,12 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/audit-log')).toBe('Audit log')
   })
 
+  test('names the media sub-pages Media', () => {
+    expect(pageTitleForPath('/media')).toBe('Media')
+    expect(pageTitleForPath('/media/kinds')).toBe('Media')
+    expect(pageTitleForPath('/media/artist/AB%2FCD?period=30d')).toBe('Media')
+  })
+
   test('ignores the query string, hash and a trailing slash', () => {
     expect(pageTitleForPath('/timeline?date=2026-11-01')).toBe('Timeline')
     expect(pageTitleForPath('/goals#weekly')).toBe('Goals')

@@ -579,9 +579,12 @@ Which endpoints each client calls, found in its source.
 | DELETE | `/api/meals/{id}`                                           | `user`   | Delete meal                                  |
 | GET    | `/api/meals/{id}`                                           | `user`   | Get meal                                     |
 | PATCH  | `/api/meals/{id}`                                           | `user`   | Update meal                                  |
+| GET    | `/api/media/artist-kinds`                                   | `user`   | List artist kinds                            |
+| PUT    | `/api/media/artist-kinds`                                   | `user`   | Set an artist kind                           |
 | GET    | `/api/media/play`                                           | `user`   | Get a media play                             |
 | GET    | `/api/media/plays`                                          | `user`   | Query media plays                            |
 | GET    | `/api/media/plays/top`                                      | `user`   | Top artists, albums or tracks                |
+| GET    | `/api/media/summary`                                        | `user`   | Media summary                                |
 | GET    | `/api/metric-catalog`                                       | `user`   | List built-in metric catalogue               |
 | POST   | `/api/metrics`                                              | `user`   | Add manual metric                            |
 | GET    | `/api/metrics/bucketed`                                     | `user`   | Query bucketed metrics                       |
