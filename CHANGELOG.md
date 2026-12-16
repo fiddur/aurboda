@@ -7,6 +7,13 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-16.2
+
+- **A Media page for what you listen to.** Explore, Media shows your top artists, albums and tracks for any period, filtered to music, spoken word or video, with a page per artist. [Read more](docs/media.md#media-page)
+- **Large imports finish.** A big Last.fm history no longer fails with a 504 or sends a part twice, and plays with very long titles import; import the same file again to fill in what was missed. [Read more](docs/data-import.md#how-it-works)
+- **One streak notification per goal.** A streak milestone is now told in the morning plan or the last call instead of in a notification of its own. [Read more](docs/features/notifications.md#goal-streaks)
+- **Smaller fixes.** The export steps on the import pages link the sites they name.
+
 ## 2026-12-16
 
 - **Follow Garmin's heart rate zones.** With a Garmin Personal API key, Settings can take your zones from Garmin, and zone charts, goals and calories then use them. [Read more](docs/features/hr-zones.md#4-garmins-zones-when-you-choose-them)
