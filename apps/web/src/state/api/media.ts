@@ -3,6 +3,9 @@ import type {
   MediaPlayResponse,
   MediaPlaysQuery,
   MediaPlaysResponse,
+  MediaSummary,
+  MediaSummaryQuery,
+  MediaSummaryResponse,
   TopMedia,
   TopMediaQuery,
   TopMediaResponse,
@@ -47,6 +50,16 @@ export const fetchMediaPlay = async (id: string): Promise<MediaPlay | null> => {
 
 export const fetchTopMedia = async (query: TopMediaQuery): Promise<TopMedia | null> => {
   const response = await axios.get<TopMediaResponse>(`${API_URL}/media/plays/top`, {
+    headers: { Authorization: `Bearer ${auth.value.token}` },
+    params: query,
+  })
+  return response.data.data ?? null
+}
+
+export const fetchMediaSummary = async (
+  query: Omit<MediaSummaryQuery, 'limit'> & { limit?: number },
+): Promise<MediaSummary | null> => {
+  const response = await axios.get<MediaSummaryResponse>(`${API_URL}/media/summary`, {
     headers: { Authorization: `Bearer ${auth.value.token}` },
     params: query,
   })

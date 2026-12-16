@@ -134,6 +134,24 @@ the spelling with the most plays. A play without an artist, album or title is le
 track without an artist is listed with artist `""`). An artist's `kind` is the kind of most of their plays in the
 window.
 
+## Media page
+
+The web page **Media** (`/media`, in the menu under Explore; the Android app embeds it) shows the summary
+above for a period: the plays of the chosen kinds with the change against the period before, the distinct
+artists and tracks, the days with a play, the plays over time (by the summary's bucket), and the top 25
+artists, albums and tracks, 10 shown at first.
+
+Its state is in the URL, so a view can be linked and the back button steps through it:
+
+| Parameter    | Meaning                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| `period`     | `7d`, `30d`, `90d`, `12m` or `all`: the last N local days including today; `12m` when absent                 |
+| `from`, `to` | A custom range of local dates (`yyyy-MM-dd`), both inclusive; they win over `period`                         |
+| `kinds`      | Comma-separated kinds to show (`music`, `spoken`, `video`, `unsorted`); `music` when absent, none when empty |
+
+The earlier and later arrows step the window by its own length and turn a preset into `from` and `to`; a
+later window never runs past today.
+
 ## Querying
 
 - REST: `GET /api/media/plays?start=<iso>&end=<iso>` — plays overlapping the window, sorted by `started_at`.
