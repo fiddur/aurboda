@@ -41,17 +41,25 @@ export const dueStreakSlot = (
   return latest === undefined ? null : { day: local.toPlainDate().toString(), slot: latest.slot }
 }
 
+export interface StreakMilestone {
+  new_best: boolean
+  /** The longest earlier run, when there was one. */
+  previous_best?: number
+}
+
 export interface StreakNudgeGoal {
   progress: GoalProgress
   completed_days: number
   streak: GoalStreak
   best?: number
+  /** A milestone reached yesterday, told in the nudge instead of a notification of its own. */
+  milestone?: StreakMilestone
 }
 
 export const nudgeGoals = (
   progress: GoalProgress[],
   streaks: GoalStreakEntry[],
-): Omit<StreakNudgeGoal, 'best'>[] =>
+): Omit<StreakNudgeGoal, 'best' | 'milestone'>[] =>
   progress.flatMap((p) => {
     const entry = streaks.find((s) => s.id === p.id)
     if (!entry?.streak || entry.streak.state !== 'open') return []
@@ -93,8 +101,15 @@ const whatToday = (goal: StreakNudgeGoal): string =>
     ? streakAmountText(goal.progress, goal.streak.needed_today)
     : 'back on target'
 
-const goalLine = (goal: StreakNudgeGoal): string =>
-  `${labelOf(goal.progress)}: ${whatToday(goal)} for day ${goal.streak.days}`
+const capitalized = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+const goalLine = (goal: StreakNudgeGoal): string => {
+  const label = labelOf(goal.progress)
+  const today = `for day ${goal.streak.days}`
+  if (goal.milestone === undefined) return `${label}: ${whatToday(goal)} ${today}`
+  const best = goal.milestone.new_best ? ', a new best' : ''
+  return `${label}: ${goal.completed_days} days in a row${best}. ${capitalized(whatToday(goal))} ${today}`
+}
 
 const inARow = (days: number): string => `On target ${plural(days, 'day')} in a row.`
 
@@ -113,6 +128,7 @@ export const streakNudgeText = (
     const [goal] = goals
     const { days } = goal.streak
     const label = labelOf(goal.progress)
+    if (goal.milestone !== undefined) return milestoneNudgeText(goal, label, slot)
     if (slot === 'morning') {
       return {
         body: `${inARow(goal.completed_days)}${bestText(goal.best, days)}`,
@@ -131,6 +147,28 @@ export const streakNudgeText = (
         ? `${goals.length} streaks to keep today`
         : `${goals.length} streaks still open today`,
   }
+}
+
+const milestoneNudgeText = (
+  goal: StreakNudgeGoal,
+  label: string,
+  slot: StreakSlot,
+): { title: string; body: string } => {
+  const { days } = goal.streak
+  const milestone = goal.milestone ?? { new_best: false }
+  const { title } = streakMilestoneText(
+    label,
+    goal.completed_days,
+    milestone.previous_best,
+    milestone.new_best,
+  )
+  const when =
+    slot === 'morning' ? `today for ${article(days)} ${days}-day streak` : `before midnight for day ${days}`
+  const best =
+    milestone.new_best && milestone.previous_best !== undefined
+      ? ` Your previous best was ${milestone.previous_best}.`
+      : bestText(goal.best, days)
+  return { body: `${capitalized(whatToday(goal))} ${when}.${best}`, title }
 }
 
 export const streakMilestoneText = (

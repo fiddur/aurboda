@@ -31,6 +31,7 @@ import {
   previousBestStreak,
   STREAK_MILESTONES,
   STREAK_NUDGE_MIN_DAYS,
+  type StreakMilestone,
   type StreakNudgeGoal,
   type StreakSlot,
   streakMilestoneDedupeKey,
@@ -154,15 +155,21 @@ const previousBest = async (
   }
 }
 
+/**
+ * Finds the milestones reached yesterday and the earlier bests. A goal in `told` gets its milestone
+ * back to be told in the nudge, so that one goal makes one notification; any other gets its own.
+ */
 const celebrate = async (
   deps: GoalStreakNotificationDeps,
   user: string,
   progress: GoalProgress[],
   streaks: GoalStreakEntry[],
   nudged: Set<string>,
+  told: Set<string>,
   day: string,
-): Promise<Map<string, number>> => {
+): Promise<{ bests: Map<string, number>; milestones: Map<string, StreakMilestone> }> => {
   const bests = new Map<string, number>()
+  const milestones = new Map<string, StreakMilestone>()
   const candidates = streaks.filter(
     (entry) => entry.completed_days >= STREAK_NUDGE_MIN_DAYS + 1 || nudged.has(entry.id),
   )
@@ -175,21 +182,23 @@ const celebrate = async (
     if (!goalProgress) continue
     const newBest = best !== undefined && best >= STREAK_NUDGE_MIN_DAYS && days === best + 1
     if (!newBest && !milestone) continue
-    const text = streakMilestoneText(
-      toWidgetProgress(goalProgress).title,
-      days,
-      best !== undefined && best > 0 ? best : undefined,
-      newBest,
-    )
+    const previous = best !== undefined && best > 0 ? best : undefined
+    if (told.has(entry.id)) {
+      milestones.set(entry.id, {
+        new_best: newBest,
+        ...(previous !== undefined ? { previous_best: previous } : {}),
+      })
+      continue
+    }
     await deps.raise(user, {
-      ...text,
+      ...streakMilestoneText(toWidgetProgress(goalProgress).title, days, previous, newBest),
       data: { days, goal_id: entry.id, kind: 'milestone' },
       dedupe_key: streakMilestoneDedupeKey(entry.id, shiftDayKey(day, -1)),
       link: goalLink(entry.id),
       type: 'goal_streak',
     })
   }
-  return bests
+  return { bests, milestones }
 }
 
 /** One call per user per scheduler tick: settles today's nudges and raises the slot that is due. */
@@ -222,20 +231,28 @@ export const raiseGoalStreakNotifications = async (
   const { progress, streaks } = await deps.getStreaks(user)
   deps.progressCache.set(user, { at: now.getTime(), progress })
   const goals = nudgeGoals(progress, streaks)
-  // The milestones come with the morning plan, or with the last call when no morning was handled
+  // The milestones come with the morning plan, or with the last call when no morning plan went out
   // today: off, missed, or before a restart (the dedupe keys keep a recompute from raising twice).
-  // Only the morning text shows a nudged goal's best.
-  const morningHandled = deps.handledSlots.get(user) === `${day}:morning`
+  // A nudged goal's milestone is told in the nudge. Only the morning text shows a nudged goal's best.
+  const morningRow =
+    slot === 'last_call'
+      ? await deps.revise(user, streakNudgeDedupeKey(day, 'morning'), { mark_read: true })
+      : null
+  const morningHandled = morningRow !== null || deps.handledSlots.get(user) === `${day}:morning`
   const nudged = new Set(slot === 'morning' ? goals.map((g) => g.progress.id) : [])
-  const bests = morningHandled
-    ? new Map<string, number>()
-    : await celebrate(deps, user, progress, streaks, nudged, day)
+  const { bests, milestones } = morningHandled
+    ? { bests: new Map<string, number>(), milestones: new Map<string, StreakMilestone>() }
+    : await celebrate(deps, user, progress, streaks, nudged, new Set(goals.map((g) => g.progress.id)), day)
 
-  if (slot === 'last_call') await deps.revise(user, streakNudgeDedupeKey(day, 'morning'), { mark_read: true })
   if (goals.length > 0) {
     const withBest: StreakNudgeGoal[] = goals.map((goal) => {
       const best = bests.get(goal.progress.id)
-      return best !== undefined && best > 0 ? { ...goal, best } : goal
+      const milestone = milestones.get(goal.progress.id)
+      return {
+        ...goal,
+        ...(best !== undefined && best > 0 ? { best } : {}),
+        ...(milestone !== undefined ? { milestone } : {}),
+      }
     })
     await deps.raise(user, {
       ...streakNudgeText(withBest, slot),

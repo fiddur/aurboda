@@ -148,7 +148,8 @@ const fake = (
     rangeCheckedAt: new Map(),
     revise: async (_user, key, patch) => {
       if (patch.mark_read) revised.push(key)
-      return null
+      const stored = raised.find((input) => input.dedupe_key === key)
+      return stored === undefined ? null : row(key, stored.data ?? {})
     },
     saveRangeStates: async (_user, save, drop) => {
       calls.push('save-range')
@@ -355,6 +356,92 @@ describe('raiseGoalStreakNotifications', () => {
         title: 'Steps: 14 days on target in a row',
       }),
     ])
+  })
+
+  test('a nudged goal at a milestone is one notification, the milestone told in the nudge', async () => {
+    const atSeven: GoalStreakEntry = {
+      completed_days: 7,
+      id: zoneId,
+      streak: { days: 8, needed_today: 660, state: 'open' },
+    }
+    const f = fake({
+      history: { [zoneId]: history('m'.repeat(15) + 'b' + 'm'.repeat(7)) },
+      streaks: [atSeven],
+    })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised).toEqual([
+      {
+        body: '11 more minutes today for an 8-day streak. Best: 15.',
+        data: {
+          day: '2026-05-04',
+          goals: [{ completed_days: 7, id: zoneId }],
+          kind: 'nudge',
+          slot: 'morning',
+        },
+        dedupe_key: 'goal_streak:2026-05-04:morning',
+        link: `/goals?history=${zoneId}`,
+        title: 'Zone 2: 7 days on target in a row',
+        type: 'goal_streak',
+      },
+    ])
+  })
+
+  test('a nudged goal at a new best tells it in the nudge; another goal keeps its own milestone', async () => {
+    const atSix: GoalStreakEntry = {
+      completed_days: 6,
+      id: zoneId,
+      streak: { days: 7, needed_today: 660, state: 'open' },
+    }
+    const atFourteen: GoalStreakEntry = {
+      completed_days: 14,
+      id: stepsId,
+      streak: { days: 15, state: 'locked' },
+    }
+    const f = fake({
+      history: { [zoneId]: history('m'.repeat(5) + 'b' + 'm'.repeat(6)) },
+      streaks: [atSix, atFourteen],
+    })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => [r.title, r.body])).toEqual([
+      ['Steps: 14 days on target in a row', undefined],
+      [
+        'Zone 2: 6 days on target in a row, a new best',
+        '11 more minutes today for a 7-day streak. Your previous best was 5.',
+      ],
+    ])
+  })
+
+  test("a missed morning: the last call tells a nudged goal's milestone", async () => {
+    const atSeven: GoalStreakEntry = {
+      completed_days: 7,
+      id: zoneId,
+      streak: { days: 8, needed_today: 660, state: 'open' },
+    }
+    const f = fake({ streaks: [atSeven], times: { last_call: '18:00', morning: null } })
+    f.setNow('2026-05-04T18:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => [r.dedupe_key, r.title, r.body])).toEqual([
+      [
+        'goal_streak:2026-05-04:last_call',
+        'Zone 2: 7 days on target in a row',
+        '11 more minutes before midnight for day 8.',
+      ],
+    ])
+  })
+
+  test('after a restart the last call finds the morning plan and tells no milestone again', async () => {
+    const atSeven: GoalStreakEntry = {
+      completed_days: 7,
+      id: zoneId,
+      streak: { days: 8, needed_today: 660, state: 'open' },
+    }
+    const f = fake({ streaks: [atSeven] })
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    f.deps.handledSlots.clear()
+    f.setStreaks([{ ...atSeven, streak: { days: 8, needed_tomorrow: 0, state: 'locked' } }])
+    f.setNow('2026-05-04T18:05:00Z')
+    await raiseGoalStreakNotifications(f.deps, 'alice')
+    expect(f.raised.map((r) => r.dedupe_key)).toEqual(['goal_streak:2026-05-04:morning'])
   })
 
   test('the milestone comes with the last call when the morning is off', async () => {
