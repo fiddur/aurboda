@@ -180,6 +180,7 @@ export const cleanTestDb = async (): Promise<void> => {
     'named_locations',
     'detected_locations',
     'raw_records',
+    'media_artist_kinds',
     'health_bridge_stream_samples',
     'lab_results',
     'oauth_tokens',
