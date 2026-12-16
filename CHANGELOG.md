@@ -7,6 +7,15 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-16
+
+- **Follow Garmin's heart rate zones.** With a Garmin Personal API key, Settings can take your zones from Garmin, and zone charts, goals and calories then use them. [Read more](docs/features/hr-zones.md#4-garmins-zones-when-you-choose-them)
+- **A Challenge card on the dashboard.** It shows one challenge's race chart and leaderboard, for a challenge you host or have joined. [Read more](docs/features/dashboard.md#challenge)
+- **Strength plans remind you on the day.** A notification on a plan's planned day, and training instructions that an assistant reads before it plans for you. [Read more](docs/features/strength-plans.md#reminder-on-the-planned-day)
+- **Hear when a goal goes over its maximum.** For example more than 12 shoulder sets in a week. [Read more](docs/features/goals.md#over-the-maximum)
+- **A renamed activity type keeps its icon.** Icons follow types and screen time categories through renames and merges, and a name in any script gets its own type.
+- **Smaller fixes.** A live strength session whose plan was deleted saves again, check-ins count on their own day, set counts no longer round up to a goal, and the app retries sign-in options when online.
+
 ## 2026-12-15.3
 
 - **Pano Scrobbler shows your listens from Aurboda.** The Last.fm page gives each scrobbler app the server address it expects, and Pano's history and scrobble count read what Aurboda has stored. [Read more](docs/lastfm.md#scrobble-straight-to-aurboda)
