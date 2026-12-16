@@ -7,6 +7,13 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-16.3
+
+- **Timers with bells and gongs.** Give an activity type timers with a count-in, interval bells and a length, start one from the activity timer card or an Android widget, and it rings with the screen off. [Read more](docs/features/activity-timers.md#timers-with-sounds)
+- **Time your holds.** Planks and dead hangs get a hold timer with a goal sound under Time it, in a live strength session or on a timed Fitness test, and rest can now end with a sound. [Read more](docs/features/strength-logging.md#timed-holds)
+- **Media top lists go past 25.** Show more goes on to the top 1,000 and says how many artists, albums or tracks there are. [Read more](docs/media.md#media-page)
+- **Smaller fixes.** Journal entries no longer suggest a link for every scrobble or for each of a day's repeated activities.
+
 ## 2026-12-16.2
 
 - **A Media page for what you listen to.** Explore, Media shows your top artists, albums and tracks for any period, filtered to music, spoken word or video, with a page per artist. [Read more](docs/media.md#media-page)
