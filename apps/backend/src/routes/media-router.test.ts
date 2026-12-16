@@ -4,6 +4,8 @@ import express from 'express'
 import supertest from 'supertest'
 import { describe, expect, test, vi } from 'vitest'
 
+import type { MediaPlaysSelection } from '../services/media-plays.ts'
+
 import { createMediaRouter, type MediaRouterDeps } from './media-router.ts'
 
 const auth = (req: express.Request, _res: express.Response, next: express.NextFunction) => {
@@ -12,7 +14,11 @@ const auth = (req: express.Request, _res: express.Response, next: express.NextFu
 }
 
 const buildApp = (
-  getPlays: (user: string, window: { start: Date; end: Date }) => Promise<MediaPlay[]>,
+  getPlays: (
+    user: string,
+    window: { start: Date; end: Date },
+    selection: MediaPlaysSelection,
+  ) => Promise<MediaPlay[]>,
   getPlay: (user: string, id: string) => Promise<MediaPlay | null> = vi.fn(),
   getTop: (
     user: string,
@@ -35,10 +41,39 @@ describe('GET /plays', () => {
 
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ data: [], success: true })
-    expect(getPlays).toHaveBeenCalledWith('tester', {
-      end: new Date('2026-01-11T00:00:00Z'),
-      start: new Date('2026-01-10T00:00:00Z'),
+    expect(getPlays).toHaveBeenCalledWith(
+      'tester',
+      { end: new Date('2026-01-11T00:00:00Z'), start: new Date('2026-01-10T00:00:00Z') },
+      { artist: undefined, limit: undefined, order: 'asc' },
+    )
+  })
+
+  test('passes the artist, the order and the limit on', async () => {
+    const getPlays = vi.fn().mockResolvedValue([])
+    const res = await supertest(buildApp(getPlays)).get('/plays').query({
+      artist: '100% Äkta',
+      end: '2026-01-11T00:00:00Z',
+      limit: '10',
+      order: 'desc',
+      start: '1970-01-01T00:00:00Z',
     })
+
+    expect(res.status).toBe(200)
+    expect(getPlays).toHaveBeenCalledWith(
+      'tester',
+      { end: new Date('2026-01-11T00:00:00Z'), start: new Date('1970-01-01T00:00:00Z') },
+      { artist: '100% Äkta', limit: 10, order: 'desc' },
+    )
+  })
+
+  test.each([{ limit: '0' }, { limit: '501' }, { order: 'newest' }])('rejects %j', async (bad) => {
+    const getPlays = vi.fn()
+    const res = await supertest(buildApp(getPlays))
+      .get('/plays')
+      .query({ end: '2026-01-11T00:00:00Z', start: '2026-01-10T00:00:00Z', ...bad })
+
+    expect(res.status).toBe(400)
+    expect(getPlays).not.toHaveBeenCalled()
   })
 
   test('rejects a missing window', async () => {
@@ -289,6 +324,7 @@ describe('/artist-kinds', () => {
 
   test.each([
     ['a blank artist', { artist: '   ', kind: 'music' }],
+    ['an artist of combining marks only', { artist: '́', kind: 'music' }],
     ['a missing kind', { artist: 'Radiolab' }],
     ['an unknown kind', { artist: 'Radiolab', kind: 'podcast' }],
     ['an artist too long', { artist: 'x'.repeat(501), kind: 'music' }],

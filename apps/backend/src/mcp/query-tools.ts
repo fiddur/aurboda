@@ -459,8 +459,12 @@ Source-agnostic: works for any activity that has time-series and/or GPS populate
     `Query media plays (videos, music, podcasts and other spoken media) for a time range: plays pushed by an MPRIS logger plus Last.fm scrobbles that are not duplicates of one.
 Each play has url, title, artist, album, player, device, started_at/ended_at, played_secs, track_secs (null when unknown), played_ratio and kind: the artist's kind when one is set with set_media_artist_kind, otherwise music for Last.fm plays and MPRIS plays with an artist and an album, else null (classify such plays with a deduction rule's media condition, e.g. by url_host).`,
     { ...mediaPlaysQuerySchema.shape, tz: tzSchema },
-    async ({ end, start, tz }) => {
-      const plays = await getMediaPlaysWithKinds(user, { end: new Date(end), start: new Date(start) })
+    async ({ artist, end, limit, order, start, tz }) => {
+      const plays = await getMediaPlaysWithKinds(
+        user,
+        { end: new Date(end), start: new Date(start) },
+        { artist, limit, order },
+      )
       return tzJsonResponse({ data: plays, success: true }, tz)
     },
   )

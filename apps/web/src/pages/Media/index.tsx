@@ -6,151 +6,34 @@ import type {
   MediaTopArtist,
   MediaTopTrack,
 } from '@aurboda/api-spec'
-import type { ComponentChildren } from 'preact'
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { useLocation } from 'preact-iso'
-import { useState } from 'preact/hooks'
 
 import { apiErrorMessage, fetchMediaSummary } from '../../state/api'
 import { auth } from '../../state/auth'
 import { CHART_PRIMARY } from '../../theme'
+import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
 import {
-  isAllTime,
-  MEDIA_PRESETS,
-  type MediaPeriod,
-  type MediaPreset,
-  type MediaWindow,
-  periodFromQuery,
-  periodLabel,
-  periodQuery,
-  reachesToday,
-  shiftPeriod,
-  toLocalDate,
-  windowOf,
-} from './mediaPeriod'
-import {
-  axisLabelIndexes,
-  barPercent,
-  BUCKET_HEADINGS,
-  bucketAxisLabel,
-  bucketLabel,
   formatChange,
   hrefWithQuery,
+  KINDS_INTRO,
   kindsFromQuery,
   kindsQuery,
   MEDIA_KIND_LABELS,
   MEDIA_KIND_ORDER,
+  mediaArtistHref,
+  mediaLink,
   percentChange,
-  playsText,
   toggleKind,
 } from './mediaView'
-import '../../components/PeriodSwitcher.css'
-import '../../components/sessions/sessions.css'
+import { NameWithArtist, PlaysOverTime, Stat, TopList } from './parts'
+import { PeriodControls } from './PeriodControls'
 import './style.scss'
 
 const TOP_LIMIT = 25
-const SHOWN_ROWS = 10
 
-const PeriodControls = ({
-  period,
-  now,
-  onChange,
-}: {
-  period: MediaPeriod
-  now: Date
-  onChange: (period: MediaPeriod) => void
-}) => {
-  const isCustom = !('preset' in period)
-  const customFrom = (): MediaPeriod => {
-    if (isCustom) return period
-    const range = windowOf(isAllTime(period) ? { preset: '12m' } : period, now)
-    return range
-      ? { from: toLocalDate(range.start), to: toLocalDate(new Date(range.end.getTime() - 1)) }
-      : period
-  }
-  const pick = (preset: MediaPreset) => onChange({ preset })
-  const later = reachesToday(period, now)
-
-  return (
-    <div class="media-period">
-      <div class="media-presets" role="group" aria-label="Period">
-        {MEDIA_PRESETS.map((preset) => (
-          <button
-            key={preset.value}
-            type="button"
-            class="media-chip"
-            aria-pressed={'preset' in period && period.preset === preset.value}
-            onClick={() => pick(preset.value)}
-          >
-            {preset.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          class="media-chip"
-          aria-pressed={isCustom}
-          onClick={() => onChange(customFrom())}
-        >
-          Custom
-        </button>
-      </div>
-      {isCustom && (
-        <div class="media-custom">
-          <label>
-            From
-            <input
-              type="date"
-              value={period.from}
-              onChange={(e) => {
-                const from = (e.target as HTMLInputElement).value
-                if (from) onChange({ ...period, from })
-              }}
-            />
-          </label>
-          <label>
-            To
-            <input
-              type="date"
-              value={period.to}
-              onChange={(e) => {
-                const to = (e.target as HTMLInputElement).value
-                if (to) onChange({ ...period, to })
-              }}
-            />
-          </label>
-        </div>
-      )}
-      <div class="period-switcher media-switcher">
-        {!isAllTime(period) && (
-          <button
-            type="button"
-            class="period-switcher-btn"
-            aria-label="Earlier"
-            title="Earlier"
-            onClick={() => onChange(shiftPeriod(period, -1, now))}
-          >
-            ‹
-          </button>
-        )}
-        <span class="period-switcher-label">{periodLabel(period, now)}</span>
-        {!isAllTime(period) && (
-          <button
-            type="button"
-            class="period-switcher-btn"
-            aria-label="Later"
-            title="Later"
-            disabled={later}
-            onClick={() => onChange(shiftPeriod(period, 1, now))}
-          >
-            ›
-          </button>
-        )}
-      </div>
-    </div>
-  )
-}
+type Query = Record<string, string | undefined>
 
 const KindFilter = ({
   kinds,
@@ -180,14 +63,6 @@ const KindFilter = ({
   </fieldset>
 )
 
-const Stat = ({ value, label, note }: { value: number; label: string; note?: string }) => (
-  <div class="stat-card">
-    <div class="stat-value">{value.toLocaleString()}</div>
-    <div class="stat-label">{label}</div>
-    {note && <div class="stat-trend">{note}</div>}
-  </div>
-)
-
 const Stats = ({ summary, allTime }: { summary: MediaSummary; allTime: boolean }) => {
   const change = allTime ? null : percentChange(summary.total_plays, summary.previous_total_plays)
   return (
@@ -207,123 +82,11 @@ const Stats = ({ summary, allTime }: { summary: MediaSummary; allTime: boolean }
   )
 }
 
-const PlaysOverTime = ({ summary }: { summary: MediaSummary }) => {
-  const { buckets, bucket } = summary
-  if (buckets.length === 0) return null
-  const max = Math.max(...buckets.map((b) => b.plays))
-  const labelled = new Set(axisLabelIndexes(buckets.length))
-  return (
-    <section class="media-section">
-      <h2>{BUCKET_HEADINGS[bucket]}</h2>
-      <div class="media-bars">
-        {buckets.map((b) => {
-          const text = `${bucketLabel(b.start, bucket)}: ${playsText(b.plays)}`
-          return (
-            <div key={b.start} class="media-bar-slot" title={text} aria-label={text} role="img">
-              <div class="media-bar" style={{ height: `${barPercent(b.plays, max)}%` }} />
-            </div>
-          )
-        })}
-      </div>
-      <div class="media-axis" aria-hidden="true">
-        {buckets.map((b, i) => (
-          <span key={b.start} class="media-axis-slot">
-            {labelled.has(i) && <span class="media-axis-label">{bucketAxisLabel(b.start, bucket)}</span>}
-          </span>
-        ))}
-      </div>
-    </section>
-  )
-}
+/** A link to the artist's page carrying the period, or undefined for plays without an artist. */
+const artistHrefFor = (artist: string, query: Query): string | undefined =>
+  artist.trim() === '' ? undefined : mediaLink(mediaArtistHref(artist), query)
 
-const PlaysCell = ({ plays, max }: { plays: number; max: number }) => (
-  <td class="session-num">
-    <span class="media-plays">
-      <span class="media-plays-track" aria-hidden="true">
-        <span class="media-plays-bar" style={{ width: `${barPercent(plays, max)}%` }} />
-      </span>
-      <span class="media-plays-value">{plays.toLocaleString()}</span>
-    </span>
-  </td>
-)
-
-const lastPlayed = (iso: string) => format(new Date(iso), 'yyyy-MM-dd')
-
-interface TopListProps<T> {
-  title: string
-  nameHeader: string
-  rows: T[]
-  withTracks: boolean
-  rowKey: (row: T) => string
-  name: (row: T) => ComponentChildren
-}
-
-const TopList = <T extends { plays: number; last_played: string; tracks?: number }>({
-  title,
-  nameHeader,
-  rows,
-  withTracks,
-  rowKey,
-  name,
-}: TopListProps<T>) => {
-  const [expanded, setExpanded] = useState(false)
-  if (rows.length === 0) return null
-  const shown = expanded ? rows : rows.slice(0, SHOWN_ROWS)
-  const max = rows[0]?.plays ?? 0
-  return (
-    <section class="media-section">
-      <h2>{title}</h2>
-      <div class="sessions-table-wrap">
-        <table class="sessions-table media-table">
-          <thead>
-            <tr>
-              <th scope="col" class="session-num">
-                #
-              </th>
-              <th scope="col">{nameHeader}</th>
-              <th scope="col" class="session-num">
-                Plays
-              </th>
-              {withTracks && (
-                <th scope="col" class="session-num session-opt">
-                  Tracks
-                </th>
-              )}
-              <th scope="col" class="session-opt">
-                Last played
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((row, i) => (
-              <tr key={rowKey(row)}>
-                <td class="session-num session-muted">{i + 1}</td>
-                <td class="session-label media-name">{name(row)}</td>
-                <PlaysCell plays={row.plays} max={max} />
-                {withTracks && <td class="session-num session-opt">{(row.tracks ?? 0).toLocaleString()}</td>}
-                <td class="session-date session-opt">{lastPlayed(row.last_played)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {!expanded && rows.length > SHOWN_ROWS && (
-        <button type="button" class="session-more" onClick={() => setExpanded(true)}>
-          Show all {rows.length}
-        </button>
-      )}
-    </section>
-  )
-}
-
-const NameWithArtist = ({ name, artist }: { name: string; artist: string }) => (
-  <>
-    <span class="media-name-main">{name}</span>
-    {artist && <span class="media-name-artist">{artist}</span>}
-  </>
-)
-
-const TopLists = ({ summary }: { summary: MediaSummary }) => (
+const TopLists = ({ summary, query }: { summary: MediaSummary; query: Query }) => (
   <div class="media-lists">
     <div class="media-column">
       <TopList<MediaTopArtist>
@@ -332,7 +95,10 @@ const TopLists = ({ summary }: { summary: MediaSummary }) => (
         rows={summary.top_artists}
         withTracks
         rowKey={(row) => row.artist}
-        name={(row) => row.artist}
+        name={(row) => {
+          const href = artistHrefFor(row.artist, query)
+          return href ? <a href={href}>{row.artist}</a> : row.artist
+        }}
       />
       <TopList<MediaTopAlbum>
         title="Top albums"
@@ -340,7 +106,13 @@ const TopLists = ({ summary }: { summary: MediaSummary }) => (
         rows={summary.top_albums}
         withTracks
         rowKey={(row) => `${row.artist}\u0000${row.album}`}
-        name={(row) => <NameWithArtist name={row.album} artist={row.artist} />}
+        name={(row) => (
+          <NameWithArtist
+            name={row.album}
+            artist={row.artist}
+            artistHref={artistHrefFor(row.artist, query)}
+          />
+        )}
       />
     </div>
     <div class="media-column">
@@ -350,22 +122,45 @@ const TopLists = ({ summary }: { summary: MediaSummary }) => (
         rows={summary.top_tracks}
         withTracks={false}
         rowKey={(row) => `${row.artist}\u0000${row.title}`}
-        name={(row) => <NameWithArtist name={row.title} artist={row.artist} />}
+        name={(row) => (
+          <NameWithArtist
+            name={row.title}
+            artist={row.artist}
+            artistHref={artistHrefFor(row.artist, query)}
+          />
+        )}
       />
     </div>
   </div>
 )
 
+const KindsSection = ({ summary, query }: { summary: MediaSummary; query: Query }) => (
+  <section class="media-section media-kinds-section">
+    <h2>Kinds</h2>
+    <p>{KINDS_INTRO}</p>
+    <p class="media-kinds-actions">
+      <a class="btn-secondary" href={mediaLink('/media/kinds', query)}>
+        Sort artists by kind
+      </a>
+      {summary.kind_counts.unsorted > 0 && (
+        <span class="session-muted">
+          {summary.kind_counts.unsorted.toLocaleString()}{' '}
+          {summary.kind_counts.unsorted === 1 ? 'play is' : 'plays are'} not sorted
+        </span>
+      )}
+    </p>
+  </section>
+)
+
 const hasNoPlaysAtAll = (summary: MediaSummary, allTime: boolean): boolean =>
   allTime && MEDIA_KIND_ORDER.every((kind) => summary.kind_counts[kind] === 0)
 
+const hasAnyPlays = (summary: MediaSummary): boolean =>
+  MEDIA_KIND_ORDER.some((kind) => summary.kind_counts[kind] > 0)
+
 const EmptyState = ({ summary, allTime }: { summary: MediaSummary; allTime: boolean }) => (
   <div class="media-empty">
-    <p>
-      {MEDIA_KIND_ORDER.some((kind) => summary.kind_counts[kind] > 0)
-        ? 'No plays of these kinds in this period.'
-        : 'No plays in this period.'}
-    </p>
+    <p>{hasAnyPlays(summary) ? 'No plays of these kinds in this period.' : 'No plays in this period.'}</p>
     {hasNoPlaysAtAll(summary, allTime) && (
       <p class="session-muted">
         Plays come from your scrobbles and from the desktop media logger. Connect{' '}
@@ -379,19 +174,25 @@ const SummaryContent = ({
   summary,
   allTime,
   stale,
+  query,
 }: {
   summary: MediaSummary
   allTime: boolean
   stale: boolean
+  query: Query
 }) => (
   <div class={stale ? 'media-content media-content--stale' : 'media-content'}>
     {summary.total_plays === 0 ? (
-      <EmptyState summary={summary} allTime={allTime} />
+      <>
+        <EmptyState summary={summary} allTime={allTime} />
+        {hasAnyPlays(summary) && <KindsSection summary={summary} query={query} />}
+      </>
     ) : (
       <>
         <Stats summary={summary} allTime={allTime} />
         <PlaysOverTime summary={summary} />
-        <TopLists summary={summary} />
+        <TopLists summary={summary} query={query} />
+        <KindsSection summary={summary} query={query} />
       </>
     )}
   </div>
@@ -454,6 +255,7 @@ export function Media() {
           summary={summary.data}
           allTime={isAllTime(period)}
           stale={summary.isPlaceholderData}
+          query={query}
         />
       )}
     </div>

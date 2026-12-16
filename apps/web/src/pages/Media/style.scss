@@ -266,6 +266,89 @@
     min-width: 2.75rem;
   }
 
+  .media-back {
+    display: inline-block;
+    margin-bottom: 0.5rem;
+    font-size: 0.9rem;
+    color: var(--color-accent);
+    text-decoration: none;
+
+    &:hover {
+      color: var(--color-accent-hover);
+    }
+  }
+
+  .media-subtitle {
+    margin: -0.25rem 0 1rem;
+    color: var(--color-text-muted);
+  }
+
+  .media-section-note {
+    margin: -0.25rem 0 0.5rem;
+    font-size: 0.85rem;
+    color: var(--color-text-muted);
+  }
+
+  a.media-name-artist {
+    color: var(--color-text-muted);
+
+    &:hover {
+      color: var(--color-accent);
+    }
+  }
+
+  .media-name a:not(.media-name-artist) {
+    color: inherit;
+
+    &:hover {
+      color: var(--color-accent);
+    }
+  }
+
+  .media-artist-kind {
+    margin-bottom: 1rem;
+  }
+
+  .media-kind-select {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.375rem 0.75rem;
+
+    select {
+      max-width: 100%;
+      font: inherit;
+      font-size: 0.85rem;
+    }
+
+    .error {
+      margin: 0;
+      font-size: 0.85rem;
+    }
+  }
+
+  .media-kind-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  .media-kind-field-label {
+    color: var(--color-text-muted);
+  }
+
+  .media-kinds-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+  }
+
+  a.btn-secondary {
+    display: inline-block;
+    text-decoration: none;
+  }
+
   .media-empty p {
     margin: 0 0 0.5rem;
   }
@@ -302,6 +385,20 @@
 
     .media-plays-track {
       width: 2.5rem;
+    }
+
+    .media-kinds-table {
+      .media-plays-track {
+        display: none;
+      }
+
+      .media-name {
+        min-width: 5rem;
+      }
+
+      select {
+        max-width: 8.5rem;
+      }
     }
   }
 }

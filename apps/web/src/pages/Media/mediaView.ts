@@ -1,5 +1,6 @@
-import type { MediaKindFilter, MediaSummaryBucket } from '@aurboda/api-spec'
+import type { MediaKind, MediaKindFilter, MediaSummaryBucket } from '@aurboda/api-spec'
 
+import { mediaArtistKey } from '@aurboda/api-spec'
 import { format, parse } from 'date-fns'
 
 export const MEDIA_KIND_LABELS: Record<MediaKindFilter, string> = {
@@ -10,6 +11,9 @@ export const MEDIA_KIND_LABELS: Record<MediaKindFilter, string> = {
 }
 
 export const MEDIA_KIND_ORDER: MediaKindFilter[] = ['music', 'spoken', 'video', 'unsorted']
+
+export const KINDS_INTRO =
+  'A scrobble counts as music until you say otherwise. Set the kind once per artist and every play follows, old and new.'
 
 export const DEFAULT_MEDIA_KINDS: MediaKindFilter[] = ['music']
 
@@ -49,6 +53,42 @@ export const hrefWithQuery = (
 }
 
 export const mediaArtistHref = (artist: string): string => `/media/artist/${encodeURIComponent(artist)}`
+
+/** The query keys a link between the media pages keeps: the period, and `embed` for the Android app's web view. */
+const CARRIED_MEDIA_KEYS = ['period', 'from', 'to', 'embed'] as const
+
+export const mediaLink = (path: string, query: Record<string, string | undefined>): string => {
+  const params = new URLSearchParams()
+  for (const key of CARRIED_MEDIA_KEYS) {
+    const value = query[key]
+    if (value !== undefined) params.set(key, value)
+  }
+  const search = params.toString()
+  return search ? `${path}?${search}` : path
+}
+
+/** The kind the user set for the artist, matched like the backend does; null when none. */
+export const kindSetFor = (
+  settings: readonly { artist: string; kind: MediaKind | null }[] | undefined,
+  artist: string,
+): MediaKind | null => {
+  const key = mediaArtistKey(artist)
+  if (key === '') return null
+  return settings?.find((setting) => mediaArtistKey(setting.artist) === key)?.kind ?? null
+}
+
+/** The settings whose artist is not among `artists`, matched like the backend does. */
+export const settingsNotIn = <T extends { artist: string }>(
+  settings: readonly T[],
+  artists: string[],
+): T[] => {
+  const keys = new Set(artists.map(mediaArtistKey))
+  return settings.filter((setting) => !keys.has(mediaArtistKey(setting.artist)))
+}
+
+/** The label of the Automatic choice: what the plays count as now, when known. */
+export const automaticLabel = (effective: MediaKind | null | undefined): string =>
+  effective === undefined ? 'Automatic' : `Automatic (${MEDIA_KIND_LABELS[effective ?? 'unsorted']})`
 
 /** Whole-percent change against the previous total, null when there is nothing to compare with. */
 export const percentChange = (total: number, previous: number): number | null =>
@@ -110,3 +150,6 @@ export const bucketAxisLabel = (start: string, bucket: MediaSummaryBucket): stri
 
 export const playsText = (plays: number): string =>
   `${plays.toLocaleString()} ${plays === 1 ? 'play' : 'plays'}`
+
+export const unsortedPlaysText = (plays: number): string =>
+  `${plays.toLocaleString()} ${plays === 1 ? 'play has' : 'plays have'} no artist and album to sort by, so ${plays === 1 ? 'it stays' : 'they stay'} Not sorted.`

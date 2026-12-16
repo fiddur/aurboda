@@ -109,6 +109,8 @@ const Meals = lazyPage(() => import('./pages/Meals/index.jsx'), 'Meals')
 const MealDetail = lazyPage(() => import('./pages/Meals/MealDetail.jsx'), 'MealDetail')
 const MealTypeMeta = lazyPage(() => import('./pages/MealTypeMeta/index.jsx'), 'MealTypeMeta')
 const Media = lazyPage(() => import('./pages/Media/index.jsx'), 'Media')
+const MediaArtist = lazyPage(() => import('./pages/Media/Artist.jsx'), 'MediaArtist')
+const MediaKinds = lazyPage(() => import('./pages/Media/Kinds.jsx'), 'MediaKinds')
 const MetricMeta = lazyPage(() => import('./pages/MetricMeta/index.jsx'), 'MetricMeta')
 const Notifications = lazyPage(() => import('./pages/Notifications/index.jsx'), 'Notifications')
 const Reminders = lazyPage(() => import('./pages/Reminders/index.jsx'), 'Reminders')
@@ -213,6 +215,8 @@ function AppShell() {
             <Route path="/goals" component={Goals} />
             <Route path="/timeline" component={Timeline} />
             <Route path="/media" component={Media} />
+            <Route path="/media/artist/:name" component={MediaArtist} />
+            <Route path="/media/kinds" component={MediaKinds} />
             <Route path="/data" component={Data} />
             <Route path="/add" component={AddData} />
             <Route path="/food-items/:id" component={FoodItemDetail} />

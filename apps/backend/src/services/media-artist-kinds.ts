@@ -7,7 +7,12 @@ import {
   getMediaPlays,
   setMediaArtistKind,
 } from '../db/index.ts'
-import { effectiveMediaKind, withEffectiveKinds } from './media-plays.ts'
+import {
+  effectiveMediaKind,
+  type MediaPlaysSelection,
+  selectMediaPlays,
+  withEffectiveKinds,
+} from './media-plays.ts'
 
 export interface MediaArtistKindDeps {
   clearMediaArtistKind: typeof clearMediaArtistKind
@@ -23,17 +28,18 @@ export const loadArtistKinds = async (
 ): Promise<Map<string, MediaKind>> =>
   new Map((await deps.getMediaArtistKinds(user)).map((row) => [row.artist_key, row.kind]))
 
-/** `getMediaPlays` with each play's kind as the user's artist kinds make it. */
+/** `getMediaPlays` narrowed by `selection`, with each play's kind as the user's artist kinds make it. */
 export const getMediaPlaysWithKinds = async (
   user: string,
   window: { start: Date; end: Date },
+  selection: MediaPlaysSelection = {},
   deps: Pick<MediaArtistKindDeps, 'getMediaArtistKinds' | 'getMediaPlays'> = {
     getMediaArtistKinds,
     getMediaPlays,
   },
 ): Promise<MediaPlay[]> => {
   const [plays, kinds] = await Promise.all([deps.getMediaPlays(user, window), loadArtistKinds(user, deps)])
-  return withEffectiveKinds(plays, kinds)
+  return withEffectiveKinds(selectMediaPlays(plays, selection), kinds)
 }
 
 export const getMediaPlayWithKind = async (

@@ -1,0 +1,257 @@
+import type { MediaKind, MediaSummary, MediaTopAlbum, MediaTopTrack } from '@aurboda/api-spec'
+
+import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query'
+import { format } from 'date-fns'
+import { useLocation, useRoute } from 'preact-iso'
+
+import type { MediaPlay } from '../../state/api/types'
+
+import { apiErrorMessage, fetchLatestMediaPlays, fetchMediaSummary } from '../../state/api'
+import { auth } from '../../state/auth'
+import { CHART_PRIMARY } from '../../theme'
+import { timelineHref } from '../Timeline/viewHash'
+import { KindSelect, useMediaArtistKinds } from './KindSelect'
+import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
+import { formatChange, hrefWithQuery, kindSetFor, mediaLink, percentChange } from './mediaView'
+import { NameWithArtist, PlaysOverTime, Stat, TopList } from './parts'
+import { PeriodControls } from './PeriodControls'
+import './style.scss'
+
+const TOP_LIMIT = 25
+const LATEST_PLAYS = 10
+
+const longDate = (iso: string) => format(new Date(iso), 'd MMM yyyy')
+
+const ArtistStats = ({
+  period,
+  allTime,
+  isAllTimePeriod,
+}: {
+  period: MediaSummary
+  allTime: MediaSummary
+  isAllTimePeriod: boolean
+}) => {
+  const change = isAllTimePeriod ? null : percentChange(period.total_plays, period.previous_total_plays)
+  return (
+    <div class="stats-grid">
+      <Stat
+        value={period.total_plays}
+        label={isAllTimePeriod ? 'plays' : 'plays this period'}
+        note={change === null ? undefined : `${formatChange(change)} on the period before`}
+      />
+      <Stat value={period.tracks} label="different tracks" />
+      {!isAllTimePeriod && <Stat value={allTime.total_plays} label="plays all time" />}
+      {allTime.last_played && <Stat value={longDate(allTime.last_played)} label="last played" />}
+    </div>
+  )
+}
+
+const PeriodLists = ({ period }: { period: MediaSummary }) =>
+  period.total_plays === 0 ? (
+    <p class="media-note">No plays in this period.</p>
+  ) : (
+    <div class="media-lists">
+      <div class="media-column">
+        <TopList<MediaTopTrack>
+          title="Top tracks"
+          nameHeader="Track"
+          rows={period.top_tracks}
+          withTracks={false}
+          rowKey={(row) => row.title}
+          name={(row) => <NameWithArtist name={row.title} artist="" />}
+        />
+      </div>
+      <div class="media-column">
+        <TopList<MediaTopAlbum>
+          title="Top albums"
+          nameHeader="Album"
+          rows={period.top_albums}
+          withTracks
+          rowKey={(row) => row.album}
+          name={(row) => <NameWithArtist name={row.album} artist="" />}
+        />
+      </div>
+    </div>
+  )
+
+const LatestPlays = ({ plays }: { plays: MediaPlay[] }) =>
+  plays.length === 0 ? null : (
+    <section class="media-section">
+      <h2>Latest plays</h2>
+      <div class="sessions-table-wrap">
+        <table class="sessions-table media-table">
+          <thead>
+            <tr>
+              <th scope="col">When</th>
+              <th scope="col">Track</th>
+              <th scope="col" class="session-opt">
+                Album
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {plays.map((play) => (
+              <tr key={play.id}>
+                <td class="session-date">
+                  <a href={timelineHref(play.started_at)}>{format(play.started_at, 'yyyy-MM-dd HH:mm')}</a>
+                </td>
+                <td class="session-label media-name">{play.title}</td>
+                <td class="session-opt media-name">{play.album}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  )
+
+const useArtistQueries = (name: string, range: MediaWindow | null, enabled: boolean) => {
+  const allTimeRange = windowOf({ preset: 'all' }, new Date()) as MediaWindow
+  const start = range?.start.toISOString() ?? ''
+  const end = range?.end.toISOString() ?? ''
+  const allTimeStart = allTimeRange.start.toISOString()
+  const allTimeEnd = allTimeRange.end.toISOString()
+  const period = useQuery({
+    enabled: enabled && range !== null,
+    placeholderData: keepPreviousData,
+    queryFn: () => fetchMediaSummary({ artist: name, end, limit: TOP_LIMIT, start }),
+    queryKey: ['media-summary', start, end, 'artist', name],
+  })
+  const allTime = useQuery({
+    enabled,
+    queryFn: () =>
+      fetchMediaSummary({ artist: name, bucket: 'year', end: allTimeEnd, limit: 1, start: allTimeStart }),
+    queryKey: ['media-summary', 'all', allTimeEnd, 'artist', name],
+  })
+  const latest = useQuery({
+    enabled,
+    queryFn: () => fetchLatestMediaPlays(name, LATEST_PLAYS),
+    queryKey: ['media-plays-latest', name],
+  })
+  return {
+    allTime,
+    error: period.error ?? allTime.error ?? latest.error,
+    latest,
+    loading: period.isFetching || allTime.isFetching || latest.isFetching,
+    period,
+  }
+}
+
+const subtitle = (allTime: MediaSummary): string =>
+  allTime.first_played ? `Artist · first played ${longDate(allTime.first_played)}` : 'Artist'
+
+const PeriodContent = ({
+  period,
+  allTime,
+  isAllTimePeriod,
+  stale,
+}: {
+  period: MediaSummary
+  allTime: MediaSummary
+  isAllTimePeriod: boolean
+  stale: boolean
+}) => (
+  <div class={stale ? 'media-content media-content--stale' : 'media-content'}>
+    <ArtistStats period={period} allTime={allTime} isAllTimePeriod={isAllTimePeriod} />
+    <PlaysOverTime summary={allTime} heading="Plays per year" note="All time, whatever period is chosen" />
+    <PeriodLists period={period} />
+  </div>
+)
+
+const ArtistBody = ({
+  shownName,
+  allTime,
+  period,
+  latest,
+  kindSet,
+}: {
+  shownName: string
+  allTime: MediaSummary
+  period: UseQueryResult<MediaSummary | null>
+  latest: MediaPlay[] | undefined
+  kindSet: MediaKind | null
+}) => {
+  const { path, query, route } = useLocation()
+  const mediaPeriod = periodFromQuery(query)
+  const range = windowOf(mediaPeriod, new Date())
+  return (
+    <>
+      <div class="media-artist-kind">
+        <KindSelect
+          artist={shownName}
+          value={kindSet}
+          effective={allTime.top_artists[0]?.kind}
+          label="Kind"
+          showLabel
+        />
+      </div>
+      <PeriodControls
+        period={mediaPeriod}
+        now={new Date()}
+        onChange={(next) => route(hrefWithQuery(path, query, periodQuery(next)))}
+      />
+      {range === null && <p class="media-note">The start date is after the end date.</p>}
+      {range !== null && period.data && (
+        <PeriodContent
+          period={period.data}
+          allTime={allTime}
+          isAllTimePeriod={isAllTime(mediaPeriod)}
+          stale={period.isPlaceholderData}
+        />
+      )}
+      {latest && <LatestPlays plays={latest} />}
+    </>
+  )
+}
+
+export function MediaArtist() {
+  const { params } = useRoute()
+  const { query } = useLocation()
+  const name = (params.name as string | undefined) ?? ''
+  const range = windowOf(periodFromQuery(query), new Date())
+  const isLoggedIn = Boolean(auth.value.token)
+  const { allTime, error, latest, loading, period } = useArtistQueries(name, range, isLoggedIn)
+  const settings = useMediaArtistKinds()
+
+  const back = (
+    <a class="media-back" href={mediaLink('/media', query)}>
+      ‹ Media
+    </a>
+  )
+
+  if (!isLoggedIn) {
+    return (
+      <div class="page page--wide media-page">
+        {back}
+        <h1>{name}</h1>
+        <p>Please log in to see what you listened to.</p>
+      </div>
+    )
+  }
+
+  const all = allTime.data
+  const shownName = all?.top_artists[0]?.artist ?? name
+  const hasPlays = all !== undefined && all !== null && all.total_plays > 0
+
+  return (
+    <div class="page page--wide media-page" style={{ '--media-bar-color': CHART_PRIMARY }}>
+      {back}
+      <div class="media-heading">
+        <h1>{shownName}</h1>
+        {loading && <span class="loading media-loading">Loading…</span>}
+      </div>
+      {hasPlays && <p class="media-subtitle">{subtitle(all)}</p>}
+      {error && <p class="error">{apiErrorMessage(error, 'Could not load the plays.')}</p>}
+      {all?.total_plays === 0 && <p class="media-note">No plays by this artist.</p>}
+      {hasPlays && (
+        <ArtistBody
+          shownName={shownName}
+          allTime={all}
+          period={period}
+          latest={latest.data}
+          kindSet={kindSetFor(settings.data, name)}
+        />
+      )}
+    </div>
+  )
+}
