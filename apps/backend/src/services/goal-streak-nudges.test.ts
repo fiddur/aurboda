@@ -230,6 +230,38 @@ describe('streakNudgeText', () => {
     )
   })
 
+  test('a milestone reached yesterday is told in the nudge', () => {
+    const atSeven = (milestone: StreakNudgeGoal['milestone'], best?: number): StreakNudgeGoal => ({
+      ...nudge(zoneGoal, 7, 660, best),
+      milestone,
+    })
+    expect(streakNudgeText([atSeven({ new_best: false, previous_best: 15 }, 15)], 'morning')).toEqual({
+      body: '11 more minutes today for an 8-day streak. Best: 15.',
+      title: 'Zone 2: 7 days on target in a row',
+    })
+    expect(streakNudgeText([atSeven({ new_best: true, previous_best: 6 }, 6)], 'morning')).toEqual({
+      body: '11 more minutes today for an 8-day streak. Your previous best was 6.',
+      title: 'Zone 2: 7 days on target in a row, a new best',
+    })
+    expect(streakNudgeText([atSeven({ new_best: false })], 'last_call')).toEqual({
+      body: '11 more minutes before midnight for day 8.',
+      title: 'Zone 2: 7 days on target in a row',
+    })
+    expect(streakNudgeText([{ ...nudge(zoneGoal, 7), milestone: { new_best: false } }], 'morning').body).toBe(
+      'Back on target today for an 8-day streak.',
+    )
+  })
+
+  test('several goals, one at a milestone', () => {
+    const atSeven: StreakNudgeGoal = {
+      ...nudge(zoneGoal, 7, 660),
+      milestone: { new_best: true, previous_best: 6 },
+    }
+    expect(streakNudgeText([atSeven, nudge(stepsGoal, 4)], 'morning').body).toBe(
+      'Zone 2: 7 days in a row, a new best. 11 more minutes for day 8\nSteps: back on target for day 5',
+    )
+  })
+
   test('last call, several goals', () => {
     expect(streakNudgeText([nudge(zoneGoal, 10, 1260), nudge(stepsGoal, 4, 4141)], 'last_call')).toEqual({
       body: 'Zone 2: 21 more minutes for day 11\nSteps: 4,141 more steps for day 5',
