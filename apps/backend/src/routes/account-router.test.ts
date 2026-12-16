@@ -1,4 +1,4 @@
-import { NO_PASSWORD_TO_CHANGE_ERROR } from '@aurboda/api-spec'
+import { NO_ACCOUNT_RECORD_ERROR, NO_PASSWORD_TO_CHANGE_ERROR } from '@aurboda/api-spec'
 import express, { type RequestHandler } from 'express'
 import supertest from 'supertest'
 import { describe, expect, test, vi } from 'vitest'
@@ -253,6 +253,7 @@ describe('POST /account/password', () => {
   test.each([
     [{ error: 'wrong_password', ok: false } as const, 401, WRONG_CURRENT_PASSWORD_ERROR],
     [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_CHANGE_ERROR],
+    [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
   ])('maps %o to %i', async (result, status, error) => {
     const { app } = buildPasswordApp(async () => result)
     const res = await supertest(app).post('/account/password').send(body)

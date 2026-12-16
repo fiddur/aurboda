@@ -488,8 +488,10 @@ export interface UserSettings {
   feed_default_tags?: string[] // Hashtags every feed post gets automatically (lowercase, no `#`)
   feed_type_tag?: boolean // Whether a share also gets its activity type / exercise / `challenge` as a hashtag
   ffmi_ignored_sources?: string[] // Sources whose body fat and lean body mass the fat-free mass index leaves out
+  garmin_hr_zones?: { 1: number; 2: number; 3: number; 4: number; 5: number } // Written by the Garmin sync only
   goal_streak_reminders?: GoalStreakReminders // Local times of the goal streak morning plan and last call (null = off)
   hidden_pages?: string[] // Menu paths left out of the menus
+  hr_zone_source?: 'garmin' // Follow garmin_hr_zones while they are stored; unset = custom > age-based > default
   hr_zone_start?: { 1: number; 2: number; 3: number; 4: number; 5: number }
   journal_context?: JournalContextItem[] // The journal context line's items, in order
   journal_strip_metadata?: boolean // Remove the metadata of pictures added to the Journal
@@ -504,6 +506,7 @@ export interface UserSettings {
   search_indexing?: Partial<SearchIndexing> // Which kinds of public pages search engines may index (a missing switch is off)
   sex?: BiologicalSex // Biological sex for calorie calculation
   sleep_need_minutes?: number // Sleep need per night in minutes; sleep debt is judged against it (default 480)
+  strength_plan_reminder_time?: string // Local HH:MM of the planned strength workout reminder (unset = 07:00)
   strength_rest_seconds?: number // Rest after a logged set in a live strength session, seconds (unset = 120)
   strength_weight_step?: number // Weight step of the strength set form, in the weight unit (unset = 2.5 kg or 5 lb)
   strength_weight_unit?: 'kg' | 'lb' // Unit the strength pages show and take; stored weights stay kg (unset = kg)
@@ -566,4 +569,10 @@ export interface NotificationPreferenceRecord {
   in_app: boolean
   push: boolean
   updated_at: Date
+}
+
+export interface GoalRangeStateRecord {
+  goal_id: string
+  max: number
+  over: boolean
 }

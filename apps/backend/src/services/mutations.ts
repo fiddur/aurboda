@@ -52,6 +52,7 @@ import {
   metricToHealthConnectType,
 } from '../schema.ts'
 import { activityPeopleError, type Refusal } from './activity-people.ts'
+import { activityPlanIdError } from './activity-plan-id.ts'
 import {
   catalogVariantHint,
   getCatalogActivityType,
@@ -550,6 +551,8 @@ export async function addActivity(
   const { data, mappings } = keyed.data
   const dataError = dataErrorFor(writeTarget.schema, data)
   if (dataError) return { error: dataError, success: false }
+  const planIdError = await activityPlanIdError(user, undefined, input.data)
+  if (planIdError) return { error: planIdError, success: false }
   if (!(await adoptWriteTarget(user, input.activity_type, writeTarget))) {
     return { error: unknownActivityTypeError(input.activity_type), success: false }
   }
@@ -886,6 +889,8 @@ export async function updateActivity(
 
   const keyed = await resolveItemValues(user, finalType, input.data, writeTarget?.schema)
   if (!keyed.success) return { error: `Data validation failed: ${keyed.error}`, id, success: false }
+  const planIdError = await activityPlanIdError(user, before.data?.plan_id, input.data)
+  if (planIdError) return { error: planIdError, id, success: false }
   const inputData = keyed.data.data
   const mergedData = inputData ? { ...before.data, ...inputData } : before.data
 

@@ -10,13 +10,13 @@ import { useLocation } from 'preact-iso'
 import { useEffect, useState } from 'preact/hooks'
 
 import { ChartMenu } from '../../components/charts/ChartMenu'
+import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
+import { scoreChartMenu } from '../../components/charts/scoreChartMenu'
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
 import { ConfirmButton } from '../../components/ConfirmButton'
 import { UndoBar } from '../../components/UndoBar'
 import { CHART_PRIMARY } from '../../theme'
 import { newWidgetId } from '../../utils/widget-id'
-import { scoreChartMenu } from '../StrengthScore/scoreChartMenu'
-import { STRENGTH_SCORE_PERIODS } from '../StrengthScore/strengthScoreView'
 import {
   areaScoreLabel,
   type BarView,
@@ -321,7 +321,7 @@ const HistoryMenu = ({ days }: { days: number }) => {
 }
 
 const History = () => {
-  const [days, setDays] = useState(STRENGTH_SCORE_PERIODS[0].value)
+  const [days, setDays] = useState(SCORE_CHART_PERIODS[0].value)
   const query = useFitnessScoreHistory(days)
   const data = query.data ?? []
   return (
@@ -334,7 +334,7 @@ const History = () => {
             value={days}
             onChange={(e) => setDays(Number((e.target as HTMLSelectElement).value))}
           >
-            {STRENGTH_SCORE_PERIODS.map((o) => (
+            {SCORE_CHART_PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

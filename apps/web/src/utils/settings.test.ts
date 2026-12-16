@@ -5,7 +5,11 @@ import type { HrZoneThresholds, UserSettingsResponse } from '../state/api'
 import { defaultHrZoneThresholds } from './hrZones'
 import {
   computeSettingsUpdateParams,
+  hrZoneSourceHint,
+  hrZoneSourceOptions,
+  hrZoneSourceUpdate,
   parseZoneValue,
+  selectedHrZoneSource,
   sleepNeedHours,
   sleepNeedMinutesFromHours,
   updateZoneThreshold,
@@ -248,5 +252,44 @@ describe('sleep need in hours', () => {
     expect(sleepNeedMinutesFromHours('2')).toBeUndefined()
     expect(sleepNeedMinutesFromHours('13')).toBeUndefined()
     expect(sleepNeedMinutesFromHours('abc')).toBeUndefined()
+  })
+})
+
+describe('HR zone source', () => {
+  const garminZones: HrZoneThresholds = { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 }
+
+  test('no choice is offered while Garmin has reported no zones and none is chosen', () => {
+    expect(hrZoneSourceOptions(undefined)).toEqual([])
+    expect(hrZoneSourceOptions({ garmin_hr_zones: null, hr_zone_source: null })).toEqual([])
+  })
+
+  test('Aurboda and Garmin are offered once Garmin has reported zones', () => {
+    expect(
+      hrZoneSourceOptions({ garmin_hr_zones: garminZones, hr_zone_source: null }).map((o) => o.value),
+    ).toEqual(['aurboda', 'garmin'])
+  })
+
+  test('a Garmin choice is offered back even without stored zones, so it can be switched off', () => {
+    expect(
+      hrZoneSourceOptions({ garmin_hr_zones: null, hr_zone_source: 'garmin' }).map((o) => o.value),
+    ).toEqual(['aurboda', 'garmin'])
+  })
+
+  test('the selected source and what saving one sends', () => {
+    expect(selectedHrZoneSource({ hr_zone_source: 'garmin' })).toBe('garmin')
+    expect(selectedHrZoneSource({ hr_zone_source: null })).toBe('aurboda')
+    expect(selectedHrZoneSource(undefined)).toBe('aurboda')
+    expect(hrZoneSourceUpdate('garmin')).toEqual({ hr_zone_source: 'garmin' })
+    expect(hrZoneSourceUpdate('aurboda')).toEqual({ hr_zone_source: null })
+  })
+
+  test('the hint follows where the effective zones come from', () => {
+    expect(hrZoneSourceHint('garmin')).toBe(
+      'Following the zones Garmin reports. Your own zones are kept for when you switch back.',
+    )
+    expect(hrZoneSourceHint('custom')).toContain('your own thresholds')
+    expect(hrZoneSourceHint('age_based')).toContain('birth date')
+    expect(hrZoneSourceHint('default')).toContain('default thresholds')
+    expect(hrZoneSourceHint(undefined)).toContain('default thresholds')
   })
 })

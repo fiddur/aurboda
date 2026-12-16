@@ -3,11 +3,11 @@ import type { ComponentChildren } from 'preact'
 import { useState } from 'preact/hooks'
 
 import { ChartMenu } from '../../components/charts/ChartMenu'
+import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
+import { scoreChartMenu } from '../../components/charts/scoreChartMenu'
 import { TrendLineChart } from '../../components/charts/TrendLineChart'
 import { CHART_PRIMARY } from '../../theme'
 import { newWidgetId } from '../../utils/widget-id'
-import { scoreChartMenu } from '../StrengthScore/scoreChartMenu'
-import { STRENGTH_SCORE_PERIODS } from '../StrengthScore/strengthScoreView'
 import { useMetricSeries } from './queries'
 
 interface Props {
@@ -31,7 +31,7 @@ function TestChartMenu({ metric, days }: { metric: string; days: number }) {
 }
 
 export function TestChart({ metric, title, controls }: Props) {
-  const [days, setDays] = useState(STRENGTH_SCORE_PERIODS[0].value)
+  const [days, setDays] = useState(SCORE_CHART_PERIODS[0].value)
   const query = useMetricSeries(metric, days)
   const points = query.data ?? []
   return (
@@ -44,7 +44,7 @@ export function TestChart({ metric, title, controls }: Props) {
           value={days}
           onChange={(e) => setDays(Number((e.target as HTMLSelectElement).value))}
         >
-          {STRENGTH_SCORE_PERIODS.map((o) => (
+          {SCORE_CHART_PERIODS.map((o) => (
             <option key={o.value} value={o.value}>
               {o.label}
             </option>

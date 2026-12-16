@@ -1,4 +1,4 @@
-import type { StoredExerciseCatalog } from '@aurboda/api-spec'
+import type { HrZoneThresholds, StoredExerciseCatalog } from '@aurboda/api-spec'
 import type { IActivity } from '@fiddur/garmin-connect/dist/garmin/types/activity'
 import type { GarminNapDTO, SleepData } from '@fiddur/garmin-connect/dist/garmin/types/sleep'
 
@@ -51,6 +51,7 @@ import { pushAll } from '../../utils.ts'
 import { activityTrackSources, gpsPrecedenceSpan } from '../gps-precedence.ts'
 import { type GarminSetNamingDeps, nameGarminSets } from './exercise-names.ts'
 import { type FitActivity, fitToDetail, fitToSets } from './fit.ts'
+import { storeGarminHrZones } from './hr-zones-store.ts'
 import {
   garminKeyOnlyDataTypes,
   type GarminKeyOnlyDataType,
@@ -137,6 +138,7 @@ export interface GarminProcessDeps {
   /** The type a catalogue type's rows land on (see `landCatalogActivityType`); null when there is none. */
   landCatalogActivityType: (user: string, name: string) => Promise<string | null>
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
+  storeGarminHrZones: (user: string, zones: HrZoneThresholds) => Promise<void>
   upsertActivityTrack: typeof upsertActivityTrack
   writeDailyTotals: typeof writeDailyTotals
 }
@@ -181,8 +183,9 @@ const defaultDeps: GarminProcessDeps = {
   insertTimeSeries,
   landCatalogActivityType: (user, name) => landCatalogActivityType(user, name),
   softDeleteSupersededLocations,
+  storeGarminHrZones,
   upsertActivityTrack,
-  writeDailyTotals: (user, totals, legacyTime) => writeDailyTotals(user, totals, legacyTime),
+  writeDailyTotals: (user, totals, options) => writeDailyTotals(user, totals, options),
 }
 
 export { defaultDeps as defaultGarminProcessDeps }
@@ -325,6 +328,8 @@ const processDailySummary = async (
  * user's zone, else noon UTC. The sleep, stress and SpO2 feeds write some of the daily summary's metrics too,
  * so they all go through here and keep one row per day, moving the one an older version left at noon. A metric
  * that also has the day's samples under the same source keeps its noon row: that row may be a real sample.
+ * Without Garmin's start, a date already written stays at its instant, so a later sleep does not move the
+ * summary's row off Garmin's start.
  */
 const writeDayFigures = async (
   user: string,
@@ -339,8 +344,14 @@ const writeDayFigures = async (
     list.map((figure) => ({ ...figure, date: calendarDate, source: 'garmin' as const, time: start }))
   const sampled = dayFigures.filter((figure) => SAMPLED_DAY_METRICS.has(figure.metric))
   const unsampled = dayFigures.filter((figure) => !SAMPLED_DAY_METRICS.has(figure.metric))
-  if (unsampled.length > 0) await deps.writeDailyTotals(user, totalsOf(unsampled), dateAt(calendarDate))
-  if (sampled.length > 0) await deps.writeDailyTotals(user, totalsOf(sampled))
+  const keepIndexedTime = garminStart === null
+  if (unsampled.length > 0) {
+    await deps.writeDailyTotals(user, totalsOf(unsampled), {
+      keepIndexedTime,
+      legacyTime: dateAt(calendarDate),
+    })
+  }
+  if (sampled.length > 0) await deps.writeDailyTotals(user, totalsOf(sampled), { keepIndexedTime })
 }
 
 const SAMPLED_DAY_METRICS = new Set(['stress_level', 'spo2'])

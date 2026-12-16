@@ -142,7 +142,12 @@ export {
   upsertHealthBridgeStreamSamples,
 } from './health-bridge-stream-samples.ts'
 
-export { type DailyTotal, writeDailyTotalIn, writeDailyTotals } from './daily-totals.ts'
+export {
+  type DailyTotal,
+  type DailyTotalWriteOptions,
+  writeDailyTotalIn,
+  writeDailyTotals,
+} from './daily-totals.ts'
 
 export { energySourcesFor } from './energy-sources.ts'
 
@@ -860,6 +865,7 @@ export {
 } from './oauth.ts'
 
 export {
+  clearSyncAuthFailures,
   getAllSyncStates,
   getSyncState,
   listSyncAuthFailures,
@@ -941,6 +947,8 @@ export {
 } from './settings.ts'
 
 export { deleteGoal, getGoals, insertGoal, replaceGoals } from './goals.ts'
+
+export { listGoalRangeStates, saveGoalRangeStates } from './goal-range-state.ts'
 
 export {
   adoptCatalogMetric,
@@ -1291,12 +1299,20 @@ export {
   getStrengthPlan,
   listStrengthPlans,
   listStrengthPlanSessions,
+  listStrengthPlansPlannedFor,
   type StrengthPlanInput,
   type StrengthPlanPatch,
   type StrengthPlanRecord,
   type StrengthPlanSessionRecord,
   updateStrengthPlan,
 } from './strength-plans.ts'
+
+export {
+  clearTrainingInstructions,
+  getTrainingInstructions,
+  setTrainingInstructions,
+  type TrainingInstructionsRecord,
+} from './training-instructions.ts'
 
 export {
   deleteScorecard,

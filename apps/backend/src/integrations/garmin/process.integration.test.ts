@@ -21,7 +21,7 @@ import {
   writeDailyTotals,
 } from '../../db/index.ts'
 import { softDeleteSupersededLocations } from '../../db/locations.ts'
-import { upsertUserSettings } from '../../db/settings.ts'
+import { getUserSettings, upsertUserSettings } from '../../db/settings.ts'
 import { upsertActivityTrack } from '../../db/tracks.ts'
 import { auditError, auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../../test/db-test-helper.ts'
@@ -29,7 +29,8 @@ import { defaultGarminProcessDeps, processGarminData } from './process.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 
-const { addMeal, deleteMeal, getUserTimezone, landCatalogActivityType } = defaultGarminProcessDeps
+const { addMeal, deleteMeal, getUserTimezone, landCatalogActivityType, storeGarminHrZones } =
+  defaultGarminProcessDeps
 
 const realDeps = {
   activityTypeExists,
@@ -47,6 +48,7 @@ const realDeps = {
   insertTimeSeries,
   landCatalogActivityType,
   softDeleteSupersededLocations,
+  storeGarminHrZones,
   upsertActivityTrack,
   writeDailyTotals,
 }
@@ -256,6 +258,30 @@ describe('Garmin daily summary (integration)', () => {
       { metric: 'resting_heart_rate', time: new Date('2025-01-14T23:00:00Z'), value: 53 },
     ])
   })
+
+  test("a sleep after a summary with Garmin's start of the day keeps the row at Garmin's start", async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { device_timezone: 'Europe/Stockholm' })
+    const summary = {
+      calendarDate: '2025-01-15',
+      restingHeartRate: 52,
+      wellnessStartTimeGmt: '2025-01-14T22:00:00.0',
+    }
+    const sleep = { dailySleepDTO: { calendarDate: '2025-01-15' }, restingHeartRate: 53 }
+
+    expect(await processGarminData(user, 'dailySummary', summary, realDeps)).toBe(1)
+    expect(await processGarminData(user, 'sleep', sleep, realDeps)).toBe(1)
+
+    const rows = await query(
+      user,
+      `SELECT metric, time, value FROM time_series WHERE source = 'garmin' ORDER BY metric, time`,
+      [],
+    )
+    expect(rows.rows).toEqual([
+      { metric: 'resting_heart_rate', time: new Date('2025-01-14T22:00:00Z'), value: 53 },
+    ])
+  })
+
   test('a stress or SpO2 sample at noon UTC survives the day figures written after it', async () => {
     const user = getTestUser()
     await upsertUserSettings(user, { device_timezone: 'Europe/Stockholm' })
@@ -372,5 +398,33 @@ describe('Garmin data only the Personal API key serves (integration)', () => {
       [],
     )
     expect(stored.rows).toEqual([{ activity_type: 'menstruation', external_id: 'garmin-period-2025-01-13' }])
+  })
+  test("Garmin's zones are stored next to the custom ones, and the same zones again write nothing", async () => {
+    const user = getTestUser()
+    const custom = { 1: 86, 2: 103, 3: 121, 4: 138, 5: 155 }
+    await upsertUserSettings(user, { hr_zone_start: custom })
+    const answer = [
+      {
+        sport: 'DEFAULT',
+        trainingMethod: 'HR_MAX',
+        zone1Floor: 98,
+        zone2Floor: 117,
+        zone3Floor: 137,
+        zone4Floor: 156,
+        zone5Floor: 176,
+      },
+    ]
+    const updatedAt = async () =>
+      (await query(user, `SELECT updated_at FROM user_settings`, [])).rows[0].updated_at as Date
+
+    expect(await processGarminData(user, 'heartRateZones', answer, realDeps)).toBe(1)
+    const written = await updatedAt()
+    expect(await getUserSettings(user)).toMatchObject({
+      garmin_hr_zones: { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 },
+      hr_zone_start: custom,
+    })
+
+    expect(await processGarminData(user, 'heartRateZones', answer, realDeps)).toBe(1)
+    expect(await updatedAt()).toEqual(written)
   })
 })

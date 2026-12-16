@@ -42,7 +42,7 @@ yourself in the Oura app, a custom name. It becomes an activity whose `data` kee
 1. **Your tag mapping** for the code, if you have one: the mapped name resolves to one of your
    types by name or alias, else to a [built-in catalogue type](features/activity-type-catalog.md)
    whose name, display name or alias matches (a "Sauna" mapping lands on `sauna`, with its fields),
-   else to a new custom type of that name.
+   else to a [new custom type of that name](features/activity-types.md#types-made-from-a-name).
 2. Else the tag's **custom name**, resolved the same way.
 3. Else, when the code is in the table below **and you have no type the code itself resolves to**
    (no type named after the code, no type with the code as an alias), the **table's type**. It is
@@ -60,8 +60,9 @@ the merge left, and the tag still gets `kind: "beer"`.
 /api/user/tag-mappings/{tag_key}`, MCP `set_tag_mapping`, or the Tag Mappings settings) resolves the
 name the same way as rule 1, so a name that is not one of your types yet creates it, and moves every
 activity carrying that `tag_key` to the resolved type ("Cold Plunge" moves them to `cold_plunge`). The
-mapping keeps the name as you gave it. The type, the move and the mapping are saved together or not at
-all.
+mapping keeps the name as you gave it. An icon given with the mapping is stored for the type (in
+`item_icons` under `activity:<type>`), so it stays when the type's display name changes. The type, the
+move and the mapping are saved together or not at all.
 
 **Types made from codes before.** A sync before a code was in the table made a custom type named
 after the code (`tag_generic_back_pain`). That type keeps receiving its tags: nothing is moved or

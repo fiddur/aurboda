@@ -413,9 +413,9 @@ with a `{ total, buckets }` data URL) still works; see the legacy table above.
 
 **Notifications.** The host gets a `challenge_joined` notification for every new member,
 whichever way they joined: from this server, by an Aurboda server registering them, or by a
-QuantPub join. A re-registration of a member raises nothing. When the challenge ends, the host's
-server tells only its own users (`challenge_finished`); a member on another server hears of the
-end from that server, if it is Aurboda. See [Notifications → Challenges](notifications.md#challenges).
+QuantPub join, once per person: a re-registration raises nothing, and neither does a leave and
+rejoin. When the challenge ends, the host's server tells only its own users (`challenge_finished`);
+a member on another server hears of the end from that server, if it is Aurboda. See [Notifications → Challenges](notifications.md#challenges).
 
 ## Comment thread
 
@@ -713,6 +713,9 @@ the backend directly need no extra config.
   standings at fetch time, for Mastodon and other apps that cannot draw it (see
   [feed.md](feed.md#images)). Also available as the `share_challenge` MCP tool /
   `POST /feed/challenges`. See [feed.md](feed.md#feed-posts) for the post model.
+- **On a dashboard:** the [Challenge card](dashboard.md#challenge) shows one challenge's race chart and
+  leaderboard, the web counterpart of the Android widget below and keyed by the same challenge URL; it keeps
+  showing an ended challenge rather than moving on.
 
 ## Android widget
 
@@ -735,6 +738,9 @@ of your own open it **suggests** the first discovered challenge (see _Discovery_
 instance's join page with `confirm=1`, which shows the challenge with a Join
 button. Without a suggestion the finished challenge's result stays up.
 See `docs/android-app.md` → _Home-screen widgets_.
+
+The dashboard's [Challenge card](dashboard.md#challenge) is the web counterpart, keyed by the same challenge
+URL the widget stores; it does not auto-advance, since editing a card is easy.
 
 ## API surface (authed, owner/joiner)
 

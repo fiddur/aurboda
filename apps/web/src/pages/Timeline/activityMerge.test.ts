@@ -311,6 +311,30 @@ describe('buildActivityColumnItems', () => {
     expect(overlaps[0].item1Label).toBe('Sauna')
   })
 
+  const iconOf = (activities: Activity[], secondary: Activity[], icons: Record<string, string>) =>
+    buildActivityColumnItems(
+      activities,
+      secondary,
+      icons,
+      activityColors,
+      exerciseColor,
+      getExerciseTypeName,
+      sleepMetricsByDate,
+      buildSleepDetails,
+      scrobbles,
+    ).items[0]?.icon
+
+  it('reads the icon of an activity by its type id key, falling back to a type name key from before', () => {
+    expect(iconOf([makeBuiltinActivity()], [], { 'activity:meditation': '🧘', meditation: '🙏' })).toBe('🧘')
+    expect(iconOf([makeBuiltinActivity()], [], { meditation: '🙏' })).toBe('🙏')
+  })
+
+  it('reads the icon of a duration activity by its type id key, falling back to a display name key from before', () => {
+    const sauna = makeActivity({ activity_type: 'sauna' })
+    expect(iconOf([], [sauna], { 'activity:sauna': '🧖', Sauna: '🔥' })).toBe('🧖')
+    expect(iconOf([], [sauna], { Sauna: '🔥' })).toBe('🔥')
+  })
+
   it('returns empty lists when given no input', () => {
     const { items, overlaps } = buildActivityColumnItems(
       [],

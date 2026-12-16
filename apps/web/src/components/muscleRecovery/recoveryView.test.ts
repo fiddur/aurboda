@@ -247,9 +247,9 @@ describe('sourceLabel', () => {
     start_time: new Date(2026, 10, 14, 10, 0).toISOString(),
   })
 
-  test('gives the day and the sets with at most one decimal', () => {
+  test('gives the day and the sets with at most one decimal, rounded down', () => {
     expect(sourceLabel(source(3.5))).toBe('Sat 14 Nov · 3.5 sets')
-    expect(sourceLabel(source(3.46))).toBe('Sat 14 Nov · 3.5 sets')
+    expect(sourceLabel(source(3.46))).toBe('Sat 14 Nov · 3.4 sets')
     expect(sourceLabel(source(4))).toBe('Sat 14 Nov · 4 sets')
   })
 

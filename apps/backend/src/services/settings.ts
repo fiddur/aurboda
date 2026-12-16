@@ -1,8 +1,9 @@
 import {
+  activityIconKey,
   blankToNull,
   defaultGoals,
   defaultSearchIndexing,
-  defaultStrengthWeightSteps,
+  effectiveStrengthWeightStep,
   effectiveSyncStaleDays,
   type Goal,
   isKnownTimezone,
@@ -21,9 +22,12 @@ import {
 } from '@aurboda/api-spec'
 
 import {
+  clearSyncAuthFailures,
+  getActivityTypeDefinitions,
   getAllSyncStates,
   getGoals,
   getOAuthToken,
+  getScreentimeCategories,
   getUserSettings,
   replaceGoals,
   resolveOrCreateActivityType,
@@ -49,9 +53,11 @@ import {
 } from '../integrations/garmin/source.ts'
 import { getCentralDb } from './central-db.ts'
 import { dashboardConfigError } from './dashboard-config.ts'
+import { type ItemIconIndex, rekeyItemIcons } from './item-icons.ts'
 
 export type { HrZoneSecs, HrZoneSource, HrZoneThresholds }
 
+import type { SettingsUpdate } from '../db/settings.ts'
 import type { UserSettings } from '../db/types.ts'
 export type { UserSettings }
 
@@ -130,11 +136,15 @@ export const mergeSyncStaleDays = (
 }
 
 /**
- * Priority: custom zones > age-based zones (from birth date) > default zones
+ * Priority: Garmin's zones when chosen and stored > custom zones > age-based zones (from birth date) > default zones
  */
 export const hrZonesFromSettings = (
   settings: UserSettings,
 ): { zones: HrZoneThresholds; source: HrZoneSource } => {
+  if (settings.hr_zone_source === 'garmin' && settings.garmin_hr_zones) {
+    return { source: 'garmin', zones: settings.garmin_hr_zones }
+  }
+
   if (settings.hr_zone_start) {
     return { source: 'custom', zones: settings.hr_zone_start }
   }
@@ -161,11 +171,13 @@ export const getEffectiveGoals = async (user: string): Promise<Goal[]> => {
   return goals.length > 0 ? goals : defaultGoals
 }
 
+/** The icon goes under the id key of the type the name resolved to; an empty icon clears it. */
 export const buildTagMappingUpdates = (
   currentSettings: UserSettings,
   tagKey: string,
   name: string,
-  icon?: string,
+  icon: string | undefined,
+  activityType: string,
 ): Partial<UserSettings> => {
   const currentMappings = currentSettings.tag_mappings ?? {}
   const updates: Partial<UserSettings> = {
@@ -173,16 +185,12 @@ export const buildTagMappingUpdates = (
   }
 
   if (icon !== undefined) {
-    const currentIcons = currentSettings.item_icons ?? {}
-    if (icon) {
-      updates.item_icons = { ...currentIcons, [name]: icon }
-    } else {
-      // Empty string clears the icon — remove entries for both display name and tag_key
-      const newIcons = { ...currentIcons }
-      delete newIcons[name]
-      delete newIcons[tagKey]
-      updates.item_icons = newIcons
-    }
+    const newIcons = { ...currentSettings.item_icons }
+    delete newIcons[name]
+    delete newIcons[tagKey]
+    if (icon) newIcons[activityIconKey(activityType)] = icon
+    else delete newIcons[activityIconKey(activityType)]
+    updates.item_icons = newIcons
   }
 
   return updates
@@ -203,7 +211,7 @@ export const setTagMapping = (
     const activityType = await resolveOrCreateActivityType(tx, name)
     await updateActivityTypeByTagKey(tx, tagKey, activityType)
     const stored = await upsertUserSettingsIn(tx, (current) =>
-      buildTagMappingUpdates(current, tagKey, name, icon),
+      buildTagMappingUpdates(current, tagKey, name, icon, activityType),
     )
     return stored.tag_mappings ?? {}
   })
@@ -230,10 +238,12 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   ffmi_ignored_sources: true,
   food_sensitivity_map: true,
   garmin_disabled_data_types: true,
+  garmin_hr_zones: true,
   goal_streak_reminders: true,
   hidden_pages: true,
   home_assistant_entity_id: true,
   home_assistant_url: true,
+  hr_zone_source: true,
   item_icons: true,
   journal_context: true,
   journal_strip_metadata: true,
@@ -249,6 +259,7 @@ const settingsWithDefaultsSchema = userSettingsResponseSchema.pick({
   sensitivity_areas: true,
   sex: true,
   sleep_need_minutes: true,
+  strength_plan_reminder_time: true,
   strength_rest_seconds: true,
   strength_weight_step: true,
   strength_weight_unit: true,
@@ -274,8 +285,10 @@ const withDefaults = (settings: UserSettings) =>
   settingsWithDefaultsSchema.parse({
     ...settings,
     search_indexing: { ...defaultSearchIndexing, ...settings.search_indexing },
-    strength_weight_step:
-      settings.strength_weight_step ?? defaultStrengthWeightSteps[settings.strength_weight_unit ?? 'kg'],
+    strength_weight_step: effectiveStrengthWeightStep(
+      settings.strength_weight_step,
+      settings.strength_weight_unit ?? 'kg',
+    ),
     sync_stale_days: effectiveSyncStaleDays(settings.sync_stale_days),
     tag_icons: settings.item_icons,
     tz: settings.device_timezone,
@@ -430,7 +443,7 @@ const buildErrorSettingsResponse = async (errorMessage: string): Promise<Setting
   }
 }
 
-const HR_SETTINGS_KEYS = ['hr_zone_start', 'birth_date', 'maf_hr'] as const
+const HR_SETTINGS_KEYS = ['hr_zone_start', 'hr_zone_source', 'birth_date', 'maf_hr'] as const
 
 export type HrSettingsChanged = (user: string) => void
 
@@ -453,6 +466,13 @@ const applyUpdate = (
   const next: UserSettings = { ...settings, ...updates }
   for (const key of clear) delete next[key]
   return next
+}
+
+/** The deprecated `tag_icons` map is written as `item_icons`, so its name keys are re-keyed the same way. */
+const foldTagIcons = (updates: Partial<UserSettings>): void => {
+  if (!updates.tag_icons) return
+  updates.item_icons = { ...updates.item_icons, ...updates.tag_icons }
+  delete updates.tag_icons
 }
 
 /**
@@ -484,6 +504,7 @@ const storedUpdates = (
     if (input.tz === null) clear.push('tz_follows_device')
     else if (input.tz !== undefined) updates.tz_follows_device = false
   }
+  foldTagIcons(updates)
   if (updates.feed_default_tags) updates.feed_default_tags = normalizeTags(updates.feed_default_tags)
   if (updates.hidden_pages) updates.hidden_pages = keepHideableMenuPaths(updates.hidden_pages)
   const haUrl = updates.home_assistant_url
@@ -518,6 +539,35 @@ export const shouldClearHomeAssistantToken = (before: UserSettings, data: Update
   !!before.home_assistant_token &&
   originOf(data.home_assistant_url) !== originOf(before.home_assistant_url)
 
+const CREDENTIAL_PROVIDERS: [keyof UpdateSettingsInput, string][] = [
+  ['rescue_time_key', 'rescuetime'],
+  ['lastfm_username', 'lastfm'],
+  ['calendars', 'calendar'],
+  ['home_assistant_token', 'home_assistant'],
+  ['home_assistant_url', 'home_assistant'],
+  ['gravl_api_token', 'gravl'],
+]
+
+const calendarUrls = (calendars: { url: string }[] | null | undefined): string =>
+  [...new Set((calendars ?? []).map((c) => c.url))].sort().join('\n')
+
+/**
+ * The sync providers whose credentials an update sets or removes, so that their old refusals no longer stand.
+ * Calendars count only when their URLs change: renaming one leaves a still-refused calendar's refusal standing.
+ */
+export const syncProvidersWithNewCredentials = (
+  data: UpdateSettingsInput,
+  before?: Pick<UserSettings, 'calendars'>,
+): string[] => [
+  ...new Set(
+    CREDENTIAL_PROVIDERS.filter(
+      ([key]) =>
+        data[key] !== undefined &&
+        (key !== 'calendars' || !before || calendarUrls(data.calendars) !== calendarUrls(before.calendars)),
+    ).map(([, provider]) => provider),
+  ),
+]
+
 interface SettingsHooks {
   onHrSettingsChanged?: HrSettingsChanged
   onProfileChanged?: ProfileChanged
@@ -537,8 +587,67 @@ const fireChangedHooks = (user: string, before: UserSettings, after: UserSetting
 }
 
 /**
+ * Setting one icon keeps the others, and one source's stale-data days keeps the other sources': merged into the
+ * maps as stored under the settings lock, so concurrent updates all land. A merge that leaves no source is
+ * cleared; `upsertUserSettingsIn` reads `clear` after calling the update.
+ */
+const mergedUpdate = (
+  updates: Partial<UserSettings>,
+  clear: (keyof UserSettings)[],
+  staleDaysPatch: NonNullable<UpdateSettingsInput['sync_stale_days']> | undefined,
+  iconIndex: ItemIconIndex | undefined,
+): SettingsUpdate => {
+  const icons = updates.item_icons
+  if (!icons && !staleDaysPatch) return updates
+  return (stored) => {
+    const merged: Partial<UserSettings> = { ...updates }
+    if (icons && iconIndex) merged.item_icons = mergeItemIcons(stored.item_icons, icons, iconIndex)
+    if (staleDaysPatch) {
+      const days = mergeSyncStaleDays(stored.sync_stale_days, staleDaysPatch)
+      if (days) merged.sync_stale_days = days
+      else clear.push('sync_stale_days')
+    }
+    return merged
+  }
+}
+
+/**
+ * The incoming icons are re-keyed before the merge, so a name key sent by an older client replaces the stored
+ * id key it stands for rather than losing to it. A name key that names no item is kept.
+ */
+const mergeItemIcons = (
+  stored: Record<string, string> | undefined,
+  incoming: Record<string, string>,
+  index: ItemIconIndex,
+): Record<string, string> => {
+  const keep = { dropUnmatched: false }
+  return rekeyItemIcons({ ...stored, ...rekeyItemIcons(incoming, index, keep).icons }, index, keep).icons
+}
+
+const loadItemIconIndex = async (user: string): Promise<ItemIconIndex> => {
+  const [types, categories] = await Promise.all([
+    getActivityTypeDefinitions(user),
+    getScreentimeCategories(user),
+  ])
+  return {
+    categories,
+    types: types.map(({ aliases, display_name, name }) => ({ aliases: aliases ?? [], display_name, name })),
+  }
+}
+
+/** Why an update the schema accepts is still refused: a broken dashboard, or Garmin zones chosen while none are stored. */
+const updateRefusal = async (user: string, data: UpdateSettingsInput): Promise<string | undefined> => {
+  const configError = data.dashboard && dashboardConfigError(data.dashboard)
+  if (configError) return configError
+  if (data.hr_zone_source === 'garmin' && !(await getSettings(user)).garmin_hr_zones) {
+    return 'Garmin has not reported heart rate zones for this account'
+  }
+  return undefined
+}
+
+/**
  * `onHrSettingsChanged` fires when the update changes what the activity features depend on: the
- * effective HR zones (custom, or from the birth date) or the low-HR ceiling (`maf_hr`).
+ * effective HR zones (Garmin's when chosen, custom, or from the birth date) or the low-HR ceiling (`maf_hr`).
  * `onProfileChanged` fires when the update changes the display name.
  */
 export const validateAndUpdateSettings = async (
@@ -551,8 +660,8 @@ export const validateAndUpdateSettings = async (
   if (!parsed.success) {
     return buildErrorSettingsResponse(parsed.error.issues.map((e) => e.message).join('; '))
   }
-  const configError = parsed.data.dashboard && dashboardConfigError(parsed.data.dashboard)
-  if (configError) return buildErrorSettingsResponse(configError)
+  const refusal = await updateRefusal(user, parsed.data)
+  if (refusal) return buildErrorSettingsResponse(refusal)
 
   if (parsed.data.goals !== undefined) {
     const newGoals = parsed.data.goals === null ? [] : parsed.data.goals
@@ -563,7 +672,10 @@ export const validateAndUpdateSettings = async (
 
   const hooks = touchedHooks(parsed.data, { onHrSettingsChanged, onProfileChanged })
   const needsBefore =
-    hooks.onHrSettingsChanged || hooks.onProfileChanged || parsed.data.home_assistant_url !== undefined
+    hooks.onHrSettingsChanged ||
+    hooks.onProfileChanged ||
+    parsed.data.home_assistant_url !== undefined ||
+    parsed.data.calendars !== undefined
   const before = needsBefore ? await getSettings(user) : undefined
 
   if (
@@ -574,25 +686,10 @@ export const validateAndUpdateSettings = async (
     clear.push('home_assistant_token')
   }
 
-  // Setting one icon keeps the others, and one source's stale-data days keeps the other sources':
-  // merged into the maps as stored under the settings lock, so concurrent updates all land. A merge
-  // that leaves no source is cleared; `upsertUserSettingsIn` reads `clear` after calling this.
-  await upsertUserSettings(
-    user,
-    updates.item_icons || staleDaysPatch
-      ? (stored) => {
-          const merged: Partial<UserSettings> = { ...updates }
-          if (updates.item_icons) merged.item_icons = { ...stored.item_icons, ...updates.item_icons }
-          if (staleDaysPatch) {
-            const days = mergeSyncStaleDays(stored.sync_stale_days, staleDaysPatch)
-            if (days) merged.sync_stale_days = days
-            else clear.push('sync_stale_days')
-          }
-          return merged
-        }
-      : updates,
-    clear,
-  )
+  const iconIndex = updates.item_icons ? await loadItemIconIndex(user) : undefined
+  await upsertUserSettings(user, mergedUpdate(updates, clear, staleDaysPatch, iconIndex), clear)
+  const recredentialed = syncProvidersWithNewCredentials(parsed.data, before)
+  if (recredentialed.length > 0) await clearSyncAuthFailures(user, recredentialed)
 
   if (before) fireChangedHooks(user, before, applyUpdate(before, updates, clear), hooks)
 

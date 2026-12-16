@@ -9,6 +9,7 @@ import {
 import {
   defaultSearchIndexing,
   defaultStrengthWeightSteps,
+  effectiveStrengthWeightStep,
   searchIndexingKinds,
   strengthWeightSteps,
   strengthWeightStepsByUnit,
@@ -131,6 +132,24 @@ describe('strength_rest_seconds and strength_weight_step', () => {
   })
 })
 
+describe('strength_plan_reminder_time', () => {
+  const parse = (strength_plan_reminder_time: unknown) =>
+    updateSettingsInputSchema.safeParse({ strength_plan_reminder_time }).success
+
+  it('takes a time in five-minute steps, and null', () => {
+    assert.equal(parse('07:05'), true)
+    assert.equal(parse(null), true)
+  })
+
+  it('refuses anything else', () => {
+    for (const time of ['7:00', '07:03', '24:00']) assert.equal(parse(time), false, time)
+  })
+
+  it('reads as 07:00 when nothing is stored', () => {
+    assert.equal(userSettingsResponseSchema.shape.strength_plan_reminder_time.parse(undefined), '07:00')
+  })
+})
+
 describe('strength_weight_unit', () => {
   it('takes kg, lb and null, and refuses anything else', () => {
     for (const strength_weight_unit of ['kg', 'lb', null]) {
@@ -149,5 +168,14 @@ describe('strength_weight_unit', () => {
     for (const step of [...strengthWeightStepsByUnit.kg, ...strengthWeightStepsByUnit.lb]) {
       assert.ok((strengthWeightSteps as readonly number[]).includes(step), String(step))
     }
+  })
+
+  it("keeps a step the unit offers and reads any other as the unit's default", () => {
+    assert.equal(effectiveStrengthWeightStep(1, 'kg'), 1)
+    assert.equal(effectiveStrengthWeightStep(10, 'lb'), 10)
+    assert.equal(effectiveStrengthWeightStep(10, 'kg'), 2.5)
+    assert.equal(effectiveStrengthWeightStep(0.5, 'lb'), 5)
+    assert.equal(effectiveStrengthWeightStep(null, 'lb'), 5)
+    assert.equal(effectiveStrengthWeightStep(undefined, 'kg'), 2.5)
   })
 })

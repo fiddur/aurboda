@@ -38,6 +38,13 @@ export const hrZoneThresholdsSchema = z
 
 export type HrZoneThresholds = z.infer<typeof hrZoneThresholdsSchema>
 
+export const hrZoneSourceChoiceSchema = hrZoneSourceSchema.extract(['garmin']).meta({
+  description: 'A zone source chosen over the custom, age-based and default ones: garmin',
+  id: 'HrZoneSourceChoice',
+})
+
+export type HrZoneSourceChoice = z.infer<typeof hrZoneSourceChoiceSchema>
+
 export const biologicalSexSchema = z.enum(['male', 'female']).meta({
   description: 'Biological sex (used for calorie calculation formulas)',
   example: 'male',
@@ -135,17 +142,20 @@ export const tagIconsSchema = z.record(z.string(), z.string()).meta({
 })
 
 /**
- * Keys use a prefix convention:
- * - Tag names or tag_keys: "Coffee", "meditation" (no prefix, backwards-compatible with tag_icons)
- * - Activity types: "activity:sleep", "activity:nap", "activity:meditation"
- * - Exercise types: "exercise:Running", "exercise:Biking", etc.
- * - Screentime categories: "category:Work", "category:Work > Programming"
+ * Keys name the item by its id, so a renamed item keeps its icon:
+ * - Activity types: `activity:<activity type name>`, e.g. "activity:sleep"
+ * - Screen time categories: `category:<screen time category id>`
+ * - Exercise types: `exercise:<exercise name>`, e.g. "exercise:Running"
+ * - Meal types: `meal:<meal type>`
+ *
+ * Name keys from before (a tag's display name such as "Coffee", or a category path such as
+ * "category:Work > Programming") are still read, and are re-keyed when the map is written.
  *
  * Values are emoji characters or image URLs. An empty string explicitly clears the default icon.
  */
 export const itemIconsSchema = z.record(z.string(), z.string()).meta({
   description:
-    'Unified icon mappings for all timeline items (tags, activities, exercise types, screentime categories). Keys use prefix convention: activity:sleep, exercise:Running, category:Work > Programming, or plain tag names.',
+    'Unified icon mappings for all timeline items. Keys: activity:<activity type name>, category:<screen time category id>, exercise:<exercise name>, meal:<meal type>. Name keys from before (a tag display name such as Coffee, or category:Work > Programming) are still read, and are re-keyed by id when written.',
   id: 'ItemIcons',
 })
 
@@ -335,6 +345,8 @@ export const syncStaleDaysValueSchema = z.number().int().min(0).max(365)
 
 export const strengthRestLengthsSeconds = [60, 90, 120, 150, 180, 240, 300] as const
 export const defaultStrengthRestSeconds = 120
+
+export const defaultStrengthPlanReminderTime = '07:00'
 export const strengthWeightUnits = ['kg', 'lb'] as const
 export type StrengthWeightUnit = (typeof strengthWeightUnits)[number]
 export const defaultStrengthWeightUnit: StrengthWeightUnit = 'kg'
@@ -346,6 +358,13 @@ export const defaultStrengthWeightSteps = { kg: 2.5, lb: 5 } as const satisfies 
   StrengthWeightUnit,
   number
 >
+export const effectiveStrengthWeightStep = (
+  step: number | null | undefined,
+  unit: StrengthWeightUnit,
+): number =>
+  step != null && (strengthWeightStepsByUnit[unit] as readonly number[]).includes(step)
+    ? step
+    : defaultStrengthWeightSteps[unit]
 /** Every step either unit offers; the input takes any of them whatever the unit. */
 export const strengthWeightSteps = [0.5, 1, 2.5, 5, 10] as const
 export const defaultStrengthWeightStep = defaultStrengthWeightSteps.kg
@@ -392,9 +411,13 @@ export const updateSettingsInputSchema = z
     hr_zone_start: hrZoneThresholdsSchema.nullable().optional().meta({
       description: 'Custom HR zone thresholds (set to null to clear)',
     }),
+    hr_zone_source: hrZoneSourceChoiceSchema.nullable().optional().meta({
+      description:
+        'Follow the heart rate zones Garmin reports (`garmin`; only when `garmin_hr_zones` is set), or null to use your custom zones, else age-based or default ones. Your custom zones are kept either way.',
+    }),
     item_icons: itemIconsSchema.nullable().optional().meta({
       description:
-        'Unified icon mappings for all timeline items — tags, activities, exercise types (set to null to clear all)',
+        'Icons for timeline items, merged into the stored map, keyed activity:<activity type name>, category:<screen time category id>, exercise:<exercise name> or meal:<meal type>; a name key from before is re-keyed by id when it matches an item. An empty string clears an icon; null clears all',
     }),
     energy_source: energySourceSchema.nullable().optional().meta({
       description:
@@ -466,6 +489,15 @@ export const updateSettingsInputSchema = z
       description:
         'How much sleep you need per night, in minutes (180–720); sleep debt is judged against it (set to null to reset to the default, 480)',
     }),
+    strength_plan_reminder_time: z
+      .string()
+      .regex(reminderTimeOfDayRe, 'Must be HH:MM in five-minute steps')
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          'Local time (HH:MM, five-minute steps) of the reminder of a strength workout planned for the day (set to null to reset to 07:00)',
+      }),
     strength_rest_seconds: strengthRestSecondsInputSchema
       .nullable()
       .optional()
@@ -691,6 +723,10 @@ export const userSettingsResponseSchema = baseResponseSchema
       .default([])
       .meta({ description: 'Garmin data types currently disabled for sync' }),
     garmin_data_sources: garminDataSourcesSchema.default({}),
+    garmin_hr_zones: hrZoneThresholdsSchema.nullable().default(null).meta({
+      description:
+        'The zones Garmin last reported for your account (Personal API key), or null; offered as a source only when set',
+    }),
     goal_streak_reminders: goalStreakRemindersSchema.default({ ...defaultGoalStreakReminders }).meta({
       description: 'When the goal streak notifications come: the morning plan and the last call, local times',
     }),
@@ -701,14 +737,19 @@ export const userSettingsResponseSchema = baseResponseSchema
     }),
     hr_zone_start: hrZoneThresholdsSchema.meta({ description: 'Effective HR zone thresholds' }),
     hr_zone_start_source: hrZoneSourceSchema.default('default').meta({
-      description: 'Source of HR zone thresholds',
+      description:
+        "Where the effective HR zone thresholds come from: Garmin's zones when you chose them and Garmin reported some, else your custom zones, else age-based from your birth date, else the default",
+    }),
+    hr_zone_source: hrZoneSourceChoiceSchema.nullable().default(null).meta({
+      description:
+        "The zone source you chose: `garmin` to follow Garmin's zones, or null for your custom zones, else age-based or default ones",
     }),
     is_admin: z.boolean().optional().meta({
       description: 'Whether you are an admin of this server (read-only; the app shows admin pages by it)',
     }),
     item_icons: itemIconsSchema.default({}).meta({
       description:
-        'Unified icon mappings for all timeline items — tags, activities, exercise types (tag key or name -> emoji/URL)',
+        'Icons for timeline items, keyed activity:<activity type name>, category:<screen time category id>, exercise:<exercise name> or meal:<meal type> (-> emoji/URL); name keys from before may still be present',
     }),
     journal_context: journalContextItemsSchema.default([]).meta({
       description: 'The journal context line: the figures shown under a journal entry for its day, in order',
@@ -794,6 +835,9 @@ export const userSettingsResponseSchema = baseResponseSchema
       .meta({ description: 'Biological sex for calorie calculation' }),
     sleep_need_minutes: sleepNeedMinutesSchema.default(defaultSleepNeedMinutes).meta({
       description: 'How much sleep you need per night, in minutes; sleep debt is judged against it',
+    }),
+    strength_plan_reminder_time: z.string().default(defaultStrengthPlanReminderTime).meta({
+      description: 'Local time of the planned strength workout reminder',
     }),
     strength_rest_seconds: z.number().int().default(defaultStrengthRestSeconds).meta({
       description: 'The rest after a logged set in a live strength session, in seconds',

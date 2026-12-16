@@ -132,7 +132,6 @@ export const measuresByMuscleGroupOf = (
   return measuresByMuscleGroup(measuredItems(activity, field, filter) ?? [], key, resolveEntry)
 }
 
-/** The exercises of the activity's items that train `muscle.group`, each times its recruitment weight. */
 export const muscleGroupContributionsOf = (
   activity: MergedActivity,
   muscle: MuscleGroupFilter,

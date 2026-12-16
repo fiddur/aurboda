@@ -464,6 +464,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         },
         landCatalogActivityType: async (_user, name) => (fake.knownTypes.has(name) ? name : null),
         softDeleteSupersededLocations: async () => 0,
+        storeGarminHrZones: async () => {},
         upsertActivityTrack: async (_user, input) => {
           fake.tracks.push(input)
         },

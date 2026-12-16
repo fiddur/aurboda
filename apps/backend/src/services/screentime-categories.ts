@@ -14,6 +14,7 @@ import type { AxiosRequestConfig } from 'axios'
 
 import axios, { isAxiosError } from 'axios'
 
+import type { Queryable } from '../db/pool.ts'
 import type { ScreentimeCategory, ScreentimeCategoryInput } from '../db/types.ts'
 
 import { query, withUserTransaction } from '../db/connection.ts'
@@ -25,16 +26,19 @@ import {
   getAllProductivityForCategorization,
   getScreentimeCategories,
   getScreentimeCategoryById,
+  getUserSettings,
   insertScreentimeCategory,
   isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeActivityCategoryPath,
   updateScreentimeCategory,
   upsertScreentimeCategory,
+  upsertUserSettingsIn,
   withRecategorizationLock,
 } from '../db/index.ts'
 import { lockActivityWatchSpans } from './activitywatch-spans.ts'
 import { auditError, auditInfo } from './audit-log.ts'
+import { withoutCategoryIcons } from './item-icons.ts'
 import { syncProductivitySegments } from './productivity-segments.ts'
 import { rebuildScreentimeSpans, type RebuildScreentimeSpansResult } from './rebuild-screentime-spans.ts'
 import { assertPublicUrl, MAX_RESPONSE_BYTES, publicOnlyAgents, SafeFetchError } from './safe-fetch.ts'
@@ -379,15 +383,29 @@ export const modifyCategory = async (user: string, id: string, input: Partial<Sc
   return result
 }
 
+const dropCategoryIconsIn = async (tx: Queryable, user: string, deleted: string[]): Promise<void> => {
+  const icons = deleted.length > 0 ? (await getUserSettings(user))?.item_icons : undefined
+  if (!icons || !withoutCategoryIcons(icons, deleted)) return
+  await upsertUserSettingsIn(tx, (stored) => {
+    const kept = stored.item_icons && withoutCategoryIcons(stored.item_icons, deleted)
+    return kept ? { item_icons: kept } : {}
+  })
+}
+
 /**
- * Delete a screentime category (and its descendants). The linked activity type
+ * Delete a screentime category (and its descendants), with their icons. The linked activity type
  * stays. Screentime spans are derived from the productivity records, so the
  * rebuild after recategorization re-derives them under whatever the records
  * resolve to now; a span deleted by hand comes back on the next rebuild, so
  * delete the underlying records instead.
  */
-export const removeCategory = async (user: string, id: string) => {
-  const count = await deleteScreentimeCategoryWithChildren(user, id)
+export const removeCategory = async (user: string, id: string): Promise<number> => {
+  const ids = await withUserTransaction(user, async (tx) => {
+    const deleted = await deleteScreentimeCategoryWithChildren(tx, id)
+    await dropCategoryIconsIn(tx, user, deleted)
+    return deleted
+  })
+  const count = ids.length
 
   if (count > 0) {
     recategorizeAll(user).catch((err) => {
@@ -522,7 +540,9 @@ export const importFromActivityWatch = async (
   const converted = convertAwCategories(awCategories)
 
   if (replace) {
-    await deleteAllScreentimeCategories(user)
+    await withUserTransaction(user, async (tx) => {
+      await dropCategoryIconsIn(tx, user, await deleteAllScreentimeCategories(tx))
+    })
   }
 
   const result = await bulkInsertScreentimeCategories(

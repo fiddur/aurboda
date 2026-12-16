@@ -89,12 +89,24 @@ token stays with the page: sign in again with the new password.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token
-issued at or before it is refused. The process making the change starts refusing older tokens
-before it writes the time, so a token an old session mints while the change runs is refused too. Tokens from before this release carry no issue time and keep working
-until the account's first reset or change, which refuses them. Each backend process keeps the times
-in memory: the one that sets the password knows at once, another learns within two minutes. During
+issued at or before it is refused. The process making the change takes the time and starts
+refusing older tokens in the same step, before it writes the time, so in that process a token an
+old session mints after that step is refused. Tokens from before this release carry no issue time
+and keep working until the account's first reset or change, which refuses them. Each backend
+process keeps the times in memory, read at startup (a process that cannot read them does not
+start): the one that sets the password knows at once, another learns within two minutes. During
 a deploy, an older version still running does not check the time until it stops, and a sign-in made
 on it right after a reset is refused by the new version, so sign in once more.
+
+What it does not cover:
+
+- Until another process learns of the change, an old session can still mint a token there, and
+  that token, issued after the change, survives it.
+- A sign-in whose old password was checked just before the change and whose token is minted just
+  after it survives too; the window is milliseconds. Clock skew between two instances can refuse a
+  sign-in made in the instant after a change.
+- If storing the time fails after the new password is set, the answer is an error and the other
+  sessions end only in the process that served it. Change the password again.
 
 ## What is never sent or kept
 

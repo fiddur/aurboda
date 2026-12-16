@@ -106,14 +106,16 @@ describe('kotlinOpenApiDocument and defaults', () => {
         Settings: {
           properties: {
             enabled: { default: false, type: 'boolean' },
+            id: { default: '00000000-0000-0000-0000-000000000000', format: 'uuid', type: 'string' },
             limit: { default: 3, type: 'number' },
             mode: { default: 'a', enum: ['a', 'b'], type: 'string' },
             name: { type: 'string' },
             nullable: { anyOf: [{ type: 'string' }, { type: 'null' }], default: null },
             pages: { default: [], items: { type: 'string' }, type: 'array' },
+            since: { default: '2026-01-01T00:00:00Z', format: 'date-time', type: 'string' },
             source: { $ref: '#/components/schemas/Source', default: 'default' },
           },
-          required: ['enabled', 'limit', 'mode', 'name', 'nullable', 'pages', 'source'],
+          required: ['enabled', 'id', 'limit', 'mode', 'name', 'nullable', 'pages', 'since', 'source'],
           type: 'object',
         },
         Source: { enum: ['default', 'custom'], type: 'string' },
@@ -136,8 +138,8 @@ describe('kotlinOpenApiDocument and defaults', () => {
     }
   })
 
-  it('keeps a defaulted boolean, number or inline enum, and a property without a default', () => {
-    assert.deepEqual(schemas.Settings.required, ['enabled', 'limit', 'mode', 'name'])
+  it('keeps a defaulted boolean, number, inline enum or formatted string, and a property without a default', () => {
+    assert.deepEqual(schemas.Settings.required, ['enabled', 'id', 'limit', 'mode', 'name', 'since'])
   })
 
   it('removes a required list that ends up empty', () => {

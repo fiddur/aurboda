@@ -148,10 +148,12 @@ back to the default and `null` for the whole field resets every source. REST: `P
 with `{ "sync_stale_days": { "strava": 7 } }`; MCP: `update_user_settings` with the same field.
 Reading the settings (`GET /api/user/settings`, `get_user_settings`) answers the effective days for every
 source. Strava and Gravl only bring workouts, so a few rest days can be quiet; raise their N if that
-is your rhythm. Weather, media players (MPRIS) and Aurboda itself raise neither alert.
+is your rhythm. Home Assistant records a state only when the tracker's state or an attribute changes,
+so a phone that stays in one place brings no new position and can look quiet; raise its N or turn the
+alert off if you stay put for days. Weather, media players (MPRIS) and Aurboda itself raise neither alert.
 
-Only data from the last N + 7 days is looked at: a source quieter than that was either already
-alerted or never delivered. Pushed sources without a connection record (Aurboda Android, OwnTracks,
+Only data from the last N + 7 days is looked at, where N is the longest set for any source: a source
+quieter than that was either already alerted or never delivered. Pushed sources without a connection record (Aurboda Android, OwnTracks,
 ActivityWatch) count as connected while they have delivered within that window, so uninstalling one
 on purpose alerts once; set its N to 0 to stop that.
 

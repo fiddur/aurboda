@@ -421,6 +421,15 @@ const importSourceLabels: Record<string, string> = { livsmedelsverket: 'Livsmede
 
 const IMPORT_ERROR_MAX_LENGTH = 200
 
+const importFailedBody = (job: CentralImportJobEntity): string =>
+  job.error ? job.error.slice(0, IMPORT_ERROR_MAX_LENGTH) : 'No error was recorded.'
+
+/** A job without `completed_at` is the runner's stand-in for a completion it could not read back. */
+const importFinishedBody = (job: CentralImportJobEntity): string =>
+  job.completed_at == null
+    ? 'The import finished; its counts were not recorded.'
+    : `Processed ${job.processed_items} items (${job.skipped_items} skipped).`
+
 /** Best-effort. Every admin hears of it, the one who started the job too: it ran in the background. */
 export const notifyAdminsOfImportFinished =
   (deps: NotifyAdminsDeps) =>
@@ -430,11 +439,7 @@ export const notifyAdminsOfImportFinished =
     return raiseForAdmins(
       deps,
       {
-        body: failed
-          ? job.error
-            ? job.error.slice(0, IMPORT_ERROR_MAX_LENGTH)
-            : 'No error was recorded.'
-          : `Processed ${job.processed_items} items (${job.skipped_items} skipped).`,
+        body: failed ? importFailedBody(job) : importFinishedBody(job),
         data: { job_id: job.id, source: job.source, status: job.status },
         dedupe_key: `import_finished:${job.id}`,
         link: '/admin#shared-food-library',

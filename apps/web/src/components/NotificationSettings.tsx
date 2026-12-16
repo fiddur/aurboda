@@ -9,6 +9,7 @@ import { groupNotificationSettings } from './notifications'
 import { PushSettings } from './PushSettings'
 import { type SaveStatus, SaveStatusIndicator } from './SaveStatusIndicator'
 import { SettingsSection } from './SettingsSection'
+import { StrengthPlanReminderTime } from './StrengthPlanReminderTime'
 
 const TYPES_KEY = ['notifications', 'types'] as const
 const SECTION_ID = 'notifications'
@@ -98,6 +99,7 @@ export function NotificationSettings() {
             </div>
           ))}
           {group.group === 'goals' && <GoalStreakTimes />}
+          {group.group === 'reminders' && <StrengthPlanReminderTime />}
         </div>
       ))}
     </SettingsSection>

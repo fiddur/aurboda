@@ -42,6 +42,7 @@ const mockDeps: GarminProcessDeps = {
   insertTimeSeries: vi.fn().mockResolvedValue(undefined),
   landCatalogActivityType: vi.fn(async (_user: string, name: string) => name),
   softDeleteSupersededLocations: vi.fn().mockResolvedValue(0),
+  storeGarminHrZones: vi.fn().mockResolvedValue(undefined),
   upsertActivityTrack: vi.fn().mockResolvedValue(undefined),
   writeDailyTotals: vi.fn().mockResolvedValue(undefined),
 }
@@ -119,12 +120,14 @@ describe('processGarminData', () => {
           total('calories_total', 'kcal', 2100),
           total('resting_heart_rate', 'bpm', 58),
         ],
-        noonUTC('2025-01-15'),
+        { keepIndexedTime: true, legacyTime: noonUTC('2025-01-15') },
       )
-      expect(mockDeps.writeDailyTotals).toHaveBeenNthCalledWith(2, user, [
-        total('stress_level', 'score', 32),
-        total('spo2', 'percent', 97),
-      ])
+      expect(mockDeps.writeDailyTotals).toHaveBeenNthCalledWith(
+        2,
+        user,
+        [total('stress_level', 'score', 32), total('spo2', 'percent', 97)],
+        { keepIndexedTime: true },
+      )
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
     })
 
@@ -140,6 +143,21 @@ describe('processGarminData', () => {
 
       expect(totalsTime()).toEqual(new Date('2025-01-14T11:00:00Z'))
       expect(mockDeps.getUserTimezone).not.toHaveBeenCalled()
+    })
+
+    test("with Garmin's start of the day, the totals move a row already written for the date", async () => {
+      await processGarminData(
+        user,
+        'dailySummary',
+        makeSummary({ startTimeGmt: '2025-01-14T11:00:00.000Z' }),
+        mockDeps,
+      )
+
+      const options = vi.mocked(mockDeps.writeDailyTotals).mock.calls.map((call) => call[2])
+      expect(options).toEqual([
+        { keepIndexedTime: false, legacyTime: noonUTC('2025-01-15') },
+        { keepIndexedTime: false },
+      ])
     })
 
     test("the totals' time is Garmin Connect's start of the day, a UTC time without a zone", async () => {
@@ -611,7 +629,7 @@ describe('processGarminData', () => {
             value: 52,
           },
         ],
-        noonUTC('2025-01-15'),
+        { keepIndexedTime: true, legacyTime: noonUTC('2025-01-15') },
       )
       const points = vi.mocked(mockDeps.insertTimeSeries).mock.calls[0]![1]
       expect(points.map((p: { metric: string }) => p.metric)).not.toContain('resting_heart_rate')
@@ -859,16 +877,20 @@ describe('processGarminData', () => {
       await processGarminData(user, 'stress', data, mockDeps)
 
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
-      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(user, [
-        {
-          date: '2025-01-15',
-          metric: 'stress_level',
-          source: 'garmin',
-          time: new Date('2025-01-15T00:00:00Z'),
-          unit: 'score',
-          value: 38,
-        },
-      ])
+      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(
+        user,
+        [
+          {
+            date: '2025-01-15',
+            metric: 'stress_level',
+            source: 'garmin',
+            time: new Date('2025-01-15T00:00:00Z'),
+            unit: 'score',
+            value: 38,
+          },
+        ],
+        { keepIndexedTime: true },
+      )
     })
 
     test('skips time series when no valid data', async () => {
@@ -1396,16 +1418,20 @@ describe('processGarminData', () => {
       await processGarminData(user, 'spo2', data, mockDeps)
 
       expect(mockDeps.insertTimeSeries).not.toHaveBeenCalled()
-      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(user, [
-        {
-          date: '2025-01-15',
-          metric: 'spo2',
-          source: 'garmin',
-          time: new Date('2025-01-15T00:00:00Z'),
-          unit: 'percent',
-          value: 97,
-        },
-      ])
+      expect(mockDeps.writeDailyTotals).toHaveBeenCalledExactlyOnceWith(
+        user,
+        [
+          {
+            date: '2025-01-15',
+            metric: 'spo2',
+            source: 'garmin',
+            time: new Date('2025-01-15T00:00:00Z'),
+            unit: 'percent',
+            value: 97,
+          },
+        ],
+        { keepIndexedTime: true },
+      )
     })
 
     test('skips time series when averageSpO2 is 0', async () => {

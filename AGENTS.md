@@ -47,6 +47,11 @@ Rules:
   with an embedded web view** unless it has a device-API reason to stay native.
 - **The menu is one definition**, `packages/api-spec/src/menu.ts`, read by the web
   menu and (through `pnpm generate`) the Android More tab; change it there.
+- **Every home-screen widget has a dashboard card**, but a card gets a widget only
+  where a glance or one tap without opening the app pays: a widget cannot host a
+  web page, so it is a second, native implementation. A widget and its card share
+  one settings schema in `packages/api-spec`, so the widget's picker and the card
+  editor offer the same choices. See `docs/android-app.md`, "Home-screen widgets".
 
 ## Shared Schemas and Types (`packages/api-spec`)
 

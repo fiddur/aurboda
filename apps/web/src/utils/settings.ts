@@ -68,6 +68,56 @@ export const validateHrZoneThresholds = (zones: HrZoneThresholds): { valid: bool
   return { valid: true }
 }
 
+export type HrZoneSourceValue = 'aurboda' | 'garmin'
+
+/**
+ * The "Zones from" choices: offered only once Garmin has reported zones, or while Garmin is the chosen source (so it
+ * can be switched back). An empty list hides the choice.
+ */
+export const hrZoneSourceOptions = (
+  settings: Pick<UserSettingsResponse, 'garmin_hr_zones' | 'hr_zone_source'> | undefined,
+): { label: string; value: HrZoneSourceValue }[] =>
+  settings?.garmin_hr_zones || settings?.hr_zone_source === 'garmin'
+    ? [
+        { label: 'Aurboda (your own, else from your birth date)', value: 'aurboda' },
+        { label: 'Garmin', value: 'garmin' },
+      ]
+    : []
+
+export const selectedHrZoneSource = (
+  settings: Pick<UserSettingsResponse, 'hr_zone_source'> | undefined,
+): HrZoneSourceValue => (settings?.hr_zone_source === 'garmin' ? 'garmin' : 'aurboda')
+
+export const followsGarminZones = (
+  settings: Pick<UserSettingsResponse, 'hr_zone_start_source'> | undefined,
+): boolean => settings?.hr_zone_start_source === 'garmin'
+
+/** The zones the inputs show: the effective ones while Garmin's are followed, else the form's. */
+export const displayedHrZones = (
+  settings: Pick<UserSettingsResponse, 'hr_zone_start' | 'hr_zone_start_source'> | undefined,
+  formZones: HrZoneThresholds | null,
+): HrZoneThresholds =>
+  (followsGarminZones(settings) ? settings?.hr_zone_start : formZones) ?? defaultHrZoneThresholds
+
+export const hrZoneSourceUpdate = (value: HrZoneSourceValue): UpdateSettingsInput => ({
+  hr_zone_source: value === 'garmin' ? 'garmin' : null,
+})
+
+export const hrZoneSourceHint = (
+  source: UserSettingsResponse['hr_zone_start_source'] | undefined,
+): string => {
+  switch (source) {
+    case 'garmin':
+      return 'Following the zones Garmin reports. Your own zones are kept for when you switch back.'
+    case 'custom':
+      return 'Using your own thresholds. Reset to defaults goes back to age-based ones (from your birth date) or the default.'
+    case 'age_based':
+      return 'Using age-based thresholds from your birth date.'
+    default:
+      return 'Using default thresholds. Set a birth date for age-based ones.'
+  }
+}
+
 /** The sleep need shown in hours, e.g. 450 → "7.5". */
 export const sleepNeedHours = (minutes: number): string => String(Math.round((minutes / 60) * 100) / 100)
 

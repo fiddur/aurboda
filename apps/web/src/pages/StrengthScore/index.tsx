@@ -4,6 +4,7 @@ import type { ComponentChildren } from 'preact'
 import { useQuery } from '@tanstack/react-query'
 import { useRoute } from 'preact-iso'
 
+import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
 import { fetchActivityTypeDefinitions } from '../../state/api'
 import { toDisplayName } from '../../utils/displayName'
 import { unmappedSectionId } from '../ActivityTypeMeta/UnmappedItemValuesSection'
@@ -16,7 +17,6 @@ import {
   missingText,
   pointsLabel,
   scoreChange,
-  STRENGTH_SCORE_PERIODS,
   strongestAndWeakest,
   strongestAndWeakestLabel,
 } from './strengthScoreView'
@@ -50,7 +50,7 @@ export const MissingNotice = ({ missing }: { missing: StrengthScoreMissing[] }) 
 }
 
 export const ScoreCards = ({ field, name, score }: { field: string; name: string; score: Score }) => {
-  const history = useStrengthScoreHistory(name, field, STRENGTH_SCORE_PERIODS[0].value)
+  const history = useStrengthScoreHistory(name, field, SCORE_CHART_PERIODS[0].value)
   const change = scoreChange(history.data, CHANGE_DAYS)
   const extremes = strongestAndWeakest(score)
   return (

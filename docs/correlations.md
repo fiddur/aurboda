@@ -446,13 +446,15 @@ Dimensions:
 - **`field:<path>`**: a data field of the activity type, a scalar
   (`field:session_name`) or an item of a list field (`field:sets.exercise`,
   grouped by normalized value as the sessions view groups them). The key is the
-  value; a session without one is `(none)`. A merged session with several
+  value (a value spelled `(other)` or `(none)` gets the key `=(other)` or
+  `=(none)`, so it stays apart from those groups); a session without one is `(none)`. A merged session with several
   distinct values is counted under each of them, so group counts can add up to
   more than `occurrences`. Fields are read only for `activity_type=activity_type`;
   for other kinds every session is `(none)`.
   In a breakdown, a value with fewer than 3 of the kept sessions, and every value
   past the cap of 12, is folded into one `(other)` group ("Other"): the sessions
-  with such a value. `(none)` stays its own group.
+  with such a value. When only one value would fold, it keeps its own group in
+  that place instead. `(none)` stays its own group.
   `field_groups` groups the values by words instead: one group per word, of the
   sessions with a value that contains it, ignoring case and accents (`flow`
   finds "Evening Flów"). Sessions with a value that contains none of the words

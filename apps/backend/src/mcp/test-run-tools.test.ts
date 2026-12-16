@@ -39,12 +39,12 @@ const setup = (rows: TestRunRecord[] = [record()]) => {
   const deps: TestRunDeps = {
     deletePoints: async (_user, points) => points.length,
     get: async (_user, id) => store.get(id) ?? null,
-    findLiveAt: async (_user, protocol, input, startedAt) =>
+    findLiveAt: async (_user, protocol, inputs, startedAt) =>
       [...store.values()].find(
         (row) =>
           row.deleted_at === null &&
           row.protocol === protocol &&
-          row.input === input &&
+          inputs.includes(row.input) &&
           row.started_at.getTime() === startedAt.getTime(),
       )?.id ?? null,
     insert: async () => {

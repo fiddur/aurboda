@@ -126,7 +126,6 @@ export const muscleGroupChart = ({
 export const muscleGroupExploreHref = (chart: MuscleGroupChart, lookbackDays: number): string =>
   buildChartUrl({ ...chart, chart_type: 'bar', lookback_days: lookbackDays })
 
-/** A new measure goal on the chart's group and measure, prefilled with the window of a week. */
 export const muscleGroupGoalHref = (chart: MuscleGroupChart): string =>
   goalsHref({
     activity_type: chart.pattern,

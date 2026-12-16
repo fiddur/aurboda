@@ -15,7 +15,7 @@ export const STREAK_SLOT_WINDOW_HOURS = 3
 
 export type StreakSlot = 'morning' | 'last_call'
 
-const minutesOf = (time: string): number => {
+export const minutesOf = (time: string): number => {
   const [hours, minutes] = time.split(':').map(Number)
   return hours * 60 + minutes
 }

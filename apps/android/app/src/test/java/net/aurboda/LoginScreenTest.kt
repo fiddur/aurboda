@@ -19,6 +19,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import net.aurboda.api.models.OidcPublicProvider
 import net.aurboda.ui.screens.LoginScreen
@@ -40,6 +42,27 @@ class LoginScreenTest {
 
     @get:Rule
     val composeTestRule = createComposeRule()
+
+    private val provider = OidcPublicProvider(allowSignup = true, displayName = "Work SSO", id = "work", preset = null)
+
+    private fun authApiMock(): AuthApi =
+        mockk<AuthApi>().also {
+            coEvery { it.isEmailEnabled(any()) } returns false
+            coEvery { it.oidcProviders(any()) } returns emptyList()
+        }
+
+    private fun resume(owner: TestLifecycleOwner) {
+        composeTestRule.runOnUiThread {
+            owner.registry.currentState = Lifecycle.State.CREATED
+            owner.registry.currentState = Lifecycle.State.RESUMED
+        }
+    }
+
+    private fun waitForText(text: String) {
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            composeTestRule.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+        }
+    }
 
     @Test
     fun `login screen displays all fields`() {
@@ -151,7 +174,7 @@ class LoginScreenTest {
 
     @Test
     fun `successful login calls onSaveCredentials and onLoginSuccess`() = runTest {
-        val mockAuthApi = mockk<AuthApi>()
+        val mockAuthApi = authApiMock()
         var savedServerUrl: String? = null
         var savedUsername: String? = null
         var savedToken: String? = null
@@ -187,7 +210,7 @@ class LoginScreenTest {
 
     @Test
     fun `login trims the username but not the password`() = runTest {
-        val mockAuthApi = mockk<AuthApi>()
+        val mockAuthApi = authApiMock()
         var savedUsername: String? = null
 
         coEvery { mockAuthApi.login(any(), any(), any()) } returns
@@ -213,7 +236,7 @@ class LoginScreenTest {
 
     @Test
     fun `failed login shows error message`() = runTest {
-        val mockAuthApi = mockk<AuthApi>()
+        val mockAuthApi = authApiMock()
 
         coEvery { mockAuthApi.login(any(), any(), any()) } returns
             LoginResult.Error("Invalid credentials")
@@ -237,7 +260,7 @@ class LoginScreenTest {
 
     @Test
     fun `failed login does not call onLoginSuccess`() = runTest {
-        val mockAuthApi = mockk<AuthApi>()
+        val mockAuthApi = authApiMock()
         var loginSuccessCalled = false
 
         coEvery { mockAuthApi.login(any(), any(), any()) } returns
@@ -262,7 +285,7 @@ class LoginScreenTest {
 
     @Test
     fun `server URL trailing slash is normalized`() = runTest {
-        val mockAuthApi = mockk<AuthApi>()
+        val mockAuthApi = authApiMock()
 
         coEvery { mockAuthApi.login(any(), any(), any()) } returns
             LoginResult.Success("token")
@@ -287,10 +310,8 @@ class LoginScreenTest {
 
     @Test
     fun `a provider list that failed to load is tried again when the screen resumes`() {
-        val provider = OidcPublicProvider(allowSignup = true, displayName = "Work SSO", id = "work", preset = null)
-        val mockAuthApi = mockk<AuthApi>()
+        val mockAuthApi = authApiMock()
         var providerCalls = 0
-        coEvery { mockAuthApi.isEmailEnabled(any()) } returns false
         coEvery { mockAuthApi.oidcProviders(any()) } answers {
             providerCalls += 1
             if (providerCalls == 1) null else listOf(provider)
@@ -312,14 +333,101 @@ class LoginScreenTest {
         composeTestRule.waitUntil(timeoutMillis = 5_000) { providerCalls == 1 }
         composeTestRule.onAllNodesWithText("Continue with Work SSO").assertCountEquals(0)
 
-        composeTestRule.runOnUiThread {
-            owner.registry.currentState = Lifecycle.State.CREATED
-            owner.registry.currentState = Lifecycle.State.RESUMED
+        resume(owner)
+
+        waitForText("Continue with Work SSO")
+        assertEquals(2, providerCalls)
+    }
+
+    @Test
+    fun `a resume while a provider request is in flight is not missed`() {
+        val mockAuthApi = authApiMock()
+        val firstRequest = CompletableDeferred<List<OidcPublicProvider>?>()
+        var providerCalls = 0
+        coEvery { mockAuthApi.oidcProviders(any()) } coAnswers {
+            providerCalls += 1
+            if (providerCalls == 1) firstRequest.await() else listOf(provider)
+        }
+        val owner = TestLifecycleOwner()
+        composeTestRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                LoginScreen(
+                    authApi = mockAuthApi,
+                    onSaveCredentials = { _, _, _ -> },
+                    onLoginSuccess = {}
+                )
+            }
         }
 
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            composeTestRule.onAllNodesWithText("Continue with Work SSO").fetchSemanticsNodes().isNotEmpty()
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { providerCalls == 1 }
+        resume(owner)
+        composeTestRule.runOnUiThread { firstRequest.complete(null) }
+
+        waitForText("Continue with Work SSO")
+        assertEquals(2, providerCalls)
+    }
+
+    @Test
+    fun `an email check that failed is tried again when the screen resumes`() {
+        val mockAuthApi = authApiMock()
+        var emailCalls = 0
+        coEvery { mockAuthApi.isEmailEnabled(any()) } answers {
+            emailCalls += 1
+            if (emailCalls == 1) null else true
         }
+        val owner = TestLifecycleOwner()
+        composeTestRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                LoginScreen(
+                    authApi = mockAuthApi,
+                    onSaveCredentials = { _, _, _ -> },
+                    onLoginSuccess = {}
+                )
+            }
+        }
+
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { emailCalls == 1 }
+        composeTestRule.onAllNodesWithText("Forgot your password or lost your passkey?").assertCountEquals(0)
+
+        resume(owner)
+
+        waitForText("Forgot your password or lost your passkey?")
+        assertEquals(2, emailCalls)
+        coVerify(exactly = 1) { mockAuthApi.oidcProviders(any()) }
+    }
+
+    @Test
+    fun `a network coming up tries a failed provider list again`() {
+        val mockAuthApi = authApiMock()
+        var providerCalls = 0
+        coEvery { mockAuthApi.oidcProviders(any()) } answers {
+            providerCalls += 1
+            if (providerCalls == 1) null else listOf(provider)
+        }
+        val networkAvailable = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+
+        composeTestRule.setContent {
+            LoginScreen(
+                authApi = mockAuthApi,
+                networkAvailable = networkAvailable,
+                onSaveCredentials = { _, _, _ -> },
+                onLoginSuccess = {}
+            )
+        }
+
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { providerCalls == 1 }
+        composeTestRule.onAllNodesWithText("Continue with Work SSO").assertCountEquals(0)
+
+        composeTestRule.runOnUiThread { networkAvailable.tryEmit(Unit) }
+
+        waitForText("Continue with Work SSO")
         assertEquals(2, providerCalls)
     }
 }

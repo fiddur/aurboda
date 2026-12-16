@@ -3,13 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { Activity } from '../../state/api'
 
 import { TAG_SOURCE_COLORS } from '../../theme'
-import {
-  getActivityColor,
-  getExerciseColor,
-  getPlaceColor,
-  getProductivityColor,
-  resolveCategoryIcon,
-} from './colors'
+import { getActivityColor, getExerciseColor, getPlaceColor, getProductivityColor } from './colors'
 
 const makeActivity = (overrides: Partial<Activity> = {}): Activity =>
   ({
@@ -97,29 +91,5 @@ describe('getProductivityColor', () => {
 
   it('returns orange for score -1', () => {
     expect(getProductivityColor(-1)).toBe('#f97316')
-  })
-})
-
-describe('resolveCategoryIcon', () => {
-  const icons: Record<string, string> = {
-    'category:Work': '💼',
-    'category:Work > Programming': '💻',
-  }
-
-  it('returns undefined for empty category', () => {
-    expect(resolveCategoryIcon(undefined, icons)).toBeUndefined()
-    expect(resolveCategoryIcon([], icons)).toBeUndefined()
-  })
-
-  it('returns deepest matching icon', () => {
-    expect(resolveCategoryIcon(['Work', 'Programming'], icons)).toBe('💻')
-  })
-
-  it('walks up to parent when no exact match', () => {
-    expect(resolveCategoryIcon(['Work', 'Design'], icons)).toBe('💼')
-  })
-
-  it('returns undefined when no match at any depth', () => {
-    expect(resolveCategoryIcon(['Gaming', 'FPS'], icons)).toBeUndefined()
   })
 })

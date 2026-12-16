@@ -1,5 +1,5 @@
 /**
- * Limits for values that cannot be true, applied where Health Connect and Health Bridge bring data in (#1723).
+ * Limits for values that cannot be true, applied where Health Connect and Health Bridge bring data in.
  * Mirrored in docs/health-connect.md#plausibility-limits.
  */
 export type PlausibilityKind = 'sleep_stages' | 'hrv_rmssd' | 'hrv_sdnn'
@@ -73,7 +73,7 @@ export const STAGE_TOTAL_KEYS = ['deep_sleep_seconds', 'light_sleep_seconds', 'r
 const finiteSeconds = (value: unknown): number =>
   typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0
 
-/** Deep and asleep time from per-stage second totals (VeryFit's notes, #2229), or null without a deep total. */
+/** Deep and asleep time from per-stage second totals (VeryFit's notes), or null without a deep total. */
 export const breakdownOfTotals = (data: Record<string, unknown>): StageBreakdown | null => {
   const deep = data.deep_sleep_seconds
   if (typeof deep !== 'number' || !Number.isFinite(deep)) return null

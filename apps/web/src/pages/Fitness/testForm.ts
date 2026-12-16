@@ -90,13 +90,14 @@ const hasSex = (level: ScorecardLevel | undefined): boolean =>
   level !== undefined && (level.female !== undefined || level.male !== undefined)
 
 /**
- * By sex, a level that has only a `value` shows it for both; a `value` beside levels by sex has no
- * input but is carried in `value`, so saving writes it back.
+ * By sex, a level that has only a `value` shows it for both and keeps it as the fallback; a `value`
+ * beside levels by sex is the fallback for a user with no sex set (and for a sex left empty), shown in
+ * its own input.
  */
 const levelOf = (level: ScorecardLevel | undefined, bySex: boolean): LevelForm => {
   if (!level) return emptyLevel()
   if (!bySex) return { ...emptyLevel(), value: text(level.value) }
-  if (!hasSex(level)) return { female: text(level.value), male: text(level.value), value: '' }
+  if (!hasSex(level)) return { female: text(level.value), male: text(level.value), value: text(level.value) }
   return { female: text(level.female), male: text(level.male), value: text(level.value) }
 }
 
@@ -182,7 +183,7 @@ export type ErrorField =
 export type FormErrors = Partial<Record<ErrorField, string>>
 
 const levelInputs = (level: LevelForm, bySex: boolean): string[] =>
-  bySex ? [level.female, level.male] : [level.value]
+  bySex ? [level.female, level.male, level.value] : [level.value]
 
 const filled = (s: string): boolean => s.trim() !== ''
 
@@ -297,8 +298,7 @@ const levelFrom = (level: LevelForm, form: TestForm): ScorecardLevel | undefined
     if (filled(level.female)) out.female = parseNumber(level.female)
     if (filled(level.male)) out.male = parseNumber(level.male)
   }
-  const keepValue = !form.by_sex || Object.keys(out).length > 0
-  if (keepValue && filled(level.value)) out.value = parseNumber(level.value)
+  if (filled(level.value)) out.value = parseNumber(level.value)
   if (Object.keys(out).length === 0) return undefined
   return form.per === 'none' ? out : { ...out, per: form.per }
 }

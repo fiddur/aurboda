@@ -6820,7 +6820,8 @@ export const openApiDocument = createDocument({
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'The account has no password sign-in; set one with a recovery link',
+              description:
+                "The account has no password sign-in (set one with a recovery link), or no account record to store the change on (ask the server's admin)",
             },
             429: {
               content: { 'application/json': { schema: errorResponseSchema } },

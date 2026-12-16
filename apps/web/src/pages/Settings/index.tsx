@@ -2,7 +2,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useCallback, useState } from 'preact/hooks'
 
-import type { BiologicalSex, HrZoneThresholds, UpdateSettingsInput } from '../../state/api'
+import type {
+  BiologicalSex,
+  HrZoneThresholds,
+  UpdateSettingsInput,
+  UserSettingsResponse,
+} from '../../state/api'
 
 import { ApiTokensSettings } from '../../components/ApiTokensSettings'
 import { AvatarSettings } from '../../components/AvatarSettings'
@@ -28,7 +33,14 @@ import { fetchUserSettings, updateUserSettings } from '../../state/api'
 import { auth } from '../../state/auth'
 import { defaultHrZoneThresholds } from '../../utils/hrZones'
 import {
+  displayedHrZones,
+  followsGarminZones,
+  hrZoneSourceHint,
+  hrZoneSourceOptions,
+  hrZoneSourceUpdate,
+  type HrZoneSourceValue,
   parseZoneValue,
+  selectedHrZoneSource,
   sleepNeedHours,
   sleepNeedMinutesFromHours,
   updateZoneThreshold,
@@ -144,6 +156,15 @@ export function Settings() {
     saveSection({ hr_zone_start: null }, setHrZonesStatus)
   }
 
+  const handleZoneSourceChange = async (e: Event) => {
+    const select = e.target as HTMLSelectElement
+    await saveSection(hrZoneSourceUpdate(select.value as HrZoneSourceValue), setHrZonesStatus)
+    const stored = queryClient.getQueryData<UserSettingsResponse>(['userSettings'])
+    // A refused save leaves the controlled value unchanged, so Preact never puts the stored choice back.
+    select.value = selectedHrZoneSource(stored)
+    setHrZones(stored?.hr_zone_start ?? null)
+  }
+
   const handleMafHrBlur = () => {
     const trimmed = mafHr.trim()
     const serverValue = userSettings?.maf_hr?.toString() ?? ''
@@ -205,7 +226,8 @@ export function Settings() {
     )
   }
 
-  const displayZones = hrZones ?? defaultHrZoneThresholds
+  const followsGarmin = followsGarminZones(userSettings)
+  const displayZones = displayedHrZones(userSettings, hrZones)
 
   return (
     <div class="page page--full settings-page">
@@ -255,6 +277,8 @@ export function Settings() {
         description="Customize the heart rate thresholds for each zone. These values represent the starting BPM for each zone. Changes save automatically."
         headerExtra={<SaveStatusIndicator state={hrZonesStatus} />}
       >
+        <HrZoneSourceField settings={userSettings} onChange={(e) => void handleZoneSourceChange(e)} />
+
         <div class="hr-zones-form">
           {([1, 2, 3, 4, 5] as const).map((zone) => (
             <div class="zone-input" key={zone}>
@@ -266,6 +290,7 @@ export function Settings() {
                   min="40"
                   max="220"
                   value={displayZones[zone]}
+                  disabled={followsGarmin}
                   onInput={(e) => handleZoneChange(zone, (e.target as HTMLInputElement).value)}
                   onBlur={handleZoneBlur}
                 />
@@ -275,12 +300,12 @@ export function Settings() {
           ))}
         </div>
 
-        <button type="button" class="reset-zones-button" onClick={handleResetZones}>
-          Reset to defaults
-        </button>
-        {hrZones === null && (
-          <p class="field-description">Using default thresholds (or age-based if birth date is set).</p>
+        {!followsGarmin && (
+          <button type="button" class="reset-zones-button" onClick={handleResetZones}>
+            Reset to defaults
+          </button>
         )}
+        <p class="field-description">{hrZoneSourceHint(userSettings?.hr_zone_start_source)}</p>
 
         <div class="form-field">
           <label for="maf-hr">Low-HR ceiling (MAF)</label>
@@ -417,6 +442,29 @@ export function Settings() {
       </section>
 
       <DeleteAccountSettings />
+    </div>
+  )
+}
+
+function HrZoneSourceField({
+  onChange,
+  settings,
+}: {
+  onChange: (e: Event) => void
+  settings: UserSettingsResponse | undefined
+}) {
+  const options = hrZoneSourceOptions(settings)
+  if (options.length === 0) return null
+  return (
+    <div class="form-field">
+      <label for="hr-zone-source">Zones from</label>
+      <select id="hr-zone-source" value={selectedHrZoneSource(settings)} onChange={onChange}>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
     </div>
   )
 }

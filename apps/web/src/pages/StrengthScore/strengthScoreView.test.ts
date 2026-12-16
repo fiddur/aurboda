@@ -27,8 +27,6 @@ import {
   scoredGroupCount,
   scoreGroupOf,
   scoreSeries,
-  STRENGTH_SCORE_PERIODS,
-  strengthScorePeriod,
   strongestAndWeakest,
   strongestAndWeakestLabel,
 } from './strengthScoreView'
@@ -85,30 +83,6 @@ const score = (groups: StrengthScoreGroupResult[]): StrengthScore => ({
   missing: [],
   score: 100,
   window_days: 90,
-})
-
-describe('strengthScorePeriod', () => {
-  const now = local(2026, 11, 17, 15)
-
-  test('the first period is the default year', () => {
-    expect(STRENGTH_SCORE_PERIODS[0]).toEqual({ label: '1 year', value: 365 })
-  })
-
-  test('runs from the start of the first day to the end of today', () => {
-    const period = strengthScorePeriod(365, now)
-    expect(period.start).toBe(local(2025, 11, 17, 0).toISOString())
-    expect(new Date(period.end).getTime()).toBe(local(2026, 11, 18, 0).getTime() - 1)
-  })
-
-  test('is stable within a day', () => {
-    expect(strengthScorePeriod(90, local(2026, 11, 17, 1))).toEqual(strengthScorePeriod(90, now))
-  })
-
-  test('steps a day for 90 days, a week for a year, two weeks for three years', () => {
-    expect(strengthScorePeriod(90, now).step_days).toBe(1)
-    expect(strengthScorePeriod(365, now).step_days).toBe(7)
-    expect(strengthScorePeriod(1095, now).step_days).toBe(14)
-  })
 })
 
 describe('scoreSeries', () => {

@@ -11,6 +11,7 @@ import { RecentSessions } from './RecentSessions'
 import { discardLiveSession, finishLiveSession } from './saveQueue'
 import { repeatCandidates, type UnfinishedAction, unfinishedAction } from './startModel'
 import { StrengthHeader } from './StrengthHeader'
+import { TrainingInstructions } from './TrainingInstructions'
 import { UnfinishedCard } from './UnfinishedCard'
 import './style.css'
 
@@ -125,6 +126,7 @@ export function StrengthWorkouts() {
       ) : (
         <NoPlans state={plans.isError ? 'error' : plans.data ? 'empty' : 'loading'} />
       )}
+      <TrainingInstructions />
       <RecentSessions
         candidates={candidates}
         isError={sessions.isError}

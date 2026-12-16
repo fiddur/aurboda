@@ -2,6 +2,10 @@ package net.aurboda
 
 import android.content.Context
 import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.serialization.encodeToString
 
 private const val TAG = "ActivityTypeCache"
@@ -99,8 +103,14 @@ fun getCachedPeople(context: Context): List<PersonOption> {
     }
 }
 
+private val peopleVersion = MutableStateFlow(0)
+
+/** Moves on with every [cachePeople], so an open screen can read the cache again. */
+val cachedPeopleVersion: StateFlow<Int> = peopleVersion.asStateFlow()
+
 fun cachePeople(context: Context, people: List<PersonOption>) {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     prefs.edit().putString(PEOPLE_KEY, appJson.encodeToString(people)).apply()
+    peopleVersion.update { it + 1 }
     Log.d(TAG, "Cached ${people.size} people")
 }

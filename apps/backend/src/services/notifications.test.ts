@@ -596,6 +596,8 @@ describe('listNotificationTypeSettings', () => {
       'check_in_due',
       'important_date',
       'scorecard_retest',
+      'strength_plan_due',
+      'goal_out_of_range',
       'goal_streak',
       'plan_trial_ending',
       'release',
@@ -636,6 +638,13 @@ describe('listNotificationTypeSettings', () => {
       group: 'reminders',
       in_app: true,
       label: 'Fitness scorecard',
+      push: true,
+    })
+    expect(settings.find((setting) => setting.type === 'goal_out_of_range')).toMatchObject({
+      admin_only: false,
+      group: 'goals',
+      in_app: true,
+      label: 'Goals over their maximum',
       push: true,
     })
   })
@@ -874,6 +883,7 @@ describe('notifyAdminsOfTrialExpiry', () => {
 
 describe('notifyAdminsOfImportFinished', () => {
   const job = {
+    completed_at: NOW,
     id: 'job-1',
     last_progress_at: NOW,
     processed_items: 2400,
@@ -898,6 +908,17 @@ describe('notifyAdminsOfImportFinished', () => {
       link: '/admin#shared-food-library',
       title: 'Livsmedelsverket import finished',
       type: 'import_finished',
+    })
+  })
+
+  test('says the counts were not recorded when the completion could not be read back', async () => {
+    const { raised, raiseBestEffort } = collectRaised()
+    const { completed_at: _, ...inserted } = job
+    await notifyAdminsOfImportFinished({ getAdmins: async () => ['root_admin'], raiseBestEffort })(inserted)
+
+    expect(raised[0]![1]).toMatchObject({
+      body: 'The import finished; its counts were not recorded.',
+      title: 'Livsmedelsverket import finished',
     })
   })
 

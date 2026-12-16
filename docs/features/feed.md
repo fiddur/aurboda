@@ -578,11 +578,14 @@ has its deliveries held by Fedify's circuit breaker (dropped after three days). 
 retries a job itself. A job is deleted the moment it is handled, because it carries the sender's
 signing key; one that a dying process left behind is gone within the hour. Deliveries from one
 account to one server go one at a time, in the order they were queued, so an edit does not
-overtake its post and an undo does not overtake what it undoes. The order is best effort: a
-delivery waiting for its retry does not hold the later ones back, so those can arrive first;
-pg-boss applies the one-at-a-time rule in memory after it fetches jobs, so two workers polling in
-the same moment can each take one delivery for the same server; and two processes during an
-overlapping deploy do not coordinate. A send to five or more inboxes is fanned out first
+overtake its post and an undo does not overtake what it undoes. That holds also while an
+overlapping deploy runs two processes: the queue only hands out the oldest waiting delivery of
+each account and server, and none while one of them is under way. Other servers and accounts go
+side by side, four at a time per process. A delivery that failed is queued again for its retry and
+does not hold the later ones back, so those can arrive first. A delivery cut off by a process that
+died holds the later ones to that server for up to 15 minutes. A delivery still running in a live
+process past those 15 minutes no longer holds them either, so the next one to that server can start
+beside it. A send to five or more inboxes is fanned out first
 (`fedify-fanout`) and only then queued per inbox, so a later send to fewer inboxes (a like, a
 follow, a mention) can reach a server before an earlier fanned-out post. The pairs that matter go
 the same way, a post and its edit or delete, a like and its undo, a follow and its undo, unless the
@@ -599,7 +602,9 @@ other delivery to it, that attempt's retries included, is dropped rather than ke
 read from `federation_delivery_failures`, so every process agrees and a deploy does not reset it.
 Once its failures span 30 days, a nightly job (`federation-dead-server-sweep`, 03:29) removes every
 follower, accepted or pending, whose inbox or shared inbox is on that server, from every account;
-each affected account gets an audit entry and no notification. Any accepted delivery ends the
+each affected account gets an audit entry and no notification. The 30 days are measured from the
+first failure to the latest, not as failure sustained through them, so a server down briefly and then,
+with no accepted delivery in between, failing once a month later can be swept. Any accepted delivery ends the
 pause and starts the count over, and a removed follower whose server comes back can follow again.
 A server only gets there while something is still sent to it. Fedify's circuit breaker, in each
 process's memory, still holds deliveries to a server that fails repeatedly within minutes. Like the

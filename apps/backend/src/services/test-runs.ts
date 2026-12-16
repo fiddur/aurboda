@@ -9,6 +9,7 @@ import {
   type ReactionRunSummary,
   type ReactionTrial,
   SPAN_METRIC,
+  spanInputs,
   spanNextLength,
   type SpanInput,
   type SpanRunSummary,
@@ -40,7 +41,7 @@ import { bulkAddMetrics } from './mutations.ts'
 
 export interface TestRunDeps {
   insert: (user: string, input: TestRunInsert) => Promise<{ record: TestRunRecord; created: boolean }>
-  findLiveAt: (user: string, protocol: string, input: string, startedAt: Date) => Promise<string | null>
+  findLiveAt: (user: string, protocol: string, inputs: string[], startedAt: Date) => Promise<string | null>
   get: (user: string, id: string) => Promise<TestRunRecord | null>
   list: (user: string, options: ListTestRunsOptions) => Promise<TestRunRecord[]>
   setDeleted: (user: string, id: string, deleted: boolean) => Promise<boolean>
@@ -52,7 +53,7 @@ export interface TestRunDeps {
 /** Resolved at call time, so importing this module never touches the db module's bindings. */
 export const testRunDeps: TestRunDeps = {
   deletePoints: (user, points) => deleteTestRunPoints(user, points),
-  findLiveAt: (user, protocol, input, startedAt) => findLiveTestRunAt(user, protocol, input, startedAt),
+  findLiveAt: (user, protocol, inputs, startedAt) => findLiveTestRunAt(user, protocol, inputs, startedAt),
   get: (user, id) => getTestRun(user, id),
   insert: (user, input) => insertTestRun(user, input),
   list: (user, options) => listTestRuns(user, options),
@@ -69,11 +70,8 @@ const fail = <T>(status: 400 | 404 | 409, error: string): Outcome<T> => ({ error
 const MIN_RUN_MS = 170_000
 const MAX_RUN_MS = 10 * 60_000
 const FUTURE_SLACK_MS = 5 * 60_000
-/** A timer or frame firing late can stretch a wait past its planned maximum. */
-const WAIT_SLACK_MS = 500
 const MAX_AT_MS = REACTION_V1.duration_ms + REACTION_V1.response_window_ms + 1_000
 const SAME_START_ERROR = 'Another run of this test started at the same time'
-const MAX_SPAN_RUN_MS = 30 * 60_000
 const SPAN_AT_SLACK_MS = 1_000
 
 const round1 = (value: number): number => Math.round(value * 10) / 10
@@ -113,7 +111,7 @@ const trialProblem = (trial: ReactionTrial, previousAt: number): string | null =
     return `a ${trial.kind === 'miss' ? 'miss' : 'false start'} must have reaction_ms null`
   }
   const minWait = trial.kind === 'false_start' ? 0 : REACTION_V1.min_wait_ms
-  const maxWait = REACTION_V1.max_wait_ms + WAIT_SLACK_MS
+  const maxWait = REACTION_V1.max_wait_ms + REACTION_V1.wait_slack_ms
   if (trial.wait_ms < minWait || trial.wait_ms > maxWait) {
     return `wait_ms must be between ${minWait} and ${maxWait}`
   }
@@ -177,7 +175,6 @@ export const spanRunProblem = (body: AddSpanRunBody, now: Date): string | null =
   const finished = Date.parse(body.finished_at)
   if (!(finished > started)) return 'finished_at must be after started_at'
   const length = finished - started
-  if (length > MAX_SPAN_RUN_MS) return 'A run must last at most 30 minutes'
   if (finished > now.getTime() + FUTURE_SLACK_MS) return 'finished_at is in the future'
   const maxAt = length + SPAN_AT_SLACK_MS
   let previousAt = 0
@@ -267,6 +264,10 @@ const writeRunPoints = async (deps: TestRunDeps, user: string, record: TestRunRe
   return result.errors.map((error) => `${points[error.index]?.metric ?? 'metric'}: ${error.error}`)
 }
 
+/** The inputs whose runs write the metrics a run of this input writes: every memory span input shares one metric. */
+export const sameMetricInputs = (protocol: string, input: string): string[] =>
+  protocol === 'span-v1' ? [...spanInputs] : [input]
+
 export const addTestRun = async (
   deps: TestRunDeps,
   user: string,
@@ -281,7 +282,12 @@ export const addTestRun = async (
       ? { ...summarizeSpanTrials(body.trials), device }
       : { ...summarizeReactionTrials(body.trials), device }
   const startedAt = new Date(body.started_at)
-  const sameStart = await deps.findLiveAt(user, body.protocol, body.input, startedAt)
+  const sameStart = await deps.findLiveAt(
+    user,
+    body.protocol,
+    sameMetricInputs(body.protocol, body.input),
+    startedAt,
+  )
   if (sameStart !== null && sameStart !== body.id) {
     return fail(409, SAME_START_ERROR)
   }
@@ -345,7 +351,12 @@ export const restoreTestRunById = async (
   if (!UUID_RE.test(id)) return notFound
   const record = await deps.get(user, id)
   if (!record?.deleted_at) return notFound
-  const sameStart = await deps.findLiveAt(user, record.protocol, record.input, record.started_at)
+  const sameStart = await deps.findLiveAt(
+    user,
+    record.protocol,
+    sameMetricInputs(record.protocol, record.input),
+    record.started_at,
+  )
   if (sameStart !== null && sameStart !== id) return fail(409, SAME_START_ERROR)
   if (!(await deps.setDeleted(user, id, false))) return notFound
   await writeRunPoints(deps, user, record)

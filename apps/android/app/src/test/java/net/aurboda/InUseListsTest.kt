@@ -107,4 +107,13 @@ class InUseListsTest {
         assertEquals(listOf("$api/people"), seen)
         assertEquals(cached, getCachedPeople(context))
     }
+
+    @Test
+    fun `cachePeople moves the cached people version on`() {
+        val before = cachedPeopleVersion.value
+
+        cachePeople(context, listOf(PersonOption(id = "p1", name = "Ada")))
+
+        assertEquals(before + 1, cachedPeopleVersion.value)
+    }
 }

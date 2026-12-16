@@ -7,6 +7,7 @@ import type { StrengthPlansService } from '../services/strength-plans.ts'
 import type { McpServer } from './helpers.ts'
 
 import { registerStrengthPlanTools } from './strength-plan-tools.ts'
+import { terseDescription } from './tool-catalogue.ts'
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
 
@@ -56,6 +57,7 @@ describe('strength plan MCP tools', () => {
   test('create_strength_plan tells an assistant what to read before planning', () => {
     const { description } = setup().tools.get('create_strength_plan')!
     for (const tool of [
+      'get_training_instructions',
       'get_muscle_recovery',
       'get_strength_score',
       'list_activity_field_values',
@@ -63,6 +65,13 @@ describe('strength plan MCP tools', () => {
       'list_strength_plans',
     ]) {
       expect(description).toContain(tool)
+    }
+  })
+
+  test('the short descriptions of create and update point to get_training_instructions', () => {
+    const { tools } = setup()
+    for (const name of ['create_strength_plan', 'update_strength_plan']) {
+      expect(terseDescription(tools.get(name)!.description)).toContain('get_training_instructions')
     }
   })
 

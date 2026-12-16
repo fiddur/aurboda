@@ -61,16 +61,20 @@ class AuthApi(private val httpClient: HttpClient) {
         }
     }
 
-    /** Whether the server sends email, so a lost password or passkey can be recovered by an emailed link. */
-    suspend fun isEmailEnabled(serverUrl: String): Boolean {
+    /**
+     * Whether the server sends email, so a lost password or passkey can be recovered by an emailed
+     * link; null when the check failed (offline, or the server failing), so the caller can try again.
+     */
+    suspend fun isEmailEnabled(serverUrl: String): Boolean? {
         val statusUrl = "${serverUrl.trimEnd('/')}/api/status"
         return try {
-            httpClient.get(statusUrl).body<ServerStatusResponse>().emailEnabled == true
+            val response = httpClient.get(statusUrl)
+            if (response.status.isSuccess()) response.body<ServerStatusResponse>().emailEnabled == true else null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.d(TAG, "Status check failed: ${e.message}")
-            false
+            null
         }
     }
 

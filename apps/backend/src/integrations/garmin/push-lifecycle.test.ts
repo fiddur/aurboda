@@ -13,6 +13,7 @@ const GARMIN_USER = 'garmin-user-1'
 
 const makeDeps = (options: { probe?: GarminGrantProbe; mapping?: string | null; calls?: string[] } = {}) => {
   const calls = options.calls ?? []
+  const stored: { scopes?: string[] } = {}
   const deps = {
     auditInfo: vi.fn(async () => {}),
     auditWarn: vi.fn(async () => {}),
@@ -26,9 +27,11 @@ const makeDeps = (options: { probe?: GarminGrantProbe; mapping?: string | null; 
       calls.push('probe')
       return options.probe ?? { garminUserId: GARMIN_USER, status: 'alive' }
     }),
-    updateGrantScopes: vi.fn(async (_user: string, _scopes: string[]): Promise<unknown> => {
+    updateGrantScopes: vi.fn(async (_user: string, scopes: string[]): Promise<boolean> => {
       calls.push('scopes')
-      return true
+      const changed = JSON.stringify(scopes) !== JSON.stringify(stored.scopes)
+      stored.scopes = scopes
+      return changed
     }),
   }
   return deps satisfies GarminLifecycleDeps
@@ -156,6 +159,20 @@ describe('processGarminLifecycleJob', () => {
       permissions: ['HEALTH_EXPORT', 'ACTIVITY_EXPORT'],
     })
     expect(deps.probeGrant).not.toHaveBeenCalled()
+  })
+
+  test('a retry after a failed deregistration audits the permission change once', async () => {
+    const deps = makeDeps({ probe: { status: 'gone' } })
+    deps.forgetGrant.mockRejectedValueOnce(new Error('db down'))
+    const job = { deregistration: true, permissions: ['HEALTH_EXPORT'], user: 'alice' }
+
+    await expect(processGarminLifecycleJob(deps, job)).rejects.toThrow('db down')
+    await processGarminLifecycleJob(deps, job)
+
+    expect(deps.forgetGrant).toHaveBeenCalledTimes(2)
+    expect(deps.auditInfo).toHaveBeenCalledExactlyOnceWith('alice', 'auth', 'Garmin: shared data changed', {
+      permissions: ['HEALTH_EXPORT'],
+    })
   })
 
   test('permissions are applied before the deregistration is checked', async () => {

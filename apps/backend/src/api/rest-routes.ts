@@ -139,6 +139,7 @@ import { createSharedExercisesRouter } from '../routes/shared-exercises-router.t
 import { createStrengthPlansRouter } from '../routes/strength-plans-router.ts'
 import { createTestRunsRouter } from '../routes/test-runs-router.ts'
 import { createTracksRouter } from '../routes/tracks-router.ts'
+import { createTrainingInstructionsRouter } from '../routes/training-instructions-router.ts'
 import { createTrainingLoadRouter } from '../routes/training-load-router.ts'
 import { createTrendsRouter } from '../routes/trends-router.ts'
 import { createUploadUrlRouter } from '../routes/uploads-router.ts'
@@ -416,6 +417,7 @@ export const mountRestRouters = ({
   httpd.use('/activity-type-catalog', createActivityTypeCatalogRouter(authMiddleware))
   httpd.use('/exercise-catalog', createExerciseCatalogRouter(authMiddleware))
   httpd.use('/strength-plans', createStrengthPlansRouter(authMiddleware))
+  httpd.use('/training-instructions', createTrainingInstructionsRouter(authMiddleware))
   httpd.use(createScorecardRouter(authMiddleware))
   httpd.use('/metric-catalog', createMetricCatalogRouter(authMiddleware))
   httpd.use('/changelog', createChangelogRouter(changelog))

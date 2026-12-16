@@ -18,13 +18,17 @@ import {
   normalizeHomeAssistantUrl,
   setTagMapping,
   shouldClearHomeAssistantToken,
+  syncProvidersWithNewCredentials,
   validateAndUpdateSettings,
 } from './settings.ts'
 
 vi.mock('../db', () => ({
+  clearSyncAuthFailures: vi.fn(),
+  getActivityTypeDefinitions: vi.fn().mockResolvedValue([]),
   getAllSyncStates: vi.fn().mockResolvedValue([]),
   getGoals: vi.fn().mockResolvedValue([]),
   getOAuthToken: vi.fn(),
+  getScreentimeCategories: vi.fn().mockResolvedValue([]),
   getUserSettings: vi.fn(),
   replaceGoals: vi.fn(),
   resolveOrCreateActivityType: vi.fn(),
@@ -135,6 +139,8 @@ describe('getSettingsResponse', () => {
     expect(result.birth_date).toBeNull()
     expect(result.hr_zone_start_source).toBe('default')
     expect(result.hr_zone_start).toEqual({ 1: 90, 2: 108, 3: 126, 4: 144, 5: 162 })
+    expect(result.garmin_hr_zones).toBeNull()
+    expect(result.hr_zone_source).toBeNull()
     expect(result.oura_connected).toBe(false)
     expect(result.rescue_time_key).toBeNull()
     expect(result.maf_hr).toBeNull()
@@ -143,6 +149,7 @@ describe('getSettingsResponse', () => {
     expect(result.strength_weight_step).toBe(2.5)
     expect(result.strength_weight_unit).toBe('kg')
     expect(result.goal_streak_reminders).toEqual({ last_call: '18:00', morning: '07:00' })
+    expect(result.strength_plan_reminder_time).toBe('07:00')
   })
 
   test('passes the stored strength rest length and weight step through', async () => {
@@ -159,6 +166,7 @@ describe('getSettingsResponse', () => {
     { expected: 5, stored: { strength_weight_unit: 'lb' as const } },
     { expected: 2.5, stored: { strength_weight_unit: 'kg' as const } },
     { expected: 10, stored: { strength_weight_step: 10, strength_weight_unit: 'lb' as const } },
+    { expected: 5, stored: { strength_weight_step: 0.5, strength_weight_unit: 'lb' as const } },
   ])('gives the weight step $expected for the stored $stored', async ({ expected, stored }) => {
     vi.mocked(db.getUserSettings).mockResolvedValue(stored)
     vi.mocked(db.getOAuthToken).mockResolvedValue(null)
@@ -643,9 +651,66 @@ describe('getSettingsResponse with tagMappings', () => {
   })
 })
 
+describe('syncProvidersWithNewCredentials', () => {
+  test.each([
+    [{ rescue_time_key: 'k' }, ['rescuetime']],
+    [{ lastfm_username: null }, ['lastfm']],
+    [{ calendars: [] }, ['calendar']],
+    [{ home_assistant_token: 't' }, ['home_assistant']],
+    [{ home_assistant_url: null }, ['home_assistant']],
+    [{ home_assistant_token: 't', home_assistant_url: 'https://ha.example.org' }, ['home_assistant']],
+    [{ gravl_api_token: null }, ['gravl']],
+    [{ birth_date: '1985-03-15', rescue_time_key: 'k' }, ['rescuetime']],
+    [{ birth_date: '1985-03-15' }, []],
+  ])('%j → %j', (data, expected) => {
+    expect(syncProvidersWithNewCredentials(data)).toEqual(expected)
+  })
+
+  const work = { name: 'Work', url: 'https://cal.example.org/work.ics' }
+  const home = { name: 'Home', url: 'https://cal.example.org/home.ics' }
+
+  test.each([
+    ['a renamed calendar', [{ ...work, name: 'Job' }, home], []],
+    ['the same calendars in another order', [home, work], []],
+    ['a changed URL', [{ ...work, url: 'https://cal.example.org/new.ics' }, home], ['calendar']],
+    ['a removed calendar', [home], ['calendar']],
+    [
+      'an added calendar',
+      [work, home, { name: 'Gym', url: 'https://cal.example.org/gym.ics' }],
+      ['calendar'],
+    ],
+  ])('calendars against the stored ones: %s', (_case, calendars, expected) => {
+    expect(syncProvidersWithNewCredentials({ calendars }, { calendars: [work, home] })).toEqual(expected)
+  })
+
+  test('clearing the calendars counts when some were stored', () => {
+    expect(syncProvidersWithNewCredentials({ calendars: null }, { calendars: [work] })).toEqual(['calendar'])
+  })
+})
+
 describe('validateAndUpdateSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  test("a new or removed source credential clears that source's sync refusals", async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { lastfm_username: 'bob', rescue_time_key: null })
+
+    expect(db.clearSyncAuthFailures).toHaveBeenCalledExactlyOnceWith('testuser', ['rescuetime', 'lastfm'])
+  })
+
+  test('an update that touches no source credential clears no sync refusal', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { birth_date: '1985-03-15' })
+
+    expect(db.clearSyncAuthFailures).not.toHaveBeenCalled()
   })
 
   test('updates birth date with valid input', async () => {
@@ -922,6 +987,96 @@ describe('validateAndUpdateSettings', () => {
     expect(onHrSettingsChanged).not.toHaveBeenCalled()
   })
 
+  const garminZones: HrZoneThresholds = { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 }
+
+  test('calls the HR settings hook when Garmin zones are chosen', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ garmin_hr_zones: garminZones, hr_zone_start: zones })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+    const onHrSettingsChanged = vi.fn()
+
+    await validateAndUpdateSettings('testuser', { hr_zone_source: 'garmin' }, onHrSettingsChanged)
+
+    expect(onHrSettingsChanged).toHaveBeenCalledWith('testuser')
+  })
+
+  test('calls the HR settings hook when the Garmin choice is cleared', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({
+      garmin_hr_zones: garminZones,
+      hr_zone_source: 'garmin',
+      hr_zone_start: zones,
+    })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+    const onHrSettingsChanged = vi.fn()
+
+    await validateAndUpdateSettings('testuser', { hr_zone_source: null }, onHrSettingsChanged)
+
+    expect(onHrSettingsChanged).toHaveBeenCalledWith('testuser')
+  })
+
+  test('choosing Garmin zones stores the choice and leaves the custom zones alone', async () => {
+    const stored = { garmin_hr_zones: garminZones, hr_zone_start: zones }
+    vi.mocked(db.getUserSettings).mockResolvedValueOnce(stored)
+    vi.mocked(db.getUserSettings).mockResolvedValue({ ...stored, hr_zone_source: 'garmin' })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { hr_zone_source: 'garmin' })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { hr_zone_source: 'garmin' }, [])
+    expect(result).toMatchObject({
+      garmin_hr_zones: garminZones,
+      hr_zone_source: 'garmin',
+      hr_zone_start: garminZones,
+      hr_zone_start_source: 'garmin',
+    })
+  })
+
+  test('choosing Garmin zones is refused while Garmin has reported none', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ hr_zone_start: zones })
+    const onHrSettingsChanged = vi.fn()
+
+    const result = await validateAndUpdateSettings(
+      'testuser',
+      { hr_zone_source: 'garmin' },
+      onHrSettingsChanged,
+    )
+
+    expect(result.success).toBe(false)
+    expect(result.error).toBe('Garmin has not reported heart rate zones for this account')
+    expect(db.upsertUserSettings).not.toHaveBeenCalled()
+    expect(onHrSettingsChanged).not.toHaveBeenCalled()
+  })
+
+  test('clearing the Garmin choice brings back the untouched custom zones', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ garmin_hr_zones: garminZones, hr_zone_start: zones })
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { hr_zone_source: null })
+
+    expect(result.success).toBe(true)
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', {}, ['hr_zone_source'])
+    expect(result).toMatchObject({
+      garmin_hr_zones: garminZones,
+      hr_zone_source: null,
+      hr_zone_start: zones,
+      hr_zone_start_source: 'custom',
+    })
+  })
+
+  test('a client cannot write the Garmin zones', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { garmin_hr_zones: garminZones, maf_hr: 140 })
+
+    expect(db.upsertUserSettings).toHaveBeenCalledWith('testuser', { maf_hr: 140 }, [])
+  })
+
   test('stores a trimmed display name and clears it with null or an empty string', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({})
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})
@@ -1060,6 +1215,37 @@ describe('validateAndUpdateSettings', () => {
 
     await validateAndUpdateSettings('testuser', { goal_streak_reminders: null })
     expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['goal_streak_reminders'])
+  })
+
+  test('stores strength_plan_reminder_time and resets it to the default with null', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { strength_plan_reminder_time: '06:45' })
+    expect(db.upsertUserSettings).toHaveBeenCalledWith(
+      'testuser',
+      { strength_plan_reminder_time: '06:45' },
+      [],
+    )
+
+    await validateAndUpdateSettings('testuser', { strength_plan_reminder_time: null })
+    expect(db.upsertUserSettings).toHaveBeenLastCalledWith('testuser', {}, ['strength_plan_reminder_time'])
+  })
+
+  test('passes a stored strength_plan_reminder_time through', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({ strength_plan_reminder_time: '06:45' })
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    expect((await getSettingsResponse('testuser')).strength_plan_reminder_time).toBe('06:45')
+  })
+
+  test.each(['7:00', '07:03', '24:00'])('rejects a strength_plan_reminder_time of %s', async (time) => {
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    const result = await validateAndUpdateSettings('testuser', { strength_plan_reminder_time: time })
+
+    expect(result.success).toBe(false)
   })
 
   test.each(['7:00', '07:03', '24:00'])('rejects a goal_streak_reminders time of %s', async (morning) => {
@@ -1249,6 +1435,37 @@ describe('validateAndUpdateSettings', () => {
     })
   })
 
+  test('re-keys name keys by id when merging, keeping those that name no item (#2366)', async () => {
+    const work = '11111111-1111-4111-8111-111111111111'
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { aliases: ['coffee'], display_name: 'Coffee', name: 'coffee' } as never,
+    ])
+    vi.mocked(db.getScreentimeCategories).mockResolvedValueOnce([{ id: work, name: ['Work'] } as never])
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { item_icons: { Coffee: '🍵', 'category:Work': '💼' } })
+
+    expect(storedUpdate()({ item_icons: { 'activity:coffee': '☕', Nowhere: '❓' } })).toEqual({
+      item_icons: { 'activity:coffee': '🍵', [`category:${work}`]: '💼', Nowhere: '❓' },
+    })
+  })
+
+  test('re-keys a deprecated tag_icons map like item_icons, so a name key updates the stored id key', async () => {
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { aliases: [], display_name: 'Coffee', name: 'coffee' } as never,
+    ])
+    vi.mocked(db.getScreentimeCategories).mockResolvedValueOnce([])
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { tag_icons: { Coffee: '🔥' } })
+
+    expect(storedUpdate()({ item_icons: { 'activity:coffee': '☕' } })).toEqual({
+      item_icons: { 'activity:coffee': '🔥' },
+    })
+  })
+
   test('clears item_icons when set to null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: { Coffee: '☕' } })
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})
@@ -1336,53 +1553,59 @@ describe('search_indexing', () => {
 
 describe('buildTagMappingUpdates', () => {
   test('builds mapping update without icon', () => {
-    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee')
+    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee', undefined, 'coffee')
 
     expect(result).toEqual({ tag_mappings: { tag_abc123: 'Coffee' } })
     expect(result.item_icons).toBeUndefined()
   })
 
-  test('builds mapping update with icon', () => {
-    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee', '☕')
+  test('stores the icon under the id key of the type', () => {
+    const result = buildTagMappingUpdates({}, 'tag_abc123', 'Coffee', '☕', 'coffee')
 
     expect(result).toEqual({
-      item_icons: { Coffee: '☕' },
+      item_icons: { 'activity:coffee': '☕' },
       tag_mappings: { tag_abc123: 'Coffee' },
     })
   })
 
   test('preserves existing mappings and icons', () => {
     const settings = {
-      item_icons: { Running: '🏃' },
+      item_icons: { 'activity:running': '🏃' },
       tag_mappings: { tag_xyz: 'Running' },
     }
 
-    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '☕')
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '☕', 'coffee')
 
     expect(result.tag_mappings).toEqual({ tag_abc: 'Coffee', tag_xyz: 'Running' })
-    expect(result.item_icons).toEqual({ Coffee: '☕', Running: '🏃' })
+    expect(result.item_icons).toEqual({ 'activity:coffee': '☕', 'activity:running': '🏃' })
+  })
+
+  test('replaces the name keys from before with the id key', () => {
+    const settings = { item_icons: { Coffee: '🍵', tag_abc: '🍵' } }
+
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '☕', 'coffee')
+
+    expect(result.item_icons).toEqual({ 'activity:coffee': '☕' })
   })
 
   test('clears icon when empty string is provided', () => {
     const settings = {
-      item_icons: { Coffee: '☕', Running: '🏃' },
+      item_icons: { 'activity:coffee': '☕', Running: '🏃' },
       tag_mappings: { tag_abc: 'Coffee' },
     }
 
-    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '')
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '', 'coffee')
 
     expect(result.item_icons).toEqual({ Running: '🏃' })
-    expect(result.item_icons).not.toHaveProperty('Coffee')
-    expect(result.item_icons).not.toHaveProperty('tag_abc')
   })
 
-  test('clears icon by both display name and tag_key', () => {
+  test('clears icon by id key, display name and tag_key', () => {
     const settings = {
-      item_icons: { Coffee: '☕', tag_abc: '☕' },
+      item_icons: { Coffee: '☕', 'activity:coffee': '☕', tag_abc: '☕' },
       tag_mappings: { tag_abc: 'Coffee' },
     }
 
-    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '')
+    const result = buildTagMappingUpdates(settings, 'tag_abc', 'Coffee', '', 'coffee')
 
     expect(result.item_icons).toEqual({})
   })
@@ -1402,7 +1625,7 @@ describe('setTagMapping', () => {
   test('resolves the type, moves the activities to it and saves the mapping in one transaction', async () => {
     vi.mocked(db.resolveOrCreateActivityType).mockResolvedValue('morning_coffee')
     vi.mocked(db.upsertUserSettingsIn).mockResolvedValue({
-      item_icons: { 'Morning Coffee': '☕' },
+      item_icons: { 'activity:morning_coffee': '☕' },
       tag_mappings: { concurrent: 'Concurrent', existing: 'Existing', tag_abc: 'Morning Coffee' },
     })
     vi.mocked(db.updateActivityTypeByTagKey).mockResolvedValue(1)
@@ -1415,7 +1638,7 @@ describe('setTagMapping', () => {
     expect(db.updateActivityTypeByTagKey).toHaveBeenCalledWith('tx', 'tag_abc', 'morning_coffee')
     expect(db.upsertUserSettingsIn).toHaveBeenCalledWith('tx', expect.any(Function))
     expect(settingsUpdate()({ tag_mappings: { existing: 'Existing' } })).toEqual({
-      item_icons: { 'Morning Coffee': '☕' },
+      item_icons: { 'activity:morning_coffee': '☕' },
       tag_mappings: { existing: 'Existing', tag_abc: 'Morning Coffee' },
     })
     expect(db.getUserSettings).not.toHaveBeenCalled()
@@ -1471,6 +1694,38 @@ describe('getTagMappings', () => {
 })
 
 describe('hrZonesFromSettings', () => {
+  const garminZones: HrZoneThresholds = { 1: 98, 2: 117, 3: 137, 4: 156, 5: 176 }
+  const ownZones: HrZoneThresholds = { 1: 86, 2: 103, 3: 121, 4: 138, 5: 155 }
+
+  test('the Garmin choice wins over custom and age-based zones', () => {
+    expect(
+      hrZonesFromSettings({
+        birth_date: '1985-03-15',
+        garmin_hr_zones: garminZones,
+        hr_zone_source: 'garmin',
+        hr_zone_start: ownZones,
+      }),
+    ).toEqual({ source: 'garmin', zones: garminZones })
+  })
+
+  test('without stored Garmin zones the Garmin choice falls back', () => {
+    expect(hrZonesFromSettings({ hr_zone_source: 'garmin', hr_zone_start: ownZones })).toEqual({
+      source: 'custom',
+      zones: ownZones,
+    })
+    expect(hrZonesFromSettings({ birth_date: '1985-03-15', hr_zone_source: 'garmin' })).toEqual({
+      source: 'age_based',
+      zones: calculateDefaultHrZones('1985-03-15'),
+    })
+  })
+
+  test('stored Garmin zones are not used without the choice', () => {
+    expect(hrZonesFromSettings({ garmin_hr_zones: garminZones, hr_zone_start: ownZones })).toEqual({
+      source: 'custom',
+      zones: ownZones,
+    })
+  })
+
   test('custom zones win over a birth date', () => {
     const customZones: HrZoneThresholds = { 1: 86, 2: 103, 3: 121, 4: 138, 5: 155 }
     expect(hrZonesFromSettings({ birth_date: '1985-03-15', hr_zone_start: customZones })).toEqual({

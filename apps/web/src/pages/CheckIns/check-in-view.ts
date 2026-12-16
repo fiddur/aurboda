@@ -7,7 +7,7 @@ import type {
   Schedule,
 } from '@aurboda/api-spec'
 
-import { parseRecurrence, recurrencePhrases } from '@aurboda/api-spec'
+import { formatLongDate, parseRecurrence, recurrencePhrases } from '@aurboda/api-spec'
 import { format, isSameDay, subDays } from 'date-fns'
 
 import { scheduleLine, timesLine } from '../Reminders/reminder-form'
@@ -23,20 +23,20 @@ const repeatLine = (schedule: Schedule): string => {
 }
 
 /**
- * "Every day at 08:00 and 21:00", "Weekdays at 07:30, from Dec 1, 2026 to Jan 31, 2027", "Every 2
- * weeks on Monday at 08:00, 6 times, from Dec 7, 2026".
+ * "Every day at 08:00 and 21:00", "Weekdays at 07:30, from 1 December 2026 to 31 January 2027",
+ * "Every 2 weeks on Monday at 08:00, 6 times, from 7 December 2026".
  */
-export const checkInScheduleLine = (schedule: Schedule, locale?: string): string => {
-  const dates = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' })
-  const day = (date: string) => dates.format(new Date(`${date}T00:00:00Z`))
+export const checkInScheduleLine = (schedule: Schedule): string => {
   const base = repeatLine(schedule)
   if (schedule.start_date && schedule.end_date) {
-    return `${base}, from ${day(schedule.start_date)} to ${day(schedule.end_date)}`
+    return `${base}, from ${formatLongDate(schedule.start_date)} to ${formatLongDate(schedule.end_date)}`
   }
-  if (schedule.start_date) return `${base}, from ${day(schedule.start_date)}`
-  if (schedule.end_date) return `${base}, until ${day(schedule.end_date)}`
+  if (schedule.start_date) return `${base}, from ${formatLongDate(schedule.start_date)}`
+  if (schedule.end_date) return `${base}, until ${formatLongDate(schedule.end_date)}`
   return base
 }
+
+export const nextDatesLine = (dates: string[]): string => `Next: ${dates.map(formatLongDate).join(', ')}`
 
 /**
  * "Due now", "Later today at 21:00", "Done", "Skipped", "Missed"; a slot still due from a day before

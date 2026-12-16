@@ -13,7 +13,9 @@ export interface ReminderSchedulerDeps {
   raiseDueCheckIns?: (user: string) => Promise<unknown>
   raiseImportantDates?: (user: string) => Promise<unknown>
   raiseGoalStreaks?: (user: string) => Promise<unknown>
+  raiseGoalRanges?: (user: string) => Promise<unknown>
   raiseScorecardRetests?: (user: string) => Promise<unknown>
+  raiseStrengthPlans?: (user: string) => Promise<unknown>
   onUserError?: (user: string, error: unknown, step: string) => unknown
 }
 
@@ -30,7 +32,9 @@ export const runDueReminders = async (deps: ReminderSchedulerDeps): Promise<numb
   if (deps.raiseDueCheckIns) steps.push(['Check-in', deps.raiseDueCheckIns])
   if (deps.raiseImportantDates) steps.push(['Important date', deps.raiseImportantDates])
   if (deps.raiseGoalStreaks) steps.push(['Goal streak', deps.raiseGoalStreaks])
+  if (deps.raiseGoalRanges) steps.push(['Goal out of range', deps.raiseGoalRanges])
   if (deps.raiseScorecardRetests) steps.push(['Scorecard retest', deps.raiseScorecardRetests])
+  if (deps.raiseStrengthPlans) steps.push(['Strength plan', deps.raiseStrengthPlans])
   const users = await deps.listUsers()
   for (const user of users) {
     for (const [step, run] of steps) {

@@ -8,6 +8,7 @@ import {
   getStrengthPlan,
   listStrengthPlans,
   listStrengthPlanSessions,
+  listStrengthPlansPlannedFor,
   updateStrengthPlan,
 } from './strength-plans.ts'
 
@@ -79,6 +80,20 @@ describe('Strength plans integration', () => {
     const a = await createStrengthPlan(user, { name: 'A', note: null, planned_for: null, sets })
     const b = await createStrengthPlan(user, { name: 'B', note: null, planned_for: '2026-11-20', sets })
     expect((await listStrengthPlans(user)).map((p) => p.id).sort()).toEqual([a.id, b.id].sort())
+  })
+
+  test('lists the plans of one day only, not routines or other days', async () => {
+    const user = getTestUser()
+    const first = await createStrengthPlan(user, { name: 'A', note: null, planned_for: '2026-11-20', sets })
+    await createStrengthPlan(user, { name: 'Routine', note: null, planned_for: null, sets })
+    await createStrengthPlan(user, { name: 'Tomorrow', note: null, planned_for: '2026-11-21', sets })
+    await createStrengthPlan(user, { name: 'Yesterday', note: null, planned_for: '2026-11-19', sets })
+    const second = await createStrengthPlan(user, { name: 'B', note: null, planned_for: '2026-11-20', sets })
+    expect((await listStrengthPlansPlannedFor(user, '2026-11-20')).map((p) => p.id)).toEqual([
+      first.id,
+      second.id,
+    ])
+    expect(await listStrengthPlansPlannedFor(user, '2026-11-22')).toEqual([])
   })
 
   test('update leaves untouched fields alone and clears with null', async () => {

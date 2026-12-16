@@ -103,6 +103,7 @@ import {
 import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
 import { garminBackfill } from './integrations/garmin/backfill.ts'
 import { garminClient } from './integrations/garmin/client.ts'
+import { setGarminFollowedZonesChanged } from './integrations/garmin/hr-zones-store.ts'
 import { defaultGarminKeyReminderDeps, remindGarminKey } from './integrations/garmin/key-reminder.ts'
 import { garminOAuthClient } from './integrations/garmin/oauth-client.ts'
 import { garminPersonalClient } from './integrations/garmin/personal-client.ts'
@@ -279,6 +280,7 @@ import {
 import { createGeocodeQueue } from './services/geocode-queue.ts'
 import {
   defaultGoalStreakNotificationDeps,
+  raiseGoalOutOfRangeNotifications,
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
 import { createInvitationAuth } from './services/invitation.ts'
@@ -345,6 +347,10 @@ import {
 import { createSourceEnrichQueue, type SourceEnrichQueue } from './services/source-enrich-queue.ts'
 import { garminActivityExternalId } from './services/source-identity.ts'
 import { createStravaQueue, type StravaQueue } from './services/strava-queue.ts'
+import {
+  defaultStrengthPlanReminderDeps,
+  raiseStrengthPlanReminders,
+} from './services/strength-plan-reminders.ts'
 import { defaultStrengthScoreMetricsDeps } from './services/strength-score-metrics/deps.ts'
 import { createStrengthScoreQueue, type StrengthScoreQueue } from './services/strength-score-metrics/queue.ts'
 import { refreshStrengthScoreMetrics } from './services/strength-score-metrics/refresh.ts'
@@ -377,6 +383,7 @@ import {
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
+import { withTimeout } from './services/with-timeout.ts'
 import { defaultWorkoutEffortsDeps } from './services/workout-efforts/deps.ts'
 import { refreshWorkoutEfforts } from './services/workout-efforts/refresh.ts'
 import { baseUrlSetting } from './utils.ts'
@@ -424,7 +431,7 @@ const main = async () => {
   const stopDeletedUsersRefresh = deletedUsers.startRefreshing()
   const isDeletedUser = (user: string) => deletedUsers.has(user)
   const sessionsValidFrom = createSessionsValidFrom({ list: () => centralDb.listSessionsValidFrom() })
-  await sessionsValidFrom.refresh()
+  await sessionsValidFrom.load()
   const stopSessionsValidFromRefresh = sessionsValidFrom.startRefreshing()
   const auth = createAuth(sessionSecret, { sessionsValidFrom: sessionsValidFrom.get })
   // Account deletion removes the user's tokens only as a best-effort step, so a deleted user is also refused here.
@@ -875,6 +882,7 @@ const main = async () => {
       },
       createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
       getPasswordLogin: centralDb.getPasswordLogin,
+      hasAccountRow: async (user) => (await centralDb.getUserAccount(user)) !== null,
       mailer,
       sessionsEnded: sessionsValidFrom.set,
       setPassword: (user, password) => setUserPassword(userDb, user, password),
@@ -967,11 +975,14 @@ const main = async () => {
     queuedDelivery ?? undefined,
     tagActorHost,
   )
-  if (queuedDelivery != null) {
-    feedFederation
-      .startQueue(undefined, { signal: federationQueueAbort.signal })
-      .catch((error: unknown) => console.error('⚠️ Federation delivery queue stopped:', error))
-  }
+  // Resolves once every delivery in flight has ended; boss.stop must wait for it, since these
+  // workers are not pg-boss's own and a closed pool would leave their jobs active.
+  const federationQueueStopped =
+    queuedDelivery == null
+      ? Promise.resolve()
+      : feedFederation
+          .startQueue(undefined, { signal: federationQueueAbort.signal })
+          .catch((error: unknown) => console.error('⚠️ Federation delivery queue stopped:', error))
   const backfill = createTimelineBackfiller(feedFederation, webHost)
   const feedDeps = {
     apiBaseUrl,
@@ -1277,6 +1288,7 @@ const main = async () => {
   const onHrSettingsChanged = (user: string): void => {
     void trackBackfillQueue?.enqueue(user, 0, { recomputeFeatures: true })
   }
+  setGarminFollowedZonesChanged(onHrSettingsChanged)
   // Source enrichment (#1080): a Health Connect session from Garmin or Gravl
   // triggers that provider's own sync for it, so the row Health Connect just
   // created gets its sets / detail within minutes instead of at the next poll.
@@ -1408,14 +1420,17 @@ const main = async () => {
   if (boss) {
     const goalStreakDeps = defaultGoalStreakNotificationDeps()
     const scorecardReminderDeps = defaultScorecardReminderDeps()
+    const strengthPlanReminderDeps = defaultStrengthPlanReminderDeps()
     try {
       await createReminderScheduler(boss, {
         listUsers: () => listUserNames(userDb),
         raiseDue: (user) => raiseDueReminders(reminderDeps, user),
         raiseDueCheckIns: (user) => raiseDueCheckIns(checkInServiceDeps, user),
+        raiseGoalRanges: (user) => raiseGoalOutOfRangeNotifications(goalStreakDeps, user),
         raiseGoalStreaks: (user) => raiseGoalStreakNotifications(goalStreakDeps, user),
         raiseImportantDates: (user) => raiseDueImportantDates(defaultPeopleDeps(), user),
         raiseScorecardRetests: (user) => raiseScorecardRetests(scorecardReminderDeps, user),
+        raiseStrengthPlans: (user) => raiseStrengthPlanReminders(strengthPlanReminderDeps, user),
       })
     } catch (error) {
       console.error('Failed to initialize reminder scheduler:', error)
@@ -1984,8 +1999,13 @@ const main = async () => {
     now: () => Date.now(),
     startTimer: startUnrefTimer,
     stopJobs: async () => {
+      const startedAt = Date.now()
       federationQueueAbort.abort()
-      await boss?.stop({ graceful: true, timeout: JOB_STOP_TIMEOUT_MS })
+      await withTimeout(federationQueueStopped, JOB_STOP_TIMEOUT_MS).catch(() =>
+        console.warn(`⚠️ Federation deliveries still running after ${JOB_STOP_TIMEOUT_MS} ms`),
+      )
+      const remaining = JOB_STOP_TIMEOUT_MS - (Date.now() - startedAt)
+      await boss?.stop({ graceful: true, timeout: Math.max(1000, remaining) })
     },
     stopTimers: () => {
       stopUsageFlushing()

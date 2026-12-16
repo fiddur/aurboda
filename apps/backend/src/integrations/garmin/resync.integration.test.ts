@@ -69,6 +69,7 @@ describe('Garmin resync integration', () => {
     insertTimeSeries,
     landCatalogActivityType,
     softDeleteSupersededLocations,
+    storeGarminHrZones: async () => {},
     upsertActivityTrack,
     writeDailyTotals: async () => {},
   }

@@ -919,6 +919,26 @@ describe('a fortnightly schedule', () => {
       ['2026-11-16', 1, 0],
       ['2026-11-30', 0, 1],
     ])
+    expect(adherence.answered_check_ins).toBe(1)
+    expect(adherence.questions.find((question) => question.key === 'rested')?.answered).toBe(1)
+  })
+
+  test('adherence counts a late answer as answered on the day of the slot it took', async () => {
+    const { fake, form } = await addFortnightly()
+    fake.setNow(new Date('2026-11-25T10:00:00Z'))
+    await submitCheckIn(fake.deps, USER, { answers: { rested: 3 }, form_id: form.id })
+    fake.setNow(new Date('2026-12-15T10:00:00Z'))
+
+    const slotDay = unwrap(
+      await getCheckInAdherence(fake.deps, USER, form.id, { from: '2026-11-16', to: '2026-11-16' }),
+    )
+    expect([slotDay.totals.done, slotDay.answered_check_ins]).toEqual([1, 1])
+
+    const afterSlotDay = unwrap(
+      await getCheckInAdherence(fake.deps, USER, form.id, { from: '2026-11-20', to: '2026-12-13' }),
+    )
+    expect([afterSlotDay.totals.done, afterSlotDay.answered_check_ins]).toEqual([0, 0])
+    expect(afterSlotDay.questions.find((question) => question.key === 'rested')?.answered).toBe(0)
   })
 
   test('a rule that never occurs is refused on create, update and preview', async () => {
@@ -977,5 +997,18 @@ describe('previewSchedule', () => {
       stays_due: false,
       summary: 'Every weekday at 08:00 and 20:00',
     })
+  })
+})
+
+describe('getCheckInAdherence without a schedule', () => {
+  test('counts an answer on the day it was answered', async () => {
+    const fake = fakeCheckInDeps({ now: new Date('2026-11-18T10:00:00Z') })
+    const form = await addForm(fake.deps)
+    await submitCheckIn(fake.deps, USER, { answers: { rested: 3 }, form_id: form.id })
+    fake.setNow(new Date('2026-11-20T10:00:00Z'))
+    const answeredIn = async (from: string, to: string) =>
+      unwrap(await getCheckInAdherence(fake.deps, USER, form.id, { from, to })).answered_check_ins
+    expect(await answeredIn('2026-11-18', '2026-11-18')).toBe(1)
+    expect(await answeredIn('2026-11-19', '2026-11-20')).toBe(0)
   })
 })

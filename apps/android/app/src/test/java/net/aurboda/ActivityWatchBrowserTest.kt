@@ -3,9 +3,13 @@ package net.aurboda
 import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import net.aurboda.api.models.BrowserSegment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ActivityWatchBrowserTest {
@@ -24,8 +28,8 @@ class ActivityWatchBrowserTest {
     val enriched = requireNotNull(enrichAwEvent(parent, tabs))
     val segments = requireNotNull(enriched.browser_segments)
     assertEquals(600.0, enriched.duration, 0.0)
-    assertEquals(listOf(360.0, 240.0), segments.map { it.duration_sec })
-    assertEquals(listOf(0.0, 360.0), segments.map { it.offset_sec })
+    assertEquals(listOf(360.0, 240.0), segments.map { it.durationSec })
+    assertEquals(listOf(0.0, 360.0), segments.map { it.offsetSec })
     assertEquals(listOf("git.example", "video.example"), segments.map { it.hostname })
     assertEquals(listOf("/org", "/watch"), segments.map { it.path })
     assertNull(segments.last().audible)
@@ -40,7 +44,7 @@ class ActivityWatchBrowserTest {
     )
     val enriched = requireNotNull(enrichAwEvent(parent, tabs))
     assertNull(enriched.title)
-    assertEquals(listOf(10.0, 10.0), enriched.browser_segments!!.map { it.duration_sec })
+    assertEquals(listOf(10.0, 10.0), enriched.browser_segments!!.map { it.durationSec })
     assertFalse(enriched.toString().contains("private"))
     assertFalse(enriched.toString().contains("hidden"))
   }
@@ -49,10 +53,23 @@ class ActivityWatchBrowserTest {
     val parent = event(0, 60.0, "app" to "Chrome", "package" to "pkg", "title" to "secret")
     val privateTab = event(0, 60.0, "browser" to "pkg", "incognito" to "true", "url" to "https://hidden.example/")
     val fromTab = requireNotNull(enrichAwEvent(parent, listOf(privateTab)))
-    assertEquals(emptyList<AwBrowserSegment>(), fromTab.browser_segments)
+    assertEquals(emptyList<BrowserSegment>(), fromTab.browser_segments)
     assertNull(fromTab.title)
     val native = event(0, 60.0, "app" to "Chrome", "incognito" to "true")
-    assertEquals(emptyList<AwBrowserSegment>(), enrichAwEvent(native, emptyList())?.browser_segments)
+    assertEquals(emptyList<BrowserSegment>(), enrichAwEvent(native, emptyList())?.browser_segments)
+  }
+
+  @Test fun segmentsAreSentWithSnakeCaseKeysAndWithoutNulls() {
+    val event = AurbodaAwEvent(
+      "Chrome", 60.0, time.toString(),
+      browser_segments = listOf(BrowserSegment(
+        offsetSec = 0.0, durationSec = 60.0, hostname = "docs.example", tabGroupColor = "blue",
+      )),
+    )
+    val json = appJson.parseToJsonElement(appJson.encodeToString(AurbodaAwEvent.serializer(), event))
+    val segment = json.jsonObject.getValue("browser_segments").jsonArray.single().jsonObject
+    assertEquals(setOf("offset_sec", "duration_sec", "hostname", "tab_group_color"), segment.keys)
+    assertTrue("path" !in segment)
   }
 
   @Test fun malformedAndOversizeAddressesStillAllowTheForegroundEventToUpload() {

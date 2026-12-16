@@ -279,7 +279,7 @@ The account runs until the later of `trial_ends_at` and `paid_until`:
 
 From 14 days before the end, the web app shows a dismissable notice with the payment link; in grace
 and read-only it shows a warning that stays. A trial account is also reminded at 14, 3 and 1 days before its end
-with a `plan_trial_ending` notification (in-app, push and, to a confirmed address, mail), and every
+(a threshold at or past the trial's own length is skipped) with a `plan_trial_ending` notification (in-app, push and, to a confirmed address, mail), and every
 admin gets an `admin_trial_expired` notification when a trial ends without a payment (see
 [Notifications → Plan reminders](features/notifications.md#plan-reminders)). Settings has a **Plan** section with the plan, its end
 date, the price and the payment link. Users can read their own plan at `GET /account/plan` or with

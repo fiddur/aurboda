@@ -3,6 +3,8 @@ package net.aurboda.ui.screens
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.util.Log
 import androidx.browser.customtabs.CustomTabsIntent
@@ -54,9 +56,11 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.aurboda.AuthApi
@@ -100,19 +104,25 @@ private fun openInBrowser(
   }
 }
 
-/** The server's sign-in providers, or null when they could not be loaded. */
-private suspend fun loadOidcProviders(
-  authApi: AuthApi,
-  serverUrl: String,
-): List<OidcPublicProvider>? =
-  try {
-    authApi.oidcProviders(serverUrl)
-  } catch (e: CancellationException) {
-    throw e
-  } catch (e: Exception) {
-    Log.d(TAG, "Sign-in providers unavailable: ${e.message}")
-    null
+/** Emits each time a default network becomes available, from registration until collection stops. */
+private fun networkAvailableFlow(context: Context): Flow<Unit> =
+  callbackFlow {
+    val manager = context.getSystemService(ConnectivityManager::class.java) ?: return@callbackFlow awaitClose()
+    val callback =
+      object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+          trySend(Unit)
+        }
+      }
+    manager.registerDefaultNetworkCallback(callback)
+    awaitClose { manager.unregisterNetworkCallback(callback) }
   }
+
+@Composable
+private fun rememberNetworkAvailable(): Flow<Unit> {
+  val context = LocalContext.current.applicationContext
+  return remember(context) { networkAvailableFlow(context) }
+}
 
 @Composable
 private fun OidcProviderButton(
@@ -152,6 +162,7 @@ fun LoginScreen(
   notice: String? = null,
   authApi: AuthApi = remember { AuthApi.create() },
   passkeyApi: PasskeyApi = remember { PasskeyApi.create() },
+  networkAvailable: Flow<Unit> = rememberNetworkAvailable(),
   onSaveCredentials: (serverUrl: String, username: String, token: String) -> Unit = { _, _, _ ->
     throw IllegalStateException("onSaveCredentials must be provided")
   },
@@ -180,18 +191,21 @@ fun LoginScreen(
   val saveCredentials by rememberUpdatedState(onSaveCredentials)
   val loginSucceeded by rememberUpdatedState(onLoginSuccess)
 
-  // Counts the screen's resumes, so a provider list that failed to load is tried again when the app is back in front.
-  val resumes = remember { MutableStateFlow(0) }
+  // Bumped when the screen resumes or a network comes up, so a check that failed is tried again.
+  val retries = remember { MutableStateFlow(0) }
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
     val observer =
       LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_RESUME) {
-          resumes.value += 1
+          retries.value += 1
         }
       }
     lifecycleOwner.lifecycle.addObserver(observer)
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
+  LaunchedEffect(networkAvailable) {
+    networkAvailable.collect { retries.value += 1 }
   }
 
   LaunchedEffect(serverUrl) {
@@ -200,22 +214,25 @@ fun LoginScreen(
     if (serverUrl.isBlank()) return@LaunchedEffect
     delay(500)
     val normalizedUrl = serverUrl.trimEnd('/')
-    emailEnabled =
-      try {
-        authApi.isEmailEnabled(normalizedUrl)
-      } catch (e: CancellationException) {
-        throw e
-      } catch (e: Exception) {
-        false
-      }
+    var emailKnown = false
+    var providersKnown = false
     while (true) {
-      val loaded = loadOidcProviders(authApi, normalizedUrl)
-      if (loaded != null) {
-        oidcProviders = loaded
-        break
+      // Taken before the requests, so a retry that comes while one is in flight is not missed.
+      val seen = retries.value
+      if (!emailKnown) {
+        authApi.isEmailEnabled(normalizedUrl)?.let {
+          emailEnabled = it
+          emailKnown = true
+        }
       }
-      val seen = resumes.value
-      resumes.first { it > seen }
+      if (!providersKnown) {
+        authApi.oidcProviders(normalizedUrl)?.let {
+          oidcProviders = it
+          providersKnown = true
+        }
+      }
+      if (emailKnown && providersKnown) break
+      retries.first { it > seen }
     }
   }
 

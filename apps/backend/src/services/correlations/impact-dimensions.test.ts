@@ -352,13 +352,56 @@ describe('breakdownGroups and dimensionListing', () => {
         span(0, 20, { session_name: 'Morning flow' }),
         span(25, 40, { session_name: 'Yin' }),
         span(300, 320, { session_name: 'Morning flow' }),
+        span(325, 340, { session_name: 'Stretch' }),
         span(600, 620, { session_name: 'Morning flow' }),
       ]),
     )
     expect(keysAndIndices(breakdownGroups(c, [0, 1, 2], 12).groups)).toEqual([
       ['Morning flow', [0, 1, 2]],
-      ['(other)', [0]],
+      ['(other)', [0, 1]],
     ])
+  })
+
+  test('a single value that would fold keeps its own group in the (other) slot', () => {
+    const c = classify(
+      'field:session_name',
+      context(named(['Morning flow', 'Morning flow', 'Morning flow', 'Yin', undefined])),
+    )
+    const { groups } = breakdownGroups(c, allOf(5), 12)
+    expect(keysAndIndices(groups)).toEqual([
+      ['Morning flow', [0, 1, 2]],
+      ['Yin', [3]],
+      ['(none)', [4]],
+    ])
+    expect(groups[1]?.label).toBe('Yin')
+  })
+
+  test('a value spelled like a reserved key stays apart from the fold and the no-value group', () => {
+    const c = classify(
+      'field:session_name',
+      context(named(['Morning flow', 'Morning flow', 'Morning flow', '(other)', 'Yin', '(none)', undefined])),
+    )
+    expect(c.keys).toEqual([
+      ['Morning flow'],
+      ['Morning flow'],
+      ['Morning flow'],
+      ['=(other)'],
+      ['Yin'],
+      ['=(none)'],
+      ['(none)'],
+    ])
+    const { groups } = breakdownGroups(c, allOf(7), 12)
+    expect(keysAndIndices(groups)).toEqual([
+      ['Morning flow', [0, 1, 2]],
+      ['(other)', [3, 4, 5]],
+      ['(none)', [6]],
+    ])
+    expect(c.groups.find((g) => g.key === '=(other)')?.label).toBe('(other)')
+  })
+
+  test('a value starting with = stays apart from an escaped reserved key', () => {
+    const c = classify('field:session_name', context(named(['(other)', '=(other)'])))
+    expect(c.keys).toEqual([['=(other)'], ['==(other)']])
   })
 
   test('a type breakdown past the cap still counts the groups it leaves out', () => {

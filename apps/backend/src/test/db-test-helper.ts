@@ -194,9 +194,11 @@ export const cleanTestDb = async (): Promise<void> => {
     'import_jobs',
     'custom_metrics',
     'goals',
+    'goal_range_state',
     'item_value_aliases',
     'item_value_identities',
     'strength_plans',
+    'training_instructions',
     'scorecards',
   ]
 

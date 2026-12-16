@@ -418,6 +418,15 @@ export const activitiesTables: Record<string, string> = {
     CREATE INDEX IF NOT EXISTS idx_activities_plan_id ON activities ((data->>'plan_id')) WHERE data ? 'plan_id'
   `,
 
+  training_instructions: `
+    CREATE TABLE IF NOT EXISTS training_instructions (
+      singleton  BOOLEAN PRIMARY KEY DEFAULT true,
+      text       TEXT NOT NULL,
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (singleton)
+    )
+  `,
+
   scorecards: `
     CREATE TABLE IF NOT EXISTS scorecards (
       id         UUID PRIMARY KEY DEFAULT gen_random_uuid(),

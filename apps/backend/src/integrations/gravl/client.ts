@@ -32,7 +32,13 @@ import type {
   GravlWorkoutSummary,
 } from './types.ts'
 
-import { getOAuthToken, initializeSchema, schemaInitialized, upsertOAuthToken } from '../../db/index.ts'
+import {
+  clearSyncAuthFailures,
+  getOAuthToken,
+  initializeSchema,
+  schemaInitialized,
+  upsertOAuthToken,
+} from '../../db/index.ts'
 import { auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
 import { createPkcePair, openState, sealState } from '../../services/oauth-state.ts'
@@ -60,6 +66,7 @@ export interface GravlCredentials {
 export type GravlCredentialGetter = () => Promise<GravlCredentials | null>
 
 export interface GravlClientDeps {
+  clearSyncAuthFailures: (user: string, providers: string[]) => Promise<void>
   getOAuthToken: (user: string, provider: string) => Promise<OAuthToken | null>
   upsertOAuthToken: (user: string, token: OAuthToken) => Promise<void>
   getPersonalToken: (user: string) => Promise<string | null>
@@ -117,6 +124,7 @@ const toGravlError = (error: unknown): unknown => {
 
 const defaultDeps = (): GravlClientDeps => ({
   auditWarn,
+  clearSyncAuthFailures,
   ensureUserSchema: async (user) => {
     if (!(await schemaInitialized(user))) await initializeSchema(user)
   },
@@ -305,6 +313,7 @@ export const gravlClient = (
           redirect_uri: redirectUri,
         })
         await storeGrant(user, token)
+        await deps.clearSyncAuthFailures(user, ['gravl'])
         return { ok: true }
       } catch (failure) {
         const message = failure instanceof Error ? failure.message : String(failure)
@@ -340,7 +349,10 @@ export const gravlClient = (
           // Revocation failing must not block the local disconnect.
         }
       }
-      if (grant) await deps.upsertOAuthToken(user, { access_token: '', provider: 'gravl' })
+      if (grant) {
+        await deps.upsertOAuthToken(user, { access_token: '', provider: 'gravl' })
+        await deps.clearSyncAuthFailures(user, ['gravl'])
+      }
     },
 
     async listWorkouts(

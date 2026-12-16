@@ -1,4 +1,5 @@
-import type { AddActivityBody, UpdateActivityBody } from '@aurboda/api-spec'
+import { type AddActivityBody, UNKNOWN_STRENGTH_PLAN_ERROR, type UpdateActivityBody } from '@aurboda/api-spec'
+import axios from 'axios'
 
 import { STRENGTH_TYPE } from './constants'
 import { loggedSetCount, type SessionDraft, withExerciseKeys } from './sessionModel'
@@ -124,10 +125,37 @@ const liveData = (draft: SessionDraft): Record<string, unknown> => ({
 const existingId = async (draft: SessionDraft, api: LiveApi): Promise<string | undefined> =>
   draft.id ?? (draft.create_attempted ? await api.findOpen(draft.start_time) : undefined)
 
+const isUnknownPlanRefusal = (error: unknown): boolean => {
+  if (!axios.isAxiosError(error) || error.response?.status !== 400) return false
+  const message: unknown = (error.response.data as { error?: unknown } | undefined)?.error
+  return typeof message === 'string' && message.startsWith(UNKNOWN_STRENGTH_PLAN_ERROR)
+}
+
+const createDroppingGonePlan = async (
+  api: LiveApi,
+  body: AddActivityBody,
+  onPlanGone: () => void,
+): Promise<string> => {
+  try {
+    return await api.create(body)
+  } catch (error) {
+    if (!body.data?.plan_id || !isUnknownPlanRefusal(error)) throw error
+    onPlanGone()
+    const { plan_id: _, ...data } = body.data
+    return api.create({ ...body, data })
+  }
+}
+
+export interface SaveLiveOptions {
+  markAttempt: () => void
+  /** The plan was deleted, so the session is created without it; keep it out of later saves. */
+  dropPlan: () => void
+}
+
 export const saveLiveSession = async (
   draft: SessionDraft,
   api: LiveApi,
-  markAttempt: () => void,
+  { markAttempt, dropPlan }: SaveLiveOptions,
 ): Promise<string> => {
   const data = liveData(draft)
   const id = await existingId(draft, api)
@@ -136,11 +164,11 @@ export const saveLiveSession = async (
     return id
   }
   markAttempt()
-  return api.create({
-    activity_type: STRENGTH_TYPE,
-    data: { ...data, in_progress: true },
-    start_time: draft.start_time,
-  })
+  return createDroppingGonePlan(
+    api,
+    { activity_type: STRENGTH_TYPE, data: { ...data, in_progress: true }, start_time: draft.start_time },
+    dropPlan,
+  )
 }
 
 const laterOf = (a: string, b: string): string => (Date.parse(a) >= Date.parse(b) ? a : b)
@@ -159,7 +187,11 @@ export const finishLiveSession = async (
     await api.update(id, { data, end_time })
     return id
   }
-  return api.create({ activity_type: STRENGTH_TYPE, data, end_time, start_time: draft.start_time })
+  return createDroppingGonePlan(
+    api,
+    { activity_type: STRENGTH_TYPE, data, end_time, start_time: draft.start_time },
+    () => undefined,
+  )
 }
 
 export const discardLiveSession = async (draft: SessionDraft, api: LiveApi): Promise<void> => {

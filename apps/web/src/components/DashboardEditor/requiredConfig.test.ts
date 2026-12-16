@@ -31,4 +31,12 @@ describe('blankRequiredFields', () => {
     expect(blankRequiredFields('activity_timer', {})).toEqual(['activity_types'])
     expect(blankRequiredFields('activity_timer', { activity_types: ['reading'] })).toEqual([])
   })
+
+  it('requires the challenge of a challenge card', () => {
+    expect(blankRequiredFields('challenge_card', {})).toEqual(['challenge_url'])
+    expect(blankRequiredFields('challenge_card', { challenge_url: '  ' })).toEqual(['challenge_url'])
+    expect(
+      blankRequiredFields('challenge_card', { challenge_url: 'https://aurboda.net/u/anna/run-may' }),
+    ).toEqual([])
+  })
 })

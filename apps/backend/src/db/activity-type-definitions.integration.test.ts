@@ -714,6 +714,9 @@ describe('Hierarchical activity types', () => {
     const countRows = async (name: string): Promise<number> =>
       (await query(getTestUser(), `SELECT 1 FROM activity_type_definitions WHERE name = $1`, [name])).rows
         .length
+    const countHashedRows = async (): Promise<number> =>
+      (await query(getTestUser(), `SELECT 1 FROM activity_type_definitions WHERE name LIKE 'type\\_%'`)).rows
+        .length
 
     beforeEach(async () => {
       await query(getTestUser(), `DELETE FROM activity_type_definitions WHERE is_builtin = false`)
@@ -885,6 +888,15 @@ describe('Hierarchical activity types', () => {
         expect(await countRows('tag_generic_beer')).toBe(0)
         expect(await countRows('sauna')).toBe(0)
       })
+
+      test('finds a hashed type only once it exists, and creates nothing', async () => {
+        const user = getTestUser()
+        expect(await findActivityTypeForName(user, '日本語')).toBeNull()
+        expect(await countHashedRows()).toBe(0)
+        const created = await resolveOrCreateActivityType(user, '日本語')
+        expect(await findActivityTypeForName(user, '日本語')).toBe(created)
+        expect(await countHashedRows()).toBe(1)
+      })
     })
 
     describe('resolveOrCreateActivityType', () => {
@@ -946,6 +958,73 @@ describe('Hierarchical activity types', () => {
         const sauna = await getActivityTypeDefinition(user, 'sauna')
         expect(sauna?.display_category).toBe('exercise')
         expect(sauna?.data_schema).toBeUndefined()
+      })
+
+      test('names without ASCII letters get one hashed type each, named and aliased as given', async () => {
+        const user = getTestUser()
+        const japanese = await resolveOrCreateActivityType(user, '日本語')
+        const chinese = await resolveOrCreateActivityType(user, '中文')
+        expect(japanese).toMatch(/^type_[0-9a-f]{10}$/)
+        expect(chinese).toMatch(/^type_[0-9a-f]{10}$/)
+        expect(chinese).not.toBe(japanese)
+        expect(await resolveOrCreateActivityType(user, '日本語')).toBe(japanese)
+        expect(await resolveOrCreateActivityType(user, '中文')).toBe(chinese)
+        expect(await countRows(japanese)).toBe(1)
+        expect(await countRows(chinese)).toBe(1)
+        const definition = await getActivityTypeDefinition(user, japanese)
+        expect(definition?.display_name).toBe('日本語')
+        expect(definition?.aliases).toContain('日本語')
+      })
+
+      test('a name without letters or digits gets its own type, not unknown', async () => {
+        const user = getTestUser()
+        expect(await resolveOrCreateActivityType(user, '!!!')).toMatch(/^type_[0-9a-f]{10}$/)
+        expect(await countRows('unknown')).toBe(0)
+      })
+
+      test('an existing unknown keeps the name it was made from, and other names get their own types', async () => {
+        const user = getTestUser()
+        await insertActivityTypeDefinition(user, {
+          aliases: ['!!!'],
+          display_category: 'other',
+          display_name: '!!!',
+          name: 'unknown',
+        })
+        expect(await resolveOrCreateActivityType(user, '!!!')).toBe('unknown')
+        const other = await resolveOrCreateActivityType(user, '???')
+        expect(other).toMatch(/^type_[0-9a-f]{10}$/)
+        expect(await countRows(other)).toBe(1)
+      })
+
+      test('a type made under the old rules keeps its name through its alias', async () => {
+        const user = getTestUser()
+        await insertActivityTypeDefinition(user, {
+          aliases: ['löpning'],
+          display_category: 'other',
+          display_name: 'Löpning',
+          name: 'l_pning',
+        })
+        expect(await resolveOrCreateActivityType(user, 'Löpning')).toBe('l_pning')
+        expect(await countRows('lopning')).toBe(0)
+      })
+
+      test('a type made under the old rules keeps its name without the alias', async () => {
+        const user = getTestUser()
+        await insertActivityTypeDefinition(user, {
+          aliases: ['l_pning'],
+          display_category: 'other',
+          display_name: 'Löpning',
+          name: 'l_pning',
+        })
+        expect(await resolveOrCreateActivityType(user, 'Löpning')).toBe('l_pning')
+        expect(await countRows('lopning')).toBe(0)
+      })
+
+      test('an accented name creates its transliterated type', async () => {
+        const user = getTestUser()
+        expect(await resolveOrCreateActivityType(user, 'Löpning')).toBe('lopning')
+        expect(await countRows('lopning')).toBe(1)
+        expect(await countRows('l_pning')).toBe(0)
       })
     })
 

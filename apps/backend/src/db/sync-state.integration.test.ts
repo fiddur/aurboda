@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
+  clearSyncAuthFailures,
   getAllSyncStates,
   getSyncState,
   listSyncAuthFailures,
@@ -130,5 +131,21 @@ describe('sync state auth failures', () => {
     expect(await listSyncAuthFailures(user)).toEqual([
       { auth_failed_at: t1, data_type: 'workouts', provider: 'gravl' },
     ])
+  })
+  test('clearSyncAuthFailures clears the refusals of the named providers only', async () => {
+    const user = getTestUser()
+    const refuse = (provider: string, data_type: string) =>
+      upsertSyncState(user, { auth_failed_at: t1, data_type, provider, status: 'error' })
+    await refuse('rescuetime', 'productivity')
+    await refuse('rescuetime', 'highlights')
+    await refuse('lastfm', 'scrobbles')
+    await refuse('gravl', 'workouts')
+
+    await clearSyncAuthFailures(user, ['rescuetime', 'lastfm'])
+
+    expect(await listSyncAuthFailures(user)).toEqual([
+      { auth_failed_at: t1, data_type: 'workouts', provider: 'gravl' },
+    ])
+    expect((await getSyncState(user, 'rescuetime', 'productivity'))?.status).toBe('error')
   })
 })

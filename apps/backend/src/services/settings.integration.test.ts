@@ -5,9 +5,12 @@ import type * as CentralDbModule from './central-db.ts'
 import { query } from '../db/connection.ts'
 import {
   activityTypeExists,
+  findActivityTypeForName,
   getActivityById,
   insertActivity,
   insertActivityTypeDefinition,
+  listSyncAuthFailures,
+  upsertSyncState,
 } from '../db/index.ts'
 import { getUserSettings, upsertUserSettings } from '../db/settings.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
@@ -69,7 +72,16 @@ describe('setTagMapping (integration)', () => {
     expect((await getActivityById(user, id))?.activity_type).toBe('sauna')
     const settings = await getUserSettings(user)
     expect(settings?.tag_mappings).toEqual({ tag_generic_sauna: 'sauna' })
-    expect(settings?.item_icons).toEqual({ sauna: '🧖' })
+    expect(settings?.item_icons).toEqual({ 'activity:sauna': '🧖' })
+  })
+
+  test('the icon is stored under the id key of the type the name resolves to (#2366)', async () => {
+    const user = getTestUser()
+    await upsertUserSettings(user, { item_icons: { Coffee: '🍵' } })
+
+    await setTagMapping(user, 'tag_x', 'Coffee', '☕')
+
+    expect((await getUserSettings(user))?.item_icons).toEqual({ 'activity:coffee': '☕' })
   })
 
   test('a display name moves the activities to its snake-cased type and keeps the name in the mapping', async () => {
@@ -105,7 +117,7 @@ describe('setTagMapping (integration)', () => {
 
     const settings = await getUserSettings(user)
     expect(settings?.tag_mappings).toEqual(Object.fromEntries(keys.map((key) => [key, 'Infrared Sauna'])))
-    expect(settings?.item_icons).toEqual({ 'Infrared Sauna': '🧖' })
+    expect(settings?.item_icons).toEqual({ 'activity:infrared_sauna': '🧖' })
   })
 
   test('concurrent mappings to different names keep every name and icon (#2299)', async () => {
@@ -121,7 +133,10 @@ describe('setTagMapping (integration)', () => {
 
     const settings = await getUserSettings(user)
     expect(settings?.tag_mappings).toEqual(Object.fromEntries(mappings.map(({ key, name }) => [key, name])))
-    expect(settings?.item_icons).toEqual(Object.fromEntries(mappings.map(({ icon, name }) => [name, icon])))
+    const typeIcons = await Promise.all(
+      mappings.map(async ({ icon, name }) => [`activity:${await findActivityTypeForName(user, name)}`, icon]),
+    )
+    expect(settings?.item_icons).toEqual(Object.fromEntries(typeIcons))
   })
 })
 
@@ -164,6 +179,17 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect((await getUserSettings(user))?.sync_stale_days).toEqual({ oura: 5, owntracks: 0 })
   })
 
+  test("a unit change reads the other unit's step as the new unit's default", async () => {
+    const user = getTestUser()
+    await validateAndUpdateSettings(user, { strength_weight_step: 0.5 })
+
+    const lb = await validateAndUpdateSettings(user, { strength_weight_unit: 'lb' })
+
+    expect(lb.strength_weight_unit).toBe('lb')
+    expect(lb.strength_weight_step).toBe(5)
+    expect((await getUserSettings(user))?.strength_weight_step).toBe(0.5)
+  })
+
   test('null on a source resets it to its default, and null for the field resets every source', async () => {
     const user = getTestUser()
     await validateAndUpdateSettings(user, { sync_stale_days: { oura: 5, owntracks: 0 } })
@@ -180,5 +206,28 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect(all.sync_stale_days.garmin).toBe(3)
     expect(all.sync_stale_days.lastfm).toBe(3)
     expect((await getUserSettings(user))?.sync_stale_days).toBeUndefined()
+  })
+  test("a new source key clears that source's stored sync refusal", async () => {
+    const user = getTestUser()
+    const refused = new Date('2026-11-01T10:00:00Z')
+    await upsertSyncState(user, {
+      auth_failed_at: refused,
+      data_type: 'productivity',
+      provider: 'rescuetime',
+      status: 'error',
+    })
+    await upsertSyncState(user, {
+      auth_failed_at: refused,
+      data_type: 'scrobbles',
+      provider: 'lastfm',
+      status: 'error',
+    })
+
+    const result = await validateAndUpdateSettings(user, { rescue_time_key: 'new-key' })
+
+    expect(result.success).toBe(true)
+    expect(await listSyncAuthFailures(user)).toEqual([
+      { auth_failed_at: refused, data_type: 'scrobbles', provider: 'lastfm' },
+    ])
   })
 })

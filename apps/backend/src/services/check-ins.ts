@@ -1286,8 +1286,9 @@ const takesSlotOfDay = (
 /**
  * How a form was kept up from `from` to `to` (local days by the schedule's `day_starts_at`): its
  * slots by state under its current schedule, per day and in total, and per question how many of the
- * answered check-ins in the window answered it with something other than 0 or no (or with 0 or no too
- * under `log_zero`). Slots before the form was created count only when a check-in took them.
+ * answered check-ins whose day is in the window (the day of the slot they took, as for `done`)
+ * answered it with something other than 0 or no (or with 0 or no too under `log_zero`). Slots before
+ * the form was created count only when a check-in took them.
  */
 export const getCheckInAdherence = async (
   deps: CheckInDeps,
@@ -1329,10 +1330,16 @@ export const getCheckInAdherence = async (
     }
     return { date, ...counts }
   })
-  const answered = checkIns.filter(
-    (checkIn) =>
-      checkIn.status === 'answered' && checkIn.answered_at >= windowStart && checkIn.answered_at < windowEnd,
-  )
+  const scheduleForDays = form.schedule ?? { day_starts_at: startsAt, times: [], weekdays: [] }
+  const checkInDay = (checkIn: { answered_at: Date; scheduled_for: Date | null }): string =>
+    checkIn.scheduled_for
+      ? currentDay(checkIn.scheduled_for, startsAt, timezone)
+      : openDay(scheduleForDays, checkIn.answered_at, timezone)
+  const answered = checkIns.filter((checkIn) => {
+    if (checkIn.status !== 'answered') return false
+    const day = checkInDay(checkIn)
+    return from <= day && day <= to
+  })
   return ok({
     answered_check_ins: answered.length,
     days,

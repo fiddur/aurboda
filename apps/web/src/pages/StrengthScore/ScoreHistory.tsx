@@ -3,18 +3,18 @@ import type { StrengthScoreGroup } from '@aurboda/api-spec'
 import { useMemo, useState } from 'preact/hooks'
 
 import { ChartMenu } from '../../components/charts/ChartMenu'
+import { SCORE_CHART_PERIODS } from '../../components/charts/scoreChart'
+import { scoreChartMenu } from '../../components/charts/scoreChartMenu'
 import { type LineSeriesData, TrendLineChart } from '../../components/charts/TrendLineChart'
 import { CHART_PRIMARY } from '../../theme'
 import { newWidgetId } from '../../utils/widget-id'
 import { useStrengthScoreHistory } from './queries'
-import { scoreChartMenu } from './scoreChartMenu'
 import {
   ALL_GROUPS,
   allGroupsSeries,
   groupsWithHistory,
   type ScoreSeriesChoice,
   scoreSeries,
-  STRENGTH_SCORE_PERIODS,
 } from './strengthScoreView'
 import '../../components/charts/breakdown.css'
 
@@ -70,7 +70,7 @@ export const ScoreHistory = ({
   metricOf?: (group?: StrengthScoreGroup) => string
   name: string
 }) => {
-  const [days, setDays] = useState(STRENGTH_SCORE_PERIODS[0].value)
+  const [days, setDays] = useState(SCORE_CHART_PERIODS[0].value)
   const [series, setSeries] = useState<ScoreSeriesChoice>('overall')
   const query = useStrengthScoreHistory(name, field, days)
   const groups = groupsWithHistory(query.data)
@@ -111,7 +111,7 @@ export const ScoreHistory = ({
             value={days}
             onChange={(e) => setDays(Number((e.target as HTMLSelectElement).value))}
           >
-            {STRENGTH_SCORE_PERIODS.map((o) => (
+            {SCORE_CHART_PERIODS.map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

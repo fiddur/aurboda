@@ -35,7 +35,7 @@ type this user can receive.
 | `feed_post`             | Feed         | A new top-level post, or a boost card, from a person you follow whose bell is on in your Following list, or a new post arriving through a followed tag whose bell is on in your Followed tags list, that your timeline shows (`timeline_show_replies`)                                                                                                                                                                                                                                                                                                                                                                       | The reader                                                                                            |
 | `challenge_comment`     | Feed         | Someone posts a top-level comment in the comment thread of a challenge you host or take part in (once per new post; not for edits, shares or the result post)                                                                                                                                                                                                                                                                                                                                                                                                                                                                | The host and every local member except the author                                                     |
 | `challenge_reply`       | Feed         | Someone replies under a top-level post of a challenge thread that you follow: your own post, one you replied under, or one you chose to follow with its bell (see [Challenges](challenges.md#comment-thread)); a post you chose to stop following raises nothing                                                                                                                                                                                                                                                                                                                                                             | The host and local members who follow the post, except the author                                     |
-| `challenge_joined`      | Feed         | Someone joins a challenge you host: a user of this server, a member another Aurboda server registers, or a QuantPub join (once per member: a re-registration raises nothing, a leave and rejoin does; your own membership never does); see [Challenges](#challenges)                                                                                                                                                                                                                                                                                                                                                         | The host                                                                                              |
+| `challenge_joined`      | Feed         | Someone joins a challenge you host: a user of this server, a member another Aurboda server registers, or a QuantPub join (once per person: a re-registration or a leave and rejoin raises nothing; your own membership never does); see [Challenges](#challenges)                                                                                                                                                                                                                                                                                                                                                            | The host                                                                                              |
 | `challenge_finished`    | Feed         | A challenge you host or take part in has ended, with where you placed: on the host's server with the result sweep, 6 hours after the end (up to 24 hours while a member's server cannot be reached), whatever `announce_winner` says; for a challenge hosted on another server, from your own server; once per challenge; see [Challenges](#challenges)                                                                                                                                                                                                                                                                      | The host and every active local member; a member of a challenge hosted elsewhere, on their own server |
 | `autoshare_pending`     | Feed         | An [auto-share rule](auto-share-rules.md#pending-share-notification) is about to share a new activity; revised in place to "was shared" or "will not be shared" (also when the share no longer happens)                                                                                                                                                                                                                                                                                                                                                                                                                      | The activity's owner                                                                                  |
 | `garmin_key_expiring`   | Data sources | A [Garmin Personal API key](../garmin.md#expiry-reminders) has 14 days left, again at 3 days, once it has expired, and once Garmin refuses it; checked by the five-minute sync tick, each step once per expiry date (the refusal once per refusal; again about every 90 days while a dead key stays connected, once the read reminder is pruned), and marked read when the key is replaced or disconnected                                                                                                                                                                                                                   | The key's owner                                                                                       |
@@ -47,6 +47,8 @@ type this user can receive.
 | `check_in_due`          | Reminders    | A slot of a [check-in](check-ins.md) form you scheduled is due (once per slot, within an hour of its time; marked read when a check-in does or skips the slot); a routine's lists its items and offers Done and Skip                                                                                                                                                                                                                                                                                                                                                                                                         | The form's owner                                                                                      |
 | `important_date`        | Reminders    | A [person](people.md)'s birthday or other date with a notice set is that many days away, from 08:00 local time on that day (once per occurrence)                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | The person's owner                                                                                    |
 | `scorecard_retest`      | Reminders    | A result a [fitness scorecard](fitness-scorecard.md#reminders) test stands on leaves its window within the test's lead (default 30 days, or a quarter of the window when that is shorter), from 08:00 local time, once per result; see [Fitness scorecard](#fitness-scorecard)                                                                                                                                                                                                                                                                                                                                               | The scorecard's owner                                                                                 |
+| `strength_plan_due`     | Reminders    | A [strength workout planned](strength-plans.md#reminder-on-the-planned-day) for today has no session yet, from the time set (default 07:00 local) to the end of the day, once per plan and day; see [Planned workouts](#planned-workouts)                                                                                                                                                                                                                                                                                                                                                                                    | The plan's owner                                                                                      |
+| `goal_out_of_range`     | Goals        | A goal with a maximum (metric, measure or trend) goes from in range to over it, checked by the reminder scheduler at most every 15 minutes; once per goal and window (dedupe key `goal_out_of_range:<goal>:<window's first day>`), never for a goal first seen over it; marked read once back in range; see [Goals over their maximum](#goals-over-their-maximum)                                                                                                                                                                                                                                                            | The goal's owner                                                                                      |
 | `goal_streak`           | Goals        | A goal's [streak](goals.md#streaks) of at least three finished days is short today, at the morning plan and again at the last call; or a streak reached 7, 14, 30, 60 or 100 days or a new best (the morning after); see [Goal streaks](#goal-streaks)                                                                                                                                                                                                                                                                                                                                                                       | The goal's owner                                                                                      |
 | `plan_trial_ending`     | Aurboda      | A free trial ends in 14, 3 or 1 days (once per threshold and end date, so an extended trial starts over), also mailed to a confirmed email address; checked by the hourly [plan reminders](#plan-reminders) job                                                                                                                                                                                                                                                                                                                                                                                                              | The trial account (an admin never has a trial)                                                        |
 | `release`               | Aurboda      | The server starts with a newer section in its [changelog](changelog.md) than the last one announced (once per section, newest only)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | Every user                                                                                            |
@@ -177,7 +179,11 @@ use a dedupe key, so the hourly repeat stores nothing new:
 - `sync_auth_failed:<source>:<first refusal>`. The first refusal is `oauth_tokens.refused_at` for Oura,
   Strava, the Garmin login and Connect with Garmin, and `sync_state.auth_failed_at` for Gravl, Home
   Assistant, RescueTime, Last.fm and calendars. Both are kept through later failures and cleared by
-  the next successful sync, so the next refusal starts a new streak.
+  the next successful sync, so the next refusal starts a new streak. `sync_state.auth_failed_at` is
+  also cleared when the source's credentials are replaced or removed (its key, username, calendar
+  URLs, Home Assistant URL or token, or the Gravl token or OAuth grant), so a refusal of the new ones
+  starts a new streak rather than being swallowed by the old one. Renaming a calendar, or reordering
+  them, keeps the refusal.
 - `sync_stale:<source>:<last data time>`. The quiet period is known by the time of the source's
   newest data, which stays the same until something arrives.
 
@@ -220,6 +226,37 @@ the morning plan, and otherwise once per run), and every notification has a dedu
 recompute, never notify twice. The pure parts are in
 `apps/backend/src/services/goal-streak-nudges.ts`, the tick in `goal-streak-notifications.ts`.
 
+## Goals over their maximum
+
+`goal_out_of_range` tells you when a goal with a maximum (a metric, measure or trend goal, your own
+or a default one such as Zone 5) goes from in range to **over** its maximum: "Zone 5: 12 min, over
+your 10 min" (or "Zone 5: over your 10 min" when the two round to the same text). It links to the
+goal's history, `/goals?history=<goal id>`. Exactly the maximum is in range, and so is a value below
+the minimum: falling short is what the [streak nudges](#goal-streaks) are for.
+
+- **Once per goal and window.** The dedupe key is `goal_out_of_range:<goal>:<window's first day>`,
+  where the window's first day is the first day of the goal's rolling window as of when the progress
+  was read, in your timezone, so it moves on a day each day; a trend goal has no window, so its day
+  is the day itself. A goal that goes over, back in range and over again while its window's first
+  day stays the same notifies once, since both raises have the same dedupe key.
+- **Only on the way over.** A goal that is already over its maximum when it is first seen (when this
+  type shipped, when the goal is new, or when its maximum changed) does not notify until it has been
+  back in range once.
+- **It clears itself**: once the goal is back in range, or is removed or loses its maximum, the
+  notification is marked read. A goal that stays over keeps its one unread notification, with the
+  amounts from when it was raised.
+- **Checked every 15 minutes at most.** The reminder scheduler's five-minute tick runs it right after
+  the streak check and shares that check's progress read, the one the Goals page shows, at most once
+  per 15 minutes per user; history is never read.
+- **What is stored**: the `goal_range_state` table holds, per goal with a maximum, the maximum and
+  whether it was last seen over it, so a restart or an overlapping deploy neither misses nor repeats
+  one.
+- With both of the type's switches off the check is skipped altogether: nothing is read or stored.
+  Turned back on, a goal that went over meanwhile notifies then.
+
+The pure parts are in `apps/backend/src/services/goal-out-of-range.ts`, the tick in
+`goal-streak-notifications.ts`.
+
 ## Fitness scorecard
 
 `scorecard_retest` says when a result the [fitness scorecard](fitness-scorecard.md#reminders) stands
@@ -236,6 +273,28 @@ result's time), so a result is reminded about once; the dedupe key
 `scorecard_retest:<first row id>:<its result's time>` keeps a restart from raising it twice, and
 which day was handled lives in memory. The service is `apps/backend/src/services/scorecard/reminders.ts`.
 
+## Planned workouts
+
+`strength_plan_due` reminds of a [strength workout planned](strength-plans.md#reminder-on-the-planned-day)
+for today that has no session yet. The reminder scheduler (every five minutes) raises it from the
+user setting `strength_plan_reminder_time` (`HH:MM` in five-minute steps, local time in the user's
+time zone, default 07:00; null resets it), set in Settings → **Notifications** under **Reminders**
+or through `PATCH /api/user/settings` and `update_user_settings`. It is due from that time until
+the end of the local day, so a plan made for today after the time is reminded at the next tick.
+Routines (plans without a day) are never reminded.
+
+- One notification per plan, "Planned today: Push", linking to `/strength/live?plan=<id>` to start
+  it.
+- A plan with any session is done, so it is not reminded: neither one started earlier in the day nor
+  one started early.
+- An unread reminder is marked read once a session of its plan exists, once the plan is deleted or
+  moved to another day, and the next day.
+- The dedupe key `strength_plan_due:<plan id>:<day>` keeps a restart from raising it twice, and which
+  plans were handled today lives in memory. A switched-off type is marked handled too, so it is not
+  retried all day.
+
+The service is `apps/backend/src/services/strength-plan-reminders.ts`.
+
 ## Plan reminders
 
 `plan_trial_ending` and `admin_trial_expired` come from an hourly pg-boss job, `plan-notifications`
@@ -243,8 +302,10 @@ which day was handled lives in memory. The service is `apps/backend/src/services
 [billing](../admin.md#plans-and-billing) is off. It visits every account on the `trial` plan that is
 not an admin's:
 
-- While the trial runs, the account is reminded at 14, 3 and 1 days before its end. A missed tick
-  sends only the threshold the trial is in now, never the ones it passed. The dedupe key
+- While the trial runs, the account is reminded at 14, 3 and 1 days before its end. A threshold at
+  or past the trial's own length (from the account's creation to the end) is skipped, so a 14-day
+  trial is reminded at 3 and 1 only. A missed tick sends only the threshold the trial is in now,
+  never the ones it passed. The dedupe key
   `plan_trial_ending:<threshold>d:<end>` stores each reminder once, and a trial an admin extends
   gets new keys.
 - A reminder that was stored is also mailed (kind `trial_ending`) when email is set up and the
@@ -260,8 +321,9 @@ not an admin's:
 `challenge_joined` goes to the host, on the host's server, for every new member that server
 records: a local user joining, an Aurboda server registering a remote member
 (`POST /public/:username/:slug/members`), or a QuantPub join
-(`POST /public/:username/challenges/:slug/members`). It is keyed on the member row
-(`challenge_joined:<member id>`), so a re-registration raises nothing and a leave and rejoin does.
+(`POST /public/:username/challenges/:slug/members`). It is keyed on the challenge and the
+member's identity (`challenge_joined:<challenge id>:<identity base URL>`), so a re-registration
+raises nothing and neither does a leave and rejoin, which makes a new member row.
 It is not raised for the host's own membership, nor for a challenge hosted on another server: that
 server is the one that learns of the join, and Aurboda does not tell members about other members
 joining.
