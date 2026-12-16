@@ -105,6 +105,9 @@ A cycle-tracking app's records become activities of the catalogue types `menstru
   stores over the same days, so the merged view, the charts and the daily summary show one period.
   Consecutive Health Connect days join into one period on their own too.
 - **Deletions** remove the row of the deleted record and its notes.
+- **Known limits:** with Health Connect alone (no Garmin period over the same days), touching day rows
+  chain their supersession marks, so only the first day stays live and duration charts count the
+  whole period as one day. With Garmin they count each day.
 
 Records stored before these became activities are built into activities once, at the first start
 of a server that has this change (`health_connect_events_v1`, see [Data storage: One-offs outside
@@ -235,9 +238,10 @@ What a rejection does:
   - A sleep stored under a provider's identity (a Garmin sleep, see [Source identity](#source-identity))
     leaves its stages to the provider: Health Connect's copy brings no stages, and the ones Garmin's own
     sync wrote stay.
-  - A VeryFit night ([VeryFit sleep results](#veryfit-sleep-results)) is judged by its per-stage seconds
-    when it has no timeline; a rejected one loses `deep_sleep_seconds`, `light_sleep_seconds` and
-    `rem_sleep_seconds`, and keeps its sleep score and the rest.
+  - A VeryFit night ([VeryFit sleep results](#veryfit-sleep-results)) is also judged by its per-stage
+    seconds, with or without a timeline; a rejected one loses `deep_sleep_seconds`, `light_sleep_seconds`
+    and `rem_sleep_seconds`, and keeps its sleep score and the rest. A night whose timeline and totals
+    are both rejected counts as one rejection.
 - Each upload (one `POST /api/sync/{recordType}`) that rejected anything writes one `warn` line to the
   audit log, category `sync`: `Health Connect <RecordType>: left out <n> implausible value(s)`, with the
   count per kind and writing app (`metadata.dataOrigin`) in its details.

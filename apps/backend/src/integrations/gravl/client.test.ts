@@ -13,6 +13,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { OAuthToken } from '../../db/types.ts'
 
 vi.mock('../../db/index.ts', () => ({
+  clearSyncAuthFailures: vi.fn(),
   getOAuthToken: vi.fn(),
   initializeSchema: vi.fn(),
   schemaInitialized: vi.fn(),
@@ -45,6 +46,7 @@ const makeClient = (overrides: {
   http?: Partial<AxiosInstance>
 }) => {
   const upsert = vi.fn()
+  const clearSyncAuthFailures = vi.fn(async () => {})
   const auditWarn = vi.fn()
   const ensureUserSchema = vi.fn()
   const http = { get: vi.fn(), post: vi.fn(), ...overrides.http } as unknown as AxiosInstance
@@ -53,6 +55,7 @@ const makeClient = (overrides: {
     'https://api.example.test',
     {
       auditWarn,
+      clearSyncAuthFailures,
       ensureUserSchema,
       getOAuthToken: async () => overrides.grant ?? null,
       getPersonalToken: async () => overrides.personal ?? null,
@@ -61,7 +64,7 @@ const makeClient = (overrides: {
       upsertOAuthToken: upsert,
     },
   )
-  return { auditWarn, client, ensureUserSchema, http, upsert }
+  return { auditWarn, clearSyncAuthFailures, client, ensureUserSchema, http, upsert }
 }
 
 const sealedFor = (user: string, iat = NOW.getTime()) =>
@@ -219,8 +222,9 @@ describe('complete', () => {
     const post = vi.fn().mockResolvedValue({
       data: { access_token: 'gat_1', expires_in: 21600, refresh_token: 'grt_1', scope: 'workouts:read' },
     })
-    const { client, ensureUserSchema, upsert } = makeClient({ http: { post } })
+    const { clearSyncAuthFailures, client, ensureUserSchema, upsert } = makeClient({ http: { post } })
     expect(await client.complete('alice', 'gac_1', sealedFor('alice'))).toEqual({ ok: true })
+    expect(clearSyncAuthFailures).toHaveBeenCalledExactlyOnceWith('alice', ['gravl'])
     const body = post.mock.calls[0][1] as URLSearchParams
     expect(body.get('grant_type')).toBe('authorization_code')
     expect(body.get('code')).toBe('gac_1')
@@ -267,12 +271,13 @@ describe('complete', () => {
 
   it('answers auth_failed when the exchange fails, storing nothing and auditing no secret', async () => {
     const post = vi.fn().mockRejectedValue(axiosFailure(400, { title: 'invalid_grant', detail: 'gac_1' }))
-    const { auditWarn, client, upsert } = makeClient({ http: { post } })
+    const { auditWarn, clearSyncAuthFailures, client, upsert } = makeClient({ http: { post } })
     expect(await client.complete('alice', 'gac_1', sealedFor('alice'))).toEqual({
       ok: false,
       reason: 'auth_failed',
     })
     expect(upsert).not.toHaveBeenCalled()
+    expect(clearSyncAuthFailures).not.toHaveBeenCalled()
     expect(auditWarn).toHaveBeenCalledWith(
       'alice',
       'auth',
@@ -342,12 +347,13 @@ describe('API calls', () => {
 
   it('revokes the refresh token on disconnect and clears the local grant even if revocation fails', async () => {
     const post = vi.fn().mockRejectedValue(new Error('network'))
-    const { client, upsert } = makeClient({
+    const { clearSyncAuthFailures, client, upsert } = makeClient({
       grant: { access_token: 'gat', provider: 'gravl', refresh_token: 'grt' },
       http: { post },
     })
     await client.disconnect('alice')
     expect((post.mock.calls[0][1] as URLSearchParams).get('token')).toBe('grt')
     expect(upsert).toHaveBeenCalledWith('alice', { access_token: '', provider: 'gravl' })
+    expect(clearSyncAuthFailures).toHaveBeenCalledExactlyOnceWith('alice', ['gravl'])
   })
 })

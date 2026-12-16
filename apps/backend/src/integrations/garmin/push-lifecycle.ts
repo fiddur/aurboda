@@ -35,7 +35,8 @@ export interface GarminLifecycleDeps {
   probeGrant: (user: string) => Promise<GarminGrantProbe>
   /** Drops the grant, the mapping and the push sync states without calling Garmin. */
   forgetGrant: (user: string) => Promise<void>
-  updateGrantScopes: (user: string, scopes: string[]) => Promise<unknown>
+  /** Resolves true only when the stored scopes changed. */
+  updateGrantScopes: (user: string, scopes: string[]) => Promise<boolean>
   getGarminUserIdByUsername: (user: string) => Promise<string | null>
   auditInfo: typeof auditInfo
   auditWarn: typeof auditWarn
@@ -73,8 +74,7 @@ export const processGarminLifecycleJob = async (
   deps: GarminLifecycleDeps,
   { deregistration, permissions, user }: GarminLifecycleJob,
 ): Promise<void> => {
-  if (permissions) {
-    await deps.updateGrantScopes(user, permissions)
+  if (permissions && (await deps.updateGrantScopes(user, permissions))) {
     await deps.auditInfo(user, 'auth', 'Garmin: shared data changed', { permissions })
   }
   if (deregistration) await handleDeregistration(deps, user)

@@ -85,7 +85,7 @@ export const updateOAuthAccessToken = async (
   return (result.rowCount ?? 0) > 0
 }
 
-/** Replaces the scopes of an existing grant; answers false when the user has no row for the provider. */
+/** Replaces the scopes of an existing grant; answers false when the user has no row for the provider or it holds these scopes already. */
 export const updateOAuthTokenScopes = async (
   user: string,
   provider: string,
@@ -93,7 +93,7 @@ export const updateOAuthTokenScopes = async (
 ): Promise<boolean> => {
   const result = await query(
     user,
-    `UPDATE oauth_tokens SET scopes = $2, updated_at = NOW() WHERE provider = $1`,
+    `UPDATE oauth_tokens SET scopes = $2, updated_at = NOW() WHERE provider = $1 AND scopes IS DISTINCT FROM $2`,
     [provider, scopes],
   )
   return (result.rowCount ?? 0) > 0

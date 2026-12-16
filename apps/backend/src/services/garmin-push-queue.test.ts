@@ -5,11 +5,12 @@ import type { GarminPushJob } from '../integrations/garmin/push.ts'
 
 import {
   chunkGarminPushJob,
+  auditLifecycleJobFailure,
+  auditPushJobFailure,
   garminReprocessSince,
   inProcessGarminPushQueue,
   reprocessGarminPushes,
-  runGarminLifecycleJob,
-  runGarminPushJob,
+  runAuditingLastAttempt,
 } from './garmin-push-queue.ts'
 
 const NOW = new Date('2026-11-18T12:00:00Z')
@@ -124,38 +125,48 @@ describe('inProcessGarminPushQueue', () => {
   })
 })
 
-describe('runGarminLifecycleJob', () => {
-  const data: GarminLifecycleJob = { deregistration: true, permissions: ['HEALTH_EXPORT'], user: 'alice' }
-  const run = (
-    retryCount: number,
-    retryLimit: number,
-    process: (job: GarminLifecycleJob) => Promise<void>,
-  ) => {
-    const audit = vi.fn()
-    const result = runGarminLifecycleJob({ data, id: 'job-1', retryCount, retryLimit }, process, audit)
-    return { audit, result }
+describe('runAuditingLastAttempt', () => {
+  const run = (retryCount: number, retryLimit: number, process: (data: string) => Promise<void>) => {
+    const lastFailure = vi.fn()
+    const job = { data: 'payload', id: 'job-1', retryCount, retryLimit }
+    return { job, lastFailure, result: runAuditingLastAttempt(job, process, lastFailure) }
   }
   const failing = async () => {
     throw new Error('boom')
   }
 
-  test('runs the job and audits nothing when it succeeds', async () => {
-    const process = vi.fn(async (_job: GarminLifecycleJob) => {})
-    const { audit, result } = run(3, 3, process)
+  test('runs the job and reports nothing when it succeeds', async () => {
+    const process = vi.fn(async (_data: string) => {})
+    const { lastFailure, result } = run(3, 3, process)
     await result
-    expect(process).toHaveBeenCalledWith(data)
-    expect(audit).not.toHaveBeenCalled()
+    expect(process).toHaveBeenCalledWith('payload')
+    expect(lastFailure).not.toHaveBeenCalled()
   })
 
-  test('rethrows an attempt with retries left without auditing', async () => {
-    const { audit, result } = run(2, 3, failing)
+  test('rethrows an attempt with retries left without reporting it', async () => {
+    const { lastFailure, result } = run(2, 3, failing)
     await expect(result).rejects.toThrow('boom')
-    expect(audit).not.toHaveBeenCalled()
+    expect(lastFailure).not.toHaveBeenCalled()
   })
 
-  test('audits the final failure with the kinds of notice and the job id, and rethrows', async () => {
-    const { audit, result } = run(3, 3, failing)
+  test('reports the final failure with its job and error, and rethrows', async () => {
+    const { job, lastFailure, result } = run(3, 3, failing)
     await expect(result).rejects.toThrow('boom')
+    expect(lastFailure).toHaveBeenCalledExactlyOnceWith(job, new Error('boom'))
+  })
+
+  test('a job without retries, as run in this process, is reported on its one failure', async () => {
+    const { lastFailure, result } = run(0, 0, failing)
+    await expect(result).rejects.toThrow('boom')
+    expect(lastFailure).toHaveBeenCalledOnce()
+  })
+})
+
+describe('auditLifecycleJobFailure', () => {
+  test('audits the kinds of notice and the job id', () => {
+    const audit = vi.fn()
+    const data: GarminLifecycleJob = { deregistration: true, permissions: ['HEALTH_EXPORT'], user: 'alice' }
+    auditLifecycleJobFailure(audit)({ data, id: 'job-1', retryCount: 3, retryLimit: 3 }, new Error('boom'))
     expect(audit).toHaveBeenCalledExactlyOnceWith(
       'alice',
       'auth',
@@ -163,49 +174,20 @@ describe('runGarminLifecycleJob', () => {
       { attempts: 4, error: 'boom', job_id: 'job-1', notices: ['deregistration', 'permissions'] },
     )
   })
-
-  test('a job without retries, as run in this process, is audited on its one failure', async () => {
-    const { audit, result } = run(0, 0, failing)
-    await expect(result).rejects.toThrow('boom')
-    expect(audit).toHaveBeenCalledOnce()
-  })
 })
 
-describe('runGarminPushJob', () => {
-  const data: GarminPushJob = {
-    records: [
-      { external_id: 'sl-1', type: 'sleeps' },
-      { external_id: 'sd-1', type: 'dailies' },
-      { external_id: 'sd-2', type: 'dailies' },
-    ],
-    user: 'alice',
-  }
-  const run = (retryCount: number, process: (job: GarminPushJob) => Promise<void>) => {
+describe('auditPushJobFailure', () => {
+  test('audits the data types and job id, never the records', () => {
     const audit = vi.fn()
-    const result = runGarminPushJob({ data, id: 'job-1', retryCount, retryLimit: 3 }, process, audit)
-    return { audit, result }
-  }
-  const failing = async () => {
-    throw new Error('boom')
-  }
-
-  test('runs the job and audits nothing when it succeeds', async () => {
-    const process = vi.fn(async (_job: GarminPushJob) => {})
-    const { audit, result } = run(3, process)
-    await result
-    expect(process).toHaveBeenCalledWith(data)
-    expect(audit).not.toHaveBeenCalled()
-  })
-
-  test('rethrows an attempt with retries left without auditing', async () => {
-    const { audit, result } = run(2, failing)
-    await expect(result).rejects.toThrow('boom')
-    expect(audit).not.toHaveBeenCalled()
-  })
-
-  test('audits the final failure with the data types and job id, never the records, and rethrows', async () => {
-    const { audit, result } = run(3, failing)
-    await expect(result).rejects.toThrow('boom')
+    const data: GarminPushJob = {
+      records: [
+        { external_id: 'sl-1', type: 'sleeps' },
+        { external_id: 'sd-1', type: 'dailies' },
+        { external_id: 'sd-2', type: 'dailies' },
+      ],
+      user: 'alice',
+    }
+    auditPushJobFailure(audit)({ data, id: 'job-1', retryCount: 3, retryLimit: 3 }, new Error('boom'))
     expect(audit).toHaveBeenCalledExactlyOnceWith(
       'alice',
       'sync',

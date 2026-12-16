@@ -9,6 +9,8 @@ import {
   getActivityById,
   insertActivity,
   insertActivityTypeDefinition,
+  listSyncAuthFailures,
+  upsertSyncState,
 } from '../db/index.ts'
 import { getUserSettings, upsertUserSettings } from '../db/settings.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
@@ -204,5 +206,28 @@ describe('validateAndUpdateSettings (integration)', () => {
     expect(all.sync_stale_days.garmin).toBe(3)
     expect(all.sync_stale_days.lastfm).toBe(3)
     expect((await getUserSettings(user))?.sync_stale_days).toBeUndefined()
+  })
+  test("a new source key clears that source's stored sync refusal", async () => {
+    const user = getTestUser()
+    const refused = new Date('2026-11-01T10:00:00Z')
+    await upsertSyncState(user, {
+      auth_failed_at: refused,
+      data_type: 'productivity',
+      provider: 'rescuetime',
+      status: 'error',
+    })
+    await upsertSyncState(user, {
+      auth_failed_at: refused,
+      data_type: 'scrobbles',
+      provider: 'lastfm',
+      status: 'error',
+    })
+
+    const result = await validateAndUpdateSettings(user, { rescue_time_key: 'new-key' })
+
+    expect(result.success).toBe(true)
+    expect(await listSyncAuthFailures(user)).toEqual([
+      { auth_failed_at: refused, data_type: 'scrobbles', provider: 'lastfm' },
+    ])
   })
 })

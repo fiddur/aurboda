@@ -230,7 +230,6 @@ export const isGarminSessionAuthError = (error: unknown): boolean =>
   (error as { response?: { status?: unknown } } | null)?.response?.status === 401 ||
   (error instanceof Error && /\(401\)/.test(error.message))
 
-/** Garmin answered 404: the library's `ERROR: (404), …` message or an axios-style status. */
 export const isGarminNotFound = (error: unknown): boolean => errorStatus(error) === 404
 
 /**

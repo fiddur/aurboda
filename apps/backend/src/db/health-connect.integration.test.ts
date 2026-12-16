@@ -1806,7 +1806,7 @@ describe('Health Connect Integration Tests', () => {
           kind: 'sleep_stages',
           limit: 0.5,
           origin: 'com.example.writer',
-          time: new Date(NIGHT_START),
+          time: new Date('2026-12-05T07:00:00Z'),
           value: 300 / 480,
         },
       ])
@@ -1892,6 +1892,34 @@ describe('Health Connect Integration Tests', () => {
       expect(scores.rows.map((r) => Number(r.value))).toEqual([70])
       expect(rejected).toEqual([
         expect.objectContaining({ kind: 'sleep_stages', origin: 'com.veryfit.ring', value: 18000 / 27000 }),
+      ])
+    })
+
+    test('a VeryFit night with a plausible timeline and implausible totals loses the totals, reported once', async () => {
+      const user = getTestUser()
+      const stages = timeline('2026-12-05T01:06:00Z', [4, 240], [5, 90], [6, 120])
+
+      const { rejected } = await processHealthConnectBatch(user, 'SleepSessionRecord', [
+        {
+          ...night(stages, { dataOrigin: 'com.veryfit.ring', id: 'hc-sleep-veryfit' }),
+          notes: 'deep=18000;light=7200;awake=300;rem=1800;score=70;',
+        },
+      ])
+
+      const row = await storedSleep(user)
+      expect(row.data.stages).toEqual(stages)
+      expect(row.data).not.toHaveProperty('deep_sleep_seconds')
+      expect(row.data).not.toHaveProperty('light_sleep_seconds')
+      expect(row.data).not.toHaveProperty('rem_sleep_seconds')
+      expect(row.data).toMatchObject({ awake_seconds: 300, sleep_score: 70 })
+      expect(rejected).toEqual([
+        {
+          kind: 'sleep_stages',
+          limit: 0.5,
+          origin: 'com.veryfit.ring',
+          time: new Date('2026-12-05T08:36:00Z'),
+          value: 18000 / 27000,
+        },
       ])
     })
 

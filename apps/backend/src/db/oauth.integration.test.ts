@@ -55,6 +55,15 @@ describe('OAuth token Integration Tests', () => {
       expect((await getOAuthToken(user, 'garmin_oauth'))?.scopes).toEqual([])
     })
 
+    test('answers false for the scopes already stored', async () => {
+      const user = getTestUser()
+      await upsertOAuthToken(user, { access_token: 'garmin-access', provider: 'garmin_oauth', scopes: [] })
+
+      expect(await updateOAuthTokenScopes(user, 'garmin_oauth', ['HEALTH_EXPORT', 'MCT_EXPORT'])).toBe(true)
+      expect(await updateOAuthTokenScopes(user, 'garmin_oauth', ['HEALTH_EXPORT', 'MCT_EXPORT'])).toBe(false)
+      expect((await getOAuthToken(user, 'garmin_oauth'))?.scopes).toEqual(['HEALTH_EXPORT', 'MCT_EXPORT'])
+    })
+
     test('answers false and creates nothing without a row', async () => {
       const user = getTestUser()
 

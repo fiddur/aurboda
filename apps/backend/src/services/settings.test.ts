@@ -18,10 +18,12 @@ import {
   normalizeHomeAssistantUrl,
   setTagMapping,
   shouldClearHomeAssistantToken,
+  syncProvidersWithNewCredentials,
   validateAndUpdateSettings,
 } from './settings.ts'
 
 vi.mock('../db', () => ({
+  clearSyncAuthFailures: vi.fn(),
   getActivityTypeDefinitions: vi.fn().mockResolvedValue([]),
   getAllSyncStates: vi.fn().mockResolvedValue([]),
   getGoals: vi.fn().mockResolvedValue([]),
@@ -649,9 +651,45 @@ describe('getSettingsResponse with tagMappings', () => {
   })
 })
 
+describe('syncProvidersWithNewCredentials', () => {
+  test.each([
+    [{ rescue_time_key: 'k' }, ['rescuetime']],
+    [{ lastfm_username: null }, ['lastfm']],
+    [{ calendars: [] }, ['calendar']],
+    [{ home_assistant_token: 't' }, ['home_assistant']],
+    [{ home_assistant_url: null }, ['home_assistant']],
+    [{ home_assistant_token: 't', home_assistant_url: 'https://ha.example.org' }, ['home_assistant']],
+    [{ gravl_api_token: null }, ['gravl']],
+    [{ birth_date: '1985-03-15', rescue_time_key: 'k' }, ['rescuetime']],
+    [{ birth_date: '1985-03-15' }, []],
+  ])('%j → %j', (data, expected) => {
+    expect(syncProvidersWithNewCredentials(data)).toEqual(expected)
+  })
+})
+
 describe('validateAndUpdateSettings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+  })
+
+  test("a new or removed source credential clears that source's sync refusals", async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { lastfm_username: 'bob', rescue_time_key: null })
+
+    expect(db.clearSyncAuthFailures).toHaveBeenCalledExactlyOnceWith('testuser', ['rescuetime', 'lastfm'])
+  })
+
+  test('an update that touches no source credential clears no sync refusal', async () => {
+    vi.mocked(db.getUserSettings).mockResolvedValue({})
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', { birth_date: '1985-03-15' })
+
+    expect(db.clearSyncAuthFailures).not.toHaveBeenCalled()
   })
 
   test('updates birth date with valid input', async () => {

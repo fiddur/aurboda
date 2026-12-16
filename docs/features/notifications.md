@@ -179,7 +179,10 @@ use a dedupe key, so the hourly repeat stores nothing new:
 - `sync_auth_failed:<source>:<first refusal>`. The first refusal is `oauth_tokens.refused_at` for Oura,
   Strava, the Garmin login and Connect with Garmin, and `sync_state.auth_failed_at` for Gravl, Home
   Assistant, RescueTime, Last.fm and calendars. Both are kept through later failures and cleared by
-  the next successful sync, so the next refusal starts a new streak.
+  the next successful sync, so the next refusal starts a new streak. `sync_state.auth_failed_at` is
+  also cleared when the source's credentials are replaced or removed (its key, username, calendars,
+  Home Assistant URL or token, or the Gravl token or OAuth grant), so a refusal of the new ones starts
+  a new streak rather than being swallowed by the old one.
 - `sync_stale:<source>:<last data time>`. The quiet period is known by the time of the source's
   newest data, which stays the same until something arrives.
 

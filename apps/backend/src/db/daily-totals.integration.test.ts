@@ -119,7 +119,7 @@ describe('writeDailyTotals', () => {
       { metric: 'steps', source: 'garmin', time: NOON_UTC, value: 9000 },
     ])
 
-    await writeDailyTotals(user, [total({ value: 2450 })], NOON_UTC)
+    await writeDailyTotals(user, [total({ value: 2450 })], { legacyTime: NOON_UTC })
 
     expect(await rows(user)).toEqual([
       { deleted: false, metric: 'calories_total', source: 'garmin', time: STOCKHOLM_MIDNIGHT, value: 2450 },
@@ -129,15 +129,37 @@ describe('writeDailyTotals', () => {
 
   test('once the date has an entry, the legacy instant is not looked at', async () => {
     const user = getTestUser()
-    await writeDailyTotals(user, [total()], NOON_UTC)
+    await writeDailyTotals(user, [total()], { legacyTime: NOON_UTC })
     await insertTimeSeries(user, [{ metric: 'calories_total', source: 'garmin', time: NOON_UTC, value: 1 }])
 
-    await writeDailyTotals(user, [total({ value: 2500 })], NOON_UTC)
+    await writeDailyTotals(user, [total({ value: 2500 })], { legacyTime: NOON_UTC })
 
     expect((await rows(user)).map((r) => [r.time, r.value])).toEqual([
       [STOCKHOLM_MIDNIGHT, 2500],
       [NOON_UTC, 1],
     ])
+  })
+
+  test('keeping the indexed instant writes the new value there rather than moving the row', async () => {
+    const user = getTestUser()
+    await writeDailyTotals(user, [total()])
+
+    await writeDailyTotals(user, [total({ time: NEW_YORK_MIDNIGHT, value: 2500 })], { keepIndexedTime: true })
+
+    expect(await rows(user)).toEqual([
+      { deleted: false, metric: 'calories_total', source: 'garmin', time: STOCKHOLM_MIDNIGHT, value: 2500 },
+    ])
+    expect(await index(user)).toEqual([
+      { date: '2024-07-15', metric: 'calories_total', source: 'garmin', time: STOCKHOLM_MIDNIGHT },
+    ])
+  })
+
+  test('keeping the indexed instant still writes a first total at its own time', async () => {
+    const user = getTestUser()
+
+    await writeDailyTotals(user, [total({ time: NEW_YORK_MIDNIGHT })], { keepIndexedTime: true })
+
+    expect((await rows(user)).map((r) => r.time)).toEqual([NEW_YORK_MIDNIGHT])
   })
 
   test('a total the user deleted stays deleted when it moves', async () => {

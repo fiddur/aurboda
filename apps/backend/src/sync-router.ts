@@ -241,7 +241,7 @@ export interface SyncRouterDeps {
    * so the enrichment queue can fetch the source's own detail right away.
    */
   onSourceArrivals?: (user: string, arrivals: SourceArrival[]) => void
-  /** Values the plausibility gates left out of one upload (#1723): audit-logged, and the first of each kind notified. */
+  /** Values the plausibility gates left out of one upload: audit-logged, and the first of each kind notified. */
   onImplausibleValues?: (user: string, recordType: string, rejected: Rejection[]) => Promise<void>
 }
 

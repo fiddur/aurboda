@@ -174,7 +174,6 @@ export interface HealthBridgeIngestDeps {
     dailyTotals: TimeSeriesPoint[],
   ) => Promise<{ error: string } | { result: unknown }>
   onActivitySynced?: (user: string, activityType: string, start: Date, end: Date) => void
-  /** Values the plausibility gates left out of one batch (#1723). */
   onImplausibleValues?: (user: string, rejected: Rejection[]) => Promise<void>
   log: (message: string) => void
 }
@@ -549,7 +548,7 @@ const healthBridgeOrigins = (
 
 type ActivityWithEnd = Activity & { end_time: Date }
 
-/** A night whose deep sleep cannot be true keeps its times and asleep/awake timeline, without the split (#1723). */
+/** A night whose deep sleep cannot be true keeps its times and asleep/awake timeline, without the split. */
 const gateSleepActivity = (
   activity: ActivityWithEnd,
 ): { activity: ActivityWithEnd; implausible: Implausible | null } => {
