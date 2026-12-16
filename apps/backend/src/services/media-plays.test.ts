@@ -13,6 +13,7 @@ import {
   playedRatio,
   playRange,
   scrobbleRecordToPlay,
+  selectMediaPlays,
   stripTitle,
   validateOutputMediaField,
   validateRuleShape,
@@ -166,6 +167,44 @@ describe('dedupeAgainstLastfm', () => {
     const b = dedupeAgainstLastfm([mpris()], [other, scrobble()])
     expect(a).toEqual(b)
     expect(a.map((p) => p.id)).toEqual(['s2', 'm1'])
+  })
+})
+
+describe('selectMediaPlays', () => {
+  const plays = [
+    mpris({ artist: 'Bjork', id: 'a', started_at: '2026-01-10T10:00:00.000Z' }),
+    mpris({ artist: 'The Paper Lanterns', id: 'b', started_at: '2026-01-10T11:00:00.000Z' }),
+    mpris({ artist: ' björk ', id: 'c', started_at: '2026-01-10T12:00:00.000Z' }),
+    mpris({ artist: '', id: 'd', started_at: '2026-01-10T13:00:00.000Z' }),
+  ]
+  const ids = (selected: MediaPlay[]) => selected.map((play) => play.id)
+
+  test('absent options change nothing', () => {
+    expect(selectMediaPlays(plays)).toEqual(plays)
+    expect(selectMediaPlays(plays, {})).toEqual(plays)
+  })
+
+  test('matches the artist case- and accent-insensitively', () => {
+    expect(ids(selectMediaPlays(plays, { artist: 'Björk' }))).toEqual(['a', 'c'])
+    expect(ids(selectMediaPlays(plays, { artist: 'BJORK' }))).toEqual(['a', 'c'])
+  })
+
+  test.each(['', '   ', '\u0301'])('an artist %j blank once folded matches nothing', (artist) => {
+    expect(selectMediaPlays(plays, { artist })).toEqual([])
+  })
+
+  test('desc with a limit gives the newest plays, newest first', () => {
+    expect(ids(selectMediaPlays(plays, { limit: 2, order: 'desc' }))).toEqual(['d', 'c'])
+    expect(ids(selectMediaPlays(plays, { artist: 'bjork', limit: 1, order: 'desc' }))).toEqual(['c'])
+  })
+
+  test('asc with a limit gives the oldest plays', () => {
+    expect(ids(selectMediaPlays(plays, { limit: 3 }))).toEqual(['a', 'b', 'c'])
+  })
+
+  test('does not reorder the input', () => {
+    selectMediaPlays(plays, { order: 'desc' })
+    expect(ids(plays)).toEqual(['a', 'b', 'c', 'd'])
   })
 })
 

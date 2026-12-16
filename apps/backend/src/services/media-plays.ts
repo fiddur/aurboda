@@ -47,6 +47,30 @@ export const withEffectiveKinds = (
   return plays.map((play) => ({ ...play, kind: effectiveMediaKind(play, kindsByArtistKey, artistKey) }))
 }
 
+export interface MediaPlaysSelection {
+  artist?: string
+  limit?: number
+  order?: 'asc' | 'desc'
+}
+
+/**
+ * `plays` (sorted by started_at) narrowed to one artist, matched by `mediaArtistKey` (a name that folds to
+ * nothing matches nothing), in the order asked for and cut to `limit`.
+ */
+export const selectMediaPlays = (
+  plays: MediaPlay[],
+  { artist, limit, order = 'asc' }: MediaPlaysSelection = {},
+): MediaPlay[] => {
+  let selected = plays
+  if (artist !== undefined) {
+    const key = mediaArtistKey(artist)
+    const artistKey = remembered(mediaArtistKey)
+    selected = key === '' ? [] : selected.filter((play) => artistKey(play.artist) === key)
+  }
+  if (order === 'desc') selected = selected.toReversed()
+  return limit === undefined ? selected : selected.slice(0, limit)
+}
+
 const str = (value: unknown): string => (typeof value === 'string' ? value : '')
 const num = (value: unknown): number | null => (typeof value === 'number' ? value : null)
 

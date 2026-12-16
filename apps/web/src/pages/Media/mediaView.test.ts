@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  automaticLabel,
   axisLabelIndexes,
   barPercent,
   bucketAxisLabel,
@@ -8,11 +9,16 @@ import {
   formatChange,
   hrefWithQuery,
   kindsFromQuery,
+  kindSetFor,
   kindsQuery,
   mediaArtistHref,
+  mediaLink,
+  mediaViewKey,
   percentChange,
   playsText,
+  settingsNotIn,
   toggleKind,
+  unsortedPlaysText,
 } from './mediaView'
 
 describe('kinds in the URL', () => {
@@ -55,6 +61,78 @@ describe('hrefWithQuery', () => {
 describe('mediaArtistHref', () => {
   test('encodes the artist', () => {
     expect(mediaArtistHref('The Made/Up & Band')).toBe('/media/artist/The%20Made%2FUp%20%26%20Band')
+  })
+
+  test.each(['AB/CD', 'Why?', '100% Äkta', 'Hash #1', 'Salt & Pepper', 'The Paper Lanterns'])(
+    'the router reads %j back from the one path segment',
+    (artist) => {
+      const segments = mediaArtistHref(artist).split('/').filter(Boolean)
+      expect(segments).toHaveLength(3)
+      expect(decodeURIComponent(segments[2])).toBe(artist)
+      expect(new URL(mediaArtistHref(artist), 'https://example.test').pathname).toBe(mediaArtistHref(artist))
+    },
+  )
+})
+
+describe('mediaViewKey', () => {
+  test('changes with the period and the kinds, not with other parameters', () => {
+    const base = mediaViewKey({ embed: '1', period: '30d' })
+    expect(mediaViewKey({ period: '30d' })).toBe(base)
+    expect(mediaViewKey({ period: '90d' })).not.toBe(base)
+    expect(mediaViewKey({ kinds: 'spoken', period: '30d' })).not.toBe(base)
+    expect(mediaViewKey({ from: '2026-01-01', to: '2026-01-31' })).not.toBe(mediaViewKey({}))
+  })
+})
+
+describe('mediaLink', () => {
+  test('keeps the period and the embed flag, drops the rest', () => {
+    expect(
+      mediaLink('/media/kinds', {
+        embed: '1',
+        from: '2026-01-01',
+        kinds: 'music',
+        other: 'x',
+        to: '2026-01-31',
+      }),
+    ).toBe('/media/kinds?from=2026-01-01&to=2026-01-31&embed=1')
+    expect(mediaLink('/media', { period: '30d' })).toBe('/media?period=30d')
+  })
+
+  test('is the bare path when nothing is carried', () => {
+    expect(mediaLink('/media', { kinds: 'video' })).toBe('/media')
+  })
+})
+
+describe('kindSetFor', () => {
+  const settings = [
+    { artist: 'Björk', kind: 'music' as const },
+    { artist: 'The Paper Lanterns', kind: 'spoken' as const },
+  ]
+
+  test('matches the artist case- and accent-insensitively', () => {
+    expect(kindSetFor(settings, ' bjork ')).toBe('music')
+    expect(kindSetFor(settings, 'THE PAPER LANTERNS')).toBe('spoken')
+  })
+
+  test('is null without a setting, a blank artist or settings', () => {
+    expect(kindSetFor(settings, 'Why?')).toBeNull()
+    expect(kindSetFor(settings, '  ')).toBeNull()
+    expect(kindSetFor(undefined, 'Björk')).toBeNull()
+  })
+})
+
+describe('settingsNotIn', () => {
+  test('keeps the settings for artists not listed', () => {
+    const settings = [{ artist: 'Björk' }, { artist: 'Why?' }]
+    expect(settingsNotIn(settings, ['bjork'])).toEqual([{ artist: 'Why?' }])
+  })
+})
+
+describe('automaticLabel', () => {
+  test('names what the plays count as when known', () => {
+    expect(automaticLabel(undefined)).toBe('Automatic')
+    expect(automaticLabel('music')).toBe('Automatic (Music)')
+    expect(automaticLabel(null)).toBe('Automatic (Not sorted)')
   })
 })
 
@@ -120,5 +198,14 @@ describe('bucket labels', () => {
   test('plays in words', () => {
     expect(playsText(1)).toBe('1 play')
     expect(playsText(813)).toBe('813 plays')
+  })
+})
+
+describe('unsortedPlaysText', () => {
+  test('counts the plays left unsorted', () => {
+    expect(unsortedPlaysText(1)).toBe('1 play has no artist and album to sort by, so it stays Not sorted.')
+    expect(unsortedPlaysText(1234)).toBe(
+      `${(1234).toLocaleString()} plays have no artist and album to sort by, so they stay Not sorted.`,
+    )
   })
 })

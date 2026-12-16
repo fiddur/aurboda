@@ -18,6 +18,8 @@ import {
   type TopMediaResponse,
 } from '@aurboda/api-spec'
 
+import type { MediaPlaysSelection } from '../services/media-plays.ts'
+
 import {
   getMediaPlaysWithKinds,
   getMediaPlayWithKind,
@@ -39,6 +41,7 @@ export const createMediaRouter = (
   getPlays: (
     user: string,
     window: { start: Date; end: Date },
+    selection: MediaPlaysSelection,
   ) => Promise<MediaPlay[]> = getMediaPlaysWithKinds,
   getPlay: (user: string, id: string) => Promise<MediaPlay | null> = getMediaPlayWithKind,
   getTop: typeof getTopMedia = getTopMedia,
@@ -94,10 +97,12 @@ export const createMediaRouter = (
     authMiddleware,
     validateQuery(mediaPlaysQuerySchema),
     async (req, res) => {
-      const plays = await getPlays(req.user!, {
-        end: new Date(req.query.end),
-        start: new Date(req.query.start),
-      })
+      const { artist, end, limit, order, start } = req.query
+      const plays = await getPlays(
+        req.user!,
+        { end: new Date(end), start: new Date(start) },
+        { artist, limit, order },
+      )
       res.json({ data: plays, success: true })
     },
   )
