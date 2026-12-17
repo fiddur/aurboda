@@ -279,6 +279,65 @@ class FtmsTreadmillParserTest {
   }
 
   @Test
+  fun `a reconnect to the same treadmill carries its climb on`() {
+    val state =
+      listOf(
+        TreadmillReading(timestamp = now, totalDistanceMeters = 0, inclinationPercent = 10f),
+        TreadmillReading(timestamp = now.plusSeconds(30), totalDistanceMeters = 50),
+      ).fold(ClimbState()) { acc, packet -> acc.next(packet) }
+    val carried = climbToCarry("AA", state, willReconnect = true)
+
+    val resumed =
+      climbOnConnect(carried, "AA").next(TreadmillReading(timestamp = now.plusSeconds(60), totalDistanceMeters = 100))
+
+    assertEquals(5.0, state.climbMeters, 1e-9)
+    assertEquals(10.0, resumed.climbMeters, 1e-9)
+  }
+
+  @Test
+  fun `another treadmill or no carried climb starts from zero`() {
+    val state = ClimbState(climbMeters = 7.0)
+
+    assertEquals(ClimbState(), climbOnConnect(CarriedClimb("AA", state), "BB"))
+    assertEquals(ClimbState(), climbOnConnect(null, "AA"))
+  }
+
+  @Test
+  fun `a drop without a reconnect carries nothing`() {
+    assertNull(climbToCarry("AA", ClimbState(climbMeters = 7.0), willReconnect = false))
+    assertEquals(CarriedClimb("AA", ClimbState(climbMeters = 7.0)), climbToCarry("AA", ClimbState(climbMeters = 7.0), willReconnect = true))
+  }
+
+  @Test
+  fun `fitness machine type names the machine from the service data`() {
+    assertEquals("Treadmill", fitnessMachineLabel(bytes(0x01, 0x01, 0x00)))
+    assertEquals("Cross trainer", fitnessMachineLabel(bytes(0x01, 0x02, 0x00)))
+    assertEquals("Step climber", fitnessMachineLabel(bytes(0x01, 0x04, 0x00)))
+    assertEquals("Stair climber", fitnessMachineLabel(bytes(0x01, 0x08, 0x00)))
+    assertEquals("Rower", fitnessMachineLabel(bytes(0x01, 0x10, 0x00)))
+    assertEquals("Indoor bike", fitnessMachineLabel(bytes(0x01, 0x20, 0x00)))
+  }
+
+  @Test
+  fun `the treadmill bit wins over the others`() {
+    assertEquals("Treadmill", fitnessMachineLabel(bytes(0x01, 0x21, 0x00)))
+    assertTrue(isTreadmillAdvertisement(bytes(0x01, 0x21, 0x00)))
+  }
+
+  @Test
+  fun `missing, short or typeless service data reads as a treadmill`() {
+    assertTrue(isTreadmillAdvertisement(null))
+    assertTrue(isTreadmillAdvertisement(bytes()))
+    assertTrue(isTreadmillAdvertisement(bytes(0x01)))
+    assertTrue(isTreadmillAdvertisement(bytes(0x01, 0x00, 0x00)))
+  }
+
+  @Test
+  fun `an indoor bike is not a treadmill`() {
+    assertFalse(isTreadmillAdvertisement(bytes(0x01, 0x20, 0x00)))
+  }
+
+  @Test
   fun `each sample becomes a speed and an elevation reading at the same time`() {
     val readings =
       treadmillMetricReadings(

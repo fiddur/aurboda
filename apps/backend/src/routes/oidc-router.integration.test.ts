@@ -416,12 +416,50 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
 
       fakeIssuer.setIdentity({ email: 'new@example.com', sub: 'user-9' })
       const unlinked = await appSignIn()
-      expect(unlinked.location).toBe('net.aurboda.oidc://callback?error=not_linked')
-      const codes = await getTestDbClient().query('SELECT COUNT(*)::integer AS count FROM oidc_codes')
-      expect(codes.rows[0].count).toBe(0)
+      expect(unlinked.location).toMatch(/^net\.aurboda\.oidc:\/\/callback\?signup_code=/)
+      const signupCode = unlinked.params.get('signup_code')
+      const info = await supertest(app).get('/auth/oidc/signup-info').query({ code: signupCode })
+      expect(info.body).toMatchObject({ email: 'new@example.com', success: true, suggested_username: 'new' })
+      const appSignup = await supertest(app)
+        .post('/auth/oidc/signup')
+        .send({ code: signupCode, username: 'newcomer', verifier: unlinked.verifier })
+      expect(appSignup.body).toMatchObject({ success: true, token: 'session-newcomer', username: 'newcomer' })
 
       fakeIssuer.setIdentity({ email: 'eve@example.org', sub: 'user-10' })
       expect((await appSignIn()).location).toBe('net.aurboda.oidc://callback?error=domain_not_allowed')
+    },
+    CONTAINER_TIMEOUT,
+  )
+
+  test(
+    'the app: a link started with client app comes back with a link code the signed-in app completes',
+    async () => {
+      const app = buildApp()
+      fakeIssuer.setIdentity({ email: 'bob@example.com', sub: 'user-2' })
+      const started = await supertest(app)
+        .post('/account/oidc/fake/link/start')
+        .set('Authorization', 'Bearer session-bob')
+        .send({ client: 'app' })
+      expect(started.status).toBe(200)
+      const callback = await supertest(app).get(
+        `/auth/oidc/callback?${fakeIssuer.authorize(started.body.authorization_url)}`,
+      )
+      const location = callback.headers.location as string
+      expect(location).toMatch(/^net\.aurboda\.oidc:\/\/callback\?link_code=/)
+
+      const completed = await supertest(app)
+        .post('/account/oidc/link/complete')
+        .set('Authorization', 'Bearer session-bob')
+        .send({ code: new URL(location).searchParams.get('link_code'), verifier: started.body.verifier })
+      expect(completed.body).toEqual({ success: true })
+      const links = await supertest(app).get('/account/oidc/links').set('Authorization', 'Bearer session-bob')
+      expect(links.body.links).toHaveLength(1)
+
+      const badClient = await supertest(app)
+        .post('/account/oidc/fake/link/start')
+        .set('Authorization', 'Bearer session-bob')
+        .send({ client: 'web' })
+      expect(badClient.status).toBe(400)
     },
     CONTAINER_TIMEOUT,
   )

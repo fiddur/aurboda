@@ -1,13 +1,8 @@
 package net.aurboda.ui.screens
 
-import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.Uri
-import android.util.Log
-import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,33 +71,8 @@ import net.aurboda.PasskeyLoginResult
 import net.aurboda.R
 import net.aurboda.api.models.OidcPreset
 import net.aurboda.api.models.OidcPublicProvider
+import net.aurboda.api.models.SignupMode
 import net.aurboda.oidcErrorMessage
-
-private const val TAG = "LoginScreen"
-
-/**
- * Opens [url] in a Custom Tab (Google refuses OAuth inside a WebView), else in any browser.
- * False when nothing can open it.
- */
-private fun openInBrowser(
-  context: Context,
-  url: String,
-): Boolean {
-  val uri = Uri.parse(url)
-  try {
-    CustomTabsIntent.Builder().build().launchUrl(context, uri)
-    return true
-  } catch (e: ActivityNotFoundException) {
-    Log.d(TAG, "No Custom Tabs browser: ${e.message}")
-  }
-  return try {
-    context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-    true
-  } catch (e: ActivityNotFoundException) {
-    Log.w(TAG, "No browser: ${e.message}")
-    false
-  }
-}
 
 /** Emits each time a default network becomes available, from registration until collection stops. */
 private fun networkAvailableFlow(context: Context): Flow<Unit> =
@@ -167,6 +137,8 @@ fun LoginScreen(
     throw IllegalStateException("onSaveCredentials must be provided")
   },
   onLoginSuccess: () -> Unit,
+  canCreateAccount: Boolean = false,
+  onCreateAccount: (serverUrl: String) -> Unit = {},
 ) {
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
@@ -183,10 +155,12 @@ fun LoginScreen(
   // Its help link shows only while errorMessage is still its message, so a later error from another route drops it.
   var passkeyError by remember { mutableStateOf<PasskeyLoginResult.Error?>(null) }
   var emailEnabled by remember { mutableStateOf(false) }
+  var signupAvailable by remember { mutableStateOf(false) }
   var oidcProviders by remember { mutableStateOf<List<OidcPublicProvider>>(emptyList()) }
   var oidcLoadingId by remember { mutableStateOf<String?>(null) }
   // Not a delegated var: it is read only above the effect that sets it, which the compiler reports as never read.
   val oidcExchanging = remember { mutableStateOf(false) }
+  val oidcSignup = remember { mutableStateOf<OidcSignupState?>(null) }
   val isBusy = isLoading || isPasskeyLoading || oidcLoadingId != null || oidcExchanging.value
   val saveCredentials by rememberUpdatedState(onSaveCredentials)
   val loginSucceeded by rememberUpdatedState(onLoginSuccess)
@@ -210,19 +184,21 @@ fun LoginScreen(
 
   LaunchedEffect(serverUrl) {
     emailEnabled = false
+    signupAvailable = false
     oidcProviders = emptyList()
     if (serverUrl.isBlank()) return@LaunchedEffect
     delay(500)
     val normalizedUrl = serverUrl.trimEnd('/')
-    var emailKnown = false
+    var statusKnown = false
     var providersKnown = false
     while (true) {
       // Taken before the requests, so a retry that comes while one is in flight is not missed.
       val seen = retries.value
-      if (!emailKnown) {
-        authApi.isEmailEnabled(normalizedUrl)?.let {
-          emailEnabled = it
-          emailKnown = true
+      if (!statusKnown) {
+        authApi.loginStatus(normalizedUrl)?.let {
+          emailEnabled = it.emailEnabled
+          signupAvailable = it.signupMode != SignupMode.closed
+          statusKnown = true
         }
       }
       if (!providersKnown) {
@@ -231,7 +207,7 @@ fun LoginScreen(
           providersKnown = true
         }
       }
-      if (emailKnown && providersKnown) break
+      if (statusKnown && providersKnown) break
       retries.first { it > seen }
     }
   }
@@ -245,6 +221,17 @@ fun LoginScreen(
       when (callback) {
         is OidcCallback.Failure -> {
           errorMessage = oidcErrorMessage(callback.error)
+        }
+        is OidcCallback.SignupCode -> {
+          if (pending == null) {
+            errorMessage = OIDC_NOT_STARTED_MESSAGE
+          } else {
+            errorMessage = null
+            oidcSignup.value = OidcSignupState(pending.serverUrl, callback.code, pending.verifier)
+          }
+        }
+        is OidcCallback.LinkCode -> {
+          errorMessage = OIDC_NOT_STARTED_MESSAGE
         }
         is OidcCallback.Code -> {
           if (pending == null) {
@@ -284,6 +271,35 @@ fun LoginScreen(
     }
   autofillTree += usernameAutofillNode
   autofillTree += passwordAutofillNode
+
+  val signup = oidcSignup.value
+  if (signup != null) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .verticalScroll(rememberScrollState())
+          .padding(24.dp),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Text(
+        text = "Aurboda",
+        style = MaterialTheme.typography.headlineLarge,
+      )
+      Spacer(modifier = Modifier.height(32.dp))
+      OidcSignupStep(
+        state = signup,
+        authApi = authApi,
+        onSignedUp = { newUsername, token ->
+          saveCredentials(signup.serverUrl, newUsername, token)
+          loginSucceeded()
+        },
+        onCancel = { oidcSignup.value = null },
+      )
+    }
+    return
+  }
 
   Column(
     modifier =
@@ -369,7 +385,7 @@ fun LoginScreen(
             when (val result = authApi.oidcStart(normalizedUrl, provider.id)) {
               is OidcStartResult.Success -> {
                 OidcLogin.pending.start(normalizedUrl, result.verifier)
-                if (!openInBrowser(context, result.authorizationUrl)) {
+                if (!openInBrowserTab(context, result.authorizationUrl)) {
                   OidcLogin.pending.take()
                   errorMessage = OIDC_NO_BROWSER_MESSAGE
                 }
@@ -492,6 +508,15 @@ fun LoginScreen(
         enabled = !isBusy,
       ) {
         Text("Forgot your password or lost your passkey?")
+      }
+    }
+
+    if (canCreateAccount && signupAvailable) {
+      TextButton(
+        onClick = { onCreateAccount(serverUrl.trimEnd('/')) },
+        enabled = !isBusy && serverUrl.isNotBlank(),
+      ) {
+        Text("Create an account")
       }
     }
   }

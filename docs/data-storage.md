@@ -955,7 +955,10 @@ reach into it, so a long row such as a period keeps superseding the rows of its
 later days; it never rewrites those context rows' own marks. A write or delete of a
 row longer than a day materializes a window on each day it covers (up to the same
 31 days). In a merged group, whole-day rows (20 hours or more) from one source that
-only touch end to start all stay live: they are consecutive days, not copies.
+only touch end to start all stay live: they are consecutive days, not copies. A group
+with a second source, such as a Garmin period over some of a Health Connect run's days,
+is merged as before: one row wins and the rest are superseded, including the day rows
+outside the Garmin period (#2478).
 
 ## Migration Notes
 

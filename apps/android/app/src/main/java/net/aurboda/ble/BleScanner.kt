@@ -92,6 +92,23 @@ internal fun detectSensorTypeFromName(name: String?): SensorType? {
     }
 }
 
+/** A fitness machine that advertises itself as something other than a treadmill is not offered as one. */
+internal fun detectSensorType(
+    serviceUuids: List<UUID>,
+    fitnessMachineData: ByteArray?,
+    name: String?,
+): SensorType? {
+    val ftms = FITNESS_MACHINE_SERVICE_UUID in serviceUuids
+    val treadmill = ftms && isTreadmillAdvertisement(fitnessMachineData)
+    val otherMachine = ftms && !treadmill
+    return when {
+        treadmill -> SensorType.TREADMILL
+        HEART_RATE_SERVICE_UUID in serviceUuids -> SensorType.HEART_RATE
+        RUNNING_SPEED_CADENCE_SERVICE_UUID in serviceUuids -> SensorType.RUNNING_SPEED_CADENCE
+        else -> detectSensorTypeFromName(name)?.takeUnless { otherMachine && it == SensorType.TREADMILL }
+    }
+}
+
 @SuppressLint("MissingPermission")
 fun scanForSensors(context: Context, scanDurationMs: Long = 10000): Flow<BleScanState> = callbackFlow {
     val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -135,11 +152,11 @@ fun scanForSensors(context: Context, scanDurationMs: Long = 10000): Flow<BleScan
                 Log.d(TAG, "BLE device found: name='$deviceName' (scanRecord='$scanRecordName', device='${device.name}'), address=$address, services=$serviceUuids, rssi=${result.rssi}")
             }
 
-            val sensorType = when {
-                FITNESS_MACHINE_SERVICE_UUID in serviceUuids -> SensorType.TREADMILL
-                HEART_RATE_SERVICE_UUID in serviceUuids -> SensorType.HEART_RATE
-                RUNNING_SPEED_CADENCE_SERVICE_UUID in serviceUuids -> SensorType.RUNNING_SPEED_CADENCE
-                else -> detectSensorTypeFromName(deviceName)
+            val fitnessMachineData = result.scanRecord?.getServiceData(ParcelUuid(FITNESS_MACHINE_SERVICE_UUID))
+            val sensorType = detectSensorType(serviceUuids, fitnessMachineData, deviceName)
+            if (sensorType == null && FITNESS_MACHINE_SERVICE_UUID in serviceUuids) {
+                discoveredAddresses.add(address)
+                Log.i(TAG, "Skipping ${fitnessMachineLabel(fitnessMachineData)} ${deviceName ?: "Unknown"} ($address): only treadmills are supported")
             }
 
             if (sensorType != null) {

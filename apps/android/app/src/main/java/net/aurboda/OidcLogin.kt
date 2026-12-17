@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.asStateFlow
  * Sign-in through an OpenID Connect provider (docs/sso.md, "In the Android app").
  *
  * The provider's page runs in the system browser. The server's callback sends it back to
- * [OIDC_CALLBACK_SCHEME]://[OIDC_CALLBACK_HOST] with `?code=` or `?error=`. Another app could claim
+ * [OIDC_CALLBACK_SCHEME]://[OIDC_CALLBACK_HOST] with `?code=` (a login), `?signup_code=` (a new
+ * account), `?link_code=` (a link) or `?error=`. Another app could claim
  * the same scheme and see the code, but the code is worthless without the verifier `start`
  * answered with, which only this process holds (in [OidcLogin.pending]).
  */
@@ -25,20 +26,29 @@ const val OIDC_NO_BROWSER_MESSAGE = "No browser is installed to sign in with."
 sealed class OidcCallback {
   data class Code(val code: String) : OidcCallback()
 
+  data class SignupCode(val code: String) : OidcCallback()
+
+  data class LinkCode(val code: String) : OidcCallback()
+
   data class Failure(val error: String) : OidcCallback()
 }
 
 fun isOidcCallbackUri(uri: Uri): Boolean = uri.scheme == OIDC_CALLBACK_SCHEME && uri.host == OIDC_CALLBACK_HOST
 
-/** The code or error the server's callback sent back, or null for any other URI or one carrying neither. */
+/** The code or error the server's callback sent back, or null for any other URI or one carrying none. */
 fun parseOidcCallback(uri: Uri): OidcCallback? {
   if (!isOidcCallbackUri(uri)) return null
   uri.getQueryParameter("code")?.takeIf { it.isNotEmpty() }?.let { return OidcCallback.Code(it) }
+  uri.getQueryParameter("signup_code")?.takeIf { it.isNotEmpty() }?.let { return OidcCallback.SignupCode(it) }
+  uri.getQueryParameter("link_code")?.takeIf { it.isNotEmpty() }?.let { return OidcCallback.LinkCode(it) }
   uri.getQueryParameter("error")?.takeIf { it.isNotEmpty() }?.let { return OidcCallback.Failure(it) }
   return null
 }
 
-/** The web login page's sentences for the same codes (apps/web/src/utils/oidc.ts), except not_linked. */
+/**
+ * The web login page's sentences for the same codes (apps/web/src/utils/oidc.ts), except not_linked
+ * and signup_closed, which point at what the app offers instead.
+ */
 fun oidcErrorMessage(error: String): String =
   when (error) {
     "already_linked" -> "That sign-in is already linked to another account here."
@@ -47,19 +57,65 @@ fun oidcErrorMessage(error: String): String =
     "expired" -> "The sign-in took too long or was already used. Please try again."
     "failed" -> OIDC_FAILED_MESSAGE
     "not_linked" ->
-      "No Aurboda account is linked to this sign-in. Sign in another way and link it under Settings " +
-        "on the web, or create the account on the web."
-    "signup_closed" -> "No account is linked to that sign-in, and new accounts cannot be created here right now."
+      "No Aurboda account is linked to this sign-in, and this provider does not create new accounts " +
+        "here. Sign in another way and link it under Settings."
+    "signup_closed" ->
+      "No account is linked to that sign-in, and new accounts cannot be created here right now. " +
+        "With an invitation link, use Create an account."
     else -> OIDC_FAILED_MESSAGE
   }
 
 private const val OIDC_FAILED_MESSAGE = "The sign-in did not succeed. Please try again."
 
+/** What a pending flow was started for: signing in (or up) from the login screen, or linking while signed in. */
+enum class OidcIntent { Login, Link }
+
 data class PendingOidcLogin(
   val serverUrl: String,
   val verifier: String,
   val startedAtMs: Long,
+  val intent: OidcIntent,
 )
+
+/** Where [OidcLogin.deliver] sends a callback. */
+enum class OidcCallbackRoute { LoginScreen, Link, Drop }
+
+/**
+ * Signed in, only a link's answer has somewhere to go: a link code, or a failure while the pending
+ * flow is a link. Signed out, everything but a link code goes to the login screen.
+ */
+fun routeOidcCallback(
+  callback: OidcCallback,
+  signedIn: Boolean,
+  pendingIntent: OidcIntent?,
+): OidcCallbackRoute =
+  if (signedIn) {
+    when (callback) {
+      is OidcCallback.LinkCode -> OidcCallbackRoute.Link
+      is OidcCallback.Failure ->
+        if (pendingIntent == OidcIntent.Link) OidcCallbackRoute.Link else OidcCallbackRoute.Drop
+      is OidcCallback.Code, is OidcCallback.SignupCode -> OidcCallbackRoute.Drop
+    }
+  } else {
+    when (callback) {
+      is OidcCallback.LinkCode -> OidcCallbackRoute.Drop
+      is OidcCallback.Code, is OidcCallback.SignupCode, is OidcCallback.Failure -> OidcCallbackRoute.LoginScreen
+    }
+  }
+
+private val OIDC_ERROR_CODE_RE = Regex("^[a-z_]{1,40}$")
+
+/**
+ * The embedded settings page that says how a link from the app ended ([errorCode] null: linked).
+ * The code can come from any app that opens the callback scheme, so anything but a plain code is
+ * shown as failed rather than put into the URL.
+ */
+fun linkSettingsPath(errorCode: String?): String =
+  when {
+    errorCode == null -> "/settings?oidc=linked#sign-in-providers"
+    OIDC_ERROR_CODE_RE.matches(errorCode) -> "/settings?oidc_error=$errorCode#sign-in-providers"
+    else -> "/settings?oidc_error=failed#sign-in-providers"
+  }
 
 /** The one sign-in waiting for the browser to come back. In memory only: gone when the process dies. */
 class PendingOidcLoginHolder(
@@ -71,9 +127,14 @@ class PendingOidcLoginHolder(
   fun start(
     serverUrl: String,
     verifier: String,
+    intent: OidcIntent = OidcIntent.Login,
   ) {
-    pending = PendingOidcLogin(serverUrl, verifier, now())
+    pending = PendingOidcLogin(serverUrl, verifier, now(), intent)
   }
+
+  /** What the pending flow is for, without clearing it; null when there is none or it is stale. */
+  @Synchronized
+  fun peekIntent(): OidcIntent? = pending?.takeIf { now() - it.startedAtMs <= OIDC_PENDING_TTL_MS }?.intent
 
   /** The pending sign-in, cleared as it is read; null when there is none or it is older than [OIDC_PENDING_TTL_MS]. */
   @Synchronized
@@ -89,26 +150,38 @@ object OidcLogin {
 
   private val callbackState = MutableStateFlow<OidcCallback?>(null)
 
+  private val linkCallbackState = MutableStateFlow<OidcCallback?>(null)
+
   /** The latest callback from the browser, until the login screen takes it with [consumeCallback]. */
   val callback: StateFlow<OidcCallback?> = callbackState.asStateFlow()
 
+  /** The latest answer to a link the signed-in app started, until the main screen takes it with [consumeLinkCallback]. */
+  val linkCallback: StateFlow<OidcCallback?> = linkCallbackState.asStateFlow()
+
   /**
-   * Hands [callback] to the login screen. A signed-in app has no sign-in to finish, so then the
-   * callback and any pending sign-in are dropped rather than left for a later login screen.
+   * Hands [callback] to the login screen, or, while signed in, a link's answer to the main screen
+   * ([routeOidcCallback]). Anything else is dropped with the pending flow rather than left for a
+   * later screen.
    */
   fun deliver(
     callback: OidcCallback,
     signedIn: Boolean,
   ) {
-    if (signedIn) {
-      pending.take()
-      callbackState.value = null
-    } else {
-      callbackState.value = callback
+    when (routeOidcCallback(callback, signedIn, pending.peekIntent())) {
+      OidcCallbackRoute.LoginScreen -> callbackState.value = callback
+      OidcCallbackRoute.Link -> linkCallbackState.value = callback
+      OidcCallbackRoute.Drop -> {
+        pending.take()
+        callbackState.value = null
+      }
     }
   }
 
   fun consumeCallback() {
     callbackState.value = null
+  }
+
+  fun consumeLinkCallback() {
+    linkCallbackState.value = null
   }
 }

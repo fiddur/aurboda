@@ -84,8 +84,9 @@ sign-ins** and **Health Bridge devices** keep working; revoke any you do not rec
 
 A browser whose session was ended goes to the login page with "You were signed out", and the
 Android app to its login screen (see [android-app.md](android-app.md#refused-tokens-and-read-only-accounts)).
-Changing the password from the Android app's own Settings page signs the app out too, since the new
-token stays with the page: sign in again with the new password.
+Changing the password from the Android app's own Settings page keeps the app signed in: the page
+hands the new token to the app (see [android-app.md](android-app.md#the-embed-contract-web--native)).
+Recovery itself stays in the browser: the app's login screen opens `/recover-request` there.
 
 How: each session token carries the time it was issued, authenticated by its encryption, and
 `user_accounts.sessions_valid_from` holds when the account's sessions start being valid; a token

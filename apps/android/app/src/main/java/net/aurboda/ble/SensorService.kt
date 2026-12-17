@@ -37,6 +37,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.Serializable
 import net.aurboda.CredentialsManager
 import net.aurboda.MainActivity
@@ -61,6 +62,7 @@ private const val ONE_MINUTE_MS = 60_000L
 private const val RECONNECT_BASE_DELAY_MS = 2_000L
 private const val RECONNECT_MAX_DELAY_MS = 60_000L
 private const val RECONNECT_MAX_ATTEMPTS = 20
+private const val STOP_UPLOAD_TIMEOUT_MS = 10_000L
 
 /** Two bulk items each, under the server's 10,000 per request: about 80 minutes at one sample a second. */
 private const val MAX_PENDING_SPEED_SAMPLES = 4_800
@@ -208,6 +210,7 @@ class SensorService : Service() {
   private val cadenceSampleBuffer = mutableListOf<CadenceSample>()
   private val speedSampleBuffer = mutableListOf<SpeedSample>()
   private var lastRecordedSpeedKmh: Float? = null
+  private var carriedClimb: CarriedClimb? = null
   private val rrIntervalBuffer = ArrayDeque<Int>(RR_BUFFER_MAX_SIZE)
   private val hrChartBuffer = mutableListOf<ChartDataPoint>()
   private val hrvChartBuffer = mutableListOf<ChartDataPoint>()
@@ -271,6 +274,7 @@ class SensorService : Service() {
           reconnectJobs.values.forEach { it.cancel() }
           reconnectJobs.clear()
           reconnectAttempts.clear()
+          carriedClimb = null
           disconnectAll()
         }
       }
@@ -440,7 +444,7 @@ class SensorService : Service() {
     Log.d(TAG, "Connecting to device: $deviceAddress (autoConnect=$autoConnect)")
     updateState { it.copy(connectingDevices = it.connectingDevices + deviceAddress) }
 
-    val manager = BleConnectionManager(this)
+    val manager = BleConnectionManager(this, climbOnConnect(carriedClimb, deviceAddress))
     val jobs = mutableListOf<Job>()
 
     jobs +=
@@ -472,6 +476,7 @@ class SensorService : Service() {
       serviceScope.launch {
         manager.connectedDeviceInfo.collect { device ->
           if (device != null) {
+            if (device.type == SensorType.TREADMILL) carriedClimb = null
             updateState { state ->
               val deviceState =
                 state.connectedDevices[deviceAddress]?.copy(device = device)
@@ -591,7 +596,13 @@ class SensorService : Service() {
     deviceJobs[deviceAddress]?.forEach { it.cancel() }
     deviceJobs.remove(deviceAddress)
 
-    connectionManagers[deviceAddress]?.close()
+    val shouldAutoReconnect = AutoReconnectPrefs.shouldAutoReconnect(this, deviceAddress)
+    val manager = connectionManagers[deviceAddress]
+    if (disconnectedType == SensorType.TREADMILL && manager != null) {
+      carriedClimb = climbToCarry(deviceAddress, manager.climb, shouldAutoReconnect)
+    }
+
+    manager?.close()
     connectionManagers.remove(deviceAddress)
 
     updateState { state ->
@@ -602,7 +613,6 @@ class SensorService : Service() {
     }
     updateNotification()
 
-    val shouldAutoReconnect = AutoReconnectPrefs.shouldAutoReconnect(this, deviceAddress)
     if (shouldAutoReconnect) {
       Log.d(TAG, "Auto-reconnect enabled for $deviceAddress, scheduling reconnect")
       scheduleReconnect(deviceAddress)
@@ -629,6 +639,7 @@ class SensorService : Service() {
       Log.w(TAG, "Max reconnect attempts ($RECONNECT_MAX_ATTEMPTS) reached for $deviceAddress")
       reconnectAttempts.remove(deviceAddress)
       reconnectJobs.remove(deviceAddress)
+      dropCarriedClimb(deviceAddress)
       if (connectionManagers.isEmpty() &&
         _serviceState.value.connectingDevices.isEmpty() &&
         reconnectJobs.isEmpty() &&
@@ -659,6 +670,7 @@ class SensorService : Service() {
           reconnectJobs.remove(deviceAddress)
           Log.d(TAG, "Skipping reconnect for $deviceAddress (auto-reconnect off or paused, or BLE disabled)")
           reconnectAttempts.remove(deviceAddress)
+          dropCarriedClimb(deviceAddress)
         }
       }
   }
@@ -672,6 +684,11 @@ class SensorService : Service() {
     reconnectJobs[deviceAddress]?.cancel()
     reconnectJobs.remove(deviceAddress)
     reconnectAttempts.remove(deviceAddress)
+    dropCarriedClimb(deviceAddress)
+  }
+
+  private fun dropCarriedClimb(deviceAddress: String) {
+    if (carriedClimb?.address == deviceAddress) carriedClimb = null
   }
 
   private fun handleAutoReconnectToggle(
@@ -862,17 +879,15 @@ class SensorService : Service() {
 
     if (speedSamplesToSync.isNotEmpty()) {
       Log.d(TAG, "Syncing ${speedSamplesToSync.size} treadmill speed samples")
-      if (!syncSpeedToBackend(speedSamplesToSync)) {
-        synchronized(bufferLock) {
-          speedSampleBuffer.addAll(0, speedSamplesToSync)
-          val overflow = speedSampleBuffer.size - MAX_PENDING_SPEED_SAMPLES
-          if (overflow > 0) {
-            Log.w(TAG, "Dropping the $overflow oldest unsent treadmill samples")
-            speedSampleBuffer.subList(0, overflow).clear()
-          }
-          updateState { it.copy(pendingSpeedSamples = speedSampleBuffer.size) }
+      // A stop cancels this loop mid-upload; the samples go back for the upload on stop to send.
+      val taken =
+        try {
+          syncSpeedToBackend(speedSamplesToSync)
+        } catch (e: CancellationException) {
+          putBackSpeedSamples(speedSamplesToSync)
+          throw e
         }
-      }
+      if (!taken) putBackSpeedSamples(speedSamplesToSync)
     }
 
     if (completedStepBuckets.isNotEmpty()) {
@@ -953,7 +968,35 @@ class SensorService : Service() {
     updateState { it.copy(lastSyncTime = Instant.now()) }
   }
 
-  private suspend fun syncHeartRateToBackend(samples: List<HeartRateSample>): Boolean {
+  private fun heartRateDeviceInfo(): LiveDeviceInfo? =
+    connectionManagers.values
+      .find { it.connectedDeviceInfo.value?.type == SensorType.HEART_RATE }
+      ?.connectedDeviceInfo
+      ?.value
+      ?.let { device ->
+        LiveDeviceInfo(
+          type = 2, // TYPE_CHEST_STRAP
+          model = device.name,
+        )
+      }
+
+  private fun putBackSpeedSamples(samples: List<SpeedSample>) {
+    synchronized(bufferLock) {
+      speedSampleBuffer.addAll(0, samples)
+      val overflow = speedSampleBuffer.size - MAX_PENDING_SPEED_SAMPLES
+      if (overflow > 0) {
+        Log.w(TAG, "Dropping the $overflow oldest unsent treadmill samples")
+        speedSampleBuffer.subList(0, overflow).clear()
+      }
+      updateState { it.copy(pendingSpeedSamples = speedSampleBuffer.size) }
+    }
+  }
+
+  /** [deviceInfo] is passed in on stop, where the connections are closed before the upload runs. */
+  private suspend fun syncHeartRateToBackend(
+    samples: List<HeartRateSample>,
+    deviceInfo: LiveDeviceInfo? = heartRateDeviceInfo(),
+  ): Boolean {
     val credentials =
       CredentialsManager.getCredentials(this) ?: run {
         Log.w(TAG, "No credentials, skipping backend sync")
@@ -967,18 +1010,6 @@ class SensorService : Service() {
     val endTime = sortedSamples.last().timestamp.plusSeconds(1)
 
     val recordId = "live-hr-${startTime.epochSecond}-${startTime.nano}"
-
-    val hrManager =
-      connectionManagers.values.find {
-        it.connectedDeviceInfo.value?.type == SensorType.HEART_RATE
-      }
-    val deviceInfo =
-      hrManager?.connectedDeviceInfo?.value?.let { device ->
-        LiveDeviceInfo(
-          type = 2, // TYPE_CHEST_STRAP
-          model = device.name,
-        )
-      }
 
     val record =
       LiveHeartRateRecord(
@@ -1215,10 +1246,28 @@ class SensorService : Service() {
     }
   }
 
-  /** [syncLoop] is joined first: a write it has in flight puts back what Health Connect refused. */
-  private fun flushHealthConnectOnStop(syncLoop: Job?) {
+  /**
+   * [syncLoop] is joined first: an upload it has in flight puts its samples back, and a write puts
+   * back what Health Connect refused. The samples left unsent, often the closing zero of a treadmill,
+   * get one bounded upload attempt; what the backend took then goes to Health Connect with the rest.
+   */
+  private fun flushOnStop(
+    syncLoop: Job?,
+    heartRate: List<HeartRateSample>,
+    speed: List<SpeedSample>,
+    heartRateDevice: LiveDeviceInfo?,
+  ) {
     flushScope.launch {
       syncLoop?.join()
+      val (pendingHeartRate, pendingSpeed) =
+        synchronized(bufferLock) {
+          val taken = (sampleBuffer + heartRate) to (speedSampleBuffer + speed)
+          sampleBuffer.clear()
+          speedSampleBuffer.clear()
+          taken
+        }
+      uploadOnStop(pendingHeartRate, pendingSpeed, heartRateDevice)
+
       var rest =
         synchronized(bufferLock) {
           val taken = healthConnectBuffer
@@ -1234,6 +1283,25 @@ class SensorService : Service() {
         rest = later
       }
     }
+  }
+
+  private suspend fun uploadOnStop(
+    heartRate: List<HeartRateSample>,
+    speed: List<SpeedSample>,
+    heartRateDevice: LiveDeviceInfo?,
+  ) {
+    var heartRateSent = heartRate.isEmpty()
+    var speedSent = speed.isEmpty()
+    if (heartRateSent && speedSent) return
+    withTimeoutOrNull<Unit>(STOP_UPLOAD_TIMEOUT_MS) {
+      if (!heartRateSent) {
+        heartRateSent = syncHeartRateToBackend(heartRate, heartRateDevice)
+        if (heartRateSent) bufferForHealthConnect(LiveHealthConnectBuffer(heartRate = heartRate))
+      }
+      if (!speedSent) speedSent = syncSpeedToBackend(speed)
+    }
+    if (!heartRateSent) Log.w(TAG, "Dropping ${heartRate.size} HR samples the backend did not take as the sensors stopped")
+    if (!speedSent) Log.w(TAG, "Dropping ${speed.size} treadmill samples the backend did not take as the sensors stopped")
   }
 
   /** Writes [batch] in one Health Connect call and returns what to try again: all of it, or nothing. */
@@ -1387,6 +1455,8 @@ class SensorService : Service() {
     val syncLoop = syncJob
     syncLoop?.cancel()
     phoneStepJob?.cancel()
+    val heartRateDevice = heartRateDeviceInfo()
+    carriedClimb = null
 
     reconnectJobs.values.forEach { it.cancel() }
     reconnectJobs.clear()
@@ -1403,19 +1473,22 @@ class SensorService : Service() {
     connectionManagers.values.forEach { it.close() }
     connectionManagers.clear()
 
-    flushHealthConnectOnStop(syncLoop)
+    val (heartRate, speed) =
+      synchronized(bufferLock) {
+        val taken = sampleBuffer.toList() to speedSampleBuffer.toList()
+        sampleBuffer.clear()
+        cadenceSampleBuffer.clear()
+        speedSampleBuffer.clear()
+        lastRecordedSpeedKmh = null
+        rrIntervalBuffer.clear()
+        hrChartBuffer.clear()
+        hrvChartBuffer.clear()
+        stepBuckets.clear()
+        phoneStepBuckets.clear()
+        taken
+      }
 
-    synchronized(bufferLock) {
-      sampleBuffer.clear()
-      cadenceSampleBuffer.clear()
-      speedSampleBuffer.clear()
-      lastRecordedSpeedKmh = null
-      rrIntervalBuffer.clear()
-      hrChartBuffer.clear()
-      hrvChartBuffer.clear()
-      stepBuckets.clear()
-      phoneStepBuckets.clear()
-    }
+    flushOnStop(syncLoop, heartRate, speed, heartRateDevice)
   }
 
   private fun updateState(update: (SensorServiceState) -> SensorServiceState) {

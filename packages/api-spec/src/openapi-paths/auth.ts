@@ -2,7 +2,12 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
-import { authTokenResponseSchema, signupBodySchema, signupResponseSchema } from '../schemas/admin.ts'
+import {
+  authTokenResponseSchema,
+  sessionInfoResponseSchema,
+  signupBodySchema,
+  signupResponseSchema,
+} from '../schemas/admin.ts'
 import {
   apiTokensResponseSchema,
   createApiTokenBodySchema,
@@ -188,6 +193,22 @@ export const paths: ZodOpenApiPathsObject = {
     ),
   },
   '/auth/ouracb': { get: callbackOperation(oura) },
+  '/auth/session': {
+    get: {
+      description:
+        'The account the bearer token signs in to, and whether it is an admin. The Android app checks a token an embedded page hands it with this before keeping it.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sessionInfoResponseSchema } },
+          description: 'The signed-in account',
+        },
+        401: errorResponse('Not authenticated'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Who is signed in',
+      tags: ['Auth'],
+    },
+  },
   '/auth/strava/complete': { post: completeOperation(strava) },
   '/auth/strava/connect': { get: connectOperation(strava) },
   '/auth/strava/disconnect': {

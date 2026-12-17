@@ -48,7 +48,7 @@ class ActivityTimerSyncWorker(
     override suspend fun doWork(): Result {
         val retry = runActivityTimerSync(applicationContext, reconcile = true)
         renderActivityTimers(applicationContext)
-        // The held run (this very work) appends its successor; an immediate run keeps a held one already waiting.
+        // An immediate run must not push back a held run already waiting.
         val policy =
             if (inputData.getBoolean(KEY_HELD, false)) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
         nextHeldStart(ActivityTimerStore.records(applicationContext), System.currentTimeMillis())?.let {

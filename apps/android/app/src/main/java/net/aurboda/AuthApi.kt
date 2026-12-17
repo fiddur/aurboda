@@ -6,9 +6,12 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.request.header
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -18,12 +21,18 @@ import net.aurboda.api.models.LoginBody
 import net.aurboda.api.models.LoginResponse
 import net.aurboda.api.models.OidcClient
 import net.aurboda.api.models.OidcExchangeBody
+import net.aurboda.api.models.OidcLinkCompleteBody
+import net.aurboda.api.models.OidcLinkStartBody
 import net.aurboda.api.models.OidcLoginResponse
 import net.aurboda.api.models.OidcPublicProvider
 import net.aurboda.api.models.OidcPublicProvidersResponse
+import net.aurboda.api.models.OidcSignupBody
+import net.aurboda.api.models.OidcSignupInfoResponse
 import net.aurboda.api.models.OidcStartBody
 import net.aurboda.api.models.OidcStartResponse
 import net.aurboda.api.models.ServerStatusResponse
+import net.aurboda.api.models.SessionInfoResponse
+import net.aurboda.api.models.SignupMode
 
 private const val TAG = "AuthApi"
 
@@ -37,9 +46,28 @@ sealed class OidcStartResult {
     data class Error(val message: String) : OidcStartResult()
 }
 
+/** What the login screen needs from `/status`: whether email recovery is offered and whether signup is. */
+data class LoginStatus(val emailEnabled: Boolean, val signupMode: SignupMode)
+
+/** The account a session token signs in to, as the server says. */
+data class SessionInfo(val username: String, val isAdmin: Boolean)
+
 sealed class OidcExchangeResult {
     data class Success(val username: String, val token: String) : OidcExchangeResult()
     data class Error(val message: String) : OidcExchangeResult()
+}
+
+private const val OIDC_START_FAILED_MESSAGE = "The sign-in could not be started"
+private const val OIDC_SIGNUP_FAILED_MESSAGE = "Signup failed"
+
+private fun oidcStartResult(response: OidcStartResponse): OidcStartResult {
+    val authorizationUrl = response.authorizationUrl
+    val verifier = response.verifier
+    return if (response.success && authorizationUrl != null && verifier != null) {
+        OidcStartResult.Success(authorizationUrl = authorizationUrl, verifier = verifier)
+    } else {
+        OidcStartResult.Error(response.error ?: OIDC_START_FAILED_MESSAGE)
+    }
 }
 
 class AuthApi(private val httpClient: HttpClient) {
@@ -63,17 +91,36 @@ class AuthApi(private val httpClient: HttpClient) {
 
     /**
      * Whether the server sends email, so a lost password or passkey can be recovered by an emailed
-     * link; null when the check failed (offline, or the server failing), so the caller can try again.
+     * link, and how it takes signups; null when the check failed (offline, or the server failing),
+     * so the caller can try again.
      */
-    suspend fun isEmailEnabled(serverUrl: String): Boolean? {
+    suspend fun loginStatus(serverUrl: String): LoginStatus? {
         val statusUrl = "${serverUrl.trimEnd('/')}/api/status"
         return try {
             val response = httpClient.get(statusUrl)
-            if (response.status.isSuccess()) response.body<ServerStatusResponse>().emailEnabled == true else null
+            if (!response.status.isSuccess()) return null
+            val status = response.body<ServerStatusResponse>()
+            LoginStatus(emailEnabled = status.emailEnabled == true, signupMode = status.signupMode)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.d(TAG, "Status check failed: ${e.message}")
+            null
+        }
+    }
+
+    /** Whose [token] this is; null when the server refused it or could not be asked. */
+    suspend fun sessionInfo(serverUrl: String, token: String): SessionInfo? {
+        val url = "${serverUrl.trimEnd('/')}/api/auth/session"
+        return try {
+            val response = httpClient.get(url) { header(HttpHeaders.Authorization, "Bearer $token") }
+            if (!response.status.isSuccess()) return null
+            val info = response.body<SessionInfoResponse>()
+            SessionInfo(username = info.username, isAdmin = info.isAdmin)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Session check failed: ${e.message}")
             null
         }
     }
@@ -99,26 +146,113 @@ class AuthApi(private val httpClient: HttpClient) {
         }
     }
 
-    /** Starts a sign-in the server will send back to the app's scheme rather than to the web. */
-    suspend fun oidcStart(serverUrl: String, providerId: String): OidcStartResult {
+    /**
+     * Starts a sign-in the server will send back to the app's scheme rather than to the web;
+     * [invitation] carries to a signup on an invite-only server.
+     */
+    suspend fun oidcStart(serverUrl: String, providerId: String, invitation: String? = null): OidcStartResult {
         val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/$providerId/start"
         return try {
             val response = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
-                setBody(OidcStartBody(client = OidcClient.app))
+                setBody(OidcStartBody(client = OidcClient.app, invitation = invitation))
             }.body<OidcStartResponse>()
-            val authorizationUrl = response.authorizationUrl
-            val verifier = response.verifier
-            if (response.success && authorizationUrl != null && verifier != null) {
-                OidcStartResult.Success(authorizationUrl = authorizationUrl, verifier = verifier)
-            } else {
-                OidcStartResult.Error(response.error ?: "The sign-in could not be started")
-            }
+            oidcStartResult(response)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Sign-in start failed: ${e.message}", e)
-            OidcStartResult.Error(e.message ?: "The sign-in could not be started")
+            OidcStartResult.Error(e.message ?: OIDC_START_FAILED_MESSAGE)
+        }
+    }
+
+    /** Starts linking a provider to the account [token] signs in to, answered at the app's scheme. */
+    suspend fun oidcLinkStart(serverUrl: String, token: String, providerId: String): OidcStartResult {
+        val url = "${serverUrl.trimEnd('/')}/api/account/oidc/$providerId/link/start"
+        return try {
+            val response = httpClient.post(url) {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(OidcLinkStartBody(client = OidcClient.app))
+            }.body<OidcStartResponse>()
+            oidcStartResult(response)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Link start failed: ${e.message}", e)
+            OidcStartResult.Error(e.message ?: OIDC_START_FAILED_MESSAGE)
+        }
+    }
+
+    /**
+     * Completes a link with the code the browser brought back and the verifier of its start: null
+     * when linked, else the error code the settings page shows (already_linked, expired, failed).
+     */
+    suspend fun oidcLinkComplete(serverUrl: String, token: String, code: String, verifier: String): String? {
+        val url = "${serverUrl.trimEnd('/')}/api/account/oidc/link/complete"
+        return try {
+            val response = httpClient.post(url) {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                contentType(ContentType.Application.Json)
+                setBody(OidcLinkCompleteBody(code = code, verifier = verifier))
+            }
+            when (response.status) {
+                HttpStatusCode.OK -> null
+                HttpStatusCode.Conflict -> "already_linked"
+                HttpStatusCode.BadRequest -> "expired"
+                else -> "failed"
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Link completion failed: ${e.message}", e)
+            "failed"
+        }
+    }
+
+    /** What the provider said about a new user, for the username step; null when the code is no good or the server could not be asked. */
+    suspend fun oidcSignupInfo(serverUrl: String, code: String): OidcSignupInfoResponse? {
+        val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/signup-info"
+        return try {
+            val response = httpClient.get(url) { parameter("code", code) }
+            if (!response.status.isSuccess()) return null
+            response.body<OidcSignupInfoResponse>()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Signup details unavailable: ${e.message}")
+            null
+        }
+    }
+
+    /** Creates the account for the provider identity behind [code] and signs in to it. */
+    suspend fun oidcSignup(
+        serverUrl: String,
+        code: String,
+        verifier: String,
+        username: String,
+        displayName: String?,
+    ): OidcExchangeResult {
+        val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/signup"
+        return try {
+            val response = httpClient.post(url) {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    OidcSignupBody(code = code, username = username, verifier = verifier, displayName = displayName),
+                )
+            }.body<OidcLoginResponse>()
+            val signedUpAs = response.username
+            val token = response.token
+            if (response.success && signedUpAs != null && token != null) {
+                OidcExchangeResult.Success(username = signedUpAs, token = token)
+            } else {
+                OidcExchangeResult.Error(response.error ?: OIDC_SIGNUP_FAILED_MESSAGE)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Provider signup failed: ${e.message}", e)
+            OidcExchangeResult.Error(e.message ?: OIDC_SIGNUP_FAILED_MESSAGE)
         }
     }
 

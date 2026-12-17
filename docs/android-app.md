@@ -321,8 +321,10 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
 - **Auth is shared, not re-entered.** The WebView exposes a JavaScript bridge,
   `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
   once the app knows it, from `GET /user/settings/menu`). The web app
-  reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
-  falling back to browser-stored credentials when the bridge is absent. When the payload changes
+  reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it. In embed mode
+  the web app keeps auth in memory only: the bridge or nothing, never read from or written to
+  `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
+  and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
   in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
   updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
   app reads the bridge again and applies it as at startup, without a reload. This
@@ -337,7 +339,30 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   invariant: never allow-list `<iframe>` into the feed sanitiser. Either way the
   bridge is installed only when the loaded page is on the signed-in server's
   origin (`EmbeddedWebScreen`); a page from another instance (a remote challenge)
-  gets no `window.AurbodaNative` at all.
+  gets no `window.AurbodaNative` at all. A page shown logged out (`EmbeddedWebScreen` with no
+  username or token, the signup page) gets no auth bridge either.
+- **Tokens come back through one channel.** A page that gets a new session token hands it to the
+  app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
+  after a password change on the Settings page, and after signing up. The object is installed with
+  `WebViewCompat.addWebMessageListener` for the server's origin only, and the app takes a message
+  only from the main frame of that origin (`handbackToken`, `ui/screens/WebAuthHandback.kt`). It
+  then checks the token with `GET /api/auth/session` before storing it: signed in, only a token for
+  the same account is kept, so a page cannot switch the app into another account; logged out (the
+  signup), the account the server names is signed in. There is no `addJavascriptInterface`
+  fallback: that API is reachable from every frame of every origin and cannot tell which one
+  called. A WebView without `WEB_MESSAGE_LISTENER` gets no hand-back: the Settings page then says
+  the app will ask to sign in again, and the login screen offers no **Create an account**.
+- **Provider sign-ins go through a second object.** A page asks the app to run a provider sign-in
+  in a browser tab with `window.AurbodaOidc.postMessage(…)` (`startNativeOidc` in `embed.ts`):
+  `{"action":"link","provider_id":"…"}` from the Settings page, or
+  `{"action":"signup","provider_id":"…","invitation":"…"}` from the signup page. It is installed
+  like `AurbodaAuthHandback` (`addWebMessageListener`, the server's origin, main frame only, no
+  `addJavascriptInterface` fallback; `nativeOidcRequest` in `ui/screens/WebNativeOidc.kt` also
+  checks the provider id and the invitation's length). Each screen provides only the action it
+  honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
+  `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
+  Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
+  buttons.
 
 ### External links
 
@@ -396,10 +421,31 @@ filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the
 rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
 copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
 the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
-A callback that arrives while signed in is dropped together with any pending sign-in
-(`OidcLogin.deliver`), so a later login screen shows no stale error. Linking a provider is web-only:
-the embedded Settings page shows no Link buttons (in-app linking is
-[#2396](https://github.com/fiddur/aurboda/issues/2396)).
+
+A `?signup_code=…` (an unlinked identity on a provider that allows signup, when the server's signup
+mode lets it in) replaces the form with a native username step (`ui/screens/OidcSignupStep.kt`):
+what `GET /auth/oidc/signup-info` says, a username prefilled from the email, an optional display
+name, and **Create account**, which posts them with the code and the verifier
+(`AuthApi.oidcSignup`) and signs in. **Cancel** goes back to the form.
+
+A link starts from the embedded Settings page (`AurbodaOidc`, see
+[the embed contract](#the-embed-contract-web--native)): the app starts it with its own token
+(`AuthApi.oidcLinkStart`), keeps the verifier with the flow marked as a link, and opens the
+provider. The `?link_code=…` that comes back reaches the signed-in app (`OidcLogin.linkCallback`),
+which completes it (`AuthApi.oidcLinkComplete`) and opens
+`/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
+`OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow
+is for (`routeOidcCallback`): anything with nowhere to go is dropped together with the pending flow,
+so a later screen shows no stale error.
+
+**Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
+can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web
+`/signup` page embedded and logged out (`ui/screens/SignupScreen.kt`), with a native **Back to sign
+in**. In the app the page offers password signup, with the **Invitation link** field on an
+invite-only server, and the provider buttons, which the app runs itself (with the page's invitation)
+before going back to the login screen for the username step; passkey signup is not there (the
+WebView has no WebAuthn). After a password signup the page hands the new token back, the app checks
+it and signs in.
 
 ## Refused tokens and read-only accounts
 
@@ -418,9 +464,10 @@ the embedded Settings page shows no Link buttons (in-app linking is
   the app about a `401` (they get the token through the auth bridge), so the app
   checks the stored token itself whenever the main screen resumes: the menu settings
   read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
-  Changing the password on the embedded Settings page signs the app out as well:
-  the new token stays with the page and the bridge only passes tokens from the app
-  to the page, so the app's own token is refused at its next check.
+  Changing the password on the embedded Settings page keeps the app signed in: the page hands the
+  new token back ([the embed contract](#the-embed-contract-web--native)) and the app stores it. A
+  request the app made with the old token in the moment between (one round trip of the
+  `GET /api/auth/session` check) can still sign it out.
 - **402: read-only.** A read-only account (plan or trial expired) is answered
   `402` with `{ error, payment_url }` on every write. Sync stops that run without
   a retry or backoff, keeps the queued data (the Add Data queue, the Health Connect
@@ -458,22 +505,28 @@ card counts steps from the phone's own step sensor instead.
 Treadmills that speak the Fitness Machine profile (FTMS service `0x1826`, Treadmill Data
 characteristic `0x2ACD`, e.g. a Star Trac OpenHub console once its Bluetooth button is pressed)
 connect the same way; a device that offers FTMS as well as heart rate or RSC is taken as a
-treadmill. Its card shows the belt speed in km/h and the pace in min/km, with the distance,
-incline and elapsed time the console reports. Every moving sample is stored, plus the first zero
-after one to mark the stop, while the zeros of a standing belt are dropped. Each goes to
-`POST /metrics/bulk` with `source: "ftms"` as two metrics at the same time: `speed` (m/s) and
-`elevation`, the climb in metres since the treadmill connected (from 0, rising with the incline:
-the console's own elevation gain when it reports one and fills it in, else the distance, or the
-speed over time, times the incline). A treadmill activity in the same time window so shows the
-average speed, the pace, the climb as its elevation gain and, when the activity has no distance of
-its own, the distance integrated from the speed samples. Distance and incline themselves are not
-stored, and the console's own heart rate is not used.
+treadmill. A fitness machine whose FTMS advertisement names another machine type (indoor bike,
+rower, cross trainer, step or stair climber) is not listed as a treadmill: only its heart rate or
+RSC service is offered, if it has one. A treadmill's card shows the belt speed in km/h and the
+pace in min/km, with the distance, incline and elapsed time the console reports. Every moving
+sample is stored, plus the first zero after one to mark the stop, while the zeros of a standing
+belt are dropped. Each goes to `POST /metrics/bulk` with `source: "ftms"` as two metrics at the
+same time: `speed` (m/s) and `elevation`, the climb in metres since the treadmill connected (from
+0, rising with the incline: the console's own elevation gain when it reports one and fills it in,
+else the distance, or the speed over time, times the incline). An auto-reconnect to the same
+treadmill carries the climb on rather than starting it from 0 again; **Disconnect**, **Stop All
+Sensors** or another treadmill start it afresh. A treadmill activity in the same time window so
+shows the average speed, the pace, the climb as its elevation gain and, when the activity has no
+distance of its own, the distance integrated from the speed samples. Distance and incline
+themselves are not stored, and the console's own heart rate is not used.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
 seconds the service sends the new samples to the backend as Health Connect records
 (`POST /sync/HeartRateRecord`, `/sync/StepsRecord`, and `/sync/HeartRateVariabilityRmssdRecord`
-when the RR window is reliable), and a treadmill's readings as above. What the backend took is
+when the RR window is reliable), and a treadmill's readings as above. When the sensors stop, the
+heart-rate and treadmill samples not yet sent get one last upload, given 10 seconds, so the
+treadmill's closing zero is kept; what that does not send is dropped. What the backend took is
 gathered for Health Connect and written where permitted once a minute, in one call (`ble/LiveHealthConnectWrites.kt`): one heart-rate
 record and one HRV record (the minute's latest reading) per clock minute, plus the step minutes,
 and once more when the service stops. A write Health Connect refuses for its rate limit is kept

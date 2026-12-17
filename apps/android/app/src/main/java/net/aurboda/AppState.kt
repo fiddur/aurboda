@@ -12,6 +12,7 @@ import io.ktor.client.HttpClient
 
 enum class AppScreen {
     Login,
+    Signup,
     Main
 }
 
@@ -105,13 +106,40 @@ class AppState(
     var openMenuSections by mutableStateOf(MenuSectionsStore.load(context))
         private set
 
+    /** The server the signup page is shown for, while [currentScreen] is [AppScreen.Signup]. */
+    var signupServerUrl by mutableStateOf<String?>(null)
+        private set
+
+    /** Bumped when the stored credentials change under a running Main screen, so it reads them again. */
+    private var credentialsVersion by mutableIntStateOf(0)
+
+    // Reading the version makes a composition that read the credentials read them again after a change.
     val credentials: CredentialsManager.Credentials?
-        get() = CredentialsManager.getCredentials(context)
+        get() = credentialsVersion.let { CredentialsManager.getCredentials(context) }
 
     fun onLoginSuccess() {
         pendingServerUrl = null
+        signupServerUrl = null
         loginNotice = null
         currentScreen = AppScreen.Main
+    }
+
+    /** The stored token was replaced by one an embedded page handed back (a password change). */
+    fun onTokenReplaced(isAdmin: Boolean) {
+        credentialsVersion++
+        this.isAdmin = isAdmin
+    }
+
+    fun openSignup(serverUrl: String) {
+        signupServerUrl = serverUrl
+        pendingServerUrl = serverUrl
+        loginNotice = null
+        currentScreen = AppScreen.Signup
+    }
+
+    /** Back to the login screen, which keeps showing the server the signup was for. */
+    fun closeSignup() {
+        currentScreen = AppScreen.Login
     }
 
     fun logout(notice: String? = null) {
