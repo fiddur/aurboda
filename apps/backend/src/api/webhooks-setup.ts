@@ -244,6 +244,7 @@ export const createGarminLifecycleProcessor = ({
   const deps: GarminLifecycleDeps = {
     auditInfo,
     auditWarn,
+    currentPermissions: (user) => garminOAuth.currentPermissions(user),
     forgetGrant: (user) => garminOAuth.forget(user),
     getGarminUserIdByUsername: (user) => centralDb.getGarminUserIdByUsername(user),
     probeGrant: (user) => garminOAuth.probeGrant(user),
