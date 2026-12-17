@@ -17,6 +17,7 @@ import {
   hasRawRecord,
   insertRawRecord,
   insertRawRecords,
+  mergeRawRecords,
   listRawRecordKeysReceivedSince,
   queryRawRecords,
 } from './raw-records.ts'
@@ -379,6 +380,52 @@ describe('Raw Records Integration Tests', () => {
         source: 'health_connect',
       })
       expect(total).toBe(2)
+    })
+  })
+
+  describe('mergeRawRecords', () => {
+    test('merges into the stored record and never empties a field', async () => {
+      const user = getTestUser()
+      const play = {
+        external_id: 'merge-1',
+        record_type: 'scrobble',
+        recorded_at: new Date('2026-04-03T10:00:00Z'),
+        source: 'lastfm' as const,
+      }
+      await mergeRawRecords(user, [{ ...play, data: { album: 'A', artist: 'X', track: 'T' } }])
+      await mergeRawRecords(user, [{ ...play, data: { album: '', artist: 'X', mbid: 'm', track: 'T' } }])
+
+      const { rows, total } = await queryRawRecords(user, { record_type: 'scrobble', source: 'lastfm' })
+      expect(total).toBe(1)
+      expect(rows[0].data).toEqual({ album: 'A', artist: 'X', mbid: 'm', track: 'T' })
+    })
+
+    test('inserts every record without an external_id', async () => {
+      const user = getTestUser()
+      await mergeRawRecords(user, [
+        {
+          data: { n: 1, note: '' },
+          record_type: 'StepsRecord',
+          recorded_at: new Date('2026-04-04T10:00:00Z'),
+          source: 'health_connect',
+        },
+        {
+          data: { n: 2 },
+          record_type: 'StepsRecord',
+          recorded_at: new Date('2026-04-04T10:05:00Z'),
+          source: 'health_connect',
+        },
+      ])
+
+      const { rows, total } = await queryRawRecords(user, {
+        record_type: 'StepsRecord',
+        source: 'health_connect',
+      })
+      expect(total).toBe(2)
+      expect(rows.map((r) => r.data).toSorted((a, b) => Number(a.n) - Number(b.n))).toEqual([
+        { n: 1 },
+        { n: 2 },
+      ])
     })
   })
 

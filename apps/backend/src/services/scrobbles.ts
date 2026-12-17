@@ -22,7 +22,6 @@ export interface Scrobble {
 
 export interface ScrobbleStoreDeps {
   insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
-  /** Merges into a raw record already stored rather than replacing it, so no copy of a play loses another's fields. */
   mergeRawRecords: (user: string, records: RawRecord[]) => Promise<void>
 }
 

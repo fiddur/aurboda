@@ -64,6 +64,16 @@ describe('a reaction run', () => {
     expect(engine.trials[0]).toMatchObject({ kind: 'false_start', wait_ms: 2003 })
   })
 
+  test('a press within 100 ms of the onset is a false start, one at 100 ms a response (#2386)', () => {
+    const anticipated = respond(startReaction(START, 2000), 99.9)
+    expect(anticipated.feedback).toEqual({ kind: 'false_start', reaction_ms: null })
+    expect(anticipated.trials[0]).toMatchObject({ at_ms: 2099.9, kind: 'false_start', wait_ms: 2099.9 })
+    expect(respond(startReaction(START, 2000), 100).trials[0]).toMatchObject({
+      kind: 'response',
+      reaction_ms: 100,
+    })
+  })
+
   test('a press from before the wait began is ignored', () => {
     const engine = startReaction(START, 2000)
     expect(onPress(engine, START - 5)).toBe(engine)
