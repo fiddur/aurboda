@@ -6,9 +6,11 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.android.Android
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -24,6 +26,8 @@ import net.aurboda.api.models.OidcPublicProvidersResponse
 import net.aurboda.api.models.OidcStartBody
 import net.aurboda.api.models.OidcStartResponse
 import net.aurboda.api.models.ServerStatusResponse
+import net.aurboda.api.models.SessionInfoResponse
+import net.aurboda.api.models.SignupMode
 
 private const val TAG = "AuthApi"
 
@@ -36,6 +40,12 @@ sealed class OidcStartResult {
     data class Success(val authorizationUrl: String, val verifier: String) : OidcStartResult()
     data class Error(val message: String) : OidcStartResult()
 }
+
+/** What the login screen needs from `/status`: whether email recovery is offered and whether signup is. */
+data class LoginStatus(val emailEnabled: Boolean, val signupMode: SignupMode)
+
+/** The account a session token signs in to, as the server says. */
+data class SessionInfo(val username: String, val isAdmin: Boolean)
 
 sealed class OidcExchangeResult {
     data class Success(val username: String, val token: String) : OidcExchangeResult()
@@ -63,17 +73,36 @@ class AuthApi(private val httpClient: HttpClient) {
 
     /**
      * Whether the server sends email, so a lost password or passkey can be recovered by an emailed
-     * link; null when the check failed (offline, or the server failing), so the caller can try again.
+     * link, and how it takes signups; null when the check failed (offline, or the server failing),
+     * so the caller can try again.
      */
-    suspend fun isEmailEnabled(serverUrl: String): Boolean? {
+    suspend fun loginStatus(serverUrl: String): LoginStatus? {
         val statusUrl = "${serverUrl.trimEnd('/')}/api/status"
         return try {
             val response = httpClient.get(statusUrl)
-            if (response.status.isSuccess()) response.body<ServerStatusResponse>().emailEnabled == true else null
+            if (!response.status.isSuccess()) return null
+            val status = response.body<ServerStatusResponse>()
+            LoginStatus(emailEnabled = status.emailEnabled == true, signupMode = status.signupMode)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.d(TAG, "Status check failed: ${e.message}")
+            null
+        }
+    }
+
+    /** Whose [token] this is; null when the server refused it or could not be asked. */
+    suspend fun sessionInfo(serverUrl: String, token: String): SessionInfo? {
+        val url = "${serverUrl.trimEnd('/')}/api/auth/session"
+        return try {
+            val response = httpClient.get(url) { header(HttpHeaders.Authorization, "Bearer $token") }
+            if (!response.status.isSuccess()) return null
+            val info = response.body<SessionInfoResponse>()
+            SessionInfo(username = info.username, isAdmin = info.isAdmin)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.d(TAG, "Session check failed: ${e.message}")
             null
         }
     }

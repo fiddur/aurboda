@@ -60,9 +60,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import net.aurboda.ui.screens.LocalAuthHandback
 import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
 import net.aurboda.ui.screens.WebLeaveGuard
+import net.aurboda.ui.screens.canHandBackAuth
 import net.aurboda.ui.screens.embeddedPageUrl
 import net.aurboda.ui.theme.AurbodaAppTheme
 import net.aurboda.update.SelfUpdate
@@ -75,6 +77,7 @@ import java.time.temporal.ChronoUnit
 
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val BACKGROUND_SYNC_ENABLED_KEY = "backgroundSyncEnabled"
+private const val AUTH_HANDBACK_TAG = "AuthHandback"
 
 private fun isBackgroundSyncEnabled(context: Context): Boolean {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -246,6 +249,25 @@ fun AurbodaApp(
 
   fun guarded(action: () -> Unit) = leaveGuard.confirmThen(action)
 
+  val authApi = remember { AuthApi.create() }
+  val authHandback: (String) -> Unit = remember(appState, authApi) {
+    { token ->
+      scope.launch {
+        val creds = appState.credentials ?: return@launch
+        val decision = verifyHandedBackToken(authApi, creds.serverUrl, token, signedInAs = creds.username)
+        when (decision) {
+          is HandbackDecision.Accept ->
+            // Not after a logout or another sign-in while the check was out.
+            if (token != creds.authToken && appState.credentials == creds) {
+              CredentialsManager.saveCredentials(context, creds.serverUrl, decision.username, token)
+              appState.onTokenReplaced(decision.isAdmin)
+            }
+          is HandbackDecision.Reject -> Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: ${decision.reason}")
+        }
+      }
+    }
+  }
+
   val sessionRefused by remember(context) { sessionRefusedFlow(context) }.collectAsState()
   LaunchedEffect(sessionRefused) {
     if (sessionRefused) {
@@ -283,12 +305,32 @@ fun AurbodaApp(
           cancelSignedOutNotification(context)
         },
         onLoginSuccess = { appState.onLoginSuccess() },
+        authApi = authApi,
+        canCreateAccount = canHandBackAuth(),
+        onCreateAccount = { url -> appState.openSignup(url) },
       )
+    }
+    AppScreen.Signup -> {
+      val signupServerUrl = appState.signupServerUrl
+      if (signupServerUrl != null) {
+        net.aurboda.ui.screens.SignupScreen(
+          serverUrl = signupServerUrl,
+          onBack = { appState.closeSignup() },
+          onSignedUp = { username, token ->
+            CredentialsManager.saveCredentials(context, signupServerUrl, username, token)
+            cancelSignedOutNotification(context)
+            appState.onLoginSuccess()
+          },
+          authApi = authApi,
+        )
+      } else {
+        appState.closeSignup()
+      }
     }
     AppScreen.Main -> {
       val credentials = appState.credentials
       if (credentials != null) {
-        CompositionLocalProvider(LocalWebLeaveGuard provides leaveGuard) {
+        CompositionLocalProvider(LocalWebLeaveGuard provides leaveGuard, LocalAuthHandback provides authHandback) {
           net.aurboda.ui.screens.MainScreen(
             currentTab = appState.currentTab,
             onTabSelected = { tab ->

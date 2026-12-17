@@ -1,8 +1,12 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  AUTH_HANDBACK_BRIDGE,
+  canHandBackAuth,
   computeEmbedded,
   computePlayStoreBuild,
+  handBackAuthToNative,
+  initialAuth,
   NATIVE_AUTH_EVENT,
   parseNativeAuth,
   readNativeAuth,
@@ -108,5 +112,61 @@ describe('readNativeAuth', () => {
 
   test('the event name matches the one the Android app dispatches', () => {
     expect(NATIVE_AUTH_EVENT).toBe('aurboda-native-auth')
+  })
+})
+
+describe('handBackAuthToNative', () => {
+  test('posts the token as JSON and says it was handed back', () => {
+    const posted: string[] = []
+    const target = { AurbodaAuthHandback: { postMessage: (message: string) => void posted.push(message) } }
+
+    expect(handBackAuthToNative('new-token', target)).toBe(true)
+    expect(posted).toEqual(['{"token":"new-token"}'])
+  })
+
+  test('false without the app object', () => {
+    expect(handBackAuthToNative('new-token', {})).toBe(false)
+  })
+
+  test('false when posting throws', () => {
+    const target = {
+      AurbodaAuthHandback: {
+        postMessage: () => {
+          throw new Error('gone')
+        },
+      },
+    }
+    expect(handBackAuthToNative('new-token', target)).toBe(false)
+  })
+
+  test('canHandBackAuth tells whether the app object is there', () => {
+    expect(canHandBackAuth({ AurbodaAuthHandback: { postMessage: () => {} } })).toBe(true)
+    expect(canHandBackAuth({})).toBe(false)
+  })
+
+  test('the object name matches the one the Android app installs', () => {
+    expect(AUTH_HANDBACK_BRIDGE).toBe('AurbodaAuthHandback')
+  })
+})
+
+describe('initialAuth', () => {
+  const saved = JSON.stringify({ token: 'stored-token', user: 'alice' })
+
+  test('embedded, ignores stored credentials: the bridge or nothing', () => {
+    expect(initialAuth(true, null, saved)).toEqual({})
+    expect(initialAuth(true, { token: 'app-token', user: 'bob' }, saved)).toEqual({
+      token: 'app-token',
+      user: 'bob',
+    })
+  })
+
+  test('in a browser, reads the stored credentials', () => {
+    expect(initialAuth(false, null, saved)).toEqual({ token: 'stored-token', user: 'alice' })
+    expect(initialAuth(false, null, null)).toEqual({})
+  })
+
+  test('malformed stored credentials give nothing', () => {
+    expect(initialAuth(false, null, 'not json')).toEqual({})
+    expect(initialAuth(false, null, 'null')).toEqual({})
   })
 })

@@ -76,6 +76,7 @@ import net.aurboda.PasskeyLoginResult
 import net.aurboda.R
 import net.aurboda.api.models.OidcPreset
 import net.aurboda.api.models.OidcPublicProvider
+import net.aurboda.api.models.SignupMode
 import net.aurboda.oidcErrorMessage
 
 private const val TAG = "LoginScreen"
@@ -167,6 +168,8 @@ fun LoginScreen(
     throw IllegalStateException("onSaveCredentials must be provided")
   },
   onLoginSuccess: () -> Unit,
+  canCreateAccount: Boolean = false,
+  onCreateAccount: (serverUrl: String) -> Unit = {},
 ) {
   val scope = rememberCoroutineScope()
   val context = LocalContext.current
@@ -183,6 +186,7 @@ fun LoginScreen(
   // Its help link shows only while errorMessage is still its message, so a later error from another route drops it.
   var passkeyError by remember { mutableStateOf<PasskeyLoginResult.Error?>(null) }
   var emailEnabled by remember { mutableStateOf(false) }
+  var signupAvailable by remember { mutableStateOf(false) }
   var oidcProviders by remember { mutableStateOf<List<OidcPublicProvider>>(emptyList()) }
   var oidcLoadingId by remember { mutableStateOf<String?>(null) }
   // Not a delegated var: it is read only above the effect that sets it, which the compiler reports as never read.
@@ -210,19 +214,21 @@ fun LoginScreen(
 
   LaunchedEffect(serverUrl) {
     emailEnabled = false
+    signupAvailable = false
     oidcProviders = emptyList()
     if (serverUrl.isBlank()) return@LaunchedEffect
     delay(500)
     val normalizedUrl = serverUrl.trimEnd('/')
-    var emailKnown = false
+    var statusKnown = false
     var providersKnown = false
     while (true) {
       // Taken before the requests, so a retry that comes while one is in flight is not missed.
       val seen = retries.value
-      if (!emailKnown) {
-        authApi.isEmailEnabled(normalizedUrl)?.let {
-          emailEnabled = it
-          emailKnown = true
+      if (!statusKnown) {
+        authApi.loginStatus(normalizedUrl)?.let {
+          emailEnabled = it.emailEnabled
+          signupAvailable = it.signupMode != SignupMode.closed
+          statusKnown = true
         }
       }
       if (!providersKnown) {
@@ -231,7 +237,7 @@ fun LoginScreen(
           providersKnown = true
         }
       }
-      if (emailKnown && providersKnown) break
+      if (statusKnown && providersKnown) break
       retries.first { it > seen }
     }
   }
@@ -492,6 +498,15 @@ fun LoginScreen(
         enabled = !isBusy,
       ) {
         Text("Forgot your password or lost your passkey?")
+      }
+    }
+
+    if (canCreateAccount && signupAvailable) {
+      TextButton(
+        onClick = { onCreateAccount(serverUrl.trimEnd('/')) },
+        enabled = !isBusy && serverUrl.isNotBlank(),
+      ) {
+        Text("Create an account")
       }
     }
   }

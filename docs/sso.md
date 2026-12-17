@@ -200,8 +200,11 @@ stopped the app while the browser was open, the verifier is gone with it and the
 sign-in could not be completed. Try again." A callback that arrives while the app is signed in is
 ignored, and any pending sign-in with it, rather than kept for the next login screen.
 
-- **A first-time user creates the account on the web** (the signup page needs the verifier in the
-  browser's storage, and for an app sign-in the app holds it), then signs in in the app. An unlinked
+- **A first-time user signs up with a password in the app** (**Create an account** on the login
+  screen, see [android-app.md](android-app.md#login-screen)) **or with a provider on the web** (the
+  signup page needs the verifier in the browser's storage, and for an app sign-in the app holds it),
+  then signs in in the app; provider signup in the app follows in
+  [#2396](https://github.com/fiddur/aurboda/issues/2396). An unlinked
   identity gets: "No Aurboda account is linked to this sign-in. Sign in another way and link it
   under Settings on the web, or create the account on the web."
 - **Linking is done from a browser.** The app's embedded Settings page lists the linked providers

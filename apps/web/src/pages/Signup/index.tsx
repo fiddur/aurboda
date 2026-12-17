@@ -3,7 +3,7 @@ import { useLocation } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { OidcButtons } from '../../components/OidcButtons'
-import { isPlayStoreBuild } from '../../embed'
+import { handBackAuthToNative, isEmbedded, isPlayStoreBuild } from '../../embed'
 import { fetchOidcProviders, startOidcLogin } from '../../state/api'
 import {
   auth,
@@ -15,36 +15,166 @@ import {
   signupWithPasskey,
   statusFailed,
 } from '../../state/auth'
+import { invitationFromInput } from '../../utils/invitation'
 import { authPageHref, nextFromQuery, rememberLoginNext } from '../../utils/oidc'
 import { signupBillingLine } from '../../utils/plan'
 import { signupProfileFields } from '../../utils/profile'
 import './style.css'
+
+interface SignupUnavailable {
+  reason: string
+  askInvitation: boolean
+}
 
 /** Why this visitor cannot sign up here, or null when the form applies (also while the status loads). */
 const signupUnavailableReason = (
   mode: SignupMode | undefined,
   failed: boolean,
   invitation: string | undefined,
-): string | null => {
-  if (mode === undefined) return failed ? "Couldn't reach the server, try again." : null
-  if (mode === 'closed') return 'Signup is currently closed on this server.'
+): SignupUnavailable | null => {
+  if (mode === undefined) {
+    return failed ? { askInvitation: false, reason: "Couldn't reach the server, try again." } : null
+  }
+  if (mode === 'closed') return { askInvitation: false, reason: 'Signup is currently closed on this server.' }
   if (mode === 'invite_only' && !invitation) {
-    return 'This server requires an invitation to sign up. Please ask an administrator for an invitation link.'
+    return {
+      askInvitation: true,
+      reason:
+        'This server requires an invitation to sign up. Please ask an administrator for an invitation link, then open it or paste it below.',
+    }
   }
   return null
 }
 
+function InvitationForm({ next }: { next: string }) {
+  const { route } = useLocation()
+  const [value, setValue] = useState('')
+  const [error, setError] = useState<string | null>(null)
+
+  const onSubmit = (e: Event) => {
+    e.preventDefault()
+    const token = invitationFromInput(value)
+    if (!token) {
+      setError('That is not an invitation link.')
+      return
+    }
+    setError(null)
+    route(
+      '/signup?invite=' +
+        encodeURIComponent(token) +
+        (next === '/' ? '' : '&next=' + encodeURIComponent(next)),
+    )
+  }
+
+  return (
+    <form onSubmit={onSubmit} class="signup-form">
+      <div class="form-field">
+        <label for="invitation-link">Invitation link</label>
+        <input
+          id="invitation-link"
+          name="invitation-link"
+          type="text"
+          autoComplete="off"
+          value={value}
+          onInput={(e) => setValue((e.target as HTMLInputElement).value)}
+        />
+      </div>
+      {error && <p class="error">{error}</p>}
+      <button type="submit" class="primary" disabled={!value.trim()}>
+        Continue
+      </button>
+    </form>
+  )
+}
+
+function SignupUnavailableView({
+  embedded,
+  next,
+  unavailable,
+}: {
+  embedded: boolean
+  next: string
+  unavailable: SignupUnavailable
+}) {
+  return (
+    <div class="signup-page">
+      <h1>Sign Up</h1>
+      <p class="not-available">{unavailable.reason}</p>
+      {unavailable.askInvitation && <InvitationForm next={next} />}
+      {!embedded && (
+        <p class="login-link">
+          Already have an account? <a href={authPageHref('/login', next)}>Login</a>
+        </p>
+      )}
+    </div>
+  )
+}
+
+function PasswordSignupForm({
+  embedded,
+  error,
+  loading,
+  onSubmit,
+  onUsePasskey,
+  username,
+}: {
+  embedded: boolean
+  error: string | null
+  loading: boolean
+  onSubmit: (e: Event) => void
+  onUsePasskey: () => void
+  username: string
+}) {
+  return (
+    <form onSubmit={onSubmit} class="signup-form">
+      <div class="form-field">
+        <label for="pass">Password</label>
+        <input id="pass" name="pass" type="password" required autoComplete="new-password" />
+      </div>
+
+      <div class="form-field">
+        <label for="confirmPass">Confirm Password</label>
+        <input id="confirmPass" name="confirmPass" type="password" required autoComplete="new-password" />
+      </div>
+
+      {error && <p class="error">{error}</p>}
+
+      <button type="submit" class="primary" disabled={loading || !username}>
+        {loading ? 'Creating account...' : 'Sign Up'}
+      </button>
+
+      {!embedded && (
+        <p class="alt-mode-link">
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault()
+              onUsePasskey()
+            }}
+          >
+            Sign up with a passkey instead
+          </a>
+        </p>
+      )}
+    </form>
+  )
+}
+
 export function Signup() {
   const { route, query } = useLocation()
+  const embedded = isEmbedded()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
-  const [usePassword, setUsePassword] = useState(false)
+  const [usePassword, setUsePassword] = useState(embedded)
+  const [handedBack, setHandedBack] = useState(false)
+  const signingUp = useRef(false)
   const [username, setUsername] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const emailInput = useRef<HTMLInputElement>(null)
   const { data: providers = [] } = useQuery({
+    enabled: !embedded,
     queryFn: fetchOidcProviders,
     queryKey: ['oidcProviders'],
     retry: false,
@@ -60,7 +190,18 @@ export function Signup() {
     ensureStatusLoaded()
   }, [])
 
-  if (auth.value.token) {
+  if (handedBack) {
+    return (
+      <div class="signup-page">
+        <h1>Sign Up</h1>
+        <p class="success">Account created. Signing you in…</p>
+      </div>
+    )
+  }
+
+  // While a signup is being finished, the new token is already set: the submit handler decides
+  // where to go (in the app it hands the token back instead of leaving the page).
+  if (auth.value.token && !signingUp.current) {
     route(next)
     return null
   }
@@ -68,17 +209,7 @@ export function Signup() {
   const billingLine = signupBillingLine(serverBilling.value, isPlayStoreBuild())
 
   const unavailable = signupUnavailableReason(signupMode.value, statusFailed.value, invitation)
-  if (unavailable) {
-    return (
-      <div class="signup-page">
-        <h1>Sign Up</h1>
-        <p class="not-available">{unavailable}</p>
-        <p class="login-link">
-          Already have an account? <a href={authPageHref('/login', next)}>Login</a>
-        </p>
-      </div>
-    )
-  }
+  if (unavailable) return <SignupUnavailableView unavailable={unavailable} embedded={embedded} next={next} />
 
   const onPasskeySignup = async () => {
     setError(null)
@@ -116,10 +247,18 @@ export function Signup() {
         return
       }
 
+      signingUp.current = true
       const result = await signup(username, password, invitation, signupProfileFields({ displayName, email }))
       if (result.success) {
-        route(next)
+        const token = auth.value.token
+        if (embedded && token && handBackAuthToNative(token)) {
+          setHandedBack(true)
+        } else {
+          signingUp.current = false
+          route(next)
+        }
       } else {
+        signingUp.current = false
         setError(result.error ?? 'Signup failed')
       }
     }
@@ -206,50 +345,35 @@ export function Signup() {
           </p>
         </>
       ) : (
-        <form onSubmit={onPasswordSubmit} class="signup-form">
-          <div class="form-field">
-            <label for="pass">Password</label>
-            <input id="pass" name="pass" type="password" required autoComplete="new-password" />
-          </div>
-
-          <div class="form-field">
-            <label for="confirmPass">Confirm Password</label>
-            <input id="confirmPass" name="confirmPass" type="password" required autoComplete="new-password" />
-          </div>
-
-          {error && <p class="error">{error}</p>}
-
-          <button type="submit" class="primary" disabled={loading || !username}>
-            {loading ? 'Creating account...' : 'Sign Up'}
-          </button>
-
-          <p class="alt-mode-link">
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault()
-                setUsePassword(false)
-                setError(null)
-              }}
-            >
-              Sign up with a passkey instead
-            </a>
-          </p>
-        </form>
+        <PasswordSignupForm
+          embedded={embedded}
+          error={error}
+          loading={loading}
+          username={username}
+          onSubmit={onPasswordSubmit}
+          onUsePasskey={() => {
+            setUsePassword(false)
+            setError(null)
+          }}
+        />
       )}
 
-      <OidcButtons
-        providers={providers.filter((provider) => provider.allow_signup)}
-        start={(id) => {
-          rememberLoginNext(next)
-          return startOidcLogin(id, invitation)
-        }}
-        verb="Sign up"
-      />
+      {!embedded && (
+        <>
+          <OidcButtons
+            providers={providers.filter((provider) => provider.allow_signup)}
+            start={(id) => {
+              rememberLoginNext(next)
+              return startOidcLogin(id, invitation)
+            }}
+            verb="Sign up"
+          />
 
-      <p class="login-link">
-        Already have an account? <a href={authPageHref('/login', next)}>Login</a>
-      </p>
+          <p class="login-link">
+            Already have an account? <a href={authPageHref('/login', next)}>Login</a>
+          </p>
+        </>
+      )}
     </div>
   )
 }

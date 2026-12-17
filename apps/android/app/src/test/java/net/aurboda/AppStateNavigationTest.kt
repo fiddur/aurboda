@@ -249,4 +249,40 @@ class AppStateNavigationTest {
         state.setMenuSettingsFrom(MenuSettings(emptyList(), isAdmin = false))
         assertEquals(false, state.isAdmin)
     }
+
+    @Test
+    fun `opening the signup shows it for the server, and back returns to the login for that server`() {
+        val state = AppState(
+            context = ApplicationProvider.getApplicationContext(),
+            initialScreen = AppScreen.Login,
+        )
+        state.openSignup("https://aurboda.example")
+        assertEquals(AppScreen.Signup, state.currentScreen)
+        assertEquals("https://aurboda.example", state.signupServerUrl)
+
+        state.closeSignup()
+        assertEquals(AppScreen.Login, state.currentScreen)
+        assertEquals("https://aurboda.example", state.pendingServerUrl)
+    }
+
+    @Test
+    fun `signing up signs in`() {
+        val state = AppState(
+            context = ApplicationProvider.getApplicationContext(),
+            initialScreen = AppScreen.Login,
+        )
+        state.openSignup("https://aurboda.example")
+        state.onLoginSuccess()
+        assertEquals(AppScreen.Main, state.currentScreen)
+        assertNull(state.signupServerUrl)
+        assertNull(state.pendingServerUrl)
+    }
+
+    @Test
+    fun `a replaced token keeps the screen and takes the admin flag`() {
+        val state = appState()
+        state.onTokenReplaced(isAdmin = true)
+        assertEquals(AppScreen.Main, state.currentScreen)
+        assertEquals(true, state.isAdmin)
+    }
 }

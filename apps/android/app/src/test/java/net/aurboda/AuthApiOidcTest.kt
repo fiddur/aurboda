@@ -11,6 +11,7 @@ import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.test.runTest
 import net.aurboda.api.models.OidcPreset
+import net.aurboda.api.models.SignupMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -23,13 +24,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = android.app.Application::class)
 class AuthApiOidcTest {
-    private data class Seen(val url: String, val body: String?)
+    private data class Seen(val url: String, val body: String?, val method: String, val authorization: String?)
 
     private fun authApi(status: HttpStatusCode, body: String, seen: MutableList<Seen>): AuthApi =
         AuthApi(
             HttpClient(
                 MockEngine { request ->
-                    seen += Seen(request.url.toString(), (request.body as? TextContent)?.text?.replace(Regex("\\s"), ""))
+                    seen += Seen(
+                        request.url.toString(),
+                        (request.body as? TextContent)?.text?.replace(Regex("\\s"), ""),
+                        request.method.value,
+                        request.headers[HttpHeaders.Authorization],
+                    )
                     respond(content = body, status = status, headers = headersOf(HttpHeaders.ContentType, "application/json"))
                 },
             ) { install(ContentNegotiation) { json(appJson) } },
@@ -74,41 +80,77 @@ class AuthApiOidcTest {
     }
 
     @Test
-    fun `isEmailEnabled reads the server's status`() = runTest {
+    fun `loginStatus reads email and signup from the server's status`() = runTest {
         val seen = mutableListOf<Seen>()
         val api = authApi(
             HttpStatusCode.OK,
-            """{"success":true,"signup_allowed":true,"signup_mode":"open","email_enabled":true}""",
+            """{"success":true,"signup_allowed":true,"signup_mode":"invite_only","email_enabled":true}""",
             seen,
         )
-        assertEquals(true, api.isEmailEnabled("https://aurboda.example/"))
+        assertEquals(
+            LoginStatus(emailEnabled = true, signupMode = SignupMode.invite_only),
+            api.loginStatus("https://aurboda.example/"),
+        )
         assertEquals("https://aurboda.example/api/status", seen.single().url)
     }
 
     @Test
-    fun `isEmailEnabled is false for a server that does not say`() = runTest {
+    fun `loginStatus has no email for a server that does not say`() = runTest {
         val api = authApi(
             HttpStatusCode.OK,
-            """{"success":true,"signup_allowed":true,"signup_mode":"open"}""",
+            """{"success":true,"signup_allowed":false,"signup_mode":"closed"}""",
             mutableListOf(),
         )
-        assertEquals(false, api.isEmailEnabled("https://aurboda.example"))
+        assertEquals(
+            LoginStatus(emailEnabled = false, signupMode = SignupMode.closed),
+            api.loginStatus("https://aurboda.example"),
+        )
     }
 
     @Test
-    fun `isEmailEnabled is null when the server fails`() = runTest {
+    fun `loginStatus is null when the server fails`() = runTest {
         val api = authApi(HttpStatusCode.ServiceUnavailable, """{"error":"Unavailable"}""", mutableListOf())
-        assertNull(api.isEmailEnabled("https://aurboda.example"))
+        assertNull(api.loginStatus("https://aurboda.example"))
     }
 
     @Test
-    fun `isEmailEnabled is null when the server cannot be reached`() = runTest {
+    fun `loginStatus is null when the server cannot be reached`() = runTest {
         val api = AuthApi(
             HttpClient(MockEngine { throw java.io.IOException("offline") }) {
                 install(ContentNegotiation) { json(appJson) }
             },
         )
-        assertNull(api.isEmailEnabled("https://aurboda.example"))
+        assertNull(api.loginStatus("https://aurboda.example"))
+    }
+
+    @Test
+    fun `sessionInfo asks the server whose token it is`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"username":"alice","is_admin":true}""",
+            seen,
+        )
+        assertEquals(SessionInfo(username = "alice", isAdmin = true), api.sessionInfo("https://aurboda.example/", "new-token"))
+        assertEquals("https://aurboda.example/api/auth/session", seen.single().url)
+        assertEquals("GET", seen.single().method)
+        assertEquals("Bearer new-token", seen.single().authorization)
+    }
+
+    @Test
+    fun `sessionInfo is null for a refused token`() = runTest {
+        val api = authApi(HttpStatusCode.Unauthorized, """{"error":"Unauthorized","success":false}""", mutableListOf())
+        assertNull(api.sessionInfo("https://aurboda.example", "old-token"))
+    }
+
+    @Test
+    fun `sessionInfo is null when the server cannot be reached`() = runTest {
+        val api = AuthApi(
+            HttpClient(MockEngine { throw java.io.IOException("offline") }) {
+                install(ContentNegotiation) { json(appJson) }
+            },
+        )
+        assertNull(api.sessionInfo("https://aurboda.example", "new-token"))
     }
 
     @Test

@@ -321,8 +321,10 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
 - **Auth is shared, not re-entered.** The WebView exposes a JavaScript bridge,
   `window.AurbodaNative.getAuth()`, returning `{ user, token, is_admin }` JSON (`is_admin` only
   once the app knows it, from `GET /user/settings/menu`). The web app
-  reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it,
-  falling back to browser-stored credentials when the bridge is absent. When the payload changes
+  reads it at startup (`readNativeAuth`) and seeds its bearer-token auth from it. In embed mode
+  the web app keeps auth in memory only: the bridge or nothing, never read from or written to
+  `localStorage`, so a stale token left in the WebView's storage cannot sign a logged-out page in,
+  and a crafted `?embed=1` link in a browser cannot overwrite the browser's stored session. When the payload changes
   in a page that is already open (`is_admin` learnt after the Home or Feed tab loaded), the app
   updates the bridge and dispatches a window event, `aurboda-native-auth`, on a trusted page; the web
   app reads the bridge again and applies it as at startup, without a reload. This
@@ -337,7 +339,19 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   invariant: never allow-list `<iframe>` into the feed sanitiser. Either way the
   bridge is installed only when the loaded page is on the signed-in server's
   origin (`EmbeddedWebScreen`); a page from another instance (a remote challenge)
-  gets no `window.AurbodaNative` at all.
+  gets no `window.AurbodaNative` at all. A page shown logged out (`EmbeddedWebScreen` with no
+  username or token, the signup page) gets no auth bridge either.
+- **Tokens come back through one channel.** A page that gets a new session token hands it to the
+  app with `window.AurbodaAuthHandback.postMessage('{"token":"…"}')` (`handBackAuthToNative`):
+  after a password change on the Settings page, and after signing up. The object is installed with
+  `WebViewCompat.addWebMessageListener` for the server's origin only, and the app takes a message
+  only from the main frame of that origin (`handbackToken`, `ui/screens/WebAuthHandback.kt`). It
+  then checks the token with `GET /api/auth/session` before storing it: signed in, only a token for
+  the same account is kept, so a page cannot switch the app into another account; logged out (the
+  signup), the account the server names is signed in. There is no `addJavascriptInterface`
+  fallback: that API is reachable from every frame of every origin and cannot tell which one
+  called. A WebView without `WEB_MESSAGE_LISTENER` gets no hand-back: the Settings page then says
+  the app will ask to sign in again, and the login screen offers no **Create an account**.
 
 ### External links
 
@@ -401,6 +415,13 @@ A callback that arrives while signed in is dropped together with any pending sig
 the embedded Settings page shows no Link buttons (in-app linking is
 [#2396](https://github.com/fiddur/aurboda/issues/2396)).
 
+**Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
+can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web
+`/signup` page embedded and logged out (`ui/screens/SignupScreen.kt`), with a native **Back to sign
+in**. In the app the page offers password signup only, with the **Invitation link** field on an
+invite-only server; passkey signup (the WebView has no WebAuthn) and provider signup are not there
+yet. After the signup the page hands the new token back, the app checks it and signs in.
+
 ## Refused tokens and read-only accounts
 
 - **401: logged out.** The HTTP clients that carry the stored token (background
@@ -418,9 +439,10 @@ the embedded Settings page shows no Link buttons (in-app linking is
   the app about a `401` (they get the token through the auth bridge), so the app
   checks the stored token itself whenever the main screen resumes: the menu settings
   read (`GET /api/user/settings/menu`) is that check. Background sync that hits a `401` stops without a retry.
-  Changing the password on the embedded Settings page signs the app out as well:
-  the new token stays with the page and the bridge only passes tokens from the app
-  to the page, so the app's own token is refused at its next check.
+  Changing the password on the embedded Settings page keeps the app signed in: the page hands the
+  new token back ([the embed contract](#the-embed-contract-web--native)) and the app stores it. A
+  request the app made with the old token in the moment between (one round trip of the
+  `GET /api/auth/session` check) can still sign it out.
 - **402: read-only.** A read-only account (plan or trial expired) is answered
   `402` with `{ error, payment_url }` on every write. Sync stops that run without
   a retry or backoff, keeps the queued data (the Add Data queue, the Health Connect

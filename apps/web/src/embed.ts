@@ -10,6 +10,8 @@ declare global {
   interface Window {
     /** Bridge injected by the Android app's WebView (see EmbeddedWebScreen.kt). */
     AurbodaNative?: { getAuth?: () => string | null }
+    /** Page-to-app token hand-back, injected by the Android app for its server's origin only (see WebAuthHandback.kt). */
+    AurbodaAuthHandback?: { postMessage: (message: string) => void }
   }
 }
 
@@ -116,5 +118,43 @@ export function readNativeAuth(): EmbedAuth | null {
     return parseNativeAuth(bridge.getAuth())
   } catch {
     return null
+  }
+}
+
+/**
+ * Embedded, auth lives in memory only, seeded from the bridge: a stale token in this WebView's
+ * localStorage must not sign a logged-out page in, and a crafted `?embed=1` link in a browser must
+ * not overwrite the browser's stored session.
+ */
+export function initialAuth(embedded: boolean, native: EmbedAuth | null, saved: string | null): EmbedAuth {
+  if (embedded) return native ?? {}
+  if (!saved) return {}
+  try {
+    const parsed: unknown = JSON.parse(saved)
+    return isRecord(parsed) ? (parsed as EmbedAuth) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Must match `AUTH_HANDBACK_BRIDGE` in the Android app's `WebAuthHandback.kt`. */
+export const AUTH_HANDBACK_BRIDGE = 'AurbodaAuthHandback'
+
+export function canHandBackAuth(target: Pick<Window, 'AurbodaAuthHandback'> = window): boolean {
+  return typeof target.AurbodaAuthHandback?.postMessage === 'function'
+}
+
+/** Hands a new session token to the Android app; false when there is no app to take it. */
+export function handBackAuthToNative(
+  token: string,
+  target: Pick<Window, 'AurbodaAuthHandback'> = window,
+): boolean {
+  const bridge = target.AurbodaAuthHandback
+  if (typeof bridge?.postMessage !== 'function') return false
+  try {
+    bridge.postMessage(JSON.stringify({ token }))
+    return true
+  } catch {
+    return false
   }
 }

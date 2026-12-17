@@ -1,6 +1,7 @@
 import axios, { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
+import type * as Embed from '../embed'
 import type * as AuthState from './auth'
 
 import { readNativeAuth } from '../embed'
@@ -10,9 +11,9 @@ vi.mock('axios', async (importOriginal) => {
   return { ...actual, default: { ...actual.default, get: vi.fn(), post: vi.fn() } }
 })
 vi.mock('../config', () => ({ API_URL: 'http://api.test' }))
-vi.mock('../embed', () => ({
+vi.mock('../embed', async (importOriginal) => ({
+  ...(await importOriginal<typeof Embed>()),
   isEmbedded: () => false,
-  NATIVE_AUTH_EVENT: 'aurboda-native-auth',
   readNativeAuth: vi.fn(() => null),
 }))
 
