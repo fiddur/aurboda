@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest'
 vi.mock('../../db/index.ts', () => ({
   getSyncState: vi.fn().mockResolvedValue(null),
   insertActivities: vi.fn().mockResolvedValue(undefined),
-  insertRawRecords: vi.fn().mockResolvedValue(undefined),
+  mergeRawRecords: vi.fn().mockResolvedValue(undefined),
   upsertSyncState: vi.fn().mockResolvedValue(undefined),
 }))
 
@@ -13,7 +13,7 @@ vi.mock('./client', () => ({
   }),
 }))
 
-import { getSyncState, insertActivities, insertRawRecords, upsertSyncState } from '../../db/index.ts'
+import { getSyncState, insertActivities, mergeRawRecords, upsertSyncState } from '../../db/index.ts'
 import { lastfmClient } from './client.ts'
 import { isLastFmAuthFailure, lastFmErrorMessage, syncLastFmData } from './sync.ts'
 
@@ -33,7 +33,7 @@ describe('syncLastFmData', () => {
 
     expect(result.status).toBe('success')
     expect(result.scrobbles_processed).toBe(1)
-    expect(insertRawRecords).toHaveBeenCalledWith('user', [
+    expect(mergeRawRecords).toHaveBeenCalledWith('user', [
       expect.objectContaining({ source: 'lastfm', record_type: 'scrobble' }),
     ])
     expect(upsertSyncState).toHaveBeenCalledWith('user', expect.objectContaining({ status: 'idle' }))
