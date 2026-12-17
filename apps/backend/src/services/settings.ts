@@ -470,10 +470,18 @@ const applyUpdate = (
   return next
 }
 
-/** The deprecated `tag_icons` map is written as `item_icons`, so its name keys are re-keyed the same way. */
-const foldTagIcons = (updates: Partial<UserSettings>): void => {
+/**
+ * The deprecated `tag_icons` map is written as `item_icons`, so its name keys are re-keyed the same way.
+ * When one request sends the same item in both, the newer `item_icons` wins: its keys come first, and
+ * among name keys for one item the first wins.
+ */
+export const foldTagIcons = (updates: Partial<UserSettings>): void => {
   if (!updates.tag_icons) return
-  updates.item_icons = { ...updates.item_icons, ...updates.tag_icons }
+  const items = updates.item_icons ?? {}
+  updates.item_icons = {
+    ...items,
+    ...Object.fromEntries(Object.entries(updates.tag_icons).filter(([key]) => !(key in items))),
+  }
   delete updates.tag_icons
 }
 

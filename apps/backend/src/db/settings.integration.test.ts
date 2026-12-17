@@ -1,11 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { query } from './connection.ts'
+import { query, withUserTransaction } from './connection.ts'
 import {
   claimSettingsFlag,
   getUserSettings,
   mutateTrainingLoadSettings,
+  readUserSettingsIn,
   upsertUserSettings,
 } from './settings.ts'
 
@@ -22,6 +23,17 @@ describe('Settings Integration Tests', () => {
 
   beforeEach(async () => {
     await cleanTestDb()
+  })
+
+  describe('readUserSettingsIn', () => {
+    test('reads the stored settings in a transaction, and null when there are none', async () => {
+      const user = getTestUser()
+      expect(await withUserTransaction(user, (tx) => readUserSettingsIn(tx))).toBeNull()
+      await upsertUserSettings(user, { item_icons: { 'activity:sleep': '😴' } })
+      expect((await withUserTransaction(user, (tx) => readUserSettingsIn(tx)))?.item_icons).toEqual({
+        'activity:sleep': '😴',
+      })
+    })
   })
 
   describe('claimSettingsFlag', () => {

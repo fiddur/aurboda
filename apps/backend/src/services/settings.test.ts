@@ -1510,6 +1510,22 @@ describe('validateAndUpdateSettings', () => {
     })
   })
 
+  test('lets item_icons win over tag_icons when one request names the same item in both', async () => {
+    vi.mocked(db.getActivityTypeDefinitions).mockResolvedValueOnce([
+      { aliases: ['coffee'], display_name: 'Coffee', name: 'coffee' } as never,
+    ])
+    vi.mocked(db.getScreentimeCategories).mockResolvedValueOnce([])
+    vi.mocked(db.upsertUserSettings).mockResolvedValue({})
+    vi.mocked(db.getOAuthToken).mockResolvedValue(null)
+
+    await validateAndUpdateSettings('testuser', {
+      item_icons: { coffee: '🍵' },
+      tag_icons: { Coffee: '🔥', Tea: '🫖' },
+    })
+
+    expect(storedUpdate()({})).toEqual({ item_icons: { 'activity:coffee': '🍵', Tea: '🫖' } })
+  })
+
   test('clears item_icons when set to null', async () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ item_icons: { Coffee: '☕' } })
     vi.mocked(db.upsertUserSettings).mockResolvedValue({})

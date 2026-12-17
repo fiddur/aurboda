@@ -37,7 +37,9 @@ const HASH_HEX_LENGTH = 64
 
 /**
  * Shared by the Last.fm pull and the receivers, so a play that arrives both ways is one row. An id too long for
- * the column keeps its start and ends in a hash of the whole; a shorter one is as it always was.
+ * the column keeps its start and ends in a hash of the whole; a shorter one is as it always was. The cut counts
+ * UTF-16 units and can split a surrogate pair (stored as U+FFFD); it stays so, since a changed id would store
+ * such a play again.
  */
 export const scrobbleExternalId = (scrobble: Pick<Scrobble, 'artist' | 'timestamp' | 'track'>): string => {
   const id = `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`

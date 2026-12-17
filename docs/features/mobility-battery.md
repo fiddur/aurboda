@@ -131,11 +131,11 @@ differs by sex. Mean (SD), and the lower and upper quartile, in cm:
 | 50-59 | −11.0 (10.0), −18.5 to −4.5 | −5.2 (7.2), −9.0 to 0.0  |
 | 60-64 | −16.6 (10.9), −23.0 to −9.8 | −5.8 (8.0), −11.0 to 0.0 |
 
-The reference is the mean at 30 to 39, rounded (men −3 cm, women 2 cm), which is about the mean of
-everyone under 50, and the minimum is that group's lower quartile (men −8.5, women −1.5 cm). 0 points
-sits at 25 cm apart, about two standard deviations below the men's reference, so a man at the
-lower quartile of 30 to 39 gets 75 points and one at the mean of 50 to 59 gets 64. The Senior Fitness
-Test (Rikli and Jones) has norms for people of 60 and over only.
+The reference is the mean at 30 to 39, rounded (men −3 cm, women 2 cm), which for men is about the
+mean of everyone under 50, and the minimum is that group's lower quartile (men −8.5, women −1.5 cm).
+0 points sits at 25 cm apart, about two standard deviations below the men's reference, so a man at
+the lower quartile of 30 to 39 gets 75 points and one at the mean of 50 to 59 gets 64. The Senior
+Fitness Test (Rikli and Jones) has norms for people of 60 and over only.
 
 **Heel to buttock.** Kasuyama, Sakamoto and Nakazawa 2009, "Ankle joint dorsiflexion measurement
 using the deep squatting posture", Journal of Physical Therapy Science 21:195-199 (71 healthy men

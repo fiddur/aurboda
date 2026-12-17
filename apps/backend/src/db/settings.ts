@@ -103,6 +103,13 @@ export const getUserSettings = async (user: string): Promise<UserSettings | null
   return raw as UserSettings
 }
 
+/** The stored settings as part of the caller's transaction, without the write-back of {@link getUserSettings}. */
+export const readUserSettingsIn = async (tx: Queryable): Promise<UserSettings | null> => {
+  const result = await query(tx, `SELECT settings FROM user_settings LIMIT 1`)
+  const raw = result.rows[0]?.settings as Record<string, unknown> | undefined
+  return raw ? ((migrateSettingsToSnakeCase(raw) ?? raw) as UserSettings) : null
+}
+
 const lockSettings = (tx: Queryable) => query(tx, `SELECT pg_advisory_xact_lock(hashtext('user_settings'))`)
 
 export type SettingsUpdate = Partial<UserSettings> | ((stored: UserSettings) => Partial<UserSettings>)

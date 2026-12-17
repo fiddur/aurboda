@@ -86,15 +86,19 @@ serves it to other clients.
    the run is `completed`. The page does so by itself, and stops with an error if a call settles nothing.
 
 A request that gets no answer, or a 408, 429, 502, 503 or 504 (a proxy that gave up waiting, or a busy
-server), is sent again after 5, 15 and 45 seconds before it counts as failed; the page says `Retrying…`
-while it waits. Sending a file again is safe: whatever the first request already stored is found as
-already there. A file the server has not finished within 25 seconds is answered 503 with `Retry-After: 5`
-(`Still importing this file: …`) while the work goes on; sending the same file again joins that work rather than
-starting it again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The
-page waits as told and sends it again, saying `Aurboda is still importing a large file`, for up to 30 minutes per
-file before it falls back to the retries above; those waits use none of them. The join is per server process. A complete whose answer was lost may still have completed the run, so that its repeat
-answers 409 (the run is no longer open): the page then reads the run (`GET /archive-imports/{id}`) and
-shows its result when it is completed, and the error only when it is not.
+server), is sent again after 5, 15 and 45 seconds before it counts as failed; the page says `Retrying…` while
+it waits. Sending a file again is safe: whatever the first request already stored is found as already there. A
+file the server has not finished within 25 seconds is answered 503 with `Retry-After: 5` (`Still importing
+this file: …`) while the work goes on; sending the same file again joins that work rather than starting it
+again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The page
+waits as told and sends it again, saying `Aurboda is still importing a large file`, for up to 30 minutes per
+file before it falls back to the retries above; those waits use none of them. The join is per server process,
+and is keyed by the run and the file's path, not its content: the same path sent with other bytes while the
+first is still being imported, or within the ten minutes its outcome is kept, is answered with the first one's
+outcome. A file still being imported when the page gives up can also finish after the run was completed. A
+complete whose answer was lost may still have completed the run, so that its repeat answers 409 (the run is no
+longer open): the page then reads the run (`GET /archive-imports/{id}`) and shows its result when it is
+completed, and the error only when it is not.
 
 An index file that fails (the request, or an outcome of `failed`) stops the page's import with
 `Could not read <path>: <message>`: without the index there is nothing to check the item files against.
