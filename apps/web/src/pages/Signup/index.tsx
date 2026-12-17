@@ -3,7 +3,13 @@ import { useLocation } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { OidcButtons } from '../../components/OidcButtons'
-import { handBackAuthToNative, isEmbedded, isPlayStoreBuild } from '../../embed'
+import {
+  canStartNativeOidc,
+  handBackAuthToNative,
+  isEmbedded,
+  isPlayStoreBuild,
+  startNativeOidc,
+} from '../../embed'
 import { fetchOidcProviders, startOidcLogin } from '../../state/api'
 import {
   auth,
@@ -160,6 +166,48 @@ function PasswordSignupForm({
   )
 }
 
+/**
+ * Sign up through a provider that allows it. Embedded, the app runs the sign-in itself (a browser
+ * tab, and its own username step), so an app that cannot gets no buttons.
+ */
+function ProviderSignupButtons({
+  embedded,
+  invitation,
+  next,
+}: {
+  embedded: boolean
+  invitation: string | undefined
+  next: string
+}) {
+  const inApp = embedded && canStartNativeOidc()
+  const { data: providers = [] } = useQuery({
+    enabled: !embedded || inApp,
+    queryFn: fetchOidcProviders,
+    queryKey: ['oidcProviders'],
+    retry: false,
+  })
+  if (embedded && !inApp) return null
+
+  const start = async (id: string): Promise<string | null> => {
+    if (inApp) {
+      if (!startNativeOidc({ action: 'signup', invitation, provider_id: id })) {
+        throw new Error('The app could not start the sign-up')
+      }
+      return null
+    }
+    rememberLoginNext(next)
+    return startOidcLogin(id, invitation)
+  }
+
+  return (
+    <OidcButtons
+      providers={providers.filter((provider) => provider.allow_signup)}
+      start={start}
+      verb="Sign up"
+    />
+  )
+}
+
 export function Signup() {
   const { route, query } = useLocation()
   const embedded = isEmbedded()
@@ -173,12 +221,6 @@ export function Signup() {
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const emailInput = useRef<HTMLInputElement>(null)
-  const { data: providers = [] } = useQuery({
-    enabled: !embedded,
-    queryFn: fetchOidcProviders,
-    queryKey: ['oidcProviders'],
-    retry: false,
-  })
 
   const invitation = useMemo(() => {
     const params = new URLSearchParams(query)
@@ -358,21 +400,12 @@ export function Signup() {
         />
       )}
 
-      {!embedded && (
-        <>
-          <OidcButtons
-            providers={providers.filter((provider) => provider.allow_signup)}
-            start={(id) => {
-              rememberLoginNext(next)
-              return startOidcLogin(id, invitation)
-            }}
-            verb="Sign up"
-          />
+      <ProviderSignupButtons embedded={embedded} invitation={invitation} next={next} />
 
-          <p class="login-link">
-            Already have an account? <a href={authPageHref('/login', next)}>Login</a>
-          </p>
-        </>
+      {!embedded && (
+        <p class="login-link">
+          Already have an account? <a href={authPageHref('/login', next)}>Login</a>
+        </p>
       )}
     </div>
   )

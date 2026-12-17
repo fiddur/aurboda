@@ -782,6 +782,8 @@ endpoints too.
 | Method | Path                                      | Audience     | Summary                                  |
 | ------ | ----------------------------------------- | ------------ | ---------------------------------------- |
 | GET    | `/.well-known/aurboda`                    | `federation` | Discover this Aurboda instance           |
+| POST   | `/api/account/oidc/link/complete`         | `user`       | Complete linking a provider              |
+| POST   | `/api/account/oidc/{provider}/link/start` | `user`       | Start linking a provider                 |
 | GET    | `/api/activities`                         | `user`       | Get activities                           |
 | POST   | `/api/activities`                         | `user`       | Add activity                             |
 | GET    | `/api/activities/running`                 | `user`       | List running activities                  |
@@ -792,6 +794,8 @@ endpoints too.
 | GET    | `/api/activity-types`                     | `user`       | List activity types                      |
 | POST   | `/api/auth/oidc/exchange`                 | `login`      | Finish a provider login                  |
 | GET    | `/api/auth/oidc/providers`                | `login`      | List sign-in providers                   |
+| POST   | `/api/auth/oidc/signup`                   | `login`      | Sign up through a provider               |
+| GET    | `/api/auth/oidc/signup-info`              | `login`      | Provider signup details                  |
 | POST   | `/api/auth/oidc/{provider}/start`         | `login`      | Start a provider sign-in                 |
 | GET    | `/api/auth/session`                       | `user`       | Who is signed in                         |
 | GET    | `/api/challenges`                         | `user`       | List my challenges                       |

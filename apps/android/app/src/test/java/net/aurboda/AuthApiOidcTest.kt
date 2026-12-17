@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.runTest
 import net.aurboda.api.models.OidcPreset
 import net.aurboda.api.models.SignupMode
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -203,6 +204,128 @@ class AuthApiOidcTest {
         assertEquals(
             OidcExchangeResult.Error("This sign-in has expired or was used already; start again"),
             api.oidcExchange("https://aurboda.example", "c", "v"),
+        )
+    }
+
+    @Test
+    fun `oidcStart sends the invitation when there is one`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://accounts.google.com/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        api.oidcStart("https://aurboda.example", "google", invitation = "inv-1")
+        api.oidcStart("https://aurboda.example", "google")
+        assertTrue(seen[0].body.orEmpty().contains("\"invitation\":\"inv-1\""))
+        assertFalse(seen[1].body.orEmpty().contains("invitation"))
+    }
+
+    @Test
+    fun `oidcLinkStart asks for an app link with the session token`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://accounts.google.com/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        val result = api.oidcLinkStart("https://aurboda.example/", "tok", "google")
+        assertEquals("https://aurboda.example/api/account/oidc/google/link/start", seen.single().url)
+        assertEquals("POST", seen.single().method)
+        assertEquals("Bearer tok", seen.single().authorization)
+        assertEquals("""{"client":"app"}""", seen.single().body)
+        assertEquals(OidcStartResult.Success("https://accounts.google.com/auth?state=s", "v"), result)
+    }
+
+    @Test
+    fun `oidcLinkStart passes the server's error on`() = runTest {
+        val api = authApi(HttpStatusCode.NotFound, """{"success":false,"error":"Unknown sign-in provider"}""", mutableListOf())
+        assertEquals(
+            OidcStartResult.Error("Unknown sign-in provider"),
+            api.oidcLinkStart("https://aurboda.example", "tok", "gone"),
+        )
+    }
+
+    @Test
+    fun `oidcLinkComplete sends the code and verifier with the session token`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(HttpStatusCode.OK, """{"success":true}""", seen)
+        assertNull(api.oidcLinkComplete("https://aurboda.example", "tok", "the-code", "the-verifier"))
+        assertEquals("https://aurboda.example/api/account/oidc/link/complete", seen.single().url)
+        assertEquals("Bearer tok", seen.single().authorization)
+        val body = seen.single().body.orEmpty()
+        assertTrue(body.contains("\"code\":\"the-code\""))
+        assertTrue(body.contains("\"verifier\":\"the-verifier\""))
+    }
+
+    @Test
+    fun `oidcLinkComplete maps a refusal to the settings page's error code`() = runTest {
+        val cases =
+            listOf(
+                HttpStatusCode.BadRequest to "expired",
+                HttpStatusCode.Conflict to "already_linked",
+                HttpStatusCode.InternalServerError to "failed",
+            )
+        for ((status, code) in cases) {
+            val api = authApi(status, """{"success":false,"error":"no"}""", mutableListOf())
+            assertEquals(status.toString(), code, api.oidcLinkComplete("https://aurboda.example", "tok", "c", "v"))
+        }
+        val offline = AuthApi(
+            HttpClient(MockEngine { throw java.io.IOException("offline") }) {
+                install(ContentNegotiation) { json(appJson) }
+            },
+        )
+        assertEquals("failed", offline.oidcLinkComplete("https://aurboda.example", "tok", "c", "v"))
+    }
+
+    @Test
+    fun `oidcSignupInfo sends the code and reads the details`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"provider_display_name":"Google","email":"ada@example.com",
+               "display_name":"Ada","suggested_username":"ada"}""",
+            seen,
+        )
+        val info = api.oidcSignupInfo("https://aurboda.example", "the-code")!!
+        assertEquals("https://aurboda.example/api/auth/oidc/signup-info?code=the-code", seen.single().url)
+        assertEquals("GET", seen.single().method)
+        assertEquals("Google", info.providerDisplayName)
+        assertEquals("ada@example.com", info.email)
+        assertEquals("Ada", info.displayName)
+        assertEquals("ada", info.suggestedUsername)
+    }
+
+    @Test
+    fun `oidcSignupInfo is null for an expired code`() = runTest {
+        val api = authApi(HttpStatusCode.BadRequest, """{"success":false,"error":"expired"}""", mutableListOf())
+        assertNull(api.oidcSignupInfo("https://aurboda.example", "old"))
+    }
+
+    @Test
+    fun `oidcSignup sends the code, verifier and username and returns the session`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"token":"tok","is_admin":false,"username":"ada"}""",
+            seen,
+        )
+        val result = api.oidcSignup("https://aurboda.example", "the-code", "the-verifier", "ada", "Ada")
+        assertEquals("https://aurboda.example/api/auth/oidc/signup", seen.single().url)
+        val body = seen.single().body.orEmpty()
+        assertTrue(body.contains("\"code\":\"the-code\""))
+        assertTrue(body.contains("\"verifier\":\"the-verifier\""))
+        assertTrue(body.contains("\"username\":\"ada\""))
+        assertTrue(body.contains("\"display_name\":\"Ada\""))
+        assertEquals(OidcExchangeResult.Success(username = "ada", token = "tok"), result)
+    }
+
+    @Test
+    fun `oidcSignup passes a refusal's error on`() = runTest {
+        val api = authApi(HttpStatusCode.Conflict, """{"success":false,"error":"Username already exists"}""", mutableListOf())
+        assertEquals(
+            OidcExchangeResult.Error("Username already exists"),
+            api.oidcSignup("https://aurboda.example", "c", "v", "taken", null),
         )
     }
 }

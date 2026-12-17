@@ -352,6 +352,17 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   fallback: that API is reachable from every frame of every origin and cannot tell which one
   called. A WebView without `WEB_MESSAGE_LISTENER` gets no hand-back: the Settings page then says
   the app will ask to sign in again, and the login screen offers no **Create an account**.
+- **Provider sign-ins go through a second object.** A page asks the app to run a provider sign-in
+  in a browser tab with `window.AurbodaOidc.postMessage(…)` (`startNativeOidc` in `embed.ts`):
+  `{"action":"link","provider_id":"…"}` from the Settings page, or
+  `{"action":"signup","provider_id":"…","invitation":"…"}` from the signup page. It is installed
+  like `AurbodaAuthHandback` (`addWebMessageListener`, the server's origin, main frame only, no
+  `addJavascriptInterface` fallback; `nativeOidcRequest` in `ui/screens/WebNativeOidc.kt` also
+  checks the provider id and the invitation's length). Each screen provides only the action it
+  honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
+  `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
+  Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
+  buttons.
 
 ### External links
 
@@ -410,17 +421,31 @@ filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the
 rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
 copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
 the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
-A callback that arrives while signed in is dropped together with any pending sign-in
-(`OidcLogin.deliver`), so a later login screen shows no stale error. Linking a provider is web-only:
-the embedded Settings page shows no Link buttons (in-app linking is
-[#2396](https://github.com/fiddur/aurboda/issues/2396)).
+
+A `?signup_code=…` (an unlinked identity on a provider that allows signup, when the server's signup
+mode lets it in) replaces the form with a native username step (`ui/screens/OidcSignupStep.kt`):
+what `GET /auth/oidc/signup-info` says, a username prefilled from the email, an optional display
+name, and **Create account**, which posts them with the code and the verifier
+(`AuthApi.oidcSignup`) and signs in. **Cancel** goes back to the form.
+
+A link starts from the embedded Settings page (`AurbodaOidc`, see
+[the embed contract](#the-embed-contract-web--native)): the app starts it with its own token
+(`AuthApi.oidcLinkStart`), keeps the verifier with the flow marked as a link, and opens the
+provider. The `?link_code=…` that comes back reaches the signed-in app (`OidcLogin.linkCallback`),
+which completes it (`AuthApi.oidcLinkComplete`) and opens
+`/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
+`OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow
+is for (`routeOidcCallback`): anything with nowhere to go is dropped together with the pending flow,
+so a later screen shows no stale error.
 
 **Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
 can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web
 `/signup` page embedded and logged out (`ui/screens/SignupScreen.kt`), with a native **Back to sign
-in**. In the app the page offers password signup only, with the **Invitation link** field on an
-invite-only server; passkey signup (the WebView has no WebAuthn) and provider signup are not there
-yet. After the signup the page hands the new token back, the app checks it and signs in.
+in**. In the app the page offers password signup, with the **Invitation link** field on an
+invite-only server, and the provider buttons, which the app runs itself (with the page's invitation)
+before going back to the login screen for the username step; passkey signup is not there (the
+WebView has no WebAuthn). After a password signup the page hands the new token back, the app checks
+it and signs in.
 
 ## Refused tokens and read-only accounts
 

@@ -331,6 +331,7 @@ import {
   oidcCallbackQuerySchema,
   oidcExchangeBodySchema,
   oidcLinkCompleteBodySchema,
+  oidcLinkStartBodySchema,
   oidcLinksResponseSchema,
   oidcLoginResponseSchema,
   oidcProviderResponseSchema,
@@ -6432,7 +6433,7 @@ export const openApiDocument = createDocument({
       '/auth/oidc/callback': {
         get: {
           description:
-            'The one redirect URI registered with every provider. Always answers with a 302 to the web: /login/oidc#code=… after a login, /signup/oidc#code=… for a new account, /settings/oidc-link#code=… for a link, or /login?oidc_error=<code> (/settings?oidc_error=<code> for a link) when it fails. Nothing is signed in or linked here: the browser that started the flow trades the code together with the verifier its start answered with, and the session token never travels in a URL.',
+            'The one redirect URI registered with every provider. Always answers with a 302: to the web, /login/oidc#code=… after a login, /signup/oidc#code=… for a new account, /settings/oidc-link#code=… for a link, or /login?oidc_error=<code> (/settings?oidc_error=<code> for a link) when it fails. A flow the Android app started goes to net.aurboda.oidc://callback instead: ?code=… after a login, ?signup_code=… for a new account, ?link_code=… for a link, or ?error=<code>. Nothing is signed in or linked here: the browser that started the flow trades the code together with the verifier its start answered with, and the session token never travels in a URL.',
           requestParams: { query: oidcCallbackQuerySchema },
           responses: { 302: { description: 'Redirect to the web' } },
           summary: 'Provider redirect target',
@@ -6511,12 +6512,17 @@ export const openApiDocument = createDocument({
       '/account/oidc/{provider}/link/start': {
         post: {
           description:
-            "Begin linking a provider identity to the signed-in account: returns the provider's authorization URL. Web only, like the rest of linking.",
+            "Begin linking a provider identity to the signed-in account: returns the provider's authorization URL. The Android app passes client: app, so the callback hands the link code back to the app.",
+          requestBody: { content: { 'application/json': { schema: oidcLinkStartBodySchema } } },
           requestParams: { path: z.object({ provider: z.string().meta({ description: 'Provider id' }) }) },
           responses: {
             200: {
               content: { 'application/json': { schema: oidcStartResponseSchema } },
               description: 'Where to send the browser',
+            },
+            400: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Invalid body',
             },
             404: {
               content: { 'application/json': { schema: errorResponseSchema } },

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -61,11 +62,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.ui.screens.LocalAuthHandback
+import net.aurboda.ui.screens.LocalNativeOidc
+import net.aurboda.ui.screens.NativeOidcRequest
 import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
 import net.aurboda.ui.screens.WebLeaveGuard
 import net.aurboda.ui.screens.canHandBackAuth
 import net.aurboda.ui.screens.embeddedPageUrl
+import net.aurboda.ui.screens.openInBrowserTab
 import net.aurboda.ui.theme.AurbodaAppTheme
 import net.aurboda.update.SelfUpdate
 import net.aurboda.widget.challengeWidgetUrls
@@ -78,6 +82,7 @@ import java.time.temporal.ChronoUnit
 private const val PREFS_NAME = "AurbodaAppPrefs"
 private const val BACKGROUND_SYNC_ENABLED_KEY = "backgroundSyncEnabled"
 private const val AUTH_HANDBACK_TAG = "AuthHandback"
+private const val NATIVE_OIDC_TAG = "NativeOidc"
 
 private fun isBackgroundSyncEnabled(context: Context): Boolean {
   val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -170,9 +175,9 @@ class MainActivity : ComponentActivity() {
   }
 
   /**
-   * Routes a `net.aurboda.oidc://callback` intent to the login screen through [OidcLogin] (which
-   * drops it while signed in), and clears the intent's data so a rotation does not replay it.
-   * False for any other intent.
+   * Routes a `net.aurboda.oidc://callback` intent through [OidcLogin]: to the login screen, or,
+   * while signed in, a link's answer to the main screen; anything else is dropped. Clears the
+   * intent's data so a rotation does not replay it. False for any other intent.
    */
   private fun takeOidcCallback(intent: Intent?): Boolean {
     val uri = intent?.data ?: return false
@@ -229,6 +234,51 @@ fun AurbodaAppShell(
   }
 }
 
+/** Starts linking [providerId] to the signed-in account: the provider opens in a browser tab, and its answer comes back to [finishOidcLink]. */
+private suspend fun startOidcLink(
+  context: Context,
+  appState: AppState,
+  authApi: AuthApi,
+  providerId: String,
+) {
+  val creds = appState.credentials ?: return
+  when (val result = authApi.oidcLinkStart(creds.serverUrl, creds.authToken, providerId)) {
+    is OidcStartResult.Success -> {
+      OidcLogin.pending.start(creds.serverUrl, result.verifier, OidcIntent.Link)
+      if (!openInBrowserTab(context, result.authorizationUrl)) {
+        OidcLogin.pending.take()
+        Toast.makeText(context, OIDC_NO_BROWSER_MESSAGE, Toast.LENGTH_LONG).show()
+      }
+    }
+    is OidcStartResult.Error -> Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+  }
+}
+
+/**
+ * Completes a link with the account's own token and the verifier of the pending link flow, then
+ * opens the settings page that says how it went.
+ */
+private suspend fun finishOidcLink(
+  appState: AppState,
+  authApi: AuthApi,
+  callback: OidcCallback,
+  pending: PendingOidcLogin?,
+) {
+  val creds = appState.credentials ?: return
+  val errorCode =
+    when (callback) {
+      is OidcCallback.LinkCode ->
+        if (pending == null || pending.intent != OidcIntent.Link || pending.serverUrl != creds.serverUrl) {
+          "expired"
+        } else {
+          authApi.oidcLinkComplete(creds.serverUrl, creds.authToken, callback.code, pending.verifier)
+        }
+      is OidcCallback.Failure -> callback.error
+      is OidcCallback.Code, is OidcCallback.SignupCode -> return
+    }
+  appState.open(DeepLink(MainTab.More, linkSettingsPath(errorCode)))
+}
+
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
 fun AurbodaApp(
@@ -264,6 +314,15 @@ fun AurbodaApp(
             }
           is HandbackDecision.Reject -> Log.w(AUTH_HANDBACK_TAG, "Handed-back token refused: ${decision.reason}")
         }
+      }
+    }
+  }
+
+  val nativeOidc: (NativeOidcRequest) -> Unit = remember(appState, authApi, context) {
+    { request ->
+      when (request) {
+        is NativeOidcRequest.Link -> scope.launch { startOidcLink(context, appState, authApi, request.providerId) }
+        is NativeOidcRequest.Signup -> Log.w(NATIVE_OIDC_TAG, "A signed-in page asked for a signup; ignored")
       }
     }
   }
@@ -330,7 +389,19 @@ fun AurbodaApp(
     AppScreen.Main -> {
       val credentials = appState.credentials
       if (credentials != null) {
-        CompositionLocalProvider(LocalWebLeaveGuard provides leaveGuard, LocalAuthHandback provides authHandback) {
+        // Collected rather than keyed on: consuming the callback must not cancel the completion it starts.
+        LaunchedEffect(Unit) {
+          OidcLogin.linkCallback.collect { callback ->
+            if (callback == null) return@collect
+            OidcLogin.consumeLinkCallback()
+            finishOidcLink(appState, authApi, callback, OidcLogin.pending.take())
+          }
+        }
+        CompositionLocalProvider(
+          LocalWebLeaveGuard provides leaveGuard,
+          LocalAuthHandback provides authHandback,
+          LocalNativeOidc provides nativeOidc,
+        ) {
           net.aurboda.ui.screens.MainScreen(
             currentTab = appState.currentTab,
             onTabSelected = { tab ->

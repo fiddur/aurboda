@@ -18,8 +18,8 @@ An identity is the provider's issuer and subject (`iss`, `sub`), never the email
 matches an existing account does not sign in to it. Such a login answers "No account here is
 linked to that sign-in" and the user logs in another way and links the provider in Settings.
 
-The web does all of it. The [Android app](#in-the-android-app) signs in to an account that is
-already linked; creating the account and linking are done on the web.
+The web does all of it, and so does the [Android app](#in-the-android-app): it signs in, signs up
+and links through a browser tab and finishes each itself.
 
 ## Admin setup
 
@@ -94,11 +94,14 @@ backend with `OIDC_ALLOW_HTTP_ISSUER=true`. Never set it in production.
 
 - **Link**: Settings → **Linked sign-in providers** → **Link …** (or **Link with Google**). After the
   provider's sign-in you are back in Settings with the provider listed. Finish it in the browser you
-  started it in.
+  started it in. In the app the same button opens the provider in a browser tab, and the app
+  finishes the link and shows Settings again.
 - **Unlink**: the **Unlink** button. It is disabled for the last way into the account.
 - **Sign up**: on the signup page, **Sign up with Google** or **Continue with …**, then pick a
   username (prefilled from the email when it is free). The provider's email becomes the account's
-  email, verified when the provider says it is; otherwise a confirmation link is sent.
+  email, verified when the provider says it is; otherwise a confirmation link is sent. In the app, a
+  provider button on the login screen (or on **Create an account**, which carries an invitation)
+  leads to the same username step when no account is linked yet.
 - **Connect an MCP client**: connecting one such as Claude.ai signs in through the web login, so
   **Sign in with Google** or **Continue with …** works there too, and lands back on the consent
   page.
@@ -138,7 +141,8 @@ web, never with a session:
 | Anything failed (login or signup) | `/login?oidc_error=<code>`                          |
 | Anything failed (link)            | `/settings?oidc_error=<code>#sign-in-providers`     |
 
-A sign-in the Android app started goes back to the app instead (see
+A flow the Android app started goes back to the app instead, to
+`net.aurboda.oidc://callback?code=…`, `?signup_code=…`, `?link_code=…` or `?error=<code>` (see
 [In the Android app](#in-the-android-app)).
 
 The page trades the one-time code, with the verifier (below), for what it stands for:
@@ -182,14 +186,17 @@ without the route shows no buttons.
 
 The callback sends an app flow to `net.aurboda.oidc://callback` rather than to the web:
 
-| Outcome                                                       | Goes to                                        |
-| ------------------------------------------------------------- | ---------------------------------------------- |
-| A linked identity logs in                                     | `net.aurboda.oidc://callback?code=…` (60 s)    |
-| No account is linked, whether or not signup is allowed        | `net.aurboda.oidc://callback?error=not_linked` |
-| Anything else failed                                          | `net.aurboda.oidc://callback?error=<code>`     |
-| The flow expired or is unknown (nothing says it is the app's) | the web's `/login?oidc_error=expired`          |
+| Outcome                                                                         | Goes to                                             |
+| ------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A linked identity logs in                                                       | `net.aurboda.oidc://callback?code=…` (60 s)         |
+| No account is linked, the provider allows signup and the signup mode lets it in | `net.aurboda.oidc://callback?signup_code=…` (5 min) |
+| No account is linked and the provider does not allow signup                     | `net.aurboda.oidc://callback?error=not_linked`      |
+| No account is linked and the signup mode refuses (closed, or no invitation)     | `net.aurboda.oidc://callback?error=signup_closed`   |
+| A link the app started got its identity                                         | `net.aurboda.oidc://callback?link_code=…` (5 min)   |
+| Anything else failed                                                            | `net.aurboda.oidc://callback?error=<code>`          |
+| The flow expired or is unknown (nothing says it is the app's)                   | the web's `/login?oidc_error=expired`               |
 
-The app trades the code, with its verifier, at `POST /auth/oidc/exchange` and is signed in. The
+The app trades a login code, with its verifier, at `POST /auth/oidc/exchange` and is signed in. The
 target is a fixed constant on the server, never taken from the request.
 
 A custom scheme rather than a verified App Link, because a self-hosted server can have any host and
@@ -197,21 +204,30 @@ the app cannot declare them all. Any app can claim the same scheme and so may se
 code is useless without the verifier, which only the app that called start has
 ([How a sign-in is tied to your browser](#how-a-sign-in-is-tied-to-your-browser)). If Android
 stopped the app while the browser was open, the verifier is gone with it and the app says "The
-sign-in could not be completed. Try again." A callback that arrives while the app is signed in is
-ignored, and any pending sign-in with it, rather than kept for the next login screen.
+sign-in could not be completed. Try again."
 
-- **A first-time user signs up with a password in the app** (**Create an account** on the login
-  screen, see [android-app.md](android-app.md#login-screen)) **or with a provider on the web** (the
-  signup page needs the verifier in the browser's storage, and for an app sign-in the app holds it),
-  then signs in in the app; provider signup in the app follows in
-  [#2396](https://github.com/fiddur/aurboda/issues/2396). An unlinked
-  identity gets: "No Aurboda account is linked to this sign-in. Sign in another way and link it
-  under Settings on the web, or create the account on the web."
-- **Linking is done from a browser.** The app's embedded Settings page lists the linked providers
-  and can unlink them, but has no **Link** buttons: the provider's page would open in the system
-  browser, which has neither the app's session nor the verifier to complete the link. It says
-  "To link a sign-in provider, open Aurboda in a browser and go to Settings." Linking from inside
-  the app is [#2396](https://github.com/fiddur/aurboda/issues/2396).
+The pending flow remembers what it was started for, a sign-in or a link, and `OidcLogin.deliver`
+routes each callback by it: signed out, a login code, a signup code and a failure go to the login
+screen and a link code is dropped; signed in, a link code (or a failure while a link is pending)
+goes to the main screen and anything else is dropped with the pending flow, rather than kept for
+the next login screen.
+
+- **Signing up with a provider.** A signup code opens a username step on the login screen, as the
+  web's `/signup/oidc` page has it: it shows the provider and email from `GET /auth/oidc/signup-info`,
+  a username prefilled from the email and an optional display name, and **Create account** posts
+  them with the code and the verifier to `POST /auth/oidc/signup`. A refused username keeps the step
+  open (the server keeps the code for another try). The embedded **Create an account** page offers
+  the provider buttons too, through the `AurbodaOidc` object
+  ([android-app.md](android-app.md#the-embed-contract-web--native)), so an invitation on that page is carried to
+  the start; the app opens the provider and goes back to the login screen, which takes the answer.
+  An app from before this flow does not know `signup_code` and says "The sign-in did not succeed".
+- **Linking.** In the embedded Settings page, **Link …** asks the app, through `AurbodaOidc`, to
+  start the link with its own session (`POST /account/oidc/:provider/link/start` with
+  `{"client": "app"}`). The provider opens in a browser tab; the link code that comes back is
+  completed with the app's token and the verifier it kept (`POST /account/oidc/link/complete`), and
+  the app opens `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
+  An app without the object gets "To link a sign-in provider, open Aurboda in a browser and go to
+  Settings." instead of the buttons.
 
 ## REST and MCP
 
@@ -230,5 +246,6 @@ ignored, and any pending sign-in with it, rather than kept for the next login sc
 | `GET`/`POST /admin/oidc-providers`        | admin  | `list_`/`add_oidc_provider`      |
 | `PUT`/`DELETE /admin/oidc-providers/:id`  | admin  | `update_`/`delete_oidc_provider` |
 
-Signing in, signing up, linking and unlinking have no MCP tool: they run through the browser, like
-`/login` and the passkey ceremonies.
+Signing in, signing up, linking and unlinking have no MCP tool: they run through the browser, from
+the web or the app, like `/login` and the passkey ceremonies. Link start takes an optional
+`{"client": "app"}` body.

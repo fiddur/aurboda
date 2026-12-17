@@ -186,7 +186,8 @@ private fun startDownload(
  *
  * Without [username] and [authToken] the page is shown logged out (the signup page): no auth
  * bridge is installed. When a [LocalAuthHandback] is provided, a page on [baseUrl]'s origin can
- * hand a new session token back to it ([installAuthHandback]).
+ * hand a new session token back to it ([installAuthHandback]); when a [LocalNativeOidc] is, it can
+ * ask the app to run a provider sign-in ([installNativeOidc]).
  *
  * @param url the web page to load (already carrying `?embed=1`)
  * @param baseUrl the server origin, used to decide which links are external and
@@ -221,6 +222,8 @@ fun EmbeddedWebScreen(
     }
     val authHandback = LocalAuthHandback.current
     val currentHandback by rememberUpdatedState(authHandback)
+    val nativeOidc = LocalNativeOidc.current
+    val currentNativeOidc by rememberUpdatedState(nativeOidc)
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
 
@@ -289,6 +292,9 @@ fun EmbeddedWebScreen(
                         if (authJson != null) authBridge = installAuthBridge(this, authJson, baseOrigin)
                         if (authHandback != null && baseOrigin != null) {
                             installAuthHandback(this, baseOrigin) { token -> currentHandback?.invoke(token) }
+                        }
+                        if (nativeOidc != null && baseOrigin != null) {
+                            installNativeOidc(this, baseOrigin) { request -> currentNativeOidc?.invoke(request) }
                         }
                         addJavascriptInterface(
                             KeepAwakeBridge { on -> post { keepScreenOn = on } },

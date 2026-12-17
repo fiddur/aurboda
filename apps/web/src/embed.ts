@@ -12,6 +12,8 @@ declare global {
     AurbodaNative?: { getAuth?: () => string | null }
     /** Page-to-app token hand-back, injected by the Android app for its server's origin only (see WebAuthHandback.kt). */
     AurbodaAuthHandback?: { postMessage: (message: string) => void }
+    /** Page-to-app provider sign-in requests, injected by the Android app for its server's origin only (see WebNativeOidc.kt). */
+    AurbodaOidc?: { postMessage: (message: string) => void }
   }
 }
 
@@ -153,6 +155,36 @@ export function handBackAuthToNative(
   if (typeof bridge?.postMessage !== 'function') return false
   try {
     bridge.postMessage(JSON.stringify({ token }))
+    return true
+  } catch {
+    return false
+  }
+}
+
+/** Must match `NATIVE_OIDC_BRIDGE` in the Android app's `WebNativeOidc.kt`. */
+export const NATIVE_OIDC_BRIDGE = 'AurbodaOidc'
+
+/**
+ * A provider sign-in the app runs itself, in a browser tab, keeping the verifier: a link (signed-in
+ * pages) or a signup (the logged-out signup page).
+ */
+export type NativeOidcRequest =
+  | { action: 'link'; provider_id: string }
+  | { action: 'signup'; provider_id: string; invitation?: string }
+
+export function canStartNativeOidc(target: Pick<Window, 'AurbodaOidc'> = window): boolean {
+  return typeof target.AurbodaOidc?.postMessage === 'function'
+}
+
+/** Asks the Android app to run a provider sign-in; false when there is no app to take it. */
+export function startNativeOidc(
+  request: NativeOidcRequest,
+  target: Pick<Window, 'AurbodaOidc'> = window,
+): boolean {
+  const bridge = target.AurbodaOidc
+  if (typeof bridge?.postMessage !== 'function') return false
+  try {
+    bridge.postMessage(JSON.stringify(request))
     return true
   } catch {
     return false

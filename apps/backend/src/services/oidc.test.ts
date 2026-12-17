@@ -868,16 +868,97 @@ describe('OIDC flow service', () => {
       expect(await startAndCallback(appStart)).toBe(`${APP}?error=failed`)
     })
 
-    test.each(['open', 'closed'] as const)(
-      'an unlinked identity is not_linked with no code, also when the provider allows signup (%s server)',
-      async (mode) => {
-        const { startAndCallback, memory } = setup({ providers: [provider({ allow_signup: true })] })
-        memory.setSignupMode(mode)
-        expect(await startAndCallback(appStart)).toBe(`${APP}?error=not_linked`)
-        expect(memory.codes.size).toBe(0)
-        expect(memory.store.saveOidcCode).not.toHaveBeenCalled()
-      },
-    )
+    const querySignupCode = (location: string) => new URL(location).searchParams.get('signup_code')!
+    const appSignupSetup = (mode: 'open' | 'invite_only' | 'closed') => {
+      const s = setup({ providers: [provider({ allow_signup: true })] })
+      s.memory.setSignupMode(mode)
+      return s
+    }
+
+    test('an unlinked identity on a provider without signup is not_linked, with no code', async () => {
+      const { startAndCallback, memory } = setup()
+      memory.setSignupMode('open')
+      expect(await startAndCallback(appStart)).toBe(`${APP}?error=not_linked`)
+      expect(memory.codes.size).toBe(0)
+      expect(memory.store.saveOidcCode).not.toHaveBeenCalled()
+    })
+
+    test('an unlinked identity on a closed server is signup_closed, with no code', async () => {
+      const { startAndCallback, memory } = appSignupSetup('closed')
+      expect(await startAndCallback(appStart)).toBe(`${APP}?error=signup_closed`)
+      expect(memory.codes.size).toBe(0)
+    })
+
+    test('an unlinked identity on an open server gets a signup code that signs up only with the verifier', async () => {
+      const { service, startAndCallback, createAccount, verifier } = appSignupSetup('open')
+      const location = await startAndCallback(appStart)
+      expect(location).toMatch(new RegExp(`^${APP}\\?signup_code=`))
+      const code = querySignupCode(location)
+      expect(await service.signupInfo(code)).toMatchObject({
+        info: { provider_display_name: 'Google', suggested_username: 'ada_lovelace' },
+        ok: true,
+      })
+      expect(await service.signup({ code, username: 'ada', verifier: 'not-the-verifier' })).toMatchObject({
+        ok: false,
+        status: 400,
+      })
+      expect(createAccount).not.toHaveBeenCalled()
+
+      const again = querySignupCode(await startAndCallback(appStart))
+      expect(await service.signup({ code: again, username: 'ada', verifier: verifier() })).toEqual({
+        is_admin: false,
+        ok: true,
+        token: 'token-ada',
+        username: 'ada',
+      })
+    })
+
+    test('an invite-only server gives the app a signup code only with a valid invitation from the start', async () => {
+      const { startAndCallback, service, createAccount, verifier } = appSignupSetup('invite_only')
+      expect(await startAndCallback(appStart)).toBe(`${APP}?error=signup_closed`)
+      const location = await startAndCallback({ ...appStart, invitation: 'good-invite' })
+      expect(location).toMatch(new RegExp(`^${APP}\\?signup_code=`))
+      await service.signup({ code: querySignupCode(location), username: 'ada', verifier: verifier() })
+      expect(createAccount).toHaveBeenCalledWith(expect.objectContaining({ invitation: 'good-invite' }))
+    })
+
+    describe('linking', () => {
+      const appLink = { client: 'app', intent: 'link', username: 'ada' } as const
+      const queryLinkCode = (location: string) => new URL(location).searchParams.get('link_code')!
+
+      test('start keeps the client on a link flow', async () => {
+        const { service, memory } = setup()
+        await service.start('google', appLink)
+        expect([...memory.flows.values()]).toMatchObject([{ client: 'app', intent: 'link', username: 'ada' }])
+      })
+
+      test('the callback sends a link code to the app that only the starting user and verifier complete', async () => {
+        const s = setup()
+        const location = await s.startAndCallback(appLink)
+        expect(location).toMatch(new RegExp(`^${APP}\\?link_code=`))
+        const code = queryLinkCode(location)
+        expect(await s.service.completeLink('ada', code, 'not-the-verifier')).toMatchObject({ ok: false })
+
+        const other = queryLinkCode(await s.startAndCallback(appLink))
+        expect(await s.service.completeLink('mallory', other, s.verifier())).toMatchObject({ ok: false })
+
+        const good = queryLinkCode(await s.startAndCallback(appLink))
+        expect(await s.service.completeLink('ada', good, s.verifier())).toEqual({ ok: true })
+        expect(s.memory.links).toMatchObject([{ provider_id: 'google', subject: 'sub-1', username: 'ada' }])
+      })
+
+      test('a provider refusal on an app link goes back to the app as failed', async () => {
+        const { startAndCallback } = setup()
+        expect(await startAndCallback(appLink, { error: 'access_denied' })).toBe(`${APP}?error=failed`)
+      })
+
+      test('a web link still goes to the settings page', async () => {
+        const { startAndCallback } = setup()
+        expect(await startAndCallback({ intent: 'link', username: 'ada' })).toMatch(
+          new RegExp(`^${WEB}/settings/oidc-link#code=`),
+        )
+      })
+    })
 
     test('an expired app flow has no client to read and goes to the web login page', async () => {
       const { service, advance } = setup()

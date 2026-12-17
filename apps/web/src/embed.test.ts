@@ -3,13 +3,16 @@ import { describe, expect, test } from 'vitest'
 import {
   AUTH_HANDBACK_BRIDGE,
   canHandBackAuth,
+  canStartNativeOidc,
   computeEmbedded,
   computePlayStoreBuild,
   handBackAuthToNative,
   initialAuth,
   NATIVE_AUTH_EVENT,
+  NATIVE_OIDC_BRIDGE,
   parseNativeAuth,
   readNativeAuth,
+  startNativeOidc,
 } from './embed'
 
 describe('computeEmbedded', () => {
@@ -146,6 +149,58 @@ describe('handBackAuthToNative', () => {
 
   test('the object name matches the one the Android app installs', () => {
     expect(AUTH_HANDBACK_BRIDGE).toBe('AurbodaAuthHandback')
+  })
+})
+
+describe('startNativeOidc', () => {
+  const recorder = () => {
+    const posted: string[] = []
+    return {
+      posted,
+      target: { AurbodaOidc: { postMessage: (message: string) => void posted.push(message) } },
+    }
+  }
+
+  test('posts a link request as JSON', () => {
+    const { posted, target } = recorder()
+    expect(startNativeOidc({ action: 'link', provider_id: 'google' }, target)).toBe(true)
+    expect(posted.map((m) => JSON.parse(m))).toEqual([{ action: 'link', provider_id: 'google' }])
+  })
+
+  test('posts a signup request, with and without an invitation', () => {
+    const { posted, target } = recorder()
+    expect(startNativeOidc({ action: 'signup', invitation: 'inv-1', provider_id: 'google' }, target)).toBe(
+      true,
+    )
+    expect(startNativeOidc({ action: 'signup', provider_id: 'google' }, target)).toBe(true)
+    expect(posted.map((m) => JSON.parse(m))).toEqual([
+      { action: 'signup', invitation: 'inv-1', provider_id: 'google' },
+      { action: 'signup', provider_id: 'google' },
+    ])
+  })
+
+  test('false without the app object', () => {
+    expect(startNativeOidc({ action: 'link', provider_id: 'google' }, {})).toBe(false)
+  })
+
+  test('false when posting throws', () => {
+    const target = {
+      AurbodaOidc: {
+        postMessage: () => {
+          throw new Error('gone')
+        },
+      },
+    }
+    expect(startNativeOidc({ action: 'link', provider_id: 'google' }, target)).toBe(false)
+  })
+
+  test('canStartNativeOidc tells whether the app object is there', () => {
+    expect(canStartNativeOidc({ AurbodaOidc: { postMessage: () => {} } })).toBe(true)
+    expect(canStartNativeOidc({})).toBe(false)
+  })
+
+  test('the object name matches the one the Android app installs', () => {
+    expect(NATIVE_OIDC_BRIDGE).toBe('AurbodaOidc')
   })
 })
 

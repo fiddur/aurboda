@@ -1,14 +1,21 @@
-import type { OidcLink } from '@aurboda/api-spec'
+import type { OidcLink, OidcPublicProvider } from '@aurboda/api-spec'
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
-import { isEmbedded } from '../embed'
+import { canStartNativeOidc, isEmbedded, startNativeOidc } from '../embed'
 import { apiErrorMessage, fetchOidcLinks, fetchOidcProviders, startOidcLink, unlinkOidc } from '../state/api'
 import { isLastLoginMethod, oidcErrorMessage, unlinkedProviders } from '../utils/oidc'
 import { OidcButtons } from './OidcButtons'
 import { SettingsSection } from './SettingsSection'
 import './LinkedProvidersSettings.css'
+
+const startLinkInApp = async (providerId: string): Promise<null> => {
+  if (!startNativeOidc({ action: 'link', provider_id: providerId })) {
+    throw new Error('The app could not start the link')
+  }
+  return null
+}
 
 const formatDate = (iso: string | null): string =>
   iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : 'never'
@@ -58,10 +65,26 @@ function LinkList({
 }
 
 /**
+ * Embedded in the app, Link asks the app to run the link (it opens the provider in a browser tab and
+ * completes the link with its own session and verifier); an app too old to offer that gets a
+ * pointer to the browser instead.
+ */
+function LinkButtons({ linkable }: { linkable: OidcPublicProvider[] }) {
+  if (!isEmbedded()) {
+    return <OidcButtons className="oidc-buttons" providers={linkable} start={startOidcLink} verb="Link" />
+  }
+  if (canStartNativeOidc()) {
+    return <OidcButtons className="oidc-buttons" providers={linkable} start={startLinkInApp} verb="Link" />
+  }
+  if (linkable.length === 0) return null
+  return (
+    <p class="link-in-browser">To link a sign-in provider, open Aurboda in a browser and go to Settings.</p>
+  )
+}
+
+/**
  * The account's linked single sign-on identities: unlink one (never the last way to log in) and link
  * the enabled providers not linked yet. Absent when the server has no providers and nothing is linked.
- * Embedded in the app there is no Link button: the provider's page opens in the system browser,
- * which has neither the session nor the verifier to complete the link.
  */
 export function LinkedProvidersSettings({
   linked = false,
@@ -116,15 +139,7 @@ export function LinkedProvidersSettings({
 
       {error && <p class="error">{error}</p>}
 
-      {isEmbedded() ? (
-        linkable.length > 0 && (
-          <p class="link-in-browser">
-            To link a sign-in provider, open Aurboda in a browser and go to Settings.
-          </p>
-        )
-      ) : (
-        <OidcButtons className="oidc-buttons" providers={linkable} start={startOidcLink} verb="Link" />
-      )}
+      <LinkButtons linkable={linkable} />
     </SettingsSection>
   )
 }
