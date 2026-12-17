@@ -290,10 +290,10 @@ fun EmbeddedWebScreen(
                     }
                     if (trusted) {
                         if (authJson != null) authBridge = installAuthBridge(this, authJson, baseOrigin)
-                        if (authHandback != null && baseOrigin != null) {
+                        if (authHandback != null) {
                             installAuthHandback(this, baseOrigin) { token -> currentHandback?.invoke(token) }
                         }
-                        if (nativeOidc != null && baseOrigin != null) {
+                        if (nativeOidc != null) {
                             installNativeOidc(this, baseOrigin) { request -> currentNativeOidc?.invoke(request) }
                         }
                         addJavascriptInterface(
