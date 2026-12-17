@@ -10,7 +10,7 @@ would notice gets no line.
 ## 2026-12-17
 
 - **Sign up and link sign-in providers in the Android app.** Create an account, with a password or a provider, and link a provider from Settings without leaving the app. [Read more](docs/sso.md#in-the-android-app)
-- **The app stays signed in after a password change.** Changing your password in the app's Settings no longer signs the app out. [Read more](docs/account-recovery.md)
+- **The app stays signed in after a password change.** Changing your password in the app's Settings no longer signs the app out. [Read more](docs/account-recovery.md#existing-sessions)
 - **Back scratch and heel to buttock are scored.** The mobility battery now gives these two tests a level against adult norms. [Read more](docs/features/mobility-battery.md#where-the-levels-come-from)
 - **Every day of a period counts.** With Health Connect alone, duration charts now count each day of a period, not only the first. [Read more](docs/health-connect.md#menstruation-and-sexual-activity)
 - **Your timers first in the widget picker.** The Android timer widget lists the activity types you gave timers at the top. [Read more](docs/features/activity-timers.md#on-android)
