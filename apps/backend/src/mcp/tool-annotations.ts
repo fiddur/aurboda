@@ -1,0 +1,146 @@
+import type { ToolAnnotations } from '@modelcontextprotocol/sdk/types.js'
+
+import type { McpServer } from './helpers.ts'
+
+import { isMutatingMcpTool } from '../services/usage-channel.ts'
+import { registeredTools } from './tool-catalogue.ts'
+
+/**
+ * MCP tool annotations, decided from the tool's name. Read vs write is `isMutatingMcpTool`, the same
+ * split the read-only account gate and usage recording use, so the three never disagree. Only tools
+ * that lose data are destructive: an edit (`update_`, `set_`, `rename_`) can be undone by another
+ * edit, a delete or a merge cannot.
+ */
+
+export const READ_ONLY_TOOL_PREFIXES = [
+  'check_',
+  'describe_',
+  'discover_',
+  'export_',
+  'find_',
+  'get_',
+  'list_',
+  'preview_',
+  'query_',
+  'search_',
+] as const
+
+export const DESTRUCTIVE_TOOL_PREFIXES = [
+  'clear_',
+  'delete_',
+  'leave_',
+  'merge_',
+  'reject_',
+  'remove_',
+  'reset_',
+  'revoke_',
+] as const
+
+export const DESTRUCTIVE_TOOLS = new Set(['resnapshot_meals_for_food_item'])
+
+export const IDEMPOTENT_TOOL_PREFIXES = [
+  'ack_',
+  'approve_',
+  'boost_',
+  'clear_',
+  'delete_',
+  'dismiss_',
+  'follow_',
+  'hide_',
+  'join_',
+  'leave_',
+  'like_',
+  'mark_',
+  'match_',
+  'recalculate_',
+  'recategorize_',
+  'reject_',
+  'remove_',
+  'rename_',
+  'reset_',
+  'restore_',
+  'resnapshot_',
+  'revoke_',
+  'set_',
+  'skip_',
+  'unboost_',
+  'unfollow_',
+  'unhide_',
+  'unlike_',
+  'update_',
+] as const
+
+export const OPEN_WORLD_TOOL_PREFIXES = ['sync_'] as const
+
+export const OPEN_WORLD_TOOLS = new Set([
+  'add_challenge_comment',
+  'add_oidc_provider',
+  'add_relay',
+  'approve_follower',
+  'boost_timeline_post',
+  'create_article',
+  'delete_feed_post',
+  'discover_challenges',
+  'find_food_by_barcode',
+  'follow_actor',
+  'follow_tag',
+  'get_challenge_standings',
+  'get_challenge_thread',
+  'get_joined_challenge',
+  'get_timeline_replies',
+  'import_activitywatch_categories',
+  'join_challenge',
+  'leave_challenge',
+  'like_timeline_post',
+  'list_home_assistant_entities',
+  'list_joined_challenges',
+  'preview_challenge',
+  'publish_article_draft',
+  'reject_follower',
+  'remove_relay',
+  'reply_to_timeline_post',
+  'resend_post_updates',
+  'resync_garmin_activity_detail',
+  'send_email_verification',
+  'send_test_push',
+  'share_activity',
+  'share_challenge',
+  'share_dashboard_period',
+  'share_exercise',
+  'start_livsmedelsverket_import',
+  'unboost_timeline_post',
+  'unfollow_actor',
+  'unfollow_tag',
+  'unlike_timeline_post',
+  'update_article',
+  'update_feed_post',
+  'update_oidc_provider',
+  'update_user_settings',
+])
+
+const startsWithAny = (name: string, prefixes: readonly string[]): boolean =>
+  prefixes.some((prefix) => name.startsWith(prefix))
+
+const isOpenWorld = (name: string): boolean =>
+  OPEN_WORLD_TOOLS.has(name) || startsWithAny(name, OPEN_WORLD_TOOL_PREFIXES)
+
+export const toolAnnotations = (name: string): ToolAnnotations | undefined => {
+  const openWorldHint = isOpenWorld(name)
+  if (isMutatingMcpTool(name)) {
+    return {
+      destructiveHint: DESTRUCTIVE_TOOLS.has(name) || startsWithAny(name, DESTRUCTIVE_TOOL_PREFIXES),
+      idempotentHint: startsWithAny(name, IDEMPOTENT_TOOL_PREFIXES),
+      openWorldHint,
+      readOnlyHint: false,
+    }
+  }
+  if (startsWithAny(name, READ_ONLY_TOOL_PREFIXES)) return { openWorldHint, readOnlyHint: true }
+  return undefined
+}
+
+export const annotateTools = (server: McpServer): void => {
+  for (const [name, tool] of Object.entries(registeredTools(server))) {
+    const annotations = toolAnnotations(name)
+    if (annotations) tool.update({ annotations })
+  }
+}

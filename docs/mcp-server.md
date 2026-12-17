@@ -34,6 +34,10 @@ The `tools/list` answer is abbreviated to keep it small: each tool shows the fir
 }
 ```
 
+### Tool annotations
+
+Every tool carries MCP tool annotations, which clients such as Gemini and Claude use to group tools and decide what to confirm. Reading tools (`get_`, `list_`, `query_`, `search_`, `preview_` and the like) are `readOnlyHint`. Of the writing tools, those that lose data -- deletes, removes, merges, clears, resets, revokes -- are `destructiveHint`, while additions and edits are not; repeat-safe writes (updates, sets, deletes, restores) are `idempotentHint`. `openWorldHint` marks the tools that reach beyond this server: the `sync_` tools and other calls to an external API, federation (sharing, following, likes and boosts, replies, joined challenges hosted elsewhere, relays), push and email. The annotations are decided from the tool's name in `apps/backend/src/mcp/tool-annotations.ts`, with the same read/write split the read-only account gate uses; a new tool whose verb matches no rule fails `tool-annotations.test.ts`.
+
 ### Sleep tools
 
 | Tool               | What it does                                                                                                                                                                                               |

@@ -1,0 +1,78 @@
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, test } from 'vitest'
+
+import { DESTRUCTIVE_TOOLS, OPEN_WORLD_TOOLS, toolAnnotations } from './tool-annotations.ts'
+
+const registeredToolNames = (): Set<string> => {
+  const dir = import.meta.dirname
+  const files = [
+    ...readdirSync(dir)
+      .filter((file) => file.endsWith('.ts') && !file.endsWith('.test.ts'))
+      .map((file) => join(dir, file)),
+    join(dir, '..', 'mcp.ts'),
+  ]
+  return new Set(
+    files.flatMap((file) =>
+      [...readFileSync(file, 'utf-8').matchAll(/server\.(?:tool|registerTool)\(\s*'([a-z][a-z0-9_]*)'/g)].map(
+        (match) => match[1] ?? '',
+      ),
+    ),
+  )
+}
+
+describe('toolAnnotations', () => {
+  test('a read tool is read-only and closed-world', () => {
+    expect(toolAnnotations('get_note')).toEqual({ openWorldHint: false, readOnlyHint: true })
+    expect(toolAnnotations('describe_tools')).toEqual({ openWorldHint: false, readOnlyHint: true })
+  })
+
+  test('a delete is destructive and idempotent', () => {
+    expect(toolAnnotations('delete_note')).toEqual({
+      destructiveHint: true,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: false,
+    })
+  })
+
+  test('an add is neither destructive nor idempotent', () => {
+    expect(toolAnnotations('add_note')).toMatchObject({ destructiveHint: false, idempotentHint: false })
+  })
+
+  test('an update is idempotent but not destructive', () => {
+    expect(toolAnnotations('update_note')).toMatchObject({ destructiveHint: false, idempotentHint: true })
+  })
+
+  test('a merge is destructive', () => {
+    expect(toolAnnotations('merge_people')).toMatchObject({ destructiveHint: true, readOnlyHint: false })
+  })
+
+  test('a sync reaches outside the server', () => {
+    expect(toolAnnotations('sync_garmin')).toMatchObject({ openWorldHint: true, readOnlyHint: false })
+  })
+
+  test('matching routes writes', () => {
+    expect(toolAnnotations('match_routes')).toMatchObject({ readOnlyHint: false })
+  })
+
+  test('a name matching no rule is unclassified', () => {
+    expect(toolAnnotations('frobnicate_thing')).toBeUndefined()
+  })
+})
+
+describe('registered tools', () => {
+  const names = registeredToolNames()
+
+  test('the registration scan finds the tools', () => {
+    expect(names.size).toBeGreaterThan(400)
+  })
+
+  test('every registered tool is classified', () => {
+    expect([...names].filter((name) => toolAnnotations(name) === undefined)).toEqual([])
+  })
+
+  test('every explicitly named tool is registered', () => {
+    expect([...OPEN_WORLD_TOOLS, ...DESTRUCTIVE_TOOLS].filter((name) => !names.has(name))).toEqual([])
+  })
+})

@@ -88,6 +88,9 @@ describe('isToolAllowedWhenReadOnly', () => {
     'update_person_date',
     'delete_person_date',
     'create_health_bridge_pairing',
+    'match_routes',
+    'match_segment',
+    'scan_suggested_segments',
   ])('refuses %s', (name) => expect(isToolAllowedWhenReadOnly(name)).toBe(false))
 })
 
