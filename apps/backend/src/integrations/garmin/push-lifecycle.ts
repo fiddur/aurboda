@@ -33,7 +33,6 @@ export const garminLifecycleJob = (
 
 export interface GarminLifecycleDeps {
   probeGrant: (user: string) => Promise<GarminGrantProbe>
-  /** What Garmin says the user shares now; null when it could not be asked. */
   currentPermissions: (user: string) => Promise<string[] | null>
   /** Drops the grant, the mapping and the push sync states without calling Garmin. */
   forgetGrant: (user: string) => Promise<void>
