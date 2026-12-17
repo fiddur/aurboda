@@ -26,8 +26,8 @@ import {
   getAllProductivityForCategorization,
   getScreentimeCategories,
   getScreentimeCategoryById,
-  getUserSettings,
   insertScreentimeCategory,
+  readUserSettingsIn,
   isRecategorizationLockHeld,
   moveScreentimeCategory,
   updateScreentimeActivityCategoryPath,
@@ -383,8 +383,8 @@ export const modifyCategory = async (user: string, id: string, input: Partial<Sc
   return result
 }
 
-const dropCategoryIconsIn = async (tx: Queryable, user: string, deleted: string[]): Promise<void> => {
-  const icons = deleted.length > 0 ? (await getUserSettings(user))?.item_icons : undefined
+const dropCategoryIconsIn = async (tx: Queryable, deleted: string[]): Promise<void> => {
+  const icons = deleted.length > 0 ? (await readUserSettingsIn(tx))?.item_icons : undefined
   if (!icons || !withoutCategoryIcons(icons, deleted)) return
   await upsertUserSettingsIn(tx, (stored) => {
     const kept = stored.item_icons && withoutCategoryIcons(stored.item_icons, deleted)
@@ -402,7 +402,7 @@ const dropCategoryIconsIn = async (tx: Queryable, user: string, deleted: string[
 export const removeCategory = async (user: string, id: string): Promise<number> => {
   const ids = await withUserTransaction(user, async (tx) => {
     const deleted = await deleteScreentimeCategoryWithChildren(tx, id)
-    await dropCategoryIconsIn(tx, user, deleted)
+    await dropCategoryIconsIn(tx, deleted)
     return deleted
   })
   const count = ids.length
@@ -541,7 +541,7 @@ export const importFromActivityWatch = async (
 
   if (replace) {
     await withUserTransaction(user, async (tx) => {
-      await dropCategoryIconsIn(tx, user, await deleteAllScreentimeCategories(tx))
+      await dropCategoryIconsIn(tx, await deleteAllScreentimeCategories(tx))
     })
   }
 

@@ -126,16 +126,21 @@ VO2 max, so that is their reference. The leg extension, the planks and the women
 come from summaries of the episode, not from its notes. Every level can be changed: the template is
 copied into the user's scorecard, not linked.
 
-The mobility levels come from population norms, not from Galpin: knee to wall from the international norms of the weight-bearing lunge test (McBride et al.
-2026), sit and reach from the Canadian Health Measures Survey (the median of adults 20 to 39 as the
-reference and the 20th percentile as the minimum, read as centimetres past the toes), and the deep
-squat from the Functional Movement Screen's 0 to 3 score, back scratch from Norwegian adults of 20 to
-65 (the mean at 30 to 39 as the reference, its lower quartile as the minimum), and heel to buttock
-from a small study of young men, the only adult table in centimetres. The mobility rows read the latest value, since mobility is a state rather than a
-record, and do not adjust for age. A scorecard started from the template before the area was added
-does not get it by itself: start over from the template, or add the tests in the editor. See
-[Mobility battery](mobility-battery.md) for the tests, how to measure them, the tables and the check-in
-form that logs them.
+The mobility levels come from population norms, not from Galpin:
+
+- knee to wall from the international norms of the weight-bearing lunge test (McBride et al. 2026);
+- sit and reach from the Canadian Health Measures Survey (the median of adults 20 to 39 as the
+  reference and the 20th percentile as the minimum, read as centimetres past the toes);
+- the deep squat from the Functional Movement Screen's 0 to 3 score;
+- back scratch from Norwegian adults of 20 to 65 (the mean at 30 to 39 as the reference, its lower
+  quartile as the minimum);
+- heel to buttock from a small study of young men, the only adult table in centimetres.
+
+The mobility rows read the latest value, since mobility is a state rather than a record, and do not
+adjust for age. A scorecard started from the template before the area was added does not get it by
+itself: start over from the template, or add the tests in the editor. See
+[Mobility battery](mobility-battery.md) for the tests, how to measure them, the tables and the
+check-in form that logs them.
 
 The [fat-free mass index](fat-free-mass-index.md) is a stored metric; the jumps, grip, heart rate
 recovery and longest steady effort are [metric catalogue](metric-catalog.md) metrics, logged by hand

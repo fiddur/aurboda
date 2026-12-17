@@ -5,6 +5,7 @@ import {
   type SuggestionActivity,
   suggestActivities,
   suggestionKey,
+  suggestionTypes,
   suggestPeople,
 } from './note-link-suggestions.ts'
 
@@ -211,6 +212,19 @@ describe('suggestActivities', () => {
     const sleepDismissed = new Set([suggestionKey('activity', id(1))])
     const morning = { entity_type: 'time' as const, start_time: new Date('2026-11-20T07:30:00Z') }
     expect(suggested(morning, [sleep], TZ, NONE, sleepDismissed)).toEqual([])
+  })
+})
+
+describe('suggestionTypes', () => {
+  test('leaves out location visits and types kept off the timeline, but keeps sleep', () => {
+    const definitions = [
+      { name: 'music_scrobble', show_on_timeline: false },
+      { name: 'sleep', show_on_timeline: false },
+      { name: 'running', show_on_timeline: true },
+    ]
+    expect(
+      suggestionTypes(['location_visit', 'music_scrobble', 'running', 'sleep', 'yoga'], definitions),
+    ).toEqual(['running', 'sleep', 'yoga'])
   })
 })
 

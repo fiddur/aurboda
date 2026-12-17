@@ -596,7 +596,8 @@ exercises both sides without seeding. Read the PNG back with the Read tool, or p
 - **Hash view state needs a real reload.** `/timeline` reads `#from=<ISO>&to=<ISO>&o=h|v` once, at
   module load, into module-level signals. A `page.goto()` that changes only the hash is a
   _same-document_ navigation, so the view silently keeps the previous range while `location.hash`
-  shows the new one. Always `page.goto(url)` then `page.reload({ waitUntil: 'networkidle0' })`.
+  shows the new one. Always `page.goto(url)` then `page.reload({ waitUntil: 'domcontentloaded' })`
+  and a 3–4 s sleep (a signed-in page never reaches `networkidle0`, see Traps; #2464).
   Keep the ISO strings UTC-`Z` and encoded: `parseViewHash` uses `URLSearchParams`, which turns a
   literal `+02:00` into a space.
 - **Picking spans by pixels**: `timeAxisPixels = .timeline-chart-container clientWidth - 120`
@@ -1290,6 +1291,20 @@ then `diff -r before after`.
 - **`GET /api/feed/:postId` is not a route** on either release (Express `Cannot GET`; the
   `/:postId` routes are `PATCH` and `DELETE`). Snapshot a post through `GET /api/feed`, its AS2
   object and `GET /api/public/<user>/posts` instead.
+- **Read a long diff by its shape first.** A release that adds a response field prints one hunk
+  per object that carries it (a new `timers: []` printed one per activity type, #2464):
+  `diff -r before after | grep '^[<>]' | sort | uniq -c | sort -rn | head` shows which changes
+  repeat before you read any hunk.
+- **SQL-seeded Last.fm scrobbles become new activities after the swap, and that is not a
+  regression** (#2464). `raw_records` rows with `source='lastfm'` inserted by `psql` on the old
+  image have no `music_scrobble` activity, because the migration's backfill (`db/connection.ts`,
+  "Backfill music_scrobble activities from existing Last.fm raw records") ran at signup, before
+  the insert. The release image's schema sweep runs it again, so `GET /api/activities` over that
+  day and `select count(*) from activities` grow by the number of seeded scrobbles. Seed the
+  scrobbles before the first authenticated request, insert the matching `activities` rows
+  (`source='lastfm'`, `external_id` = the raw record's, `activity_type='music_scrobble'`,
+  `start_time` = `recorded_at`) alongside, or expect that diff. It is also the cheap way to get
+  real `music_scrobble` activities on a day.
 
 **#1305's forced-joins-gated path is not reachable from outside.** `DROP TABLE notes` as the user
 role plus a restart shows only the post-sweep forced repair (`Schema error for user …, running
@@ -1503,9 +1518,12 @@ the running pick ending soonest, Advance at once for an unknown URL, Suggest(fal
 
 ## Traps
 
-- **`/feed` never reaches `networkidle0`.** The SSE stream is a persistent connection, so
-  `waitUntil: 'networkidle0'` times out. Use `domcontentloaded` plus a sleep, or
-  `waitForSelector('article.feed-post')`.
+- **No signed-in page reaches `networkidle0`, not only `/feed`** (#2464). Every signed-in page
+  holds the `/api/events/stream` SSE connection open (the notification bell), so
+  `page.goto(url, { waitUntil: 'networkidle0' })` and `page.reload({ waitUntil: 'networkidle0' })`
+  time out after 30 s on `/timeline`, `/media`, `/fitness`, `/activity-type/:name` and the rest.
+  Use `domcontentloaded` plus a 3–4 s sleep, or a `waitForSelector` (`article.feed-post` on
+  `/feed`). Anonymous pages (`/u/<user>`, `/login`) still settle.
 - **fullPage screenshots are often useless.** The app scrolls in an inner container, so
   `fullPage: true` returns just the viewport. Use `elementHandle.screenshot()` (puppeteer scrolls
   it into view) or `el.scrollIntoView({block:'center'})` plus a plain viewport shot.
@@ -1593,6 +1611,14 @@ still running … pid=N` or `failed to start daemon … process with PID N is st
   `up.sh` poll loop (it only deepens the hole), poll this every 2 minutes instead, and when it
   answers 200 run `AURBODA_TAG=<sha> tryouts/up.sh --fresh` **without** `--wait-image`. In the
   #1242 run the window cleared after 6 minutes.
+
+  **`429` and `200` can alternate within the same minute** (#2464). The session's egress is a pool
+  of addresses with separate anonymous quotas: the manifest probe above read `429 remaining=0`,
+  `200 remaining=28`, `429`, `200 remaining=13` at 20 s intervals. Then the hour need not roll
+  over: `docker pull fiddur/aurboda:<sha>` in a loop with ~40 s between tries lands on a good
+  address, and `up.sh` (whose `compose pull` asks for the manifest again even when the image is
+  local) succeeds within a few retries 30 s apart. In that run one boot took the first try and
+  another the sixth.
 
 - **The Chrome download fails with `self-signed certificate in certificate chain`** (#1208).
   Node does not trust the session proxy's CA; `setup-environment.sh` now passes
