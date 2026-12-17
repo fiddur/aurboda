@@ -458,22 +458,28 @@ card counts steps from the phone's own step sensor instead.
 Treadmills that speak the Fitness Machine profile (FTMS service `0x1826`, Treadmill Data
 characteristic `0x2ACD`, e.g. a Star Trac OpenHub console once its Bluetooth button is pressed)
 connect the same way; a device that offers FTMS as well as heart rate or RSC is taken as a
-treadmill. Its card shows the belt speed in km/h and the pace in min/km, with the distance,
-incline and elapsed time the console reports. Every moving sample is stored, plus the first zero
-after one to mark the stop, while the zeros of a standing belt are dropped. Each goes to
-`POST /metrics/bulk` with `source: "ftms"` as two metrics at the same time: `speed` (m/s) and
-`elevation`, the climb in metres since the treadmill connected (from 0, rising with the incline:
-the console's own elevation gain when it reports one and fills it in, else the distance, or the
-speed over time, times the incline). A treadmill activity in the same time window so shows the
-average speed, the pace, the climb as its elevation gain and, when the activity has no distance of
-its own, the distance integrated from the speed samples. Distance and incline themselves are not
-stored, and the console's own heart rate is not used.
+treadmill. A fitness machine whose FTMS advertisement names another machine type (indoor bike,
+rower, cross trainer, step or stair climber) is not listed as a treadmill: only its heart rate or
+RSC service is offered, if it has one. A treadmill's card shows the belt speed in km/h and the
+pace in min/km, with the distance, incline and elapsed time the console reports. Every moving
+sample is stored, plus the first zero after one to mark the stop, while the zeros of a standing
+belt are dropped. Each goes to `POST /metrics/bulk` with `source: "ftms"` as two metrics at the
+same time: `speed` (m/s) and `elevation`, the climb in metres since the treadmill connected (from
+0, rising with the incline: the console's own elevation gain when it reports one and fills it in,
+else the distance, or the speed over time, times the incline). An auto-reconnect to the same
+treadmill carries the climb on rather than starting it from 0 again; **Disconnect**, **Stop All
+Sensors** or another treadmill start it afresh. A treadmill activity in the same time window so
+shows the average speed, the pace, the climb as its elevation gain and, when the activity has no
+distance of its own, the distance integrated from the speed samples. Distance and incline
+themselves are not stored, and the console's own heart rate is not used.
 
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
 seconds the service sends the new samples to the backend as Health Connect records
 (`POST /sync/HeartRateRecord`, `/sync/StepsRecord`, and `/sync/HeartRateVariabilityRmssdRecord`
-when the RR window is reliable), and a treadmill's readings as above. What the backend took is
+when the RR window is reliable), and a treadmill's readings as above. When the sensors stop, the
+heart-rate and treadmill samples not yet sent get one last upload, given 10 seconds, so the
+treadmill's closing zero is kept; what that does not send is dropped. What the backend took is
 gathered for Health Connect and written where permitted once a minute, in one call (`ble/LiveHealthConnectWrites.kt`): one heart-rate
 record and one HRV record (the minute's latest reading) per clock minute, plus the step minutes,
 and once more when the service stops. A write Health Connect refuses for its rate limit is kept

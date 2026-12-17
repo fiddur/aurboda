@@ -29,6 +29,7 @@ private const val RSSI_POLL_INTERVAL_MS = 2000L
 
 class BleConnectionManager(
   private val context: Context,
+  initialClimbState: ClimbState = ClimbState(),
 ) {
   private var bluetoothGatt: BluetoothGatt? = null
   private var connectedDevice: BluetoothDevice? = null
@@ -64,7 +65,10 @@ class BleConnectionManager(
   private val _currentTreadmill = MutableStateFlow<TreadmillReading?>(null)
   val currentTreadmill: StateFlow<TreadmillReading?> = _currentTreadmill.asStateFlow()
 
-  private var climbState = ClimbState()
+  @Volatile private var climbState = initialClimbState
+
+  /** Read after the link drops, so an auto-reconnect to the same treadmill carries the climb on. */
+  val climb: ClimbState get() = climbState
 
   // Step tracking - cumulative steps since connection started
   private var stepTrackingStartTime: java.time.Instant? = null
@@ -112,7 +116,6 @@ class BleConnectionManager(
             _currentCadence.value = null
             _currentSpeed.value = null
             _currentTreadmill.value = null
-            climbState = ClimbState()
             _stepsSinceStart.value = 0
             _lastDataReceivedTime.value = null
             stepTrackingStartTime = null
@@ -142,7 +145,6 @@ class BleConnectionManager(
 
           val treadmillData = gatt.getService(FITNESS_MACHINE_SERVICE_UUID)?.getCharacteristic(TREADMILL_DATA_UUID)
           if (treadmillData != null) {
-            climbState = ClimbState()
             enableNotifications(gatt, treadmillData)
             _connectionState.value = BleConnectionState.Connected
             _connectedDeviceInfo.value =

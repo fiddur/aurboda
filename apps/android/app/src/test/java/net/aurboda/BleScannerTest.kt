@@ -10,6 +10,7 @@ import net.aurboda.ble.RUNNING_SPEED_CADENCE_SERVICE_UUID
 import net.aurboda.ble.STEP_SENSOR_NAME_PATTERNS
 import net.aurboda.ble.SensorType
 import net.aurboda.ble.TREADMILL_DATA_UUID
+import net.aurboda.ble.detectSensorType
 import net.aurboda.ble.detectSensorTypeFromName
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -229,6 +230,42 @@ class BleScannerTest {
     @Test
     fun `detectSensorTypeFromName is case insensitive for lowercase`() {
         assertEquals(SensorType.RUNNING_SPEED_CADENCE, detectSensorTypeFromName("zwift runpod"))
+    }
+
+    private fun bytes(vararg values: Int) = ByteArray(values.size) { values[it].toByte() }
+
+    @Test
+    fun `detectSensorType takes an FTMS treadmill as a treadmill`() {
+        assertEquals(
+            SensorType.TREADMILL,
+            detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID), bytes(0x01, 0x01, 0x00), "Some Console"),
+        )
+    }
+
+    @Test
+    fun `detectSensorType takes FTMS without service data as a treadmill, also beside heart rate`() {
+        assertEquals(
+            SensorType.TREADMILL,
+            detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID, HEART_RATE_SERVICE_UUID), null, null),
+        )
+    }
+
+    @Test
+    fun `detectSensorType leaves out an FTMS indoor bike`() {
+        assertNull(detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID), bytes(0x01, 0x20, 0x00), "FTMS Bike"))
+    }
+
+    @Test
+    fun `detectSensorType offers the heart rate service of an FTMS rower as a heart rate monitor`() {
+        assertEquals(
+            SensorType.HEART_RATE,
+            detectSensorType(listOf(FITNESS_MACHINE_SERVICE_UUID, HEART_RATE_SERVICE_UUID), bytes(0x01, 0x10, 0x00), "Rower"),
+        )
+    }
+
+    @Test
+    fun `detectSensorType falls back to the name without FTMS`() {
+        assertEquals(SensorType.HEART_RATE, detectSensorType(emptyList(), null, "Polar H10"))
     }
 
     @Test
