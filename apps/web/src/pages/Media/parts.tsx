@@ -1,23 +1,29 @@
 import type { MediaSummary } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
+import { useQuery } from '@tanstack/react-query'
 import { format } from 'date-fns'
 import { useRef, useState } from 'preact/hooks'
 
+import { fetchUserSettings } from '../../state/api'
+import { auth } from '../../state/auth'
+import { browserTimezone } from '../../utils/browserTimezone'
 import {
   axisLabelIndexes,
   barPercent,
   BUCKET_HEADINGS,
   bucketAxisLabel,
   bucketLabel,
+  type FetchLimitState,
+  fetchLimitFor,
   listFooter,
-  MEDIA_FETCH_LIMITS,
   MEDIA_FIRST_ROWS,
   nextFetchLimit,
   nextShown,
   playsText,
   previousFetchLimit,
 } from './mediaView'
+import { summaryZone } from './mediaZone'
 import '../../components/sessions/sessions.css'
 
 const ALL_AXIS_LABELS_UP_TO = 12
@@ -86,16 +92,32 @@ export const PlaysCell = ({ plays, max }: { plays: number; max: number }) => (
 
 const lastPlayed = (iso: string) => format(new Date(iso), 'yyyy-MM-dd')
 
+/**
+ * The zone the page counts its days in, the one the summary buckets in; the browser's until the
+ * settings answer (`ready`), and when they fail.
+ */
+export const useSummaryZone = (): { zone: string; ready: boolean } => {
+  const settings = useQuery({
+    enabled: Boolean(auth.value.token),
+    queryFn: fetchUserSettings,
+    queryKey: ['userSettings'],
+    staleTime: 5 * 60 * 1000,
+  })
+  if (settings.isSuccess) return { ready: true, zone: summaryZone(settings.data.tz) }
+  return { ready: settings.isError, zone: browserTimezone() ?? 'UTC' }
+}
+
 /** The length the top lists are fetched with, back to the shortest whenever `viewKey` changes. */
 export const useFetchLimit = (viewKey: string) => {
-  const [state, setState] = useState<{ key: string; limit: number }>({
-    key: viewKey,
-    limit: MEDIA_FETCH_LIMITS[0],
-  })
-  const limit = state.key === viewKey ? state.limit : MEDIA_FETCH_LIMITS[0]
+  const state = useRef<FetchLimitState | null>(null)
+  const [, rerender] = useState(0)
+  state.current = fetchLimitFor(state.current, viewKey)
+  const { limit } = state.current
   const raise = () => {
     const next = nextFetchLimit(limit)
-    if (next !== null) setState({ key: viewKey, limit: next })
+    if (next === null) return
+    state.current = { key: viewKey, limit: next }
+    rerender((n) => n + 1)
   }
   return { limit, raise }
 }
@@ -142,7 +164,6 @@ export const ListFooter = ({
     </div>
   )
 
-/** What a top list needs to go on past the rows loaded: the page owns the fetch limit. */
 export interface MoreLists {
   fetchLimit: number
   onNeedMore: () => void

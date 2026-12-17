@@ -92,6 +92,7 @@ export const tableCreationOrder = [
   'raw_records',
   'raw_records_indexes',
   'media_artist_kinds',
+  'media_artist_kinds_kind_check',
   'health_bridge_stream_samples',
   'time_series',
   'time_series_indexes',

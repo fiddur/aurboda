@@ -12,7 +12,7 @@ import {
 } from '@aurboda/api-spec'
 
 import { getMediaPlays } from '../../db/index.ts'
-import { dayKey } from '../day-keys.ts'
+import { dayKey, dayStartInTz, shiftDayKey } from '../day-keys.ts'
 import { loadArtistKinds } from '../media-artist-kinds.ts'
 import { remembered, withEffectiveKinds } from '../media-plays.ts'
 import { getUserTimezone } from '../settings.ts'
@@ -52,6 +52,14 @@ export const autoMediaBucket = (start: Date, end: Date, tz: string): MediaSummar
   if (within({ years: 5 })) return 'month'
   return 'year'
 }
+
+/** The bucket for the days from the first play's to the last play's, so a long window with few plays still gets bars. */
+export const playedDaysBucket = (first: number, last: number, tz: string): MediaSummaryBucket =>
+  autoMediaBucket(
+    dayStartInTz(dayKey(new Date(first), tz), tz),
+    dayStartInTz(shiftDayKey(dayKey(new Date(last), tz), 1), tz),
+    tz,
+  )
 
 const bucketStartOf = (day: string, bucket: MediaSummaryBucket): string => {
   switch (bucket) {
@@ -283,22 +291,28 @@ export const summarizeMediaPlays = (
   const startMs = options.start.getTime()
   const endMs = options.end.getTime()
   const previousStartMs = Math.max(0, 2 * startMs - endMs)
-  const artistFilter = options.artist === undefined ? '' : mediaArtistKey(options.artist)
+  const artistFilter = options.artist === undefined ? undefined : mediaArtistKey(options.artist)
   const kinds = new Set(options.kinds)
-  const bucket = options.bucket ?? autoMediaBucket(options.start, options.end, tz)
 
   const artistKey = remembered(mediaArtistKey)
   const timed = plays
     .map((play) => timedPlay(play, artistKey))
-    .filter((p) => !Number.isNaN(p.at) && (artistFilter === '' || p.artistKey === artistFilter))
+    .filter(
+      (p) =>
+        !Number.isNaN(p.at) &&
+        (artistFilter === undefined || (artistFilter !== '' && p.artistKey === artistFilter)),
+    )
   const current = timed.filter((p) => p.at >= startMs && p.at < endMs)
   const previous = timed.filter((p) => p.at >= previousStartMs && p.at < startMs && kinds.has(p.kind))
   const counted = current.filter((p) => kinds.has(p.kind))
   const { byArtist, kindCounts } = countKinds(current)
   const groups = groupPlays(counted)
-  const { buckets, days } = countBuckets(counted, bucket, tz)
   const first = counted.reduce((min, p) => Math.min(min, p.at), Number.POSITIVE_INFINITY)
   const last = counted.reduce((max, p) => Math.max(max, p.at), Number.NEGATIVE_INFINITY)
+  const bucket =
+    options.bucket ??
+    (counted.length > 0 ? playedDaysBucket(first, last, tz) : autoMediaBucket(options.start, options.end, tz))
+  const { buckets, days } = countBuckets(counted, bucket, tz)
 
   return {
     albums: groups.albums.size,

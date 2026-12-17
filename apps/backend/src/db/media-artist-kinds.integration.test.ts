@@ -1,6 +1,8 @@
+import { mediaKindSchema } from '@aurboda/api-spec'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
+import { query } from './connection.ts'
 import { clearMediaArtistKind, getMediaArtistKinds, setMediaArtistKind } from './media-artist-kinds.ts'
 
 const CONTAINER_TIMEOUT = 120_000
@@ -60,5 +62,23 @@ describe('media artist kinds (integration)', () => {
 
   test('refuses a blank artist', async () => {
     await expect(setMediaArtistKind(getTestUser(), '   ', 'music')).rejects.toThrow()
+  })
+
+  test('stores every kind the api-spec defines', async () => {
+    const user = getTestUser()
+    for (const kind of mediaKindSchema.options) await setMediaArtistKind(user, `artist ${kind}`, kind)
+
+    expect((await getMediaArtistKinds(user)).map((k) => k.kind).toSorted()).toEqual(
+      [...mediaKindSchema.options].toSorted(),
+    )
+  })
+
+  test('refuses a kind the api-spec does not define', async () => {
+    await expect(
+      query(
+        getTestUser(),
+        `INSERT INTO media_artist_kinds (artist_key, artist, kind) VALUES ('bjork', 'Björk', 'podcast')`,
+      ),
+    ).rejects.toThrow(/media_artist_kinds_kind_check/)
   })
 })

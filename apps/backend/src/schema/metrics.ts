@@ -95,6 +95,18 @@ export const metricsTables: Record<string, string> = {
     )
   `,
 
+  // NOT VALID: a row already stored with an unknown kind stays (the read side drops it) rather than
+  // failing the startup that adds the check. Widening it to a new kind means replacing it under the
+  // same name, as note_links_more_targets does.
+  media_artist_kinds_kind_check: `
+    DO $$ BEGIN
+      IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'media_artist_kinds_kind_check') THEN
+        ALTER TABLE media_artist_kinds ADD CONSTRAINT media_artist_kinds_kind_check
+          CHECK (kind IN ('music', 'spoken', 'video')) NOT VALID;
+      END IF;
+    END $$
+  `,
+
   // Where each Health Bridge stream sample (kept as no raw record) was written, so its deletion finds the point
   health_bridge_stream_samples: `
     CREATE TABLE IF NOT EXISTS health_bridge_stream_samples (

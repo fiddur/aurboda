@@ -28,6 +28,7 @@ import {
   percentChange,
   toggleKind,
 } from './mediaView'
+import { todayIn, zonedWindow } from './mediaZone'
 import {
   type MoreLists,
   NameWithArtist,
@@ -36,6 +37,7 @@ import {
   TopList,
   useFetchLimit,
   usePlaceholderView,
+  useSummaryZone,
 } from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
@@ -221,7 +223,8 @@ const nothingToAsk = (range: MediaWindow | null, kinds: MediaKindFilter[]): stri
 
 export function Media() {
   const { path, query, route } = useLocation()
-  const now = new Date()
+  const summaryZone = useSummaryZone()
+  const now = todayIn(new Date(), summaryZone.zone)
   const period = periodFromQuery(query)
   const kinds = kindsFromQuery(query.kinds)
   const range = windowOf(period, now)
@@ -230,13 +233,12 @@ export function Media() {
 
   const navigate = (changes: Record<string, string | undefined>) => route(hrefWithQuery(path, query, changes))
 
-  const start = range?.start.toISOString() ?? ''
-  const end = range?.end.toISOString() ?? ''
+  const { end, start } = range ? zonedWindow(range, summaryZone.zone) : { end: '', start: '' }
   const kindsParam = kinds.join(',')
   const viewKey = mediaViewKey(query)
   const fetchLimit = useFetchLimit(viewKey)
   const summary = useQuery({
-    enabled: isLoggedIn && note === null,
+    enabled: isLoggedIn && note === null && summaryZone.ready,
     placeholderData: keepPreviousData,
     queryFn: () => fetchMediaSummary({ end, kinds: kindsParam, limit: fetchLimit.limit, start }),
     queryKey: ['media-summary', start, end, kindsParam, fetchLimit.limit],
