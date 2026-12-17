@@ -36,8 +36,10 @@ The rules:
 
 - The first response within **2 seconds** of the circle counts. Its time is from the circle
   appearing to the press.
-- A press **before** the circle appears is a **false start**. The wait then starts again with a new
-  random delay.
+- A press **before** the circle appears is a **false start**, and so is one within **100 ms** of it:
+  no one reacts to what they see that fast, so such a press was started before the circle appeared
+  (an anticipation, scored as in the PVT-B). The feedback is **Too soon**. After a press before the
+  circle the wait starts again with a new random delay.
 - If the page was held up (a slow phone, say) so that the circle would appear more than 4.5 seconds
   into its wait, it is not shown: the wait starts again with a new random delay and nothing is
   recorded, since the server would refuse a trial with that wait. A press that comes more than 4.5
@@ -57,14 +59,17 @@ locking the screen stops the run, and nothing is saved. The screen is kept on du
 
 ### The summary
 
-The server computes the summary from the trials itself; it never takes one from the client.
+The server computes the summary from the trials itself; it never takes one from the client. A trial
+sent as a `response` under 100 ms is counted as a false start there too, whatever sent it. The floor
+came in after the first runs were saved (#2386); their summaries were computed without it and are
+kept as they were.
 
 | Field          | What it is                                                                       |
 | -------------- | -------------------------------------------------------------------------------- |
 | `median_ms`    | The median time of the responses, rounded to 0.1 ms; null when there were none   |
 | `lapses`       | Responses slower than 500 ms, plus misses                                        |
-| `false_starts` | Presses before the circle                                                        |
-| `responses`    | Responses within 2 seconds                                                       |
+| `false_starts` | Presses before the circle or within 100 ms of it                                 |
+| `responses`    | Responses 100 ms to 2 seconds after the circle                                   |
 | `misses`       | Circles with no response within 2 seconds                                        |
 | `device`       | The browser's user agent, the refresh rate measured (Hz, or null), and `browser` |
 

@@ -83,16 +83,21 @@ const median = (values: readonly number[]): number | null => {
   return sorted.length % 2 === 1 ? sorted[middle]! : (sorted[middle - 1]! + sorted[middle]!) / 2
 }
 
+/** A response sooner than this was started before the stimulus: counted as a false start, from any client. */
+const isAnticipation = (reaction: number): boolean => reaction < REACTION_V1.anticipation_ms
+
 export const summarizeReactionTrials = (
   trials: readonly ReactionTrial[],
 ): Omit<ReactionRunSummary, 'device'> => {
-  const reactions = trials.flatMap((trial) =>
+  const pressed = trials.flatMap((trial) =>
     trial.kind === 'response' && trial.reaction_ms !== null ? [trial.reaction_ms] : [],
   )
+  const reactions = pressed.filter((reaction) => !isAnticipation(reaction))
   const misses = trials.filter((trial) => trial.kind === 'miss').length
   const middle = median(reactions)
   return {
-    false_starts: trials.filter((trial) => trial.kind === 'false_start').length,
+    false_starts:
+      trials.filter((trial) => trial.kind === 'false_start').length + (pressed.length - reactions.length),
     lapses: reactions.filter((reaction) => reaction > REACTION_V1.lapse_ms).length + misses,
     median_ms: middle === null ? null : round1(middle),
     misses,
@@ -111,7 +116,10 @@ const trialProblem = (trial: ReactionTrial, previousAt: number): string | null =
     return `a ${trial.kind === 'miss' ? 'miss' : 'false start'} must have reaction_ms null`
   }
   const minWait = trial.kind === 'false_start' ? 0 : REACTION_V1.min_wait_ms
-  const maxWait = REACTION_V1.max_wait_ms + REACTION_V1.wait_slack_ms
+  const maxWait =
+    REACTION_V1.max_wait_ms +
+    REACTION_V1.wait_slack_ms +
+    (trial.kind === 'false_start' ? REACTION_V1.anticipation_ms : 0)
   if (trial.wait_ms < minWait || trial.wait_ms > maxWait) {
     return `wait_ms must be between ${minWait} and ${maxWait}`
   }
