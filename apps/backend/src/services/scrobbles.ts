@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 import type { Activity, RawRecord } from '../db/types.ts'
 
-import { insertActivities, insertRawRecords } from '../db/index.ts'
+import { insertActivities, mergeRawRecords } from '../db/index.ts'
 
 export type ScrobbleReceiver = 'listenbrainz' | 'audioscrobbler'
 
@@ -22,13 +22,13 @@ export interface Scrobble {
 
 export interface ScrobbleStoreDeps {
   insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
-  insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
+  mergeRawRecords: (user: string, records: RawRecord[]) => Promise<void>
 }
 
 /** Looked up per call, not at import: a test that mocks the db module without these must still load this one. */
 export const defaultScrobbleStoreDeps: ScrobbleStoreDeps = {
   insertActivities: (user, activities) => insertActivities(user, activities),
-  insertRawRecords: (user, records) => insertRawRecords(user, records),
+  mergeRawRecords: (user, records) => mergeRawRecords(user, records),
 }
 
 /** `external_id` is `varchar(255)` on `activities` and `raw_records`. */
@@ -37,7 +37,9 @@ const HASH_HEX_LENGTH = 64
 
 /**
  * Shared by the Last.fm pull and the receivers, so a play that arrives both ways is one row. An id too long for
- * the column keeps its start and ends in a hash of the whole; a shorter one is as it always was.
+ * the column keeps its start and ends in a hash of the whole; a shorter one is as it always was. The cut counts
+ * UTF-16 units and can split a surrogate pair (stored as U+FFFD); it stays so, since a changed id would store
+ * such a play again.
  */
 export const scrobbleExternalId = (scrobble: Pick<Scrobble, 'artist' | 'timestamp' | 'track'>): string => {
   const id = `${scrobble.timestamp.getTime()}-${scrobble.track}-${scrobble.artist}`
@@ -86,6 +88,6 @@ export const storeScrobbles = async (
 ): Promise<{ stored: number }> => {
   if (scrobbles.length === 0) return { stored: 0 }
   await deps.insertActivities(user, scrobbles.map(toActivity))
-  await deps.insertRawRecords(user, scrobbles.map(toRawRecord))
+  await deps.mergeRawRecords(user, scrobbles.map(toRawRecord))
   return { stored: scrobbles.length }
 }

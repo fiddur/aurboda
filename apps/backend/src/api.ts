@@ -85,6 +85,7 @@ import {
   purgeDeletedCheckIns,
   purgeDeletedTestRuns,
   rederiveHealthConnectEventsOnce,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
   removeFeedFollowersOnHost,
   resolveOrCreateActivityType,
@@ -790,6 +791,10 @@ const main = async () => {
       try {
         const { days, skipped: alreadyDone } = await rematerializeSupersededOnce(user)
         if (!alreadyDone) console.info(`🔁 Re-materialized supersession for ${user} over ${days} day(s)`)
+        const dayRows = await rematerializeDayRowsOnce(user)
+        if (!dayRows.skipped) {
+          console.info(`🔁 Re-materialized whole-day rows for ${user} over ${dayRows.days} day(s)`)
+        }
       } catch (error) {
         console.error(`⚠️ Supersession re-materialization failed for ${user}:`, error)
       }

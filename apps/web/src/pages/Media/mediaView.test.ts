@@ -11,6 +11,7 @@ import {
   kindsFromQuery,
   kindSetFor,
   kindsQuery,
+  fetchLimitFor,
   listFooter,
   MEDIA_FETCH_LIMITS,
   MEDIA_FIRST_ROWS,
@@ -239,6 +240,23 @@ describe('nextFetchLimit', () => {
   })
 })
 
+describe('fetchLimitFor', () => {
+  test('starts at the shortest limit', () => {
+    expect(fetchLimitFor(null, 'A')).toEqual({ key: 'A', limit: 100 })
+  })
+
+  test('keeps a limit raised in the view on screen', () => {
+    const raised = { key: 'A', limit: 500 }
+    expect(fetchLimitFor(raised, 'A')).toBe(raised)
+  })
+
+  test('starts over in a view left and come back to', () => {
+    const inB = fetchLimitFor({ key: 'A', limit: 500 }, 'B')
+    expect(inB).toEqual({ key: 'B', limit: 100 })
+    expect(fetchLimitFor(inB, 'A')).toEqual({ key: 'A', limit: 100 })
+  })
+})
+
 describe('listFooter', () => {
   test('says nothing when every row fits in the first ten', () => {
     expect(listFooter({ fetchLimit: 100, loaded: 7, shown: 10, total: 7 })).toEqual({
@@ -258,6 +276,17 @@ describe('listFooter', () => {
     expect(listFooter({ fetchLimit: 100, loaded: 100, shown: 100, total: 1234 })).toEqual({
       more: true,
       text: `Showing 100 of ${(1234).toLocaleString()}`,
+    })
+  })
+
+  test('offers no more when the list is exactly as long as the fetch limit', () => {
+    expect(listFooter({ fetchLimit: 100, loaded: 100, shown: 100, total: 100 })).toEqual({
+      more: false,
+      text: null,
+    })
+    expect(listFooter({ fetchLimit: 500, loaded: 500, shown: 500, total: 500 })).toEqual({
+      more: false,
+      text: null,
     })
   })
 

@@ -7,6 +7,7 @@ import {
   insertActivities,
   insertActivity,
   materializeSuperseded,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
 } from './activities/index.ts'
 import { landCatalogActivityType } from './activity-type-definitions.ts'
@@ -376,11 +377,31 @@ describe('superseded_by materialization', () => {
       expect(await sumHours(user, 'menstruation')).toBeCloseTo(5 * 24, 5)
     })
 
-    test('touching Health Connect day rows alone count once', async () => {
+    test('touching Health Connect day rows alone each stay live and count every day', async () => {
       const user = getTestUser()
       await insertActivities(user, hcDays(3))
+      expect(await countActive(user, 'menstruation')).toBe(3)
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(3 * 24, 5)
+    })
+
+    test('rematerializeDayRowsOnce clears the chained marks of day rows stored before, once (#2422)', async () => {
+      const user = getTestUser()
+      await insertActivities(user, hcDays(3))
+      const [day1, day2, day3] = [await hcDayRow(user, 1), await hcDayRow(user, 2), await hcDayRow(user, 3)]
+      const chain = async () => {
+        await query(user, `UPDATE activities SET superseded_by = $1 WHERE id = $2`, [day1.id, day2.id])
+        await query(user, `UPDATE activities SET superseded_by = $1 WHERE id = $2`, [day2.id, day3.id])
+      }
+      await chain()
+      await ensureSchemaMigrationsTable(await getDbForUser(user))
+      await query(user, `DELETE FROM schema_migrations WHERE name = 'rematerialize_day_rows_v1'`)
+
+      expect(await rematerializeDayRowsOnce(user)).toEqual({ days: 2, skipped: false })
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(3 * 24, 5)
+
+      await chain()
+      expect(await rematerializeDayRowsOnce(user)).toEqual({ days: 0, skipped: true })
       expect(await countActive(user, 'menstruation')).toBe(1)
-      expect(await sumHours(user, 'menstruation')).toBeCloseTo(24, 5)
     })
 
     test("a later window never rewrites a context row's own mark", async () => {

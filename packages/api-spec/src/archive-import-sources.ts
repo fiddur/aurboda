@@ -249,10 +249,5 @@ export const isSplitXmlPath = (info: ArchiveImportSourceInfo, path: string): boo
 export const isSplitCsvPath = (info: ArchiveImportSourceInfo, path: string): boolean =>
   matchesAny(info.split_csv_paths, archivePartBasePath(path))
 
-const paddedPartPath = (path: string, k: number): string => `${path}#${String(k).padStart(5, '0')}`
-
-/** The path of part `k` (from 1) of a file sent in parts as XML: `<path>#<k>`, the number zero-padded to five digits. */
-export const xmlPartPath = paddedPartPath
-
-/** The path of part `k` (from 1) of a file sent in parts as CSV: `<path>#<k>`, the number zero-padded to five digits. */
-export const csvPartPath = paddedPartPath
+/** The path of part `k` (from 1) of a file sent in parts as XML or CSV: `<path>#<k>`, the number zero-padded to five digits. */
+export const paddedPartPath = (path: string, k: number): string => `${path}#${String(k).padStart(5, '0')}`

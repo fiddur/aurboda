@@ -11,6 +11,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.Worker
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -47,8 +48,11 @@ class ActivityTimerSyncWorker(
     override suspend fun doWork(): Result {
         val retry = runActivityTimerSync(applicationContext, reconcile = true)
         renderActivityTimers(applicationContext)
+        // An immediate run must not push back a held run already waiting.
+        val policy =
+            if (inputData.getBoolean(KEY_HELD, false)) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.KEEP
         nextHeldStart(ActivityTimerStore.records(applicationContext), System.currentTimeMillis())?.let {
-            enqueueAt(applicationContext, it, ExistingWorkPolicy.APPEND_OR_REPLACE)
+            enqueueAt(applicationContext, it, policy)
         }
         return if (retry) Result.retry() else Result.success()
     }
@@ -57,9 +61,12 @@ class ActivityTimerSyncWorker(
         private const val WORK_NAME = "activity_timer_sync"
         private const val HELD_WORK_NAME = "activity_timer_sync_held"
         private const val HELD_MARGIN_MILLIS = 500L
+        private const val KEY_HELD = "held"
 
         fun enqueue(context: Context) {
-            WorkManager.getInstance(context).enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request(0))
+            WorkManager
+                .getInstance(context)
+                .enqueueUniqueWork(WORK_NAME, ExistingWorkPolicy.REPLACE, request(0, held = false))
         }
 
         /**
@@ -72,11 +79,12 @@ class ActivityTimerSyncWorker(
             policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE,
         ) {
             val delay = (atMillis - System.currentTimeMillis()).coerceAtLeast(0) + HELD_MARGIN_MILLIS
-            WorkManager.getInstance(context).enqueueUniqueWork(HELD_WORK_NAME, policy, request(delay))
+            WorkManager.getInstance(context).enqueueUniqueWork(HELD_WORK_NAME, policy, request(delay, held = true))
         }
 
-        private fun request(delayMillis: Long) =
+        private fun request(delayMillis: Long, held: Boolean) =
             OneTimeWorkRequestBuilder<ActivityTimerSyncWorker>()
+                .setInputData(workDataOf(KEY_HELD to held))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                 .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)

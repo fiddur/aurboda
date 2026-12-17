@@ -187,7 +187,7 @@ export const oidcClients = ['app'] as const
 
 export const oidcClientSchema = z.enum(oidcClients).meta({
   description:
-    'Who started the sign-in when it is not the web: app is the Android app, which the callback sends back to net.aurboda.oidc://callback with ?code= or ?error=',
+    'Who started the sign-in when it is not the web: app is the Android app, which the callback sends back to net.aurboda.oidc://callback with ?code= (a login), ?signup_code= (a new account), ?link_code= (a link) or ?error=',
   id: 'OidcClient',
 })
 
@@ -207,6 +207,12 @@ export const oidcStartBodySchema = z
   .meta({ id: 'OidcStartBody' })
 
 export type OidcStartBody = z.infer<typeof oidcStartBodySchema>
+
+export const oidcLinkStartBodySchema = z
+  .object({ client: oidcClientSchema.optional() })
+  .meta({ id: 'OidcLinkStartBody' })
+
+export type OidcLinkStartBody = z.infer<typeof oidcLinkStartBodySchema>
 
 export const oidcStartResponseSchema = baseResponseSchema
   .extend({

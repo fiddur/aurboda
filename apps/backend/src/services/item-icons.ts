@@ -58,8 +58,8 @@ const idKeyFor = (key: string, index: ItemIconIndex): string | undefined => {
 /**
  * `item_icons` with every name key (a tag display name, a category path) moved to the id key of the item it
  * names, so a renamed item keeps its icon. An id key already present wins over a name key for the same item,
- * and among name keys the first wins; a name key that loses is counted as `discarded`. A name key that names no item is dropped when `dropUnmatched`, else
- * kept. A second run changes nothing.
+ * and among name keys the first wins; a name key that loses is counted as `discarded`. A name key that names
+ * no item is dropped when `dropUnmatched`, else kept. A second run changes nothing.
  */
 export const rekeyItemIcons = (
   icons: Record<string, string>,

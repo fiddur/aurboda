@@ -98,27 +98,27 @@ taken over unrounded scores and rounded at the end.
 the Huberman Lab guest series (episode 1, 2023) that Aurboda can read today, and a mobility battery
 scored against published norms. Every row looks back 12 months.
 
-| Area                  | Test                                 | Source                                                                 | Reference (100 points)                                       | Minimum                   |
-| --------------------- | ------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------ | ------------------------- |
-| Power                 | Broad jump                           | `broad_jump`, best                                                     | Your height                                                  |                           |
-| Power                 | Vertical jump                        | `vertical_jump`, best                                                  | Men 61 cm, women 52 cm                                       |                           |
-| Strength              | Grip strength                        | `grip_strength_left` / `_right`, best, the weaker                      | Men 60 kg, women 35 kg                                       | Men 40 kg                 |
-| Strength              | Dead hang                            | Longest Dead Hang                                                      | 60 s                                                         | 30 s                      |
-| Strength              | Leg extension                        | Best e1RM of the seated leg extension machine                          | Your bodyweight                                              |                           |
-| Strength              | Goblet squat hold at half bodyweight | Longest Goblet Squat Hold                                              | 45 s                                                         |                           |
-| Muscle mass           | Fat-free mass index                  | `ffmi_normalized`, latest                                              | Men 20, women 18                                             |                           |
-| Muscular endurance    | Push-ups                             | Most push-ups in a set                                                 | Men 25, women 15                                             | Men 10                    |
-| Muscular endurance    | Front plank                          | Longest plank                                                          | 60 s                                                         |                           |
-| Muscular endurance    | Side plank                           | Longest side bridge                                                    | 45 s                                                         |                           |
-| Anaerobic capacity    | Heart rate recovery, 1 min           | `heart_rate_recovery`, best                                            | 30 bpm                                                       |                           |
-| Aerobic capacity      | VO2 max                              | `vo2_max`, latest                                                      | Men 50, women 30                                             | Men 35                    |
-| Aerobic capacity      | Resting heart rate                   | `resting_heart_rate`, latest, lower is better                          | 60 bpm, 0 points at 100                                      |                           |
-| Long steady endurance | Longest steady effort                | `longest_steady_effort`, best                                          | 20 min                                                       |                           |
-| Mobility              | Knee to wall                         | `knee_to_wall_left` / `_right`, latest, the weaker                     | 11 cm                                                        | 7 cm                      |
-| Mobility              | Sit and reach                        | `sit_and_reach`, latest                                                | Men −1.5 cm, women 5 cm, 0 points at 26 cm short of the toes | Men −10.5 cm, women −4 cm |
-| Mobility              | Deep squat                           | `deep_squat_score`, latest                                             | 3                                                            | 2                         |
-| Mobility              | Back scratch                         | `back_scratch_left` / `_right`, latest, the weaker                     | None                                                         |                           |
-| Mobility              | Heel to buttock                      | `heel_to_buttock_left` / `_right`, latest, lower is better, the weaker | None                                                         |                           |
+| Area                  | Test                                 | Source                                                                 | Reference (100 points)                                       | Minimum                    |
+| --------------------- | ------------------------------------ | ---------------------------------------------------------------------- | ------------------------------------------------------------ | -------------------------- |
+| Power                 | Broad jump                           | `broad_jump`, best                                                     | Your height                                                  |                            |
+| Power                 | Vertical jump                        | `vertical_jump`, best                                                  | Men 61 cm, women 52 cm                                       |                            |
+| Strength              | Grip strength                        | `grip_strength_left` / `_right`, best, the weaker                      | Men 60 kg, women 35 kg                                       | Men 40 kg                  |
+| Strength              | Dead hang                            | Longest Dead Hang                                                      | 60 s                                                         | 30 s                       |
+| Strength              | Leg extension                        | Best e1RM of the seated leg extension machine                          | Your bodyweight                                              |                            |
+| Strength              | Goblet squat hold at half bodyweight | Longest Goblet Squat Hold                                              | 45 s                                                         |                            |
+| Muscle mass           | Fat-free mass index                  | `ffmi_normalized`, latest                                              | Men 20, women 18                                             |                            |
+| Muscular endurance    | Push-ups                             | Most push-ups in a set                                                 | Men 25, women 15                                             | Men 10                     |
+| Muscular endurance    | Front plank                          | Longest plank                                                          | 60 s                                                         |                            |
+| Muscular endurance    | Side plank                           | Longest side bridge                                                    | 45 s                                                         |                            |
+| Anaerobic capacity    | Heart rate recovery, 1 min           | `heart_rate_recovery`, best                                            | 30 bpm                                                       |                            |
+| Aerobic capacity      | VO2 max                              | `vo2_max`, latest                                                      | Men 50, women 30                                             | Men 35                     |
+| Aerobic capacity      | Resting heart rate                   | `resting_heart_rate`, latest, lower is better                          | 60 bpm, 0 points at 100                                      |                            |
+| Long steady endurance | Longest steady effort                | `longest_steady_effort`, best                                          | 20 min                                                       |                            |
+| Mobility              | Knee to wall                         | `knee_to_wall_left` / `_right`, latest, the weaker                     | 11 cm                                                        | 7 cm                       |
+| Mobility              | Sit and reach                        | `sit_and_reach`, latest                                                | Men −1.5 cm, women 5 cm, 0 points at 26 cm short of the toes | Men −10.5 cm, women −4 cm  |
+| Mobility              | Deep squat                           | `deep_squat_score`, latest                                             | 3                                                            | 2                          |
+| Mobility              | Back scratch                         | `back_scratch_left` / `_right`, latest, the weaker                     | Men −3 cm, women 2 cm, 0 points at 25 cm apart               | Men −8.5 cm, women −1.5 cm |
+| Mobility              | Heel to buttock                      | `heel_to_buttock_left` / `_right`, latest, lower is better, the weaker | 5 cm                                                         | 8 cm                       |
 
 Where the levels come from: where Galpin names both a minimum and a better level, 100 points sits on
 the better one and the minimum is the mark. For women he gives only a minimum for grip strength and
@@ -126,17 +126,21 @@ VO2 max, so that is their reference. The leg extension, the planks and the women
 come from summaries of the episode, not from its notes. Every level can be changed: the template is
 copied into the user's scorecard, not linked.
 
-The mobility levels come from population norms, not from Galpin, and only where a published norm
-holds up: knee to wall from the international norms of the weight-bearing lunge test (McBride et al.
-2026), sit and reach from the Canadian Health Measures Survey (the median of adults 20 to 39 as the
-reference and the 20th percentile as the minimum, read as centimetres past the toes), and the deep
-squat from the Functional Movement Screen's 0 to 3 score. Back scratch has norms only for people of
-60 and over and heel to buttock none in centimetres, so those two show their value and trend and
-score nothing. The mobility rows read the latest value, since mobility is a state rather than a
-record, and do not adjust for age. A scorecard started from the template before the area was added
-does not get it by itself: start over from the template, or add the tests in the editor. See
-[Mobility battery](mobility-battery.md) for the tests, how to measure them, the tables and the check-in
-form that logs them.
+The mobility levels come from population norms, not from Galpin:
+
+- knee to wall from the international norms of the weight-bearing lunge test (McBride et al. 2026);
+- sit and reach from the Canadian Health Measures Survey (the median of adults 20 to 39 as the
+  reference and the 20th percentile as the minimum, read as centimetres past the toes);
+- the deep squat from the Functional Movement Screen's 0 to 3 score;
+- back scratch from Norwegian adults of 20 to 65 (the mean at 30 to 39 as the reference, its lower
+  quartile as the minimum);
+- heel to buttock from a small study of young men, the only adult table in centimetres.
+
+The mobility rows read the latest value, since mobility is a state rather than a record, and do not
+adjust for age. A scorecard started from the template before the area was added does not get it by
+itself: start over from the template, or add the tests in the editor. See
+[Mobility battery](mobility-battery.md) for the tests, how to measure them, the tables and the
+check-in form that logs them.
 
 The [fat-free mass index](fat-free-mass-index.md) is a stored metric; the jumps, grip, heart rate
 recovery and longest steady effort are [metric catalogue](metric-catalog.md) metrics, logged by hand

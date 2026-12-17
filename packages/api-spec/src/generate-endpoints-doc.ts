@@ -232,7 +232,11 @@ const endpointTable = (endpoints: readonly Endpoint[], withAudience = false): st
 
 const REGEX_SPECIAL = /[.*+?^$()|[\]\\]/g
 
-/** An anchored regular expression matching any of the public paths, `{param}` matching one segment. */
+/**
+ * An anchored regular expression matching any of the public paths, `{param}` matching one segment, with or without
+ * a trailing slash: the backend routes both alike, and some clients are given the slashed form (GNU FM apps get
+ * `/api/audioscrobbler/2.0/`).
+ */
 export const pathPattern = (
   publicPaths: readonly string[],
   rawAlternatives: readonly string[] = [],
@@ -246,7 +250,7 @@ export const pathPattern = (
     ),
     ...rawAlternatives,
   ]
-  return alternatives.length === 1 ? `^${alternatives[0]}$` : `^(?:${alternatives.join('|')})$`
+  return alternatives.length === 1 ? `^${alternatives[0]}/?$` : `^(?:${alternatives.join('|')})/?$`
 }
 
 const proxyEndpointsOf = (

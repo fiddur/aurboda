@@ -222,9 +222,12 @@ changes the text.
   - the activities other than sleep that started on the entry's day (a `day` entry's
     date, a `time` entry's local date), in time order, at most 12. Location visits,
     screen-time spans and every type kept off the timeline (music scrobbles among them)
-    are left out, and so is a type and title that occurs more than three times that day:
-    a routine, not something an entry is about. Reason `same_day`. Activities are read as
-    the activity list reads them, so merges and rules apply.
+    are left out, and so is a type and title that occurs more than three times that day
+    (`NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX` in api-spec):
+    a routine, not something an entry is about. An untitled activity counts under its
+    type's name, so four untitled walks on one day are left out too. Reason `same_day`.
+    Activities are read as the activity list reads them, so merges and rules apply. Sleep
+    is read even when it is kept off the timeline, for the `night_sleep` suggestion.
 
   What the entry is already related to, and what was dismissed for it, is left out.
   Each suggestion is a `related` item (`entity_type`, `entity_id`, `label`, an

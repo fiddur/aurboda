@@ -33,6 +33,7 @@ export const garminLifecycleJob = (
 
 export interface GarminLifecycleDeps {
   probeGrant: (user: string) => Promise<GarminGrantProbe>
+  currentPermissions: (user: string) => Promise<string[] | null>
   /** Drops the grant, the mapping and the push sync states without calling Garmin. */
   forgetGrant: (user: string) => Promise<void>
   /** Resolves true only when the stored scopes changed. */
@@ -68,12 +69,16 @@ const handleDeregistration = async (deps: GarminLifecycleDeps, user: string) => 
 
 /**
  * A check Garmin could not answer is audited and not thrown; anything else that fails is
- * thrown for the queue to retry, and both steps are safe to run again.
+ * thrown for the queue to retry, and both steps are safe to run again. A permission change stores
+ * what Garmin says is shared when the job runs, not what the notice carried, so a retried job that
+ * runs after a newer one cannot put back older permissions; the notice's list is the fallback when
+ * Garmin cannot be asked.
  */
 export const processGarminLifecycleJob = async (
   deps: GarminLifecycleDeps,
-  { deregistration, permissions, user }: GarminLifecycleJob,
+  { deregistration, permissions: notified, user }: GarminLifecycleJob,
 ): Promise<void> => {
+  const permissions = notified && ((await deps.currentPermissions(user)) ?? notified)
   if (permissions && (await deps.updateGrantScopes(user, permissions))) {
     await deps.auditInfo(user, 'auth', 'Garmin: shared data changed', { permissions })
   }

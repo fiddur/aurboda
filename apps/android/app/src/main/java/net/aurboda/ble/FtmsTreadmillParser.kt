@@ -171,6 +171,52 @@ fun ClimbState.next(packet: TreadmillReading): ClimbState {
   )
 }
 
+/** The climb kept from a treadmill that dropped while auto-reconnect was on, for the reconnect to the same one. */
+data class CarriedClimb(
+  val address: String,
+  val state: ClimbState,
+)
+
+fun climbOnConnect(
+  carried: CarriedClimb?,
+  address: String,
+): ClimbState = carried?.takeIf { it.address == address }?.state ?: ClimbState()
+
+fun climbToCarry(
+  address: String,
+  state: ClimbState,
+  willReconnect: Boolean,
+): CarriedClimb? = if (willReconnect) CarriedClimb(address, state) else null
+
+const val TREADMILL_LABEL = "Treadmill"
+
+private val FITNESS_MACHINE_TYPE_LABELS =
+  listOf(
+    TREADMILL_LABEL,
+    "Cross trainer",
+    "Step climber",
+    "Stair climber",
+    "Rower",
+    "Indoor bike",
+  )
+
+/**
+ * Names the machine from the FTMS advertisement's Service Data: a flags byte, then the Fitness
+ * Machine Type bitfield (little-endian, bit 0 treadmill). The treadmill bit wins when several are
+ * set, and missing or empty data reads as a treadmill, since that is what a bare FTMS service was
+ * taken for before the data was read.
+ */
+fun fitnessMachineLabel(serviceData: ByteArray?): String {
+  if (serviceData == null || serviceData.size < 2) return TREADMILL_LABEL
+  val types = serviceData[1].toInt() and 0xFF
+  return FITNESS_MACHINE_TYPE_LABELS.indices
+    .firstOrNull { (types and (1 shl it)) != 0 }
+    ?.let { FITNESS_MACHINE_TYPE_LABELS[it] }
+    ?: TREADMILL_LABEL
+}
+
+fun isTreadmillAdvertisement(serviceData: ByteArray?): Boolean = fitnessMachineLabel(serviceData) == TREADMILL_LABEL
+
 /** Every moving sample is kept, and the first zero after one marks the stop; an idle belt's zeros are dropped. */
 fun shouldRecordSpeed(
   previousRecordedKmh: Float?,

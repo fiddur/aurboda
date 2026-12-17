@@ -5,6 +5,11 @@ export const passwordFormError = (current: string, next: string, repeat: string)
   return null
 }
 
-export const passwordChangedMessage = (embedded: boolean): string =>
-  'Password changed. Every other device and browser was signed out, the Android app included; API tokens and MCP connections keep working.' +
-  (embedded ? ' The app will ask you to sign in again with the new password.' : '')
+export const passwordChangedMessage = (embedded: boolean, appKeepsSession: boolean): string => {
+  const base =
+    'Password changed. Every other device and browser was signed out; API tokens and MCP connections keep working.'
+  if (!embedded) return `${base} The Android app was signed out too.`
+  return appKeepsSession
+    ? `${base} The app stays signed in.`
+    : `${base} The app will ask you to sign in again with the new password.`
+}

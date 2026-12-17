@@ -9,9 +9,11 @@ import {
   matchesMediaCondition,
   mergeRuleUpdate,
   mprisRecordToPlay,
+  newestMediaPlays,
   pickLongestPlay,
   playedRatio,
   playRange,
+  playsInWindow,
   scrobbleRecordToPlay,
   selectMediaPlays,
   stripTitle,
@@ -205,6 +207,110 @@ describe('selectMediaPlays', () => {
   test('does not reorder the input', () => {
     selectMediaPlays(plays, { order: 'desc' })
     expect(ids(plays)).toEqual(['a', 'b', 'c', 'd'])
+  })
+})
+
+describe('playsInWindow', () => {
+  const window = { end: new Date('2026-01-11T00:00:00.000Z'), start: new Date('2026-01-10T00:00:00.000Z') }
+
+  test('keeps MPRIS plays overlapping the window and scrobbles starting in it', () => {
+    const before = mpris({
+      ended_at: '2026-01-10T00:02:00.000Z',
+      id: 'm0',
+      started_at: '2026-01-09T23:58:00.000Z',
+    })
+    const early = scrobble({ id: 's0', started_at: '2026-01-09T23:59:00.000Z', title: 'Glory Box' })
+    expect(playsInWindow([before, mpris()], [early, scrobble()], window).map((p) => p.id)).toEqual([
+      'm0',
+      'm1',
+    ])
+  })
+})
+
+describe('newestMediaPlays', () => {
+  const DAY_MS = 24 * 60 * 60 * 1000
+  const window = { end: new Date('2026-12-18T00:00:00.000Z'), start: new Date('1970-01-01T00:00:00.000Z') }
+  const at = (daysAgo: number, minutes = 0) =>
+    new Date(window.end.getTime() - daysAgo * DAY_MS + minutes * 60_000).toISOString()
+  const ended = (started: string) => new Date(Date.parse(started) + 4 * 60_000).toISOString()
+
+  const history = (() => {
+    const all = { lastfm: [] as MediaPlay[], mpris: [] as MediaPlay[] }
+    for (const daysAgo of [1, 3, 20, 45, 200, 900, 5000]) {
+      const started = at(daysAgo)
+      all.mpris.push(mpris({ ended_at: ended(started), id: `m${daysAgo}`, started_at: started }))
+      all.lastfm.push(scrobble({ id: `s${daysAgo}`, started_at: at(daysAgo, 2) }))
+      all.lastfm.push(
+        scrobble({ artist: 'Björk', id: `b${daysAgo}`, started_at: at(daysAgo, 30), title: 'Joga' }),
+      )
+    }
+    all.lastfm.push(
+      scrobble({ artist: 'bjork', id: 'b-only', started_at: at(6000), title: 'Human Behaviour' }),
+    )
+    return all
+  })()
+
+  const reader = () => {
+    const spans: { start: string; end: string }[] = []
+    const read = async (span: { start: Date; end: Date }) => {
+      spans.push({ end: span.end.toISOString(), start: span.start.toISOString() })
+      return playsInWindow(history.mpris, history.lastfm, span)
+    }
+    return { read, spans }
+  }
+
+  const wholeRead = (selection: { artist?: string; limit: number }) =>
+    selectMediaPlays(playsInWindow(history.mpris, history.lastfm, window), { ...selection, order: 'desc' })
+
+  const ids = (plays: MediaPlay[]) => plays.map((p) => p.id)
+
+  test.each([
+    { limit: 1 },
+    { limit: 3 },
+    { limit: 10 },
+    { limit: 100 },
+    { artist: 'Portishead', limit: 2 },
+    { artist: 'portishead', limit: 6 },
+    { artist: 'BJORK', limit: 4 },
+    { artist: 'Björk', limit: 8 },
+    { artist: 'Björk', limit: 50 },
+    { artist: 'Nobody', limit: 5 },
+  ])('gives what a read of the whole window gives, for %o', async (selection) => {
+    const { read } = reader()
+    expect(ids(await newestMediaPlays(read, window, selection))).toEqual(ids(wholeRead(selection)))
+  })
+
+  test('an MPRIS play hides its duplicate scrobble, whichever span reads it', async () => {
+    const { read } = reader()
+    const newest = ids(await newestMediaPlays(read, window, { artist: 'Portishead', limit: 7 }))
+    expect(newest).toEqual(['m1', 'm3', 'm20', 'm45', 'm200', 'm900', 'm5000'])
+  })
+
+  test('reads only the last span when it holds enough plays', async () => {
+    const { read, spans } = reader()
+    expect(ids(await newestMediaPlays(read, window, { artist: 'Björk', limit: 2 }))).toEqual(['b1', 'b3'])
+    expect(spans).toEqual([{ end: window.end.toISOString(), start: at(30) }])
+  })
+
+  test('reads spans doubling back to the start of the window when there are too few plays', async () => {
+    const { read, spans } = reader()
+    await newestMediaPlays(read, window, { artist: 'Nobody', limit: 1 })
+    expect(spans[1]).toEqual({ end: at(30), start: at(90) })
+    expect(spans.at(-1)?.start).toBe(window.start.toISOString())
+    expect(spans.length).toBeLessThan(12)
+  })
+
+  test('an MPRIS play overlapping two spans counts once', async () => {
+    const started = at(30, -10)
+    const across = mpris({ ended_at: at(30, 10), id: 'across', started_at: started })
+    const read = async (span: { start: Date; end: Date }) => playsInWindow([across], [], span)
+    expect(ids(await newestMediaPlays(read, window, { limit: 5 }))).toEqual(['across'])
+  })
+
+  test.each(['', '\u0301'])('an artist %j blank once folded reads nothing', async (artist) => {
+    const { read, spans } = reader()
+    expect(await newestMediaPlays(read, window, { artist, limit: 10 })).toEqual([])
+    expect(spans).toEqual([])
   })
 })
 

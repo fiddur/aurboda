@@ -14,7 +14,7 @@ import { copyActivityPeopleIn } from '../people.ts'
 import { type InsertedActivityKey, mapActivityRow, mapInsertedActivityKey } from '../row-mappers.ts'
 import { isSupersedable } from './merge.ts'
 import { activityColumns, getActivityById } from './queries.ts'
-import { materializeSuperseded, materializeSupersededOnDays } from './supersession.ts'
+import { daysCovered, materializeSuperseded, materializeSupersededOnDays } from './supersession.ts'
 
 /**
  * Replace `sourceIds` with the merged activity in one transaction: the originals
@@ -295,7 +295,7 @@ export const upsertActivity = async (
   // Materialize superseded_by so chart/trend queries exclude cross-source duplicates.
   // Skipped for activity types that don't participate in merging (see isSupersedable).
   if (isSupersedable(activity)) {
-    await materializeSuperseded(user, activity.start_time)
+    await materializeSupersededOnDays(user, daysCovered([activity]))
   }
 
   return { changed: true, id: writtenId }
@@ -483,7 +483,11 @@ export const insertActivities = async (
   // Activities from non-mergeable sources (e.g. ical) short-circuit the check.
   await materializeSupersededOnDays(
     user,
-    activities.filter(isSupersedable).map((a) => new Date(a.start_time)),
+    daysCovered(
+      activities
+        .filter(isSupersedable)
+        .map((a) => ({ end_time: a.end_time && new Date(a.end_time), start_time: new Date(a.start_time) })),
+    ),
   )
 
   return inserted
@@ -524,17 +528,14 @@ export const softDeleteActivitiesByExternalIds = async (
   externalIds: string[],
 ): Promise<number> => {
   if (externalIds.length === 0) return 0
-  const result = await query<{ start_time: Date }>(
+  const result = await query<{ start_time: Date; end_time: Date | null }>(
     user,
     `UPDATE activities SET deleted_at = NOW()
       WHERE source = $1 AND external_id = ANY($2::text[]) AND deleted_at IS NULL
-      RETURNING start_time`,
+      RETURNING start_time, end_time`,
     [source, externalIds],
   )
-  await materializeSupersededOnDays(
-    user,
-    result.rows.map((row) => row.start_time),
-  )
+  await materializeSupersededOnDays(user, daysCovered(result.rows))
   return result.rows.length
 }
 
@@ -552,7 +553,7 @@ export const softDeleteSourceSleepsInSpan = async (
   keep: string[],
   rawRecord: { record_type: string; device_id: string; installation_hash: string },
 ): Promise<number> => {
-  const result = await query<{ start_time: Date }>(
+  const result = await query<{ start_time: Date; end_time: Date | null }>(
     user,
     `UPDATE activities SET deleted_at = NOW()
       WHERE source = $1 AND activity_type = 'sleep' AND deleted_at IS NULL
@@ -564,7 +565,7 @@ export const softDeleteSourceSleepsInSpan = async (
            WHERE r.source = $1 AND r.record_type = $6 AND r.external_id = activities.external_id
              AND (r.data->>'installation_hash' = $8
                   OR (r.data->>'installation_hash' IS NULL AND r.data->>'device_id' = $7)))
-      RETURNING start_time`,
+      RETURNING start_time, end_time`,
     [
       source,
       externalIdPrefix,
@@ -576,10 +577,7 @@ export const softDeleteSourceSleepsInSpan = async (
       rawRecord.installation_hash,
     ],
   )
-  await materializeSupersededOnDays(
-    user,
-    result.rows.map((row) => row.start_time),
-  )
+  await materializeSupersededOnDays(user, daysCovered(result.rows))
   return result.rows.length
 }
 

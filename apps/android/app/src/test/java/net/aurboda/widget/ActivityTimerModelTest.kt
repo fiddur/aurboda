@@ -441,6 +441,29 @@ class ActivityTimerModelTest {
     }
 
     @Test
+    fun `a picture icon shows as the first letter`() {
+        val nicotine = ActivityTypeDefinition(name = "nicotine", displayName = "Nicotine", icon = "https://example.org/snus.png")
+        assertEquals("N", timerTypeDisplay("nicotine", nicotine).icon)
+        assertTrue(isImageIcon("/api/uploads/icon.png"))
+        assertFalse(isImageIcon("🧘"))
+    }
+
+    @Test
+    fun `timer rows list every timer and pick its type with it`() {
+        val sit = TimerSpec(id = "s12", length_s = 720)
+        val yoga = TimerTypeDisplay("yoga", "Yoga", "🧎", 0)
+        val rows = timerPickerRows(listOf(reading, yoga), mapOf("yoga" to listOf(sit)))
+        assertEquals(listOf(TimerPickerRow(yoga, sit)), rows)
+
+        assertEquals(TimerPick(listOf("yoga"), mapOf("yoga" to "s12")), pickTimerRow(listOf("reading"), emptyMap(), "yoga", "s12", multi = false))
+        assertEquals(TimerPick(listOf("reading", "yoga"), mapOf("yoga" to "s12")), pickTimerRow(listOf("reading"), emptyMap(), "yoga", "s12", multi = true))
+        assertEquals(TimerPick(listOf("reading"), emptyMap()), pickTimerRow(listOf("reading", "yoga"), mapOf("yoga" to "s12"), "yoga", "s12", multi = true))
+        assertEquals(TimerPick(listOf("yoga"), mapOf("yoga" to "s20")), pickTimerRow(listOf("yoga"), mapOf("yoga" to "s12"), "yoga", "s20", multi = true))
+        val full = listOf("a", "b", "c", "d")
+        assertEquals(TimerPick(full, emptyMap()), pickTimerRow(full, emptyMap(), "yoga", "s12", multi = true))
+    }
+
+    @Test
     fun `durations and the notification text`() {
         assertEquals("45 s", timerDuration(45_000))
         assertEquals("35 min", timerDuration(35 * 60_000 + 12_000))

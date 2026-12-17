@@ -82,10 +82,11 @@ export const startHold = (
     done: () => {
       const at = deps.now()
       end()
-      if (at < run.start_sound_at) return undefined
+      const held_s = heldSeconds(run, at)
+      if (at < run.start_sound_at || held_s < 1) return undefined
       return {
         end_time: new Date(at).toISOString(),
-        held_s: heldSeconds(run, at),
+        held_s,
         start_time: new Date(run.start_sound_at).toISOString(),
       }
     },

@@ -36,7 +36,8 @@ const buttonLabel = (provider: OidcPublicProvider, verb: 'Sign in' | 'Sign up' |
 
 /**
  * One button per provider. A click asks the server for the provider's sign-in URL (`start`) and
- * sends the browser there. Renders nothing without providers.
+ * sends the browser there; a `start` answering null has handed the sign-in to the Android app.
+ * Renders nothing without providers.
  */
 export function OidcButtons({
   providers,
@@ -45,7 +46,7 @@ export function OidcButtons({
   className = 'oidc-buttons',
 }: {
   providers: OidcPublicProvider[]
-  start: (providerId: string) => Promise<string>
+  start: (providerId: string) => Promise<string | null>
   verb?: 'Sign in' | 'Sign up' | 'Link'
   className?: string
 }) {
@@ -58,7 +59,9 @@ export function OidcButtons({
     setError(null)
     setPending(id)
     try {
-      window.location.assign(await start(id))
+      const url = await start(id)
+      if (url === null) setPending(null)
+      else window.location.assign(url)
     } catch (err) {
       setError(apiErrorMessage(err, 'The sign-in could not be started'))
       setPending(null)

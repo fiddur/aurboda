@@ -4,6 +4,8 @@ import {
   oidcExchangeBodySchema,
   type OidcLinkCompleteBody,
   oidcLinkCompleteBodySchema,
+  type OidcLinkStartBody,
+  oidcLinkStartBodySchema,
   type OidcLinksResponse,
   type OidcLoginResponse,
   type OidcPublicProvidersResponse,
@@ -27,8 +29,8 @@ const EXPIRED_CODE_ERROR = 'This sign-in has expired or was used already; start 
 
 /**
  * Sign-in through OpenID Connect providers, mounted at the root. The `/auth/oidc/*` routes are
- * public (rate-limited by `mountRateLimits`); `/account/oidc/*` need a session. Web only: linking
- * runs through browser redirects, so there is no MCP twin.
+ * public (rate-limited by `mountRateLimits`); `/account/oidc/*` need a session. Sign-in and linking
+ * run through browser redirects, from the web or the Android app, so there is no MCP twin.
  */
 export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcService): TypedRouter => {
   const router = typedRouter()
@@ -89,12 +91,17 @@ export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcServic
     },
   )
 
-  router.post<{ provider: string }, OidcStartResponse>(
+  router.post<{ provider: string }, OidcStartResponse, OidcLinkStartBody>(
     '/account/oidc/:provider/link/start',
     authMiddleware,
     sessionOnly,
+    validateBody(oidcLinkStartBodySchema),
     async (req, res) => {
-      const result = await oidc.start(req.params.provider, { intent: 'link', username: req.user! })
+      const result = await oidc.start(req.params.provider, {
+        client: req.body.client,
+        intent: 'link',
+        username: req.user!,
+      })
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       res.json({ authorization_url: result.authorization_url, success: true, verifier: result.verifier })
     },

@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 471        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 472        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
 
 ## How URLs map
@@ -782,6 +782,8 @@ endpoints too.
 | Method | Path                                      | Audience     | Summary                                  |
 | ------ | ----------------------------------------- | ------------ | ---------------------------------------- |
 | GET    | `/.well-known/aurboda`                    | `federation` | Discover this Aurboda instance           |
+| POST   | `/api/account/oidc/link/complete`         | `user`       | Complete linking a provider              |
+| POST   | `/api/account/oidc/{provider}/link/start` | `user`       | Start linking a provider                 |
 | GET    | `/api/activities`                         | `user`       | Get activities                           |
 | POST   | `/api/activities`                         | `user`       | Add activity                             |
 | GET    | `/api/activities/running`                 | `user`       | List running activities                  |
@@ -792,7 +794,10 @@ endpoints too.
 | GET    | `/api/activity-types`                     | `user`       | List activity types                      |
 | POST   | `/api/auth/oidc/exchange`                 | `login`      | Finish a provider login                  |
 | GET    | `/api/auth/oidc/providers`                | `login`      | List sign-in providers                   |
+| POST   | `/api/auth/oidc/signup`                   | `login`      | Sign up through a provider               |
+| GET    | `/api/auth/oidc/signup-info`              | `login`      | Provider signup details                  |
 | POST   | `/api/auth/oidc/{provider}/start`         | `login`      | Start a provider sign-in                 |
+| GET    | `/api/auth/session`                       | `user`       | Who is signed in                         |
 | GET    | `/api/challenges`                         | `user`       | List my challenges                       |
 | GET    | `/api/challenges/discover`                | `user`       | Discover challenges from people I follow |
 | GET    | `/api/challenges/participations/mine`     | `user`       | List my challenge participations         |
@@ -1259,29 +1264,29 @@ the query string); `[^/]+` stands for a path parameter.
 ### `public`
 
 ```text
-^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/robots\.txt|/sitemap\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)$
+^(?:/api/agents/activitywatch\.ps1|/api/agents/activitywatch\.sh|/api/changelog|/api/icons/[^/]+/[^/]+|/api/info-pages/[^/]+|/api/public/official-feed|/api/public/official-feed\.atom|/api/public/tags/[^/]+\.atom|/api/public/tags/[^/]+/posts|/api/public/[^/]+/articles\.atom|/api/public/[^/]+/challenges/[^/]+/thread|/api/public/[^/]+/dashboards|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/figure\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.png|/api/public/[^/]+/feed/[^/]+/blocks/[^/]+/image\.svg|/api/public/[^/]+/feed/[^/]+/chart\.png|/api/public/[^/]+/feed/[^/]+/chart\.svg|/api/public/[^/]+/feed/[^/]+/route\.png|/api/public/[^/]+/feed/[^/]+/standings\.png|/api/public/[^/]+/feed/[^/]+/standings\.svg|/api/public/[^/]+/feed/[^/]+/trend\.png|/api/public/[^/]+/feed/[^/]+/trend\.svg|/api/public/[^/]+/images/[^/]+\.webp|/api/public/[^/]+/posts|/api/public/[^/]+/posts/[^/]+|/api/public/[^/]+/[^/]+|/api/public/[^/]+/[^/]+/standings|/api/welcome-page|/blog|/oembed|/robots\.txt|/sitemap\.xml|/u/[^/]+|/u/[^/]+/articles|/u/[^/]+/avatar\.png|/u/[^/]+/opengraph-image\.png|/u/[^/]+/posts/[^/]+|/u/[^/]+/posts/[^/]+/opengraph-image\.png|/u/[^/]+/[^/]+|/u/[^/]+/[^/]+/banner\.webp|/u/[^/]+/[^/]+/opengraph-image\.png|/assets/.+|/index\.html|/[^/]+\.(?:css|ico|js|png|svg|webmanifest)|/u/.+)/?$
 ```
 
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/oidc/callback|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/oidc/callback|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
 ```
 
 ### `federation`
 
 ```text
-^(?:/\.well-known/aurboda|/\.well-known/nodeinfo|/\.well-known/quantpub|/\.well-known/webfinger|/actor|/api/challenge-data/[^/]+/[^/]+|/api/public/[^/]+/challenge-entries/[^/]+|/api/public/[^/]+/challenges|/api/public/[^/]+/challenges/[^/]+|/api/public/[^/]+/challenges/[^/]+/members|/api/public/[^/]+/challenges/[^/]+/standings|/api/public/[^/]+/feed/[^/]+|/api/public/[^/]+/series|/api/public/[^/]+/[^/]+/members|/inbox|/nodeinfo/2\.1|/ns/quantpub|/users/[^/]+/followers|/users/[^/]+/following|/users/[^/]+/inbox|/users/[^/]+/outbox|/users/[^/]+/stamps/[^/]+|/users/[^/]+|/users/[^/]+/challenges/[^/]+|/users/[^/]+/challenges/[^/]+/thread|/users/[^/]+/feed/[^/]+)$
+^(?:/\.well-known/aurboda|/\.well-known/nodeinfo|/\.well-known/quantpub|/\.well-known/webfinger|/actor|/api/challenge-data/[^/]+/[^/]+|/api/public/[^/]+/challenge-entries/[^/]+|/api/public/[^/]+/challenges|/api/public/[^/]+/challenges/[^/]+|/api/public/[^/]+/challenges/[^/]+/members|/api/public/[^/]+/challenges/[^/]+/standings|/api/public/[^/]+/feed/[^/]+|/api/public/[^/]+/series|/api/public/[^/]+/[^/]+/members|/inbox|/nodeinfo/2\.1|/ns/quantpub|/users/[^/]+/followers|/users/[^/]+/following|/users/[^/]+/inbox|/users/[^/]+/outbox|/users/[^/]+/stamps/[^/]+|/users/[^/]+|/users/[^/]+/challenges/[^/]+|/users/[^/]+/challenges/[^/]+/thread|/users/[^/]+/feed/[^/]+)/?$
 ```
 
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)/?$
 ```
 
 ### `token_url`
 
 ```text
-^(?:/api/export/dump|/api/uploads/[^/]+/[^/]+)$
+^(?:/api/export/dump|/api/uploads/[^/]+/[^/]+)/?$
 ```

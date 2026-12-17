@@ -129,6 +129,15 @@ export const authTokenResponseSchema = baseResponseSchema
 
 export type AuthTokenResponse = z.infer<typeof authTokenResponseSchema>
 
+export const sessionInfoResponseSchema = baseResponseSchema
+  .extend({
+    is_admin: z.boolean().meta({ description: 'Whether the account is an admin of this server' }),
+    username: z.string().meta({ description: 'The account the bearer token signs in to' }),
+  })
+  .meta({ description: 'Whose token this is', id: 'SessionInfoResponse' })
+
+export type SessionInfoResponse = z.infer<typeof sessionInfoResponseSchema>
+
 export const publicTagFollowSchema = z
   .object({
     state: z.enum(['pending', 'accepted', 'unresolved']).meta({

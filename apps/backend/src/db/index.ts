@@ -79,6 +79,7 @@ export {
   getScrobbleSpan,
   insertRawRecord,
   insertRawRecords,
+  mergeRawRecords,
   listRawRecordKeysReceivedSince,
   queryRawRecords,
   type QueryRawRecordsParams,
@@ -286,6 +287,7 @@ export {
   setGarminActivityFitSets,
   setGarminActivitySets,
   materializeSuperseded,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
   retireSingleLiftTypes,
   mergeOverlappingActivities,
@@ -949,6 +951,7 @@ export {
   claimSettingsFlagIn,
   getUserSettings,
   mutateTrainingLoadSettings,
+  readUserSettingsIn,
   upsertUserSettings,
   upsertUserSettingsIn,
 } from './settings.ts'

@@ -188,6 +188,18 @@ describe('summarizeReactionTrials', () => {
     expect(summarizeReactionTrials([falseStart(), falseStart(), response(300)]).false_starts).toBe(2)
   })
 
+  test('counts a response under 100 ms as a false start, not a reaction (#2386)', () => {
+    expect(
+      summarizeReactionTrials([response(5), response(11), response(12), response(100), response(300)]),
+    ).toEqual({
+      false_starts: 3,
+      lapses: 0,
+      median_ms: 200,
+      misses: 0,
+      responses: 2,
+    })
+  })
+
   test('no responses gives a null median', () => {
     expect(summarizeReactionTrials([miss(), falseStart()]).median_ms).toBeNull()
   })
@@ -239,8 +251,8 @@ describe('reactionRunProblem', () => {
     ],
     [
       'false start wait too long',
-      { trials: [response(300), { ...falseStart(), wait_ms: 4501 }] },
-      /wait_ms must be between 0 and 4500/,
+      { trials: [response(300), { ...falseStart(), wait_ms: 4601 }] },
+      /wait_ms must be between 0 and 4600/,
     ],
   ])('%s', (_name, overrides, message) => {
     expect(reactionRunProblem(body(overrides), NOW)).toMatch(message)

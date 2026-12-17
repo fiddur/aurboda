@@ -481,8 +481,8 @@ Each play has url, title, artist, album, player, device, started_at/ended_at, pl
 
   server.tool(
     'get_media_summary',
-    `Summary of the media plays starting in a time range: total_plays and previous_total_plays (the window of equal length before start), kind_counts (music, spoken, video, unsorted; not narrowed by kinds), days_with_plays (local dates), distinct artists/albums/tracks, first_played/last_played, plays per bucket (day, week, month or year, chosen from the window unless given; each bucket from the first play to the last, empty ones included) and the limit most played artists (with their kind), albums and tracks.
-kinds (comma-separated music, spoken, video, unsorted) narrows what is counted; artist narrows everything to one artist (case- and accent-insensitive).`,
+    `Summary of the media plays starting in a time range: total_plays and previous_total_plays (the window of equal length before start), kind_counts (music, spoken, video, unsorted; not narrowed by kinds), days_with_plays (local dates), distinct artists/albums/tracks, first_played/last_played, plays per bucket (day, week, month or year, chosen from the days of the first and last play counted unless given; each bucket from the first play to the last, empty ones included) and the limit most played artists (with their kind), albums and tracks.
+kinds (comma-separated music, spoken, video, unsorted) narrows what is counted; artist narrows everything to one artist (case- and accent-insensitive; a name blank once folded matches nothing).`,
     { ...mediaSummaryQuerySchema.shape, tz: tzSchema },
     async ({ tz, ...params }) => {
       const parsed = mediaSummaryQuerySchema.safeParse(params)

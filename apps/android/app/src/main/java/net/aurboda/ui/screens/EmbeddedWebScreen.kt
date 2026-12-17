@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -183,9 +184,16 @@ private fun startDownload(
  * links to other domains open in the external browser, same-origin links stay
  * in the WebView.
  *
+ * Without [username] and [authToken] the page is shown logged out (the signup page): no auth
+ * bridge is installed. When a [LocalAuthHandback] is provided, a page on [baseUrl]'s origin can
+ * hand a new session token back to it ([installAuthHandback]); when a [LocalNativeOidc] is, it can
+ * ask the app to run a provider sign-in ([installNativeOidc]).
+ *
  * @param url the web page to load (already carrying `?embed=1`)
  * @param baseUrl the server origin, used to decide which links are external and
  *   whether [url] is trusted with the auth bridge
+ * @param username the signed-in user, or null for a logged-out page
+ * @param authToken the session token, or null for a logged-out page
  * @param isAdmin whether the user is an admin, passed through the auth bridge when known
  *   (the web admin pages need it); null leaves it out
  */
@@ -195,8 +203,8 @@ private fun startDownload(
 fun EmbeddedWebScreen(
     url: String,
     baseUrl: String,
-    username: String,
-    authToken: String,
+    username: String?,
+    authToken: String?,
     isAdmin: Boolean? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -209,7 +217,13 @@ fun EmbeddedWebScreen(
     val showFileChooser = rememberWebFileChooser()
     val cameraPermission = rememberWebCameraPermission(baseUrl)
 
-    val authJson = remember(username, authToken, isAdmin) { nativeAuthJson(username, authToken, isAdmin) }
+    val authJson = remember(username, authToken, isAdmin) {
+        if (username != null && authToken != null) nativeAuthJson(username, authToken, isAdmin) else null
+    }
+    val authHandback = LocalAuthHandback.current
+    val currentHandback by rememberUpdatedState(authHandback)
+    val nativeOidc = LocalNativeOidc.current
+    val currentNativeOidc by rememberUpdatedState(nativeOidc)
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
 
@@ -219,7 +233,7 @@ fun EmbeddedWebScreen(
     LaunchedEffect(authJson, webView, authBridge) {
         val view = webView ?: return@LaunchedEffect
         val installed = authBridge ?: return@LaunchedEffect
-        if (!trusted || installed.authJson == authJson) return@LaunchedEffect
+        if (!trusted || authJson == null || installed.authJson == authJson) return@LaunchedEffect
         updateAuthBridge(view, installed, authJson, baseOrigin)
     }
 
@@ -275,7 +289,13 @@ fun EmbeddedWebScreen(
                         WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, true)
                     }
                     if (trusted) {
-                        authBridge = installAuthBridge(this, authJson, baseOrigin)
+                        if (authJson != null) authBridge = installAuthBridge(this, authJson, baseOrigin)
+                        if (authHandback != null) {
+                            installAuthHandback(this, baseOrigin) { token -> currentHandback?.invoke(token) }
+                        }
+                        if (nativeOidc != null) {
+                            installNativeOidc(this, baseOrigin) { request -> currentNativeOidc?.invoke(request) }
+                        }
                         addJavascriptInterface(
                             KeepAwakeBridge { on -> post { keepScreenOn = on } },
                             KEEP_AWAKE_BRIDGE,

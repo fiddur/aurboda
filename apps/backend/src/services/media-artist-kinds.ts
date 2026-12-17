@@ -10,6 +10,7 @@ import {
 import {
   effectiveMediaKind,
   type MediaPlaysSelection,
+  newestMediaPlays,
   selectMediaPlays,
   withEffectiveKinds,
 } from './media-plays.ts'
@@ -38,8 +39,14 @@ export const getMediaPlaysWithKinds = async (
     getMediaPlays,
   },
 ): Promise<MediaPlay[]> => {
-  const [plays, kinds] = await Promise.all([deps.getMediaPlays(user, window), loadArtistKinds(user, deps)])
-  return withEffectiveKinds(selectMediaPlays(plays, selection), kinds)
+  const { artist, limit, order } = selection
+  const [plays, kinds] = await Promise.all([
+    order === 'desc' && limit !== undefined
+      ? newestMediaPlays((span) => deps.getMediaPlays(user, span), window, { artist, limit })
+      : deps.getMediaPlays(user, window).then((all) => selectMediaPlays(all, selection)),
+    loadArtistKinds(user, deps),
+  ])
+  return withEffectiveKinds(plays, kinds)
 }
 
 export const getMediaPlayWithKind = async (

@@ -2,9 +2,8 @@
 
 The mobility battery is a set of range-of-motion tests taken together a couple of times a year. Each
 test is logged to its own [metric catalogue](metric-catalog.md) metric, and the results show up as
-the **Mobility** area of the [fitness scorecard](fitness-scorecard.md). Three of the tests are scored
-against a published norm; two have no norm that holds up for adults, so they show their value and
-trend and score nothing.
+the **Mobility** area of the [fitness scorecard](fitness-scorecard.md). Each test is scored against a
+published norm.
 
 ## How to use it
 
@@ -29,8 +28,8 @@ in the scorecard editor.
 | Knee to wall    | `knee_to_wall_left`, `knee_to_wall_right`       | 11 cm (100 points), minimum 7 cm, the weaker side       |
 | Sit and reach   | `sit_and_reach`                                 | Men −1.5 cm, women 5 cm; minimum men −10.5, women −4 cm |
 | Deep squat      | `deep_squat_score`                              | 3 (100 points), minimum 2                               |
-| Back scratch    | `back_scratch_left`, `back_scratch_right`       | Nothing: value and trend only                           |
-| Heel to buttock | `heel_to_buttock_left`, `heel_to_buttock_right` | Nothing: value and trend only (lower is better)         |
+| Back scratch    | `back_scratch_left`, `back_scratch_right`       | Men −3 cm, women 2 cm; minimum men −8.5, women −1.5 cm  |
+| Heel to buttock | `heel_to_buttock_left`, `heel_to_buttock_right` | 5 cm (lower is better), minimum 8 cm, the weaker side   |
 
 **Knee to wall** (the weight-bearing lunge test). Barefoot, face a wall with the tested foot
 pointing straight at it and the other foot behind for balance. Keep the heel flat on the floor and
@@ -117,8 +116,36 @@ Hoogenboom 2006, "Pre-participation screening: the use of fundamental movements 
 function, part 1", North American Journal of Sports Physical Therapy 1(2):62-72). 3 scores 100
 points and 2 is the minimum.
 
-**Back scratch** has norms only for people of 60 and over (the Senior Fitness Test), and **heel to
-buttock** has none in centimetres, so neither row has a reference.
+**Back scratch.** Kjær, Torstveit, Kolle, Hansen and Anderssen 2016, "Normative values for
+musculoskeletal- and neuromotor fitness in apparently healthy Norwegian adults and the association
+with obesity: a cross-sectional study", BMC Sports Science, Medicine and Rehabilitation 8:37,
+[doi:10.1186/s13102-016-0059-4](https://doi.org/10.1186/s13102-016-0059-4) (CC BY; 726 adults aged 20
+to 65, after a 10 to 15 minute warm-up). More than in the other tests, the scale moves with age and
+differs by sex. Mean (SD), and the lower and upper quartile, in cm:
+
+| Age   | Men                         | Women                    |
+| ----- | --------------------------- | ------------------------ |
+| 20-29 | −0.2 (8.9), −3.9 to 4.8     | 1.1 (7.8), −3.9 to 6.4   |
+| 30-39 | −3.1 (10.0), −8.5 to 3.7    | 1.8 (8.0), −1.5 to 7.0   |
+| 40-49 | −7.7 (10.2), −15.1 to −0.5  | −2.2 (8.7), −7.8 to 3.9  |
+| 50-59 | −11.0 (10.0), −18.5 to −4.5 | −5.2 (7.2), −9.0 to 0.0  |
+| 60-64 | −16.6 (10.9), −23.0 to −9.8 | −5.8 (8.0), −11.0 to 0.0 |
+
+The reference is the mean at 30 to 39, rounded (men −3 cm, women 2 cm), which for men is about the
+mean of everyone under 50, and the minimum is that group's lower quartile (men −8.5, women −1.5 cm).
+0 points sits at 25 cm apart, about two standard deviations below the men's reference, so a man at
+the lower quartile of 30 to 39 gets 75 points and one at the mean of 50 to 59 gets 64. The Senior
+Fitness Test (Rikli and Jones) has norms for people of 60 and over only.
+
+**Heel to buttock.** Kasuyama, Sakamoto and Nakazawa 2009, "Ankle joint dorsiflexion measurement
+using the deep squatting posture", Journal of Physical Therapy Science 21:195-199 (71 healthy men
+around 21 years, lying face down, knee bent passively, the gap measured with a tape). The 55 who
+could squat deep with their heels down had 5.0 (SD 2.2) cm on the right and 5.6 (2.7) on the left;
+the 16 who could not, 6.7 (3.2) and 7.0 (3.4). This is the only adult table in centimetres found, so
+the levels are rough: the reference is 5 cm, about the mean of those who could squat, and the minimum
+8 cm, about one standard deviation above the mean of the whole group. Lower is better and 0 (heel on
+the buttock) scores the most a row can. There are no values for women or older adults, so the same
+levels apply to everyone; change them in the editor if they do not suit you.
 
 ## What it does not do
 

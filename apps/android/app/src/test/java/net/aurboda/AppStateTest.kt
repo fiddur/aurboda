@@ -10,10 +10,11 @@ import org.junit.Assert.*
 class AppStateTest {
 
     @Test
-    fun `AppScreen has Login and Main values`() {
+    fun `AppScreen has Login, Signup and Main values`() {
         val screens = AppScreen.entries
-        assertEquals(2, screens.size)
+        assertEquals(3, screens.size)
         assertTrue(screens.contains(AppScreen.Login))
+        assertTrue(screens.contains(AppScreen.Signup))
         assertTrue(screens.contains(AppScreen.Main))
     }
 
@@ -40,7 +41,8 @@ class AppStateTest {
     @Test
     fun `AppScreen ordinal values are correct`() {
         assertEquals(0, AppScreen.Login.ordinal)
-        assertEquals(1, AppScreen.Main.ordinal)
+        assertEquals(1, AppScreen.Signup.ordinal)
+        assertEquals(2, AppScreen.Main.ordinal)
     }
 
     @Test

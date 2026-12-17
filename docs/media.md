@@ -108,13 +108,13 @@ case- and accent-insensitively, so `Bjork` and `Björk` share one setting; the n
 summarizes the plays that **start** in the window (an MPRIS play that only overlaps `start` belongs to the window
 before it). Parameters:
 
-| Parameter      | Meaning                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `start`, `end` | The window, start inclusive, end exclusive; `end` must be after `start`                                                       |
-| `kinds`        | Comma-separated `music`, `spoken`, `video`, `unsorted` (no kind): the plays counted; all when absent                          |
-| `artist`       | Only this artist's plays (matched like the artist kinds)                                                                      |
-| `bucket`       | `day`, `week`, `month` or `year`; when absent: up to 31 days `day`, up to 183 days `week`, up to 5 years `month`, else `year` |
-| `limit`        | Length of each top list, 1–1000, default 10                                                                                   |
+| Parameter      | Meaning                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------- |
+| `start`, `end` | The window, start inclusive, end exclusive; `end` must be after `start`                                    |
+| `kinds`        | Comma-separated `music`, `spoken`, `video`, `unsorted` (no kind): the plays counted; all when absent       |
+| `artist`       | Only this artist's plays (matched like the artist kinds); a name that is blank once folded matches nothing |
+| `bucket`       | `day`, `week`, `month` or `year`; when absent, see below                                                   |
+| `limit`        | Length of each top list, 1–1000, default 10                                                                |
 
 The answer:
 
@@ -124,7 +124,9 @@ The answer:
 - `days_with_plays` (local dates in the user's time zone), distinct `artists`, `albums` and `tracks`,
   `first_played` and `last_played`;
 - `bucket` and `buckets` (`start` local date, a Monday for weeks, and `plays`), from the first bucket with a play
-  to the last, empty ones included;
+  to the last, empty ones included. Without `bucket` it is chosen from the local days of the first and the last
+  play counted (from the window when there is none): up to 31 days `day`, up to 183 days `week`, up to 5 years
+  `month`, else `year`, so All time for plays that lie within one year still gets months or weeks;
 - `top_artists` (`artist`, `kind`, `plays`, `tracks`, `last_played`), `top_albums` (`artist`, `album`, `plays`,
   `tracks`, `last_played`) and `top_tracks` (`artist`, `title`, `plays`, `last_played`), most plays first, then
   the most recently played, then by name.
@@ -156,8 +158,8 @@ Its state is in the URL, so a view can be linked and the back button steps throu
 The earlier and later arrows step the window by its own length and turn a preset into `from` and `to`; a
 later window never runs past today.
 
-The window's days are the browser's local days, while the summary's buckets and `days_with_plays` use the time
-zone in the user's settings; where the two differ, the first or last bar can lie a day outside the dates shown.
+The days are those of the time zone in the user's settings (UTC when none is set), the zone the summary counts
+its buckets and `days_with_plays` in, whatever zone the browser is in.
 
 An artist's name in the top lists, and the artist line under an album or a track, links to the artist's page.
 Under the lists, **Kinds** links to the page that sorts artists by kind and says how many plays in the period
@@ -193,7 +195,9 @@ under the list.
 - REST: `GET /api/media/plays?start=<iso>&end=<iso>` — plays overlapping the window, sorted by `started_at`.
   Optional: `artist` keeps one artist's plays (matched like the artist kinds; a name that is blank once folded
   matches nothing), `order=asc|desc` (by `started_at`, `asc` when absent) and `limit` (1–500) keeps the first
-  plays in that order, so `order=desc&limit=10` gives the newest ten.
+  plays in that order, so `order=desc&limit=10` gives the newest ten. A newest-first read with a `limit` reads
+  back from `end` in spans that double from 30 days, and stops once enough plays have been found, so the newest
+  plays of an artist do not read the whole history.
 - REST: `GET /api/media/play?id=<id>` — one play by id (an MPRIS play id, else a Last.fm scrobble external id); 404
   when there is none. The id is a query parameter, not a path segment, because Last.fm ids (`<timestamp>-<track>-<artist>`)
   can contain `/` (e.g. `AC/DC`), which nginx decodes before proxying. A play whose id would be longer than 255

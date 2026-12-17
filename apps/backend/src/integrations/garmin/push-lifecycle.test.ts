@@ -11,12 +11,20 @@ import {
 
 const GARMIN_USER = 'garmin-user-1'
 
-const makeDeps = (options: { probe?: GarminGrantProbe; mapping?: string | null; calls?: string[] } = {}) => {
+const makeDeps = (
+  options: {
+    probe?: GarminGrantProbe
+    mapping?: string | null
+    calls?: string[]
+    current?: string[] | null
+  } = {},
+) => {
   const calls = options.calls ?? []
   const stored: { scopes?: string[] } = {}
   const deps = {
     auditInfo: vi.fn(async () => {}),
     auditWarn: vi.fn(async () => {}),
+    currentPermissions: vi.fn(async (_user: string): Promise<string[] | null> => options.current ?? null),
     forgetGrant: vi.fn(async (_user: string) => {
       calls.push('forget')
     }),
@@ -159,6 +167,22 @@ describe('processGarminLifecycleJob', () => {
       permissions: ['HEALTH_EXPORT', 'ACTIVITY_EXPORT'],
     })
     expect(deps.probeGrant).not.toHaveBeenCalled()
+  })
+
+  test('stores what Garmin shares now rather than the notice, so an older retried notice changes nothing (#2424)', async () => {
+    const deps = makeDeps({ current: ['HEALTH_EXPORT'] })
+    await processGarminLifecycleJob(deps, {
+      deregistration: false,
+      permissions: ['HEALTH_EXPORT'],
+      user: 'alice',
+    })
+    await processGarminLifecycleJob(deps, {
+      deregistration: false,
+      permissions: ['HEALTH_EXPORT', 'ACTIVITY_EXPORT'],
+      user: 'alice',
+    })
+    expect(deps.updateGrantScopes).toHaveBeenLastCalledWith('alice', ['HEALTH_EXPORT'])
+    expect(deps.auditInfo).toHaveBeenCalledTimes(1)
   })
 
   test('a retry after a failed deregistration audits the permission change once', async () => {

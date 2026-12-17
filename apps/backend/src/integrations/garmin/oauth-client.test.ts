@@ -895,6 +895,27 @@ describe('forget', () => {
   })
 })
 
+describe('currentPermissions', () => {
+  it('answers the permissions Garmin lists', async () => {
+    const { client } = makeClient({ grant: liveGrant, http: { get: getAnswering({}) } })
+    await expect(client.currentPermissions('alice')).resolves.toEqual(['HEALTH_EXPORT', 'ACTIVITY_EXPORT'])
+  })
+
+  it('answers null when Garmin cannot be asked or answers something else', async () => {
+    const failing = makeClient({
+      grant: liveGrant,
+      http: { get: vi.fn().mockRejectedValue(axiosFailure(503)) as unknown as AxiosInstance['get'] },
+    })
+    await expect(failing.client.currentPermissions('alice')).resolves.toBeNull()
+    const odd = makeClient({
+      grant: liveGrant,
+      http: { get: getAnswering({ permissions: () => ({ x: 1 }) }) },
+    })
+    await expect(odd.client.currentPermissions('alice')).resolves.toBeNull()
+    await expect(makeClient().client.currentPermissions('alice')).resolves.toBeNull()
+  })
+})
+
 describe('probeGrant', () => {
   it('answers the Garmin user id the live grant belongs to', async () => {
     const { client } = makeClient({ grant: liveGrant })

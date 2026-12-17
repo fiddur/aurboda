@@ -17,7 +17,91 @@ class OidcLoginTest {
     @Before
     fun clearOidcLogin() {
         OidcLogin.consumeCallback()
+        OidcLogin.consumeLinkCallback()
         OidcLogin.pending.take()
+    }
+
+    @Test
+    fun `a link code while signed in goes to the link handler, not the login screen`() {
+        OidcLogin.pending.start("https://aurboda.example", "verifier", OidcIntent.Link)
+        OidcLogin.deliver(OidcCallback.LinkCode("l"), signedIn = true)
+        assertEquals(OidcCallback.LinkCode("l"), OidcLogin.linkCallback.value)
+        assertNull(OidcLogin.callback.value)
+        assertEquals(OidcIntent.Link, OidcLogin.pending.take()?.intent)
+    }
+
+    @Test
+    fun `a link code while signed out is dropped with the pending flow`() {
+        OidcLogin.pending.start("https://aurboda.example", "verifier", OidcIntent.Link)
+        OidcLogin.deliver(OidcCallback.LinkCode("l"), signedIn = false)
+        assertNull(OidcLogin.linkCallback.value)
+        assertNull(OidcLogin.callback.value)
+        assertNull(OidcLogin.pending.take())
+    }
+
+    @Test
+    fun `routing while signed in sends only a link's answer to the link handler`() {
+        val callbacks =
+            listOf(
+                OidcCallback.Code("c"),
+                OidcCallback.SignupCode("s"),
+                OidcCallback.LinkCode("l"),
+                OidcCallback.Failure("failed"),
+            )
+        for (pending in listOf(OidcIntent.Login, OidcIntent.Link, null)) {
+            for (callback in callbacks) {
+                val expected =
+                    when {
+                        callback is OidcCallback.LinkCode -> OidcCallbackRoute.Link
+                        callback is OidcCallback.Failure && pending == OidcIntent.Link -> OidcCallbackRoute.Link
+                        else -> OidcCallbackRoute.Drop
+                    }
+                assertEquals("$callback, pending $pending", expected, routeOidcCallback(callback, true, pending))
+            }
+        }
+    }
+
+    @Test
+    fun `routing while signed out sends all but a link code to the login screen`() {
+        for (pending in listOf(OidcIntent.Login, OidcIntent.Link, null)) {
+            assertEquals(OidcCallbackRoute.LoginScreen, routeOidcCallback(OidcCallback.Code("c"), false, pending))
+            assertEquals(OidcCallbackRoute.LoginScreen, routeOidcCallback(OidcCallback.SignupCode("s"), false, pending))
+            assertEquals(OidcCallbackRoute.LoginScreen, routeOidcCallback(OidcCallback.Failure("x"), false, pending))
+            assertEquals(OidcCallbackRoute.Drop, routeOidcCallback(OidcCallback.LinkCode("l"), false, pending))
+        }
+    }
+
+    @Test
+    fun `peekIntent does not clear the pending flow and expires with it`() {
+        var clock = 0L
+        val holder = PendingOidcLoginHolder(now = { clock })
+        assertNull(holder.peekIntent())
+        holder.start("https://aurboda.example", "verifier", OidcIntent.Link)
+        assertEquals(OidcIntent.Link, holder.peekIntent())
+        assertEquals(OidcIntent.Link, holder.peekIntent())
+        clock = OIDC_PENDING_TTL_MS + 1
+        assertNull(holder.peekIntent())
+    }
+
+    @Test
+    fun `the settings page path says how a link ended`() {
+        assertEquals("/settings?oidc=linked#sign-in-providers", linkSettingsPath(null))
+        assertEquals("/settings?oidc_error=expired#sign-in-providers", linkSettingsPath("expired"))
+        assertEquals("/settings?oidc_error=failed#sign-in-providers", linkSettingsPath("x&next=/evil#y"))
+        assertEquals("/settings?oidc_error=failed#sign-in-providers", linkSettingsPath(""))
+    }
+
+    @Test
+    fun `a callback with a signup or link code is a SignupCode or LinkCode`() {
+        assertEquals(
+            OidcCallback.SignupCode("s-1"),
+            parseOidcCallback(Uri.parse("net.aurboda.oidc://callback?signup_code=s-1")),
+        )
+        assertEquals(
+            OidcCallback.LinkCode("l-1"),
+            parseOidcCallback(Uri.parse("net.aurboda.oidc://callback?link_code=l-1")),
+        )
+        assertNull(parseOidcCallback(Uri.parse("net.aurboda.oidc://callback?link_code=")))
     }
 
     @Test
@@ -72,7 +156,7 @@ class OidcLoginTest {
     }
 
     @Test
-    fun `every error code has the web login page's sentence, and not_linked the app's`() {
+    fun `every error code has the web login page's sentence, and not_linked and signup_closed the app's`() {
         assertEquals(
             "That sign-in is already linked to another account here.",
             oidcErrorMessage("already_linked"),
@@ -87,12 +171,13 @@ class OidcLoginTest {
         )
         assertEquals("The sign-in did not succeed. Please try again.", oidcErrorMessage("failed"))
         assertEquals(
-            "No Aurboda account is linked to this sign-in. Sign in another way and link it under Settings " +
-                "on the web, or create the account on the web.",
+            "No Aurboda account is linked to this sign-in, and this provider does not create new accounts " +
+                "here. Sign in another way and link it under Settings.",
             oidcErrorMessage("not_linked"),
         )
         assertEquals(
-            "No account is linked to that sign-in, and new accounts cannot be created here right now.",
+            "No account is linked to that sign-in, and new accounts cannot be created here right now. " +
+                "With an invitation link, use Create an account.",
             oidcErrorMessage("signup_closed"),
         )
     }
@@ -107,7 +192,10 @@ class OidcLoginTest {
         val holder = PendingOidcLoginHolder(now = { 1_000L })
         assertNull(holder.take())
         holder.start("https://aurboda.example", "verifier")
-        assertEquals(PendingOidcLogin("https://aurboda.example", "verifier", 1_000L), holder.take())
+        assertEquals(
+            PendingOidcLogin("https://aurboda.example", "verifier", 1_000L, OidcIntent.Login),
+            holder.take(),
+        )
         assertNull(holder.take())
     }
 
@@ -130,6 +218,6 @@ class OidcLoginTest {
         val holder = PendingOidcLoginHolder(now = { 0L })
         holder.start("https://one.example", "first")
         holder.start("https://two.example", "second")
-        assertEquals(PendingOidcLogin("https://two.example", "second", 0L), holder.take())
+        assertEquals(PendingOidcLogin("https://two.example", "second", 0L, OidcIntent.Login), holder.take())
     }
 }

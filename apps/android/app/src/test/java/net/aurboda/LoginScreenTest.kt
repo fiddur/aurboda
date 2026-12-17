@@ -23,6 +23,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.test.runTest
 import net.aurboda.api.models.OidcPublicProvider
+import net.aurboda.api.models.OidcSignupInfoResponse
+import net.aurboda.api.models.SignupMode
 import net.aurboda.ui.screens.LoginScreen
 import org.junit.Assert.*
 import org.junit.Rule
@@ -47,7 +49,7 @@ class LoginScreenTest {
 
     private fun authApiMock(): AuthApi =
         mockk<AuthApi>().also {
-            coEvery { it.isEmailEnabled(any()) } returns false
+            coEvery { it.loginStatus(any()) } returns LoginStatus(emailEnabled = false, signupMode = SignupMode.closed)
             coEvery { it.oidcProviders(any()) } returns emptyList()
         }
 
@@ -374,9 +376,9 @@ class LoginScreenTest {
     fun `an email check that failed is tried again when the screen resumes`() {
         val mockAuthApi = authApiMock()
         var emailCalls = 0
-        coEvery { mockAuthApi.isEmailEnabled(any()) } answers {
+        coEvery { mockAuthApi.loginStatus(any()) } answers {
             emailCalls += 1
-            if (emailCalls == 1) null else true
+            if (emailCalls == 1) null else LoginStatus(emailEnabled = true, signupMode = SignupMode.closed)
         }
         val owner = TestLifecycleOwner()
         composeTestRule.runOnUiThread { owner.registry.currentState = Lifecycle.State.RESUMED }
@@ -429,5 +431,175 @@ class LoginScreenTest {
 
         waitForText("Continue with Work SSO")
         assertEquals(2, providerCalls)
+    }
+
+    private fun showLoginForSignup(
+        signupMode: SignupMode,
+        canCreateAccount: Boolean,
+        initialServerUrl: String? = null,
+        onCreateAccount: (String) -> Unit = {},
+    ) {
+        val mockAuthApi = authApiMock()
+        var statusCalls = 0
+        coEvery { mockAuthApi.loginStatus(any()) } answers {
+            statusCalls += 1
+            LoginStatus(emailEnabled = false, signupMode = signupMode)
+        }
+        composeTestRule.setContent {
+            LoginScreen(
+                initialServerUrl = initialServerUrl,
+                authApi = mockAuthApi,
+                onSaveCredentials = { _, _, _ -> },
+                onLoginSuccess = {},
+                canCreateAccount = canCreateAccount,
+                onCreateAccount = onCreateAccount,
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(1_000)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { statusCalls >= 1 }
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun `Create an account shows on a server open to signups`() {
+        showLoginForSignup(SignupMode.open, canCreateAccount = true)
+        waitForText("Create an account")
+    }
+
+    @Test
+    fun `Create an account shows on an invite-only server`() {
+        showLoginForSignup(SignupMode.invite_only, canCreateAccount = true)
+        waitForText("Create an account")
+    }
+
+    @Test
+    fun `Create an account does not show on a closed server`() {
+        showLoginForSignup(SignupMode.closed, canCreateAccount = true)
+        composeTestRule.onAllNodesWithText("Create an account").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Create an account does not show when the app cannot take the token back`() {
+        showLoginForSignup(SignupMode.open, canCreateAccount = false)
+        composeTestRule.onAllNodesWithText("Create an account").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Create an account opens the signup for the server without a trailing slash`() {
+        var opened: String? = null
+        showLoginForSignup(
+            SignupMode.open,
+            canCreateAccount = true,
+            initialServerUrl = "https://example.com/",
+            onCreateAccount = { opened = it },
+        )
+        waitForText("Create an account")
+        composeTestRule.onNodeWithText("Create an account").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        assertEquals("https://example.com", opened)
+    }
+
+    private val signupVerifier = "v".repeat(43)
+
+    private fun showSignupStep(
+        mockAuthApi: AuthApi,
+        onSaveCredentials: (String, String, String) -> Unit = { _, _, _ -> },
+        onLoginSuccess: () -> Unit = {},
+    ) {
+        OidcLogin.consumeCallback()
+        OidcLogin.pending.take()
+        composeTestRule.setContent {
+            LoginScreen(
+                authApi = mockAuthApi,
+                onSaveCredentials = onSaveCredentials,
+                onLoginSuccess = onLoginSuccess,
+            )
+        }
+        composeTestRule.runOnUiThread {
+            OidcLogin.pending.start("https://aurboda.example", signupVerifier)
+            OidcLogin.deliver(OidcCallback.SignupCode("signup-code"), signedIn = false)
+        }
+    }
+
+    private fun signupInfo() =
+        OidcSignupInfoResponse(
+            success = true,
+            displayName = "Ada Lovelace",
+            email = "ada@example.com",
+            providerDisplayName = "Google",
+            suggestedUsername = "ada_lovelace",
+        )
+
+    @Test
+    fun `a signup code shows the username step prefilled from the provider`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.oidcSignupInfo("https://aurboda.example", "signup-code") } returns signupInfo()
+        showSignupStep(mockAuthApi)
+
+        waitForText("Signing up with Google as ada@example.com")
+        composeTestRule.onNodeWithText("ada_lovelace").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Ada Lovelace").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Create account").assertIsEnabled()
+        composeTestRule.onAllNodesWithText("Login").assertCountEquals(0)
+    }
+
+    @Test
+    fun `Create account signs up with the verifier and saves the credentials`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.oidcSignupInfo(any(), any()) } returns signupInfo()
+        coEvery {
+            mockAuthApi.oidcSignup("https://aurboda.example", "signup-code", signupVerifier, "ada_lovelace", "Ada Lovelace")
+        } returns OidcExchangeResult.Success(username = "ada_lovelace", token = "tok")
+        var saved: Triple<String, String, String>? = null
+        var succeeded = false
+        showSignupStep(
+            mockAuthApi,
+            onSaveCredentials = { url, user, token -> saved = Triple(url, user, token) },
+            onLoginSuccess = { succeeded = true },
+        )
+
+        waitForText("Create account")
+        composeTestRule.onNodeWithText("Create account").performScrollTo().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) { succeeded }
+        assertEquals(Triple("https://aurboda.example", "ada_lovelace", "tok"), saved)
+    }
+
+    @Test
+    fun `a refused username keeps the step open with the server's message`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.oidcSignupInfo(any(), any()) } returns signupInfo()
+        coEvery { mockAuthApi.oidcSignup(any(), any(), any(), any(), any()) } returns
+            OidcExchangeResult.Error("Username already exists")
+        var succeeded = false
+        showSignupStep(mockAuthApi, onLoginSuccess = { succeeded = true })
+
+        waitForText("Create account")
+        composeTestRule.onNodeWithText("Create account").performScrollTo().performClick()
+        waitForText("Username already exists")
+        composeTestRule.onNodeWithText("Create account").assertIsEnabled()
+        assertFalse(succeeded)
+    }
+
+    @Test
+    fun `Cancel goes back to the login form`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.oidcSignupInfo(any(), any()) } returns signupInfo()
+        showSignupStep(mockAuthApi)
+
+        waitForText("Cancel")
+        composeTestRule.onNodeWithText("Cancel").performScrollTo().performClick()
+        waitForText("Login")
+        coVerify(exactly = 0) { mockAuthApi.oidcSignup(any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an expired signup code says so`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.oidcSignupInfo(any(), any()) } returns null
+        showSignupStep(mockAuthApi)
+
+        waitForText("This sign-up has expired. Start again.")
+        composeTestRule.onNodeWithText("Back").performScrollTo().performClick()
+        waitForText("Login")
     }
 }

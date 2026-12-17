@@ -231,7 +231,8 @@ A timed set (a plank, a dead hang) has **Time it** under its Seconds on the live
 [timer with sounds](activity-timers.md#timers-with-sounds) as a **hold timer**: a count-in, a start
 sound, bells, and an end sound at the goal; the hold runs on past the goal ("+0:07 past the goal")
 until **Done**, which fills Seconds with the whole seconds held, counted from the start sound. The set
-is then logged with **Log set** as usual. **Cancel** fills nothing.
+is then logged with **Log set** as usual. **Cancel** fills nothing, and so does **Done** in the count-in
+or within the first second after the start sound (on `/strength/hold` too, which then logs nothing).
 
 - **The goal** is the set's planned time, else the Seconds typed, else the exercise's last hold;
   without any of them the hold has no goal and no end sound. The button shows it: "Time it (goal 1:00)".

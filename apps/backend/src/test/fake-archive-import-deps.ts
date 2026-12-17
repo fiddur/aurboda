@@ -51,7 +51,7 @@ export interface FakeArchiveImport {
 
 type StoredRun = Omit<ArchiveImportRunRecord, 'counts'>
 
-/** Runs every call's work and answers its outcome, joining nothing: the import as it was before resends joined. */
+/** Runs every call's work and answers its outcome, joining nothing. */
 export const inFlightAtOnce = <T>(): InFlightWork<T> => ({
   join: async (_key, start) => ({ done: true, value: await start() }),
 })
@@ -521,7 +521,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         return storeScrobbles(
           {
             insertActivities: async (_user, activities) => fake.activities.push(...activities),
-            insertRawRecords: async (_user, records) => {
+            mergeRawRecords: async (_user, records) => {
               fake.rawRecords.push(...records)
             },
           },

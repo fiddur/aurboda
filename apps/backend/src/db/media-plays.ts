@@ -1,10 +1,9 @@
 import type { MediaPlay, MediaPlayInput, MediaPlaySource, MediaSyncResult } from '@aurboda/api-spec'
 
 import {
-  dedupeAgainstLastfm,
   mprisRecordToPlay,
   playInputToRecordData,
-  playRange,
+  playsInWindow,
   scrobbleRecordToPlay,
 } from '../services/media-plays.ts'
 import { query } from './connection.ts'
@@ -70,11 +69,7 @@ export const getMediaPlays = async (
   const mpris = options.source === 'lastfm' ? [] : await queryMprisPlays(user, window)
   const lastfm = options.source === 'mpris' ? [] : await queryScrobbles(user, window)
 
-  return dedupeAgainstLastfm(mpris, lastfm).filter((play) => {
-    const range = playRange(play)
-    if (play.source === 'lastfm') return range.start >= window.start && range.start < window.end
-    return range.start < window.end && range.end > window.start
-  })
+  return playsInWindow(mpris, lastfm, window)
 }
 
 export const getMediaPlayById = async (user: string, id: string): Promise<MediaPlay | null> => {

@@ -84,6 +84,15 @@ describe('summarizeMediaPlays', () => {
     expect(summary.kind_counts).toEqual({ music: 2, spoken: 1, unsorted: 0, video: 0 })
   })
 
+  test('an artist that folds to nothing matches nothing', () => {
+    const summary = summarize(mixed, { artist: '\u0301' })
+
+    expect(summary.total_plays).toBe(0)
+    expect(summary.kind_counts).toEqual({ music: 0, spoken: 0, unsorted: 0, video: 0 })
+    expect(summary.top_artists).toEqual([])
+    expect(summary.previous_total_plays).toBe(0)
+  })
+
   test('counts the window of equal length before start, by start time', () => {
     const summary = summarize(
       [
@@ -196,12 +205,47 @@ describe('summarizeMediaPlays', () => {
     expect(summarize([]).buckets).toEqual([])
   })
 
-  test('the bucket is chosen from the window when absent', () => {
+  test('without plays the bucket is chosen from the window', () => {
     expect(summarize([]).bucket).toBe('day')
     expect(
       summarize([], { end: new Date('2027-01-01T00:00:00Z'), start: new Date('2026-01-01T00:00:00Z') })
         .bucket,
     ).toBe('month')
+  })
+
+  test('the bucket is chosen from the days of the first and last play counted', () => {
+    const allTime = { end: new Date('2026-12-18T00:00:00Z'), start: new Date('1970-01-01T00:00:00Z') }
+    const withinMonth = [play('2026-03-01T10:00:00Z'), play('2026-03-31T23:00:00Z')]
+    const withinYear = [play('2026-01-05T10:00:00Z'), play('2026-11-20T10:00:00Z')]
+    const acrossYears = [play('2019-01-05T10:00:00Z'), play('2026-11-20T10:00:00Z')]
+
+    expect(summarize(withinMonth, allTime).bucket).toBe('day')
+    expect(summarize([play('2026-03-01T10:00:00Z'), play('2026-05-01T10:00:00Z')], allTime).bucket).toBe(
+      'week',
+    )
+    expect(summarize(withinYear, allTime).bucket).toBe('month')
+    expect(summarize(withinYear, allTime).buckets).toHaveLength(11)
+    expect(summarize(acrossYears, allTime).bucket).toBe('year')
+  })
+
+  test('only plays counted choose the bucket, and an explicit bucket wins', () => {
+    const allTime = { end: new Date('2026-12-18T00:00:00Z'), start: new Date('1970-01-01T00:00:00Z') }
+    const plays = [
+      play('2026-03-01T10:00:00Z', { kind: 'music' }),
+      play('2026-03-05T10:00:00Z', { kind: 'music' }),
+      play('2020-03-05T10:00:00Z', { kind: 'spoken' }),
+    ]
+
+    expect(summarize(plays, { ...allTime, kinds: ['music'] }).bucket).toBe('day')
+    expect(summarize(plays, { ...allTime, bucket: 'year', kinds: ['music'] }).bucket).toBe('year')
+  })
+
+  test('the days of the plays are counted in the time zone', () => {
+    const allTime = { end: new Date('2026-12-18T00:00:00Z'), start: new Date('1970-01-01T00:00:00Z') }
+    const plays = [play('2026-03-01T00:30:00Z'), play('2026-03-31T22:30:00Z')]
+
+    expect(summarize(plays, allTime, 'UTC').bucket).toBe('day')
+    expect(summarize(plays, allTime, 'Europe/Stockholm').bucket).toBe('week')
   })
 
   test('groups Bjork and Björk, shown under the spelling with most plays', () => {

@@ -600,11 +600,13 @@ startup log says which (`📮 Federation delivery: …`).
 paused: from then on it gets one attempt a day, the first delivery to it after 24 hours, and every
 other delivery to it, that attempt's retries included, is dropped rather than kept. The state is
 read from `federation_delivery_failures`, so every process agrees and a deploy does not reset it.
-Once its failures span 30 days, a nightly job (`federation-dead-server-sweep`, 03:29) removes every
-follower, accepted or pending, whose inbox or shared inbox is on that server, from every account;
-each affected account gets an audit entry and no notification. The 30 days are measured from the
-first failure to the latest, not as failure sustained through them, so a server down briefly and then,
-with no accepted delivery in between, failing once a month later can be swept. Any accepted delivery ends the
+Once its failures span 30 days and fell on at least 10 different days (UTC), a nightly job
+(`federation-dead-server-sweep`, 03:29) removes every follower, accepted or pending, whose inbox or
+shared inbox is on that server, from every account; each affected account gets an audit entry and no
+notification. The days are counted in `failed_days`, so a server down briefly and failing once more a
+month later, with no accepted delivery in between, is not swept. A server already failing when
+`failed_days` was added starts at 0 days, so its sweep waits for 10 more failing days. A server that is only seldom sent to
+gets fewer daily attempts, so it can take longer than 30 days. Any accepted delivery ends the
 pause and starts the count over, and a removed follower whose server comes back can follow again.
 A server only gets there while something is still sent to it. Fedify's circuit breaker, in each
 process's memory, still holds deliveries to a server that fails repeatedly within minutes. Like the

@@ -1,6 +1,6 @@
 import { useState } from 'preact/hooks'
 
-import { isEmbedded } from '../embed'
+import { handBackAuthToNative, isEmbedded } from '../embed'
 import { apiErrorMessage, changeMyPassword } from '../state/api'
 import { passwordChangedMessage, passwordFormError } from './password-change'
 import { SettingsSection } from './SettingsSection'
@@ -24,11 +24,12 @@ export function PasswordSettings() {
     setError(null)
     setSaving(true)
     try {
-      await changeMyPassword({ current_password: current, new_password: next })
+      const { token } = await changeMyPassword({ current_password: current, new_password: next })
       setCurrent('')
       setNext('')
       setRepeat('')
-      setDone(passwordChangedMessage(isEmbedded()))
+      const appKeepsSession = isEmbedded() && handBackAuthToNative(token)
+      setDone(passwordChangedMessage(isEmbedded(), appKeepsSession))
     } catch (err) {
       setError(apiErrorMessage(err, 'The password could not be changed'))
     } finally {
@@ -40,7 +41,7 @@ export function PasswordSettings() {
     <SettingsSection
       id="password"
       title="Password"
-      description="Changing the password signs you out on every other device and browser, the Android app included. API tokens and MCP connections keep working. An account made with a sign-in provider or a passkey has no password: set one with a recovery link from the login page."
+      description="Changing the password signs you out on every other device and browser, the Android app included unless you change it in the app. API tokens and MCP connections keep working. An account made with a sign-in provider or a passkey has no password: set one with a recovery link from the login page."
     >
       <form onSubmit={onSubmit}>
         <div class="form-field">

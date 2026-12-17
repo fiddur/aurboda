@@ -4,7 +4,7 @@
 http:
   routers:
     aurboda-token-url:
-      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/api/export/dump|/api/uploads/[^/]+/[^/]+)$`)'
+      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/api/export/dump|/api/uploads/[^/]+/[^/]+)/?$`)'
       service: aurboda
       priority: 20
       tls: {}

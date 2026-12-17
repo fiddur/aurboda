@@ -48,7 +48,9 @@ import net.aurboda.widget.TimerSpec
 import net.aurboda.widget.TimerTypeDisplay
 import net.aurboda.widget.TimerWidgetConfig
 import net.aurboda.widget.isValidTimerSelection
+import net.aurboda.widget.pickTimerRow
 import net.aurboda.widget.pickedTimerIds
+import net.aurboda.widget.timerPickerRows
 import net.aurboda.widget.timerSummary
 import net.aurboda.widget.toggleTimerPick
 
@@ -124,16 +126,54 @@ private fun ColumnScope.Picker(
                 )
             }
         }
+        val timerRows = timerPickerRows(yourTypes, timersByType)
+        if (timerRows.isNotEmpty()) {
+            item { SectionHeader(stringResource(R.string.activity_timer_config_your_timers)) }
+            items(timerRows, key = { "t:" + it.type.name + ":" + it.timer.id }) { row ->
+                val chosen = row.type.name in picked && timerIds[row.type.name] == row.timer.id && !singleTap
+                TypeRow(
+                    row.type,
+                    stringResource(R.string.activity_timer_config_timer_row, row.type.displayName, timerSummary(row.timer)),
+                    null,
+                    if (chosen) picked.indexOf(row.type.name) else -1,
+                    multi,
+                    "timer_row_${row.type.name}_${row.timer.id}",
+                ) {
+                    val next = pickTimerRow(picked, timerIds, row.type.name, row.timer.id, multi)
+                    picked = next.picked
+                    timerIds = next.timerIds
+                    singleTap = false
+                }
+            }
+        } else if (yourTypes.isNotEmpty()) {
+            item {
+                Text(
+                    stringResource(R.string.activity_timer_config_no_timers),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+        }
         if (yourTypes.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.activity_timer_config_your_types)) }
             items(yourTypes, key = { "y:" + it.name }) { type ->
-                TypeRow(type, null, picked, multi) { picked = toggleTimerPick(picked, type.name, multi) }
+                TypeRow(type, type.displayName, null, picked.indexOf(type.name), multi, "timer_type_${type.name}") {
+                    picked = toggleTimerPick(picked, type.name, multi)
+                }
             }
         }
         if (builtIn.isNotEmpty()) {
             item { SectionHeader(stringResource(R.string.activity_timer_config_built_in)) }
             items(builtIn, key = { "b:" + it.name }) { type ->
-                TypeRow(type, stringResource(R.string.activity_timer_config_built_in_subtitle), picked, multi) {
+                TypeRow(
+                    type,
+                    type.displayName,
+                    stringResource(R.string.activity_timer_config_built_in_subtitle),
+                    picked.indexOf(type.name),
+                    multi,
+                    "timer_type_${type.name}",
+                ) {
                     picked = toggleTimerPick(picked, type.name, multi)
                 }
             }
@@ -235,12 +275,13 @@ private fun SectionHeader(title: String) {
 @Composable
 private fun TypeRow(
     type: TimerTypeDisplay,
+    title: String,
     subtitle: String?,
-    picked: List<String>,
+    index: Int,
     multi: Boolean,
+    tag: String,
     onClick: () -> Unit,
 ) {
-    val index = picked.indexOf(type.name)
     val selected = index >= 0
     Row(
         modifier =
@@ -249,7 +290,7 @@ private fun TypeRow(
                 .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
                 .clickable(onClick = onClick)
                 .padding(horizontal = 20.dp, vertical = 10.dp)
-                .testTag("timer_type_${type.name}"),
+                .testTag(tag),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -259,7 +300,7 @@ private fun TypeRow(
             Text(type.icon, fontSize = 20.sp, color = Color.White)
         }
         Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(type.displayName, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.bodyLarge)
             if (subtitle != null) {
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

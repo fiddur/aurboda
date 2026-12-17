@@ -87,6 +87,7 @@ const stimulusTrial = (
 /**
  * A press at `at`. One from before the current wait began (queued during feedback) is ignored. One
  * during a wait stalled past `MAX_SHOWN_WAIT_MS` starts a new wait of `nextWaitMs` and records nothing.
+ * One before the stimulus or within `anticipation_ms` of it is a false start.
  */
 export const onPress = (
   engine: ReactionEngine,
@@ -99,7 +100,7 @@ export const onPress = (
     return { ...engine, wait_ms_planned: nextWaitMs, wait_start: at }
   }
   const onset = engine.onset
-  if (engine.phase === 'waiting' || onset === null || at < onset) {
+  if (engine.phase === 'waiting' || onset === null || at - onset < REACTION_V1.anticipation_ms) {
     return withTrial(engine, {
       at_ms: round1(at - engine.run_start),
       kind: 'false_start',

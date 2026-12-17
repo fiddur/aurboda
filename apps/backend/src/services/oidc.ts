@@ -44,7 +44,7 @@ const newRandomToken = (): string => randomBytes(32).toString('base64url')
 
 export type OidcStartTarget =
   | { intent: 'login'; invitation?: string; client?: OidcClient }
-  | { intent: 'link'; username: string }
+  | { intent: 'link'; username: string; client?: OidcClient }
 
 export type OidcStartResult =
   | { ok: true; authorization_url: string; verifier: string }
@@ -251,13 +251,15 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     flow: OidcFlowRecord,
     identity: OidcIdentity,
   ) => {
-    if (!flow.username) return settingsError('failed')
+    if (!flow.username) return (flow.client === 'app' ? appError : settingsError)('failed')
     const code = await issueCode('link', provider, identity, {
       invitation: null,
       username: flow.username,
       verifier_hash: flow.verifier_hash,
     })
-    return `${web}/settings/oidc-link#code=${encodeURIComponent(code)}`
+    return flow.client === 'app'
+      ? `${OIDC_APP_CALLBACK_URL}?link_code=${encodeURIComponent(code)}`
+      : `${web}/settings/oidc-link#code=${encodeURIComponent(code)}`
   }
 
   const completeLogin = async (
@@ -277,18 +279,19 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         ? `${OIDC_APP_CALLBACK_URL}?code=${encodeURIComponent(code)}`
         : `${web}/login/oidc#code=${encodeURIComponent(code)}`
     }
-    // The signup page needs the verifier in the browser's storage, and for an app flow the app holds it.
-    if (flow.client === 'app') return appError('not_linked')
-    if (!provider.allow_signup) return loginError('not_linked')
+    const fail = flow.client === 'app' ? appError : loginError
+    if (!provider.allow_signup) return fail('not_linked')
     if (await signupGateRefusal({ centralDb: store, invitationAuth: deps.invitationAuth }, flow.invitation)) {
-      return loginError('signup_closed')
+      return fail('signup_closed')
     }
     const code = await issueCode('signup', provider, identity, {
       invitation: flow.invitation,
       username: null,
       verifier_hash: flow.verifier_hash,
     })
-    return `${web}/signup/oidc#code=${encodeURIComponent(code)}`
+    return flow.client === 'app'
+      ? `${OIDC_APP_CALLBACK_URL}?signup_code=${encodeURIComponent(code)}`
+      : `${web}/signup/oidc#code=${encodeURIComponent(code)}`
   }
 
   return {
@@ -490,7 +493,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       const codeVerifier = randomToken()
       const verifier = randomToken()
       await store.saveOidcFlow({
-        client: target.intent === 'login' ? (target.client ?? null) : null,
+        client: target.client ?? null,
         code_verifier: codeVerifier,
         created_at: now(),
         intent: target.intent,

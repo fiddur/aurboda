@@ -19,7 +19,7 @@ const recordingDeps = () => {
       calls.push(`activities:${user}`)
       activities.push(...batch)
     },
-    insertRawRecords: async (user, batch) => {
+    mergeRawRecords: async (user, batch) => {
       calls.push(`raw:${user}`)
       records.push(...batch)
     },

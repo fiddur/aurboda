@@ -643,3 +643,48 @@ describe('API tokens', () => {
     expect((await http.delete(`/auth/tokens/${ID}`)).status).toBe(404)
   })
 })
+
+describe('GET /auth/session', () => {
+  const buildSessionApp = (admins: string[]) => {
+    const httpd = express()
+    registerAuthRoutes({
+      auth: {} as never,
+      authMiddleware: ((req: express.Request, _res: express.Response, next: express.NextFunction) => {
+        const user = req.get('x-user')
+        if (!user) {
+          next(httpError(401, 'Unauthorized'))
+          return
+        }
+        req.user = user
+        next()
+      }) as never,
+      centralDb: { isAdmin: vi.fn(async (username: string) => admins.includes(username)) } as never,
+      failedLogins: createFailedLogins(),
+      httpd,
+      invitationAuth: {} as never,
+      unauthorized: httpError(401, 'Unauthorized'),
+      userDb: {} as never,
+      userExists: async () => true,
+    })
+    httpd.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
+      res.status(isHttpError(err) ? err.status : 500).json({ error: err.message, success: false })
+    })
+    return supertest(httpd)
+  }
+
+  test('answers the signed-in user and whether it is an admin', async () => {
+    const http = buildSessionApp(['fiddur'])
+
+    const admin = await http.get('/auth/session').set('X-User', 'fiddur')
+    expect(admin.status).toBe(200)
+    expect(admin.body).toEqual({ is_admin: true, success: true, username: 'fiddur' })
+
+    const member = await http.get('/auth/session').set('X-User', 'alice')
+    expect(member.body).toEqual({ is_admin: false, success: true, username: 'alice' })
+  })
+
+  test('refuses without authentication', async () => {
+    const response = await buildSessionApp([]).get('/auth/session')
+    expect(response.status).toBe(401)
+  })
+})

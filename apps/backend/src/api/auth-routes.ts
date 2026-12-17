@@ -10,6 +10,7 @@ import type {
   CreateApiTokenResponse,
   LoginResponse,
   ServerStatusResponse,
+  SessionInfoResponse,
   SignupBody,
   SignupResponse,
   VersionResponse,
@@ -230,6 +231,11 @@ export const registerAuthRoutes = ({
       res.json({ success: true, token })
     },
   )
+
+  httpd.get<Record<string, never>, SessionInfoResponse>('/auth/session', authMiddleware, async (req, res) => {
+    const username = req.user!
+    res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
+  })
 
   const apiTokenDeps = { centralDb }
 

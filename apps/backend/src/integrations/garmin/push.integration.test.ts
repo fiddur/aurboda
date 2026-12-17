@@ -295,6 +295,7 @@ describe('Garmin push against the pull (integration)', () => {
     const deps = {
       auditInfo,
       auditWarn,
+      currentPermissions: vi.fn(async () => null),
       forgetGrant: vi.fn(async () => {}),
       getGarminUserIdByUsername: vi.fn(async () => 'g-1'),
       probeGrant: vi.fn(async () => ({ status: 'gone' as const })),

@@ -12,6 +12,7 @@ export {
   backfillSuperseded,
   materializeSuperseded,
   materializeSupersededOnDays,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
 } from './supersession.ts'
 

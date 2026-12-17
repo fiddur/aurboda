@@ -889,6 +889,9 @@ export type NoteLinkSuggestionReason = z.infer<typeof noteLinkSuggestionReasonSc
 
 export const NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX = 12
 
+/** More of one type and title than this in a day is a routine, not something an entry is about. */
+export const NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX = 3
+
 export const noteLinkSuggestionSchema = noteRelatedSchema
   .extend({ reason: noteLinkSuggestionReasonSchema })
   .meta({
@@ -901,7 +904,7 @@ export type NoteLinkSuggestion = z.infer<typeof noteLinkSuggestionSchema>
 
 export const noteLinkSuggestionsResponseSchema = createDataArrayResponseSchema(noteLinkSuggestionSchema).meta(
   {
-    description: `The links suggested for one journal entry: the people named in it, then the night's sleep, then the activities of its day (at most ${NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX}; none kept off the timeline, such as scrobbles, and none of a type and title repeated more than three times that day). Archived people, what it is already related to and what was dismissed for it are left out.`,
+    description: `The links suggested for one journal entry: the people named in it, then the night's sleep, then the activities of its day (at most ${NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX}; none kept off the timeline, such as scrobbles, and none of a type and title repeated more than ${NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX} times that day, an untitled activity counting under its type's name). Archived people, what it is already related to and what was dismissed for it are left out.`,
     id: 'NoteLinkSuggestionsResponse',
   },
 )

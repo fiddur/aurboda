@@ -9,6 +9,7 @@ import {
   NOTE_LINK_SUGGESTIONS_PAGE_DEFAULT_LIMIT,
   NOTE_LINK_SUGGESTIONS_PAGE_MAX_LIMIT,
   NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX,
+  NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX,
   NOTES_SEARCH_DEFAULT_ENTITY_TYPES,
   type NoteLinkSuggestion,
   type NoteLinkSuggestionReason,
@@ -148,20 +149,19 @@ const startOfDay = (date: string, tz: string): Date =>
 
 const NOON = 12
 
-/** More of one type and title than this in a day is a routine, not something an entry is about. */
-export const SAME_DAY_REPEAT_MAX = 3
-
 const repeatKey = (activity: SuggestionActivity): string =>
   `${activity.activity_type}\n${activity.name.trim().toLowerCase()}`
 
-/** The keys of the type-and-title pairs that occur more than {@link SAME_DAY_REPEAT_MAX} times in `activities`. */
+/** The keys of the type-and-title pairs that occur more than {@link NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX} times in `activities`. */
 const repeatedKeys = (activities: readonly SuggestionActivity[]): Set<string> => {
   const counts = new Map<string, number>()
   for (const activity of activities) {
     const key = repeatKey(activity)
     counts.set(key, (counts.get(key) ?? 0) + 1)
   }
-  return new Set([...counts].filter(([, count]) => count > SAME_DAY_REPEAT_MAX).map(([key]) => key))
+  return new Set(
+    [...counts].filter(([, count]) => count > NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX).map(([key]) => key),
+  )
 }
 
 /** The entry's local date: a `day` entry's own, a `time` entry's start's in `tz`. */
@@ -204,7 +204,7 @@ const activitySuggestion = (
  * the sleep that ended on its date at or before it (the one ending last); then the activities other
  * than sleep starting on its date, in time order, at most {@link NOTE_LINK_SUGGESTIONS_SAME_DAY_MAX},
  * leaving out location visits, screen-time spans and any type and title repeated more than
- * {@link SAME_DAY_REPEAT_MAX} times that day.
+ * {@link NOTE_LINK_SUGGESTIONS_SAME_DAY_REPEAT_MAX} times that day.
  * The ones in `linked` or `dismissed` are left out.
  */
 export const suggestActivities = (
@@ -298,9 +298,22 @@ export const dateRuns = (dates: readonly string[]): { from: string; to: string }
 }
 
 /**
+ * The types read for suggestions: all but location visits and the types kept off the timeline
+ * (scrobbles, screen time), which run to hundreds a day and none worth a link. Sleep is read even
+ * when hidden from the timeline, since the night's sleep is suggested for its own reason.
+ */
+export const suggestionTypes = (
+  names: readonly ActivityType[],
+  definitions: readonly { name: string; show_on_timeline?: boolean | null }[],
+): ActivityType[] => {
+  const offTimeline = new Set(definitions.filter((d) => d.show_on_timeline === false).map((d) => d.name))
+  return names.filter((t) => t !== 'location_visit' && (t === 'sleep' || !offTimeline.has(t)))
+}
+
+/**
  * The live activities of the local dates in `dates` (in `tz`), and of the day before each (the
- * night's sleep starts then), through the same read as the activity list, so merges and rules apply.
- * Types kept off the timeline (scrobbles, screen time) are not read: hundreds a day, none worth a link.
+ * night's sleep starts then), of the {@link suggestionTypes}, through the same read as the activity
+ * list, so merges and rules apply. An untitled activity is named by its type's display name.
  */
 const loadActivities = async (
   user: string,
@@ -313,8 +326,7 @@ const loadActivities = async (
     getAllActivityTypeNames(user),
     getActivityTypeDefinitions(user),
   ])
-  const offTimeline = new Set(definitions.filter((d) => d.show_on_timeline === false).map((d) => d.name))
-  const types = (names as ActivityType[]).filter((t) => t !== 'location_visit' && !offTimeline.has(t))
+  const types = suggestionTypes(names as ActivityType[], definitions)
   if (types.length === 0) return []
   const batches = await Promise.all(
     runs.map(({ from, to }) =>

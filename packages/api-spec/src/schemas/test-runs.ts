@@ -17,6 +17,7 @@ export const spanInputs = ['touch', 'mouse'] as const
 export type SpanInput = (typeof spanInputs)[number]
 
 export const REACTION_V1 = {
+  anticipation_ms: 100,
   duration_ms: 180_000,
   feedback_ms: 1_000,
   lapse_ms: 500,
@@ -49,7 +50,7 @@ export const reactionTrialSchema = z
     }),
     kind: z.enum(reactionTrialKinds).meta({
       description:
-        '`response`: a press within 2 s of the stimulus; `false_start`: a press before it; `miss`: no press within 2 s',
+        '`response`: a press 100 ms to 2 s after the stimulus; `false_start`: a press before it or within 100 ms of it (an anticipation); `miss`: no press within 2 s',
     }),
     reaction_ms: z.number().min(0).nullable().meta({
       description: 'Milliseconds from the stimulus onset to the press; null for a false start or a miss',
@@ -96,7 +97,7 @@ export const addReactionRunBodySchema = z
     input: z.enum(reactionInputs).meta({ description: 'How the user responded: the space bar or touch' }),
     protocol: z.literal('reaction-v1').meta({
       description:
-        'reaction-v1: 3 minutes, a stimulus after a random 1–4 s wait, a 2 s response window, a lapse above 500 ms',
+        'reaction-v1: 3 minutes, a stimulus after a random 1–4 s wait, a 2 s response window, a press within 100 ms a false start, a lapse above 500 ms',
     }),
     started_at: iso8601DateTimeSchema.meta({ description: 'When the run started' }),
     trials: z
@@ -216,7 +217,10 @@ export type AddTestRunBody = z.infer<typeof addTestRunBodySchema>
 export const reactionRunSummarySchema = z
   .object({
     device: testRunDeviceSchema,
-    false_starts: z.number().int().meta({ description: 'Presses before the stimulus' }),
+    false_starts: z
+      .number()
+      .int()
+      .meta({ description: 'Presses before the stimulus or within 100 ms of it (anticipations)' }),
     lapses: z
       .number()
       .int()
@@ -226,7 +230,7 @@ export const reactionRunSummarySchema = z
       .nullable()
       .meta({ description: 'Median reaction time of the responses, in ms; null when there were none' }),
     misses: z.number().int().meta({ description: 'Stimuli with no response within 2 s' }),
-    responses: z.number().int().meta({ description: 'Responses within 2 s of the stimulus' }),
+    responses: z.number().int().meta({ description: 'Responses 100 ms to 2 s after the stimulus' }),
   })
   .meta({ description: 'The summary the server computed from the trials', id: 'ReactionRunSummary' })
 

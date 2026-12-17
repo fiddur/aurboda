@@ -20,7 +20,15 @@ import {
   settingsNotIn,
   unsortedPlaysText,
 } from './mediaView'
-import { ListFooter, type MoreLists, PlaysCell, useFetchLimit, usePlaceholderView } from './parts'
+import { todayIn, zonedWindow } from './mediaZone'
+import {
+  ListFooter,
+  type MoreLists,
+  PlaysCell,
+  useFetchLimit,
+  usePlaceholderView,
+  useSummaryZone,
+} from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
 
@@ -163,17 +171,17 @@ const KindsContent = ({
 
 export function MediaKinds() {
   const { path, query, route } = useLocation()
-  const now = new Date()
+  const summaryZone = useSummaryZone()
+  const now = todayIn(new Date(), summaryZone.zone)
   const period = periodFromQuery(query)
   const range = windowOf(period, now)
   const isLoggedIn = Boolean(auth.value.token)
 
-  const start = range?.start.toISOString() ?? ''
-  const end = range?.end.toISOString() ?? ''
+  const { end, start } = range ? zonedWindow(range, summaryZone.zone) : { end: '', start: '' }
   const viewKey = mediaViewKey(query)
   const fetchLimit = useFetchLimit(viewKey)
   const summary = useQuery({
-    enabled: isLoggedIn && range !== null,
+    enabled: isLoggedIn && range !== null && summaryZone.ready,
     placeholderData: keepPreviousData,
     queryFn: () => fetchMediaSummary({ end, limit: fetchLimit.limit, start }),
     queryKey: ['media-summary', start, end, 'kinds-page', fetchLimit.limit],

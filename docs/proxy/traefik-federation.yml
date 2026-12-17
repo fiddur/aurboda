@@ -4,7 +4,7 @@
 http:
   routers:
     aurboda-federation:
-      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/\.well-known/aurboda|/\.well-known/nodeinfo|/\.well-known/quantpub|/\.well-known/webfinger|/actor|/api/challenge-data/[^/]+/[^/]+|/api/public/[^/]+/challenge-entries/[^/]+|/api/public/[^/]+/challenges|/api/public/[^/]+/challenges/[^/]+|/api/public/[^/]+/challenges/[^/]+/members|/api/public/[^/]+/challenges/[^/]+/standings|/api/public/[^/]+/feed/[^/]+|/api/public/[^/]+/series|/api/public/[^/]+/[^/]+/members|/inbox|/nodeinfo/2\.1|/ns/quantpub|/users/[^/]+/followers|/users/[^/]+/following|/users/[^/]+/inbox|/users/[^/]+/outbox|/users/[^/]+/stamps/[^/]+|/users/[^/]+|/users/[^/]+/challenges/[^/]+|/users/[^/]+/challenges/[^/]+/thread|/users/[^/]+/feed/[^/]+)$`)'
+      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/\.well-known/aurboda|/\.well-known/nodeinfo|/\.well-known/quantpub|/\.well-known/webfinger|/actor|/api/challenge-data/[^/]+/[^/]+|/api/public/[^/]+/challenge-entries/[^/]+|/api/public/[^/]+/challenges|/api/public/[^/]+/challenges/[^/]+|/api/public/[^/]+/challenges/[^/]+/members|/api/public/[^/]+/challenges/[^/]+/standings|/api/public/[^/]+/feed/[^/]+|/api/public/[^/]+/series|/api/public/[^/]+/[^/]+/members|/inbox|/nodeinfo/2\.1|/ns/quantpub|/users/[^/]+/followers|/users/[^/]+/following|/users/[^/]+/inbox|/users/[^/]+/outbox|/users/[^/]+/stamps/[^/]+|/users/[^/]+|/users/[^/]+/challenges/[^/]+|/users/[^/]+/challenges/[^/]+/thread|/users/[^/]+/feed/[^/]+)/?$`)'
       service: aurboda
       priority: 20
       tls: {}

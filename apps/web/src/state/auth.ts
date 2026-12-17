@@ -5,7 +5,7 @@ import { signal } from '@preact/signals'
 import axios from 'axios'
 
 import { API_URL } from '../config'
-import { isEmbedded, NATIVE_AUTH_EVENT, readNativeAuth } from '../embed'
+import { initialAuth, isEmbedded, NATIVE_AUTH_EVENT, readNativeAuth } from '../embed'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
 import { clearPeriodData } from './periodDataCache'
@@ -23,14 +23,13 @@ export type SignupMode = 'open' | 'invite_only' | 'closed'
 
 type AuthState = { user?: string; token?: string; is_admin?: boolean }
 
-// When running embedded in the native app, seed auth from the WebView bridge so
-// the app's bearer token is shared without a second login; otherwise fall back
-// to browser-stored credentials.
 const withNativeAuth = (fallback: AuthState): AuthState => readNativeAuth() ?? fallback
 
-const savedAuth = localStorage.getItem('auth')
-export const auth = signal<AuthState>(withNativeAuth(savedAuth ? JSON.parse(savedAuth) : {}))
-auth.subscribe((value) => localStorage.setItem('auth', JSON.stringify(value)))
+const embedded = isEmbedded()
+export const auth = signal<AuthState>(initialAuth(embedded, readNativeAuth(), localStorage.getItem('auth')))
+auth.subscribe((value) => {
+  if (!embedded) localStorage.setItem('auth', JSON.stringify(value))
+})
 
 /**
  * Re-reads the native bridge whenever the app says its payload changed (`is_admin` learnt after the
@@ -42,7 +41,7 @@ export const listenForNativeAuth = (target: Pick<EventTarget, 'addEventListener'
     if (next !== auth.value) auth.value = next
   })
 
-if (isEmbedded()) listenForNativeAuth(window)
+if (embedded) listenForNativeAuth(window)
 
 // Keep signupAllowed for backwards compatibility
 export const signupAllowed = signal<boolean | undefined>(undefined)
