@@ -521,7 +521,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
         return storeScrobbles(
           {
             insertActivities: async (_user, activities) => fake.activities.push(...activities),
-            insertRawRecords: async (_user, records) => {
+            mergeRawRecords: async (_user, records) => {
               fake.rawRecords.push(...records)
             },
           },
