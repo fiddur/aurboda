@@ -109,14 +109,22 @@ export const TimerEditor = ({
   const checked = timerFromDraft(draft)
   const problem = 'error' in checked ? checked.error : ''
 
+  const submit = () => {
+    if (!problem && !saving) onSave(draft)
+  }
+
+  // Not a <form>: Time it puts the editor inside a strength set's form, and forms cannot nest. Enter in a
+  // text or number field saves here instead, and must not reach (and log) the set's form.
   return (
-    <form
+    <div
       class="timer-editor"
-      onSubmit={(e) => {
+      role="group"
+      aria-label="Timer"
+      onKeyDown={(e) => {
+        if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return
+        if (e.target.type === 'checkbox') return
         e.preventDefault()
-        // The editor can sit inside another form (a strength set's): its submit must not log that set.
-        e.stopPropagation()
-        if (!problem) onSave(draft)
+        submit()
       }}
     >
       <label class="timer-editor-row" for="timer-name">
@@ -258,7 +266,7 @@ export const TimerEditor = ({
         </p>
       )}
       <div class="timer-editor-actions">
-        <button type="submit" class="btn-primary" disabled={Boolean(problem) || saving}>
+        <button type="button" class="btn-primary" disabled={Boolean(problem) || saving} onClick={submit}>
           {saving ? 'Saving…' : 'Save timer'}
         </button>
         <button type="button" class="btn-secondary" onClick={onCancel}>
@@ -266,6 +274,6 @@ export const TimerEditor = ({
         </button>
         {children}
       </div>
-    </form>
+    </div>
   )
 }

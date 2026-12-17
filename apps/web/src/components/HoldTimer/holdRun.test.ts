@@ -91,6 +91,13 @@ describe('startHold', () => {
     expect(log).toEqual(['unlocked', 'awake', 'silenced', 'asleep'])
   })
 
+  test('Done in the first second after the start sound holds nothing either (#2462)', () => {
+    const { deps, setNow } = setup()
+    const handle = startHold(deps, { goal_s: 45, timer: hold() })
+    setNow(T0 + 5000 + 900)
+    expect(handle.done()).toBeUndefined()
+  })
+
   test("hands the run to the device's player with the goal as a length it counts past, without an activity", () => {
     const { deps, log, played, scheduled } = setup({ native: true })
     const handle = startHold(deps, { goal_s: 30, timer: hold({ at_length: 'stop' }) })
