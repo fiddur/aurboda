@@ -58,6 +58,9 @@ describe('isMutatingMcpTool', () => {
     'stop_activity',
     'create_health_bridge_pairing',
     'revoke_health_bridge_device',
+    'match_routes',
+    'match_segment',
+    'scan_suggested_segments',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })
@@ -70,7 +73,6 @@ describe('isMutatingMcpTool', () => {
     'preview_deduction_rule',
     'discover_challenges',
     'preview_challenge',
-    'match_routes',
     'export_article_markdown',
     'list_due',
     'query_check_ins',
