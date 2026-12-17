@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 
 import type { Activity, RawRecord } from '../db/types.ts'
 
-import { insertActivities, insertRawRecords } from '../db/index.ts'
+import { insertActivities, mergeRawRecords } from '../db/index.ts'
 
 export type ScrobbleReceiver = 'listenbrainz' | 'audioscrobbler'
 
@@ -22,13 +22,14 @@ export interface Scrobble {
 
 export interface ScrobbleStoreDeps {
   insertActivities: (user: string, activities: Activity[]) => Promise<unknown>
-  insertRawRecords: (user: string, records: RawRecord[]) => Promise<void>
+  /** Merges into a raw record already stored rather than replacing it, so no copy of a play loses another's fields. */
+  mergeRawRecords: (user: string, records: RawRecord[]) => Promise<void>
 }
 
 /** Looked up per call, not at import: a test that mocks the db module without these must still load this one. */
 export const defaultScrobbleStoreDeps: ScrobbleStoreDeps = {
   insertActivities: (user, activities) => insertActivities(user, activities),
-  insertRawRecords: (user, records) => insertRawRecords(user, records),
+  mergeRawRecords: (user, records) => mergeRawRecords(user, records),
 }
 
 /** `external_id` is `varchar(255)` on `activities` and `raw_records`. */
@@ -88,6 +89,6 @@ export const storeScrobbles = async (
 ): Promise<{ stored: number }> => {
   if (scrobbles.length === 0) return { stored: 0 }
   await deps.insertActivities(user, scrobbles.map(toActivity))
-  await deps.insertRawRecords(user, scrobbles.map(toRawRecord))
+  await deps.mergeRawRecords(user, scrobbles.map(toRawRecord))
   return { stored: scrobbles.length }
 }

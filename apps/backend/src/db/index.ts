@@ -79,6 +79,7 @@ export {
   getScrobbleSpan,
   insertRawRecord,
   insertRawRecords,
+  mergeRawRecords,
   listRawRecordKeysReceivedSince,
   queryRawRecords,
   type QueryRawRecordsParams,

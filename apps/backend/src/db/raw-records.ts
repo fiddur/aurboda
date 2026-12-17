@@ -46,6 +46,45 @@ export const insertRawRecords = async (user: string, records: RawRecord[]) => {
   recordIngestBySource(user, deduped, (r) => r.source)
 }
 
+const isBlank = (value: unknown): boolean => value === null || value === undefined || value === ''
+
+const withoutBlanks = (data: Record<string, unknown>): Record<string, unknown> =>
+  Object.fromEntries(Object.entries(data).filter(([, value]) => !isBlank(value)))
+
+/**
+ * Like {@link insertRawRecords}, but a record already stored is merged into field by field: a field the new copy
+ * has replaces the stored one, and a field it lacks (absent, null or empty) keeps the stored value. Copies within
+ * the batch merge the same way, later ones winning.
+ */
+export const mergeRawRecords = async (user: string, records: RawRecord[]) => {
+  if (records.length === 0) return
+  const merged = new Map<string, RawRecord>()
+  const unkeyed: RawRecord[] = []
+  for (const record of records) {
+    const data = withoutBlanks(record.data)
+    if (record.external_id == null) {
+      unkeyed.push({ ...record, data })
+      continue
+    }
+    const key = `${record.source}|${record.record_type}|${record.external_id}`
+    const earlier = merged.get(key)
+    merged.set(key, { ...record, data: { ...earlier?.data, ...data } })
+  }
+  const rows = [...merged.values(), ...unkeyed]
+  await query(
+    user,
+    format(
+      `INSERT INTO raw_records (source, record_type, external_id, recorded_at, data)
+       VALUES %L
+       ON CONFLICT (source, record_type, external_id) DO UPDATE SET
+         data = raw_records.data || EXCLUDED.data,
+         received_at = NOW()`,
+      rows.map((r) => [r.source, r.record_type, r.external_id, r.recorded_at, r.data]),
+    ),
+  )
+  recordIngestBySource(user, rows, (r) => r.source)
+}
+
 export interface ScrobbleRecord {
   recorded_at: Date
   track: string

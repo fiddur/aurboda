@@ -101,9 +101,9 @@ describe('renderEndpointsDoc', () => {
   it('gives each proxy audience an anchored pattern', () => {
     assert.match(
       sectionOf(doc, '### `public`'),
-      /\^\(\?:\/api\/public\/\[\^\/\]\+\/images\/\[\^\/\]\+\\\.webp\|\/api\/public\/\[\^\/\]\+\/posts\|\/assets\/\.\+\|.*\|\/u\/\.\+\)\$/,
+      /\^\(\?:\/api\/public\/\[\^\/\]\+\/images\/\[\^\/\]\+\\\.webp\|\/api\/public\/\[\^\/\]\+\/posts\|\/assets\/\.\+\|.*\|\/u\/\.\+\)\/\?\$/,
     )
-    assert.match(sectionOf(doc, '### `federation`'), /\^\(\?:\/inbox\|\/users\/\[\^\/\]\+\)\$/)
+    assert.match(sectionOf(doc, '### `federation`'), /\^\(\?:\/inbox\|\/users\/\[\^\/\]\+\)\/\?\$/)
   })
 
   it('refuses an operation without bearer security or an x-audience', () => {
@@ -116,13 +116,20 @@ describe('renderEndpointsDoc', () => {
 
 describe('pathPattern', () => {
   it('turns parameters into one segment, escapes the rest and anchors it', () => {
-    assert.equal(pathPattern(['/api/a/{id}.png']), '^/api/a/[^/]+\\.png$')
+    assert.equal(pathPattern(['/api/a/{id}.png']), '^/api/a/[^/]+\\.png/?$')
     const pattern = new RegExp(pathPattern(['/api/a/{id}.png', '/u/{username}']))
     assert.ok(pattern.test('/api/a/123.png'))
     assert.ok(pattern.test('/u/alice'))
     assert.ok(!pattern.test('/api/a/1/2.png'))
     assert.ok(!pattern.test('/api/a/123xpng'))
     assert.ok(!pattern.test('/u/alice/posts'))
+  })
+
+  it('matches a path with a trailing slash too', () => {
+    const pattern = new RegExp(pathPattern(['/api/audioscrobbler/2.0', '/api/ownTracks']))
+    assert.ok(pattern.test('/api/audioscrobbler/2.0/'))
+    assert.ok(pattern.test('/api/ownTracks'))
+    assert.ok(!pattern.test('/api/audioscrobbler/2.0//'))
   })
 })
 
@@ -208,7 +215,7 @@ describe('renderProxyFiles', () => {
   })
 
   it('lists each audience with its endpoints as the proxy sees them', () => {
-    assert.deepEqual(openPaths.login, { endpoints: ['GET /api/status'], pattern: '^/api/status$' })
+    assert.deepEqual(openPaths.login, { endpoints: ['GET /api/status'], pattern: '^/api/status/?$' })
     assert.deepEqual(openPaths.federation.endpoints, ['GET /users/{username}', 'POST /inbox'])
   })
 
@@ -223,14 +230,14 @@ describe('renderProxyFiles', () => {
   })
 
   it('maps each audience pattern to its name for nginx', () => {
-    assert.ok(files['nginx-audiences.conf'].includes('    "~^/api/status$" login;\n'))
+    assert.ok(files['nginx-audiences.conf'].includes('    "~^/api/status/?$" login;\n'))
     assert.ok(files['nginx-audiences.conf'].includes('    default "";\n'))
   })
 
   it('gives each Traefik router the placeholders the fetch script replaces', () => {
     assert.ok(
       files['traefik-login.yml'].includes(
-        "rule: 'Host(`aurboda.example.com`) && PathRegexp(`^/api/status$`)'",
+        "rule: 'Host(`aurboda.example.com`) && PathRegexp(`^/api/status/?$`)'",
       ),
     )
     assert.ok(files['traefik-login.yml'].includes('\n      service: aurboda\n'))

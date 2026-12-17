@@ -475,7 +475,7 @@ const applyUpdate = (
  * When one request sends the same item in both, the newer `item_icons` wins: its keys come first, and
  * among name keys for one item the first wins.
  */
-export const foldTagIcons = (updates: Partial<UserSettings>): void => {
+const foldTagIcons = (updates: Partial<UserSettings>): void => {
   if (!updates.tag_icons) return
   const items = updates.item_icons ?? {}
   updates.item_icons = {

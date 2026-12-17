@@ -7,11 +7,10 @@ import {
   archivePartBasePath,
   archivePartNumber,
   classifyArchivePath,
-  csvPartPath,
   isSplitCsvPath,
   isSplitJsonPath,
   isSplitXmlPath,
-  xmlPartPath,
+  paddedPartPath,
 } from './archive-import-sources.ts'
 
 describe('classifyArchivePath (strava)', () => {
@@ -262,7 +261,7 @@ describe('classifyArchivePath (apple health)', () => {
   })
 
   it('sends export.xml in parts, each classified as the file', () => {
-    const part = xmlPartPath('apple_health_export/export.xml', 7)
+    const part = paddedPartPath('apple_health_export/export.xml', 7)
     assert.equal(part, 'apple_health_export/export.xml#00007')
     assert.equal(archivePartBasePath(part), 'apple_health_export/export.xml')
     assert.equal(archivePartNumber(part), 7)
@@ -376,7 +375,7 @@ describe('classifyArchivePath (last.fm)', () => {
       assert.equal(classifyArchivePath(lastfm, path), 'item', path)
       assert.equal(isSplitCsvPath(lastfm, path), true, path)
     }
-    const part = csvPartPath('scrobbles-someone-1765807200.csv', 12)
+    const part = paddedPartPath('scrobbles-someone-1765807200.csv', 12)
     assert.equal(part, 'scrobbles-someone-1765807200.csv#00012')
     assert.equal(archivePartBasePath(part), 'scrobbles-someone-1765807200.csv')
     assert.equal(archivePartNumber(part), 12)

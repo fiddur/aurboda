@@ -4,12 +4,11 @@ import {
   type ArchiveImportRun,
   type ArchiveImportSource,
   type ArchiveImportSourceInfo,
-  csvPartPath,
   type ImportArchiveFileBody,
   isSplitCsvPath,
   isSplitJsonPath,
   isSplitXmlPath,
-  xmlPartPath,
+  paddedPartPath,
 } from '@aurboda/api-spec'
 
 import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
@@ -265,15 +264,16 @@ const sendPool = (limit: number) => {
 }
 
 /**
- * Starts an import, sends the index files, asks which item files are needed and sends those as the archive
- * hands them over (a few at a time, the reader kept no further ahead), then completes it, a batch per call. A
- * file the source splits is sent in parts, `<path>#<k>` (zero-padded to five digits for CSV and XML), each counted
- * as a file; one it splits as XML is read a piece at a time, cut into parts of whole elements (those of
- * `excludedSources` left out), and every part is answered before the next item is read. A request that timed out or met a busy server is sent again after
- * `retryDelaysMs`; one the server answers with `Retry-After` while it still imports the file is sent again as it
- * asks, for up to `stillWorkingLimitMs`, without counting as a retry. A request for an item that still fails is counted and the import goes on, until
- * `MAX_FAILURES_IN_A_ROW` fail in a row; an index file that fails stops it, as there is then nothing to check the
- * items against. Aborting stops it where it is, leaving the run open.
+ * Starts an import, sends the index files, asks which item files are needed and sends those as the archive hands
+ * them over (a few at a time, the reader kept no further ahead), then completes it, a batch per call. A file the
+ * source splits is sent in parts, `<path>#<k>` (zero-padded to five digits for CSV and XML), each counted as a
+ * file; one it splits as XML is read a piece at a time, cut into parts of whole elements (those of
+ * `excludedSources` left out), and every part is answered before the next item is read. A request that timed out
+ * or met a busy server is sent again after `retryDelaysMs`; one the server answers with `Retry-After` while it
+ * still imports the file is sent again as it asks, for up to `stillWorkingLimitMs`, without counting as a retry.
+ * A request for an item that still fails is counted and the import goes on, until `MAX_FAILURES_IN_A_ROW` fail
+ * in a row; an index file that fails stops it, as there is then nothing to check the items against. Aborting
+ * stops it where it is, leaving the run open.
  */
 export const runArchiveImport = async ({
   api,
@@ -416,7 +416,7 @@ export const runArchiveImport = async ({
           await pool.slot(goOn)
           report({ total: progress.total + 1 })
         }
-        pool.add(sendOne(runId, xmlPartPath(file.path, k), utf8.encode(next.value)))
+        pool.add(sendOne(runId, paddedPartPath(file.path, k), utf8.encode(next.value)))
       }
     } finally {
       await parts.return(undefined).catch(() => {})
@@ -453,7 +453,7 @@ export const runArchiveImport = async ({
       pool.add(sendOne(runId, file.path, bytes))
       return
     }
-    const partPath = csv ? csvPartPath : (path: string, k: number) => `${path}#${k}`
+    const partPath = csv ? paddedPartPath : (path: string, k: number) => `${path}#${k}`
     report({ total: progress.total + parts.length - 1 })
     for (const [i, part] of parts.entries()) {
       if (i > 0) await pool.slot(goOn)
