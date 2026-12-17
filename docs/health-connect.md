@@ -103,11 +103,10 @@ A cycle-tracking app's records become activities of the catalogue types `menstru
   way.
 - **With Garmin:** the day rows line up with the period [Garmin's menstrual cycle](./garmin.md#unverified-the-data-only-the-key-serves)
   stores over the same days, so the merged view, the charts and the daily summary show one period.
-  Consecutive Health Connect days join into one period on their own too.
+  Consecutive Health Connect days join into one period on their own too. Each day row stays live,
+  since the days follow each other rather than repeat, so duration charts count every day and a count
+  of these activities counts days, not periods.
 - **Deletions** remove the row of the deleted record and its notes.
-- **Known limits:** with Health Connect alone (no Garmin period over the same days), touching day rows
-  chain their supersession marks, so only the first day stays live and duration charts count the
-  whole period as one day. With Garmin they count each day.
 
 Records stored before these became activities are built into activities once, at the first start
 of a server that has this change (`health_connect_events_v1`, see [Data storage: One-offs outside

@@ -287,6 +287,7 @@ export {
   setGarminActivityFitSets,
   setGarminActivitySets,
   materializeSuperseded,
+  rematerializeDayRowsOnce,
   rematerializeSupersededOnce,
   retireSingleLiftTypes,
   mergeOverlappingActivities,
