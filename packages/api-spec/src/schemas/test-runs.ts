@@ -17,7 +17,6 @@ export const spanInputs = ['touch', 'mouse'] as const
 export type SpanInput = (typeof spanInputs)[number]
 
 export const REACTION_V1 = {
-  /** A press sooner than this after the stimulus was started before it appeared: an anticipation, a false start. */
   anticipation_ms: 100,
   duration_ms: 180_000,
   feedback_ms: 1_000,

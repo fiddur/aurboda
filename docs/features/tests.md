@@ -38,8 +38,8 @@ The rules:
   appearing to the press.
 - A press **before** the circle appears is a **false start**, and so is one within **100 ms** of it:
   no one reacts to what they see that fast, so such a press was started before the circle appeared
-  (an anticipation, scored as in the PVT-B). The feedback is **Too soon**. After a press before the
-  circle the wait starts again with a new random delay.
+  (an anticipation, scored as in the PVT-B). The feedback is **Too soon**.
+- After every trial's feedback the next wait starts with a new random delay.
 - If the page was held up (a slow phone, say) so that the circle would appear more than 4.5 seconds
   into its wait, it is not shown: the wait starts again with a new random delay and nothing is
   recorded, since the server would refuse a trial with that wait. A press that comes more than 4.5

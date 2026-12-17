@@ -233,7 +233,8 @@ cross-source merge, count once, under the id the activity's page takes, whicheve
 carries the link. The rows of an activity are every live row linked to it through a merge or an
 override, however many steps away, the same group that editing an activity's people and a rule's
 `output_people` use. `GET /activities` and
-`query_activities` take `person_id` to keep the activities with that person, combinable with the
+`query_activities` take `person_id` to keep the activities with that person, read through the same
+group (a link on any of an activity's rows counts, so the list agrees with the person page), combinable with the
 period, `types` and `data_filter`; an unknown or deleted person is a `400` naming it, and one
 merged into another keeps the kept person's activities (see [Merging](#merging)).
 

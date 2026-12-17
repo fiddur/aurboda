@@ -582,6 +582,20 @@ describe('People Integration Tests', () => {
       expect(await listLinkedActivityIds(user, anna.id, [])).toEqual([])
     })
 
+    test('lists by id every row whose activity group has a linked row, as the person page counts it (#2427)', async () => {
+      const user = getTestUser()
+      const anna = await insertPerson(user, { name: 'Anna' })
+      const { override, target, third } = await linkedChain(user)
+      await addActivityPeople(user, third, [anna.id])
+      const unlinked = await insertActivity(user, '2026-11-03T10:00:00Z')
+
+      expect(
+        (await listLinkedActivityIds(user, anna.id, [override, target, third, unlinked])).toSorted(),
+      ).toEqual([override, target, third].toSorted())
+      expect(await listLinkedActivityIds(user, anna.id, [override])).toEqual([override])
+      expect(await countPersonActivityGroups(user, anna.id, {})).toBe(1)
+    })
+
     test('an activity linked on rows more than one step apart counts once, under the override', async () => {
       const user = getTestUser()
       const anna = await insertPerson(user, { name: 'Anna' })

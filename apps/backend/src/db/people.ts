@@ -1196,17 +1196,22 @@ export const listActivityGroupMembers = async (
   return out
 }
 
-/** Those of `activityIds` that are live activity rows linked to the person. */
+/**
+ * Those of `activityIds` whose activity group (see `activityGroupRowsSql`) has a live row linked to the person: the
+ * same definition as the person page's list and count.
+ */
 export const listLinkedActivityIds = async (
   user: string,
   personId: string,
   activityIds: string[],
 ): Promise<string[]> => {
   if (activityIds.length === 0) return []
-  const result = await query<{ id: string }>(
+  const result = await queryActivityGroups<{ id: string }>(
     user,
-    `SELECT a.id FROM activity_people ap JOIN activities a ON a.id = ap.activity_id
-      WHERE ap.person_id = $1 AND a.deleted_at IS NULL AND ap.activity_id = ANY($2::uuid[])`,
+    `WITH RECURSIVE targets AS (SELECT DISTINCT unnest($2::uuid[]) AS id), ${activityGroupRowsSql('targets')}
+     SELECT DISTINCT g.target_id AS id
+       FROM group_rows g
+       JOIN activity_people ap ON ap.activity_id = g.row_id AND ap.person_id = $1`,
     [personId, activityIds],
   )
   return result.rows.map((row) => row.id)

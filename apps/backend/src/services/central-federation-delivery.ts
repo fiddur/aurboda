@@ -2,7 +2,10 @@ import type { FederationDeliveryFailure } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 
-/** `failures` counts the failed attempts since the host last accepted a delivery. */
+/**
+ * `failures` counts the failed attempts since the host last accepted a delivery, and `failed_days` the distinct
+ * UTC days with one.
+ */
 export const CREATE_FEDERATION_DELIVERY_FAILURES_TABLE = `
   CREATE TABLE IF NOT EXISTS federation_delivery_failures (
     inbox_host        TEXT PRIMARY KEY,
@@ -14,18 +17,25 @@ export const CREATE_FEDERATION_DELIVERY_FAILURES_TABLE = `
     last_failed_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     last_succeeded_at TIMESTAMPTZ,
     last_probe_at     TIMESTAMPTZ,
-    followers_removed_at TIMESTAMPTZ
+    followers_removed_at TIMESTAMPTZ,
+    failed_days       INT NOT NULL DEFAULT 0
   )
 `
 
 export const ALTER_FEDERATION_DELIVERY_FAILURES_COLUMNS = [
   'ALTER TABLE federation_delivery_failures ADD COLUMN IF NOT EXISTS last_probe_at TIMESTAMPTZ',
   'ALTER TABLE federation_delivery_failures ADD COLUMN IF NOT EXISTS followers_removed_at TIMESTAMPTZ',
+  'ALTER TABLE federation_delivery_failures ADD COLUMN IF NOT EXISTS failed_days INT NOT NULL DEFAULT 0',
 ]
 
 export const DELIVERY_PAUSE_AFTER_DAYS = 7
 export const DELIVERY_PROBE_EVERY_HOURS = 24
 export const DEAD_HOST_AFTER_DAYS = 30
+/**
+ * Days with a failure a dead host needs within its run, besides the span: a host down briefly and failing again a
+ * month later has two. A paused host is tried once a day while anything is sent to it.
+ */
+export const DEAD_HOST_MIN_FAILED_DAYS = 10
 
 export type DeliveryAdmission = 'send' | 'probe' | 'skip'
 
@@ -92,9 +102,10 @@ export const createFederationDeliveryFailuresApi = (
       `SELECT inbox_host FROM federation_delivery_failures
        WHERE failures > 0
          AND last_failed_at >= first_failed_at + make_interval(days => $1::int)
+         AND failed_days >= $2
          AND (followers_removed_at IS NULL OR followers_removed_at < first_failed_at)
        ORDER BY inbox_host`,
-      [DEAD_HOST_AFTER_DAYS],
+      [DEAD_HOST_AFTER_DAYS, DEAD_HOST_MIN_FAILED_DAYS],
     )
     return result.rows.map((row) => row.inbox_host)
   },
@@ -123,8 +134,8 @@ export const createFederationDeliveryFailuresApi = (
     const client = await getClient()
     await client.query(
       `INSERT INTO federation_delivery_failures
-         (inbox_host, last_inbox, last_status, last_error, failures, first_failed_at, last_failed_at)
-       VALUES ($1, $2, $3, $4, 1, NOW(), NOW())
+         (inbox_host, last_inbox, last_status, last_error, failures, first_failed_at, last_failed_at, failed_days)
+       VALUES ($1, $2, $3, $4, 1, NOW(), NOW(), 1)
        ON CONFLICT (inbox_host) DO UPDATE SET
          last_inbox = EXCLUDED.last_inbox,
          last_status = EXCLUDED.last_status,
@@ -132,6 +143,12 @@ export const createFederationDeliveryFailuresApi = (
          first_failed_at = CASE
            WHEN federation_delivery_failures.failures = 0 THEN NOW()
            ELSE federation_delivery_failures.first_failed_at
+         END,
+         failed_days = CASE
+           WHEN federation_delivery_failures.failures = 0 THEN 1
+           WHEN (federation_delivery_failures.last_failed_at AT TIME ZONE 'UTC')::date < (NOW() AT TIME ZONE 'UTC')::date
+             THEN federation_delivery_failures.failed_days + 1
+           ELSE federation_delivery_failures.failed_days
          END,
          failures = federation_delivery_failures.failures + 1,
          last_failed_at = NOW()`,

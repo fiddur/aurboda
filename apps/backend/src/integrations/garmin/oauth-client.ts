@@ -479,6 +479,19 @@ export const garminOAuthClient = (
     },
 
     /**
+     * The permissions Garmin says the user shares now; null when it could not be asked or its answer was not
+     * understood. Never throws.
+     */
+    async currentPermissions(user: string): Promise<string[] | null> {
+      try {
+        const data = await apiGet(PERMISSIONS_URL, await getAccessToken(user), 'permissions request')
+        return permissionsUnderstood(data) ? parseGarminPermissions(data) : null
+      } catch {
+        return null
+      }
+    },
+
+    /**
      * Drops the grant, the Garmin user id mapping and the push sync states without telling
      * Garmin, for when Garmin has already removed the connection on its side.
      */

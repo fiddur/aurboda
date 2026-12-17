@@ -16,15 +16,16 @@ interface SeedRow {
   last_failed_at: string
   last_probe_at?: string | null
   followers_removed_at?: string | null
+  failed_days?: number
 }
 
 const seed = async (host: string, row: SeedRow) => {
   await getTestDbClient().query(
     `INSERT INTO federation_delivery_failures
        (inbox_host, last_inbox, last_status, last_error, failures,
-        first_failed_at, last_failed_at, last_probe_at, followers_removed_at)
+        first_failed_at, last_failed_at, last_probe_at, followers_removed_at, failed_days)
      VALUES ($1, $2, 503, 'HTTP 503 Service Unavailable', $3,
-             NOW() - $4::interval, NOW() - $5::interval, NOW() - $6::interval, NOW() - $7::interval)`,
+             NOW() - $4::interval, NOW() - $5::interval, NOW() - $6::interval, NOW() - $7::interval, $8)`,
     [
       host,
       `https://${host}/inbox`,
@@ -33,9 +34,18 @@ const seed = async (host: string, row: SeedRow) => {
       row.last_failed_at,
       row.last_probe_at ?? null,
       row.followers_removed_at ?? null,
+      row.failed_days ?? 25,
     ],
   )
 }
+
+const failedDays = async (host: string): Promise<number | undefined> =>
+  (
+    await getTestDbClient().query<{ failed_days: number }>(
+      'SELECT failed_days FROM federation_delivery_failures WHERE inbox_host = $1',
+      [host],
+    )
+  ).rows[0]?.failed_days
 
 const probeAt = async (host: string): Promise<Date | null> => {
   const result = await getTestDbClient().query<{ last_probe_at: Date | null }>(
@@ -121,6 +131,12 @@ describe('federation delivery failures store', () => {
       expect(await api.listDeadDeliveryHosts()).toEqual(['dead.example'])
     })
 
+    test('a host down briefly and failing again a month later is not listed (#2425)', async () => {
+      await seed('blip.example', { failed_days: 2, first_failed_at: '31 days', last_failed_at: '1 hour' })
+      await seed('dead.example', { failed_days: 10, first_failed_at: '31 days', last_failed_at: '1 hour' })
+      expect(await api.listDeadDeliveryHosts()).toEqual(['dead.example'])
+    })
+
     test('a host whose followers were removed in this run is not listed again', async () => {
       await seed('dead.example', {
         first_failed_at: '31 days',
@@ -161,6 +177,13 @@ describe('federation delivery failures store', () => {
       const [second] = await api.listFailingDeliveryHosts()
       expect(second.failures).toBe(2)
       expect(second.first_failed_at).toEqual(first.first_failed_at)
+      expect(await failedDays('down.example')).toBe(1)
+      await getTestDbClient().query(
+        `UPDATE federation_delivery_failures SET last_failed_at = last_failed_at - interval '1 day' WHERE inbox_host = $1`,
+        ['down.example'],
+      )
+      await api.recordDeliveryFailure(failure('down.example'))
+      expect(await failedDays('down.example')).toBe(2)
 
       await api.recordDeliverySuccess('down.example')
       expect(await api.listFailingDeliveryHosts()).toEqual([])
@@ -181,7 +204,8 @@ describe('federation delivery failures store', () => {
       await api.recordDeliveryFailure(failure('dead.example'))
       expect(await api.listDeadDeliveryHosts()).toEqual([])
       await getTestDbClient().query(
-        `UPDATE federation_delivery_failures SET first_failed_at = first_failed_at - interval '31 days'
+        `UPDATE federation_delivery_failures
+            SET first_failed_at = first_failed_at - interval '31 days', failed_days = failed_days + 9
          WHERE inbox_host = $1`,
         ['dead.example'],
       )
