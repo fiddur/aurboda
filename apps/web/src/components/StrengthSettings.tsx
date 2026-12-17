@@ -59,7 +59,10 @@ export function StrengthSettings() {
 
   const saveHoldTimer = async (draft: Parameters<typeof timerFromDraft>[0]) => {
     const checked = timerFromDraft(draft)
-    if ('error' in checked) return
+    if ('error' in checked) {
+      setStatus({ error: checked.error, status: 'error' })
+      return
+    }
     if (await save({ strength_hold_timer: checked.timer })) setEditingHold(false)
   }
 

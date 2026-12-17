@@ -13,6 +13,7 @@ import { timelineHref } from '../Timeline/viewHash'
 import { KindSelect, useMediaArtistKinds } from './KindSelect'
 import { isAllTime, type MediaWindow, periodFromQuery, periodQuery, windowOf } from './mediaPeriod'
 import { formatChange, hrefWithQuery, kindSetFor, mediaLink, mediaViewKey, percentChange } from './mediaView'
+import { todayIn, zonedWindow } from './mediaZone'
 import {
   type MoreLists,
   NameWithArtist,
@@ -21,6 +22,7 @@ import {
   TopList,
   useFetchLimit,
   usePlaceholderView,
+  useSummaryZone,
 } from './parts'
 import { PeriodControls } from './PeriodControls'
 import './style.scss'
@@ -116,20 +118,27 @@ const LatestPlays = ({ plays }: { plays: MediaPlay[] }) =>
     </section>
   )
 
-const useArtistQueries = (name: string, range: MediaWindow | null, enabled: boolean, limit: number) => {
-  const allTimeRange = windowOf({ preset: 'all' }, new Date()) as MediaWindow
-  const start = range?.start.toISOString() ?? ''
-  const end = range?.end.toISOString() ?? ''
-  const allTimeStart = allTimeRange.start.toISOString()
-  const allTimeEnd = allTimeRange.end.toISOString()
+const useArtistQueries = (
+  name: string,
+  range: MediaWindow | null,
+  now: Date,
+  summaryZone: { zone: string; ready: boolean },
+  enabled: boolean,
+  limit: number,
+) => {
+  const { end, start } = range ? zonedWindow(range, summaryZone.zone) : { end: '', start: '' }
+  const { end: allTimeEnd, start: allTimeStart } = zonedWindow(
+    windowOf({ preset: 'all' }, now) as MediaWindow,
+    summaryZone.zone,
+  )
   const period = useQuery({
-    enabled: enabled && range !== null,
+    enabled: enabled && summaryZone.ready && range !== null,
     placeholderData: keepPreviousData,
     queryFn: () => fetchMediaSummary({ artist: name, end, limit, start }),
     queryKey: ['media-summary', start, end, 'artist', name, limit],
   })
   const allTime = useQuery({
-    enabled,
+    enabled: enabled && summaryZone.ready,
     queryFn: () =>
       fetchMediaSummary({ artist: name, bucket: 'year', end: allTimeEnd, limit: 1, start: allTimeStart }),
     queryKey: ['media-summary', 'all', allTimeEnd, 'artist', name],
@@ -181,6 +190,7 @@ const ArtistBody = ({
   kindSet,
   viewKey,
   fetchLimit,
+  now,
 }: {
   shownName: string
   allTime: MediaSummary
@@ -189,10 +199,11 @@ const ArtistBody = ({
   kindSet: MediaKind | null
   viewKey: string
   fetchLimit: ReturnType<typeof useFetchLimit>
+  now: Date
 }) => {
   const { path, query, route } = useLocation()
   const mediaPeriod = periodFromQuery(query)
-  const range = windowOf(mediaPeriod, new Date())
+  const range = windowOf(mediaPeriod, now)
   const placeholder = usePlaceholderView(viewKey, period)
   return (
     <>
@@ -207,7 +218,7 @@ const ArtistBody = ({
       </div>
       <PeriodControls
         period={mediaPeriod}
-        now={new Date()}
+        now={now}
         onChange={(next) => route(hrefWithQuery(path, query, periodQuery(next)))}
       />
       {range === null && <p class="media-note">The start date is after the end date.</p>}
@@ -234,13 +245,17 @@ export function MediaArtist() {
   const { params } = useRoute()
   const { query } = useLocation()
   const name = (params.name as string | undefined) ?? ''
-  const range = windowOf(periodFromQuery(query), new Date())
+  const summaryZone = useSummaryZone()
+  const now = todayIn(new Date(), summaryZone.zone)
+  const range = windowOf(periodFromQuery(query), now)
   const isLoggedIn = Boolean(auth.value.token)
   const viewKey = `${name}\u0000${mediaViewKey(query)}`
   const fetchLimit = useFetchLimit(viewKey)
   const { allTime, error, latest, loading, period } = useArtistQueries(
     name,
     range,
+    now,
+    summaryZone,
     isLoggedIn,
     fetchLimit.limit,
   )
@@ -285,6 +300,7 @@ export function MediaArtist() {
           kindSet={kindSetFor(settings.data, name)}
           viewKey={viewKey}
           fetchLimit={fetchLimit}
+          now={now}
         />
       )}
     </div>

@@ -16,9 +16,28 @@ const MATERIALIZE_WINDOW_MS = 12 * 60 * 60 * 1000
 /** How far back a row reaching into a window may start and still be merged with it (a month-long period). */
 const CONTEXT_LOOKBACK_MS = 31 * 24 * 60 * 60 * 1000
 
+/** A row this long covers a whole local day, even one shortened by a DST change. */
+const DAY_ROW_MIN_MS = 20 * 60 * 60 * 1000
+
+const isDayRow = (a: Activity): boolean =>
+  a.end_time !== undefined && a.end_time.getTime() - a.start_time.getTime() >= DAY_ROW_MIN_MS
+
+/**
+ * A group of whole-day rows from one source that only touch end to start, such as the day rows of a
+ * Health Connect period: they are consecutive days, not copies, so each stays live and duration
+ * charts count every day. The merged view still shows them as one span.
+ */
+export const isDayRowSequence = (rows: Activity[]): boolean => {
+  if (rows.length < 2 || !rows.every(isDayRow)) return false
+  if (new Set(rows.map((r) => r.source)).size !== 1) return false
+  const sorted = rows.toSorted((a, b) => a.start_time.getTime() - b.start_time.getTime())
+  return sorted.every((r, i) => i === 0 || sorted[i - 1].end_time!.getTime() <= r.start_time.getTime())
+}
+
 const computeDesiredSupersession = (
   raw: Activity[],
   merged: MergedActivity[],
+  rowsById: Map<string, Activity>,
 ): Map<string, string | null> => {
   const desired = new Map<string, string | null>()
   // Index every source_id → its owning merged activity so the fallback loop
@@ -28,9 +47,11 @@ const computeDesiredSupersession = (
     if (!m.id) continue
     desired.set(m.id, null)
     if (!m.source_ids) continue
+    const members = m.source_ids.map((sid) => rowsById.get(sid))
+    const keepAll = members.every((r) => r !== undefined) && isDayRowSequence(members as Activity[])
     for (const sid of m.source_ids) {
       ownerBySourceId.set(sid, m)
-      if (sid !== m.id) desired.set(sid, m.id)
+      if (sid !== m.id) desired.set(sid, keepAll ? null : m.id)
     }
   }
   // Raw activities that weren't picked up by any merged group (e.g. generic
@@ -105,7 +126,8 @@ export const materializeSuperseded = async (user: string, aroundTime: Date): Pro
 
   const categoryMap = await fetchCategoryMap(user)
   const merged = mergeOverlappingActivities(all, categoryMap)
-  const desired = computeDesiredSupersession(windowRows, merged)
+  const rowsById = new Map(all.flatMap((a) => (a.id ? [[a.id, a] as const] : [])))
+  const desired = computeDesiredSupersession(windowRows, merged, rowsById)
   const { toClear, toLoserByWinner } = diffSupersessionChanges(windowRows, desired)
 
   for (const [winner, losers] of toLoserByWinner) {
@@ -128,6 +150,22 @@ export const materializeSupersededOnDays = async (user: string, times: Date[]): 
     await materializeSuperseded(user, new Date(t))
   }
 }
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/**
+ * The times to materialize around after writing or deleting [rows]: each start, and for a row longer
+ * than a day every later day it covers (up to the context lookback), so a long row such as a period
+ * re-marks the rows of all its days, not only those of its first.
+ */
+export const daysCovered = (rows: { start_time: Date; end_time?: Date | null }[]): Date[] =>
+  rows.flatMap((row) => {
+    const start = row.start_time.getTime()
+    const end = Math.min(row.end_time?.getTime() ?? start, start + CONTEXT_LOOKBACK_MS)
+    const times = [new Date(start)]
+    for (let t = start + DAY_MS; t < end; t += DAY_MS) times.push(new Date(t))
+    return times
+  })
 
 /**
  * Backfill supersession for every day that contains activities for this user.
@@ -174,4 +212,34 @@ export const rematerializeSupersededOnce = async (
     REMATERIALIZE_MARKER,
   ])
   return { days, skipped: false }
+}
+
+const DAY_ROWS_MARKER = 'rematerialize_day_rows_v1'
+
+/**
+ * Consecutive whole-day rows from one source stopped superseding each other (#2422), and the marks
+ * they chained before that stay until a write in their window re-materializes it. Re-materializes the
+ * day of every superseded whole-day row once per user, recorded like `rematerializeSupersededOnce`.
+ */
+export const rematerializeDayRowsOnce = async (user: string): Promise<{ days: number; skipped: boolean }> => {
+  await ensureSchemaMigrationsTable(await getDbForUser(user))
+  const applied = await query(user, `SELECT 1 FROM schema_migrations WHERE name = $1`, [DAY_ROWS_MARKER])
+  if (applied.rows.length > 0) return { days: 0, skipped: true }
+
+  const result = await query(
+    user,
+    `SELECT DISTINCT date_trunc('day', start_time AT TIME ZONE 'UTC') AS day
+       FROM activities
+      WHERE deleted_at IS NULL
+        AND superseded_by IS NOT NULL
+        AND end_time - start_time >= make_interval(secs => $1)
+      ORDER BY day`,
+    [DAY_ROW_MIN_MS / 1000],
+  )
+  const days = result.rows.map((row) => new Date((row.day as Date).getTime() + MATERIALIZE_WINDOW_MS))
+  for (const noon of days) await materializeSuperseded(user, noon)
+  await query(user, `INSERT INTO schema_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING`, [
+    DAY_ROWS_MARKER,
+  ])
+  return { days: days.length, skipped: false }
 }

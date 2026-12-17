@@ -74,16 +74,23 @@ export const mediaViewKey = (query: Record<string, string | undefined>): string 
 export const MEDIA_FIRST_ROWS = 10
 export const MEDIA_FETCH_LIMITS = [100, 500, 1000] as const
 
-/** How many rows a list shows after one more Show more: 10, 50, 100, then 100 more each time. */
 export const nextShown = (shown: number): number => {
   if (shown < 50) return 50
   if (shown < 100) return 100
   return shown + 100
 }
 
-/** The next longer list to ask the server for, null when the longest is already asked for. */
 export const nextFetchLimit = (limit: number): number | null =>
   MEDIA_FETCH_LIMITS.find((next) => next > limit) ?? null
+
+export interface FetchLimitState {
+  key: string
+  limit: number
+}
+
+/** The fetch limit for `viewKey`: the one raised in it while it stays on screen, else the shortest. */
+export const fetchLimitFor = (state: FetchLimitState | null, viewKey: string): FetchLimitState =>
+  state?.key === viewKey ? state : { key: viewKey, limit: MEDIA_FETCH_LIMITS[0] }
 
 /** The limit before `limit`, the one a list on screen was fetched with while a longer one loads. */
 export const previousFetchLimit = (limit: number): number =>
@@ -91,7 +98,8 @@ export const previousFetchLimit = (limit: number): number =>
 
 /**
  * The line under a top list and whether Show more can go on. `total` is the summary's distinct
- * count; `fetchLimit` is the limit the list was fetched with, so a list as long as it was cut by the server.
+ * count; `fetchLimit` is the limit the list was fetched with, so a list as long as it and shorter than
+ * `total` was cut by the server.
  */
 export const listFooter = ({
   shown,
@@ -106,7 +114,8 @@ export const listFooter = ({
 }): { text: string | null; more: boolean } => {
   const visible = Math.min(shown, loaded)
   const all = Math.max(total, loaded)
-  const more = visible < loaded || (loaded >= fetchLimit && nextFetchLimit(fetchLimit) !== null)
+  const more =
+    visible < loaded || (loaded >= fetchLimit && total > loaded && nextFetchLimit(fetchLimit) !== null)
   if (visible >= all) return { more, text: null }
   const text = more
     ? `Showing ${visible.toLocaleString()} of ${all.toLocaleString()}`

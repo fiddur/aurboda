@@ -170,6 +170,46 @@ export const playRange = (play: MediaPlay): PlayRange => {
   return { end, start }
 }
 
+/** MPRIS plays overlapping the window and scrobbles starting in it, an MPRIS play hiding its duplicate scrobble. */
+export const playsInWindow = (mpris: MediaPlay[], lastfm: MediaPlay[], window: PlayRange): MediaPlay[] =>
+  dedupeAgainstLastfm(mpris, lastfm).filter((play) => {
+    const range = playRange(play)
+    if (play.source === 'lastfm') return range.start >= window.start && range.start < window.end
+    return range.start < window.end && range.end > window.start
+  })
+
+const FIRST_NEWEST_SPAN_MS = 30 * 24 * 60 * 60 * 1000
+
+/**
+ * What `selectMediaPlays(await read(window), { artist, limit, order: 'desc' })` gives, read backwards from
+ * the window's end in spans that double, until `limit` of the plays read start inside the spans: every
+ * play not yet read starts before them. A read of a span answers as a read of the whole window does for
+ * the plays starting in it, since a duplicate scrobble lies within minutes of the play that hides it.
+ */
+export const newestMediaPlays = async (
+  read: (window: PlayRange) => Promise<MediaPlay[]>,
+  window: PlayRange,
+  { artist, limit }: { artist?: string; limit: number },
+): Promise<MediaPlay[]> => {
+  if (artist !== undefined && mediaArtistKey(artist) === '') return []
+  const seen = new Map<string, MediaPlay>()
+  let from = window.end.getTime()
+  let span = FIRST_NEWEST_SPAN_MS
+  while (from > window.start.getTime()) {
+    const to = from
+    from = Math.max(window.start.getTime(), to - span)
+    span *= 2
+    for (const play of selectMediaPlays(await read({ end: new Date(to), start: new Date(from) }), {
+      artist,
+    })) {
+      seen.set(JSON.stringify([play.source, play.id]), play)
+    }
+    const startedInside = [...seen.values()].filter((play) => Date.parse(play.started_at) >= from).length
+    if (startedInside >= limit) break
+  }
+  return selectMediaPlays([...seen.values()].sort(byStartedAt), { limit, order: 'desc' })
+}
+
 const hostMatches = (url: string, hosts: string[]): boolean => {
   let hostname: string
   try {

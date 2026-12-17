@@ -936,6 +936,12 @@ changed which touching same-type sessions merge are cleared (#1491). It records
 `rematerialize_superseded_v1` in `schema_migrations` only after a complete run,
 so a user whose run failed is logged and tried again at the next start.
 
+Then `rematerializeDayRowsOnce` re-materializes the day of every superseded row
+lasting 20 hours or more, once per user (`rematerialize_day_rows_v1`): whole-day
+rows from one source that only touch end to start, such as the days of a Health
+Connect period, no longer supersede each other (#2422), and the marks they chained
+before that are cleared.
+
 Right after it, `rederiveHealthConnectEventsOnce` builds the `menstruation` and
 `sexual_activity` activities of the Health Connect records stored before #1703
 made them activities, and retypes stored breathing sessions from `meditation` to
@@ -946,7 +952,10 @@ way, only after a complete run.
 Supersession is materialized per window around a write (12 hours back, 24 ahead).
 A window also reads, as context, the rows that started up to 31 days before it and
 reach into it, so a long row such as a period keeps superseding the rows of its
-later days; it never rewrites those context rows' own marks.
+later days; it never rewrites those context rows' own marks. A write or delete of a
+row longer than a day materializes a window on each day it covers (up to the same
+31 days). In a merged group, whole-day rows (20 hours or more) from one source that
+only touch end to start all stay live: they are consecutive days, not copies.
 
 ## Migration Notes
 

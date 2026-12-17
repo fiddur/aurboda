@@ -23,9 +23,9 @@ export interface MediaWindow {
 
 export type MediaPeriodQuery = Record<string, string | undefined>
 
-const ALL_TIME_START = new Date('1970-01-01T00:00:00Z')
+export const ALL_TIME_START = new Date('1970-01-01T00:00:00Z')
 const PRESET_DAYS: Partial<Record<MediaPreset, number>> = { '30d': 30, '7d': 7, '90d': 90 }
-const DATE_FORMAT = 'yyyy-MM-dd'
+export const DATE_FORMAT = 'yyyy-MM-dd'
 
 const parseLocalDate = (value: string | undefined): Date | null => {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null
@@ -57,7 +57,10 @@ export const periodQuery = (period: MediaPeriod): MediaPeriodQuery =>
 
 const tomorrow = (now: Date): Date => startOfDay(addDays(now, 1))
 
-/** The window a period covers in the browser's zone, or null for a range that ends before it starts. */
+/**
+ * The days a period covers, as the browser's midnights of those dates, counted from `now`'s date (pass
+ * `todayIn` from mediaZone for another zone's), or null for a range that ends before it starts.
+ */
 export const windowOf = (period: MediaPeriod, now: Date): MediaWindow | null => {
   if ('preset' in period) {
     const end = tomorrow(now)

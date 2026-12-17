@@ -198,11 +198,12 @@ export type MediaSummaryBucket = z.infer<typeof mediaSummaryBucketSchema>
 export const mediaSummaryQuerySchema = z
   .object({
     artist: z.string().max(MEDIA_ARTIST_MAX_LENGTH).optional().meta({
-      description: "Only this artist's plays, the name compared case- and accent-insensitively",
+      description:
+        "Only this artist's plays, the name compared case- and accent-insensitively; a name that is blank once folded matches nothing",
     }),
     bucket: mediaSummaryBucketSchema.optional().meta({
       description:
-        'Size of the buckets; chosen from the window when absent: up to 31 days day, up to 183 days week, up to 5 years month, else year',
+        'Size of the buckets; when absent chosen from the local days of the first and last play counted (from the window when there is none): up to 31 days day, up to 183 days week, up to 5 years month, else year',
     }),
     end: iso8601DateTimeSchema.meta({ description: 'End of the window (exclusive)' }),
     kinds: z.string().optional().meta({
