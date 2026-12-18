@@ -6,7 +6,7 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, iso8601DateTimeSchema, queryBooleanSchema } from './common.ts'
-import { displayNameInputSchema } from './profile.ts'
+import { displayNameInputSchema, EMAIL_MAX_LENGTH, emailFormatSchema } from './profile.ts'
 
 export const OIDC_PROVIDER_ID_RE = /^[a-z][a-z0-9_-]{1,30}$/
 
@@ -33,11 +33,12 @@ export const oidcErrorCodes = [
   'not_linked',
   'signup_closed',
   'already_linked',
+  'email_in_use',
 ] as const
 
 export const oidcErrorCodeSchema = z.enum(oidcErrorCodes).meta({
   description:
-    'failed: the provider refused or the answer did not validate; expired: the sign-in took too long or its link was used; domain_not_allowed: the email is not verified or not in an allowed domain; not_linked: no account is linked to this identity; signup_closed: no account may be created here; already_linked: the identity is linked to another account',
+    'failed: the provider refused or the answer did not validate; expired: the sign-in took too long or its link was used; domain_not_allowed: the email is not verified or not in an allowed domain; not_linked: no account is linked to this identity; signup_closed: no account may be created here; already_linked: the identity is linked to another account; email_in_use: the provider vouches for an email that an account here has verified already, so no second account is made for it (log in to that account and link the provider in Settings)',
   id: 'OidcErrorCode',
 })
 
@@ -62,12 +63,20 @@ export const oidcProviderSchema = z
     client_secret_set: z.boolean().meta({ description: 'Whether a client secret is stored' }),
     created_at: iso8601DateTimeSchema,
     display_name: z.string().meta({ description: 'Shown on the buttons, e.g. "Google"' }),
+    dynamic: z.boolean().meta({
+      description:
+        'Registered by Aurboda itself from an email a user typed (dynamic client registration); only `enabled` and `show_on_login` can change',
+    }),
     enabled: z.boolean().meta({ description: 'Whether the provider is offered at all' }),
     id: oidcProviderIdSchema,
     issuer: z.string().meta({ description: 'The OpenID Connect issuer URL' }),
     preset: oidcPresetSchema.nullable(),
     redirect_uri: z.string().meta({
       description: 'The one redirect URI to register with the provider, the same for every provider',
+    }),
+    show_on_login: z.boolean().meta({
+      description:
+        'For a provider found from an email: whether the admin adopted it, so that it is a button on the login page for everyone, takes signups and links while the switch for found providers is off, and is never pruned. A configured provider is always shown, and this is false for it',
     }),
     updated_at: iso8601DateTimeSchema,
   })
@@ -137,6 +146,10 @@ export const updateOidcProviderBodySchema = z
     enabled: providerFields.enabled.optional(),
     issuer: providerFields.issuer.optional(),
     preset: providerFields.preset.optional(),
+    show_on_login: z.boolean().optional().meta({
+      description:
+        'Only for a provider found from an email: show it as a button on the login page for everyone',
+    }),
   })
   .meta({
     description: 'The fields to change; an omitted field, the client secret included, keeps its value.',
@@ -183,6 +196,113 @@ export const oidcPublicProvidersResponseSchema = z
 
 export type OidcPublicProvidersResponse = z.infer<typeof oidcPublicProvidersResponseSchema>
 
+export const oidcDiscoverBodySchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .min(1)
+      .max(EMAIL_MAX_LENGTH, `Email must be at most ${EMAIL_MAX_LENGTH} characters`)
+      .refine((value) => emailFormatSchema.safeParse(value).success, { message: 'Not a valid email address' })
+      .meta({ description: 'The email the visitor typed', example: 'me@example.com' }),
+  })
+  .meta({
+    description:
+      "Finds the sign-in provider for an email: WebFinger, then the domain's own OpenID Connect discovery document",
+    id: 'OidcDiscoverBody',
+  })
+
+export type OidcDiscoverBody = z.infer<typeof oidcDiscoverBodySchema>
+
+export const oidcDiscoverResponseSchema = baseResponseSchema
+  .extend({
+    found: z.boolean().optional().meta({ description: 'Whether a provider was found for the email' }),
+    provider: oidcPublicProviderSchema.optional().meta({
+      description: 'The provider to start the sign-in with, when one was found',
+    }),
+  })
+  .meta({ id: 'OidcDiscoverResponse' })
+
+export type OidcDiscoverResponse = z.infer<typeof oidcDiscoverResponseSchema>
+
+export const loginNextBodySchema = z
+  .object({
+    identifier: z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta({
+      description: 'What the visitor typed in the one sign-in field: a username or an email address',
+      example: 'ada',
+    }),
+  })
+  .meta({
+    description:
+      'The first step of signing in: the username or email typed, to learn how the sign-in goes on',
+    id: 'LoginNextBody',
+  })
+
+export type LoginNextBody = z.infer<typeof loginNextBodySchema>
+
+export const loginNextSteps = ['password', 'provider', 'no_provider', 'no_password'] as const
+
+export const loginNextStepSchema = z.enum(loginNextSteps).meta({
+  description:
+    'password: ask for the password (with a button for each of `providers`, which may be empty); provider: sign in through one of `providers`, starting it with `login_hint` when given; no_provider: an email was typed and no sign-in provider was found for it, so ask for the username instead; no_password: this server has no password sign-in, so offer the passkey sign-in or ask for the email to find a provider',
+  id: 'LoginNextStep',
+})
+
+export type LoginNextStep = z.infer<typeof loginNextStepSchema>
+
+export const loginNextResponseSchema = baseResponseSchema
+  .extend({
+    login_hint: z.string().optional().meta({
+      description:
+        "The email the visitor typed, to pass on as the start's `login_hint`; only for a found provider",
+    }),
+    providers: z.array(oidcPublicProviderSchema).optional().meta({
+      description:
+        'The providers to offer: those linked to the account for a username, or the one found for an email',
+    }),
+    step: loginNextStepSchema.optional(),
+  })
+  .meta({ id: 'LoginNextResponse' })
+
+export type LoginNextResponse = z.infer<typeof loginNextResponseSchema>
+
+export const signInSettingsSchema = z
+  .object({
+    dynamic_registration: z.boolean().meta({
+      description:
+        'Whether sign-in may go through providers found from the email a user types, which Aurboda registers with by itself (dynamic client registration). Off: no new provider is registered and none found that way gets a new account or link; accounts linked already keep signing in',
+    }),
+    password_only_accounts: z.number().int().meta({
+      description:
+        'How many accounts have only a password to sign in with: no passkey and no linked provider. Read-only',
+    }),
+    password_sign_in: z.boolean().meta({
+      description:
+        'Whether passwords sign in (default true). Off: no password signup and no password change or reset; an account with only a password keeps signing in with it and is asked to add a passkey or link a provider after each sign-in. Passkeys are always allowed',
+    }),
+  })
+  .meta({ description: "The server's sign-in settings", id: 'SignInSettings' })
+
+export type SignInSettings = z.infer<typeof signInSettingsSchema>
+
+export const signInSettingsResponseSchema = baseResponseSchema
+  .extend({ settings: signInSettingsSchema })
+  .meta({ id: 'SignInSettingsResponse' })
+
+export type SignInSettingsResponse = z.infer<typeof signInSettingsResponseSchema>
+
+export const updateSignInSettingsBodySchema = z
+  .object({
+    dynamic_registration: signInSettingsSchema.shape.dynamic_registration.optional(),
+    password_sign_in: signInSettingsSchema.shape.password_sign_in.optional(),
+  })
+  .meta({
+    description: 'The sign-in settings to change; an omitted one keeps its value',
+    id: 'UpdateSignInSettingsBody',
+  })
+
+export type UpdateSignInSettingsBody = z.infer<typeof updateSignInSettingsBodySchema>
+
 export const oidcClients = ['app'] as const
 
 export const oidcClientSchema = z.enum(oidcClients).meta({
@@ -196,6 +316,11 @@ export type OidcClient = z.infer<typeof oidcClientSchema>
 /** Where the callback sends a sign-in the app started. Android's intent filter claims this scheme and host. */
 export const OIDC_APP_CALLBACK_URL = 'net.aurboda.oidc://callback'
 
+const oidcLoginHintSchema = z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta({
+  description:
+    'The email the visitor typed, passed to the provider as `login_hint` so its sign-in starts with that account',
+})
+
 export const oidcStartBodySchema = z
   .object({
     client: oidcClientSchema.optional(),
@@ -203,14 +328,19 @@ export const oidcStartBodySchema = z
       .string()
       .optional()
       .meta({ description: 'The invitation token, carried to a signup on an invite-only server' }),
+    login_hint: oidcLoginHintSchema.optional(),
   })
   .meta({ id: 'OidcStartBody' })
 
 export type OidcStartBody = z.infer<typeof oidcStartBodySchema>
 
 export const oidcLinkStartBodySchema = z
-  .object({ client: oidcClientSchema.optional() })
-  .meta({ id: 'OidcLinkStartBody' })
+  .object({ client: oidcClientSchema.optional(), login_hint: oidcLoginHintSchema.optional() })
+  .meta({
+    description:
+      'Begins linking a provider identity to the signed-in account. The Android app passes client: app, so the callback hands the link code back to the app',
+    id: 'OidcLinkStartBody',
+  })
 
 export type OidcLinkStartBody = z.infer<typeof oidcLinkStartBodySchema>
 

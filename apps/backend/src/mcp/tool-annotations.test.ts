@@ -23,8 +23,18 @@ const registeredToolNames = (): Set<string> => {
 
 describe('toolAnnotations', () => {
   test('a read tool is read-only and closed-world', () => {
-    expect(toolAnnotations('get_note')).toEqual({ openWorldHint: false, readOnlyHint: true })
-    expect(toolAnnotations('describe_tools')).toEqual({ openWorldHint: false, readOnlyHint: true })
+    expect(toolAnnotations('get_note')).toEqual({
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    })
+    expect(toolAnnotations('describe_tools')).toEqual({
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+      readOnlyHint: true,
+    })
   })
 
   test('a delete is destructive and idempotent', () => {

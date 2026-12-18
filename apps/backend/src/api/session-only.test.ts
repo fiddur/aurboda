@@ -10,7 +10,10 @@ import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountEmailDeps } from '../services/account-email.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
+import type { LoginNext } from '../services/login-next.ts'
+import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
+import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
@@ -42,6 +45,7 @@ const build = () => {
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
+    passwordOnly: none<PasswordOnlyAccounts>(),
     unauthorized: new Error('Unauthorized'),
     userDb: none<Client>(),
     userExists: async () => true,
@@ -57,7 +61,13 @@ const build = () => {
       none<AccountPasswordDeps>(),
     ),
   )
-  app.use(createOidcRouter(signedIn, none<OidcService>()))
+  app.use(
+    createOidcRouter(signedIn, none<OidcService>(), {
+      clientIp: () => undefined,
+      discovery: none<OidcDiscovery>(),
+      loginNext: none<LoginNext>(),
+    }),
+  )
   app.use(
     '/webauthn',
     createWebAuthnRouter({

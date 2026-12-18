@@ -61,10 +61,14 @@ function ProviderRow({
   provider,
   onEdit,
   onDelete,
+  onToggle,
+  onShowOnLogin,
 }: {
   provider: OidcProvider
   onEdit: () => void
   onDelete: () => void
+  onToggle: () => void
+  onShowOnLogin: (show: boolean) => void
 }) {
   return (
     <li class="relay-row">
@@ -74,19 +78,39 @@ function ProviderRow({
       <span class={provider.enabled ? 'relay-state relay-state-accepted' : 'relay-state'}>
         {provider.enabled ? 'enabled' : 'disabled'}
       </span>
+      {provider.dynamic && <span class="relay-style">Found from an email</span>}
       {provider.allow_signup && <span class="relay-style">signup</span>}
       {provider.allowed_email_domains.length > 0 && (
         <span class="relay-style">{provider.allowed_email_domains.join(', ')}</span>
       )}
       {!provider.client_secret_set && <span class="relay-style">no secret</span>}
       <span class="relay-actions">
-        <button type="button" onClick={onEdit}>
-          Edit
-        </button>
+        {provider.dynamic ? (
+          <button type="button" onClick={onToggle}>
+            {provider.enabled ? 'Disable' : 'Enable'}
+          </button>
+        ) : (
+          <button type="button" onClick={onEdit}>
+            Edit
+          </button>
+        )}
         <button type="button" onClick={onDelete}>
           Delete
         </button>
       </span>
+      {provider.dynamic && (
+        <span class="provider-show-on-login">
+          <label class="toggle-row">
+            <input
+              type="checkbox"
+              checked={provider.show_on_login}
+              onChange={(e) => onShowOnLogin((e.target as HTMLInputElement).checked)}
+            />
+            Show on the login page
+          </label>
+          <span class="field-description">Everyone who opens the login page sees this button.</span>
+        </span>
+      )}
     </li>
   )
 }
@@ -321,6 +345,26 @@ export function OidcProvidersAdmin() {
     }
   }
 
+  const toggleEnabled = async (provider: OidcProvider) => {
+    setError(null)
+    try {
+      await updateOidcProvider(provider.id, { enabled: !provider.enabled })
+      refresh()
+    } catch (err) {
+      setError(apiErrorMessage(err, 'The provider could not be changed'))
+    }
+  }
+
+  const setShowOnLogin = async (provider: OidcProvider, show_on_login: boolean) => {
+    setError(null)
+    try {
+      await updateOidcProvider(provider.id, { show_on_login })
+      refresh()
+    } catch (err) {
+      setError(apiErrorMessage(err, 'The provider could not be changed'))
+    }
+  }
+
   const copyRedirect = async () => {
     if (!data?.redirect_uri) return
     await navigator.clipboard.writeText(data.redirect_uri)
@@ -331,8 +375,8 @@ export function OidcProvidersAdmin() {
   const providers = data?.providers ?? []
 
   return (
-    <section class="settings-section oidc-providers-admin">
-      <h2>SSO providers (OpenID Connect)</h2>
+    <div class="oidc-providers-admin">
+      <h3>Sign-in providers (OpenID Connect)</h3>
       <p class="section-description">
         Let people log in, link their account and, if you allow it, sign up with an account they have
         elsewhere (Google, Microsoft, GitLab, Keycloak…). Register the redirect URI below with the provider,
@@ -362,6 +406,8 @@ export function OidcProvidersAdmin() {
               provider={provider}
               onEdit={() => setEditing({ form: formOf(provider), id: provider.id })}
               onDelete={() => void remove(provider)}
+              onToggle={() => void toggleEnabled(provider)}
+              onShowOnLogin={(show) => void setShowOnLogin(provider, show)}
             />
           ))}
         </ul>
@@ -404,6 +450,6 @@ export function OidcProvidersAdmin() {
       )}
 
       {!editing && error && <p class="error">{error}</p>}
-    </section>
+    </div>
   )
 }

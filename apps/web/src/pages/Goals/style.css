@@ -83,7 +83,7 @@
 }
 
 .progress-bar.below-min {
-  background: linear-gradient(90deg, var(--neutral-l62), var(--neutral-l45p9));
+  background: linear-gradient(90deg, var(--amber-400), var(--amber-500));
 }
 
 .progress-bar.in-range {

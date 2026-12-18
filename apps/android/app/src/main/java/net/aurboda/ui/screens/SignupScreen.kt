@@ -25,6 +25,8 @@ import net.aurboda.HandbackDecision
 import net.aurboda.OIDC_NO_BROWSER_MESSAGE
 import net.aurboda.OidcLogin
 import net.aurboda.OidcStartResult
+import net.aurboda.PasskeyCreateResult
+import net.aurboda.createPasskeyForServer
 import net.aurboda.verifyHandedBackToken
 
 private const val TAG = "SignupScreen"
@@ -34,7 +36,8 @@ private const val TAG = "SignupScreen"
  * account's token back ([LocalAuthHandback]), and once the server has confirmed it, [onSignedUp].
  * A provider button on the page asks the app to sign up through the provider ([LocalNativeOidc]):
  * the provider opens in a browser tab and this screen goes back to the login screen, which takes the
- * answer and shows the username step.
+ * answer and shows the username step. Its passkey button asks the app to create the passkey
+ * ([LocalNativePasskey]), for [serverUrl] only.
  */
 @Suppress("ASSIGNED_VALUE_IS_NEVER_READ") // Compose state vars trigger false "assigned but never read" warnings
 @Composable
@@ -56,7 +59,10 @@ fun SignupScreen(
             when (request) {
                 is NativeOidcRequest.Signup -> scope.launch {
                     oidcError = null
-                    when (val result = authApi.oidcStart(serverUrl, request.providerId, request.invitation)) {
+                    when (
+                        val result =
+                            authApi.oidcStart(serverUrl, request.providerId, request.invitation, request.loginHint)
+                    ) {
                         is OidcStartResult.Success -> {
                             OidcLogin.pending.start(serverUrl, result.verifier)
                             if (openInBrowserTab(context, result.authorizationUrl)) {
@@ -72,6 +78,9 @@ fun SignupScreen(
                 is NativeOidcRequest.Link -> Log.w(TAG, "The signup page asked for a link; ignored")
             }
         }
+    }
+    val nativePasskey: suspend (String) -> PasskeyCreateResult = remember(serverUrl, context) {
+        { optionsJson -> createPasskeyForServer(context, serverUrl, optionsJson) }
     }
     val handback: (String) -> Unit = remember(serverUrl, authApi) {
         { token ->
@@ -108,7 +117,11 @@ fun SignupScreen(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
             )
         }
-        CompositionLocalProvider(LocalAuthHandback provides handback, LocalNativeOidc provides nativeOidc) {
+        CompositionLocalProvider(
+            LocalAuthHandback provides handback,
+            LocalNativeOidc provides nativeOidc,
+            LocalNativePasskey provides nativePasskey,
+        ) {
             EmbeddedWebScreen(
                 url = embeddedPageUrl(serverUrl, "/signup"),
                 baseUrl = serverUrl,

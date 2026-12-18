@@ -355,14 +355,35 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
 - **Provider sign-ins go through a second object.** A page asks the app to run a provider sign-in
   in a browser tab with `window.AurbodaOidc.postMessage(…)` (`startNativeOidc` in `embed.ts`):
   `{"action":"link","provider_id":"…"}` from the Settings page, or
-  `{"action":"signup","provider_id":"…","invitation":"…"}` from the signup page. It is installed
-  like `AurbodaAuthHandback` (`addWebMessageListener`, the server's origin, main frame only, no
-  `addJavascriptInterface` fallback; `nativeOidcRequest` in `ui/screens/WebNativeOidc.kt` also
-  checks the provider id and the invitation's length). Each screen provides only the action it
+  `{"action":"signup","provider_id":"…","invitation":"…"}` from the signup page; either may carry
+  `"login_hint":"…"`, the email the user typed to find the provider, which the app passes on to the
+  start. It is installed like `AurbodaAuthHandback` (`addWebMessageListener`, the server's origin,
+  main frame only, no `addJavascriptInterface` fallback; `nativeOidcRequest` in
+  `ui/screens/WebNativeOidc.kt` also checks the provider id, the invitation's length and that a
+  login hint is no longer than an email). Each screen provides only the action it
   honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
   buttons.
+- **Passkeys are created through a third object.** The WebView has no WebAuthn, so a page asks the
+  app to create a passkey with `window.AurbodaPasskey.postMessage(…)` (`createPasskeyNatively` in
+  `embed.ts`, used by `createPasskey` in `utils/passkeyCreate.ts`): **Sign up with passkey** on the
+  signup page and **Add a passkey** on the Settings page. The page keeps the HTTP: it fetches the
+  creation options from its server (`/webauthn/signup/options` or `/webauthn/register/options`),
+  sends `{"id":"…","options_json":"…"}` (an id of 1 to 64 of `[A-Za-z0-9_-]`, the options as the
+  server sent them, at most 16 384 characters and a JSON object), and posts the answer to the
+  verify endpoint itself. The app answers through the same object's `message` event with
+  `{"id":"…","response_json":"…"}` or
+  `{"id":"…","error":{"code":"…","message":"…","help_url":"…"}}`, the code one of `cancelled`,
+  `unsupported`, `other_site`, `busy` (one ceremony at a time per page) or `failed`. Before any
+  prompt the app checks that the options' `rp.id` is the server's host or a parent domain of it
+  (`createPasskeyForServer`, `PasskeyCreation.kt`) and refuses another site's as `other_site`; the
+  origin in the answer is Credential Manager's (the app's `android:apk-key-hash:…`), never one the
+  page chose. It is installed like the other two (`installNativePasskey`,
+  `ui/screens/WebNativePasskey.kt`); the signup screen and the signed-in tabs both provide it
+  through `LocalNativePasskey`, each for its own server. Signing in with a passkey stays native (the
+  login screen). Without the object (an older app) the signup page offers no passkey, and the
+  Settings page disables **Add a passkey** and says to update the app or use a browser.
 
 ### External links
 
@@ -404,14 +425,31 @@ app embeds the web pages for both; two more rules apply to what it does read:
 
 ## Login screen
 
-The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged out: the server
-URL, **Sign in with passkey** (Credential Manager), one button per
-[sign-in provider](sso.md#in-the-android-app) the server offers, and username and password. The
-providers load with the email check, half a second after the server URL stops changing
+The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged out. It has the
+web login page's two steps ([identifier-first sign-in](sso.md#identifier-first-sign-in)). The first:
+the server URL, **Sign in with passkey** (Credential Manager), one button per
+[sign-in provider](sso.md#in-the-android-app) the server offers, the **Username or email** field
+and **Continue**, which asks `AuthApi.loginNext` (`POST /auth/login/next`). `loginContinue` in
+`LoginSteps.kt`, a pure function with its own tests, turns the answer into the next step: the
+password step ("Signing in as …" with **Change**, the password, **Login** and a button per linked
+provider), a provider started at once with the typed email as its hint, a choice of providers, the
+no-provider sentence under the field, or, on a server with
+[password sign-in turned off](sso.md#password-sign-in), the no-password sentence
+(`LoginNextResult.NoPassword`, `NO_PASSWORD_MESSAGE`). A server without the route (404) answers the password
+step, so an older server works as before. Changing the server URL goes back to the first step. Both
+autofill nodes (username and password) stay registered, so a password manager fills and saves the
+pair across the two steps. The providers load with the email check, half a second after the server URL stops changing
 (`AuthApi.oidcProviders`; an older server without them shows none). A list or an email check that
 failed to load (offline, or the server failing) is tried again on each `ON_RESUME` and each time a
 network becomes available, so coming back to the app or online brings the buttons and the recovery
 link.
+
+A login the server refuses shows the server's own `error` (`AuthApi.login` reads it from any non-2xx
+answer), such as the sentence a server with passwords off gives an account that has another way in.
+A password login on such a server that answers `add_login_method: true` (a password-only account)
+signs in as usual and then opens the embedded Settings page at `ADD_LOGIN_METHOD_PATH`
+(`/settings?add_login_method=1#passkeys`) in the More tab, where the page says to add a passkey or
+link a sign-in provider.
 
 A provider button starts an app sign-in (`AuthApi.oidcStart`, `{"client": "app"}`), keeps the
 verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and opens the provider in a
@@ -430,22 +468,27 @@ name, and **Create account**, which posts them with the code and the verifier
 
 A link starts from the embedded Settings page (`AurbodaOidc`, see
 [the embed contract](#the-embed-contract-web--native)): the app starts it with its own token
-(`AuthApi.oidcLinkStart`), keeps the verifier with the flow marked as a link, and opens the
-provider. The `?link_code=…` that comes back reaches the signed-in app (`OidcLogin.linkCallback`),
+(`AuthApi.oidcLinkStart`, with the page's `login_hint` when it sent one), keeps the verifier with
+the flow marked as a link, and opens the provider. Every start refuses an authorization URL that is
+not http(s) (`isHttpUrl` in `AuthApi.kt`, and `openInBrowserTab` again) as a failed start: the
+provider's discovery document is not trusted with what the browser opens. The `?link_code=…` that comes back reaches the signed-in app (`OidcLogin.linkCallback`),
 which completes it (`AuthApi.oidcLinkComplete`) and opens
 `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
 `OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow
-is for (`routeOidcCallback`): anything with nowhere to go is dropped together with the pending flow,
-so a later screen shows no stale error.
+is for (`routeOidcCallback`): anything with nowhere to go is dropped, so a later screen shows no
+stale error, together with the pending flow unless that is a link in progress (`dropsPendingFlow`):
+a stray login answer while signed in does not cancel a link.
 
 **Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
 can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web
 `/signup` page embedded and logged out (`ui/screens/SignupScreen.kt`), with a native **Back to sign
 in**. In the app the page offers password signup, with the **Invitation link** field on an
 invite-only server, and the provider buttons, which the app runs itself (with the page's invitation)
-before going back to the login screen for the username step; passkey signup is not there (the
-WebView has no WebAuthn). After a password signup the page hands the new token back, the app checks
-it and signs in.
+before going back to the login screen for the username step. **Sign up with passkey** is first, as in
+a browser: the app creates the passkey with Credential Manager (`AurbodaPasskey`, see
+[the embed contract](#the-embed-contract-web--native) and
+[passkeys in the app](passkeys.md#creating-passkeys-in-the-android-app)). After a password or
+passkey signup the page hands the new token back, the app checks it and signs in.
 
 ## Refused tokens and read-only accounts
 
@@ -561,13 +604,14 @@ the BLE `SensorService`. See [phone-sensors.md](phone-sensors.md).
 
 Every widget has a dashboard card that shows the same thing on the web (the
 Goals card, the [Challenge](features/dashboard.md#challenge) card, the
+[Sparkline](features/dashboard.md#sparkline-card) card, the
+[Last Night](features/dashboard.md#last-night) card, the
 [Activity Timers](features/dashboard.md#activity-timers) card). The reverse does
 not hold: a card gets a widget only where a glance or one tap without opening the
 app pays, since a widget cannot host a WebView and is a second, native
 implementation. A widget and its card share one settings schema in
 `packages/api-spec`, so the picker and the card editor offer the same choices.
-Planned: a metric widget (#2411), last sleep (#2412) and one-tap check-ins with
-their card (#2413).
+Planned: one-tap check-ins with their card (#2413).
 
 These `AppWidgetProvider`s live in `widget/`:
 
@@ -637,9 +681,43 @@ These `AppWidgetProvider`s live in `widget/`:
   isn't even that.
   The web counterpart is the dashboard's [Challenge card](features/dashboard.md#challenge),
   which the Home tab shows through the embedded dashboard.
+- **Metric** (`MetricWidgetProvider`, 2×2, resizable down to 2×1): one metric's latest
+  value with its unit, the change against the previous period, the period
+  average and a sparkline (a Canvas bitmap, `Sparkline.kt`; hidden on a
+  one-cell-high widget) — the dashboard's
+  [Sparkline Card](features/dashboard.md#sparkline-card). When the widget is
+  placed the launcher opens `MetricWidgetConfigActivity`, a searchable list of
+  the built-in metrics then the user's custom ones (`GET /metrics/custom`, the
+  cached list when offline); the pick is stored per widget id as the card's own
+  `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads,
+  over the card's window (the start of the day `lookback_days` ago, default 30,
+  to the end of today), `GET /period-summary` for the change and the average,
+  and the series by the metric's aggregation (`metricAggregation`, as
+  `getMetricAggregation`): an averaged metric's samples from
+  `GET /metrics/:metric`, a summed one's (steps, calories, zone seconds, a custom
+  metric with `aggregation: sum`) daily totals from `GET /metrics/bucketed`
+  (`bucket=1d` in the device zone, after the trusted-source dedup), so the value
+  shown is today's total, not the last synced interval. The pure logic is in
+  `MetricWidgetModel.kt`. A widget
+  without a stored metric shows "Tap to pick a metric". Tapping it opens
+  `/metric/<metric>` in the More tab.
+- **Last night** (`LastSleepWidgetProvider`, min 3×2, resizable down to 2×1): the
+  most recent sleep from `GET /latest-sleep` — score, time asleep (else in bed),
+  bedtime – wake-up, the stage strip (`SleepStagesStrip.kt`, the web stage
+  colours), minutes per stage and resting HR, HRV and Body Battery against their
+  30-day averages, the rows below the headline dropping as the height shrinks
+  (`planLastSleepLayout` in `LastSleepWidgetModel.kt`) — the dashboard's
+  [Last Night](features/dashboard.md#last-night) card. Its title is always
+  "Last night": the widget has no settings. `LastSleepWidgetWorker` fetches the night once per
+  refresh for every widget. Tapping it opens `/sleep` in the More tab.
 - **Activity timer** and **Activity timers**: tap to start a timer for an
   activity, tap again to stop it and save the activity. See
   [Activity timer widgets](#activity-timer-widgets).
+
+Both refresh like the Challenge widget: a WorkManager worker (unique,
+`APPEND_OR_REPLACE`) enqueued by the provider's `onUpdate`/resize, hourly
+(`updatePeriodMillis`) and after every sync, so a sync that brings a new night
+refreshes Last night.
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they
@@ -820,13 +898,42 @@ AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the ser
 password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
 The self-updater points at an unreachable URL, so no update prompt covers the screens.
 
-`SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, opens
+`SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
+`example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
+(`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
 **Notifications** as an embedded page, and then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
 Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.
+
+`PasskeyTest` creates passkeys in the app: from the login screen it opens **Create an account**,
+chooses **Continue without email** on the embedded signup page, types a fresh `pk…` username and
+taps **Sign up with passkey** (`signup-page`), waits for Home (`signup-passkey-done`), then opens
+**More → Settings**, taps **Add a passkey** and waits until the server lists two passkeys for the
+account (`settings-passkey-added`; its screenshots are prefixed `passkey-`). Credential Manager's
+prompt cannot be answered on the emulator, so the test sets `PasskeyCreation.creator` to a software
+authenticator (`SoftwarePasskeyCreator`: an ES256 key, a `none` attestation, client data with the
+server URL as origin); the page, the bridge, the app's RP ID check and the server's verification
+are the real ones. Espresso-Web (`onWebView`) drives the pages. For the RP ID check to pass the
+server must name the address the emulator uses, so the workflow sets `TRYOUT_WEB_HOST` to
+`http://10.0.2.2:8080`, which `tryouts/docker-compose.yml` takes as `WEB_HOST` (its default stays
+`http://localhost:<port>`): the RP ID is then `10.0.2.2` and `http://10.0.2.2:8080` an expected
+origin.
+
+`PasswordOffTest` turns [password sign-in](sso.md#password-sign-in) off and back on. Over HTTP
+(`EmulatorApi.kt`) it logs in as the run's user (the server's first account, so an admin), gives it a
+passkey with the software authenticator (the server refuses to turn passwords off for an admin
+without another way in), signs up a fresh password-only `pw…` account and turns the switch off
+(`PATCH /admin/sign-in-settings`). In the app the `pw…` account logs in with its password and lands
+on Settings with the notice to add another way in (`add-method`); after **Log Out** on
+**More → Account & server**, the admin's password is turned away with the server's sentence and the
+app stays signed out (`refused`; its screenshots are prefixed `password-off-`). The switch is turned
+back on in a `finally`, and the test fails when that does not work, so the other tests find it on.
+
+All three tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
+steps they share, the two-step login among them), so their order does not matter.
 
 The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
 (the whole device log), `backend.log` and the instrumented test report; the job summary lists the

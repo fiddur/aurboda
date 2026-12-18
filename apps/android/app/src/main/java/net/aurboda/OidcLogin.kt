@@ -52,6 +52,9 @@ fun parseOidcCallback(uri: Uri): OidcCallback? {
 fun oidcErrorMessage(error: String): String =
   when (error) {
     "already_linked" -> "That sign-in is already linked to another account here."
+    "email_in_use" ->
+      "An account here already has that email address. Log in to it, then link this sign-in under " +
+        "Settings → Linked sign-in providers."
     "domain_not_allowed" ->
       "That account is not allowed here: its email is not verified, or not in a domain this server accepts."
     "expired" -> "The sign-in took too long or was already used. Please try again."
@@ -102,6 +105,16 @@ fun routeOidcCallback(
       is OidcCallback.Code, is OidcCallback.SignupCode, is OidcCallback.Failure -> OidcCallbackRoute.LoginScreen
     }
   }
+
+/**
+ * Whether a dropped callback takes the pending flow with it. A stray login answer (a code, a signup
+ * code or a failure arriving while signed in) leaves a link in progress alone, so the link can still
+ * complete; only a pending login goes with it.
+ */
+fun dropsPendingFlow(
+  callback: OidcCallback,
+  pendingIntent: OidcIntent?,
+): Boolean = callback is OidcCallback.LinkCode || pendingIntent != OidcIntent.Link
 
 private val OIDC_ERROR_CODE_RE = Regex("^[a-z_]{1,40}$")
 
@@ -160,18 +173,19 @@ object OidcLogin {
 
   /**
    * Hands [callback] to the login screen, or, while signed in, a link's answer to the main screen
-   * ([routeOidcCallback]). Anything else is dropped with the pending flow rather than left for a
-   * later screen.
+   * ([routeOidcCallback]). Anything else is dropped rather than left for a later screen, with the
+   * pending flow unless that is a link in progress ([dropsPendingFlow]).
    */
   fun deliver(
     callback: OidcCallback,
     signedIn: Boolean,
   ) {
-    when (routeOidcCallback(callback, signedIn, pending.peekIntent())) {
+    val pendingIntent = pending.peekIntent()
+    when (routeOidcCallback(callback, signedIn, pendingIntent)) {
       OidcCallbackRoute.LoginScreen -> callbackState.value = callback
       OidcCallbackRoute.Link -> linkCallbackState.value = callback
       OidcCallbackRoute.Drop -> {
-        pending.take()
+        if (dropsPendingFlow(callback, pendingIntent)) pending.take()
         callbackState.value = null
       }
     }

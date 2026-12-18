@@ -1155,8 +1155,13 @@ baseline.
 - `POST /api/auth/tokens` (bearer, body `{ "name": "…" }`) creates a named API token (`aur_pat_…`), answered once
   in `token`; `GET /api/auth/tokens` lists them and `DELETE /api/auth/tokens/{id}` revokes one. An API token
   works as a bearer token and as the Basic-auth password on `POST /api/ownTracks`.
-- Web: `/login` has `#user`, `#pass` and `button[type=submit]`; a wrong password shows a red
-  "Unauthorized".
+- Web: `/login` takes two steps. Step one has `#identifier` (**Username or email**) and
+  **Continue** (`button[type=submit]`), which posts `POST /api/auth/login/next {identifier}`; for a
+  username it answers `{step: "password", providers}`, and the page shows "Signing in as …" with
+  `#password` and **Log in** (`button[type=submit]`). A wrong password shows a red "Unauthorized".
+  An email with no provider stays on step one with "No sign-in provider was found for that address.
+  …". `/signup` starts with `#email` and **Continue** (or the **Continue without email** link); the
+  username, display name and password come on its second step.
 - OAuth: `POST /register {client_name, redirect_uris}`, then `GET /authorize?client_id&redirect_uri&state&code_challenge&code_challenge_method`
   answers 302 to the web app's `/oauth/authorize?…` (same params). The consent page's **Allow** is
   `POST /api/oauth/authorizations` (bearer) with those params, answering
@@ -1555,7 +1560,7 @@ the running pick ending soonest, Advance at once for an unknown URL, Suggest(fal
 - **Anonymous pages need their own browser context.** `signedInPage` seeds `localStorage.auth`,
   and a second `browser.newPage()` in the same browser shares that origin's storage. So an
   "anonymous" `/login` or `/u/<user>` page is in fact signed in, and `/login` redirects away
-  (`No element found for selector: #user`). Use `(await browser.createBrowserContext()).newPage()`
+  (`No element found for selector: #identifier`). Use `(await browser.createBrowserContext()).newPage()`
   for anything that has to be logged out (#1768).
 - **Typing into a textarea and clicking the submit button immediately drops the last character**
   (a Preact render race, not a bug). Type with `{delay: 40}` and sleep before clicking.

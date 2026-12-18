@@ -434,6 +434,8 @@ data class CustomMetricDefinition(
     val name: String,
     val unit: String? = null,
     val description: String? = null,
+    /** "sum" or "avg"; a string, so a value added later doesn't fail the whole list's decode. */
+    val aggregation: String? = null,
 )
 
 @Serializable

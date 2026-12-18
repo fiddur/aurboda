@@ -31,7 +31,8 @@ vi.mock('../services/audit-log.ts', () => ({
 
 const db = await import('../db/index.ts')
 const auditLog = await import('../services/audit-log.ts')
-const { registerAuthRoutes } = await import('./auth-routes.ts')
+const { PASSWORD_LOGIN_OFF_ERROR, PASSWORD_SIGNUP_OFF_ERROR, registerAuthRoutes } =
+  await import('./auth-routes.ts')
 
 const pgError = (code: string, message = 'pg failure') => Object.assign(new Error(message), { code })
 
@@ -53,12 +54,14 @@ const buildApp = ({
   signupMode = 'closed',
   settings = {},
   users = ['fiddur'],
+  passwordOnly = async () => false,
 }: {
   blogUsername?: string | null
   failedLogins?: ReturnType<typeof createFailedLogins>
   signupMode?: string
   settings?: Record<string, unknown>
   users?: string[]
+  passwordOnly?: (username: string) => Promise<boolean>
 } = {}) => {
   const httpd = express()
   httpd.use(express.json())
@@ -83,6 +86,7 @@ const buildApp = ({
     failedLogins,
     httpd,
     invitationAuth: {} as never,
+    passwordOnly: { isPasswordOnly: vi.fn(passwordOnly) },
     unauthorized: httpError(401, 'Unauthorized'),
     userDb: {} as never,
     userExists: async (username) => users.includes(username),
@@ -135,6 +139,12 @@ describe('GET /status', () => {
   test('reads a legacy blog user as an official feed', async () => {
     const response = await supertest(buildApp({ blogUsername: 'fiddur' })).get('/status')
     expect(response.body.official_feed).toBe(true)
+  })
+
+  test('says whether passwords sign in, on when never set', async () => {
+    expect((await supertest(buildApp()).get('/status')).body.password_sign_in).toBe(true)
+    const off = await supertest(buildApp({ settings: { password_sign_in: false } })).get('/status')
+    expect(off.body.password_sign_in).toBe(false)
   })
 
   test('says off when no official feed is configured', async () => {
@@ -323,6 +333,70 @@ describe('POST /login', () => {
     expect(db.migrateSchema).not.toHaveBeenCalled()
     expect(db.initializeSchema).not.toHaveBeenCalled()
     expect(db.schemaInitialized).not.toHaveBeenCalled()
+  })
+})
+
+describe('POST /login with password sign-in off', () => {
+  const off = { password_sign_in: false }
+
+  test('a password-only account signs in and is told to add another way in', async () => {
+    const isPasswordOnly = vi.fn(async () => true)
+    const response = await supertest(buildApp({ passwordOnly: isPasswordOnly, settings: off }))
+      .post('/login')
+      .send({ password: 'secret', username: 'alice' })
+    expect(response.status).toBe(200)
+    expect(response.body).toEqual({ add_login_method: true, is_admin: false, token: 'signed-token' })
+    expect(isPasswordOnly).toHaveBeenCalledWith('alice')
+  })
+
+  test('an account with another way in is refused with the sentence, after a right password', async () => {
+    const response = await supertest(buildApp({ settings: off }))
+      .post('/login')
+      .send({ password: 'secret', username: 'alice' })
+    expect(response.status).toBe(403)
+    expect(response.body).toEqual({ error: PASSWORD_LOGIN_OFF_ERROR, success: false })
+    expect(db.loginToUserDb).toHaveBeenCalledWith('alice', 'secret')
+  })
+
+  test('a wrong password is answered exactly as with passwords on', async () => {
+    vi.mocked(db.loginToUserDb).mockRejectedValue(pgError('28P01', 'password authentication failed'))
+    vi.mocked(db.isInvalidPasswordError).mockReturnValue(true)
+    const isPasswordOnly = vi.fn(async () => false)
+    const offAnswer = await supertest(buildApp({ passwordOnly: isPasswordOnly, settings: off }))
+      .post('/login')
+      .send({ password: 'wrong', username: 'alice' })
+    const onAnswer = await login({ password: 'wrong', username: 'alice' })
+    expect(offAnswer.status).toBe(401)
+    expect(offAnswer.body).toEqual(onAnswer.body)
+    expect(isPasswordOnly).not.toHaveBeenCalled()
+  })
+
+  test('a refusal is no failed login, and clears none either', async () => {
+    const http = supertest(buildApp({ failedLogins: createFailedLogins(() => 0), settings: off }))
+    vi.mocked(db.loginToUserDb).mockImplementation(async (_user, password) => {
+      if (password !== 'secret') throw new Error('bad password')
+    })
+    vi.mocked(db.isInvalidPasswordError).mockReturnValue(true)
+    const free = RATE_LIMITS.failed_logins_by_username.free_failures
+    for (let i = 0; i < free; i++) {
+      expect((await http.post('/login').send({ password: 'wrong', username: 'alice' })).status).toBe(401)
+    }
+    for (let i = 0; i < 3; i++) {
+      expect((await http.post('/login').send({ password: 'secret', username: 'alice' })).status).toBe(403)
+    }
+    expect((await http.post('/login').send({ password: 'wrong', username: 'alice' })).status).toBe(401)
+    expect((await http.post('/login').send({ password: 'secret', username: 'alice' })).status).toBe(429)
+  })
+})
+
+describe('POST /signup with password sign-in off', () => {
+  test('is refused with the sentence, and no account is made', async () => {
+    const response = await supertest(buildApp({ settings: { password_sign_in: false }, signupMode: 'open' }))
+      .post('/signup')
+      .send({ password: 'secret', username: 'newbie' })
+    expect(response.status).toBe(403)
+    expect(response.body).toEqual({ error: PASSWORD_SIGNUP_OFF_ERROR, success: false })
+    expect(db.makeNewUserDb).not.toHaveBeenCalled()
   })
 })
 
@@ -540,6 +614,11 @@ describe('GET /status', () => {
     ).get('/status')
     expect(set.body).toMatchObject({ contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' })
   })
+  test('says whether providers found from the email are on, on when never set', async () => {
+    expect((await supertest(buildApp()).get('/status')).body.oidc_dynamic_registration).toBe(true)
+    const off = await supertest(buildApp({ settings: { oidc_dynamic_registration: false } })).get('/status')
+    expect(off.body.oidc_dynamic_registration).toBe(false)
+  })
 })
 
 describe('API tokens', () => {
@@ -580,6 +659,7 @@ describe('API tokens', () => {
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
+      passwordOnly: { isPasswordOnly: async () => false },
       unauthorized: httpError(401, 'Unauthorized'),
       userDb: {} as never,
       userExists: async () => true,
@@ -662,6 +742,7 @@ describe('GET /auth/session', () => {
       failedLogins: createFailedLogins(),
       httpd,
       invitationAuth: {} as never,
+      passwordOnly: { isPasswordOnly: async () => false },
       unauthorized: httpError(401, 'Unauthorized'),
       userDb: {} as never,
       userExists: async () => true,

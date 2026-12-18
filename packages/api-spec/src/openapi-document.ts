@@ -13,6 +13,7 @@ import {
 import { isAllowedWhenReadOnly } from './read-only.ts'
 import {
   changePasswordBodySchema,
+  removePasswordBodySchema,
   changePasswordResponseSchema,
   recoveryCompleteBodySchema,
   recoveryCompleteResponseSchema,
@@ -4067,7 +4068,8 @@ export const openApiDocument = createDocument({
 
       '/login': {
         post: {
-          description: 'Authenticate with username and password to receive access and refresh tokens.',
+          description:
+            'Authenticate with username and password to receive access and refresh tokens. While password sign-in is turned off on the server, only an account with no other way in (no passkey, no linked provider) signs in with its password, and its answer carries `add_login_method: true`; a right password for any other account is answered 403. A wrong password is answered 401 either way.',
           requestBody: {
             content: { 'application/json': { schema: loginBodySchema } },
           },
@@ -4079,6 +4081,11 @@ export const openApiDocument = createDocument({
             401: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'Invalid credentials',
+            },
+            403: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description:
+                'The password is right, but password sign-in is turned off on this server and the account has another way in (a passkey or a linked provider)',
             },
           },
           summary: 'Login',
@@ -6393,7 +6400,7 @@ export const openApiDocument = createDocument({
       '/auth/oidc/providers': {
         get: {
           description:
-            'The enabled single sign-on (OpenID Connect) providers, for the login and signup pages. Public.',
+            'The enabled single sign-on (OpenID Connect) providers, for the login and signup pages: those the admin configured, and those found from an email that the admin chose to show on the login page. Public.',
           responses: {
             200: {
               content: { 'application/json': { schema: oidcPublicProvidersResponseSchema } },
@@ -6501,7 +6508,8 @@ export const openApiDocument = createDocument({
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Username taken, or the identity is linked already',
+              description:
+                'Username taken, the identity is linked already, or an account here has the verified email the provider vouches for',
             },
           },
           summary: 'Sign up through a provider',
@@ -6662,7 +6670,7 @@ export const openApiDocument = createDocument({
         },
         put: {
           description:
-            'Change a provider; an omitted field, the client secret included, keeps its value. Admin-only.',
+            'Change a provider; an omitted field, the client secret included, keeps its value. A provider found from an email can only be enabled, disabled or shown on the login page (`show_on_login`); `show_on_login` is refused for a configured provider, which is always shown. Admin-only.',
           requestBody: { content: { 'application/json': { schema: updateOidcProviderBodySchema } } },
           requestParams: { path: z.object({ id: z.string().meta({ description: 'Provider id' }) }) },
           responses: {
@@ -6827,7 +6835,7 @@ export const openApiDocument = createDocument({
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description:
-                "The account has no password sign-in (set one with a recovery link), or no account record to store the change on (ask the server's admin)",
+                "The account has no password sign-in (set one with a recovery link), password sign-in is turned off on this server, or no account record to store the change on (ask the server's admin)",
             },
             429: {
               content: { 'application/json': { schema: errorResponseSchema } },
@@ -6836,6 +6844,37 @@ export const openApiDocument = createDocument({
           },
           security: [{ bearerAuth: [] }],
           summary: 'Change my password',
+          tags: ['Settings'],
+        },
+        delete: {
+          description:
+            "Remove the signed-in account's password, given the current one. Refused unless the account has a passkey or an enabled linked sign-in provider. The account's password becomes a random one nobody knows, so the password no longer signs in; it ends every other session token of the account as a password change does, and the answer's token is the new session. A wrong current password counts as a failed login. A password comes back only through a recovery link, and not while password sign-in is turned off. No MCP twin: it is session-only.",
+          requestBody: { content: { 'application/json': { schema: removePasswordBodySchema } } },
+          responses: {
+            200: {
+              content: { 'application/json': { schema: changePasswordResponseSchema } },
+              description: 'The password is removed; the answer carries the new session token',
+            },
+            400: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Validation error',
+            },
+            401: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Not signed in, or the current password is wrong',
+            },
+            409: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description:
+                'The account has no password, the password is its only way in, or it has no account record to store the change on',
+            },
+            429: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description: 'Too many failed logins; try again later',
+            },
+          },
+          security: [{ bearerAuth: [] }],
+          summary: 'Remove my password',
           tags: ['Settings'],
         },
       },
@@ -6909,7 +6948,7 @@ export const openApiDocument = createDocument({
       '/account/recovery/complete': {
         post: {
           description:
-            "Use a recovery link: with `new_password`, sets the account's password and ends every other session token of the account (browsers, the Android app, `GET /auth/token` tokens; API tokens and MCP sign-ins keep working); without it, changes nothing about the password and ends nothing. Either way the answer is a session token like `/login`'s, with the username, so the user can then add a new passkey. The link works once, within 30 minutes, and only while the address it went to is still the account's verified email. Works for a read-only account. Public and rate-limited per client IP. No MCP twin, like `/login`.",
+            "Use a recovery link: with `new_password`, sets the account's password and ends every other session token of the account (browsers, the Android app, `GET /auth/token` tokens; API tokens and MCP sign-ins keep working); without it, changes nothing about the password and ends nothing. Either way the answer is a session token like `/login`'s, with the username, so the user can then add a new passkey. While password sign-in is turned off on the server, `new_password` is refused and the link only signs in, to add a passkey or link a provider. The link works once, within 30 minutes, and only while the address it went to is still the account's verified email. Works for a read-only account. Public and rate-limited per client IP. No MCP twin, like `/login`.",
           requestBody: { content: { 'application/json': { schema: recoveryCompleteBodySchema } } },
           responses: {
             200: {
@@ -6919,6 +6958,11 @@ export const openApiDocument = createDocument({
             400: {
               content: { 'application/json': { schema: errorResponseSchema } },
               description: 'The link is invalid, used or expired',
+            },
+            409: {
+              content: { 'application/json': { schema: errorResponseSchema } },
+              description:
+                'A new password was given while password sign-in is turned off on this server; the link stays unused',
             },
           },
           summary: 'Complete account recovery',

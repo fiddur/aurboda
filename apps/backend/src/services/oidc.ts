@@ -24,6 +24,7 @@ import type { OidcIdentity, OidcProviderClient } from './oidc-client.ts'
 
 import { isValidUsername, signupGateRefusal } from './account-signup.ts'
 import { LAST_LOGIN_METHOD_ERROR } from './login-methods.ts'
+import { isOidcClientRefusedError } from './oidc-client.ts'
 
 export const OIDC_FLOW_TTL_MS = 10 * 60 * 1000
 export const OIDC_CODE_TTL_MS: Record<OidcCodeKind, number> = {
@@ -31,6 +32,11 @@ export const OIDC_CODE_TTL_MS: Record<OidcCodeKind, number> = {
   login: 60 * 1000,
   signup: 5 * 60 * 1000,
 }
+
+/** A dynamic provider no account is linked to is pruned this long after its last use. */
+export const DYNAMIC_PROVIDER_UNUSED_MS = 24 * 60 * 60 * 1000
+/** Unlinked dynamic providers beyond the newest this many are pruned. */
+export const DYNAMIC_PROVIDERS_KEPT = 200
 
 export const hashOidcSecret = (value: string): string => createHash('sha256').update(value).digest('hex')
 
@@ -43,8 +49,8 @@ const verifierMatches = (verifier: string, verifierHash: string): boolean => {
 const newRandomToken = (): string => randomBytes(32).toString('base64url')
 
 export type OidcStartTarget =
-  | { intent: 'login'; invitation?: string; client?: OidcClient }
-  | { intent: 'link'; username: string; client?: OidcClient }
+  | { intent: 'login'; invitation?: string; client?: OidcClient; login_hint?: string }
+  | { intent: 'link'; username: string; client?: OidcClient; login_hint?: string }
 
 export type OidcStartResult =
   | { ok: true; authorization_url: string; verifier: string }
@@ -68,6 +74,9 @@ export type OidcLinkCompleteResult = { ok: true } | { ok: false; status: 400 | 4
 
 export const OIDC_LINK_EXPIRED_ERROR = 'This link has expired; start again from Settings'
 
+export const OIDC_EMAIL_IN_USE_ERROR =
+  'An account here already has that email address. Log in to it, then link this sign-in under Settings → Linked sign-in providers.'
+
 export type OidcUnlinkResult = { ok: true } | { ok: false; status: 404 | 409; error: string }
 
 export interface OidcServiceDeps {
@@ -78,11 +87,14 @@ export interface OidcServiceDeps {
     | 'getSignupMode'
     | 'insertOidcLink'
     | 'isAdmin'
+    | 'listAccountsByVerifiedEmail'
     | 'listOidcLinksForUser'
     | 'listOidcProviders'
     | 'markEmailVerified'
     | 'deleteOidcLink'
+    | 'expireDynamicOidcRegistration'
     | 'peekOidcCode'
+    | 'pruneDynamicOidcProviders'
     | 'pruneOidcFlows'
     | 'recordOidcLogin'
     | 'saveOidcCode'
@@ -93,6 +105,12 @@ export interface OidcServiceDeps {
     | 'takeOidcFlow'
   >
   discover: (provider: OidcProviderRecord) => Promise<OidcProviderClient>
+  /** Registers a dynamic provider again when its registration has expired; resolves to the provider to use. */
+  ensureRegistered: (provider: OidcProviderRecord) => Promise<OidcProviderRecord>
+  /** The admin switch for providers found from the email (`oidc_dynamic_registration`). */
+  dynamicEnabled: () => Promise<boolean>
+  /** Whether discovery for this exact address leads to the provider's issuer (`OidcDiscovery.vouchesFor`). */
+  vouchesFor: (provider: Pick<OidcProviderRecord, 'issuer'>, email: string) => Promise<boolean>
   invitationAuth: Pick<InvitationAuth, 'validateInvitationToken'>
   createAccount: (input: AccountSignupInput) => Promise<AccountSignupResult>
   /** Removes an account `createAccount` made moments ago: its role, its database and its central rows. */
@@ -158,6 +176,22 @@ export const emailDomainAllowed = (
   return provider.allowed_email_domains.some((allowed) => allowed.toLowerCase() === domain)
 }
 
+/**
+ * Any domain can run an issuer and claim any address is verified, so a dynamic provider's word
+ * counts only for an address whose own discovery leads to it, checked now; a domain in
+ * `discovered_domains` is not enough, since one user of a domain may control their own WebFinger.
+ */
+export const trustedIdentity = async (
+  provider: Pick<OidcProviderRecord, 'dynamic' | 'issuer'>,
+  identity: OidcIdentity,
+  vouchesFor: OidcServiceDeps['vouchesFor'],
+): Promise<OidcIdentity> => {
+  if (!provider.dynamic || identity.email_verified !== true) return identity
+  const email = identity.email ?? ''
+  const vouched = email.includes('@') && (await vouchesFor(provider, email).catch(() => false))
+  return vouched ? identity : { ...identity, email_verified: false }
+}
+
 const serializeLink = (link: OidcLinkRecord): OidcLink => ({
   created_at: link.created_at.toISOString(),
   email: link.email,
@@ -185,7 +219,18 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     void store
       .pruneOidcFlows(new Date(at - OIDC_FLOW_TTL_MS), new Date(at - OIDC_CODE_TTL_MS.signup))
       .catch((error: unknown) => log.warn('⚠️ Pruning old OIDC flows failed:', error))
+    void store
+      .pruneDynamicOidcProviders(new Date(at - DYNAMIC_PROVIDER_UNUSED_MS), DYNAMIC_PROVIDERS_KEPT)
+      .catch((error: unknown) => log.warn('⚠️ Pruning unused dynamic OIDC providers failed:', error))
   }
+
+  /** A provider found from an email makes no new account or link while the admin switch is off. */
+  const dynamicBlocked = async (provider: OidcProviderRecord) =>
+    provider.dynamic && !provider.show_on_login && !(await deps.dynamicEnabled())
+
+  /** A verified provider email that an account here has verified already makes no second account. */
+  const emailInUse = async (email: string | null | undefined, verified: boolean) =>
+    verified && !!email && (await store.listAccountsByVerifiedEmail(email, 1)).length > 0
 
   const issueCode = async (
     kind: OidcCodeKind,
@@ -242,6 +287,13 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       })
     } catch (error) {
       log.warn(`⚠️ OIDC sign-in with ${provider.id} failed:`, error)
+      if (provider.dynamic && isOidcClientRefusedError(error)) {
+        await store
+          .expireDynamicOidcRegistration(provider.id, now())
+          .catch((expireError: unknown) =>
+            log.warn(`⚠️ Marking the registration with ${provider.id} expired failed:`, expireError),
+          )
+      }
       return null
     }
   }
@@ -280,10 +332,11 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         : `${web}/login/oidc#code=${encodeURIComponent(code)}`
     }
     const fail = flow.client === 'app' ? appError : loginError
-    if (!provider.allow_signup) return fail('not_linked')
+    if (!provider.allow_signup || (await dynamicBlocked(provider))) return fail('not_linked')
     if (await signupGateRefusal({ centralDb: store, invitationAuth: deps.invitationAuth }, flow.invitation)) {
       return fail('signup_closed')
     }
+    if (await emailInUse(identity.email, identity.email_verified === true)) return fail('email_in_use')
     const code = await issueCode('signup', provider, identity, {
       invitation: flow.invitation,
       username: null,
@@ -305,8 +358,10 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
       const provider = await enabledProvider(flow.provider_id)
       if (!provider) return fail('failed')
-      const identity = await identify(provider, flow, params, state)
-      if (!identity) return fail('failed')
+      const identified = await identify(provider, flow, params, state)
+      if (!identified) return fail('failed')
+      if (provider.dynamic && identified.iss !== provider.issuer) return fail('failed')
+      const identity = await trustedIdentity(provider, identified, deps.vouchesFor)
       if (!emailDomainAllowed(provider, identity)) return fail('domain_not_allowed')
 
       return flow.intent === 'link'
@@ -319,7 +374,8 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       if (!ownCode(record, 'link', verifier) || record.username !== username) {
         return { error: OIDC_LINK_EXPIRED_ERROR, ok: false, status: 400 }
       }
-      if (!(await enabledProvider(record.provider_id))) {
+      const provider = await enabledProvider(record.provider_id)
+      if (!provider || (await dynamicBlocked(provider))) {
         return { error: OIDC_LINK_EXPIRED_ERROR, ok: false, status: 400 }
       }
       const alreadyLinked = {
@@ -362,7 +418,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
     listPublicProviders: async () =>
       (await store.listOidcProviders())
-        .filter((provider) => provider.enabled)
+        .filter((provider) => provider.enabled && (!provider.dynamic || provider.show_on_login))
         .map((provider) => ({
           allow_signup: provider.allow_signup,
           display_name: provider.display_name,
@@ -380,13 +436,16 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       }
       if (!ownCode(record, 'signup', verifier)) return expired
       const provider = await enabledProvider(record.provider_id)
-      if (!provider || !provider.allow_signup) return expired
+      if (!provider || !provider.allow_signup || (await dynamicBlocked(provider))) return expired
       if (await store.getOidcLinkBySubject(record.issuer, record.subject)) {
         return {
           error: 'This identity is linked to an account already; log in instead',
           ok: false,
           status: 409,
         }
+      }
+      if (await emailInUse(record.email, record.email_verified)) {
+        return { error: OIDC_EMAIL_IN_USE_ERROR, ok: false, status: 409 }
       }
 
       const created = await deps.createAccount({
@@ -478,20 +537,37 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     },
 
     start: async (providerId, target) => {
-      const provider = await enabledProvider(providerId)
-      if (!provider) return { error: 'Unknown sign-in provider', ok: false, status: 404 }
+      const found = await enabledProvider(providerId)
+      const unknown = { error: 'Unknown sign-in provider', ok: false, status: 404 } as const
+      if (!found) return unknown
+      if (target.intent === 'link' && (await dynamicBlocked(found))) return unknown
       prune()
+      let provider: OidcProviderRecord
       let client: OidcProviderClient
       try {
+        provider = await deps.ensureRegistered(found)
         client = await deps.discover(provider)
       } catch (error) {
-        log.warn(`⚠️ OIDC discovery for ${provider.id} failed:`, error)
+        log.warn(`⚠️ OIDC discovery for ${found.id} failed:`, error)
         return { error: 'The sign-in provider could not be reached', ok: false, status: 502 }
       }
       const state = randomToken()
       const nonce = randomToken()
       const codeVerifier = randomToken()
       const verifier = randomToken()
+      let url: string
+      try {
+        url = await client.authorizationUrl({
+          codeVerifier,
+          loginHint: target.login_hint,
+          nonce,
+          redirectUri: deps.redirectUri,
+          state,
+        })
+      } catch (error) {
+        log.warn(`⚠️ OIDC authorization URL for ${provider.id} refused:`, error)
+        return { error: 'The sign-in provider could not be reached', ok: false, status: 502 }
+      }
       await store.saveOidcFlow({
         client: target.client ?? null,
         code_verifier: codeVerifier,
@@ -504,7 +580,6 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
         username: target.intent === 'link' ? target.username : null,
         verifier_hash: hashOidcSecret(verifier),
       })
-      const url = await client.authorizationUrl({ codeVerifier, nonce, redirectUri: deps.redirectUri, state })
       return { authorization_url: url, ok: true, verifier }
     },
 

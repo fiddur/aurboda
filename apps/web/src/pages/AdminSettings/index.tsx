@@ -23,7 +23,6 @@ import {
   parseHandlesInput,
   parseUsernamesInput,
 } from '../../components/official-feed'
-import { OidcProvidersAdmin } from '../../components/OidcProvidersAdmin'
 import { blockKindLabel } from '../../components/public-tag-moderation'
 import {
   hasTagsPubRelay,
@@ -33,6 +32,7 @@ import {
   TAGS_PUB_RELAY,
 } from '../../components/relays'
 import { type SaveStatus, SaveStatusIndicator } from '../../components/SaveStatusIndicator'
+import { SignInAdmin } from '../../components/SignInAdmin'
 import { TagsInput } from '../../components/TagsInput'
 import '../../components/ShareActivityDialog.css'
 import {
@@ -1668,7 +1668,7 @@ export function AdminSettings() {
 
       <EmailSmtpSettings />
 
-      <OidcProvidersAdmin />
+      <SignInAdmin />
 
       <IntegrationsSection />
 

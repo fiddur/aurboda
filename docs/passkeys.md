@@ -8,10 +8,19 @@ never leave that device — the server only stores the public key.
 ## What works
 
 - **Web**: Sign in with passkey directly from the login page; manage
-  registered passkeys from `/settings`.
+  registered passkeys from `/settings`. As the login page opens, the
+  browser also offers its saved passkeys in the **Username or email**
+  field's autofill (WebAuthn conditional mediation), never as a pop-up.
+  The offer is renewed with a fresh challenge every four minutes (a
+  challenge lives five), is set aside while the **Sign in with passkey**
+  button's own prompt runs, and comes back when that prompt is cancelled
+  or fails. A browser without autofill support just shows the button.
 - **Android**: The login screen offers a "Sign in with passkey" button
   that uses the system Credential Manager (Google Password Manager,
-  1Password, Samsung Pass, etc.).
+  1Password, Samsung Pass, etc.). Signing up with a passkey and
+  **Add a passkey** in Settings work in the app too, through the same
+  Credential Manager (see
+  [Creating passkeys in the Android app](#creating-passkeys-in-the-android-app)).
 - **Cross-platform**: A passkey registered from the web on the same
   domain is also offered to the Android app via Digital Asset Links.
 - **Where something wants a password**: OwnTracks, for one, signs in with
@@ -30,7 +39,8 @@ There are two paths:
 
 ### Passkey-only signup (recommended)
 
-From the **Sign Up** page, enter a username (and, optionally, a display
+From the **Sign Up** page, give your email or **Continue without email**
+(see [sso.md](sso.md#identifier-first-sign-in)), then enter a username (and, optionally, a display
 name and an email address) and click **Sign up with passkey**. The authenticator (Touch ID, Windows Hello, 1Password, etc.)
 prompts you to create a credential, and on success you're logged in.
 No password is involved at any point.
@@ -49,7 +59,10 @@ password after the fact, so they are not backfilled.
 
 If a user prefers a password, the **Use a password instead** link on
 the signup page reveals the existing password+confirm fields. They can
-later add a passkey from **Settings → Passkeys**.
+later add a passkey from **Settings → Passkeys**, and then remove the
+password (see [Removing your password](account-recovery.md#removing-your-password)).
+A server whose admin has turned [password sign-in](sso.md#password-sign-in)
+off has no password signup; passkeys are always allowed.
 
 Both paths take the same two optional fields under the username: a
 **display name**, shown in the feed and to followers on other servers, and
@@ -68,6 +81,28 @@ against the server's domain (its **Relying Party ID**).
 A user can register multiple passkeys (e.g. one in 1Password and one
 device-bound on Android), and we recommend doing so for resilience —
 see Recovery below.
+
+### Creating passkeys in the Android app
+
+The app's signup and Settings are the web pages, embedded, and an embedded
+page has no WebAuthn of its own. So **Sign up with passkey** and **Add a
+passkey** there ask the app: the page fetches the creation options from the
+server, the app creates the passkey with Credential Manager, and the page
+sends the answer to the server, as in a browser (the bridge is described in
+[the embed contract](android-app.md#the-embed-contract-web--native)). The app
+creates a passkey only for its own server, by the rule below, and the
+passkey's origin is the app's (`android:apk-key-hash:…`), so as for signing
+in the app's key must be in the server's `assetlinks.json` (see
+[Linking the Android app to your domain](#linking-the-android-app-to-your-domain)):
+without it the password manager refuses, and the app's error links here.
+
+It needs a passkey provider the app can use: Android 14 or newer with a
+password manager that supports passkeys (Google Password Manager, Bitwarden,
+1Password, …). The app ships no Play Services bridge (it would keep it out of
+F-Droid), so a phone without such a provider gets "This device has no
+passkey provider the app can use". An app too old for this keeps passkeys
+out of its signup page and disables **Add a passkey**; a passkey added from a
+browser works in it all the same.
 
 ## How users sign in
 
@@ -96,6 +131,17 @@ Both default to values derived from `WEB_HOST`, so in many cases you
 don't need to set them explicitly. The Relying Party ID _must_ match the
 hostname the user's browser sees — if your API and web frontend live on
 different subdomains, set `WEBAUTHN_RP_ID` to the web one.
+
+The Android app holds a server to the same rule a browser does: it only answers a passkey request
+whose Relying Party ID is the host in the app's **Server URL** or a parent domain of it
+(`health.example.org` may ask for `health.example.org` or `example.org`). Anything else is refused
+with "This server asked for a passkey of …", because the app is linked to every server it talks to
+and a server could otherwise ask for a passkey of another one and relay the answer there. So where
+the API and the web live on sibling subdomains, point the app at an address under the RP ID. A
+parent domain needs at least two labels (`example.org`, never `org`), and a server addressed by IP
+address only matches that address. The app bundles no public-suffix list: Credential Manager's
+asset-links check on the RP ID is what stops a multi-label public suffix such as `github.io`. The
+same rule holds for a passkey the app creates.
 
 A passkey used from the Android app arrives with the origin
 `android:apk-key-hash:<base64url SHA-256 of the signing key>` rather than
@@ -188,9 +234,11 @@ passkey.
 
 - **If you linked a sign-in provider** ([single sign-on](sso.md)), it
   signs you in too; register a new passkey from Settings.
-- **If you signed up with a password**, password login is always
-  available as a fallback. Sign in with the password, register a new
-  passkey, optionally delete the old one.
+- **If you signed up with a password**, password login is the
+  fallback. Sign in with the password, register a new passkey,
+  optionally delete the old one. A server with
+  [password sign-in](sso.md#password-sign-in) off takes the password only
+  while it is the account's one way in.
 - **If the server sends email and your account has a verified email
   address**, a lost passkey (or a forgotten password) is recovered by an
   emailed link: **Forgot your password or lost your passkey?** on the login

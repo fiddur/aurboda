@@ -17,7 +17,9 @@ The endpoint accepts OwnTracks JSON payloads and stores location data and waypoi
 ## Authentication
 
 The endpoint uses HTTP Basic Authentication: your Aurboda username, and as the password either your Aurboda
-password (the one used for the web interface / PostgreSQL database) or an **API token**.
+password (the one used for the web interface / PostgreSQL database) or an **API token**. The password keeps
+working here even when the admin has turned [password sign-in](sso.md#password-sign-in) off
+([#2497](https://github.com/fiddur/aurboda/issues/2497)), but a token is the better choice.
 
 An API token is the way in for an account without a password, such as one that signs in with a passkey or a
 linked sign-in provider. Create one under **Settings → API tokens**, or with **Create a token for OwnTracks**

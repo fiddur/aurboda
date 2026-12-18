@@ -285,11 +285,13 @@ import {
   raiseGoalOutOfRangeNotifications,
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
+import { createGuardedFetch } from './services/guarded-fetch.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { createLiveHub } from './services/live-hub.ts'
 import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
+import { createLoginNext } from './services/login-next.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
   notificationStore,
@@ -305,9 +307,11 @@ import {
   readOfficialFeedSetting,
 } from './services/official-feed.ts'
 import { allowHttpIssuer, createDiscoveryCache, createOidcClient } from './services/oidc-client.ts'
+import { createOidcDiscovery } from './services/oidc-discovery.ts'
 import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-providers.ts'
 import { createOidcService } from './services/oidc.ts'
-import { createPasswordChange } from './services/password-change.ts'
+import { createPasswordChange, createPasswordRemoval } from './services/password-change.ts'
+import { createPasswordOnlyAccounts } from './services/password-only-accounts.ts'
 import { defaultPeopleDeps, raiseDueImportantDates } from './services/people.ts'
 import { createPgBoss } from './services/pg-boss.ts'
 import { createPlanNotificationScheduler } from './services/plan-notifications.ts'
@@ -346,6 +350,11 @@ import {
   JOB_STOP_TIMEOUT_MS,
   startUnrefTimer,
 } from './services/shutdown.ts'
+import {
+  createSignInSettingsAdmin,
+  readPasswordSignIn,
+  readSignInSettings,
+} from './services/sign-in-settings.ts'
 import { createSourceEnrichQueue, type SourceEnrichQueue } from './services/source-enrich-queue.ts'
 import { garminActivityExternalId } from './services/source-identity.ts'
 import { createStravaQueue, type StravaQueue } from './services/strava-queue.ts'
@@ -841,15 +850,22 @@ const main = async () => {
   httpd.use(cors({ exposedHeaders: ['Retry-After'], origin: true }))
   httpd.use(robotsNoindex)
 
+  const clientIp = createClientIp((message) => console.warn(message))
   const rateLimits = createRateLimits({
     accountOf: bearerAccount(bearerUser),
-    clientIp: createClientIp((message) => console.warn(message)),
+    clientIp,
     now: Date.now,
     uploadLimiter: accountUploadLimiter,
   })
   mountRateLimits(httpd, rateLimits)
 
   const mailer = createMailer({ centralDb })
+  const passwordSignIn = () => readPasswordSignIn(centralDb)
+  const passwordOnly = createPasswordOnlyAccounts({
+    countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
+    listUsers: () => listUserNames(userDb),
+    store: centralDb,
+  })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
@@ -859,6 +875,7 @@ const main = async () => {
     mailer,
     pruneAuditLog: async (user) => pruneAuditLog(user, await centralDb.getAuditLogRetentionDays()),
     recoveryLimiter: createTokenBucketLimiter(RATE_LIMITS.recovery_mails, Date.now),
+    passwordSignIn,
     sessionsEnded: sessionsValidFrom.set,
     setPassword: async (user, password, accounts) => {
       await setUserPassword(userDb, user, password)
@@ -873,26 +890,32 @@ const main = async () => {
     sendVerification: accountRecovery.sendVerification,
   }
   const startEmailVerification = (user: string) => startVerification(accountEmail, user)
+  const passwordDeps = {
+    audit: (user: string, message: string) => auditInfo(user, 'auth', message),
+    checkPassword: async (user: string, password: string) => {
+      try {
+        await loginToUserDb(user, password)
+        return true
+      } catch (error) {
+        if (isInvalidPasswordError(error)) return false
+        throw error
+      }
+    },
+    createSessionToken: (user: string, issuedAt: Date) => auth.createToken(user, issuedAt),
+    getPasswordLogin: centralDb.getPasswordLogin,
+    hasAccountRow: async (user: string) => (await centralDb.getUserAccount(user)) !== null,
+    mailer,
+    sessionsEnded: sessionsValidFrom.set,
+    setPassword: (user: string, password: string) => setUserPassword(userDb, user, password),
+    setSessionsValidFrom: centralDb.setSessionsValidFrom,
+  }
   const accountPassword = {
     beginAttempt: rateLimits.failedLogins.begin,
-    change: createPasswordChange({
-      audit: (user, message) => auditInfo(user, 'auth', message),
-      checkPassword: async (user, password) => {
-        try {
-          await loginToUserDb(user, password)
-          return true
-        } catch (error) {
-          if (isInvalidPasswordError(error)) return false
-          throw error
-        }
-      },
-      createSessionToken: (user, issuedAt) => auth.createToken(user, issuedAt),
-      getPasswordLogin: centralDb.getPasswordLogin,
-      hasAccountRow: async (user) => (await centralDb.getUserAccount(user)) !== null,
-      mailer,
-      sessionsEnded: sessionsValidFrom.set,
-      setPassword: (user, password) => setUserPassword(userDb, user, password),
-      setSessionsValidFrom: centralDb.setSessionsValidFrom,
+    change: createPasswordChange({ ...passwordDeps, passwordSignIn }),
+    remove: createPasswordRemoval({
+      ...passwordDeps,
+      hasOtherWayIn: passwordOnly.hasOtherWayIn,
+      setPasswordLogin: centralDb.setPasswordLogin,
     }),
   }
   const adminAudit = createAdminAudit({ getAdmins: () => centralDb.getAdmins(), write: auditLog })
@@ -902,10 +925,35 @@ const main = async () => {
     countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
     getPasswordLogin: centralDb.getPasswordLogin,
   })
-  const oidcClient = createOidcClient({ allowHttp: allowHttpIssuer() })
   const oidcRedirect = oidcRedirectUri(apiBaseUrl)
+  const guardedFetch = createGuardedFetch({ allowInsecure: false })
+  const oidcClient = createOidcClient({
+    allowHttp: allowHttpIssuer(),
+    guardedFetch,
+    redirectUri: oidcRedirect,
+    webHost,
+  })
+  const dynamicRegistrationEnabled = async () => (await readSignInSettings(centralDb)).dynamic_registration
+  const oidcDiscovery = createOidcDiscovery({
+    enabled: dynamicRegistrationEnabled,
+    fetch: guardedFetch,
+    limiters: {
+      perClient: createTokenBucketLimiter(RATE_LIMITS.oidc_discoveries, Date.now),
+      perDomain: createTokenBucketLimiter(RATE_LIMITS.oidc_discoveries_per_domain, Date.now),
+    },
+    register: oidcClient.register,
+    store: centralDb,
+  })
   const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
   const oidc = {
+    clientIp,
+    discovery: oidcDiscovery,
+    loginNext: createLoginNext({
+      anyPasswordOnly: passwordOnly.anyPasswordOnly,
+      discovery: oidcDiscovery,
+      passwordSignIn,
+      store: centralDb,
+    }),
     providers: createOidcProviderAdmin({
       allowHttp: allowHttpIssuer(),
       loginMethods,
@@ -926,6 +974,8 @@ const main = async () => {
         await centralDb.deleteAllCentralUserData(user)
       },
       discover: createDiscoveryCache(oidcClient),
+      dynamicEnabled: dynamicRegistrationEnabled,
+      ensureRegistered: oidcDiscovery.ensureRegistered,
       invitationAuth,
       loginMethods,
       notifyAdminsOfSignup: signupDeps.notifyAdmins,
@@ -938,7 +988,13 @@ const main = async () => {
       startEmailVerification,
       store: centralDb,
       usernameTaken: (user) => isUsernameTaken(signupDeps, user),
+      vouchesFor: oidcDiscovery.vouchesFor,
       webHost,
+    }),
+    signInSettings: createSignInSettingsAdmin({
+      audit: (admin, message, details) => auditInfo(admin, 'settings', message, details),
+      centralDb,
+      passwordOnly,
     }),
   }
 
@@ -1653,6 +1709,7 @@ const main = async () => {
       webPush,
       relayActions,
       oidcProviders: oidc.providers,
+      signInSettings: oidc.signInSettings,
       postUpdateResender,
       centralDb,
       articleMentions,
@@ -1777,6 +1834,7 @@ const main = async () => {
     centralDb,
     failedLogins: rateLimits.failedLogins,
     invitationAuth,
+    passwordOnly,
     userDb,
     startEmailVerification,
     unauthorized,
@@ -1965,6 +2023,7 @@ const main = async () => {
     webAuthn,
     oidc,
     loginMethods,
+    recordPasskeyCount: passwordOnly.recordPasskeyCount,
     webHost,
     webIndexPath,
     wellKnown,

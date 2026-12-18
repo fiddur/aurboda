@@ -1,8 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
+import { isEmbedded } from '../embed'
 import { apiErrorMessage } from '../state/api'
 import { deletePasskey, listPasskeys, registerPasskey, renamePasskey } from '../state/api/webauthn'
+import { embeddedPasskeyUnavailable } from '../utils/passkeyCreate'
+import { AddLoginMethodNotice } from './AddLoginMethodNotice'
 import { SettingsSection } from './SettingsSection'
 
 const formatDate = (iso: string | null): string => {
@@ -10,16 +13,26 @@ const formatDate = (iso: string | null): string => {
   return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 }
 
-/** `recovered`: the user just signed in with a recovery link to add a new passkey. */
-export function PasskeySettings({ recovered = false }: { recovered?: boolean }) {
+/**
+ * `recovered`: the user just signed in with a recovery link to add a new passkey. `addLoginMethod`:
+ * the server is turning passwords off and the account has only a password.
+ */
+export function PasskeySettings({
+  recovered = false,
+  addLoginMethod = false,
+}: {
+  recovered?: boolean
+  addLoginMethod?: boolean
+}) {
   const queryClient = useQueryClient()
   const [nickname, setNickname] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [registering, setRegistering] = useState(false)
+  const unavailable = embeddedPasskeyUnavailable(isEmbedded(), window)
 
   useEffect(() => {
-    if (recovered) document.getElementById('passkeys')?.scrollIntoView({ block: 'start' })
-  }, [recovered])
+    if (recovered || addLoginMethod) document.getElementById('passkeys')?.scrollIntoView({ block: 'start' })
+  }, [recovered, addLoginMethod])
 
   const { data: passkeys, isLoading } = useQuery({
     queryFn: listPasskeys,
@@ -74,6 +87,7 @@ export function PasskeySettings({ recovered = false }: { recovered?: boolean }) 
       title="Passkeys"
       description="Register a passkey to sign in without a password. Passkeys created here can also be used from the Aurboda Android app on the same device or via cross-device QR sync."
     >
+      <AddLoginMethodNotice show={addLoginMethod} />
       {recovered && (
         <p class="recovery-prompt">
           You signed in with a recovery link. Add a new passkey now, and delete any you have lost.
@@ -92,9 +106,11 @@ export function PasskeySettings({ recovered = false }: { recovered?: boolean }) 
         />
       </div>
 
-      <button type="button" class="primary" disabled={registering} onClick={onRegister}>
+      <button type="button" class="primary" disabled={registering || unavailable} onClick={onRegister}>
         {registering ? 'Waiting for authenticator…' : 'Add a passkey'}
       </button>
+
+      {unavailable && <p class="no-data">Update the app to add a passkey here, or add one from a browser.</p>}
 
       {error && <p class="error">{error}</p>}
 

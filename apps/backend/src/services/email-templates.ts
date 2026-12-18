@@ -81,10 +81,15 @@ export const recoveryEmail = ({ username, link }: { username: string; link: stri
   ].join('\n'),
 })
 
-export type RecoveryNoticeKind = 'password_reset' | 'password_changed' | 'recovery_sign_in'
+export type RecoveryNoticeKind =
+  | 'password_reset'
+  | 'password_changed'
+  | 'password_removed'
+  | 'recovery_sign_in'
 
 const NOTICE_SUBJECTS: Record<RecoveryNoticeKind, string> = {
   password_changed: 'Your Aurboda password was changed',
+  password_removed: 'Your Aurboda password was removed',
   password_reset: 'Your Aurboda password was reset',
   recovery_sign_in: 'Your Aurboda account was signed in to with a recovery link',
 }
@@ -92,6 +97,7 @@ const NOTICE_SUBJECTS: Record<RecoveryNoticeKind, string> = {
 const noticeSentence = (kind: RecoveryNoticeKind, username: string): string =>
   ({
     password_changed: `The password of the Aurboda account ${username} was just changed in Settings.`,
+    password_removed: `The password of the Aurboda account ${username} was just removed in Settings: it signs in with its passkeys and sign-in providers only.`,
     password_reset: `The password of the Aurboda account ${username} was just reset with a recovery link sent to this address.`,
     recovery_sign_in: `The Aurboda account ${username} was just signed in to with a recovery link sent to this address.`,
   })[kind]

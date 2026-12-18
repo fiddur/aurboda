@@ -61,6 +61,7 @@ import {
 import {
   createOidcApi,
   ALTER_OIDC_FLOWS_COLUMNS,
+  ALTER_OIDC_PROVIDERS_COLUMNS,
   CREATE_OIDC_CODES_TABLE,
   CREATE_OIDC_FLOWS_TABLE,
   CREATE_OIDC_INDEXES,
@@ -86,6 +87,7 @@ import {
 } from './central-relays.ts'
 import {
   ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+  ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
   ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
   ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
   ALTER_USER_ACCOUNTS_SESSION_COLUMNS,
@@ -124,6 +126,10 @@ export interface ServerSettings {
   oura_webhook_enabled: boolean
   oura_webhook_verification_token: string
   official_feed: OfficialFeedSetting
+  /** Sign-in through providers found from the email (dynamic client registration); absent reads as on. */
+  oidc_dynamic_registration: boolean
+  /** Whether passwords sign in; absent reads as on. */
+  password_sign_in: boolean
   payment_url: string
   price_text: string
   public_tag_pages: string[]
@@ -579,6 +585,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
         ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
         ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
         ...ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+        ...ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
         ...ALTER_USER_ACCOUNTS_SESSION_COLUMNS,
       ]) {
         await client.query(stmt)
@@ -601,6 +608,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_PUBLIC_TAG_BLOCKS_TABLE)
 
       await client.query(CREATE_OIDC_PROVIDERS_TABLE)
+      for (const stmt of ALTER_OIDC_PROVIDERS_COLUMNS) await client.query(stmt)
       await client.query(CREATE_OIDC_LINKS_TABLE)
       await client.query(CREATE_OIDC_FLOWS_TABLE)
       for (const stmt of ALTER_OIDC_FLOWS_COLUMNS) await client.query(stmt)

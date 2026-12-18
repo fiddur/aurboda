@@ -11,6 +11,8 @@ import {
   deleteAccountBodySchema,
   NO_ACCOUNT_RECORD_ERROR,
   NO_PASSWORD_TO_CHANGE_ERROR,
+  type RemovePasswordBody,
+  removePasswordBodySchema,
   type SendEmailVerificationResponse,
   type UpdateAccountEmailBody,
   updateAccountEmailBodySchema,
@@ -19,7 +21,7 @@ import {
 import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountPlans } from '../services/account-plan.ts'
 import type { VerificationSendResult } from '../services/account-recovery.ts'
-import type { PasswordAttempt, PasswordChanger } from '../services/password-change.ts'
+import type { PasswordAttempt, PasswordChanger, PasswordRemover } from '../services/password-change.ts'
 
 import { sendTooManyRequests } from '../api/rate-limit-middleware.ts'
 import { sessionOnly } from '../api/session-only.ts'
@@ -41,8 +43,17 @@ const VERIFICATION_FAILURES: Record<
 
 export const WRONG_CURRENT_PASSWORD_ERROR = 'The current password is wrong'
 
+export const PASSWORD_CHANGE_OFF_ERROR =
+  'Password sign-in is turned off on this server, so the password cannot be changed.'
+
+export const NO_PASSWORD_TO_REMOVE_ERROR = 'This account has no password to remove'
+
+export const ONLY_WAY_IN_ERROR =
+  'Add a passkey or link a sign-in provider first: the password is your only way in.'
+
 export interface AccountPasswordDeps {
   change: PasswordChanger
+  remove: PasswordRemover
   /** Books a failed login for the request's client and the username, as `/login` does. */
   beginAttempt: (req: Request, username: string) => PasswordAttempt
 }
@@ -125,6 +136,9 @@ export const createAccountRouter = (
           const wait = result.retry_after_seconds
           return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
         }
+        if (result.error === 'passwords_off') {
+          return res.status(409).json({ error: PASSWORD_CHANGE_OFF_ERROR, success: false })
+        }
         if (result.error === 'no_password') {
           return res.status(409).json({ error: NO_PASSWORD_TO_CHANGE_ERROR, success: false })
         }
@@ -132,6 +146,33 @@ export const createAccountRouter = (
           return res.status(409).json({ error: NO_ACCOUNT_RECORD_ERROR, success: false })
         }
         res.status(401).json({ error: WRONG_CURRENT_PASSWORD_ERROR, success: false })
+      },
+    )
+
+    router.delete<Record<string, never>, ChangePasswordResponse | BaseResponse, RemovePasswordBody>(
+      '/password',
+      authMiddleware,
+      sessionOnly,
+      validateBody(removePasswordBodySchema),
+      async (req, res) => {
+        const user = req.user!
+        const result = await accountPassword.remove(user, req.body, () =>
+          accountPassword.beginAttempt(req, user),
+        )
+        if (result.ok) return res.json({ success: true, token: result.token })
+        if (result.error === 'rate_limited') {
+          const wait = result.retry_after_seconds
+          return sendTooManyRequests(res, wait, tooManyFailedLoginsMessage(wait))
+        }
+        if (result.error === 'wrong_password') {
+          return res.status(401).json({ error: WRONG_CURRENT_PASSWORD_ERROR, success: false })
+        }
+        const conflicts = {
+          no_account: NO_ACCOUNT_RECORD_ERROR,
+          no_password: NO_PASSWORD_TO_REMOVE_ERROR,
+          only_way_in: ONLY_WAY_IN_ERROR,
+        }
+        res.status(409).json({ error: conflicts[result.error], success: false })
       },
     )
   }

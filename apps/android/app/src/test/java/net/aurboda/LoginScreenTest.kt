@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -51,6 +52,7 @@ class LoginScreenTest {
         mockk<AuthApi>().also {
             coEvery { it.loginStatus(any()) } returns LoginStatus(emailEnabled = false, signupMode = SignupMode.closed)
             coEvery { it.oidcProviders(any()) } returns emptyList()
+            coEvery { it.loginNext(any(), any()) } returns LoginNextResult.Password(emptyList())
         }
 
     private fun resume(owner: TestLifecycleOwner) {
@@ -66,147 +68,97 @@ class LoginScreenTest {
         }
     }
 
-    @Test
-    fun `login screen displays all fields`() {
+    private fun showLogin(
+        mockAuthApi: AuthApi = authApiMock(),
+        initialServerUrl: String? = null,
+        onSaveCredentials: (String, String, String) -> Unit = { _, _, _ -> },
+        onLoginSuccess: () -> Unit = {},
+    ) {
         composeTestRule.setContent {
             LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
+                initialServerUrl = initialServerUrl,
+                authApi = mockAuthApi,
+                onSaveCredentials = onSaveCredentials,
+                onLoginSuccess = onLoginSuccess,
             )
         }
+    }
+
+    private fun continueAs(identifier: String) {
+        composeTestRule.onNodeWithText("Username or email").performScrollTo().performTextInput(identifier)
+        composeTestRule.onNodeWithText("Continue").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun `login screen starts with the one field and Continue`() {
+        showLogin()
 
         composeTestRule.onNodeWithText("Aurboda").assertIsDisplayed()
         composeTestRule.onNodeWithText("Server URL").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Username").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Password").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Login").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Sign in with passkey").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Username or email").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Continue").performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Password").assertCountEquals(0)
     }
 
     @Test
     fun `login screen shows default server URL`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
+        showLogin()
         composeTestRule.onNodeWithText("https://aurboda.net").assertIsDisplayed()
     }
 
     @Test
     fun `login screen shows custom initial server URL`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                initialServerUrl = "https://custom.example.com",
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
+        showLogin(initialServerUrl = "https://custom.example.com")
         composeTestRule.onNodeWithText("https://custom.example.com").assertIsDisplayed()
     }
 
     @Test
-    fun `login button is disabled when fields are empty`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
+    fun `Continue is enabled only with something typed and a server URL`() {
+        showLogin()
 
-        composeTestRule.onNodeWithText("Login").assertIsNotEnabled()
-    }
-
-    @Test
-    fun `login button is disabled when only username is filled`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performTextInput("testuser")
-        composeTestRule.onNodeWithText("Login").assertIsNotEnabled()
-    }
-
-    @Test
-    fun `login button is disabled when only password is filled`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Password").performTextInput("testpass")
-        composeTestRule.onNodeWithText("Login").assertIsNotEnabled()
-    }
-
-    @Test
-    fun `login button is enabled when all fields are filled`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performTextInput("testuser")
-        composeTestRule.onNodeWithText("Password").performTextInput("testpass")
-        composeTestRule.onNodeWithText("Login").assertIsEnabled()
-    }
-
-    @Test
-    fun `login button is disabled when server URL is cleared`() {
-        composeTestRule.setContent {
-            LoginScreen(
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performTextInput("testuser")
-        composeTestRule.onNodeWithText("Password").performTextInput("testpass")
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Username or email").performTextInput("testuser")
+        composeTestRule.onNodeWithText("Continue").assertIsEnabled()
         composeTestRule.onNodeWithText("https://aurboda.net").performTextClearance()
-        composeTestRule.onNodeWithText("Login").assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Continue").assertIsNotEnabled()
+    }
+
+    @Test
+    fun `a password answer shows the password step, and Login waits for a password`() {
+        val mockAuthApi = authApiMock()
+        showLogin(mockAuthApi)
+
+        continueAs("testuser")
+
+        coVerify { mockAuthApi.loginNext("https://aurboda.net", "testuser") }
+        waitForText("Signing in as testuser")
+        composeTestRule.onNodeWithText("Login").performScrollTo().assertIsNotEnabled()
+        composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("testpass")
+        composeTestRule.onNodeWithText("Login").assertIsEnabled()
+        composeTestRule.onAllNodesWithText("Username or email").assertCountEquals(0)
     }
 
     @Test
     fun `successful login calls onSaveCredentials and onLoginSuccess`() = runTest {
         val mockAuthApi = authApiMock()
-        var savedServerUrl: String? = null
-        var savedUsername: String? = null
-        var savedToken: String? = null
+        var saved: Triple<String, String, String>? = null
         var loginSuccessCalled = false
+        coEvery { mockAuthApi.login(any(), any(), any()) } returns LoginResult.Success("test-token")
 
-        coEvery { mockAuthApi.login(any(), any(), any()) } returns
-            LoginResult.Success("test-token")
-
-        composeTestRule.setContent {
-            LoginScreen(
-                authApi = mockAuthApi,
-                onSaveCredentials = { serverUrl, username, token ->
-                    savedServerUrl = serverUrl
-                    savedUsername = username
-                    savedToken = token
-                },
-                onLoginSuccess = { loginSuccessCalled = true }
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performScrollTo().performTextInput("testuser")
+        showLogin(
+            mockAuthApi,
+            onSaveCredentials = { url, user, token -> saved = Triple(url, user, token) },
+            onLoginSuccess = { loginSuccessCalled = true },
+        )
+        continueAs("testuser")
         composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("testpass")
         composeTestRule.onNodeWithText("Login").performScrollTo().performClick()
-
         composeTestRule.waitForIdle()
 
         coVerify { mockAuthApi.login("https://aurboda.net", "testuser", "testpass") }
-        assertEquals("https://aurboda.net", savedServerUrl)
-        assertEquals("testuser", savedUsername)
-        assertEquals("test-token", savedToken)
+        assertEquals(Triple("https://aurboda.net", "testuser", "test-token"), saved)
         assertTrue(loginSuccessCalled)
     }
 
@@ -214,100 +166,140 @@ class LoginScreenTest {
     fun `login trims the username but not the password`() = runTest {
         val mockAuthApi = authApiMock()
         var savedUsername: String? = null
+        coEvery { mockAuthApi.login(any(), any(), any()) } returns LoginResult.Success("test-token")
 
-        coEvery { mockAuthApi.login(any(), any(), any()) } returns
-            LoginResult.Success("test-token")
-
-        composeTestRule.setContent {
-            LoginScreen(
-                authApi = mockAuthApi,
-                onSaveCredentials = { _, username, _ -> savedUsername = username },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performScrollTo().performTextInput("testuser ")
+        showLogin(mockAuthApi, onSaveCredentials = { _, username, _ -> savedUsername = username })
+        continueAs("testuser ")
         composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput(" testpass ")
         composeTestRule.onNodeWithText("Login").performScrollTo().performClick()
-
         composeTestRule.waitForIdle()
 
+        coVerify { mockAuthApi.loginNext("https://aurboda.net", "testuser") }
         coVerify { mockAuthApi.login("https://aurboda.net", "testuser", " testpass ") }
         assertEquals("testuser", savedUsername)
     }
 
     @Test
-    fun `failed login shows error message`() = runTest {
+    fun `failed login shows the error and does not sign in`() = runTest {
         val mockAuthApi = authApiMock()
+        var loginSuccessCalled = false
+        coEvery { mockAuthApi.login(any(), any(), any()) } returns LoginResult.Error("Invalid credentials")
 
-        coEvery { mockAuthApi.login(any(), any(), any()) } returns
-            LoginResult.Error("Invalid credentials")
-
-        composeTestRule.setContent {
-            LoginScreen(
-                authApi = mockAuthApi,
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performTextInput("testuser")
-        composeTestRule.onNodeWithText("Password").performTextInput("wrongpass")
-        composeTestRule.onNodeWithText("Login").performClick()
-
+        showLogin(mockAuthApi, onLoginSuccess = { loginSuccessCalled = true })
+        continueAs("testuser")
+        composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("wrongpass")
+        composeTestRule.onNodeWithText("Login").performScrollTo().performClick()
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Invalid credentials").assertIsDisplayed()
-    }
-
-    @Test
-    fun `failed login does not call onLoginSuccess`() = runTest {
-        val mockAuthApi = authApiMock()
-        var loginSuccessCalled = false
-
-        coEvery { mockAuthApi.login(any(), any(), any()) } returns
-            LoginResult.Error("Network error")
-
-        composeTestRule.setContent {
-            LoginScreen(
-                authApi = mockAuthApi,
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = { loginSuccessCalled = true }
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performScrollTo().performTextInput("testuser")
-        composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("testpass")
-        composeTestRule.onNodeWithText("Login").performScrollTo().performClick()
-
-        composeTestRule.waitForIdle()
-
         assertFalse(loginSuccessCalled)
     }
 
     @Test
     fun `server URL trailing slash is normalized`() = runTest {
         val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.login(any(), any(), any()) } returns LoginResult.Success("token")
 
-        coEvery { mockAuthApi.login(any(), any(), any()) } returns
-            LoginResult.Success("token")
-
-        composeTestRule.setContent {
-            LoginScreen(
-                initialServerUrl = "https://example.com/",
-                authApi = mockAuthApi,
-                onSaveCredentials = { _, _, _ -> },
-                onLoginSuccess = {}
-            )
-        }
-
-        composeTestRule.onNodeWithText("Username").performScrollTo().performTextInput("testuser")
+        showLogin(mockAuthApi, initialServerUrl = "https://example.com/")
+        continueAs("testuser")
         composeTestRule.onNodeWithText("Password").performScrollTo().performTextInput("testpass")
         composeTestRule.onNodeWithText("Login").performScrollTo().performClick()
-
         composeTestRule.waitForIdle()
 
+        coVerify { mockAuthApi.loginNext("https://example.com", "testuser") }
         coVerify { mockAuthApi.login("https://example.com", "testuser", "testpass") }
+    }
+
+    @Test
+    fun `Change goes back to the field with what was typed`() {
+        showLogin()
+        continueAs("testuser")
+        waitForText("Change")
+
+        composeTestRule.onNodeWithText("Change").performScrollTo().performClick()
+
+        waitForText("Username or email")
+        composeTestRule.onNodeWithText("testuser").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Password").assertCountEquals(0)
+    }
+
+    @Test
+    fun `changing the server URL goes back to the field`() {
+        showLogin()
+        continueAs("testuser")
+        waitForText("Signing in as testuser")
+
+        composeTestRule.onNodeWithText("https://aurboda.net").performTextReplacement("https://other.example")
+
+        waitForText("Username or email")
+        composeTestRule.onAllNodesWithText("Password").assertCountEquals(0)
+    }
+
+    @Test
+    fun `the password step offers the providers linked to the account`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.loginNext(any(), any()) } returns LoginNextResult.Password(listOf(provider))
+        showLogin(mockAuthApi)
+
+        continueAs("ada")
+
+        waitForText("Signing in as ada")
+        composeTestRule.onNodeWithText("Continue with Work SSO").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `one provider is started at once with the email as the hint`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.loginNext(any(), any()) } returns
+            LoginNextResult.Provider(listOf(provider), "ada@example.org")
+        coEvery { mockAuthApi.oidcStart(any(), any(), any(), any()) } returns OidcStartResult.Error("Unreachable")
+        showLogin(mockAuthApi)
+
+        continueAs("ada@example.org")
+
+        waitForText("Unreachable")
+        coVerify { mockAuthApi.oidcStart("https://aurboda.net", "work", null, "ada@example.org") }
+        composeTestRule.onNodeWithText("Username or email").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `several providers are offered to choose from`() {
+        val other = OidcPublicProvider(allowSignup = false, displayName = "Other", id = "other", preset = null)
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.loginNext(any(), any()) } returns LoginNextResult.Provider(listOf(provider, other), null)
+        showLogin(mockAuthApi)
+
+        continueAs("ada")
+
+        waitForText("Signing in as ada")
+        composeTestRule.onNodeWithText("Continue with Work SSO").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithText("Continue with Other").performScrollTo().assertIsDisplayed()
+        coVerify(exactly = 0) { mockAuthApi.oidcStart(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `an email with no provider stays on the field and says so`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.loginNext(any(), any()) } returns LoginNextResult.NoProvider
+        showLogin(mockAuthApi)
+
+        continueAs("ada@example.invalid")
+
+        waitForText(NO_PROVIDER_MESSAGE)
+        composeTestRule.onNodeWithText("Continue").assertIsEnabled()
+        composeTestRule.onAllNodesWithText("Password").assertCountEquals(0)
+    }
+
+    @Test
+    fun `a failed Continue shows the error`() {
+        val mockAuthApi = authApiMock()
+        coEvery { mockAuthApi.loginNext(any(), any()) } returns LoginNextResult.Error("Too many requests")
+        showLogin(mockAuthApi)
+
+        continueAs("ada")
+
+        waitForText("Too many requests")
+        composeTestRule.onNodeWithText("Username or email").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -588,7 +580,7 @@ class LoginScreenTest {
 
         waitForText("Cancel")
         composeTestRule.onNodeWithText("Cancel").performScrollTo().performClick()
-        waitForText("Login")
+        waitForText("Username or email")
         coVerify(exactly = 0) { mockAuthApi.oidcSignup(any(), any(), any(), any(), any()) }
     }
 
@@ -600,6 +592,6 @@ class LoginScreenTest {
 
         waitForText("This sign-up has expired. Start again.")
         composeTestRule.onNodeWithText("Back").performScrollTo().performClick()
-        waitForText("Login")
+        waitForText("Username or email")
     }
 }

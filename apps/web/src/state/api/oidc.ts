@@ -2,6 +2,9 @@ import type {
   AddOidcProviderBody,
   DeleteOidcProviderResponse,
   BaseResponse,
+  LoginNextBody,
+  LoginNextResponse,
+  OidcDiscoverResponse,
   OidcLinksResponse,
   OidcLoginResponse,
   OidcProvider,
@@ -12,13 +15,16 @@ import type {
   OidcSignupBody,
   OidcSignupInfoResponse,
   OidcStartResponse,
+  SignInSettings,
+  SignInSettingsResponse,
   UpdateOidcProviderBody,
+  UpdateSignInSettingsBody,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
 
 import { API_URL } from '../../config'
-import { rememberOidcVerifier } from '../../utils/oidc'
+import { isHttpUrl, rememberOidcVerifier } from '../../utils/oidc'
 import { auth } from '../auth'
 
 const authHeaders = () => ({ Authorization: `Bearer ${auth.value.token}` })
@@ -28,27 +34,47 @@ export const fetchOidcProviders = async (): Promise<OidcPublicProvider[]> => {
   return response.data.providers
 }
 
-/** The provider's sign-in URL, after keeping the verifier the return page will need. */
-const authorizationUrl = (data: OidcStartResponse): string => {
+/** The provider's sign-in URL, after keeping the verifier the return page will need. Never anything but http(s). */
+export const authorizationUrl = (data: OidcStartResponse): string => {
   if (!data.authorization_url || !data.verifier) {
     throw new Error(data.error ?? 'The sign-in could not be started')
+  }
+  if (!isHttpUrl(data.authorization_url)) {
+    throw new Error('The sign-in provider gave an address that is not a web page')
   }
   rememberOidcVerifier(data.verifier)
   return data.authorization_url
 }
 
-export const startOidcLogin = async (providerId: string, invitation?: string): Promise<string> => {
+/** The sign-in provider for an email the visitor typed, found from its domain. */
+export const discoverOidcProvider = async (email: string): Promise<OidcDiscoverResponse> => {
+  const response = await axios.post<OidcDiscoverResponse>(`${API_URL}/auth/oidc/discover`, { email })
+  return response.data
+}
+
+/** How signing in goes on for the username or email typed in the one sign-in field. */
+export const fetchLoginNext = async (identifier: string): Promise<LoginNextResponse> => {
+  const body: LoginNextBody = { identifier }
+  const response = await axios.post<LoginNextResponse>(`${API_URL}/auth/login/next`, body)
+  return response.data
+}
+
+export const startOidcLogin = async (
+  providerId: string,
+  invitation?: string,
+  loginHint?: string,
+): Promise<string> => {
   const response = await axios.post<OidcStartResponse>(
     `${API_URL}/auth/oidc/${encodeURIComponent(providerId)}/start`,
-    invitation ? { invitation } : {},
+    { ...(invitation ? { invitation } : {}), ...(loginHint ? { login_hint: loginHint } : {}) },
   )
   return authorizationUrl(response.data)
 }
 
-export const startOidcLink = async (providerId: string): Promise<string> => {
+export const startOidcLink = async (providerId: string, loginHint?: string): Promise<string> => {
   const response = await axios.post<OidcStartResponse>(
     `${API_URL}/account/oidc/${encodeURIComponent(providerId)}/link/start`,
-    {},
+    loginHint ? { login_hint: loginHint } : {},
     { headers: authHeaders() },
   )
   return authorizationUrl(response.data)
@@ -112,6 +138,20 @@ export const updateOidcProvider = async (id: string, body: UpdateOidcProviderBod
     { headers: authHeaders() },
   )
   return response.data.provider
+}
+
+export const fetchSignInSettings = async (): Promise<SignInSettings> => {
+  const response = await axios.get<SignInSettingsResponse>(`${API_URL}/admin/sign-in-settings`, {
+    headers: authHeaders(),
+  })
+  return response.data.settings
+}
+
+export const updateSignInSettings = async (body: UpdateSignInSettingsBody): Promise<SignInSettings> => {
+  const response = await axios.patch<SignInSettingsResponse>(`${API_URL}/admin/sign-in-settings`, body, {
+    headers: authHeaders(),
+  })
+  return response.data.settings
 }
 
 export const deleteOidcProvider = async (id: string, force = false): Promise<DeleteOidcProviderResponse> => {

@@ -17,7 +17,11 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import net.aurboda.api.models.BaseResponse
 import net.aurboda.api.models.LoginBody
+import net.aurboda.api.models.LoginNextBody
+import net.aurboda.api.models.LoginNextResponse
+import net.aurboda.api.models.LoginNextStep
 import net.aurboda.api.models.LoginResponse
 import net.aurboda.api.models.OidcClient
 import net.aurboda.api.models.OidcExchangeBody
@@ -37,13 +41,46 @@ import net.aurboda.api.models.SignupMode
 private const val TAG = "AuthApi"
 
 sealed class LoginResult {
-    data class Success(val token: String) : LoginResult()
+    /** [addLoginMethod]: the server is turning passwords off and the account has no other way in yet. */
+    data class Success(val token: String, val addLoginMethod: Boolean = false) : LoginResult()
     data class Error(val message: String) : LoginResult()
 }
+
+internal const val LOGIN_FAILED_MESSAGE = "Login failed"
 
 sealed class OidcStartResult {
     data class Success(val authorizationUrl: String, val verifier: String) : OidcStartResult()
     data class Error(val message: String) : OidcStartResult()
+}
+
+/** How signing in goes on for what was typed in the one sign-in field (`POST /auth/login/next`). */
+sealed class LoginNextResult {
+    /** Ask for the password; [providers] are the ones linked to the account, to offer beside it. */
+    data class Password(val providers: List<OidcPublicProvider>) : LoginNextResult()
+
+    /** Sign in through one of [providers], passing [loginHint] (the email typed) when there is one. */
+    data class Provider(val providers: List<OidcPublicProvider>, val loginHint: String?) : LoginNextResult()
+
+    /** An email was typed and no sign-in provider was found for it. */
+    data object NoProvider : LoginNextResult()
+
+    /** The server has no password sign-in: a passkey, or an email to find a provider. */
+    data object NoPassword : LoginNextResult()
+
+    data class Error(val message: String) : LoginNextResult()
+}
+
+internal const val LOGIN_NEXT_FAILED_MESSAGE = "Could not continue; try again"
+
+internal fun loginNextResult(response: LoginNextResponse): LoginNextResult {
+    val providers = response.providers.orEmpty()
+    return when {
+        response.step == LoginNextStep.no_provider -> LoginNextResult.NoProvider
+        response.step == LoginNextStep.no_password -> LoginNextResult.NoPassword
+        response.step == LoginNextStep.provider && providers.isNotEmpty() ->
+            LoginNextResult.Provider(providers, response.loginHint?.takeIf { it.isNotEmpty() })
+        else -> LoginNextResult.Password(providers)
+    }
 }
 
 /** What the login screen needs from `/status`: whether email recovery is offered and whether signup is. */
@@ -60,13 +97,23 @@ sealed class OidcExchangeResult {
 private const val OIDC_START_FAILED_MESSAGE = "The sign-in could not be started"
 private const val OIDC_SIGNUP_FAILED_MESSAGE = "Signup failed"
 
+/**
+ * Whether [url] is an http(s) URL. A provider's discovery document is not to be trusted with what
+ * the browser opens: anything else (a `javascript:` or `intent:` URL, say) is a failed start.
+ */
+internal fun isHttpUrl(url: String): Boolean {
+    val scheme = runCatching { java.net.URI(url).scheme }.getOrNull()?.lowercase() ?: return false
+    return scheme == "https" || scheme == "http"
+}
+
 private fun oidcStartResult(response: OidcStartResponse): OidcStartResult {
     val authorizationUrl = response.authorizationUrl
     val verifier = response.verifier
-    return if (response.success && authorizationUrl != null && verifier != null) {
-        OidcStartResult.Success(authorizationUrl = authorizationUrl, verifier = verifier)
-    } else {
-        OidcStartResult.Error(response.error ?: OIDC_START_FAILED_MESSAGE)
+    return when {
+        !response.success || authorizationUrl == null || verifier == null ->
+            OidcStartResult.Error(response.error ?: OIDC_START_FAILED_MESSAGE)
+        !isHttpUrl(authorizationUrl) -> OidcStartResult.Error(OIDC_START_FAILED_MESSAGE)
+        else -> OidcStartResult.Success(authorizationUrl = authorizationUrl, verifier = verifier)
     }
 }
 
@@ -80,12 +127,46 @@ class AuthApi(private val httpClient: HttpClient) {
                 contentType(ContentType.Application.Json)
                 setBody(LoginBody(password = password, username = username))
             }
+            if (!response.status.isSuccess()) {
+                val error = runCatching { response.body<BaseResponse>().error }.getOrNull()
+                Log.d(TAG, "Login refused: ${response.status}")
+                return LoginResult.Error(error ?: LOGIN_FAILED_MESSAGE)
+            }
             val loginResponse = response.body<LoginResponse>()
             Log.d(TAG, "Login successful for user: $username")
-            LoginResult.Success(loginResponse.token)
+            LoginResult.Success(loginResponse.token, addLoginMethod = loginResponse.addLoginMethod == true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Login failed: ${e.message}", e)
-            LoginResult.Error(e.message ?: "Login failed")
+            LoginResult.Error(e.message ?: LOGIN_FAILED_MESSAGE)
+        }
+    }
+
+    /**
+     * The step after the one sign-in field. A server from before identifier-first sign-in has no
+     * such route (404): its answer is the password step, as its login screen always was.
+     */
+    suspend fun loginNext(serverUrl: String, identifier: String): LoginNextResult {
+        val url = "${serverUrl.trimEnd('/')}/api/auth/login/next"
+        return try {
+            val response = httpClient.post(url) {
+                contentType(ContentType.Application.Json)
+                setBody(LoginNextBody(identifier = identifier))
+            }
+            when {
+                response.status == HttpStatusCode.NotFound -> LoginNextResult.Password(emptyList())
+                !response.status.isSuccess() -> {
+                    val error = runCatching { response.body<LoginNextResponse>().error }.getOrNull()
+                    LoginNextResult.Error(error ?: LOGIN_NEXT_FAILED_MESSAGE)
+                }
+                else -> loginNextResult(response.body<LoginNextResponse>())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Login next step failed: ${e.message}", e)
+            LoginNextResult.Error(e.message ?: LOGIN_NEXT_FAILED_MESSAGE)
         }
     }
 
@@ -148,14 +229,20 @@ class AuthApi(private val httpClient: HttpClient) {
 
     /**
      * Starts a sign-in the server will send back to the app's scheme rather than to the web;
-     * [invitation] carries to a signup on an invite-only server.
+     * [invitation] carries to a signup on an invite-only server, and [loginHint] (the email the
+     * visitor typed) to the provider.
      */
-    suspend fun oidcStart(serverUrl: String, providerId: String, invitation: String? = null): OidcStartResult {
+    suspend fun oidcStart(
+        serverUrl: String,
+        providerId: String,
+        invitation: String? = null,
+        loginHint: String? = null,
+    ): OidcStartResult {
         val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/$providerId/start"
         return try {
             val response = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
-                setBody(OidcStartBody(client = OidcClient.app, invitation = invitation))
+                setBody(OidcStartBody(client = OidcClient.app, invitation = invitation, loginHint = loginHint))
             }.body<OidcStartResponse>()
             oidcStartResult(response)
         } catch (e: CancellationException) {
@@ -166,14 +253,22 @@ class AuthApi(private val httpClient: HttpClient) {
         }
     }
 
-    /** Starts linking a provider to the account [token] signs in to, answered at the app's scheme. */
-    suspend fun oidcLinkStart(serverUrl: String, token: String, providerId: String): OidcStartResult {
+    /**
+     * Starts linking a provider to the account [token] signs in to, answered at the app's scheme;
+     * [loginHint] (the email the user typed) goes to the provider.
+     */
+    suspend fun oidcLinkStart(
+        serverUrl: String,
+        token: String,
+        providerId: String,
+        loginHint: String? = null,
+    ): OidcStartResult {
         val url = "${serverUrl.trimEnd('/')}/api/account/oidc/$providerId/link/start"
         return try {
             val response = httpClient.post(url) {
                 header(HttpHeaders.Authorization, "Bearer $token")
                 contentType(ContentType.Application.Json)
-                setBody(OidcLinkStartBody(client = OidcClient.app))
+                setBody(OidcLinkStartBody(client = OidcClient.app, loginHint = loginHint))
             }.body<OidcStartResponse>()
             oidcStartResult(response)
         } catch (e: CancellationException) {

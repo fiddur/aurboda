@@ -14,7 +14,17 @@ declare global {
     AurbodaAuthHandback?: { postMessage: (message: string) => void }
     /** Page-to-app provider sign-in requests, injected by the Android app for its server's origin only (see WebNativeOidc.kt). */
     AurbodaOidc?: { postMessage: (message: string) => void }
+    /** Page-to-app passkey creation, injected by the Android app for its server's origin only (see WebNativePasskey.kt). */
+    AurbodaPasskey?: NativePasskeyBridge
   }
+}
+
+/** The object `WebViewCompat.addWebMessageListener` injects: it posts strings and dispatches the app's replies. */
+export interface NativePasskeyBridge {
+  postMessage: (message: string) => void
+  onmessage?: ((event: { data: unknown }) => void) | null
+  addEventListener?: (type: 'message', listener: (event: { data: unknown }) => void) => void
+  removeEventListener?: (type: 'message', listener: (event: { data: unknown }) => void) => void
 }
 
 const EMBED_QUERY_KEY = 'embed'
@@ -169,8 +179,8 @@ export const NATIVE_OIDC_BRIDGE = 'AurbodaOidc'
  * pages) or a signup (the logged-out signup page).
  */
 export type NativeOidcRequest =
-  | { action: 'link'; provider_id: string }
-  | { action: 'signup'; provider_id: string; invitation?: string }
+  | { action: 'link'; provider_id: string; login_hint?: string }
+  | { action: 'signup'; provider_id: string; invitation?: string; login_hint?: string }
 
 export function canStartNativeOidc(target: Pick<Window, 'AurbodaOidc'> = window): boolean {
   return typeof target.AurbodaOidc?.postMessage === 'function'
@@ -189,4 +199,107 @@ export function startNativeOidc(
   } catch {
     return false
   }
+}
+
+/** Must match `NATIVE_PASSKEY_BRIDGE` in the Android app's `WebNativePasskey.kt`. */
+export const NATIVE_PASSKEY_BRIDGE = 'AurbodaPasskey'
+
+/** The server's challenge lives five minutes, so a reply later than that could not be used anyway. */
+export const NATIVE_PASSKEY_TIMEOUT_MS = 5 * 60 * 1000
+
+/** The app's refusal or failure to create a passkey, with the text it wants shown. */
+export interface NativePasskeyError extends Error {
+  name: 'NativePasskeyError'
+  /** `cancelled`, `unsupported`, `other_site`, `busy` or `failed`. */
+  code: string
+  help_url?: string
+}
+
+export const nativePasskeyError = (code: string, message: string, help_url?: string): NativePasskeyError =>
+  Object.assign(new Error(message), {
+    code,
+    name: 'NativePasskeyError' as const,
+    ...(help_url ? { help_url } : {}),
+  })
+
+export const isNativePasskeyError = (error: unknown): error is NativePasskeyError =>
+  error instanceof Error && error.name === 'NativePasskeyError'
+
+export type NativePasskeyReply =
+  | { response_json: string }
+  | { error: { code: string; message: string; help_url?: string } }
+
+export function canCreatePasskeyNatively(target: Pick<Window, 'AurbodaPasskey'> = window): boolean {
+  return typeof target.AurbodaPasskey?.postMessage === 'function'
+}
+
+/** Pure: the app's reply to request [id] in a message, or null for anything else. */
+export function parseNativePasskeyReply(data: unknown, id: string): NativePasskeyReply | null {
+  if (typeof data !== 'string') return null
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(data)
+  } catch {
+    return null
+  }
+  if (!isRecord(parsed) || parsed.id !== id) return null
+  if (typeof parsed.response_json === 'string') return { response_json: parsed.response_json }
+  const error = parsed.error
+  if (!isRecord(error) || typeof error.code !== 'string' || typeof error.message !== 'string') return null
+  return {
+    error: {
+      code: error.code,
+      message: error.message,
+      ...(typeof error.help_url === 'string' ? { help_url: error.help_url } : {}),
+    },
+  }
+}
+
+const newRequestId = (): string =>
+  typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/**
+ * Asks the Android app to create a passkey from the server's creation options; resolves with the
+ * registration response JSON the page posts to the server's verify endpoint itself.
+ */
+export function createPasskeyNatively(
+  optionsJson: string,
+  target: Pick<Window, 'AurbodaPasskey'> = window,
+  timeoutMs: number = NATIVE_PASSKEY_TIMEOUT_MS,
+): Promise<string> {
+  const bridge = target.AurbodaPasskey
+  if (typeof bridge?.postMessage !== 'function') {
+    return Promise.reject(nativePasskeyError('unsupported', 'The app cannot create a passkey here.'))
+  }
+  const id = newRequestId()
+  return new Promise<string>((resolve, reject) => {
+    const usesListeners =
+      typeof bridge.addEventListener === 'function' && typeof bridge.removeEventListener === 'function'
+    const timer = setTimeout(() => {
+      finish()
+      reject(nativePasskeyError('failed', 'The app did not answer in time. Try again.'))
+    }, timeoutMs)
+    function finish() {
+      clearTimeout(timer)
+      if (usesListeners) bridge?.removeEventListener?.('message', onMessage)
+      else if (bridge?.onmessage === onMessage) bridge.onmessage = null
+    }
+    function onMessage(event: { data: unknown }) {
+      const reply = parseNativePasskeyReply(event.data, id)
+      if (!reply) return
+      finish()
+      if ('response_json' in reply) resolve(reply.response_json)
+      else reject(nativePasskeyError(reply.error.code, reply.error.message, reply.error.help_url))
+    }
+    if (usesListeners) bridge.addEventListener?.('message', onMessage)
+    else bridge.onmessage = onMessage
+    try {
+      bridge.postMessage(JSON.stringify({ id, options_json: optionsJson }))
+    } catch {
+      finish()
+      reject(nativePasskeyError('failed', 'The app could not be asked to create a passkey.'))
+    }
+  })
 }

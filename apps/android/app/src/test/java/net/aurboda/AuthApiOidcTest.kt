@@ -81,6 +81,93 @@ class AuthApiOidcTest {
     }
 
     @Test
+    fun `loginNext posts the identifier and reads the password step with the linked providers`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"step":"password","providers":[{"id":"work","display_name":"Work SSO","preset":null,"allow_signup":false}]}""",
+            seen,
+        )
+        val result = api.loginNext("https://aurboda.example/", "ada")
+        assertEquals("https://aurboda.example/api/auth/login/next", seen.single().url)
+        assertEquals("""{"identifier":"ada"}""", seen.single().body)
+        assertEquals(listOf("work"), (result as LoginNextResult.Password).providers.map { it.id })
+    }
+
+    @Test
+    fun `loginNext reads a found provider with the hint, and no_provider`() = runTest {
+        val found = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"step":"provider","login_hint":"ada@example.org",
+               "providers":[{"id":"dyn-1","display_name":"idp.example.org","preset":null,"allow_signup":true}]}""",
+            mutableListOf(),
+        ).loginNext("https://aurboda.example", "ada@example.org")
+        assertEquals("ada@example.org", (found as LoginNextResult.Provider).loginHint)
+        assertEquals(listOf("dyn-1"), found.providers.map { it.id })
+
+        val none = authApi(HttpStatusCode.OK, """{"success":true,"step":"no_provider"}""", mutableListOf())
+            .loginNext("https://aurboda.example", "ada@example.org")
+        assertEquals(LoginNextResult.NoProvider, none)
+    }
+
+    @Test
+    fun `loginNext reads no_password`() = runTest {
+        val api = authApi(HttpStatusCode.OK, """{"success":true,"step":"no_password"}""", mutableListOf())
+        assertEquals(LoginNextResult.NoPassword, api.loginNext("https://aurboda.example", "ada"))
+    }
+
+    @Test
+    fun `login reads the token, and whether to add another way in`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val plain = authApi(HttpStatusCode.OK, """{"token":"t1","is_admin":false}""", seen)
+            .login("https://aurboda.example/", "ada", "secret")
+        assertEquals(LoginResult.Success("t1", addLoginMethod = false), plain)
+        assertEquals("https://aurboda.example/api/login", seen.single().url)
+
+        val asked = authApi(HttpStatusCode.OK, """{"token":"t2","add_login_method":true}""", mutableListOf())
+            .login("https://aurboda.example", "ada", "secret")
+        assertEquals(LoginResult.Success("t2", addLoginMethod = true), asked)
+    }
+
+    @Test
+    fun `login passes the server's sentence on for a refusal`() = runTest {
+        val sentence =
+            "Password sign-in is turned off on this server. Sign in with your passkey or your sign-in provider."
+        val refused = authApi(HttpStatusCode.Forbidden, """{"success":false,"error":"$sentence"}""", mutableListOf())
+            .login("https://aurboda.example", "ada", "secret")
+        assertEquals(LoginResult.Error(sentence), refused)
+
+        val bare = authApi(HttpStatusCode.Unauthorized, "{}", mutableListOf())
+            .login("https://aurboda.example", "ada", "wrong")
+        assertEquals(LoginResult.Error(LOGIN_FAILED_MESSAGE), bare)
+    }
+
+    @Test
+    fun `loginNext on a server without the route is the password step`() = runTest {
+        val api = authApi(HttpStatusCode.NotFound, """{"error":"Not found"}""", mutableListOf())
+        assertEquals(LoginNextResult.Password(emptyList()), api.loginNext("https://old.example", "ada"))
+    }
+
+    @Test
+    fun `loginNext reports the server's error, or a failure to reach it`() = runTest {
+        val limited = authApi(
+            HttpStatusCode.TooManyRequests,
+            """{"success":false,"error":"Too many requests. Try again in 5 seconds."}""",
+            mutableListOf(),
+        )
+        assertEquals(
+            LoginNextResult.Error("Too many requests. Try again in 5 seconds."),
+            limited.loginNext("https://aurboda.example", "ada"),
+        )
+        val offline = AuthApi(
+            HttpClient(MockEngine { throw java.io.IOException("offline") }) {
+                install(ContentNegotiation) { json(appJson) }
+            },
+        )
+        assertTrue(offline.loginNext("https://aurboda.example", "ada") is LoginNextResult.Error)
+    }
+
+    @Test
     fun `loginStatus reads email and signup from the server's status`() = runTest {
         val seen = mutableListOf<Seen>()
         val api = authApi(
@@ -235,6 +322,54 @@ class AuthApiOidcTest {
         assertEquals("Bearer tok", seen.single().authorization)
         assertEquals("""{"client":"app"}""", seen.single().body)
         assertEquals(OidcStartResult.Success("https://accounts.google.com/auth?state=s", "v"), result)
+    }
+
+    @Test
+    fun `oidcLinkStart sends the typed email as login_hint`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://idp.example.org/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        api.oidcLinkStart("https://aurboda.example", "tok", "dyn-1", loginHint = "ada@example.org")
+        assertEquals("""{"client":"app","login_hint":"ada@example.org"}""", seen.single().body)
+    }
+
+    @Test
+    fun `oidcStart sends the typed email as login_hint`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://idp.example.org/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        api.oidcStart("https://aurboda.example", "dyn-1", loginHint = "ada@example.org")
+        assertTrue(seen.single().body.orEmpty().contains("\"login_hint\":\"ada@example.org\""))
+    }
+
+    @Test
+    fun `a start whose authorization URL is not http(s) fails`() = runTest {
+        for (url in listOf("javascript:alert(document.cookie)", "intent://x#Intent;end", "data:text/html,x")) {
+            val api = authApi(
+                HttpStatusCode.OK,
+                """{"success":true,"authorization_url":"$url","verifier":"v"}""",
+                mutableListOf(),
+            )
+            assertTrue(url, api.oidcStart("https://aurboda.example", "dyn-1") is OidcStartResult.Error)
+            assertTrue(url, api.oidcLinkStart("https://aurboda.example", "tok", "dyn-1") is OidcStartResult.Error)
+        }
+    }
+
+    @Test
+    fun `isHttpUrl takes http and https only`() {
+        assertTrue(isHttpUrl("https://idp.example/auth?x=1"))
+        assertTrue(isHttpUrl("http://localhost:8080/auth"))
+        assertTrue(isHttpUrl("HTTPS://idp.example/"))
+        assertFalse(isHttpUrl("javascript:alert(1)"))
+        assertFalse(isHttpUrl("/relative"))
+        assertFalse(isHttpUrl("not a url"))
+        assertFalse(isHttpUrl(""))
     }
 
     @Test

@@ -32,7 +32,7 @@ import net.aurboda.api.models.WebAuthnAuthVerifyResponse
 
 private const val TAG = "PasskeyApi"
 
-private const val PASSKEY_DOCS_URL =
+internal const val PASSKEY_DOCS_URL =
   "https://github.com/fiddur/aurboda/blob/main/docs/passkeys.md#linking-the-android-app-to-your-domain"
 
 /** The `rpId` of a PublicKeyCredentialRequestOptions JSON, or null when it names none. */
@@ -57,13 +57,44 @@ internal fun passkeyLoginError(e: GetCredentialException, rpId: String?, serverU
     is GetCredentialProviderConfigurationException,
     is GetCredentialUnsupportedException -> return PasskeyLoginResult.Error(base)
   }
+  return PasskeyLoginResult.Error(withAssetLinksHelp(base, rpId, serverUrl), helpUrl = PASSKEY_DOCS_URL)
+}
+
+/** [base] followed by where a self-hoster's asset-links file must be for the app to be accepted. */
+internal fun withAssetLinksHelp(base: String, rpId: String?, serverUrl: String): String {
   val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: serverUrl
   val assetLinksHost = rpId ?: host
+  return "$base\n\nIf $host is a self-hosted server: password managers only accept this app when " +
+    "https://$assetLinksHost/.well-known/assetlinks.json lists it and Google can fetch that file from the internet. " +
+    "The server needs Aurboda 1.0.4172 or newer."
+}
+
+/**
+ * A browser lets a site ask only for passkeys of its own host or a parent domain of it. Credential
+ * Manager checks the app against the RP ID instead, and this app is linked to every server it is
+ * built for, so without this check a server could ask for a passkey of another one and relay the
+ * answer there.
+ */
+internal fun passkeyRpMatchesServer(rpId: String?, serverUrl: String): Boolean {
+  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()?.let(::normalizedHost)
+  val rp = rpId?.let(::normalizedHost)
+  if (host.isNullOrEmpty() || rp.isNullOrEmpty()) return false
+  if (host == rp) return true
+  // A parent domain needs two labels (never a bare TLD), and an IP address has no parent domains.
+  return !isIpAddress(host) && rp.contains('.') && host.endsWith(".$rp")
+}
+
+private fun normalizedHost(host: String): String = host.lowercase().trimEnd('.').removePrefix("[").removeSuffix("]")
+
+private val IPV4_RE = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
+private fun isIpAddress(host: String): Boolean = host.contains(':') || IPV4_RE.matches(host)
+
+internal fun passkeyOtherSiteError(rpId: String?, serverUrl: String): PasskeyLoginResult.Error {
+  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: serverUrl
   return PasskeyLoginResult.Error(
-    message = "$base\n\nIf $host is a self-hosted server: password managers only accept this app when " +
-      "https://$assetLinksHost/.well-known/assetlinks.json lists it and Google can fetch that file from the internet. " +
-      "The server needs Aurboda 1.0.4172 or newer.",
-    helpUrl = PASSKEY_DOCS_URL,
+    "This server asked for a passkey of ${rpId ?: "an unnamed site"}, which is not its own address ($host). " +
+      "The app only uses a passkey with the server it was made for.",
   )
 }
 
@@ -100,6 +131,7 @@ class PasskeyApi(
 
       val requestJson = optionsResp.optionsJson
       rpId = passkeyRpId(requestJson)
+      if (!passkeyRpMatchesServer(rpId, base)) return passkeyOtherSiteError(rpId, base)
 
       val credentialManager = credentialManagerFactory(context)
       val getRequest = GetCredentialRequest(

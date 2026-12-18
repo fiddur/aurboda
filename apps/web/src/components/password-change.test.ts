@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'vitest'
 
-import { passwordChangedMessage, passwordFormError } from './password-change'
+import {
+  canRemovePassword,
+  passwordChangedMessage,
+  passwordFormError,
+  passwordRemovedMessage,
+} from './password-change'
 
 describe('passwordFormError', () => {
   test('needs both passwords and a matching repeat', () => {
@@ -37,5 +42,32 @@ describe('passwordChangedMessage', () => {
     expect(message).toContain('The app will ask you to sign in again')
     expect(message).not.toContain('stays signed in')
     expect(message).not.toContain('The Android app was signed out')
+  })
+})
+
+describe('passwordRemovedMessage', () => {
+  test('says how to sign in from now on, and whether the app keeps its session', () => {
+    expect(passwordRemovedMessage(false, false)).toContain('Sign in with your passkeys and sign-in providers')
+    expect(passwordRemovedMessage(true, true)).toContain('The app stays signed in.')
+    expect(passwordRemovedMessage(true, false)).toContain('The app will ask you to sign in again.')
+  })
+})
+
+describe('canRemovePassword', () => {
+  const links = (count: number, loginMethods: number) => ({
+    links: Array.from({ length: count }, () => ({})),
+    login_methods: loginMethods,
+  })
+
+  test('only with a password and a passkey or a linked provider', () => {
+    expect(canRemovePassword(links(0, 2), [{}])).toBe(true)
+    expect(canRemovePassword(links(1, 2), [])).toBe(true)
+    expect(canRemovePassword(links(0, 1), [])).toBe(false)
+    expect(canRemovePassword(links(1, 2), [{}])).toBe(false)
+  })
+
+  test('not before both lists are loaded', () => {
+    expect(canRemovePassword(undefined, [{}])).toBe(false)
+    expect(canRemovePassword(links(0, 2), undefined)).toBe(false)
   })
 })

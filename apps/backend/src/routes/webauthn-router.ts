@@ -59,6 +59,8 @@ interface WebAuthnRouterDeps {
   userDb: Client
   /** Refuses deleting the last passkey of an account that has no other way to log in. */
   loginMethods?: LoginMethodCounter
+  /** Stores the account's passkey count in the central database after a change. */
+  recordPasskeyCount?: (username: string) => Promise<void>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
@@ -71,9 +73,16 @@ export const createWebAuthnRouter = ({
   invitationAuth,
   userDb,
   loginMethods,
+  recordPasskeyCount,
   startEmailVerification,
 }: WebAuthnRouterDeps): TypedRouter => {
   const router = typedRouter()
+
+  const passkeysChanged = async (username: string) => {
+    await recordPasskeyCount?.(username).catch((e: unknown) =>
+      console.error(`⚠️ Failed to record the passkey count of ${username}:`, e),
+    )
+  }
 
   const usernameTaken = async (username: string): Promise<boolean> => {
     const existing = await query(userDb, 'SELECT usename FROM pg_user WHERE usename=$1', [username])
@@ -249,6 +258,7 @@ export const createWebAuthnRouter = ({
       await centralDb
         .setPasswordLogin(username, false)
         .catch((e) => console.error(`⚠️ Failed to mark the password of ${username} unused:`, e))
+      await passkeysChanged(username)
 
       await saveSignupProfile(defaultSignupProfileDeps(centralDb, startEmailVerification), username, {
         display_name,
@@ -309,6 +319,7 @@ export const createWebAuthnRouter = ({
           res.status(400).json({ error: 'Verification failed', success: false, verified: false })
           return
         }
+        await passkeysChanged(req.user!)
         res.json({ credential_id: result.credentialId, success: true, verified: true })
       } catch (err) {
         // Don't leak the underlying error string to authenticated callers either —
@@ -403,6 +414,7 @@ export const createWebAuthnRouter = ({
         res.status(404).json({ error: 'Credential not found', success: false })
         return
       }
+      await passkeysChanged(req.user!)
       res.json({ success: true })
     },
   )

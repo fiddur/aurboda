@@ -297,6 +297,24 @@
   gap: 0.5rem;
 }
 
+.provider-show-on-login {
+  flex: 1 0 100%;
+}
+
+.provider-show-on-login .field-description {
+  display: block;
+  margin-top: 0.25rem;
+}
+
+.oidc-providers-admin h3 {
+  font-size: 1.05rem;
+  margin: 1.5rem 0 0.5rem;
+}
+
+.admin-settings-page p.error {
+  color: var(--color-danger-text-3);
+}
+
 @media (prefers-color-scheme: dark) {
   .relay-row {
     border-bottom-color: var(--neutral-l27);

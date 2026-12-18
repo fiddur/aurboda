@@ -24,7 +24,7 @@ export const displayNameInputSchema = z
     example: 'Fredrik Liljegren',
   })
 
-const emailFormatSchema = z.email()
+export const emailFormatSchema = z.email()
 
 /** Trimmed, case kept as typed; an empty string means none, as null does. */
 export const emailInputSchema = z

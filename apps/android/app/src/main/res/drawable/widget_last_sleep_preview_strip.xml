@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sample stage strip for the Last night widget's picker preview (stage colours as SLEEP_STAGE_COLORS). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="10dp"
+    android:viewportWidth="120"
+    android:viewportHeight="10">
+    <path android:fillColor="#93C5FD" android:pathData="M0,0 L14,0 L14,10 L0,10 Z" />
+    <path android:fillColor="#4338CA" android:pathData="M14,0 L30,0 L30,10 L14,10 Z" />
+    <path android:fillColor="#93C5FD" android:pathData="M30,0 L46,0 L46,10 L30,10 Z" />
+    <path android:fillColor="#7C3AED" android:pathData="M46,0 L58,0 L58,10 L46,10 Z" />
+    <path android:fillColor="#F59E0B" android:pathData="M58,0 L60,0 L60,10 L58,10 Z" />
+    <path android:fillColor="#93C5FD" android:pathData="M60,0 L78,0 L78,10 L60,10 Z" />
+    <path android:fillColor="#4338CA" android:pathData="M78,0 L86,0 L86,10 L78,10 Z" />
+    <path android:fillColor="#93C5FD" android:pathData="M86,0 L100,0 L100,10 L86,10 Z" />
+    <path android:fillColor="#7C3AED" android:pathData="M100,0 L117,0 L117,10 L100,10 Z" />
+    <path android:fillColor="#F59E0B" android:pathData="M117,0 L120,0 L120,10 L117,10 Z" />
+</vector>

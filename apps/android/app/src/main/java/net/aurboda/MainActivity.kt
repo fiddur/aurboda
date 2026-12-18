@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.ui.screens.LocalAuthHandback
 import net.aurboda.ui.screens.LocalNativeOidc
+import net.aurboda.ui.screens.LocalNativePasskey
 import net.aurboda.ui.screens.NativeOidcRequest
 import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
@@ -240,9 +241,10 @@ private suspend fun startOidcLink(
   appState: AppState,
   authApi: AuthApi,
   providerId: String,
+  loginHint: String? = null,
 ) {
   val creds = appState.credentials ?: return
-  when (val result = authApi.oidcLinkStart(creds.serverUrl, creds.authToken, providerId)) {
+  when (val result = authApi.oidcLinkStart(creds.serverUrl, creds.authToken, providerId, loginHint)) {
     is OidcStartResult.Success -> {
       OidcLogin.pending.start(creds.serverUrl, result.verifier, OidcIntent.Link)
       if (!openInBrowserTab(context, result.authorizationUrl)) {
@@ -321,8 +323,20 @@ fun AurbodaApp(
   val nativeOidc: (NativeOidcRequest) -> Unit = remember(appState, authApi, context) {
     { request ->
       when (request) {
-        is NativeOidcRequest.Link -> scope.launch { startOidcLink(context, appState, authApi, request.providerId) }
+        is NativeOidcRequest.Link ->
+          scope.launch { startOidcLink(context, appState, authApi, request.providerId, request.loginHint) }
         is NativeOidcRequest.Signup -> Log.w(NATIVE_OIDC_TAG, "A signed-in page asked for a signup; ignored")
+      }
+    }
+  }
+
+  val nativePasskey: suspend (String) -> PasskeyCreateResult = remember(appState, context) {
+    { optionsJson ->
+      val serverUrl = appState.credentials?.serverUrl
+      if (serverUrl == null) {
+        PasskeyCreateResult.Failed("failed", "Sign in again to add a passkey.")
+      } else {
+        createPasskeyForServer(context, serverUrl, optionsJson)
       }
     }
   }
@@ -364,6 +378,7 @@ fun AurbodaApp(
           cancelSignedOutNotification(context)
         },
         onLoginSuccess = { appState.onLoginSuccess() },
+        onAddLoginMethod = { appState.open(DeepLink(MainTab.More, ADD_LOGIN_METHOD_PATH)) },
         authApi = authApi,
         canCreateAccount = canHandBackAuth(),
         onCreateAccount = { url -> appState.openSignup(url) },
@@ -401,6 +416,7 @@ fun AurbodaApp(
           LocalWebLeaveGuard provides leaveGuard,
           LocalAuthHandback provides authHandback,
           LocalNativeOidc provides nativeOidc,
+          LocalNativePasskey provides nativePasskey,
         ) {
           net.aurboda.ui.screens.MainScreen(
             currentTab = appState.currentTab,
@@ -859,6 +875,10 @@ fun HealthConnectScreen(
               net.aurboda.widget.HrZoneWidgetProvider
                 .triggerUpdate(context)
               net.aurboda.widget.ChallengeWidgetProvider
+                .triggerUpdate(context)
+              net.aurboda.widget.MetricWidgetProvider
+                .triggerUpdate(context)
+              net.aurboda.widget.LastSleepWidgetProvider
                 .triggerUpdate(context)
             }
           }

@@ -212,6 +212,45 @@
             </intent-filter>
         </activity>
 
+        <!-- Metric widget: one metric's latest value, change and sparkline -->
+        <receiver
+            android:name=".widget.MetricWidgetProvider"
+            android:exported="true"
+            android:label="@string/metric_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="net.aurboda.ACTION_UPDATE_METRIC_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/metric_widget_info" />
+        </receiver>
+
+        <!-- Picks which metric a newly placed metric widget shows -->
+        <activity
+            android:name=".widget.MetricWidgetConfigActivity"
+            android:exported="true"
+            android:label="@string/metric_widget_name"
+            android:theme="@style/Theme.Aurboda">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
+        <!-- Last night widget: the most recent sleep -->
+        <receiver
+            android:name=".widget.LastSleepWidgetProvider"
+            android:exported="true"
+            android:label="@string/last_sleep_widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="net.aurboda.ACTION_UPDATE_LAST_SLEEP_WIDGETS" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/last_sleep_widget_info" />
+        </receiver>
+
         <!-- Activity timer widgets: one type per widget, or 2–4 types in one row -->
         <receiver
             android:name=".widget.ActivityTimerWidgetProvider"

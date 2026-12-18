@@ -4,6 +4,7 @@ import {
   authPageHref,
   codeFromHash,
   headerAuthHrefs,
+  isHttpUrl,
   isLastLoginMethod,
   isUnauthorized,
   linkPageForRetry,
@@ -232,5 +233,17 @@ describe('linkPageForRetry', () => {
     expect(loginReturningTo(new URL(url, 'https://example.org'))).toBe(
       '/login?next=%2Fsettings%2Foidc-link%3Fx%3D1%23code%3Da%252Bb',
     )
+  })
+})
+
+describe('isHttpUrl', () => {
+  test('takes http and https only', () => {
+    expect(isHttpUrl('https://idp.example/authorize?x=1')).toBe(true)
+    expect(isHttpUrl('http://localhost:8080/auth')).toBe(true)
+    expect(isHttpUrl('javascript:alert(document.cookie)')).toBe(false)
+    expect(isHttpUrl('JavaScript:alert(1)')).toBe(false)
+    expect(isHttpUrl('data:text/html,<script>x</script>')).toBe(false)
+    expect(isHttpUrl('/relative')).toBe(false)
+    expect(isHttpUrl('')).toBe(false)
   })
 })

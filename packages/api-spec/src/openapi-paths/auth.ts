@@ -15,6 +15,12 @@ import {
 } from '../schemas/api-tokens.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
 import {
+  loginNextBodySchema,
+  loginNextResponseSchema,
+  oidcDiscoverBodySchema,
+  oidcDiscoverResponseSchema,
+} from '../schemas/oidc.ts'
+import {
   oauthAuthorizationBodySchema,
   oauthAuthorizationResponseSchema,
   oauthClientInfoResponseSchema,
@@ -105,6 +111,43 @@ const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
 const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
 
 export const paths: ZodOpenApiPathsObject = {
+  '/auth/login/next': {
+    post: {
+      description:
+        'The first step of signing in, for the one field that takes a username or an email. An email is only looked up for a sign-in provider on its domain (as `POST /auth/oidc/discover` does) and never matched to an account: `provider` with that provider and the email as `login_hint`, or `no_provider`. A username answers `password` with the enabled providers linked to the account, or `provider` with those when the account has no password its user knows. An unknown username answers exactly as an account with only a password does. With password sign-in turned off on the server, a username with enabled linked providers answers `provider` with them, and every other username answers `password` while any account still has only a password, else `no_password`, so the answer never tells who still relies on a password. Public; sign-in has no MCP twin.',
+      requestBody: { content: { 'application/json': { schema: loginNextBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: loginNextResponseSchema } },
+          description: 'How the sign-in goes on',
+        },
+        400: errorResponse('Nothing typed, or too long'),
+        429: errorResponse('Too many requests from this address'),
+      },
+      summary: 'Choose the next sign-in step',
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+  },
+  '/auth/oidc/discover': {
+    post: {
+      description:
+        "Find the sign-in provider for an email: WebFinger at the email's domain, then that domain's own OpenID Connect discovery document. A provider the admin configured for the issuer found is answered as is; otherwise Aurboda registers with the issuer by itself (dynamic client registration) and answers that. Start the sign-in with the provider's id and the email as login_hint. Public.",
+      requestBody: { content: { 'application/json': { schema: oidcDiscoverBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oidcDiscoverResponseSchema } },
+          description: 'found is true with the provider, or false when none was found',
+        },
+        400: errorResponse('Not an email address'),
+        403: errorResponse('Finding providers from the email is turned off on this server'),
+        429: errorResponse('Too many lookups from this address or for this domain'),
+      },
+      summary: 'Find the sign-in provider for an email',
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+  },
   '/auth/garmin/disconnect': {
     post: disconnectOperation(
       'Disconnect the Garmin login',
@@ -328,7 +371,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/signup': {
     post: {
       description:
-        "Create an account with a username and password, and an invitation when the server's signup mode is invite_only. Answers a token, signed in. The first account on a server becomes its admin.",
+        "Create an account with a username and password, and an invitation when the server's signup mode is invite_only. Answers a token, signed in. The first account on a server becomes its admin. Refused while the admin has turned password sign-in off: sign up with a passkey or a sign-in provider then.",
       requestBody: { content: { 'application/json': { schema: signupBodySchema } } },
       responses: {
         200: {
@@ -336,7 +379,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Signed up',
         },
         400: errorResponse('Invalid body, or a username that breaks the rule or is reserved'),
-        403: errorResponse('Signup is closed, or the invitation is missing or invalid'),
+        403: errorResponse(
+          'Signup is closed, the invitation is missing or invalid, or password sign-up is turned off on this server',
+        ),
         409: errorResponse('Username already exists'),
         429: errorResponse('Too many signups; Retry-After says when to try again'),
       },

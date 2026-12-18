@@ -78,6 +78,17 @@ class AuthApiTest {
     }
 
     @Test
+    fun `LoginResponse reads add_login_method, absent when the server does not send it`() {
+        assertEquals(true, appJson.decodeFromString<LoginResponse>("""{"token":"t","add_login_method":true}""").addLoginMethod)
+        assertEquals(null, appJson.decodeFromString<LoginResponse>("""{"token":"t"}""").addLoginMethod)
+    }
+
+    @Test
+    fun `LoginResult Success asks for no other way in by default`() {
+        assertEquals(false, LoginResult.Success("t").addLoginMethod)
+    }
+
+    @Test
     fun `LoginResponse ignores unknown keys`() {
         val json = """{"token":"t1","unknown":"ignored"}"""
         val response = appJson.decodeFromString<LoginResponse>(json)
