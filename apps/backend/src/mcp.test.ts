@@ -3013,7 +3013,10 @@ describe('MCP Server', () => {
       expect(
         tools.filter((tool) => typeof tool.annotations?.readOnlyHint !== 'boolean').map((tool) => tool.name),
       ).toEqual([])
-      expect(byName.get('get_daily_summary')?.annotations?.readOnlyHint).toBe(true)
+      expect(byName.get('get_daily_summary')?.annotations).toMatchObject({
+        destructiveHint: false,
+        readOnlyHint: true,
+      })
       expect(byName.get('delete_note')?.annotations).toMatchObject({
         destructiveHint: true,
         readOnlyHint: false,
