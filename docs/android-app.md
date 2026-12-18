@@ -565,13 +565,14 @@ the BLE `SensorService`. See [phone-sensors.md](phone-sensors.md).
 
 Every widget has a dashboard card that shows the same thing on the web (the
 Goals card, the [Challenge](features/dashboard.md#challenge) card, the
+[Sparkline](features/dashboard.md#sparkline-card) card, the
+[Last Night](features/dashboard.md#last-night) card, the
 [Activity Timers](features/dashboard.md#activity-timers) card). The reverse does
 not hold: a card gets a widget only where a glance or one tap without opening the
 app pays, since a widget cannot host a WebView and is a second, native
 implementation. A widget and its card share one settings schema in
 `packages/api-spec`, so the picker and the card editor offer the same choices.
-Planned: a metric widget (#2411), last sleep (#2412) and one-tap check-ins with
-their card (#2413).
+Planned: one-tap check-ins with their card (#2413).
 
 These `AppWidgetProvider`s live in `widget/`:
 
@@ -641,9 +642,43 @@ These `AppWidgetProvider`s live in `widget/`:
   isn't even that.
   The web counterpart is the dashboard's [Challenge card](features/dashboard.md#challenge),
   which the Home tab shows through the embedded dashboard.
+- **Metric** (`MetricWidgetProvider`, 2×2, resizable down to 2×1): one metric's latest
+  value with its unit, the change against the previous period, the period
+  average and a sparkline (a Canvas bitmap, `Sparkline.kt`; hidden on a
+  one-cell-high widget) — the dashboard's
+  [Sparkline Card](features/dashboard.md#sparkline-card). When the widget is
+  placed the launcher opens `MetricWidgetConfigActivity`, a searchable list of
+  the built-in metrics then the user's custom ones (`GET /metrics/custom`, the
+  cached list when offline); the pick is stored per widget id as the card's own
+  `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads,
+  over the card's window (the start of the day `lookback_days` ago, default 30,
+  to the end of today), `GET /period-summary` for the change and the average,
+  and the series by the metric's aggregation (`metricAggregation`, as
+  `getMetricAggregation`): an averaged metric's samples from
+  `GET /metrics/:metric`, a summed one's (steps, calories, zone seconds, a custom
+  metric with `aggregation: sum`) daily totals from `GET /metrics/bucketed`
+  (`bucket=1d` in the device zone, after the trusted-source dedup), so the value
+  shown is today's total, not the last synced interval. The pure logic is in
+  `MetricWidgetModel.kt`. A widget
+  without a stored metric shows "Tap to pick a metric". Tapping it opens
+  `/metric/<metric>` in the More tab.
+- **Last night** (`LastSleepWidgetProvider`, min 3×2, resizable down to 2×1): the
+  most recent sleep from `GET /latest-sleep` — score, time asleep (else in bed),
+  bedtime – wake-up, the stage strip (`SleepStagesStrip.kt`, the web stage
+  colours), minutes per stage and resting HR, HRV and Body Battery against their
+  30-day averages, the rows below the headline dropping as the height shrinks
+  (`planLastSleepLayout` in `LastSleepWidgetModel.kt`) — the dashboard's
+  [Last Night](features/dashboard.md#last-night) card. Its title is always
+  "Last night": the widget has no settings. `LastSleepWidgetWorker` fetches the night once per
+  refresh for every widget. Tapping it opens `/sleep` in the More tab.
 - **Activity timer** and **Activity timers**: tap to start a timer for an
   activity, tap again to stop it and save the activity. See
   [Activity timer widgets](#activity-timer-widgets).
+
+Both refresh like the Challenge widget: a WorkManager worker (unique,
+`APPEND_OR_REPLACE`) enqueued by the provider's `onUpdate`/resize, hourly
+(`updatePeriodMillis`) and after every sync, so a sync that brings a new night
+refreshes Last night.
 
 Widget taps and notification taps reach `MainActivity` as `EXTRA_OPEN_TAB` /
 `EXTRA_MORE_PATH` extras (`deepLinkFrom` in `AppState.kt`). On a cold start they

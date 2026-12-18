@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sample sparkline for the metric widget's picker preview (line over a faint area, dot on the latest point). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="40dp"
+    android:viewportWidth="120"
+    android:viewportHeight="40">
+    <path
+        android:fillColor="#263B82F6"
+        android:pathData="M3,22 L15,18 L27,24 L39,20 L51,26 L63,23 L75,28 L87,25 L99,30 L114,27 L114,37 L3,37 Z" />
+    <path
+        android:pathData="M3,22 L15,18 L27,24 L39,20 L51,26 L63,23 L75,28 L87,25 L99,30 L114,27"
+        android:strokeColor="#3B82F6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.5" />
+    <path
+        android:fillColor="#3B82F6"
+        android:pathData="M114,27 m-3,0 a3,3 0,1 1,6 0 a3,3 0,1 1,-6 0" />
+</vector>

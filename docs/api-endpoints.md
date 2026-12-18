@@ -808,17 +808,21 @@ endpoints too.
 | GET    | `/api/feed/following`                     | `user`       | List who I follow                        |
 | GET    | `/api/feed/timeline`                      | `user`       | List the home timeline                   |
 | GET    | `/api/goals/progress/widget`              | `user`       | Get goal progress for widgets            |
+| GET    | `/api/latest-sleep`                       | `user`       | Get last night's sleep                   |
 | POST   | `/api/login`                              | `login`      | Login                                    |
 | GET    | `/api/metric-catalog`                     | `user`       | List built-in metric catalogue           |
 | POST   | `/api/metrics`                            | `user`       | Add manual metric                        |
+| GET    | `/api/metrics/bucketed`                   | `user`       | Query bucketed metrics                   |
 | POST   | `/api/metrics/bulk`                       | `user`       | Add metrics in bulk                      |
 | GET    | `/api/metrics/custom`                     | `user`       | List custom metrics                      |
+| GET    | `/api/metrics/{metric}`                   | `user`       | Query time series metrics                |
 | POST   | `/api/notes`                              | `user`       | Add a comment                            |
 | GET    | `/api/notifications`                      | `user`       | List notifications                       |
 | GET    | `/api/notifications/types`                | `user`       | List notification types                  |
 | POST   | `/api/notifications/{id}/actions/{key}`   | `user`       | Run a notification action                |
 | POST   | `/api/notifications/{id}/read`            | `user`       | Mark a notification read                 |
 | GET    | `/api/people`                             | `user`       | List people                              |
+| GET    | `/api/period-summary`                     | `user`       | Get period summary                       |
 | GET    | `/api/public/{username}/{slug}/standings` | `public`     | Get public challenge standings           |
 | GET    | `/api/reminders`                          | `user`       | List reminders                           |
 | GET    | `/api/status`                             | `login`      | Server status                            |
