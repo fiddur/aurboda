@@ -445,16 +445,72 @@ describe('createOidcDiscovery', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  test('the per-domain limit answers rate_limited before any request, with or without a client', async () => {
-    const { discovery, fetch, limiters } = setup({ respond: () => webfingerFor(IDP) })
+  test("with the domain's lookups spent, a new address still finds the domain's own provider, without WebFinger or caching", async () => {
+    const origin = record({ id: 'origin', issuer: 'https://example.org' })
+    const { discovery, fetch, limiters } = setup({ providers: [origin], respond: () => webfingerFor(IDP) })
     vi.mocked(limiters.perDomain.take).mockReturnValue({ allowed: false, retry_after_seconds: 7 })
-    expect(await discovery.discover('ada@example.org')).toEqual({
-      retry_after_seconds: 7,
-      status: 'rate_limited',
+    expect(await discovery.discover('ada@example.org', '1.2.3.4')).toEqual({
+      provider: origin,
+      status: 'found',
     })
     expect(limiters.perDomain.take).toHaveBeenCalledWith('example.org')
-    expect(limiters.perClient.take).not.toHaveBeenCalled()
     expect(fetch).not.toHaveBeenCalled()
+    expect(await discovery.vouchesFor(origin, 'ada@example.org')).toBe(false)
+
+    vi.mocked(limiters.perDomain.take).mockReturnValue({ allowed: true })
+    expect(await discovery.discover('ada@example.org', '1.2.3.4')).toMatchObject({
+      provider: { issuer: IDP },
+    })
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  describe('vouchesFor', () => {
+    const dyn = record({ dynamic: true, id: dynamicProviderId(IDP), issuer: IDP })
+
+    test('true when the address leads to the issuer, false for another address of the domain that leads elsewhere', async () => {
+      const { discovery, register, store } = setup({
+        providers: [dyn],
+        respond: (url) =>
+          url.includes(encodeURIComponent('acct:ada@example.org'))
+            ? webfingerFor(IDP)
+            : webfingerFor('https://other.example'),
+      })
+      expect(await discovery.vouchesFor(dyn, 'ada@example.org')).toBe(true)
+      expect(await discovery.vouchesFor(dyn, 'mallory@example.org')).toBe(false)
+      expect(register).not.toHaveBeenCalled()
+      expect(store.insertOidcProvider).not.toHaveBeenCalled()
+      expect(store.noteOidcDiscovery).not.toHaveBeenCalled()
+    })
+
+    test('takes the per-domain limiter but not the per-client one, and is false when it is spent', async () => {
+      const { discovery, fetch, limiters } = setup({ providers: [dyn], respond: () => webfingerFor(IDP) })
+      vi.mocked(limiters.perDomain.take).mockReturnValue({ allowed: false, retry_after_seconds: 7 })
+      expect(await discovery.vouchesFor(dyn, 'ada@example.org')).toBe(false)
+      expect(limiters.perClient.take).not.toHaveBeenCalled()
+      expect(fetch).not.toHaveBeenCalled()
+    })
+
+    test('false when the lookup fails, the switch is off or the email is bad', async () => {
+      const failing = setup({
+        providers: [dyn],
+        respond: () => {
+          throw new Error('refused')
+        },
+      })
+      expect(await failing.discovery.vouchesFor(dyn, 'ada@example.org')).toBe(false)
+      const off = setup({ enabled: false, providers: [dyn], respond: () => webfingerFor(IDP) })
+      expect(await off.discovery.vouchesFor(dyn, 'ada@example.org')).toBe(false)
+      expect(off.fetch).not.toHaveBeenCalled()
+      const { discovery } = setup({ providers: [dyn], respond: () => webfingerFor(IDP) })
+      expect(await discovery.vouchesFor(dyn, 'not-an-email')).toBe(false)
+    })
+
+    test('uses the issuer cache: one fetch for a discovery followed by vouchesFor', async () => {
+      const { discovery, fetch } = setup({ providers: [dyn], respond: () => webfingerFor(IDP) })
+      await discovery.discover('ada@example.org', 'ip')
+      expect(await discovery.vouchesFor(dyn, 'ADA@example.org')).toBe(true)
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
   })
 
   describe('ensureRegistered', () => {

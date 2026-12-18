@@ -10,6 +10,7 @@ import {
   DYNAMIC_PROVIDERS_KEPT,
   emailDomainAllowed,
   hashOidcSecret,
+  OIDC_EMAIL_IN_USE_ERROR,
   OIDC_LINK_EXPIRED_ERROR,
   OIDC_SIGNUP_UNFINISHED_ERROR,
   type OidcServiceDeps,
@@ -94,6 +95,11 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       },
     ),
     isAdmin: vi.fn(async () => false),
+    listAccountsByVerifiedEmail: vi.fn(async (email: string, _limit: number) =>
+      [...emails]
+        .filter(([, e]) => e.verified && e.email.toLowerCase() === email.toLowerCase())
+        .map(([username]) => ({ username }) as never),
+    ),
     listOidcLinksForUser: vi.fn(async (username: string) => links.filter((l) => l.username === username)),
     listOidcProviders: vi.fn(async () => providers),
     markEmailVerified: vi.fn(async (username: string, email: string) => {
@@ -151,12 +157,14 @@ const setup = ({
   loginMethods = 2,
   validInvitations = ['good-invite'],
   dynamicEnabled = true,
+  vouches = (email: string) => email.toLowerCase().endsWith('@example.org'),
 }: {
   providers?: OidcProviderRecord[]
   identityFor?: () => OidcIdentity
   loginMethods?: number
   validInvitations?: string[]
   dynamicEnabled?: boolean
+  vouches?: (email: string) => boolean
 } = {}) => {
   const memory = createMemoryStore(providers)
   let clock = T0.getTime()
@@ -209,6 +217,7 @@ const setup = ({
     startEmailVerification,
     store: memory.store as never,
     usernameTaken: async (username) => username === 'taken',
+    vouchesFor: vi.fn(async (_provider: Pick<OidcProviderRecord, 'issuer'>, email: string) => vouches(email)),
     webHost: WEB,
   }
   const service = createOidcService(deps)
@@ -534,6 +543,63 @@ describe('OIDC flow service', () => {
       expect(await service.signup({ code, username: 'ada2', verifier: verifier() })).toMatchObject({
         ok: false,
         status: 400,
+      })
+    })
+
+    describe('no second account on a verified email (email_in_use)', () => {
+      test('a verified provider email that an account has verified is refused at the callback, with no code', async () => {
+        const { startAndCallback, memory } = signupSetup()
+        memory.emails.set('ada', { email: 'Ada.Lovelace@example.com', verified: true })
+        expect(await startAndCallback()).toBe(`${WEB}/login?oidc_error=email_in_use`)
+        expect(memory.codes.size).toBe(0)
+      })
+
+      test('the app gets the code on its scheme', async () => {
+        const { startAndCallback, memory } = signupSetup()
+        memory.emails.set('ada', { email: 'ada.lovelace@example.com', verified: true })
+        expect(await startAndCallback({ client: 'app', intent: 'login' })).toBe(
+          'net.aurboda.oidc://callback?error=email_in_use',
+        )
+      })
+
+      test('an unverified provider email does not trigger it', async () => {
+        const { startAndCallback, memory } = setup({
+          identityFor: () => identity({ email_verified: false }),
+          providers: [provider({ allow_signup: true })],
+        })
+        memory.emails.set('ada', { email: 'ada.lovelace@example.com', verified: true })
+        expect(await startAndCallback()).toMatch(new RegExp(`^${WEB}/signup/oidc#code=`))
+      })
+
+      test('an unverified email on the existing account does not trigger it', async () => {
+        const { startAndCallback, memory } = signupSetup()
+        memory.emails.set('ada', { email: 'ada.lovelace@example.com', verified: false })
+        expect(await startAndCallback()).toMatch(new RegExp(`^${WEB}/signup/oidc#code=`))
+      })
+
+      test('an identity linked already still logs in', async () => {
+        const { startAndCallback, memory } = signupSetup()
+        memory.emails.set('ada', { email: 'ada.lovelace@example.com', verified: true })
+        await memory.store.insertOidcLink({
+          email: null,
+          issuer: 'https://accounts.google.com',
+          provider_id: 'google',
+          subject: 'sub-1',
+          username: 'ada',
+        })
+        expect(await startAndCallback()).toMatch(new RegExp(`^${WEB}/login/oidc#code=`))
+      })
+
+      test('signup refuses with 409 when the email was verified by another account after the code was issued', async () => {
+        const { service, startAndCallback, createAccount, memory, verifier } = signupSetup()
+        const code = fragmentCode(await startAndCallback())
+        memory.emails.set('bob', { email: 'ada.lovelace@example.com', verified: true })
+        expect(await service.signup({ code, username: 'ada', verifier: verifier() })).toEqual({
+          error: OIDC_EMAIL_IN_USE_ERROR,
+          ok: false,
+          status: 409,
+        })
+        expect(createAccount).not.toHaveBeenCalled()
       })
     })
 
@@ -1058,16 +1124,45 @@ describe('OIDC flow service', () => {
     const dynIdentity = (overrides: Partial<OidcIdentity> = {}) =>
       identity({ email: 'ada@example.org', iss: DYN_ISSUER, ...overrides })
 
-    test('trustedIdentity keeps email_verified only for a domain that pointed at the issuer', () => {
+    test("trustedIdentity keeps a dynamic provider's email_verified only when the address's own discovery leads to it", async () => {
       const dyn = dynamicProvider()
-      expect(trustedIdentity(dyn, dynIdentity()).email_verified).toBe(true)
-      expect(trustedIdentity(dyn, dynIdentity({ email: 'ada@EXAMPLE.org' })).email_verified).toBe(true)
-      expect(trustedIdentity(dyn, dynIdentity({ email: 'ada@gmail.com' })).email_verified).toBe(false)
-      expect(trustedIdentity(dyn, dynIdentity({ email: 'ada@sub.example.org' })).email_verified).toBe(false)
-      expect(trustedIdentity(dyn, dynIdentity({ email: undefined })).email_verified).toBe(false)
-      expect(trustedIdentity(dyn, dynIdentity({ email_verified: false })).email_verified).toBe(false)
+      const vouchesFor = vi.fn(
+        async (_p: Pick<OidcProviderRecord, 'issuer'>, email: string) => email === 'ada@example.org',
+      )
+      expect((await trustedIdentity(dyn, dynIdentity(), vouchesFor)).email_verified).toBe(true)
+      expect(vouchesFor).toHaveBeenCalledWith(dyn, 'ada@example.org')
+      expect(
+        (await trustedIdentity(dyn, dynIdentity({ email: 'mallory@example.org' }), vouchesFor))
+          .email_verified,
+      ).toBe(false)
+      expect((await trustedIdentity(dyn, dynIdentity({ email: undefined }), vouchesFor)).email_verified).toBe(
+        false,
+      )
+      const failing = vi.fn(async () => {
+        throw new Error('lookup failed')
+      })
+      expect((await trustedIdentity(dyn, dynIdentity(), failing)).email_verified).toBe(false)
+      vouchesFor.mockClear()
+      expect(
+        (await trustedIdentity(dyn, dynIdentity({ email_verified: false }), vouchesFor)).email_verified,
+      ).toBe(false)
       const configured = provider()
-      expect(trustedIdentity(configured, identity({ email: 'ada@gmail.com' })).email_verified).toBe(true)
+      expect(
+        (await trustedIdentity(configured, identity({ email: 'ada@gmail.com' }), vouchesFor)).email_verified,
+      ).toBe(true)
+      expect(vouchesFor).not.toHaveBeenCalled()
+    })
+
+    test('a dynamic provider is not vouched for an address whose discovery leads elsewhere: no email_in_use', async () => {
+      const { memory, startAndCallback } = setup({
+        identityFor: () => dynIdentity({ email: 'mallory@example.org' }),
+        providers: [dynamicProvider()],
+        vouches: () => false,
+      })
+      memory.emails.set('ada', { email: 'mallory@example.org', verified: true })
+      expect(await startAndCallback({ intent: 'login' }, {}, 'dyn-1')).toMatch(
+        new RegExp(`^${WEB}/signup/oidc#code=`),
+      )
     })
 
     test('the public list leaves dynamic providers out', async () => {

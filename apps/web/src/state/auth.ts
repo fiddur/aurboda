@@ -1,4 +1,8 @@
 import type { ServerStatusResponse, SignupProfile } from '@aurboda/api-spec'
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+} from '@simplewebauthn/browser'
 import type { AxiosError } from 'axios'
 
 import { signal } from '@preact/signals'
@@ -6,6 +10,7 @@ import axios from 'axios'
 
 import { API_URL } from '../config'
 import { initialAuth, isEmbedded, NATIVE_AUTH_EVENT, readNativeAuth } from '../embed'
+import { isAbortedCeremony } from '../utils/login'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
 import { clearPeriodData } from './periodDataCache'
@@ -244,42 +249,98 @@ export const signupWithPasskey = async (
   }
 }
 
-export const loginWithPasskey = async (): Promise<{ success: boolean; error?: string }> => {
+type PasskeyLoginResult = { success: boolean; error?: string }
+
+const passkeyOptions = async () => {
+  const optionsResp = await axios.post<{ options_json: string; success: boolean; error?: string }>(
+    `${API_URL}/webauthn/auth/options`,
+    {},
+  )
+  return JSON.parse(optionsResp.data.options_json) as PublicKeyCredentialRequestOptionsJSON
+}
+
+const finishPasskeyLogin = async (assertion: AuthenticationResponseJSON): Promise<PasskeyLoginResult> => {
+  const verifyResp = await axios.post<{
+    token?: string
+    is_admin?: boolean
+    username?: string
+    verified: boolean
+    error?: string
+  }>(`${API_URL}/webauthn/auth/verify`, { response_json: JSON.stringify(assertion) })
+
+  if (verifyResp.data.verified && verifyResp.data.token && verifyResp.data.username) {
+    auth.value = {
+      is_admin: verifyResp.data.is_admin,
+      token: verifyResp.data.token,
+      user: verifyResp.data.username,
+    }
+    return { success: true }
+  }
+  return { error: verifyResp.data.error ?? 'Verification failed', success: false }
+}
+
+const passkeyLoginError = (error: unknown): string => {
+  const axiosError = error as AxiosError<{ error?: string }>
+  return axiosError.response?.data?.error ?? friendlyWebAuthnError(error, 'Passkey login failed')
+}
+
+export const loginWithPasskey = async (): Promise<PasskeyLoginResult> => {
   try {
     // Lazy-import to keep the WebAuthn dep out of the bundle for users who never use passkeys.
     const { startAuthentication } = await import('@simplewebauthn/browser')
-
-    const optionsResp = await axios.post<{ options_json: string; success: boolean; error?: string }>(
-      `${API_URL}/webauthn/auth/options`,
-      {},
-    )
-    const optionsJSON = JSON.parse(optionsResp.data.options_json) as Parameters<
-      typeof startAuthentication
-    >[0]['optionsJSON']
-    const assertion = await startAuthentication({ optionsJSON })
-
-    const verifyResp = await axios.post<{
-      token?: string
-      is_admin?: boolean
-      username?: string
-      verified: boolean
-      error?: string
-    }>(`${API_URL}/webauthn/auth/verify`, { response_json: JSON.stringify(assertion) })
-
-    if (verifyResp.data.verified && verifyResp.data.token && verifyResp.data.username) {
-      auth.value = {
-        is_admin: verifyResp.data.is_admin,
-        token: verifyResp.data.token,
-        user: verifyResp.data.username,
-      }
-      return { success: true }
-    }
-    return { error: verifyResp.data.error ?? 'Verification failed', success: false }
+    const optionsJSON = await passkeyOptions()
+    return await finishPasskeyLogin(await startAuthentication({ optionsJSON }))
   } catch (error) {
-    const axiosError = error as AxiosError<{ error?: string }>
-    const apiError = axiosError.response?.data?.error
-    const message = apiError ?? friendlyWebAuthnError(error, 'Passkey login failed')
     logAuthFailure('Passkey login failed', error)
-    return { error: message, success: false }
+    return { error: passkeyLoginError(error), success: false }
   }
+}
+
+export type PasskeyAutofillResult =
+  | { status: 'signed_in' }
+  /** Ended by another ceremony or by the page: nothing to show. */
+  | { status: 'aborted' }
+  /** No autofill in this browser, no field to offer it on, or no options to start with: nothing to show. */
+  | { status: 'unavailable' }
+  /** The visitor chose a passkey and then cancelled the browser's prompt. */
+  | { status: 'cancelled' }
+  | { status: 'failed'; error: string }
+
+const autofillAssertion = async (): Promise<
+  AuthenticationResponseJSON | Exclude<PasskeyAutofillResult, { status: 'signed_in' | 'failed' }>
+> => {
+  try {
+    const { browserSupportsWebAuthnAutofill, startAuthentication } = await import('@simplewebauthn/browser')
+    if (!(await browserSupportsWebAuthnAutofill())) return { status: 'unavailable' }
+    return await startAuthentication({ optionsJSON: await passkeyOptions(), useBrowserAutofill: true })
+  } catch (error) {
+    if (isAbortedCeremony(error)) return { status: 'aborted' }
+    return (error as { name?: string } | undefined)?.name === 'NotAllowedError'
+      ? { status: 'cancelled' }
+      : { status: 'unavailable' }
+  }
+}
+
+/**
+ * Offers the browser's saved passkeys in the sign-in field's autofill (WebAuthn conditional
+ * mediation), never as a pop-up. Resolves once a passkey was chosen and checked, or the offer ended.
+ */
+export const loginWithPasskeyAutofill = async (): Promise<PasskeyAutofillResult> => {
+  const assertion = await autofillAssertion()
+  if ('status' in assertion) return assertion
+  try {
+    const result = await finishPasskeyLogin(assertion)
+    return result.success
+      ? { status: 'signed_in' }
+      : { error: result.error ?? 'Verification failed', status: 'failed' }
+  } catch (error) {
+    logAuthFailure('Passkey login failed', error)
+    return { error: passkeyLoginError(error), status: 'failed' }
+  }
+}
+
+/** Ends a pending passkey offer, as the login page closes. */
+export const cancelPasskeyCeremony = async () => {
+  const { WebAuthnAbortService } = await import('@simplewebauthn/browser')
+  WebAuthnAbortService.cancelCeremony()
 }

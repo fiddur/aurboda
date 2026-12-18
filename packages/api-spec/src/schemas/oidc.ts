@@ -33,11 +33,12 @@ export const oidcErrorCodes = [
   'not_linked',
   'signup_closed',
   'already_linked',
+  'email_in_use',
 ] as const
 
 export const oidcErrorCodeSchema = z.enum(oidcErrorCodes).meta({
   description:
-    'failed: the provider refused or the answer did not validate; expired: the sign-in took too long or its link was used; domain_not_allowed: the email is not verified or not in an allowed domain; not_linked: no account is linked to this identity; signup_closed: no account may be created here; already_linked: the identity is linked to another account',
+    'failed: the provider refused or the answer did not validate; expired: the sign-in took too long or its link was used; domain_not_allowed: the email is not verified or not in an allowed domain; not_linked: no account is linked to this identity; signup_closed: no account may be created here; already_linked: the identity is linked to another account; email_in_use: the provider vouches for an email that an account here has verified already, so no second account is made for it (log in to that account and link the provider in Settings)',
   id: 'OidcErrorCode',
 })
 
@@ -215,6 +216,47 @@ export const oidcDiscoverResponseSchema = baseResponseSchema
   .meta({ id: 'OidcDiscoverResponse' })
 
 export type OidcDiscoverResponse = z.infer<typeof oidcDiscoverResponseSchema>
+
+export const loginNextBodySchema = z
+  .object({
+    identifier: z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta({
+      description: 'What the visitor typed in the one sign-in field: a username or an email address',
+      example: 'ada',
+    }),
+  })
+  .meta({
+    description:
+      'The first step of signing in: the username or email typed, to learn how the sign-in goes on',
+    id: 'LoginNextBody',
+  })
+
+export type LoginNextBody = z.infer<typeof loginNextBodySchema>
+
+export const loginNextSteps = ['password', 'provider', 'no_provider'] as const
+
+export const loginNextStepSchema = z.enum(loginNextSteps).meta({
+  description:
+    'password: ask for the password (with a button for each of `providers`, which may be empty); provider: sign in through one of `providers`, starting it with `login_hint` when given; no_provider: an email was typed and no sign-in provider was found for it, so ask for the username instead',
+  id: 'LoginNextStep',
+})
+
+export type LoginNextStep = z.infer<typeof loginNextStepSchema>
+
+export const loginNextResponseSchema = baseResponseSchema
+  .extend({
+    login_hint: z.string().optional().meta({
+      description:
+        "The email the visitor typed, to pass on as the start's `login_hint`; only for a found provider",
+    }),
+    providers: z.array(oidcPublicProviderSchema).optional().meta({
+      description:
+        'The providers to offer: those linked to the account for a username, or the one found for an email',
+    }),
+    step: loginNextStepSchema.optional(),
+  })
+  .meta({ id: 'LoginNextResponse' })
+
+export type LoginNextResponse = z.infer<typeof loginNextResponseSchema>
 
 export const signInSettingsSchema = z
   .object({

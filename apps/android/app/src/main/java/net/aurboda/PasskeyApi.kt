@@ -67,6 +67,27 @@ internal fun passkeyLoginError(e: GetCredentialException, rpId: String?, serverU
   )
 }
 
+/**
+ * A browser lets a site ask only for passkeys of its own host or a parent domain of it. Credential
+ * Manager checks the app against the RP ID instead, and this app is linked to every server it is
+ * built for, so without this check a server could ask for a passkey of another one and relay the
+ * answer there.
+ */
+internal fun passkeyRpMatchesServer(rpId: String?, serverUrl: String): Boolean {
+  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull()?.lowercase()?.trimEnd('.')
+  val rp = rpId?.lowercase()?.trimEnd('.')
+  if (host.isNullOrEmpty() || rp.isNullOrEmpty()) return false
+  return host == rp || host.endsWith(".$rp")
+}
+
+internal fun passkeyOtherSiteError(rpId: String?, serverUrl: String): PasskeyLoginResult.Error {
+  val host = runCatching { java.net.URI(serverUrl).host }.getOrNull() ?: serverUrl
+  return PasskeyLoginResult.Error(
+    "This server asked for a passkey of ${rpId ?: "an unnamed site"}, which is not its own address ($host). " +
+      "The app only uses a passkey with the server it was made for.",
+  )
+}
+
 sealed class PasskeyLoginResult {
   data class Success(val username: String, val token: String) : PasskeyLoginResult()
   data class Error(val message: String, val helpUrl: String? = null) : PasskeyLoginResult()
@@ -100,6 +121,7 @@ class PasskeyApi(
 
       val requestJson = optionsResp.optionsJson
       rpId = passkeyRpId(requestJson)
+      if (!passkeyRpMatchesServer(rpId, base)) return passkeyOtherSiteError(rpId, base)
 
       val credentialManager = credentialManagerFactory(context)
       val getRequest = GetCredentialRequest(

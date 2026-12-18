@@ -291,6 +291,7 @@ import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-cha
 import { createLiveHub } from './services/live-hub.ts'
 import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
+import { createLoginNext } from './services/login-next.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
   notificationStore,
@@ -929,6 +930,7 @@ const main = async () => {
   const oidc = {
     clientIp,
     discovery: oidcDiscovery,
+    loginNext: createLoginNext({ discovery: oidcDiscovery, store: centralDb }),
     providers: createOidcProviderAdmin({
       allowHttp: allowHttpIssuer(),
       loginMethods,
@@ -963,6 +965,7 @@ const main = async () => {
       startEmailVerification,
       store: centralDb,
       usernameTaken: (user) => isUsernameTaken(signupDeps, user),
+      vouchesFor: oidcDiscovery.vouchesFor,
       webHost,
     }),
     signInSettings: createSignInSettingsAdmin({

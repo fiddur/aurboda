@@ -236,7 +236,8 @@ export interface OidcApi {
   noteOidcDiscovery: (id: string, domain: string, at: Date) => Promise<void>
   /**
    * Deletes the dynamic providers no account is linked to that were last used before `unusedBefore`,
-   * and those beyond the newest `keepUnlinked` unlinked ones. Resolves to the count deleted.
+   * and those beyond the newest `keepUnlinked` unlinked ones, but never one a sign-in under way
+   * (an `oidc_flows` row) still needs. Resolves to the count deleted.
    */
   pruneDynamicOidcProviders: (unusedBefore: Date, keepUnlinked: number) => Promise<number>
 }
@@ -445,7 +446,8 @@ export const createOidcApi = (
        USING ranked r
        WHERE p.id = r.id
          AND (r.used_at < $1 OR r.position > $2)
-         AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)`,
+         AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)
+         AND NOT EXISTS (SELECT 1 FROM oidc_flows f WHERE f.provider_id = p.id)`,
       [unusedBefore, keepUnlinked],
     )
     return result.rowCount ?? 0

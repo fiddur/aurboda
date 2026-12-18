@@ -109,7 +109,12 @@
   margin: 1rem 0 0;
 }
 
+.signup-page .signup-back {
+  margin: 0 0 1rem;
+}
+
 .signup-page .alt-mode-link a,
+.signup-page .signup-back a,
 .login-link a {
   color: var(--color-accent);
 }

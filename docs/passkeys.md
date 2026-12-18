@@ -8,7 +8,13 @@ never leave that device — the server only stores the public key.
 ## What works
 
 - **Web**: Sign in with passkey directly from the login page; manage
-  registered passkeys from `/settings`.
+  registered passkeys from `/settings`. As the login page opens, the
+  browser also offers its saved passkeys in the **Username or email**
+  field's autofill (WebAuthn conditional mediation), never as a pop-up.
+  The offer is renewed with a fresh challenge every four minutes (a
+  challenge lives five), is set aside while the **Sign in with passkey**
+  button's own prompt runs, and comes back when that prompt is cancelled
+  or fails. A browser without autofill support just shows the button.
 - **Android**: The login screen offers a "Sign in with passkey" button
   that uses the system Credential Manager (Google Password Manager,
   1Password, Samsung Pass, etc.).
@@ -30,7 +36,8 @@ There are two paths:
 
 ### Passkey-only signup (recommended)
 
-From the **Sign Up** page, enter a username (and, optionally, a display
+From the **Sign Up** page, give your email or **Continue without email**
+(see [sso.md](sso.md#identifier-first-sign-in)), then enter a username (and, optionally, a display
 name and an email address) and click **Sign up with passkey**. The authenticator (Touch ID, Windows Hello, 1Password, etc.)
 prompts you to create a credential, and on success you're logged in.
 No password is involved at any point.
@@ -96,6 +103,13 @@ Both default to values derived from `WEB_HOST`, so in many cases you
 don't need to set them explicitly. The Relying Party ID _must_ match the
 hostname the user's browser sees — if your API and web frontend live on
 different subdomains, set `WEBAUTHN_RP_ID` to the web one.
+
+The Android app holds a server to the same rule a browser does: it only answers a passkey request
+whose Relying Party ID is the host in the app's **Server URL** or a parent domain of it
+(`health.example.org` may ask for `health.example.org` or `example.org`). Anything else is refused
+with "This server asked for a passkey of …", because the app is linked to every server it talks to
+and a server could otherwise ask for a passkey of another one and relay the answer there. So where
+the API and the web live on sibling subdomains, point the app at an address under the RP ID.
 
 A passkey used from the Android app arrives with the origin
 `android:apk-key-hash:<base64url SHA-256 of the signing key>` rather than

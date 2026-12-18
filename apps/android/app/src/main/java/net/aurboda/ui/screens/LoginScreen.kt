@@ -6,6 +6,7 @@ import android.net.Network
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -59,7 +60,9 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import net.aurboda.AuthApi
+import net.aurboda.LoginContinue
 import net.aurboda.LoginResult
+import net.aurboda.LoginStep
 import net.aurboda.OIDC_NO_BROWSER_MESSAGE
 import net.aurboda.OIDC_NOT_STARTED_MESSAGE
 import net.aurboda.OidcCallback
@@ -69,6 +72,7 @@ import net.aurboda.OidcStartResult
 import net.aurboda.PasskeyApi
 import net.aurboda.PasskeyLoginResult
 import net.aurboda.R
+import net.aurboda.loginContinue
 import net.aurboda.api.models.OidcPreset
 import net.aurboda.api.models.OidcPublicProvider
 import net.aurboda.api.models.SignupMode
@@ -125,6 +129,60 @@ private fun OidcProviderButton(
   }
 }
 
+@Composable
+private fun SigningInAs(
+  identifier: String,
+  enabled: Boolean,
+  onChange: () -> Unit,
+) {
+  Row(
+    modifier = Modifier.fillMaxWidth(),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Text(
+      text = "Signing in as $identifier",
+      style = MaterialTheme.typography.bodyLarge,
+      modifier = Modifier.weight(1f),
+    )
+    TextButton(onClick = onChange, enabled = enabled) {
+      Text("Change")
+    }
+  }
+}
+
+@Composable
+private fun OidcProviderButtons(
+  providers: List<OidcPublicProvider>,
+  enabled: Boolean,
+  loadingId: String?,
+  onClick: (OidcPublicProvider) -> Unit,
+) {
+  for (provider in providers) {
+    Spacer(modifier = Modifier.height(8.dp))
+    OidcProviderButton(
+      provider = provider,
+      enabled = enabled,
+      loading = loadingId == provider.id,
+      onClick = { onClick(provider) },
+    )
+  }
+}
+
+@Composable
+private fun BusyButtonContent(
+  busy: Boolean,
+  label: String,
+) {
+  if (busy) {
+    CircularProgressIndicator(
+      modifier = Modifier.size(20.dp),
+      strokeWidth = 2.dp,
+    )
+  } else {
+    Text(label)
+  }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun LoginScreen(
@@ -151,6 +209,10 @@ fun LoginScreen(
   var password by remember { mutableStateOf("") }
   var isLoading by remember { mutableStateOf(false) }
   var isPasskeyLoading by remember { mutableStateOf(false) }
+  var isContinuing by remember { mutableStateOf(false) }
+  var step by remember { mutableStateOf<LoginStep>(LoginStep.Identify) }
+  // The no-provider sentence under the field: guidance rather than an error.
+  var stepMessage by remember { mutableStateOf<String?>(null) }
   var errorMessage by remember { mutableStateOf<String?>(null) }
   // Its help link shows only while errorMessage is still its message, so a later error from another route drops it.
   var passkeyError by remember { mutableStateOf<PasskeyLoginResult.Error?>(null) }
@@ -161,7 +223,7 @@ fun LoginScreen(
   // Not a delegated var: it is read only above the effect that sets it, which the compiler reports as never read.
   val oidcExchanging = remember { mutableStateOf(false) }
   val oidcSignup = remember { mutableStateOf<OidcSignupState?>(null) }
-  val isBusy = isLoading || isPasskeyLoading || oidcLoadingId != null || oidcExchanging.value
+  val isBusy = isLoading || isPasskeyLoading || isContinuing || oidcLoadingId != null || oidcExchanging.value
   val saveCredentials by rememberUpdatedState(onSaveCredentials)
   val loginSucceeded by rememberUpdatedState(onLoginSuccess)
 
@@ -328,7 +390,11 @@ fun LoginScreen(
 
     OutlinedTextField(
       value = serverUrl,
-      onValueChange = { serverUrl = it },
+      onValueChange = {
+        serverUrl = it
+        step = LoginStep.Identify
+        stepMessage = null
+      },
       label = { Text("Server URL") },
       placeholder = { Text("https://aurboda.net") },
       modifier = Modifier.fillMaxWidth(),
@@ -361,90 +427,106 @@ fun LoginScreen(
       modifier = Modifier.fillMaxWidth(),
       enabled = !isBusy && serverUrl.isNotBlank(),
     ) {
-      if (isPasskeyLoading) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(20.dp),
-          strokeWidth = 2.dp,
+      BusyButtonContent(isPasskeyLoading, "Sign in with passkey")
+    }
+
+    val startProvider: suspend (OidcPublicProvider, String?) -> Unit = { provider, loginHint ->
+      oidcLoadingId = provider.id
+      errorMessage = null
+      val normalizedUrl = serverUrl.trimEnd('/')
+      when (val result = authApi.oidcStart(normalizedUrl, provider.id, loginHint = loginHint)) {
+        is OidcStartResult.Success -> {
+          OidcLogin.pending.start(normalizedUrl, result.verifier)
+          if (!openInBrowserTab(context, result.authorizationUrl)) {
+            OidcLogin.pending.take()
+            errorMessage = OIDC_NO_BROWSER_MESSAGE
+          }
+        }
+        is OidcStartResult.Error -> {
+          errorMessage = result.message
+        }
+      }
+      oidcLoadingId = null
+    }
+    val backToStart = {
+      step = LoginStep.Identify
+      password = ""
+      errorMessage = null
+      stepMessage = null
+    }
+    val providersEnabled = !isBusy && serverUrl.isNotBlank()
+
+    when (val current = step) {
+      LoginStep.Identify -> {
+        OidcProviderButtons(oidcProviders, providersEnabled, oidcLoadingId) { provider ->
+          scope.launch { startProvider(provider, null) }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedTextField(
+          value = username,
+          onValueChange = {
+            username = it
+            stepMessage = null
+          },
+          label = { Text("Username or email") },
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .onGloballyPositioned { coordinates ->
+                usernameAutofillNode.boundingBox = coordinates.boundsInWindow()
+              }.onFocusChanged { focusState ->
+                if (focusState.isFocused) {
+                  autofill?.requestAutofillForNode(usernameAutofillNode)
+                } else {
+                  autofill?.cancelAutofillForNode(usernameAutofillNode)
+                }
+              },
+          singleLine = true,
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+          enabled = !isBusy,
         )
-      } else {
-        Text("Sign in with passkey")
+
+        stepMessage?.let {
+          Spacer(modifier = Modifier.height(8.dp))
+          Text(text = it, style = MaterialTheme.typography.bodySmall)
+        }
+      }
+      is LoginStep.Password -> {
+        SigningInAs(current.identifier, enabled = !isBusy, onChange = backToStart)
+
+        Spacer(modifier = Modifier.height(8.dp))
+
+        OutlinedTextField(
+          value = password,
+          onValueChange = { password = it },
+          label = { Text("Password") },
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .onGloballyPositioned { coordinates ->
+                passwordAutofillNode.boundingBox = coordinates.boundsInWindow()
+              }.onFocusChanged { focusState ->
+                if (focusState.isFocused) {
+                  autofill?.requestAutofillForNode(passwordAutofillNode)
+                } else {
+                  autofill?.cancelAutofillForNode(passwordAutofillNode)
+                }
+              },
+          singleLine = true,
+          visualTransformation = PasswordVisualTransformation(),
+          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+          enabled = !isBusy,
+        )
+      }
+      is LoginStep.ChooseProvider -> {
+        SigningInAs(current.identifier, enabled = !isBusy, onChange = backToStart)
+        OidcProviderButtons(current.providers, providersEnabled, oidcLoadingId) { provider ->
+          scope.launch { startProvider(provider, current.loginHint) }
+        }
       }
     }
-
-    for (provider in oidcProviders) {
-      Spacer(modifier = Modifier.height(8.dp))
-      OidcProviderButton(
-        provider = provider,
-        enabled = !isBusy && serverUrl.isNotBlank(),
-        loading = oidcLoadingId == provider.id,
-        onClick = {
-          scope.launch {
-            oidcLoadingId = provider.id
-            errorMessage = null
-            val normalizedUrl = serverUrl.trimEnd('/')
-            when (val result = authApi.oidcStart(normalizedUrl, provider.id)) {
-              is OidcStartResult.Success -> {
-                OidcLogin.pending.start(normalizedUrl, result.verifier)
-                if (!openInBrowserTab(context, result.authorizationUrl)) {
-                  OidcLogin.pending.take()
-                  errorMessage = OIDC_NO_BROWSER_MESSAGE
-                }
-              }
-              is OidcStartResult.Error -> {
-                errorMessage = result.message
-              }
-            }
-            oidcLoadingId = null
-          }
-        },
-      )
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    OutlinedTextField(
-      value = username,
-      onValueChange = { username = it },
-      label = { Text("Username") },
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .onGloballyPositioned { coordinates ->
-            usernameAutofillNode.boundingBox = coordinates.boundsInWindow()
-          }.onFocusChanged { focusState ->
-            if (focusState.isFocused) {
-              autofill?.requestAutofillForNode(usernameAutofillNode)
-            } else {
-              autofill?.cancelAutofillForNode(usernameAutofillNode)
-            }
-          },
-      singleLine = true,
-      enabled = !isBusy,
-    )
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    OutlinedTextField(
-      value = password,
-      onValueChange = { password = it },
-      label = { Text("Password") },
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .onGloballyPositioned { coordinates ->
-            passwordAutofillNode.boundingBox = coordinates.boundsInWindow()
-          }.onFocusChanged { focusState ->
-            if (focusState.isFocused) {
-              autofill?.requestAutofillForNode(passwordAutofillNode)
-            } else {
-              autofill?.cancelAutofillForNode(passwordAutofillNode)
-            }
-          },
-      singleLine = true,
-      visualTransformation = PasswordVisualTransformation(),
-      keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-      enabled = !isBusy,
-    )
 
     if (errorMessage != null) {
       Spacer(modifier = Modifier.height(8.dp))
@@ -461,44 +543,67 @@ fun LoginScreen(
       }
     }
 
-    Spacer(modifier = Modifier.height(24.dp))
-
-    Button(
-      onClick = {
-        scope.launch {
-          isLoading = true
-          errorMessage = null
-
-          val normalizedUrl = serverUrl.trimEnd('/')
-          val trimmedUsername = username.trim()
-
-          when (val result = authApi.login(normalizedUrl, trimmedUsername, password)) {
-            is LoginResult.Success -> {
-              onSaveCredentials(normalizedUrl, trimmedUsername, result.token)
-              onLoginSuccess()
+    when (val current = step) {
+      LoginStep.Identify -> {
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+          onClick = {
+            scope.launch {
+              isContinuing = true
+              errorMessage = null
+              stepMessage = null
+              val normalizedUrl = serverUrl.trimEnd('/')
+              val typed = username.trim()
+              when (val next = loginContinue(typed, authApi.loginNext(normalizedUrl, typed))) {
+                is LoginContinue.Step -> {
+                  password = ""
+                  step = next.step
+                }
+                is LoginContinue.StartProvider -> startProvider(next.provider, next.loginHint)
+                is LoginContinue.Stay -> {
+                  stepMessage = next.message
+                  errorMessage = next.error
+                }
+              }
+              isContinuing = false
             }
-            is LoginResult.Error -> {
-              errorMessage = result.message
-            }
-          }
-          isLoading = false
+          },
+          modifier = Modifier.fillMaxWidth(),
+          enabled = !isBusy && serverUrl.isNotBlank() && username.isNotBlank(),
+        ) {
+          BusyButtonContent(isContinuing, "Continue")
         }
-      },
-      modifier = Modifier.fillMaxWidth(),
-      enabled =
-        !isBusy &&
-          serverUrl.isNotBlank() &&
-          username.isNotBlank() &&
-          password.isNotBlank(),
-    ) {
-      if (isLoading) {
-        CircularProgressIndicator(
-          modifier = Modifier.size(20.dp),
-          strokeWidth = 2.dp,
-        )
-      } else {
-        Text("Login")
       }
+      is LoginStep.Password -> {
+        Spacer(modifier = Modifier.height(24.dp))
+        Button(
+          onClick = {
+            scope.launch {
+              isLoading = true
+              errorMessage = null
+              val normalizedUrl = serverUrl.trimEnd('/')
+              when (val result = authApi.login(normalizedUrl, current.identifier, password)) {
+                is LoginResult.Success -> {
+                  onSaveCredentials(normalizedUrl, current.identifier, result.token)
+                  onLoginSuccess()
+                }
+                is LoginResult.Error -> {
+                  errorMessage = result.message
+                }
+              }
+              isLoading = false
+            }
+          },
+          modifier = Modifier.fillMaxWidth(),
+          enabled = !isBusy && serverUrl.isNotBlank() && password.isNotBlank(),
+        ) {
+          BusyButtonContent(isLoading, "Login")
+        }
+        OidcProviderButtons(current.providers, providersEnabled, oidcLoadingId) { provider ->
+          scope.launch { startProvider(provider, null) }
+        }
+      }
+      is LoginStep.ChooseProvider -> {}
     }
 
     if (emailEnabled) {

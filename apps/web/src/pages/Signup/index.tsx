@@ -1,3 +1,5 @@
+import type { RefObject } from 'preact'
+
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
@@ -10,10 +12,11 @@ import {
   isPlayStoreBuild,
   startNativeOidc,
 } from '../../embed'
-import { fetchOidcProviders, startOidcLogin } from '../../state/api'
+import { discoverOidcProvider, fetchOidcProviders, startOidcLogin } from '../../state/api'
 import {
   auth,
   ensureStatusLoaded,
+  oidcDynamicRegistration,
   serverBilling,
   signup,
   type SignupMode,
@@ -22,6 +25,7 @@ import {
   statusFailed,
 } from '../../state/auth'
 import { invitationFromInput } from '../../utils/invitation'
+import { signupProviderForEmail } from '../../utils/login'
 import { authPageHref, nextFromQuery, rememberLoginNext } from '../../utils/oidc'
 import { signupBillingLine } from '../../utils/plan'
 import { signupProfileFields } from '../../utils/profile'
@@ -208,6 +212,81 @@ function ProviderSignupButtons({
   )
 }
 
+function SignupHeading({
+  invitation,
+  billingLine,
+}: {
+  invitation: string | undefined
+  billingLine: string | null
+}) {
+  return (
+    <>
+      <h1>Sign Up</h1>
+      {invitation && <p class="invitation-notice">You have been invited to create an account.</p>}
+      {billingLine && <p class="billing-notice">{billingLine}</p>}
+    </>
+  )
+}
+
+function EmailStep({
+  email,
+  checking,
+  error,
+  onEmail,
+  onContinue,
+  onSkip,
+  emailInput,
+}: {
+  email: string
+  checking: boolean
+  error: string | null
+  onEmail: (email: string) => void
+  onContinue: () => void
+  onSkip: () => void
+  emailInput: RefObject<HTMLInputElement>
+}) {
+  return (
+    <form
+      class="signup-form"
+      onSubmit={(e) => {
+        e.preventDefault()
+        onContinue()
+      }}
+    >
+      <div class="form-field">
+        <label for="email">Email (optional)</label>
+        <input
+          ref={emailInput}
+          id="email"
+          name="email"
+          type="email"
+          autoFocus
+          autoComplete="email"
+          maxLength={254}
+          value={email}
+          onInput={(e) => onEmail((e.target as HTMLInputElement).value)}
+        />
+        <p class="field-hint">Private: only you and the server's admins see it.</p>
+      </div>
+      {error && <p class="error">{error}</p>}
+      <button type="submit" class="primary" disabled={checking}>
+        {checking ? 'Checking…' : 'Continue'}
+      </button>
+      <p class="alt-mode-link">
+        <a
+          href="#"
+          onClick={(e) => {
+            e.preventDefault()
+            onSkip()
+          }}
+        >
+          Continue without email
+        </a>
+      </p>
+    </form>
+  )
+}
+
 export function Signup() {
   const { route, query } = useLocation()
   const embedded = isEmbedded()
@@ -221,6 +300,8 @@ export function Signup() {
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
   const emailInput = useRef<HTMLInputElement>(null)
+  const [stage, setStage] = useState<'email' | 'details'>('email')
+  const [checking, setChecking] = useState(false)
 
   const invitation = useMemo(() => {
     const params = new URLSearchParams(query)
@@ -252,6 +333,41 @@ export function Signup() {
 
   const unavailable = signupUnavailableReason(signupMode.value, statusFailed.value, invitation)
   if (unavailable) return <SignupUnavailableView unavailable={unavailable} embedded={embedded} next={next} />
+
+  const toDetails = () => {
+    setError(null)
+    setStage('details')
+  }
+
+  const startProviderSignup = async (providerId: string, loginHint: string): Promise<boolean> => {
+    if (embedded) {
+      return (
+        canStartNativeOidc() &&
+        startNativeOidc({ action: 'signup', invitation, login_hint: loginHint, provider_id: providerId })
+      )
+    }
+    rememberLoginNext(next)
+    window.location.assign(await startOidcLogin(providerId, invitation, loginHint))
+    return true
+  }
+
+  const onEmailContinue = async () => {
+    setError(null)
+    const typed = email.trim()
+    if (!typed) return toDetails()
+    if (emailInput.current && !emailInput.current.reportValidity()) return
+    if (!oidcDynamicRegistration.value) return toDetails()
+    setChecking(true)
+    try {
+      const provider = signupProviderForEmail(await discoverOidcProvider(typed))
+      if (provider && (await startProviderSignup(provider.id, typed))) return
+    } catch {
+      // Any failure to find or start a provider leaves the sign-up to the form.
+    } finally {
+      setChecking(false)
+    }
+    toDetails()
+  }
 
   const onPasskeySignup = async () => {
     setError(null)
@@ -307,12 +423,52 @@ export function Signup() {
     setLoading(false)
   }
 
-  return (
-    <div class="signup-page">
-      <h1>Sign Up</h1>
+  // Keyed apart: a reused node could carry the Back link's click on to the router as another link.
+  if (stage === 'email') {
+    return (
+      <div class="signup-page" key="email">
+        <SignupHeading invitation={invitation} billingLine={billingLine} />
 
-      {invitation && <p class="invitation-notice">You have been invited to create an account.</p>}
-      {billingLine && <p class="billing-notice">{billingLine}</p>}
+        <EmailStep
+          email={email}
+          checking={checking}
+          error={error}
+          emailInput={emailInput}
+          onEmail={setEmail}
+          onContinue={() => void onEmailContinue()}
+          onSkip={() => {
+            setEmail('')
+            toDetails()
+          }}
+        />
+
+        <ProviderSignupButtons embedded={embedded} invitation={invitation} next={next} />
+
+        {!embedded && (
+          <p class="login-link">
+            Already have an account? <a href={authPageHref('/login', next)}>Login</a>
+          </p>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div class="signup-page" key="details">
+      <SignupHeading invitation={invitation} billingLine={billingLine} />
+
+      <p class="signup-back">
+        <a
+          href="#"
+          onClick={(e) => {
+            e.preventDefault()
+            setError(null)
+            setStage('email')
+          }}
+        >
+          Back
+        </a>
+      </p>
 
       <div class="form-field">
         <label for="user">Username</label>
@@ -321,6 +477,7 @@ export function Signup() {
           name="user"
           type="text"
           required
+          autoFocus
           autoComplete="username webauthn"
           pattern="^[a-z][a-z0-9_]{2,30}$"
           value={username}
@@ -399,8 +556,6 @@ export function Signup() {
           }}
         />
       )}
-
-      <ProviderSignupButtons embedded={embedded} invitation={invitation} next={next} />
 
       {!embedded && (
         <p class="login-link">

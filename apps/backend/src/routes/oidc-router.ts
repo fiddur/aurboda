@@ -2,6 +2,9 @@ import type { Request } from 'express'
 
 import {
   type BaseResponse,
+  type LoginNextBody,
+  loginNextBodySchema,
+  type LoginNextResponse,
   type OidcDiscoverBody,
   oidcDiscoverBodySchema,
   type OidcDiscoverResponse,
@@ -24,6 +27,7 @@ import {
   type OidcStartResponse,
 } from '@aurboda/api-spec'
 
+import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
 
@@ -37,6 +41,7 @@ const EXPIRED_CODE_ERROR = 'This sign-in has expired or was used already; start 
 
 export interface OidcRouterDeps {
   discovery: Pick<OidcDiscovery, 'discover'>
+  loginNext: LoginNext
   /** Keys the per-address limit of outgoing lookups; undefined leaves it aside. */
   clientIp: (req: Request) => string | undefined
 }
@@ -45,12 +50,12 @@ export interface OidcRouterDeps {
  * Sign-in through OpenID Connect providers, mounted at the root. The `/auth/oidc/*` routes are
  * public (rate-limited by `mountRateLimits`); `/account/oidc/*` need a session. Sign-in and linking
  * run through browser redirects, from the web or the Android app, so there is no MCP twin; nor for
- * `/auth/oidc/discover`, which only leads to one.
+ * `/auth/oidc/discover` and `/auth/login/next`, which only lead to one or to `POST /login`.
  */
 export const createOidcRouter = (
   authMiddleware: AnyMiddleware,
   oidc: OidcService,
-  { discovery, clientIp }: OidcRouterDeps,
+  { discovery, loginNext, clientIp }: OidcRouterDeps,
 ): TypedRouter => {
   const router = typedRouter()
 
@@ -58,6 +63,14 @@ export const createOidcRouter = (
     '/auth/oidc/providers',
     async (_req, res) => {
       res.json({ providers: await oidc.listPublicProviders() })
+    },
+  )
+
+  router.post<Record<string, never>, LoginNextResponse, LoginNextBody>(
+    '/auth/login/next',
+    validateBody(loginNextBodySchema),
+    async (req, res) => {
+      res.json({ ...(await loginNext.next(req.body.identifier, clientIp(req))), success: true })
     },
   )
 

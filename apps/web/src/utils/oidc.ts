@@ -6,6 +6,8 @@ const ERROR_MESSAGES: Record<OidcErrorCode, string> = {
   already_linked: 'That sign-in is already linked to another account here.',
   domain_not_allowed:
     'That account is not allowed here: its email is not verified, or not in a domain this server accepts.',
+  email_in_use:
+    'An account here already has that email address. Log in to it, then link this sign-in under Settings → Linked sign-in providers.',
   expired: 'The sign-in took too long or was already used. Please try again.',
   failed: 'The sign-in did not succeed. Please try again.',
   not_linked:

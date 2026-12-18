@@ -80,4 +80,30 @@ class PasskeyErrorMessageTest {
     assertNull(passkeyRpId("""{"rpId":{"id":"example.org"}}"""))
     assertNull(passkeyRpId("not json"))
   }
+
+  @Test
+  fun `a passkey request is for the host of the server or a parent domain of it`() {
+    assertTrue(passkeyRpMatchesServer("health.example.org", "https://health.example.org"))
+    assertTrue(passkeyRpMatchesServer("example.org", "https://health.example.org/"))
+    assertTrue(passkeyRpMatchesServer("Example.org", "https://HEALTH.example.org:8443"))
+  }
+
+  @Test
+  fun `a passkey request for another site is refused`() {
+    assertFalse(passkeyRpMatchesServer("aurboda.net", "https://evil.example"))
+    assertFalse(passkeyRpMatchesServer("aurboda.net", "https://notaurboda.net"))
+    assertFalse(passkeyRpMatchesServer("health.example.org", "https://example.org"))
+    assertFalse(passkeyRpMatchesServer("app.example.org", "https://api.example.org"))
+    assertFalse(passkeyRpMatchesServer(null, "https://health.example.org"))
+    assertFalse(passkeyRpMatchesServer("", "https://health.example.org"))
+    assertFalse(passkeyRpMatchesServer("example.org", "not a url"))
+  }
+
+  @Test
+  fun `the refusal names the site asked for and the address of the server`() {
+    val error = passkeyOtherSiteError("aurboda.net", "https://evil.example")
+    assertTrue(error.message.contains("a passkey of aurboda.net"))
+    assertTrue(error.message.contains("(evil.example)"))
+    assertNull(error.helpUrl)
+  }
 }

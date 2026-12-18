@@ -14,7 +14,12 @@ import {
   createApiTokenResponseSchema,
 } from '../schemas/api-tokens.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
-import { oidcDiscoverBodySchema, oidcDiscoverResponseSchema } from '../schemas/oidc.ts'
+import {
+  loginNextBodySchema,
+  loginNextResponseSchema,
+  oidcDiscoverBodySchema,
+  oidcDiscoverResponseSchema,
+} from '../schemas/oidc.ts'
 import {
   oauthAuthorizationBodySchema,
   oauthAuthorizationResponseSchema,
@@ -106,6 +111,24 @@ const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
 const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
 
 export const paths: ZodOpenApiPathsObject = {
+  '/auth/login/next': {
+    post: {
+      description:
+        'The first step of signing in, for the one field that takes a username or an email. An email is only looked up for a sign-in provider on its domain (as `POST /auth/oidc/discover` does) and never matched to an account: `provider` with that provider and the email as `login_hint`, or `no_provider`. A username answers `password` with the enabled providers linked to the account, or `provider` with those when the account has no password its user knows. An unknown username answers exactly as an account with only a password does. Public; sign-in has no MCP twin.',
+      requestBody: { content: { 'application/json': { schema: loginNextBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: loginNextResponseSchema } },
+          description: 'How the sign-in goes on',
+        },
+        400: errorResponse('Nothing typed, or too long'),
+        429: errorResponse('Too many requests from this address'),
+      },
+      summary: 'Choose the next sign-in step',
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+  },
   '/auth/oidc/discover': {
     post: {
       description:

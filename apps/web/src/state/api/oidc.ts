@@ -2,6 +2,8 @@ import type {
   AddOidcProviderBody,
   DeleteOidcProviderResponse,
   BaseResponse,
+  LoginNextBody,
+  LoginNextResponse,
   OidcDiscoverResponse,
   OidcLinksResponse,
   OidcLoginResponse,
@@ -47,6 +49,13 @@ export const authorizationUrl = (data: OidcStartResponse): string => {
 /** The sign-in provider for an email the visitor typed, found from its domain. */
 export const discoverOidcProvider = async (email: string): Promise<OidcDiscoverResponse> => {
   const response = await axios.post<OidcDiscoverResponse>(`${API_URL}/auth/oidc/discover`, { email })
+  return response.data
+}
+
+/** How signing in goes on for the username or email typed in the one sign-in field. */
+export const fetchLoginNext = async (identifier: string): Promise<LoginNextResponse> => {
+  const body: LoginNextBody = { identifier }
+  const response = await axios.post<LoginNextResponse>(`${API_URL}/auth/login/next`, body)
   return response.data
 }
 
