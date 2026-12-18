@@ -87,6 +87,7 @@ import {
 } from './central-relays.ts'
 import {
   ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+  ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
   ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
   ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
   ALTER_USER_ACCOUNTS_SESSION_COLUMNS,
@@ -127,6 +128,8 @@ export interface ServerSettings {
   official_feed: OfficialFeedSetting
   /** Sign-in through providers found from the email (dynamic client registration); absent reads as on. */
   oidc_dynamic_registration: boolean
+  /** Whether passwords sign in; absent reads as on. */
+  password_sign_in: boolean
   payment_url: string
   price_text: string
   public_tag_pages: string[]
@@ -582,6 +585,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
         ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
         ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
         ...ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+        ...ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
         ...ALTER_USER_ACCOUNTS_SESSION_COLUMNS,
       ]) {
         await client.query(stmt)

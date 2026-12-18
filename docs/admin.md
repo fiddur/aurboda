@@ -122,18 +122,28 @@ class, never a recipient, a link or a token.
 A password reset or change ends the account's other session tokens; API tokens, MCP sign-ins and
 Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
-## Single sign-on providers
+## Sign-in
 
-**Admin settings → SSO providers (OpenID Connect)** adds the providers users can log in, link and
-optionally sign up with: Google, Microsoft Entra ID, GitLab, Keycloak, Authentik or any other
-OpenID Connect issuer. Setup per provider, the redirect URI and the rules are in [sso.md](sso.md).
+**Admin settings → Sign-in** holds how people get in. Its switches are also
+`GET`/`PATCH /admin/sign-in-settings` and the MCP tools `get_sign_in_settings` and
+`update_sign_in_settings`, and every change is written to the admin's audit log.
 
-The same section has the switch **Allow sign-in through providers found from the email (dynamic
-registration)**, on by default (`GET`/`PATCH /admin/sign-in-settings`, MCP `get_sign_in_settings`
-and `update_sign_in_settings`). On, Aurboda finds the provider for an email a user types and
-registers with it by itself; off, it registers nothing new and makes no new account or link through
-such a provider, while accounts already linked keep signing in. See
-[sso.md](sso.md#providers-found-from-the-email-dynamic-registration).
+- **Allow password sign-in**, on by default. Off, there is no password signup, change or reset; an
+  account with only a password keeps signing in with it and is asked to add a passkey or link a
+  provider, and every other account signs in with its passkey or provider. Passkeys are always
+  allowed. The section shows how many accounts have only a password, and turning the switch off is
+  refused unless the admin has a passkey or a linked provider. OwnTracks' Basic auth, API tokens and
+  MCP sign-ins are not affected. See [sso.md](sso.md#password-sign-in).
+- **Allow sign-in through providers found from the email (dynamic registration)**, on by default.
+  On, Aurboda finds the provider for an email a user types and registers with it by itself; off, it
+  registers nothing new and makes no new account or link through such a provider, while accounts
+  already linked keep signing in. See
+  [sso.md](sso.md#providers-found-from-the-email-dynamic-registration).
+- **Sign-in providers (OpenID Connect)** adds the providers users can log in, link and optionally
+  sign up with: Google, Microsoft Entra ID, GitLab, Keycloak, Authentik or any other OpenID Connect
+  issuer. A provider found from an email can be shown on the login page, which keeps it for good and
+  lets it sign up and link whatever the dynamic-registration switch says. Setup per provider, the
+  redirect URI and the rules are in [sso.md](sso.md).
 
 ## Usage counters
 

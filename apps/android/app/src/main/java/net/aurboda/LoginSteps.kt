@@ -6,6 +6,13 @@ import net.aurboda.api.models.OidcPublicProvider
 const val NO_PROVIDER_MESSAGE =
   "No sign-in provider was found for that address. Enter your username to sign in with a password."
 
+/** The web login page's sentence for a server with no password sign-in (apps/web/src/utils/login.ts). */
+const val NO_PASSWORD_MESSAGE =
+  "This server has no password sign-in. Use Sign in with passkey, or type your email to find your sign-in provider."
+
+/** The embedded Settings page that asks for a passkey or a provider (apps/web/src/utils/login.ts). */
+const val ADD_LOGIN_METHOD_PATH = "/settings?add_login_method=1#passkeys"
+
 /** Where the two-step login screen is: the one field, the password, or a choice of providers. */
 sealed class LoginStep {
   data object Identify : LoginStep()
@@ -52,5 +59,6 @@ fun loginContinue(
         LoginContinue.Step(LoginStep.ChooseProvider(identifier, result.providers, result.loginHint))
       }
     LoginNextResult.NoProvider -> LoginContinue.Stay(message = NO_PROVIDER_MESSAGE)
+    LoginNextResult.NoPassword -> LoginContinue.Stay(message = NO_PASSWORD_MESSAGE)
     is LoginNextResult.Error -> LoginContinue.Stay(error = result.message)
   }

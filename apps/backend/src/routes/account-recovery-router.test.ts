@@ -4,7 +4,11 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { AccountRecovery } from '../services/account-recovery.ts'
 
-import { createAccountRecoveryRouter, INVALID_LINK_ERROR } from './account-recovery-router.ts'
+import {
+  createAccountRecoveryRouter,
+  INVALID_LINK_ERROR,
+  RECOVERY_PASSWORD_OFF_ERROR,
+} from './account-recovery-router.ts'
 
 const build = (overrides: Partial<AccountRecovery> = {}) => {
   const recovery: AccountRecovery = {
@@ -80,10 +84,23 @@ describe('POST /account/recovery/complete', () => {
   })
 
   test('a refused link is a 400 with the generic message', async () => {
-    const { app } = build({ completeRecovery: vi.fn(async () => ({ ok: false as const })) })
+    const { app } = build({
+      completeRecovery: vi.fn(async () => ({ error: 'invalid_link' as const, ok: false as const })),
+    })
     const res = await supertest(app).post('/account/recovery/complete').send({ token: 'abc' })
     expect(res.status).toBe(400)
     expect(res.body).toEqual({ error: INVALID_LINK_ERROR, success: false })
+  })
+
+  test('a new password while passwords are off is a 409 saying to sign in and add another way', async () => {
+    const { app } = build({
+      completeRecovery: vi.fn(async () => ({ error: 'passwords_off' as const, ok: false as const })),
+    })
+    const res = await supertest(app)
+      .post('/account/recovery/complete')
+      .send({ new_password: 'pw', token: 'abc' })
+    expect(res.status).toBe(409)
+    expect(res.body).toEqual({ error: RECOVERY_PASSWORD_OFF_ERROR, success: false })
   })
 })
 

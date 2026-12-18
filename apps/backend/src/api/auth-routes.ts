@@ -23,6 +23,7 @@ import { createApiTokenBodySchema, signupBodySchema } from '@aurboda/api-spec'
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
+import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
@@ -43,7 +44,7 @@ import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
 import { readPublicTagPages } from '../services/public-tags.ts'
 import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
-import { readSignInSettings } from '../services/sign-in-settings.ts'
+import { readPasswordSignIn, readSignInSettings } from '../services/sign-in-settings.ts'
 import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
 import { validateBody } from '../validation.ts'
@@ -60,11 +61,18 @@ interface AuthRoutesDeps {
   userDb: Client
   unauthorized: Error
   userExists: (username: string) => Promise<boolean>
+  passwordOnly: Pick<PasswordOnlyAccounts, 'isPasswordOnly'>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
 
 export { isValidUsername, RESERVED_USERNAMES, USERNAME_REGEX } from '../services/account-signup.ts'
+
+export const PASSWORD_SIGNUP_OFF_ERROR =
+  'Password sign-up is turned off on this server. Sign up with a passkey or a sign-in provider.'
+
+export const PASSWORD_LOGIN_OFF_ERROR =
+  'Password sign-in is turned off on this server. Sign in with your passkey or your sign-in provider.'
 
 /** The account creation `/signup` uses, for the other ways to sign up. */
 export const accountSignupDeps = ({
@@ -103,6 +111,7 @@ export const registerAuthRoutes = ({
   userDb,
   unauthorized,
   userExists,
+  passwordOnly,
   startEmailVerification,
 }: AuthRoutesDeps): void => {
   const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
@@ -136,6 +145,7 @@ export const registerAuthRoutes = ({
       federation: true,
       official_feed: officialFeedLive,
       oidc_dynamic_registration: signIn.dynamic_registration,
+      password_sign_in: signIn.password_sign_in,
       product: 'aurboda',
       public_tag_pages: publicTagPages,
       signup_allowed: signupMode === 'open',
@@ -152,6 +162,10 @@ export const registerAuthRoutes = ({
     async (req, res, next) => {
       const { username, password, invitation, display_name, email } = req.body
       try {
+        if (!(await readPasswordSignIn(centralDb))) {
+          res.status(403).json({ error: PASSWORD_SIGNUP_OFF_ERROR, success: false })
+          return
+        }
         const result = await createAccount(signupDeps, {
           display_name,
           email,
@@ -208,6 +222,20 @@ export const registerAuthRoutes = ({
       return next(httpError(503, 'Service unavailable'))
     }
 
+    let addLoginMethod = false
+    try {
+      if (!(await readPasswordSignIn(centralDb))) {
+        if (!(await passwordOnly.isPasswordOnly(user))) {
+          attempt.inconclusive()
+          return next(httpError(403, PASSWORD_LOGIN_OFF_ERROR))
+        }
+        addLoginMethod = true
+      }
+    } catch (err) {
+      attempt.inconclusive()
+      return next(err)
+    }
+
     // No schema work here. Login only authenticates: the deploy-time sweep and
     // the auth middleware migrate, and `query()` repairs drift lazily when a
     // statement hits a schema error (#1125).
@@ -221,7 +249,7 @@ export const registerAuthRoutes = ({
       .catch(() => {})
 
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ is_admin: isAdmin, token }))
+    res.end(JSON.stringify({ is_admin: isAdmin, token, ...(addLoginMethod && { add_login_method: true }) }))
   })
 
   // Deprecated for `POST /auth/tokens`, but kept: agents hold such tokens, and the web session is one.

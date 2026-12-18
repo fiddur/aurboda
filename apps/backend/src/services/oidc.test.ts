@@ -37,6 +37,7 @@ const provider = (overrides: Partial<OidcProviderRecord> = {}): OidcProviderReco
   issuer: 'https://accounts.google.com',
   last_used_at: null,
   preset: 'google',
+  show_on_login: false,
   token_endpoint_auth_method: null,
   updated_at: T0,
   ...overrides,
@@ -1165,9 +1166,21 @@ describe('OIDC flow service', () => {
       )
     })
 
-    test('the public list leaves dynamic providers out', async () => {
-      const { service } = setup({ providers: [provider(), dynamicProvider()] })
-      expect((await service.listPublicProviders()).map((p) => p.id)).toEqual(['google'])
+    test('the public list leaves dynamic providers out, unless the admin shows them on the login page', async () => {
+      const { service } = setup({
+        providers: [
+          provider(),
+          dynamicProvider(),
+          dynamicProvider({ id: 'dyn-2', issuer: 'https://shown.example', show_on_login: true }),
+          dynamicProvider({
+            enabled: false,
+            id: 'dyn-3',
+            issuer: 'https://off.example',
+            show_on_login: true,
+          }),
+        ],
+      })
+      expect((await service.listPublicProviders()).map((p) => p.id)).toEqual(['google', 'dyn-2'])
     })
 
     test('start passes the typed login_hint on, and only that', async () => {
@@ -1297,6 +1310,18 @@ describe('OIDC flow service', () => {
       test('a configured provider is not affected', async () => {
         const { service } = setup({ dynamicEnabled: false })
         expect(await service.start('google', { intent: 'link', username: 'ada' })).toMatchObject({ ok: true })
+      })
+
+      test('a provider the admin shows on the login page takes links and signups as a configured one', async () => {
+        const { service, startAndCallback } = setup({
+          dynamicEnabled: false,
+          identityFor: () => dynIdentity(),
+          providers: [dynamicProvider({ show_on_login: true })],
+        })
+        expect(await service.start('dyn-1', { intent: 'link', username: 'ada' })).toMatchObject({ ok: true })
+        expect(await startAndCallback({ intent: 'login' }, {}, 'dyn-1')).toMatch(
+          new RegExp(`^${WEB}/signup/oidc#code=`),
+        )
       })
     })
 

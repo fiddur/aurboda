@@ -432,8 +432,10 @@ the server URL, **Sign in with passkey** (Credential Manager), one button per
 and **Continue**, which asks `AuthApi.loginNext` (`POST /auth/login/next`). `loginContinue` in
 `LoginSteps.kt`, a pure function with its own tests, turns the answer into the next step: the
 password step ("Signing in as …" with **Change**, the password, **Login** and a button per linked
-provider), a provider started at once with the typed email as its hint, a choice of providers, or
-the no-provider sentence under the field. A server without the route (404) answers the password
+provider), a provider started at once with the typed email as its hint, a choice of providers, the
+no-provider sentence under the field, or, on a server with
+[password sign-in turned off](sso.md#password-sign-in), the no-password sentence
+(`LoginNextResult.NoPassword`, `NO_PASSWORD_MESSAGE`). A server without the route (404) answers the password
 step, so an older server works as before. Changing the server URL goes back to the first step. Both
 autofill nodes (username and password) stay registered, so a password manager fills and saves the
 pair across the two steps. The providers load with the email check, half a second after the server URL stops changing
@@ -441,6 +443,13 @@ pair across the two steps. The providers load with the email check, half a secon
 failed to load (offline, or the server failing) is tried again on each `ON_RESUME` and each time a
 network becomes available, so coming back to the app or online brings the buttons and the recovery
 link.
+
+A login the server refuses shows the server's own `error` (`AuthApi.login` reads it from any non-2xx
+answer), such as the sentence a server with passwords off gives an account that has another way in.
+A password login on such a server that answers `add_login_method: true` (a password-only account)
+signs in as usual and then opens the embedded Settings page at `ADD_LOGIN_METHOD_PATH`
+(`/settings?add_login_method=1#passkeys`) in the More tab, where the page says to add a passkey or
+link a sign-in provider.
 
 A provider button starts an app sign-in (`AuthApi.oidcStart`, `{"client": "app"}`), keeps the
 verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and opens the provider in a
@@ -911,8 +920,20 @@ are the real ones. Espresso-Web (`onWebView`) drives the pages. For the RP ID ch
 server must name the address the emulator uses, so the workflow sets `TRYOUT_WEB_HOST` to
 `http://10.0.2.2:8080`, which `tryouts/docker-compose.yml` takes as `WEB_HOST` (its default stays
 `http://localhost:<port>`): the RP ID is then `10.0.2.2` and `http://10.0.2.2:8080` an expected
-origin. Both tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
-steps they share), so their order does not matter.
+origin.
+
+`PasswordOffTest` turns [password sign-in](sso.md#password-sign-in) off and back on. Over HTTP
+(`EmulatorApi.kt`) it logs in as the run's user (the server's first account, so an admin), gives it a
+passkey with the software authenticator (the server refuses to turn passwords off for an admin
+without another way in), signs up a fresh password-only `pw…` account and turns the switch off
+(`PATCH /admin/sign-in-settings`). In the app the `pw…` account logs in with its password and lands
+on Settings with the notice to add another way in (`add-method`); after **Log Out** on
+**More → Account & server**, the admin's password is turned away with the server's sentence and the
+app stays signed out (`refused`; its screenshots are prefixed `password-off-`). The switch is turned
+back on in a `finally`, and the test fails when that does not work, so the other tests find it on.
+
+All three tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
+steps they share, the two-step login among them), so their order does not matter.
 
 The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
 (the whole device log), `backend.log` and the instrumented test report; the job summary lists the

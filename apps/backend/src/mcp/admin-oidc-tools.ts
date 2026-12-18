@@ -52,7 +52,7 @@ export const registerAdminOidcTools = (
 
   server.tool(
     'update_oidc_provider',
-    'Change a single sign-on provider. An omitted field, the client secret included, keeps its value; a new issuer is checked like on add, and refused while accounts are linked to the provider (their links are keyed on the issuer). A provider found from an email (dynamic: true) can only be enabled or disabled. Admin-only.',
+    'Change a single sign-on provider. An omitted field, the client secret included, keeps its value; a new issuer is checked like on add, and refused while accounts are linked to the provider (their links are keyed on the issuer). A provider found from an email (dynamic: true) can only be enabled, disabled or shown on the login page for everyone (show_on_login), which also lets it take signups and links while sign-in through found providers is off; show_on_login is refused for a configured provider. Admin-only.',
     {
       id: oidcProviderIdSchema.describe('Provider id, from list_oidc_providers'),
       ...updateOidcProviderBodySchema.shape,
@@ -91,7 +91,7 @@ export const registerAdminOidcTools = (
 
   server.tool(
     'get_sign_in_settings',
-    "Read the server's sign-in settings: dynamic_registration, whether sign-in may go through providers found from the email a user types, which Aurboda registers with by itself. Admin-only.",
+    "Read the server's sign-in settings: dynamic_registration, whether sign-in may go through providers found from the email a user types, which Aurboda registers with by itself; password_sign_in, whether passwords sign in; and password_only_accounts, how many accounts have only a password (no passkey, no linked provider). Admin-only.",
     {},
     async () => {
       const denied = await requireAdmin()
@@ -102,12 +102,14 @@ export const registerAdminOidcTools = (
 
   server.tool(
     'update_sign_in_settings',
-    "Change the server's sign-in settings; an omitted one keeps its value. dynamic_registration false registers no new provider from an email and lets no new account or link be made through one; accounts linked already keep signing in. Admin-only.",
+    "Change the server's sign-in settings; an omitted one keeps its value. dynamic_registration false registers no new provider from an email and lets no new account or link be made through one; accounts linked already keep signing in. password_sign_in false ends password signup and password changes, and a password then signs in only an account with no other way in, which is asked to add one; refused unless your own account has a passkey or an enabled linked provider. Passkeys are always allowed. Admin-only.",
     { ...updateSignInSettingsBodySchema.shape },
     async (params) => {
       const denied = await requireAdmin()
       if (denied) return errorResponse(denied)
-      return jsonResponse({ settings: await signInSettings.update(user, params), success: true })
+      const result = await signInSettings.update(user, params)
+      if (!result.ok) return errorResponse(result.error)
+      return jsonResponse({ settings: result.settings, success: true })
     },
   )
 }

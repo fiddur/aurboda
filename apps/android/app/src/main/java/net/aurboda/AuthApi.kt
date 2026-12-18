@@ -17,6 +17,7 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import net.aurboda.api.models.BaseResponse
 import net.aurboda.api.models.LoginBody
 import net.aurboda.api.models.LoginNextBody
 import net.aurboda.api.models.LoginNextResponse
@@ -40,9 +41,12 @@ import net.aurboda.api.models.SignupMode
 private const val TAG = "AuthApi"
 
 sealed class LoginResult {
-    data class Success(val token: String) : LoginResult()
+    /** [addLoginMethod]: the server is turning passwords off and the account has no other way in yet. */
+    data class Success(val token: String, val addLoginMethod: Boolean = false) : LoginResult()
     data class Error(val message: String) : LoginResult()
 }
+
+internal const val LOGIN_FAILED_MESSAGE = "Login failed"
 
 sealed class OidcStartResult {
     data class Success(val authorizationUrl: String, val verifier: String) : OidcStartResult()
@@ -60,6 +64,9 @@ sealed class LoginNextResult {
     /** An email was typed and no sign-in provider was found for it. */
     data object NoProvider : LoginNextResult()
 
+    /** The server has no password sign-in: a passkey, or an email to find a provider. */
+    data object NoPassword : LoginNextResult()
+
     data class Error(val message: String) : LoginNextResult()
 }
 
@@ -69,6 +76,7 @@ internal fun loginNextResult(response: LoginNextResponse): LoginNextResult {
     val providers = response.providers.orEmpty()
     return when {
         response.step == LoginNextStep.no_provider -> LoginNextResult.NoProvider
+        response.step == LoginNextStep.no_password -> LoginNextResult.NoPassword
         response.step == LoginNextStep.provider && providers.isNotEmpty() ->
             LoginNextResult.Provider(providers, response.loginHint?.takeIf { it.isNotEmpty() })
         else -> LoginNextResult.Password(providers)
@@ -119,12 +127,19 @@ class AuthApi(private val httpClient: HttpClient) {
                 contentType(ContentType.Application.Json)
                 setBody(LoginBody(password = password, username = username))
             }
+            if (!response.status.isSuccess()) {
+                val error = runCatching { response.body<BaseResponse>().error }.getOrNull()
+                Log.d(TAG, "Login refused: ${response.status}")
+                return LoginResult.Error(error ?: LOGIN_FAILED_MESSAGE)
+            }
             val loginResponse = response.body<LoginResponse>()
             Log.d(TAG, "Login successful for user: $username")
-            LoginResult.Success(loginResponse.token)
+            LoginResult.Success(loginResponse.token, addLoginMethod = loginResponse.addLoginMethod == true)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Login failed: ${e.message}", e)
-            LoginResult.Error(e.message ?: "Login failed")
+            LoginResult.Error(e.message ?: LOGIN_FAILED_MESSAGE)
         }
     }
 

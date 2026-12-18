@@ -35,7 +35,7 @@ export type VerificationSendResult =
 
 export type RecoveryCompletion =
   | { ok: true; username: string; token: string; is_admin: boolean }
-  | { ok: false }
+  | { ok: false; error: 'invalid_link' | 'passwords_off' }
 
 export interface AccountRecovery {
   /** Sends a verification link to the account's current address, unless it is verified already. */
@@ -65,6 +65,8 @@ export interface AccountRecoveryDeps {
    * transaction holding the recovery token.
    */
   setPassword: (username: string, password: string, accounts: AccountsInTokenTransaction) => Promise<void>
+  /** The admin's switch; off, a recovery link only signs in. */
+  passwordSignIn: () => Promise<boolean>
   createSessionToken: (username: string, issuedAt?: Date) => string
   /** Tells this process at once that sessions issued before `validFrom` are no longer valid. */
   sessionsEnded: (username: string, validFrom: Date) => void
@@ -89,6 +91,7 @@ export const createAccountRecovery = ({
   webHost,
   isValidUsername,
   setPassword,
+  passwordSignIn,
   createSessionToken,
   sessionsEnded,
   clearFailedLogins,
@@ -146,6 +149,7 @@ export const createAccountRecovery = ({
 
   return {
     completeRecovery: async (token, newPassword) => {
+      if (newPassword !== undefined && !(await passwordSignIn())) return { error: 'passwords_off', ok: false }
       const recovered: { account?: UserAccount & { email: string }; validFrom?: Date } = {}
       await centralDb.consumeAccountEmailToken(
         hashEmailLinkToken(token),
@@ -167,7 +171,7 @@ export const createAccountRecovery = ({
         },
       )
       const { account } = recovered
-      if (!account) return { ok: false }
+      if (!account) return { error: 'invalid_link', ok: false }
       const { username } = account
       const reset = newPassword !== undefined
       if (reset) clearFailedLogins(username)

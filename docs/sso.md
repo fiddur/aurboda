@@ -27,8 +27,10 @@ and links through a browser tab and finishes each itself.
 
 ## Admin setup
 
-**Admin settings → SSO providers (OpenID Connect)** lists the providers and shows the **redirect
-URI**, the one URL to register with every provider:
+**Admin settings → Sign-in** holds everything about how people get in: the
+[password switch](#password-sign-in), the [switch](#the-admin-switch) for providers found from the
+email, and **Sign-in providers (OpenID Connect)**, which lists the providers and shows the
+**redirect URI**, the one URL to register with every provider:
 
 ```
 <API_BASE_URL>/auth/oidc/callback      e.g. https://aurboda.example.com/api/auth/oidc/callback
@@ -59,7 +61,8 @@ The same is available over REST (`/admin/oidc-providers`) and MCP (`list_oidc_pr
 `add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider`), admin-only.
 
 The list also shows the providers Aurboda [found from an email](#providers-found-from-the-email-dynamic-registration),
-marked **Found from an email**; those can only be enabled, disabled or deleted.
+marked **Found from an email**; those can only be enabled, disabled,
+[shown on the login page](#what-the-admin-can-do-with-one) or deleted.
 
 ### Google
 
@@ -123,7 +126,7 @@ identifiers. From there it is the same flow as for any provider, with the typed 
 
 ### The admin switch
 
-**Admin settings → SSO providers → Allow sign-in through providers found from the email (dynamic
+**Admin settings → Sign-in → Allow sign-in through providers found from the email (dynamic
 registration)**, on by default; also `GET`/`PATCH /admin/sign-in-settings` and the MCP tools
 `get_sign_in_settings` and `update_sign_in_settings`. A change is written to the admin's audit log.
 Off:
@@ -133,7 +136,9 @@ Off:
   ends as `not_linked`, a link start answers 404, and a signup or link code from before is refused
   as expired;
 - accounts already linked through such a provider **keep signing in** with it, which is why a
-  registration that has expired is still renewed with its issuer while the switch is off.
+  registration that has expired is still renewed with its issuer while the switch is off;
+- a provider the admin has [shown on the login page](#what-the-admin-can-do-with-one) is not
+  affected: it signs up, links and signs in as one of the admin's own.
 
 `GET /status` says whether it is on (`oidc_dynamic_registration`).
 
@@ -141,10 +146,19 @@ Off:
 
 A provider found from an email is a row among the others, with an id `dyn-` and 24 hex characters
 (from the issuer), its issuer's host as the name, signup allowed and no domain list. The admin can
-only enable, disable or delete it (any other change is refused, 400). A disabled one stays (the
-clean-up of unused ones never removes it), so an email that leads to its issuer finds nothing and it
-is not registered again. An admin cannot add a
+only enable, disable, show on the login page or delete it (any other change is refused, 400). A
+disabled one stays (the clean-up of unused ones never removes it), so an email that leads to its
+issuer finds nothing and it is not registered again. An admin cannot add a
 provider whose id starts with `dyn-`.
+
+**Show on the login page** (`show_on_login`, through `PUT /admin/oidc-providers/{id}` or the MCP
+tool `update_oidc_provider`) adopts a found provider: "Everyone who opens the login page sees this
+button." While it is on and the provider enabled, the provider is listed on the open login page
+(`GET /auth/oidc/providers`) like the admin's own, the clean-up never removes it, and the
+[dynamic-registration switch](#the-admin-switch) no longer blocks it. Its email still counts as
+verified only by [the rule below](#the-rules-that-keep-it-safe). The admin's own providers are
+always shown, so the field is only for found ones (on another provider it is refused, 400), and it
+is `false` for those in every answer.
 
 ### The rules that keep it safe
 
@@ -178,10 +192,47 @@ provider whose id starts with `dyn-`.
   domain controls, and that answer is not cached; the per-client limit still answers 429.
 - **Pruning.** A provider found this way that no account is linked to is deleted a day after its last
   use, and beyond the newest 200 such, but never while a sign-in through it is under way (a flow
-  row, itself gone after ten minutes).
+  row, itself gone after ten minutes), and never once it is shown on the login page.
 - **Expiry.** A registration whose secret has expired is renewed (same row, new client) before it is
   used. When the token endpoint refuses the client (`invalid_client`), that sign-in fails and the
   next one registers again.
+
+## Password sign-in
+
+**Admin settings → Sign-in → Allow password sign-in**, on by default; also the `password_sign_in`
+field of `GET`/`PATCH /admin/sign-in-settings` and of the MCP tools `get_sign_in_settings` and
+`update_sign_in_settings`. `GET /status` says whether it is on (`password_sign_in`; an older server
+leaves it out, which reads as on). A change is written to the admin's audit log with the number of
+password-only accounts. [Passkeys](passkeys.md) are always allowed.
+
+A **password-only account** is one with a usable password, no passkey and no link to an enabled
+provider. The section shows how many there are ("3 accounts have only a password.",
+`password_only_accounts`), and turning the switch off asks first with that number.
+
+Off:
+
+- **No password signup.** `POST /signup` answers 403. The signup page offers only
+  **Sign up with passkey** and the providers; a browser without passkeys and a server without
+  providers say "Signing up on this server needs a passkey or a sign-in provider. …".
+- **No password change or reset.** `POST /account/password` answers 409, and so does a
+  [recovery link](account-recovery.md#with-password-sign-in-off) used with a new password, which
+  then stays unused. A recovery link still signs the user in, to add a passkey or link a provider.
+- **The password still signs in a password-only account**, so nobody is locked out by the switch:
+  `POST /login` answers as before, plus `add_login_method: true`, and the web and the app take the
+  user to Settings, where "This server is turning off password sign-in. Add a passkey or link a
+  sign-in provider now. …" stands above the passkeys and the providers. Once the account has
+  another way in, its password stops working.
+- **Every other account is turned away** after its password has been checked: a right password
+  answers 403, "Password sign-in is turned off on this server. Sign in with your passkey or your
+  sign-in provider." A wrong one answers 401 as before, and the 403 does not count towards the login
+  rate limit.
+
+**The admin cannot lock themself out.** Turning the switch off is refused (409) unless the admin
+asking has a passkey or a link to an enabled provider.
+
+**Not affected**: OwnTracks' Basic auth with the account password, API tokens and MCP clients sign
+in as before ([#2497](https://github.com/fiddur/aurboda/issues/2497) tracks them). For OwnTracks an
+API token is the better choice anyway.
 
 ## Identifier-first sign-in
 
@@ -201,6 +252,18 @@ The password step shows "Signing in as …" with **Change**, and keeps the usern
 password managers see, so they fill and save the pair. **Sign in with passkey** stays on both steps,
 and a passkey is also offered in the field's autofill as the page opens (see
 [passkeys.md](passkeys.md)).
+
+With [password sign-in](#password-sign-in) off, emails are answered as above, and a username:
+
+| Typed                                                               | Answer                                       | The page                                                                  |
+| ------------------------------------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------- |
+| A username with enabled providers linked                            | `provider`, those providers, no `login_hint` | starts the one at once, or a button each                                  |
+| Anything else, while any password-only account exists on the server | `password`, no providers                     | password step                                                             |
+| Anything else, when none does                                       | `no_password`                                | stays, "This server has no password sign-in. Use Sign in with passkey, …" |
+
+The second row is the same for every username, so it tells nothing about any one account; what it
+gives away is whether the server has any password-only account at all. That answer is kept for a
+minute, and dropped when a passkey is added or removed.
 
 **An email never finds an account.** A value with `@` is only looked up for a provider on its domain;
 `POST /login` stays username and password. **What a visitor can learn**: typing a username tells
@@ -236,6 +299,9 @@ linked already still logs in.
   address and **Find provider**; when a provider is found its sign-in opens with your address filled
   in, otherwise "No sign-in provider was found for that address."
 - **Unlink**: the **Unlink** button. It is disabled for the last way into the account.
+- **Remove your password**: Settings → **Password** → **Remove my password**, with the current
+  password, once a passkey or a provider link is another way in (see
+  [account-recovery.md](account-recovery.md#removing-your-password)).
 - **Sign up**: on the signup page, type your email (a provider found for it takes over), or
   **Sign up with Google** or **Continue with …**, then pick a username (prefilled from the email when it is free). The provider's email becomes the account's
   email, verified when the provider says it is; otherwise a confirmation link is sent. In the app, a
@@ -258,8 +324,8 @@ An account created through a provider has a password nobody knows. Setting one t
 
 The ways into an account are its password (unless the account was created through a provider and
 no password was set since), each passkey and each provider link. Unlinking a provider and deleting
-a passkey are refused while it is the last one. `GET /account/oidc/links` returns the count as
-`login_methods`.
+a passkey are refused while it is the last one, and so is removing the password. `GET
+/account/oidc/links` returns the count as `login_methods`.
 
 ## How it works
 

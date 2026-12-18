@@ -3,7 +3,12 @@ import { describe, expect, test, vi } from 'vitest'
 import type { OidcLinkRecord, OidcProviderInput, OidcProviderRecord } from './central-oidc.ts'
 
 import { createLoginMethodCounter } from './login-methods.ts'
-import { createOidcProviderAdmin, oidcRedirectUri } from './oidc-providers.ts'
+import {
+  createOidcProviderAdmin,
+  DYNAMIC_PROVIDER_EDIT_ERROR,
+  oidcRedirectUri,
+  SHOW_ON_LOGIN_CONFIGURED_ERROR,
+} from './oidc-providers.ts'
 
 const T0 = new Date('2026-11-16T10:00:00Z')
 const REDIRECT = oidcRedirectUri('https://aurboda.test/api')
@@ -23,6 +28,7 @@ const record = (overrides: Partial<OidcProviderRecord> = {}): OidcProviderRecord
   issuer: 'https://accounts.google.com',
   last_used_at: null,
   preset: 'google',
+  show_on_login: false,
   token_endpoint_auth_method: null,
   updated_at: T0,
   ...overrides,
@@ -93,6 +99,7 @@ describe('OIDC provider admin', () => {
       issuer: 'https://accounts.google.com',
       preset: 'google',
       redirect_uri: 'https://aurboda.test/api/auth/oidc/callback',
+      show_on_login: false,
       updated_at: T0.toISOString(),
     })
     expect(listed[1].client_secret_set).toBe(false)
@@ -201,7 +208,32 @@ describe('OIDC provider admin, providers found from an email', () => {
 
   test('lists a dynamic provider as dynamic', async () => {
     const { admin } = setup({ providers: [dynamic()] })
-    expect((await admin.list())[0]).toMatchObject({ dynamic: true, id: 'dyn-aaaaaaaaaaaaaaaaaaaaaaaa' })
+    expect((await admin.list())[0]).toMatchObject({
+      dynamic: true,
+      id: 'dyn-aaaaaaaaaaaaaaaaaaaaaaaa',
+      show_on_login: false,
+    })
+  })
+
+  test('a dynamic provider can be shown on the login page', async () => {
+    const { admin, store } = setup({ providers: [dynamic()] })
+    expect(await admin.update('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', { show_on_login: true })).toMatchObject({
+      ok: true,
+      provider: { show_on_login: true },
+    })
+    expect(store.updateOidcProvider).toHaveBeenCalledWith('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', {
+      show_on_login: true,
+    })
+  })
+
+  test('show_on_login is refused for a configured provider', async () => {
+    const { admin, store } = setup({ providers: [record()] })
+    expect(await admin.update('google', { show_on_login: true })).toEqual({
+      error: SHOW_ON_LOGIN_CONFIGURED_ERROR,
+      ok: false,
+      status: 400,
+    })
+    expect(store.updateOidcProvider).not.toHaveBeenCalled()
   })
 
   test('a dynamic provider can be enabled or disabled', async () => {
@@ -222,7 +254,7 @@ describe('OIDC provider admin, providers found from an email', () => {
   ])('changing anything else on a dynamic provider is a 400: %o', async (body) => {
     const { admin, store } = setup({ providers: [dynamic()] })
     expect(await admin.update('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', body)).toEqual({
-      error: 'A provider found from an email can only be enabled, disabled or deleted',
+      error: DYNAMIC_PROVIDER_EDIT_ERROR,
       ok: false,
       status: 400,
     })

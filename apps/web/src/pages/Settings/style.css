@@ -718,3 +718,12 @@
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
+
+.remove-password {
+  margin-top: 1.5rem;
+}
+
+.remove-password h3 {
+  font-size: 1.05rem;
+  margin-bottom: 0.25rem;
+}

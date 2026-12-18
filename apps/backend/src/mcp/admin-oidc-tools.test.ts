@@ -28,9 +28,14 @@ const setup = (isAdmin: boolean) => {
     remove: vi.fn(async () => ({ ok: true as const, removed_links: 2, stranded_users: 0 })),
     update: vi.fn(async () => ({ error: 'Provider not found', ok: false as const, status: 404 as const })),
   }
+  const settings = { dynamic_registration: true, password_only_accounts: 1, password_sign_in: true }
   const signInSettings: SignInSettingsAdmin = {
-    read: vi.fn(async () => ({ dynamic_registration: true })),
-    update: vi.fn(async () => ({ dynamic_registration: false })),
+    read: vi.fn(async () => settings),
+    update: vi.fn(async (_admin, body) =>
+      body.password_sign_in === false
+        ? { error: 'Add a passkey first', ok: false as const, status: 409 as const }
+        : { ok: true as const, settings: { ...settings, dynamic_registration: false } },
+    ),
   }
   registerAdminOidcTools(server, 'fiddur', { isAdmin: async () => isAdmin }, providers, signInSettings)
   const call = (name: string, params: Record<string, unknown> = {}) => tools.get(name)!(params)
@@ -52,13 +57,23 @@ describe('admin OIDC tools', () => {
   test('reads and changes the sign-in settings as the admin', async () => {
     const { call, signInSettings } = setup(true)
     expect(JSON.parse((await call('get_sign_in_settings')).content[0].text)).toEqual({
-      settings: { dynamic_registration: true },
+      settings: { dynamic_registration: true, password_only_accounts: 1, password_sign_in: true },
       success: true,
     })
     expect(
       JSON.parse((await call('update_sign_in_settings', { dynamic_registration: false })).content[0].text),
-    ).toEqual({ settings: { dynamic_registration: false }, success: true })
+    ).toEqual({
+      settings: { dynamic_registration: false, password_only_accounts: 1, password_sign_in: true },
+      success: true,
+    })
     expect(signInSettings.update).toHaveBeenCalledWith('fiddur', { dynamic_registration: false })
+  })
+
+  test('answers a refused change as an error', async () => {
+    const { call } = setup(true)
+    const result = await call('update_sign_in_settings', { password_sign_in: false })
+    expect(result.isError).toBe(true)
+    expect(result.content[0].text).toContain('Add a passkey first')
   })
 
   test('refuses a non-admin the sign-in settings', async () => {

@@ -195,6 +195,7 @@ fun LoginScreen(
     throw IllegalStateException("onSaveCredentials must be provided")
   },
   onLoginSuccess: () -> Unit,
+  onAddLoginMethod: () -> Unit = {},
   canCreateAccount: Boolean = false,
   onCreateAccount: (serverUrl: String) -> Unit = {},
 ) {
@@ -586,6 +587,7 @@ fun LoginScreen(
                 is LoginResult.Success -> {
                   onSaveCredentials(normalizedUrl, current.identifier, result.token)
                   onLoginSuccess()
+                  if (result.addLoginMethod) onAddLoginMethod()
                 }
                 is LoginResult.Error -> {
                   errorMessage = result.message

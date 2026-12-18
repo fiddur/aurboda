@@ -1,4 +1,4 @@
-import type { ServerStatusResponse, SignupProfile } from '@aurboda/api-spec'
+import type { LoginResponse, ServerStatusResponse, SignupProfile } from '@aurboda/api-spec'
 import type {
   AuthenticationResponseJSON,
   PublicKeyCredentialRequestOptionsJSON,
@@ -69,6 +69,8 @@ export const serverVersion = signal<string | null>(null)
 export const emailEnabled = signal(false)
 /** Whether sign-in may go through a provider found from the email the user types (`POST /auth/oidc/discover`). */
 export const oidcDynamicRegistration = signal(false)
+/** False when the server takes no password signup or change; a password then signs in only an account with no other way in. */
+export const passwordSignIn = signal(true)
 /** The last /status request failed: the signup mode is unknown, so say nothing about signing up. */
 export const statusFailed = signal(false)
 
@@ -88,6 +90,7 @@ export const fetchStatus = async () => {
         email_enabled,
         official_feed,
         oidc_dynamic_registration,
+        password_sign_in,
         price_text,
         public_tag_pages,
         signup_allowed,
@@ -103,6 +106,7 @@ export const fetchStatus = async () => {
       contactReddit.value = contact_reddit || null
       emailEnabled.value = email_enabled === true
       oidcDynamicRegistration.value = oidc_dynamic_registration === true
+      passwordSignIn.value = password_sign_in !== false
       serverBilling.value = { billing_enabled, price_text, trial_days }
       serverVersion.value = version || null
       statusFailed.value = false
@@ -119,16 +123,19 @@ export const fetchStatus = async () => {
 
 export const ensureStatusLoaded = () => fetchStatus()
 
-export const login = async (user: string, pass: string): Promise<{ success: boolean; error?: string }> => {
+export const login = async (
+  user: string,
+  pass: string,
+): Promise<{ success: boolean; error?: string; addLoginMethod?: boolean }> => {
   try {
-    const response = await axios.post<{ token: string; is_admin?: boolean }>(`${API_URL}/login`, {
+    const response = await axios.post<LoginResponse>(`${API_URL}/login`, {
       password: pass,
       username: user,
     })
 
     if (response.data.token) {
       auth.value = { is_admin: response.data.is_admin, token: response.data.token, user }
-      return { success: true }
+      return { addLoginMethod: response.data.add_login_method === true, success: true }
     }
     return { error: 'No token received', success: false }
   } catch (error) {

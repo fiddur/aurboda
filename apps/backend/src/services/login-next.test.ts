@@ -22,6 +22,7 @@ const provider = (overrides: Partial<OidcProviderRecord> = {}): OidcProviderReco
   issuer: 'https://accounts.google.com',
   last_used_at: null,
   preset: 'google',
+  show_on_login: false,
   token_endpoint_auth_method: null,
   updated_at: T0,
   ...overrides,
@@ -44,6 +45,8 @@ const setup = ({
   links = [] as OidcLinkRecord[],
   passwordLogin = {} as Record<string, boolean>,
   discover = async (): Promise<OidcDiscoverResult> => ({ status: 'not_found' }),
+  passwordsOn = true,
+  anyLeft = true,
 } = {}) => {
   const store = {
     getOidcProvider: vi.fn(async (id: string) => providers.find((p) => p.id === id) ?? null),
@@ -51,8 +54,15 @@ const setup = ({
     listOidcLinksForUser: vi.fn(async (username: string) => links.filter((l) => l.username === username)),
   }
   const discovery = { discover: vi.fn(discover) }
-  const loginNext = createLoginNext({ discovery, log: { warn: vi.fn() }, store })
-  return { discovery, loginNext, store }
+  const anyPasswordOnly = vi.fn(async () => anyLeft)
+  const loginNext = createLoginNext({
+    anyPasswordOnly,
+    discovery,
+    log: { warn: vi.fn() },
+    passwordSignIn: async () => passwordsOn,
+    store,
+  })
+  return { anyPasswordOnly, discovery, loginNext, store }
 }
 
 const google = { allow_signup: false, display_name: 'Google', id: 'google', preset: 'google' }
@@ -149,6 +159,35 @@ describe('createLoginNext', () => {
     test('a malformed username is password with no providers', async () => {
       const { loginNext } = setup()
       expect(await loginNext.next('Not A User!')).toEqual({ providers: [], step: 'password' })
+    })
+  })
+
+  describe('a username with password sign-in off', () => {
+    test('with enabled linked providers: provider with them, whatever its password', async () => {
+      const links = [link('ada', 'work', 1)]
+      for (const passwordLogin of [{ ada: true }, { ada: false }]) {
+        const { loginNext, anyPasswordOnly } = setup({ links, passwordLogin, passwordsOn: false })
+        expect(await loginNext.next('ada')).toEqual({ providers: [work], step: 'provider' })
+        expect(anyPasswordOnly).not.toHaveBeenCalled()
+      }
+    })
+
+    test('without linked providers, while a password-only account exists: password', async () => {
+      const { loginNext } = setup({ anyLeft: true, passwordsOn: false })
+      for (const name of ['bob', 'nobody', 'passkeyonly']) {
+        expect(await loginNext.next(name)).toEqual({ providers: [], step: 'password' })
+      }
+    })
+
+    test('without linked providers, once no password-only account is left: no_password', async () => {
+      const { loginNext } = setup({ anyLeft: false, passwordLogin: { bob: true }, passwordsOn: false })
+      expect(await loginNext.next('bob')).toEqual({ step: 'no_password' })
+      expect(await loginNext.next('nobody')).toEqual({ step: 'no_password' })
+    })
+
+    test('an email is looked up as with passwords on', async () => {
+      const { loginNext } = setup({ anyLeft: false, passwordsOn: false })
+      expect(await loginNext.next('ada@example.org')).toEqual({ step: 'no_provider' })
     })
   })
 })

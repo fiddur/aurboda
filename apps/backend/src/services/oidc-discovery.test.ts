@@ -121,6 +121,7 @@ const record = (overrides: Partial<OidcProviderRecord> = {}): OidcProviderRecord
   issuer: 'https://configured.example',
   last_used_at: null,
   preset: null,
+  show_on_login: false,
   token_endpoint_auth_method: null,
   updated_at: T0,
   ...overrides,

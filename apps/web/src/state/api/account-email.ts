@@ -6,6 +6,7 @@ import type {
   RecoveryCompleteBody,
   RecoveryCompleteResponse,
   RecoveryRequestResponse,
+  RemovePasswordBody,
   SendEmailVerificationResponse,
   UpdateAccountEmailBody,
 } from '@aurboda/api-spec'
@@ -69,6 +70,17 @@ export const completeAccountRecovery = async (
 export const changeMyPassword = async (body: ChangePasswordBody): Promise<ChangePasswordResponse> => {
   const { token } = auth.value
   const response = await axios.post<ChangePasswordResponse>(`${API_URL}/account/password`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  auth.value = { ...auth.value, token: response.data.token }
+  return response.data
+}
+
+/** Removes the password and ends every other session, like a change; the answer's token replaces the one held. */
+export const removeMyPassword = async (body: RemovePasswordBody): Promise<ChangePasswordResponse> => {
+  const { token } = auth.value
+  const response = await axios.delete<ChangePasswordResponse>(`${API_URL}/account/password`, {
+    data: body,
     headers: { Authorization: `Bearer ${token}` },
   })
   auth.value = { ...auth.value, token: response.data.token }

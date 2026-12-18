@@ -2,7 +2,7 @@ import type { OidcPublicProvider } from '@aurboda/api-spec'
 
 import { useQuery } from '@tanstack/react-query'
 import { useLocation } from 'preact-iso'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { OidcButtons } from '../../components/OidcButtons'
 import { apiErrorMessage, fetchLoginNext, fetchOidcProviders, startOidcLogin } from '../../state/api'
@@ -14,7 +14,12 @@ import {
   loginWithPasskey,
   signupAllowed,
 } from '../../state/auth'
-import { loginNextAction, NO_PROVIDER_MESSAGE } from '../../utils/login'
+import {
+  afterPasswordLogin,
+  loginNextAction,
+  NO_PASSWORD_MESSAGE,
+  NO_PROVIDER_MESSAGE,
+} from '../../utils/login'
 import { authPageHref, nextFromQuery, oidcErrorMessage, rememberLoginNext } from '../../utils/oidc'
 import { usePasskeyAutofill } from './usePasskeyAutofill'
 import './style.css'
@@ -102,7 +107,7 @@ function PasswordStep({
   disabled: boolean
   next: string
   onChange: () => void
-  onSignedIn: () => void
+  onSignedIn: (addLoginMethod: boolean) => void
 }) {
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -114,7 +119,7 @@ function PasswordStep({
     setLoading(true)
     const result = await login(identifier, new FormData(e.currentTarget).get('password') as string)
     setLoading(false)
-    if (result.success) onSignedIn()
+    if (result.success) onSignedIn(result.addLoginMethod === true)
     else setError(result.error ?? 'Login failed')
   }
 
@@ -204,6 +209,20 @@ function ProviderChoice({
   )
 }
 
+function LoginNotices({ oidcError, signedOut }: { oidcError: string | null; signedOut: boolean }) {
+  return (
+    <>
+      {oidcError && <p class="error oidc-error">{oidcError}</p>}
+      {signedOut && (
+        <p class="error oidc-error">
+          You were signed out. This happens when the account&apos;s password is changed or reset. Sign in
+          again.
+        </p>
+      )}
+    </>
+  )
+}
+
 export function Login() {
   const { route, query } = useLocation()
   const [step, setStep] = useState<Step>({ kind: 'identify' })
@@ -221,6 +240,7 @@ export function Login() {
 
   const next = nextFromQuery(query.next)
   const signedIn = () => route(next)
+  const destination = useRef<string | null>(null)
 
   useEffect(() => {
     ensureStatusLoaded()
@@ -232,7 +252,7 @@ export function Login() {
   })
 
   if (auth.value.token) {
-    route(next)
+    route(destination.current ?? next)
     return null
   }
 
@@ -271,6 +291,8 @@ export function Login() {
         })
       } else if (action.kind === 'start_provider') {
         await startProvider(action.provider, action.login_hint)
+      } else if (action.kind === 'no_password') {
+        setMessage(NO_PASSWORD_MESSAGE)
       } else {
         setMessage(NO_PROVIDER_MESSAGE)
       }
@@ -299,13 +321,7 @@ export function Login() {
     <div class="login-page">
       <h1>Log in</h1>
 
-      {oidcError && <p class="error oidc-error">{oidcError}</p>}
-      {query.signed_out === '1' && (
-        <p class="error oidc-error">
-          You were signed out. This happens when the account&apos;s password is changed or reset. Sign in
-          again.
-        </p>
-      )}
+      <LoginNotices oidcError={oidcError} signedOut={query.signed_out === '1'} />
 
       <button type="button" class="primary" onClick={onPasskey} disabled={busy}>
         {passkeyLoading ? 'Waiting for passkey…' : 'Sign in with passkey'}
@@ -344,7 +360,10 @@ export function Login() {
             disabled={busy}
             next={next}
             onChange={backToStart}
-            onSignedIn={signedIn}
+            onSignedIn={(addLoginMethod) => {
+              destination.current = afterPasswordLogin(next, addLoginMethod)
+              route(destination.current)
+            }}
           />
         </>
       )}

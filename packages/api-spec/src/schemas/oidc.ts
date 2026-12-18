@@ -65,7 +65,7 @@ export const oidcProviderSchema = z
     display_name: z.string().meta({ description: 'Shown on the buttons, e.g. "Google"' }),
     dynamic: z.boolean().meta({
       description:
-        'Registered by Aurboda itself from an email a user typed (dynamic client registration); only `enabled` can change',
+        'Registered by Aurboda itself from an email a user typed (dynamic client registration); only `enabled` and `show_on_login` can change',
     }),
     enabled: z.boolean().meta({ description: 'Whether the provider is offered at all' }),
     id: oidcProviderIdSchema,
@@ -73,6 +73,10 @@ export const oidcProviderSchema = z
     preset: oidcPresetSchema.nullable(),
     redirect_uri: z.string().meta({
       description: 'The one redirect URI to register with the provider, the same for every provider',
+    }),
+    show_on_login: z.boolean().meta({
+      description:
+        'For a provider found from an email: whether the admin adopted it, so that it is a button on the login page for everyone, takes signups and links while the switch for found providers is off, and is never pruned. A configured provider is always shown, and this is false for it',
     }),
     updated_at: iso8601DateTimeSchema,
   })
@@ -142,6 +146,10 @@ export const updateOidcProviderBodySchema = z
     enabled: providerFields.enabled.optional(),
     issuer: providerFields.issuer.optional(),
     preset: providerFields.preset.optional(),
+    show_on_login: z.boolean().optional().meta({
+      description:
+        'Only for a provider found from an email: show it as a button on the login page for everyone',
+    }),
   })
   .meta({
     description: 'The fields to change; an omitted field, the client secret included, keeps its value.',
@@ -232,11 +240,11 @@ export const loginNextBodySchema = z
 
 export type LoginNextBody = z.infer<typeof loginNextBodySchema>
 
-export const loginNextSteps = ['password', 'provider', 'no_provider'] as const
+export const loginNextSteps = ['password', 'provider', 'no_provider', 'no_password'] as const
 
 export const loginNextStepSchema = z.enum(loginNextSteps).meta({
   description:
-    'password: ask for the password (with a button for each of `providers`, which may be empty); provider: sign in through one of `providers`, starting it with `login_hint` when given; no_provider: an email was typed and no sign-in provider was found for it, so ask for the username instead',
+    'password: ask for the password (with a button for each of `providers`, which may be empty); provider: sign in through one of `providers`, starting it with `login_hint` when given; no_provider: an email was typed and no sign-in provider was found for it, so ask for the username instead; no_password: this server has no password sign-in, so offer the passkey sign-in or ask for the email to find a provider',
   id: 'LoginNextStep',
 })
 
@@ -264,6 +272,14 @@ export const signInSettingsSchema = z
       description:
         'Whether sign-in may go through providers found from the email a user types, which Aurboda registers with by itself (dynamic client registration). Off: no new provider is registered and none found that way gets a new account or link; accounts linked already keep signing in',
     }),
+    password_only_accounts: z.number().int().meta({
+      description:
+        'How many accounts have only a password to sign in with: no passkey and no linked provider. Read-only',
+    }),
+    password_sign_in: z.boolean().meta({
+      description:
+        'Whether passwords sign in (default true). Off: no password signup and no password change or reset; an account with only a password keeps signing in with it and is asked to add a passkey or link a provider after each sign-in. Passkeys are always allowed',
+    }),
   })
   .meta({ description: "The server's sign-in settings", id: 'SignInSettings' })
 
@@ -276,7 +292,10 @@ export const signInSettingsResponseSchema = baseResponseSchema
 export type SignInSettingsResponse = z.infer<typeof signInSettingsResponseSchema>
 
 export const updateSignInSettingsBodySchema = z
-  .object({ dynamic_registration: signInSettingsSchema.shape.dynamic_registration.optional() })
+  .object({
+    dynamic_registration: signInSettingsSchema.shape.dynamic_registration.optional(),
+    password_sign_in: signInSettingsSchema.shape.password_sign_in.optional(),
+  })
   .meta({
     description: 'The sign-in settings to change; an omitted one keeps its value',
     id: 'UpdateSignInSettingsBody',

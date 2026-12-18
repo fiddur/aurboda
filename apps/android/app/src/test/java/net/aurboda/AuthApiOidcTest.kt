@@ -111,6 +111,38 @@ class AuthApiOidcTest {
     }
 
     @Test
+    fun `loginNext reads no_password`() = runTest {
+        val api = authApi(HttpStatusCode.OK, """{"success":true,"step":"no_password"}""", mutableListOf())
+        assertEquals(LoginNextResult.NoPassword, api.loginNext("https://aurboda.example", "ada"))
+    }
+
+    @Test
+    fun `login reads the token, and whether to add another way in`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val plain = authApi(HttpStatusCode.OK, """{"token":"t1","is_admin":false}""", seen)
+            .login("https://aurboda.example/", "ada", "secret")
+        assertEquals(LoginResult.Success("t1", addLoginMethod = false), plain)
+        assertEquals("https://aurboda.example/api/login", seen.single().url)
+
+        val asked = authApi(HttpStatusCode.OK, """{"token":"t2","add_login_method":true}""", mutableListOf())
+            .login("https://aurboda.example", "ada", "secret")
+        assertEquals(LoginResult.Success("t2", addLoginMethod = true), asked)
+    }
+
+    @Test
+    fun `login passes the server's sentence on for a refusal`() = runTest {
+        val sentence =
+            "Password sign-in is turned off on this server. Sign in with your passkey or your sign-in provider."
+        val refused = authApi(HttpStatusCode.Forbidden, """{"success":false,"error":"$sentence"}""", mutableListOf())
+            .login("https://aurboda.example", "ada", "secret")
+        assertEquals(LoginResult.Error(sentence), refused)
+
+        val bare = authApi(HttpStatusCode.Unauthorized, "{}", mutableListOf())
+            .login("https://aurboda.example", "ada", "wrong")
+        assertEquals(LoginResult.Error(LOGIN_FAILED_MESSAGE), bare)
+    }
+
+    @Test
     fun `loginNext on a server without the route is the password step`() = runTest {
         val api = authApi(HttpStatusCode.NotFound, """{"error":"Not found"}""", mutableListOf())
         assertEquals(LoginNextResult.Password(emptyList()), api.loginNext("https://old.example", "ada"))

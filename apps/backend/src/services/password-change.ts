@@ -1,4 +1,6 @@
-import type { ChangePasswordBody } from '@aurboda/api-spec'
+import type { ChangePasswordBody, RemovePasswordBody } from '@aurboda/api-spec'
+
+import { randomBytes } from 'node:crypto'
 
 import type { Mailer } from './email.ts'
 
@@ -14,6 +16,7 @@ export type PasswordChangeResult =
   | { ok: true; token: string }
   | { ok: false; error: 'no_password' }
   | { ok: false; error: 'no_account' }
+  | { ok: false; error: 'passwords_off' }
   | { ok: false; error: 'wrong_password' }
   | { ok: false; error: 'rate_limited'; retry_after_seconds: number }
 
@@ -24,6 +27,8 @@ export type PasswordChanger = (
 ) => Promise<PasswordChangeResult>
 
 export interface PasswordChangeDeps {
+  /** The admin's switch; off, no password is changed. */
+  passwordSignIn: () => Promise<boolean>
   /** False for an account whose password nobody knows (single sign-on or passkey-only). */
   getPasswordLogin: (username: string) => Promise<boolean>
   /** Whether the account has a `user_accounts` row to store its sessions' valid-from time on. */
@@ -41,6 +46,32 @@ export interface PasswordChangeDeps {
   log?: Pick<Console, 'error'>
 }
 
+const checkCurrentPassword = async (
+  checkPassword: (username: string, password: string) => Promise<boolean>,
+  username: string,
+  password: string,
+  beginAttempt: () => PasswordAttempt,
+): Promise<
+  | { ok: false; error: 'wrong_password' }
+  | { ok: false; error: 'rate_limited'; retry_after_seconds: number }
+  | null
+> => {
+  const attempt = beginAttempt()
+  if (!attempt.allowed) {
+    return { error: 'rate_limited', ok: false, retry_after_seconds: attempt.retry_after_seconds }
+  }
+  let right: boolean
+  try {
+    right = await checkPassword(username, password)
+  } catch (error) {
+    attempt.inconclusive()
+    throw error
+  }
+  if (!right) return { error: 'wrong_password', ok: false }
+  attempt.succeeded()
+  return null
+}
+
 /**
  * Changes the password of a signed-in account and ends its other sessions. An account without a
  * password sign-in is refused, so a stolen session cannot add a password to it: its first one comes
@@ -48,6 +79,7 @@ export interface PasswordChangeDeps {
  */
 export const createPasswordChange =
   ({
+    passwordSignIn,
     getPasswordLogin,
     hasAccountRow,
     checkPassword,
@@ -61,21 +93,11 @@ export const createPasswordChange =
     log = console,
   }: PasswordChangeDeps): PasswordChanger =>
   async (username, { current_password, new_password }, beginAttempt) => {
+    if (!(await passwordSignIn())) return { error: 'passwords_off', ok: false }
     if (!(await getPasswordLogin(username))) return { error: 'no_password', ok: false }
 
-    const attempt = beginAttempt()
-    if (!attempt.allowed) {
-      return { error: 'rate_limited', ok: false, retry_after_seconds: attempt.retry_after_seconds }
-    }
-    let right: boolean
-    try {
-      right = await checkPassword(username, current_password)
-    } catch (error) {
-      attempt.inconclusive()
-      throw error
-    }
-    if (!right) return { error: 'wrong_password', ok: false }
-    attempt.succeeded()
+    const checked = await checkCurrentPassword(checkPassword, username, current_password, beginAttempt)
+    if (checked) return checked
 
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
     await setPassword(username, new_password)
@@ -94,5 +116,73 @@ export const createPasswordChange =
         'recovery_notice',
       )
       .catch(() => log.error('⚠️ Password change notice mail failed'))
+    return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
+  }
+
+export type PasswordRemovalResult =
+  | { ok: true; token: string }
+  | { ok: false; error: 'no_password' }
+  | { ok: false; error: 'no_account' }
+  | { ok: false; error: 'only_way_in' }
+  | { ok: false; error: 'wrong_password' }
+  | { ok: false; error: 'rate_limited'; retry_after_seconds: number }
+
+export type PasswordRemover = (
+  username: string,
+  body: RemovePasswordBody,
+  beginAttempt: () => PasswordAttempt,
+) => Promise<PasswordRemovalResult>
+
+export interface PasswordRemovalDeps extends Omit<PasswordChangeDeps, 'passwordSignIn'> {
+  /** Whether the account has a passkey or an enabled linked provider. */
+  hasOtherWayIn: (username: string) => Promise<boolean>
+  setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
+  newPassword?: () => string
+}
+
+/**
+ * Removes the password of a signed-in account that has another way in: the role gets a random
+ * password nobody knows, as a passkey signup makes, and its other sessions end.
+ */
+export const createPasswordRemoval =
+  ({
+    getPasswordLogin,
+    hasAccountRow,
+    checkPassword,
+    hasOtherWayIn,
+    setPassword,
+    setPasswordLogin,
+    setSessionsValidFrom,
+    sessionsEnded,
+    createSessionToken,
+    audit,
+    mailer,
+    newPassword = () => randomBytes(32).toString('base64url'),
+    now = () => new Date(),
+    log = console,
+  }: PasswordRemovalDeps): PasswordRemover =>
+  async (username, { current_password }, beginAttempt) => {
+    if (!(await getPasswordLogin(username))) return { error: 'no_password', ok: false }
+
+    const checked = await checkCurrentPassword(checkPassword, username, current_password, beginAttempt)
+    if (checked) return checked
+
+    if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
+    if (!(await hasOtherWayIn(username))) return { error: 'only_way_in', ok: false }
+    await setPassword(username, newPassword())
+    await setPasswordLogin(username, false)
+    const validFrom = now()
+    sessionsEnded(username, validFrom)
+    if (!(await setSessionsValidFrom(username, validFrom))) {
+      throw new Error(`No account row for ${username}: its other sessions were ended in this process only`)
+    }
+    await audit(username, 'Password removed; other sessions signed out')
+    void mailer
+      .sendAccountEmail(
+        username,
+        recoveryNoticeEmail({ kind: 'password_removed', username }),
+        'recovery_notice',
+      )
+      .catch(() => log.error('⚠️ Password removal notice mail failed'))
     return { ok: true, token: createSessionToken(username, sessionAfter(validFrom)) }
   }

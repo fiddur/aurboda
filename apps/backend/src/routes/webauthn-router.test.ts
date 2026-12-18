@@ -43,6 +43,7 @@ const buildApp = (
     centralDb?: Partial<CentralDb>
     authenticatedUser?: string | null
     loginMethods?: number
+    recordPasskeyCount?: (username: string) => Promise<void>
   } = {},
 ) => {
   const app = express()
@@ -75,6 +76,7 @@ const buildApp = (
         validateInvitationToken: vi.fn(() => ({ valid: true })),
       } as unknown as InvitationAuth,
       loginMethods: options.loginMethods === undefined ? undefined : async () => options.loginMethods!,
+      recordPasskeyCount: options.recordPasskeyCount,
       userDb: {} as Client,
       webAuthn: webAuthn as WebAuthnService,
     }),
@@ -176,10 +178,25 @@ describe('POST /webauthn/register/verify', () => {
     const webAuthn: Partial<WebAuthnService> = {
       verifyRegistration: vi.fn(async () => ({ credentialId: 'cred-1', verified: true })),
     }
-    const app = buildApp(webAuthn, { authenticatedUser: 'alice' })
+    const recordPasskeyCount = vi.fn(async () => {})
+    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount })
     const res = await supertest(app).post('/webauthn/register/verify').send({ response_json: '{}' })
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ credential_id: 'cred-1', success: true, verified: true })
+    expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
+  })
+
+  test('a failure to record the passkey count does not fail the registration', async () => {
+    const webAuthn: Partial<WebAuthnService> = {
+      verifyRegistration: vi.fn(async () => ({ credentialId: 'cred-1', verified: true })),
+    }
+    const recordPasskeyCount = vi.fn(async () => {
+      throw new Error('central db down')
+    })
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount })
+    const res = await supertest(app).post('/webauthn/register/verify').send({ response_json: '{}' })
+    expect(res.status).toBe(200)
   })
 
   test('400 with generic error when verification rejects', async () => {
@@ -425,7 +442,9 @@ describe('POST /webauthn/signup/verify', () => {
     const addAdmin = vi.fn(async () => {})
     const ensureUserAccount = vi.fn(async () => true)
     const setPasswordLogin = vi.fn(async () => true)
+    const recordPasskeyCount = vi.fn(async () => {})
     const app = buildApp(webAuthn, {
+      recordPasskeyCount,
       auth: { createToken: vi.fn(() => 'fresh-token') },
       centralDb: {
         addAdmin,
@@ -457,6 +476,7 @@ describe('POST /webauthn/signup/verify', () => {
     )
     // The wire payload must not include the random password we generated.
     expect(JSON.stringify(res.body)).not.toMatch(/password/i)
+    expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
     expect(addAdmin).toHaveBeenCalledWith('alice')
     expect(ensureUserAccount).toHaveBeenCalledWith('alice', {
       createdAt: expect.any(Date),
@@ -699,9 +719,11 @@ describe('DELETE /webauthn/credentials/:id', () => {
     const webAuthn: Partial<WebAuthnService> = {
       deleteCredential: vi.fn(async () => true),
     }
-    const app = buildApp(webAuthn, { authenticatedUser: 'alice' })
+    const recordPasskeyCount = vi.fn(async () => {})
+    const app = buildApp(webAuthn, { authenticatedUser: 'alice', recordPasskeyCount })
     const res = await supertest(app).delete('/webauthn/credentials/cred-1')
     expect(res.status).toBe(200)
+    expect(recordPasskeyCount).toHaveBeenCalledWith('alice')
   })
 
   test('409 when it is the last way to log in', async () => {

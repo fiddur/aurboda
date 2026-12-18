@@ -407,13 +407,17 @@ export function Settings() {
 
       <PasswordSettings />
 
-      <PasskeySettings recovered={query.recovered === 'passkey'} />
+      <PasskeySettings
+        recovered={query.recovered === 'passkey'}
+        addLoginMethod={query.add_login_method === '1'}
+      />
 
       <ApiTokensSettings />
 
       <LinkedProvidersSettings
         linked={query.oidc === 'linked'}
         linkError={typeof query.oidc_error === 'string' ? query.oidc_error : undefined}
+        addLoginMethod={query.add_login_method === '1'}
       />
 
       <section class="settings-section">

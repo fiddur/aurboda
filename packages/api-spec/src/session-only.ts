@@ -12,6 +12,7 @@ export const SESSION_ONLY_OPERATIONS = [
   'POST /oauth/authorizations',
   'PUT /account/email',
   'POST /account/password',
+  'DELETE /account/password',
   'POST /account/oidc/{provider}/link/start',
   'POST /account/oidc/link/complete',
   'DELETE /account/oidc/links/{id}',
