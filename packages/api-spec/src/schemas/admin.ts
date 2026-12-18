@@ -36,6 +36,10 @@ export const serverStatusResponseSchema = baseResponseSchema
       description:
         'Whether `POST /auth/oidc/discover` is on: sign-in through a provider found from the email the user types',
     }),
+    password_sign_in: z.boolean().optional().meta({
+      description:
+        'false: this server takes no password signup and no password change; a password still signs in an account with no other way in',
+    }),
     signup_allowed: z
       .boolean()
       .meta({ description: 'Whether signup is allowed (deprecated, use signupMode)' }),
@@ -110,6 +114,10 @@ export type LoginBody = z.infer<typeof loginBodySchema>
 
 export const loginResponseSchema = z
   .object({
+    add_login_method: z.boolean().optional().meta({
+      description:
+        'true when the server is turning passwords off and this account has no other way in yet: send the user to add a passkey or link a provider',
+    }),
     is_admin: z.boolean().optional().meta({ description: 'Whether the user is an admin' }),
     token: z.string().meta({ description: 'Authentication token' }),
   })

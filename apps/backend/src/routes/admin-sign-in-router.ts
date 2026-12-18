@@ -1,4 +1,5 @@
 import {
+  type BaseResponse,
   type SignInSettingsResponse,
   type UpdateSignInSettingsBody,
   updateSignInSettingsBodySchema,
@@ -26,13 +27,15 @@ export const createAdminSignInRouter = (
     },
   )
 
-  router.patch<Record<string, never>, SignInSettingsResponse, UpdateSignInSettingsBody>(
+  router.patch<Record<string, never>, SignInSettingsResponse | BaseResponse, UpdateSignInSettingsBody>(
     '/',
     authMiddleware,
     adminMiddleware,
     validateBody(updateSignInSettingsBodySchema),
     async (req, res) => {
-      res.json({ settings: await signInSettings.update(req.user!, req.body), success: true })
+      const result = await signInSettings.update(req.user!, req.body)
+      if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
+      res.json({ settings: result.settings, success: true })
     },
   )
 

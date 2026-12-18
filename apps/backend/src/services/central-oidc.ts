@@ -55,6 +55,7 @@ export const ALTER_OIDC_PROVIDERS_COLUMNS = [
   'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS token_endpoint_auth_method TEXT',
   "ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS discovered_domains TEXT[] NOT NULL DEFAULT '{}'",
   'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ',
+  'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS show_on_login BOOLEAN NOT NULL DEFAULT FALSE',
   'CREATE UNIQUE INDEX IF NOT EXISTS oidc_providers_dynamic_issuer_idx ON oidc_providers (issuer) WHERE dynamic',
 ]
 
@@ -101,6 +102,8 @@ export interface OidcProviderRecord {
   /** The email domains whose discovery led to this (dynamic) issuer. */
   discovered_domains: string[]
   last_used_at: Date | null
+  /** A dynamic provider the admin adopted: a button on the login page, treated as configured. */
+  show_on_login: boolean
   created_at: Date
   updated_at: Date
 }
@@ -114,6 +117,7 @@ export type OidcProviderInput = Omit<
   | 'token_endpoint_auth_method'
   | 'discovered_domains'
   | 'last_used_at'
+  | 'show_on_login'
 > &
   Partial<
     Pick<
@@ -123,6 +127,7 @@ export type OidcProviderInput = Omit<
       | 'token_endpoint_auth_method'
       | 'discovered_domains'
       | 'last_used_at'
+      | 'show_on_login'
     >
   >
 
@@ -237,13 +242,14 @@ export interface OidcApi {
   /**
    * Deletes the dynamic providers no account is linked to that were last used before `unusedBefore`,
    * and those beyond the newest `keepUnlinked` unlinked ones, but never one a sign-in under way
-   * (an `oidc_flows` row) still needs. Resolves to the count deleted.
+   * (an `oidc_flows` row) still needs, nor one the admin shows on the login page (neither deleted
+   * nor counted among those kept). Resolves to the count deleted.
    */
   pruneDynamicOidcProviders: (unusedBefore: Date, keepUnlinked: number) => Promise<number>
 }
 
 const PROVIDER_COLUMNS =
-  'id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled, dynamic, client_secret_expires_at, token_endpoint_auth_method, discovered_domains, last_used_at, created_at, updated_at'
+  'id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled, dynamic, client_secret_expires_at, token_endpoint_auth_method, discovered_domains, last_used_at, show_on_login, created_at, updated_at'
 
 const LINK_COLUMNS =
   'l.id, l.provider_id, p.display_name AS provider_display_name, l.issuer, l.subject, l.username, l.email, l.created_at, l.last_login_at'
@@ -263,6 +269,7 @@ const UPDATABLE = [
   'allow_signup',
   'preset',
   'enabled',
+  'show_on_login',
 ] as const
 
 const selectLinks = (where: string) =>
@@ -436,7 +443,7 @@ export const createOidcApi = (
       `WITH unlinked AS (
          SELECT p.id, COALESCE(p.last_used_at, p.created_at) AS used_at
          FROM oidc_providers p
-         WHERE p.dynamic AND p.enabled
+         WHERE p.dynamic AND p.enabled AND NOT p.show_on_login
            AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)
        ),
        ranked AS (

@@ -378,6 +378,7 @@ fun AurbodaApp(
           cancelSignedOutNotification(context)
         },
         onLoginSuccess = { appState.onLoginSuccess() },
+        onAddLoginMethod = { appState.open(DeepLink(MainTab.More, ADD_LOGIN_METHOD_PATH)) },
         authApi = authApi,
         canCreateAccount = canHandBackAuth(),
         onCreateAccount = { url -> appState.openSignup(url) },

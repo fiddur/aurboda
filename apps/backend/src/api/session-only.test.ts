@@ -13,6 +13,7 @@ import type { InvitationAuth } from '../services/invitation.ts'
 import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
+import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
@@ -44,6 +45,7 @@ const build = () => {
     failedLogins: none<FailedLogins>(),
     httpd: app,
     invitationAuth: none<InvitationAuth>(),
+    passwordOnly: none<PasswordOnlyAccounts>(),
     unauthorized: new Error('Unauthorized'),
     userDb: none<Client>(),
     userExists: async () => true,

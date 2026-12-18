@@ -242,6 +242,8 @@ interface RestRoutesDeps {
     clientIp: (req: Request) => string | undefined
   }
   loginMethods: LoginMethodCounter
+  /** Stores an account's passkey count in the central database after a change. */
+  recordPasskeyCount: (username: string) => Promise<void>
   wellKnown: WellKnownConfig
   userDb: Client
   feedDeliver: FeedDeliver
@@ -352,6 +354,7 @@ export const mountRestRouters = ({
   webAuthn,
   oidc,
   loginMethods,
+  recordPasskeyCount,
   wellKnown,
   userDb,
 }: RestRoutesDeps): void => {
@@ -611,6 +614,7 @@ export const mountRestRouters = ({
       centralDb,
       invitationAuth,
       loginMethods,
+      recordPasskeyCount,
       startEmailVerification,
       userDb,
       webAuthn,

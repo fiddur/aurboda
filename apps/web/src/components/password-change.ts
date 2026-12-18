@@ -13,3 +13,22 @@ export const passwordChangedMessage = (embedded: boolean, appKeepsSession: boole
     ? `${base} The app stays signed in.`
     : `${base} The app will ask you to sign in again with the new password.`
 }
+
+export const passwordRemovedMessage = (embedded: boolean, appKeepsSession: boolean): string => {
+  const base =
+    'Password removed. Sign in with your passkeys and sign-in providers from now on. Every other device and browser was signed out.'
+  if (!embedded) return base
+  return appKeepsSession
+    ? `${base} The app stays signed in.`
+    : `${base} The app will ask you to sign in again.`
+}
+
+/** Whether the account has a password and another way in, so that it can remove the password. */
+export const canRemovePassword = (
+  links: { links: unknown[]; login_methods: number } | undefined,
+  passkeys: unknown[] | undefined,
+): boolean => {
+  if (!links || !passkeys) return false
+  const others = links.links.length + passkeys.length
+  return others > 0 && links.login_methods > others
+}

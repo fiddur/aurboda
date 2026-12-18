@@ -86,6 +86,18 @@ export const changePasswordResponseSchema = baseResponseSchema
 
 export type ChangePasswordResponse = z.infer<typeof changePasswordResponseSchema>
 
+export const removePasswordBodySchema = z
+  .object({
+    current_password: accountPasswordSchema.meta({ description: "The account's password now" }),
+  })
+  .meta({
+    description:
+      "Removes the signed-in account's password, given the current one; the account must have a passkey or a linked sign-in provider",
+    id: 'RemovePasswordBody',
+  })
+
+export type RemovePasswordBody = z.infer<typeof removePasswordBodySchema>
+
 export const NO_PASSWORD_TO_CHANGE_ERROR =
   'This account has no password yet; set one with a recovery link from the login page'
 

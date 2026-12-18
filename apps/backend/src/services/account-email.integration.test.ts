@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { Client } from 'pg'
 import format from 'pg-format'
-import { afterAll, beforeAll, beforeEach, describe, expect, inject, test } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, inject, test, vi } from 'vitest'
 
 import { createAuth } from '../auth.ts'
 import {
@@ -14,7 +14,7 @@ import {
 import { createRolePool, type UserDb, withTransaction } from '../db/pool.ts'
 import { createAccountRecovery, hashEmailLinkToken } from './account-recovery.ts'
 import { type CentralDb, createCentralDb } from './central-db.ts'
-import { createPasswordChange } from './password-change.ts'
+import { createPasswordChange, createPasswordRemoval } from './password-change.ts'
 import { createTokenBucketLimiter } from './rate-limit.ts'
 import { createSessionsValidFrom } from './sessions-valid-from.ts'
 
@@ -291,6 +291,7 @@ describe('user_accounts.sessions_valid_from', () => {
       isValidUsername: () => true,
       mailer: { isConfigured: async () => true, send: async () => ({ ok: true }) },
       newToken: () => 'reset-token',
+      passwordSignIn: async () => true,
       pruneAuditLog: async () => {},
       recoveryLimiter: createTokenBucketLimiter({ capacity: 5, refill_per_second: 0 }, Date.now),
       sessionsEnded: cache.set,
@@ -328,6 +329,7 @@ describe('user_accounts.sessions_valid_from', () => {
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },
+      passwordSignIn: async () => true,
       sessionsEnded: cache.set,
       setPassword: async () => {},
       setSessionsValidFrom: centralDb.setSessionsValidFrom,
@@ -344,6 +346,33 @@ describe('user_accounts.sessions_valid_from', () => {
     expect(elsewhere.getUsernameFromToken(result.token)).toBe('alice')
   })
 
+  test('removing the password marks it unused and refuses the older sessions', async () => {
+    const { auth, cache, oldSession } = await signedInAlice()
+    const setPassword = vi.fn(async () => {})
+    const remove = createPasswordRemoval({
+      audit: async () => {},
+      checkPassword: async (_username, password) => password === 'old password',
+      createSessionToken: (username, issuedAt) => auth.createToken(username, issuedAt),
+      getPasswordLogin: centralDb.getPasswordLogin,
+      hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
+      hasOtherWayIn: async () => true,
+      mailer: { sendAccountEmail: async () => 'sent' },
+      newPassword: () => 'random',
+      sessionsEnded: cache.set,
+      setPassword,
+      setPasswordLogin: centralDb.setPasswordLogin,
+      setSessionsValidFrom: centralDb.setSessionsValidFrom,
+    })
+    const attempt = () => ({ allowed: true as const, inconclusive: () => {}, succeeded: () => {} })
+
+    const result = await remove('alice', { current_password: 'old password' }, attempt)
+    if (!result.ok) throw new Error(`removal failed: ${result.error}`)
+    expect(setPassword).toHaveBeenCalledWith('alice', 'random')
+    expect(await centralDb.getPasswordLogin('alice')).toBe(false)
+    expect(() => auth.getUsernameFromToken(oldSession)).toThrow('unauthenticated')
+    expect(auth.getUsernameFromToken(result.token)).toBe('alice')
+  })
+
   test('an account without a password sign-in cannot change one', async () => {
     const { auth, cache, oldSession } = await signedInAlice()
     await centralDb.setPasswordLogin('alice', false)
@@ -354,6 +383,7 @@ describe('user_accounts.sessions_valid_from', () => {
       getPasswordLogin: centralDb.getPasswordLogin,
       hasAccountRow: async (username) => (await centralDb.getUserAccount(username)) !== null,
       mailer: { sendAccountEmail: async () => 'sent' },
+      passwordSignIn: async () => true,
       sessionsEnded: cache.set,
       setPassword: async () => {},
       setSessionsValidFrom: centralDb.setSessionsValidFrom,

@@ -14,6 +14,7 @@ import {
 } from './central-oidc.ts'
 import {
   ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+  ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
   ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
   ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
   createUserAccountsApi,
@@ -51,6 +52,7 @@ describe('central OIDC store', () => {
       ...ALTER_USER_ACCOUNTS_PLAN_COLUMNS,
       ...ALTER_USER_ACCOUNTS_PROFILE_COLUMNS,
       ...ALTER_USER_ACCOUNTS_LOGIN_COLUMNS,
+      ...ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS,
     ]) {
       await client.query(stmt)
     }
@@ -373,6 +375,24 @@ describe('central OIDC store', () => {
       expect((await a.listOidcProviders()).map((p) => p.id).sort()).toEqual([id(1), id(3)])
     })
 
+    test('pruning leaves a row the admin shows on the login page, and does not count it among the kept', async () => {
+      const a = api()
+      const old = new Date('2026-11-01T00:00:00Z')
+      const recent = new Date('2026-11-20T00:00:00Z')
+      const id = (n: number) => `dyn-${String(n).padStart(24, '0')}`
+      await a.insertOidcProvider(
+        dynamicInput({ id: id(1), issuer: 'https://shown.example', last_used_at: old }),
+      )
+      await a.updateOidcProvider(id(1), { show_on_login: true })
+      await a.insertOidcProvider(
+        dynamicInput({ id: id(2), issuer: 'https://idp2.example', last_used_at: recent }),
+      )
+
+      expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 1)).toBe(0)
+      expect((await a.listOidcProviders()).map((p) => p.id).sort()).toEqual([id(1), id(2)])
+      expect(await a.getOidcProvider(id(1))).toMatchObject({ show_on_login: true })
+    })
+
     test('pruning leaves a disabled row, however old, and does not count it among the kept', async () => {
       const a = api()
       const old = new Date('2026-11-01T00:00:00Z')
@@ -393,6 +413,67 @@ describe('central OIDC store', () => {
       expect(await a.getDynamicOidcProviderByIssuer('https://blocked.example')).toMatchObject({
         enabled: false,
       })
+    })
+  })
+
+  test('a new provider is not shown on the login page by default', async () => {
+    expect(await api().insertOidcProvider(providerInput())).toMatchObject({ show_on_login: false })
+  })
+
+  describe('password-only accounts', () => {
+    const accounts = () => createUserAccountsApi(async () => getTestDbClient())
+    const row = (username: string) =>
+      accounts().ensureUserAccount(username, { createdAt: new Date(), preExisting: false })
+
+    test('passkey counts start uncounted and are stored on an existing row only', async () => {
+      const a = accounts()
+      await row('ada')
+      await row('bob')
+      expect(await a.listUncountedPasskeyAccounts()).toEqual(['ada', 'bob'])
+      expect(await a.setPasskeyCount('ada', 2)).toBe(true)
+      expect(await a.setPasskeyCount('nobody', 1)).toBe(false)
+      expect(await a.listUncountedPasskeyAccounts()).toEqual(['bob'])
+    })
+
+    test('counts a password with no passkey and no enabled link, a missing row and an uncounted one alike', async () => {
+      const a = accounts()
+      const o = api()
+      for (const name of ['plain', 'uncounted', 'keyed', 'zero', 'linked', 'stale', 'sso']) await row(name)
+      await a.setPasskeyCount('plain', 0)
+      await a.setPasskeyCount('keyed', 1)
+      await a.setPasskeyCount('zero', 0)
+      await a.setPasswordLogin('sso', false)
+      await o.insertOidcProvider(providerInput({ enabled: true, id: 'on' }))
+      await o.insertOidcProvider(providerInput({ enabled: false, id: 'off', issuer: 'https://off.example' }))
+      await o.insertOidcLink({
+        email: null,
+        issuer: 'https://accounts.google.com',
+        provider_id: 'on',
+        subject: '1',
+        username: 'linked',
+      })
+      await o.insertOidcLink({
+        email: null,
+        issuer: 'https://off.example',
+        provider_id: 'off',
+        subject: '2',
+        username: 'stale',
+      })
+
+      expect(
+        await a.countPasswordOnlyAccounts([
+          'plain',
+          'uncounted',
+          'keyed',
+          'zero',
+          'linked',
+          'stale',
+          'sso',
+          'norow',
+        ]),
+      ).toBe(5)
+      expect(await a.countPasswordOnlyAccounts(['keyed', 'linked', 'sso'])).toBe(0)
+      expect(await a.countPasswordOnlyAccounts([])).toBe(0)
     })
   })
 

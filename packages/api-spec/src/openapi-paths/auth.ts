@@ -114,7 +114,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/auth/login/next': {
     post: {
       description:
-        'The first step of signing in, for the one field that takes a username or an email. An email is only looked up for a sign-in provider on its domain (as `POST /auth/oidc/discover` does) and never matched to an account: `provider` with that provider and the email as `login_hint`, or `no_provider`. A username answers `password` with the enabled providers linked to the account, or `provider` with those when the account has no password its user knows. An unknown username answers exactly as an account with only a password does. Public; sign-in has no MCP twin.',
+        'The first step of signing in, for the one field that takes a username or an email. An email is only looked up for a sign-in provider on its domain (as `POST /auth/oidc/discover` does) and never matched to an account: `provider` with that provider and the email as `login_hint`, or `no_provider`. A username answers `password` with the enabled providers linked to the account, or `provider` with those when the account has no password its user knows. An unknown username answers exactly as an account with only a password does. With password sign-in turned off on the server, a username with enabled linked providers answers `provider` with them, and every other username answers `password` while any account still has only a password, else `no_password`, so the answer never tells who still relies on a password. Public; sign-in has no MCP twin.',
       requestBody: { content: { 'application/json': { schema: loginNextBodySchema } } },
       responses: {
         200: {
@@ -371,7 +371,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/signup': {
     post: {
       description:
-        "Create an account with a username and password, and an invitation when the server's signup mode is invite_only. Answers a token, signed in. The first account on a server becomes its admin.",
+        "Create an account with a username and password, and an invitation when the server's signup mode is invite_only. Answers a token, signed in. The first account on a server becomes its admin. Refused while the admin has turned password sign-in off: sign up with a passkey or a sign-in provider then.",
       requestBody: { content: { 'application/json': { schema: signupBodySchema } } },
       responses: {
         200: {
@@ -379,7 +379,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Signed up',
         },
         400: errorResponse('Invalid body, or a username that breaks the rule or is reserved'),
-        403: errorResponse('Signup is closed, or the invitation is missing or invalid'),
+        403: errorResponse(
+          'Signup is closed, the invitation is missing or invalid, or password sign-up is turned off on this server',
+        ),
         409: errorResponse('Username already exists'),
         429: errorResponse('Too many signups; Retry-After says when to try again'),
       },

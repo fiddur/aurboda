@@ -127,7 +127,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/admin/sign-in-settings': {
     get: {
       description:
-        "The server's sign-in settings: whether sign-in may go through providers found from the email a user types (dynamic client registration). Admin-only.",
+        "The server's sign-in settings: whether sign-in may go through providers found from the email a user types (dynamic client registration), whether passwords sign in, and how many accounts have only a password. Admin-only.",
       responses: {
         200: {
           content: { 'application/json': { schema: signInSettingsResponseSchema } },
@@ -141,7 +141,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     patch: {
       description:
-        'Change the sign-in settings; only the fields given change. Turning dynamic registration off registers no new provider and lets no new account or link be made through one; accounts linked already keep signing in. Answers the settings as they now stand. Admin-only.',
+        'Change the sign-in settings; only the fields given change. Turning dynamic registration off registers no new provider and lets no new account or link be made through one; accounts linked already keep signing in. Turning password sign-in off ends password signup and password changes; an account with only a password keeps signing in with it and is asked to add another way in. It is refused unless the acting admin has a passkey or an enabled linked provider. Answers the settings as they now stand. Admin-only.',
       requestBody: { content: { 'application/json': { schema: updateSignInSettingsBodySchema } } },
       responses: {
         200: {
@@ -150,6 +150,9 @@ export const paths: ZodOpenApiPathsObject = {
         },
         400: errorResponse('Invalid body'),
         403: errorResponse('Not an admin'),
+        409: errorResponse(
+          'Turning password sign-in off while the acting admin has no passkey and no enabled linked provider',
+        ),
       },
       security: [{ bearerAuth: [] }],
       summary: 'Update sign-in settings',

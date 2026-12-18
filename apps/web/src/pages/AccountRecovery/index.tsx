@@ -7,8 +7,9 @@ import {
   requestAccountRecovery,
   verifyEmailToken,
 } from '../../state/api'
-import { auth, emailEnabled, ensureStatusLoaded, statusFailed } from '../../state/auth'
+import { auth, emailEnabled, ensureStatusLoaded, passwordSignIn, statusFailed } from '../../state/auth'
 import { linkToken, newPasswordProblem, PASSKEY_RECOVERY_PATH } from '../../utils/accountRecovery'
+import { ADD_LOGIN_METHOD_PATH } from '../../utils/login'
 import '../Login/style.css'
 import './style.css'
 
@@ -142,6 +143,10 @@ export function Recover() {
   const [busy, setBusy] = useState<'password' | 'passkey' | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  useEffect(() => {
+    ensureStatusLoaded()
+  }, [])
+
   if (!token) return <MissingToken title="Recover your account" />
 
   const complete = async (newPassword: string | undefined, next: string) => {
@@ -165,6 +170,29 @@ export function Recover() {
       return
     }
     void complete(password, '/')
+  }
+
+  if (!passwordSignIn.value) {
+    return (
+      <div class="login-page recovery-page">
+        <h1>Recover your account</h1>
+        <div class="login-form">
+          <p class="recovery-message">
+            This server has no password sign-in. The link works once: sign in with it, then add a passkey or
+            link a sign-in provider in Settings.
+          </p>
+          <button
+            type="button"
+            class="primary"
+            disabled={busy !== null}
+            onClick={() => void complete(undefined, ADD_LOGIN_METHOD_PATH)}
+          >
+            {busy === 'passkey' ? 'Signing in…' : 'Sign in and add a passkey or link a sign-in provider'}
+          </button>
+        </div>
+        {error && <p class="error recovery-message">{error}</p>}
+      </div>
+    )
   }
 
   return (

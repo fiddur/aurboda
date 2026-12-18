@@ -226,7 +226,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
   /** A provider found from an email makes no new account or link while the admin switch is off. */
   const dynamicBlocked = async (provider: OidcProviderRecord) =>
-    provider.dynamic && !(await deps.dynamicEnabled())
+    provider.dynamic && !provider.show_on_login && !(await deps.dynamicEnabled())
 
   /** A verified provider email that an account here has verified already makes no second account. */
   const emailInUse = async (email: string | null | undefined, verified: boolean) =>
@@ -418,7 +418,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
 
     listPublicProviders: async () =>
       (await store.listOidcProviders())
-        .filter((provider) => provider.enabled && !provider.dynamic)
+        .filter((provider) => provider.enabled && (!provider.dynamic || provider.show_on_login))
         .map((provider) => ({
           allow_signup: provider.allow_signup,
           display_name: provider.display_name,

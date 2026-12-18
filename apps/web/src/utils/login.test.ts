@@ -2,7 +2,15 @@ import type { OidcPublicProvider } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { isAbortedCeremony, loginNextAction, signupProviderForEmail } from './login'
+import {
+  ADD_LOGIN_METHOD_PATH,
+  afterPasswordLogin,
+  isAbortedCeremony,
+  loginNextAction,
+  passwordOnlySentence,
+  signupNeedsBrowser,
+  signupProviderForEmail,
+} from './login'
 
 const google: OidcPublicProvider = {
   allow_signup: true,
@@ -55,6 +63,19 @@ describe('loginNextAction', () => {
   test('no_provider', () => {
     expect(loginNextAction({ step: 'no_provider', success: true })).toEqual({ kind: 'no_provider' })
   })
+
+  test('no_password', () => {
+    expect(loginNextAction({ step: 'no_password', success: true })).toEqual({ kind: 'no_password' })
+  })
+})
+
+describe('afterPasswordLogin', () => {
+  test('goes on to next, or to add another way in when the server asks', () => {
+    expect(afterPasswordLogin('/journal', undefined)).toBe('/journal')
+    expect(afterPasswordLogin('/journal', false)).toBe('/journal')
+    expect(afterPasswordLogin('/journal', true)).toBe(ADD_LOGIN_METHOD_PATH)
+    expect(ADD_LOGIN_METHOD_PATH).toBe('/settings?add_login_method=1#passkeys')
+  })
 })
 
 describe('signupProviderForEmail', () => {
@@ -72,5 +93,23 @@ describe('isAbortedCeremony', () => {
     expect(isAbortedCeremony({ code: 'ERROR_CEREMONY_ABORTED', name: 'Error' })).toBe(true)
     expect(isAbortedCeremony({ name: 'NotAllowedError' })).toBe(false)
     expect(isAbortedCeremony(undefined)).toBe(false)
+  })
+})
+
+describe('signupNeedsBrowser', () => {
+  test('only with passwords off and neither a passkey nor a provider to sign up with', () => {
+    const none = { passkeyAvailable: false, passwordsOn: false, providerAvailable: false }
+    expect(signupNeedsBrowser(none)).toBe(true)
+    expect(signupNeedsBrowser({ ...none, passwordsOn: true })).toBe(false)
+    expect(signupNeedsBrowser({ ...none, passkeyAvailable: true })).toBe(false)
+    expect(signupNeedsBrowser({ ...none, providerAvailable: true })).toBe(false)
+  })
+})
+
+describe('passwordOnlySentence', () => {
+  test('counts the accounts', () => {
+    expect(passwordOnlySentence(0)).toBe('0 accounts have only a password.')
+    expect(passwordOnlySentence(1)).toBe('1 account has only a password.')
+    expect(passwordOnlySentence(3)).toBe('3 accounts have only a password.')
   })
 })

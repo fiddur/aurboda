@@ -52,6 +52,14 @@ export const ALTER_USER_ACCOUNTS_LOGIN_COLUMNS = [
   'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS password_login BOOLEAN NOT NULL DEFAULT TRUE',
 ]
 
+/**
+ * How many passkeys the account has, kept here because passkeys live in each user's own database;
+ * null while not counted yet.
+ */
+export const ALTER_USER_ACCOUNTS_PASSKEY_COLUMNS = [
+  'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS passkey_count INTEGER',
+]
+
 /** Session tokens issued before this are refused; null while the account never reset its password. */
 export const ALTER_USER_ACCOUNTS_SESSION_COLUMNS = [
   'ALTER TABLE user_accounts ADD COLUMN IF NOT EXISTS sessions_valid_from TIMESTAMPTZ',
@@ -124,6 +132,16 @@ export interface UserAccountsApi {
   getPasswordLogin: (username: string) => Promise<boolean>
   /** Resolves to whether the account has a row to set it on. */
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
+  /** Resolves to whether the account has a row to store the count on. */
+  setPasskeyCount: (username: string, count: number) => Promise<boolean>
+  /** The accounts whose passkeys were never counted. */
+  listUncountedPasskeyAccounts: () => Promise<string[]>
+  /**
+   * How many of `usernames` have only a password to sign in with: a password its user knows, no
+   * passkey and no enabled linked provider. A name without a row, or whose passkeys were never
+   * counted, counts as having no passkey.
+   */
+  countPasswordOnlyAccounts: (usernames: string[]) => Promise<number>
   /** Moves the account's sessions valid-from to `at`, never earlier. Resolves to whether a row existed. */
   setSessionsValidFrom: (username: string, at: Date) => Promise<boolean>
   listSessionsValidFrom: () => Promise<{ username: string; sessions_valid_from: Date }[]>
@@ -140,6 +158,24 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
       [usernames, plan, trialEndsAt],
     )
     return result.rowCount ?? 0
+  },
+
+  countPasswordOnlyAccounts: async (usernames) => {
+    if (usernames.length === 0) return 0
+    const client = await getClient()
+    const result = await client.query<{ count: number }>(
+      `SELECT COUNT(*)::integer AS count
+       FROM unnest($1::text[]) AS n(username)
+       LEFT JOIN user_accounts a ON a.username = n.username
+       WHERE COALESCE(a.password_login, TRUE)
+         AND COALESCE(a.passkey_count, 0) = 0
+         AND NOT EXISTS (
+           SELECT 1 FROM oidc_links l JOIN oidc_providers p ON p.id = l.provider_id
+           WHERE l.username = n.username AND p.enabled
+         )`,
+      [usernames],
+    )
+    return result.rows[0].count
   },
 
   deleteUserAccount: async (username) => {
@@ -196,6 +232,14 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
     }))
   },
 
+  listUncountedPasskeyAccounts: async () => {
+    const client = await getClient()
+    const result = await client.query<{ username: string }>(
+      'SELECT username FROM user_accounts WHERE passkey_count IS NULL ORDER BY username',
+    )
+    return result.rows.map((row) => row.username)
+  },
+
   listUserAccounts: async () => {
     const client = await getClient()
     const result = await client.query(`SELECT ${COLUMNS} FROM user_accounts ORDER BY username`)
@@ -214,6 +258,15 @@ export const createUserAccountsApi = (getClient: () => Promise<Queryable>): User
       'UPDATE user_accounts SET email_verified_at = NOW() WHERE username = $1 AND email = $2',
       [username, email],
     )
+    return (result.rowCount ?? 0) > 0
+  },
+
+  setPasskeyCount: async (username, count) => {
+    const client = await getClient()
+    const result = await client.query('UPDATE user_accounts SET passkey_count = $2 WHERE username = $1', [
+      username,
+      count,
+    ])
     return (result.rowCount ?? 0) > 0
   },
 

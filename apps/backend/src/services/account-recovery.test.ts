@@ -38,6 +38,7 @@ const setup = ({
   configured = true,
   mailCapacity = 3,
   sendResult = { ok: true } as SendResult,
+  passwordsOn = true,
 } = {}) => {
   let clock = T0
   const now = () => new Date(clock)
@@ -120,6 +121,7 @@ const setup = ({
     },
     newToken: () => `token-${++counter}`,
     now,
+    passwordSignIn: async () => passwordsOn,
     pruneAuditLog,
     recoveryLimiter: createTokenBucketLimiter({ capacity: mailCapacity, refill_per_second: 0 }, () => clock),
     sessionsEnded,
@@ -278,8 +280,8 @@ describe('requestRecovery', () => {
 })
 
 describe('completeRecovery', () => {
-  const requested = async () => {
-    const ctx = setup({ accounts: [account('alice', 'alice@example.com', true)] })
+  const requested = async (passwordsOn = true) => {
+    const ctx = setup({ accounts: [account('alice', 'alice@example.com', true)], passwordsOn })
     await ctx.recovery.requestRecovery('alice')
     ctx.sent.length = 0
     return ctx
@@ -366,6 +368,19 @@ describe('completeRecovery', () => {
     await expect(recovery.completeRecovery('token-1', 'pw')).rejects.toThrow('role locked')
     expect((await recovery.completeRecovery('token-1', 'pw')).ok).toBe(true)
     expect((await recovery.completeRecovery('token-1', 'pw')).ok).toBe(false)
+  })
+
+  test('with password sign-in off: a new password is refused and the link stays unused', async () => {
+    const { recovery, setPassword, sessionsEnded } = await requested(false)
+    expect(await recovery.completeRecovery('token-1', 'pw')).toEqual({ error: 'passwords_off', ok: false })
+    expect(setPassword).not.toHaveBeenCalled()
+    expect(sessionsEnded).not.toHaveBeenCalled()
+    expect(await recovery.completeRecovery('token-1')).toMatchObject({ ok: true, username: 'alice' })
+  })
+
+  test('a refused link says so', async () => {
+    const { recovery } = await requested()
+    expect(await recovery.completeRecovery('not-a-token')).toEqual({ error: 'invalid_link', ok: false })
   })
 
   test('the link works once', async () => {

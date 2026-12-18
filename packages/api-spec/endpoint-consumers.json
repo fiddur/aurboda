@@ -57,6 +57,7 @@
   "web": [
     "DELETE /account",
     "DELETE /account/oidc/links/{id}",
+    "DELETE /account/password",
     "DELETE /activities/{id}",
     "DELETE /activity-types/{name}/item-values/aliases/{id}",
     "DELETE /activity-types/{name}/item-values/identity",

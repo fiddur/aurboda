@@ -1,9 +1,70 @@
-import { useState } from 'preact/hooks'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useEffect, useState } from 'preact/hooks'
 
 import { handBackAuthToNative, isEmbedded } from '../embed'
-import { apiErrorMessage, changeMyPassword } from '../state/api'
-import { passwordChangedMessage, passwordFormError } from './password-change'
+import { apiErrorMessage, changeMyPassword, fetchOidcLinks, removeMyPassword } from '../state/api'
+import { listPasskeys } from '../state/api/webauthn'
+import { ensureStatusLoaded, passwordSignIn } from '../state/auth'
+import {
+  canRemovePassword,
+  passwordChangedMessage,
+  passwordFormError,
+  passwordRemovedMessage,
+} from './password-change'
 import { SettingsSection } from './SettingsSection'
+
+const REMOVE_PASSWORD_QUESTION =
+  'Remove your password? You will sign in with your passkeys and providers only.'
+
+function RemovePassword({ onRemoved }: { onRemoved: (message: string) => void }) {
+  const queryClient = useQueryClient()
+  const [current, setCurrent] = useState('')
+  const [removing, setRemoving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const onSubmit = async (e: Event) => {
+    e.preventDefault()
+    if (!current) {
+      setError('Fill in the current password.')
+      return
+    }
+    if (!window.confirm(REMOVE_PASSWORD_QUESTION)) return
+    setError(null)
+    setRemoving(true)
+    try {
+      const { token } = await removeMyPassword({ current_password: current })
+      setCurrent('')
+      const appKeepsSession = isEmbedded() && handBackAuthToNative(token)
+      onRemoved(passwordRemovedMessage(isEmbedded(), appKeepsSession))
+      void queryClient.invalidateQueries({ queryKey: ['oidcLinks'] })
+    } catch (err) {
+      setError(apiErrorMessage(err, 'The password could not be removed'))
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  return (
+    <form onSubmit={onSubmit} class="remove-password">
+      <h3>Remove my password</h3>
+      <p class="field-description">You have another way in, so you can remove the password.</p>
+      <div class="form-field">
+        <label for="remove-password-current">Current password</label>
+        <input
+          id="remove-password-current"
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onInput={(e) => setCurrent((e.target as HTMLInputElement).value)}
+        />
+      </div>
+      <button type="submit" disabled={removing}>
+        {removing ? 'Removing…' : 'Remove my password'}
+      </button>
+      {error && <p class="error">{error}</p>}
+    </form>
+  )
+}
 
 export function PasswordSettings() {
   const [current, setCurrent] = useState('')
@@ -12,6 +73,12 @@ export function PasswordSettings() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const { data: links } = useQuery({ queryFn: fetchOidcLinks, queryKey: ['oidcLinks'] })
+  const { data: passkeys } = useQuery({ queryFn: listPasskeys, queryKey: ['passkeys'] })
+
+  useEffect(() => {
+    void ensureStatusLoaded()
+  }, [])
 
   const onSubmit = async (e: Event) => {
     e.preventDefault()
@@ -35,6 +102,16 @@ export function PasswordSettings() {
     } finally {
       setSaving(false)
     }
+  }
+
+  const removable = canRemovePassword(links, passkeys)
+
+  if (!passwordSignIn.value) {
+    return (
+      <SettingsSection id="password" title="Password">
+        <p class="no-data">Password sign-in is turned off on this server.</p>
+      </SettingsSection>
+    )
   }
 
   return (
@@ -79,6 +156,7 @@ export function PasswordSettings() {
         </button>
       </form>
       {error && <p class="error">{error}</p>}
+      {removable && <RemovePassword onRemoved={setDone} />}
       {done && <p class="success">{done}</p>}
     </SettingsSection>
   )

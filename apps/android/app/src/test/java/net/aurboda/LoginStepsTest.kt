@@ -37,4 +37,13 @@ class LoginStepsTest {
         assertEquals(LoginContinue.Stay(message = NO_PROVIDER_MESSAGE), loginContinue("a@b.example", LoginNextResult.NoProvider))
         assertEquals(LoginContinue.Stay(error = "offline"), loginContinue("ada", LoginNextResult.Error("offline")))
     }
+
+    @Test
+    fun `no password stays on the field with the web's sentence`() {
+        assertEquals(LoginContinue.Stay(message = NO_PASSWORD_MESSAGE), loginContinue("ada", LoginNextResult.NoPassword))
+        assertEquals(
+            "This server has no password sign-in. Use Sign in with passkey, or type your email to find your sign-in provider.",
+            NO_PASSWORD_MESSAGE,
+        )
+    }
 }

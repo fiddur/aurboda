@@ -6,11 +6,17 @@ import { describe, expect, test, vi } from 'vitest'
 import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { VerificationSendResult } from '../services/account-recovery.ts'
 import type { UserAccount } from '../services/central-user-accounts.ts'
-import type { PasswordAttempt, PasswordChanger } from '../services/password-change.ts'
+import type { PasswordAttempt, PasswordChanger, PasswordRemover } from '../services/password-change.ts'
 
 import { SESSION_ONLY_MESSAGE } from '../api/session-only.ts'
 import { errorResponseBody, isHttpError } from '../http-error.ts'
-import { createAccountRouter, WRONG_CURRENT_PASSWORD_ERROR } from './account-router.ts'
+import {
+  createAccountRouter,
+  NO_PASSWORD_TO_REMOVE_ERROR,
+  ONLY_WAY_IN_ERROR,
+  PASSWORD_CHANGE_OFF_ERROR,
+  WRONG_CURRENT_PASSWORD_ERROR,
+} from './account-router.ts'
 
 const asAlice: RequestHandler = (req, _res, next) => {
   req.user = 'alice'
@@ -216,14 +222,18 @@ describe('/account/email', () => {
 })
 
 describe('POST /account/password', () => {
-  const buildPasswordApp = (change: PasswordChanger) => {
+  const buildPasswordApp = (change: PasswordChanger, remove: PasswordRemover = vi.fn<PasswordRemover>()) => {
     const attempt = { allowed: true as const, inconclusive: vi.fn(), succeeded: vi.fn() }
     const beginAttempt = vi.fn((_req: unknown, _username: string): PasswordAttempt => attempt)
     const app = express()
     app.use(express.json())
     app.use(
       '/account',
-      createAccountRouter(asAlice, vi.fn<AccountDeleter>(), undefined, undefined, { beginAttempt, change }),
+      createAccountRouter(asAlice, vi.fn<AccountDeleter>(), undefined, undefined, {
+        beginAttempt,
+        change,
+        remove,
+      }),
     )
     app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
       const status = isHttpError(err) ? err.status : 500
@@ -254,12 +264,66 @@ describe('POST /account/password', () => {
     [{ error: 'wrong_password', ok: false } as const, 401, WRONG_CURRENT_PASSWORD_ERROR],
     [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_CHANGE_ERROR],
     [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
+    [{ error: 'passwords_off', ok: false } as const, 409, PASSWORD_CHANGE_OFF_ERROR],
   ])('maps %o to %i', async (result, status, error) => {
     const { app } = buildPasswordApp(async () => result)
     const res = await supertest(app).post('/account/password').send(body)
 
     expect(res.status).toBe(status)
     expect(res.body).toEqual({ error, success: false })
+  })
+
+  describe('DELETE', () => {
+    const removal = { current_password: 'old' }
+
+    test('answers the new session token', async () => {
+      const remove = vi.fn<PasswordRemover>(async (_user, _body, begin) => {
+        begin()
+        return { ok: true, token: 'new-session' }
+      })
+      const { app, beginAttempt } = buildPasswordApp(vi.fn<PasswordChanger>(), remove)
+      const res = await supertest(app).delete('/account/password').send(removal)
+
+      expect(res.status).toBe(200)
+      expect(res.body).toEqual({ success: true, token: 'new-session' })
+      expect(remove).toHaveBeenCalledWith('alice', removal, expect.any(Function))
+      expect(beginAttempt).toHaveBeenCalledWith(expect.anything(), 'alice')
+    })
+
+    test.each([
+      [{ error: 'wrong_password', ok: false } as const, 401, WRONG_CURRENT_PASSWORD_ERROR],
+      [{ error: 'no_password', ok: false } as const, 409, NO_PASSWORD_TO_REMOVE_ERROR],
+      [{ error: 'no_account', ok: false } as const, 409, NO_ACCOUNT_RECORD_ERROR],
+      [{ error: 'only_way_in', ok: false } as const, 409, ONLY_WAY_IN_ERROR],
+    ])('maps %o to %i', async (result, status, error) => {
+      const { app } = buildPasswordApp(vi.fn<PasswordChanger>(), async () => result)
+      const res = await supertest(app).delete('/account/password').send(removal)
+
+      expect(res.status).toBe(status)
+      expect(res.body).toEqual({ error, success: false })
+    })
+
+    test('too many failed logins answer 429', async () => {
+      const { app } = buildPasswordApp(vi.fn<PasswordChanger>(), async () => ({
+        error: 'rate_limited',
+        ok: false,
+        retry_after_seconds: 7,
+      }))
+      const res = await supertest(app).delete('/account/password').send(removal)
+      expect(res.status).toBe(429)
+      expect(res.headers['retry-after']).toBe('7')
+    })
+
+    test('refuses an API token without trying', async () => {
+      const remove = vi.fn<PasswordRemover>()
+      const { app } = buildPasswordApp(vi.fn<PasswordChanger>(), remove)
+      const res = await supertest(app)
+        .delete('/account/password')
+        .set('Authorization', 'Bearer aur_pat_anything')
+        .send(removal)
+      expect(res.status).toBe(403)
+      expect(remove).not.toHaveBeenCalled()
+    })
   })
 
   test('too many failed logins answer 429 with Retry-After', async () => {

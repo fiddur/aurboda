@@ -18,6 +18,7 @@ import {
   auth,
   ensureStatusLoaded,
   oidcDynamicRegistration,
+  passwordSignIn,
   serverBilling,
   signup,
   type SignupMode,
@@ -26,7 +27,7 @@ import {
   statusFailed,
 } from '../../state/auth'
 import { invitationFromInput } from '../../utils/invitation'
-import { signupProviderForEmail } from '../../utils/login'
+import { SIGNUP_NEEDS_BROWSER_MESSAGE, signupNeedsBrowser, signupProviderForEmail } from '../../utils/login'
 import { authPageHref, nextFromQuery, rememberLoginNext } from '../../utils/oidc'
 import { signupBillingLine } from '../../utils/plan'
 import { signupProfileFields } from '../../utils/profile'
@@ -288,6 +289,62 @@ function EmailStep({
   )
 }
 
+/** Whether this browser or app can sign up here at all: with passwords off it takes a passkey or a provider. */
+function useSignupNeedsBrowser(embedded: boolean, passkeyAvailable: boolean): boolean {
+  const providerSignupPossible = !embedded || canStartNativeOidc()
+  const { data: providers = [] } = useQuery({
+    enabled: providerSignupPossible,
+    queryFn: fetchOidcProviders,
+    queryKey: ['oidcProviders'],
+    retry: false,
+  })
+  return signupNeedsBrowser({
+    passkeyAvailable,
+    passwordsOn: passwordSignIn.value,
+    providerAvailable: providerSignupPossible && providers.some((provider) => provider.allow_signup),
+  })
+}
+
+function PasskeySignupChoice({
+  error,
+  loading,
+  passwordsOn,
+  username,
+  onSignup,
+  onUsePassword,
+}: {
+  error: string | null
+  loading: boolean
+  passwordsOn: boolean
+  username: string
+  onSignup: () => void
+  onUsePassword: () => void
+}) {
+  return (
+    <>
+      <button type="button" class="primary" disabled={loading || !username} onClick={onSignup}>
+        {loading ? 'Waiting for passkey…' : 'Sign up with passkey'}
+      </button>
+
+      {error && <p class="error">{error}</p>}
+
+      {passwordsOn && (
+        <p class="alt-mode-link">
+          <a
+            href="#"
+            onClick={(e) => {
+              e.preventDefault()
+              onUsePassword()
+            }}
+          >
+            Use a password instead
+          </a>
+        </p>
+      )}
+    </>
+  )
+}
+
 export function Signup() {
   const { route, query } = useLocation()
   const embedded = isEmbedded()
@@ -304,6 +361,7 @@ export function Signup() {
   const emailInput = useRef<HTMLInputElement>(null)
   const [stage, setStage] = useState<'email' | 'details'>('email')
   const [checking, setChecking] = useState(false)
+  const needsBrowser = useSignupNeedsBrowser(embedded, passkeyAvailable)
 
   const invitation = useMemo(() => {
     const params = new URLSearchParams(query)
@@ -335,6 +393,17 @@ export function Signup() {
 
   const unavailable = signupUnavailableReason(signupMode.value, statusFailed.value, invitation)
   if (unavailable) return <SignupUnavailableView unavailable={unavailable} embedded={embedded} next={next} />
+
+  const passwordsOn = passwordSignIn.value
+  if (needsBrowser) {
+    return (
+      <SignupUnavailableView
+        unavailable={{ askInvitation: false, reason: SIGNUP_NEEDS_BROWSER_MESSAGE }}
+        embedded={embedded}
+        next={next}
+      />
+    )
+  }
 
   const toDetails = () => {
     setError(null)
@@ -527,32 +596,20 @@ export function Signup() {
         <p class="field-hint">Private: only you and the server's admins see it.</p>
       </div>
 
-      {!usePassword ? (
-        <>
-          <button
-            type="button"
-            class="primary"
-            disabled={passkeyLoading || !username}
-            onClick={onPasskeySignup}
-          >
-            {passkeyLoading ? 'Waiting for passkey…' : 'Sign up with passkey'}
-          </button>
-
-          {error && <p class="error">{error}</p>}
-
-          <p class="alt-mode-link">
-            <a
-              href="#"
-              onClick={(e) => {
-                e.preventDefault()
-                setUsePassword(true)
-                setError(null)
-              }}
-            >
-              Use a password instead
-            </a>
-          </p>
-        </>
+      {!passwordsOn && !passkeyAvailable ? (
+        <p class="not-available">{SIGNUP_NEEDS_BROWSER_MESSAGE}</p>
+      ) : !usePassword || !passwordsOn ? (
+        <PasskeySignupChoice
+          error={error}
+          loading={passkeyLoading}
+          passwordsOn={passwordsOn}
+          username={username}
+          onSignup={onPasskeySignup}
+          onUsePassword={() => {
+            setUsePassword(true)
+            setError(null)
+          }}
+        />
       ) : (
         <PasswordSignupForm
           canUsePasskey={passkeyAvailable}

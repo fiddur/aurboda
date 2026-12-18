@@ -59,6 +59,13 @@ Over the API, both steps are public and REST only, like `/login`, and limited pe
 `POST /account/recovery/complete` `{ token, new_password? }`, which answers like `/login`
 (`{ token, is_admin }`) plus the `username`.
 
+### With password sign-in off
+
+When the admin has turned [password sign-in](sso.md#password-sign-in) off, the recovery page offers
+only **Sign in and add a passkey or link a sign-in provider**, which signs in and opens **Settings**
+with the notice to add one. A `new_password` sent anyway answers `409` and leaves the link unused,
+so it can still be used to sign in.
+
 ## Changing the password in Settings
 
 **Settings → Password** changes the password of the signed-in account: the current password, the new
@@ -71,12 +78,29 @@ out" in the audit log and mails "Your Aurboda password was changed" to a verifie
 
 Over the API it is `POST /account/password` `{ current_password, new_password }`, which answers
 `{ success, token }`: `401` for a wrong current password, `409` for an account without a password
-sign-in, `429` after too many failed sign-ins. It needs a signed-in session: an API token is refused
-with `403`, and there is no MCP tool. A read-only account can change its password.
+sign-in or when the admin has turned [password sign-in](sso.md#password-sign-in) off (the section
+then only says so), `429` after too many failed sign-ins. It needs a signed-in session: an API token
+is refused with `403`, and there is no MCP tool. A read-only account can change its password.
+
+## Removing your password
+
+**Settings → Password → Remove my password** shows once the account has another way in: a passkey
+or a link to an enabled [sign-in provider](sso.md). It takes the current password (a wrong one counts
+as a failed sign-in, as above) and asks first. The password is replaced by a random one nobody
+knows and stops being a way in; from then on the account signs in with its passkeys and providers,
+and a recovery link can set a password again. Like a change, it ends the account's other sessions
+(the page, and the app when it is the app's own Settings page, get a new token), records "Password
+removed; other sessions signed out" in the audit log and mails "Your Aurboda password was removed"
+to a verified address.
+
+Over the API it is `DELETE /account/password` `{ current_password }`, which answers
+`{ success, token }`: `401` for a wrong current password, `409` for an account without a password
+sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
+change it needs a signed-in session and has no MCP tool.
 
 ## Existing sessions
 
-Setting a new password, by a reset link or in Settings, ends every **other session token** of the
+Setting a new password, by a reset link or in Settings, or removing it, ends every **other session token** of the
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
 page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under

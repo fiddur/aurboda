@@ -316,7 +316,16 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
           next()
         },
         service,
-        { clientIp: () => undefined, discovery, loginNext: createLoginNext({ discovery, store }) },
+        {
+          clientIp: () => undefined,
+          discovery,
+          loginNext: createLoginNext({
+            anyPasswordOnly: async () => true,
+            discovery,
+            passwordSignIn: async () => true,
+            store,
+          }),
+        },
       ),
     )
     return app

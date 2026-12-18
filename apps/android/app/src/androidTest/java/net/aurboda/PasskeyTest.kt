@@ -1,7 +1,6 @@
 package net.aurboda
 
 import android.os.SystemClock
-import android.webkit.WebView
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -11,18 +10,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
-import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.web.model.Atoms
-import androidx.test.espresso.web.sugar.Web.WebInteraction
-import androidx.test.espresso.web.sugar.Web.onWebView
 import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
 import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
 import androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView
 import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.hamcrest.CoreMatchers.allOf
 import org.json.JSONObject
 import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
@@ -147,35 +141,19 @@ class PasskeyTest {
   private fun isHome(): Boolean =
     compose.onAllNodes(hasText("More") and hasClickAction()).fetchSemanticsNodes().isNotEmpty()
 
-  private fun webView(): WebInteraction<Void> = onWebView(allOf(isAssignableFrom(WebView::class.java), isDisplayed()))
-
-  /** Element lookups do not wait for the page to render, so a step is tried until it works. */
-  private fun inPage(action: () -> Unit) {
-    val deadline = SystemClock.uptimeMillis() + PAGE_TIMEOUT_MS
-    while (true) {
-      try {
-        action()
-        return
-      } catch (e: Throwable) {
-        if (SystemClock.uptimeMillis() > deadline) throw e
-        Thread.sleep(RETRY_MS)
-      }
-    }
-  }
-
-  private fun clickInPage(locator: Locator, value: String) = inPage {
-    webView().withElement(findElement(locator, value)).perform(webScrollIntoView()).perform(webClick())
+  private fun clickInPage(locator: Locator, value: String) = steps.inPage {
+    steps.webView().withElement(findElement(locator, value)).perform(webScrollIntoView()).perform(webClick())
   }
 
   /** Sets an input the way typing does for the page's framework: the native setter, then an input event. */
-  private fun typeInPage(id: String, value: String) = inPage {
+  private fun typeInPage(id: String, value: String) = steps.inPage {
     val script =
       "var e=document.getElementById(${JSONObject.quote(id)});" +
         "if(!e)throw new Error('no element');" +
         "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,${JSONObject.quote(value)});" +
         "e.dispatchEvent(new Event('input',{bubbles:true}));" +
         "return e.value;"
-    val held = webView().perform(Atoms.script(script, Atoms.castOrDie(String::class.java))).get()
+    val held = steps.webView().perform(Atoms.script(script, Atoms.castOrDie(String::class.java))).get()
     check(held == value) { "the field holds '$held'" }
   }
 
@@ -208,7 +186,6 @@ class PasskeyTest {
     const val SIGNUP_ATTEMPTS = 3
     const val STATUS_TIMEOUT_MS = 30_000L
     const val SIGNUP_TIMEOUT_MS = 60_000L
-    const val PAGE_TIMEOUT_MS = 30_000L
     const val PASSKEY_TIMEOUT_MS = 60_000L
     const val RETRY_MS = 500L
   }

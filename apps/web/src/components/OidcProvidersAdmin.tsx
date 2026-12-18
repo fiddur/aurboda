@@ -9,11 +9,8 @@ import {
   apiErrorMessage,
   deleteOidcProvider,
   fetchAdminOidcProviders,
-  fetchSignInSettings,
   updateOidcProvider,
-  updateSignInSettings,
 } from '../state/api'
-import { oidcDynamicRegistration } from '../state/auth'
 import { OIDC_PRESETS, parseEmailDomains } from '../utils/oidc'
 import { apiErrorText } from '../utils/profile'
 
@@ -65,11 +62,13 @@ function ProviderRow({
   onEdit,
   onDelete,
   onToggle,
+  onShowOnLogin,
 }: {
   provider: OidcProvider
   onEdit: () => void
   onDelete: () => void
   onToggle: () => void
+  onShowOnLogin: (show: boolean) => void
 }) {
   return (
     <li class="relay-row">
@@ -99,6 +98,19 @@ function ProviderRow({
           Delete
         </button>
       </span>
+      {provider.dynamic && (
+        <span class="provider-show-on-login">
+          <label class="toggle-row">
+            <input
+              type="checkbox"
+              checked={provider.show_on_login}
+              onChange={(e) => onShowOnLogin((e.target as HTMLInputElement).checked)}
+            />
+            Show on the login page
+          </label>
+          <span class="field-description">Everyone who opens the login page sees this button.</span>
+        </span>
+      )}
     </li>
   )
 }
@@ -268,47 +280,6 @@ function ProviderEditor({
   )
 }
 
-/** The server switch for sign-in through providers found from the email a user types. */
-function DynamicRegistrationSetting() {
-  const queryClient = useQueryClient()
-  const { data } = useQuery({ queryFn: fetchSignInSettings, queryKey: ['adminSignInSettings'] })
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const toggle = async (dynamic_registration: boolean) => {
-    setError(null)
-    setSaving(true)
-    try {
-      const settings = await updateSignInSettings({ dynamic_registration })
-      queryClient.setQueryData(['adminSignInSettings'], settings)
-      oidcDynamicRegistration.value = settings.dynamic_registration
-    } catch (err) {
-      setError(apiErrorMessage(err, 'The setting could not be saved'))
-    }
-    setSaving(false)
-  }
-
-  return (
-    <div class="form-field">
-      <label class="toggle-row">
-        <input
-          type="checkbox"
-          checked={data?.dynamic_registration ?? false}
-          disabled={!data || saving}
-          onChange={(e) => void toggle((e.target as HTMLInputElement).checked)}
-        />
-        Allow sign-in through providers found from the email (dynamic registration)
-      </label>
-      <p class="field-description">
-        Aurboda asks the email's domain for its sign-in provider and registers with it by itself. Off: no new
-        provider is registered and none found that way makes a new account or link; accounts already linked
-        keep signing in.
-      </p>
-      {error && <p class="error">{error}</p>}
-    </div>
-  )
-}
-
 /** The admin's single sign-on (OpenID Connect) providers: list, add, edit, delete. */
 export function OidcProvidersAdmin() {
   const queryClient = useQueryClient()
@@ -384,6 +355,16 @@ export function OidcProvidersAdmin() {
     }
   }
 
+  const setShowOnLogin = async (provider: OidcProvider, show_on_login: boolean) => {
+    setError(null)
+    try {
+      await updateOidcProvider(provider.id, { show_on_login })
+      refresh()
+    } catch (err) {
+      setError(apiErrorMessage(err, 'The provider could not be changed'))
+    }
+  }
+
   const copyRedirect = async () => {
     if (!data?.redirect_uri) return
     await navigator.clipboard.writeText(data.redirect_uri)
@@ -394,8 +375,8 @@ export function OidcProvidersAdmin() {
   const providers = data?.providers ?? []
 
   return (
-    <section class="settings-section oidc-providers-admin">
-      <h2>SSO providers (OpenID Connect)</h2>
+    <div class="oidc-providers-admin">
+      <h3>Sign-in providers (OpenID Connect)</h3>
       <p class="section-description">
         Let people log in, link their account and, if you allow it, sign up with an account they have
         elsewhere (Google, Microsoft, GitLab, Keycloak…). Register the redirect URI below with the provider,
@@ -404,8 +385,6 @@ export function OidcProvidersAdmin() {
           Setup per provider
         </a>
       </p>
-
-      <DynamicRegistrationSetting />
 
       {data && (
         <div class="form-field">
@@ -428,6 +407,7 @@ export function OidcProvidersAdmin() {
               onEdit={() => setEditing({ form: formOf(provider), id: provider.id })}
               onDelete={() => void remove(provider)}
               onToggle={() => void toggleEnabled(provider)}
+              onShowOnLogin={(show) => void setShowOnLogin(provider, show)}
             />
           ))}
         </ul>
@@ -470,6 +450,6 @@ export function OidcProvidersAdmin() {
       )}
 
       {!editing && error && <p class="error">{error}</p>}
-    </section>
+    </div>
   )
 }

@@ -8,10 +8,15 @@ export type LoginNextResult =
   | { step: Extract<LoginNextStep, 'password'>; providers: OidcPublicProvider[] }
   | { step: Extract<LoginNextStep, 'provider'>; providers: OidcPublicProvider[]; login_hint?: string }
   | { step: Extract<LoginNextStep, 'no_provider'> }
+  | { step: Extract<LoginNextStep, 'no_password'> }
 
 export interface LoginNextDeps {
   discovery: Pick<OidcDiscovery, 'discover'>
   store: Pick<CentralDb, 'getOidcProvider' | 'getPasswordLogin' | 'listOidcLinksForUser'>
+  /** The admin's switch; off, a password signs in only an account with no other way in. */
+  passwordSignIn: () => Promise<boolean>
+  /** Whether any account still has only a password. */
+  anyPasswordOnly: () => Promise<boolean>
   log?: Pick<Console, 'warn'>
 }
 
@@ -29,9 +34,17 @@ export const publicProvider = (provider: OidcProviderRecord): OidcPublicProvider
 /**
  * The step after the one sign-in field. An email is only ever looked up for a provider on its
  * domain, never matched to an account. A username is: an unknown one and an account with only a
- * password answer alike, after the same queries; one with linked providers names them.
+ * password answer alike, after the same queries; one with linked providers names them. With
+ * passwords off, every username without linked providers gets the password step while any account
+ * still relies on one, so the answer never tells which.
  */
-export const createLoginNext = ({ discovery, store, log = console }: LoginNextDeps): LoginNext => {
+export const createLoginNext = ({
+  discovery,
+  store,
+  passwordSignIn,
+  anyPasswordOnly,
+  log = console,
+}: LoginNextDeps): LoginNext => {
   const fromEmail = async (email: string, clientKey?: string): Promise<LoginNextResult> => {
     try {
       const result = await discovery.discover(email, clientKey)
@@ -56,12 +69,17 @@ export const createLoginNext = ({ discovery, store, log = console }: LoginNextDe
     next: async (identifier, clientKey) => {
       const typed = identifier.trim()
       if (typed.includes('@')) return fromEmail(typed, clientKey)
-      const [passwordLogin, providers] = await Promise.all([
+      const [passwordLogin, providers, passwordsOn] = await Promise.all([
         store.getPasswordLogin(typed),
         linkedProviders(typed),
+        passwordSignIn(),
       ])
-      if (!passwordLogin && providers.length > 0) return { providers, step: 'provider' }
-      return { providers, step: 'password' }
+      if (passwordsOn) {
+        if (!passwordLogin && providers.length > 0) return { providers, step: 'provider' }
+        return { providers, step: 'password' }
+      }
+      if (providers.length > 0) return { providers, step: 'provider' }
+      return (await anyPasswordOnly()) ? { providers, step: 'password' } : { step: 'no_password' }
     },
   }
 }

@@ -59,7 +59,10 @@ password after the fact, so they are not backfilled.
 
 If a user prefers a password, the **Use a password instead** link on
 the signup page reveals the existing password+confirm fields. They can
-later add a passkey from **Settings → Passkeys**.
+later add a passkey from **Settings → Passkeys**, and then remove the
+password (see [Removing your password](account-recovery.md#removing-your-password)).
+A server whose admin has turned [password sign-in](sso.md#password-sign-in)
+off has no password signup; passkeys are always allowed.
 
 Both paths take the same two optional fields under the username: a
 **display name**, shown in the feed and to followers on other servers, and
@@ -231,9 +234,11 @@ passkey.
 
 - **If you linked a sign-in provider** ([single sign-on](sso.md)), it
   signs you in too; register a new passkey from Settings.
-- **If you signed up with a password**, password login is always
-  available as a fallback. Sign in with the password, register a new
-  passkey, optionally delete the old one.
+- **If you signed up with a password**, password login is the
+  fallback. Sign in with the password, register a new passkey,
+  optionally delete the old one. A server with
+  [password sign-in](sso.md#password-sign-in) off takes the password only
+  while it is the account's one way in.
 - **If the server sends email and your account has a verified email
   address**, a lost passkey (or a forgotten password) is recovered by an
   emailed link: **Forgot your password or lost your passkey?** on the login

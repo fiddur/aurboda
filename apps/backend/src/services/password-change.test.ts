@@ -2,11 +2,17 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { MailMessage } from './email-templates.ts'
 
-import { createPasswordChange, type PasswordAttempt } from './password-change.ts'
+import { createPasswordChange, createPasswordRemoval, type PasswordAttempt } from './password-change.ts'
 
 const NOW = new Date('2026-12-15T12:00:00Z')
 
-const setup = ({ passwordLogin = true, password = 'old secret', accountRow = true } = {}) => {
+const setup = ({
+  passwordLogin = true,
+  password = 'old secret',
+  accountRow = true,
+  passwordsOn = true,
+  otherWayIn = true,
+} = {}) => {
   const steps: string[] = []
   const sent: { username: string; message: MailMessage; kind?: string }[] = []
   const deps = {
@@ -25,6 +31,7 @@ const setup = ({ passwordLogin = true, password = 'old secret', accountRow = tru
       }),
     },
     now: () => NOW,
+    passwordSignIn: vi.fn(async () => passwordsOn),
     sessionsEnded: vi.fn((_username: string, _at: Date) => {
       steps.push('sessionsEnded')
     }),
@@ -38,7 +45,25 @@ const setup = ({ passwordLogin = true, password = 'old secret', accountRow = tru
   }
   const attempt = { allowed: true as const, inconclusive: vi.fn(), succeeded: vi.fn() }
   const beginAttempt = vi.fn((): PasswordAttempt => attempt)
-  return { attempt, beginAttempt, change: createPasswordChange(deps), deps, sent, steps }
+  const removalDeps = {
+    ...deps,
+    hasOtherWayIn: vi.fn(async (_username: string) => otherWayIn),
+    newPassword: () => 'random password',
+    setPasswordLogin: vi.fn(async (_username: string, _enabled: boolean) => {
+      steps.push('setPasswordLogin')
+      return true
+    }),
+  }
+  return {
+    attempt,
+    beginAttempt,
+    change: createPasswordChange(deps),
+    deps,
+    remove: createPasswordRemoval(removalDeps),
+    removalDeps,
+    sent,
+    steps,
+  }
 }
 
 const body = { current_password: 'old secret', new_password: 'new secret' }
@@ -130,5 +155,73 @@ describe('createPasswordChange', () => {
     deps.mailer.sendAccountEmail.mockRejectedValueOnce(new Error('smtp down'))
     expect((await change('alice', body, beginAttempt)).ok).toBe(true)
     await vi.waitFor(() => expect(deps.log.error).toHaveBeenCalled())
+  })
+})
+
+describe('createPasswordChange with password sign-in off', () => {
+  test('is refused before the password is checked', async () => {
+    const { beginAttempt, change, deps } = setup({ passwordsOn: false })
+    expect(await change('alice', body, beginAttempt)).toEqual({ error: 'passwords_off', ok: false })
+    expect(beginAttempt).not.toHaveBeenCalled()
+    expect(deps.checkPassword).not.toHaveBeenCalled()
+    expect(deps.setPassword).not.toHaveBeenCalled()
+  })
+})
+
+describe('createPasswordRemoval', () => {
+  const removal = { current_password: 'old secret' }
+
+  test('replaces the password with a random one, marks it unused, ends other sessions and notifies', async () => {
+    const { attempt, beginAttempt, remove, removalDeps, sent, steps } = setup()
+    expect(await remove('alice', removal, beginAttempt)).toEqual({
+      ok: true,
+      token: `session-for-alice@${NOW.getTime() + 1}`,
+    })
+    expect(removalDeps.setPassword).toHaveBeenCalledWith('alice', 'random password')
+    expect(removalDeps.setPasswordLogin).toHaveBeenCalledWith('alice', false)
+    expect(steps).toEqual(['setPassword', 'setPasswordLogin', 'sessionsEnded', 'setSessionsValidFrom'])
+    expect(attempt.succeeded).toHaveBeenCalled()
+    expect(removalDeps.audit).toHaveBeenCalledWith('alice', 'Password removed; other sessions signed out')
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0].message.subject).toBe('Your Aurboda password was removed')
+  })
+
+  test('works with password sign-in off', async () => {
+    const { beginAttempt, remove } = setup({ passwordsOn: false })
+    expect((await remove('alice', removal, beginAttempt)).ok).toBe(true)
+  })
+
+  test('a wrong password is a failed attempt and changes nothing', async () => {
+    const { attempt, beginAttempt, remove, removalDeps } = setup()
+    expect(await remove('alice', { current_password: 'guess' }, beginAttempt)).toEqual({
+      error: 'wrong_password',
+      ok: false,
+    })
+    expect(attempt.succeeded).not.toHaveBeenCalled()
+    expect(removalDeps.hasOtherWayIn).not.toHaveBeenCalled()
+    expect(removalDeps.setPassword).not.toHaveBeenCalled()
+  })
+
+  test('is rate-limited like a login', async () => {
+    const { remove } = setup()
+    const limited = vi.fn((): PasswordAttempt => ({ allowed: false, retry_after_seconds: 30 }))
+    expect(await remove('alice', removal, limited)).toEqual({
+      error: 'rate_limited',
+      ok: false,
+      retry_after_seconds: 30,
+    })
+  })
+
+  test('is refused when the password is the only way in', async () => {
+    const { beginAttempt, remove, removalDeps } = setup({ otherWayIn: false })
+    expect(await remove('alice', removal, beginAttempt)).toEqual({ error: 'only_way_in', ok: false })
+    expect(removalDeps.setPassword).not.toHaveBeenCalled()
+    expect(removalDeps.setPasswordLogin).not.toHaveBeenCalled()
+  })
+
+  test('is refused for an account with no password, before it is checked', async () => {
+    const { beginAttempt, remove } = setup({ passwordLogin: false })
+    expect(await remove('alice', removal, beginAttempt)).toEqual({ error: 'no_password', ok: false })
+    expect(beginAttempt).not.toHaveBeenCalled()
   })
 })

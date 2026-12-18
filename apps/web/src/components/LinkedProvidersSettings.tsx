@@ -14,6 +14,7 @@ import {
 } from '../state/api'
 import { ensureStatusLoaded, oidcDynamicRegistration } from '../state/auth'
 import { isLastLoginMethod, oidcErrorMessage, unlinkedProviders } from '../utils/oidc'
+import { AddLoginMethodNotice } from './AddLoginMethodNotice'
 import { OidcButtons } from './OidcButtons'
 import { SettingsSection } from './SettingsSection'
 import './LinkedProvidersSettings.css'
@@ -167,9 +168,11 @@ function LinkButtons({ linkable, findable }: { linkable: OidcPublicProvider[]; f
 export function LinkedProvidersSettings({
   linked = false,
   linkError,
+  addLoginMethod = false,
 }: {
   linked?: boolean
   linkError?: string
+  addLoginMethod?: boolean
 }) {
   const queryClient = useQueryClient()
   const [error, setError] = useState<string | null>(oidcErrorMessage(linkError))
@@ -216,6 +219,7 @@ export function LinkedProvidersSettings({
       description="Log in with an account you already have elsewhere. A linked provider is one more way in, next to your password and passkeys."
       isLoading={isLoading}
     >
+      <AddLoginMethodNotice show={addLoginMethod} />
       {linked && !error && <p class="recovery-prompt">The provider is linked. You can now log in with it.</p>}
 
       <LinkList links={links} lastMethod={lastMethod} busy={unlinkMut.isPending} onUnlink={onUnlink} />
