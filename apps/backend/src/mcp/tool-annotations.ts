@@ -9,7 +9,9 @@ import { registeredTools } from './tool-catalogue.ts'
  * MCP tool annotations, decided from the tool's name. Read vs write is `isMutatingMcpTool`, the same
  * split the read-only account gate and usage recording use, so the three never disagree. Only tools
  * that lose data are destructive: an edit (`update_`, `set_`, `rename_`) can be undone by another
- * edit, a delete or a merge cannot.
+ * edit, a delete or a merge cannot. Read tools spell out `destructiveHint: false` although the spec
+ * ignores it beside `readOnlyHint`: Gemini applies the spec's default of `true` and files them as
+ * Write/Delete otherwise.
  */
 
 export const READ_ONLY_TOOL_PREFIXES = [
@@ -134,7 +136,9 @@ export const toolAnnotations = (name: string): ToolAnnotations | undefined => {
       readOnlyHint: false,
     }
   }
-  if (startsWithAny(name, READ_ONLY_TOOL_PREFIXES)) return { openWorldHint, readOnlyHint: true }
+  if (startsWithAny(name, READ_ONLY_TOOL_PREFIXES)) {
+    return { destructiveHint: false, idempotentHint: true, openWorldHint, readOnlyHint: true }
+  }
   return undefined
 }
 
