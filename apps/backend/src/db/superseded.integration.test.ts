@@ -377,6 +377,26 @@ describe('superseded_by materialization', () => {
       expect(await sumHours(user, 'menstruation')).toBeCloseTo(5 * 24, 5)
     })
 
+    test('Health Connect day rows after a shorter Garmin period stay live (#2478)', async () => {
+      const user = getTestUser()
+      const garminId = await insertActivity(user, { ...garminPeriod, end_time: localDay(3) })
+      await insertActivities(user, hcDays(7))
+      expect((await getActivityById(user, garminId!))?.superseded_by).toBeUndefined()
+      for (const n of [1, 2, 3]) expect((await hcDayRow(user, n)).superseded_by).not.toBeNull()
+      for (const n of [4, 5, 6, 7]) expect((await hcDayRow(user, n)).superseded_by).toBeNull()
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(7 * 24, 5)
+    })
+
+    test('a Garmin period inside a run of Health Connect day rows counts every day once (#2478)', async () => {
+      const user = getTestUser()
+      const garminId = await insertActivity(user, { ...garminPeriod, start_time: localDay(2) })
+      await insertActivities(user, hcDays(7))
+      expect((await getActivityById(user, garminId!))?.superseded_by).toBeUndefined()
+      for (const n of [1, 2, 6, 7]) expect((await hcDayRow(user, n)).superseded_by).toBeNull()
+      for (const n of [3, 4, 5]) expect((await hcDayRow(user, n)).superseded_by).toBe(garminId)
+      expect(await sumHours(user, 'menstruation')).toBeCloseTo(7 * 24, 5)
+    })
+
     test('touching Health Connect day rows alone each stay live and count every day', async () => {
       const user = getTestUser()
       await insertActivities(user, hcDays(3))
@@ -394,7 +414,7 @@ describe('superseded_by materialization', () => {
       }
       await chain()
       await ensureSchemaMigrationsTable(await getDbForUser(user))
-      await query(user, `DELETE FROM schema_migrations WHERE name = 'rematerialize_day_rows_v1'`)
+      await query(user, `DELETE FROM schema_migrations WHERE name = 'rematerialize_day_rows_v2'`)
 
       expect(await rematerializeDayRowsOnce(user)).toEqual({ days: 2, skipped: false })
       expect(await sumHours(user, 'menstruation')).toBeCloseTo(3 * 24, 5)

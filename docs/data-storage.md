@@ -937,10 +937,11 @@ changed which touching same-type sessions merge are cleared (#1491). It records
 so a user whose run failed is logged and tried again at the next start.
 
 Then `rematerializeDayRowsOnce` re-materializes the day of every superseded row
-lasting 20 hours or more, once per user (`rematerialize_day_rows_v1`): whole-day
-rows from one source that only touch end to start, such as the days of a Health
-Connect period, no longer supersede each other (#2422), and the marks they chained
-before that are cleared.
+lasting 20 hours or more, once per user (`rematerialize_day_rows_v2`; `v1` was the
+first run, for #2422): whole-day rows from one source that only touch end to start,
+such as the days of a Health Connect period, no longer supersede each other (#2422),
+day rows outside a shorter period from another source are no longer superseded by it
+(#2478), and the marks set before that are cleared.
 
 Right after it, `rederiveHealthConnectEventsOnce` builds the `menstruation` and
 `sexual_activity` activities of the Health Connect records stored before #1703
@@ -954,11 +955,14 @@ A window also reads, as context, the rows that started up to 31 days before it a
 reach into it, so a long row such as a period keeps superseding the rows of its
 later days; it never rewrites those context rows' own marks. A write or delete of a
 row longer than a day materializes a window on each day it covers (up to the same
-31 days). In a merged group, whole-day rows (20 hours or more) from one source that
-only touch end to start all stay live: they are consecutive days, not copies. A group
-with a second source, such as a Garmin period over some of a Health Connect run's days,
-is merged as before: one row wins and the rest are superseded, including the day rows
-outside the Garmin period (#2478).
+31 days). In a merged group made only of whole-day rows (20 hours or more), each row
+is superseded by the highest-ranked member that overlaps it (source priority, then the
+earlier and longer row), and stays live when none does. Consecutive day rows that only
+touch end to start all stay live: they are consecutive days, not copies. A Garmin period
+over some of a Health Connect run's days supersedes the day rows it covers and leaves
+the rest live (#2478). The rule reads only a row's overlapping neighbours, so every
+window gives a row the same mark. A group with a shorter row is merged as before: one
+row wins and the rest are superseded.
 
 ## Migration Notes
 
