@@ -66,11 +66,15 @@ Like a metric card, but with a small area chart underneath showing the metric's 
 
 **Configuration:** Metric name, optional title (auto-derived from metric name), lookback period (7-365 days, default 30), chart color (default blue).
 
+The Android **Metric** widget shows one metric the same way on the home screen; see [Home-screen widgets](../android-app.md#home-screen-widgets).
+
 ### Last Night
 
 A summary of the most recent sleep that ended within the last 36 hours, for a quick morning check-in. Shows bedtime and wake-up, the sleep score and total sleep, a stage strip (one coloured segment per stage along the night), minutes of deep, light, REM and awake, resting heart rate and overnight HRV with an arrow against their 30-day averages, and Body Battery from bedtime to wake-up with the change. The card links to the sleep's detail page. Data comes from `GET /api/latest-sleep` (MCP: `get_latest_sleep`); when no sleep was recorded it says so.
 
 **Configuration:** Optional title (default "Last night").
+
+The Android **Last night** widget shows the same night on the home screen; see [Home-screen widgets](../android-app.md#home-screen-widgets).
 
 ### Sleep Debt
 
