@@ -7,7 +7,7 @@ import type { Activity, MergedActivity } from '../types.ts'
 
 import { ensureSchemaMigrationsTable, getDbForUser, query } from '../connection.ts'
 import { mapActivityRow } from '../row-mappers.ts'
-import { mergeOverlappingActivities } from './merge.ts'
+import { byStartThenLongest, getEffectivePriority, mergeOverlappingActivities } from './merge.ts'
 import { activityColumns, fetchCategoryMap } from './queries.ts'
 
 /** Window (half-day) used when materializing supersession around a given time. */
@@ -22,16 +22,49 @@ const DAY_ROW_MIN_MS = 20 * 60 * 60 * 1000
 const isDayRow = (a: Activity): boolean =>
   a.end_time !== undefined && a.end_time.getTime() - a.start_time.getTime() >= DAY_ROW_MIN_MS
 
+const overlaps = (a: Activity, b: Activity): boolean =>
+  a.start_time.getTime() < (b.end_time ?? b.start_time).getTime() &&
+  b.start_time.getTime() < (a.end_time ?? a.start_time).getTime()
+
+/** Negative when `a` ranks above `b`: source priority, then the earlier and longer row, then the id. */
+const byRank = (a: Activity, b: Activity): number =>
+  getEffectivePriority(b) - getEffectivePriority(a) ||
+  byStartThenLongest(a, b) ||
+  (a.id ?? '').localeCompare(b.id ?? '')
+
 /**
- * A group of whole-day rows from one source that only touch end to start, such as the day rows of a
- * Health Connect period: they are consecutive days, not copies, so each stays live and duration
- * charts count every day. The merged view still shows them as one span.
+ * For a merged group of whole-day rows, each row's superseder: the highest-ranked member that overlaps
+ * it and ranks above it, or undefined when it stays live. Days are counted once each: consecutive day
+ * rows that only touch all stay live (#2422), and with a second source over some of their days, such
+ * as a Garmin period over part of a Health Connect run, only the days it covers are superseded (#2478).
+ * The rule reads only a row's overlapping neighbours, so every materialize window, whatever rows it
+ * holds, gives a row the same mark. Undefined for a group with any shorter row.
  */
-export const isDayRowSequence = (rows: Activity[]): boolean => {
-  if (rows.length < 2 || !rows.every(isDayRow)) return false
-  if (new Set(rows.map((r) => r.source)).size !== 1) return false
-  const sorted = rows.toSorted((a, b) => a.start_time.getTime() - b.start_time.getTime())
-  return sorted.every((r, i) => i === 0 || sorted[i - 1].end_time!.getTime() <= r.start_time.getTime())
+export const dayRowSuperseders = (members: Activity[]): Map<Activity, Activity | undefined> | undefined => {
+  if (members.length < 2 || !members.every(isDayRow)) return undefined
+  const ranked = members.toSorted(byRank)
+  return new Map(
+    members.map((row) => [
+      row,
+      ranked.find((other) => other !== row && byRank(other, row) < 0 && overlaps(other, row)),
+    ]),
+  )
+}
+
+/** Each member's `superseded_by` in a merged group. */
+const groupMarks = (
+  m: MergedActivity,
+  sourceIds: string[],
+  rowsById: Map<string, Activity>,
+): [string, string | null][] => {
+  const members = sourceIds.map((sid) => rowsById.get(sid))
+  const superseders = members.every((r) => r !== undefined)
+    ? dayRowSuperseders(members as Activity[])
+    : undefined
+  return sourceIds.map((sid, i) => {
+    if (superseders) return [sid, superseders.get(members[i]!)?.id ?? null]
+    return [sid, sid === m.id ? null : (m.id ?? null)]
+  })
 }
 
 const computeDesiredSupersession = (
@@ -47,11 +80,9 @@ const computeDesiredSupersession = (
     if (!m.id) continue
     desired.set(m.id, null)
     if (!m.source_ids) continue
-    const members = m.source_ids.map((sid) => rowsById.get(sid))
-    const keepAll = members.every((r) => r !== undefined) && isDayRowSequence(members as Activity[])
-    for (const sid of m.source_ids) {
+    for (const [sid, mark] of groupMarks(m, m.source_ids, rowsById)) {
       ownerBySourceId.set(sid, m)
-      if (sid !== m.id) desired.set(sid, keepAll ? null : m.id)
+      desired.set(sid, mark)
     }
   }
   // Raw activities that weren't picked up by any merged group (e.g. generic
@@ -214,11 +245,12 @@ export const rematerializeSupersededOnce = async (
   return { days, skipped: false }
 }
 
-const DAY_ROWS_MARKER = 'rematerialize_day_rows_v1'
+const DAY_ROWS_MARKER = 'rematerialize_day_rows_v2'
 
 /**
- * Consecutive whole-day rows from one source stopped superseding each other (#2422), and the marks
- * they chained before that stay until a write in their window re-materializes it. Re-materializes the
+ * Consecutive whole-day rows from one source stopped superseding each other (#2422), and day rows
+ * outside another source's partial period stopped being superseded by it (#2478); the marks set
+ * before that stay until a write in their window re-materializes it. Re-materializes the
  * day of every superseded whole-day row once per user, recorded like `rematerializeSupersededOnce`.
  */
 export const rematerializeDayRowsOnce = async (user: string): Promise<{ days: number; skipped: boolean }> => {
