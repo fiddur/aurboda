@@ -24,7 +24,6 @@ import io.ktor.client.HttpClient
 import kotlinx.coroutines.CancellationException
 import net.aurboda.CredentialsManager
 import net.aurboda.DataResult
-import net.aurboda.MainActivity
 import net.aurboda.forgetRefusedToken
 import net.aurboda.R
 import net.aurboda.api.models.ChallengeAggregation
@@ -228,21 +227,6 @@ private fun openChallengeIntent(
     config: ChallengeWidgetConfig,
     serverUrl: String?,
 ): PendingIntent = openMorePathIntent(context, appWidgetId, challengeDeepLinkPath(serverUrl, config.url))
-
-private fun openMorePathIntent(context: Context, appWidgetId: Int, path: String): PendingIntent {
-    val intent =
-        Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(MainActivity.EXTRA_OPEN_TAB, MainActivity.TAB_MORE)
-            putExtra(MainActivity.EXTRA_MORE_PATH, path)
-        }
-    return PendingIntent.getActivity(
-        context,
-        appWidgetId,
-        intent,
-        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-    )
-}
 
 private fun configureIntent(context: Context, appWidgetId: Int): PendingIntent {
     val intent =

@@ -14,6 +14,8 @@ import androidx.work.WorkerParameters
 import net.aurboda.widget.ActivityTimerSyncWorker
 import net.aurboda.widget.ChallengeWidgetProvider
 import net.aurboda.widget.HrZoneWidgetProvider
+import net.aurboda.widget.LastSleepWidgetProvider
+import net.aurboda.widget.MetricWidgetProvider
 import java.time.Instant
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
@@ -165,6 +167,8 @@ class SyncWorker(
 
       HrZoneWidgetProvider.triggerUpdate(applicationContext)
       ChallengeWidgetProvider.triggerUpdate(applicationContext)
+      MetricWidgetProvider.triggerUpdate(applicationContext)
+      LastSleepWidgetProvider.triggerUpdate(applicationContext)
       ActivityTimerSyncWorker.enqueue(applicationContext)
       reporter.end()
       NotificationWorker.checkSoon(applicationContext)

@@ -4,6 +4,10 @@
     <string name="widget_name">HR Zones</string>
     <string name="challenge_widget_name">Challenge</string>
     <string name="challenge_widget_description">Race chart and leaderboard of a challenge you host or joined</string>
+    <string name="metric_widget_name">Metric</string>
+    <string name="metric_widget_description">One metric\'s latest value, its change and a sparkline of the last 30 days</string>
+    <string name="last_sleep_widget_name">Last night</string>
+    <string name="last_sleep_widget_description">Your last night: score, sleep time, bed and wake time, stages and overnight vitals</string>
     <string name="activity_timer_widget_name">Activity timer</string>
     <string name="activity_timer_widget_description">Tap to start a timer for an activity, tap again to stop it and save the activity</string>
     <string name="activity_timers_widget_name">Activity timers</string>
