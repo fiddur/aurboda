@@ -42,3 +42,22 @@
   font-size: 0.9rem;
   color: var(--color-text-muted);
 }
+
+.linked-providers-settings .find-provider {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  max-width: 400px;
+}
+
+.linked-providers-settings .find-provider .form-field {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+.linked-providers-settings .find-provider .error {
+  flex-basis: 100%;
+  margin: 0;
+}

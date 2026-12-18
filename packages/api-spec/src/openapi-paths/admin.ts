@@ -16,6 +16,7 @@ import {
   importJobsQuerySchema,
   importJobsResponseSchema,
 } from '../schemas/imports.ts'
+import { signInSettingsResponseSchema, updateSignInSettingsBodySchema } from '../schemas/oidc.ts'
 import { errorResponse } from './responses.ts'
 
 const notAdmin = errorResponse('Not an admin')
@@ -120,6 +121,38 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Update server settings',
+      tags: ['Auth'],
+    },
+  },
+  '/admin/sign-in-settings': {
+    get: {
+      description:
+        "The server's sign-in settings: whether sign-in may go through providers found from the email a user types (dynamic client registration). Admin-only.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: signInSettingsResponseSchema } },
+          description: 'The sign-in settings',
+        },
+        403: errorResponse('Not an admin'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get sign-in settings',
+      tags: ['Auth'],
+    },
+    patch: {
+      description:
+        'Change the sign-in settings; only the fields given change. Turning dynamic registration off registers no new provider and lets no new account or link be made through one; accounts linked already keep signing in. Answers the settings as they now stand. Admin-only.',
+      requestBody: { content: { 'application/json': { schema: updateSignInSettingsBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: signInSettingsResponseSchema } },
+          description: 'The updated sign-in settings',
+        },
+        400: errorResponse('Invalid body'),
+        403: errorResponse('Not an admin'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Update sign-in settings',
       tags: ['Auth'],
     },
   },

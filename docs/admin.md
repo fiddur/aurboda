@@ -51,19 +51,21 @@ with a `Retry-After` header in seconds and the usual error body,
 constants in `apps/backend/src/services/rate-limit.ts`, set well above what a person or the Android
 app does; there is no admin setting for them.
 
-| What                                                                                                                                                                                                   | Keyed by  | Limit                                |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------- | ------------------------------------ |
-| `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/token`, `/register`                                                            | client IP | 30 at once, then one every 2 s       |
-| Single sign-on: `POST /auth/oidc/:provider/start`, `GET /auth/oidc/callback`, `POST /auth/oidc/exchange`, `GET /auth/oidc/signup-info`, `POST /account/oidc/link/complete` ([sso.md](sso.md))          | client IP | shared with `POST /login` above      |
-| `POST /signup`, `POST /webauthn/signup/verify`, `POST /auth/oidc/signup` (new accounts)                                                                                                                | client IP | 5 at once, then one every 10 min     |
-| Everything under `/public`, `/u` and `/oembed`: public posts, articles and their images, OG images, avatars, banners, dashboards, tag pages, the structured feed payload                               | client IP | 300 at once, then three a second     |
-| Uploads to an upload URL (`PUT` and `POST /uploads/:user/:token`)                                                                                                                                      | client IP | shared with `/public` above          |
-| Avatar, challenge banner, feed picture and journal attachment uploads, and minting upload URLs (`POST /uploads`), REST and MCP (`add_feed_image`, `add_note_attachment`, `create_upload_url`) together | account   | 30 at once, then one every 6 s       |
-| `POST /account/email/verify`, `/account/recovery/request`, `/account/recovery/complete` (the emailed links)                                                                                            | client IP | shared with `POST /login` above      |
-| Email verification links (`POST /account/email/verification`, a changed address, `send_email_verification`)                                                                                            | account   | 3 an hour, then `429`                |
-| Password reset and recovery links                                                                                                                                                                      | account   | 3 an hour, the rest dropped silently |
-| Admin test mails (`POST /admin/email/test`)                                                                                                                                                            | admin     | 10 an hour                           |
-| Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                   | client IP | 5 at once, then 5 a minute           |
+| What                                                                                                                                                                                                                      | Keyed by     | Limit                                |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ | ------------------------------------ |
+| `POST /login`, the passkey sign-in and passkey signup options (`/webauthn/auth/*`, `/webauthn/signup/options`), OAuth `/token`, `/register`                                                                               | client IP    | 30 at once, then one every 2 s       |
+| Single sign-on: `POST /auth/oidc/:provider/start`, `POST /auth/oidc/discover`, `GET /auth/oidc/callback`, `POST /auth/oidc/exchange`, `GET /auth/oidc/signup-info`, `POST /account/oidc/link/complete` ([sso.md](sso.md)) | client IP    | shared with `POST /login` above      |
+| Finding the sign-in provider for an email (`POST /auth/oidc/discover`), the lookups that go out to the email's domain ([sso.md](sso.md#providers-found-from-the-email-dynamic-registration))                              | client IP    | 10 at once, then one a minute        |
+| The same lookups, per email domain                                                                                                                                                                                        | email domain | 20 at once, then one every 30 s      |
+| `POST /signup`, `POST /webauthn/signup/verify`, `POST /auth/oidc/signup` (new accounts)                                                                                                                                   | client IP    | 5 at once, then one every 10 min     |
+| Everything under `/public`, `/u` and `/oembed`: public posts, articles and their images, OG images, avatars, banners, dashboards, tag pages, the structured feed payload                                                  | client IP    | 300 at once, then three a second     |
+| Uploads to an upload URL (`PUT` and `POST /uploads/:user/:token`)                                                                                                                                                         | client IP    | shared with `/public` above          |
+| Avatar, challenge banner, feed picture and journal attachment uploads, and minting upload URLs (`POST /uploads`), REST and MCP (`add_feed_image`, `add_note_attachment`, `create_upload_url`) together                    | account      | 30 at once, then one every 6 s       |
+| `POST /account/email/verify`, `/account/recovery/request`, `/account/recovery/complete` (the emailed links)                                                                                                               | client IP    | shared with `POST /login` above      |
+| Email verification links (`POST /account/email/verification`, a changed address, `send_email_verification`)                                                                                                               | account      | 3 an hour, then `429`                |
+| Password reset and recovery links                                                                                                                                                                                         | account      | 3 an hour, the rest dropped silently |
+| Admin test mails (`POST /admin/email/test`)                                                                                                                                                                               | admin        | 10 an hour                           |
+| Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                                      | client IP    | 5 at once, then 5 a minute           |
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
 the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
@@ -125,6 +127,13 @@ Health Bridge devices keep working (see [account-recovery.md](account-recovery.m
 **Admin settings → SSO providers (OpenID Connect)** adds the providers users can log in, link and
 optionally sign up with: Google, Microsoft Entra ID, GitLab, Keycloak, Authentik or any other
 OpenID Connect issuer. Setup per provider, the redirect URI and the rules are in [sso.md](sso.md).
+
+The same section has the switch **Allow sign-in through providers found from the email (dynamic
+registration)**, on by default (`GET`/`PATCH /admin/sign-in-settings`, MCP `get_sign_in_settings`
+and `update_sign_in_settings`). On, Aurboda finds the provider for an email a user types and
+registers with it by itself; off, it registers nothing new and makes no new account or link through
+such a provider, while accounts already linked keep signing in. See
+[sso.md](sso.md#providers-found-from-the-email-dynamic-registration).
 
 ## Usage counters
 

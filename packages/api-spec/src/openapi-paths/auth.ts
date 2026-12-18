@@ -14,6 +14,7 @@ import {
   createApiTokenResponseSchema,
 } from '../schemas/api-tokens.ts'
 import { baseResponseSchemaMeta } from '../schemas/common.ts'
+import { oidcDiscoverBodySchema, oidcDiscoverResponseSchema } from '../schemas/oidc.ts'
 import {
   oauthAuthorizationBodySchema,
   oauthAuthorizationResponseSchema,
@@ -105,6 +106,25 @@ const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
 const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
 
 export const paths: ZodOpenApiPathsObject = {
+  '/auth/oidc/discover': {
+    post: {
+      description:
+        "Find the sign-in provider for an email: WebFinger at the email's domain, then that domain's own OpenID Connect discovery document. A provider the admin configured for the issuer found is answered as is; otherwise Aurboda registers with the issuer by itself (dynamic client registration) and answers that. Start the sign-in with the provider's id and the email as login_hint. Public.",
+      requestBody: { content: { 'application/json': { schema: oidcDiscoverBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: oidcDiscoverResponseSchema } },
+          description: 'found is true with the provider, or false when none was found',
+        },
+        400: errorResponse('Not an email address'),
+        403: errorResponse('Finding providers from the email is turned off on this server'),
+        429: errorResponse('Too many lookups from this address or for this domain'),
+      },
+      summary: 'Find the sign-in provider for an email',
+      tags: ['Auth'],
+      'x-audience': 'login',
+    },
+  },
   '/auth/garmin/disconnect': {
     post: disconnectOperation(
       'Disconnect the Garmin login',

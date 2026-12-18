@@ -169,6 +169,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   get_segment: ['GET /segments/{id}'],
   get_shared_dashboard: ['GET /shared-dashboards/{id}'],
   get_shared_exercise: ['GET /shared-exercises/{id}'],
+  get_sign_in_settings: ['GET /admin/sign-in-settings'],
   get_sleep_debt: ['GET /sleep-debt'],
   get_stored_detected_locations: ['GET /locations/detected/stored'],
   get_strength_plan: ['GET /strength-plans/{id}'],
@@ -421,6 +422,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   update_sensitivity_flag: ['PATCH /sensitivity-flags/{id}'],
   update_shared_dashboard: ['PUT /shared-dashboards/{id}'],
   update_shared_exercise: ['PUT /shared-exercises/{id}'],
+  update_sign_in_settings: ['PATCH /admin/sign-in-settings'],
   update_strength_plan: ['PATCH /strength-plans/{id}'],
   update_user_settings: ['PATCH /user/settings'],
 }

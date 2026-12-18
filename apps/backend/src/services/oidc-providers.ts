@@ -5,6 +5,10 @@ import type { OidcProviderRecord } from './central-oidc.ts'
 import type { LoginMethodCounter } from './login-methods.ts'
 
 import { issuerUrlProblem } from './oidc-client.ts'
+import { isDynamicProviderId } from './oidc-discovery.ts'
+
+export const DYNAMIC_PROVIDER_EDIT_ERROR =
+  'A provider found from an email can only be enabled, disabled or deleted'
 
 export const oidcRedirectUri = (apiBaseUrl: string): string => `${apiBaseUrl}/auth/oidc/callback`
 
@@ -15,6 +19,7 @@ export const serializeOidcProvider = (record: OidcProviderRecord, redirectUri: s
   client_secret_set: record.client_secret !== '',
   created_at: record.created_at.toISOString(),
   display_name: record.display_name,
+  dynamic: record.dynamic,
   enabled: record.enabled,
   id: record.id,
   issuer: record.issuer,
@@ -92,6 +97,13 @@ export const createOidcProviderAdmin = (deps: OidcProviderAdminDeps): OidcProvid
 
   return {
     add: async (body) => {
+      if (isDynamicProviderId(body.id)) {
+        return {
+          error: 'An id starting with dyn- is kept for providers found from an email',
+          ok: false,
+          status: 400,
+        }
+      }
       const { issuer } = body
       const refused = await checkIssuer(issuer, body.client_id, body.client_secret)
       if (refused) return refused
@@ -136,6 +148,12 @@ export const createOidcProviderAdmin = (deps: OidcProviderAdminDeps): OidcProvid
     update: async (id, body) => {
       const current = await store.getOidcProvider(id)
       if (!current) return { error: 'Provider not found', ok: false, status: 404 }
+      if (current.dynamic) {
+        const changed = Object.entries(body).filter(
+          ([key, value]) => key !== 'enabled' && value !== undefined,
+        )
+        if (changed.length > 0) return { error: DYNAMIC_PROVIDER_EDIT_ERROR, ok: false, status: 400 }
+      }
       const { issuer } = body
       if (issuer !== undefined && issuer !== current.issuer) {
         const linked = new Set((await store.listOidcLinksForProvider(id)).map((link) => link.username)).size

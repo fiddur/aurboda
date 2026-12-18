@@ -285,6 +285,7 @@ import {
   raiseGoalOutOfRangeNotifications,
   raiseGoalStreakNotifications,
 } from './services/goal-streak-notifications.ts'
+import { createGuardedFetch } from './services/guarded-fetch.ts'
 import { createInvitationAuth } from './services/invitation.ts'
 import { createJoinedChallengeDeps, readRemoteHost } from './services/joined-challenge.ts'
 import { createLiveHub } from './services/live-hub.ts'
@@ -305,6 +306,7 @@ import {
   readOfficialFeedSetting,
 } from './services/official-feed.ts'
 import { allowHttpIssuer, createDiscoveryCache, createOidcClient } from './services/oidc-client.ts'
+import { createOidcDiscovery } from './services/oidc-discovery.ts'
 import { createOidcProviderAdmin, oidcRedirectUri } from './services/oidc-providers.ts'
 import { createOidcService } from './services/oidc.ts'
 import { createPasswordChange } from './services/password-change.ts'
@@ -346,6 +348,7 @@ import {
   JOB_STOP_TIMEOUT_MS,
   startUnrefTimer,
 } from './services/shutdown.ts'
+import { createSignInSettingsAdmin, readSignInSettings } from './services/sign-in-settings.ts'
 import { createSourceEnrichQueue, type SourceEnrichQueue } from './services/source-enrich-queue.ts'
 import { garminActivityExternalId } from './services/source-identity.ts'
 import { createStravaQueue, type StravaQueue } from './services/strava-queue.ts'
@@ -841,9 +844,10 @@ const main = async () => {
   httpd.use(cors({ exposedHeaders: ['Retry-After'], origin: true }))
   httpd.use(robotsNoindex)
 
+  const clientIp = createClientIp((message) => console.warn(message))
   const rateLimits = createRateLimits({
     accountOf: bearerAccount(bearerUser),
-    clientIp: createClientIp((message) => console.warn(message)),
+    clientIp,
     now: Date.now,
     uploadLimiter: accountUploadLimiter,
   })
@@ -902,10 +906,29 @@ const main = async () => {
     countPasskeys: async (user) => (await getWebAuthnCredentialsForUser(user)).length,
     getPasswordLogin: centralDb.getPasswordLogin,
   })
-  const oidcClient = createOidcClient({ allowHttp: allowHttpIssuer() })
   const oidcRedirect = oidcRedirectUri(apiBaseUrl)
+  const guardedFetch = createGuardedFetch({ allowInsecure: false })
+  const oidcClient = createOidcClient({
+    allowHttp: allowHttpIssuer(),
+    guardedFetch,
+    redirectUri: oidcRedirect,
+    webHost,
+  })
+  const dynamicRegistrationEnabled = async () => (await readSignInSettings(centralDb)).dynamic_registration
+  const oidcDiscovery = createOidcDiscovery({
+    enabled: dynamicRegistrationEnabled,
+    fetch: guardedFetch,
+    limiters: {
+      perClient: createTokenBucketLimiter(RATE_LIMITS.oidc_discoveries, Date.now),
+      perDomain: createTokenBucketLimiter(RATE_LIMITS.oidc_discoveries_per_domain, Date.now),
+    },
+    register: oidcClient.register,
+    store: centralDb,
+  })
   const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
   const oidc = {
+    clientIp,
+    discovery: oidcDiscovery,
     providers: createOidcProviderAdmin({
       allowHttp: allowHttpIssuer(),
       loginMethods,
@@ -926,6 +949,8 @@ const main = async () => {
         await centralDb.deleteAllCentralUserData(user)
       },
       discover: createDiscoveryCache(oidcClient),
+      dynamicEnabled: dynamicRegistrationEnabled,
+      ensureRegistered: oidcDiscovery.ensureRegistered,
       invitationAuth,
       loginMethods,
       notifyAdminsOfSignup: signupDeps.notifyAdmins,
@@ -939,6 +964,10 @@ const main = async () => {
       store: centralDb,
       usernameTaken: (user) => isUsernameTaken(signupDeps, user),
       webHost,
+    }),
+    signInSettings: createSignInSettingsAdmin({
+      audit: (admin, message, details) => auditInfo(admin, 'settings', message, details),
+      centralDb,
     }),
   }
 
@@ -1653,6 +1682,7 @@ const main = async () => {
       webPush,
       relayActions,
       oidcProviders: oidc.providers,
+      signInSettings: oidc.signInSettings,
       postUpdateResender,
       centralDb,
       articleMentions,

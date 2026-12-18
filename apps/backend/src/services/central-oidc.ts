@@ -1,6 +1,7 @@
 import type { OidcClient, OidcPreset } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
+import type { DynamicTokenEndpointAuthMethod } from './oidc-client.ts'
 
 export const CREATE_OIDC_PROVIDERS_TABLE = `
   CREATE TABLE IF NOT EXISTS oidc_providers (
@@ -48,6 +49,18 @@ export const CREATE_OIDC_FLOWS_TABLE = `
 
 export const ALTER_OIDC_FLOWS_COLUMNS = ['ALTER TABLE oidc_flows ADD COLUMN IF NOT EXISTS client TEXT']
 
+export const ALTER_OIDC_PROVIDERS_COLUMNS = [
+  'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS dynamic BOOLEAN NOT NULL DEFAULT FALSE',
+  'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS client_secret_expires_at TIMESTAMPTZ',
+  'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS token_endpoint_auth_method TEXT',
+  "ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS discovered_domains TEXT[] NOT NULL DEFAULT '{}'",
+  'ALTER TABLE oidc_providers ADD COLUMN IF NOT EXISTS last_used_at TIMESTAMPTZ',
+  'CREATE UNIQUE INDEX IF NOT EXISTS oidc_providers_dynamic_issuer_idx ON oidc_providers (issuer) WHERE dynamic',
+]
+
+/** The most email domains one dynamic provider remembers as having led to it. */
+export const MAX_DISCOVERED_DOMAINS = 50
+
 export const CREATE_OIDC_CODES_TABLE = `
   CREATE TABLE IF NOT EXISTS oidc_codes (
     code_hash      TEXT PRIMARY KEY,
@@ -81,13 +94,56 @@ export interface OidcProviderRecord {
   allow_signup: boolean
   preset: OidcPreset | null
   enabled: boolean
+  /** Registered by Aurboda itself with an issuer found from an email (dynamic client registration). */
+  dynamic: boolean
+  client_secret_expires_at: Date | null
+  token_endpoint_auth_method: DynamicTokenEndpointAuthMethod | null
+  /** The email domains whose discovery led to this (dynamic) issuer. */
+  discovered_domains: string[]
+  last_used_at: Date | null
   created_at: Date
   updated_at: Date
 }
 
-export type OidcProviderInput = Omit<OidcProviderRecord, 'created_at' | 'updated_at'>
+export type OidcProviderInput = Omit<
+  OidcProviderRecord,
+  | 'created_at'
+  | 'updated_at'
+  | 'dynamic'
+  | 'client_secret_expires_at'
+  | 'token_endpoint_auth_method'
+  | 'discovered_domains'
+  | 'last_used_at'
+> &
+  Partial<
+    Pick<
+      OidcProviderRecord,
+      | 'dynamic'
+      | 'client_secret_expires_at'
+      | 'token_endpoint_auth_method'
+      | 'discovered_domains'
+      | 'last_used_at'
+    >
+  >
 
-export type OidcProviderFields = Partial<Omit<OidcProviderInput, 'id'>>
+export type OidcProviderFields = Partial<
+  Omit<
+    OidcProviderInput,
+    | 'id'
+    | 'dynamic'
+    | 'client_secret_expires_at'
+    | 'token_endpoint_auth_method'
+    | 'discovered_domains'
+    | 'last_used_at'
+  >
+>
+
+export interface DynamicOidcRegistration {
+  client_id: string
+  client_secret: string
+  client_secret_expires_at: Date | null
+  token_endpoint_auth_method: DynamicTokenEndpointAuthMethod
+}
 
 export interface OidcLinkRecord {
   id: string
@@ -168,10 +224,25 @@ export interface OidcApi {
   peekOidcCode: (codeHash: string) => Promise<OidcCodeRecord | null>
   /** Deletes the flows created before `flowsBefore` and the codes created before `codesBefore`. */
   pruneOidcFlows: (flowsBefore: Date, codesBefore: Date) => Promise<void>
+  getDynamicOidcProviderByIssuer: (issuer: string) => Promise<OidcProviderRecord | null>
+  /** A new client from registering again; bumps `updated_at` so a cached discovery of the old client is dropped. */
+  updateDynamicOidcRegistration: (
+    id: string,
+    registration: DynamicOidcRegistration,
+  ) => Promise<OidcProviderRecord | null>
+  /** Marks the registration as expired at `at`, so the next use registers again. */
+  expireDynamicOidcRegistration: (id: string, at: Date) => Promise<void>
+  /** Sets `last_used_at` and remembers `domain` as having led to this provider (up to a cap). */
+  noteOidcDiscovery: (id: string, domain: string, at: Date) => Promise<void>
+  /**
+   * Deletes the dynamic providers no account is linked to that were last used before `unusedBefore`,
+   * and those beyond the newest `keepUnlinked` unlinked ones. Resolves to the count deleted.
+   */
+  pruneDynamicOidcProviders: (unusedBefore: Date, keepUnlinked: number) => Promise<number>
 }
 
 const PROVIDER_COLUMNS =
-  'id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled, created_at, updated_at'
+  'id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled, dynamic, client_secret_expires_at, token_endpoint_auth_method, discovered_domains, last_used_at, created_at, updated_at'
 
 const LINK_COLUMNS =
   'l.id, l.provider_id, p.display_name AS provider_display_name, l.issuer, l.subject, l.username, l.email, l.created_at, l.last_login_at'
@@ -225,6 +296,23 @@ export const createOidcApi = (
       return (result.rowCount ?? 0) > 0 ? (links.rowCount ?? 0) : null
     }),
 
+  expireDynamicOidcRegistration: async (id, at) => {
+    const client = await getClient()
+    await client.query('UPDATE oidc_providers SET client_secret_expires_at = $2 WHERE id = $1 AND dynamic', [
+      id,
+      at,
+    ])
+  },
+
+  getDynamicOidcProviderByIssuer: async (issuer) => {
+    const client = await getClient()
+    const result = await client.query<OidcProviderRecord>(
+      `SELECT ${PROVIDER_COLUMNS} FROM oidc_providers WHERE issuer = $1 AND dynamic`,
+      [issuer],
+    )
+    return result.rows[0] ?? null
+  },
+
   getOidcLinkBySubject: async (issuer, subject) => {
     const client = await getClient()
     const result = await client.query<OidcLinkRecord>(selectLinks('l.issuer = $1 AND l.subject = $2'), [
@@ -261,9 +349,10 @@ export const createOidcApi = (
     const client = await getClient()
     const result = await client.query<OidcProviderRecord>(
       `INSERT INTO oidc_providers
-         (id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-       ON CONFLICT (id) DO NOTHING
+         (id, display_name, issuer, client_id, client_secret, allowed_email_domains, allow_signup, preset, enabled,
+          dynamic, client_secret_expires_at, token_endpoint_auth_method, discovered_domains, last_used_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       ON CONFLICT DO NOTHING
        RETURNING ${PROVIDER_COLUMNS}`,
       [
         input.id,
@@ -275,6 +364,11 @@ export const createOidcApi = (
         input.allow_signup,
         input.preset,
         input.enabled,
+        input.dynamic ?? false,
+        input.client_secret_expires_at ?? null,
+        input.token_endpoint_auth_method ?? null,
+        input.discovered_domains ?? [],
+        input.last_used_at ?? null,
       ],
     )
     return result.rows[0] ?? null
@@ -306,6 +400,20 @@ export const createOidcApi = (
     return result.rows
   },
 
+  noteOidcDiscovery: async (id, domain, at) => {
+    const client = await getClient()
+    await client.query(
+      `UPDATE oidc_providers
+       SET last_used_at = $2,
+           discovered_domains = CASE
+             WHEN $3 = ANY(discovered_domains) OR cardinality(discovered_domains) >= $4 THEN discovered_domains
+             ELSE array_append(discovered_domains, $3::text)
+           END
+       WHERE id = $1`,
+      [id, at, domain, MAX_DISCOVERED_DOMAINS],
+    )
+  },
+
   peekOidcCode: async (codeHash) => {
     const client = await getClient()
     const result = await client.query<OidcCodeRecord>(
@@ -319,6 +427,27 @@ export const createOidcApi = (
     const client = await getClient()
     await client.query('DELETE FROM oidc_flows WHERE created_at < $1', [flowsBefore])
     await client.query('DELETE FROM oidc_codes WHERE created_at < $1', [codesBefore])
+  },
+
+  pruneDynamicOidcProviders: async (unusedBefore, keepUnlinked) => {
+    const client = await getClient()
+    const result = await client.query(
+      `WITH unlinked AS (
+         SELECT p.id, COALESCE(p.last_used_at, p.created_at) AS used_at
+         FROM oidc_providers p
+         WHERE p.dynamic AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)
+       ),
+       ranked AS (
+         SELECT id, used_at, ROW_NUMBER() OVER (ORDER BY used_at DESC, id) AS position FROM unlinked
+       )
+       DELETE FROM oidc_providers p
+       USING ranked r
+       WHERE p.id = r.id
+         AND (r.used_at < $1 OR r.position > $2)
+         AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)`,
+      [unusedBefore, keepUnlinked],
+    )
+    return result.rowCount ?? 0
   },
 
   recordOidcLogin: async (id, email, at) => {
@@ -383,6 +512,25 @@ export const createOidcApi = (
     const result = await client.query<OidcFlowRecord>(
       `DELETE FROM oidc_flows WHERE state_hash = $1 RETURNING ${FLOW_COLUMNS}`,
       [stateHash],
+    )
+    return result.rows[0] ?? null
+  },
+
+  updateDynamicOidcRegistration: async (id, registration) => {
+    const client = await getClient()
+    const result = await client.query<OidcProviderRecord>(
+      `UPDATE oidc_providers
+       SET client_id = $2, client_secret = $3, client_secret_expires_at = $4, token_endpoint_auth_method = $5,
+           updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 millisecond')
+       WHERE id = $1 AND dynamic
+       RETURNING ${PROVIDER_COLUMNS}`,
+      [
+        id,
+        registration.client_id,
+        registration.client_secret,
+        registration.client_secret_expires_at,
+        registration.token_endpoint_auth_method,
+      ],
     )
     return result.rows[0] ?? null
   },

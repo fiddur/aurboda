@@ -32,6 +32,10 @@ export const serverStatusResponseSchema = baseResponseSchema
       .boolean()
       .optional()
       .meta({ description: 'Whether this instance has an official feed (its blog, at `/blog`)' }),
+    oidc_dynamic_registration: z.boolean().optional().meta({
+      description:
+        'Whether `POST /auth/oidc/discover` is on: sign-in through a provider found from the email the user types',
+    }),
     signup_allowed: z
       .boolean()
       .meta({ description: 'Whether signup is allowed (deprecated, use signupMode)' }),

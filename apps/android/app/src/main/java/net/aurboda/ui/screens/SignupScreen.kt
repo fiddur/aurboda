@@ -56,7 +56,10 @@ fun SignupScreen(
             when (request) {
                 is NativeOidcRequest.Signup -> scope.launch {
                     oidcError = null
-                    when (val result = authApi.oidcStart(serverUrl, request.providerId, request.invitation)) {
+                    when (
+                        val result =
+                            authApi.oidcStart(serverUrl, request.providerId, request.invitation, request.loginHint)
+                    ) {
                         is OidcStartResult.Success -> {
                             OidcLogin.pending.start(serverUrl, result.verifier)
                             if (openInBrowserTab(context, result.authorizationUrl)) {

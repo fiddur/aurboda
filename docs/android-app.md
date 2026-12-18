@@ -355,10 +355,12 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
 - **Provider sign-ins go through a second object.** A page asks the app to run a provider sign-in
   in a browser tab with `window.AurbodaOidc.postMessage(…)` (`startNativeOidc` in `embed.ts`):
   `{"action":"link","provider_id":"…"}` from the Settings page, or
-  `{"action":"signup","provider_id":"…","invitation":"…"}` from the signup page. It is installed
-  like `AurbodaAuthHandback` (`addWebMessageListener`, the server's origin, main frame only, no
-  `addJavascriptInterface` fallback; `nativeOidcRequest` in `ui/screens/WebNativeOidc.kt` also
-  checks the provider id and the invitation's length). Each screen provides only the action it
+  `{"action":"signup","provider_id":"…","invitation":"…"}` from the signup page; either may carry
+  `"login_hint":"…"`, the email the user typed to find the provider, which the app passes on to the
+  start. It is installed like `AurbodaAuthHandback` (`addWebMessageListener`, the server's origin,
+  main frame only, no `addJavascriptInterface` fallback; `nativeOidcRequest` in
+  `ui/screens/WebNativeOidc.kt` also checks the provider id, the invitation's length and that a
+  login hint is no longer than an email). Each screen provides only the action it
   honours through `LocalNativeOidc`: the signed-in tabs a `link`, the logged-out signup screen a
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
@@ -430,8 +432,10 @@ name, and **Create account**, which posts them with the code and the verifier
 
 A link starts from the embedded Settings page (`AurbodaOidc`, see
 [the embed contract](#the-embed-contract-web--native)): the app starts it with its own token
-(`AuthApi.oidcLinkStart`), keeps the verifier with the flow marked as a link, and opens the
-provider. The `?link_code=…` that comes back reaches the signed-in app (`OidcLogin.linkCallback`),
+(`AuthApi.oidcLinkStart`, with the page's `login_hint` when it sent one), keeps the verifier with
+the flow marked as a link, and opens the provider. Every start refuses an authorization URL that is
+not http(s) (`isHttpUrl` in `AuthApi.kt`, and `openInBrowserTab` again) as a failed start: the
+provider's discovery document is not trusted with what the browser opens. The `?link_code=…` that comes back reaches the signed-in app (`OidcLogin.linkCallback`),
 which completes it (`AuthApi.oidcLinkComplete`) and opens
 `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
 `OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow

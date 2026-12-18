@@ -16,11 +16,19 @@ private val PROVIDER_ID_RE = Regex("^[a-z][a-z0-9_-]{1,30}$")
 
 private const val MAX_INVITATION_LENGTH = 2048
 
+/** `EMAIL_MAX_LENGTH` in packages/api-spec/src/schemas/profile.ts: a login hint is the email typed. */
+private const val MAX_LOGIN_HINT_LENGTH = 254
+
 /** A provider sign-in an embedded page asks the app to run in a browser tab, keeping the verifier itself. */
 sealed class NativeOidcRequest {
-    data class Link(val providerId: String) : NativeOidcRequest()
+    /** [loginHint] is the email the visitor typed, passed to the provider as `login_hint`. */
+    data class Link(val providerId: String, val loginHint: String? = null) : NativeOidcRequest()
 
-    data class Signup(val providerId: String, val invitation: String?) : NativeOidcRequest()
+    data class Signup(
+        val providerId: String,
+        val invitation: String?,
+        val loginHint: String? = null,
+    ) : NativeOidcRequest()
 }
 
 /**
@@ -32,10 +40,26 @@ val LocalNativeOidc = staticCompositionLocalOf<((NativeOidcRequest) -> Unit)?> {
 private fun JsonObject.string(key: String): String? =
     (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
+/** Absent or null is a null field; a value that is not a string of at most [maxLength] fails the request. */
+private sealed class OptionalField {
+    data class Value(val value: String?) : OptionalField()
+
+    data object Invalid : OptionalField()
+}
+
+private fun JsonObject.optionalString(key: String, maxLength: Int): OptionalField =
+    when (this[key]) {
+        null, JsonNull -> OptionalField.Value(null)
+        else ->
+            string(key)?.takeIf { it.length <= maxLength }?.let { OptionalField.Value(it.trim().ifEmpty { null }) }
+                ?: OptionalField.Invalid
+    }
+
 /**
  * The request in a message, or null unless it came from the main frame of [baseOrigin] and is
- * `{"action":"link","provider_id":…}` or `{"action":"signup","provider_id":…,"invitation":…?}` with a
- * valid provider id and an invitation of a sane length.
+ * `{"action":"link","provider_id":…,"login_hint":…?}` or
+ * `{"action":"signup","provider_id":…,"invitation":…?,"login_hint":…?}` with a valid provider id, an
+ * invitation of a sane length and a login hint no longer than an email.
  */
 internal fun nativeOidcRequest(
     data: String?,
@@ -46,15 +70,20 @@ internal fun nativeOidcRequest(
     if (!isMainFrame || !sameOrigin(sourceOrigin, baseOrigin) || data == null) return null
     val message = runCatching { Json.parseToJsonElement(data) }.getOrNull() as? JsonObject ?: return null
     val providerId = message.string("provider_id")?.takeIf { PROVIDER_ID_RE.matches(it) } ?: return null
+    val loginHint =
+        when (val hint = message.optionalString("login_hint", MAX_LOGIN_HINT_LENGTH)) {
+            is OptionalField.Value -> hint.value
+            OptionalField.Invalid -> return null
+        }
     return when (message.string("action")) {
-        "link" -> NativeOidcRequest.Link(providerId)
+        "link" -> NativeOidcRequest.Link(providerId, loginHint)
         "signup" -> {
             val invitation =
                 when (message["invitation"]) {
                     null, JsonNull -> null
                     else -> message.string("invitation")?.takeIf { it.length <= MAX_INVITATION_LENGTH } ?: return null
                 }
-            NativeOidcRequest.Signup(providerId, invitation?.ifEmpty { null })
+            NativeOidcRequest.Signup(providerId, invitation?.ifEmpty { null }, loginHint)
         }
         else -> null
     }

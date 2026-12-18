@@ -540,6 +540,11 @@ describe('GET /status', () => {
     ).get('/status')
     expect(set.body).toMatchObject({ contact_fediverse: 'fiddur@aurboda.net', contact_reddit: 'fiddur' })
   })
+  test('says whether providers found from the email are on, on when never set', async () => {
+    expect((await supertest(buildApp()).get('/status')).body.oidc_dynamic_registration).toBe(true)
+    const off = await supertest(buildApp({ settings: { oidc_dynamic_registration: false } })).get('/status')
+    expect(off.body.oidc_dynamic_registration).toBe(false)
+  })
 })
 
 describe('API tokens', () => {

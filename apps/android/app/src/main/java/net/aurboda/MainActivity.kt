@@ -240,9 +240,10 @@ private suspend fun startOidcLink(
   appState: AppState,
   authApi: AuthApi,
   providerId: String,
+  loginHint: String? = null,
 ) {
   val creds = appState.credentials ?: return
-  when (val result = authApi.oidcLinkStart(creds.serverUrl, creds.authToken, providerId)) {
+  when (val result = authApi.oidcLinkStart(creds.serverUrl, creds.authToken, providerId, loginHint)) {
     is OidcStartResult.Success -> {
       OidcLogin.pending.start(creds.serverUrl, result.verifier, OidcIntent.Link)
       if (!openInBrowserTab(context, result.authorizationUrl)) {
@@ -321,7 +322,8 @@ fun AurbodaApp(
   val nativeOidc: (NativeOidcRequest) -> Unit = remember(appState, authApi, context) {
     { request ->
       when (request) {
-        is NativeOidcRequest.Link -> scope.launch { startOidcLink(context, appState, authApi, request.providerId) }
+        is NativeOidcRequest.Link ->
+          scope.launch { startOidcLink(context, appState, authApi, request.providerId, request.loginHint) }
         is NativeOidcRequest.Signup -> Log.w(NATIVE_OIDC_TAG, "A signed-in page asked for a signup; ignored")
       }
     }
