@@ -28,7 +28,7 @@ import io.ktor.serialization.kotlinx.json.json
 import net.aurboda.appJson
 
 // Progress bar colors matching web UI
-private const val COLOR_BELOW_MIN = 0xFFFBBF24.toInt()  // Amber
+private const val COLOR_BELOW_MIN = 0xFFF59E0B.toInt()  // Amber, the challenge chart's second member colour
 private const val COLOR_MET = 0xFF4CAF50.toInt()        // Green
 private const val COLOR_OVER_MAX = 0xFFF44336.toInt()   // Red
 private const val COLOR_VALUE = 0xFFFFFFFF.toInt()
