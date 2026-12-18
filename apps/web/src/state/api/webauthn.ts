@@ -3,6 +3,7 @@ import type { WebAuthnCredential } from '@aurboda/api-spec'
 import axios from 'axios'
 
 import { API_URL } from '../../config'
+import { createPasskey } from '../../utils/passkeyCreate'
 import { auth } from '../auth'
 
 const authHeaders = () => ({ Authorization: `Bearer ${auth.value.token}` })
@@ -17,18 +18,13 @@ export const listPasskeys = async (): Promise<WebAuthnCredential[]> => {
 export const registerPasskey = async (
   nickname?: string,
 ): Promise<{ verified: boolean; credentialId?: string; error?: string }> => {
-  const { startRegistration } = await import('@simplewebauthn/browser')
-
   try {
     const optionsResp = await axios.post<{ options_json: string }>(
       `${API_URL}/webauthn/register/options`,
       {},
       { headers: authHeaders() },
     )
-    const optionsJSON = JSON.parse(optionsResp.data.options_json) as Parameters<
-      typeof startRegistration
-    >[0]['optionsJSON']
-    const attestation = await startRegistration({ optionsJSON })
+    const responseJson = await createPasskey(optionsResp.data.options_json)
 
     const verifyResp = await axios.post<{
       verified: boolean
@@ -36,7 +32,7 @@ export const registerPasskey = async (
       error?: string
     }>(
       `${API_URL}/webauthn/register/verify`,
-      { nickname, response_json: JSON.stringify(attestation) },
+      { nickname, response_json: responseJson },
       { headers: authHeaders() },
     )
     return {

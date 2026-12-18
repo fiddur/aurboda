@@ -32,6 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -43,6 +44,7 @@ import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import net.aurboda.PasskeyCreateResult
 import net.aurboda.R
 import net.aurboda.widget.TimerSoundService
 import org.json.JSONObject
@@ -187,7 +189,8 @@ private fun startDownload(
  * Without [username] and [authToken] the page is shown logged out (the signup page): no auth
  * bridge is installed. When a [LocalAuthHandback] is provided, a page on [baseUrl]'s origin can
  * hand a new session token back to it ([installAuthHandback]); when a [LocalNativeOidc] is, it can
- * ask the app to run a provider sign-in ([installNativeOidc]).
+ * ask the app to run a provider sign-in ([installNativeOidc]); when a [LocalNativePasskey] is, it can
+ * ask the app to create a passkey ([installNativePasskey]).
  *
  * @param url the web page to load (already carrying `?embed=1`)
  * @param baseUrl the server origin, used to decide which links are external and
@@ -224,6 +227,9 @@ fun EmbeddedWebScreen(
     val currentHandback by rememberUpdatedState(authHandback)
     val nativeOidc = LocalNativeOidc.current
     val currentNativeOidc by rememberUpdatedState(nativeOidc)
+    val nativePasskey = LocalNativePasskey.current
+    val currentNativePasskey by rememberUpdatedState(nativePasskey)
+    val scope = rememberCoroutineScope()
     val baseOrigin = originOf(baseUrl)
     val trusted = baseOrigin != null && originOf(url) == baseOrigin
 
@@ -295,6 +301,12 @@ fun EmbeddedWebScreen(
                         }
                         if (nativeOidc != null) {
                             installNativeOidc(this, baseOrigin) { request -> currentNativeOidc?.invoke(request) }
+                        }
+                        if (nativePasskey != null) {
+                            installNativePasskey(this, baseOrigin, scope) { optionsJson ->
+                                currentNativePasskey?.invoke(optionsJson)
+                                    ?: PasskeyCreateResult.Failed("unsupported", "The app cannot create a passkey here.")
+                            }
                         }
                         addJavascriptInterface(
                             KeepAwakeBridge { on -> post { keepScreenOn = on } },

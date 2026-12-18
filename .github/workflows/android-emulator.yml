@@ -52,6 +52,9 @@ jobs:
         env:
           AURBODA_TAG: emulator
           TRYOUT_PORT: ${{ env.BACKEND_PORT }}
+          # The address the emulator reaches the backend at, so the passkey RP ID is 10.0.2.2 and
+          # the app's own check (the RP ID is the server's host) passes.
+          TRYOUT_WEB_HOST: http://10.0.2.2:${{ env.BACKEND_PORT }}
         run: |
           PGPASSWORD="$(openssl rand -hex 16)"
           SESSION_SECRET="$(openssl rand -hex 16)"

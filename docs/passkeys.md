@@ -17,7 +17,10 @@ never leave that device — the server only stores the public key.
   or fails. A browser without autofill support just shows the button.
 - **Android**: The login screen offers a "Sign in with passkey" button
   that uses the system Credential Manager (Google Password Manager,
-  1Password, Samsung Pass, etc.).
+  1Password, Samsung Pass, etc.). Signing up with a passkey and
+  **Add a passkey** in Settings work in the app too, through the same
+  Credential Manager (see
+  [Creating passkeys in the Android app](#creating-passkeys-in-the-android-app)).
 - **Cross-platform**: A passkey registered from the web on the same
   domain is also offered to the Android app via Digital Asset Links.
 - **Where something wants a password**: OwnTracks, for one, signs in with
@@ -76,6 +79,28 @@ A user can register multiple passkeys (e.g. one in 1Password and one
 device-bound on Android), and we recommend doing so for resilience —
 see Recovery below.
 
+### Creating passkeys in the Android app
+
+The app's signup and Settings are the web pages, embedded, and an embedded
+page has no WebAuthn of its own. So **Sign up with passkey** and **Add a
+passkey** there ask the app: the page fetches the creation options from the
+server, the app creates the passkey with Credential Manager, and the page
+sends the answer to the server, as in a browser (the bridge is described in
+[the embed contract](android-app.md#the-embed-contract-web--native)). The app
+creates a passkey only for its own server, by the rule below, and the
+passkey's origin is the app's (`android:apk-key-hash:…`), so as for signing
+in the app's key must be in the server's `assetlinks.json` (see
+[Linking the Android app to your domain](#linking-the-android-app-to-your-domain)):
+without it the password manager refuses, and the app's error links here.
+
+It needs a passkey provider the app can use: Android 14 or newer with a
+password manager that supports passkeys (Google Password Manager, Bitwarden,
+1Password, …). The app ships no Play Services bridge (it would keep it out of
+F-Droid), so a phone without such a provider gets "This device has no
+passkey provider the app can use". An app too old for this keeps passkeys
+out of its signup page and disables **Add a passkey**; a passkey added from a
+browser works in it all the same.
+
 ## How users sign in
 
 - **Web**: Click **Sign in with passkey**. The browser/password manager
@@ -109,7 +134,11 @@ whose Relying Party ID is the host in the app's **Server URL** or a parent domai
 (`health.example.org` may ask for `health.example.org` or `example.org`). Anything else is refused
 with "This server asked for a passkey of …", because the app is linked to every server it talks to
 and a server could otherwise ask for a passkey of another one and relay the answer there. So where
-the API and the web live on sibling subdomains, point the app at an address under the RP ID.
+the API and the web live on sibling subdomains, point the app at an address under the RP ID. A
+parent domain needs at least two labels (`example.org`, never `org`), and a server addressed by IP
+address only matches that address. The app bundles no public-suffix list: Credential Manager's
+asset-links check on the RP ID is what stops a multi-label public suffix such as `github.io`. The
+same rule holds for a passkey the app creates.
 
 A passkey used from the Android app arrives with the origin
 `android:apk-key-hash:<base64url SHA-256 of the signing key>` rather than

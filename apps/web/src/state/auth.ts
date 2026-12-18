@@ -9,8 +9,9 @@ import { signal } from '@preact/signals'
 import axios from 'axios'
 
 import { API_URL } from '../config'
-import { initialAuth, isEmbedded, NATIVE_AUTH_EVENT, readNativeAuth } from '../embed'
+import { initialAuth, isEmbedded, isNativePasskeyError, NATIVE_AUTH_EVENT, readNativeAuth } from '../embed'
 import { isAbortedCeremony } from '../utils/login'
+import { createPasskey } from '../utils/passkeyCreate'
 import { apiErrorText } from '../utils/profile'
 import { clearCachedDashboards } from './dashboardCache'
 import { clearPeriodData } from './periodDataCache'
@@ -182,6 +183,7 @@ export const logout = () => {
  * credential.
  */
 const friendlyWebAuthnError = (error: unknown, fallback: string): string => {
+  if (isNativePasskeyError(error)) return error.message
   const e = error as { name?: string; message?: string } | undefined
   if (!e) return fallback
   switch (e.name) {
@@ -206,16 +208,11 @@ export const signupWithPasskey = async (
   profile: SignupProfile = {},
 ): Promise<{ success: boolean; error?: string }> => {
   try {
-    const { startRegistration } = await import('@simplewebauthn/browser')
-
     const optionsResp = await axios.post<{ options_json: string; success: boolean; error?: string }>(
       `${API_URL}/webauthn/signup/options`,
       { invitation, username: user },
     )
-    const optionsJSON = JSON.parse(optionsResp.data.options_json) as Parameters<
-      typeof startRegistration
-    >[0]['optionsJSON']
-    const attestation = await startRegistration({ optionsJSON })
+    const responseJson = await createPasskey(optionsResp.data.options_json)
 
     const verifyResp = await axios.post<{
       token?: string
@@ -225,7 +222,7 @@ export const signupWithPasskey = async (
       error?: string
     }>(`${API_URL}/webauthn/signup/verify`, {
       ...profile,
-      response_json: JSON.stringify(attestation),
+      response_json: responseJson,
       username: user,
     })
 

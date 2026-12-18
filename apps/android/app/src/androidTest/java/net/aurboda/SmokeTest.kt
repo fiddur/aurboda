@@ -1,9 +1,5 @@
 package net.aurboda
 
-import android.Manifest
-import android.accessibilityservice.AccessibilityService
-import android.os.ParcelFileDescriptor
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
@@ -21,9 +17,7 @@ import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
-import org.junit.rules.TestRule
 import org.junit.runner.RunWith
-import org.junit.runners.model.Statement
 
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
@@ -35,26 +29,13 @@ class SmokeTest {
   private val instrumentation = InstrumentationRegistry.getInstrumentation()
   private val args = InstrumentationRegistry.getArguments()
   private val screenshotDir = args.getString("screenshotDir") ?: "/sdcard/Download/aurboda-emulator"
-  private var step = 0
-
-  // Granted before the activity starts, so no permission dialog covers it. One Health Connect
-  // permission is enough for the Sync tab not to ask (and open Health Connect's own screens); on
-  // Android 14 they are platform runtime permissions, older images keep the system screen.
-  private val grantNotifications = TestRule { base, _ ->
-    object : Statement() {
-      override fun evaluate() {
-        val pkg = instrumentation.targetContext.packageName
-        instrumentation.uiAutomation.grantRuntimePermission(pkg, Manifest.permission.POST_NOTIFICATIONS)
-        runCatching { instrumentation.uiAutomation.grantRuntimePermission(pkg, HC_READ_STEPS) }
-        base.evaluate()
-      }
-    }
-  }
 
   private val compose = createAndroidComposeRule<MainActivity>()
+  private val steps = EmulatorSteps(compose, instrumentation, screenshotDir)
 
   @get:Rule
-  val rules: RuleChain = RuleChain.outerRule(grantNotifications).around(compose)
+  val rules: RuleChain =
+    RuleChain.outerRule(grantedPermissions(instrumentation)).around(signedOutAtStart(instrumentation)).around(compose)
 
   @Test
   fun logInAndOpenEachTab() {
@@ -67,20 +48,20 @@ class SmokeTest {
     )
 
     logIn(serverUrl!!, username!!, password!!)
-    settle()
-    screenshot("home")
+    steps.settle()
+    steps.screenshot("home")
 
     for (tab in listOf("Add", "Feed", "Sync", "More")) {
-      dismissForeignWindow()
+      steps.dismissForeignWindow()
       compose.onAllNodes(hasText(tab) and hasClickAction()).onFirst().performClick()
-      settle()
-      screenshot(tab.lowercase())
+      steps.settle()
+      steps.screenshot(tab.lowercase())
     }
 
-    dismissForeignWindow()
+    steps.dismissForeignWindow()
     compose.onAllNodesWithText("Notifications").onFirst().performClick()
-    settle()
-    screenshot("notifications-page")
+    steps.settle()
+    steps.screenshot("notifications-page")
 
     signedOutByTheServer()
   }
@@ -98,8 +79,8 @@ class SmokeTest {
     compose.waitUntil(LOGIN_TIMEOUT_MS) {
       compose.onAllNodesWithText(SESSION_REFUSED_MESSAGE, substring = true).fetchSemanticsNodes().isNotEmpty()
     }
-    settle()
-    screenshot("signed-out")
+    steps.settle()
+    steps.screenshot("signed-out")
   }
 
   /**
@@ -118,14 +99,14 @@ class SmokeTest {
         noProviderShown = noProviderForEmail(serverUrl)
         if (!noProviderShown) return@repeat
       }
-      enterText(IDENTIFIER_LABEL, username)
-      if (attempt == 0) screenshot("login")
+      steps.enterText(IDENTIFIER_LABEL, username)
+      if (attempt == 0) steps.screenshot("login")
       if (!holdsServerUrl(serverUrl)) return@repeat
       compose.onNode(hasText("Continue") and hasClickAction()).performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isPasswordStep() || isEmptyLoginForm() }
       if (!isPasswordStep()) return@repeat
-      enterText("Password", password)
-      if (attempt == 0) screenshot("login-password")
+      steps.enterText("Password", password)
+      if (attempt == 0) steps.screenshot("login-password")
       if (!isPasswordStep() || !holdsServerUrl(serverUrl)) return@repeat
       compose.onNode(hasText("Login") and hasClickAction()).performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() || isEmptyLoginForm() }
@@ -136,13 +117,13 @@ class SmokeTest {
 
   /** False when the app was relaunched before the sentence could show. */
   private fun noProviderForEmail(serverUrl: String): Boolean {
-    enterText(IDENTIFIER_LABEL, "nobody@example.invalid")
+    steps.enterText(IDENTIFIER_LABEL, "nobody@example.invalid")
     if (!holdsServerUrl(serverUrl)) return false
     compose.onNode(hasText("Continue") and hasClickAction()).performClick()
     compose.waitUntil(LOGIN_TIMEOUT_MS) { showsNoProvider() || isEmptyLoginForm() }
     if (!showsNoProvider()) return false
     compose.waitForIdle()
-    screenshot("login-no-provider")
+    steps.screenshot("login-no-provider")
     return true
   }
 
@@ -163,79 +144,9 @@ class SmokeTest {
       it.config.getOrNull(SemanticsProperties.EditableText)?.text?.isEmpty() == true
     }
 
-  /** Lets an embedded page load: the WebView's work is invisible to Compose's idling. */
-  private fun settle() {
-    compose.waitForIdle()
-    Thread.sleep(SETTLE_MS)
-  }
-
-  /**
-   * The emulator's keyboard can swallow text typed while it connects (seen as an empty password and
-   * a disabled Login), so type again until the field holds as many characters as were typed.
-   */
-  private fun enterText(label: String, value: String) {
-    repeat(TYPE_ATTEMPTS) {
-      compose.onNodeWithText(label).performTextReplacement(value)
-      compose.waitForIdle()
-      val held = compose.onNodeWithText(label).fetchSemanticsNode().config
-        .getOrNull(SemanticsProperties.EditableText)?.text?.length
-      if (held == value.length) return
-      Thread.sleep(SETTLE_MS / 4)
-    }
-  }
-
-  /**
-   * The Sync tab asks for Health Connect access, which opens the system's screen over the app, and
-   * a slow emulator can stack a launcher "isn't responding" dialog on top. Press back until the app
-   * is in front on two checks in a row, since the system screen can open after the first one.
-   */
-  private fun dismissForeignWindow() {
-    val ui = instrumentation.uiAutomation
-    var inFront = 0
-    var backs = 0
-    repeat(FOREGROUND_CHECKS) {
-      if (ui.rootInActiveWindow?.packageName?.toString() == instrumentation.targetContext.packageName) {
-        if (++inFront == 2) return
-        Thread.sleep(SETTLE_MS / 4)
-      } else {
-        inFront = 0
-        screenshot("other-window")
-        // Each back is given time to land: pressing on through a closing window leaves the app.
-        if (!answerNotResponding() && backs++ < MAX_BACKS) ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
-        Thread.sleep(SETTLE_MS)
-      }
-    }
-  }
-
-  /** Taps Wait on a system "isn't responding" dialog, which back does not always close. */
-  private fun answerNotResponding(): Boolean {
-    val root = instrumentation.uiAutomation.rootInActiveWindow ?: return false
-    if (root.findAccessibilityNodeInfosByText("isn't responding").isEmpty()) return false
-    var node: AccessibilityNodeInfo? = root.findAccessibilityNodeInfosByText("Wait").firstOrNull()
-    while (node != null && !node.isClickable) node = node.parent
-    return node?.performAction(AccessibilityNodeInfo.ACTION_CLICK) == true
-  }
-
-  private fun screenshot(name: String) {
-    step++
-    shell("mkdir -p $screenshotDir")
-    shell("screencap -p $screenshotDir/${"%02d".format(step)}-$name.png")
-  }
-
-  private fun shell(command: String) {
-    ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use {
-      it.readBytes()
-    }
-  }
-
   private companion object {
     const val IDENTIFIER_LABEL = "Username or email"
     const val LOGIN_TIMEOUT_MS = 30_000L
-    const val SETTLE_MS = 4_000L
-    const val TYPE_ATTEMPTS = 3
     const val LOGIN_ATTEMPTS = 3
-    const val FOREGROUND_CHECKS = 8
-    const val MAX_BACKS = 2
-    const val HC_READ_STEPS = "android.permission.health.READ_STEPS"
   }
 }

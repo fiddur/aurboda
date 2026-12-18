@@ -100,6 +100,21 @@ class PasskeyErrorMessageTest {
   }
 
   @Test
+  fun `a parent domain needs two labels, so a bare top-level domain is refused`() {
+    assertFalse(passkeyRpMatchesServer("com", "https://aurboda.example.com"))
+    assertTrue(passkeyRpMatchesServer("example.com", "https://aurboda.example.com"))
+    assertTrue(passkeyRpMatchesServer("localhost", "http://localhost:8080"))
+  }
+
+  @Test
+  fun `an IP address host only matches itself`() {
+    assertTrue(passkeyRpMatchesServer("10.0.2.2", "http://10.0.2.2:8080"))
+    assertFalse(passkeyRpMatchesServer("2.2", "http://10.0.2.2:8080"))
+    assertFalse(passkeyRpMatchesServer("0.2.2", "http://10.0.2.2:8080"))
+    assertTrue(passkeyRpMatchesServer("::1", "http://[::1]:8080"))
+  }
+
+  @Test
   fun `the refusal names the site asked for and the address of the server`() {
     val error = passkeyOtherSiteError("aurboda.net", "https://evil.example")
     assertTrue(error.message.contains("a passkey of aurboda.net"))

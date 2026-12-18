@@ -25,7 +25,7 @@ services:
       - PGPASSWORD=${PGPASSWORD:?set by tryouts/up.sh}
       - SESSION_SECRET=${SESSION_SECRET:?set by tryouts/up.sh}
       - ALLOW_SIGNUP=true
-      - WEB_HOST=http://localhost:${TRYOUT_PORT:-8080}
+      - WEB_HOST=${TRYOUT_WEB_HOST:-http://localhost:${TRYOUT_PORT:-8080}}
       - API_BASE_URL=http://localhost:${TRYOUT_PORT:-8080}/api
       - NODE_ENV=production
     extra_hosts:
