@@ -106,20 +106,27 @@ class SmokeTest {
    * The two steps: the one field and Continue, then the password. An email at a domain with no
    * sign-in provider (`example.invalid` does not resolve) first shows the no-provider sentence.
    * A freshly installed app can be relaunched by a system overlay change while the emulator settles
-   * (seen as the login form coming back empty a few seconds after the click), so the form is filled
-   * again when it reappears empty.
+   * (seen as the login form coming back with the default server and an empty field a few seconds
+   * after a click), so every step checks the server URL is still the one typed before it sends
+   * anything, and the attempt starts over when it is not.
    */
   private fun logIn(serverUrl: String, username: String, password: String) {
+    var noProviderShown = false
     repeat(LOGIN_ATTEMPTS) { attempt ->
       compose.onNodeWithText("Server URL").performTextReplacement(serverUrl)
-      if (attempt == 0) noProviderForEmail()
+      if (!noProviderShown) {
+        noProviderShown = noProviderForEmail(serverUrl)
+        if (!noProviderShown) return@repeat
+      }
       enterText(IDENTIFIER_LABEL, username)
       if (attempt == 0) screenshot("login")
+      if (!holdsServerUrl(serverUrl)) return@repeat
       compose.onNode(hasText("Continue") and hasClickAction()).performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isPasswordStep() || isEmptyLoginForm() }
       if (!isPasswordStep()) return@repeat
       enterText("Password", password)
       if (attempt == 0) screenshot("login-password")
+      if (!isPasswordStep() || !holdsServerUrl(serverUrl)) return@repeat
       compose.onNode(hasText("Login") and hasClickAction()).performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() || isEmptyLoginForm() }
       if (isHome()) return
@@ -127,15 +134,25 @@ class SmokeTest {
     compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() }
   }
 
-  private fun noProviderForEmail() {
+  /** False when the app was relaunched before the sentence could show. */
+  private fun noProviderForEmail(serverUrl: String): Boolean {
     enterText(IDENTIFIER_LABEL, "nobody@example.invalid")
+    if (!holdsServerUrl(serverUrl)) return false
     compose.onNode(hasText("Continue") and hasClickAction()).performClick()
-    compose.waitUntil(LOGIN_TIMEOUT_MS) {
-      compose.onAllNodesWithText(NO_PROVIDER_MESSAGE).fetchSemanticsNodes().isNotEmpty()
-    }
+    compose.waitUntil(LOGIN_TIMEOUT_MS) { showsNoProvider() || isEmptyLoginForm() }
+    if (!showsNoProvider()) return false
     compose.waitForIdle()
     screenshot("login-no-provider")
+    return true
   }
+
+  private fun showsNoProvider(): Boolean =
+    compose.onAllNodesWithText(NO_PROVIDER_MESSAGE).fetchSemanticsNodes().isNotEmpty()
+
+  private fun holdsServerUrl(serverUrl: String): Boolean =
+    compose.onAllNodesWithText("Server URL").fetchSemanticsNodes().any {
+      it.config.getOrNull(SemanticsProperties.EditableText)?.text == serverUrl
+    }
 
   private fun isHome(): Boolean = compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty()
 
