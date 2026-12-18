@@ -179,6 +179,16 @@ describe('startNativeOidc', () => {
     ])
   })
 
+  test('carries the email the visitor typed as login_hint', () => {
+    const { posted, target } = recorder()
+    startNativeOidc({ action: 'link', login_hint: 'ada@example.org', provider_id: 'dyn-1' }, target)
+    startNativeOidc({ action: 'signup', login_hint: 'ada@example.org', provider_id: 'dyn-1' }, target)
+    expect(posted.map((m) => JSON.parse(m))).toEqual([
+      { action: 'link', login_hint: 'ada@example.org', provider_id: 'dyn-1' },
+      { action: 'signup', login_hint: 'ada@example.org', provider_id: 'dyn-1' },
+    ])
+  })
+
   test('false without the app object', () => {
     expect(startNativeOidc({ action: 'link', provider_id: 'google' }, {})).toBe(false)
   })

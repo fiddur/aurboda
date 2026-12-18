@@ -34,6 +34,32 @@ class WebNativeOidcTest {
     }
 
     @Test
+    fun `reads the login hint of a link or a signup`() {
+        assertEquals(
+            NativeOidcRequest.Link("dyn-1", "ada@example.org"),
+            request("""{"action":"link","provider_id":"dyn-1","login_hint":"ada@example.org"}"""),
+        )
+        assertEquals(
+            NativeOidcRequest.Signup("dyn-1", "inv-1", "ada@example.org"),
+            request("""{"action":"signup","provider_id":"dyn-1","invitation":"inv-1","login_hint":"ada@example.org"}"""),
+        )
+        assertEquals(
+            NativeOidcRequest.Link("google", null),
+            request("""{"action":"link","provider_id":"google","login_hint":null}"""),
+        )
+        assertEquals(
+            NativeOidcRequest.Link("google", null),
+            request("""{"action":"link","provider_id":"google","login_hint":""}"""),
+        )
+    }
+
+    @Test
+    fun `refuses an oversized or non-string login hint`() {
+        assertNull(request("""{"action":"link","provider_id":"google","login_hint":"${"a".repeat(255)}"}"""))
+        assertNull(request("""{"action":"link","provider_id":"google","login_hint":42}"""))
+    }
+
+    @Test
     fun `refuses a message from a sub-frame or another origin`() {
         val link = """{"action":"link","provider_id":"google"}"""
         assertNull(request(link, isMainFrame = false))

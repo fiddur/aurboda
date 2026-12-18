@@ -44,6 +44,7 @@ import type { PublicTagActions } from './services/public-tags.ts'
 import type { SyncProvider } from './services/queries/index.ts'
 import type { RelayActions } from './services/relays.ts'
 import type { HrSettingsChanged, ProfileChanged } from './services/settings.ts'
+import type { SignInSettingsAdmin } from './services/sign-in-settings.ts'
 import type { StravaQueue } from './services/strava-queue.ts'
 import type { RetroEnrichTrigger } from './services/timeline-retro-enrich.ts'
 import type { WebPush } from './services/web-push.ts'
@@ -217,6 +218,8 @@ interface McpDeps {
   relayActions?: RelayActions
   /** The admin's single sign-on providers (`list_oidc_providers` and the rest). */
   oidcProviders?: OidcProviderAdmin
+  /** The admin's sign-in settings (`get_sign_in_settings`, `update_sign_in_settings`), with the providers. */
+  signInSettings?: SignInSettingsAdmin
   publicTagActions?: PublicTagActions
   publicTagModeration?: PublicTagModeration
   /** Admin re-send of every public post's Update (`resend_post_updates`). */
@@ -237,7 +240,9 @@ interface McpDeps {
 const registerOptionalAdminTools = (server: McpServer, user: string, centralDb: CentralDb, deps: McpDeps) => {
   if (deps.adminUsers) registerAdminUserTools(server, user, centralDb, deps.adminUsers)
   if (deps.relayActions) registerAdminRelayTools(server, user, centralDb, deps.relayActions)
-  if (deps.oidcProviders) registerAdminOidcTools(server, user, centralDb, deps.oidcProviders)
+  if (deps.oidcProviders && deps.signInSettings) {
+    registerAdminOidcTools(server, user, centralDb, deps.oidcProviders, deps.signInSettings)
+  }
   if (deps.publicTagModeration) registerAdminPublicTagTools(server, user, centralDb, deps.publicTagModeration)
   if (deps.postUpdateResender) registerAdminFederationTools(server, user, centralDb, deps.postUpdateResender)
 }

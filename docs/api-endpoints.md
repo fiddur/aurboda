@@ -11,12 +11,12 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 28         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 29         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
 | `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 472        |
-| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 26         |
+| `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 28         |
 
 ## How URLs map
 
@@ -103,6 +103,7 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | GET    | `/api/auth/garmincb`                        | Garmin redirect target                      |
 | GET    | `/api/auth/gravlcb`                         | Gravl redirect target                       |
 | GET    | `/api/auth/oidc/callback`                   | Provider redirect target                    |
+| POST   | `/api/auth/oidc/discover`                   | Find the sign-in provider for an email      |
 | POST   | `/api/auth/oidc/exchange`                   | Finish a provider login                     |
 | GET    | `/api/auth/oidc/providers`                  | List sign-in providers                      |
 | POST   | `/api/auth/oidc/signup`                     | Sign up through a provider                  |
@@ -384,6 +385,8 @@ Which endpoints each client calls, found in its source.
 | DELETE | `/api/admin/relays/{id}`                                    | `admin`  | Remove a relay                               |
 | GET    | `/api/admin/settings`                                       | `admin`  | Get server settings                          |
 | PATCH  | `/api/admin/settings`                                       | `admin`  | Update server settings                       |
+| GET    | `/api/admin/sign-in-settings`                               | `admin`  | Get sign-in settings                         |
+| PATCH  | `/api/admin/sign-in-settings`                               | `admin`  | Update sign-in settings                      |
 | GET    | `/api/admin/users`                                          | `admin`  | List users                                   |
 | DELETE | `/api/admin/users/{username}`                               | `admin`  | Delete a user                                |
 | GET    | `/api/admin/users/{username}`                               | `admin`  | Get a user's usage                           |
@@ -407,6 +410,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/auth/gravl/complete`                                  | `user`   | Finish connecting Gravl                      |
 | GET    | `/api/auth/gravl/connect`                                   | `user`   | Start connecting Gravl                       |
 | POST   | `/api/auth/gravl/disconnect`                                | `user`   | Disconnect Gravl                             |
+| POST   | `/api/auth/oidc/discover`                                   | `login`  | Find the sign-in provider for an email       |
 | POST   | `/api/auth/oidc/exchange`                                   | `login`  | Finish a provider login                      |
 | GET    | `/api/auth/oidc/providers`                                  | `login`  | List sign-in providers                       |
 | POST   | `/api/auth/oidc/signup`                                     | `login`  | Sign up through a provider                   |
@@ -1007,6 +1011,7 @@ bearer token, so a proxy sees only that path.
 | `get_segment`                       | GET    | `/api/segments/{id}`                                        | Get segment                                  |
 | `get_shared_dashboard`              | GET    | `/api/shared-dashboards/{id}`                               | Get a shared dashboard                       |
 | `get_shared_exercise`               | GET    | `/api/shared-exercises/{id}`                                | Get a shared exercise                        |
+| `get_sign_in_settings`              | GET    | `/api/admin/sign-in-settings`                               | Get sign-in settings                         |
 | `get_sleep_debt`                    | GET    | `/api/sleep-debt`                                           | Get sleep debt                               |
 | `get_stored_detected_locations`     | GET    | `/api/locations/detected/stored`                            | Get stored detected locations                |
 | `get_strength_plan`                 | GET    | `/api/strength-plans/{id}`                                  | Get strength plan                            |
@@ -1257,6 +1262,7 @@ bearer token, so a proxy sees only that path.
 | `update_sensitivity_flag`           | PATCH  | `/api/sensitivity-flags/{id}`                               | Update sensitivity flag                      |
 | `update_shared_dashboard`           | PUT    | `/api/shared-dashboards/{id}`                               | Update a shared dashboard                    |
 | `update_shared_exercise`            | PUT    | `/api/shared-exercises/{id}`                                | Update a shared exercise                     |
+| `update_sign_in_settings`           | PATCH  | `/api/admin/sign-in-settings`                               | Update sign-in settings                      |
 | `update_strength_plan`              | PATCH  | `/api/strength-plans/{id}`                                  | Update strength plan                         |
 | `update_user_settings`              | PATCH  | `/api/user/settings`                                        | Update user settings                         |
 
@@ -1274,7 +1280,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/oidc/callback|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
 ```
 
 ### `federation`

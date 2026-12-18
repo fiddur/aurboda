@@ -111,6 +111,19 @@ export const takeLoginNext = (storage = browserStorage()): string | null => {
   }
 }
 
+/**
+ * Whether the URL is http(s): the browser is sent to a provider's sign-in URL, and the provider's
+ * discovery document is not to be trusted with anything else (a `javascript:` URL, say).
+ */
+export const isHttpUrl = (url: string): boolean => {
+  try {
+    const { protocol } = new URL(url)
+    return protocol === 'https:' || protocol === 'http:'
+  } catch {
+    return false
+  }
+}
+
 /** Whether a request failed because the stored session is no longer accepted. */
 export const isUnauthorized = (err: unknown): boolean =>
   axios.isAxiosError(err) && err.response?.status === 401

@@ -60,13 +60,23 @@ sealed class OidcExchangeResult {
 private const val OIDC_START_FAILED_MESSAGE = "The sign-in could not be started"
 private const val OIDC_SIGNUP_FAILED_MESSAGE = "Signup failed"
 
+/**
+ * Whether [url] is an http(s) URL. A provider's discovery document is not to be trusted with what
+ * the browser opens: anything else (a `javascript:` or `intent:` URL, say) is a failed start.
+ */
+internal fun isHttpUrl(url: String): Boolean {
+    val scheme = runCatching { java.net.URI(url).scheme }.getOrNull()?.lowercase() ?: return false
+    return scheme == "https" || scheme == "http"
+}
+
 private fun oidcStartResult(response: OidcStartResponse): OidcStartResult {
     val authorizationUrl = response.authorizationUrl
     val verifier = response.verifier
-    return if (response.success && authorizationUrl != null && verifier != null) {
-        OidcStartResult.Success(authorizationUrl = authorizationUrl, verifier = verifier)
-    } else {
-        OidcStartResult.Error(response.error ?: OIDC_START_FAILED_MESSAGE)
+    return when {
+        !response.success || authorizationUrl == null || verifier == null ->
+            OidcStartResult.Error(response.error ?: OIDC_START_FAILED_MESSAGE)
+        !isHttpUrl(authorizationUrl) -> OidcStartResult.Error(OIDC_START_FAILED_MESSAGE)
+        else -> OidcStartResult.Success(authorizationUrl = authorizationUrl, verifier = verifier)
     }
 }
 
@@ -148,14 +158,20 @@ class AuthApi(private val httpClient: HttpClient) {
 
     /**
      * Starts a sign-in the server will send back to the app's scheme rather than to the web;
-     * [invitation] carries to a signup on an invite-only server.
+     * [invitation] carries to a signup on an invite-only server, and [loginHint] (the email the
+     * visitor typed) to the provider.
      */
-    suspend fun oidcStart(serverUrl: String, providerId: String, invitation: String? = null): OidcStartResult {
+    suspend fun oidcStart(
+        serverUrl: String,
+        providerId: String,
+        invitation: String? = null,
+        loginHint: String? = null,
+    ): OidcStartResult {
         val url = "${serverUrl.trimEnd('/')}/api/auth/oidc/$providerId/start"
         return try {
             val response = httpClient.post(url) {
                 contentType(ContentType.Application.Json)
-                setBody(OidcStartBody(client = OidcClient.app, invitation = invitation))
+                setBody(OidcStartBody(client = OidcClient.app, invitation = invitation, loginHint = loginHint))
             }.body<OidcStartResponse>()
             oidcStartResult(response)
         } catch (e: CancellationException) {
@@ -166,14 +182,22 @@ class AuthApi(private val httpClient: HttpClient) {
         }
     }
 
-    /** Starts linking a provider to the account [token] signs in to, answered at the app's scheme. */
-    suspend fun oidcLinkStart(serverUrl: String, token: String, providerId: String): OidcStartResult {
+    /**
+     * Starts linking a provider to the account [token] signs in to, answered at the app's scheme;
+     * [loginHint] (the email the user typed) goes to the provider.
+     */
+    suspend fun oidcLinkStart(
+        serverUrl: String,
+        token: String,
+        providerId: String,
+        loginHint: String? = null,
+    ): OidcStartResult {
         val url = "${serverUrl.trimEnd('/')}/api/account/oidc/$providerId/link/start"
         return try {
             val response = httpClient.post(url) {
                 header(HttpHeaders.Authorization, "Bearer $token")
                 contentType(ContentType.Application.Json)
-                setBody(OidcLinkStartBody(client = OidcClient.app))
+                setBody(OidcLinkStartBody(client = OidcClient.app, loginHint = loginHint))
             }.body<OidcStartResponse>()
             oidcStartResult(response)
         } catch (e: CancellationException) {

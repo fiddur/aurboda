@@ -61,6 +61,8 @@ export const contactReddit = signal<string | null>(null)
 export const serverVersion = signal<string | null>(null)
 /** Whether the server sends email: the login page offers account recovery only then. */
 export const emailEnabled = signal(false)
+/** Whether sign-in may go through a provider found from the email the user types (`POST /auth/oidc/discover`). */
+export const oidcDynamicRegistration = signal(false)
 /** The last /status request failed: the signup mode is unknown, so say nothing about signing up. */
 export const statusFailed = signal(false)
 
@@ -79,6 +81,7 @@ export const fetchStatus = async () => {
         contact_reddit,
         email_enabled,
         official_feed,
+        oidc_dynamic_registration,
         price_text,
         public_tag_pages,
         signup_allowed,
@@ -93,6 +96,7 @@ export const fetchStatus = async () => {
       contactFediverse.value = contact_fediverse || null
       contactReddit.value = contact_reddit || null
       emailEnabled.value = email_enabled === true
+      oidcDynamicRegistration.value = oidc_dynamic_registration === true
       serverBilling.value = { billing_enabled, price_text, trial_days }
       serverVersion.value = version || null
       statusFailed.value = false

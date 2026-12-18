@@ -2,15 +2,18 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { AccountSignupInput, AccountSignupResult } from './account-signup.ts'
 import type { OidcCodeRecord, OidcFlowRecord, OidcLinkRecord, OidcProviderRecord } from './central-oidc.ts'
-import type { OidcIdentity } from './oidc-client.ts'
 
+import { oidcClientRefusedError, type OidcIdentity } from './oidc-client.ts'
 import {
   createOidcService,
+  DYNAMIC_PROVIDER_UNUSED_MS,
+  DYNAMIC_PROVIDERS_KEPT,
   emailDomainAllowed,
   hashOidcSecret,
   OIDC_LINK_EXPIRED_ERROR,
   OIDC_SIGNUP_UNFINISHED_ERROR,
   type OidcServiceDeps,
+  trustedIdentity,
   usernameFromEmail,
 } from './oidc.ts'
 
@@ -23,12 +26,17 @@ const provider = (overrides: Partial<OidcProviderRecord> = {}): OidcProviderReco
   allowed_email_domains: [],
   client_id: 'client',
   client_secret: 'secret',
+  client_secret_expires_at: null,
   created_at: T0,
+  discovered_domains: [],
   display_name: 'Google',
+  dynamic: false,
   enabled: true,
   id: 'google',
   issuer: 'https://accounts.google.com',
+  last_used_at: null,
   preset: 'google',
+  token_endpoint_auth_method: null,
   updated_at: T0,
   ...overrides,
 })
@@ -58,6 +66,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       links.splice(index, 1)
       return true
     }),
+    expireDynamicOidcRegistration: vi.fn(async (_id: string, _at: Date) => {}),
     getOidcLinkBySubject: vi.fn(
       async (issuer: string, subject: string) =>
         links.find((l) => l.issuer === issuer && l.subject === subject) ?? null,
@@ -92,6 +101,7 @@ const createMemoryStore = (providers: OidcProviderRecord[]) => {
       return true
     }),
     peekOidcCode: vi.fn(async (hash: string) => codes.get(hash) ?? null),
+    pruneDynamicOidcProviders: vi.fn(async (_unusedBefore: Date, _keep: number) => 0),
     pruneOidcFlows: vi.fn(async () => {}),
     recordOidcLogin: vi.fn(async (id: string, _email: string | null, at: Date) => {
       const link = links.find((l) => l.id === id)
@@ -140,11 +150,13 @@ const setup = ({
   identityFor = () => identity(),
   loginMethods = 2,
   validInvitations = ['good-invite'],
+  dynamicEnabled = true,
 }: {
   providers?: OidcProviderRecord[]
   identityFor?: () => OidcIdentity
   loginMethods?: number
   validInvitations?: string[]
+  dynamicEnabled?: boolean
 } = {}) => {
   const memory = createMemoryStore(providers)
   let clock = T0.getTime()
@@ -181,6 +193,8 @@ const setup = ({
     createSessionToken: (username) => `session-${username}`,
     discardAccount,
     discover: vi.fn(async () => ({ authorizationUrl, exchange })),
+    dynamicEnabled: vi.fn(async () => dynamicEnabled),
+    ensureRegistered: vi.fn(async (p: OidcProviderRecord) => p),
     invitationAuth: {
       validateInvitationToken: (token: string) =>
         validInvitations.includes(token) ? { valid: true } : { expired: false, valid: false },
@@ -203,8 +217,9 @@ const setup = ({
   const startAndCallback = async (
     target: Parameters<typeof service.start>[1] = { intent: 'login' },
     extra: Record<string, string> = {},
+    providerId = 'google',
   ) => {
-    const started = await service.start('google', target)
+    const started = await service.start(providerId, target)
     if (!started.ok) throw new Error('start failed')
     lastVerifier = started.verifier
     const state = new URL(started.authorization_url).searchParams.get('state')!
@@ -1024,6 +1039,179 @@ describe('OIDC flow service', () => {
     test("cannot unlink someone else's link", async () => {
       const { service, link } = await linked(2)
       expect(await service.unlink('bob', link.id)).toMatchObject({ ok: false, status: 404 })
+    })
+  })
+
+  describe('providers found from an email (dynamic)', () => {
+    const DYN_ISSUER = 'https://idp.example.org'
+    const dynamicProvider = (overrides: Partial<OidcProviderRecord> = {}) =>
+      provider({
+        allow_signup: true,
+        discovered_domains: ['example.org'],
+        display_name: 'idp.example.org',
+        dynamic: true,
+        id: 'dyn-1',
+        issuer: DYN_ISSUER,
+        preset: null,
+        ...overrides,
+      })
+    const dynIdentity = (overrides: Partial<OidcIdentity> = {}) =>
+      identity({ email: 'ada@example.org', iss: DYN_ISSUER, ...overrides })
+
+    test('trustedIdentity keeps email_verified only for a domain that pointed at the issuer', () => {
+      const dyn = dynamicProvider()
+      expect(trustedIdentity(dyn, dynIdentity()).email_verified).toBe(true)
+      expect(trustedIdentity(dyn, dynIdentity({ email: 'ada@EXAMPLE.org' })).email_verified).toBe(true)
+      expect(trustedIdentity(dyn, dynIdentity({ email: 'ada@gmail.com' })).email_verified).toBe(false)
+      expect(trustedIdentity(dyn, dynIdentity({ email: 'ada@sub.example.org' })).email_verified).toBe(false)
+      expect(trustedIdentity(dyn, dynIdentity({ email: undefined })).email_verified).toBe(false)
+      expect(trustedIdentity(dyn, dynIdentity({ email_verified: false })).email_verified).toBe(false)
+      const configured = provider()
+      expect(trustedIdentity(configured, identity({ email: 'ada@gmail.com' })).email_verified).toBe(true)
+    })
+
+    test('the public list leaves dynamic providers out', async () => {
+      const { service } = setup({ providers: [provider(), dynamicProvider()] })
+      expect((await service.listPublicProviders()).map((p) => p.id)).toEqual(['google'])
+    })
+
+    test('start passes the typed login_hint on, and only that', async () => {
+      const { service, authorizationUrl } = setup({ providers: [dynamicProvider()] })
+      await service.start('dyn-1', { intent: 'login', login_hint: 'ada@example.org' })
+      expect(authorizationUrl).toHaveBeenCalledWith(expect.objectContaining({ loginHint: 'ada@example.org' }))
+      await service.start('dyn-1', { intent: 'link', username: 'ada' })
+      expect(authorizationUrl.mock.lastCall![0]).toMatchObject({ loginHint: undefined })
+    })
+
+    test('start registers an expired provider again first, and answers 502 when that fails', async () => {
+      const { service, deps, memory } = setup({ providers: [dynamicProvider()] })
+      const renewed = dynamicProvider({ client_id: 'renewed' })
+      vi.mocked(deps.ensureRegistered).mockResolvedValueOnce(renewed)
+      expect(await service.start('dyn-1', { intent: 'login' })).toMatchObject({ ok: true })
+      expect(deps.discover).toHaveBeenCalledWith(renewed)
+      vi.mocked(deps.ensureRegistered).mockRejectedValueOnce(new Error('refused'))
+      expect(await service.start('dyn-1', { intent: 'login' })).toMatchObject({ ok: false, status: 502 })
+      expect(memory.flows.size).toBe(1)
+    })
+
+    test('start answers 502, and saves no flow, when the authorization URL is refused', async () => {
+      const { service, authorizationUrl, memory } = setup({ providers: [dynamicProvider()] })
+      authorizationUrl.mockRejectedValueOnce(new Error('not an https URL'))
+      expect(await service.start('dyn-1', { intent: 'login' })).toMatchObject({ ok: false, status: 502 })
+      expect(memory.flows.size).toBe(0)
+    })
+
+    test('an ID token from another issuer is failed', async () => {
+      const { startAndCallback } = setup({
+        identityFor: () => dynIdentity({ iss: 'https://evil.example' }),
+        providers: [dynamicProvider()],
+      })
+      expect(await startAndCallback({ intent: 'login' }, {}, 'dyn-1')).toBe(`${WEB}/login?oidc_error=failed`)
+    })
+
+    test('a sign-up through a domain that pointed at the issuer keeps the email verified', async () => {
+      const { service, startAndCallback, memory, startEmailVerification, verifier } = setup({
+        identityFor: () => dynIdentity(),
+        providers: [dynamicProvider()],
+      })
+      const code = fragmentCode(await startAndCallback({ intent: 'login' }, {}, 'dyn-1'))
+      await service.signup({ code, username: 'ada', verifier: verifier() })
+      expect(memory.emails.get('ada')).toEqual({ email: 'ada@example.org', verified: true })
+      expect(startEmailVerification).not.toHaveBeenCalled()
+    })
+
+    test('an email in another domain is not taken as verified: the sign-up sends the confirmation link', async () => {
+      const { service, startAndCallback, memory, startEmailVerification, verifier } = setup({
+        identityFor: () => dynIdentity({ email: 'victim@gmail.com' }),
+        providers: [dynamicProvider()],
+      })
+      const code = fragmentCode(await startAndCallback({ intent: 'login' }, {}, 'dyn-1'))
+      expect([...memory.codes.values()]).toMatchObject([{ email_verified: false }])
+      await service.signup({ code, username: 'ada', verifier: verifier() })
+      expect(memory.emails.get('ada')).toEqual({ email: 'victim@gmail.com', verified: false })
+      expect(startEmailVerification).toHaveBeenCalledWith('ada')
+    })
+
+    test('the token endpoint refusing the client marks the registration expired', async () => {
+      const { startAndCallback, exchange, memory } = setup({ providers: [dynamicProvider()] })
+      exchange.mockRejectedValueOnce(oidcClientRefusedError(new Error('invalid_client')))
+      expect(await startAndCallback({ intent: 'login' }, {}, 'dyn-1')).toBe(`${WEB}/login?oidc_error=failed`)
+      expect(memory.store.expireDynamicOidcRegistration).toHaveBeenCalledWith('dyn-1', T0)
+    })
+
+    test('a configured provider refusing the client is not marked', async () => {
+      const { startAndCallback, exchange, memory } = setup()
+      exchange.mockRejectedValueOnce(oidcClientRefusedError(new Error('invalid_client')))
+      await startAndCallback()
+      expect(memory.store.expireDynamicOidcRegistration).not.toHaveBeenCalled()
+    })
+
+    describe('with the admin switch off', () => {
+      const offSetup = () =>
+        setup({ dynamicEnabled: false, identityFor: () => dynIdentity(), providers: [dynamicProvider()] })
+
+      test('an account linked already keeps signing in', async () => {
+        const { service, memory, startAndCallback, verifier } = offSetup()
+        await memory.store.insertOidcLink({
+          email: null,
+          issuer: DYN_ISSUER,
+          provider_id: 'dyn-1',
+          subject: 'sub-1',
+          username: 'ada',
+        })
+        const code = fragmentCode(await startAndCallback({ intent: 'login' }, {}, 'dyn-1'))
+        expect(await service.exchange(code, verifier())).toMatchObject({ ok: true, username: 'ada' })
+      })
+
+      test('an unlinked identity is not_linked, with no signup code', async () => {
+        const { startAndCallback, memory } = offSetup()
+        expect(await startAndCallback({ intent: 'login' }, {}, 'dyn-1')).toBe(
+          `${WEB}/login?oidc_error=not_linked`,
+        )
+        expect(memory.codes.size).toBe(0)
+      })
+
+      test('a link cannot start', async () => {
+        const { service } = offSetup()
+        expect(await service.start('dyn-1', { intent: 'link', username: 'ada' })).toMatchObject({
+          ok: false,
+          status: 404,
+        })
+      })
+
+      test('a signup or link code issued before the switch went off is refused as expired', async () => {
+        const s = setup({ identityFor: () => dynIdentity(), providers: [dynamicProvider()] })
+        const signupCode = fragmentCode(await s.startAndCallback({ intent: 'login' }, {}, 'dyn-1'))
+        const signupVerifier = s.verifier()
+        const linkCode = fragmentCode(
+          await s.startAndCallback({ intent: 'link', username: 'bob' }, {}, 'dyn-1'),
+        )
+        vi.mocked(s.deps.dynamicEnabled).mockResolvedValue(false)
+        expect(
+          await s.service.signup({ code: signupCode, username: 'ada', verifier: signupVerifier }),
+        ).toMatchObject({ ok: false, status: 400 })
+        expect(await s.service.completeLink('bob', linkCode, s.verifier())).toEqual({
+          error: OIDC_LINK_EXPIRED_ERROR,
+          ok: false,
+          status: 400,
+        })
+        expect(s.createAccount).not.toHaveBeenCalled()
+        expect(s.memory.links).toEqual([])
+      })
+
+      test('a configured provider is not affected', async () => {
+        const { service } = setup({ dynamicEnabled: false })
+        expect(await service.start('google', { intent: 'link', username: 'ada' })).toMatchObject({ ok: true })
+      })
+    })
+
+    test('start also prunes unused dynamic providers', async () => {
+      const { service, memory } = setup()
+      await service.start('google', { intent: 'login' })
+      expect(memory.store.pruneDynamicOidcProviders).toHaveBeenCalledWith(
+        new Date(T0.getTime() - DYNAMIC_PROVIDER_UNUSED_MS),
+        DYNAMIC_PROVIDERS_KEPT,
+      )
     })
   })
 })

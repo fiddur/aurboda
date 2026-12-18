@@ -2,11 +2,13 @@ import {
   addOidcProviderBodySchema,
   oidcProviderIdSchema,
   updateOidcProviderBodySchema,
+  updateSignInSettingsBodySchema,
 } from '@aurboda/api-spec'
 import { z } from 'zod'
 
 import type { CentralDb } from '../services/central-db.ts'
 import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
+import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
 
@@ -15,6 +17,7 @@ export const registerAdminOidcTools = (
   user: string,
   centralDb: Pick<CentralDb, 'isAdmin'>,
   providers: OidcProviderAdmin,
+  signInSettings: SignInSettingsAdmin,
 ) => {
   const requireAdmin = async (): Promise<string | null> =>
     (await centralDb.isAdmin(user)) ? null : 'Admin permission required'
@@ -49,7 +52,7 @@ export const registerAdminOidcTools = (
 
   server.tool(
     'update_oidc_provider',
-    'Change a single sign-on provider. An omitted field, the client secret included, keeps its value; a new issuer is checked like on add, and refused while accounts are linked to the provider (their links are keyed on the issuer). Admin-only.',
+    'Change a single sign-on provider. An omitted field, the client secret included, keeps its value; a new issuer is checked like on add, and refused while accounts are linked to the provider (their links are keyed on the issuer). A provider found from an email (dynamic: true) can only be enabled or disabled. Admin-only.',
     {
       id: oidcProviderIdSchema.describe('Provider id, from list_oidc_providers'),
       ...updateOidcProviderBodySchema.shape,
@@ -83,6 +86,28 @@ export const registerAdminOidcTools = (
         stranded_users: result.stranded_users,
         success: true,
       })
+    },
+  )
+
+  server.tool(
+    'get_sign_in_settings',
+    "Read the server's sign-in settings: dynamic_registration, whether sign-in may go through providers found from the email a user types, which Aurboda registers with by itself. Admin-only.",
+    {},
+    async () => {
+      const denied = await requireAdmin()
+      if (denied) return errorResponse(denied)
+      return jsonResponse({ settings: await signInSettings.read(), success: true })
+    },
+  )
+
+  server.tool(
+    'update_sign_in_settings',
+    "Change the server's sign-in settings; an omitted one keeps its value. dynamic_registration false registers no new provider from an email and lets no new account or link be made through one; accounts linked already keep signing in. Admin-only.",
+    { ...updateSignInSettingsBodySchema.shape },
+    async (params) => {
+      const denied = await requireAdmin()
+      if (denied) return errorResponse(denied)
+      return jsonResponse({ settings: await signInSettings.update(user, params), success: true })
     },
   )
 }

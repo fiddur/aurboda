@@ -4,7 +4,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
 import { canStartNativeOidc, isEmbedded, startNativeOidc } from '../embed'
-import { apiErrorMessage, fetchOidcLinks, fetchOidcProviders, startOidcLink, unlinkOidc } from '../state/api'
+import {
+  apiErrorMessage,
+  discoverOidcProvider,
+  fetchOidcLinks,
+  fetchOidcProviders,
+  startOidcLink,
+  unlinkOidc,
+} from '../state/api'
+import { ensureStatusLoaded, oidcDynamicRegistration } from '../state/auth'
 import { isLastLoginMethod, oidcErrorMessage, unlinkedProviders } from '../utils/oidc'
 import { OidcButtons } from './OidcButtons'
 import { SettingsSection } from './SettingsSection'
@@ -64,27 +72,97 @@ function LinkList({
   )
 }
 
+/** Starts linking the provider, with the email the user typed as the provider's login hint. */
+const startLinkFor = async (providerId: string, loginHint: string): Promise<void> => {
+  if (isEmbedded()) {
+    if (!startNativeOidc({ action: 'link', login_hint: loginHint, provider_id: providerId })) {
+      throw new Error('The app could not start the link')
+    }
+    return
+  }
+  window.location.assign(await startOidcLink(providerId, loginHint))
+}
+
+/** Finds the sign-in provider for an email (its domain's own) and starts linking it. */
+function FindProvider() {
+  const [email, setEmail] = useState('')
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState<string | null>(null)
+
+  const onSubmit = async (event: Event) => {
+    event.preventDefault()
+    const typed = email.trim()
+    if (!typed) return
+    setMessage(null)
+    setPending(true)
+    try {
+      const result = await discoverOidcProvider(typed)
+      if (!result.found || !result.provider) {
+        setMessage('No sign-in provider was found for that address.')
+        setPending(false)
+        return
+      }
+      await startLinkFor(result.provider.id, typed)
+      if (isEmbedded()) setPending(false)
+    } catch (err) {
+      setMessage(apiErrorMessage(err, 'The provider could not be looked up'))
+      setPending(false)
+    }
+  }
+
+  return (
+    <form class="find-provider" onSubmit={(event) => void onSubmit(event)}>
+      <div class="form-field">
+        <label for="find-provider-email">Find the provider for your email</label>
+        <input
+          id="find-provider-email"
+          type="email"
+          autoComplete="email"
+          placeholder="you@example.org"
+          value={email}
+          onInput={(event) => setEmail((event.target as HTMLInputElement).value)}
+        />
+      </div>
+      <button type="submit" class="btn-secondary" disabled={pending || email.trim() === ''}>
+        {pending ? 'Finding…' : 'Find provider'}
+      </button>
+      {message && <p class="error">{message}</p>}
+    </form>
+  )
+}
+
 /**
  * Embedded in the app, Link asks the app to run the link (it opens the provider in a browser tab and
  * completes the link with its own session and verifier); an app too old to offer that gets a
  * pointer to the browser instead.
  */
-function LinkButtons({ linkable }: { linkable: OidcPublicProvider[] }) {
+function LinkButtons({ linkable, findable }: { linkable: OidcPublicProvider[]; findable: boolean }) {
   if (!isEmbedded()) {
-    return <OidcButtons className="oidc-buttons" providers={linkable} start={startOidcLink} verb="Link" />
+    return (
+      <>
+        <OidcButtons className="oidc-buttons" providers={linkable} start={startOidcLink} verb="Link" />
+        {findable && <FindProvider />}
+      </>
+    )
   }
   if (canStartNativeOidc()) {
-    return <OidcButtons className="oidc-buttons" providers={linkable} start={startLinkInApp} verb="Link" />
+    return (
+      <>
+        <OidcButtons className="oidc-buttons" providers={linkable} start={startLinkInApp} verb="Link" />
+        {findable && <FindProvider />}
+      </>
+    )
   }
-  if (linkable.length === 0) return null
+  if (linkable.length === 0 && !findable) return null
   return (
     <p class="link-in-browser">To link a sign-in provider, open Aurboda in a browser and go to Settings.</p>
   )
 }
 
 /**
- * The account's linked single sign-on identities: unlink one (never the last way to log in) and link
- * the enabled providers not linked yet. Absent when the server has no providers and nothing is linked.
+ * The account's linked single sign-on identities: unlink one (never the last way to log in), link
+ * the enabled providers not linked yet, or find one from an email when the server allows that.
+ * Absent when the server has no providers, finds none from an email, and nothing is linked.
  */
 export function LinkedProvidersSettings({
   linked = false,
@@ -100,6 +178,11 @@ export function LinkedProvidersSettings({
     if (linked || linkError) document.getElementById('sign-in-providers')?.scrollIntoView({ block: 'start' })
   }, [linked, linkError])
 
+  useEffect(() => {
+    void ensureStatusLoaded()
+  }, [])
+  const findable = oidcDynamicRegistration.value
+
   const { data: providers = [] } = useQuery({ queryFn: fetchOidcProviders, queryKey: ['oidcProviders'] })
   const { data, isLoading } = useQuery({ queryFn: fetchOidcLinks, queryKey: ['oidcLinks'] })
 
@@ -113,7 +196,7 @@ export function LinkedProvidersSettings({
   })
 
   const links = data?.links ?? []
-  if (!isLoading && providers.length === 0 && links.length === 0) return null
+  if (!isLoading && providers.length === 0 && links.length === 0 && !findable) return null
 
   const lastMethod = isLastLoginMethod(data?.login_methods ?? 0)
   const linkable = unlinkedProviders(providers, links)
@@ -139,7 +222,7 @@ export function LinkedProvidersSettings({
 
       {error && <p class="error">{error}</p>}
 
-      <LinkButtons linkable={linkable} />
+      <LinkButtons linkable={linkable} findable={findable} />
     </SettingsSection>
   )
 }

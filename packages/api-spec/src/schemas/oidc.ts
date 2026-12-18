@@ -6,7 +6,7 @@
 import { z } from 'zod'
 
 import { baseResponseSchema, iso8601DateTimeSchema, queryBooleanSchema } from './common.ts'
-import { displayNameInputSchema } from './profile.ts'
+import { displayNameInputSchema, EMAIL_MAX_LENGTH, emailFormatSchema } from './profile.ts'
 
 export const OIDC_PROVIDER_ID_RE = /^[a-z][a-z0-9_-]{1,30}$/
 
@@ -62,6 +62,10 @@ export const oidcProviderSchema = z
     client_secret_set: z.boolean().meta({ description: 'Whether a client secret is stored' }),
     created_at: iso8601DateTimeSchema,
     display_name: z.string().meta({ description: 'Shown on the buttons, e.g. "Google"' }),
+    dynamic: z.boolean().meta({
+      description:
+        'Registered by Aurboda itself from an email a user typed (dynamic client registration); only `enabled` can change',
+    }),
     enabled: z.boolean().meta({ description: 'Whether the provider is offered at all' }),
     id: oidcProviderIdSchema,
     issuer: z.string().meta({ description: 'The OpenID Connect issuer URL' }),
@@ -183,6 +187,61 @@ export const oidcPublicProvidersResponseSchema = z
 
 export type OidcPublicProvidersResponse = z.infer<typeof oidcPublicProvidersResponseSchema>
 
+export const oidcDiscoverBodySchema = z
+  .object({
+    email: z
+      .string()
+      .trim()
+      .min(1)
+      .max(EMAIL_MAX_LENGTH, `Email must be at most ${EMAIL_MAX_LENGTH} characters`)
+      .refine((value) => emailFormatSchema.safeParse(value).success, { message: 'Not a valid email address' })
+      .meta({ description: 'The email the visitor typed', example: 'me@example.com' }),
+  })
+  .meta({
+    description:
+      "Finds the sign-in provider for an email: WebFinger, then the domain's own OpenID Connect discovery document",
+    id: 'OidcDiscoverBody',
+  })
+
+export type OidcDiscoverBody = z.infer<typeof oidcDiscoverBodySchema>
+
+export const oidcDiscoverResponseSchema = baseResponseSchema
+  .extend({
+    found: z.boolean().optional().meta({ description: 'Whether a provider was found for the email' }),
+    provider: oidcPublicProviderSchema.optional().meta({
+      description: 'The provider to start the sign-in with, when one was found',
+    }),
+  })
+  .meta({ id: 'OidcDiscoverResponse' })
+
+export type OidcDiscoverResponse = z.infer<typeof oidcDiscoverResponseSchema>
+
+export const signInSettingsSchema = z
+  .object({
+    dynamic_registration: z.boolean().meta({
+      description:
+        'Whether sign-in may go through providers found from the email a user types, which Aurboda registers with by itself (dynamic client registration). Off: no new provider is registered and none found that way gets a new account or link; accounts linked already keep signing in',
+    }),
+  })
+  .meta({ description: "The server's sign-in settings", id: 'SignInSettings' })
+
+export type SignInSettings = z.infer<typeof signInSettingsSchema>
+
+export const signInSettingsResponseSchema = baseResponseSchema
+  .extend({ settings: signInSettingsSchema })
+  .meta({ id: 'SignInSettingsResponse' })
+
+export type SignInSettingsResponse = z.infer<typeof signInSettingsResponseSchema>
+
+export const updateSignInSettingsBodySchema = z
+  .object({ dynamic_registration: signInSettingsSchema.shape.dynamic_registration.optional() })
+  .meta({
+    description: 'The sign-in settings to change; an omitted one keeps its value',
+    id: 'UpdateSignInSettingsBody',
+  })
+
+export type UpdateSignInSettingsBody = z.infer<typeof updateSignInSettingsBodySchema>
+
 export const oidcClients = ['app'] as const
 
 export const oidcClientSchema = z.enum(oidcClients).meta({
@@ -196,6 +255,11 @@ export type OidcClient = z.infer<typeof oidcClientSchema>
 /** Where the callback sends a sign-in the app started. Android's intent filter claims this scheme and host. */
 export const OIDC_APP_CALLBACK_URL = 'net.aurboda.oidc://callback'
 
+const oidcLoginHintSchema = z.string().trim().min(1).max(EMAIL_MAX_LENGTH).meta({
+  description:
+    'The email the visitor typed, passed to the provider as `login_hint` so its sign-in starts with that account',
+})
+
 export const oidcStartBodySchema = z
   .object({
     client: oidcClientSchema.optional(),
@@ -203,14 +267,19 @@ export const oidcStartBodySchema = z
       .string()
       .optional()
       .meta({ description: 'The invitation token, carried to a signup on an invite-only server' }),
+    login_hint: oidcLoginHintSchema.optional(),
   })
   .meta({ id: 'OidcStartBody' })
 
 export type OidcStartBody = z.infer<typeof oidcStartBodySchema>
 
 export const oidcLinkStartBodySchema = z
-  .object({ client: oidcClientSchema.optional() })
-  .meta({ id: 'OidcLinkStartBody' })
+  .object({ client: oidcClientSchema.optional(), login_hint: oidcLoginHintSchema.optional() })
+  .meta({
+    description:
+      'Begins linking a provider identity to the signed-in account. The Android app passes client: app, so the callback hands the link code back to the app',
+    id: 'OidcLinkStartBody',
+  })
 
 export type OidcLinkStartBody = z.infer<typeof oidcLinkStartBodySchema>
 

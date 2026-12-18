@@ -189,6 +189,10 @@ export const RATE_LIMITS = {
     free_failures: 5,
     max_delay_ms: MINUTE_MS,
   },
+  /** Per client IP: lookups of the sign-in provider for an email that go out (`POST /auth/oidc/discover`). */
+  oidc_discoveries: { capacity: 10, refill_per_second: 1 / 60 },
+  /** Per email domain: the same lookups, so one domain is not asked over and over from many addresses. */
+  oidc_discoveries_per_domain: { capacity: 20, refill_per_second: 1 / 30 },
   /** Per client IP: Health Bridge pairing redeems, which an invitation secret alone authorises. */
   health_bridge_redeems: { capacity: 5, refill_per_second: 5 / 60 },
   /** Per admin: test mails from the admin settings. */

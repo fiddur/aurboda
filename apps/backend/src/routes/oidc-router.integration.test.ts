@@ -1,6 +1,6 @@
 import express from 'express'
 import { createHash, generateKeyPairSync, randomUUID, sign } from 'node:crypto'
-import { createServer, type Server } from 'node:http'
+import { createServer, type IncomingMessage, type Server } from 'node:http'
 import supertest from 'supertest'
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
 
@@ -8,6 +8,7 @@ import type { AccountSignupInput, AccountSignupResult } from '../services/accoun
 
 import {
   ALTER_OIDC_FLOWS_COLUMNS,
+  ALTER_OIDC_PROVIDERS_COLUMNS,
   createOidcApi,
   CREATE_OIDC_CODES_TABLE,
   CREATE_OIDC_FLOWS_TABLE,
@@ -21,8 +22,10 @@ import {
   createUserAccountsApi,
   CREATE_USER_ACCOUNTS_TABLE,
 } from '../services/central-user-accounts.ts'
+import { createGuardedFetch } from '../services/guarded-fetch.ts'
 import { createLoginMethodCounter } from '../services/login-methods.ts'
 import { createDiscoveryCache, createOidcClient } from '../services/oidc-client.ts'
+import { createOidcDiscovery, WEBFINGER_ISSUER_REL } from '../services/oidc-discovery.ts'
 import { createOidcService } from '../services/oidc.ts'
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import { createOidcRouter } from './oidc-router.ts'
@@ -35,13 +38,22 @@ const CLIENT_SECRET = 'aurboda-secret'
 
 const base64url = (value: Buffer | string) => Buffer.from(value).toString('base64url')
 
-/** A tiny OpenID provider: discovery, JWKS, and a token endpoint that signs an RS256 ID token. */
+/** The path of the second issuer on the fake server, which Aurboda registers with by itself. */
+const DYNAMIC_PATH = '/dyn'
+
+/**
+ * A tiny OpenID provider: discovery, JWKS, and a token endpoint that signs an RS256 ID token. Under
+ * `/dyn` a second issuer on the same server also answers WebFinger and dynamic client registration.
+ */
 const startFakeIssuer = async () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   const jwk = { ...publicKey.export({ format: 'jwk' }), alg: 'RS256', kid: 'k1', use: 'sig' }
   const grants = new Map<string, { nonce: string; challenge: string; sub: string; email: string }>()
+  const registered = new Map<string, string>()
+  const webfingerResources: string[] = []
   let nextIdentity = { email: 'ada.lovelace@example.com', sub: 'user-1' }
   let issuer = ''
+  const dynamicIssuer = () => `${issuer}${DYNAMIC_PATH}`
 
   const idToken = (claims: Record<string, unknown>) => {
     const header = base64url(JSON.stringify({ alg: 'RS256', kid: 'k1', typ: 'JWT' }))
@@ -50,11 +62,82 @@ const startFakeIssuer = async () => {
     return `${header}.${payload}.${base64url(signature)}`
   }
 
+  const readBody = (req: IncomingMessage, done: (body: string) => void) => {
+    let body = ''
+    req.on('data', (chunk) => (body += chunk))
+    req.on('end', () => done(body))
+  }
+
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', issuer)
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(body))
+    }
+    if (url.pathname === '/.well-known/webfinger') {
+      webfingerResources.push(url.searchParams.get('resource') ?? '')
+      return json(200, { links: [{ href: dynamicIssuer(), rel: WEBFINGER_ISSUER_REL }] })
+    }
+    if (url.pathname === `${DYNAMIC_PATH}/.well-known/openid-configuration`) {
+      return json(200, {
+        authorization_endpoint: `${dynamicIssuer()}/authorize`,
+        id_token_signing_alg_values_supported: ['RS256'],
+        issuer: dynamicIssuer(),
+        jwks_uri: `${issuer}/jwks`,
+        registration_endpoint: `${dynamicIssuer()}/register`,
+        response_types_supported: ['code'],
+        subject_types_supported: ['public'],
+        token_endpoint: `${dynamicIssuer()}/token`,
+      })
+    }
+    if (url.pathname === `${DYNAMIC_PATH}/register` && req.method === 'POST') {
+      readBody(req, (body) => {
+        const asked = JSON.parse(body) as Record<string, unknown>
+        const clientId = `dyn-client-${registered.size + 1}`
+        const clientSecret = randomUUID()
+        registered.set(clientId, clientSecret)
+        json(201, { ...asked, client_id: clientId, client_secret: clientSecret, client_secret_expires_at: 0 })
+      })
+      return
+    }
+    if (url.pathname === `${DYNAMIC_PATH}/token` && req.method === 'POST') {
+      readBody(req, (body) => {
+        const form = new URLSearchParams(body)
+        const [clientId, clientSecret] = Buffer.from(
+          (req.headers.authorization ?? '').replace(/^Basic /, ''),
+          'base64',
+        )
+          .toString()
+          .split(':')
+          .map(decodeURIComponent)
+        const grant = grants.get(form.get('code') ?? '')
+        const challenge = createHash('sha256')
+          .update(form.get('code_verifier') ?? '')
+          .digest('base64url')
+        if (!clientId || registered.get(clientId) !== clientSecret) {
+          return json(401, { error: 'invalid_client' })
+        }
+        if (!grant || grant.challenge !== challenge || form.get('redirect_uri') !== REDIRECT) {
+          return json(400, { error: 'invalid_grant' })
+        }
+        grants.delete(form.get('code')!)
+        const now = Math.floor(Date.now() / 1000)
+        json(200, {
+          access_token: 'at',
+          id_token: idToken({
+            aud: clientId,
+            email: grant.email,
+            email_verified: true,
+            exp: now + 300,
+            iat: now,
+            iss: dynamicIssuer(),
+            nonce: grant.nonce,
+            sub: grant.sub,
+          }),
+          token_type: 'Bearer',
+        })
+      })
+      return
     }
     if (url.pathname === '/.well-known/openid-configuration') {
       return json(200, {
@@ -116,6 +199,7 @@ const startFakeIssuer = async () => {
   const authorize = (authorizationUrl: string): URLSearchParams => {
     const url = new URL(authorizationUrl)
     expect(url.origin).toBe(issuer)
+    const from = url.pathname.startsWith(DYNAMIC_PATH) ? dynamicIssuer() : issuer
     expect(url.searchParams.get('code_challenge_method')).toBe('S256')
     expect(url.searchParams.get('redirect_uri')).toBe(REDIRECT)
     const code = randomUUID()
@@ -124,11 +208,16 @@ const startFakeIssuer = async () => {
       nonce: url.searchParams.get('nonce')!,
       ...nextIdentity,
     })
-    return new URLSearchParams({ code, iss: issuer, state: url.searchParams.get('state')! })
+    return new URLSearchParams({ code, iss: from, state: url.searchParams.get('state')! })
   }
 
   return {
     authorize,
+    get dynamicIssuer() {
+      return dynamicIssuer()
+    },
+    registered,
+    webfingerResources,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
     get issuer() {
       return issuer
@@ -150,6 +239,9 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     }),
   )
 
+  const startEmailVerification = vi.fn()
+  let dynamicEnabled = true
+
   const buildApp = () => {
     const getClient = async () => getTestDbClient()
     const oidcStore = createOidcApi(getClient, async (fn) => fn(getTestDbClient()))
@@ -160,6 +252,25 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       getSignupMode: async () => 'open' as const,
       isAdmin: async () => false,
     }
+    const guardedFetch = createGuardedFetch({ allowInsecure: true })
+    const oidcClient = createOidcClient({
+      allowHttp: true,
+      allowHttpDynamic: true,
+      guardedFetch,
+      redirectUri: REDIRECT,
+      webHost: WEB,
+    })
+    const allow = { take: () => ({ allowed: true as const }) }
+    const discovery = createOidcDiscovery({
+      allowInsecure: true,
+      enabled: async () => dynamicEnabled,
+      fetch: guardedFetch,
+      limiters: { perClient: allow, perDomain: allow },
+      log: { warn: vi.fn() },
+      originForDomain: () => fakeIssuer.issuer,
+      register: oidcClient.register,
+      store,
+    })
     const service = createOidcService({
       audit: async () => {},
       auditAdmins: async () => {},
@@ -174,7 +285,9 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       discardAccount: async (username) => {
         await accounts.deleteUserAccount(username)
       },
-      discover: createDiscoveryCache(createOidcClient({ allowHttp: true })),
+      discover: createDiscoveryCache(oidcClient),
+      dynamicEnabled: async () => dynamicEnabled,
+      ensureRegistered: discovery.ensureRegistered,
       invitationAuth: { validateInvitationToken: () => ({ valid: true }) } as never,
       log: { error: vi.fn(), warn: vi.fn() },
       loginMethods: createLoginMethodCounter({
@@ -185,6 +298,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       notifyAdminsOfSignup: () => {},
       notifyAdminsOfUnfinishedSignup: () => {},
       redirectUri: REDIRECT,
+      startEmailVerification,
       store,
       usernameTaken: async () => false,
       webHost: WEB,
@@ -192,10 +306,14 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     const app = express()
     app.use(express.json())
     app.use(
-      createOidcRouter((req, _res, next) => {
-        req.user = req.headers.authorization?.replace('Bearer session-', '')
-        next()
-      }, service),
+      createOidcRouter(
+        (req, _res, next) => {
+          req.user = req.headers.authorization?.replace('Bearer session-', '')
+          next()
+        },
+        service,
+        { clientIp: () => undefined, discovery },
+      ),
     )
     return app
   }
@@ -205,6 +323,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     const client = getTestDbClient()
     for (const stmt of [
       CREATE_OIDC_PROVIDERS_TABLE,
+      ...ALTER_OIDC_PROVIDERS_COLUMNS,
       CREATE_OIDC_LINKS_TABLE,
       CREATE_OIDC_FLOWS_TABLE,
       ...ALTER_OIDC_FLOWS_COLUMNS,
@@ -225,6 +344,8 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
   })
 
   beforeEach(async () => {
+    dynamicEnabled = true
+    startEmailVerification.mockClear()
     const client = getTestDbClient()
     await client.query('TRUNCATE TABLE oidc_codes, oidc_flows, oidc_links, oidc_providers, user_accounts')
     await createOidcApi(
@@ -484,4 +605,108 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     },
     CONTAINER_TIMEOUT,
   )
+
+  describe('a provider found from the email (dynamic registration)', () => {
+    const signInThrough = async (app: express.Express, providerId: string, email: string) => {
+      const started = await supertest(app).post(`/auth/oidc/${providerId}/start`).send({ login_hint: email })
+      expect(started.status).toBe(200)
+      expect(new URL(started.body.authorization_url).searchParams.get('login_hint')).toBe(email)
+      const callback = await supertest(app).get(
+        `/auth/oidc/callback?${fakeIssuer.authorize(started.body.authorization_url)}`,
+      )
+      expect(callback.status).toBe(302)
+      const location = callback.headers.location as string
+      const hash = new URL(location).hash
+      return {
+        code: hash.startsWith('#code=') ? decodeURIComponent(hash.slice('#code='.length)) : '',
+        location,
+        verifier: started.body.verifier as string,
+      }
+    }
+
+    test(
+      'discover → start with login_hint → callback → signup, with the email verified for the discovered domain',
+      async () => {
+        const app = buildApp()
+        fakeIssuer.setIdentity({ email: 'ada@example.org', sub: 'dyn-user-1' })
+        const discovered = await supertest(app).post('/auth/oidc/discover').send({ email: 'ada@example.org' })
+        expect(discovered.body).toMatchObject({
+          found: true,
+          provider: { allow_signup: true, preset: null },
+          success: true,
+        })
+        const providerId = discovered.body.provider.id as string
+        expect(providerId).toMatch(/^dyn-[0-9a-f]{24}$/)
+        expect(fakeIssuer.webfingerResources).toContain('acct:ada@example.org')
+        expect(fakeIssuer.registered.size).toBeGreaterThan(0)
+
+        const again = await supertest(app).post('/auth/oidc/discover').send({ email: 'ada@example.org' })
+        expect(again.body.provider.id).toBe(providerId)
+
+        expect(
+          (await supertest(app).get('/auth/oidc/providers')).body.providers.map((p: { id: string }) => p.id),
+        ).toEqual(['fake'])
+
+        const toSignup = await signInThrough(app, providerId, 'ada@example.org')
+        expect(toSignup.location).toMatch(new RegExp(`^${WEB}/signup/oidc#code=`))
+        const signup = await supertest(app)
+          .post('/auth/oidc/signup')
+          .send({ code: toSignup.code, username: 'dynada', verifier: toSignup.verifier })
+        expect(signup.body).toMatchObject({ success: true, username: 'dynada' })
+        const account = await createUserAccountsApi(async () => getTestDbClient()).getUserAccount('dynada')
+        expect(account).toMatchObject({ email: 'ada@example.org' })
+        expect(account?.email_verified_at).toBeInstanceOf(Date)
+        expect(startEmailVerification).not.toHaveBeenCalled()
+
+        const toLogin = await signInThrough(app, providerId, 'ada@example.org')
+        expect(toLogin.location).toMatch(new RegExp(`^${WEB}/login/oidc#code=`))
+      },
+      CONTAINER_TIMEOUT,
+    )
+
+    test(
+      'an email in a domain that did not point at the issuer is not taken as verified',
+      async () => {
+        const app = buildApp()
+        const discovered = await supertest(app).post('/auth/oidc/discover').send({ email: 'bob@example.org' })
+        const providerId = discovered.body.provider.id as string
+        fakeIssuer.setIdentity({ email: 'victim@elsewhere.test', sub: 'dyn-user-2' })
+        const toSignup = await signInThrough(app, providerId, 'bob@example.org')
+        const signup = await supertest(app)
+          .post('/auth/oidc/signup')
+          .send({ code: toSignup.code, username: 'dynbob', verifier: toSignup.verifier })
+        expect(signup.body).toMatchObject({ success: true })
+        const account = await createUserAccountsApi(async () => getTestDbClient()).getUserAccount('dynbob')
+        expect(account).toMatchObject({ email: 'victim@elsewhere.test', email_verified_at: null })
+        expect(startEmailVerification).toHaveBeenCalledWith('dynbob')
+      },
+      CONTAINER_TIMEOUT,
+    )
+
+    test(
+      'off: discover is 403, and an unlinked identity is not_linked',
+      async () => {
+        const app = buildApp()
+        const discovered = await supertest(app).post('/auth/oidc/discover').send({ email: 'cy@example.org' })
+        const providerId = discovered.body.provider.id as string
+        dynamicEnabled = false
+        expect(
+          (await supertest(app).post('/auth/oidc/discover').send({ email: 'cy@example.org' })).status,
+        ).toBe(403)
+        fakeIssuer.setIdentity({ email: 'cy@example.org', sub: 'dyn-user-3' })
+        const refused = await signInThrough(app, providerId, 'cy@example.org')
+        expect(refused.location).toBe(`${WEB}/login?oidc_error=not_linked`)
+      },
+      CONTAINER_TIMEOUT,
+    )
+
+    test(
+      'an email that is not an email is a 400',
+      async () => {
+        const app = buildApp()
+        expect((await supertest(app).post('/auth/oidc/discover').send({ email: 'nope' })).status).toBe(400)
+      },
+      CONTAINER_TIMEOUT,
+    )
+  })
 })

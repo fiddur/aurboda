@@ -169,8 +169,8 @@ export const NATIVE_OIDC_BRIDGE = 'AurbodaOidc'
  * pages) or a signup (the logged-out signup page).
  */
 export type NativeOidcRequest =
-  | { action: 'link'; provider_id: string }
-  | { action: 'signup'; provider_id: string; invitation?: string }
+  | { action: 'link'; provider_id: string; login_hint?: string }
+  | { action: 'signup'; provider_id: string; invitation?: string; login_hint?: string }
 
 export function canStartNativeOidc(target: Pick<Window, 'AurbodaOidc'> = window): boolean {
   return typeof target.AurbodaOidc?.postMessage === 'function'

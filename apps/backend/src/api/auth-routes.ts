@@ -43,6 +43,7 @@ import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
 import { readPublicTagPages } from '../services/public-tags.ts'
 import { tooManyFailedLoginsMessage } from '../services/rate-limit.ts'
+import { readSignInSettings } from '../services/sign-in-settings.ts'
 import { defaultSignupProfileDeps } from '../services/signup-profile.ts'
 import { readSupportContacts } from '../services/support-contacts.ts'
 import { validateBody } from '../validation.ts'
@@ -114,14 +115,16 @@ export const registerAuthRoutes = ({
   })
 
   httpd.get<Record<string, never>, ServerStatusResponse>('/status', async (_req, res) => {
-    const [signupMode, officialFeed, billing, publicTagPages, contacts, emailEnabled] = await Promise.all([
-      centralDb.getSignupMode(),
-      readOfficialFeedSetting(centralDb),
-      readBillingSettings(centralDb),
-      readPublicTagPages(centralDb),
-      readSupportContacts(centralDb),
-      isEmailConfigured(centralDb),
-    ])
+    const [signupMode, officialFeed, billing, publicTagPages, contacts, emailEnabled, signIn] =
+      await Promise.all([
+        centralDb.getSignupMode(),
+        readOfficialFeedSetting(centralDb),
+        readBillingSettings(centralDb),
+        readPublicTagPages(centralDb),
+        readSupportContacts(centralDb),
+        isEmailConfigured(centralDb),
+        readSignInSettings(centralDb),
+      ])
     const officialFeedLive =
       officialFeed.remote_authors.length > 0 ||
       (await Promise.all(officialFeed.users.map(userExists))).some(Boolean)
@@ -132,6 +135,7 @@ export const registerAuthRoutes = ({
       email_enabled: emailEnabled,
       federation: true,
       official_feed: officialFeedLive,
+      oidc_dynamic_registration: signIn.dynamic_registration,
       product: 'aurboda',
       public_tag_pages: publicTagPages,
       signup_allowed: signupMode === 'open',

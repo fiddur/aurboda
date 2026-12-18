@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { getTestDbClient, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
 import {
   ALTER_OIDC_FLOWS_COLUMNS,
+  ALTER_OIDC_PROVIDERS_COLUMNS,
   createOidcApi,
   CREATE_OIDC_CODES_TABLE,
   CREATE_OIDC_FLOWS_TABLE,
@@ -40,6 +41,7 @@ describe('central OIDC store', () => {
     const client = getTestDbClient()
     for (const stmt of [
       CREATE_OIDC_PROVIDERS_TABLE,
+      ...ALTER_OIDC_PROVIDERS_COLUMNS,
       CREATE_OIDC_LINKS_TABLE,
       CREATE_OIDC_FLOWS_TABLE,
       ...ALTER_OIDC_FLOWS_COLUMNS,
@@ -220,6 +222,148 @@ describe('central OIDC store', () => {
     await a.pruneOidcFlows(new Date('2026-11-16T09:30:00Z'), new Date('2026-11-16T09:30:00Z'))
     expect(await a.takeOidcFlow('h2')).toBeNull()
     expect(await a.peekOidcCode('c2')).toBeNull()
+  })
+
+  describe('dynamic providers', () => {
+    const ISSUER = 'https://idp.example.org'
+    const dynamicInput = (overrides: Partial<OidcProviderInput> = {}) =>
+      providerInput({
+        allowed_email_domains: [],
+        client_secret_expires_at: new Date('2026-12-01T00:00:00Z'),
+        discovered_domains: ['example.org'],
+        display_name: 'idp.example.org',
+        dynamic: true,
+        id: 'dyn-aaaaaaaaaaaaaaaaaaaaaaaa',
+        issuer: ISSUER,
+        preset: null,
+        token_endpoint_auth_method: 'client_secret_basic',
+        ...overrides,
+      })
+
+    test('a configured provider reads as not dynamic, with no registration fields', async () => {
+      const a = api()
+      expect(await a.insertOidcProvider(providerInput())).toMatchObject({
+        client_secret_expires_at: null,
+        discovered_domains: [],
+        dynamic: false,
+        last_used_at: null,
+        token_endpoint_auth_method: null,
+      })
+    })
+
+    test('one dynamic row per issuer, found by its issuer; a configured provider with the issuer is not', async () => {
+      const a = api()
+      await a.insertOidcProvider(providerInput({ id: 'configured', issuer: ISSUER }))
+      expect(await a.getDynamicOidcProviderByIssuer(ISSUER)).toBeNull()
+      const inserted = await a.insertOidcProvider(dynamicInput())
+      expect(inserted).toMatchObject({
+        discovered_domains: ['example.org'],
+        dynamic: true,
+        token_endpoint_auth_method: 'client_secret_basic',
+      })
+      expect(await a.insertOidcProvider(dynamicInput({ id: 'dyn-bbbbbbbbbbbbbbbbbbbbbbbb' }))).toBeNull()
+      expect((await a.getDynamicOidcProviderByIssuer(ISSUER))?.id).toBe('dyn-aaaaaaaaaaaaaaaaaaaaaaaa')
+    })
+
+    test('a new registration replaces the client and bumps updated_at; expiring marks the secret', async () => {
+      const a = api()
+      const inserted = await a.insertOidcProvider(dynamicInput())
+      const updated = await a.updateDynamicOidcRegistration(inserted!.id, {
+        client_id: 'new-client',
+        client_secret: '',
+        client_secret_expires_at: null,
+        token_endpoint_auth_method: 'none',
+      })
+      expect(updated).toMatchObject({
+        client_id: 'new-client',
+        client_secret: '',
+        client_secret_expires_at: null,
+        token_endpoint_auth_method: 'none',
+      })
+      expect(updated!.updated_at.getTime()).toBeGreaterThan(inserted!.updated_at.getTime())
+      await a.insertOidcProvider(providerInput())
+      expect(
+        await a.updateDynamicOidcRegistration('google', {
+          client_id: 'x',
+          client_secret: 'y',
+          client_secret_expires_at: null,
+          token_endpoint_auth_method: 'none',
+        }),
+      ).toBeNull()
+
+      const at = new Date('2026-11-20T10:00:00Z')
+      await a.expireDynamicOidcRegistration(inserted!.id, at)
+      expect((await a.getOidcProvider(inserted!.id))?.client_secret_expires_at).toEqual(at)
+      await a.expireDynamicOidcRegistration('google', at)
+      expect((await a.getOidcProvider('google'))?.client_secret_expires_at).toBeNull()
+    })
+
+    test('noting a discovery sets last_used_at and adds a new domain once, up to 50', async () => {
+      const a = api()
+      const { id } = (await a.insertOidcProvider(dynamicInput()))!
+      const at = new Date('2026-11-20T10:00:00Z')
+      await a.noteOidcDiscovery(id, 'example.org', at)
+      await a.noteOidcDiscovery(id, 'other.example', at)
+      await a.noteOidcDiscovery(id, 'other.example', at)
+      expect(await a.getOidcProvider(id)).toMatchObject({
+        discovered_domains: ['example.org', 'other.example'],
+        last_used_at: at,
+      })
+      for (let i = 0; i < 60; i++) await a.noteOidcDiscovery(id, `d${i}.example`, at)
+      expect((await a.getOidcProvider(id))?.discovered_domains).toHaveLength(50)
+    })
+
+    test('pruning deletes unlinked rows unused for long and beyond the newest kept, never a linked one', async () => {
+      const a = api()
+      const old = new Date('2026-11-01T00:00:00Z')
+      const recent = new Date('2026-11-20T00:00:00Z')
+      const id = (n: number) => `dyn-${String(n).padStart(24, '0')}`
+      for (let n = 1; n <= 5; n++) {
+        await a.insertOidcProvider(
+          dynamicInput({
+            id: id(n),
+            issuer: `https://idp${n}.example`,
+            last_used_at: n <= 2 ? old : new Date(recent.getTime() + n * 1000),
+          }),
+        )
+      }
+      await a.insertOidcProvider(providerInput({ id: 'configured' }))
+      await a.insertOidcLink({
+        email: null,
+        issuer: 'https://idp1.example',
+        provider_id: id(1),
+        subject: 's',
+        username: 'ada',
+      })
+
+      expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 2)).toBe(2)
+      expect((await a.listOidcProviders()).map((p) => p.id).sort()).toEqual(
+        ['configured', id(1), id(4), id(5)].sort(),
+      )
+      expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 2)).toBe(0)
+    })
+
+    test('pruning leaves a disabled row, however old, and does not count it among the kept', async () => {
+      const a = api()
+      const old = new Date('2026-11-01T00:00:00Z')
+      const recent = new Date('2026-11-20T00:00:00Z')
+      const id = (n: number) => `dyn-${String(n).padStart(24, '0')}`
+      await a.insertOidcProvider(
+        dynamicInput({ enabled: false, id: id(1), issuer: 'https://blocked.example', last_used_at: old }),
+      )
+      await a.insertOidcProvider(
+        dynamicInput({ enabled: false, id: id(2), issuer: 'https://blocked2.example', last_used_at: recent }),
+      )
+      await a.insertOidcProvider(
+        dynamicInput({ id: id(3), issuer: 'https://idp3.example', last_used_at: recent }),
+      )
+
+      expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 1)).toBe(0)
+      expect((await a.listOidcProviders()).map((p) => p.id).sort()).toEqual([id(1), id(2), id(3)])
+      expect(await a.getDynamicOidcProviderByIssuer('https://blocked.example')).toMatchObject({
+        enabled: false,
+      })
+    })
   })
 
   test('password_login defaults to true and can be turned off on an existing row only', async () => {

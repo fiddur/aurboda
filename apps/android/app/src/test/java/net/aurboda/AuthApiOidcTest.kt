@@ -238,6 +238,54 @@ class AuthApiOidcTest {
     }
 
     @Test
+    fun `oidcLinkStart sends the typed email as login_hint`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://idp.example.org/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        api.oidcLinkStart("https://aurboda.example", "tok", "dyn-1", loginHint = "ada@example.org")
+        assertEquals("""{"client":"app","login_hint":"ada@example.org"}""", seen.single().body)
+    }
+
+    @Test
+    fun `oidcStart sends the typed email as login_hint`() = runTest {
+        val seen = mutableListOf<Seen>()
+        val api = authApi(
+            HttpStatusCode.OK,
+            """{"success":true,"authorization_url":"https://idp.example.org/auth?state=s","verifier":"v"}""",
+            seen,
+        )
+        api.oidcStart("https://aurboda.example", "dyn-1", loginHint = "ada@example.org")
+        assertTrue(seen.single().body.orEmpty().contains("\"login_hint\":\"ada@example.org\""))
+    }
+
+    @Test
+    fun `a start whose authorization URL is not http(s) fails`() = runTest {
+        for (url in listOf("javascript:alert(document.cookie)", "intent://x#Intent;end", "data:text/html,x")) {
+            val api = authApi(
+                HttpStatusCode.OK,
+                """{"success":true,"authorization_url":"$url","verifier":"v"}""",
+                mutableListOf(),
+            )
+            assertTrue(url, api.oidcStart("https://aurboda.example", "dyn-1") is OidcStartResult.Error)
+            assertTrue(url, api.oidcLinkStart("https://aurboda.example", "tok", "dyn-1") is OidcStartResult.Error)
+        }
+    }
+
+    @Test
+    fun `isHttpUrl takes http and https only`() {
+        assertTrue(isHttpUrl("https://idp.example/auth?x=1"))
+        assertTrue(isHttpUrl("http://localhost:8080/auth"))
+        assertTrue(isHttpUrl("HTTPS://idp.example/"))
+        assertFalse(isHttpUrl("javascript:alert(1)"))
+        assertFalse(isHttpUrl("/relative"))
+        assertFalse(isHttpUrl("not a url"))
+        assertFalse(isHttpUrl(""))
+    }
+
+    @Test
     fun `oidcLinkStart passes the server's error on`() = runTest {
         val api = authApi(HttpStatusCode.NotFound, """{"success":false,"error":"Unknown sign-in provider"}""", mutableListOf())
         assertEquals(

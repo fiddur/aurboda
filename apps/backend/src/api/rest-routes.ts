@@ -5,7 +5,7 @@
  * activity-detail fetcher that's plumbed in here.
  */
 import type { ChangelogRelease } from '@aurboda/api-spec'
-import type { Express } from 'express'
+import type { Express, Request } from 'express'
 import type { Client } from 'pg'
 
 import type { Auth } from '../auth.ts'
@@ -38,6 +38,7 @@ import type { LiveHub } from '../services/live-hub.ts'
 import type { NamedLocationsChanged } from '../services/locations.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
 import type { RunNotificationAction } from '../services/notification-actions.ts'
+import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { OuraWebhookManager } from '../services/oura-webhook-manager.ts'
@@ -47,6 +48,7 @@ import type { SyncProvider } from '../services/queries/index.ts'
 import type { TokenBucketLimiter } from '../services/rate-limit.ts'
 import type { RelayActions } from '../services/relays.ts'
 import type { HrSettingsChanged, ProfileChanged } from '../services/settings.ts'
+import type { SignInSettingsAdmin } from '../services/sign-in-settings.ts'
 import type { RetroEnrichTrigger } from '../services/timeline-retro-enrich.ts'
 import type { WebPush } from '../services/web-push.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
@@ -74,6 +76,7 @@ import { createActivityTypeCatalogRouter } from '../routes/activity-type-catalog
 import { createActivityTypesRouter } from '../routes/activity-types-router.ts'
 import { createAdminOidcRouter } from '../routes/admin-oidc-router.ts'
 import { createAdminRouter } from '../routes/admin-router.ts'
+import { createAdminSignInRouter } from '../routes/admin-sign-in-router.ts'
 import { createAgentsRouter } from '../routes/agents-router.ts'
 import { createArchiveImportsRouter } from '../routes/archive-imports-router.ts'
 import { createAuditLogRouter } from '../routes/audit-log-router.ts'
@@ -227,7 +230,14 @@ interface RestRoutesDeps {
   auth: Auth
   webAuthn: WebAuthnService
   /** Sign-in through OpenID Connect providers and the admin's management of them. */
-  oidc: { service: OidcService; providers: OidcProviderAdmin }
+  oidc: {
+    service: OidcService
+    providers: OidcProviderAdmin
+    discovery: Pick<OidcDiscovery, 'discover'>
+    signInSettings: SignInSettingsAdmin
+    /** The client address the per-IP limits key on, for the outgoing provider lookups. */
+    clientIp: (req: Request) => string | undefined
+  }
   loginMethods: LoginMethodCounter
   wellKnown: WellKnownConfig
   userDb: Client
@@ -369,7 +379,13 @@ export const mountRestRouters = ({
   httpd.use('/nutrient-recommendations', createNutrientRecommendationsRouter(authMiddleware))
   httpd.use('/admin/imports', createImportsRouter(authMiddleware, adminMiddleware, centralDb))
   httpd.use('/admin/oidc-providers', createAdminOidcRouter(authMiddleware, adminMiddleware, oidc.providers))
-  httpd.use(createOidcRouter(authMiddleware, oidc.service))
+  httpd.use(
+    '/admin/sign-in-settings',
+    createAdminSignInRouter(authMiddleware, adminMiddleware, oidc.signInSettings),
+  )
+  httpd.use(
+    createOidcRouter(authMiddleware, oidc.service, { clientIp: oidc.clientIp, discovery: oidc.discovery }),
+  )
   httpd.use('/reports', createReportsRouter(authMiddleware))
   httpd.use(
     createActivitiesRouter(

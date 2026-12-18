@@ -1,5 +1,10 @@
+import type { Request } from 'express'
+
 import {
   type BaseResponse,
+  type OidcDiscoverBody,
+  oidcDiscoverBodySchema,
+  type OidcDiscoverResponse,
   type OidcExchangeBody,
   oidcExchangeBodySchema,
   type OidcLinkCompleteBody,
@@ -19,26 +24,72 @@ import {
   type OidcStartResponse,
 } from '@aurboda/api-spec'
 
+import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
 
+import { sendTooManyRequests } from '../api/rate-limit-middleware.ts'
 import { sessionOnly } from '../api/session-only.ts'
+import { tooManyRequestsMessage } from '../services/rate-limit.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody, validateQuery } from '../validation.ts'
 
 const EXPIRED_CODE_ERROR = 'This sign-in has expired or was used already; start again'
 
+export interface OidcRouterDeps {
+  discovery: Pick<OidcDiscovery, 'discover'>
+  /** Keys the per-address limit of outgoing lookups; undefined leaves it aside. */
+  clientIp: (req: Request) => string | undefined
+}
+
 /**
  * Sign-in through OpenID Connect providers, mounted at the root. The `/auth/oidc/*` routes are
  * public (rate-limited by `mountRateLimits`); `/account/oidc/*` need a session. Sign-in and linking
- * run through browser redirects, from the web or the Android app, so there is no MCP twin.
+ * run through browser redirects, from the web or the Android app, so there is no MCP twin; nor for
+ * `/auth/oidc/discover`, which only leads to one.
  */
-export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcService): TypedRouter => {
+export const createOidcRouter = (
+  authMiddleware: AnyMiddleware,
+  oidc: OidcService,
+  { discovery, clientIp }: OidcRouterDeps,
+): TypedRouter => {
   const router = typedRouter()
 
   router.get<Record<string, never>, OidcPublicProvidersResponse>(
     '/auth/oidc/providers',
     async (_req, res) => {
       res.json({ providers: await oidc.listPublicProviders() })
+    },
+  )
+
+  router.post<Record<string, never>, OidcDiscoverResponse, OidcDiscoverBody>(
+    '/auth/oidc/discover',
+    validateBody(oidcDiscoverBodySchema),
+    async (req, res) => {
+      const result = await discovery.discover(req.body.email, clientIp(req))
+      if (result.status === 'disabled') {
+        return res
+          .status(403)
+          .json({ error: 'Finding the sign-in provider from the email is turned off here', success: false })
+      }
+      if (result.status === 'rate_limited') {
+        return sendTooManyRequests(
+          res,
+          result.retry_after_seconds,
+          tooManyRequestsMessage(result.retry_after_seconds),
+        )
+      }
+      if (result.status === 'not_found') return res.json({ found: false, success: true })
+      const { provider } = result
+      res.json({
+        found: true,
+        provider: {
+          allow_signup: provider.allow_signup,
+          display_name: provider.display_name,
+          id: provider.id,
+          preset: provider.preset,
+        },
+        success: true,
+      })
     },
   )
 
@@ -85,6 +136,7 @@ export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcServic
         client: req.body.client,
         intent: 'login',
         invitation: req.body.invitation,
+        login_hint: req.body.login_hint,
       })
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })
       res.json({ authorization_url: result.authorization_url, success: true, verifier: result.verifier })
@@ -100,6 +152,7 @@ export const createOidcRouter = (authMiddleware: AnyMiddleware, oidc: OidcServic
       const result = await oidc.start(req.params.provider, {
         client: req.body.client,
         intent: 'link',
+        login_hint: req.body.login_hint,
         username: req.user!,
       })
       if (!result.ok) return res.status(result.status).json({ error: result.error, success: false })

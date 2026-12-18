@@ -1,7 +1,8 @@
 # Single sign-on (OpenID Connect)
 
 Users can log in to Aurboda with an account they already have elsewhere: Google, Microsoft, GitLab,
-a company Keycloak or Authentik, or any other OpenID Connect provider the admin configures. A
+a company Keycloak or Authentik, or any other OpenID Connect provider the admin configures, or one
+Aurboda [finds from the email](#providers-found-from-the-email-dynamic-registration) the user types. A
 provider is one more way into an account, next to the password and [passkeys](passkeys.md); with
 the admin's permission it can also create the account.
 
@@ -54,6 +55,9 @@ the admin can delete anyway.
 The same is available over REST (`/admin/oidc-providers`) and MCP (`list_oidc_providers`,
 `add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider`), admin-only.
 
+The list also shows the providers Aurboda [found from an email](#providers-found-from-the-email-dynamic-registration),
+marked **Found from an email**; those can only be enabled, disabled or deleted.
+
 ### Google
 
 1. In the [Google Cloud console](https://console.cloud.google.com/), pick or create a project.
@@ -90,12 +94,91 @@ varies per tenant and does not validate).
 The issuer must be `https`. For a local Keycloak or a test issuer on plain `http`, start the
 backend with `OIDC_ALLOW_HTTP_ISSUER=true`. Never set it in production.
 
+## Providers found from the email (dynamic registration)
+
+Besides the providers the admin adds, Aurboda can find the provider for an email the user types and
+register with it by itself. It asks the email's domain over
+[WebFinger](https://openid.net/specs/openid-connect-discovery-1_0.html#IssuerDiscovery)
+(`https://<domain>/.well-known/webfinger?resource=acct:<email>&rel=http://openid.net/specs/connect/1.0/issuer`,
+following at most three https redirects); without an answer that names an issuer it tries the domain
+itself as the issuer (`https://<domain>`). It then registers as a client with that issuer through
+[OpenID Connect Dynamic Client Registration](https://openid.net/specs/openid-connect-registration-1_0.html)
+(RFC 7591), asking for the one redirect URI, the authorization code grant and `public` subject
+identifiers. From there it is the same flow as for any provider, with the typed email passed on as
+`login_hint`.
+
+- **Where it shows.** For now under **Settings → Linked sign-in providers**: **Find the provider for
+  your email** takes an address and starts linking the provider found (in the app too). The login and
+  signup pages get their email-first step next.
+- **A configured provider wins.** When the issuer found is one an enabled provider of the admin's
+  has (the same issuer URL), that provider is used and nothing is registered; a disabled one with
+  that issuer means "not found".
+- **Big hosted providers do not allow it.** Google, Microsoft and most hosted services do not offer
+  open dynamic registration, so an email there finds nothing unless the admin added the provider.
+  It is for Keycloak, Authentik and other self-hosted providers that allow it.
+
+### The admin switch
+
+**Admin settings → SSO providers → Allow sign-in through providers found from the email (dynamic
+registration)**, on by default; also `GET`/`PATCH /admin/sign-in-settings` and the MCP tools
+`get_sign_in_settings` and `update_sign_in_settings`. A change is written to the admin's audit log.
+Off:
+
+- `POST /auth/oidc/discover` answers 403 and nothing new is registered;
+- no new account and no new link is made through a provider found this way: an unlinked identity
+  ends as `not_linked`, a link start answers 404, and a signup or link code from before is refused
+  as expired;
+- accounts already linked through such a provider **keep signing in** with it, which is why a
+  registration that has expired is still renewed with its issuer while the switch is off.
+
+`GET /status` says whether it is on (`oidc_dynamic_registration`).
+
+### What the admin can do with one
+
+A provider found from an email is a row among the others, with an id `dyn-` and 24 hex characters
+(from the issuer), its issuer's host as the name, signup allowed and no domain list. The admin can
+only enable, disable or delete it (any other change is refused, 400). A disabled one stays (the
+clean-up of unused ones never removes it), so an email that leads to its issuer finds nothing and it
+is not registered again. An admin cannot add a
+provider whose id starts with `dyn-`.
+
+### The rules that keep it safe
+
+- **Identity is still issuer and subject.** An account is never found by email. The ID token's
+  issuer must be the provider's own issuer.
+- **An email counts as verified only for a domain that pointed at the issuer.** Any domain can run an
+  issuer and claim any address is verified, so the provider remembers the email domains whose
+  discovery led to it, and `email_verified: true` counts only for an email in one of them. Anything
+  else is handled as unverified: a signup then sends the confirmation link.
+- **`login_hint` is only what the visitor typed**, never an address stored on an account or a link.
+- **Every request to such an issuer goes through a guarded fetch**: WebFinger, the discovery
+  document, the registration, the keys and the token endpoint. `https` only (never
+  `OIDC_ALLOW_HTTP_ISSUER`), no credentials in the URL, no private, loopback, link-local or reserved
+  address (checked on the address actually connected to), no redirect followed, five seconds and
+  512 kB per response. The issuer itself must be an `https` URL without query, fragment or
+  credentials, on a host name rather than an IP address. A provider the admin added keeps the plain
+  fetch, so it may live on a private network.
+- **The authorization URL must be http(s)** before a browser is sent to it, checked on the server,
+  in the web and in the app: the discovery document is untrusted.
+- **Limits.** One registration per issuer (registrations for the same issuer at the same time are
+  made once). Lookups that go out are limited per client IP and per email domain (see
+  [admin.md](admin.md#rate-limits)); a repeated lookup for the same email within five minutes
+  answers from memory, and a failed registration is not tried again for five minutes.
+- **Pruning.** A provider found this way that no account is linked to is deleted a day after its last
+  use, and beyond the newest 200 such.
+- **Expiry.** A registration whose secret has expired is renewed (same row, new client) before it is
+  used. When the token endpoint refuses the client (`invalid_client`), that sign-in fails and the
+  next one registers again.
+
 ## For users
 
 - **Link**: Settings → **Linked sign-in providers** → **Link …** (or **Link with Google**). After the
   provider's sign-in you are back in Settings with the provider listed. Finish it in the browser you
   started it in. In the app the same button opens the provider in a browser tab, and the app
   finishes the link and shows Settings again.
+- **Find the provider for your email**: under the link buttons, when the server allows it. Type your
+  address and **Find provider**; when a provider is found its sign-in opens with your address filled
+  in, otherwise "No sign-in provider was found for that address."
 - **Unlink**: the **Unlink** button. It is disabled for the last way into the account.
 - **Sign up**: on the signup page, **Sign up with Google** or **Continue with …**, then pick a
   username (prefilled from the email when it is free). The provider's email becomes the account's
@@ -129,6 +212,11 @@ Authorization Code with PKCE, a `state` and a `nonce`, all kept on the server (t
 is checked against the provider's published keys, with its issuer, audience, expiry and nonce, by
 [`openid-client`](https://github.com/panva/openid-client). A provider's discovery document is
 cached for an hour.
+
+`POST /auth/oidc/discover` with `{ "email" }` answers `{ "found": true, "provider": { … } }` (the
+provider in the login page's shape) or `{ "found": false }`, 403 when the
+[switch](#the-admin-switch) is off and 429 over the lookup limits. Both starts take an optional
+`login_hint`, the email the visitor typed, which goes to the provider unchanged.
 
 The provider redirects to `GET /auth/oidc/callback`, which always answers with a redirect to the
 web, never with a session:
@@ -169,7 +257,7 @@ cannot tell whose browser it is talking to, so a provider's authorization URL se
 would otherwise link their identity to the sender's account. Only the account that started the link
 can complete it.
 
-The start, exchange, callback and link completion endpoints share the per-IP limit of `POST /login`,
+The start, discover, exchange, callback and link completion endpoints share the per-IP limit of `POST /login`,
 and the signup the limit of `POST /signup` (see [admin.md](admin.md#rate-limits)). Deleting an
 account removes its links.
 
@@ -226,14 +314,17 @@ the next login screen.
   `{"client": "app"}`). The provider opens in a browser tab; the link code that comes back is
   completed with the app's token and the verifier it kept (`POST /account/oidc/link/complete`), and
   the app opens `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
-  An app without the object gets "To link a sign-in provider, open Aurboda in a browser and go to
-  Settings." instead of the buttons.
+  **Find provider** does the same with the provider found for the email, passing the email on as
+  `login_hint`. An app without the object gets "To link a sign-in provider, open Aurboda in a
+  browser and go to Settings." instead of the buttons. The app refuses an authorization URL that is
+  not http(s) like a failed start.
 
 ## REST and MCP
 
 | Endpoint                                  | Auth   | MCP twin                         |
 | ----------------------------------------- | ------ | -------------------------------- |
 | `GET /auth/oidc/providers`                | public | —                                |
+| `POST /auth/oidc/discover`                | public | —                                |
 | `POST /auth/oidc/:provider/start`         | public | —                                |
 | `GET /auth/oidc/callback`                 | public | —                                |
 | `POST /auth/oidc/exchange`                | public | —                                |
@@ -245,7 +336,9 @@ the next login screen.
 | `DELETE /account/oidc/links/:id`          | user   | —                                |
 | `GET`/`POST /admin/oidc-providers`        | admin  | `list_`/`add_oidc_provider`      |
 | `PUT`/`DELETE /admin/oidc-providers/:id`  | admin  | `update_`/`delete_oidc_provider` |
+| `GET`/`PATCH /admin/sign-in-settings`     | admin  | `get_`/`update_sign_in_settings` |
 
 Signing in, signing up, linking and unlinking have no MCP tool: they run through the browser, from
-the web or the app, like `/login` and the passkey ceremonies. Link start takes an optional
-`{"client": "app"}` body.
+the web or the app, like `/login` and the passkey ceremonies, and so has finding the provider for
+an email, which only leads to one. Link start takes an optional `{"client": "app"}` body, and both
+starts an optional `login_hint`.

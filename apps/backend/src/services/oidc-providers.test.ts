@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
 
-import type { OidcLinkRecord, OidcProviderRecord } from './central-oidc.ts'
+import type { OidcLinkRecord, OidcProviderInput, OidcProviderRecord } from './central-oidc.ts'
 
 import { createLoginMethodCounter } from './login-methods.ts'
 import { createOidcProviderAdmin, oidcRedirectUri } from './oidc-providers.ts'
@@ -13,12 +13,17 @@ const record = (overrides: Partial<OidcProviderRecord> = {}): OidcProviderRecord
   allowed_email_domains: [],
   client_id: 'client',
   client_secret: 'secret',
+  client_secret_expires_at: null,
   created_at: T0,
+  discovered_domains: [],
   display_name: 'Google',
+  dynamic: false,
   enabled: true,
   id: 'google',
   issuer: 'https://accounts.google.com',
+  last_used_at: null,
   preset: 'google',
+  token_endpoint_auth_method: null,
   updated_at: T0,
   ...overrides,
 })
@@ -44,8 +49,8 @@ const setup = ({
   const store = {
     deleteOidcProvider: vi.fn(async () => links.length),
     getOidcProvider: vi.fn(async (id: string) => providers.find((p) => p.id === id) ?? null),
-    insertOidcProvider: vi.fn(async (input: Omit<OidcProviderRecord, 'created_at' | 'updated_at'>) =>
-      providers.some((p) => p.id === input.id) ? null : { ...input, created_at: T0, updated_at: T0 },
+    insertOidcProvider: vi.fn(async (input: OidcProviderInput) =>
+      providers.some((p) => p.id === input.id) ? null : record(input),
     ),
     listOidcLinksForProvider: vi.fn(async () => links),
     listOidcProviders: vi.fn(async () => providers),
@@ -82,6 +87,7 @@ describe('OIDC provider admin', () => {
       client_secret_set: true,
       created_at: T0.toISOString(),
       display_name: 'Google',
+      dynamic: false,
       enabled: true,
       id: 'google',
       issuer: 'https://accounts.google.com',
@@ -179,6 +185,68 @@ describe('OIDC provider admin', () => {
     const { admin } = setup({ links: [link('bob')], methods: { bob: 2 } })
     expect(await admin.remove('google', false)).toEqual({ ok: true, removed_links: 1, stranded_users: 0 })
     expect(await admin.remove('nope', false)).toMatchObject({ ok: false, status: 404 })
+  })
+})
+
+describe('OIDC provider admin, providers found from an email', () => {
+  const dynamic = () =>
+    record({
+      allow_signup: true,
+      display_name: 'idp.example.org',
+      dynamic: true,
+      id: 'dyn-aaaaaaaaaaaaaaaaaaaaaaaa',
+      issuer: 'https://idp.example.org',
+      preset: null,
+    })
+
+  test('lists a dynamic provider as dynamic', async () => {
+    const { admin } = setup({ providers: [dynamic()] })
+    expect((await admin.list())[0]).toMatchObject({ dynamic: true, id: 'dyn-aaaaaaaaaaaaaaaaaaaaaaaa' })
+  })
+
+  test('a dynamic provider can be enabled or disabled', async () => {
+    const { admin, store } = setup({ providers: [dynamic()] })
+    expect(await admin.update('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', { enabled: false })).toMatchObject({
+      ok: true,
+      provider: { enabled: false },
+    })
+    expect(store.updateOidcProvider).toHaveBeenCalledWith('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', { enabled: false })
+  })
+
+  test.each([
+    { display_name: 'Mine' },
+    { allowed_email_domains: ['example.org'] },
+    { client_secret: 'x' },
+    { enabled: true, issuer: 'https://other.example' },
+    { allow_signup: false },
+  ])('changing anything else on a dynamic provider is a 400: %o', async (body) => {
+    const { admin, store } = setup({ providers: [dynamic()] })
+    expect(await admin.update('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', body)).toEqual({
+      error: 'A provider found from an email can only be enabled, disabled or deleted',
+      ok: false,
+      status: 400,
+    })
+    expect(store.updateOidcProvider).not.toHaveBeenCalled()
+  })
+
+  test('a dynamic provider can be deleted', async () => {
+    const { admin } = setup({ providers: [dynamic()] })
+    expect(await admin.remove('dyn-aaaaaaaaaaaaaaaaaaaaaaaa', false)).toMatchObject({ ok: true })
+  })
+
+  test('add refuses an id that starts with dyn-', async () => {
+    const { admin, store, verifyIssuer } = setup({ providers: [] })
+    expect(
+      await admin.add({
+        client_id: 'c',
+        client_secret: 's',
+        display_name: 'Sneaky',
+        id: 'dyn-mine',
+        issuer: 'https://sso.example.com',
+      }),
+    ).toMatchObject({ ok: false, status: 400 })
+    expect(verifyIssuer).not.toHaveBeenCalled()
+    expect(store.insertOidcProvider).not.toHaveBeenCalled()
   })
 })
 
