@@ -17,6 +17,7 @@
     "GET /goals/progress/widget",
     "GET /latest-sleep",
     "GET /metric-catalog",
+    "GET /metrics/bucketed",
     "GET /metrics/custom",
     "GET /metrics/{metric}",
     "GET /notifications",

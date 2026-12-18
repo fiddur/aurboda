@@ -50,7 +50,6 @@ class LastSleepWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        // A resize changes which rows fit and the strip's bitmap size.
         LastSleepWidgetWorker.enqueue(context)
     }
 
@@ -138,7 +137,7 @@ class LastSleepWidgetWorker(
 
 private fun lastSleepStatusViews(context: Context, appWidgetId: Int, message: String): RemoteViews =
     RemoteViews(context.packageName, R.layout.widget_last_sleep).apply {
-        setTextViewText(R.id.sleep_title, lastSleepTitle())
+        setTextViewText(R.id.sleep_title, LAST_SLEEP_TITLE)
         setViewVisibility(R.id.sleep_range, View.GONE)
         setViewVisibility(R.id.sleep_body, View.GONE)
         setViewVisibility(R.id.sleep_status, View.VISIBLE)
@@ -176,7 +175,7 @@ private fun lastSleepViews(
         widgetSizes(appWidgetManager, appWidgetId).associateWith { size ->
             val layout = planLastSleepLayout(size.width, size.height)
             RemoteViews(context.packageName, R.layout.widget_last_sleep).apply {
-                setTextViewText(R.id.sleep_title, lastSleepTitle())
+                setTextViewText(R.id.sleep_title, LAST_SLEEP_TITLE)
                 setTextViewText(R.id.sleep_range, range)
                 setViewVisibility(R.id.sleep_range, View.VISIBLE)
                 setViewVisibility(R.id.sleep_status, View.GONE)

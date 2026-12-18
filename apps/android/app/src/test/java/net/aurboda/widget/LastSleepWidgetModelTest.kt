@@ -1,6 +1,5 @@
 package net.aurboda.widget
 
-import net.aurboda.api.models.LastSleepConfig
 import net.aurboda.api.models.LatestSleep
 import net.aurboda.api.models.SleepStageMinutes
 import net.aurboda.api.models.SleepStageSegment
@@ -138,12 +137,6 @@ class LastSleepWidgetModelTest {
         assertEquals("HRV 48 ms →", sleepVitalsText(sleep(hrv = 48.0, hrvBaseline = 48.3)))
         assertEquals("RHR 52 bpm", sleepVitalsText(sleep(restingHr = 52.0)))
         assertNull(sleepVitalsText(sleep(bodyBatteryStart = 20.0)))
-    }
-
-    @Test
-    fun `title defaults to Last night`() {
-        assertEquals("Last night", lastSleepTitle())
-        assertEquals("Night", lastSleepTitle(LastSleepConfig(title = "Night")))
     }
 
     @Test

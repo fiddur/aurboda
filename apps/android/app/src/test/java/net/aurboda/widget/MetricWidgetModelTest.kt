@@ -1,10 +1,14 @@
 package net.aurboda.widget
 
 import net.aurboda.CustomMetricDefinition
+import net.aurboda.api.models.BucketMetricStats
+import net.aurboda.api.models.MetricAggregation
+import net.aurboda.api.models.MetricBucket
 import net.aurboda.api.models.MetricDataPoint
 import net.aurboda.api.models.PeriodMetricStats
 import net.aurboda.api.models.SparklineCardConfig
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -60,18 +64,83 @@ class MetricWidgetModelTest {
     @Test
     fun `the latest point is the newest by time, whatever the order`() {
         val points =
-            listOf(
-                MetricDataPoint(time = "2026-12-17T06:00:00Z", value = 51.0),
-                MetricDataPoint(time = "2026-12-18T06:00:00Z", value = 52.0),
-                MetricDataPoint(time = "2026-12-16T06:00:00Z", value = 55.0),
+            sampleSeries(
+                listOf(
+                    MetricDataPoint(time = "2026-12-17T06:00:00Z", value = 51.0),
+                    MetricDataPoint(time = "2026-12-18T06:00:00Z", value = 52.0),
+                    MetricDataPoint(time = "2026-12-16T06:00:00Z", value = 55.0),
+                ),
             )
-        assertEquals(52.0, latestMetricPoint(points)!!.value, 0.0)
-        assertNull(latestMetricPoint(emptyList()))
+        assertEquals(52.0, latestSparkPoint(points)!!.value, 0.0)
+        assertNull(latestSparkPoint(emptyList()))
+    }
+
+    private fun stepsBucket(start: String, end: String, sum: Double?) =
+        MetricBucket(
+            end = end,
+            metrics =
+                mapOf(
+                    "steps" to
+                        BucketMetricStats(
+                            avg = 37.0,
+                            count = 200,
+                            firstTime = start,
+                            lastTime = end,
+                            max = 900.0,
+                            min = 0.0,
+                            sum = sum,
+                        ),
+                ),
+            start = start,
+        )
+
+    @Test
+    fun `a summed metric leads with the newest daily total and plots the daily totals`() {
+        val buckets =
+            listOf(
+                stepsBucket("2026-12-16T23:00:00Z", "2026-12-17T23:00:00Z", 9120.0),
+                stepsBucket("2026-12-15T23:00:00Z", "2026-12-16T23:00:00Z", 7400.0),
+                stepsBucket("2026-12-17T23:00:00Z", "2026-12-18T23:00:00Z", 4310.4),
+                MetricBucket(end = "2026-12-15T23:00:00Z", metrics = emptyMap(), start = "2026-12-14T23:00:00Z"),
+            )
+        val series = dailySumSeries("steps", buckets)
+        assertEquals(listOf(9120.0, 7400.0, 4310.4), series.map { it.value })
+        assertEquals(parseInstantMillis("2026-12-16T23:00:00Z"), series[0].timeMillis)
+
+        val content = metricWidgetContent("steps", 30, series, null, stats(avg = 7511.6, unit = "steps"), us)
+        assertEquals("4,310", content.valueText)
+        assertEquals("steps", content.unit)
+        assertEquals("30-day avg 7,512", content.subtitle)
+        assertEquals(series, content.sparkline)
+        assertTrue(dailySumSeries("distance", buckets).isEmpty())
+    }
+
+    @Test
+    fun `aggregation is sum for built-in summed metrics, avg for other built-ins, and a custom metric's own`() {
+        val custom =
+            listOf(
+                CustomMetricDefinition(name = "caffeine_mg", aggregation = "sum"),
+                CustomMetricDefinition(name = "mood", aggregation = "avg"),
+                CustomMetricDefinition(name = "pain"),
+                CustomMetricDefinition(name = "heart_rate", aggregation = "sum"),
+            )
+        assertEquals(MetricAggregation.sum, metricAggregation("steps", custom))
+        assertEquals(MetricAggregation.sum, metricAggregation("calories_active", emptyList()))
+        assertEquals(MetricAggregation.avg, metricAggregation("resting_heart_rate", custom))
+        assertEquals(MetricAggregation.avg, metricAggregation("heart_rate", custom))
+        assertEquals(MetricAggregation.sum, metricAggregation("caffeine_mg", custom))
+        assertEquals(MetricAggregation.avg, metricAggregation("mood", custom))
+        assertEquals(MetricAggregation.avg, metricAggregation("pain", custom))
+        assertEquals(MetricAggregation.avg, metricAggregation("unknown", custom))
+
+        assertFalse(needsCustomMetrics("steps"))
+        assertFalse(needsCustomMetrics("resting_heart_rate"))
+        assertTrue(needsCustomMetrics("caffeine_mg"))
     }
 
     @Test
     fun `content takes the unit from the series, else the summary, and says no data for an empty series`() {
-        val points = listOf(MetricDataPoint(time = "2026-12-18T06:00:00Z", value = 52.0))
+        val points = sampleSeries(listOf(MetricDataPoint(time = "2026-12-18T06:00:00Z", value = 52.0)))
         val content = metricWidgetContent("resting_heart_rate", 30, points, "bpm", stats(unit = "x"), us)
         assertEquals("52.0", content.valueText)
         assertEquals("bpm", content.unit)

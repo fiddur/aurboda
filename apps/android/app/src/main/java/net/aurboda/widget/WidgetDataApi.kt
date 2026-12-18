@@ -13,10 +13,13 @@ import kotlinx.serialization.DeserializationStrategy
 import net.aurboda.DataResult
 import net.aurboda.api.models.LatestSleepResponse
 import net.aurboda.api.models.PeriodSummaryResponse
+import net.aurboda.api.models.QueryMetricsBucketedResponse
 import net.aurboda.api.models.QueryMetricsResponse
 import net.aurboda.appJson
 import net.aurboda.urlEncode
 import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 private const val TAG = "WidgetDataApi"
 
@@ -36,6 +39,26 @@ suspend fun fetchMetricSeries(
         QueryMetricsResponse.serializer(),
         mapOf("start" to start.toString(), "end" to end.toString()),
     )
+
+/**
+ * One metric's daily buckets in [start, end], laid from [start] in [zone] —
+ * `GET /metrics/bucketed` with `bucket=1d`, whose `sum` is the day's total after
+ * the trusted-source dedup. A fixed-offset zone is left out (UTC buckets): the
+ * server takes IANA names only.
+ */
+suspend fun fetchMetricDailyBuckets(
+    httpClient: HttpClient,
+    apiUrl: String,
+    authToken: String,
+    metric: String,
+    start: Instant,
+    end: Instant,
+    zone: ZoneId,
+): DataResult<QueryMetricsBucketedResponse> {
+    val query = mutableMapOf("start" to start.toString(), "end" to end.toString(), "bucket" to "1d", "metrics" to metric)
+    if (zone !is ZoneOffset) query["tz"] = zone.id
+    return getJson(httpClient, "$apiUrl/metrics/bucketed", authToken, QueryMetricsBucketedResponse.serializer(), query)
+}
 
 /** Average, count and change against the period before for [metrics] — `GET /period-summary`. */
 suspend fun fetchPeriodSummary(

@@ -1,6 +1,5 @@
 package net.aurboda.widget
 
-import net.aurboda.api.models.LastSleepConfig
 import net.aurboda.api.models.LatestSleep
 import net.aurboda.api.models.SleepStageMinutes
 import java.time.Instant
@@ -26,9 +25,8 @@ val SLEEP_STAGE_COLORS: Map<Int, Int> =
 /** A stage's colour; an unknown stage gets the generic "sleeping" one, as on the web. */
 fun sleepStageColor(stage: Int): Int = SLEEP_STAGE_COLORS[stage] ?: SLEEP_STAGE_COLORS.getValue(2)
 
-/** The widget's title, from the Last night card's settings (default "Last night"). */
-fun lastSleepTitle(config: LastSleepConfig = LastSleepConfig()): String =
-    config.title?.takeIf { it.isNotBlank() } ?: "Last night"
+/** The widget's title: the Last night card's default; a widget has no settings of its own. */
+const val LAST_SLEEP_TITLE = "Last night"
 
 /** "7h 24m", "45m", "8h" — `formatMinutesAsHM` on the web, on whole minutes. */
 fun formatMinutesAsHM(minutes: Double): String {

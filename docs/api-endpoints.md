@@ -808,6 +808,7 @@ endpoints too.
 | POST   | `/api/login`                              | `login`      | Login                                    |
 | GET    | `/api/metric-catalog`                     | `user`       | List built-in metric catalogue           |
 | POST   | `/api/metrics`                            | `user`       | Add manual metric                        |
+| GET    | `/api/metrics/bucketed`                   | `user`       | Query bucketed metrics                   |
 | POST   | `/api/metrics/bulk`                       | `user`       | Add metrics in bulk                      |
 | GET    | `/api/metrics/custom`                     | `user`       | List custom metrics                      |
 | GET    | `/api/metrics/{metric}`                   | `user`       | Query time series metrics                |

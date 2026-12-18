@@ -20,10 +20,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import net.aurboda.CredentialsManager
+import net.aurboda.CustomMetricDefinition
 import net.aurboda.DataResult
 import net.aurboda.R
+import net.aurboda.api.models.MetricAggregation
 import net.aurboda.api.models.SparklineCardConfig
+import net.aurboda.cacheCustomMetrics
+import net.aurboda.fetchCustomMetrics
 import net.aurboda.forgetRefusedToken
+import net.aurboda.getCachedCustomMetrics
 import net.aurboda.syncHttpClient
 import java.time.LocalDate
 import java.time.ZoneId
@@ -49,7 +54,6 @@ class MetricWidgetProvider : AppWidgetProvider() {
         appWidgetId: Int,
         newOptions: Bundle,
     ) {
-        // A resize shows or hides the sparkline and changes its bitmap size.
         MetricWidgetWorker.enqueue(context)
     }
 
@@ -86,9 +90,16 @@ class MetricWidgetWorker(
         val httpClient: HttpClient =
             syncHttpClient(onTokenRefused = { forgetRefusedToken(applicationContext, it, notify = true) })
         try {
+            val metrics = ids.toList().mapNotNull { loadMetricWidgetConfig(applicationContext, it)?.metric }
+            val customMetrics =
+                if (credentials != null && metrics.any(::needsCustomMetrics)) {
+                    loadCustomMetrics(applicationContext, httpClient, credentials)
+                } else {
+                    emptyList()
+                }
             for (id in ids) {
                 try {
-                    renderMetricWidget(applicationContext, manager, id, httpClient, credentials)
+                    renderMetricWidget(applicationContext, manager, id, httpClient, credentials, customMetrics)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -112,6 +123,47 @@ class MetricWidgetWorker(
     }
 }
 
+/** The user's custom metrics, for a custom metric's aggregation: fetched, else the cached list. */
+private suspend fun loadCustomMetrics(
+    context: Context,
+    httpClient: HttpClient,
+    credentials: CredentialsManager.Credentials,
+): List<CustomMetricDefinition> =
+    when (val fetched = fetchCustomMetrics(httpClient, credentials.apiUrl, credentials.authToken)) {
+        is DataResult.Success -> fetched.data.also { cacheCustomMetrics(context, it) }
+        is DataResult.Error -> getCachedCustomMetrics(context)
+    }
+
+/** The plotted points and their unit: raw samples, or daily totals for a summed metric. */
+private data class WidgetSeries(val points: List<SparkPoint>, val unit: String?)
+
+private suspend fun fetchWidgetSeries(
+    httpClient: HttpClient,
+    credentials: CredentialsManager.Credentials,
+    metric: String,
+    aggregation: MetricAggregation,
+    window: MetricWindow,
+    zone: ZoneId,
+): DataResult<WidgetSeries> =
+    when (aggregation) {
+        MetricAggregation.sum ->
+            when (
+                val buckets =
+                    fetchMetricDailyBuckets(httpClient, credentials.apiUrl, credentials.authToken, metric, window.start, window.end, zone)
+            ) {
+                is DataResult.Success -> DataResult.Success(WidgetSeries(dailySumSeries(metric, buckets.data.buckets ?: emptyList()), null))
+                is DataResult.Error -> buckets
+            }
+        MetricAggregation.avg ->
+            when (
+                val samples =
+                    fetchMetricSeries(httpClient, credentials.apiUrl, credentials.authToken, metric, window.start, window.end)
+            ) {
+                is DataResult.Success -> DataResult.Success(WidgetSeries(sampleSeries(samples.data.data ?: emptyList()), samples.data.unit))
+                is DataResult.Error -> samples
+            }
+    }
+
 /** Fetch one widget's series and period summary and push its views (or an explanatory state). */
 suspend fun renderMetricWidget(
     context: Context,
@@ -119,6 +171,7 @@ suspend fun renderMetricWidget(
     appWidgetId: Int,
     httpClient: HttpClient,
     credentials: CredentialsManager.Credentials?,
+    customMetrics: List<CustomMetricDefinition>,
 ) {
     val config = loadMetricWidgetConfig(context, appWidgetId)
     if (config == null) {
@@ -134,12 +187,12 @@ suspend fun renderMetricWidget(
         return
     }
     val lookbackDays = metricWidgetLookbackDays(config)
-    val window = metricWidgetWindow(lookbackDays, LocalDate.now(), ZoneId.systemDefault())
+    val zone = ZoneId.systemDefault()
+    val window = metricWidgetWindow(lookbackDays, LocalDate.now(zone), zone)
+    val aggregation = metricAggregation(config.metric, customMetrics)
     val (series, summary) =
         coroutineScope {
-            val seriesCall = async {
-                fetchMetricSeries(httpClient, credentials.apiUrl, credentials.authToken, config.metric, window.start, window.end)
-            }
+            val seriesCall = async { fetchWidgetSeries(httpClient, credentials, config.metric, aggregation, window, zone) }
             val summaryCall = async {
                 fetchPeriodSummary(
                     httpClient,
@@ -171,7 +224,7 @@ suspend fun renderMetricWidget(
                     metricWidgetContent(
                         config.metric,
                         lookbackDays,
-                        series.data.data ?: emptyList(),
+                        series.data.points,
                         series.data.unit,
                         stats,
                     )

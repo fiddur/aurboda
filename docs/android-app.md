@@ -646,10 +646,16 @@ These `AppWidgetProvider`s live in `widget/`:
   placed the launcher opens `MetricWidgetConfigActivity`, a searchable list of
   the built-in metrics then the user's custom ones (`GET /metrics/custom`, the
   cached list when offline); the pick is stored per widget id as the card's own
-  `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads the
-  same endpoints as the card, `GET /metrics/:metric` and `GET /period-summary`,
-  over the same window (the start of the day `lookback_days` ago, default 30, to
-  the end of today); the pure logic is in `MetricWidgetModel.kt`. A widget
+  `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads,
+  over the card's window (the start of the day `lookback_days` ago, default 30,
+  to the end of today), `GET /period-summary` for the change and the average,
+  and the series by the metric's aggregation (`metricAggregation`, as
+  `getMetricAggregation`): an averaged metric's samples from
+  `GET /metrics/:metric`, a summed one's (steps, calories, zone seconds, a custom
+  metric with `aggregation: sum`) daily totals from `GET /metrics/bucketed`
+  (`bucket=1d` in the device zone, after the trusted-source dedup), so the value
+  shown is today's total, not the last synced interval. The pure logic is in
+  `MetricWidgetModel.kt`. A widget
   without a stored metric shows "Tap to pick a metric". Tapping it opens
   `/metric/<metric>` in the More tab.
 - **Last night** (`LastSleepWidgetProvider`, min 3×2, resizable down to 2×1): the
@@ -658,8 +664,8 @@ These `AppWidgetProvider`s live in `widget/`:
   colours), minutes per stage and resting HR, HRV and Body Battery against their
   30-day averages, the rows below the headline dropping as the height shrinks
   (`planLastSleepLayout` in `LastSleepWidgetModel.kt`) — the dashboard's
-  [Last Night](features/dashboard.md#last-night) card, whose `LastSleepConfig`
-  it uses for its title. `LastSleepWidgetWorker` fetches the night once per
+  [Last Night](features/dashboard.md#last-night) card. Its title is always
+  "Last night": the widget has no settings. `LastSleepWidgetWorker` fetches the night once per
   refresh for every widget. Tapping it opens `/sleep` in the More tab.
 - **Activity timer** and **Activity timers**: tap to start a timer for an
   activity, tap again to stop it and save the activity. See

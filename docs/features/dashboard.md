@@ -66,7 +66,7 @@ Like a metric card, but with a small area chart underneath showing the metric's 
 
 **Configuration:** Metric name, optional title (auto-derived from metric name), lookback period (7-365 days, default 30), chart color (default blue).
 
-The Android **Metric** widget shows one metric the same way on the home screen; see [Home-screen widgets](../android-app.md#home-screen-widgets).
+The Android **Metric** widget shows one metric on the home screen, but leads with the latest value (for a summed metric such as steps, the newest daily total) where the card leads with the period average; see [Home-screen widgets](../android-app.md#home-screen-widgets).
 
 ### Last Night
 

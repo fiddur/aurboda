@@ -1,7 +1,10 @@
 package net.aurboda.widget
 
 import net.aurboda.CustomMetricDefinition
+import net.aurboda.api.models.MetricAggregation
+import net.aurboda.api.models.MetricBucket
 import net.aurboda.api.models.MetricDataPoint
+import net.aurboda.api.models.MetricType
 import net.aurboda.api.models.PeriodMetricStats
 import net.aurboda.api.models.SparklineCardConfig
 import net.aurboda.urlEncode
@@ -154,12 +157,66 @@ fun metricAverageText(
     return "$lookbackDays-day avg ${formatMetricValue(metric, stats.avg, locale)}"
 }
 
-/** The newest sample, whatever order the server sent them in; null for an empty series. */
-fun latestMetricPoint(points: List<MetricDataPoint>): MetricDataPoint? =
-    points.maxByOrNull { parseInstantMillis(it.time) }
-
 /** A sample of the sparkline. */
 data class SparkPoint(val timeMillis: Long, val value: Double)
+
+/** The newest sample, whatever order the server sent them in; null for an empty series. */
+fun latestSparkPoint(points: List<SparkPoint>): SparkPoint? = points.maxByOrNull { it.timeMillis }
+
+/** The raw samples of `GET /metrics/:metric`. */
+fun sampleSeries(points: List<MetricDataPoint>): List<SparkPoint> =
+    points.map { SparkPoint(parseInstantMillis(it.time), it.value) }
+
+/** One point per daily bucket of `GET /metrics/bucketed` that has a sum for [metric], at the bucket's start. */
+fun dailySumSeries(metric: String, buckets: List<MetricBucket>): List<SparkPoint> =
+    buckets.mapNotNull { bucket ->
+        bucket.metrics[metric]?.sum?.let { SparkPoint(parseInstantMillis(bucket.start), it) }
+    }
+
+/**
+ * The built-in metrics summed per day: `sumMetrics` in
+ * `packages/api-spec/src/schemas/common.ts`. Not generated, so a metric added
+ * there needs adding here too.
+ */
+val SUM_METRICS: Set<String> =
+    setOf(
+        "steps",
+        "distance",
+        "floors_climbed",
+        "calories_active",
+        "calories_total",
+        "calories_basal",
+        "hr_zone_0_sec",
+        "hr_zone_1_sec",
+        "hr_zone_2_sec",
+        "hr_zone_3_sec",
+        "hr_zone_4_sec",
+        "hr_zone_5_sec",
+        "stress_high_sec",
+        "recovery_high_sec",
+        "training_impulse",
+        "activity_impulse",
+        "hydration",
+        "weather_precipitation",
+    )
+
+private fun isBuiltinMetric(metric: String): Boolean = MetricType.entries.any { it.value == metric }
+
+/** Whether [metricAggregation] needs the user's custom metrics to decide. */
+fun needsCustomMetrics(metric: String): Boolean = metric !in SUM_METRICS && !isBuiltinMetric(metric)
+
+/**
+ * Whether a metric is summed per day or averaged, as `getMetricAggregation` in
+ * `@aurboda/api-spec`: the built-in sum list, then any other built-in metric is
+ * averaged, then a custom metric's own `aggregation` (default average).
+ */
+fun metricAggregation(metric: String, customMetrics: List<CustomMetricDefinition>): MetricAggregation =
+    when {
+        metric in SUM_METRICS -> MetricAggregation.sum
+        isBuiltinMetric(metric) -> MetricAggregation.avg
+        customMetrics.firstOrNull { it.name == metric }?.aggregation == MetricAggregation.sum.value -> MetricAggregation.sum
+        else -> MetricAggregation.avg
+    }
 
 /**
  * At most [maxPoints] points in time order, by averaging consecutive runs of samples: a month
@@ -216,25 +273,26 @@ data class MetricWidgetContent(
 )
 
 /**
- * The widget's content from the series and (when it loaded) the period summary:
- * the newest sample with its unit, the change against the previous period, the
- * period average and the samples for the sparkline.
+ * The widget's content from the series — raw samples for an averaged metric,
+ * daily sums for a summed one — and (when it loaded) the period summary: the
+ * newest point with its unit, the change against the previous period, the
+ * period average and the points for the sparkline.
  */
 fun metricWidgetContent(
     metric: String,
     lookbackDays: Int,
-    points: List<MetricDataPoint>,
+    series: List<SparkPoint>,
     seriesUnit: String?,
     stats: PeriodMetricStats?,
     locale: Locale = Locale.getDefault(),
 ): MetricWidgetContent {
-    val latest = latestMetricPoint(points)
+    val latest = latestSparkPoint(series)
     return MetricWidgetContent(
         valueText = latest?.let { formatMetricValue(metric, it.value, locale) },
         unit = seriesUnit?.takeIf { it.isNotBlank() } ?: stats?.unit?.takeIf { it.isNotBlank() },
         changeText = metricChangeText(stats?.changeFromPreviousPeriodPercent, locale),
         subtitle = metricAverageText(metric, lookbackDays, stats, locale),
-        sparkline = points.map { SparkPoint(parseInstantMillis(it.time), it.value) },
+        sparkline = series,
     )
 }
 
