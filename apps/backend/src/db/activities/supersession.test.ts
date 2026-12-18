@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest'
 
 import type { Activity } from '../types.ts'
 
-import { daysCovered, isDayRowSequence } from './supersession.ts'
+import { dayRowSuperseders, daysCovered } from './supersession.ts'
 
 const HOUR = 60 * 60 * 1000
 const row = (source: Activity['source'], startHour: number, hours: number): Activity => ({
@@ -12,29 +12,65 @@ const row = (source: Activity['source'], startHour: number, hours: number): Acti
   start_time: new Date(Date.UTC(2026, 4, 10) + startHour * HOUR),
 })
 
-describe('isDayRowSequence', () => {
-  test('whole days from one source that only touch', () => {
-    expect(isDayRowSequence([row('health_connect', 24, 24), row('health_connect', 0, 24)])).toBe(true)
+describe('dayRowSuperseders', () => {
+  const withId = (id: string, r: Activity): Activity => ({ ...r, id })
+  const hcDays = (from: number, count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      withId(`hc${from + i}`, row('health_connect', (from + i) * 24, 24)),
+    )
+  const marks = (members: Activity[]) => {
+    const superseders = dayRowSuperseders(members)
+    return superseders && Object.fromEntries(members.map((r) => [r.id, superseders.get(r)?.id ?? null]))
+  }
+
+  test('whole days from one source that only touch all stay live', () => {
+    expect(marks(hcDays(0, 3))).toEqual({ hc0: null, hc1: null, hc2: null })
   })
 
   test('a day shortened by a DST change still counts', () => {
-    expect(isDayRowSequence([row('health_connect', 0, 23), row('health_connect', 23, 24)])).toBe(true)
+    expect(
+      marks([withId('a', row('health_connect', 0, 23)), withId('b', row('health_connect', 23, 24))]),
+    ).toEqual({
+      a: null,
+      b: null,
+    })
   })
 
-  test('not when the days come from two sources', () => {
-    expect(isDayRowSequence([row('garmin', 0, 24), row('health_connect', 24, 24)])).toBe(false)
+  test('a partial period from a second source supersedes only the days it covers', () => {
+    const garmin = withId('garmin', row('garmin', 48, 72))
+    expect(marks([...hcDays(0, 7), garmin])).toEqual({
+      garmin: null,
+      hc0: null,
+      hc1: null,
+      hc2: 'garmin',
+      hc3: 'garmin',
+      hc4: 'garmin',
+      hc5: null,
+      hc6: null,
+    })
   })
 
-  test('not when the rows overlap', () => {
-    expect(isDayRowSequence([row('health_connect', 0, 48), row('health_connect', 24, 24)])).toBe(false)
+  test('the same marks from a window that holds only some of the days', () => {
+    const garmin = withId('garmin', row('garmin', 48, 72))
+    expect(marks([...hcDays(3, 3), garmin])).toEqual({
+      garmin: null,
+      hc3: 'garmin',
+      hc4: 'garmin',
+      hc5: null,
+    })
   })
 
-  test('not for shorter sessions that touch', () => {
-    expect(isDayRowSequence([row('health_connect', 0, 1), row('health_connect', 1, 1)])).toBe(false)
+  test('an overlapping copy of a day from the same source is superseded by the earlier, longer row', () => {
+    const copy = withId('copy', row('health_connect', 0, 30))
+    expect(marks([...hcDays(0, 1), copy])).toEqual({ copy: null, hc0: 'copy' })
   })
 
-  test('not for a single row', () => {
-    expect(isDayRowSequence([row('health_connect', 0, 24)])).toBe(false)
+  test('none for a group with a shorter row', () => {
+    expect(dayRowSuperseders([...hcDays(0, 1), withId('short', row('health_connect', 2, 1))])).toBeUndefined()
+  })
+
+  test('none for a single row', () => {
+    expect(dayRowSuperseders(hcDays(0, 1))).toBeUndefined()
   })
 })
 

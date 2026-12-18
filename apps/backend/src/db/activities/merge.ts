@@ -60,7 +60,7 @@ const SOURCE_PRIORITY: Record<string, number> = {
   aurboda: 8,
 }
 
-const getEffectivePriority = (a: Activity): number => {
+export const getEffectivePriority = (a: Activity): number => {
   const base = SOURCE_PRIORITY[a.source] ?? 0
   const edited = a.data?._user_edited
   return edited ? base + 100 : base
@@ -340,7 +340,7 @@ const durationMs = (a: Activity): number => (a.end_time ? a.end_time.getTime() -
  * By start, then longest first: the database orders by start alone, and a span at an instant must
  * lead the points there or the first point closes as its own row before the span can absorb the rest.
  */
-const byStartThenLongest = (a: Activity, b: Activity): number =>
+export const byStartThenLongest = (a: Activity, b: Activity): number =>
   a.start_time.getTime() - b.start_time.getTime() || durationMs(b) - durationMs(a)
 
 const absorbInto = (current: MergedActivity, next: Activity) => {
