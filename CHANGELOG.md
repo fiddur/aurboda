@@ -7,6 +7,17 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-18
+
+- **Sign in with your email's own provider.** Type your email and Aurboda finds your identity provider and registers with it by itself, where the admin allows it. [Read more](docs/sso.md#providers-found-from-the-email-dynamic-registration)
+- **Sign in starts with your username or email.** Then comes your password or your provider, a passkey is offered as the page opens, and signup starts with an optional email. [Read more](docs/sso.md#identifier-first-sign-in)
+- **Admins can turn off password sign-in.** A Sign-in section in admin settings has the switch and can show found providers on the login page, and a user with another way in can remove their password. [Read more](docs/sso.md#password-sign-in)
+- **Create passkeys in the Android app.** Sign up with a passkey, or add one in Settings, without leaving the app. [Read more](docs/passkeys.md#creating-passkeys-in-the-android-app)
+- **Metric and Last night widgets on Android.** Put one metric with its sparkline, or last night's score, duration and sleep stages, on your home screen. [Read more](docs/android-app.md#home-screen-widgets)
+- **Goals below their minimum show amber.** The Goals page, the dashboard card and the Android widget colour a goal under its minimum amber instead of grey. [Read more](docs/features/goals.md#the-goals-page)
+- **The app checks a passkey's domain.** The Android app accepts a passkey only for its server's host or a parent domain, so a self-hosted app on a sibling host must point under the passkey domain. [Read more](docs/passkeys.md#linking-the-android-app-to-your-domain)
+- **Smaller fixes.** Period days outside a shorter Garmin period count again, an SSO signup with an email another account verified is refused, and Gemini no longer flags read-only MCP tools.
+
 ## 2026-12-17
 
 - **Sign up and link sign-in providers in the Android app.** Create an account, with a password or a provider, and link a provider from Settings without leaving the app. [Read more](docs/sso.md#in-the-android-app)
