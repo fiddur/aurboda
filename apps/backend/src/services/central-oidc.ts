@@ -435,7 +435,8 @@ export const createOidcApi = (
       `WITH unlinked AS (
          SELECT p.id, COALESCE(p.last_used_at, p.created_at) AS used_at
          FROM oidc_providers p
-         WHERE p.dynamic AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)
+         WHERE p.dynamic AND p.enabled
+           AND NOT EXISTS (SELECT 1 FROM oidc_links l WHERE l.provider_id = p.id)
        ),
        ranked AS (
          SELECT id, used_at, ROW_NUMBER() OVER (ORDER BY used_at DESC, id) AS position FROM unlinked

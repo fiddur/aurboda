@@ -342,6 +342,28 @@ describe('central OIDC store', () => {
       )
       expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 2)).toBe(0)
     })
+
+    test('pruning leaves a disabled row, however old, and does not count it among the kept', async () => {
+      const a = api()
+      const old = new Date('2026-11-01T00:00:00Z')
+      const recent = new Date('2026-11-20T00:00:00Z')
+      const id = (n: number) => `dyn-${String(n).padStart(24, '0')}`
+      await a.insertOidcProvider(
+        dynamicInput({ enabled: false, id: id(1), issuer: 'https://blocked.example', last_used_at: old }),
+      )
+      await a.insertOidcProvider(
+        dynamicInput({ enabled: false, id: id(2), issuer: 'https://blocked2.example', last_used_at: recent }),
+      )
+      await a.insertOidcProvider(
+        dynamicInput({ id: id(3), issuer: 'https://idp3.example', last_used_at: recent }),
+      )
+
+      expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 1)).toBe(0)
+      expect((await a.listOidcProviders()).map((p) => p.id).sort()).toEqual([id(1), id(2), id(3)])
+      expect(await a.getDynamicOidcProviderByIssuer('https://blocked.example')).toMatchObject({
+        enabled: false,
+      })
+    })
   })
 
   test('password_login defaults to true and can be turned off on an existing row only', async () => {

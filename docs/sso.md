@@ -128,7 +128,8 @@ Off:
 - no new account and no new link is made through a provider found this way: an unlinked identity
   ends as `not_linked`, a link start answers 404, and a signup or link code from before is refused
   as expired;
-- accounts already linked through such a provider **keep signing in** with it.
+- accounts already linked through such a provider **keep signing in** with it, which is why a
+  registration that has expired is still renewed with its issuer while the switch is off.
 
 `GET /status` says whether it is on (`oidc_dynamic_registration`).
 
@@ -136,8 +137,9 @@ Off:
 
 A provider found from an email is a row among the others, with an id `dyn-` and 24 hex characters
 (from the issuer), its issuer's host as the name, signup allowed and no domain list. The admin can
-only enable, disable or delete it (any other change is refused, 400). A disabled one stays, so an
-email that leads to its issuer finds nothing and it is not registered again. An admin cannot add a
+only enable, disable or delete it (any other change is refused, 400). A disabled one stays (the
+clean-up of unused ones never removes it), so an email that leads to its issuer finds nothing and it
+is not registered again. An admin cannot add a
 provider whose id starts with `dyn-`.
 
 ### The rules that keep it safe
