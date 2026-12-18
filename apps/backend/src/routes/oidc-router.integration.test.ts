@@ -24,6 +24,7 @@ import {
 } from '../services/central-user-accounts.ts'
 import { createGuardedFetch } from '../services/guarded-fetch.ts'
 import { createLoginMethodCounter } from '../services/login-methods.ts'
+import { createLoginNext } from '../services/login-next.ts'
 import { createDiscoveryCache, createOidcClient } from '../services/oidc-client.ts'
 import { createOidcDiscovery, WEBFINGER_ISSUER_REL } from '../services/oidc-discovery.ts'
 import { createOidcService } from '../services/oidc.ts'
@@ -75,7 +76,9 @@ const startFakeIssuer = async () => {
       res.end(JSON.stringify(body))
     }
     if (url.pathname === '/.well-known/webfinger') {
-      webfingerResources.push(url.searchParams.get('resource') ?? '')
+      const resource = url.searchParams.get('resource') ?? ''
+      webfingerResources.push(resource)
+      if (resource.endsWith('@elsewhere.test')) return json(404, {})
       return json(200, { links: [{ href: dynamicIssuer(), rel: WEBFINGER_ISSUER_REL }] })
     }
     if (url.pathname === `${DYNAMIC_PATH}/.well-known/openid-configuration`) {
@@ -301,6 +304,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
       startEmailVerification,
       store,
       usernameTaken: async () => false,
+      vouchesFor: discovery.vouchesFor,
       webHost: WEB,
     })
     const app = express()
@@ -312,7 +316,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
           next()
         },
         service,
-        { clientIp: () => undefined, discovery },
+        { clientIp: () => undefined, discovery, loginNext: createLoginNext({ discovery, store }) },
       ),
     )
     return app
@@ -606,6 +610,68 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     CONTAINER_TIMEOUT,
   )
 
+  test(
+    'login/next: a username leads to its linked provider, an unknown one to the password, an email to its found provider',
+    async () => {
+      const app = buildApp()
+      const toSignup = await signIn(app, '/auth/oidc/fake/start')
+      await supertest(app)
+        .post('/auth/oidc/signup')
+        .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })
+        .expect(200)
+
+      const fake = { allow_signup: true, display_name: 'Fake', id: 'fake', preset: null }
+      expect((await supertest(app).post('/auth/login/next').send({ identifier: 'ada' })).body).toEqual({
+        providers: [fake],
+        step: 'provider',
+        success: true,
+      })
+      expect((await supertest(app).post('/auth/login/next').send({ identifier: 'nobody' })).body).toEqual({
+        providers: [],
+        step: 'password',
+        success: true,
+      })
+      const byEmail = await supertest(app).post('/auth/login/next').send({ identifier: 'ada@example.org' })
+      expect(byEmail.body).toMatchObject({
+        login_hint: 'ada@example.org',
+        providers: [{ allow_signup: true, preset: null }],
+        step: 'provider',
+        success: true,
+      })
+      expect(byEmail.body.providers[0].id).toMatch(/^dyn-/)
+
+      dynamicEnabled = false
+      expect(
+        (await supertest(app).post('/auth/login/next').send({ identifier: 'ada@example.org' })).body,
+      ).toEqual({ step: 'no_provider', success: true })
+      expect((await supertest(app).post('/auth/login/next').send({ identifier: ' ' })).status).toBe(400)
+    },
+    CONTAINER_TIMEOUT,
+  )
+
+  test(
+    'a new identity whose verified email an account has verified is refused with email_in_use',
+    async () => {
+      const app = buildApp()
+      fakeIssuer.setIdentity({ email: 'ada.lovelace@example.com', sub: 'user-1' })
+      const toSignup = await signIn(app, '/auth/oidc/fake/start')
+      await supertest(app)
+        .post('/auth/oidc/signup')
+        .send({ code: toSignup.code, username: 'ada', verifier: toSignup.verifier })
+        .expect(200)
+
+      fakeIssuer.setIdentity({ email: 'Ada.Lovelace@example.com', sub: 'user-77' })
+      const second = await signIn(app, '/auth/oidc/fake/start')
+      expect(second.location).toBe(`${WEB}/login?oidc_error=email_in_use`)
+
+      fakeIssuer.setIdentity({ email: 'ada.lovelace@example.com', sub: 'user-1' })
+      expect((await signIn(app, '/auth/oidc/fake/start')).location).toMatch(
+        new RegExp(`^${WEB}/login/oidc#code=`),
+      )
+    },
+    CONTAINER_TIMEOUT,
+  )
+
   describe('a provider found from the email (dynamic registration)', () => {
     const signInThrough = async (app: express.Express, providerId: string, email: string) => {
       const started = await supertest(app).post(`/auth/oidc/${providerId}/start`).send({ login_hint: email })
@@ -665,7 +731,7 @@ describe('OIDC sign-in end to end, against a fake issuer', () => {
     )
 
     test(
-      'an email in a domain that did not point at the issuer is not taken as verified',
+      'an email whose own discovery does not lead to the issuer is not taken as verified',
       async () => {
         const app = buildApp()
         const discovered = await supertest(app).post('/auth/oidc/discover').send({ email: 'bob@example.org' })

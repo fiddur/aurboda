@@ -6501,7 +6501,8 @@ export const openApiDocument = createDocument({
             },
             409: {
               content: { 'application/json': { schema: errorResponseSchema } },
-              description: 'Username taken, or the identity is linked already',
+              description:
+                'Username taken, the identity is linked already, or an account here has the verified email the provider vouches for',
             },
           },
           summary: 'Sign up through a provider',

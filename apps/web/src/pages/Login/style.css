@@ -16,8 +16,59 @@
   flex-direction: column;
   gap: 1rem;
   margin-top: 1.5rem;
-  padding-top: 1.5rem;
+}
+
+.login-page .login-providers {
+  margin-top: 1rem;
+  padding-top: 0;
+  border-top: none;
+}
+
+.login-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.5rem 0 0;
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.login-divider::before,
+.login-divider::after {
+  content: '';
+  flex: 1;
   border-top: 1px solid var(--color-border);
+}
+
+.login-message {
+  margin: 0;
+  color: var(--color-text-muted);
+}
+
+.login-page > .login-message {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+
+.signing-in-as {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.signing-in-as a {
+  color: var(--color-accent);
+  margin-left: 0.25rem;
+}
+
+/* Present for password managers, which fill and save the username with the password; not shown. */
+.login-username-for-managers {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .login-form .form-field {
@@ -42,6 +93,7 @@
 }
 
 .login-form .error,
+.login-page > .error,
 .login-page .oidc-error {
   color: var(--color-danger-text-3);
   margin: 0;

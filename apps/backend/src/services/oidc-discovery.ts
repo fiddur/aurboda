@@ -118,9 +118,20 @@ export interface OidcDiscoveryDeps {
 
 export interface OidcDiscovery {
   discover: (email: string, clientKey?: string) => Promise<OidcDiscoverResult>
+  /**
+   * Whether discovery for this exact address leads to the provider's issuer, so the issuer's
+   * `email_verified` can count for it. Registers and writes nothing; false when it cannot tell.
+   */
+  vouchesFor: (provider: Pick<OidcProviderRecord, 'issuer'>, email: string) => Promise<boolean>
   /** A dynamic provider whose registration has expired is registered again first; any other is resolved as is. */
   ensureRegistered: (provider: OidcProviderRecord) => Promise<OidcProviderRecord>
 }
+
+type IssuerLookup =
+  | { status: 'issuer'; issuer: string; domain: string }
+  | { status: 'invalid' }
+  | { status: 'client_limited'; retry_after_seconds: number }
+  | { status: 'domain_limited'; retry_after_seconds: number; domain: string }
 
 const boundedSet = <V>(map: Map<string, V>, key: string, value: V, max: number) => {
   map.delete(key)
@@ -243,30 +254,43 @@ export const createOidcDiscovery = (deps: OidcDiscoveryDeps): OidcDiscovery => {
     return hit.issuer
   }
 
+  const issuerForAddress = async (email: string, clientKey: string | undefined): Promise<IssuerLookup> => {
+    const domain = emailDomain(email)
+    if (!domain) return { status: 'invalid' }
+    const local = email.trim().slice(0, email.trim().lastIndexOf('@'))
+    const normalized = `${local}@${domain}`
+    const key = normalized.toLowerCase()
+
+    const cached = cachedIssuer(key)
+    if (cached !== null) return { domain, issuer: cached, status: 'issuer' }
+    if (clientKey !== undefined) {
+      const byClient = deps.limiters.perClient.take(clientKey)
+      if (!byClient.allowed) {
+        return { retry_after_seconds: byClient.retry_after_seconds, status: 'client_limited' }
+      }
+    }
+    const byDomain = deps.limiters.perDomain.take(domain)
+    if (!byDomain.allowed) {
+      return { domain, retry_after_seconds: byDomain.retry_after_seconds, status: 'domain_limited' }
+    }
+    const issuer = await lookUpIssuer(normalized, domain)
+    boundedSet(issuerCache, key, { at: now().getTime(), issuer }, ISSUER_CACHE_MAX_ENTRIES)
+    return { domain, issuer, status: 'issuer' }
+  }
+
   return {
     discover: async (email, clientKey) => {
       if (!(await deps.enabled())) return { status: 'disabled' }
-      const domain = emailDomain(email)
-      if (!domain) return { status: 'not_found' }
-      const local = email.trim().slice(0, email.trim().lastIndexOf('@'))
-      const normalized = `${local}@${domain}`
-      const key = normalized.toLowerCase()
-
-      let issuer = cachedIssuer(key)
-      if (issuer === null) {
-        if (clientKey !== undefined) {
-          const byClient = deps.limiters.perClient.take(clientKey)
-          if (!byClient.allowed) {
-            return { retry_after_seconds: byClient.retry_after_seconds, status: 'rate_limited' }
-          }
-        }
-        const byDomain = deps.limiters.perDomain.take(domain)
-        if (!byDomain.allowed) {
-          return { retry_after_seconds: byDomain.retry_after_seconds, status: 'rate_limited' }
-        }
-        issuer = await lookUpIssuer(normalized, domain)
-        boundedSet(issuerCache, key, { at: now().getTime(), issuer }, ISSUER_CACHE_MAX_ENTRIES)
+      const lookup = await issuerForAddress(email, clientKey)
+      if (lookup.status === 'invalid') return { status: 'not_found' }
+      if (lookup.status === 'client_limited') {
+        return { retry_after_seconds: lookup.retry_after_seconds, status: 'rate_limited' }
       }
+      const { domain } = lookup
+      // With the domain's lookups spent (one person cycling addresses can spend them), its own
+      // origin is still offered: no single user of a shared domain controls it. Not cached, so a
+      // later try asks WebFinger properly.
+      const issuer = lookup.status === 'issuer' ? lookup.issuer : originForDomain(domain)
 
       if (dynamicIssuerProblem(issuer, allowInsecure)) return { status: 'not_found' }
 
@@ -292,6 +316,17 @@ export const createOidcDiscovery = (deps: OidcDiscoveryDeps): OidcDiscovery => {
       })
       if (!updated) throw new Error(`The dynamic provider ${provider.id} could not be registered again`)
       return updated
+    },
+
+    vouchesFor: async (provider, email) => {
+      try {
+        if (!(await deps.enabled())) return false
+        const lookup = await issuerForAddress(email, undefined)
+        return lookup.status === 'issuer' && lookup.issuer === provider.issuer
+      } catch (error) {
+        log.warn('⚠️ Checking which issuer an address leads to failed:', error)
+        return false
+      }
     },
   }
 }

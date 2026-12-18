@@ -18,6 +18,9 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import net.aurboda.api.models.LoginBody
+import net.aurboda.api.models.LoginNextBody
+import net.aurboda.api.models.LoginNextResponse
+import net.aurboda.api.models.LoginNextStep
 import net.aurboda.api.models.LoginResponse
 import net.aurboda.api.models.OidcClient
 import net.aurboda.api.models.OidcExchangeBody
@@ -44,6 +47,32 @@ sealed class LoginResult {
 sealed class OidcStartResult {
     data class Success(val authorizationUrl: String, val verifier: String) : OidcStartResult()
     data class Error(val message: String) : OidcStartResult()
+}
+
+/** How signing in goes on for what was typed in the one sign-in field (`POST /auth/login/next`). */
+sealed class LoginNextResult {
+    /** Ask for the password; [providers] are the ones linked to the account, to offer beside it. */
+    data class Password(val providers: List<OidcPublicProvider>) : LoginNextResult()
+
+    /** Sign in through one of [providers], passing [loginHint] (the email typed) when there is one. */
+    data class Provider(val providers: List<OidcPublicProvider>, val loginHint: String?) : LoginNextResult()
+
+    /** An email was typed and no sign-in provider was found for it. */
+    data object NoProvider : LoginNextResult()
+
+    data class Error(val message: String) : LoginNextResult()
+}
+
+internal const val LOGIN_NEXT_FAILED_MESSAGE = "Could not continue; try again"
+
+internal fun loginNextResult(response: LoginNextResponse): LoginNextResult {
+    val providers = response.providers.orEmpty()
+    return when {
+        response.step == LoginNextStep.no_provider -> LoginNextResult.NoProvider
+        response.step == LoginNextStep.provider && providers.isNotEmpty() ->
+            LoginNextResult.Provider(providers, response.loginHint?.takeIf { it.isNotEmpty() })
+        else -> LoginNextResult.Password(providers)
+    }
 }
 
 /** What the login screen needs from `/status`: whether email recovery is offered and whether signup is. */
@@ -96,6 +125,33 @@ class AuthApi(private val httpClient: HttpClient) {
         } catch (e: Exception) {
             Log.e(TAG, "Login failed: ${e.message}", e)
             LoginResult.Error(e.message ?: "Login failed")
+        }
+    }
+
+    /**
+     * The step after the one sign-in field. A server from before identifier-first sign-in has no
+     * such route (404): its answer is the password step, as its login screen always was.
+     */
+    suspend fun loginNext(serverUrl: String, identifier: String): LoginNextResult {
+        val url = "${serverUrl.trimEnd('/')}/api/auth/login/next"
+        return try {
+            val response = httpClient.post(url) {
+                contentType(ContentType.Application.Json)
+                setBody(LoginNextBody(identifier = identifier))
+            }
+            when {
+                response.status == HttpStatusCode.NotFound -> LoginNextResult.Password(emptyList())
+                !response.status.isSuccess() -> {
+                    val error = runCatching { response.body<LoginNextResponse>().error }.getOrNull()
+                    LoginNextResult.Error(error ?: LOGIN_NEXT_FAILED_MESSAGE)
+                }
+                else -> loginNextResult(response.body<LoginNextResponse>())
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Login next step failed: ${e.message}", e)
+            LoginNextResult.Error(e.message ?: LOGIN_NEXT_FAILED_MESSAGE)
         }
     }
 

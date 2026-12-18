@@ -74,6 +74,9 @@ export type OidcLinkCompleteResult = { ok: true } | { ok: false; status: 400 | 4
 
 export const OIDC_LINK_EXPIRED_ERROR = 'This link has expired; start again from Settings'
 
+export const OIDC_EMAIL_IN_USE_ERROR =
+  'An account here already has that email address. Log in to it, then link this sign-in under Settings → Linked sign-in providers.'
+
 export type OidcUnlinkResult = { ok: true } | { ok: false; status: 404 | 409; error: string }
 
 export interface OidcServiceDeps {
@@ -84,6 +87,7 @@ export interface OidcServiceDeps {
     | 'getSignupMode'
     | 'insertOidcLink'
     | 'isAdmin'
+    | 'listAccountsByVerifiedEmail'
     | 'listOidcLinksForUser'
     | 'listOidcProviders'
     | 'markEmailVerified'
@@ -105,6 +109,8 @@ export interface OidcServiceDeps {
   ensureRegistered: (provider: OidcProviderRecord) => Promise<OidcProviderRecord>
   /** The admin switch for providers found from the email (`oidc_dynamic_registration`). */
   dynamicEnabled: () => Promise<boolean>
+  /** Whether discovery for this exact address leads to the provider's issuer (`OidcDiscovery.vouchesFor`). */
+  vouchesFor: (provider: Pick<OidcProviderRecord, 'issuer'>, email: string) => Promise<boolean>
   invitationAuth: Pick<InvitationAuth, 'validateInvitationToken'>
   createAccount: (input: AccountSignupInput) => Promise<AccountSignupResult>
   /** Removes an account `createAccount` made moments ago: its role, its database and its central rows. */
@@ -172,16 +178,17 @@ export const emailDomainAllowed = (
 
 /**
  * Any domain can run an issuer and claim any address is verified, so a dynamic provider's word
- * counts only for an email in a domain whose own discovery led to it.
+ * counts only for an address whose own discovery leads to it, checked now; a domain in
+ * `discovered_domains` is not enough, since one user of a domain may control their own WebFinger.
  */
-export const trustedIdentity = (
-  provider: Pick<OidcProviderRecord, 'dynamic' | 'discovered_domains'>,
+export const trustedIdentity = async (
+  provider: Pick<OidcProviderRecord, 'dynamic' | 'issuer'>,
   identity: OidcIdentity,
-): OidcIdentity => {
+  vouchesFor: OidcServiceDeps['vouchesFor'],
+): Promise<OidcIdentity> => {
   if (!provider.dynamic || identity.email_verified !== true) return identity
   const email = identity.email ?? ''
-  const domain = email.slice(email.lastIndexOf('@') + 1).toLowerCase()
-  const vouched = email.includes('@') && provider.discovered_domains.some((d) => d.toLowerCase() === domain)
+  const vouched = email.includes('@') && (await vouchesFor(provider, email).catch(() => false))
   return vouched ? identity : { ...identity, email_verified: false }
 }
 
@@ -220,6 +227,10 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
   /** A provider found from an email makes no new account or link while the admin switch is off. */
   const dynamicBlocked = async (provider: OidcProviderRecord) =>
     provider.dynamic && !(await deps.dynamicEnabled())
+
+  /** A verified provider email that an account here has verified already makes no second account. */
+  const emailInUse = async (email: string | null | undefined, verified: boolean) =>
+    verified && !!email && (await store.listAccountsByVerifiedEmail(email, 1)).length > 0
 
   const issueCode = async (
     kind: OidcCodeKind,
@@ -325,6 +336,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
     if (await signupGateRefusal({ centralDb: store, invitationAuth: deps.invitationAuth }, flow.invitation)) {
       return fail('signup_closed')
     }
+    if (await emailInUse(identity.email, identity.email_verified === true)) return fail('email_in_use')
     const code = await issueCode('signup', provider, identity, {
       invitation: flow.invitation,
       username: null,
@@ -349,7 +361,7 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
       const identified = await identify(provider, flow, params, state)
       if (!identified) return fail('failed')
       if (provider.dynamic && identified.iss !== provider.issuer) return fail('failed')
-      const identity = trustedIdentity(provider, identified)
+      const identity = await trustedIdentity(provider, identified, deps.vouchesFor)
       if (!emailDomainAllowed(provider, identity)) return fail('domain_not_allowed')
 
       return flow.intent === 'link'
@@ -431,6 +443,9 @@ export const createOidcService = (deps: OidcServiceDeps): OidcService => {
           ok: false,
           status: 409,
         }
+      }
+      if (await emailInUse(record.email, record.email_verified)) {
+        return { error: OIDC_EMAIL_IN_USE_ERROR, ok: false, status: 409 }
       }
 
       const created = await deps.createAccount({

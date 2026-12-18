@@ -406,10 +406,18 @@ app embeds the web pages for both; two more rules apply to what it does read:
 
 ## Login screen
 
-The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged out: the server
-URL, **Sign in with passkey** (Credential Manager), one button per
-[sign-in provider](sso.md#in-the-android-app) the server offers, and username and password. The
-providers load with the email check, half a second after the server URL stops changing
+The login screen (`ui/screens/LoginScreen.kt`) is native, since it works logged out. It has the
+web login page's two steps ([identifier-first sign-in](sso.md#identifier-first-sign-in)). The first:
+the server URL, **Sign in with passkey** (Credential Manager), one button per
+[sign-in provider](sso.md#in-the-android-app) the server offers, the **Username or email** field
+and **Continue**, which asks `AuthApi.loginNext` (`POST /auth/login/next`). `loginContinue` in
+`LoginSteps.kt`, a pure function with its own tests, turns the answer into the next step: the
+password step ("Signing in as …" with **Change**, the password, **Login** and a button per linked
+provider), a provider started at once with the typed email as its hint, a choice of providers, or
+the no-provider sentence under the field. A server without the route (404) answers the password
+step, so an older server works as before. Changing the server URL goes back to the first step. Both
+autofill nodes (username and password) stay registered, so a password manager fills and saves the
+pair across the two steps. The providers load with the email check, half a second after the server URL stops changing
 (`AuthApi.oidcProviders`; an older server without them shows none). A list or an email check that
 failed to load (offline, or the server failing) is tried again on each `ON_RESUME` and each time a
 network becomes available, so coming back to the app or online brings the buttons and the recovery
@@ -439,8 +447,9 @@ provider's discovery document is not trusted with what the browser opens. The `?
 which completes it (`AuthApi.oidcLinkComplete`) and opens
 `/settings?oidc=linked#sign-in-providers` (or `?oidc_error=<code>`) in the More tab.
 `OidcLogin.deliver` routes each callback by whether the app is signed in and what the pending flow
-is for (`routeOidcCallback`): anything with nowhere to go is dropped together with the pending flow,
-so a later screen shows no stale error.
+is for (`routeOidcCallback`): anything with nowhere to go is dropped, so a later screen shows no
+stale error, together with the pending flow unless that is a link in progress (`dropsPendingFlow`):
+a stray login answer while signed in does not cancel a link.
 
 **Create an account** shows when `/status` says signup is `open` or `invite_only` (and the WebView
 can hand a token back, see [the embed contract](#the-embed-contract-web--native)). It opens the web
@@ -859,7 +868,9 @@ AVD cached between runs) and runs `connectedGithubDebugAndroidTest` with the ser
 password as instrumentation arguments. The app reaches the host at `http://10.0.2.2:8080`.
 The self-updater points at an unreachable URL, so no update prompt covers the screens.
 
-`SmokeTest` (`src/androidTest`) logs in, opens Home, Add, Feed, Sync and More, opens
+`SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
+`example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
+(`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
 **Notifications** as an embedded page, and then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to

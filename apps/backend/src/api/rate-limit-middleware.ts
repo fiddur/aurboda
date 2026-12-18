@@ -199,6 +199,7 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
       '/webauthn/signup/options',
       '/auth/oidc/:provider/start',
       '/auth/oidc/discover',
+      '/auth/login/next',
       '/auth/oidc/exchange',
       '/account/oidc/link/complete',
     ],

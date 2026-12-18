@@ -9,7 +9,10 @@ the admin's permission it can also create the account.
 What it does:
 
 - **Log in**: the login page shows one button per enabled provider ("Continue with …"; Google's
-  follows Google's own button design). An identity that is linked to an account signs in to it.
+  follows Google's own button design), and its one **Username or email** field leads to the
+  providers linked to that account or found for that email
+  ([identifier-first sign-in](#identifier-first-sign-in)). An identity that is linked to an account
+  signs in to it.
 - **Link**: a signed-in user links a provider under **Settings → Linked sign-in providers**, and
   can unlink it there.
 - **Sign up**: when the admin allows it for a provider, someone without an account picks a
@@ -107,9 +110,10 @@ itself as the issuer (`https://<domain>`). It then registers as a client with th
 identifiers. From there it is the same flow as for any provider, with the typed email passed on as
 `login_hint`.
 
-- **Where it shows.** For now under **Settings → Linked sign-in providers**: **Find the provider for
-  your email** takes an address and starts linking the provider found (in the app too). The login and
-  signup pages get their email-first step next.
+- **Where it shows.** An email typed into the login page's one field
+  ([identifier-first sign-in](#identifier-first-sign-in)) or into the signup page's first step, and
+  **Settings → Linked sign-in providers → Find the provider for your email**, which starts linking
+  the provider found (in the app too).
 - **A configured provider wins.** When the issuer found is one an enabled provider of the admin's
   has (the same issuer URL), that provider is used and nothing is registered; a disabled one with
   that issuer means "not found".
@@ -146,10 +150,15 @@ provider whose id starts with `dyn-`.
 
 - **Identity is still issuer and subject.** An account is never found by email. The ID token's
   issuer must be the provider's own issuer.
-- **An email counts as verified only for a domain that pointed at the issuer.** Any domain can run an
-  issuer and claim any address is verified, so the provider remembers the email domains whose
-  discovery led to it, and `email_verified: true` counts only for an email in one of them. Anything
-  else is handled as unverified: a signup then sends the confirmation link.
+- **An email counts as verified only for an address whose own discovery leads to the issuer.** Any
+  domain can run an issuer and claim any address is verified, and on a domain whose WebFinger lets
+  each user set their own links one user could point at their own issuer. So at the callback the
+  ID token's email is looked up again (the five-minute cache first, then WebFinger with the domain
+  fallback, taking the per-domain limit), and `email_verified: true` counts only when that exact
+  address leads to this issuer. A failed or rate-limited lookup counts as no. Anything else is
+  handled as unverified: a signup then sends the confirmation link. The provider's
+  `discovered_domains` still lists the domains that pointed at it, for the admin, but no longer
+  decides trust.
 - **`login_hint` is only what the visitor typed**, never an address stored on an account or a link.
 - **Every request to such an issuer goes through a guarded fetch**: WebFinger, the discovery
   document, the registration, the keys and the token endpoint. `https` only (never
@@ -163,12 +172,59 @@ provider whose id starts with `dyn-`.
 - **Limits.** One registration per issuer (registrations for the same issuer at the same time are
   made once). Lookups that go out are limited per client IP and per email domain (see
   [admin.md](admin.md#rate-limits)); a repeated lookup for the same email within five minutes
-  answers from memory, and a failed registration is not tried again for five minutes.
+  answers from memory, and a failed registration is not tried again for five minutes. When a
+  domain's lookups are spent (someone cycling addresses at it can spend them), a new address there
+  skips WebFinger and tries the domain's own origin as the issuer, which no single user of a shared
+  domain controls, and that answer is not cached; the per-client limit still answers 429.
 - **Pruning.** A provider found this way that no account is linked to is deleted a day after its last
-  use, and beyond the newest 200 such.
+  use, and beyond the newest 200 such, but never while a sign-in through it is under way (a flow
+  row, itself gone after ten minutes).
 - **Expiry.** A registration whose secret has expired is renewed (same row, new client) before it is
   used. When the token endpoint refuses the client (`invalid_client`), that sign-in fails and the
   next one registers again.
+
+## Identifier-first sign-in
+
+The login page starts with one **Username or email** field and **Continue**, under **Sign in with
+passkey** and the buttons of the admin's own providers. **Continue** posts what was typed to
+`POST /auth/login/next`, and the next step depends on it:
+
+| Typed                                                                | Answer                                                    | The page                                                   |
+| -------------------------------------------------------------------- | --------------------------------------------------------- | ---------------------------------------------------------- |
+| An email, and discovery finds a provider                             | `provider`, that provider, `login_hint` = the typed email | starts it at once ("Taking you to …")                      |
+| An email, and nothing is found (also: switch off, limited, failure)  | `no_provider`                                             | stays, "No sign-in provider was found for that address. …" |
+| A username whose account has a password                              | `password`, the enabled providers linked to it            | password step, with a button per linked provider           |
+| A username whose account has no password but a linked provider       | `provider`, those providers, no `login_hint`              | starts the one at once, or a button each                   |
+| Anything else: an unknown username, a passkey-only account, nonsense | `password`, no providers                                  | password step                                              |
+
+The password step shows "Signing in as …" with **Change**, and keeps the username in a field
+password managers see, so they fill and save the pair. **Sign in with passkey** stays on both steps,
+and a passkey is also offered in the field's autofill as the page opens (see
+[passkeys.md](passkeys.md)).
+
+**An email never finds an account.** A value with `@` is only looked up for a provider on its domain;
+`POST /login` stays username and password. **What a visitor can learn**: typing a username tells
+whether that account has providers linked, and which (the accepted trade for showing them only after
+the username), and whether it has a password. It does not tell whether an account exists: an
+unknown username and an account with only a password get the same answer after the same queries.
+The open login page lists only the admin's own providers; a provider linked to an account, or found
+from an email, shows only after the identifier that leads to it. `login_hint` is only ever what the
+visitor typed.
+
+**Signing up starts with the email**, and it stays optional: the first step asks for it, with
+**Continue without email**. When the server has the [switch](#the-admin-switch) on and a provider
+found for the email allows signup, that provider takes over with the email as `login_hint` (in the
+app, through `AurbodaOidc`); otherwise, any failure included, the second step is the usual form with
+the email filled in.
+
+**No second account on a verified email.** When a provider sign-in would create an account, its
+email counts as verified (for a provider found from the email, after the check
+[above](#the-rules-that-keep-it-safe)), and an account here has that same email verified, the
+sign-up is refused with `email_in_use`: "An account here already has that email address. Log in to
+it, then link this sign-in under Settings → Linked sign-in providers." Only verified against
+verified: an unverified email on either side does not trigger it, since anyone could claim an
+address to probe or block it. It never signs anyone in to the existing account, and an identity
+linked already still logs in.
 
 ## For users
 
@@ -180,8 +236,8 @@ provider whose id starts with `dyn-`.
   address and **Find provider**; when a provider is found its sign-in opens with your address filled
   in, otherwise "No sign-in provider was found for that address."
 - **Unlink**: the **Unlink** button. It is disabled for the last way into the account.
-- **Sign up**: on the signup page, **Sign up with Google** or **Continue with …**, then pick a
-  username (prefilled from the email when it is free). The provider's email becomes the account's
+- **Sign up**: on the signup page, type your email (a provider found for it takes over), or
+  **Sign up with Google** or **Continue with …**, then pick a username (prefilled from the email when it is free). The provider's email becomes the account's
   email, verified when the provider says it is; otherwise a confirmation link is sent. In the app, a
   provider button on the login screen (or on **Create an account**, which carries an invitation)
   leads to the same username step when no account is linked yet.
@@ -213,6 +269,9 @@ is checked against the provider's published keys, with its issuer, audience, exp
 [`openid-client`](https://github.com/panva/openid-client). A provider's discovery document is
 cached for an hour.
 
+`POST /auth/login/next` with `{ "identifier" }` answers `{ "step", "providers", "login_hint" }`
+([identifier-first sign-in](#identifier-first-sign-in)); it has no MCP twin, like `/login`.
+
 `POST /auth/oidc/discover` with `{ "email" }` answers `{ "found": true, "provider": { … } }` (the
 provider in the login page's shape) or `{ "found": false }`, 403 when the
 [switch](#the-admin-switch) is off and 429 over the lookup limits. Both starts take an optional
@@ -238,7 +297,8 @@ The page trades the one-time code, with the verifier (below), for what it stands
 `POST /auth/oidc/signup` with the username for a new account, and `POST /account/oidc/link/complete`
 from the signed-in account for a link, which then lands on `/settings?oidc=linked#sign-in-providers`.
 Error codes: `failed`, `expired`, `domain_not_allowed`, `not_linked`, `signup_closed`,
-`already_linked`.
+`already_linked`, `email_in_use`. `POST /auth/oidc/signup` answers 409 with the `email_in_use`
+sentence when an account verified the email after the code was issued.
 
 ### How a sign-in is tied to your browser
 
@@ -257,14 +317,20 @@ cannot tell whose browser it is talking to, so a provider's authorization URL se
 would otherwise link their identity to the sender's account. Only the account that started the link
 can complete it.
 
-The start, discover, exchange, callback and link completion endpoints share the per-IP limit of `POST /login`,
+The login next step, start, discover, exchange, callback and link completion endpoints share the per-IP limit of `POST /login`,
 and the signup the limit of `POST /signup` (see [admin.md](admin.md#rate-limits)). Deleting an
 account removes its links.
 
 ## In the Android app
 
-The app's login screen asks the server typed in for its providers and shows one button per
-provider under **Sign in with passkey**: "Continue with …", or Google's **Sign in with Google**
+The app's login screen has the web's two steps. The first: the server URL, **Sign in with
+passkey**, one button per provider of the server's, the **Username or email** field and
+**Continue**, which asks `POST /auth/login/next` and goes on as the
+[web does](#identifier-first-sign-in): the password step ("Signing in as …" with **Change**, the
+password, **Login** and a button per linked provider), a provider started at once with the typed
+email as `login_hint`, a choice of providers, or the no-provider sentence. A server without the route
+(404) gets the password step, as its old login screen had. Changing the server URL goes back to the
+first step. The provider buttons read "Continue with …", or Google's **Sign in with Google**
 with the "G" mark. A tap starts the sign-in with `{"client": "app"}`, keeps the verifier the start
 answered with in memory, and opens the provider's page in a browser tab (a Custom Tab, or the
 default browser; Google refuses OAuth inside an app's WebView). No Google sign-in SDK or Play
@@ -297,8 +363,9 @@ sign-in could not be completed. Try again."
 The pending flow remembers what it was started for, a sign-in or a link, and `OidcLogin.deliver`
 routes each callback by it: signed out, a login code, a signup code and a failure go to the login
 screen and a link code is dropped; signed in, a link code (or a failure while a link is pending)
-goes to the main screen and anything else is dropped with the pending flow, rather than kept for
-the next login screen.
+goes to the main screen and anything else is dropped rather than kept for the next login screen,
+with the pending flow unless that is a link in progress (`dropsPendingFlow`), so a stray login
+answer cannot cancel a link.
 
 - **Signing up with a provider.** A signup code opens a username step on the login screen, as the
   web's `/signup/oidc` page has it: it shows the provider and email from `GET /auth/oidc/signup-info`,
@@ -324,6 +391,7 @@ the next login screen.
 | Endpoint                                  | Auth   | MCP twin                         |
 | ----------------------------------------- | ------ | -------------------------------- |
 | `GET /auth/oidc/providers`                | public | —                                |
+| `POST /auth/login/next`                   | public | —                                |
 | `POST /auth/oidc/discover`                | public | —                                |
 | `POST /auth/oidc/:provider/start`         | public | —                                |
 | `GET /auth/oidc/callback`                 | public | —                                |
@@ -340,5 +408,5 @@ the next login screen.
 
 Signing in, signing up, linking and unlinking have no MCP tool: they run through the browser, from
 the web or the app, like `/login` and the passkey ceremonies, and so has finding the provider for
-an email, which only leads to one. Link start takes an optional `{"client": "app"}` body, and both
+an email, which only leads to one, and the login next step, which only leads to those or to `/login`. Link start takes an optional `{"client": "app"}` body, and both
 starts an optional `login_hint`.

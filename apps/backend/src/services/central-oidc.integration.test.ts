@@ -343,6 +343,36 @@ describe('central OIDC store', () => {
       expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 2)).toBe(0)
     })
 
+    test('pruning keeps a row over the cap that a sign-in under way still needs', async () => {
+      const a = api()
+      const recent = new Date('2026-11-20T00:00:00Z')
+      const id = (n: number) => `dyn-${String(n).padStart(24, '0')}`
+      for (let n = 1; n <= 3; n++) {
+        await a.insertOidcProvider(
+          dynamicInput({
+            id: id(n),
+            issuer: `https://idp${n}.example`,
+            last_used_at: new Date(recent.getTime() + n * 1000),
+          }),
+        )
+      }
+      await a.saveOidcFlow({
+        client: null,
+        code_verifier: 'v',
+        created_at: recent,
+        intent: 'login',
+        invitation: null,
+        nonce: 'n',
+        provider_id: id(1),
+        state_hash: 'pending',
+        username: null,
+        verifier_hash: 'vh',
+      })
+
+      expect(await a.pruneDynamicOidcProviders(new Date('2026-11-10T00:00:00Z'), 1)).toBe(1)
+      expect((await a.listOidcProviders()).map((p) => p.id).sort()).toEqual([id(1), id(3)])
+    })
+
     test('pruning leaves a disabled row, however old, and does not count it among the kept', async () => {
       const a = api()
       const old = new Date('2026-11-01T00:00:00Z')

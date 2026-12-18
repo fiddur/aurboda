@@ -37,6 +37,7 @@ import type { InvitationAuth } from '../services/invitation.ts'
 import type { LiveHub } from '../services/live-hub.ts'
 import type { NamedLocationsChanged } from '../services/locations.ts'
 import type { LoginMethodCounter } from '../services/login-methods.ts'
+import type { LoginNext } from '../services/login-next.ts'
 import type { RunNotificationAction } from '../services/notification-actions.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcProviderAdmin } from '../services/oidc-providers.ts'
@@ -234,6 +235,8 @@ interface RestRoutesDeps {
     service: OidcService
     providers: OidcProviderAdmin
     discovery: Pick<OidcDiscovery, 'discover'>
+    /** The step after the one sign-in field (`POST /auth/login/next`). */
+    loginNext: LoginNext
     signInSettings: SignInSettingsAdmin
     /** The client address the per-IP limits key on, for the outgoing provider lookups. */
     clientIp: (req: Request) => string | undefined
@@ -384,7 +387,11 @@ export const mountRestRouters = ({
     createAdminSignInRouter(authMiddleware, adminMiddleware, oidc.signInSettings),
   )
   httpd.use(
-    createOidcRouter(authMiddleware, oidc.service, { clientIp: oidc.clientIp, discovery: oidc.discovery }),
+    createOidcRouter(authMiddleware, oidc.service, {
+      clientIp: oidc.clientIp,
+      discovery: oidc.discovery,
+      loginNext: oidc.loginNext,
+    }),
   )
   httpd.use('/reports', createReportsRouter(authMiddleware))
   httpd.use(

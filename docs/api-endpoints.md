@@ -11,7 +11,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 29         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 30         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 17         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
@@ -102,6 +102,7 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/account/recovery/request`             | Request an account recovery link            |
 | GET    | `/api/auth/garmincb`                        | Garmin redirect target                      |
 | GET    | `/api/auth/gravlcb`                         | Gravl redirect target                       |
+| POST   | `/api/auth/login/next`                      | Choose the next sign-in step                |
 | GET    | `/api/auth/oidc/callback`                   | Provider redirect target                    |
 | POST   | `/api/auth/oidc/discover`                   | Find the sign-in provider for an email      |
 | POST   | `/api/auth/oidc/exchange`                   | Finish a provider login                     |
@@ -410,6 +411,7 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/auth/gravl/complete`                                  | `user`   | Finish connecting Gravl                      |
 | GET    | `/api/auth/gravl/connect`                                   | `user`   | Start connecting Gravl                       |
 | POST   | `/api/auth/gravl/disconnect`                                | `user`   | Disconnect Gravl                             |
+| POST   | `/api/auth/login/next`                                      | `login`  | Choose the next sign-in step                 |
 | POST   | `/api/auth/oidc/discover`                                   | `login`  | Find the sign-in provider for an email       |
 | POST   | `/api/auth/oidc/exchange`                                   | `login`  | Finish a provider login                      |
 | GET    | `/api/auth/oidc/providers`                                  | `login`  | List sign-in providers                       |
@@ -796,6 +798,7 @@ endpoints too.
 | POST   | `/api/activities/{id}/stop`               | `user`       | Stop activity timer                      |
 | GET    | `/api/activity-type-catalog`              | `user`       | List built-in activity type catalogue    |
 | GET    | `/api/activity-types`                     | `user`       | List activity types                      |
+| POST   | `/api/auth/login/next`                    | `login`      | Choose the next sign-in step             |
 | POST   | `/api/auth/oidc/exchange`                 | `login`      | Finish a provider login                  |
 | GET    | `/api/auth/oidc/providers`                | `login`      | List sign-in providers                   |
 | POST   | `/api/auth/oidc/signup`                   | `login`      | Sign up through a provider               |
@@ -1280,7 +1283,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
 ```
 
 ### `federation`

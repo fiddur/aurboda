@@ -113,6 +113,28 @@ class OidcLoginTest {
     }
 
     @Test
+    fun `a stray login callback while signed in leaves a link in progress alone`() {
+        for (callback in listOf(OidcCallback.Code("c"), OidcCallback.SignupCode("s"))) {
+            OidcLogin.pending.start("https://aurboda.example", "link-verifier", OidcIntent.Link)
+            OidcLogin.deliver(callback, signedIn = true)
+            assertNull(OidcLogin.callback.value)
+            assertNull(OidcLogin.linkCallback.value)
+            assertEquals("$callback", "link-verifier", OidcLogin.pending.take()?.verifier)
+        }
+    }
+
+    @Test
+    fun `dropsPendingFlow drops a pending login or none, and a link only with a link code`() {
+        val strays = listOf(OidcCallback.Code("c"), OidcCallback.SignupCode("s"), OidcCallback.Failure("failed"))
+        for (callback in strays) {
+            assertTrue("$callback", dropsPendingFlow(callback, OidcIntent.Login))
+            assertTrue("$callback", dropsPendingFlow(callback, null))
+            assertFalse("$callback", dropsPendingFlow(callback, OidcIntent.Link))
+        }
+        assertTrue(dropsPendingFlow(OidcCallback.LinkCode("l"), OidcIntent.Link))
+    }
+
+    @Test
     fun `a callback while signed out waits for the login screen`() {
         OidcLogin.deliver(OidcCallback.Failure("failed"), signedIn = false)
         assertEquals(OidcCallback.Failure("failed"), OidcLogin.callback.value)
@@ -170,6 +192,11 @@ class OidcLoginTest {
             oidcErrorMessage("expired"),
         )
         assertEquals("The sign-in did not succeed. Please try again.", oidcErrorMessage("failed"))
+        assertEquals(
+            "An account here already has that email address. Log in to it, then link this sign-in under " +
+                "Settings → Linked sign-in providers.",
+            oidcErrorMessage("email_in_use"),
+        )
         assertEquals(
             "No Aurboda account is linked to this sign-in, and this provider does not create new accounts " +
                 "here. Sign in another way and link it under Settings.",

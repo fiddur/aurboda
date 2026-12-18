@@ -103,6 +103,8 @@ class SmokeTest {
   }
 
   /**
+   * The two steps: the one field and Continue, then the password. An email at a domain with no
+   * sign-in provider (`example.invalid` does not resolve) first shows the no-provider sentence.
    * A freshly installed app can be relaunched by a system overlay change while the emulator settles
    * (seen as the login form coming back empty a few seconds after the click), so the form is filled
    * again when it reappears empty.
@@ -110,9 +112,14 @@ class SmokeTest {
   private fun logIn(serverUrl: String, username: String, password: String) {
     repeat(LOGIN_ATTEMPTS) { attempt ->
       compose.onNodeWithText("Server URL").performTextReplacement(serverUrl)
-      enterText("Username", username)
-      enterText("Password", password)
+      if (attempt == 0) noProviderForEmail()
+      enterText(IDENTIFIER_LABEL, username)
       if (attempt == 0) screenshot("login")
+      compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+      compose.waitUntil(LOGIN_TIMEOUT_MS) { isPasswordStep() || isEmptyLoginForm() }
+      if (!isPasswordStep()) return@repeat
+      enterText("Password", password)
+      if (attempt == 0) screenshot("login-password")
       compose.onNode(hasText("Login") and hasClickAction()).performClick()
       compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() || isEmptyLoginForm() }
       if (isHome()) return
@@ -120,10 +127,22 @@ class SmokeTest {
     compose.waitUntil(LOGIN_TIMEOUT_MS) { isHome() }
   }
 
+  private fun noProviderForEmail() {
+    enterText(IDENTIFIER_LABEL, "nobody@example.invalid")
+    compose.onNode(hasText("Continue") and hasClickAction()).performClick()
+    compose.waitUntil(LOGIN_TIMEOUT_MS) {
+      compose.onAllNodesWithText(NO_PROVIDER_MESSAGE).fetchSemanticsNodes().isNotEmpty()
+    }
+    compose.waitForIdle()
+    screenshot("login-no-provider")
+  }
+
   private fun isHome(): Boolean = compose.onAllNodesWithText("More").fetchSemanticsNodes().isNotEmpty()
 
+  private fun isPasswordStep(): Boolean = compose.onAllNodesWithText("Password").fetchSemanticsNodes().isNotEmpty()
+
   private fun isEmptyLoginForm(): Boolean =
-    compose.onAllNodesWithText("Username").fetchSemanticsNodes().any {
+    compose.onAllNodesWithText(IDENTIFIER_LABEL).fetchSemanticsNodes().any {
       it.config.getOrNull(SemanticsProperties.EditableText)?.text?.isEmpty() == true
     }
 
@@ -193,6 +212,7 @@ class SmokeTest {
   }
 
   private companion object {
+    const val IDENTIFIER_LABEL = "Username or email"
     const val LOGIN_TIMEOUT_MS = 30_000L
     const val SETTLE_MS = 4_000L
     const val TYPE_ATTEMPTS = 3

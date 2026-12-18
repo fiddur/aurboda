@@ -10,6 +10,7 @@ import type { AccountDeleter } from '../services/account-deletion.ts'
 import type { AccountEmailDeps } from '../services/account-email.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
+import type { LoginNext } from '../services/login-next.ts'
 import type { OidcDiscovery } from '../services/oidc-discovery.ts'
 import type { OidcService } from '../services/oidc.ts'
 import type { WebAuthnService } from '../services/webauthn.ts'
@@ -62,6 +63,7 @@ const build = () => {
     createOidcRouter(signedIn, none<OidcService>(), {
       clientIp: () => undefined,
       discovery: none<OidcDiscovery>(),
+      loginNext: none<LoginNext>(),
     }),
   )
   app.use(
