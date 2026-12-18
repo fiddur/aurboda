@@ -63,6 +63,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import net.aurboda.ui.screens.LocalAuthHandback
 import net.aurboda.ui.screens.LocalNativeOidc
+import net.aurboda.ui.screens.LocalNativePasskey
 import net.aurboda.ui.screens.NativeOidcRequest
 import net.aurboda.ui.screens.LocalWebLeaveGuard
 import net.aurboda.ui.screens.PhoneSensorsCard
@@ -329,6 +330,17 @@ fun AurbodaApp(
     }
   }
 
+  val nativePasskey: suspend (String) -> PasskeyCreateResult = remember(appState, context) {
+    { optionsJson ->
+      val serverUrl = appState.credentials?.serverUrl
+      if (serverUrl == null) {
+        PasskeyCreateResult.Failed("failed", "Sign in again to add a passkey.")
+      } else {
+        createPasskeyForServer(context, serverUrl, optionsJson)
+      }
+    }
+  }
+
   val sessionRefused by remember(context) { sessionRefusedFlow(context) }.collectAsState()
   LaunchedEffect(sessionRefused) {
     if (sessionRefused) {
@@ -403,6 +415,7 @@ fun AurbodaApp(
           LocalWebLeaveGuard provides leaveGuard,
           LocalAuthHandback provides authHandback,
           LocalNativeOidc provides nativeOidc,
+          LocalNativePasskey provides nativePasskey,
         ) {
           net.aurboda.ui.screens.MainScreen(
             currentTab = appState.currentTab,

@@ -365,6 +365,25 @@ The web app supports an **embed mode** (`apps/web/src/embed.ts`):
   `signup`. Without the object (an older app, or a WebView without `WEB_MESSAGE_LISTENER`) the
   Settings page keeps its "open Aurboda in a browser" text and the signup page shows no provider
   buttons.
+- **Passkeys are created through a third object.** The WebView has no WebAuthn, so a page asks the
+  app to create a passkey with `window.AurbodaPasskey.postMessage(…)` (`createPasskeyNatively` in
+  `embed.ts`, used by `createPasskey` in `utils/passkeyCreate.ts`): **Sign up with passkey** on the
+  signup page and **Add a passkey** on the Settings page. The page keeps the HTTP: it fetches the
+  creation options from its server (`/webauthn/signup/options` or `/webauthn/register/options`),
+  sends `{"id":"…","options_json":"…"}` (an id of 1 to 64 of `[A-Za-z0-9_-]`, the options as the
+  server sent them, at most 16 384 characters and a JSON object), and posts the answer to the
+  verify endpoint itself. The app answers through the same object's `message` event with
+  `{"id":"…","response_json":"…"}` or
+  `{"id":"…","error":{"code":"…","message":"…","help_url":"…"}}`, the code one of `cancelled`,
+  `unsupported`, `other_site`, `busy` (one ceremony at a time per page) or `failed`. Before any
+  prompt the app checks that the options' `rp.id` is the server's host or a parent domain of it
+  (`createPasskeyForServer`, `PasskeyCreation.kt`) and refuses another site's as `other_site`; the
+  origin in the answer is Credential Manager's (the app's `android:apk-key-hash:…`), never one the
+  page chose. It is installed like the other two (`installNativePasskey`,
+  `ui/screens/WebNativePasskey.kt`); the signup screen and the signed-in tabs both provide it
+  through `LocalNativePasskey`, each for its own server. Signing in with a passkey stays native (the
+  login screen). Without the object (an older app) the signup page offers no passkey, and the
+  Settings page disables **Add a passkey** and says to update the app or use a browser.
 
 ### External links
 
@@ -456,9 +475,11 @@ can hand a token back, see [the embed contract](#the-embed-contract-web--native)
 `/signup` page embedded and logged out (`ui/screens/SignupScreen.kt`), with a native **Back to sign
 in**. In the app the page offers password signup, with the **Invitation link** field on an
 invite-only server, and the provider buttons, which the app runs itself (with the page's invitation)
-before going back to the login screen for the username step; passkey signup is not there (the
-WebView has no WebAuthn). After a password signup the page hands the new token back, the app checks
-it and signs in.
+before going back to the login screen for the username step. **Sign up with passkey** is first, as in
+a browser: the app creates the passkey with Credential Manager (`AurbodaPasskey`, see
+[the embed contract](#the-embed-contract-web--native) and
+[passkeys in the app](passkeys.md#creating-passkeys-in-the-android-app)). After a password or
+passkey signup the page hands the new token back, the app checks it and signs in.
 
 ## Refused tokens and read-only accounts
 
@@ -877,6 +898,21 @@ a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
 Health Connect asking for access from the Sync tab, gets its own screenshot and is closed with
 Back. Without its arguments the test is skipped, so a local `connectedAndroidTest` passes.
+
+`PasskeyTest` creates passkeys in the app: from the login screen it opens **Create an account**,
+chooses **Continue without email** on the embedded signup page, types a fresh `pk…` username and
+taps **Sign up with passkey** (`signup-page`), waits for Home (`signup-passkey-done`), then opens
+**More → Settings**, taps **Add a passkey** and waits until the server lists two passkeys for the
+account (`settings-passkey-added`; its screenshots are prefixed `passkey-`). Credential Manager's
+prompt cannot be answered on the emulator, so the test sets `PasskeyCreation.creator` to a software
+authenticator (`SoftwarePasskeyCreator`: an ES256 key, a `none` attestation, client data with the
+server URL as origin); the page, the bridge, the app's RP ID check and the server's verification
+are the real ones. Espresso-Web (`onWebView`) drives the pages. For the RP ID check to pass the
+server must name the address the emulator uses, so the workflow sets `TRYOUT_WEB_HOST` to
+`http://10.0.2.2:8080`, which `tryouts/docker-compose.yml` takes as `WEB_HOST` (its default stays
+`http://localhost:<port>`): the RP ID is then `10.0.2.2` and `http://10.0.2.2:8080` an expected
+origin. Both tests start signed out (`signedOutAtStart` in `EmulatorSteps.kt`, which also has the
+steps they share), so their order does not matter.
 
 The run uploads the `emulator-output` artifact: `screenshots/` (numbered by step), `logcat.txt`
 (the whole device log), `backend.log` and the instrumented test report; the job summary lists the

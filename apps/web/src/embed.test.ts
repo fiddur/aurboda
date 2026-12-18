@@ -1,16 +1,22 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import {
   AUTH_HANDBACK_BRIDGE,
+  canCreatePasskeyNatively,
   canHandBackAuth,
   canStartNativeOidc,
   computeEmbedded,
   computePlayStoreBuild,
+  createPasskeyNatively,
   handBackAuthToNative,
   initialAuth,
+  isNativePasskeyError,
   NATIVE_AUTH_EVENT,
   NATIVE_OIDC_BRIDGE,
+  NATIVE_PASSKEY_BRIDGE,
+  type NativePasskeyBridge,
   parseNativeAuth,
+  parseNativePasskeyReply,
   readNativeAuth,
   startNativeOidc,
 } from './embed'
@@ -233,5 +239,133 @@ describe('initialAuth', () => {
   test('malformed stored credentials give nothing', () => {
     expect(initialAuth(false, null, 'not json')).toEqual({})
     expect(initialAuth(false, null, 'null')).toEqual({})
+  })
+})
+
+describe('parseNativePasskeyReply', () => {
+  test('reads a created passkey for the request id', () => {
+    expect(parseNativePasskeyReply(JSON.stringify({ id: 'r1', response_json: '{"id":"c"}' }), 'r1')).toEqual({
+      response_json: '{"id":"c"}',
+    })
+  })
+
+  test('reads an error, with and without a help link', () => {
+    expect(
+      parseNativePasskeyReply(
+        JSON.stringify({ error: { code: 'cancelled', message: 'Passkey prompt was cancelled.' }, id: 'r1' }),
+        'r1',
+      ),
+    ).toEqual({ error: { code: 'cancelled', message: 'Passkey prompt was cancelled.' } })
+    expect(
+      parseNativePasskeyReply(
+        JSON.stringify({ error: { code: 'failed', help_url: 'https://x.test/h', message: 'No' }, id: 'r1' }),
+        'r1',
+      ),
+    ).toEqual({ error: { code: 'failed', help_url: 'https://x.test/h', message: 'No' } })
+  })
+
+  test('ignores a reply to another request', () => {
+    expect(parseNativePasskeyReply(JSON.stringify({ id: 'r2', response_json: '{}' }), 'r1')).toBeNull()
+  })
+
+  test('ignores anything malformed', () => {
+    expect(parseNativePasskeyReply('not json', 'r1')).toBeNull()
+    expect(parseNativePasskeyReply(42, 'r1')).toBeNull()
+    expect(parseNativePasskeyReply(JSON.stringify(['r1']), 'r1')).toBeNull()
+    expect(parseNativePasskeyReply(JSON.stringify({ id: 'r1' }), 'r1')).toBeNull()
+    expect(parseNativePasskeyReply(JSON.stringify({ id: 'r1', response_json: 7 }), 'r1')).toBeNull()
+    expect(parseNativePasskeyReply(JSON.stringify({ error: { code: 'failed' }, id: 'r1' }), 'r1')).toBeNull()
+    expect(parseNativePasskeyReply(JSON.stringify({ error: 'failed', id: 'r1' }), 'r1')).toBeNull()
+  })
+})
+
+describe('createPasskeyNatively', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  type Listener = (event: { data: unknown }) => void
+
+  const fakeApp = (answer?: (request: { id: string; options_json: string }) => unknown) => {
+    const listeners = new Set<Listener>()
+    const posted: { id: string; options_json: string }[] = []
+    const bridge: NativePasskeyBridge = {
+      addEventListener: (_type, listener) => void listeners.add(listener),
+      postMessage: (message) => {
+        const request = JSON.parse(message) as { id: string; options_json: string }
+        posted.push(request)
+        if (answer) {
+          const reply = answer(request)
+          queueMicrotask(() => {
+            for (const listener of [...listeners]) listener({ data: JSON.stringify(reply) })
+          })
+        }
+      },
+      removeEventListener: (_type, listener) => void listeners.delete(listener),
+    }
+    return { listeners, posted, target: { AurbodaPasskey: bridge } }
+  }
+
+  test('posts the options with a valid id and resolves with the response for that id', async () => {
+    const { listeners, posted, target } = fakeApp((request) => ({
+      id: request.id,
+      response_json: '{"ok":1}',
+    }))
+    await expect(createPasskeyNatively('{"challenge":"c"}', target)).resolves.toBe('{"ok":1}')
+    expect(posted).toHaveLength(1)
+    expect(posted[0].options_json).toBe('{"challenge":"c"}')
+    expect(posted[0].id).toMatch(/^[A-Za-z0-9_-]{1,64}$/)
+    expect(listeners.size).toBe(0)
+  })
+
+  test('ignores replies to other requests', async () => {
+    const { listeners, target } = fakeApp(() => ({ id: 'someone-else', response_json: '{}' }))
+    vi.useFakeTimers()
+    const created = createPasskeyNatively('{}', target, 1000)
+    const outcome = created.catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(1000)
+    const error = await outcome
+    expect(isNativePasskeyError(error) && error.code).toBe('failed')
+    expect(listeners.size).toBe(0)
+  })
+
+  test('rejects with the app error', async () => {
+    const { target } = fakeApp((request) => ({
+      error: { code: 'other_site', help_url: 'https://x.test/h', message: 'Not this server' },
+      id: request.id,
+    }))
+    const error = await createPasskeyNatively('{}', target).catch((e: unknown) => e)
+    expect(isNativePasskeyError(error)).toBe(true)
+    expect(error).toMatchObject({
+      code: 'other_site',
+      help_url: 'https://x.test/h',
+      message: 'Not this server',
+    })
+  })
+
+  test('falls back to onmessage when the object has no listeners', async () => {
+    const bridge: NativePasskeyBridge = {
+      onmessage: null,
+      postMessage: (message) => {
+        const { id } = JSON.parse(message) as { id: string }
+        queueMicrotask(() => bridge.onmessage?.({ data: JSON.stringify({ id, response_json: 'r' }) }))
+      },
+    }
+    await expect(createPasskeyNatively('{}', { AurbodaPasskey: bridge })).resolves.toBe('r')
+    expect(bridge.onmessage).toBeNull()
+  })
+
+  test('rejects without the app object', async () => {
+    const error = await createPasskeyNatively('{}', {}).catch((e: unknown) => e)
+    expect(isNativePasskeyError(error) && error.code).toBe('unsupported')
+  })
+
+  test('canCreatePasskeyNatively tells whether the app object is there', () => {
+    expect(canCreatePasskeyNatively({ AurbodaPasskey: { postMessage: () => {} } })).toBe(true)
+    expect(canCreatePasskeyNatively({})).toBe(false)
+  })
+
+  test('the object name matches the one the Android app installs', () => {
+    expect(NATIVE_PASSKEY_BRIDGE).toBe('AurbodaPasskey')
   })
 })

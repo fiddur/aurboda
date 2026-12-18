@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 
 import { OidcButtons } from '../../components/OidcButtons'
 import {
+  canCreatePasskeyNatively,
   canStartNativeOidc,
   handBackAuthToNative,
   isEmbedded,
@@ -121,14 +122,14 @@ function SignupUnavailableView({
 }
 
 function PasswordSignupForm({
-  embedded,
+  canUsePasskey,
   error,
   loading,
   onSubmit,
   onUsePasskey,
   username,
 }: {
-  embedded: boolean
+  canUsePasskey: boolean
   error: string | null
   loading: boolean
   onSubmit: (e: Event) => void
@@ -153,7 +154,7 @@ function PasswordSignupForm({
         {loading ? 'Creating account...' : 'Sign Up'}
       </button>
 
-      {!embedded && (
+      {canUsePasskey && (
         <p class="alt-mode-link">
           <a
             href="#"
@@ -290,10 +291,11 @@ function EmailStep({
 export function Signup() {
   const { route, query } = useLocation()
   const embedded = isEmbedded()
+  const passkeyAvailable = !embedded || canCreatePasskeyNatively()
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [passkeyLoading, setPasskeyLoading] = useState(false)
-  const [usePassword, setUsePassword] = useState(embedded)
+  const [usePassword, setUsePassword] = useState(!passkeyAvailable)
   const [handedBack, setHandedBack] = useState(false)
   const signingUp = useRef(false)
   const [username, setUsername] = useState('')
@@ -379,11 +381,19 @@ export function Signup() {
     // one would be refused only after a passkey was already made for the account.
     if (emailInput.current && !emailInput.current.reportValidity()) return
     setPasskeyLoading(true)
+    signingUp.current = true
     const result = await signupWithPasskey(username, invitation, signupProfileFields({ displayName, email }))
     setPasskeyLoading(false)
     if (result.success) {
-      route(next)
+      const token = auth.value.token
+      if (embedded && token && handBackAuthToNative(token)) {
+        setHandedBack(true)
+      } else {
+        signingUp.current = false
+        route(next)
+      }
     } else {
+      signingUp.current = false
       setError(result.error ?? 'Signup failed')
     }
   }
@@ -545,7 +555,7 @@ export function Signup() {
         </>
       ) : (
         <PasswordSignupForm
-          embedded={embedded}
+          canUsePasskey={passkeyAvailable}
           error={error}
           loading={loading}
           username={username}

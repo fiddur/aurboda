@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'preact/hooks'
 
+import { isEmbedded } from '../embed'
 import { apiErrorMessage } from '../state/api'
 import { deletePasskey, listPasskeys, registerPasskey, renamePasskey } from '../state/api/webauthn'
+import { embeddedPasskeyUnavailable } from '../utils/passkeyCreate'
 import { SettingsSection } from './SettingsSection'
 
 const formatDate = (iso: string | null): string => {
@@ -16,6 +18,7 @@ export function PasskeySettings({ recovered = false }: { recovered?: boolean }) 
   const [nickname, setNickname] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [registering, setRegistering] = useState(false)
+  const unavailable = embeddedPasskeyUnavailable(isEmbedded(), window)
 
   useEffect(() => {
     if (recovered) document.getElementById('passkeys')?.scrollIntoView({ block: 'start' })
@@ -92,9 +95,11 @@ export function PasskeySettings({ recovered = false }: { recovered?: boolean }) 
         />
       </div>
 
-      <button type="button" class="primary" disabled={registering} onClick={onRegister}>
+      <button type="button" class="primary" disabled={registering || unavailable} onClick={onRegister}>
         {registering ? 'Waiting for authenticator…' : 'Add a passkey'}
       </button>
+
+      {unavailable && <p class="no-data">Update the app to add a passkey here, or add one from a browser.</p>}
 
       {error && <p class="error">{error}</p>}
 
