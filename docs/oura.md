@@ -241,9 +241,14 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
 - The notification is answered at once; the sync runs afterwards
 - Subscriptions expire after ~30 days
 - A renewal timer runs every 12 hours and renews subscriptions expiring within 24 hours
-- A verification token is auto-generated and stored server-side to validate incoming webhooks: a
-  notification carrying another token is refused (`403`), and so is Oura's subscription check
-  (`GET /webhooks/oura?challenge=…&verification_token=…`, `401`) once a token exists
+- A verification token is auto-generated and stored server-side. Oura sends it back only in its
+  subscription check (`GET /webhooks/oura?challenge=…&verification_token=…`), which is refused
+  (`401`) with another token once a token exists
+- Oura signs every notification: `x-oura-signature` is the uppercase hex HMAC-SHA256 of
+  `x-oura-timestamp` followed by the body, under the Oura app's client secret. A notification with
+  a wrong signature, or a timestamp more than 15 minutes from the server's clock, is refused
+  (`401`). One without the two headers is accepted only when its body carries the verification
+  token (`403` otherwise)
 
 ### Per-User Behavior
 

@@ -89,6 +89,13 @@ export const createOuraWebhookManager = (deps: OuraWebhookManagerDeps): OuraWebh
     })
 
     webhookRouter = createOuraWebhookRouter({
+      getClientSecret: async () => {
+        try {
+          return (await deps.getCredentials()).clientSecret
+        } catch {
+          return null
+        }
+      },
       getUsernameByOuraUserId: (ouraUserId) => deps.centralDb.getUsernameByOuraUserId(ouraUserId),
       syncOuraDataTypeForUser: deps.syncOuraDataTypeForUser,
       verificationToken,

@@ -19,12 +19,16 @@ import { auditError, auditInfo } from '../../services/audit-log.ts'
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 import { validateBody, validateQuery } from '../../validation.ts'
 import { OURA_DATA_TYPES, ouraWebhookDataTypeMap, type OuraWebhookDataType } from './webhook-api.ts'
+import { checkOuraSignature, rawBodyOf } from './webhook-signature.ts'
 
 const DEBOUNCE_MS = 5000
 
 export interface OuraWebhookRouterDeps {
   /** The token the subscriptions were made with; empty when none is configured, and then a verification request is not checked. */
   verificationToken: string
+  /** The Oura app's client secret, which signs every event; null when Oura is not configured. */
+  getClientSecret: () => Promise<string | null>
+  now?: () => number
   getUsernameByOuraUserId: (ouraUserId: string) => Promise<string | null>
   syncOuraDataTypeForUser: (username: string, dataType: OuraDataType) => Promise<void>
 }
@@ -84,8 +88,24 @@ export const createOuraWebhookRouter = (deps: OuraWebhookRouterDeps): OuraWebhoo
     validateBody(ouraWebhookBodySchema),
     async (req, res) => {
       const { data_type, event_type, user_id, verification_token } = req.body
+      const signature = req.get('x-oura-signature')
+      const timestamp = req.get('x-oura-timestamp')
 
-      if (verification_token !== deps.verificationToken) {
+      if (signature && timestamp) {
+        const check = checkOuraSignature({
+          body: req.body,
+          clientSecret: (await deps.getClientSecret()) ?? '',
+          nowMs: (deps.now ?? Date.now)(),
+          rawBody: rawBodyOf(req),
+          signature,
+          timestamp,
+        })
+        if (check !== 'valid') {
+          const error = check === 'stale' ? 'Signature timestamp too old' : 'Invalid signature'
+          res.status(401).json({ error, success: false })
+          return
+        }
+      } else if (!deps.verificationToken || verification_token !== deps.verificationToken) {
         res.status(403).json({ error: 'Invalid verification token', success: false })
         return
       }

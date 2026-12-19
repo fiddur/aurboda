@@ -133,6 +133,7 @@ import {
 } from './integrations/home-assistant/sync.ts'
 import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
 import { ouraClient } from './integrations/oura/client.ts'
+import { ouraWebhookBodyParser } from './integrations/oura/webhook-signature.ts'
 import { createOwnTracksRouter } from './integrations/owntracks/router.ts'
 import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/audioscrobbler-router.ts'
 import { createListenBrainzRouter } from './integrations/scrobble-receiver/listenbrainz-router.ts'
@@ -1819,6 +1820,7 @@ const main = async () => {
   // and Strava's 64-bit ids need the lossless parse.
   httpd.use('/webhooks/garmin', garminPushBodyParser(garminPushToken(sessionSecret)))
   httpd.use('/webhooks/strava', stravaWebhookBodyParser())
+  httpd.use('/webhooks/oura', ouraWebhookBodyParser())
   httpd.use(json({ limit: '10mb' }))
 
   httpd.use(createAuditLogMiddleware(bearerUser, isDeletedUser))
