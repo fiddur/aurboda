@@ -26,7 +26,6 @@ const overlaps = (a: Activity, b: Activity): boolean =>
   a.start_time.getTime() < (b.end_time ?? b.start_time).getTime() &&
   b.start_time.getTime() < (a.end_time ?? a.start_time).getTime()
 
-/** Negative when `a` ranks above `b`: source priority, then the earlier and longer row, then the id. */
 const byRank = (a: Activity, b: Activity): number =>
   getEffectivePriority(b) - getEffectivePriority(a) ||
   byStartThenLongest(a, b) ||
@@ -35,10 +34,9 @@ const byRank = (a: Activity, b: Activity): number =>
 /**
  * For a merged group of whole-day rows, each row's superseder: the highest-ranked member that overlaps
  * it and ranks above it, or undefined when it stays live. Days are counted once each: consecutive day
- * rows that only touch all stay live (#2422), and with a second source over some of their days, such
- * as a Garmin period over part of a Health Connect run, only the days it covers are superseded (#2478).
- * The rule reads only a row's overlapping neighbours, so every materialize window, whatever rows it
- * holds, gives a row the same mark. Undefined for a group with any shorter row.
+ * rows that only touch all stay live, and a second source over some of their days supersedes only the
+ * days it covers. Reading only a row's overlapping neighbours keeps its mark the same in every
+ * materialize window that holds the same group. Undefined for a group with any shorter row.
  */
 export const dayRowSuperseders = (members: Activity[]): Map<Activity, Activity | undefined> | undefined => {
   if (members.length < 2 || !members.every(isDayRow)) return undefined
@@ -51,7 +49,10 @@ export const dayRowSuperseders = (members: Activity[]): Map<Activity, Activity |
   )
 }
 
-/** Each member's `superseded_by` in a merged group. */
+/**
+ * A member can be superseded while its id is also the merged group's `m.id`: the merge's winner and
+ * the top-ranked row overlapping it need not be the same row.
+ */
 const groupMarks = (
   m: MergedActivity,
   sourceIds: string[],
