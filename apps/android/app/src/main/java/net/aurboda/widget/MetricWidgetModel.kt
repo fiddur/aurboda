@@ -1,6 +1,8 @@
 package net.aurboda.widget
 
 import net.aurboda.CustomMetricDefinition
+import net.aurboda.api.metrics.builtinDashboardMetrics
+import net.aurboda.api.metrics.sumMetrics
 import net.aurboda.api.models.MetricAggregation
 import net.aurboda.api.models.MetricBucket
 import net.aurboda.api.models.MetricDataPoint
@@ -18,72 +20,16 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.roundToLong
 
-/**
- * The built-in metrics the web metric picker offers for a Sparkline card, in its
- * order and with its labels: `builtinDashboardMetrics` and `metricLabels` in
- * `packages/api-spec/src/schemas/`. Not generated, so a metric added there needs
- * adding here too.
- */
-val BUILTIN_SPARKLINE_METRICS: List<Pair<String, String>> =
-    listOf(
-        "hrv_7day" to "HRV (7-day)",
-        "hrv_30day" to "HRV (30-day)",
-        "rhr_7day" to "Resting HR (7-day)",
-        "rhr_30day" to "Resting HR (30-day)",
-        "sleep_score" to "Sleep Score",
-        "readiness_score" to "Readiness Score",
-        "resilience_score" to "Resilience Score",
-        "activity_score" to "Activity Score",
-        "steps" to "Steps",
-        "zone2_weekly" to "Zone 2 (Weekly)",
-        "weight" to "Weight",
-        "body_fat" to "Body Fat",
-        "hrv_sleep" to "hrv_sleep",
-        "heart_rate" to "Heart Rate",
-        "hrv_rmssd" to "HRV (RMSSD)",
-        "resting_heart_rate" to "Resting HR",
-        "hr_zone_2_sec" to "Zone 2",
-        "spo2" to "SpO2",
-        "vo2_max" to "VO2 Max",
-        "calories_active" to "Active Calories",
-        "calories_total" to "Total Calories",
-        "distance" to "Distance",
-        "floors_climbed" to "Floors Climbed",
-        "cardiovascular_age" to "Cardiovascular Age",
-        "fitness_age" to "Fitness Age",
-        "stress_level" to "Stress Level",
-        "stress_high_sec" to "High Stress Time",
-        "recovery_high_sec" to "High Recovery Time",
-        "body_battery" to "Body Battery",
-        "training_readiness" to "Training Readiness",
-        "intensity_minutes" to "Intensity Minutes",
-        "hydration" to "Hydration",
-        "respiratory_rate" to "Respiratory Rate",
-        "strength_score" to "Strength Score",
-        "strength_score_chest" to "Strength Score (Chest)",
-        "strength_score_shoulders" to "Strength Score (Shoulders)",
-        "strength_score_back" to "Strength Score (Back)",
-        "strength_score_biceps" to "Strength Score (Biceps)",
-        "strength_score_triceps" to "Strength Score (Triceps)",
-        "strength_score_quadriceps" to "Strength Score (Quadriceps)",
-        "strength_score_hamstrings" to "Strength Score (Hamstrings)",
-        "strength_score_glutes" to "Strength Score (Glutes)",
-        "ffmi" to "Fat-Free Mass Index",
-        "ffmi_normalized" to "Fat-Free Mass Index (Normalized)",
-        "fitness_score" to "Fitness Score",
-    )
-
-private val builtinMetricLabels: Map<String, String> = BUILTIN_SPARKLINE_METRICS.toMap()
+private val builtinMetricLabels: Map<String, String> = builtinDashboardMetrics.associate { it.metric to it.label }
 
 /** The built-in metric's label, else the raw name, as `getMetricDisplayName` on the web. */
 fun metricDisplayName(metric: String): String = builtinMetricLabels[metric] ?: metric
 
-/** One row of the metric picker. */
 data class MetricPickEntry(val value: String, val label: String, val custom: Boolean)
 
 /** The picker's choices: the built-in metrics, then the user's custom metrics, as the web `MetricPicker`. */
 fun metricPickEntries(customMetrics: List<CustomMetricDefinition>): List<MetricPickEntry> =
-    BUILTIN_SPARKLINE_METRICS.map { (value, label) -> MetricPickEntry(value, label, custom = false) } +
+    builtinDashboardMetrics.map { MetricPickEntry(it.metric, it.label, custom = false) } +
         customMetrics.map { MetricPickEntry(it.name, it.description ?: it.name, custom = true) }
 
 /** The entries whose label or raw name contains [query], case-insensitively; all of them for a blank query. */
@@ -157,7 +103,6 @@ fun metricAverageText(
     return "$lookbackDays-day avg ${formatMetricValue(metric, stats.avg, locale)}"
 }
 
-/** A sample of the sparkline. */
 data class SparkPoint(val timeMillis: Long, val value: Double)
 
 /** The newest sample, whatever order the server sent them in; null for an empty series. */
@@ -174,36 +119,40 @@ fun dailySumSeries(metric: String, buckets: List<MetricBucket>): List<SparkPoint
     }
 
 /**
- * The built-in metrics summed per day: `sumMetrics` in
- * `packages/api-spec/src/schemas/common.ts`. Not generated, so a metric added
- * there needs adding here too.
+ * The bucket width for an averaged metric's sparkline over [lookbackDays]: about 120 buckets
+ * whatever the window, so a month of heart rate is not fetched sample by sample.
  */
-val SUM_METRICS: Set<String> =
-    setOf(
-        "steps",
-        "distance",
-        "floors_climbed",
-        "calories_active",
-        "calories_total",
-        "calories_basal",
-        "hr_zone_0_sec",
-        "hr_zone_1_sec",
-        "hr_zone_2_sec",
-        "hr_zone_3_sec",
-        "hr_zone_4_sec",
-        "hr_zone_5_sec",
-        "stress_high_sec",
-        "recovery_high_sec",
-        "training_impulse",
-        "activity_impulse",
-        "hydration",
-        "weather_precipitation",
-    )
+fun sparklineBucket(lookbackDays: Int): String = "${max(1, lookbackDays / 5)}h"
+
+/** When the newest sample of [metric] the buckets saw was taken; its raw samples are read from there. */
+fun newestSampleTime(metric: String, buckets: List<MetricBucket>): Instant? =
+    buckets
+        .mapNotNull { it.metrics[metric]?.lastTime }
+        .maxOfOrNull { parseInstantMillis(it) }
+        ?.let { Instant.ofEpochMilli(it) }
+
+/** One point per bucket that has [metric]: its average, at the bucket's first sample. */
+fun bucketAverageSeries(metric: String, buckets: List<MetricBucket>): List<SparkPoint> =
+    buckets.mapNotNull { bucket ->
+        bucket.metrics[metric]?.let { SparkPoint(parseInstantMillis(it.firstTime), it.avg) }
+    }
+
+/**
+ * An averaged metric's sparkline: the bucket averages, then the newest of the raw samples in
+ * [tail], so the series ends in the latest value and not in an average over its bucket. A
+ * bucket point at or after that sample (a bucket holding it alone) gives way to it. An empty
+ * [tail] (its request failed) leaves the averages as they are.
+ */
+fun averagedSeries(metric: String, buckets: List<MetricBucket>, tail: List<MetricDataPoint>): List<SparkPoint> {
+    val averages = bucketAverageSeries(metric, buckets)
+    val latest = latestSparkPoint(sampleSeries(tail)) ?: return averages
+    return averages.filter { it.timeMillis < latest.timeMillis } + latest
+}
 
 private fun isBuiltinMetric(metric: String): Boolean = MetricType.entries.any { it.value == metric }
 
 /** Whether [metricAggregation] needs the user's custom metrics to decide. */
-fun needsCustomMetrics(metric: String): Boolean = metric !in SUM_METRICS && !isBuiltinMetric(metric)
+fun needsCustomMetrics(metric: String): Boolean = metric !in sumMetrics && !isBuiltinMetric(metric)
 
 /**
  * Whether a metric is summed per day or averaged, as `getMetricAggregation` in
@@ -212,7 +161,7 @@ fun needsCustomMetrics(metric: String): Boolean = metric !in SUM_METRICS && !isB
  */
 fun metricAggregation(metric: String, customMetrics: List<CustomMetricDefinition>): MetricAggregation =
     when {
-        metric in SUM_METRICS -> MetricAggregation.sum
+        metric in sumMetrics -> MetricAggregation.sum
         isBuiltinMetric(metric) -> MetricAggregation.avg
         customMetrics.firstOrNull { it.name == metric }?.aggregation == MetricAggregation.sum.value -> MetricAggregation.sum
         else -> MetricAggregation.avg
@@ -233,7 +182,7 @@ fun downsampleSpark(points: List<SparkPoint>, maxPoints: Int): List<SparkPoint> 
     }
 }
 
-/** A sparkline point in bitmap pixels (y grows downwards). */
+/** In bitmap pixels; y grows downwards. */
 data class ScaledPoint(val x: Float, val y: Float)
 
 /**
@@ -273,10 +222,11 @@ data class MetricWidgetContent(
 )
 
 /**
- * The widget's content from the series — raw samples for an averaged metric,
- * daily sums for a summed one — and (when it loaded) the period summary: the
- * newest point with its unit, the change against the previous period, the
- * period average and the points for the sparkline.
+ * The widget's content from the series — bucket averages ending in the latest
+ * sample for an averaged metric, daily sums for a summed one — and (when it
+ * loaded) the period summary: the newest point with its unit, the change
+ * against the previous period, the period average and the points for the
+ * sparkline.
  */
 fun metricWidgetContent(
     metric: String,
