@@ -41,21 +41,22 @@ suspend fun fetchMetricSeries(
     )
 
 /**
- * One metric's daily buckets in [start, end], laid from [start] in [zone] —
- * `GET /metrics/bucketed` with `bucket=1d`, whose `sum` is the day's total after
- * the trusted-source dedup. A fixed-offset zone is left out (UTC buckets): the
- * server takes IANA names only.
+ * One metric's [bucket]-wide buckets (`1d`, `6h`, …) in [start, end], laid from [start] in
+ * [zone] — `GET /metrics/bucketed`, whose daily `sum` is the day's total after the
+ * trusted-source dedup. A fixed-offset zone is left out (UTC buckets): the server takes IANA
+ * names only.
  */
-suspend fun fetchMetricDailyBuckets(
+suspend fun fetchMetricBuckets(
     httpClient: HttpClient,
     apiUrl: String,
     authToken: String,
     metric: String,
     start: Instant,
     end: Instant,
+    bucket: String,
     zone: ZoneId,
 ): DataResult<QueryMetricsBucketedResponse> {
-    val query = mutableMapOf("start" to start.toString(), "end" to end.toString(), "bucket" to "1d", "metrics" to metric)
+    val query = mutableMapOf("start" to start.toString(), "end" to end.toString(), "bucket" to bucket, "metrics" to metric)
     if (zone !is ZoneOffset) query["tz"] = zone.id
     return getJson(httpClient, "$apiUrl/metrics/bucketed", authToken, QueryMetricsBucketedResponse.serializer(), query)
 }
