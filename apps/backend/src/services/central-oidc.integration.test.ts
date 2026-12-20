@@ -435,6 +435,15 @@ describe('central OIDC store', () => {
       expect(await a.listUncountedPasskeyAccounts()).toEqual(['bob'])
     })
 
+    test('a count written back to null is listed as uncounted again', async () => {
+      const a = accounts()
+      await row('ada')
+      await a.setPasskeyCount('ada', 1)
+      expect(await a.listUncountedPasskeyAccounts()).toEqual([])
+      expect(await a.setPasskeyCount('ada', null)).toBe(true)
+      expect(await a.listUncountedPasskeyAccounts()).toEqual(['ada'])
+    })
+
     test('counts a password with no passkey and no enabled link, a missing row and an uncounted one alike', async () => {
       const a = accounts()
       const o = api()

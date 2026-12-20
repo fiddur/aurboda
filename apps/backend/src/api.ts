@@ -866,6 +866,13 @@ const main = async () => {
     listUsers: () => listUserNames(userDb),
     store: centralDb,
   })
+  postListenCallbacks.push(async () => {
+    try {
+      await passwordOnly.refreshPasskeyCounts()
+    } catch (error) {
+      console.error('⚠️ Counting passkeys at startup failed:', error)
+    }
+  })
   const accountRecovery = createAccountRecovery({
     audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,

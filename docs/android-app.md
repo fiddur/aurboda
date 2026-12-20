@@ -688,14 +688,22 @@ These `AppWidgetProvider`s live in `widget/`:
   [Sparkline Card](features/dashboard.md#sparkline-card). When the widget is
   placed the launcher opens `MetricWidgetConfigActivity`, a searchable list of
   the built-in metrics then the user's custom ones (`GET /metrics/custom`, the
-  cached list when offline); the pick is stored per widget id as the card's own
+  cached list when offline). The built-in list with its labels and the list of
+  summed metrics are generated from `@aurboda/api-spec` by `pnpm generate`
+  (`net.aurboda.api.metrics`, in `generated/kotlin/…/metrics/DashboardMetrics.kt`),
+  as the menu is. The pick is stored per widget id as the card's own
   `SparklineCardConfig` (`MetricWidgetPrefs.kt`). `MetricWidgetWorker` reads,
   over the card's window (the start of the day `lookback_days` ago, default 30,
   to the end of today), `GET /period-summary` for the change and the average,
   and the series by the metric's aggregation (`metricAggregation`, as
-  `getMetricAggregation`): an averaged metric's samples from
-  `GET /metrics/:metric`, a summed one's (steps, calories, zone seconds, a custom
-  metric with `aggregation: sum`) daily totals from `GET /metrics/bucketed`
+  `getMetricAggregation`): an averaged metric's bucket averages from
+  `GET /metrics/bucketed` in buckets of a fifth of the lookback in hours
+  (`6h` for 30 days, `sparklineBucket`), followed by the latest sample, read
+  from `GET /metrics/:metric` from the newest bucket's `last_time` on, so the
+  value shown is that sample and not an average (the newest bucket's average
+  when that request fails); a summed one's
+  (steps, calories, zone seconds, a custom metric with `aggregation: sum`)
+  daily totals from `GET /metrics/bucketed`
   (`bucket=1d` in the device zone, after the trusted-source dedup), so the value
   shown is today's total, not the last synced interval. The pure logic is in
   `MetricWidgetModel.kt`. A widget

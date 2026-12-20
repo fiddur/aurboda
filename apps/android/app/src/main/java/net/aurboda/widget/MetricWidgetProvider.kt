@@ -24,6 +24,7 @@ import net.aurboda.CustomMetricDefinition
 import net.aurboda.DataResult
 import net.aurboda.R
 import net.aurboda.api.models.MetricAggregation
+import net.aurboda.api.models.MetricBucket
 import net.aurboda.api.models.SparklineCardConfig
 import net.aurboda.cacheCustomMetrics
 import net.aurboda.fetchCustomMetrics
@@ -134,7 +135,10 @@ private suspend fun loadCustomMetrics(
         is DataResult.Error -> getCachedCustomMetrics(context)
     }
 
-/** The plotted points and their unit: raw samples, or daily totals for a summed metric. */
+/**
+ * The plotted points and their unit: daily totals for a summed metric; for an averaged one,
+ * bucket averages ending in the latest sample, whose response carries the unit.
+ */
 private data class WidgetSeries(val points: List<SparkPoint>, val unit: String?)
 
 private suspend fun fetchWidgetSeries(
@@ -142,6 +146,7 @@ private suspend fun fetchWidgetSeries(
     credentials: CredentialsManager.Credentials,
     metric: String,
     aggregation: MetricAggregation,
+    lookbackDays: Int,
     window: MetricWindow,
     zone: ZoneId,
 ): DataResult<WidgetSeries> =
@@ -149,20 +154,49 @@ private suspend fun fetchWidgetSeries(
         MetricAggregation.sum ->
             when (
                 val buckets =
-                    fetchMetricDailyBuckets(httpClient, credentials.apiUrl, credentials.authToken, metric, window.start, window.end, zone)
+                    fetchMetricBuckets(httpClient, credentials.apiUrl, credentials.authToken, metric, window.start, window.end, "1d", zone)
             ) {
                 is DataResult.Success -> DataResult.Success(WidgetSeries(dailySumSeries(metric, buckets.data.buckets ?: emptyList()), null))
                 is DataResult.Error -> buckets
             }
         MetricAggregation.avg ->
             when (
-                val samples =
-                    fetchMetricSeries(httpClient, credentials.apiUrl, credentials.authToken, metric, window.start, window.end)
+                val buckets =
+                    fetchMetricBuckets(
+                        httpClient,
+                        credentials.apiUrl,
+                        credentials.authToken,
+                        metric,
+                        window.start,
+                        window.end,
+                        sparklineBucket(lookbackDays),
+                        zone,
+                    )
             ) {
-                is DataResult.Success -> DataResult.Success(WidgetSeries(sampleSeries(samples.data.data ?: emptyList()), samples.data.unit))
-                is DataResult.Error -> samples
+                is DataResult.Success ->
+                    DataResult.Success(
+                        averagedWidgetSeries(httpClient, credentials, metric, buckets.data.buckets ?: emptyList(), window),
+                    )
+                is DataResult.Error -> buckets
             }
     }
+
+private suspend fun averagedWidgetSeries(
+    httpClient: HttpClient,
+    credentials: CredentialsManager.Credentials,
+    metric: String,
+    buckets: List<MetricBucket>,
+    window: MetricWindow,
+): WidgetSeries {
+    val tailStart = newestSampleTime(metric, buckets) ?: return WidgetSeries(emptyList(), null)
+    return when (val tail = fetchMetricSeries(httpClient, credentials.apiUrl, credentials.authToken, metric, tailStart, window.end)) {
+        is DataResult.Success -> WidgetSeries(averagedSeries(metric, buckets, tail.data.data ?: emptyList()), tail.data.unit)
+        is DataResult.Error -> {
+            Log.w(TAG, "Latest samples of $metric: ${tail.message}")
+            WidgetSeries(averagedSeries(metric, buckets, emptyList()), null)
+        }
+    }
+}
 
 /** Fetch one widget's series and period summary and push its views (or an explanatory state). */
 suspend fun renderMetricWidget(
@@ -192,7 +226,7 @@ suspend fun renderMetricWidget(
     val aggregation = metricAggregation(config.metric, customMetrics)
     val (series, summary) =
         coroutineScope {
-            val seriesCall = async { fetchWidgetSeries(httpClient, credentials, config.metric, aggregation, window, zone) }
+            val seriesCall = async { fetchWidgetSeries(httpClient, credentials, config.metric, aggregation, lookbackDays, window, zone) }
             val summaryCall = async {
                 fetchPeriodSummary(
                     httpClient,

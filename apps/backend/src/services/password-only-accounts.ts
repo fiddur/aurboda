@@ -22,9 +22,15 @@ export interface PasswordOnlyAccountsDeps {
 }
 
 export interface PasswordOnlyAccounts {
-  /** Stores the account's passkey count, after a passkey was added or deleted. */
+  /**
+   * Stores the account's passkey count, after a passkey was added or deleted. One that cannot be
+   * read leaves the account uncounted, so a later refresh counts it again.
+   */
   recordPasskeyCount: (username: string) => Promise<void>
-  /** Counts the passkeys of every account not counted yet; one that fails stays uncounted. */
+  /**
+   * Counts the passkeys of every account not counted yet; one that fails stays uncounted. A call
+   * while a refresh is running joins it.
+   */
   refreshPasskeyCounts: () => Promise<void>
   /** Accounts whose only way in is a password. */
   countPasswordOnly: () => Promise<number>
@@ -64,8 +70,32 @@ export const createPasswordOnlyAccounts = ({
   }
 
   const recordPasskeyCount = async (username: string) => {
-    await store.setPasskeyCount(username, await countPasskeys(username))
-    remembered = null
+    try {
+      await store.setPasskeyCount(username, await countPasskeys(username))
+    } catch (error) {
+      await store.setPasskeyCount(username, null).catch((clearError: unknown) => {
+        log.warn(`⚠️ Marking the passkeys of ${username} uncounted failed:`, clearError)
+      })
+      throw error
+    } finally {
+      remembered = null
+    }
+  }
+
+  let refreshing: Promise<void> | null = null
+
+  const sweepUncounted = async () => {
+    const queue = await store.listUncountedPasskeyAccounts()
+    const worker = async () => {
+      for (let username = queue.shift(); username !== undefined; username = queue.shift()) {
+        try {
+          await recordPasskeyCount(username)
+        } catch (error) {
+          log.warn(`⚠️ Counting the passkeys of ${username} failed:`, error)
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: REFRESH_CONCURRENCY }, worker))
   }
 
   return {
@@ -88,18 +118,11 @@ export const createPasswordOnlyAccounts = ({
 
     recordPasskeyCount,
 
-    refreshPasskeyCounts: async () => {
-      const queue = await store.listUncountedPasskeyAccounts()
-      const worker = async () => {
-        for (let username = queue.shift(); username !== undefined; username = queue.shift()) {
-          try {
-            await recordPasskeyCount(username)
-          } catch (error) {
-            log.warn(`⚠️ Counting the passkeys of ${username} failed:`, error)
-          }
-        }
-      }
-      await Promise.all(Array.from({ length: REFRESH_CONCURRENCY }, worker))
+    refreshPasskeyCounts: () => {
+      refreshing ??= sweepUncounted().finally(() => {
+        refreshing = null
+      })
+      return refreshing
     },
   }
 }
