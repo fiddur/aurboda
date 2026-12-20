@@ -207,7 +207,9 @@ password-only accounts. [Passkeys](passkeys.md) are always allowed.
 
 A **password-only account** is one with a usable password, no passkey and no link to an enabled
 provider. The section shows how many there are ("3 accounts have only a password.",
-`password_only_accounts`), and turning the switch off asks first with that number.
+`password_only_accounts`), and turning the switch off asks first with that number. Each account's
+passkeys are counted in the background after the server starts; an account whose passkeys could not
+be read counts as password-only until they can be.
 
 Off:
 
