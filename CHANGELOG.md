@@ -7,6 +7,11 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-20
+
+- **The Android Metric widget loads far less data.** A month of a frequently sampled metric such as heart rate is read as about 120 averages and the latest sample instead of every sample. [Read more](docs/android-app.md#home-screen-widgets)
+- **Smaller fixes.** A goal under its minimum uses the same amber as the challenge charts, and the admin's count of password-only accounts corrects itself after a passkey count fails.
+
 ## 2026-12-18
 
 - **Sign in with your email's own provider.** Type your email and Aurboda finds your identity provider and registers with it by itself, where the admin allows it. [Read more](docs/sso.md#providers-found-from-the-email-dynamic-registration)
