@@ -99,7 +99,7 @@ describe('Apple Health import', () => {
         '1 weights imported, 0 already in Aurboda',
         '2 minutes of steps imported, 0 already in Aurboda',
         '1 sleep periods listed, stored at the end',
-        '1 in-bed periods left out',
+        '1 in-bed periods listed, stored at the end',
         'not read: ActiveEnergyBurned (2), ActivitySummary (1), DietaryWater (1)',
       ].join('; '),
     )
@@ -167,6 +167,116 @@ describe('Apple Health import', () => {
       ['imported', sleeps[0].id],
       ['imported', sleeps[0].id],
     ])
+    expect(items().find((i) => i.key.startsWith('in-bed:'))).toMatchObject({
+      key: 'in-bed:2024-04-30T21:00:00.000Z:iPhone',
+      message: 'Sleep stages of this night imported from Watch',
+      outcome: 'skipped',
+    })
+  })
+
+  const inBed = (from: string, to: string) => rec(SLEEP, from, to, `${V}InBed`, '', 'iPhone')
+
+  test('complete stores a night of only time in bed, sent in two parts, as one sleep', async () => {
+    const { complete, fake, items, send } = await start()
+    expect(await send(part(1), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T03:00:00Z')))).toMatchObject({
+      message: '1 in-bed periods listed, stored at the end',
+      outcome: 'imported',
+    })
+    await send(part(2), wrap(inBed('2017-03-02T03:00:00Z', '2017-03-02T06:00:00Z')))
+
+    await complete()
+
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0]).toMatchObject({
+      activity_type: 'sleep',
+      data: { in_bed_only: true, minutes_asleep: 480, minutes_in_bed: 480, source_name: 'iPhone' },
+      end_time: new Date('2017-03-02T06:00:00Z'),
+      source: 'apple_health',
+      start_time: new Date('2017-03-01T22:00:00Z'),
+      title: 'Sleep (time in bed)',
+    })
+    expect(items().map((i) => [i.key, i.outcome, i.activity_id])).toEqual(
+      expect.arrayContaining([
+        ['in-bed:2017-03-01T22:00:00.000Z:iPhone', 'imported', fake.activities[0].id],
+        ['in-bed:2017-03-02T03:00:00.000Z:iPhone', 'imported', fake.activities[0].id],
+      ]),
+    )
+
+    const again = await start(fake)
+    await again.send(part(1), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T03:00:00Z')))
+    await again.send(part(2), wrap(inBed('2017-03-02T03:00:00Z', '2017-03-02T06:00:00Z')))
+    await again.complete()
+    expect(
+      again
+        .items()
+        .filter((i) => i.key.startsWith('in-bed:'))
+        .map((i) => i.outcome),
+    ).toEqual(['duplicate', 'duplicate'])
+    expect(fake.activities).toHaveLength(1)
+  })
+
+  test('time in bed of a night a Watch has stages of, sent in a later part, is skipped', async () => {
+    const { complete, fake, items, send } = await start()
+    await send(
+      part(1),
+      wrap(
+        rec(SLEEP, '2017-03-01T22:30:00Z', '2017-03-02T02:00:00Z', `${V}AsleepCore`),
+        rec(SLEEP, '2017-03-02T02:00:00Z', '2017-03-02T05:30:00Z', `${V}AsleepREM`),
+      ),
+    )
+    await send(part(2), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T06:00:00Z')))
+
+    await complete()
+
+    expect(fake.activities.map((a) => a.title)).toEqual(['Sleep'])
+    expect(items().find((i) => i.key.startsWith('in-bed:'))).toMatchObject({
+      message: 'Sleep stages of this night imported from Watch',
+      outcome: 'skipped',
+    })
+  })
+
+  const STRAVA_RIDE = `<Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="59.2" durationUnit="min" totalDistance="18.7" totalDistanceUnit="km" sourceName="Strava" startDate="${time('2016-06-27T04:32:58Z')}" endDate="${time('2016-06-27T04:32:58Z')}"/>`
+
+  test('a workout the export lists twice is stored once, its item imported', async () => {
+    const { fake, items, send } = await start()
+    expect(await send(part(1), wrap(STRAVA_RIDE, STRAVA_RIDE))).toMatchObject({
+      message: '1 workouts imported, 1 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0].end_time).toEqual(new Date('2016-06-27T05:32:10Z'))
+    expect(items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      activity_id: fake.activities[0].id,
+      message: 'Cycling imported',
+      outcome: 'imported',
+    })
+  })
+
+  test('a workout stored with no length gets the end its duration gives, once', async () => {
+    const fake = fakeArchiveImport()
+    const { send } = await start(fake)
+    await send(part(1), wrap(STRAVA_RIDE.replace(' duration="59.2" durationUnit="min"', '')))
+    expect(fake.activities[0].end_time).toEqual(new Date('2016-06-27T04:32:58Z'))
+
+    const repair = await start(fake)
+    expect(await repair.send(part(1), wrap(STRAVA_RIDE))).toMatchObject({
+      message: '0 workouts imported, 1 updated, 0 already in Aurboda',
+      outcome: 'updated',
+    })
+    expect(repair.items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      activity_id: fake.activities[0].id,
+      message: 'Cycling: duration added from the export',
+      outcome: 'updated',
+    })
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0].end_time).toEqual(new Date('2016-06-27T05:32:10Z'))
+    expect(fake.mutated).toHaveLength(2)
+
+    const again = await start(fake)
+    expect(await again.send(part(1), wrap(STRAVA_RIDE))).toMatchObject({
+      message: '0 workouts imported, 1 already in Aurboda',
+      outcome: 'duplicate',
+    })
   })
 
   test('a route becomes the track and locations of its workout', async () => {

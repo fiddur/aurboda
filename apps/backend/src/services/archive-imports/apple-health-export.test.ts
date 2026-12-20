@@ -3,7 +3,10 @@ import { describe, expect, test } from 'vitest'
 import {
   childrenOf,
   cumulativeMinutePoints,
+  groupInBedSamples,
   groupSleepSamples,
+  healthInBedData,
+  healthInBedSample,
   healthMetricSample,
   healthMetricSpecs,
   healthMindfulSession,
@@ -284,6 +287,37 @@ describe('sleep', () => {
     expect(healthSleepData(second)).not.toBeNull()
     expect(healthSleepData({ ...second, stages: second.stages.slice(0, 1) })).toBeNull()
   })
+
+  test('reads time in bed as periods of unstaged sleep, its minutes counted once, its id apart', () => {
+    const samples = [
+      ['2017-03-01 23:00:00 +0100', '2017-03-02 06:00:00 +0100'],
+      ['2017-03-02 05:30:00 +0100', '2017-03-02 07:00:00 +0100'],
+    ].map(([start, end]) => healthInBedSample(sleepRecord(`${V}InBed`, start, end, 'iPhone')))
+    expect(samples[0]).toMatchObject({ source_name: 'iPhone', stage: 2 })
+    expect(
+      healthInBedSample(
+        sleepRecord(`${V}AsleepCore`, '2017-03-01 23:00:00 +0100', '2017-03-02 06:00:00 +0100'),
+      ),
+    ).toBeNull()
+
+    const [period, ...rest] = groupInBedSamples(samples.filter((s) => s !== null))
+    expect(rest).toEqual([])
+    expect(period).toMatchObject({
+      end_ms: Date.parse('2017-03-02T06:00:00Z'),
+      in_bed: true,
+      source_name: 'iPhone',
+      start_ms: Date.parse('2017-03-01T22:00:00Z'),
+    })
+    expect(healthInBedData(period)).toMatchObject({
+      in_bed_only: true,
+      minutes_asleep: 480,
+      minutes_in_bed: 480,
+      source_name: 'iPhone',
+    })
+    expect(mergeSleepPeriods([period]).in_bed).toBe(true)
+    expect(sleepExternalId(period)).toMatch(/^apple-health-sleep-[0-9a-f]{24}$/)
+    expect(sleepExternalId(period)).not.toBe(sleepExternalId({ ...period, in_bed: undefined }))
+  })
 })
 
 describe('workouts and mindful sessions', () => {
@@ -335,6 +369,54 @@ describe('workouts and mindful sessions', () => {
       title: 'Cycling',
     })
     expect(unreadable).toBeNull()
+  })
+
+  describe('the end of a workout', () => {
+    const workout = (attributes: string) =>
+      healthWorkout(
+        childrenOf(
+          readHealthXml(
+            `<HealthData><Workout workoutActivityType="HKWorkoutActivityTypeCycling" sourceName="Strava" startDate="2016-06-27 06:32:58 +0200" ${attributes}/></HealthData>`,
+          ) ?? {},
+          'Workout',
+        )[0],
+      )
+    const zeroLength = 'endDate="2016-06-27 06:32:58 +0200"'
+    const start = Date.parse('2016-06-27T04:32:58Z')
+
+    test.each([
+      ['59.2', 'min', 3_552_000],
+      ['3552', 's', 3_552_000],
+      ['1.5', 'h', 5_400_000],
+      ['1.5', 'hr', 5_400_000],
+    ])('is its start plus its duration, %s %s, when the export ends it at its start', (value, unit, ms) => {
+      expect(workout(`${zeroLength} duration="${value}" durationUnit="${unit}"`)?.end_time).toEqual(
+        new Date(start + ms),
+      )
+    })
+
+    test('is its start plus its duration when the export has no end', () => {
+      expect(workout('duration="10" durationUnit="min"')?.end_time).toEqual(new Date(start + 600_000))
+    })
+
+    test('is the export end when that is after the start, whatever the duration', () => {
+      expect(
+        workout('endDate="2016-06-27 07:00:00 +0200" duration="59.2" durationUnit="min"')?.end_time,
+      ).toEqual(new Date('2016-06-27T05:00:00Z'))
+    })
+
+    test('stays at the start without a duration, or with one in a unit not read', () => {
+      expect(workout(zeroLength)?.end_time).toEqual(new Date(start))
+      expect(workout(`${zeroLength} duration="3" durationUnit="d"`)?.end_time).toEqual(new Date(start))
+    })
+
+    test('keeps the id and the key of the workout as the export ends it', () => {
+      const fixed = workout(`${zeroLength} duration="59.2" durationUnit="min"`)
+      const before = workout(zeroLength)
+      expect(fixed?.external_id).toBe(before?.external_id)
+      expect(fixed?.external_id).toBe('apple-health-workout-13df809e035115eb4f831991')
+      expect(fixed?.key).toBe('workout:2016-06-27T04:32:58.000Z:Cycling:Strava')
+    })
   })
 
   test('types workouts as Aurboda does, indoors and in open water', () => {

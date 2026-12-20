@@ -243,6 +243,7 @@ export {
   type DataFilter,
   findActivityByGarminActivityId,
   findActivityStatesByExternalIds,
+  findLiveActivityEndTimesByExternalIds,
   findActivityTrackStatesByExternalIds,
   type ActivityTrackState,
   findDeletedActivityByExternalId,

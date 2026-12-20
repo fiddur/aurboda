@@ -7,6 +7,7 @@ import type { InFlightWork } from '../services/archive-imports/in-flight.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
 
 import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
+import { definedOnly } from '../services/archive-imports/outcomes.ts'
 import { type Scrobble, storeScrobbles } from '../services/scrobbles.ts'
 
 export interface FakeArchiveImport {
@@ -257,12 +258,31 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       activityHasTrack: hasTrack,
       findEquivalentActivity: findEquivalent,
       findLiveActivitiesNear: findLiveNearAll,
+      findLiveActivityEndTimes: async (_user, source, externalIds) =>
+        new Map(
+          fake.activities.flatMap((a) =>
+            a.id && a.source === source && externalIds.includes(a.external_id ?? '') && live(a)
+              ? [
+                  [
+                    a.external_id ?? '',
+                    { end_time: a.end_time ?? null, id: a.id, start_time: a.start_time },
+                  ] as const,
+                ]
+              : [],
+          ),
+        ),
       getUserTimezone: async () => userTimezone,
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       onTrackWritten: () => {},
       softDeleteSupersededLocations: async () => 0,
+      updateActivity: async (_user, id, updates) => {
+        const activity = fake.activities.find((a) => a.id === id)
+        if (!activity) return null
+        Object.assign(activity, definedOnly({ ...updates }))
+        return activity
+      },
       upsertActivityTrack: upsertTrack,
       writeCumulativeImport: writeCumulative,
     },

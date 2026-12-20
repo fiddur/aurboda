@@ -22,7 +22,10 @@ import {
   type HealthMetricSpec,
   healthMindfulSession,
   type HealthSample,
+  groupInBedSamples,
   groupSleepSamples,
+  healthInBedData,
+  healthInBedSample,
   healthSleepData,
   healthSleepSample,
   type HealthSleepPeriod,
@@ -65,14 +68,14 @@ const sha256 = (bytes: Uint8Array): string => createHash('sha256').update(bytes)
 const partKey = (path: string, bytes: Uint8Array): string => `${path}@${sha256(bytes).slice(0, 16)}`
 
 const sleepKey = (period: HealthSleepPeriod): string =>
-  `sleep:${new Date(period.start_ms).toISOString()}:${period.source_name}`
+  `${period.in_bed ? 'in-bed' : 'sleep'}:${new Date(period.start_ms).toISOString()}:${period.source_name}`
 
 interface PartContent {
   series: Map<string, { spec: HealthMetricSpec; samples: HealthSample[] }>
   workouts: HealthActivity[]
   mindful: HealthActivity[]
   sleep: HealthSleepSample[]
-  in_bed: number
+  in_bed: HealthSleepSample[]
   unusable: number
   not_read: Map<string, number>
 }
@@ -90,8 +93,9 @@ const readMetric = (content: PartContent, record: HealthElement, type: string, s
 
 const readSleep = (content: PartContent, record: HealthElement) => {
   const sample = healthSleepSample(record)
-  if (sample === 'in_bed') content.in_bed++
-  else if (sample) content.sleep.push(sample)
+  const inBed = sample === 'in_bed' ? healthInBedSample(record) : null
+  if (inBed) content.in_bed.push(inBed)
+  else if (sample && sample !== 'in_bed') content.sleep.push(sample)
   else content.unusable++
 }
 
@@ -113,7 +117,7 @@ const readRecord = (content: PartContent, record: HealthElement) => {
 /** What a part holds, by what is done with it. */
 export const readPart = (root: HealthElement): PartContent => {
   const content: PartContent = {
-    in_bed: 0,
+    in_bed: [],
     mindful: [],
     not_read: new Map(),
     series: new Map(),
@@ -159,6 +163,29 @@ const writeSeries = async (ctx: ArchiveImportContext, content: PartContent): Pro
   return tallies
 }
 
+interface StoredRow {
+  id: string
+  start_time: Date
+  end_time: Date | null
+}
+
+/** A row stored with no length (a workout whose export end was its start) gets the end read since. */
+const repairEnd = async (
+  ctx: ArchiveImportContext,
+  activity: Omit<HealthActivity, 'key'>,
+  stored: StoredRow | undefined,
+): Promise<FileOutcome | null> => {
+  if (!stored || activity.end_time <= activity.start_time) return null
+  if (stored.end_time && stored.end_time > stored.start_time) return null
+  await ctx.deps.appleHealth.updateActivity(ctx.user, stored.id, { end_time: activity.end_time })
+  ctx.deps.onActivityMutated?.(ctx.user, '*', stored.start_time, activity.end_time)
+  return {
+    activity_id: stored.id,
+    message: `${activity.title}: duration added from the export`,
+    outcome: 'updated',
+  }
+}
+
 /**
  * Stores the activity unless Aurboda has it: under its own id (live, or deleted here), or as an equivalent activity
  * of any source.
@@ -167,7 +194,12 @@ const storeActivity = async (
   ctx: ArchiveImportContext,
   activity: Omit<HealthActivity, 'key'>,
   state: 'live' | 'deleted' | undefined,
+  stored?: StoredRow,
 ): Promise<FileOutcome> => {
+  if (state === 'live') {
+    const repaired = await repairEnd(ctx, activity, stored)
+    if (repaired) return repaired
+  }
   const known = existingOutcome(state)
   if (known) return known
   const deps = ctx.deps.appleHealth
@@ -196,16 +228,27 @@ const storeActivity = async (
 
 interface ActivityCounts {
   imported: number
+  updated: number
   already: number
   other: number
 }
 
-/** Each workout or mindful session as an item of its own; one settled before in the run is left as it is. */
+/**
+ * Each workout or mindful session as an item of its own; one settled before in the run is left as it is. An export
+ * may list one twice: the copy is counted as in Aurboda and leaves the item to the first.
+ */
 const importActivities = async (
   ctx: ArchiveImportContext,
-  activities: HealthActivity[],
+  listed: HealthActivity[],
 ): Promise<ActivityCounts> => {
-  const counts: ActivityCounts = { already: 0, imported: 0, other: 0 }
+  const keys = new Set<string>()
+  const activities = listed.filter((a) => !keys.has(a.key) && keys.add(a.key))
+  const counts: ActivityCounts = {
+    already: listed.length - activities.length,
+    imported: 0,
+    other: 0,
+    updated: 0,
+  }
   if (activities.length === 0) return counts
   const settled = new Map(
     (
@@ -218,11 +261,9 @@ const importActivities = async (
       .filter((item) => item.outcome !== 'indexed' && item.outcome !== 'failed')
       .map((item) => [item.key, item]),
   )
-  const states = await ctx.deps.db.findActivityStates(
-    ctx.user,
-    SOURCE,
-    activities.map((a) => a.external_id),
-  )
+  const externalIds = activities.map((a) => a.external_id)
+  const states = await ctx.deps.db.findActivityStates(ctx.user, SOURCE, externalIds)
+  const stored = await ctx.deps.appleHealth.findLiveActivityEndTimes(ctx.user, SOURCE, externalIds)
   for (const activity of activities) {
     const before = settled.get(activity.key)
     const outcome = before
@@ -230,17 +271,20 @@ const importActivities = async (
       : await settle(
           ctx,
           activity.key,
-          await attempt(() => storeActivity(ctx, activity, states.get(activity.external_id))),
+          await attempt(() =>
+            storeActivity(ctx, activity, states.get(activity.external_id), stored.get(activity.external_id)),
+          ),
         )
     if (outcome.outcome === 'imported') counts.imported++
+    else if (outcome.outcome === 'updated') counts.updated++
     else if (outcome.outcome === 'duplicate') counts.already++
     else counts.other++
   }
   return counts
 }
 
-const activityLine = (label: string, { already, imported, other }: ActivityCounts): string =>
-  `${imported} ${label} imported, ${already} already in Aurboda${other > 0 ? `, ${other} skipped or failed` : ''}`
+const activityLine = (label: string, { already, imported, other, updated }: ActivityCounts): string =>
+  `${imported} ${label} imported, ${updated > 0 ? `${updated} updated, ` : ''}${already} already in Aurboda${other > 0 ? `, ${other} skipped or failed` : ''}`
 
 const notReadLine = (notRead: Map<string, number>): string | undefined => {
   if (notRead.size === 0) return undefined
@@ -253,9 +297,9 @@ const notReadLine = (notRead: Map<string, number>): string | undefined => {
 /** The sleep periods of a part, listed to be stored at complete, when every part of a night has arrived. */
 const listSleep = async (
   ctx: ArchiveImportContext,
-  samples: HealthSleepSample[],
+  periods: HealthSleepPeriod[],
 ): Promise<HealthSleepPeriod[]> => {
-  const periods = groupSleepSamples(samples)
+  if (periods.length === 0) return periods
   await ctx.deps.db.upsertIndexItems(
     ctx.user,
     ctx.run.id,
@@ -271,23 +315,33 @@ const importPart = async (ctx: ArchiveImportContext, text: string): Promise<File
   const tallies = await writeSeries(ctx, content)
   const workouts = await importActivities(ctx, content.workouts)
   const mindful = await importActivities(ctx, content.mindful)
-  const periods = await listSleep(ctx, content.sleep)
+  const periods = await listSleep(ctx, groupSleepSamples(content.sleep))
+  const inBed = await listSleep(ctx, groupInBedSamples(content.in_bed))
 
   const lines = tallies.map((t) => `${t.written} ${t.label} imported, ${t.already} already in Aurboda`)
   if (content.workouts.length > 0) lines.push(activityLine('workouts', workouts))
   if (content.mindful.length > 0) lines.push(activityLine('mindful sessions', mindful))
   if (periods.length > 0) lines.push(`${periods.length} sleep periods listed, stored at the end`)
-  if (content.in_bed > 0) lines.push(`${content.in_bed} in-bed periods left out`)
+  if (inBed.length > 0) lines.push(`${inBed.length} in-bed periods listed, stored at the end`)
   if (content.unusable > 0) lines.push(`${content.unusable} records without a usable time, value or unit`)
   const notRead = notReadLine(content.not_read)
   if (notRead) lines.push(notRead)
 
   const written = tallies.reduce((sum, t) => sum + t.written, 0) + workouts.imported + mindful.imported
+  const updated = workouts.updated + mindful.updated
   const already = tallies.reduce((sum, t) => sum + t.already, 0) + workouts.already + mindful.already
   return {
     message: lines.join('; ') || 'Nothing in it',
     outcome:
-      written > 0 ? 'imported' : already > 0 ? 'duplicate' : periods.length > 0 ? 'imported' : 'skipped',
+      written > 0
+        ? 'imported'
+        : updated > 0
+          ? 'updated'
+          : already > 0
+            ? 'duplicate'
+            : periods.length + inBed.length > 0
+              ? 'imported'
+              : 'skipped',
   }
 }
 
@@ -382,13 +436,16 @@ const isPeriod = (data: unknown): data is HealthSleepPeriod =>
   typeof (data as HealthSleepPeriod).source_name === 'string' &&
   typeof (data as HealthSleepPeriod).start_ms === 'number' &&
   typeof (data as HealthSleepPeriod).end_ms === 'number' &&
-  Array.isArray((data as HealthSleepPeriod).stages)
+  Array.isArray((data as HealthSleepPeriod).stages) &&
+  ['boolean', 'undefined'].includes(typeof (data as HealthSleepPeriod).in_bed)
 
 const periodOf = (item: ArchiveImportItemRecord): HealthSleepPeriod | null =>
   item.outcome === 'indexed' && isPeriod(item.data) ? item.data : null
 
+const isInBed = (period: HealthSleepPeriod): boolean => period.in_bed === true
+
 /**
- * The listed periods of the same source that touch this one, directly or through each other: the parts of a night
+ * The listed periods of the same source and kind (stages or time in bed) that touch this one, directly or through each other: the parts of a night
  * the page sent in different parts of `export.xml`.
  */
 const nightOf = async (
@@ -408,7 +465,7 @@ const nightOf = async (
     let grew = false
     for (const item of near) {
       const other = parts.has(item.key) ? null : periodOf(item)
-      if (!other || other.source_name !== period.source_name) continue
+      if (!other || other.source_name !== period.source_name || isInBed(other) !== isInBed(period)) continue
       if (other.start_ms > end + SLEEP_GAP_MS || other.end_ms < start - SLEEP_GAP_MS) continue
       parts.set(item.key, other)
       start = Math.min(start, other.start_ms)
@@ -420,7 +477,49 @@ const nightOf = async (
   return parts
 }
 
+/** A night with sleep stages from any source of the run that overlaps the in-bed period. */
+const stagedNightOver = async (
+  ctx: ArchiveImportContext,
+  period: HealthSleepPeriod,
+): Promise<HealthSleepPeriod | null> => {
+  const near = await ctx.deps.db.findItemsInRange(
+    ctx.user,
+    ctx.run.id,
+    period.start_ms - MAX_SLEEP_MS,
+    period.end_ms,
+  )
+  for (const item of near) {
+    const other = isPeriod(item.data) ? item.data : null
+    if (other && !isInBed(other) && other.start_ms < period.end_ms && other.end_ms > period.start_ms) {
+      return other
+    }
+  }
+  return null
+}
+
+const importInBed = async (ctx: ArchiveImportContext, period: HealthSleepPeriod): Promise<FileOutcome> => {
+  const staged = await stagedNightOver(ctx, period)
+  if (staged) {
+    return { message: `Sleep stages of this night imported from ${staged.source_name}`, outcome: 'skipped' }
+  }
+  const externalId = sleepExternalId(period)
+  const state = (await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [externalId])).get(externalId)
+  return storeActivity(
+    ctx,
+    {
+      activity_type: 'sleep',
+      data: healthInBedData(period),
+      end_time: new Date(period.end_ms),
+      external_id: externalId,
+      start_time: new Date(period.start_ms),
+      title: 'Sleep (time in bed)',
+    },
+    state,
+  )
+}
+
 const importNight = async (ctx: ArchiveImportContext, period: HealthSleepPeriod): Promise<FileOutcome> => {
+  if (isInBed(period)) return importInBed(ctx, period)
   const data = healthSleepData(period)
   if (!data) return { message: 'Only awake time, no sleep', outcome: 'skipped' }
   const externalId = sleepExternalId(period)

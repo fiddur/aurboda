@@ -18,6 +18,7 @@ import {
   findEquivalentActivity,
   findEquivalentsInSource,
   findLiveActivitiesNear,
+  findLiveActivityEndTimesByExternalIds,
   findLiveActivityNear,
   findSameInstantManualActivities,
   getActivities,
@@ -2048,6 +2049,33 @@ describe('Activities Integration Tests', () => {
         ['strava-activity-2', 'deleted'],
       ])
       expect((await findActivityStatesByExternalIds(user, 'strava', [])).size).toBe(0)
+    })
+  })
+
+  describe('findLiveActivityEndTimesByExternalIds', () => {
+    test('answers the id, start and end of each live row of the source, and leaves the others out', async () => {
+      const user = getTestUser()
+      const start = new Date('2016-06-27T04:32:58Z')
+      const base: Activity = { activity_type: 'biking', source: 'apple_health', start_time: start }
+      const id = await insertActivity(user, {
+        ...base,
+        end_time: start,
+        external_id: 'apple-health-workout-1',
+      })
+      await insertActivity(user, { ...base, external_id: 'apple-health-workout-2' })
+      await softDeleteActivityByExternalId(user, 'apple_health', 'apple-health-workout-2')
+      await insertActivity(user, { ...base, external_id: 'apple-health-workout-3', source: 'strava' })
+
+      const rows = await findLiveActivityEndTimesByExternalIds(user, 'apple_health', [
+        'apple-health-workout-1',
+        'apple-health-workout-2',
+        'apple-health-workout-3',
+      ])
+
+      expect([...rows.entries()]).toEqual([
+        ['apple-health-workout-1', { end_time: start, id, start_time: start }],
+      ])
+      expect((await findLiveActivityEndTimesByExternalIds(user, 'apple_health', [])).size).toBe(0)
     })
   })
 

@@ -55,6 +55,18 @@ ${[0, 1, 2, 3]
   .join('\n')}
 </trkseg></trk></gpx>`
 
+const RIDE_START = '2016-06-27T04:32:58Z'
+const RIDE_END = '2016-06-27T05:32:10Z'
+const stravaRide = (duration = ' duration="59.2" durationUnit="min"') =>
+  `<Workout workoutActivityType="HKWorkoutActivityTypeCycling"${duration} totalDistance="18.7" totalDistanceUnit="km" sourceName="Strava" startDate="${time(RIDE_START)}" endDate="${time(RIDE_START)}"/>`
+
+const OLD_EXPORT = `<HealthData>
+${stravaRide()}
+${stravaRide()}
+<Record type="${SLEEP}" sourceName="iPhone" startDate="${time('2017-03-01T22:00:00Z')}" endDate="${time('2017-03-02T06:00:00Z')}" value="${V}InBed"/>
+</HealthData>
+`
+
 const unwrap = <T>(result: { ok: true; value: T } | { ok: false; error: string }): T => {
   if (!result.ok) throw new Error(result.error)
   return result.value
@@ -209,6 +221,87 @@ describe('Apple Health import through the database', () => {
       outcome: 'duplicate',
     })
     expect(await activities()).toHaveLength(2)
+  })
+
+  test('stores an export of 2016–2017 once: a Strava ride listed twice, with its duration, and a night of time in bed', async () => {
+    const countRows = async () =>
+      (
+        await getTestDbClient().query<{ activities: number; series: number }>(
+          `SELECT (SELECT count(*)::int FROM activities) AS activities,
+                  (SELECT count(*)::int FROM time_series) AS series`,
+        )
+      ).rows[0]
+    const old = (rows: Awaited<ReturnType<typeof activities>>) =>
+      rows.filter((a) => a.start_time < new Date('2018-01-01T00:00:00Z'))
+
+    const first = await startRun()
+    expect(await first.send(PART, OLD_EXPORT)).toMatchObject({
+      message: '1 workouts imported, 1 already in Aurboda; 1 in-bed periods listed, stored at the end',
+      outcome: 'imported',
+    })
+    await first.complete()
+    expect(
+      old(await activities()).map((a) => [
+        a.activity_type,
+        a.start_time.toISOString(),
+        a.end_time.toISOString(),
+      ]),
+    ).toEqual([
+      ['biking', '2016-06-27T04:32:58.000Z', '2016-06-27T05:32:10.000Z'],
+      ['sleep', '2017-03-01T22:00:00.000Z', '2017-03-02T06:00:00.000Z'],
+    ])
+    expect(old(await activities())[1].data).toMatchObject({
+      in_bed_only: true,
+      minutes_asleep: 480,
+      minutes_in_bed: 480,
+      source_name: 'iPhone',
+    })
+    expect(
+      (await first.items())
+        .map((item) => `${item.key.startsWith(XML) ? 'part' : item.key.split(':')[0]} ${item.outcome}`)
+        .toSorted(),
+    ).toEqual(['in-bed imported', 'part imported', 'workout imported'])
+    const rows = await countRows()
+
+    const second = await startRun()
+    expect(await second.send(PART, OLD_EXPORT)).toMatchObject({
+      message: '0 workouts imported, 2 already in Aurboda; 1 in-bed periods listed, stored at the end',
+      outcome: 'duplicate',
+    })
+    await second.complete()
+    expect(await countRows()).toEqual(rows)
+    const items = await second.items()
+    expect(items.find((item) => item.key.startsWith('workout:'))).toMatchObject({ outcome: 'duplicate' })
+    expect(items.find((item) => item.key.startsWith('in-bed:'))).toMatchObject({ outcome: 'duplicate' })
+  })
+
+  test('a ride stored with no length gets its end from a new import, and a further one finds it whole', async () => {
+    await getTestDbClient().query(`DELETE FROM activities WHERE start_time < '2018-01-01'`)
+    const withoutDuration = `<HealthData>\n${stravaRide('')}\n</HealthData>\n`
+    await (await startRun()).send(PART, withoutDuration)
+    const [stored] = (await activities()).filter((a) => a.activity_type === 'biking')
+    expect(stored.end_time).toEqual(new Date(RIDE_START))
+
+    const repair = await startRun()
+    expect(await repair.send(PART, OLD_EXPORT)).toMatchObject({
+      message:
+        '0 workouts imported, 1 updated, 1 already in Aurboda; 1 in-bed periods listed, stored at the end',
+      outcome: 'updated',
+    })
+    expect((await repair.items()).find((item) => item.key.startsWith('workout:'))).toMatchObject({
+      activity_id: stored.id,
+      message: 'Cycling: duration added from the export',
+      outcome: 'updated',
+    })
+    const rides = (await activities()).filter((a) => a.activity_type === 'biking')
+    expect(rides.map((a) => [a.id, a.external_id, a.end_time])).toEqual([
+      [stored.id, stored.external_id, new Date(RIDE_END)],
+    ])
+
+    const again = await startRun()
+    expect(await again.send(PART, OLD_EXPORT)).toMatchObject({
+      message: '0 workouts imported, 2 already in Aurboda; 1 in-bed periods listed, stored at the end',
+    })
   })
 
   test.each([
