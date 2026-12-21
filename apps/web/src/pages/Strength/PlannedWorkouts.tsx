@@ -26,7 +26,7 @@ const PlanCard = ({
   plan: StrengthPlan
   now: Date
   recovery: MuscleRecovery | null | undefined
-  onStart: (url: string) => void
+  onStart: (event: MouseEvent, url: string) => void
 }) => {
   const day = planDayLabel(plan.planned_for, now)
   const names = exerciseListLabel(exerciseNames(plan.sets))
@@ -49,13 +49,13 @@ const PlanCard = ({
         {plan.note && <span class="strength-muted strength-plan-note">{plan.note}</span>}
       </div>
       <div class="strength-row-actions">
-        <button
-          type="button"
+        <a
           class={isPrimaryStart(plan.planned_for, now) ? 'btn-primary' : 'btn-secondary'}
-          onClick={() => onStart(planStartUrl(plan.id))}
+          href={planStartUrl(plan.id)}
+          onClick={(e) => onStart(e, planStartUrl(plan.id))}
         >
           Start
-        </button>
+        </a>
         <a class="btn-secondary" href={planEditUrl(plan.id)}>
           Edit
         </a>
@@ -80,7 +80,7 @@ export const PlannedWorkouts = ({
 }: {
   plans: StrengthPlan[]
   recovery: MuscleRecovery | null | undefined
-  onStart: (url: string) => void
+  onStart: (event: MouseEvent, url: string) => void
 }) => {
   const now = new Date()
   const { dated, saved } = splitPlans(plans)
@@ -108,9 +108,9 @@ export const PlannedWorkouts = ({
       <section class="strength-section">
         <h2>Without a plan</h2>
         <div class="strength-row-actions">
-          <button type="button" class="btn-secondary" onClick={() => onStart('/strength/live')}>
+          <a class="btn-secondary" href="/strength/live" onClick={(e) => onStart(e, '/strength/live')}>
             Start an empty session
-          </button>
+          </a>
           <a class="btn-secondary" href="/strength/log">
             Log a past session
           </a>

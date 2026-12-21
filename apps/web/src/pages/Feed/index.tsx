@@ -15,6 +15,7 @@ import { ArticleExportDialog } from '../../components/ArticleExportDialog'
 import { ShareActivityDialog } from '../../components/ShareActivityDialog'
 import { avatarUrl, deleteFeedPost, fetchFeed } from '../../state/api'
 import { auth } from '../../state/auth'
+import { claimClick, isPlainLeftClick } from '../../utils/plainClick'
 import { ArticleDrafts } from './ArticleDrafts'
 import { AutoShareRulesPanel } from './AutoShareRulesPanel'
 import { type FeedTab, feedTabFromQuery, feedTabUrl } from './feed-tab'
@@ -204,16 +205,20 @@ export function Feed() {
 
       <div class="tabs" role="tablist" aria-label="Feed">
         {TABS.map(({ id, label }) => (
-          <button
+          <a
             key={id}
-            type="button"
             role="tab"
+            href={feedTabUrl(path, query, id)}
             class={id === tab ? 'tab tab--active' : 'tab'}
             aria-selected={id === tab}
-            onClick={() => route(feedTabUrl(path, query, id), true)}
+            onClick={(e) => {
+              if (!isPlainLeftClick(e)) return
+              claimClick(e)
+              route(feedTabUrl(path, query, id), true)
+            }}
           >
             {label}
-          </button>
+          </a>
         ))}
       </div>
       <div role="tabpanel">

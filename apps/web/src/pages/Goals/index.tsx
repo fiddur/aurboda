@@ -31,8 +31,6 @@ export function Goals() {
     if (query.new) route(goalsUrl({ embed, range }), true)
   }, [])
 
-  const toggleGoal = (id: string) =>
-    route(goalsUrl({ embed, history: id === openGoalId ? undefined : id, range }))
   const changeRange = (r: GoalHistoryRange) => route(goalsUrl({ embed, history: openGoalId, range: r }), true)
 
   const { data: userSettings, isLoading: settingsLoading } = useQuery({
@@ -112,24 +110,17 @@ export function Goals() {
           const isOpen = goal.id === openGoalId
           return (
             <div key={goal.id}>
-              <div
+              <a
                 class="goal-card"
-                role="button"
-                tabIndex={0}
+                href={goalsUrl({ embed, history: isOpen ? undefined : goal.id, range })}
                 aria-expanded={isOpen}
-                onClick={() => toggleGoal(goal.id)}
-                onKeyDown={(e) => {
-                  if (e.key !== 'Enter' && e.key !== ' ') return
-                  e.preventDefault()
-                  toggleGoal(goal.id)
-                }}
               >
                 <GoalStreakBar
                   goal={progress}
                   completedDays={completedDays.get(goal.id)}
                   showWindow={!allSameWindow}
                 />
-              </div>
+              </a>
               {isOpen && <GoalHistoryPanel goal={goal} range={range} onRangeChange={changeRange} />}
             </div>
           )
