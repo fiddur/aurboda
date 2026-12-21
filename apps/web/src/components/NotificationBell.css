@@ -150,6 +150,8 @@
   cursor: pointer;
   font: inherit;
   text-align: left;
+  text-decoration: none;
+  box-sizing: border-box;
 }
 
 .notification-item:hover,

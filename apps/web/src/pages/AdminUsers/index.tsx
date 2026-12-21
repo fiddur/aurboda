@@ -2,7 +2,6 @@ import type { AdminUserOverview } from '@aurboda/api-spec'
 import type { ComponentChildren } from 'preact'
 
 import { useQuery } from '@tanstack/react-query'
-import { useLocation } from 'preact-iso'
 import { useMemo, useState } from 'preact/hooks'
 
 import { fetchAdminUsers } from '../../state/api'
@@ -44,14 +43,13 @@ function SortHeader({
 }
 
 function UserRow({ user, now }: { user: AdminUserOverview; now: Date }) {
-  const { route } = useLocation()
   const href = `/admin/users/${encodeURIComponent(user.username)}`
   const apiReads = user.use.mcp.reads_30d + user.use.api.reads_30d
   const plan = planLabel(user, (iso) => (iso ? new Date(iso).toLocaleDateString() : ''))
   return (
-    <tr class="au-row" onClick={() => route(href)}>
+    <tr class="au-row">
       <td>
-        <a href={href} class="au-name" onClick={(e) => e.stopPropagation()}>
+        <a href={href} class="au-name">
           {user.username}
         </a>
         {user.is_admin && <span class="au-badge">admin</span>}

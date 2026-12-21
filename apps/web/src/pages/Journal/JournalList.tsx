@@ -295,7 +295,6 @@ const RecentlyDeleted = () => {
 }
 
 const JournalHeader = ({ count }: { count: string | undefined }) => {
-  const { route } = useLocation()
   const templates = useTemplates()
   const [picking, setPicking] = useState(false)
   const list = templates.data ?? []
@@ -321,13 +320,9 @@ const JournalHeader = ({ count }: { count: string | undefined }) => {
         <ul class="journal-card journal-template-pick" aria-label="Templates">
           {list.map((template) => (
             <li key={template.id}>
-              <button
-                type="button"
-                class="journal-link-btn"
-                onClick={() => route(`/journal/new?template=${encodeURIComponent(template.id)}`)}
-              >
+              <a class="journal-link-btn" href={`/journal/new?template=${encodeURIComponent(template.id)}`}>
                 {template.name}
-              </button>
+              </a>
             </li>
           ))}
         </ul>

@@ -58,6 +58,10 @@ export const markerGroupHref = (group: AllDayMarkerGroup): string | undefined =>
     : `/journal?date=${encodeURIComponent(group.date)}`
 }
 
+/** The group's link, or none when its one marker acts in place instead of opening a page. */
+export const markerGroupLink = (group: AllDayMarkerGroup): string | undefined =>
+  group.markers.length === 1 && group.markers[0]?.onClick ? undefined : markerGroupHref(group)
+
 /** Local midnight at the start of a YYYY-MM-DD date. */
 export const startOfLocalDate = (date: string): Date => {
   const [year, month, day] = date.split('-').map(Number)

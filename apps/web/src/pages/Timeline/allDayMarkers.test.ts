@@ -6,6 +6,7 @@ import {
   importantDateMarkers,
   journalDayMarkers,
   markerGroupHref,
+  markerGroupLink,
   layoutAllDayMarkers,
   markerGroupIcon,
   markerGroupTitle,
@@ -124,6 +125,18 @@ describe('markerGroupHref', () => {
     expect(markerGroupHref({ date: '2026-12-03', markers: [date], pos: 0 })).toBe('/people/p1')
     expect(markerGroupHref({ date: '2026-12-03', markers: [date, date], pos: 0 })).toBe('/people')
     expect(markerGroupHref({ date: '2026-12-03', markers: [date, entry], pos: 0 })).toBe(
+      '/journal?date=2026-12-03',
+    )
+  })
+})
+
+describe('markerGroupLink', () => {
+  const entry = { date: '2026-12-03', href: '/journal/a', kind: 'journal' as const, label: 'y' }
+  const inPlace = { ...entry, onClick: () => undefined }
+  test('a lone marker that acts in place has no link; otherwise the group href', () => {
+    expect(markerGroupLink({ date: '2026-12-03', markers: [inPlace], pos: 0 })).toBeUndefined()
+    expect(markerGroupLink({ date: '2026-12-03', markers: [entry], pos: 0 })).toBe('/journal/a')
+    expect(markerGroupLink({ date: '2026-12-03', markers: [inPlace, entry], pos: 0 })).toBe(
       '/journal?date=2026-12-03',
     )
   })
