@@ -351,7 +351,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Event acknowledged',
         },
         400: errorResponse('Invalid body'),
-        401: errorResponse('The signature is missing or does not match, or its timestamp is too far from now'),
+        401: errorResponse(
+          'The signature is missing or does not match, or its timestamp is too far from now',
+        ),
         404: errorResponse('The Oura webhook is not enabled'),
       },
       summary: 'Receive an Oura webhook event',
