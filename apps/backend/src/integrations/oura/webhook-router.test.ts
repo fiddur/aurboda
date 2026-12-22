@@ -4,7 +4,7 @@ import request from 'supertest'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import { createOuraWebhookRouter, type OuraWebhookRouterDeps } from './webhook-router.ts'
-import { ouraWebhookBodyParser } from './webhook-signature.ts'
+import { checkOuraSignature, ouraWebhookBodyParser } from './webhook-signature.ts'
 
 const NOW_MS = Date.UTC(2026, 11, 19, 10, 0, 0)
 const CLIENT_SECRET = 'test-client-secret'
@@ -29,6 +29,17 @@ describe('oura-webhook-router', () => {
     app.use(ouraWebhookBodyParser())
     app.use('/webhooks/oura', createOuraWebhookRouter(deps))
     return app
+  }
+
+  /** Posts an event signed as Oura signs it, over the exact bytes sent. */
+  const postEvent = (app: express.Express, event: Record<string, unknown>) => {
+    const timestamp = String(NOW_MS / 1000)
+    const body = JSON.stringify(event)
+    return request(app)
+      .post('/webhooks/oura')
+      .set('content-type', 'application/json')
+      .set({ 'x-oura-signature': sign(timestamp, body), 'x-oura-timestamp': timestamp })
+      .send(body)
   }
 
   beforeEach(() => {
@@ -95,11 +106,10 @@ describe('oura-webhook-router', () => {
       const deps = createDeps()
       const app = createApp(deps)
 
-      const response = await request(app).post('/webhooks/oura').send({
+      const response = await postEvent(app, {
         data_type: 'daily_sleep',
         event_type: 'create',
         user_id: 'oura-user-123',
-        verification_token: 'test-verification-token',
       })
 
       expect(response.status).toBe(200)
@@ -116,11 +126,10 @@ describe('oura-webhook-router', () => {
       const deps = createDeps()
       const app = createApp(deps)
 
-      const response = await request(app).post('/webhooks/oura').send({
+      const response = await postEvent(app, {
         data_type: 'unknown_type',
         event_type: 'create',
         user_id: 'oura-user-123',
-        verification_token: 'test-verification-token',
       })
 
       expect(response.status).toBe(200)
@@ -133,11 +142,10 @@ describe('oura-webhook-router', () => {
       vi.mocked(deps.getUsernameByOuraUserId).mockResolvedValue(null)
       const app = createApp(deps)
 
-      const response = await request(app).post('/webhooks/oura').send({
+      const response = await postEvent(app, {
         data_type: 'daily_sleep',
         event_type: 'create',
         user_id: 'unknown-user',
-        verification_token: 'test-verification-token',
       })
 
       expect(response.status).toBe(200)
@@ -149,11 +157,10 @@ describe('oura-webhook-router', () => {
       const deps = createDeps()
       const app = createApp(deps)
 
-      const response = await request(app).post('/webhooks/oura').send({
+      const response = await postEvent(app, {
         data_type: 'constructor',
         event_type: 'create',
         user_id: 'oura-user-123',
-        verification_token: 'test-verification-token',
       })
 
       expect(response.status).toBe(200)
@@ -167,16 +174,14 @@ describe('oura-webhook-router', () => {
       const deps = createDeps()
       const app = createApp(deps)
 
-      const response = await request(app)
-        .post('/webhooks/oura')
-        .send({ verification_token: 'test-verification-token' })
+      const response = await postEvent(app, {})
 
       expect(response.status).toBe(400)
       expect(response.body.success).toBe(false)
       expect(deps.getUsernameByOuraUserId).not.toHaveBeenCalled()
     })
 
-    test('returns 403 for invalid verification token', async () => {
+    test('refuses an unsigned event, even one carrying the verification token (401)', async () => {
       const deps = createDeps()
       const app = createApp(deps)
 
@@ -184,10 +189,14 @@ describe('oura-webhook-router', () => {
         data_type: 'daily_sleep',
         event_type: 'create',
         user_id: 'oura-user-123',
-        verification_token: 'wrong-token',
+        verification_token: 'test-verification-token',
       })
 
-      expect(response.status).toBe(403)
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: 'Missing signature', success: false })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(deps.getUsernameByOuraUserId).not.toHaveBeenCalled()
+      expect(deps.syncOuraDataTypeForUser).not.toHaveBeenCalled()
     })
 
     describe('signed events', () => {
@@ -274,28 +283,15 @@ describe('oura-webhook-router', () => {
         expect(response.status).toBe(401)
       })
 
-      test('a valid signature wins over a wrong verification token in the body', async () => {
-        const body = JSON.stringify({ ...JSON.parse(rawBody), verification_token: 'wrong-token' })
+      test.each([
+        ['no headers', {}],
+        ['only a signature', { 'x-oura-signature': sign(timestamp, rawBody) }],
+        ['only a timestamp', { 'x-oura-timestamp': timestamp }],
+      ])('refuses an event with %s (401)', async (_label, headers) => {
+        const response = await post(createApp(createDeps()), headers)
 
-        const response = await post(
-          createApp(createDeps()),
-          { 'x-oura-signature': sign(timestamp, body), 'x-oura-timestamp': timestamp },
-          body,
-        )
-
-        expect(response.status).toBe(200)
-      })
-
-      test('refuses an unsigned event without a verification token (403)', async () => {
-        const response = await post(createApp(createDeps()), {})
-
-        expect(response.status).toBe(403)
-      })
-
-      test('refuses an unsigned event when the server has no verification token (403)', async () => {
-        const response = await post(createApp({ ...createDeps(), verificationToken: '' }), {})
-
-        expect(response.status).toBe(403)
+        expect(response.status).toBe(401)
+        expect(response.body).toEqual({ error: 'Missing signature', success: false })
       })
     })
 
@@ -307,14 +303,13 @@ describe('oura-webhook-router', () => {
         data_type: 'daily_sleep',
         event_type: 'create',
         user_id: 'oura-user-123',
-        verification_token: 'test-verification-token',
       }
 
-      await request(app).post('/webhooks/oura').send(body)
+      await postEvent(app, body)
       await vi.advanceTimersByTimeAsync(2000)
-      await request(app).post('/webhooks/oura').send(body)
+      await postEvent(app, body)
       await vi.advanceTimersByTimeAsync(2000)
-      await request(app).post('/webhooks/oura').send(body)
+      await postEvent(app, body)
 
       // Not enough time passed since last notification
       expect(deps.syncOuraDataTypeForUser).not.toHaveBeenCalled()
@@ -323,6 +318,19 @@ describe('oura-webhook-router', () => {
 
       // Only one sync despite 3 notifications
       expect(deps.syncOuraDataTypeForUser).toHaveBeenCalledTimes(1)
+    })
+
+    test('a steady stream of notifications syncs at most a minute after the first', async () => {
+      const deps = createDeps()
+      const app = createApp(deps)
+      const body = { data_type: 'daily_sleep', event_type: 'create', user_id: 'oura-user-123' }
+
+      for (let i = 0; i < 20; i++) {
+        await postEvent(app, body)
+        await vi.advanceTimersByTimeAsync(4000)
+      }
+
+      expect(deps.syncOuraDataTypeForUser).toHaveBeenCalled()
     })
 
     test('maps all known Oura data types correctly', async () => {
@@ -346,14 +354,11 @@ describe('oura-webhook-router', () => {
       for (const [ouraType, expectedType] of dataTypeMappings) {
         vi.mocked(deps.syncOuraDataTypeForUser).mockClear()
 
-        await request(app)
-          .post('/webhooks/oura')
-          .send({
-            data_type: ouraType,
-            event_type: 'create',
-            user_id: `user-${ouraType}`,
-            verification_token: 'test-verification-token',
-          })
+        await postEvent(app, {
+          data_type: ouraType,
+          event_type: 'create',
+          user_id: `user-${ouraType}`,
+        })
 
         await vi.advanceTimersByTimeAsync(5000)
 
@@ -366,11 +371,10 @@ describe('oura-webhook-router', () => {
     const deps = createDeps()
     const app = createApp(deps)
 
-    await request(app).post('/webhooks/oura').send({
+    await postEvent(app, {
       data_type: 'daily_activity',
       event_type: 'update',
       user_id: 'oura-user-123',
-      verification_token: 'test-verification-token',
     })
     await vi.advanceTimersByTimeAsync(5000)
 
@@ -385,11 +389,10 @@ describe('oura-webhook-router', () => {
     vi.mocked(deps.syncOuraDataTypeForUser).mockReturnValue(new Promise(() => {}))
     const app = createApp(deps)
 
-    const response = await request(app).post('/webhooks/oura').send({
+    const response = await postEvent(app, {
       data_type: 'workout',
       event_type: 'create',
       user_id: 'oura-user-123',
-      verification_token: 'test-verification-token',
     })
 
     expect(response.status).toBe(200)
@@ -404,11 +407,10 @@ describe('oura-webhook-router', () => {
       app.use(ouraWebhookBodyParser())
       app.use('/webhooks/oura', router)
 
-      await request(app).post('/webhooks/oura').send({
+      await postEvent(app, {
         data_type: 'daily_sleep',
         event_type: 'create',
         user_id: 'oura-user-123',
-        verification_token: 'test-verification-token',
       })
 
       router.clearPendingWebhookSyncs()
@@ -417,5 +419,20 @@ describe('oura-webhook-router', () => {
 
       expect(deps.syncOuraDataTypeForUser).not.toHaveBeenCalled()
     })
+  })
+})
+
+describe('checkOuraSignature', () => {
+  test('without the raw body the signature cannot be checked', () => {
+    const timestamp = String(NOW_MS / 1000)
+    expect(
+      checkOuraSignature({
+        clientSecret: CLIENT_SECRET,
+        nowMs: NOW_MS,
+        rawBody: undefined,
+        signature: sign(timestamp, '{}'),
+        timestamp,
+      }),
+    ).toBe('invalid')
   })
 })

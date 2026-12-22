@@ -48,7 +48,6 @@ export interface OuraSignatureInput {
   signature: string
   timestamp: string
   rawBody: Buffer | undefined
-  body: unknown
   nowMs: number
   toleranceSec?: number
 }
@@ -56,10 +55,10 @@ export interface OuraSignatureInput {
 /**
  * Oura signs `timestamp + body` with HMAC-SHA256 under the app's client secret, as uppercase hex.
  * Its documented example re-serializes the parsed body, so a body Oura sent with other
- * whitespace than `JSON.stringify` writes is checked in both forms.
+ * whitespace than `JSON.stringify` writes is checked in both forms. Without the raw body the
+ * signature cannot be checked, and the event is refused.
  */
 export const checkOuraSignature = ({
-  body,
   clientSecret,
   nowMs,
   rawBody,
@@ -68,9 +67,10 @@ export const checkOuraSignature = ({
   toleranceSec = OURA_SIGNATURE_TOLERANCE_SEC,
 }: OuraSignatureInput): OuraSignatureCheck => {
   const sentAt = timestampSeconds(timestamp)
-  if (sentAt === null || !clientSecret) return 'invalid'
-  const payloads = rawBody ? [rawBody, reserialized(rawBody)] : [JSON.stringify(body)]
-  const valid = payloads.some((payload) => sameHex(hmacHex(clientSecret, timestamp, payload), signature))
+  if (sentAt === null || !clientSecret || !rawBody) return 'invalid'
+  const valid = [rawBody, reserialized(rawBody)].some((payload) =>
+    sameHex(hmacHex(clientSecret, timestamp, payload), signature),
+  )
   if (!valid) return 'invalid'
   return Math.abs(nowMs / 1000 - sentAt) > toleranceSec ? 'stale' : 'valid'
 }
