@@ -700,6 +700,11 @@ details.list-field-detail:not([open]) > summary h3 {
   color: var(--gray-700);
 }
 
+a.note-action-btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
 .note-action-btn.danger {
   border-color: var(--red-300);
   color: var(--red-500);

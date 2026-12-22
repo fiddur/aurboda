@@ -1,6 +1,7 @@
 package net.aurboda.widget
 
 import net.aurboda.CustomMetricDefinition
+import net.aurboda.api.metrics.builtinDashboardMetrics
 import net.aurboda.api.models.BucketMetricStats
 import net.aurboda.api.models.MetricAggregation
 import net.aurboda.api.models.MetricBucket
@@ -115,6 +116,88 @@ class MetricWidgetModelTest {
         assertTrue(dailySumSeries("distance", buckets).isEmpty())
     }
 
+    private fun hrBucket(start: String, firstTime: String, lastTime: String, avg: Double) =
+        MetricBucket(
+            end = start,
+            metrics =
+                mapOf(
+                    "heart_rate" to
+                        BucketMetricStats(
+                            avg = avg,
+                            count = 12,
+                            firstTime = firstTime,
+                            lastTime = lastTime,
+                            max = avg + 10,
+                            min = avg - 10,
+                        ),
+                ),
+            start = start,
+        )
+
+    private val hrBuckets =
+        listOf(
+            hrBucket("2026-12-18T00:00:00Z", "2026-12-18T00:05:00Z", "2026-12-18T05:55:00Z", 60.0),
+            MetricBucket(end = "2026-12-18T12:00:00Z", metrics = emptyMap(), start = "2026-12-18T12:00:00Z"),
+            hrBucket("2026-12-18T06:00:00Z", "2026-12-18T06:01:00Z", "2026-12-18T07:30:00Z", 70.0),
+        )
+
+    @Test
+    fun `an averaged metric's buckets are about a fifth of the lookback in hours, at least one`() {
+        assertEquals("1h", sparklineBucket(1))
+        assertEquals("1h", sparklineBucket(7))
+        assertEquals("6h", sparklineBucket(30))
+        assertEquals("73h", sparklineBucket(365))
+    }
+
+    @Test
+    fun `the newest sample time is the latest last_time of the metric, whatever the order, and null without one`() {
+        assertEquals(Instant.parse("2026-12-18T07:30:00Z"), newestSampleTime("heart_rate", hrBuckets))
+        assertNull(newestSampleTime("steps", hrBuckets))
+        assertNull(newestSampleTime("heart_rate", emptyList()))
+    }
+
+    @Test
+    fun `an averaged metric plots one point per bucket that has it, at the bucket's first sample`() {
+        assertEquals(
+            listOf(
+                SparkPoint(parseInstantMillis("2026-12-18T00:05:00Z"), 60.0),
+                SparkPoint(parseInstantMillis("2026-12-18T06:01:00Z"), 70.0),
+            ),
+            bucketAverageSeries("heart_rate", hrBuckets),
+        )
+        assertTrue(bucketAverageSeries("steps", hrBuckets).isEmpty())
+    }
+
+    @Test
+    fun `an averaged metric's series ends in the latest raw sample, after the bucket averages`() {
+        val tail = listOf(MetricDataPoint(time = "2026-12-18T07:30:00Z", value = 81.0))
+        val series = averagedSeries("heart_rate", hrBuckets, tail)
+        assertEquals(listOf(60.0, 70.0, 81.0), series.map { it.value })
+        assertEquals(81.0, latestSparkPoint(series)!!.value, 0.0)
+    }
+
+    @Test
+    fun `a bucket holding only the latest sample gives way to it`() {
+        val buckets =
+            listOf(
+                hrBucket("2026-12-17T00:00:00Z", "2026-12-17T06:00:00Z", "2026-12-17T06:00:00Z", 50.0),
+                hrBucket("2026-12-18T00:00:00Z", "2026-12-18T06:00:00Z", "2026-12-18T06:00:00Z", 52.0),
+            )
+        val tail = listOf(MetricDataPoint(time = "2026-12-18T06:00:00Z", value = 52.0))
+        assertEquals(
+            listOf(
+                SparkPoint(parseInstantMillis("2026-12-17T06:00:00Z"), 50.0),
+                SparkPoint(parseInstantMillis("2026-12-18T06:00:00Z"), 52.0),
+            ),
+            averagedSeries("heart_rate", buckets, tail),
+        )
+    }
+
+    @Test
+    fun `without the latest sample an averaged metric keeps its bucket averages`() {
+        assertEquals(listOf(60.0, 70.0), averagedSeries("heart_rate", hrBuckets, emptyList()).map { it.value })
+    }
+
     @Test
     fun `aggregation is sum for built-in summed metrics, avg for other built-ins, and a custom metric's own`() {
         val custom =
@@ -185,7 +268,7 @@ class MetricWidgetModelTest {
     @Test
     fun `picker offers the built-in metrics then the custom ones, and filters by label or name`() {
         val entries = metricPickEntries(listOf(CustomMetricDefinition(name = "mood", description = "Mood")))
-        assertEquals(BUILTIN_SPARKLINE_METRICS.size + 1, entries.size)
+        assertEquals(builtinDashboardMetrics.size + 1, entries.size)
         assertEquals(MetricPickEntry("hrv_7day", "HRV (7-day)", custom = false), entries.first())
         assertEquals(MetricPickEntry("mood", "Mood", custom = true), entries.last())
         assertEquals(

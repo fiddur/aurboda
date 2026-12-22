@@ -153,6 +153,9 @@ function CategoryActions({ onUpdated }: { onUpdated: () => void }) {
 
 export function ScreentimeCategoriesSettings() {
   const queryClient = useQueryClient()
+  const [newCategoryId, setNewCategoryId] = useState(newId)
+  // A task later, not now: a re-render in this click's microtasks would swap the href before the router or the new tab reads it.
+  const renewCategoryId = () => setTimeout(() => setNewCategoryId(newId()))
 
   const { data: categories = [], isLoading } = useQuery({
     queryFn: fetchScreentimeCategories,
@@ -169,17 +172,17 @@ export function ScreentimeCategoriesSettings() {
 
   const flat = flattenTree(buildCategoryTree(categories))
 
-  const handleAddCategory = () => {
-    const id = newId()
-    location.href = `/screentime-categories/${id}`
-  }
-
   return (
     <div class="sc-container">
       <div class="sc-header">
-        <button type="button" class="note-action-btn" onClick={handleAddCategory}>
+        <a
+          class="note-action-btn"
+          href={`/screentime-categories/${newCategoryId}`}
+          onClick={renewCategoryId}
+          onAuxClick={renewCategoryId}
+        >
           Add category
-        </button>
+        </a>
       </div>
 
       {flat.length === 0 && (

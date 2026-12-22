@@ -79,6 +79,7 @@
 }
 
 .au-row {
+  position: relative;
   cursor: pointer;
 }
 
@@ -88,6 +89,12 @@
 
 .au-name {
   font-weight: 500;
+}
+
+.au-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .au-num,

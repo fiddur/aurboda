@@ -26,7 +26,7 @@ const setup = ({
   failing = [] as string[],
 } = {}) => {
   let clock = 0
-  const stored = new Map<string, number>()
+  const stored = new Map<string, number | null>()
   const store = {
     countPasswordOnlyAccounts: vi.fn(async (_usernames: string[]) => passwordOnlyCount),
     getOidcProvider: vi.fn(async (id: string) =>
@@ -35,7 +35,7 @@ const setup = ({
     getPasswordLogin: vi.fn(async (username: string) => passwordLogin[username] ?? true),
     listOidcLinksForUser: vi.fn(async (username: string) => links.filter((l) => l.username === username)),
     listUncountedPasskeyAccounts: vi.fn(async () => [...uncounted]),
-    setPasskeyCount: vi.fn(async (username: string, count: number) => {
+    setPasskeyCount: vi.fn(async (username: string, count: number | null) => {
       stored.set(username, count)
       return true
     }),
@@ -96,6 +96,33 @@ describe('createPasswordOnlyAccounts', () => {
     expect(stored.get('ada')).toBe(3)
   })
 
+  test('a count that cannot be read leaves the account uncounted and rethrows', async () => {
+    const { accounts, store, stored } = setup({ failing: ['ada'] })
+    stored.set('ada', 2)
+    await expect(accounts.recordPasskeyCount('ada')).rejects.toThrow('database gone')
+    expect(store.setPasskeyCount).toHaveBeenCalledWith('ada', null)
+    expect(stored.get('ada')).toBeNull()
+  })
+
+  test('a count that cannot be stored is cleared, and the first failure is the one rethrown', async () => {
+    const { accounts, store, stored } = setup({ passkeys: { ada: 3 } })
+    store.setPasskeyCount.mockImplementation(async (username, count) => {
+      if (count !== null) throw new Error('write lost')
+      stored.set(username, count)
+      return true
+    })
+    await expect(accounts.recordPasskeyCount('ada')).rejects.toThrow('write lost')
+    expect(stored.get('ada')).toBeNull()
+  })
+
+  test('a failed clear is logged, and the first failure is still the one rethrown', async () => {
+    const { accounts, store, log } = setup({ failing: ['ada'] })
+    store.setPasskeyCount.mockRejectedValue(new Error('central gone'))
+    await expect(accounts.recordPasskeyCount('ada')).rejects.toThrow('database gone')
+    expect(store.setPasskeyCount).toHaveBeenCalledWith('ada', null)
+    expect(log.warn).toHaveBeenCalledTimes(1)
+  })
+
   test('refresh counts every uncounted account, leaving one that fails uncounted', async () => {
     const names = Array.from({ length: 12 }, (_, i) => `user${i}`)
     const { accounts, stored, log } = setup({
@@ -104,10 +131,39 @@ describe('createPasswordOnlyAccounts', () => {
       uncounted: names,
     })
     await accounts.refreshPasskeyCounts()
-    expect(stored.size).toBe(11)
+    expect(stored.size).toBe(12)
     expect(stored.get('user1')).toBe(1)
-    expect(stored.has('user3')).toBe(false)
+    expect(stored.get('user3')).toBeNull()
     expect(log.warn).toHaveBeenCalledTimes(1)
+  })
+
+  test('overlapping refreshes share one run, and a later one starts afresh', async () => {
+    const { accounts, countPasskeys, store } = setup({ uncounted: ['ada', 'bob'] })
+    let release = () => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    countPasskeys.mockImplementation(async () => {
+      await gate
+      return 0
+    })
+    const first = accounts.refreshPasskeyCounts()
+    const second = accounts.refreshPasskeyCounts()
+    release()
+    await Promise.all([first, second])
+    expect(store.listUncountedPasskeyAccounts).toHaveBeenCalledTimes(1)
+    expect(countPasskeys).toHaveBeenCalledTimes(2)
+    await accounts.refreshPasskeyCounts()
+    expect(store.listUncountedPasskeyAccounts).toHaveBeenCalledTimes(2)
+    expect(countPasskeys).toHaveBeenCalledTimes(4)
+  })
+
+  test('a refresh that fails lets the next one start', async () => {
+    const { accounts, store } = setup()
+    store.listUncountedPasskeyAccounts.mockRejectedValueOnce(new Error('central gone'))
+    await expect(accounts.refreshPasskeyCounts()).rejects.toThrow('central gone')
+    await accounts.refreshPasskeyCounts()
+    expect(store.listUncountedPasskeyAccounts).toHaveBeenCalledTimes(2)
   })
 
   test('refresh reads at most five databases at a time', async () => {
@@ -138,6 +194,14 @@ describe('createPasswordOnlyAccounts', () => {
     store.countPasswordOnlyAccounts.mockResolvedValue(1)
     await accounts.recordPasskeyCount('ada')
     expect(await accounts.anyPasswordOnly()).toBe(true)
+  })
+
+  test('what was remembered is forgotten when a passkey count fails too', async () => {
+    const { accounts, store } = setup({ failing: ['ada'] })
+    expect(await accounts.anyPasswordOnly()).toBe(true)
+    store.countPasswordOnlyAccounts.mockResolvedValue(0)
+    await expect(accounts.recordPasskeyCount('ada')).rejects.toThrow()
+    expect(await accounts.anyPasswordOnly()).toBe(false)
   })
 
   test('a fresh count, as the admin settings take, replaces what was remembered', async () => {

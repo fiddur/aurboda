@@ -8,6 +8,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { indent, kotlinString, listOf } from './kotlin-source.ts'
 import {
   APP_ONLY_LINKS,
   HELP_LINK,
@@ -25,24 +26,12 @@ const outFile = path.resolve(
   '../generated/kotlin/src/main/kotlin/net/aurboda/api/menu/NavMenu.kt',
 )
 
-const kotlinString = (value: string): string =>
-  `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"').replaceAll('$', '\\$')}"`
-
 const navLink = (link: NavLink): string => {
   const args = [`href = ${kotlinString(link.href)}`, `label = ${kotlinString(link.label)}`]
   if (link.icon !== undefined) args.push(`icon = ${kotlinString(link.icon)}`)
   if (link.adminOnly) args.push('adminOnly = true')
   return `NavLink(${args.join(', ')})`
 }
-
-const indent = (text: string, spaces: number): string =>
-  text
-    .split('\n')
-    .map((line) => (line ? ' '.repeat(spaces) + line : line))
-    .join('\n')
-
-const listOf = (items: string[]): string =>
-  items.length === 0 ? 'listOf()' : `listOf(\n${items.map((item) => indent(`${item},`, 4)).join('\n')}\n)`
 
 const navSection = (section: NavSection): string =>
   [

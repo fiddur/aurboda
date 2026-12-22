@@ -961,8 +961,23 @@ earlier and longer row), and stays live when none does. Consecutive day rows tha
 touch end to start all stay live: they are consecutive days, not copies. A Garmin period
 over some of a Health Connect run's days supersedes the day rows it covers and leaves
 the rest live (#2478). The rule reads only a row's overlapping neighbours, so every
-window gives a row the same mark. A group with a shorter row is merged as before: one
-row wins and the rest are superseded.
+window that holds the same group gives a row the same mark. A group with a shorter row
+is merged as before: one row wins and the rest are superseded.
+
+Three edges of that rule, none likely for period data, whose rows are day-aligned:
+
+- The rule is chosen per window, from the whole group that window merges. A window whose
+  group also picks up a shorter row of the same type falls back to one winner for all of
+  it, whole-day rows included, while a window without the shorter row keeps them apart.
+- A row's mark is written only by a window it starts in, from the rows that window reads.
+  A superseder that starts after such a window's end is not seen there, and the
+  superseder's own windows hold a row that started more than 12 hours before it only as
+  context, so that row's mark stays as it was until a later write lands in a window of
+  its own.
+- A whole-day row can be superseded while its id is also the id of the merged activity the
+  timeline shows for the group: the merge picks one winner for the group, the rule one
+  superseder per row. Duration sums over live rows are unaffected; code that reads
+  `superseded_by` through a merged activity's own id would see a superseded row.
 
 ## Migration Notes
 

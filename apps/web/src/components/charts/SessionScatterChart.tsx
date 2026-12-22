@@ -2,6 +2,7 @@ import * as d3 from 'd3'
 import { useEffect, useRef, useState } from 'preact/hooks'
 
 import { CHART_PRIMARY } from '../../theme'
+import { isPlainLeftClick } from '../../utils/plainClick'
 import {
   collapsedRadius,
   DOT_RADIUS,
@@ -23,6 +24,8 @@ export interface SessionScatterChartProps {
   entries: LegendEntry[]
   highlight?: string
   labelOf: (key: string) => string
+  /** A session dot's page, so it can be opened in a new tab; a plain click runs `onSessionClick`. */
+  sessionHref: (point: ScatterPoint) => string
   onSessionClick: (point: ScatterPoint) => void
   onGroupClick: (point: ScatterPoint) => void
   height?: number
@@ -107,6 +110,7 @@ export function SessionScatterChart({
   entries,
   highlight,
   labelOf,
+  sessionHref,
   onSessionClick,
   onGroupClick,
   height = 360,
@@ -174,10 +178,16 @@ export function SessionScatterChart({
       if (event.target === svgRef.current) hide()
     })
 
-    g.insert('g', '.session-scatter-x-axis')
-      .selectAll('circle')
-      .data(ordered)
-      .join('circle')
+    const layer = g.insert('g', '.session-scatter-x-axis')
+    const dots: d3.Selection<SVGCircleElement, ScatterPoint, d3.BaseType, unknown> = collapsed
+      ? layer.selectAll<SVGCircleElement, ScatterPoint>('circle').data(ordered).join('circle')
+      : layer
+          .selectAll<SVGAElement, ScatterPoint>('a')
+          .data(ordered)
+          .join('a')
+          .attr('href', sessionHref)
+          .append('circle')
+    dots
       .attr('class', 'session-scatter-dot')
       .attr('cx', (p) => x(p.x))
       .attr('cy', (p) => yScale(p.y))
@@ -198,13 +208,16 @@ export function SessionScatterChart({
       })
       .on('click', (event: MouseEvent, p) => {
         if (lastPointer !== 'mouse' && armed !== p.id) {
+          event.preventDefault()
           armed = p.id
           show(event, p)
           return
         }
         hide()
-        if (collapsed) onGroupClick(p)
-        else onSessionClick(p)
+        if (collapsed) return onGroupClick(p)
+        if (!isPlainLeftClick(event)) return
+        event.preventDefault()
+        onSessionClick(p)
       })
   }, [
     points,
@@ -214,6 +227,7 @@ export function SessionScatterChart({
     entries,
     highlight,
     labelOf,
+    sessionHref,
     onSessionClick,
     onGroupClick,
     height,

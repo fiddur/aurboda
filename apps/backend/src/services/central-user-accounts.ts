@@ -132,8 +132,8 @@ export interface UserAccountsApi {
   getPasswordLogin: (username: string) => Promise<boolean>
   /** Resolves to whether the account has a row to set it on. */
   setPasswordLogin: (username: string, enabled: boolean) => Promise<boolean>
-  /** Resolves to whether the account has a row to store the count on. */
-  setPasskeyCount: (username: string, count: number) => Promise<boolean>
+  /** Resolves to whether the account has a row to store the count on; `null` marks it uncounted. */
+  setPasskeyCount: (username: string, count: number | null) => Promise<boolean>
   /** The accounts whose passkeys were never counted. */
   listUncountedPasskeyAccounts: () => Promise<string[]>
   /**

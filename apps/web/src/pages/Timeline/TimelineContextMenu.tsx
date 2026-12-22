@@ -1,5 +1,4 @@
 import { format } from 'date-fns'
-import { useLocation } from 'preact-iso'
 import { useEffect, useRef } from 'preact/hooks'
 
 import './TimelineContextMenu.css'
@@ -16,7 +15,6 @@ interface TimelineContextMenuProps {
 
 /** Right-click / long-press menu on the chart. */
 export const TimelineContextMenu = ({ x, y, at, onAddComment, onClose }: TimelineContextMenuProps) => {
-  const { route } = useLocation()
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -38,10 +36,10 @@ export const TimelineContextMenu = ({ x, y, at, onAddComment, onClose }: Timelin
     }
   }, [onClose])
 
-  const goToAddData = (tab: 'activity' | 'metric') => {
-    onClose()
-    route(`/add?tab=${tab}&time=${encodeURIComponent(at.toISOString())}`)
-  }
+  const addDataHref = (tab: 'activity' | 'metric') =>
+    `/add?tab=${tab}&time=${encodeURIComponent(at.toISOString())}`
+  // A task later: closing now would detach the link before the browser opens a ctrl- or middle-clicked one.
+  const closeAfterFollow = () => setTimeout(onClose)
 
   return (
     <div class="timeline-context-menu" ref={menuRef} style={{ left: `${x}px`, top: `${y}px` }}>
@@ -56,12 +54,26 @@ export const TimelineContextMenu = ({ x, y, at, onAddComment, onClose }: Timelin
       >
         💬 Add comment
       </button>
-      <button type="button" class="timeline-context-menu-item" onClick={() => goToAddData('activity')}>
+      <a
+        class="timeline-context-menu-item"
+        href={addDataHref('activity')}
+        onClick={closeAfterFollow}
+        onAuxClick={(e) => {
+          if (e.button === 1) closeAfterFollow()
+        }}
+      >
         Add activity
-      </button>
-      <button type="button" class="timeline-context-menu-item" onClick={() => goToAddData('metric')}>
+      </a>
+      <a
+        class="timeline-context-menu-item"
+        href={addDataHref('metric')}
+        onClick={closeAfterFollow}
+        onAuxClick={(e) => {
+          if (e.button === 1) closeAfterFollow()
+        }}
+      >
         Add metric
-      </button>
+      </a>
     </div>
   )
 }

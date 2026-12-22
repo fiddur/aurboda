@@ -2,6 +2,7 @@ import type * as d3 from 'd3'
 
 import type { AllDayMarkerGroup } from './allDayMarkers'
 
+import { isPlainLeftClick } from '../../utils/plainClick'
 import { markerGroupIcon, markerGroupTitle } from './allDayMarkers'
 import { CLICK_MOVE_TOLERANCE_PX, drawItemIcon } from './drawItems'
 
@@ -18,6 +19,8 @@ export interface DrawAllDayMarkersConfig {
   cross: number
   onHover?: (event: MouseEvent, group: AllDayMarkerGroup) => void
   onLeave?: () => void
+  /** A plain click runs `onClick` instead; a modified or middle click lets the browser open the href. */
+  hrefOf: (group: AllDayMarkerGroup) => string | undefined
   onClick: (group: AllDayMarkerGroup) => void
 }
 
@@ -32,18 +35,27 @@ export const drawAllDayMarkers = ({
   cross,
   onHover,
   onLeave,
+  hrefOf,
   onClick,
 }: DrawAllDayMarkersConfig): void => {
   const half = ALL_DAY_GLYPH_SIZE / 2
   for (const group of groups) {
     const [cx, cy] =
       orientation === 'horizontal' ? [group.pos + half + 2, cross + half] : [cross, group.pos + half + 2]
-    const glyph = drawItemIcon(parent, markerGroupIcon(group), cx, cy, ALL_DAY_GLYPH_SIZE, {
+    const href = hrefOf(group)
+    const link = href
+      ? parent.append('a').attr('href', href).attr('aria-label', markerGroupTitle(group))
+      : null
+    const glyph = drawItemIcon(link ?? parent, markerGroupIcon(group), cx, cy, ALL_DAY_GLYPH_SIZE, {
       cursor: 'pointer',
       pointerEvents: 'all',
     })
-    if (!glyph) continue
-    glyph.attr('class', 'all-day-marker').attr('role', 'link').attr('aria-label', markerGroupTitle(group))
+    if (!glyph) {
+      link?.remove()
+      continue
+    }
+    glyph.attr('class', 'all-day-marker')
+    if (!link) glyph.attr('role', 'button').attr('aria-label', markerGroupTitle(group))
     glyph.append('title').text(group.markers.map((m) => m.label).join('\n'))
 
     let downX = 0
@@ -54,7 +66,11 @@ export const drawAllDayMarkers = ({
         downY = event.clientY
       })
       .on('click', (event: MouseEvent) => {
-        if (Math.hypot(event.clientX - downX, event.clientY - downY) > CLICK_MOVE_TOLERANCE_PX) return
+        if (Math.hypot(event.clientX - downX, event.clientY - downY) > CLICK_MOVE_TOLERANCE_PX) {
+          event.preventDefault()
+          return
+        }
+        if (link && !isPlainLeftClick(event)) return
         event.preventDefault()
         event.stopPropagation()
         onClick(group)
