@@ -35,7 +35,10 @@ export const looseFilesZip = (files: File[], openZip: (file: Blob) => ZipLike = 
 }
 
 /** Files chosen one by one, read as the archive of a source that takes `loose_files`. */
-export const looseFilesArchive = (files: File[]): ArchiveSource => zipArchive(looseFilesZip(files))
+export const looseFilesArchive = (files: File[]): ArchiveSource => {
+  const { list, readItems } = zipArchive(looseFilesZip(files))
+  return { list, readItems }
+}
 
 export interface LooseFileChoice {
   /** The file chooser's `accept`. */

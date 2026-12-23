@@ -377,6 +377,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
       }),
     )
     setStatus('done')
+    setPassword('')
   }
 
   const guarded = async (work: (signal: AbortSignal) => Promise<void>) => {

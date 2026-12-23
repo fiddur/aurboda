@@ -157,6 +157,46 @@ describe('parseZeroFirestore', () => {
     ])
   })
 
+  const nested = (depth: number, text: string) => `${'['.repeat(depth)}${text}${']'.repeat(depth)}`
+  const read = (text: string) => parseZeroFirestore(text).fasts.map((found) => found.id)
+  const times = { end: '2024-03-06T10:00:00Z', start: '2024-03-05T18:00:00Z' }
+
+  test('reads a fast 32 levels down, none deeper, and survives any nesting', () => {
+    const record = JSON.stringify(fast({ ...times, id: 'a' }))
+    expect(read(nested(32, record))).toEqual(['a'])
+    expect(parseZeroFirestore(nested(33, record))).toEqual({ fasts: [], ongoing: 0, unreadable: 0 })
+    expect(read(nested(100_000, record))).toEqual([])
+  })
+
+  test('survives a time nested in itself', () => {
+    const start = `${'{"seconds":'.repeat(100_000)}1${'}'.repeat(100_000)}`
+    const text = `[{"id":"a","isEnded":true,"startTimeZone":"UTC","end":"2024-03-06T10:00:00Z","start":${start}}]`
+    expect(parseZeroFirestore(text)).toEqual({ fasts: [], ongoing: 0, unreadable: 1 })
+  })
+
+  test('takes an id of at most 200 characters', () => {
+    const longest = 'a'.repeat(200)
+    const long = 'a'.repeat(201)
+    expect(read(JSON.stringify([fast({ ...times, id: longest })]))).toEqual([longest])
+    expect(read(JSON.stringify([{ data: fast({ ...times, id: long }), id: 'document-1' }]))).toEqual([
+      'document-1',
+    ])
+    const none = { fasts: [], ongoing: 0, unreadable: 1 }
+    expect(parseZeroFirestore(JSON.stringify([fast({ ...times, id: long })]))).toEqual(none)
+    expect(parseZeroFirestore(JSON.stringify({ [long]: fast(times) }))).toEqual(none)
+  })
+
+  test.each([
+    ['starts as 2000 does', '2000-01-01T00:00:00Z', '2000-01-01T16:00:00Z', 1],
+    ['starts before 2000', '1999-12-31T23:59:59Z', '2000-01-01T16:00:00Z', 0],
+    ['lasts 400 days', '2023-01-01T00:00:00Z', '2024-02-05T00:00:00Z', 1],
+    ['lasts longer than 400 days', '2023-01-01T00:00:00Z', '2024-02-05T00:00:01Z', 0],
+  ])('a fast that %s', (_name, start, end, readable) => {
+    const parsed = parseZeroFirestore(JSON.stringify([fast({ end, id: 'a', start })]))
+    expect(parsed.fasts).toHaveLength(readable)
+    expect(parsed.unreadable).toBe(1 - readable)
+  })
+
   test('finds no fasts in other records', () => {
     const none = { fasts: [], ongoing: 0, unreadable: 0 }
     expect(parseZeroFirestore('{"fasts": []}')).toEqual(none)

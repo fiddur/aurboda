@@ -3,8 +3,14 @@ import {
   BlobWriter,
   configure,
   type Entry,
+  type EntryGetDataOptions,
   ERR_ENCRYPTED,
+  ERR_INVALID_AUTHENTICATION_CODE,
+  ERR_INVALID_COMPRESSED_DATA,
+  ERR_INVALID_CRC32,
   ERR_INVALID_PASSWORD,
+  ERR_INVALID_UNCOMPRESSED_SIZE,
+  type FileEntry,
   Uint8ArrayWriter,
   ZipReader,
 } from '@zip.js/zip.js'
@@ -13,34 +19,54 @@ import type { ZipEntryLike, ZipLike } from './archiveEntries'
 
 configure({ useWebWorkers: false })
 
+/**
+ * What reading an encrypted entry fails with when its password is wrong. A ZipCrypto password is checked by one
+ * byte, so one wrong password in 256 passes the check and decrypts to garbage.
+ */
+const WRONG_PASSWORD_ERRORS = new Set([
+  ERR_INVALID_AUTHENTICATION_CODE,
+  ERR_INVALID_COMPRESSED_DATA,
+  ERR_INVALID_CRC32,
+  ERR_INVALID_PASSWORD,
+  ERR_INVALID_UNCOMPRESSED_SIZE,
+])
+
 /** zip.js's errors for an encrypted entry, said so the person knows to give, or fix, the password. */
 const passwordError = (error: unknown): unknown => {
-  const message = error instanceof Error ? error.message : undefined
+  const message = error instanceof Error ? error.message : ''
   if (message === ERR_ENCRYPTED) {
     return new Error('This ZIP is encrypted: enter its password and choose it again.')
   }
-  if (message === ERR_INVALID_PASSWORD) return new Error('Wrong password for this ZIP.')
+  if (WRONG_PASSWORD_ERRORS.has(message)) return new Error('Wrong password for this ZIP.')
   return error
 }
 
-const readData = async <T>(read: () => Promise<T>): Promise<T> => {
+const readData = async <T>(
+  entry: FileEntry,
+  read: (options: EntryGetDataOptions) => Promise<T>,
+): Promise<T> => {
+  if (!entry.encrypted) return read({})
   try {
-    return await read()
+    return await read({ checkCrc32: true })
   } catch (error) {
     throw passwordError(error)
   }
 }
 
 const entryOf = (entry: Entry): ZipEntryLike => ({
+  check: async () => {
+    if (entry.directory || !entry.encrypted) return
+    await readData(entry, () => entry.getData(new Uint8ArrayWriter(), { checkPasswordOnly: true }))
+  },
   directory: entry.directory,
   open: async () => {
     if (entry.directory) throw new Error(`${entry.filename} is a folder`)
-    return zipFromBlob(await readData(() => entry.getData(new BlobWriter())))
+    return zipFromBlob(await readData(entry, (options) => entry.getData(new BlobWriter(), options)))
   },
   path: entry.filename,
   read: async () => {
     if (entry.directory) throw new Error(`${entry.filename} is a folder`)
-    return readData(() => entry.getData(new Uint8ArrayWriter()))
+    return readData(entry, (options) => entry.getData(new Uint8ArrayWriter(), options))
   },
   size: entry.uncompressedSize,
   stream: () => {

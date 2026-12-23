@@ -1000,15 +1000,17 @@ The fasts logged in the [Zero](https://zerolongevity.com/) fasting app, with the
 2. Zero emails you a link to a ZIP file, `zero.zip`. Download it.
 3. In Aurboda, open **Data sources → Import → Zero**. The ZIP is encrypted: enter the password Zero gave you for it
    in **Password**, then choose the ZIP file, unopened. It is decrypted in the browser, and the password is not
-   sent. A ZIP that is not encrypted needs no password; an encrypted one chosen without it, or with a wrong one, is
-   not read and the page says so.
+   sent; the field is emptied when the import is done. The password is checked before the import starts: an
+   encrypted ZIP chosen without it, or with a wrong one, starts nothing and the page says so. (With ZipCrypto
+   encryption 1 wrong password in 256 passes that check; the file then fails with the same message.) A ZIP that
+   is not encrypted needs no password.
 
 ### What is read
 
 Only `firestore.json`, in `data/zero-fasting-data_<id>/` (matched by name at any depth; what macOS adds to a ZIP is
 left out). It holds records of many kinds, laid out differently from one export to
 the next: one flat array in early 2026, `{ <collection>: [{ id, data }] }` in December 2026. So the import looks for
-fasts at any depth and tells them by their fields. A **fast** is a record with a
+fasts at any depth down to 32 levels and tells them by their fields. A **fast** is a record with a
 `startTimeZone`, or with both a `goal` and `isEnded`; meal windows, mood check-ins, badges, challenges, settings and
 billing events are left alone. Of a fast, the import reads `id`, `start`, `endWithSeconds` (or `end`, rounded to
 the minute, on records that lack it), `isEnded` and `goal.hours`.
@@ -1022,15 +1024,18 @@ landed from the catalogue if the user does not have it yet.
 
 A fast Aurboda has already (this import's, or a fasting of any source starting and ending within a minute of it) is
 counted as already there; one deleted here stays deleted. So a newer export can be imported again. The fast still
-running when the export was made (`isEnded` false), a fast without a readable start and end, and one ending before it
-starts are left out and counted in the message: `<n> fasts imported, <m> already in Aurboda; <k> ongoing fasts left
-out`. A fast listed twice is stored once.
+running when the export was made (`isEnded` false) and unreadable fasts are left out and counted in the message:
+`<n> fasts imported, <m> already in Aurboda; <k> ongoing fasts left out`. A fast listed twice is stored once.
+
+A fast is unreadable when it has no id of at most 200 characters or no readable start and end, ends before it starts,
+starts before 2000 or lasts longer than 400 days. The message counts those as `<n> fasts without a readable start and
+end left out`.
 
 Times may be ISO strings, epoch numbers or Firestore timestamp objects, and field names camelCase or snake_case. A
 record without its own `id` takes that of the document holding it, or the key it is under.
 
 There is no index: the file is one item, keyed on its path. A file where nothing looks like a fast is skipped, with
-a message saying that Zero may have changed its export, and one that is not JSON fails.
+a message saying that Zero may have changed its export, and one that is not JSON, or is larger than 64 MB, fails.
 
 ### Not imported
 

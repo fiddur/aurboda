@@ -2,7 +2,7 @@ import { type ArchiveImportSourceInfo, archiveImportSourceInfo } from '@aurboda/
 import { BlobReader, BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import { describe, expect, test } from 'vitest'
 
-import { archiveFormat, type ArchiveSource, openArchive, type ReadOptions } from './archiveSource'
+import { archiveFormat, type ArchiveSource, openArchive, type ReadOptions, zipArchive } from './archiveSource'
 import { gzipBytes } from './runArchiveImport'
 import { tarOf } from './testTar'
 
@@ -125,6 +125,30 @@ describe('openArchive', () => {
     await expect(
       readAll(archive, ['Takeout/Fit/All Data/hr.json'], { signal: controller.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  test('checks whether a ZIP can be read by its first listed item, and has no such check for a tar', async () => {
+    const checked: string[] = []
+    const entry = (path: string) => ({
+      check: async () => {
+        checked.push(path)
+        throw new Error('Wrong password')
+      },
+      directory: false,
+      open: async () => ({ entries: async () => [] }),
+      path,
+      read: async () => new Uint8Array(),
+      size: 0,
+    })
+    const paths = ['readme.txt', 'Takeout/Fit/Activities/1.tcx', 'Takeout/Fit/Activities/2.tcx']
+    const zip = zipArchive({ entries: async () => paths.map(entry) })
+    await zip.list(info)
+
+    await expect(zip.checkReadable?.()).rejects.toThrow('Wrong password')
+    expect(checked).toEqual(['Takeout/Fit/Activities/1.tcx'])
+    expect(
+      (await openArchive(new Blob([takeout() as Uint8Array<ArrayBuffer>]))).checkReadable,
+    ).toBeUndefined()
   })
 
   test('refuses a file that is neither a ZIP nor a tar', async () => {

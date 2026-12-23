@@ -1,11 +1,11 @@
 import type { ArchiveImportRun, ArchiveImportSourceInfo, ImportArchiveFileBody } from '@aurboda/api-spec'
 
 import { archiveImportSourceInfo } from '@aurboda/api-spec'
+import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js'
 import { describe, expect, test, vi } from 'vitest'
 
-import type { ArchiveListing, ArchiveSource, ReadOptions } from './archiveSource'
-
 import { type ArchiveFile, MAX_READ_BYTES, TOO_LARGE_TO_READ } from './archiveEntries'
+import { type ArchiveListing, type ArchiveSource, openArchive, type ReadOptions } from './archiveSource'
 import { ARCHIVE_IMPORT_CSV_PART_BYTES } from './csvSplit'
 import {
   type ArchiveImportApi,
@@ -179,6 +179,67 @@ describe('runArchiveImport', () => {
     })
     expect(updates.map((u) => u.phase)).toContain('items')
     expect(updates.at(-1)?.phase).toBe('done')
+  })
+
+  describe('an encrypted ZIP', () => {
+    const PASSWORD = 'correct-horse-battery'
+    const PATH = 'data/firestore.json'
+    const zero = archiveImportSourceInfo('zero')
+
+    /** Runs the import of the ZIP opened with `password`, keeping what each `api` method is called with. */
+    const importWith = async (password?: string) => {
+      const writer = new ZipWriter(new BlobWriter('application/zip'), { password: PASSWORD })
+      await writer.add(PATH, new TextReader('[{"id":"a"}]'))
+      const archive = await openArchive(await writer.close(), password)
+      const listing = await archive.list(zero)
+      const calls: { args: unknown[]; method: string }[] = []
+      const fake = fakeApi()
+      const kept =
+        <A extends unknown[], R>(method: string, call: (...args: A) => R) =>
+        (...args: A): R => {
+          calls.push({ args, method })
+          return call(...args)
+        }
+      const api: ArchiveImportApi = {
+        check: kept('check', fake.check),
+        complete: kept('complete', fake.complete),
+        get: kept('get', fake.get),
+        sendFile: kept('sendFile', fake.sendFile),
+        start: kept('start', fake.start),
+      }
+      const phases: string[] = []
+      const result = runArchiveImport({
+        api,
+        archive,
+        encode: identity,
+        info: zero,
+        listing,
+        onProgress: ({ phase }) => phases.push(phase),
+      })
+      return { calls, fake, phases, result }
+    }
+
+    test.each([
+      ['without a password', undefined, 'This ZIP is encrypted: enter its password and choose it again.'],
+      ['with a wrong one', 'guess', 'Wrong password for this ZIP.'],
+    ])('chosen %s starts no run', async (_name, password, message) => {
+      const { calls, phases, result } = await importWith(password)
+
+      await expect(result).rejects.toThrow(message)
+      expect(calls).toEqual([])
+      expect(phases).toEqual([])
+    })
+
+    test('is imported without the password being sent', async () => {
+      const { calls, fake, result } = await importWith(PASSWORD)
+
+      expect(await result).toMatchObject({ local: [], phase: 'done' })
+      expect(calls.map((call) => call.method)).toEqual(['start', 'check', 'sendFile', 'complete'])
+      expect(fake.sent.map((body) => [body.path, atob(body.content_base64)])).toEqual([
+        [PATH, '[{"id":"a"}]'],
+      ])
+      expect(JSON.stringify(calls)).not.toContain(PASSWORD)
+    })
   })
 
   test('sends at most three files at a time', async () => {

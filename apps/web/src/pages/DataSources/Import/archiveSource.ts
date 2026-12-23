@@ -27,12 +27,18 @@ export interface ArchiveSource {
     onFile: (file: ArchiveFile) => Promise<void>,
     options?: ReadOptions,
   ) => Promise<void>
+  /** Rejects, saying why, when the archive's password does not open what it lists. Needs `list` first. */
+  checkReadable?: () => Promise<void>
 }
 
 /** A ZIP: read in place, the items in the order of the item pattern each matches first. */
 export const zipArchive = (zip: ZipLike): ArchiveSource => {
   let listed: { entries: ArchiveEntries; info: ArchiveImportSourceInfo } | null = null
   return {
+    checkReadable: async () => {
+      if (!listed) throw new Error('The archive is not listed yet')
+      await listed.entries.items[0]?.check?.()
+    },
     list: async (info, { signal } = {}) => {
       signal?.throwIfAborted()
       const entries = await listArchiveEntries(zip, info)

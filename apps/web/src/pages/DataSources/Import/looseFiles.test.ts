@@ -43,6 +43,7 @@ describe('looseFilesArchive', () => {
 
     const listing = await archive.list(info)
 
+    expect(archive.checkReadable).toBeUndefined()
     expect(listing.index).toEqual([])
     expect(listing.items.map((item) => item.path)).toEqual([
       'run.fit',
