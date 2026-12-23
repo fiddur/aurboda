@@ -79,8 +79,11 @@
 }
 
 .au-row {
-  position: relative;
   cursor: pointer;
+}
+
+.au-row td {
+  position: relative;
 }
 
 .au-row:hover {
@@ -91,7 +94,8 @@
   font-weight: 500;
 }
 
-.au-name::after {
+.au-name::after,
+.au-cell-link {
   content: '';
   position: absolute;
   inset: 0;

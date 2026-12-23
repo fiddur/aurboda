@@ -42,6 +42,25 @@ function SortHeader({
   )
 }
 
+// Each cell carries its own link rather than one overlay on the <tr>: Safari does not make a
+// positioned table row the containing block of its absolutely positioned descendants.
+function RowCell({
+  href,
+  class: className,
+  children,
+}: {
+  href: string
+  class?: string
+  children: ComponentChildren
+}) {
+  return (
+    <td class={className}>
+      <a href={href} class="au-cell-link" tabIndex={-1} aria-hidden="true" />
+      {children}
+    </td>
+  )
+}
+
 function UserRow({ user, now }: { user: AdminUserOverview; now: Date }) {
   const href = `/admin/users/${encodeURIComponent(user.username)}`
   const apiReads = user.use.mcp.reads_30d + user.use.api.reads_30d
@@ -55,32 +74,34 @@ function UserRow({ user, now }: { user: AdminUserOverview; now: Date }) {
         {user.is_admin && <span class="au-badge">admin</span>}
         {user.email && <div class="au-sub">{user.email}</div>}
       </td>
-      <td>
+      <RowCell href={href}>
         {user.created_at ? (
           new Date(user.created_at).toLocaleDateString()
         ) : (
           <span class="au-muted">before tracking</span>
         )}
-      </td>
-      <td>
+      </RowCell>
+      <RowCell href={href}>
         <span class={`au-plan au-plan-${plan.tone}`}>{plan.text}</span>
-      </td>
-      <td class="au-num">{formatBytes(user.storage_bytes)}</td>
-      <td>
+      </RowCell>
+      <RowCell href={href} class="au-num">
+        {formatBytes(user.storage_bytes)}
+      </RowCell>
+      <RowCell href={href}>
         <div class="au-num-inline">
           {formatPerDay(user.ingest.per_day_7d)} / {formatPerDay(user.ingest.per_day_30d)}
         </div>
         <div class="au-sub">{formatRelative(user.ingest.last_at, now)}</div>
         {user.ingest.sources.length > 0 && <div class="au-sub">{user.ingest.sources.join(', ')}</div>}
-      </td>
-      <td>
+      </RowCell>
+      <RowCell href={href}>
         <div>{formatRelative(user.last_ui_at, now)}</div>
         <div class="au-sub">{user.use.web.active_days_30d} of 30 days</div>
-      </td>
-      <td>
+      </RowCell>
+      <RowCell href={href}>
         <div>{formatRelative(user.last_api_at, now)}</div>
         <div class="au-sub">{apiReads} reads</div>
-      </td>
+      </RowCell>
     </tr>
   )
 }
