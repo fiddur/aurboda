@@ -424,6 +424,12 @@ describe('stravaClient.getAccessToken', () => {
     async () => ({ clientId: 'client-id', clientSecret: 'client-secret' }),
     'https://example.com/api',
   )
+  const expired = {
+    access_token: 'old',
+    expires_at: new Date('2020-01-01T00:00:00Z'),
+    provider: 'strava',
+    refresh_token: 'refresh-1',
+  }
   const rejection = (errors: unknown[]) =>
     Object.assign(new Error('Request failed with status code 400'), {
       response: { data: { errors, message: 'Bad Request' }, status: 400 },
@@ -431,12 +437,7 @@ describe('stravaClient.getAccessToken', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(getOAuthToken).mockResolvedValue({
-      access_token: 'old',
-      expires_at: new Date('2020-01-01T00:00:00Z'),
-      provider: 'strava',
-      refresh_token: 'refresh-1',
-    })
+    vi.mocked(getOAuthToken).mockResolvedValue(expired)
   })
 
   test.each([
@@ -458,5 +459,77 @@ describe('stravaClient.getAccessToken', () => {
 
     await expect(client.getAccessToken('alice')).rejects.toThrow()
     expect(markOAuthTokenRefused).not.toHaveBeenCalled()
+  })
+
+  const refreshed = (access_token: string) => ({
+    data: { access_token, expires_at: 1_795_000_000, refresh_token: 'refresh-2' },
+  })
+
+  test('concurrent callers for one user share one exchange', async () => {
+    const exchange = Promise.withResolvers<ReturnType<typeof refreshed>>()
+    mockedAxios.post = vi.fn().mockReturnValue(exchange.promise)
+
+    const calls = Promise.all([1, 2, 3].map(() => client.getAccessToken('alice')))
+    await vi.waitFor(() => expect(mockedAxios.post).toHaveBeenCalled())
+    exchange.resolve(refreshed('new'))
+
+    expect(await calls).toEqual(['new', 'new', 'new'])
+    expect(mockedAxios.post).toHaveBeenCalledTimes(1)
+    expect(upsertOAuthToken).toHaveBeenCalledTimes(1)
+  })
+
+  test('different users do not share a refresh', async () => {
+    mockedAxios.post = vi
+      .fn()
+      .mockResolvedValueOnce(refreshed('for-alice'))
+      .mockResolvedValueOnce(refreshed('for-bob'))
+
+    expect(await Promise.all([client.getAccessToken('alice'), client.getAccessToken('bob')])).toEqual([
+      'for-alice',
+      'for-bob',
+    ])
+    expect(mockedAxios.post).toHaveBeenCalledTimes(2)
+  })
+
+  test('a call after a settled refresh, failed or not, makes its own exchange', async () => {
+    mockedAxios.post = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('timeout'))
+      .mockResolvedValueOnce(refreshed('second'))
+      .mockResolvedValueOnce(refreshed('third'))
+
+    await expect(client.getAccessToken('alice')).rejects.toThrow('timeout')
+    expect(await client.getAccessToken('alice')).toBe('second')
+    expect(await client.getAccessToken('alice')).toBe('third')
+    expect(mockedAxios.post).toHaveBeenCalledTimes(3)
+  })
+
+  test('a refusal after another writer replaced the token returns the stored one', async () => {
+    vi.mocked(getOAuthToken)
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce({
+        access_token: 'theirs',
+        expires_at: new Date(Date.now() + 3_600_000),
+        provider: 'strava',
+        refresh_token: 'refresh-2',
+      })
+    mockedAxios.post = vi
+      .fn()
+      .mockRejectedValue(rejection([{ code: 'invalid', field: 'refresh_token', resource: 'RefreshToken' }]))
+
+    expect(await client.getAccessToken('alice')).toBe('theirs')
+    expect(markOAuthTokenRefused).not.toHaveBeenCalled()
+  })
+
+  test('a refusal when the replacing token has expired too rejects and marks the token that was sent', async () => {
+    const error = rejection([{ code: 'invalid', field: 'refresh_token', resource: 'RefreshToken' }])
+    vi.mocked(getOAuthToken)
+      .mockResolvedValueOnce(expired)
+      .mockResolvedValueOnce({ ...expired, access_token: 'theirs', refresh_token: 'refresh-2' })
+    mockedAxios.post = vi.fn().mockRejectedValue(error)
+
+    await expect(client.getAccessToken('alice')).rejects.toBe(error)
+    expect(getOAuthToken).toHaveBeenCalledTimes(2)
+    expect(markOAuthTokenRefused).toHaveBeenCalledWith('alice', 'strava', 'refresh-1')
   })
 })
