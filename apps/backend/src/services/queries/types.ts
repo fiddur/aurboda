@@ -86,6 +86,9 @@ export interface SyncProvider {
   syncGravlIfNeeded: (user: string) => Promise<void>
   syncHomeAssistantIfNeeded: (user: string) => Promise<void>
   syncWeatherIfNeeded: (user: string) => Promise<void>
+  syncDropboxIfNeeded: (user: string) => Promise<void>
+  syncWithingsIfNeeded: (user: string) => Promise<void>
+  syncWahooIfNeeded: (user: string) => Promise<void>
 }
 
 export interface MetricDataPoint {

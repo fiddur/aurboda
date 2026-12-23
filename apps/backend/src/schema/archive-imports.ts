@@ -18,6 +18,10 @@ export const archiveImportsTables: Record<string, string> = {
       completed_at  TIMESTAMPTZ
     )
   `,
+  // A run abandons only open runs of its own origin, so a Dropbox pass and a manual upload never end each other's.
+  archive_import_runs_origin: `
+    ALTER TABLE archive_import_runs ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'manual'
+  `,
   archive_import_runs_indexes: `
     CREATE INDEX IF NOT EXISTS idx_archive_import_runs_source ON archive_import_runs (source, created_at DESC)
   `,

@@ -34,6 +34,9 @@ describe('sync router', () => {
     resetStravaSyncState: vi.fn().mockResolvedValue(undefined),
     storeMediaPlays: vi.fn().mockResolvedValue({ plays_received: 0, plays_stored: 0 }),
     getStravaSyncStates: vi.fn().mockResolvedValue([]),
+    getWithingsSyncStatus: vi.fn().mockResolvedValue({ push: { status: 'unknown' }, states: [] }),
+    resetWithingsSyncState: vi.fn().mockResolvedValue(undefined),
+    syncWithings: vi.fn().mockResolvedValue(null),
     getSyncStatus: vi.fn().mockResolvedValue({ states: {} }),
     syncStrava: vi.fn().mockResolvedValue({ status: 'syncing' }),
     syncCalendars: vi.fn().mockResolvedValue([]),
@@ -398,6 +401,60 @@ describe('sync router', () => {
     })
   })
 
+  describe('withings endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('POST /sync/withings passes the options through and returns the result', async () => {
+      const result = { groups_processed: 2, points_written: 3, status: 'success' }
+      const syncWithings = vi.fn().mockResolvedValue(result)
+      const response = await request(appWith({ syncWithings }))
+        .post('/sync/withings')
+        .send({ full_resync: true, start_date: '2024-01-01' })
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ result, success: true })
+      expect(syncWithings).toHaveBeenCalledWith('testuser', {
+        fullResync: true,
+        startDate: new Date('2024-01-01'),
+      })
+    })
+
+    test('POST /sync/withings answers 400 when Withings is not connected', async () => {
+      const response = await request(appWith({ syncWithings: vi.fn().mockResolvedValue(null) }))
+        .post('/sync/withings')
+        .send({})
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({ error: 'Withings is not connected', success: false })
+    })
+
+    test('GET /sync/withings/status carries the push state, DELETE resets the state', async () => {
+      const push = { checked_at: null, error: null, status: 'unknown' }
+      const states = [
+        {
+          error_message: null,
+          last_sync_time: null,
+          provider: 'withings',
+          retry_after: null,
+          status: 'idle',
+        },
+      ]
+      const resetWithingsSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({
+        getWithingsSyncStatus: vi.fn().mockResolvedValue({ push, states }),
+        resetWithingsSyncState,
+      })
+      const status = await request(app).get('/sync/withings/status')
+      expect(status.body).toEqual({ push, states, success: true })
+      const reset = await request(app).delete('/sync/withings/state')
+      expect(reset.body).toEqual({ success: true })
+      expect(resetWithingsSyncState).toHaveBeenCalledWith('testuser')
+    })
+  })
+
   describe('weather endpoints', () => {
     const result = { cells: 2, cells_deferred: 0, hours_stored: 48, status: 'success' as const }
 
@@ -466,6 +523,110 @@ describe('sync router', () => {
       expect(reset.status).toBe(200)
       expect(resetWeatherSyncState).toHaveBeenCalledWith('testuser')
       expect(mockDeps.processHealthConnectData).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('dropbox endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('returns 400 when the integration is not wired', async () => {
+      const response = await request(createTestApp()).post('/sync/dropbox').send({})
+      expect(response.status).toBe(400)
+    })
+
+    test.each(['syncing', 'already_syncing', 'not_connected'] as const)(
+      'POST /sync/dropbox answers 202 with %s',
+      async (status) => {
+        const startDropboxSync = vi.fn().mockResolvedValue(status)
+        const response = await request(appWith({ startDropboxSync })).post('/sync/dropbox').send({})
+        expect(response.status).toBe(202)
+        expect(response.body).toEqual({ status, success: true })
+        expect(startDropboxSync).toHaveBeenCalledWith('testuser')
+      },
+    )
+
+    test('GET /sync/dropbox/status and DELETE /sync/dropbox/state', async () => {
+      const states = [
+        {
+          error_message: 'Folder /Apps/WahooFitness not found in Dropbox',
+          last_sync_time: null,
+          provider: 'dropbox',
+          retry_after: null,
+          status: 'error' as const,
+        },
+      ]
+      const resetDropboxSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({ getDropboxSyncStates: vi.fn().mockResolvedValue(states), resetDropboxSyncState })
+
+      const status = await request(app).get('/sync/dropbox/status')
+      expect(status.body).toEqual({ states, success: true })
+
+      const reset = await request(app).delete('/sync/dropbox/state')
+      expect(reset.status).toBe(200)
+      expect(resetDropboxSyncState).toHaveBeenCalledWith('testuser')
+      expect(mockDeps.processHealthConnectData).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('wahoo endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('returns 400 when the integration is not wired', async () => {
+      const response = await request(createTestApp()).post('/sync/wahoo').send({})
+      expect(response.status).toBe(400)
+    })
+
+    test.each(['syncing', 'already_syncing', 'not_connected'] as const)(
+      'POST /sync/wahoo answers 202 with %s',
+      async (status) => {
+        const startWahooSync = vi.fn().mockResolvedValue(status)
+        const response = await request(appWith({ startWahooSync })).post('/sync/wahoo').send({})
+        expect(response.status).toBe(202)
+        expect(response.body).toEqual({ status, success: true })
+        expect(startWahooSync).toHaveBeenCalledWith('testuser')
+      },
+    )
+
+    test('GET /sync/wahoo/status and DELETE /sync/wahoo/state', async () => {
+      const states = [
+        {
+          error_message: null,
+          last_sync_time: '2026-06-01T12:00:00.000Z',
+          provider: 'wahoo',
+          retry_after: '2026-06-01T12:05:00.000Z',
+          status: 'idle' as const,
+        },
+      ]
+      const resetWahooSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({ getWahooSyncStates: vi.fn().mockResolvedValue(states), resetWahooSyncState })
+
+      const status = await request(app).get('/sync/wahoo/status')
+      expect(status.body).toEqual({ states, success: true })
+
+      const withHistory = appWith({
+        getWahooHistory: vi.fn().mockResolvedValue({ complete: false, next_page: 4 }),
+        getWahooSyncStates: vi.fn().mockResolvedValue(states),
+      })
+      expect((await request(withHistory).get('/sync/wahoo/status')).body).toEqual({
+        history_complete: false,
+        history_next_page: 4,
+        states,
+        success: true,
+      })
+
+      const reset = await request(app).delete('/sync/wahoo/state')
+      expect(reset.status).toBe(200)
+      expect(resetWahooSyncState).toHaveBeenCalledWith('testuser')
     })
   })
 

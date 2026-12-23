@@ -28,13 +28,7 @@ import garminConnectPkg from '@fiddur/garmin-connect'
 const { GarminConnect } = garminConnectPkg
 
 import { auditError, auditInfo } from '../../services/audit-log.ts'
-import {
-  garminClient,
-  type GarminClientDeps,
-  isGarminNotFound,
-  isGarminSessionAuthError,
-  redactSecret,
-} from './client.ts'
+import { garminClient, type GarminClientDeps, isGarminNotFound, isGarminSessionAuthError } from './client.ts'
 
 const testUser = 'test-user'
 const storedTokens = { oauth1: 'stored-token1', oauth2: 'stored-token2' }
@@ -140,22 +134,6 @@ describe('garminClient', () => {
       await expect(client.login(testUser, 'user@example.com', password)).rejects.toThrow(
         /^Garmin SSO login failed$/,
       )
-    })
-  })
-
-  describe('redactSecret', () => {
-    it('removes the raw, JSON-escaped and URL-encoded forms of the secret', () => {
-      const secret = 'a"b\\c d&e'
-      const message = `raw=${secret} json=${JSON.stringify(secret)} url=${encodeURIComponent(secret)}`
-      const out = redactSecret(message, secret)
-      expect(out).not.toContain(secret)
-      expect(out).not.toContain(JSON.stringify(secret).slice(1, -1))
-      expect(out).not.toContain(encodeURIComponent(secret))
-      expect(out).toContain('[REDACTED]')
-    })
-
-    it('leaves the message alone for an empty secret', () => {
-      expect(redactSecret('nothing to see', '')).toBe('nothing to see')
     })
   })
 

@@ -4,6 +4,8 @@ import { detailUrl } from './constants'
 import { savedAsPlan } from './planModel'
 import { exerciseListLabel, type RepeatCandidate, sessionDateLabel } from './startModel'
 
+const repeatUrl = (id: string) => `/strength/live?repeat=${encodeURIComponent(id)}`
+
 export const RecentSessions = ({
   candidates,
   isError,
@@ -15,7 +17,7 @@ export const RecentSessions = ({
   isError: boolean
   isLoading: boolean
   plans: StrengthPlan[]
-  onStart: (url: string) => void
+  onStart: (event: MouseEvent, url: string) => void
 }) => (
   <section class="strength-section">
     <h2>Recent sessions</h2>
@@ -41,13 +43,9 @@ export const RecentSessions = ({
                   Save as a workout
                 </a>
               )}
-              <button
-                type="button"
-                class="btn-secondary"
-                onClick={() => onStart(`/strength/live?repeat=${encodeURIComponent(c.id)}`)}
-              >
+              <a class="btn-secondary" href={repeatUrl(c.id)} onClick={(e) => onStart(e, repeatUrl(c.id))}>
                 Repeat
-              </button>
+              </a>
             </div>
           </li>
         )

@@ -83,20 +83,24 @@ const mapItem = (row: QueryResultRow): ArchiveImportItemRecord => ({
   updated_at: new Date(row.updated_at),
 })
 
-/** Starts a run, abandoning any run of the same source still open. */
+/** What opened a run: a manual upload, or a server-side pass or webhook that imports on its own. */
+export type ArchiveImportOrigin = 'manual' | 'dropbox' | 'wahoo' | 'wahoo_webhook'
+
+/** Starts a run, abandoning any run of the same source and origin still open. */
 export const createArchiveImportRun = async (
   user: string,
   source: ArchiveImportSource,
+  origin: ArchiveImportOrigin = 'manual',
 ): Promise<ArchiveImportRunRecord> => {
   const result = await query(
     user,
     `WITH abandoned AS (
        UPDATE archive_import_runs SET status = 'abandoned', updated_at = NOW()
-        WHERE source = $1 AND status = 'open'
+        WHERE source = $1 AND origin = $2 AND status = 'open'
      )
-     INSERT INTO archive_import_runs (source) VALUES ($1)
+     INSERT INTO archive_import_runs (source, origin) VALUES ($1, $2)
      RETURNING id, source, status, warnings, created_at, updated_at, completed_at, '{}'::jsonb AS counts`,
-    [source],
+    [source, origin],
   )
   return mapRun(result.rows[0])
 }

@@ -2,6 +2,12 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
+import {
+  dropboxFolderResponseSchema,
+  dropboxSyncResponseSchema,
+  dropboxSyncStatusResponseSchema,
+  setDropboxFolderBodySchema,
+} from '../schemas/dropbox.ts'
 import { ownTracksResponseSchema } from '../schemas/locations.ts'
 import {
   outboundSyncFailBodySchema,
@@ -32,7 +38,11 @@ import {
   syncResponseSchema,
   syncStateResetQuerySchema,
   syncStravaBodySchema,
+  syncWithingsBodySchema,
+  withingsSyncResponseSchema,
+  withingsSyncStatusResponseSchema,
 } from '../schemas/sync.ts'
+import { wahooSyncResponseSchema, wahooSyncStatusResponseSchema } from '../schemas/wahoo.ts'
 import {
   ouraWebhookBodySchema,
   ouraWebhookChallengeQuerySchema,
@@ -40,7 +50,10 @@ import {
   stravaWebhookBodySchema,
   stravaWebhookChallengeQuerySchema,
   stravaWebhookChallengeResponseSchema,
+  wahooWebhookBodySchema,
   webhookOkSchema,
+  withingsNotifyBodySchema,
+  withingsNotifyQuerySchema,
 } from '../schemas/webhooks.ts'
 import { errorResponse } from './responses.ts'
 
@@ -171,6 +184,78 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/sync/calendars/state': { delete: resetState('calendar') },
   '/sync/calendars/status': { get: syncStatus('calendar', calendarSyncStatusResponseSchema) },
+  '/dropbox/folder': {
+    get: {
+      description:
+        'The Dropbox folder whose activity files are imported (default /Apps/WahooFitness, where the Wahoo app saves rides), whether a Dropbox account is connected, and its email when Dropbox answers. The same as the get_dropbox_folder MCP tool.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: dropboxFolderResponseSchema } },
+          description: 'The folder and the connection',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get the Dropbox import folder',
+      tags: ['Sync'],
+    },
+    put: {
+      description:
+        'Choose the Dropbox folder whose activity files (FIT, GPX and TCX, gzipped or not, in it and its subfolders) are imported. Changing it lists the new folder from the start at the next sync; files already imported are recognised by their content and not imported twice. The same as the set_dropbox_folder MCP tool.',
+      requestBody: { content: { 'application/json': { schema: setDropboxFolderBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: dropboxFolderResponseSchema } },
+          description: 'The folder after the change',
+        },
+        400: errorResponse('Not a folder path starting with /'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Set the Dropbox import folder',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/dropbox': {
+    post: {
+      description:
+        'Import the activity files new in the chosen Dropbox folder since the last sync (on the first sync, every file in it), each through an archive import of the source activity_files, so a pass shows in the import history. The pass runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/dropbox/status`. The same as the sync_dropbox MCP tool.',
+      responses: {
+        202: {
+          content: { 'application/json': { schema: dropboxSyncResponseSchema } },
+          description: 'Sync started in the background, one was already running, or Dropbox is not connected',
+        },
+        400: errorResponse('Dropbox integration unavailable'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Dropbox activity files',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/dropbox/state': { delete: resetState('Dropbox') },
+  '/sync/dropbox/status': { get: syncStatus('Dropbox', dropboxSyncStatusResponseSchema) },
+  '/sync/wahoo': {
+    post: {
+      description:
+        "Import the Wahoo workouts not imported yet (on the first sync, the whole history): each workout's FIT file goes through an archive import of the source activity_files, one run per pass, so a pass shows in the import history. A workout Wahoo has no file for yet is tried again for three days. The pass stops early, keeping what it did, when Wahoo's rate limit runs low, and the next pass goes on from there. It runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/wahoo/status`. The same as the sync_wahoo MCP tool.",
+      responses: {
+        202: {
+          content: { 'application/json': { schema: wahooSyncResponseSchema } },
+          description: 'Sync started in the background, one was already running, or Wahoo is not connected',
+        },
+        400: errorResponse('Wahoo integration unavailable'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Wahoo workouts',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/wahoo/state': {
+    delete: {
+      ...resetState('Wahoo'),
+      description:
+        'Forget the Wahoo sync state: status, error message, rate-limit hold and last sync time. Which workouts were already imported is kept, so the next sync does not fetch them again. Use it to recover from a sync stuck in "syncing" or to clear a rate-limit hold. Stored data is kept.',
+    },
+  },
+  '/sync/wahoo/status': { get: syncStatus('Wahoo', wahooSyncStatusResponseSchema) },
   '/sync/garmin': {
     post: {
       description:
@@ -294,6 +379,32 @@ export const paths: ZodOpenApiPathsObject = {
       " `queue` has the Strava job queue's counts when the queue runs on this server.",
     ),
   },
+  '/sync/withings': {
+    post: {
+      description:
+        'Sync body measurements from Withings: weight and body composition, blood pressure, heart rate, SpO2, temperature and VO2 max. Without full_resync it reads what Withings created or changed since a day before the last sync; a first sync or full_resync reads the last 365 days (or from start_date), and the background sync then walks the older history a year at a time. A measurement already in Aurboda, or deleted here, is left as it is. The same as the sync_withings MCP tool.',
+      requestBody: { content: { 'application/json': { schema: syncWithingsBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: withingsSyncResponseSchema } },
+          description: 'Sync result',
+        },
+        400: errorResponse('Invalid body, Withings not connected, or the integration is not available'),
+        500: errorResponse('The sync failed unexpectedly'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Withings measurements',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/withings/state': { delete: resetState('Withings', { keepsLastSync: true }) },
+  '/sync/withings/status': {
+    get: syncStatus(
+      'Withings',
+      withingsSyncStatusResponseSchema,
+      ' `push` tells whether Withings notifies this server of new measurements, and why it does not when the subscription failed.',
+    ),
+  },
   '/webhooks/garmin/{token}': {
     post: {
       description:
@@ -343,7 +454,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        "Oura's webhook event receiver: a create or update of a user's data schedules a sync of that data type for the user Oura names, a few seconds later so bursts are coalesced. Events for unknown users or data types are acknowledged and ignored. Served only while the Oura webhook is enabled by an admin.",
+        "Oura's webhook event receiver: a create or update of a user's data schedules a sync of that data type for the user Oura names, a few seconds later so bursts are coalesced. Oura signs each event: `x-oura-signature` is the uppercase hex HMAC-SHA256 of `x-oura-timestamp` followed by the body, under the Oura app's client secret, and the timestamp must be within 15 minutes of now. An event without those headers is refused. Events for unknown users or data types are acknowledged and ignored. Served only while the Oura webhook is enabled by an admin.",
       requestBody: { content: { 'application/json': { schema: ouraWebhookBodySchema } } },
       responses: {
         200: {
@@ -351,7 +462,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Event acknowledged',
         },
         400: errorResponse('Invalid body'),
-        403: errorResponse('Wrong verification token'),
+        401: errorResponse(
+          'The signature is missing or does not match, or its timestamp is too far from now',
+        ),
         404: errorResponse('The Oura webhook is not enabled'),
       },
       summary: 'Receive an Oura webhook event',
@@ -387,6 +500,51 @@ export const paths: ZodOpenApiPathsObject = {
         },
       },
       summary: 'Receive a Strava webhook event',
+      tags: ['Sync'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/webhooks/wahoo': {
+    post: {
+      description:
+        "Wahoo's webhook event receiver. The body's `webhook_token` must equal the token an admin set as `wahoo_webhook_token` (and typed into the Wahoo app's settings); without one configured, or with another, the event is answered 401. A `workout_summary` event for a connected user is answered 200 at once and its FIT file (`workout_summary.file.url`) is then imported in the background through an archive import of the source activity_files, one run per event; a workout already imported is skipped, and one without a file yet is left for the scheduled sync. Other events, unknown users and bodies without a workout are answered 200 and ignored, so Wahoo does not send them again.",
+      requestBody: { content: { 'application/json': { schema: wahooWebhookBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: webhookOkSchema } },
+          description: 'Event acknowledged',
+        },
+        401: errorResponse('No webhook token configured, or the event carries another'),
+        413: errorResponse('Body too large'),
+      },
+      summary: 'Receive a Wahoo webhook event',
+      tags: ['Sync'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/webhooks/withings': {
+    get: {
+      description:
+        'Answers 200 with an empty body, as Withings requires of the notify URL before it accepts a subscription (it checks with HEAD, which is served the same way).',
+      responses: { 200: { description: 'Reachable' } },
+      summary: 'Check the Withings notify URL',
+      tags: ['Sync'],
+      'x-audience': 'webhook',
+    },
+    post: {
+      description:
+        "Withings' data notification receiver, answered at once with 200 whatever the body, so Withings neither retries nor drops the subscription. Notifications are unsigned and only name a user, so each user's callback URL carries a `token`: one for a connected user with that user's token schedules that user's incremental sync a few seconds later (bursts are coalesced), whose window the notified range may widen by up to 30 days. A profile notice of unlink or delete only makes the server check the user's grant with Withings. Unknown users, wrong or missing tokens and unreadable bodies are ignored.",
+      requestParams: { query: withingsNotifyQuerySchema },
+      requestBody: {
+        content: { 'application/x-www-form-urlencoded': { schema: withingsNotifyBodySchema } },
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: webhookOkSchema } },
+          description: 'Notification acknowledged',
+        },
+      },
+      summary: 'Receive a Withings notification',
       tags: ['Sync'],
       'x-audience': 'webhook',
     },

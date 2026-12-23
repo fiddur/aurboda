@@ -10,6 +10,8 @@ export interface ArchiveFile {
   read: () => Promise<Uint8Array>
   /** The bytes a piece at a time, where the archive can hand them over so, however large the file. */
   stream?: () => ReadableStream<Uint8Array>
+  /** Rejects, saying why, when the entry is encrypted and the archive's password does not open it. */
+  check?: () => Promise<void>
 }
 
 export interface ZipEntryLike {
@@ -18,6 +20,8 @@ export interface ZipEntryLike {
   size: number
   read: () => Promise<Uint8Array>
   stream?: () => ReadableStream<Uint8Array>
+  /** Rejects, saying why, when the entry is encrypted and the archive's password does not open it. */
+  check?: () => Promise<void>
   /** The entry opened as a ZIP of its own. */
   open: () => Promise<ZipLike>
 }
@@ -64,7 +68,7 @@ export const listArchiveEntries = async (
       continue
     }
     const kind = classifyArchivePath(info, path)
-    const file = { path, read: entry.read, size: entry.size, stream: entry.stream }
+    const file = { check: entry.check, path, read: entry.read, size: entry.size, stream: entry.stream }
     if (kind === 'index') found.index.push(file)
     else if (kind === 'item') found.items.push(file)
   }

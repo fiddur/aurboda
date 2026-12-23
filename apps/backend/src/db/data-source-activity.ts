@@ -63,6 +63,9 @@ export const getLastSourceData = async (
     `(SELECT max(recorded_at) FROM raw_records WHERE source = '${source}' AND recorded_at BETWEEN $1 AND $2)`
   const dailyTotal = (source: string) =>
     `(SELECT max(time) FROM daily_total_days WHERE source = '${source}' AND time BETWEEN $1 AND $2)`
+  const timeSeries = (source: string) =>
+    `(SELECT max(time) FROM time_series
+       WHERE source = '${source}' AND time BETWEEN $1 AND $2 AND deleted_at IS NULL)`
   const location = (source: string) =>
     `(SELECT max(time) FROM locations
        WHERE source = '${source}' AND time BETWEEN $1 AND $2 AND deleted_at IS NULL)`
@@ -74,6 +77,8 @@ export const getLastSourceData = async (
     activitywatch_desktop: productivity('activitywatch', 'NOT COALESCE(is_mobile, false)'),
     android_app: `GREATEST(${raw('health_connect')}, ${dailyTotal('health_connect_aggregate')})`,
     calendars: `(SELECT max(received_at) FROM raw_records WHERE source = 'calendar' AND received_at >= $1)`,
+    // Their files arrive as source aurboda and rides are irregular, so Dropbox and Wahoo never go stale.
+    dropbox: 'NULL::timestamptz',
     garmin: raw('garmin'),
     gravl: raw('gravl'),
     health_bridge: `GREATEST(${raw('apple_health')}, ${dailyTotal('apple_health_aggregate')})`,
@@ -83,6 +88,8 @@ export const getLastSourceData = async (
     owntracks: location('owntracks'),
     rescuetime: productivity('rescuetime', 'true'),
     strava: raw('strava'),
+    withings: timeSeries('withings'),
+    wahoo: 'NULL::timestamptz',
   }
   const result = await query<Record<string, Date | null>>(
     user,

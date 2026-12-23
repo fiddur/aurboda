@@ -15,6 +15,7 @@ import { getSettingsResponse } from './settings.ts'
 export type SourceSettings = Pick<
   UserSettingsResponse,
   | 'calendars'
+  | 'dropbox_connected'
   | 'garmin_connected'
   | 'gravl_connection'
   | 'home_assistant_entity_id'
@@ -24,7 +25,9 @@ export type SourceSettings = Pick<
   | 'oura_connected'
   | 'rescue_time_key'
   | 'strava_connected'
+  | 'wahoo_connected'
   | 'weather_enabled'
+  | 'withings_connected'
 >
 
 export interface DataSourceSignals {
@@ -95,6 +98,7 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
     ),
   aurboda: () => ({ detail: 'Always available', status: 'active' }),
   calendars: calendarsState,
+  dropbox: ({ settings }) => connected(settings.dropbox_connected),
   garmin: ({ settings }) => connected(settings.garmin_connected),
   gravl: ({ settings }) => connected(gravlConnected(settings)),
   health_bridge: healthBridgeState,
@@ -111,7 +115,9 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
     ),
   rescuetime: rescueTimeState,
   strava: ({ settings }) => connected(settings.strava_connected),
+  wahoo: ({ settings }) => connected(settings.wahoo_connected),
   weather: ({ settings }) => activeIf(settings.weather_enabled, 'Enabled', 'Not enabled'),
+  withings: ({ settings }) => connected(settings.withings_connected),
 }
 
 export const buildDataSourcesOverview = (signals: DataSourceSignals): DataSourcesOverview => {

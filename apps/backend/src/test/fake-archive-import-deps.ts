@@ -7,6 +7,7 @@ import type { InFlightWork } from '../services/archive-imports/in-flight.ts'
 import type { ArchiveImportDeps } from '../services/archive-imports/types.ts'
 
 import { ouraWebhookDataTypeMap } from '../integrations/oura/webhook-api.ts'
+import { definedOnly } from '../services/archive-imports/outcomes.ts'
 import { type Scrobble, storeScrobbles } from '../services/scrobbles.ts'
 
 export interface FakeArchiveImport {
@@ -66,6 +67,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     cumulativeWrites: [] as FakeArchiveImport['cumulativeWrites'],
     detailSynced: [] as string[],
     knownTypes: new Set([
+      'fasting',
       'hiking',
       'other_workout',
       'running',
@@ -261,8 +263,22 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      materializeSuperseded: async () => {},
       onTrackWritten: () => {},
+      softDeleteActivitiesByExternalIds: async (_user, source, externalIds) => {
+        const removed = fake.activities.filter(
+          (a) => a.source === source && externalIds.includes(a.external_id ?? '') && live(a),
+        )
+        for (const a of removed) fake.states.set(a.external_id ?? '', 'deleted')
+        return removed.length
+      },
       softDeleteSupersededLocations: async () => 0,
+      updateActivity: async (_user, id, updates) => {
+        const activity = fake.activities.find((a) => a.id === id)
+        if (!activity) return null
+        Object.assign(activity, definedOnly({ ...updates }))
+        return activity
+      },
       upsertActivityTrack: upsertTrack,
       writeCumulativeImport: writeCumulative,
     },
@@ -299,6 +315,20 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
             return typeof value === 'number' && value >= min && value <= max
           })
           .sort((a, b) => a.key.localeCompare(b.key)),
+      /** The rows of `activities` whose external id has a state; a state with no row has none. */
+      findActivityRows: async (_user, source, externalIds) =>
+        new Map(
+          fake.activities.flatMap((a) =>
+            a.id && a.source === source && externalIds.includes(a.external_id ?? '')
+              ? [
+                  [
+                    a.external_id ?? '',
+                    { deleted: !live(a), end_time: a.end_time ?? null, id: a.id, start_time: a.start_time },
+                  ] as const,
+                ]
+              : [],
+          ),
+        ),
       findActivityStates: async (_user, _source, externalIds) =>
         new Map(
           externalIds.flatMap((id) => (fake.states.has(id) ? [[id, fake.states.get(id)!] as const] : [])),
@@ -586,6 +616,11 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertActivity: insertNew,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       writeCumulativeImport: writeCumulative,
+    },
+    zero: {
+      findEquivalentActivity: findEquivalent,
+      insertActivity: insertNew,
+      landCatalogActivityType: async (_user, name) => (fake.knownTypes.has(name) ? name : null),
     },
   }
 

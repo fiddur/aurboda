@@ -10,8 +10,9 @@ or with a [coarse route](#coarse-routes), which it completes.
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
 Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Apple Health](#apple-health) (the Health
 app's export of iPhone and Apple Watch history), [Oura](#oura), [Withings](#withings),
-[activity files](#activity-files) (FIT, GPX and TCX files from any device or app), and [Last.fm](#lastfm) (a CSV
-export of the whole scrobble history). Each source is one entry in `archiveImportSources`
+[activity files](#activity-files) (FIT, GPX and TCX files from any device or app, also straight from a
+[Dropbox](./dropbox.md) folder or a [Wahoo](./wahoo.md) account), [Last.fm](#lastfm) (a CSV
+export of the whole scrobble history), and [Zero](#zero) (the fasting app's data export). Each source is one entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
@@ -69,7 +70,8 @@ serves it to other clients.
 
 **A run** is one import:
 
-1. `POST /archive-imports` starts it. A run of the same source still open is abandoned.
+1. `POST /archive-imports` starts it. A run of the same source still open is abandoned, unless a
+   [Dropbox](./dropbox.md) or [Wahoo](./wahoo.md) sync opened it: their runs abandon only their own kind.
 2. The index files are sent first (`POST /archive-imports/{id}/files`). The server records every entry
    the index lists as an item with the outcome `indexed`.
 3. `POST /archive-imports/{id}/check` with the paths of the item files (up to 2000 per call) answers
@@ -581,6 +583,10 @@ devices is read.
 
 ## Withings
 
+Connecting Withings on its page syncs the same measurements continuously; see [Withings](./withings.md). The
+export adds what the API sync does not read (sleep, steps, distance and raw heart rate), and both write source
+`withings`, so overlapping points are not doubled.
+
 ### Getting the export
 
 1. In the Withings app (Health Mate), open **Settings** and choose **Download your data**.
@@ -747,7 +753,12 @@ carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
   `distance` (m) and `calories` (kcal) from the workout's totals, else the sum of its `WorkoutStatistics`
   (multisport workouts included), `average_hr` and `max_hr` from its heart rate statistics, `elevation_gain`
   (m, `HKElevationAscended`), `indoor`, `workout_type` (the HealthKit name) and `source_name`. Each workout is
-  an item of its own, `workout:<start>:<type>:<source>`.
+  an item of its own, `workout:<start>:<type>:<source>`. A workout whose `endDate` is missing or not after its
+  `startDate` (Strava wrote its workouts so) ends at its start plus its `duration` (`min`, `s`, `h` or `hr`,
+  at most a week); its `external_id` still hashes the export's own end, so importing the export again finds a
+  row stored with no length and sets its end (outcome `updated`, `<title>: duration added from the export`). A workout the
+  export lists twice (same start, end, type and source) is stored once, the copy counted as already in Aurboda;
+  two that differ only in their end are both stored and share an item, which tells of the last.
 - **Routes**: each `workout-routes/*.gpx` goes through the shared GPX parser and becomes the track of the
   Apple Health workout of a workout type that starts nearest the route, within 10 minutes of it, and overlaps
   it (a mindful session or sleep that starts nearer is passed over): its
@@ -763,12 +774,22 @@ apple-health-sleep-<hash of source and start>`, titled "Sleep", from the first s
   (`AsleepCore` light (4), `AsleepDeep` deep (5), `AsleepREM` REM (6), `Awake` awake (1), `Asleep` and
   `AsleepUnspecified` asleep (2)). A part lists the periods it holds as items (`sleep:<start>:<source>`), and
   complete joins those of a source that touch across parts into the night, so a night cut between two parts
-  is one sleep. `InBed` samples are left out: in bed is not asleep, and the sleep stages already span the
-  night. A night with only awake time is skipped (`Only awake time, no sleep`).
+  is one sleep. A night with only awake time is skipped (`Only awake time, no sleep`).
   Sleep from two sources overlaps: the iPhone's sleep schedule writes "Asleep" for the night and the Watch
   its staged sleep, and the two become two sleep activities unless they are recognised as the same night.
   Unticking one of them in the list of apps and devices (see [Choosing the sources](#choosing-the-sources))
   keeps only the other.
+- **Time in bed** (at complete): `InBed` samples (the iPhone's Bedtime, the only sleep record of exports from
+  before the Watch tracked sleep) are grouped per source the same way, listed as `in-bed:<start>:<source>`.
+  One that overlaps a night stored as sleep with stages, of any source of the export or from an earlier
+  import, is a duplicate (`Sleep stages of this night imported from <source>`). Otherwise it becomes a `sleep` activity titled
+  "Sleep (time in bed)", with an `external_id` of `apple-health-sleep-` and a hash of source, start and
+  `in_bed`, from the first sample's start to the last one's end, whose `data` holds only `source_name`: no
+  stages and no `minutes_asleep`. The Sleep page and [sleep debt](./features/sleep.md) count such a night by
+  its time in bed, as they do any sleep without stages, and no total sleep is shown for it. When a later
+  import brings a night with stages that overlaps it, the time-in-bed activity is replaced: it is soft-deleted
+  (`POST /activities/{id}/restore` brings it back, until an import brings the night with stages again), and
+  the night's item says so (`Sleep imported; time in bed of <source> replaced`).
 - **Mindful sessions** (`HKCategoryTypeIdentifierMindfulSession`): a `meditation` activity titled
   "Mindful session", `external_id: apple-health-mindful-<hash>`, each an item of its own.
 
@@ -776,10 +797,11 @@ A workout, mindful session or sleep Aurboda has already from any source is a dup
 from <source>`, or `Already in Aurboda` for one of its own), and one deleted here is skipped (`Deleted in
 Aurboda`). A part's message counts what it held, e.g. `4021 heart rate samples imported, 0 already in
 Aurboda; 312 minutes of steps imported, 0 already in Aurboda; 2 workouts imported, 0 already in Aurboda;
-3 sleep periods listed, stored at the end`, and names the types it did not read with their counts
-(`not read: ActiveEnergyBurned (2810), BasalEnergyBurned (1400), …`). A part's outcome is `imported` when it
-wrote something, else `duplicate` when what it held was in Aurboda already, else `imported` when it listed a
-sleep period (stored at complete), and `skipped` when it held nothing to import.
+3 sleep periods listed, stored at the end; 1 in-bed periods listed, stored at the end`, and names the types it
+did not read with their counts (`not read: ActiveEnergyBurned (2810), BasalEnergyBurned (1400), …`). A part's
+outcome is `imported` when it wrote something, else `updated` when it only set the end of workouts stored with
+no length, else `duplicate` when what it held was in Aurboda already, else `imported` when it listed a
+sleep or in-bed period (stored at complete), and `skipped` when it held nothing to import.
 
 ### Not imported
 
@@ -885,7 +907,9 @@ keys it holds. To report a mismatch, open an issue on GitHub with those messages
 ### Getting the files
 
 Any number of activity files, from any device or app: Suunto, Coros, Wahoo, Zwift, bike computers, and the
-per-activity export most apps have. In Aurboda, open **Data sources → Import → Activity files** (the Add page
+per-activity export most apps have. Files an app saves to Dropbox, such as Wahoo's, can arrive by themselves
+instead: [Dropbox](./dropbox.md) watches a folder and imports each new file through this import, one run per
+sync, and [Wahoo](./wahoo.md) does the same for the workouts in a Wahoo account. In Aurboda, open **Data sources → Import → Activity files** (the Add page
 links there too, under its activity form) and choose the files, or drop them on the page. They can be:
 
 - FIT, GPX or TCX files, gzipped (`.fit.gz`, `.gpx.gz`, `.tcx.gz`) or not. The format is told by the content,
@@ -972,6 +996,58 @@ the [deduction rules](./features/deduction-rules.md) run over the span of the pl
 
 Last.fm may have corrected a name (an artist's spelling, say) since a play was pulled; the export holds the
 corrected one, so such a play is then kept twice, as it is between a pull and a push.
+
+## Zero
+
+The fasts logged in the [Zero](https://zerolongevity.com/) fasting app, with their exact start and end.
+
+### Getting the export
+
+1. Ask Zero for your data: in the app, contact support or use the privacy or data request option.
+2. Zero emails you a link to a ZIP file, `zero.zip`. Download it.
+3. In Aurboda, open **Data sources → Import → Zero**. The ZIP is encrypted: enter the password Zero gave you for it
+   in **Password**, then choose the ZIP file, unopened. It is decrypted in the browser, and the password is not
+   sent; the field is emptied when the import is done. The password is checked before the import starts: an
+   encrypted ZIP chosen without it, or with a wrong one, starts nothing and the page says so. (With ZipCrypto
+   encryption 1 wrong password in 256 passes that check; the file then fails with the same message.) A ZIP that
+   is not encrypted needs no password.
+
+### What is read
+
+Only `firestore.json`, in `data/zero-fasting-data_<id>/` (matched by name at any depth; what macOS adds to a ZIP is
+left out). It holds records of many kinds, laid out differently from one export to
+the next: one flat array in early 2026, `{ <collection>: [{ id, data }] }` in December 2026. So the import looks for
+fasts at any depth down to 32 levels and tells them by their fields. A **fast** is a record with a
+`startTimeZone`, or with both a `goal` and `isEnded`; meal windows, mood check-ins, badges, challenges, settings and
+billing events are left alone. Of a fast, the import reads `id`, `start`, `endWithSeconds` (or `end`, rounded to
+the minute, on records that lack it), `isEnded` and `goal.hours`.
+
+### What is imported
+
+Each ended fast becomes a `fasting` activity, source `zero`, `external_id: zero-fast-<id>`, titled Fasting, from
+`start` to `endWithSeconds` to the second. Its `data` holds `kind`, `extended` for a fast over 24 hours and
+`intermittent` otherwise, and `goal_hours`, the goal in whole hours, when the fast has one. The `fasting` type is
+landed from the catalogue if the user does not have it yet.
+
+A fast Aurboda has already (this import's, or a fasting of any source starting and ending within a minute of it) is
+counted as already there; one deleted here stays deleted. So a newer export can be imported again. The fast still
+running when the export was made (`isEnded` false) and unreadable fasts are left out and counted in the message:
+`<n> fasts imported, <m> already in Aurboda; <k> ongoing fasts left out`. A fast listed twice is stored once.
+
+A fast is unreadable when it has no id of at most 200 characters or no readable start and end, ends before it starts,
+starts before 2000 or lasts longer than 400 days. The message counts those as `<n> fasts without a readable start and
+end left out`.
+
+Times may be ISO strings, epoch numbers or Firestore timestamp objects, and field names camelCase or snake_case. A
+record without its own `id` takes that of the document holding it, or the key it is under.
+
+There is no index: the file is one item, keyed on its path. A file where nothing looks like a fast is skipped, with
+a message saying that Zero may have changed its export, and one that is not JSON, or is larger than 64 MB, fails.
+
+### Not imported
+
+Notes, locations, goal names (which may be typed by hand), moods and mood check-ins, meal windows, and the weights
+and activity in `biodata.json`. Nor the fasting zones and phases the app shows. The timezones of a fast are not kept: activities are stored in UTC.
 
 ## REST API and MCP
 

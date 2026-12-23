@@ -126,12 +126,21 @@ export const dataSources: DataSourceInfo[] = [
   {
     name: 'Withings',
     homepage: 'https://www.withings.com/',
-    doc: 'data-import.md#withings',
+    doc: 'withings.md',
     provides:
-      'Weight and body composition, blood pressure, temperature, SpO2, sleep with stage durations, daily steps and distance, heart rate',
-    how: 'Archive import (Withings data export)',
+      'Weight and body composition, blood pressure, heart rate, SpO2, temperature, VO2 max; from the export also sleep with stage durations, daily steps and distance',
+    how: 'Pull (API) + Push (notifications); export import',
+    adminSetup: 'OAuth credentials (Admin Settings)',
+    userSetup: 'OAuth connect, or download your data in the Withings app',
+  },
+  {
+    name: 'Zero',
+    homepage: 'https://zerolongevity.com/',
+    doc: 'data-import.md#zero',
+    provides: 'Fasts with exact start and end, and the fasting goal',
+    how: 'Archive import (Zero data export)',
     adminSetup: 'None',
-    userSetup: 'Download your data in the Withings app',
+    userSetup: 'Request your data export from Zero',
   },
   {
     name: 'Activity files',
@@ -141,6 +150,26 @@ export const dataSources: DataSourceInfo[] = [
     how: 'Archive import of FIT, GPX and TCX files (gzipped or in ZIPs)',
     adminSetup: 'None',
     userSetup: 'Export the files from the device or app',
+  },
+  {
+    name: 'Dropbox (activity files)',
+    homepage: 'https://www.dropbox.com/',
+    doc: 'dropbox.md',
+    provides:
+      'Workouts from the FIT, GPX and TCX files apps save to Dropbox (Wahoo, among others): heart rate, cadence, power, speed, elevation, GPS routes',
+    how: 'Pull (Dropbox API, one chosen folder)',
+    adminSetup: 'Dropbox app key and secret (admin setting)',
+    userSetup: 'OAuth connect, choose the folder',
+  },
+  {
+    name: 'Wahoo',
+    homepage: 'https://www.wahoofitness.com/',
+    doc: 'wahoo.md',
+    provides:
+      'Workouts recorded with Wahoo devices and apps, from their FIT files: heart rate, cadence, power, speed, elevation, GPS routes',
+    how: 'Pull (Wahoo Cloud API) + Push (webhooks)',
+    adminSetup: 'Wahoo client ID and secret (admin setting)',
+    userSetup: 'OAuth connect',
   },
   {
     name: 'Gravl',

@@ -355,15 +355,28 @@ const createAnalysis = (program: ts.Program, srcDir: string) => {
     return calls
   }
 
-  // A local helper that registers a route at a path it takes as a parameter, called with literals.
-  const parameterPaths = (expr: ts.Expression): string[] | undefined => {
+  // A local helper that registers a route at a path it takes as a parameter, or builds around one
+  // (`/auth/${name}/connect`), called with literals or by another such helper.
+  const parameterPaths = (
+    expr: ts.Expression,
+    seen: ReadonlySet<ts.Node> = new Set(),
+  ): string[] | undefined => {
     const e = strip(expr)
+    const fixed = staticString(e)
+    if (fixed !== undefined) return [fixed]
+    if (ts.isTemplateExpression(e)) {
+      const [span, ...others] = e.templateSpans
+      if (!span || others.length > 0) return undefined
+      return parameterPaths(span.expression, seen)?.map((p) => e.head.text + p + span.literal.text)
+    }
     const decl = ts.isIdentifier(e) ? declarationOf(targetSymbol(rawSymbol(e))) : undefined
-    if (!decl || !ts.isParameter(decl) || !isFunctionLike(decl.parent)) return undefined
+    if (!decl || seen.has(decl) || !ts.isParameter(decl) || !isFunctionLike(decl.parent)) return undefined
     const index = decl.parent.parameters.indexOf(decl)
-    const calls = callSitesOf(decl.parent)
-    const paths = calls.map((c) => (c.arguments[index] ? staticString(c.arguments[index]) : undefined))
-    return paths.length > 0 && paths.every((p) => p !== undefined) ? (paths as string[]) : undefined
+    const inner = new Set([...seen, decl])
+    const paths = callSitesOf(decl.parent).map((c) =>
+      c.arguments[index] ? parameterPaths(c.arguments[index], inner) : undefined,
+    )
+    return paths.length > 0 && paths.every((p) => p !== undefined) ? paths.flat() : undefined
   }
 
   const pathsOf = (expr: ts.Expression): string[] | undefined => {

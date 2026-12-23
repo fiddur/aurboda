@@ -18,6 +18,7 @@ import {
   journalDayMarkers,
   layoutAllDayMarkers,
   markerGroupHref,
+  markerGroupLink,
 } from './allDayMarkers'
 import { CommentPanel, type CommentPanelState } from './CommentPanel'
 import { ALL_DAY_GLYPH_SIZE, drawAllDayMarkers } from './drawAllDayMarkers'
@@ -781,6 +782,7 @@ export const Timeline = () => {
             { from: domainStart, to: domainEnd },
             ALL_DAY_GLYPH_SIZE + 4,
           ),
+          hrefOf: markerGroupLink,
           onClick: handleDayMarkerClick,
           orientation: 'vertical',
           parent: chartGroup,
@@ -954,6 +956,7 @@ export const Timeline = () => {
               { from: domainStart, to: domainEnd },
               ALL_DAY_GLYPH_SIZE + 4,
             ),
+            hrefOf: markerGroupLink,
             onClick: handleDayMarkerClick,
             orientation: 'horizontal',
             parent: chartGroup,

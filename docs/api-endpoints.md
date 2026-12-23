@@ -11,11 +11,11 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 30         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 33         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 17         |
+| `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 473        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 494        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 28         |
 
 ## How URLs map
@@ -89,7 +89,7 @@ that opening the web app still goes through the proxy login.
 
 ### Sign-in (`login`)
 
-A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Garmin, Gravl, Oura or Strava fails at the redirect back.
+A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings fails at the redirect back.
 
 | Method | Path                                        | Summary                                     |
 | ------ | ------------------------------------------- | ------------------------------------------- |
@@ -100,6 +100,7 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/account/email/verify`                 | Verify an email address                     |
 | POST   | `/api/account/recovery/complete`            | Complete account recovery                   |
 | POST   | `/api/account/recovery/request`             | Request an account recovery link            |
+| GET    | `/api/auth/dropboxcb`                       | Dropbox redirect target                     |
 | GET    | `/api/auth/garmincb`                        | Garmin redirect target                      |
 | GET    | `/api/auth/gravlcb`                         | Gravl redirect target                       |
 | POST   | `/api/auth/login/next`                      | Choose the next sign-in step                |
@@ -112,6 +113,8 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/auth/oidc/{provider}/start`           | Start a provider sign-in                    |
 | GET    | `/api/auth/ouracb`                          | Oura redirect target                        |
 | GET    | `/api/auth/stravacb`                        | Strava redirect target                      |
+| GET    | `/api/auth/wahoocb`                         | Wahoo redirect target                       |
+| GET    | `/api/auth/withingscb`                      | Withings redirect target                    |
 | POST   | `/api/login`                                | Login                                       |
 | POST   | `/api/signup`                               | Sign up                                     |
 | GET    | `/api/status`                               | Server status                               |
@@ -170,7 +173,7 @@ The ActivityPub library (Fedify) serves these too, at the site root, outside the
 
 ### Webhooks (`webhook`)
 
-Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura and Strava push and OwnTracks' location updates; the syncs that pull keep working.
+Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates; the syncs that pull keep working.
 
 | Method | Path                                                | Summary                                   |
 | ------ | --------------------------------------------------- | ----------------------------------------- |
@@ -191,6 +194,9 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 | POST   | `/api/webhooks/oura`                                | Receive an Oura webhook event             |
 | GET    | `/api/webhooks/strava`                              | Verify the Strava webhook subscription    |
 | POST   | `/api/webhooks/strava`                              | Receive a Strava webhook event            |
+| POST   | `/api/webhooks/wahoo`                               | Receive a Wahoo webhook event             |
+| GET    | `/api/webhooks/withings`                            | Check the Withings notify URL             |
+| POST   | `/api/webhooks/withings`                            | Receive a Withings notification           |
 
 ### Token URLs (`token_url`)
 
@@ -401,6 +407,9 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/archive-imports/{id}/complete`                        | `user`   | Complete archive import                      |
 | POST   | `/api/archive-imports/{id}/files`                           | `user`   | Import archive file                          |
 | GET    | `/api/archive-imports/{id}/items`                           | `user`   | List archive import items                    |
+| POST   | `/api/auth/dropbox/complete`                                | `user`   | Finish connecting Dropbox                    |
+| GET    | `/api/auth/dropbox/connect`                                 | `user`   | Start connecting Dropbox                     |
+| POST   | `/api/auth/dropbox/disconnect`                              | `user`   | Disconnect Dropbox                           |
 | POST   | `/api/auth/garmin/disconnect`                               | `user`   | Disconnect the Garmin login                  |
 | POST   | `/api/auth/garmin/login`                                    | `user`   | Log in to Garmin Connect                     |
 | POST   | `/api/auth/garmin/mfa`                                      | `user`   | Verify a Garmin MFA code                     |
@@ -428,6 +437,13 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                              |
 | POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                          |
 | DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                          |
+| POST   | `/api/auth/wahoo/complete`                                  | `user`   | Finish connecting Wahoo                      |
+| GET    | `/api/auth/wahoo/connect`                                   | `user`   | Start connecting Wahoo                       |
+| POST   | `/api/auth/wahoo/disconnect`                                | `user`   | Disconnect Wahoo                             |
+| POST   | `/api/auth/withings/complete`                               | `user`   | Finish connecting Withings                   |
+| GET    | `/api/auth/withings/connect`                                | `user`   | Start connecting Withings                    |
+| POST   | `/api/auth/withings/disconnect`                             | `user`   | Disconnect Withings                          |
+| POST   | `/api/auth/withings/subscribe`                              | `user`   | Retry the Withings push subscription         |
 | GET    | `/api/autoshare-rules`                                      | `user`   | List auto-share rules                        |
 | POST   | `/api/autoshare-rules`                                      | `user`   | Add an auto-share rule                       |
 | POST   | `/api/autoshare-rules/preview`                              | `user`   | Preview an auto-share rule                   |
@@ -486,6 +502,8 @@ Which endpoints each client calls, found in its source.
 | POST   | `/api/deduction-rules/preview`                              | `user`   | Preview a deduction rule                     |
 | DELETE | `/api/deduction-rules/{id}`                                 | `user`   | Delete a deduction rule                      |
 | PATCH  | `/api/deduction-rules/{id}`                                 | `user`   | Update a deduction rule                      |
+| GET    | `/api/dropbox/folder`                                       | `user`   | Get the Dropbox import folder                |
+| PUT    | `/api/dropbox/folder`                                       | `user`   | Set the Dropbox import folder                |
 | GET    | `/api/due`                                                  | `user`   | List due check-ins                           |
 | GET    | `/api/events/stream`                                        | `user`   | Stream live update events                    |
 | GET    | `/api/exercise-catalog`                                     | `user`   | Search exercise catalogue                    |
@@ -746,6 +764,8 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/strength-plans/{id}`                                  | `user`   | Get strength plan                            |
 | PATCH  | `/api/strength-plans/{id}`                                  | `user`   | Update strength plan                         |
 | GET    | `/api/sync/activitywatch/status`                            | `user`   | Get ActivityWatch sync status                |
+| POST   | `/api/sync/dropbox`                                         | `user`   | Sync Dropbox activity files                  |
+| GET    | `/api/sync/dropbox/status`                                  | `user`   | Get Dropbox sync status                      |
 | POST   | `/api/sync/garmin`                                          | `user`   | Sync Garmin data                             |
 | GET    | `/api/sync/garmin/status`                                   | `user`   | Get Garmin sync status                       |
 | POST   | `/api/sync/gravl`                                           | `user`   | Sync Gravl workouts                          |
@@ -756,8 +776,12 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/sync/oura/status`                                     | `user`   | Get Oura sync status                         |
 | POST   | `/api/sync/strava`                                          | `user`   | Sync Strava activities                       |
 | GET    | `/api/sync/strava/status`                                   | `user`   | Get Strava sync status                       |
+| POST   | `/api/sync/wahoo`                                           | `user`   | Sync Wahoo workouts                          |
+| GET    | `/api/sync/wahoo/status`                                    | `user`   | Get Wahoo sync status                        |
 | POST   | `/api/sync/weather`                                         | `user`   | Sync weather                                 |
 | GET    | `/api/sync/weather/status`                                  | `user`   | Get weather sync status                      |
+| POST   | `/api/sync/withings`                                        | `user`   | Sync Withings measurements                   |
+| GET    | `/api/sync/withings/status`                                 | `user`   | Get Withings sync status                     |
 | GET    | `/api/test-runs`                                            | `user`   | List test runs                               |
 | POST   | `/api/test-runs`                                            | `user`   | Save a test run                              |
 | DELETE | `/api/test-runs/{id}`                                       | `user`   | Delete a test run                            |
@@ -969,6 +993,7 @@ bearer token, so a proxy sees only that path.
 | `get_data_presence`                 | GET    | `/api/dashboard/data-presence`                              | Get data presence                            |
 | `get_data_sources_overview`         | GET    | `/api/data-sources/overview`                                | Get the data sources overview                |
 | `get_detected_locations`            | GET    | `/api/locations/detected`                                   | Get detected locations                       |
+| `get_dropbox_folder`                | GET    | `/api/dropbox/folder`                                       | Get the Dropbox import folder                |
 | `get_event_probability`             | POST   | `/api/correlations/event-probability`                       | Get event probability                        |
 | `get_exercise_catalog_entry`        | GET    | `/api/exercise-catalog/{key}`                               | Get exercise catalogue entry                 |
 | `get_feed_post`                     | GET    | `/api/feed/{postId}`                                        | Get a post                                   |
@@ -1167,6 +1192,7 @@ bearer token, so a proxy sees only that path.
 | `resend_post_updates`               | POST   | `/api/admin/federation/resend-post-updates`                 | Re-send post Updates                         |
 | `reset_dashboard_layout`            | POST   | `/api/dashboard/reset`                                      | Reset dashboard configuration                |
 | `reset_sync_state`                  | DELETE | `/api/sync/calendars/state`                                 | Reset calendar sync state                    |
+| `reset_sync_state`                  | DELETE | `/api/sync/dropbox/state`                                   | Reset Dropbox sync state                     |
 | `reset_sync_state`                  | DELETE | `/api/sync/garmin/state`                                    | Reset Garmin sync state                      |
 | `reset_sync_state`                  | DELETE | `/api/sync/gravl/state`                                     | Reset Gravl sync state                       |
 | `reset_sync_state`                  | DELETE | `/api/sync/home-assistant/state`                            | Reset Home Assistant sync state              |
@@ -1174,7 +1200,9 @@ bearer token, so a proxy sees only that path.
 | `reset_sync_state`                  | DELETE | `/api/sync/oura/state`                                      | Reset Oura sync state                        |
 | `reset_sync_state`                  | DELETE | `/api/sync/rescuetime/state`                                | Reset RescueTime sync state                  |
 | `reset_sync_state`                  | DELETE | `/api/sync/strava/state`                                    | Reset Strava sync state                      |
+| `reset_sync_state`                  | DELETE | `/api/sync/wahoo/state`                                     | Reset Wahoo sync state                       |
 | `reset_sync_state`                  | DELETE | `/api/sync/weather/state`                                   | Reset weather sync state                     |
+| `reset_sync_state`                  | DELETE | `/api/sync/withings/state`                                  | Reset Withings sync state                    |
 | `resnapshot_meals_for_food_item`    | POST   | `/api/food-items/{id}/resnapshot-meals`                     | Re-snapshot meals for food item              |
 | `restore_activity`                  | POST   | `/api/activities/{id}/restore`                              | Restore activity                             |
 | `restore_check_in`                  | POST   | `/api/check-ins/{id}/restore`                               | Restore a check-in                           |
@@ -1197,6 +1225,7 @@ bearer token, so a proxy sees only that path.
 | `set_challenge_post_follow`         | PUT    | `/api/challenges/thread/entries/{entryId}/following`        | Follow the replies under a challenge post    |
 | `set_dashboard_layout`              | PUT    | `/api/dashboard`                                            | Save dashboard configuration                 |
 | `set_default_food_item_portion`     | PUT    | `/api/food-items/{id}/default-portion`                      | Set default food item portion                |
+| `set_dropbox_folder`                | PUT    | `/api/dropbox/folder`                                       | Set the Dropbox import folder                |
 | `set_exercise_timer`                | PUT    | `/api/exercise-timers`                                      | Set an exercise timer                        |
 | `set_followed_tag_notify`           | PATCH  | `/api/feed/followed-tags/{tag}`                             | Update a followed hashtag                    |
 | `set_following_notify`              | PATCH  | `/api/feed/following/{id}`                                  | Update a follow                              |
@@ -1223,7 +1252,9 @@ bearer token, so a proxy sees only that path.
 | `start_livsmedelsverket_import`     | POST   | `/api/admin/imports/livsmedelsverket`                       | Start a Livsmedelsverket import              |
 | `stop_activity`                     | POST   | `/api/activities/{id}/stop`                                 | Stop activity timer                          |
 | `submit_check_in`                   | POST   | `/api/check-ins`                                            | Submit a check-in                            |
+| `subscribe_withings_push`           | POST   | `/api/auth/withings/subscribe`                              | Retry the Withings push subscription         |
 | `sync_calendars`                    | POST   | `/api/sync/calendars`                                       | Sync calendars                               |
+| `sync_dropbox`                      | POST   | `/api/sync/dropbox`                                         | Sync Dropbox activity files                  |
 | `sync_garmin`                       | POST   | `/api/sync/garmin`                                          | Sync Garmin data                             |
 | `sync_gravl`                        | POST   | `/api/sync/gravl`                                           | Sync Gravl workouts                          |
 | `sync_home_assistant`               | POST   | `/api/sync/home-assistant`                                  | Sync Home Assistant locations                |
@@ -1231,7 +1262,9 @@ bearer token, so a proxy sees only that path.
 | `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                               |
 | `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                         |
 | `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                       |
+| `sync_wahoo`                        | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                          |
 | `sync_weather`                      | POST   | `/api/sync/weather`                                         | Sync weather                                 |
+| `sync_withings`                     | POST   | `/api/sync/withings`                                        | Sync Withings measurements                   |
 | `unboost_timeline_post`             | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                      |
 | `unfollow_actor`                    | DELETE | `/api/feed/following/{id}`                                  | Unfollow an account                          |
 | `unfollow_tag`                      | DELETE | `/api/feed/followed-tags/{tag}`                             | Unfollow a hashtag                           |
@@ -1284,7 +1317,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
 ```
 
 ### `federation`
@@ -1296,7 +1329,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava)/?$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/wahoo|/api/webhooks/withings)/?$
 ```
 
 ### `token_url`

@@ -17,11 +17,16 @@ const { resetSyncState } = await import('../db/index.ts')
 const { registerOAuthRoutes } = await import('./oauth-routes.ts')
 const { garminOAuthClient, GARMIN_OAUTH_PROVIDER } = await import('../integrations/garmin/oauth-client.ts')
 const { sealState } = await import('../services/oauth-state.ts')
+const { dropboxClient } = await import('../integrations/dropbox/client.ts')
+const { wahooClient } = await import('../integrations/wahoo/client.ts')
+const { signOAuthState } = await import('../services/signed-oauth-state.ts')
 
 const password = 'hunter2 "x"'
 
 const buildApp = ({
   centralDb = { getServerSetting: vi.fn().mockResolvedValue(null) },
+  dropbox = {},
+  dropboxService,
   garminOAuth = {},
   garminPersonal = {},
   gravl = {},
@@ -31,8 +36,13 @@ const buildApp = ({
   signedIn = true,
   strava = {},
   verifyMfa = vi.fn(),
+  withings = {},
+  wahoo = {},
+  wahooService,
 }: {
   centralDb?: Record<string, unknown>
+  dropbox?: Record<string, unknown>
+  dropboxService?: Record<string, unknown>
   garminOAuth?: Record<string, unknown>
   garminPersonal?: Record<string, unknown>
   gravl?: Record<string, unknown>
@@ -42,6 +52,9 @@ const buildApp = ({
   signedIn?: boolean
   strava?: Record<string, unknown>
   verifyMfa?: (...args: string[]) => Promise<unknown>
+  withings?: Record<string, unknown>
+  wahoo?: Record<string, unknown>
+  wahooService?: Record<string, unknown>
 } = {}) => {
   const httpd = express()
   httpd.use(express.json())
@@ -58,6 +71,8 @@ const buildApp = ({
       next()
     }) as never,
     centralDb: centralDb as never,
+    dropbox: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...dropbox } as never,
+    dropboxService: dropboxService as never,
     garmin: { login, verifyMfa } as never,
     garminOAuth: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...garminOAuth } as never,
     garminPersonal: garminPersonal as never,
@@ -66,6 +81,9 @@ const buildApp = ({
     markNotificationsReadByType,
     oura: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...oura } as never,
     strava: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...strava } as never,
+    withings: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...withings } as never,
+    wahoo: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...wahoo } as never,
+    wahooService: wahooService as never,
   })
   return httpd
 }
@@ -177,6 +195,41 @@ describe('POST /auth/oura/disconnect', () => {
     expect(res.body).toEqual({ error: 'db down', success: false })
     expect(resetSyncState).not.toHaveBeenCalled()
     expect(deleteOuraUserMappingsByUsername).not.toHaveBeenCalled()
+  })
+})
+
+describe('Withings disconnect and push subscription', () => {
+  test('disconnect drops the grant and resets the Withings sync state', async () => {
+    const disconnect = vi.fn().mockResolvedValue(undefined)
+    const res = await supertest(buildApp({ withings: { disconnect } })).post('/auth/withings/disconnect')
+    expect(res.status).toBe(200)
+    expect(disconnect).toHaveBeenCalledWith('alice')
+    expect(resetSyncState).toHaveBeenCalledWith('alice', 'withings')
+  })
+
+  test('disconnect answers 500 when it fails', async () => {
+    const disconnect = vi.fn().mockRejectedValue(new Error('db down'))
+    const res = await supertest(buildApp({ withings: { disconnect } })).post('/auth/withings/disconnect')
+    expect(res.status).toBe(500)
+    expect(resetSyncState).not.toHaveBeenCalled()
+  })
+
+  test('subscribe answers the push status for a connected user', async () => {
+    const push = { checked_at: '2026-12-19T10:00:00.000Z', error: 'appli 1: unreachable', status: 'failed' }
+    const subscribePush = vi.fn().mockResolvedValue(push)
+    const app = buildApp({ withings: { isConnected: vi.fn().mockResolvedValue(true), subscribePush } })
+    const res = await supertest(app).post('/auth/withings/subscribe')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ push, success: true })
+    expect(subscribePush).toHaveBeenCalledWith('alice')
+  })
+
+  test('subscribe answers 400 when Withings is not connected', async () => {
+    const subscribePush = vi.fn()
+    const app = buildApp({ withings: { isConnected: vi.fn().mockResolvedValue(false), subscribePush } })
+    const res = await supertest(app).post('/auth/withings/subscribe')
+    expect(res.status).toBe(400)
+    expect(subscribePush).not.toHaveBeenCalled()
   })
 })
 
@@ -570,6 +623,7 @@ describe.each([
   ['oura', 'Oura', '/auth/oura/complete'],
   ['strava', 'Strava', '/auth/strava/complete'],
   ['gravl', 'Gravl', '/auth/gravl/complete'],
+  ['withings', 'Withings', '/auth/withings/complete'],
 ] as const)('POST the %s sign-in completion', (provider, name, path) => {
   const appWith = (complete: ReturnType<typeof vi.fn>, signedIn = true) =>
     buildApp({ [provider]: { complete }, signedIn })
@@ -612,5 +666,117 @@ describe.each([
     const invalid = await supertest(appWith(complete)).post(path).send({ code: 'fake-code' })
     expect(invalid.status).toBe(400)
     expect(complete).not.toHaveBeenCalled()
+  })
+})
+
+describe('Dropbox routes', () => {
+  const NOW = new Date()
+  const makeClient = (fetchAnswer: () => Response = () => new Response('{}', { status: 400 })) =>
+    dropboxClient(async () => ({ clientId: 'key', clientSecret: 'secret' }), 'https://api.example.org', {
+      auditWarn: vi.fn(async () => {}),
+      clearSyncAuthFailures: vi.fn(async () => {}),
+      ensureUserSchema: vi.fn(async () => {}),
+      fetch: vi.fn(async () => fetchAnswer()) as never,
+      now: () => NOW,
+      setAccountEmail: vi.fn(async () => {}),
+      upsertOAuthToken: vi.fn(async () => {}),
+    })
+
+  test('GET /auth/dropboxcb redirects to the page with the code, or with error', async () => {
+    const client = makeClient()
+    const app = buildApp({ dropbox: client, signedIn: false })
+    const state = signOAuthState({ provider: 'dropbox', user: 'alice' }, 'secret', NOW)
+
+    const ok = await supertest(app).get('/auth/dropboxcb').query({ code: 'c', state })
+    expect(ok.status).toBe(302)
+    expect(ok.headers.location).toBe(
+      `/data-sources/dropbox?${new URLSearchParams({ dropbox_code: 'c', dropbox_state: state })}`,
+    )
+
+    const bad = await supertest(app).get('/auth/dropboxcb').query({ code: 'c', state: 'garbage' })
+    expect(bad.headers.location).toBe('/data-sources/dropbox?error=invalid_state')
+
+    const denied = await supertest(app).get('/auth/dropboxcb').query({ error: 'access_denied' })
+    expect(denied.headers.location).toBe('/data-sources/dropbox?error=auth_failed')
+  })
+
+  test('POST /auth/dropbox/complete answers 403 for a sign-in started by another account', async () => {
+    const state = signOAuthState({ provider: 'dropbox', user: 'mallory' }, 'secret', NOW)
+    const res = await supertest(buildApp({ dropbox: makeClient() }))
+      .post('/auth/dropbox/complete')
+      .send({ code: 'c', state })
+    expect(res.status).toBe(403)
+    expect(res.body.success).toBe(false)
+  })
+
+  test('POST /auth/dropbox/complete connects the signed-in user', async () => {
+    const client = makeClient(
+      () => new Response(JSON.stringify({ access_token: 'a', expires_in: 14400, refresh_token: 'r' })),
+    )
+    const state = signOAuthState({ provider: 'dropbox', user: 'alice' }, 'secret', NOW)
+    const res = await supertest(buildApp({ dropbox: client }))
+      .post('/auth/dropbox/complete')
+      .send({ code: 'c', state })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ success: true })
+  })
+
+  test('POST /auth/dropbox/disconnect disconnects through the service', async () => {
+    const disconnect = vi.fn(async () => {})
+    const res = await supertest(buildApp({ dropboxService: { disconnect } })).post('/auth/dropbox/disconnect')
+    expect(res.status).toBe(200)
+    expect(disconnect).toHaveBeenCalledWith('alice')
+  })
+})
+
+describe('Wahoo routes', () => {
+  const NOW = new Date()
+  const makeClient = (fetchAnswer: () => Response = () => new Response('{}', { status: 400 })) =>
+    wahooClient(async () => ({ clientId: 'id', clientSecret: 'secret' }), 'https://api.example.org', {
+      auditWarn: vi.fn(async () => {}),
+      clearSyncAuthFailures: vi.fn(async () => {}),
+      ensureUserSchema: vi.fn(async () => {}),
+      fetch: vi.fn(async () => fetchAnswer()) as never,
+      now: () => NOW,
+      upsertOAuthToken: vi.fn(async () => {}),
+    })
+
+  test('GET /auth/wahoocb redirects to the page with the code, or with error', async () => {
+    const app = buildApp({ signedIn: false, wahoo: makeClient() })
+    const state = signOAuthState({ provider: 'wahoo', user: 'alice' }, 'secret', NOW)
+
+    const ok = await supertest(app).get('/auth/wahoocb').query({ code: 'c', state })
+    expect(ok.status).toBe(302)
+    expect(ok.headers.location).toBe(
+      `/data-sources/wahoo?${new URLSearchParams({ wahoo_code: 'c', wahoo_state: state })}`,
+    )
+
+    const bad = await supertest(app).get('/auth/wahoocb').query({ code: 'c', state: 'garbage' })
+    expect(bad.headers.location).toBe('/data-sources/wahoo?error=invalid_state')
+  })
+
+  test('POST /auth/wahoo/complete connects the signed-in user, and refuses another account', async () => {
+    const client = makeClient(
+      () => new Response(JSON.stringify({ access_token: 'a', expires_in: 7200, refresh_token: 'r' })),
+    )
+    const own = signOAuthState({ provider: 'wahoo', user: 'alice' }, 'secret', NOW)
+    const ok = await supertest(buildApp({ wahoo: client }))
+      .post('/auth/wahoo/complete')
+      .send({ code: 'c', state: own })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toEqual({ success: true })
+
+    const other = signOAuthState({ provider: 'wahoo', user: 'mallory' }, 'secret', NOW)
+    const refused = await supertest(buildApp({ wahoo: makeClient() }))
+      .post('/auth/wahoo/complete')
+      .send({ code: 'c', state: other })
+    expect(refused.status).toBe(403)
+  })
+
+  test('POST /auth/wahoo/disconnect disconnects through the service', async () => {
+    const disconnect = vi.fn(async () => {})
+    const res = await supertest(buildApp({ wahooService: { disconnect } })).post('/auth/wahoo/disconnect')
+    expect(res.status).toBe(200)
+    expect(disconnect).toHaveBeenCalledWith('alice')
   })
 })

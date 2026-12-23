@@ -27,12 +27,18 @@ export interface ArchiveSource {
     onFile: (file: ArchiveFile) => Promise<void>,
     options?: ReadOptions,
   ) => Promise<void>
+  /** Rejects, saying why, when the archive's password does not open what it lists. Needs `list` first. */
+  checkReadable?: () => Promise<void>
 }
 
 /** A ZIP: read in place, the items in the order of the item pattern each matches first. */
 export const zipArchive = (zip: ZipLike): ArchiveSource => {
   let listed: { entries: ArchiveEntries; info: ArchiveImportSourceInfo } | null = null
   return {
+    checkReadable: async () => {
+      if (!listed) throw new Error('The archive is not listed yet')
+      await listed.entries.items[0]?.check?.()
+    },
     list: async (info, { signal } = {}) => {
       signal?.throwIfAborted()
       const entries = await listArchiveEntries(zip, info)
@@ -132,9 +138,10 @@ export const archiveFormat = (head: Uint8Array): ArchiveFormat | null => {
   return null
 }
 
-export const openArchive = async (file: Blob): Promise<ArchiveSource> => {
+/** `password` is for an encrypted ZIP; a .tgz has none. */
+export const openArchive = async (file: Blob, password?: string): Promise<ArchiveSource> => {
   const format = archiveFormat(new Uint8Array(await file.slice(0, 512).arrayBuffer()))
-  if (format === 'zip') return zipArchive(zipFromBlob(file))
+  if (format === 'zip') return zipArchive(zipFromBlob(file, password))
   if (format === 'gzip' || format === 'tar') return tarArchive(file, format === 'gzip')
   throw new Error('Not a ZIP or a .tgz archive')
 }

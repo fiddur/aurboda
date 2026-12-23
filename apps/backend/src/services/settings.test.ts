@@ -333,22 +333,32 @@ describe('getSettingsResponse derived fields', () => {
 
   test('derives every connection/config flag from one read of each source', async () => {
     const serverSettings: Record<string, string> = {
+      dropbox_app_key: 'd-key',
+      dropbox_app_secret: 'd-secret',
       gravl_client_id: 'g-id',
       gravl_client_secret: 'g-secret',
       oura_client_id: 'o-id',
       strava_client_id: 's-id',
       strava_client_secret: 's-secret',
+      withings_client_id: 'w-id',
+      withings_client_secret: 'w-secret',
+      wahoo_client_id: 'w-id',
+      wahoo_client_secret: 'wahoo-secret',
+      wahoo_webhook_token: 'wahoo-hook-token',
     }
     central.getServerSetting.mockImplementation(async (key: string) => serverSettings[key] ?? null)
     central.getLastFmApiKey.mockResolvedValue('lastfm-key')
     vi.mocked(db.getUserSettings).mockResolvedValue({ birth_date: '1985-03-15', gravl_api_token: 'pasted' })
     vi.mocked(db.getGoals).mockResolvedValue([])
     const tokens: Record<string, { access_token: string; provider: string } | null> = {
+      dropbox: { access_token: 'd-token', provider: 'dropbox' },
       garmin: { access_token: '', provider: 'garmin' },
       garmin_oauth: null,
       gravl: { access_token: 'oauth-token', provider: 'gravl' },
       oura: { access_token: 'o', provider: 'oura' },
       strava: { access_token: 's', provider: 'strava' },
+      withings: { access_token: 'w', provider: 'withings' },
+      wahoo: { access_token: 'w', provider: 'wahoo' },
     }
     vi.mocked(db.getOAuthToken).mockImplementation(async (_user, provider) => tokens[provider] as never)
 
@@ -357,6 +367,8 @@ describe('getSettingsResponse derived fields', () => {
     expect(db.getUserSettings).toHaveBeenCalledTimes(1)
     expect(result).toMatchObject({
       birth_date: '1985-03-15',
+      dropbox_configured: true,
+      dropbox_connected: true,
       garmin_connected: false,
       goals: defaultGoals,
       gravl_configured: true,
@@ -369,7 +381,14 @@ describe('getSettingsResponse derived fields', () => {
       strava_configured: true,
       strava_connected: true,
       success: true,
+      withings_configured: true,
+      withings_connected: true,
+      wahoo_configured: true,
+      wahoo_connected: true,
     })
+    expect(JSON.stringify(result)).not.toMatch(
+      /d-key|d-secret|d-token|w-secret|wahoo-secret|wahoo-hook-token/,
+    )
   })
 
   test('falls back to a pasted Gravl token when the OAuth grant is empty', async () => {

@@ -82,12 +82,23 @@
   cursor: pointer;
 }
 
+.au-row td {
+  position: relative;
+}
+
 .au-row:hover {
   background: var(--color-surface-subtle);
 }
 
 .au-name {
   font-weight: 500;
+}
+
+.au-name::after,
+.au-cell-link {
+  content: '';
+  position: absolute;
+  inset: 0;
 }
 
 .au-num,

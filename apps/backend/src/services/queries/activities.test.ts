@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import type { ActivityResult } from './types.ts'
+
 import * as db from '../../db/index.ts'
-import { parseDataFilter, queryActivities } from './activities.ts'
+import { enrichSleepFields, parseDataFilter, queryActivities } from './activities.ts'
 
 vi.mock('../../db', () => ({
   expandActivityTypes: vi.fn().mockImplementation((_user: string, types: string[]) => Promise.resolve(types)),
@@ -314,6 +316,22 @@ describe('queryActivities with comments', () => {
     await queryActivities('testuser', ['meditation'], new Date('2024-01-15'), new Date('2024-01-16'))
 
     expect(vi.mocked(db.getHrZoneSecsForWindows)).not.toHaveBeenCalled()
+  })
+})
+
+describe('enrichSleepFields', () => {
+  test('a sleep with no stages has its time in bed and no total sleep', () => {
+    const result: ActivityResult = {
+      activity_type: 'sleep',
+      comments: [],
+      duration: 480,
+      source: 'apple_health',
+      start_time: '2017-03-01T22:00:00.000Z',
+    }
+    enrichSleepFields(result, { source_name: 'iPhone' })
+
+    expect(result).toMatchObject({ duration: 480, time_in_bed: 480 })
+    expect(result.total_sleep).toBeUndefined()
   })
 })
 

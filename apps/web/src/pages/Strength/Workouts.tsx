@@ -3,6 +3,7 @@ import { useLocation } from 'preact-iso'
 import { useState } from 'preact/hooks'
 
 import { useMuscleRecovery } from '../../components/muscleRecovery/useMuscleRecovery'
+import { claimClick, isPlainLeftClick } from '../../utils/plainClick'
 import { SETS_PATH, STRENGTH_TYPE, summaryUrl } from './constants'
 import { clearLiveDraft } from './draftStorage'
 import { NoPlans, PlannedWorkouts } from './PlannedWorkouts'
@@ -61,9 +62,10 @@ export function StrengthWorkouts() {
 
   const startAction = unfinished ? unfinishedAction(unfinished) : 'finish'
 
-  const start = (url: string) => {
-    if (unfinished) setConfirmTarget(url)
-    else route(url)
+  const start = (event: MouseEvent, url: string) => {
+    if (!unfinished || !isPlainLeftClick(event)) return
+    claimClick(event)
+    setConfirmTarget(url)
   }
 
   return (
@@ -108,13 +110,13 @@ export function StrengthWorkouts() {
         !plans.isLoading &&
         openPlans.length === 0 && (
           <div class="strength-start-actions">
-            <button
-              type="button"
+            <a
               class="btn-primary strength-wide-btn"
-              onClick={() => start('/strength/live')}
+              href="/strength/live"
+              onClick={(e) => start(e, '/strength/live')}
             >
               Start an empty session
-            </button>
+            </a>
             <a class="btn-secondary strength-wide-btn" href="/strength/log">
               Log a past session
             </a>

@@ -229,13 +229,16 @@ const MAX_SYNC_INTERVAL_MINUTES = 1440
 export type SyncIntervalProvider =
   | 'calendar'
   | 'default'
+  | 'dropbox'
   | 'garmin'
   | 'gravl'
   | 'home_assistant'
   | 'lastfm'
   | 'oura'
   | 'rescuetime'
+  | 'wahoo'
   | 'weather'
+  | 'withings'
 
 /**
  * Background poll interval for one pull-based provider (#1042). Empty means

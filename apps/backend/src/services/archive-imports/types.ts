@@ -5,6 +5,7 @@ import type {
   ArchiveImportRunRecord,
   createArchiveImportRun,
   findActivityByExternalId,
+  findActivityRowsByExternalIds,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findActivitiesMissingTrackPoints,
@@ -27,10 +28,13 @@ import type {
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
   mergeActivityData,
+  materializeSuperseded,
   mergeArchiveImportIndexItemData,
   rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
+  softDeleteActivitiesByExternalIds,
   softDeleteSupersededLocations,
+  updateActivity,
   updateArchiveImportRun,
   upsertActivityTrack,
   upsertArchiveImportIndexItems,
@@ -62,6 +66,7 @@ export interface ArchiveImportDb {
   findItemsInRange: typeof findArchiveImportItemsInRange
   findCompletedItems: typeof findCompletedArchiveImportItems
   findActivityStates: typeof findActivityStatesByExternalIds
+  findActivityRows: typeof findActivityRowsByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
   markActivityDetailSynced: typeof markActivityDetailSynced
   mergeActivityData: typeof mergeActivityData
@@ -115,6 +120,14 @@ export interface WithingsArchiveImportDeps {
   insertActivity: typeof insertActivity
 }
 
+/** What the Zero data export import writes with. */
+export interface ZeroArchiveImportDeps {
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+  /** The type a catalogue type's rows land on (see `landCatalogActivityType`); null when there is none. */
+  landCatalogActivityType: (user: string, name: string) => Promise<string | null>
+}
+
 /** What the Apple Health export import writes with. */
 export interface AppleHealthArchiveImportDeps {
   getUserTimezone: (user: string) => Promise<string>
@@ -123,8 +136,11 @@ export interface AppleHealthArchiveImportDeps {
   insertActivity: typeof insertActivity
   findEquivalentActivity: typeof findEquivalentActivity
   findLiveActivitiesNear: typeof findLiveActivitiesNear
+  updateActivity: typeof updateActivity
+  materializeSuperseded: typeof materializeSuperseded
   activityHasTrack: typeof activityHasTrack
   insertLocations: typeof insertLocations
+  softDeleteActivitiesByExternalIds: typeof softDeleteActivitiesByExternalIds
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
   upsertActivityTrack: typeof upsertActivityTrack
   onTrackWritten?: (user: string, activityId: string) => void
@@ -165,6 +181,7 @@ export interface ArchiveImportDeps {
   appleHealth: AppleHealthArchiveImportDeps
   oura: OuraArchiveImportDeps
   withings: WithingsArchiveImportDeps
+  zero: ZeroArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   lastfm: LastfmArchiveImportDeps
   onActivityMutated?: ActivityNotifier

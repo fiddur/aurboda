@@ -242,8 +242,10 @@ export {
   getActivityFieldValues,
   type DataFilter,
   findActivityByGarminActivityId,
+  findActivityRowsByExternalIds,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
+  type ActivityRowState,
   type ActivityTrackState,
   findDeletedActivityByExternalId,
   type EquivalentActivityScope,
@@ -864,6 +866,26 @@ export {
 } from './reports.ts'
 
 export {
+  clearDropboxCursor,
+  type DropboxFolder,
+  getDropboxFolder,
+  setDropboxAccountEmail,
+  setDropboxCursor,
+  setDropboxFolderPath,
+} from './dropbox-folder.ts'
+
+export {
+  deleteWahooHistory,
+  getWahooHistory,
+  getWahooWorkouts,
+  setWahooHistory,
+  setWahooWorkoutOutcome,
+  type WahooHistory,
+  type WahooWorkoutOutcome,
+  type WahooWorkoutRecord,
+} from './wahoo-workouts.ts'
+
+export {
   deleteOAuthToken,
   getOAuthToken,
   listRefusedOAuthGrants,
@@ -1000,6 +1022,7 @@ export {
   type ArchiveImportIndexItem,
   type ArchiveImportItemOutcome,
   type ArchiveImportItemRecord,
+  type ArchiveImportOrigin,
   type ArchiveImportRunRecord,
   createArchiveImportRun,
   findArchiveImportItemsInRange,

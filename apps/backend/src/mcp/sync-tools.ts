@@ -2,6 +2,7 @@ import {
   outboundSyncAckItemSchema,
   outboundSyncHistoryQuerySchema,
   reprocessGarminPushesBodySchema,
+  setDropboxFolderBodySchema,
   syncCalendarsBodySchema,
   syncGarminBodySchema,
   syncGravlBodySchema,
@@ -13,6 +14,7 @@ import {
   syncRescueTimeBodySchema,
   syncStravaBodySchema,
   syncWeatherBodySchema,
+  syncWithingsBodySchema,
   tzSchema,
   type WeatherSyncResult,
 } from '@aurboda/api-spec'
@@ -23,8 +25,11 @@ import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { HomeAssistantClient } from '../integrations/home-assistant/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
+import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
+import type { DropboxService } from '../services/dropbox.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
+import type { WahooService } from '../services/wahoo.ts'
 
 import {
   ackOutboundSync,
@@ -54,6 +59,7 @@ import { listHomeAssistantEntities } from '../services/home-assistant.ts'
 import { getSettings } from '../services/settings.ts'
 import { resetProviderSyncState, resettableSyncProviders } from '../services/sync-reset.ts'
 import { getSyncStatus } from '../services/sync-status.ts'
+import { syncWithingsForUser } from '../services/withings-sync.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 import { formatInTz } from './tz-utils.ts'
 
@@ -65,6 +71,7 @@ export interface SyncToolDeps {
   stravaQueue?: StravaQueue
   notifier?: ActivityNotifier
   gravl?: GravlClient
+  withings?: WithingsClient
   onDetailSynced?: DetailSyncedCallback
   onTrackWritten?: TrackWrittenCallback
   syncHomeAssistant?: (
@@ -77,6 +84,8 @@ export interface SyncToolDeps {
     user: string,
     options?: { fullResync?: boolean; startDate?: Date },
   ) => Promise<WeatherSyncResult>
+  dropbox?: Pick<DropboxService, 'getFolder' | 'setFolder' | 'startSync'>
+  wahoo?: Pick<WahooService, 'startSync'>
 }
 
 const defaultSyncWeather = (user: string, options?: { fullResync?: boolean; startDate?: Date }) =>
@@ -91,12 +100,15 @@ export const registerSyncTools = (
     stravaQueue,
     notifier,
     gravl,
+    withings,
     onDetailSynced,
     onTrackWritten,
     syncHomeAssistant,
     homeAssistant,
     reprocessGarminPushes,
     syncWeather = defaultSyncWeather,
+    dropbox,
+    wahoo,
   }: SyncToolDeps = {},
 ) => {
   server.tool(
@@ -354,6 +366,43 @@ export const registerSyncTools = (
   )
 
   server.tool(
+    'sync_withings',
+    'Sync body measurements from Withings: weight and body composition, blood pressure, heart rate, SpO2, temperature and VO2 max. Without full_resync it reads what Withings created or changed since a day before the last sync; a first sync or full_resync reads the last 365 days (or from start_date), and the background sync then walks the older history a year at a time. Measurements already in Aurboda, or deleted here, are left as they are. Needs a Withings OAuth connection.',
+    { ...syncWithingsBodySchema.shape },
+    async ({ full_resync, start_date }) => {
+      if (!withings) return errorResponse('Withings integration is not available on this server.')
+      try {
+        const result = await syncWithingsForUser(
+          user,
+          withings,
+          { fullResync: full_resync, startDate: start_date ? new Date(start_date) : undefined },
+          notifier,
+        )
+        if (!result) {
+          return errorResponse('Withings is not connected. Connect it on its data source page first.')
+        }
+        return jsonResponse({ result, success: result.status === 'success' })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        return jsonResponse({ error: message, success: false })
+      }
+    },
+  )
+
+  server.tool(
+    'subscribe_withings_push',
+    'Ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, profile changes), the same as POST /auth/withings/subscribe. Withings checks the notify URL first, so this fails while it cannot reach the server; the answer carries the push status and the reason of a refusal.',
+    {},
+    async () => {
+      if (!withings) return errorResponse('Withings integration is not available on this server.')
+      if (!(await withings.isConnected(user))) {
+        return errorResponse('Withings is not connected. Connect it on its data source page first.')
+      }
+      return jsonResponse({ push: await withings.subscribePush(user), success: true })
+    },
+  )
+
+  server.tool(
     'sync_home_assistant',
     "Pull the phone's positions from Home Assistant's history API (the configured device_tracker.* or person.* entity) into locations with source home_assistant; the zone a state names becomes the location's region and a place visit. The first sync or a full_resync covers the last 10 days (or from start_date), later syncs continue from the last one. Points inside an activity with its own GPS track are soft-deleted. Needs home_assistant_url, home_assistant_token and home_assistant_entity_id in user settings.",
     { ...syncHomeAssistantBodySchema.shape },
@@ -398,8 +447,48 @@ export const registerSyncTools = (
   )
 
   server.tool(
+    'sync_dropbox',
+    'Import the activity files (FIT, GPX, TCX, gzipped or not) new in the chosen Dropbox folder since the last sync, on the first sync every file in it, through an archive import of the source activity_files that shows in the import history. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider dropbox). The same as POST /sync/dropbox.',
+    {},
+    async () => {
+      if (!dropbox) return errorResponse('Dropbox integration is not available on this server.')
+      return jsonResponse({ status: await dropbox.startSync(user), success: true })
+    },
+  )
+
+  server.tool(
+    'get_dropbox_folder',
+    'The Dropbox folder whose activity files are imported (default /Apps/WahooFitness, where the Wahoo app saves rides), whether Dropbox is connected, and the account email. The same as GET /dropbox/folder.',
+    {},
+    async () => {
+      if (!dropbox) return errorResponse('Dropbox integration is not available on this server.')
+      return jsonResponse(await dropbox.getFolder(user))
+    },
+  )
+
+  server.tool(
+    'set_dropbox_folder',
+    'Choose the Dropbox folder whose activity files are imported, with its subfolders; `/` for the whole Dropbox. A new folder is listed from the start at the next sync; files already imported are not imported twice. The same as PUT /dropbox/folder.',
+    { ...setDropboxFolderBodySchema.shape },
+    async ({ folder_path }) => {
+      if (!dropbox) return errorResponse('Dropbox integration is not available on this server.')
+      return jsonResponse(await dropbox.setFolder(user, folder_path))
+    },
+  )
+
+  server.tool(
+    'sync_wahoo',
+    "Import the Wahoo workouts not imported yet, on the first sync the whole history: each workout's FIT file goes through an archive import of the source activity_files that shows in the import history. A workout Wahoo has no file for yet is tried again for three days. The pass stops early when Wahoo's rate limit runs low and the next one goes on. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider wahoo). The same as POST /sync/wahoo.",
+    {},
+    async () => {
+      if (!wahoo) return errorResponse('Wahoo integration is not available on this server.')
+      return jsonResponse({ status: await wahoo.startSync(user), success: true })
+    },
+  )
+
+  server.tool(
     'get_sync_status',
-    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant and weather data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
+    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox, Withings and Wahoo data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
     {
       provider: syncProviderSchema.optional().describe('Which provider to check. Defaults to "all".'),
       tz: tzSchema,
@@ -417,7 +506,7 @@ export const registerSyncTools = (
 
   server.tool(
     'reset_sync_state',
-    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava and Gravl are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync.',
+    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava, Gravl and Withings are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again; Wahoo keeps which workouts it imported).',
     {
       data_type: z
         .string()
@@ -425,7 +514,7 @@ export const registerSyncTools = (
         .max(64)
         .optional()
         .describe(
-          'Specific data type to reset (e.g. "activities", or a calendar\'s name). If omitted, resets all data types for the provider; Gravl, Home Assistant and weather have only one.',
+          'Specific data type to reset (e.g. "activities", or a calendar\'s name). If omitted, resets all data types for the provider; Gravl, Home Assistant, weather and Withings have only one.',
         ),
       provider: z.enum(resettableSyncProviders).describe('Which provider to reset sync state for'),
     },

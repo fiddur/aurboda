@@ -58,6 +58,7 @@ const AndroidAppSource = lazyPage(
 )
 const AurbodaSource = lazyPage(() => import('./pages/DataSources/AurbodaSource.jsx'), 'AurbodaSource')
 const CalendarsSource = lazyPage(() => import('./pages/DataSources/CalendarsSource.jsx'), 'CalendarsSource')
+const DropboxSource = lazyPage(() => import('./pages/DataSources/DropboxSource.jsx'), 'DropboxSource')
 const GarminSource = lazyPage(() => import('./pages/DataSources/GarminSource.jsx'), 'GarminSource')
 const GravlSource = lazyPage(() => import('./pages/DataSources/GravlSource.jsx'), 'GravlSource')
 const HealthBridgeSource = lazyPage(
@@ -84,6 +85,8 @@ const RescueTimeSource = lazyPage(
   'RescueTimeSource',
 )
 const StravaSource = lazyPage(() => import('./pages/DataSources/StravaSource.jsx'), 'StravaSource')
+const WithingsSource = lazyPage(() => import('./pages/DataSources/WithingsSource.jsx'), 'WithingsSource')
+const WahooSource = lazyPage(() => import('./pages/DataSources/WahooSource.jsx'), 'WahooSource')
 const DeductionRules = lazyPage(() => import('./pages/DeductionRules/index.jsx'), 'DeductionRules')
 const DeductionRuleDetail = lazyPage(
   () => import('./pages/DeductionRules/RuleDetail.jsx'),
@@ -269,6 +272,9 @@ function AppShell() {
             <Route path="/data-sources/garmin" component={GarminSource} />
             <Route path="/data-sources/strava" component={StravaSource} />
             <Route path="/data-sources/gravl" component={GravlSource} />
+            <Route path="/data-sources/dropbox" component={DropboxSource} />
+            <Route path="/data-sources/withings" component={WithingsSource} />
+            <Route path="/data-sources/wahoo" component={WahooSource} />
             <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
             <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
             <Route path="/data-sources/rescue-time" component={RescueTimeSource} />

@@ -17,6 +17,7 @@ import type { DetailSyncedCallback, TrackWrittenCallback } from './integrations/
 import type { GravlClient } from './integrations/gravl/client.ts'
 import type { HomeAssistantClient } from './integrations/home-assistant/client.ts'
 import type { ouraClient } from './integrations/oura/client.ts'
+import type { WithingsClient } from './integrations/withings/client.ts'
 import type { AutosharePreviewDeps } from './mcp/autoshare-rule-tools.ts'
 import type { FeedDeliver } from './routes/feed-router.ts'
 import type { AccountDeleter } from './services/account-deletion.ts'
@@ -32,6 +33,7 @@ import type { DiscoverChallenges } from './services/challenge-discovery.ts'
 import type { ThreadFederation } from './services/challenge-thread-remote.ts'
 import type { DeductionEngineDeps } from './services/deduction-engine.ts'
 import type { ActivityNotifier, DeductionQueue } from './services/deduction-queue.ts'
+import type { DropboxService } from './services/dropbox.ts'
 import type { DumpLinkIssuer } from './services/export-dump.ts'
 import type { ReactionActions } from './services/feed-reactions.ts'
 import type { FollowerActions } from './services/followers.ts'
@@ -47,6 +49,7 @@ import type { HrSettingsChanged, ProfileChanged } from './services/settings.ts'
 import type { SignInSettingsAdmin } from './services/sign-in-settings.ts'
 import type { StravaQueue } from './services/strava-queue.ts'
 import type { RetroEnrichTrigger } from './services/timeline-retro-enrich.ts'
+import type { WahooService } from './services/wahoo.ts'
 import type { WebPush } from './services/web-push.ts'
 
 import { registerAccountDeletionTools } from './mcp/account-deletion-tools.ts'
@@ -191,8 +194,11 @@ interface McpDeps {
   threadFederation?: ThreadFederation
   followActions?: FollowActions
   followerActions?: FollowerActions
+  dropbox?: DropboxService
+  wahoo?: WahooService
   garmin?: GarminClient
   gravl?: GravlClient
+  withings?: WithingsClient
   /** Home Assistant client behind `list_home_assistant_entities`. */
   homeAssistant?: HomeAssistantClient
   /** Deleted accounts, whose stateless tokens still decode. */
@@ -268,6 +274,8 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     registerAutoshareRuleTools(server, user, deps.autosharePreviewDeps, deps.skipAutoshare)
   }
   registerSyncTools(server, user, {
+    dropbox: deps.dropbox,
+    wahoo: deps.wahoo,
     garmin: deps.garmin,
     gravl: deps.gravl,
     homeAssistant: deps.homeAssistant,
@@ -278,6 +286,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     reprocessGarminPushes: deps.reprocessGarminPushes,
     stravaQueue: deps.stravaQueue,
     syncHomeAssistant: deps.syncHomeAssistant,
+    withings: deps.withings,
   })
   registerSettingsTools(server, user, deps.onHrSettingsChanged, deps.onProfileChanged)
   registerLocationTools(server, user, deps.onNamedLocationsChanged)

@@ -135,6 +135,7 @@ export const gateSyncProvider = (
     }
   return {
     syncCalendarsIfNeeded: gated(sync.syncCalendarsIfNeeded),
+    syncDropboxIfNeeded: gated(sync.syncDropboxIfNeeded),
     syncGarminIfNeeded: gated(sync.syncGarminIfNeeded),
     syncGravlIfNeeded: gated(sync.syncGravlIfNeeded),
     syncHomeAssistantIfNeeded: gated(sync.syncHomeAssistantIfNeeded),
@@ -142,6 +143,8 @@ export const gateSyncProvider = (
     syncOuraHistoryIfNeeded: gated(sync.syncOuraHistoryIfNeeded),
     syncOuraIfNeeded: gated(sync.syncOuraIfNeeded),
     syncRescueTimeIfNeeded: gated(sync.syncRescueTimeIfNeeded),
+    syncWahooIfNeeded: gated(sync.syncWahooIfNeeded),
     syncWeatherIfNeeded: gated(sync.syncWeatherIfNeeded),
+    syncWithingsIfNeeded: gated(sync.syncWithingsIfNeeded),
   }
 }

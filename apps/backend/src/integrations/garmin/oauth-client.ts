@@ -30,8 +30,8 @@ import {
 import { auditInfo, auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
 import { createPkcePair, openState, sealState } from '../../services/oauth-state.ts'
+import { redactSecret } from '../../services/redact.ts'
 import { GARMIN_HISTORICAL_PERMISSION } from './backfill-status.ts'
-import { redactSecret } from './client.ts'
 import {
   GARMIN_BACKFILL_PROVIDER,
   GARMIN_OAUTH_PROVIDER,

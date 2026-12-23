@@ -11,6 +11,7 @@ import {
   fetchCategoryMap,
   findActivityByExternalId,
   findActivityByGarminActivityId,
+  findActivityRowsByExternalIds,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findAdjacentActivity,
@@ -2048,6 +2049,34 @@ describe('Activities Integration Tests', () => {
         ['strava-activity-2', 'deleted'],
       ])
       expect((await findActivityStatesByExternalIds(user, 'strava', [])).size).toBe(0)
+    })
+  })
+
+  describe('findActivityRowsByExternalIds', () => {
+    test('answers the id, deletion, start and end of each row of the source, and leaves the others out', async () => {
+      const user = getTestUser()
+      const start = new Date('2016-06-27T04:32:58Z')
+      const base: Activity = { activity_type: 'biking', source: 'apple_health', start_time: start }
+      const id = await insertActivity(user, {
+        ...base,
+        end_time: start,
+        external_id: 'apple-health-workout-1',
+      })
+      const deletedId = await insertActivity(user, { ...base, external_id: 'apple-health-workout-2' })
+      await softDeleteActivityByExternalId(user, 'apple_health', 'apple-health-workout-2')
+      await insertActivity(user, { ...base, external_id: 'apple-health-workout-3', source: 'strava' })
+
+      const rows = await findActivityRowsByExternalIds(user, 'apple_health', [
+        'apple-health-workout-1',
+        'apple-health-workout-2',
+        'apple-health-workout-3',
+      ])
+
+      expect([...rows.entries()].sort()).toEqual([
+        ['apple-health-workout-1', { deleted: false, end_time: start, id, start_time: start }],
+        ['apple-health-workout-2', { deleted: true, end_time: null, id: deletedId, start_time: start }],
+      ])
+      expect((await findActivityRowsByExternalIds(user, 'apple_health', [])).size).toBe(0)
     })
   })
 

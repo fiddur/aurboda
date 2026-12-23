@@ -64,6 +64,19 @@ describe('archive imports', () => {
     expect((await getArchiveImportRun(user, second.id))?.status).toBe('open')
   })
 
+  test('runs of the same source and another origin stay open side by side', async () => {
+    const user = getTestUser()
+    const manual = await createArchiveImportRun(user, 'activity_files')
+    const dropbox = await createArchiveImportRun(user, 'activity_files', 'dropbox')
+    const webhook = await createArchiveImportRun(user, 'activity_files', 'wahoo_webhook')
+    const nextDropbox = await createArchiveImportRun(user, 'activity_files', 'dropbox')
+
+    expect((await getArchiveImportRun(user, manual.id))?.status).toBe('open')
+    expect((await getArchiveImportRun(user, webhook.id))?.status).toBe('open')
+    expect((await getArchiveImportRun(user, dropbox.id))?.status).toBe('abandoned')
+    expect((await getArchiveImportRun(user, nextDropbox.id))?.status).toBe('open')
+  })
+
   test('lists runs newest first, by source and up to the limit', async () => {
     const user = getTestUser()
     const first = await createArchiveImportRun(user, 'strava')

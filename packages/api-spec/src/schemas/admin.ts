@@ -214,6 +214,23 @@ export const adminSettingsResponseSchema = baseResponseSchema
       description:
         'Absolute URL to register at Garmin as the push endpoint of every summary type. It holds a secret: keep it private',
     }),
+    dropbox_app_key_set: z.boolean().meta({ description: 'Whether a Dropbox app key is configured' }),
+    dropbox_app_secret_set: z.boolean().meta({ description: 'Whether a Dropbox app secret is configured' }),
+    dropbox_redirect_uri: z.string().meta({
+      description: 'Absolute OAuth redirect URI to register with the Dropbox app (derived from API_BASE_URL)',
+    }),
+    wahoo_client_id_set: z.boolean().meta({ description: 'Whether a Wahoo client ID is configured' }),
+    wahoo_client_secret_set: z.boolean().meta({ description: 'Whether a Wahoo client secret is configured' }),
+    wahoo_redirect_uri: z.string().meta({
+      description: 'Absolute OAuth redirect URI to register with the Wahoo app (derived from API_BASE_URL)',
+    }),
+    wahoo_webhook_token_set: z.boolean().meta({
+      description: 'Whether a Wahoo webhook token is configured; without one, webhook events are refused',
+    }),
+    wahoo_webhook_url: z.string().meta({
+      description:
+        'Absolute URL to register as the webhook URL of the Wahoo app (derived from API_BASE_URL); Wahoo must reach it over HTTPS',
+    }),
     gravl_client_id_set: z.boolean().meta({ description: 'Whether a Gravl OAuth client ID is configured' }),
     gravl_client_secret_set: z
       .boolean()
@@ -274,6 +291,19 @@ export const adminSettingsResponseSchema = baseResponseSchema
         'Whether the server sends email: true when the SMTP host and the From address are set. Used for verifying account addresses, password reset and passkey recovery links.',
     }),
     trial_days: z.number().int().meta({ description: 'Length of the free trial for new accounts, in days' }),
+    withings_client_id_set: z
+      .boolean()
+      .meta({ description: 'Whether a Withings OAuth client ID is configured' }),
+    withings_client_secret_set: z
+      .boolean()
+      .meta({ description: 'Whether a Withings OAuth client secret is configured' }),
+    withings_redirect_uri: z.string().meta({
+      description: 'Absolute OAuth callback URI to register with Withings (derived from API_BASE_URL)',
+    }),
+    withings_notify_url: z.string().meta({
+      description:
+        'Absolute URL Withings sends its data notifications to (derived from API_BASE_URL); Withings must reach it over HTTPS',
+    }),
   })
   .meta({ id: 'AdminSettingsResponse' })
 
@@ -284,6 +314,9 @@ export const publicTagPagesMax = 20
 
 /** Days a post stays on the public tag pages unless the admin sets otherwise. */
 export const defaultPublicTagRetentionDays = 30
+
+/** The webhook is authenticated by this token alone. */
+const WAHOO_WEBHOOK_TOKEN_MIN_LENGTH = 24
 
 const normalizedOr =
   (normalize: (value: string) => string | null, message: string) =>
@@ -350,6 +383,36 @@ export const updateAdminSettingsBodySchema = z
       .nullable()
       .optional()
       .meta({ description: 'Garmin Connect Developer Program OAuth client secret (set to null to clear)' }),
+    dropbox_app_key: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Dropbox app key (set to null to clear)' }),
+    dropbox_app_secret: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Dropbox app secret (set to null to clear)' }),
+    wahoo_client_id: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Wahoo client ID (set to null to clear)' }),
+    wahoo_client_secret: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Wahoo client secret (set to null to clear)' }),
+    wahoo_webhook_token: z
+      .string()
+      .refine((token) => token === '' || token.length >= WAHOO_WEBHOOK_TOKEN_MIN_LENGTH, {
+        message: `The Wahoo webhook token must have at least ${WAHOO_WEBHOOK_TOKEN_MIN_LENGTH} characters`,
+      })
+      .nullable()
+      .optional()
+      .meta({
+        description: `The webhook token entered in the Wahoo app settings, which Wahoo sends with every event: at least ${WAHOO_WEBHOOK_TOKEN_MIN_LENGTH} characters, e.g. from \`openssl rand -hex 24\` (set to null or an empty string to clear)`,
+      }),
     gravl_client_id: z
       .string()
       .nullable()
@@ -417,6 +480,16 @@ export const updateAdminSettingsBodySchema = z
       .nullable()
       .optional()
       .meta({ description: 'Strava API client secret (set to null to clear)' }),
+    withings_client_id: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Withings OAuth client ID (set to null to clear)' }),
+    withings_client_secret: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Withings OAuth client secret (set to null to clear)' }),
     tag_actor_host: z
       .string()
       .max(253)

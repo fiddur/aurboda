@@ -2,6 +2,9 @@ import type {
   AuthActionResponse,
   CompleteOAuthBody,
   ConnectGarminPersonalKeyBody,
+  DropboxFolderResponse,
+  DropboxSyncResponse,
+  DropboxSyncStatusResponse,
   GarminLoginResponse,
   OAuthConnectUrlResponse,
   GarminSyncResponse,
@@ -15,9 +18,15 @@ import type {
   HomeAssistantEntitiesResponse,
   HomeAssistantSyncResponse,
   HomeAssistantSyncStatusResponse,
+  SetDropboxFolderBody,
   SyncWeatherBody,
+  WahooSyncResponse,
+  WahooSyncStatusResponse,
   WeatherSyncResponse,
   WeatherSyncStatusResponse,
+  WithingsPushSubscribeResponse,
+  WithingsSyncResponse,
+  WithingsSyncStatusResponse,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -134,13 +143,31 @@ export const getGarminOAuthConnectUrl = async (): Promise<string> => {
   return response.data.url
 }
 
-export type OAuthProvider = 'garmin' | 'gravl' | 'oura' | 'strava'
+export type OAuthProvider = 'dropbox' | 'garmin' | 'gravl' | 'oura' | 'strava' | 'wahoo' | 'withings'
 
-const OAUTH_COMPLETE_PATHS: Record<OAuthProvider, string> = {
-  garmin: '/auth/garmin/oauth/complete',
-  gravl: '/auth/gravl/complete',
-  oura: '/auth/oura/complete',
-  strava: '/auth/strava/complete',
+/** Where each provider's connect, complete and disconnect routes live. */
+const OAUTH_BASE_PATHS: Record<OAuthProvider, string> = {
+  dropbox: '/auth/dropbox',
+  garmin: '/auth/garmin/oauth',
+  gravl: '/auth/gravl',
+  oura: '/auth/oura',
+  strava: '/auth/strava',
+  wahoo: '/auth/wahoo',
+  withings: '/auth/withings',
+}
+
+/** The provider's authorization page to send the browser to. */
+export const getOAuthConnectUrl = async (provider: OAuthProvider, providerName: string): Promise<string> => {
+  const { token } = auth.value
+  const response = await axios.get<OAuthConnectUrlResponse>(
+    `${API_URL}${OAUTH_BASE_PATHS[provider]}/connect`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      validateStatus: () => true,
+    },
+  )
+  if (!response.data.url) throw new Error(response.data.error ?? `${providerName} sign-in is not available`)
+  return response.data.url
 }
 
 /** Finishes a sign-in the provider's callback handed to the page, as the signed-in user. */
@@ -151,10 +178,21 @@ export const completeOAuth = async (
 ): Promise<AuthActionResponse> => {
   const { token } = auth.value
   const body: CompleteOAuthBody = { code, state }
-  const response = await axios.post<AuthActionResponse>(`${API_URL}${OAUTH_COMPLETE_PATHS[provider]}`, body, {
-    headers: { Authorization: `Bearer ${token}` },
-    validateStatus: () => true,
-  })
+  const response = await axios.post<AuthActionResponse>(
+    `${API_URL}${OAUTH_BASE_PATHS[provider]}/complete`,
+    body,
+    { headers: { Authorization: `Bearer ${token}` }, validateStatus: () => true },
+  )
+  return response.data
+}
+
+export const disconnectOAuth = async (provider: OAuthProvider): Promise<AuthActionResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<AuthActionResponse>(
+    `${API_URL}${OAUTH_BASE_PATHS[provider]}/disconnect`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
   return response.data
 }
 
@@ -258,6 +296,16 @@ export const fetchGravlSyncStatus = async (): Promise<GravlSyncStatusResponse> =
   return response.data
 }
 
+export const subscribeWithingsPush = async (): Promise<WithingsPushSubscribeResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<WithingsPushSubscribeResponse>(
+    `${API_URL}/auth/withings/subscribe`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  return response.data
+}
+
 export const syncHomeAssistant = async (fullResync?: boolean): Promise<HomeAssistantSyncResponse> => {
   const { token } = auth.value
   const response = await axios.post<HomeAssistantSyncResponse>(
@@ -295,6 +343,58 @@ export const syncWeather = async (body: SyncWeatherBody = {}): Promise<WeatherSy
 export const fetchWeatherSyncStatus = async (): Promise<WeatherSyncStatusResponse> => {
   const { token } = auth.value
   const response = await axios.get<WeatherSyncStatusResponse>(`${API_URL}/sync/weather/status`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const fetchDropboxFolder = async (): Promise<DropboxFolderResponse> => {
+  const { token } = auth.value
+  const response = await axios.get<DropboxFolderResponse>(`${API_URL}/dropbox/folder`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const updateDropboxFolder = async (folderPath: string): Promise<DropboxFolderResponse> => {
+  const { token } = auth.value
+  const body: SetDropboxFolderBody = { folder_path: folderPath }
+  const response = await axios.put<DropboxFolderResponse>(`${API_URL}/dropbox/folder`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+interface ProviderSyncResponses {
+  dropbox: DropboxSyncResponse
+  wahoo: WahooSyncResponse
+  withings: WithingsSyncResponse
+}
+
+interface ProviderSyncStatusResponses {
+  dropbox: DropboxSyncStatusResponse
+  wahoo: WahooSyncStatusResponse
+  withings: WithingsSyncStatusResponse
+}
+
+export type SyncProvider = keyof ProviderSyncResponses
+
+export const syncProvider = async <P extends SyncProvider>(
+  provider: P,
+  body: { full_resync?: boolean } = {},
+): Promise<ProviderSyncResponses[P]> => {
+  const { token } = auth.value
+  const response = await axios.post<ProviderSyncResponses[P]>(`${API_URL}/sync/${provider}`, body, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  return response.data
+}
+
+export const fetchProviderSyncStatus = async <P extends SyncProvider>(
+  provider: P,
+): Promise<ProviderSyncStatusResponses[P]> => {
+  const { token } = auth.value
+  const response = await axios.get<ProviderSyncStatusResponses[P]>(`${API_URL}/sync/${provider}/status`, {
     headers: { Authorization: `Bearer ${token}` },
   })
   return response.data

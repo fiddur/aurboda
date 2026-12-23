@@ -52,6 +52,7 @@ import { readBillingSettings } from '../services/account-plan.ts'
 import { listFederationDeliveryFailures } from '../services/central-federation-delivery.ts'
 import { testEmail } from '../services/email-templates.ts'
 import { isSmtpConfigured, readSmtpSettings } from '../services/email.ts'
+import { OAUTH_APP_SETTING_KEYS } from '../services/oauth-app-settings.ts'
 import {
   normalizeOfficialFeedSetting,
   readOfficialFeedSetting,
@@ -77,7 +78,16 @@ export const createAdminRouter = (
   adminUsers: AdminUsers,
   invitationAuth: InvitationAuth,
   webHost: string,
-  redirectUris: { garmin: string; garminPush: string; gravl: string },
+  redirectUris: {
+    dropbox: string
+    garmin: string
+    garminPush: string
+    gravl: string
+    wahoo: string
+    wahooWebhook: string
+    withings: string
+    withingsNotify: string
+  },
   userExists: (username: string) => Promise<boolean>,
   ouraWebhookManager?: OuraWebhookManager | null,
   deleteAccount?: AccountDeleter,
@@ -115,6 +125,13 @@ export const createAdminRouter = (
       contacts,
       garminPersonalKeyEnabled,
       smtp,
+      dropboxAppKey,
+      dropboxAppSecret,
+      withingsClientId,
+      withingsClientSecret,
+      wahooClientId,
+      wahooClientSecret,
+      wahooWebhookToken,
     ] = await Promise.all([
       centralDb.getSignupMode(),
       centralDb.getAdminCount(),
@@ -140,6 +157,13 @@ export const createAdminRouter = (
       readSupportContacts(centralDb),
       readGarminPersonalKeyEnabled(centralDb),
       readSmtpSettings(centralDb),
+      centralDb.getServerSetting('dropbox_app_key'),
+      centralDb.getServerSetting('dropbox_app_secret'),
+      centralDb.getServerSetting('withings_client_id'),
+      centralDb.getServerSetting('withings_client_secret'),
+      centralDb.getServerSetting('wahoo_client_id'),
+      centralDb.getServerSetting('wahoo_client_secret'),
+      centralDb.getServerSetting('wahoo_webhook_token'),
     ])
     return {
       admin_count: adminCount,
@@ -147,6 +171,9 @@ export const createAdminRouter = (
       billing_enabled: billing.enabled,
       contact_fediverse: contacts.contact_fediverse,
       contact_reddit: contacts.contact_reddit,
+      dropbox_app_key_set: !!dropboxAppKey,
+      dropbox_app_secret_set: !!dropboxAppSecret,
+      dropbox_redirect_uri: redirectUris.dropbox,
       email_enabled: isSmtpConfigured(smtp),
       garmin_client_id_set: !!garminClientId,
       garmin_client_secret_set: !!garminClientSecret,
@@ -183,6 +210,15 @@ export const createAdminRouter = (
       success: true,
       tag_actor_host: tagActorHost,
       trial_days: billing.trial_days,
+      withings_client_id_set: !!withingsClientId,
+      withings_client_secret_set: !!withingsClientSecret,
+      withings_notify_url: redirectUris.withingsNotify,
+      withings_redirect_uri: redirectUris.withings,
+      wahoo_client_id_set: !!wahooClientId,
+      wahoo_client_secret_set: !!wahooClientSecret,
+      wahoo_redirect_uri: redirectUris.wahoo,
+      wahoo_webhook_token_set: !!wahooWebhookToken,
+      wahoo_webhook_url: redirectUris.wahooWebhook,
     }
   }
 
@@ -297,6 +333,10 @@ export const createAdminRouter = (
       }
       if (garmin_client_secret !== undefined) {
         await centralDb.setServerSetting('garmin_client_secret', garmin_client_secret ?? '')
+      }
+      for (const key of [...OAUTH_APP_SETTING_KEYS, 'wahoo_webhook_token'] as const) {
+        const value = req.body[key]
+        if (value !== undefined) await centralDb.setServerSetting(key, value ?? '')
       }
       if (gravl_client_id !== undefined) {
         await centralDb.setServerSetting('gravl_client_id', gravl_client_id ?? '')

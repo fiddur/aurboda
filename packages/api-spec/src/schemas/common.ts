@@ -222,6 +222,7 @@ export const dataSourceSchema = z
     'apple_health',
     'apple_health_aggregate',
     'withings',
+    'zero',
     'gravl',
     'home_assistant',
     'rescuetime',

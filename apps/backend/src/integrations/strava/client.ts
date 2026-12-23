@@ -8,6 +8,7 @@ import type { Request, Response } from 'express'
 import axios, { type AxiosResponse } from 'axios'
 import { addSeconds, isFuture } from 'date-fns'
 
+import type { OAuthToken } from '../../db/types.ts'
 import type {
   StravaAthleteProfile,
   StravaDetailedActivity,
@@ -67,6 +68,10 @@ const isRefreshTokenRejected = (error: unknown): boolean => {
   return errors.some((entry) => entry?.resource === 'RefreshToken' || entry?.field === 'refresh_token')
 }
 
+/** Not expired, with a 100 second buffer. */
+const isStillValid = (token: OAuthToken): boolean =>
+  token.expires_at !== undefined && isFuture(addSeconds(token.expires_at, -100))
+
 export const stravaClient = (
   getCredentials: StravaCredentialGetter,
   apiBaseUrl: string,
@@ -75,6 +80,7 @@ export const stravaClient = (
   const redirectUri = `${apiBaseUrl}/auth/stravacb`
   const now = options?.now ?? (() => new Date())
   const audit = options?.auditWarn ?? auditWarn
+  const refreshing = new Map<string, Promise<string>>()
 
   const readCredentials = async () => {
     try {
@@ -95,18 +101,11 @@ export const stravaClient = (
     }
   }
 
-  const getAccessToken = async (user: string): Promise<string> => {
-    const token = await getOAuthToken(user, 'strava')
-    if (!token) throw new Error('User has no Strava OAuth token')
-
-    // Return token if not expired (with 100 second buffer)
-    if (token.expires_at && isFuture(addSeconds(token.expires_at, -100))) {
-      return token.access_token
-    }
-
+  const refresh = async (user: string, token: OAuthToken): Promise<string> => {
     const { clientId, clientSecret } = await getCredentials()
-    const response = await axios
-      .post<StravaTokenResponse>(
+    let response: AxiosResponse<StravaTokenResponse>
+    try {
+      response = await axios.post(
         STRAVA_TOKEN_URL,
         {
           client_id: clientId,
@@ -116,10 +115,16 @@ export const stravaClient = (
         },
         { transformResponse: stravaResponseTransform },
       )
-      .catch(async (error: unknown) => {
-        if (isRefreshTokenRejected(error)) await markOAuthTokenRefused(user, 'strava', token.refresh_token)
-        throw error
-      })
+    } catch (error) {
+      if (!isRefreshTokenRejected(error)) throw error
+      // Another process, or a refresh that landed after our read, may have used this refresh token first.
+      const stored = await getOAuthToken(user, 'strava')
+      if (stored && stored.refresh_token !== token.refresh_token && isStillValid(stored)) {
+        return stored.access_token
+      }
+      await markOAuthTokenRefused(user, 'strava', token.refresh_token)
+      throw error
+    }
 
     const { access_token, refresh_token, expires_at } = response.data
 
@@ -131,6 +136,18 @@ export const stravaClient = (
     })
 
     return access_token
+  }
+
+  const getAccessToken = async (user: string): Promise<string> => {
+    const token = await getOAuthToken(user, 'strava')
+    if (!token) throw new Error('User has no Strava OAuth token')
+    if (isStillValid(token)) return token.access_token
+
+    const inFlight = refreshing.get(user)
+    if (inFlight) return inFlight
+    const pending = refresh(user, token).finally(() => refreshing.delete(user))
+    refreshing.set(user, pending)
+    return pending
   }
 
   /**

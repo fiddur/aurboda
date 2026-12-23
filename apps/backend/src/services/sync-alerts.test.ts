@@ -19,6 +19,7 @@ const daysAgo = (days: number) => new Date(NOW.getTime() - days * 24 * 60 * 60 *
 
 const disconnected: SyncAlertSettings = {
   calendars: [],
+  dropbox_connected: false,
   garmin_connected: false,
   garmin_oauth: {
     available: true,
@@ -40,7 +41,9 @@ const disconnected: SyncAlertSettings = {
   oura_connected: false,
   rescue_time_key: null,
   strava_connected: false,
+  withings_connected: false,
   sync_stale_days: effectiveSyncStaleDays({}),
+  wahoo_connected: false,
 }
 
 const settingsWith = (patch: Partial<SyncAlertSettings>): SyncAlertSettings => ({ ...disconnected, ...patch })
@@ -154,6 +157,30 @@ describe('authFailureStarts', () => {
       rescuetime: t1,
       strava: t2,
     })
+  })
+
+  it('maps a refused Dropbox grant to dropbox while Dropbox is connected', () => {
+    const refusedGrants = [{ provider: 'dropbox', refused_at: t1 }]
+    expect(
+      authFailureStarts({
+        refusedGrants,
+        settings: settingsWith({ dropbox_connected: true }),
+        syncAuthFailures: [],
+      }),
+    ).toEqual({ dropbox: t1 })
+    expect(authFailureStarts({ refusedGrants, settings: disconnected, syncAuthFailures: [] })).toEqual({})
+  })
+
+  it('maps a refused Wahoo grant to wahoo while Wahoo is connected', () => {
+    const refusedGrants = [{ provider: 'wahoo', refused_at: t1 }]
+    expect(
+      authFailureStarts({
+        refusedGrants,
+        settings: settingsWith({ wahoo_connected: true }),
+        syncAuthFailures: [],
+      }),
+    ).toEqual({ wahoo: t1 })
+    expect(authFailureStarts({ refusedGrants, settings: disconnected, syncAuthFailures: [] })).toEqual({})
   })
 
   it('maps the Garmin session and Connect with Garmin both to garmin, earliest first, and ignores the key', () => {

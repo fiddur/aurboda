@@ -34,6 +34,7 @@ describe('archive import service', () => {
       'apple_health',
       'oura',
       'withings',
+      'zero',
       'activity_files',
       'lastfm',
     ])

@@ -16,7 +16,7 @@ import {
   upsertOAuthToken,
 } from '../../db/index.ts'
 import { auditError } from '../../services/audit-log.ts'
-import { redactSecret } from './client.ts'
+import { redactSecret } from '../../services/redact.ts'
 import { toEpochMs } from './sleep-stages.ts'
 import { GARMIN_PERSONAL_PROVIDER, refusedKeyRetryDue } from './source.ts'
 

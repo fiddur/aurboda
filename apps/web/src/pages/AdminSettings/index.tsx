@@ -54,6 +54,7 @@ import {
 } from '../../state/api'
 import { auth, contactFediverse, contactReddit, officialFeedEnabled, publicTagPages } from '../../state/auth'
 import { apiErrorText } from '../../utils/profile'
+import { OAuthAppCredentialsSection } from './OAuthAppCredentialsSection'
 import './style.css'
 
 const signupModeDescriptions: Record<SignupMode, string> = {
@@ -175,6 +176,109 @@ function GravlApiSection() {
     </div>
   )
 }
+
+const DropboxApiSection = () => (
+  <OAuthAppCredentialsSection
+    providerName="Dropbox"
+    fields={[
+      {
+        name: 'dropbox_app_key',
+        placeholder: 'App key',
+        plain: true,
+        updatePlaceholder: 'Enter new app key to update',
+      },
+      {
+        name: 'dropbox_app_secret',
+        placeholder: 'App secret',
+        updatePlaceholder: 'Enter new app secret to update',
+      },
+    ]}
+    description={(settings) => (
+      <p class="field-description">
+        Lets users import activity files (such as Wahoo rides) from a Dropbox folder. Create an app in the{' '}
+        <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noopener noreferrer">
+          Dropbox App Console
+        </a>{' '}
+        with Scoped access and Full Dropbox, enable the <code>files.metadata.read</code>,{' '}
+        <code>files.content.read</code> and <code>account_info.read</code> permissions, and register the
+        redirect URI <code>{settings?.dropbox_redirect_uri ?? '…'}</code>.
+      </p>
+    )}
+  />
+)
+
+const WithingsApiSection = () => (
+  <OAuthAppCredentialsSection
+    providerName="Withings"
+    fields={[
+      {
+        name: 'withings_client_id',
+        placeholder: 'Client ID',
+        plain: true,
+        updatePlaceholder: 'Enter new client ID to update',
+      },
+      {
+        name: 'withings_client_secret',
+        placeholder: 'Client Secret',
+        updatePlaceholder: 'Enter new client secret to update',
+      },
+    ]}
+    description={(settings) => (
+      <p class="field-description">
+        Create an application in the{' '}
+        <a href="https://developer.withings.com/dashboard/" target="_blank" rel="noopener noreferrer">
+          Withings developer dashboard
+        </a>{' '}
+        with the callback URL <code>{settings?.withings_redirect_uri ?? '…'}</code>. Aurboda subscribes each
+        user to measurement notifications at <code>{settings?.withings_notify_url ?? '…'}</code>, which must
+        be reachable from the internet.
+      </p>
+    )}
+  />
+)
+
+const WahooApiSection = () => (
+  <OAuthAppCredentialsSection
+    providerName="Wahoo"
+    fields={[
+      {
+        name: 'wahoo_client_id',
+        placeholder: 'Client ID',
+        plain: true,
+        updatePlaceholder: 'Enter new client ID to update',
+      },
+      {
+        name: 'wahoo_client_secret',
+        placeholder: 'Client secret',
+        updatePlaceholder: 'Enter new client secret to update',
+      },
+      {
+        name: 'wahoo_webhook_token',
+        placeholder: 'Webhook token',
+        updatePlaceholder: 'Enter new webhook token to update',
+      },
+    ]}
+    description={(settings) => (
+      <>
+        <p class="field-description">
+          Lets users import their Wahoo workouts. Create an app in the{' '}
+          <a href="https://developers.wahooligan.com/" target="_blank" rel="noopener noreferrer">
+            Wahoo developer portal
+          </a>{' '}
+          with the <code>user_read</code>, <code>workouts_read</code> and <code>offline_data</code> scopes,
+          and register the redirect URI <code>{settings?.wahoo_redirect_uri ?? '…'}</code>. A sandbox app
+          allows only a few calls an hour across all users, so a long history fills in over several syncs.
+        </p>
+        <p class="field-description">
+          For new workouts to arrive right away, enter the webhook URL{' '}
+          <code>{settings?.wahoo_webhook_url ?? '…'}</code> in the Wahoo app settings with a webhook token of
+          at least 24 characters, for example from <code>openssl rand -hex 24</code>, and save the same token
+          here. Without a token here, webhook events are refused and workouts arrive with the scheduled sync.
+        </p>
+      </>
+    )}
+  />
+)
 
 // eslint-disable-next-line complexity -- simple form with save/clear handlers
 function GarminApiSection() {
@@ -646,6 +750,12 @@ function IntegrationsSection() {
       <StravaApiSection />
 
       <GravlApiSection />
+
+      <DropboxApiSection />
+
+      <WithingsApiSection />
+
+      <WahooApiSection />
 
       <GarminApiSection />
 
