@@ -260,26 +260,28 @@ const SLEEP_STAGES: Record<string, number> = {
 const SLEEP_RAW_STAGES: Record<string, number> = { 1: 2, 2: 1, 3: 4, 4: 5, 5: 6 }
 const IN_BED = new Set(['HKCategoryValueSleepAnalysisInBed', '0'])
 
+/** Health Connect's unknown stage, which the time of an in-bed sample is kept under until it is grouped. */
+const UNKNOWN_STAGE = 0
+
 export interface HealthSleepSample {
   source_name: string
   start: Date
   end: Date
   stage: number
+  /** Time in bed (the iPhone's bedtime schedule), which is not sleep. */
+  in_bed?: true
 }
 
-/**
- * A sleep analysis `Record` as a stage, `in_bed` for time in bed (the iPhone's bedtime schedule, which is not sleep),
- * or null when unreadable.
- */
-export const healthSleepSample = (record: HealthElement): HealthSleepSample | 'in_bed' | null => {
+/** A sleep analysis `Record` as a stage, or as time in bed tagged `in_bed`; null when unreadable. */
+export const healthSleepSample = (record: HealthElement): HealthSleepSample | null => {
   const attributes = attributesOf(record)
   const value = attributes.value ?? ''
-  if (IN_BED.has(value)) return 'in_bed'
-  const stage = SLEEP_STAGES[value] ?? SLEEP_RAW_STAGES[value]
+  const inBed = IN_BED.has(value)
+  const stage = inBed ? UNKNOWN_STAGE : (SLEEP_STAGES[value] ?? SLEEP_RAW_STAGES[value])
   const start = parseHealthTime(attributes.startDate)
   const end = parseHealthTime(attributes.endDate)
   if (stage === undefined || !start || !end || end <= start) return null
-  return { end, source_name: attributes.sourceName ?? '', stage, start }
+  return { end, source_name: attributes.sourceName ?? '', stage, start, ...(inBed ? { in_bed: true } : {}) }
 }
 
 /** Samples of one source further apart than this are different sleeps. */
@@ -290,6 +292,8 @@ export interface HealthSleepPeriod {
   start_ms: number
   end_ms: number
   stages: SleepStage[]
+  /** Time in bed rather than sleep stages. */
+  in_bed?: boolean
 }
 
 const stageOf = (sample: HealthSleepSample): SleepStage => ({
@@ -321,8 +325,13 @@ export const groupSleepSamples = (samples: HealthSleepSample[]): HealthSleepPeri
   return periods
 }
 
+/** Each source's in-bed samples as periods, as `groupSleepSamples` groups sleep. */
+export const groupInBedSamples = (samples: HealthSleepSample[]): HealthSleepPeriod[] =>
+  groupSleepSamples(samples).map((period) => ({ ...period, in_bed: true }))
+
 /** Periods of one source that touch, as one: a night the page sent in two parts. */
 export const mergeSleepPeriods = (periods: HealthSleepPeriod[]): HealthSleepPeriod => ({
+  ...(periods.some((p) => p.in_bed) ? { in_bed: true } : {}),
   end_ms: Math.max(...periods.map((p) => p.end_ms)),
   source_name: periods[0].source_name,
   stages: periods.flatMap((p) => p.stages).toSorted((a, b) => a.startTime.localeCompare(b.startTime)),
@@ -350,11 +359,21 @@ export const healthSleepData = (period: HealthSleepPeriod): Record<string, unkno
   }
 }
 
+/**
+ * The data of a sleep stored from an in-bed period: no stages and no time asleep, since time in bed is not sleep. Its
+ * time in bed is the activity's length.
+ */
+export const healthInBedData = (period: HealthSleepPeriod): Record<string, unknown> => ({
+  source_name: period.source_name,
+})
+
 const hashOf = (...parts: string[]): string =>
   createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 24)
 
 export const sleepExternalId = (period: HealthSleepPeriod): string =>
-  `apple-health-sleep-${hashOf(period.source_name, new Date(period.start_ms).toISOString())}`
+  period.in_bed
+    ? `apple-health-sleep-${hashOf(period.source_name, new Date(period.start_ms).toISOString(), 'in_bed')}`
+    : `apple-health-sleep-${hashOf(period.source_name, new Date(period.start_ms).toISOString())}`
 
 export interface HealthActivity {
   /** What the import item of it is called. */
@@ -543,11 +562,30 @@ const workoutTotals = (attributes: Attributes, statistics: Attributes[]) => {
   }
 }
 
-/** A workout as an activity, with the totals it has; null without readable times. */
+const durationMs = scaled({ h: 3_600_000, hr: 3_600_000, min: MINUTE_MS, s: 1000 })
+const MAX_WORKOUT_MS = 7 * DAY_MS
+
+/**
+ * The workout's end: its `endDate`, or its start plus its `duration` when the end is missing or not after the start
+ * (Strava wrote its workouts so). A duration over a week is a misread one and is not used.
+ */
+const workoutEnd = (attributes: Attributes, start: Date, end: Date | null): Date | null => {
+  if (end && end > start) return end
+  const value = numberOf(attributes.duration)
+  const duration =
+    value === undefined ? undefined : positive(durationMs(value, attributes.durationUnit ?? ''))
+  return duration === undefined || duration > MAX_WORKOUT_MS ? end : new Date(start.getTime() + duration)
+}
+
+/**
+ * A workout as an activity, with the totals it has; null without readable times. Its id hashes the export's own
+ * `endDate`, not the end taken from its duration, so rows stored before that end was read keep their id.
+ */
 export const healthWorkout = (workout: HealthElement): HealthActivity | null => {
   const attributes = attributesOf(workout)
   const start = parseHealthTime(attributes.startDate)
-  const end = parseHealthTime(attributes.endDate)
+  const exportedEnd = parseHealthTime(attributes.endDate)
+  const end = start ? workoutEnd(attributes, start, exportedEnd) : null
   if (!start || !end || end < start) return null
   const kind = attributes.workoutActivityType ?? ''
   const source = attributes.sourceName ?? ''
@@ -563,7 +601,7 @@ export const healthWorkout = (workout: HealthElement): HealthActivity | null => 
       workout_type: kind || undefined,
     }),
     end_time: end,
-    external_id: `apple-health-workout-${hashOf(source, kind, start.toISOString(), end.toISOString())}`,
+    external_id: `apple-health-workout-${hashOf(source, kind, start.toISOString(), (exportedEnd ?? start).toISOString())}`,
     key: `workout:${start.toISOString()}:${short}:${source}`,
     start_time: start,
     title: healthWorkoutTitle(kind),

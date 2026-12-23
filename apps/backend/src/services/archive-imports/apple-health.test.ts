@@ -1,6 +1,7 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
 import { fakeArchiveImport } from '../../test/fake-archive-import-deps.ts'
+import { sleepExternalId } from './apple-health-export.ts'
 import { MAX_XML_PART_BYTES } from './apple-health.ts'
 import {
   checkArchiveImportPaths,
@@ -99,7 +100,7 @@ describe('Apple Health import', () => {
         '1 weights imported, 0 already in Aurboda',
         '2 minutes of steps imported, 0 already in Aurboda',
         '1 sleep periods listed, stored at the end',
-        '1 in-bed periods left out',
+        '1 in-bed periods listed, stored at the end',
         'not read: ActiveEnergyBurned (2), ActivitySummary (1), DietaryWater (1)',
       ].join('; '),
     )
@@ -167,6 +168,292 @@ describe('Apple Health import', () => {
       ['imported', sleeps[0].id],
       ['imported', sleeps[0].id],
     ])
+    expect(items().find((i) => i.key.startsWith('in-bed:'))).toMatchObject({
+      key: 'in-bed:2024-04-30T21:00:00.000Z:iPhone',
+      message: 'Sleep stages of this night imported from Watch',
+      outcome: 'duplicate',
+    })
+  })
+
+  const inBed = (from: string, to: string) => rec(SLEEP, from, to, `${V}InBed`, '', 'iPhone')
+
+  test('complete stores a night of only time in bed, sent in two parts, as one sleep', async () => {
+    const { complete, fake, items, send } = await start()
+    expect(await send(part(1), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T03:00:00Z')))).toMatchObject({
+      message: '1 in-bed periods listed, stored at the end',
+      outcome: 'imported',
+    })
+    await send(part(2), wrap(inBed('2017-03-02T03:00:00Z', '2017-03-02T06:00:00Z')))
+
+    await complete()
+
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0]).toMatchObject({
+      activity_type: 'sleep',
+      data: { source_name: 'iPhone' },
+      end_time: new Date('2017-03-02T06:00:00Z'),
+      source: 'apple_health',
+      start_time: new Date('2017-03-01T22:00:00Z'),
+      title: 'Sleep (time in bed)',
+    })
+    expect(items().map((i) => [i.key, i.outcome, i.activity_id])).toEqual(
+      expect.arrayContaining([
+        ['in-bed:2017-03-01T22:00:00.000Z:iPhone', 'imported', fake.activities[0].id],
+        ['in-bed:2017-03-02T03:00:00.000Z:iPhone', 'imported', fake.activities[0].id],
+      ]),
+    )
+
+    const again = await start(fake)
+    await again.send(part(1), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T03:00:00Z')))
+    await again.send(part(2), wrap(inBed('2017-03-02T03:00:00Z', '2017-03-02T06:00:00Z')))
+    await again.complete()
+    expect(
+      again
+        .items()
+        .filter((i) => i.key.startsWith('in-bed:'))
+        .map((i) => i.outcome),
+    ).toEqual(['duplicate', 'duplicate'])
+    expect(fake.activities).toHaveLength(1)
+  })
+
+  test('time in bed of a night whose only stages are awake is stored as time in bed', async () => {
+    const { complete, fake, items, send } = await start()
+    await send(part(1), wrap(rec(SLEEP, '2017-03-01T23:00:00Z', '2017-03-01T23:30:00Z', `${V}Awake`)))
+    await send(part(2), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T06:00:00Z')))
+
+    await complete()
+
+    expect(fake.activities.map((a) => a.title)).toEqual(['Sleep (time in bed)'])
+    expect(fake.activities[0].data).toEqual({ source_name: 'iPhone' })
+    expect(items().find((i) => i.key.startsWith('in-bed:'))?.outcome).toBe('imported')
+  })
+
+  test('time in bed of a night a Watch has stages of, sent in a later part, is a duplicate', async () => {
+    const { complete, fake, items, send } = await start()
+    await send(
+      part(1),
+      wrap(
+        rec(SLEEP, '2017-03-01T22:30:00Z', '2017-03-02T02:00:00Z', `${V}AsleepCore`),
+        rec(SLEEP, '2017-03-02T02:00:00Z', '2017-03-02T05:30:00Z', `${V}AsleepREM`),
+      ),
+    )
+    await send(part(2), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T06:00:00Z')))
+
+    await complete()
+
+    expect(fake.activities.map((a) => a.title)).toEqual(['Sleep'])
+    expect(items().find((i) => i.key.startsWith('in-bed:'))).toMatchObject({
+      message: 'Sleep stages of this night imported from Watch',
+      outcome: 'duplicate',
+    })
+  })
+
+  describe('a night with stages, over time in bed an earlier import stored', () => {
+    const core = (from: string, to: string) => rec(SLEEP, from, to, `${V}AsleepCore`)
+    const IN_BED = inBed('2017-03-01T22:00:00Z', '2017-03-02T06:00:00Z')
+    const importAll = async (fake: ReturnType<typeof fakeArchiveImport>, ...records: string[]) => {
+      const run = await start(fake)
+      await run.send(part(1), wrap(...records))
+      await run.complete()
+      return run.items().filter((i) => !i.key.startsWith(XML))
+    }
+    const liveSleeps = (fake: ReturnType<typeof fakeArchiveImport>) =>
+      fake.activities.filter((a) => fake.states.get(a.external_id ?? '') !== 'deleted')
+
+    test('replaces it, and a later import does not bring it back', async () => {
+      const fake = fakeArchiveImport()
+      await importAll(fake, IN_BED)
+      const [stored] = fake.activities
+      fake.mutated.length = 0
+
+      const items = await importAll(fake, core('2017-03-01T22:30:00Z', '2017-03-02T05:30:00Z'))
+      expect(items).toMatchObject([
+        { message: 'Sleep imported; time in bed of iPhone replaced', outcome: 'imported' },
+      ])
+      expect(fake.states.get(stored.external_id ?? '')).toBe('deleted')
+      expect(liveSleeps(fake).map((a) => a.title)).toEqual(['Sleep'])
+      expect(fake.mutated[0]).toMatchObject({ end: stored.end_time, start: stored.start_time })
+
+      expect(await importAll(fake, IN_BED)).toMatchObject([
+        { message: 'Sleep stages of this night imported from Watch', outcome: 'duplicate' },
+      ])
+      expect(liveSleeps(fake).map((a) => a.title)).toEqual(['Sleep'])
+    })
+
+    test('replaces one restored by hand again', async () => {
+      const fake = fakeArchiveImport()
+      const asleep = core('2017-03-01T22:30:00Z', '2017-03-02T05:30:00Z')
+      await importAll(fake, IN_BED)
+      await importAll(fake, asleep)
+      fake.states.set(fake.activities[0].external_id ?? '', 'live')
+      expect(liveSleeps(fake)).toHaveLength(2)
+
+      expect(await importAll(fake, asleep)).toMatchObject([
+        { message: 'Already in Aurboda; time in bed of iPhone replaced', outcome: 'duplicate' },
+      ])
+      expect(liveSleeps(fake).map((a) => a.title)).toEqual(['Sleep'])
+    })
+
+    test('is not stored by a later import when the night with stages is', async () => {
+      const fake = fakeArchiveImport()
+      await importAll(fake, core('2017-03-01T22:30:00Z', '2017-03-02T05:30:00Z'))
+
+      expect(await importAll(fake, IN_BED)).toMatchObject([
+        { message: 'Sleep stages of this night imported from Watch', outcome: 'duplicate' },
+      ])
+      expect(liveSleeps(fake).map((a) => a.title)).toEqual(['Sleep'])
+      expect(
+        await importAll(fake, IN_BED, inBed('2017-03-02T22:00:00Z', '2017-03-03T06:00:00Z')),
+      ).toMatchObject([{ outcome: 'duplicate' }, { outcome: 'imported' }])
+    })
+
+    test('keeps it when the night with stages was deleted here', async () => {
+      const fake = fakeArchiveImport()
+      const asleep = core('2017-03-01T22:30:00Z', '2017-03-02T05:30:00Z')
+      await importAll(fake, asleep)
+      fake.states.set(fake.activities[0].external_id ?? '', 'deleted')
+      await importAll(fake, IN_BED)
+
+      expect(await importAll(fake, asleep)).toMatchObject([
+        { message: 'Deleted in Aurboda', outcome: 'skipped' },
+      ])
+      expect(liveSleeps(fake).map((a) => a.title)).toEqual(['Sleep (time in bed)'])
+    })
+
+    test('stores both sleeps of a split night in its place', async () => {
+      const fake = fakeArchiveImport()
+      await importAll(fake, IN_BED)
+      const items = await importAll(
+        fake,
+        core('2017-03-01T22:30:00Z', '2017-03-02T02:00:00Z'),
+        core('2017-03-02T03:30:00Z', '2017-03-02T05:30:00Z'),
+      )
+
+      expect(items.map((i) => i.outcome)).toEqual(['imported', 'imported'])
+      expect(liveSleeps(fake).map((a) => [a.title, a.data?.minutes_asleep])).toEqual([
+        ['Sleep', 210],
+        ['Sleep', 120],
+      ])
+    })
+
+    test('is stored with its stages when it starts and ends within a minute of it', async () => {
+      const fake = fakeArchiveImport()
+      await importAll(fake, IN_BED)
+      const [item] = await importAll(fake, core('2017-03-01T22:00:30Z', '2017-03-02T05:59:30Z'))
+
+      expect(item.outcome).toBe('imported')
+      expect(liveSleeps(fake)).toHaveLength(1)
+      expect(liveSleeps(fake)[0].data?.stages).toHaveLength(1)
+    })
+
+    test('leaves other sleeps alone: of Apple Health with another id, of another source, and not overlapping', async () => {
+      const fake = fakeArchiveImport()
+      const night = {
+        activity_type: 'sleep',
+        data: { source_name: 'iPhone' },
+        end_time: new Date('2017-03-02T06:00:00Z'),
+        start_time: new Date('2017-03-01T22:00:00Z'),
+        title: 'Sleep (time in bed)',
+      } as const
+      const inBedId = sleepExternalId({
+        end_ms: night.end_time.getTime(),
+        in_bed: true,
+        source_name: 'iPhone',
+        stages: [],
+        start_ms: night.start_time.getTime(),
+      })
+      fake.activities.push(
+        { ...night, external_id: 'apple-health-sleep-other', id: 'other-id', source: 'apple_health' },
+        { ...night, external_id: inBedId, id: 'other-source', source: 'health_connect' },
+      )
+      await importAll(fake, inBed('2017-03-02T22:00:00Z', '2017-03-03T06:00:00Z'))
+
+      expect(await importAll(fake, core('2017-03-01T22:30:00Z', '2017-03-02T05:30:00Z'))).toMatchObject([
+        { message: 'Sleep imported', outcome: 'imported' },
+      ])
+      expect(liveSleeps(fake)).toHaveLength(4)
+    })
+  })
+
+  const STRAVA_RIDE = `<Workout workoutActivityType="HKWorkoutActivityTypeCycling" duration="59.2" durationUnit="min" totalDistance="18.7" totalDistanceUnit="km" sourceName="Strava" startDate="${time('2016-06-27T04:32:58Z')}" endDate="${time('2016-06-27T04:32:58Z')}"/>`
+
+  test('a workout the export lists twice is stored once, its item imported', async () => {
+    const { fake, items, send } = await start()
+    expect(await send(part(1), wrap(STRAVA_RIDE, STRAVA_RIDE))).toMatchObject({
+      message: '1 workouts imported, 1 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0].end_time).toEqual(new Date('2016-06-27T05:32:10Z'))
+    expect(items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      activity_id: fake.activities[0].id,
+      message: 'Cycling imported',
+      outcome: 'imported',
+    })
+  })
+
+  test('two workouts that differ only in their end are both stored, and share an item', async () => {
+    const { fake, items, send } = await start()
+    const longer = STRAVA_RIDE.replace(
+      `endDate="${time('2016-06-27T04:32:58Z')}"`,
+      `endDate="${time('2016-06-27T07:00:00Z')}"`,
+    )
+    expect(await send(part(1), wrap(STRAVA_RIDE, longer))).toMatchObject({
+      message: '2 workouts imported, 0 already in Aurboda',
+      outcome: 'imported',
+    })
+    expect(fake.activities.map((a) => a.end_time)).toEqual([
+      new Date('2016-06-27T05:32:10Z'),
+      new Date('2016-06-27T07:00:00Z'),
+    ])
+    expect(items().filter((i) => i.key.startsWith('workout:'))).toMatchObject([
+      { activity_id: fake.activities[1].id, message: 'Cycling imported', outcome: 'imported' },
+    ])
+  })
+
+  test('a workout stored with no length gets the end its duration gives, once', async () => {
+    const fake = fakeArchiveImport()
+    const { send } = await start(fake)
+    await send(part(1), wrap(STRAVA_RIDE.replace(' duration="59.2" durationUnit="min"', '')))
+    expect(fake.activities[0].end_time).toEqual(new Date('2016-06-27T04:32:58Z'))
+
+    const repair = await start(fake)
+    expect(await repair.send(part(1), wrap(STRAVA_RIDE))).toMatchObject({
+      message: '0 workouts imported, 1 updated, 0 already in Aurboda',
+      outcome: 'updated',
+    })
+    expect(repair.items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      activity_id: fake.activities[0].id,
+      message: 'Cycling: duration added from the export',
+      outcome: 'updated',
+    })
+    expect(fake.activities).toHaveLength(1)
+    expect(fake.activities[0].end_time).toEqual(new Date('2016-06-27T05:32:10Z'))
+    expect(fake.mutated).toHaveLength(2)
+
+    const again = await start(fake)
+    expect(await again.send(part(1), wrap(STRAVA_RIDE))).toMatchObject({
+      message: '0 workouts imported, 1 already in Aurboda',
+      outcome: 'duplicate',
+    })
+  })
+
+  test('a workout stored with a length keeps its end, whatever the duration of the export gives', async () => {
+    const fake = fakeArchiveImport()
+    await (await start(fake)).send(part(1), wrap(STRAVA_RIDE))
+    const editedEnd = new Date('2016-06-27T06:00:00Z')
+    fake.activities[0].end_time = editedEnd
+    const updateActivity = vi.fn(fake.deps.appleHealth.updateActivity)
+    fake.deps.appleHealth.updateActivity = updateActivity
+
+    const again = await start(fake)
+    expect(await again.send(part(1), wrap(STRAVA_RIDE))).toMatchObject({ outcome: 'duplicate' })
+    expect(again.items().find((i) => i.key.startsWith('workout:'))).toMatchObject({
+      message: 'Already in Aurboda',
+      outcome: 'duplicate',
+    })
+    expect(updateActivity).not.toHaveBeenCalled()
+    expect(fake.activities.map((a) => a.end_time)).toEqual([editedEnd])
   })
 
   test('a route becomes the track and locations of its workout', async () => {

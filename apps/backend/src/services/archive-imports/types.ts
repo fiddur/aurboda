@@ -5,6 +5,7 @@ import type {
   ArchiveImportRunRecord,
   createArchiveImportRun,
   findActivityByExternalId,
+  findActivityRowsByExternalIds,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findActivitiesMissingTrackPoints,
@@ -27,10 +28,13 @@ import type {
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
   mergeActivityData,
+  materializeSuperseded,
   mergeArchiveImportIndexItemData,
   rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
+  softDeleteActivitiesByExternalIds,
   softDeleteSupersededLocations,
+  updateActivity,
   updateArchiveImportRun,
   upsertActivityTrack,
   upsertArchiveImportIndexItems,
@@ -62,6 +66,7 @@ export interface ArchiveImportDb {
   findItemsInRange: typeof findArchiveImportItemsInRange
   findCompletedItems: typeof findCompletedArchiveImportItems
   findActivityStates: typeof findActivityStatesByExternalIds
+  findActivityRows: typeof findActivityRowsByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
   markActivityDetailSynced: typeof markActivityDetailSynced
   mergeActivityData: typeof mergeActivityData
@@ -123,8 +128,11 @@ export interface AppleHealthArchiveImportDeps {
   insertActivity: typeof insertActivity
   findEquivalentActivity: typeof findEquivalentActivity
   findLiveActivitiesNear: typeof findLiveActivitiesNear
+  updateActivity: typeof updateActivity
+  materializeSuperseded: typeof materializeSuperseded
   activityHasTrack: typeof activityHasTrack
   insertLocations: typeof insertLocations
+  softDeleteActivitiesByExternalIds: typeof softDeleteActivitiesByExternalIds
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
   upsertActivityTrack: typeof upsertActivityTrack
   onTrackWritten?: (user: string, activityId: string) => void
