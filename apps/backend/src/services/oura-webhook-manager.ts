@@ -89,6 +89,14 @@ export const createOuraWebhookManager = (deps: OuraWebhookManagerDeps): OuraWebh
     })
 
     webhookRouter = createOuraWebhookRouter({
+      getClientSecret: async () => {
+        try {
+          return (await deps.getCredentials()).clientSecret
+        } catch (error) {
+          console.error('Oura webhook: the client secret could not be read, so events are refused:', error)
+          return null
+        }
+      },
       getUsernameByOuraUserId: (ouraUserId) => deps.centralDb.getUsernameByOuraUserId(ouraUserId),
       syncOuraDataTypeForUser: deps.syncOuraDataTypeForUser,
       verificationToken,

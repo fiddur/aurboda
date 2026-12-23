@@ -343,7 +343,7 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        "Oura's webhook event receiver: a create or update of a user's data schedules a sync of that data type for the user Oura names, a few seconds later so bursts are coalesced. Events for unknown users or data types are acknowledged and ignored. Served only while the Oura webhook is enabled by an admin.",
+        "Oura's webhook event receiver: a create or update of a user's data schedules a sync of that data type for the user Oura names, a few seconds later so bursts are coalesced. Oura signs each event: `x-oura-signature` is the uppercase hex HMAC-SHA256 of `x-oura-timestamp` followed by the body, under the Oura app's client secret, and the timestamp must be within 15 minutes of now. An event without those headers is refused. Events for unknown users or data types are acknowledged and ignored. Served only while the Oura webhook is enabled by an admin.",
       requestBody: { content: { 'application/json': { schema: ouraWebhookBodySchema } } },
       responses: {
         200: {
@@ -351,7 +351,9 @@ export const paths: ZodOpenApiPathsObject = {
           description: 'Event acknowledged',
         },
         400: errorResponse('Invalid body'),
-        403: errorResponse('Wrong verification token'),
+        401: errorResponse(
+          'The signature is missing or does not match, or its timestamp is too far from now',
+        ),
         404: errorResponse('The Oura webhook is not enabled'),
       },
       summary: 'Receive an Oura webhook event',
