@@ -248,8 +248,9 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
   `x-oura-timestamp` followed by the exact body bytes, under the Oura app's client secret. A
   notification without the two headers, with a wrong signature, or with a timestamp more than 15
   minutes from the server's clock is refused (`401`); the verification token is not accepted in
-  its place. When the client secret cannot be read every notification is refused, and the server
-  log says why
+  its place. The body must be UTF-8: in any other charset the bytes the signature covers would not
+  be the JSON that is read, so such a notification is refused as unsigned. When the client secret
+  cannot be read every notification is refused, and the server log says why
 - Notifications for one user and data type are synced about five seconds after the last one, and
   at most a minute after the first of a steady stream
 

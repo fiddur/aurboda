@@ -8,11 +8,16 @@ export const OURA_SIGNATURE_TOLERANCE_SEC = 15 * 60
 
 const rawBodies = new WeakMap<IncomingMessage, Buffer>()
 
-/** Parses the JSON body and keeps its exact bytes, which the signature covers. */
+/**
+ * Parses the JSON body and keeps its exact bytes, which the signature covers. Only a UTF-8 body's
+ * bytes are kept, so any other charset is refused as unsigned: the parser would read those bytes
+ * as other JSON than the signature check does, and in UTF-7 a captured event can be rewritten to
+ * name another user while its UTF-8 reading still matches the signature.
+ */
 export const ouraWebhookBodyParser = (): RequestHandler =>
   json({
-    verify: (req, _res, buf) => {
-      rawBodies.set(req, Buffer.from(buf))
+    verify: (req, _res, buf, encoding) => {
+      if (encoding === 'utf-8') rawBodies.set(req, Buffer.from(buf))
     },
   })
 
@@ -33,11 +38,11 @@ const sameHex = (expected: string, given: string): boolean => {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-const reserialized = (raw: Buffer): string => {
+const reserialized = (raw: Buffer): string | null => {
   try {
     return JSON.stringify(JSON.parse(raw.toString('utf8')))
   } catch {
-    return ''
+    return null
   }
 }
 
@@ -68,8 +73,8 @@ export const checkOuraSignature = ({
 }: OuraSignatureInput): OuraSignatureCheck => {
   const sentAt = timestampSeconds(timestamp)
   if (sentAt === null || !clientSecret || !rawBody) return 'invalid'
-  const valid = [rawBody, reserialized(rawBody)].some((payload) =>
-    sameHex(hmacHex(clientSecret, timestamp, payload), signature),
+  const valid = [rawBody, reserialized(rawBody)].some(
+    (payload) => payload !== null && sameHex(hmacHex(clientSecret, timestamp, payload), signature),
   )
   if (!valid) return 'invalid'
   return Math.abs(nowMs / 1000 - sentAt) > toleranceSec ? 'stale' : 'valid'

@@ -1,3 +1,5 @@
+import type { AddressInfo } from 'node:net'
+
 import express from 'express'
 import { createHmac } from 'node:crypto'
 import request from 'supertest'
@@ -295,6 +297,97 @@ describe('oura-webhook-router', () => {
       })
     })
 
+    describe('a body the parser reads differently from the signature check', () => {
+      const timestamp = String(NOW_MS / 1000)
+      const victim = { data_type: 'daily_sleep', event_type: 'create', user_id: 'victim' }
+
+      const postBytes = async (app: express.Express, headers: Record<string, string>, body: Buffer) => {
+        vi.useRealTimers()
+        const server = app.listen(0)
+        try {
+          const { port } = server.address() as AddressInfo
+          const response = await fetch(`http://127.0.0.1:${port}/webhooks/oura`, {
+            body: new Uint8Array(body),
+            headers,
+            method: 'POST',
+          })
+          return { body: await response.json(), status: response.status }
+        } finally {
+          server.close()
+        }
+      }
+
+      test.each([
+        ['utf-16le', Buffer.from(JSON.stringify(victim), 'utf16le')],
+        [
+          'utf-16',
+          Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(JSON.stringify(victim), 'utf16le')]),
+        ],
+      ])('refuses a %s body signed over the timestamp alone (401)', async (charset, body) => {
+        const deps = createDeps()
+
+        const response = await postBytes(
+          createApp(deps),
+          {
+            'content-type': `application/json; charset=${charset}`,
+            'x-oura-signature': sign(timestamp, ''),
+            'x-oura-timestamp': timestamp,
+          },
+          body,
+        )
+
+        expect(response.status).toBe(401)
+        expect(response.body).toEqual({ error: 'Invalid signature', success: false })
+        expect(deps.getUsernameByOuraUserId).not.toHaveBeenCalled()
+      })
+
+      test('refuses a UTF-7 body that turns a captured event into one for another user (401)', async () => {
+        const deps = createDeps()
+        const captured = {
+          event_type: 'update',
+          data_type: 'daily_sleep',
+          object_id: 'obj-1',
+          event_time: '2026-12-19T09:55:00Z',
+          user_id: 'oura-user-123',
+        }
+        // Read as UTF-8 the first event_type is one string, overwritten by the last; read as UTF-7 it
+        // closes that string and adds a user_id after the signed one.
+        const smuggled = 'x+ACIALAAi-user_id+ACIAOgAi-victim+ACIALAAi-pad+ACIAOgAi-y'
+        const body = Buffer.from(
+          `{"event_type":"e","data_type":"daily_sleep","object_id":"obj-1","event_time":"2026-12-19T09:55:00Z","user_id":"oura-user-123","event_type":"${smuggled}","event_type":"update"}`,
+        )
+
+        const response = await postBytes(
+          createApp(deps),
+          {
+            'content-type': 'application/json; charset=utf-7',
+            'x-oura-signature': sign(timestamp, JSON.stringify(captured)),
+            'x-oura-timestamp': timestamp,
+          },
+          body,
+        )
+
+        expect(response.status).toBe(401)
+        expect(deps.getUsernameByOuraUserId).not.toHaveBeenCalled()
+      })
+
+      test('accepts a body that says it is UTF-8', async () => {
+        const body = JSON.stringify(victim)
+
+        const response = await postBytes(
+          createApp(createDeps()),
+          {
+            'content-type': 'application/json; charset=UTF-8',
+            'x-oura-signature': sign(timestamp, body),
+            'x-oura-timestamp': timestamp,
+          },
+          Buffer.from(body),
+        )
+
+        expect(response.status).toBe(200)
+      })
+    })
+
     test('debounces multiple notifications for same user+dataType', async () => {
       const deps = createDeps()
       const app = createApp(deps)
@@ -423,6 +516,19 @@ describe('oura-webhook-router', () => {
 })
 
 describe('checkOuraSignature', () => {
+  test('a body that is not JSON is not checked as an empty one', () => {
+    const timestamp = String(NOW_MS / 1000)
+    expect(
+      checkOuraSignature({
+        clientSecret: CLIENT_SECRET,
+        nowMs: NOW_MS,
+        rawBody: Buffer.from('not json'),
+        signature: sign(timestamp, ''),
+        timestamp,
+      }),
+    ).toBe('invalid')
+  })
+
   test('without the raw body the signature cannot be checked', () => {
     const timestamp = String(NOW_MS / 1000)
     expect(
