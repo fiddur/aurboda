@@ -28,6 +28,7 @@ import type {
   listIndexedArchiveImportItems,
   markActivityDetailSynced,
   mergeActivityData,
+  materializeSuperseded,
   mergeArchiveImportIndexItemData,
   rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
@@ -128,6 +129,7 @@ export interface AppleHealthArchiveImportDeps {
   findEquivalentActivity: typeof findEquivalentActivity
   findLiveActivitiesNear: typeof findLiveActivitiesNear
   updateActivity: typeof updateActivity
+  materializeSuperseded: typeof materializeSuperseded
   activityHasTrack: typeof activityHasTrack
   insertLocations: typeof insertLocations
   softDeleteActivitiesByExternalIds: typeof softDeleteActivitiesByExternalIds

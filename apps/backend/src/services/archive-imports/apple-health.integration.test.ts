@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-import { getSleepSessions, insertLocations } from '../../db/index.ts'
+import { getSleepSessions, insertActivity, insertLocations } from '../../db/index.ts'
 import {
   cleanTestDb,
   getTestDbClient,
@@ -298,6 +298,35 @@ describe('Apple Health import through the database', () => {
     expect(await again.send(PART, OLD_EXPORT)).toMatchObject({
       message: '0 workouts imported, 2 already in Aurboda; 1 in-bed periods listed, stored at the end',
     })
+  })
+
+  test('a ride given its length is merged with the same ride of another source', async () => {
+    await getTestDbClient().query(`DELETE FROM activities WHERE start_time < '2018-01-01'`)
+    await (await startRun()).send(PART, `<HealthData>\n${stravaRide('')}\n</HealthData>\n`)
+    await insertActivity(user, {
+      activity_type: 'biking',
+      end_time: new Date(RIDE_END),
+      external_id: 'strava-1',
+      source: 'strava',
+      start_time: new Date(new Date(RIDE_START).getTime() + 20_000),
+      title: 'Morning Ride',
+    })
+    const superseded = async () =>
+      (
+        await getTestDbClient().query<{ source: string; superseded: boolean }>(
+          `SELECT source, superseded_by IS NOT NULL AS superseded FROM activities
+            WHERE activity_type = 'biking' AND deleted_at IS NULL ORDER BY source`,
+        )
+      ).rows
+    expect(await superseded()).toEqual([
+      { source: 'apple_health', superseded: false },
+      { source: 'strava', superseded: false },
+    ])
+
+    expect(
+      await (await startRun()).send(PART, `<HealthData>\n${stravaRide()}\n</HealthData>\n`),
+    ).toMatchObject({ outcome: 'updated' })
+    expect((await superseded()).filter((row) => row.superseded)).toHaveLength(1)
   })
 
   test('a night stored as time in bed is replaced by its stages from a later import, a split night counted in full', async () => {

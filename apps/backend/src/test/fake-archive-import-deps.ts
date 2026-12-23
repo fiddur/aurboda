@@ -262,6 +262,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
+      materializeSuperseded: async () => {},
       onTrackWritten: () => {},
       softDeleteActivitiesByExternalIds: async (_user, source, externalIds) => {
         const removed = fake.activities.filter(

@@ -167,7 +167,10 @@ interface StoredRow {
   end_time: Date | null
 }
 
-/** A row stored with no length (a workout whose export end was its start) gets the end read since. */
+/**
+ * A row stored with no length (a workout whose export end was its start) gets the end read since. With a length it
+ * can overlap the same workout from another source, which no length did, so supersession is marked again.
+ */
 const repairEnd = async (
   ctx: ArchiveImportContext,
   activity: Omit<HealthActivity, 'key'>,
@@ -176,6 +179,7 @@ const repairEnd = async (
   if (!stored || activity.end_time <= activity.start_time) return null
   if (stored.end_time && stored.end_time > stored.start_time) return null
   await ctx.deps.appleHealth.updateActivity(ctx.user, stored.id, { end_time: activity.end_time })
+  await ctx.deps.appleHealth.materializeSuperseded(ctx.user, stored.start_time)
   ctx.deps.onActivityMutated?.(ctx.user, '*', stored.start_time, activity.end_time)
   return {
     activity_id: stored.id,
