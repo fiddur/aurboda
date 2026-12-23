@@ -15,6 +15,7 @@ import { dropboxRedirectUri } from '../integrations/dropbox/client.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminPushUrl } from '../integrations/garmin/push.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
+import { wahooRedirectUri, wahooWebhookUrl } from '../integrations/wahoo/client.ts'
 import { withingsNotifyUrl, withingsRedirectUri } from '../integrations/withings/client.ts'
 import { createTokenBucketLimiter } from '../services/rate-limit.ts'
 import { createAdminRouter } from './admin-router.ts'
@@ -26,6 +27,8 @@ const redirectUris = {
   gravl: gravlRedirectUri('https://api.example.test/api'),
   withings: withingsRedirectUri('https://api.example.test/api'),
   withingsNotify: withingsNotifyUrl('https://api.example.test/api'),
+  wahoo: wahooRedirectUri('https://api.example.test/api'),
+  wahooWebhook: wahooWebhookUrl('https://api.example.test/api'),
 }
 
 const centralDb = {
@@ -280,6 +283,60 @@ describe('admin settings', () => {
     expect(centralDb.setServerSetting).toHaveBeenCalledWith('dropbox_app_secret', 'fake-secret')
     await supertest(buildApp()).patch('/admin/settings').send({ dropbox_app_key: null })
     expect(centralDb.setServerSetting).toHaveBeenCalledWith('dropbox_app_key', '')
+  })
+
+  test('GET returns the Wahoo redirect URI and whether the client ID and secret are set', async () => {
+    vi.mocked(centralDb.getServerSetting).mockImplementation(async (key) =>
+      key === 'wahoo_client_secret'
+        ? 'fake-wahoo-secret'
+        : key === 'wahoo_webhook_token'
+          ? 'fake-webhook-token'
+          : null,
+    )
+    try {
+      const res = await supertest(buildApp()).get('/admin/settings')
+      expect(res.body.wahoo_redirect_uri).toBe('https://api.example.test/api/auth/wahoocb')
+      expect(res.body.wahoo_webhook_url).toBe('https://api.example.test/api/webhooks/wahoo')
+      expect(res.body.wahoo_client_id_set).toBe(false)
+      expect(res.body.wahoo_client_secret_set).toBe(true)
+      expect(res.body.wahoo_webhook_token_set).toBe(true)
+      expect(JSON.stringify(res.body)).not.toContain('fake-wahoo-secret')
+      expect(JSON.stringify(res.body)).not.toContain('fake-webhook-token')
+    } finally {
+      vi.mocked(centralDb.getServerSetting).mockReset().mockResolvedValue(null)
+    }
+  })
+
+  test('PATCH stores the Wahoo client ID and secret and clears them with null', async () => {
+    vi.mocked(centralDb.setServerSetting).mockClear()
+    await supertest(buildApp())
+      .patch('/admin/settings')
+      .send({ wahoo_client_id: 'fake-id', wahoo_client_secret: 'fake-secret' })
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_client_id', 'fake-id')
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_client_secret', 'fake-secret')
+    await supertest(buildApp()).patch('/admin/settings').send({ wahoo_client_secret: null })
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_client_secret', '')
+  })
+
+  test('PATCH stores a Wahoo webhook token of 24 characters or more, refuses a shorter one 400 and clears it', async () => {
+    const patch = (wahoo_webhook_token: string | null) =>
+      supertest(buildApp()).patch('/admin/settings').send({ wahoo_webhook_token })
+    vi.mocked(centralDb.setServerSetting).mockClear()
+
+    expect((await patch('x'.repeat(23))).status).toBe(400)
+    expect(centralDb.setServerSetting).not.toHaveBeenCalled()
+
+    const token = 'fake-token-of-24-letters'
+    const stored = await patch(token)
+    expect(stored.status).toBe(200)
+    expect(JSON.stringify(stored.body)).not.toContain(token)
+    expect(centralDb.setServerSetting).toHaveBeenLastCalledWith('wahoo_webhook_token', token)
+
+    for (const cleared of [null, '']) {
+      vi.mocked(centralDb.setServerSetting).mockClear()
+      expect((await patch(cleared)).status).toBe(200)
+      expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_webhook_token', '')
+    }
   })
 
   test('GET returns the Garmin push URL with its secret path', async () => {

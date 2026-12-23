@@ -42,6 +42,7 @@ import {
   withingsSyncResponseSchema,
   withingsSyncStatusResponseSchema,
 } from '../schemas/sync.ts'
+import { wahooSyncResponseSchema, wahooSyncStatusResponseSchema } from '../schemas/wahoo.ts'
 import {
   ouraWebhookBodySchema,
   ouraWebhookChallengeQuerySchema,
@@ -49,6 +50,7 @@ import {
   stravaWebhookBodySchema,
   stravaWebhookChallengeQuerySchema,
   stravaWebhookChallengeResponseSchema,
+  wahooWebhookBodySchema,
   webhookOkSchema,
   withingsNotifyBodySchema,
   withingsNotifyQuerySchema,
@@ -230,6 +232,30 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/sync/dropbox/state': { delete: resetState('Dropbox') },
   '/sync/dropbox/status': { get: syncStatus('Dropbox', dropboxSyncStatusResponseSchema) },
+  '/sync/wahoo': {
+    post: {
+      description:
+        "Import the Wahoo workouts not imported yet (on the first sync, the whole history): each workout's FIT file goes through an archive import of the source activity_files, one run per pass, so a pass shows in the import history. A workout Wahoo has no file for yet is tried again for three days. The pass stops early, keeping what it did, when Wahoo's rate limit runs low, and the next pass goes on from there. It runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/wahoo/status`. The same as the sync_wahoo MCP tool.",
+      responses: {
+        202: {
+          content: { 'application/json': { schema: wahooSyncResponseSchema } },
+          description: 'Sync started in the background, one was already running, or Wahoo is not connected',
+        },
+        400: errorResponse('Wahoo integration unavailable'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Wahoo workouts',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/wahoo/state': {
+    delete: {
+      ...resetState('Wahoo'),
+      description:
+        'Forget the Wahoo sync state: status, error message, rate-limit hold and last sync time. Which workouts were already imported is kept, so the next sync does not fetch them again. Use it to recover from a sync stuck in "syncing" or to clear a rate-limit hold. Stored data is kept.',
+    },
+  },
+  '/sync/wahoo/status': { get: syncStatus('Wahoo', wahooSyncStatusResponseSchema) },
   '/sync/garmin': {
     post: {
       description:
@@ -474,6 +500,24 @@ export const paths: ZodOpenApiPathsObject = {
         },
       },
       summary: 'Receive a Strava webhook event',
+      tags: ['Sync'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/webhooks/wahoo': {
+    post: {
+      description:
+        "Wahoo's webhook event receiver. The body's `webhook_token` must equal the token an admin set as `wahoo_webhook_token` (and typed into the Wahoo app's settings); without one configured, or with another, the event is answered 401. A `workout_summary` event for a connected user is answered 200 at once and its FIT file (`workout_summary.file.url`) is then imported in the background through an archive import of the source activity_files, one run per event; a workout already imported is skipped, and one without a file yet is left for the scheduled sync. Other events, unknown users and bodies without a workout are answered 200 and ignored, so Wahoo does not send them again.",
+      requestBody: { content: { 'application/json': { schema: wahooWebhookBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: webhookOkSchema } },
+          description: 'Event acknowledged',
+        },
+        401: errorResponse('No webhook token configured, or the event carries another'),
+        413: errorResponse('Body too large'),
+      },
+      summary: 'Receive a Wahoo webhook event',
       tags: ['Sync'],
       'x-audience': 'webhook',
     },

@@ -162,6 +162,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'OAuth connect, choose the folder',
   },
   {
+    name: 'Wahoo',
+    homepage: 'https://www.wahoofitness.com/',
+    doc: 'wahoo.md',
+    provides:
+      'Workouts recorded with Wahoo devices and apps, from their FIT files: heart rate, cadence, power, speed, elevation, GPS routes',
+    how: 'Pull (Wahoo Cloud API) + Push (webhooks)',
+    adminSetup: 'Wahoo client ID and secret (admin setting)',
+    userSetup: 'OAuth connect',
+  },
+  {
     name: 'Gravl',
     homepage: 'https://gravl.ai/',
     doc: 'gravl.md',

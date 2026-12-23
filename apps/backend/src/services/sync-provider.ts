@@ -10,6 +10,7 @@ import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ActivityNotifier } from './deduction-queue.ts'
 import type { DropboxService } from './dropbox.ts'
 import type { SyncProvider } from './queries/index.ts'
+import type { WahooService } from './wahoo.ts'
 
 import { getAllSyncStates, getOAuthToken, getSyncState } from '../db/index.ts'
 import { DROPBOX_DATA_TYPE } from '../integrations/dropbox/sync.ts'
@@ -51,6 +52,7 @@ import {
   needsSync as rescueTimeNeedsSync,
   syncRescueTimeData,
 } from '../integrations/rescuetime/sync.ts'
+import { WAHOO_DATA_TYPE } from '../integrations/wahoo/sync.ts'
 import {
   syncWithingsHistoryStep,
   WITHINGS_DATA_TYPE,
@@ -82,6 +84,7 @@ export type SchedulableProvider =
   | 'lastfm'
   | 'oura'
   | 'rescuetime'
+  | 'wahoo'
   | 'weather'
   | 'withings'
 
@@ -129,6 +132,8 @@ export interface SyncProviderConfig {
   syncHomeAssistant?: (user: string) => Promise<HomeAssistantSyncResult>
   /** Dropbox folder import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
   dropbox?: Pick<DropboxService, 'isConnected' | 'syncNow'>
+  /** Wahoo workout import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
+  wahoo?: Pick<WahooService, 'isConnected' | 'syncNow'>
   /** Weather pull from Open-Meteo (optional - if not provided, it is disabled). */
   syncWeather?: (user: string) => Promise<WeatherSyncResult>
   /**
@@ -248,6 +253,15 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         label: 'Dropbox',
         provider: 'dropbox',
         what: 'Dropbox activity files',
+      }),
+    ),
+
+    syncWahooIfNeeded: debounced('syncWahooIfNeeded', (user: string) =>
+      syncWhenDue(user, config.wahoo, {
+        dataType: WAHOO_DATA_TYPE,
+        label: 'Wahoo',
+        provider: 'wahoo',
+        what: 'Wahoo workouts',
       }),
     ),
 

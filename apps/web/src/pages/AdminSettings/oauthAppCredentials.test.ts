@@ -18,11 +18,11 @@ describe('credentialsStatus', () => {
 describe('typedCredentials', () => {
   test('sends only the fields typed into', () => {
     expect(
-      typedCredentials(['dropbox_app_key', 'dropbox_app_secret'], {
-        dropbox_app_key: 'fake-key',
-        dropbox_app_secret: '',
+      typedCredentials(['wahoo_client_id', 'wahoo_client_secret', 'wahoo_webhook_token'], {
+        wahoo_client_id: 'fake-id',
+        wahoo_client_secret: '',
       }),
-    ).toEqual({ dropbox_app_key: 'fake-key' })
+    ).toEqual({ wahoo_client_id: 'fake-id' })
   })
 })
 

@@ -860,3 +860,52 @@ describe('createSyncProvider › syncDropboxIfNeeded', () => {
     expect(client.syncNow).not.toHaveBeenCalled()
   })
 })
+
+describe('createSyncProvider › syncWahooIfNeeded', () => {
+  const wahoo = (connected = true) => ({
+    isConnected: vi.fn(async () => connected),
+    syncNow: vi.fn(async () => null),
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T06:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('does nothing while Wahoo is not connected', async () => {
+    const client = wahoo(false)
+    await createSyncProvider({ wahoo: client }).syncWahooIfNeeded('alice')
+    expect(client.syncNow).not.toHaveBeenCalled()
+  })
+
+  test('syncs when the last pass is older than the default interval, or never happened', async () => {
+    vi.mocked(getSettings).mockResolvedValue({} as never)
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      last_sync_time: new Date('2026-06-01T05:29:00Z'),
+    } as never)
+    const client = wahoo()
+    const provider = createSyncProvider({ recheckMs: 0, wahoo: client })
+    await provider.syncWahooIfNeeded('alice')
+    expect(client.syncNow).toHaveBeenCalledWith('alice')
+
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue(null)
+    await provider.syncWahooIfNeeded('alice')
+    expect(client.syncNow).toHaveBeenCalledTimes(2)
+    expect(dbIndex.getSyncState).toHaveBeenCalledWith('alice', 'wahoo', 'workouts')
+  })
+
+  test('honours the user’s own Wahoo interval', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ sync_intervals: { wahoo: 120 } } as never)
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      last_sync_time: new Date('2026-06-01T05:00:00Z'),
+    } as never)
+    const client = wahoo()
+    await createSyncProvider({ recheckMs: 0, wahoo: client }).syncWahooIfNeeded('alice')
+    expect(client.syncNow).not.toHaveBeenCalled()
+  })
+})

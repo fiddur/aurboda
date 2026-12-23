@@ -237,6 +237,49 @@ const WithingsApiSection = () => (
   />
 )
 
+const WahooApiSection = () => (
+  <OAuthAppCredentialsSection
+    providerName="Wahoo"
+    fields={[
+      {
+        name: 'wahoo_client_id',
+        placeholder: 'Client ID',
+        plain: true,
+        updatePlaceholder: 'Enter new client ID to update',
+      },
+      {
+        name: 'wahoo_client_secret',
+        placeholder: 'Client secret',
+        updatePlaceholder: 'Enter new client secret to update',
+      },
+      {
+        name: 'wahoo_webhook_token',
+        placeholder: 'Webhook token',
+        updatePlaceholder: 'Enter new webhook token to update',
+      },
+    ]}
+    description={(settings) => (
+      <>
+        <p class="field-description">
+          Lets users import their Wahoo workouts. Create an app in the{' '}
+          <a href="https://developers.wahooligan.com/" target="_blank" rel="noopener noreferrer">
+            Wahoo developer portal
+          </a>{' '}
+          with the <code>user_read</code>, <code>workouts_read</code> and <code>offline_data</code> scopes,
+          and register the redirect URI <code>{settings?.wahoo_redirect_uri ?? '…'}</code>. A sandbox app
+          allows only a few calls an hour across all users, so a long history fills in over several syncs.
+        </p>
+        <p class="field-description">
+          For new workouts to arrive right away, enter the webhook URL{' '}
+          <code>{settings?.wahoo_webhook_url ?? '…'}</code> in the Wahoo app settings with a webhook token of
+          at least 24 characters, for example from <code>openssl rand -hex 24</code>, and save the same token
+          here. Without a token here, webhook events are refused and workouts arrive with the scheduled sync.
+        </p>
+      </>
+    )}
+  />
+)
+
 // eslint-disable-next-line complexity -- simple form with save/clear handlers
 function GarminApiSection() {
   const queryClient = useQueryClient()
@@ -711,6 +754,8 @@ function IntegrationsSection() {
       <DropboxApiSection />
 
       <WithingsApiSection />
+
+      <WahooApiSection />
 
       <GarminApiSection />
 

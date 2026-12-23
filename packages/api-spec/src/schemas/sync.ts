@@ -48,6 +48,7 @@ export const syncStatusQuerySchema = z
         'weather',
         'dropbox',
         'withings',
+        'wahoo',
         'all',
       ])
       .optional()
@@ -73,6 +74,7 @@ export const syncProviderSchema = z
     'weather',
     'dropbox',
     'withings',
+    'wahoo',
     'all',
   ])
   .meta({
@@ -213,7 +215,7 @@ export const completeOAuthBodySchema = z
   })
   .meta({
     description:
-      'Finish a Garmin, Oura, Strava, Gravl, Dropbox or Withings sign-in as the signed-in user, who must be the user that started it',
+      'Finish a Garmin, Oura, Strava, Gravl, Dropbox, Wahoo or Withings sign-in as the signed-in user, who must be the user that started it',
     id: 'CompleteOAuthBody',
   })
 

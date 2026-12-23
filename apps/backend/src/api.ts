@@ -4,7 +4,7 @@ import cors from 'cors'
 import express, { json, type NextFunction, type Request, type Response } from 'express'
 import { Client } from 'pg'
 
-import type { FeedPostRecord, ScrobblePageParams } from './db/index.ts'
+import type { FeedPostRecord, ScrobblePageParams, WahooWorkoutOutcome } from './db/index.ts'
 import type { FeedDeliver } from './routes/feed-router.ts'
 import type { ArticleMentionDeps } from './services/article-mentions.ts'
 
@@ -30,6 +30,7 @@ import {
   setupGarminPush,
   setupOuraWebhook,
   setupStravaWebhook,
+  setupWahooWebhook,
   setupWithingsWebhook,
 } from './api/webhooks-setup.ts'
 import { createAuth } from './auth.ts'
@@ -105,6 +106,12 @@ import {
   setDropboxAccountEmail,
   setDropboxCursor,
   setDropboxFolderPath,
+  getSyncState as getProviderSyncState,
+  deleteWahooHistory,
+  getWahooHistory,
+  getWahooWorkouts,
+  setWahooHistory,
+  setWahooWorkoutOutcome,
 } from './db/index.ts'
 import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
 import { dropboxClient } from './integrations/dropbox/client.ts'
@@ -146,6 +153,8 @@ import { createAudioscrobblerRouter } from './integrations/scrobble-receiver/aud
 import { createListenBrainzRouter } from './integrations/scrobble-receiver/listenbrainz-router.ts'
 import { stravaClient } from './integrations/strava/client.ts'
 import { stravaWebhookBodyParser } from './integrations/strava/webhook-router.ts'
+import { WAHOO_PROVIDER, wahooClient } from './integrations/wahoo/client.ts'
+import { createWahooAppHold, syncWahooWorkouts, WAHOO_DATA_TYPE } from './integrations/wahoo/sync.ts'
 import { withingsClient } from './integrations/withings/client.ts'
 import { createMcpRouter } from './mcp.ts'
 import { createActorAcceptNormalizer, createActorHtmlRouter } from './routes/actor-html-router.ts'
@@ -406,6 +415,7 @@ import {
   recordUsage,
   startUsageFlushing,
 } from './services/usage-recorder.ts'
+import { createWahooService } from './services/wahoo.ts'
 import { createWebPushQueue } from './services/web-push-queue.ts'
 import { createWebPush } from './services/web-push.ts'
 import { createWebAuthnService } from './services/webauthn.ts'
@@ -603,6 +613,9 @@ const main = async () => {
 
   const dropbox = dropboxClient(appCredentialsFromSettings(centralDb, 'dropbox'), apiBaseUrl)
   const withings = withingsClient(appCredentialsFromSettings(centralDb, 'withings'), apiBaseUrl)
+  const wahoo = wahooClient(appCredentialsFromSettings(centralDb, 'wahoo'), apiBaseUrl, {
+    onUserAuthenticated: (wahooUserId, username) => centralDb.upsertWahooUserMapping(wahooUserId, username),
+  })
 
   const getGarminOAuthCredentials = async () => {
     const clientId = await centralDb.getServerSetting('garmin_client_id')
@@ -706,6 +719,37 @@ const main = async () => {
     setFolderPath: (user, folderPath) => setDropboxFolderPath(user, folderPath),
   })
 
+  const wahooAppHold = createWahooAppHold()
+  const wahooImportDeps = {
+    auditWarn,
+    client: wahoo,
+    getWorkouts: (u: string, ids: number[]) => getWahooWorkouts(u, ids),
+    imports: serverSideImports,
+    setWorkoutOutcome: (u: string, id: number, outcome: WahooWorkoutOutcome) =>
+      setWahooWorkoutOutcome(u, id, outcome),
+  }
+  const wahooService = createWahooService({
+    client: wahoo,
+    deleteHistory: (user) => deleteWahooHistory(user),
+    deleteUserMapping: (user) => centralDb.deleteWahooUserMappingByUsername(user),
+    getVisibleSyncStates: (user, provider) => getVisibleSyncStates(user, provider),
+    resetSyncState: (user) => resetProviderSyncState(user, 'wahoo'),
+    runPass: (user) =>
+      syncWahooWorkouts(user, {
+        ...wahooImportDeps,
+        appHold: wahooAppHold,
+        auditInfo,
+        getHistory: (u) => getWahooHistory(u),
+        getMappedWahooUserId: (u) => centralDb.getWahooUserIdByUsername(u),
+        getSyncState: (u) => getProviderSyncState(u, WAHOO_PROVIDER, WAHOO_DATA_TYPE),
+        getUsernameByWahooUserId: (wahooUserId) => centralDb.getUsernameByWahooUserId(wahooUserId),
+        now: () => new Date(),
+        saveWahooUserMapping: (wahooUserId, u) => centralDb.upsertWahooUserMapping(wahooUserId, u),
+        setHistory: (u, history) => setWahooHistory(u, history),
+        upsertSyncState: (u, state) => upsertSyncState(u, state),
+      }),
+  })
+
   const accountGate = createAccountGate({ centralDb })
   const isReadOnly = (user: string) => safeIsReadOnly(accountGate, user)
 
@@ -715,6 +759,7 @@ const main = async () => {
   // A read-only account (plan expired past the grace period) is never pulled.
   const ungatedSyncProvider = createSyncProvider({
     dropbox: dropboxService,
+    wahoo: wahooService,
     garmin,
     getLastFmApiKey: () => centralDb.getLastFmApiKey(),
     gravl,
@@ -1160,6 +1205,7 @@ const main = async () => {
       { disconnect: (user) => gravl.disconnect(user), name: 'Gravl' },
       { disconnect: (user) => dropbox.disconnect(user), name: 'Dropbox' },
       { disconnect: (user) => withings.disconnect(user), name: 'Withings' },
+      { disconnect: (user) => wahoo.disconnect(user), name: 'Wahoo' },
       { disconnect: (user) => garminOAuth.disconnect(user), name: 'Garmin' },
     ],
     listUsers: () => listUserNames(userDb),
@@ -1772,6 +1818,7 @@ const main = async () => {
       deductionQueue: deductionQueue ?? undefined,
       discoverChallenges,
       dropbox: dropboxService,
+      wahoo: wahooService,
       engineDeps,
       feedDeliver,
       threadFederation,
@@ -1874,6 +1921,7 @@ const main = async () => {
   httpd.use('/webhooks/garmin', garminPushBodyParser(garminPushToken(sessionSecret)))
   httpd.use('/webhooks/strava', stravaWebhookBodyParser())
   httpd.use('/webhooks/oura', ouraWebhookBodyParser())
+  httpd.use('/webhooks/wahoo', json({ limit: '64kb' }))
   httpd.use(json({ limit: '10mb' }))
 
   httpd.use(createAuditLogMiddleware(bearerUser, isDeletedUser))
@@ -1913,6 +1961,7 @@ const main = async () => {
     onTrackWritten,
     reprocessGarminPushes: reprocessGarminPushesForUser,
     dropbox: dropboxService,
+    wahoo: wahooService,
   })
 
   registerOAuthRoutes({
@@ -1928,6 +1977,8 @@ const main = async () => {
     dropbox,
     dropboxService,
     withings,
+    wahoo,
+    wahooService,
   })
 
   if (stravaQueue) {
@@ -1950,6 +2001,8 @@ const main = async () => {
     pushQueue: garminPushQueue,
     sessionSecret,
   })
+
+  setupWahooWebhook({ centralDb, httpd, importDeps: wahooImportDeps, isReadOnly })
 
   const withingsWebhook = setupWithingsWebhook({
     centralDb,

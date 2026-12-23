@@ -18,6 +18,7 @@ export const syncStatusProviders = [
   'weather',
   'dropbox',
   'withings',
+  'wahoo',
 ] as const satisfies readonly Exclude<SyncProviderType, 'all'>[]
 
 export interface SyncStatus {

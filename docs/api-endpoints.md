@@ -11,11 +11,11 @@ every operation without a bearer token names its audience in `x-audience`.
 | Audience     | Who calls it                                                                        | Operations |
 | ------------ | ----------------------------------------------------------------------------------- | ---------- |
 | `public`     | Anonymous browsers, crawlers, feed readers and link previews                        | 41         |
-| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 32         |
+| `login`      | A client before it has a token, and the sign-in flows that pass through a browser   | 33         |
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
-| `webhook`    | Data providers and devices pushing data                                             | 19         |
+| `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 488        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 494        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 28         |
 
 ## How URLs map
@@ -89,7 +89,7 @@ that opening the web app still goes through the proxy login.
 
 ### Sign-in (`login`)
 
-A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava or Withings fails at the redirect back.
+A client before it has a token, and the sign-in flows that pass through a browser. Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings fails at the redirect back.
 
 | Method | Path                                        | Summary                                     |
 | ------ | ------------------------------------------- | ------------------------------------------- |
@@ -113,6 +113,7 @@ A client before it has a token, and the sign-in flows that pass through a browse
 | POST   | `/api/auth/oidc/{provider}/start`           | Start a provider sign-in                    |
 | GET    | `/api/auth/ouracb`                          | Oura redirect target                        |
 | GET    | `/api/auth/stravacb`                        | Strava redirect target                      |
+| GET    | `/api/auth/wahoocb`                         | Wahoo redirect target                       |
 | GET    | `/api/auth/withingscb`                      | Withings redirect target                    |
 | POST   | `/api/login`                                | Login                                       |
 | POST   | `/api/signup`                               | Sign up                                     |
@@ -172,7 +173,7 @@ The ActivityPub library (Fedify) serves these too, at the site root, outside the
 
 ### Webhooks (`webhook`)
 
-Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura, Strava and Withings push and OwnTracks' location updates; the syncs that pull keep working.
+Data providers and devices pushing data. Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates; the syncs that pull keep working.
 
 | Method | Path                                                | Summary                                   |
 | ------ | --------------------------------------------------- | ----------------------------------------- |
@@ -193,6 +194,7 @@ Data providers and devices pushing data. Blocking it refuses the data Garmin, Ou
 | POST   | `/api/webhooks/oura`                                | Receive an Oura webhook event             |
 | GET    | `/api/webhooks/strava`                              | Verify the Strava webhook subscription    |
 | POST   | `/api/webhooks/strava`                              | Receive a Strava webhook event            |
+| POST   | `/api/webhooks/wahoo`                               | Receive a Wahoo webhook event             |
 | GET    | `/api/webhooks/withings`                            | Check the Withings notify URL             |
 | POST   | `/api/webhooks/withings`                            | Receive a Withings notification           |
 
@@ -435,6 +437,9 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/auth/tokens`                                          | `user`   | List API tokens                              |
 | POST   | `/api/auth/tokens`                                          | `user`   | Create an API token                          |
 | DELETE | `/api/auth/tokens/{id}`                                     | `user`   | Revoke an API token                          |
+| POST   | `/api/auth/wahoo/complete`                                  | `user`   | Finish connecting Wahoo                      |
+| GET    | `/api/auth/wahoo/connect`                                   | `user`   | Start connecting Wahoo                       |
+| POST   | `/api/auth/wahoo/disconnect`                                | `user`   | Disconnect Wahoo                             |
 | POST   | `/api/auth/withings/complete`                               | `user`   | Finish connecting Withings                   |
 | GET    | `/api/auth/withings/connect`                                | `user`   | Start connecting Withings                    |
 | POST   | `/api/auth/withings/disconnect`                             | `user`   | Disconnect Withings                          |
@@ -771,6 +776,8 @@ Which endpoints each client calls, found in its source.
 | GET    | `/api/sync/oura/status`                                     | `user`   | Get Oura sync status                         |
 | POST   | `/api/sync/strava`                                          | `user`   | Sync Strava activities                       |
 | GET    | `/api/sync/strava/status`                                   | `user`   | Get Strava sync status                       |
+| POST   | `/api/sync/wahoo`                                           | `user`   | Sync Wahoo workouts                          |
+| GET    | `/api/sync/wahoo/status`                                    | `user`   | Get Wahoo sync status                        |
 | POST   | `/api/sync/weather`                                         | `user`   | Sync weather                                 |
 | GET    | `/api/sync/weather/status`                                  | `user`   | Get weather sync status                      |
 | POST   | `/api/sync/withings`                                        | `user`   | Sync Withings measurements                   |
@@ -1193,6 +1200,7 @@ bearer token, so a proxy sees only that path.
 | `reset_sync_state`                  | DELETE | `/api/sync/oura/state`                                      | Reset Oura sync state                        |
 | `reset_sync_state`                  | DELETE | `/api/sync/rescuetime/state`                                | Reset RescueTime sync state                  |
 | `reset_sync_state`                  | DELETE | `/api/sync/strava/state`                                    | Reset Strava sync state                      |
+| `reset_sync_state`                  | DELETE | `/api/sync/wahoo/state`                                     | Reset Wahoo sync state                       |
 | `reset_sync_state`                  | DELETE | `/api/sync/weather/state`                                   | Reset weather sync state                     |
 | `reset_sync_state`                  | DELETE | `/api/sync/withings/state`                                  | Reset Withings sync state                    |
 | `resnapshot_meals_for_food_item`    | POST   | `/api/food-items/{id}/resnapshot-meals`                     | Re-snapshot meals for food item              |
@@ -1254,6 +1262,7 @@ bearer token, so a proxy sees only that path.
 | `sync_oura`                         | POST   | `/api/sync/oura`                                            | Sync Oura data                               |
 | `sync_rescuetime`                   | POST   | `/api/sync/rescuetime`                                      | Sync RescueTime data                         |
 | `sync_strava`                       | POST   | `/api/sync/strava`                                          | Sync Strava activities                       |
+| `sync_wahoo`                        | POST   | `/api/sync/wahoo`                                           | Sync Wahoo workouts                          |
 | `sync_weather`                      | POST   | `/api/sync/weather`                                         | Sync weather                                 |
 | `sync_withings`                     | POST   | `/api/sync/withings`                                        | Sync Withings measurements                   |
 | `unboost_timeline_post`             | DELETE | `/api/feed/timeline/{id}/boost`                             | Unboost a timeline post                      |
@@ -1308,7 +1317,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `login`
 
 ```text
-^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
+^(?:/\.well-known/assetlinks\.json|/\.well-known/oauth-authorization-server|/\.well-known/oauth-protected-resource|/\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$
 ```
 
 ### `federation`
@@ -1320,7 +1329,7 @@ the query string); `[^/]+` stands for a path parameter.
 ### `webhook`
 
 ```text
-^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/withings)/?$
+^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/wahoo|/api/webhooks/withings)/?$
 ```
 
 ### `token_url`

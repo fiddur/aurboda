@@ -109,6 +109,8 @@ export const cleanTestDb = async (): Promise<void> => {
   const tables = [
     'webauthn_credentials',
     'dropbox_folder',
+    'wahoo_workouts',
+    'wahoo_history',
     'archive_import_items',
     'archive_import_runs',
     'food_item_sensitivities',

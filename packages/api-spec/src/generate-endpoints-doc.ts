@@ -155,7 +155,7 @@ const AUDIENCE_INFO: Readonly<Record<Audience, { breaks: string; title: string; 
   },
   login: {
     breaks:
-      "Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava or Withings fails at the redirect back.",
+      "Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura, Strava, Wahoo or Withings fails at the redirect back.",
     title: 'Sign-in',
     who: 'A client before it has a token, and the sign-in flows that pass through a browser',
   },
@@ -178,7 +178,7 @@ const AUDIENCE_INFO: Readonly<Record<Audience, { breaks: string; title: string; 
   },
   webhook: {
     breaks:
-      "Blocking it refuses the data Garmin, Oura, Strava and Withings push and OwnTracks' location updates; the syncs that pull keep working.",
+      "Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates; the syncs that pull keep working.",
     title: 'Webhooks',
     who: 'Data providers and devices pushing data',
   },

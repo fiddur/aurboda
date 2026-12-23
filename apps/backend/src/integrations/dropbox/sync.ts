@@ -28,6 +28,7 @@ export const DROPBOX_DATA_TYPE = 'files'
 /** Dropbox names how long to wait on a 429; this is for one that does not. */
 const RATE_LIMIT_FALLBACK_MINUTES = 5
 const MAX_RATE_LIMIT_HOLD_SECONDS = 24 * 60 * 60
+const SYNCING_HEARTBEAT_FILES = 10
 
 export interface DropboxSyncDeps {
   client: Pick<
@@ -97,10 +98,12 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
   if (!(await deps.client.isConnected(user))) return { ...counts, status: 'not_connected' }
 
   await deps.upsertSyncState(user, syncState('syncing'))
-  const folder = await deps.getFolder(user)
+  let folderPath = ''
   let runId: string | null = null
 
   try {
+    const folder = await deps.getFolder(user)
+    folderPath = folder.folder_path
     // Asked for again before each page: a pass over a large folder can outlast one access token.
     let token = await deps.client.getAccessToken(user)
     const firstPage = async (): Promise<DropboxListPage> => {
@@ -147,9 +150,12 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
         }),
       )
       counts.files_found += files.length
-      for (const file of files) {
+      for (const [index, file] of files.entries()) {
         runId ??= await deps.imports.start(user, 'dropbox')
         await importOne(runId, file)
+        if ((index + 1) % SYNCING_HEARTBEAT_FILES === 0) {
+          await deps.upsertSyncState(user, syncState('syncing'))
+        }
       }
       if (!(await deps.setCursor(user, folder.folder_path, page.cursor))) {
         deps.auditInfo(user, 'sync', 'Dropbox folder changed during a sync; the next sync lists the new one')
@@ -184,9 +190,7 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
       })
       return { ...counts, retry_after: retryAfter, status: 'rate_limited' }
     }
-    const message = isPathNotFound(error)
-      ? `Folder ${folder.folder_path} not found in Dropbox`
-      : errorText(error)
+    const message = isPathNotFound(error) ? `Folder ${folderPath} not found in Dropbox` : errorText(error)
     await deps.upsertSyncState(user, syncState('error', { error_message: message }))
     deps.auditWarn(user, 'sync', 'Dropbox sync failed', { error: message })
     return { ...counts, error: message, status: 'error' }

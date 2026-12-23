@@ -219,6 +219,18 @@ export const adminSettingsResponseSchema = baseResponseSchema
     dropbox_redirect_uri: z.string().meta({
       description: 'Absolute OAuth redirect URI to register with the Dropbox app (derived from API_BASE_URL)',
     }),
+    wahoo_client_id_set: z.boolean().meta({ description: 'Whether a Wahoo client ID is configured' }),
+    wahoo_client_secret_set: z.boolean().meta({ description: 'Whether a Wahoo client secret is configured' }),
+    wahoo_redirect_uri: z.string().meta({
+      description: 'Absolute OAuth redirect URI to register with the Wahoo app (derived from API_BASE_URL)',
+    }),
+    wahoo_webhook_token_set: z.boolean().meta({
+      description: 'Whether a Wahoo webhook token is configured; without one, webhook events are refused',
+    }),
+    wahoo_webhook_url: z.string().meta({
+      description:
+        'Absolute URL to register as the webhook URL of the Wahoo app (derived from API_BASE_URL); Wahoo must reach it over HTTPS',
+    }),
     gravl_client_id_set: z.boolean().meta({ description: 'Whether a Gravl OAuth client ID is configured' }),
     gravl_client_secret_set: z
       .boolean()
@@ -303,6 +315,9 @@ export const publicTagPagesMax = 20
 /** Days a post stays on the public tag pages unless the admin sets otherwise. */
 export const defaultPublicTagRetentionDays = 30
 
+/** The webhook is authenticated by this token alone. */
+const WAHOO_WEBHOOK_TOKEN_MIN_LENGTH = 24
+
 const normalizedOr =
   (normalize: (value: string) => string | null, message: string) =>
   (value: string, ctx: z.RefinementCtx): string => {
@@ -378,6 +393,26 @@ export const updateAdminSettingsBodySchema = z
       .nullable()
       .optional()
       .meta({ description: 'Dropbox app secret (set to null to clear)' }),
+    wahoo_client_id: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Wahoo client ID (set to null to clear)' }),
+    wahoo_client_secret: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Wahoo client secret (set to null to clear)' }),
+    wahoo_webhook_token: z
+      .string()
+      .refine((token) => token === '' || token.length >= WAHOO_WEBHOOK_TOKEN_MIN_LENGTH, {
+        message: `The Wahoo webhook token must have at least ${WAHOO_WEBHOOK_TOKEN_MIN_LENGTH} characters`,
+      })
+      .nullable()
+      .optional()
+      .meta({
+        description: `The webhook token entered in the Wahoo app settings, which Wahoo sends with every event: at least ${WAHOO_WEBHOOK_TOKEN_MIN_LENGTH} characters, e.g. from \`openssl rand -hex 24\` (set to null or an empty string to clear)`,
+      }),
     gravl_client_id: z
       .string()
       .nullable()

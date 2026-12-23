@@ -200,6 +200,7 @@ describe('pageTitleForPath', () => {
     expect(pageTitleForPath('/data-sources/gravl')).toBe('Gravl')
     expect(pageTitleForPath('/data-sources/dropbox')).toBe('Dropbox')
     expect(pageTitleForPath('/data-sources/withings')).toBe('Withings')
+    expect(pageTitleForPath('/data-sources/wahoo')).toBe('Wahoo')
     expect(pageTitleForPath('/add')).toBe('Add')
     expect(pageTitleForPath('/strength')).toBe('Strength')
     expect(pageTitleForPath('/activity-types')).toBe('Activity types')

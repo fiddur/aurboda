@@ -143,6 +143,7 @@ export const gateSyncProvider = (
     syncOuraHistoryIfNeeded: gated(sync.syncOuraHistoryIfNeeded),
     syncOuraIfNeeded: gated(sync.syncOuraIfNeeded),
     syncRescueTimeIfNeeded: gated(sync.syncRescueTimeIfNeeded),
+    syncWahooIfNeeded: gated(sync.syncWahooIfNeeded),
     syncWeatherIfNeeded: gated(sync.syncWeatherIfNeeded),
     syncWithingsIfNeeded: gated(sync.syncWithingsIfNeeded),
   }

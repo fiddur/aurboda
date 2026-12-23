@@ -220,9 +220,9 @@ Deleting an account, in order:
 
 1. Sends a `Delete` of the actor to the user's followers on other servers, so they drop the follow
    and the cached profile.
-2. Revokes the Oura, Strava, Gravl and Dropbox grants upstream, cancels the Withings notification
-   subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin and Withings user
-   mappings.
+2. Revokes the Oura, Strava, Gravl, Dropbox and Wahoo grants upstream, cancels the Withings notification
+   subscriptions, deregisters Connect with Garmin, and removes the Oura, Strava, Garmin, Withings and Wahoo
+   user mappings.
 3. Reserves the username in the central `deleted_usernames` table (with who deleted it and when).
    Signup refuses a reserved name as taken, for good: other ActivityPub servers cache an actor and
    its key by URL, so a new account under the old name would inherit its followers and trust. Until
@@ -325,8 +325,8 @@ their account. No new data is stored until the plan is renewed:
   `mark_all_notifications_read`, `set_notification_preference`, `delete_push_subscription` and
   `send_test_push` still work (`run_notification_action` does not).
 - OwnTracks posts answer `402` with the same body.
-- Oura, Strava and Withings webhooks are acknowledged but not processed, and the background and on-demand
-  pulls (Oura, Garmin, Gravl, Dropbox, Withings, RescueTime, Last.fm, calendars) skip the user. Strava jobs queued
+- Oura, Strava, Withings and Wahoo webhooks are acknowledged but not processed, and the background and on-demand
+  pulls (Oura, Garmin, Gravl, Dropbox, Withings, Wahoo, RescueTime, Last.fm, calendars) skip the user. Strava jobs queued
   before the account turned read-only are checked again when they run and complete without fetching.
 - Inbound ActivityPub posts and replies (`Create`/`Update` of a Note, boosts of other people's
   posts) are acknowledged but not stored. Follows, unfollows, accepts, deletes, profile updates,

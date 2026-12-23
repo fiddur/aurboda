@@ -180,6 +180,25 @@ describe('syncDropboxFolder', () => {
     expect(order).toEqual(['cursor c1'])
   })
 
+  test('refreshes the syncing state every ten files of a page', async () => {
+    const { deps, states } = setup({
+      list: async () =>
+        page(
+          Array.from({ length: 25 }, (_, i) => file(`${i}.fit`)),
+          'c1',
+        ),
+    })
+    await syncDropboxFolder('alice', deps)
+    expect(states.map((state) => state.status)).toEqual(['syncing', 'syncing', 'syncing', 'idle'])
+  })
+
+  test('a folder setting that cannot be read is recorded as an error', async () => {
+    const { deps, states } = setup()
+    vi.mocked(deps.getFolder).mockRejectedValue(new Error('db down'))
+    expect(await syncDropboxFolder('alice', deps)).toMatchObject({ error: 'db down', status: 'error' })
+    expect(states.at(-1)).toMatchObject({ error_message: 'db down', status: 'error' })
+  })
+
   test('a reset cursor lists the folder from the start', async () => {
     const { deps } = setup({
       cursor: 'old',

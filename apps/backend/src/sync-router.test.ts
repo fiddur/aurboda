@@ -573,6 +573,63 @@ describe('sync router', () => {
     })
   })
 
+  describe('wahoo endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('returns 400 when the integration is not wired', async () => {
+      const response = await request(createTestApp()).post('/sync/wahoo').send({})
+      expect(response.status).toBe(400)
+    })
+
+    test.each(['syncing', 'already_syncing', 'not_connected'] as const)(
+      'POST /sync/wahoo answers 202 with %s',
+      async (status) => {
+        const startWahooSync = vi.fn().mockResolvedValue(status)
+        const response = await request(appWith({ startWahooSync })).post('/sync/wahoo').send({})
+        expect(response.status).toBe(202)
+        expect(response.body).toEqual({ status, success: true })
+        expect(startWahooSync).toHaveBeenCalledWith('testuser')
+      },
+    )
+
+    test('GET /sync/wahoo/status and DELETE /sync/wahoo/state', async () => {
+      const states = [
+        {
+          error_message: null,
+          last_sync_time: '2026-06-01T12:00:00.000Z',
+          provider: 'wahoo',
+          retry_after: '2026-06-01T12:05:00.000Z',
+          status: 'idle' as const,
+        },
+      ]
+      const resetWahooSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({ getWahooSyncStates: vi.fn().mockResolvedValue(states), resetWahooSyncState })
+
+      const status = await request(app).get('/sync/wahoo/status')
+      expect(status.body).toEqual({ states, success: true })
+
+      const withHistory = appWith({
+        getWahooHistory: vi.fn().mockResolvedValue({ complete: false, next_page: 4 }),
+        getWahooSyncStates: vi.fn().mockResolvedValue(states),
+      })
+      expect((await request(withHistory).get('/sync/wahoo/status')).body).toEqual({
+        history_complete: false,
+        history_next_page: 4,
+        states,
+        success: true,
+      })
+
+      const reset = await request(app).delete('/sync/wahoo/state')
+      expect(reset.status).toBe(200)
+      expect(resetWahooSyncState).toHaveBeenCalledWith('testuser')
+    })
+  })
+
   describe('deletions endpoint', () => {
     test('POST /sync/deletions calls deleteHealthConnectRecords', async () => {
       vi.mocked(mockDeps.deleteHealthConnectRecords).mockResolvedValueOnce(3)

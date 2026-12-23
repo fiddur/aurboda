@@ -112,6 +112,7 @@ const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
 const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
 const dropbox: OAuthProvider = { name: 'Dropbox', slug: 'dropbox' }
 const withings: OAuthProvider = { name: 'Withings', slug: 'withings' }
+const wahoo: OAuthProvider = { name: 'Wahoo', slug: 'wahoo' }
 
 export const paths: ZodOpenApiPathsObject = {
   '/auth/login/next': {
@@ -160,6 +161,15 @@ export const paths: ZodOpenApiPathsObject = {
     ),
   },
   '/auth/dropboxcb': { get: callbackOperation(dropbox) },
+  '/auth/wahoo/complete': { post: completeOperation(wahoo) },
+  '/auth/wahoo/connect': { get: connectOperation(wahoo) },
+  '/auth/wahoo/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Wahoo',
+      "Disconnect Wahoo: revoke the app's access at Wahoo (best effort), delete the grant, and forget the Wahoo sync state. Activities already imported stay, and so does the record of which workouts were imported, so connecting again does not import them twice.",
+    ),
+  },
+  '/auth/wahoocb': { get: callbackOperation(wahoo) },
   '/auth/garmin/disconnect': {
     post: disconnectOperation(
       'Disconnect the Garmin login',
