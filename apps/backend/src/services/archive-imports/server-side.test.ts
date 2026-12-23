@@ -82,4 +82,34 @@ describe('serverSideActivityFileImports', () => {
     expect(result).toEqual({ ok: true, outcome: 'imported' })
     expect(pause).toHaveBeenCalledWith(5000)
   })
+
+  test('importFile gives up on a file that never finishes', async () => {
+    const d = deps()
+    const join = vi.fn(async () => ({ done: false }))
+    ;(d as unknown as { inFlight: { join: typeof join } }).inFlight.join = join
+    const pause = vi.fn(async () => {})
+    const result = await serverSideActivityFileImports(d, pause).importFile(
+      'alice',
+      RUN_ID,
+      '/a.fit',
+      new Uint8Array([1]),
+    )
+    expect(result).toEqual({
+      error: 'The import of this file did not finish',
+      ok: false,
+      runClosed: false,
+    })
+    expect(join).toHaveBeenCalledTimes(60)
+    expect(pause).toHaveBeenCalledTimes(59)
+  })
+
+  test('complete stops asking about a run that stays open', async () => {
+    const listIndexedItems = vi.fn(async () => [])
+    const getRun = vi.fn(async () => ({ ...run, counts: { indexed: 1 } }))
+    const d = deps({ getRun, listIndexedItems, updateRun: vi.fn(async () => {}) } as never)
+    await serverSideActivityFileImports(d).complete('alice', RUN_ID)
+    // Each round reads the run twice: to find it open, and to count what is left.
+    expect(getRun).toHaveBeenCalledTimes(200)
+    expect(d.db.updateRun).not.toHaveBeenCalled()
+  })
 })

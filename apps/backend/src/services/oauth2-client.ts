@@ -302,11 +302,19 @@ export const createOAuth2Client = <Token extends OAuth2TokenBody>(
     async disconnect(user: string): Promise<void> {
       const grant = await deps.getOAuthToken(user, provider)
       if (grant && grant.access_token !== '' && spec.revoke) {
+        let accessToken = grant.access_token
         try {
-          await spec.revoke(await getAccessToken(user))
+          accessToken = await getAccessToken(user)
+          await spec.revoke(accessToken)
         } catch (error) {
+          const credentials = await getCredentials().catch(() => null)
           await deps.auditWarn(user, 'auth', `${label} access could not be revoked`, {
-            error: errorText(error),
+            error: redactSecrets(errorText(error), [
+              accessToken,
+              grant.access_token,
+              grant.refresh_token ?? '',
+              credentials?.clientSecret ?? '',
+            ]),
           })
         }
       }

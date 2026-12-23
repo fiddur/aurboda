@@ -13,7 +13,8 @@ had chosen it on the Import page.
 
 - Only files whose names end in `.fit`, `.gpx` or `.tcx` (optionally `.gz`) are read; everything else in the
   folder is ignored. ZIP files are not opened.
-- A file larger than 256 MB is skipped with an audit log entry.
+- A file larger than 256 MB is skipped with an audit log entry. A download that goes on past the size Dropbox
+  listed is cut off and recorded as failed.
 - A file already imported, by Dropbox or by hand, is recognised by its content and not stored twice;
   so is a session Aurboda already has from another source, such as Strava or Garmin.
 - Aurboda only reads. It never writes, moves or deletes anything in your Dropbox.
@@ -24,9 +25,11 @@ The server needs a Dropbox app. One app serves every user of the server.
 
 1. Open the [Dropbox App Console](https://www.dropbox.com/developers/apps) and choose **Create app**.
 2. Choose **Scoped access** and **Full Dropbox**. An _App folder_ app cannot see the folders other apps
-   write to, such as Wahoo's `/Apps/WahooFitness`.
-3. On the **Permissions** tab, tick `account_info.read`, `files.metadata.read` and `files.content.read`, and
-   press **Submit**.
+   write to, such as Wahoo's `/Apps/WahooFitness`, and Dropbox has no permission for one folder of another
+   app. So every token the server holds can read that user's whole Dropbox; keep the server and its backups
+   secured accordingly.
+3. On the **Permissions** tab, tick exactly `account_info.read`, `files.metadata.read` and
+   `files.content.read`, and press **Submit**. All three only read; tick nothing that writes.
 4. On the **Settings** tab, add the redirect URI `{API_BASE_URL}/auth/dropboxcb`, for example
    `https://aurboda.example.com/api/auth/dropboxcb`. The admin settings page shows the exact value.
 5. Copy the **App key** and **App secret** into **Admin settings → Dropbox** (or `PATCH /api/admin/settings`
@@ -35,6 +38,8 @@ The server needs a Dropbox app. One app serves every user of the server.
 ## User setup
 
 1. Open **Data sources → Dropbox** and press **Connect Dropbox**. Dropbox asks you to allow read access.
+   Dropbox has no permission for a single folder of another app, so **what you grant is read access to your
+   whole Dropbox**. Aurboda reads only the folder you choose and its subfolders, only FIT, GPX and TCX files.
 2. Set the folder to watch. It defaults to `/Apps/WahooFitness`; any folder path starting with `/` works, and
    `/` is the whole Dropbox.
 3. Press **Sync now**, or wait for the next background sync.
@@ -53,12 +58,12 @@ activities already imported stay.
 - **One import run per pass.** A pass that finds files opens one run of the activity files import, so each
   pass shows in the [import history](./data-import.md) with an outcome per file. A file Dropbox refused
   (gone, for example) is recorded there as failed.
-- **Downloads that fail for a while.** A 5xx answer or a network error ends the pass before that page's
-  cursor is stored, so the next pass lists the page again; files already imported are recognised by their
-  content.
+- **Downloads that fail for a while.** A 5xx answer, a network error or a request that times out (after 30
+  seconds, a download after 5 minutes) ends the pass before that page's cursor is stored, so the next pass
+  lists the page again; files already imported are recognised by their content.
 - **Rate limit.** A 429 ends the pass the same way and stores the wait Dropbox names in `Retry-After` (five
-  minutes when it names none) as the sync state's `retry_after`, with the state `rate_limited`; the
-  scheduler starts no pass before it.
+  minutes when it names none, at most 24 hours) as the sync state's `retry_after`, with the state
+  `rate_limited`; the scheduler starts no pass before it.
 - **Changing the folder** forgets the cursor, so the next pass lists the new folder from the start. A pass
   running while the folder changes stops at its current page.
 - **Reset** (`DELETE /api/sync/dropbox/state`, MCP `reset_sync_state` with `provider: "dropbox"`) forgets

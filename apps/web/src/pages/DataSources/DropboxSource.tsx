@@ -173,7 +173,17 @@ export function DropboxSource() {
               onChanged={refreshWithFolder}
               connectedText={`Connected${folder?.account_email ? ` as ${folder.account_email}` : ''}`}
               notConfiguredText="Dropbox is not configured on the server. Ask your administrator to set the Dropbox app key and secret in server settings."
-              connectDescription="You will be redirected to Dropbox to let Aurboda read your files. Aurboda only reads the folder you choose below, and never writes to your Dropbox."
+              connectDescription={
+                <>
+                  You will be redirected to Dropbox to let Aurboda read your files.{' '}
+                  <span class="field-description warning">
+                    Dropbox has no permission for a single folder of another app, so what you grant is read
+                    access to your whole Dropbox.
+                  </span>{' '}
+                  Aurboda reads only the folder you choose below and its subfolders, only FIT, GPX and TCX
+                  files, and never writes to your Dropbox.
+                </>
+              }
             />
             {folder && <DropboxFolderField folderPath={folder.folder_path} />}
             <SyncIntervalField provider="dropbox" />

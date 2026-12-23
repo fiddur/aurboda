@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express'
 
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { OAuthToken } from '../../db/types.ts'
 
@@ -11,6 +11,7 @@ import {
   type DropboxClientDeps,
   dropboxListPath,
   isDropboxApiError,
+  isOversizedDownload,
 } from './client.ts'
 
 const NOW = new Date('2026-06-01T12:00:00Z')
@@ -278,22 +279,107 @@ describe('file calls', () => {
           status: 429,
         }),
     ])
-    const error = await client.download('tok', 'id:a').catch((e: unknown) => e)
+    const error = await client.download('tok', 'id:a', 100).catch((e: unknown) => e)
     expect(isDropboxApiError(error) && error.retry_after_seconds).toBe(300)
   })
 
   test('download sends the escaped path in Dropbox-API-Arg and answers the bytes', async () => {
     const { calls, client } = setup([() => new Response(new Uint8Array([1, 2, 3]))])
-    expect(await client.download('tok', '/Å.fit')).toEqual(new Uint8Array([1, 2, 3]))
+    expect(await client.download('tok', '/Å.fit', 3)).toEqual(new Uint8Array([1, 2, 3]))
     expect(calls[0].url).toBe('https://content.dropboxapi.com/2/files/download')
     expect((calls[0].init.headers as Record<string, string>)['Dropbox-API-Arg']).toBe(
       '{"path":"/\\u00c5.fit"}',
     )
   })
 
+  test('download stops reading once more has arrived than Dropbox listed', async () => {
+    const cancel = vi.fn()
+    let sent = 0
+    const endless = new ReadableStream<Uint8Array>({
+      cancel,
+      pull: (controller) => {
+        sent++
+        controller.enqueue(new Uint8Array(4))
+      },
+    })
+    const { client } = setup([() => new Response(endless)])
+    const error = await client.download('tok', 'id:a', 10).catch((e: unknown) => e)
+    expect(isOversizedDownload(error)).toBe(true)
+    expect(String(error)).toContain('more than the 10 bytes')
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(sent).toBeLessThan(6)
+  })
+
+  test('download joins the chunks of the body', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start: (controller) => {
+        controller.enqueue(new Uint8Array([1, 2]))
+        controller.enqueue(new Uint8Array([3]))
+        controller.close()
+      },
+    })
+    const { client } = setup([() => new Response(body)])
+    expect(await client.download('tok', 'id:a', 3)).toEqual(new Uint8Array([1, 2, 3]))
+  })
+
+  test('download checks the length of a response without a body stream', async () => {
+    const bodyless = () =>
+      ({
+        arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
+        body: null,
+        ok: true,
+      }) as unknown as globalThis.Response
+    const { client } = setup([bodyless, bodyless])
+    expect(await client.download('tok', 'id:a', 3)).toEqual(new Uint8Array([1, 2, 3]))
+    const error = await client.download('tok', 'id:a', 2).catch((e: unknown) => e)
+    expect(isOversizedDownload(error)).toBe(true)
+  })
+
   test('getAccountEmail reads the email of the current account', async () => {
     const { client } = setup([() => jsonResponse({ email: 'a@example.org' })])
     expect(await client.getAccountEmail('tok')).toBe('a@example.org')
+  })
+})
+
+describe('timeouts', () => {
+  const realTimeout = AbortSignal.timeout.bind(AbortSignal)
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  test('API calls and token requests get 30 s, a download 5 min', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const { calls, client } = setup(
+      [
+        () => jsonResponse({ access_token: 'access-2', expires_in: 14400 }),
+        () => jsonResponse({ cursor: 'c', entries: [], has_more: false }),
+        () => new Response(new Uint8Array([1])),
+      ],
+      { grant: liveGrant({ expires_at: new Date(NOW.getTime() - 1000) }) },
+    )
+    await client.getAccessToken('alice')
+    await client.listFolder('tok', '/')
+    await client.download('tok', 'id:a', 1)
+    expect(timeout.mock.calls).toEqual([[30_000], [30_000], [300_000]])
+    expect(calls.map((call) => call.init.signal)).toEqual(timeout.mock.results.map((r) => r.value))
+  })
+
+  test('a download whose body hangs fails with a timeout', async () => {
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(5))
+    const { client } = setup([
+      ({ init }) =>
+        new Response(
+          new ReadableStream({
+            start: (controller) => {
+              init.signal?.addEventListener('abort', () => controller.error(init.signal?.reason))
+            },
+          }),
+        ),
+    ])
+    const error = await client.download('tok', 'id:a', 10).catch((e: unknown) => e)
+    expect((error as Error).name).toBe('TimeoutError')
+    expect(isDropboxApiError(error) || isOversizedDownload(error)).toBe(false)
   })
 })
 

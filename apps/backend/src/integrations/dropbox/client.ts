@@ -17,6 +17,9 @@ const AUTHORIZE_URL = 'https://www.dropbox.com/oauth2/authorize'
 const TOKEN_URL = 'https://api.dropboxapi.com/oauth2/token'
 const API_BASE = 'https://api.dropboxapi.com/2'
 const CONTENT_BASE = 'https://content.dropboxapi.com/2'
+const REQUEST_TIMEOUT_MS = 30_000
+/** Up to the 256 MB an activity file may have. */
+const DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 export const DROPBOX_SCOPES = ['files.metadata.read', 'files.content.read', 'account_info.read'] as const
 
 /** The admin-configured Dropbox app (its app key and secret), or null when the server has none. */
@@ -59,6 +62,45 @@ const dropboxApiError = (status: number, summary: string, retryAfterSeconds?: nu
     summary,
     ...(retryAfterSeconds !== undefined ? { retry_after_seconds: retryAfterSeconds } : {}),
   })
+
+const OVERSIZED_DOWNLOAD = 'DropboxOversizedDownloadError'
+
+/** A download that went on past the size Dropbox listed for the file. */
+export const isOversizedDownload = (error: unknown): boolean =>
+  error instanceof Error && error.name === OVERSIZED_DOWNLOAD
+
+const oversizedDownload = (maxBytes: number): Error =>
+  Object.assign(new Error(`Dropbox sent more than the ${maxBytes} bytes it listed`), {
+    name: OVERSIZED_DOWNLOAD,
+  })
+
+const readAtMost = async (response: globalThis.Response, maxBytes: number): Promise<Uint8Array> => {
+  if (!response.body) {
+    const bytes = new Uint8Array(await response.arrayBuffer())
+    if (bytes.length > maxBytes) throw oversizedDownload(maxBytes)
+    return bytes
+  }
+  const reader = response.body.getReader()
+  const chunks: Uint8Array[] = []
+  let length = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    length += value.length
+    if (length > maxBytes) {
+      void reader.cancel().catch(() => undefined)
+      throw oversizedDownload(maxBytes)
+    }
+    chunks.push(value)
+  }
+  const bytes = new Uint8Array(length)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.length
+  }
+  return bytes
+}
 
 /** Dropbox requires `Dropbox-API-Arg` to be JSON with every non-ASCII character escaped. */
 export const dropboxApiArg = (value: unknown): string =>
@@ -108,8 +150,15 @@ export const dropboxClient = (
     ...overrides,
   }
 
+  const fetchWithTimeout =
+    (timeoutMs: number): typeof fetch =>
+    (input, init) =>
+      deps.fetch(input, { ...init, signal: AbortSignal.timeout(timeoutMs) })
+  const request = fetchWithTimeout(REQUEST_TIMEOUT_MS)
+  const requestFile = fetchWithTimeout(DOWNLOAD_TIMEOUT_MS)
+
   const rpc = async <T>(path: string, token: string, body: unknown): Promise<T> => {
-    const response = await deps.fetch(`${API_BASE}${path}`, {
+    const response = await request(`${API_BASE}${path}`, {
       body: body === null ? undefined : JSON.stringify(body),
       headers: {
         Authorization: `Bearer ${token}`,
@@ -143,7 +192,7 @@ export const dropboxClient = (
       },
       scopeSeparator: ' ',
       scopes: DROPBOX_SCOPES,
-      tokenRequest: (form) => postTokenForm(deps.fetch, TOKEN_URL, form, responseError),
+      tokenRequest: (form) => postTokenForm(request, TOKEN_URL, form, responseError),
     },
     getCredentials,
     apiBaseUrl,
@@ -165,13 +214,14 @@ export const dropboxClient = (
       return rpc('/files/list_folder/continue', token, { cursor })
     },
 
-    async download(token: string, path: string): Promise<Uint8Array> {
-      const response = await deps.fetch(`${CONTENT_BASE}/files/download`, {
+    /** The file's bytes; fails once more than `maxBytes` have arrived. */
+    async download(token: string, path: string, maxBytes: number): Promise<Uint8Array> {
+      const response = await requestFile(`${CONTENT_BASE}/files/download`, {
         headers: { Authorization: `Bearer ${token}`, 'Dropbox-API-Arg': dropboxApiArg({ path }) },
         method: 'POST',
       })
       if (!response.ok) throw await responseError(response)
-      return new Uint8Array(await response.arrayBuffer())
+      return readAtMost(response, maxBytes)
     },
 
     getAccountEmail,

@@ -256,6 +256,13 @@ describe('admin settings', () => {
       expect(res.body.dropbox_app_key_set).toBe(true)
       expect(res.body.dropbox_app_secret_set).toBe(false)
       expect(JSON.stringify(res.body)).not.toContain('fake-dropbox-key')
+
+      vi.mocked(centralDb.getServerSetting).mockImplementation(async (key) =>
+        key === 'dropbox_app_secret' ? 'fake-dropbox-secret' : null,
+      )
+      const withSecret = await supertest(buildApp()).get('/admin/settings')
+      expect(withSecret.body.dropbox_app_secret_set).toBe(true)
+      expect(JSON.stringify(withSecret.body)).not.toContain('fake-dropbox-secret')
     } finally {
       vi.mocked(centralDb.getServerSetting).mockReset().mockResolvedValue(null)
     }

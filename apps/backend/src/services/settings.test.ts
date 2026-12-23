@@ -346,7 +346,7 @@ describe('getSettingsResponse derived fields', () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ birth_date: '1985-03-15', gravl_api_token: 'pasted' })
     vi.mocked(db.getGoals).mockResolvedValue([])
     const tokens: Record<string, { access_token: string; provider: string } | null> = {
-      dropbox: { access_token: 'd', provider: 'dropbox' },
+      dropbox: { access_token: 'd-token', provider: 'dropbox' },
       garmin: { access_token: '', provider: 'garmin' },
       garmin_oauth: null,
       gravl: { access_token: 'oauth-token', provider: 'gravl' },
@@ -375,6 +375,7 @@ describe('getSettingsResponse derived fields', () => {
       strava_connected: true,
       success: true,
     })
+    expect(JSON.stringify(result)).not.toMatch(/d-key|d-secret|d-token/)
   })
 
   test('falls back to a pasted Gravl token when the OAuth grant is empty', async () => {

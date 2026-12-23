@@ -32,7 +32,7 @@ const setup = ({
   cursor = null as string | null,
   list = async (): Promise<DropboxListPage> => page([], 'c1'),
   pages = [] as (DropboxListPage | Error)[],
-  download = async (_token: string, path: string) => new TextEncoder().encode(path),
+  download = async (_token: string, path: string, _maxBytes: number) => new TextEncoder().encode(path),
   importFile = (async () => ({
     ok: true,
     outcome: 'imported',
@@ -139,7 +139,7 @@ describe('syncDropboxFolder', () => {
       'cursor c2',
       'complete',
     ])
-    expect(deps.client.download).toHaveBeenCalledWith('tok', 'id:a.fit')
+    expect(deps.client.download).toHaveBeenCalledWith('tok', 'id:a.fit', 100)
     expect(states.at(0)?.status).toBe('syncing')
     expect(states.at(-1)).toEqual({
       data_type: 'files',
@@ -147,6 +147,22 @@ describe('syncDropboxFolder', () => {
       provider: 'dropbox',
       status: 'idle',
     })
+  })
+
+  test('takes a fresh access token for each page', async () => {
+    const { deps } = setup({
+      list: async () => page([file('a.fit')], 'c1', true),
+      pages: [page([file('b.fit')], 'c2')],
+    })
+    vi.mocked(deps.client.getAccessToken).mockResolvedValueOnce('tok-1').mockResolvedValueOnce('tok-2')
+    await syncDropboxFolder('alice', deps)
+    expect(deps.client.listFolder).toHaveBeenCalledWith('tok-1', '/Apps/WahooFitness')
+    expect(deps.client.listFolderContinue).toHaveBeenCalledWith('tok-2', 'c1')
+    expect(vi.mocked(deps.client.download).mock.calls).toEqual([
+      ['tok-1', 'id:a.fit', 100],
+      ['tok-2', 'id:b.fit', 100],
+    ])
+    expect(deps.client.getAccessToken).toHaveBeenCalledTimes(2)
   })
 
   test('continues from the stored cursor', async () => {
@@ -212,6 +228,33 @@ describe('syncDropboxFolder', () => {
     ])
   })
 
+  test('a download longer than listed is recorded as failed and the pass goes on', async () => {
+    const { deps, imports } = setup({
+      download: async (_token, path) => {
+        if (path === 'id:a.fit') {
+          throw Object.assign(new Error('Dropbox sent more than the 100 bytes it listed'), {
+            name: 'DropboxOversizedDownloadError',
+          })
+        }
+        return new Uint8Array([1])
+      },
+      list: async () => page([file('a.fit'), file('b.fit')], 'c1'),
+    })
+    expect(await syncDropboxFolder('alice', deps)).toEqual({
+      files_failed: 1,
+      files_found: 2,
+      files_imported: 1,
+      status: 'success',
+    })
+    expect(imports.recordFailed).toHaveBeenCalledWith(
+      'alice',
+      'run-1',
+      'dropbox:id:a.fit',
+      '/Apps/WahooFitness/a.fit: Dropbox sent more than the 100 bytes it listed',
+    )
+    expect(deps.setCursor).toHaveBeenCalledWith('alice', '/Apps/WahooFitness', 'c1')
+  })
+
   test('a page cut short leaves its cursor unstored', async () => {
     const { deps, imports } = setup({
       download: async () => {
@@ -264,9 +307,21 @@ describe('syncDropboxFolder', () => {
     expect((await syncDropboxFolder('alice', deps)).retry_after).toEqual(new Date(NOW.getTime() + 300_000))
   })
 
+  test('a huge Retry-After holds for no more than 24 hours', async () => {
+    const { deps } = setup({
+      list: async () => {
+        throw Object.assign(apiError(429, 'too_many_requests'), { retry_after_seconds: 1e12 })
+      },
+    })
+    expect((await syncDropboxFolder('alice', deps)).retry_after).toEqual(
+      new Date(NOW.getTime() + 24 * 3600_000),
+    )
+  })
+
   test.each([
     ['a 5xx', apiError(503, '')],
     ['a network error', new TypeError('fetch failed')],
+    ['a timeout', new DOMException('The operation was aborted due to timeout', 'TimeoutError')],
   ])(
     '%s on a download stops the pass without moving the cursor or failing the file',
     async (_name, error) => {
@@ -276,7 +331,7 @@ describe('syncDropboxFolder', () => {
         },
         list: async () => page([file('a.fit')], 'c1'),
       })
-      expect((await syncDropboxFolder('alice', deps)).status).toBe('error')
+      expect(await syncDropboxFolder('alice', deps)).toMatchObject({ files_failed: 0, status: 'error' })
       expect(deps.setCursor).not.toHaveBeenCalled()
       expect(imports.recordFailed).not.toHaveBeenCalled()
     },

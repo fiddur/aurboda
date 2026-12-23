@@ -10,7 +10,7 @@ import {
   type OAuth2ProviderSpec,
   postTokenForm,
 } from './oauth2-client.ts'
-import { signOAuthState } from './signed-oauth-state.ts'
+import { SIGNED_STATE_MAX_AGE_MS, signOAuthState } from './signed-oauth-state.ts'
 
 const NOW = new Date('2026-12-21T12:00:00Z')
 const CREDENTIALS = { clientId: 'client-id', clientSecret: 'client-secret' }
@@ -151,6 +151,24 @@ describe('complete', () => {
     expect(spec.tokenRequest).not.toHaveBeenCalled()
   })
 
+  test('refuses an expired state, a tampered one and one of another provider', async () => {
+    const { client, spec } = setup()
+    const signed = (provider: string, at: Date) =>
+      signOAuthState({ provider, user: 'alice' }, 'client-secret', at)
+    const [payload, signature] = state('mallory').split('.')
+    const tampered = `${Buffer.from(
+      Buffer.from(payload, 'base64url').toString().replace('mallory', 'alice'),
+    ).toString('base64url')}.${signature}`
+    for (const refused of [
+      signed('dropbox', new Date(NOW.getTime() - SIGNED_STATE_MAX_AGE_MS - 1)),
+      tampered,
+      signed('strava', NOW),
+    ]) {
+      expect(await client.complete('alice', 'code', refused)).toEqual({ ok: false, reason: 'invalid_state' })
+    }
+    expect(spec.tokenRequest).not.toHaveBeenCalled()
+  })
+
   test('exchanges the code, links the account after storing the grant, then runs onConnected', async () => {
     const order: string[] = []
     const save = vi.fn(async () => {
@@ -237,6 +255,21 @@ describe('disconnect', () => {
       },
     )
     expect(failing.deps.deleteOAuthToken).toHaveBeenCalled()
+  })
+
+  test('audits a failed revoke without the tokens or the client secret', async () => {
+    const revoke = vi.fn(async (accessToken: string) => {
+      throw new Error(`refused ${accessToken} access-old refresh-old client-secret`)
+    })
+    const { client, deps } = setup(
+      { revoke },
+      { stored: grant({ expires_at: new Date(NOW.getTime() - 1000) }) },
+    )
+    await client.disconnect('alice')
+    expect(revoke).toHaveBeenCalledWith('access-new')
+    expect(deps.auditWarn).toHaveBeenCalledWith('alice', 'auth', 'Dropbox access could not be revoked', {
+      error: 'refused [REDACTED] [REDACTED] [REDACTED] [REDACTED]',
+    })
   })
 
   test('deletes nothing without a grant', async () => {

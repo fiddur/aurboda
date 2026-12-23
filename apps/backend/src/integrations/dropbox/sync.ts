@@ -4,7 +4,7 @@
  * `activity_files`, one run per pass, so it lands exactly as a manual upload and shows in the import
  * history. The cursor is stored only once every file of its page is handled, so a pass cut short
  * lists those files again; the importer recognises a file it has seen by its content. A download that
- * fails for a while (429, 5xx, network) ends the pass there, so its page is listed again next time.
+ * fails for a while (429, 5xx, network, timeout) ends the pass there, so its page is listed again next time.
  */
 import { archiveImportSourceInfo, classifyArchivePath } from '@aurboda/api-spec'
 import { addMinutes, addSeconds } from 'date-fns'
@@ -22,11 +22,12 @@ import type {
 
 import { MAX_ACTIVITY_FILE_BYTES } from '../../services/activity-files/parse.ts'
 import { rateLimitedState } from '../../services/sync-hold.ts'
-import { DROPBOX_PROVIDER, isDropboxApiError } from './client.ts'
+import { DROPBOX_PROVIDER, isDropboxApiError, isOversizedDownload } from './client.ts'
 
 export const DROPBOX_DATA_TYPE = 'files'
 /** Dropbox names how long to wait on a 429; this is for one that does not. */
 const RATE_LIMIT_FALLBACK_MINUTES = 5
+const MAX_RATE_LIMIT_HOLD_SECONDS = 24 * 60 * 60
 
 export interface DropboxSyncDeps {
   client: Pick<
@@ -82,7 +83,7 @@ const isRateLimit = (error: unknown): error is DropboxApiError =>
 
 /** A download error that says nothing about the file: trying it again later may well work. */
 const isTransient = (error: unknown): boolean =>
-  !isDropboxApiError(error) || error.status === 429 || error.status >= 500
+  !isOversizedDownload(error) && (!isDropboxApiError(error) || error.status === 429 || error.status >= 500)
 
 const syncState = (status: SyncState['status'], extra: Partial<SyncState> = {}): SyncState => ({
   data_type: DROPBOX_DATA_TYPE,
@@ -100,7 +101,8 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
   let runId: string | null = null
 
   try {
-    const token = await deps.client.getAccessToken(user)
+    // Asked for again before each page: a pass over a large folder can outlast one access token.
+    let token = await deps.client.getAccessToken(user)
     const firstPage = async (): Promise<DropboxListPage> => {
       if (!folder.cursor) return deps.client.listFolder(token, folder.folder_path)
       try {
@@ -116,7 +118,7 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
       const path = file.path_display ?? file.path_lower ?? file.name
       let bytes: Uint8Array
       try {
-        bytes = await deps.client.download(token, file.id)
+        bytes = await deps.client.download(token, file.id, file.size)
       } catch (error) {
         if (isAuthFailure(error) || isTransient(error)) throw error
         counts.files_failed++
@@ -136,7 +138,8 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
       if (imported.outcome === 'imported' || imported.outcome === 'updated') counts.files_imported++
     }
 
-    for (let page = await firstPage(); ; page = await deps.client.listFolderContinue(token, page.cursor)) {
+    let page = await firstPage()
+    for (;;) {
       const files = importableFiles(page.entries, (file) =>
         deps.auditWarn(user, 'sync', 'Dropbox file too large to import, skipped', {
           path: file.path_display ?? file.name,
@@ -154,6 +157,8 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
       }
       if (!page.has_more) break
       await deps.upsertSyncState(user, syncState('syncing'))
+      token = await deps.client.getAccessToken(user)
+      page = await deps.client.listFolderContinue(token, page.cursor)
     }
 
     if (runId) await deps.imports.complete(user, runId)
@@ -167,7 +172,7 @@ export const syncDropboxFolder = async (user: string, deps: DropboxSyncDeps): Pr
     if (isRateLimit(error)) {
       const now = deps.now()
       const retryAfter = error.retry_after_seconds
-        ? addSeconds(now, error.retry_after_seconds)
+        ? addSeconds(now, Math.min(error.retry_after_seconds, MAX_RATE_LIMIT_HOLD_SECONDS))
         : addMinutes(now, RATE_LIMIT_FALLBACK_MINUTES)
       await deps.upsertSyncState(user, {
         ...syncState('rate_limited'),
