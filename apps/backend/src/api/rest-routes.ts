@@ -27,6 +27,7 @@ import type { DiscoverChallenges } from '../services/challenge-discovery.ts'
 import type { ThreadFederation } from '../services/challenge-thread-remote.ts'
 import type { DeductionEngineDeps } from '../services/deduction-engine.ts'
 import type { ActivityNotifier, DeductionQueue } from '../services/deduction-queue.ts'
+import type { DropboxService } from '../services/dropbox.ts'
 import type { Mailer } from '../services/email.ts'
 import type { DumpExporter, DumpLinkIssuer } from '../services/export-dump.ts'
 import type { ExportTokens } from '../services/export-token.ts'
@@ -67,6 +68,7 @@ import {
   listUserNames,
   userExists,
 } from '../db/index.ts'
+import { dropboxRedirectUri } from '../integrations/dropbox/client.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
@@ -92,6 +94,7 @@ import { createCorrelationsRouter } from '../routes/correlations-router.ts'
 import { createDashboardRouter } from '../routes/dashboard-router.ts'
 import { createDataSourcesRouter } from '../routes/data-sources-router.ts'
 import { createDeductionRulesRouter } from '../routes/deduction-rules-router.ts'
+import { createDropboxRouter } from '../routes/dropbox-router.ts'
 import { createEventsRouter } from '../routes/events-router.ts'
 import { createExerciseCatalogRouter } from '../routes/exercise-catalog-router.ts'
 import { createExerciseTimersRouter } from '../routes/exercise-timers-router.ts'
@@ -219,6 +222,8 @@ interface RestRoutesDeps {
   garmin: GarminClient
   /** Home Assistant client behind `GET /home-assistant/entities`. */
   homeAssistant: HomeAssistantClient
+  /** The Dropbox import behind `GET/PUT /dropbox/folder`. */
+  dropbox: DropboxService
   /** Fire-and-forget: re-federate the shares of an activity whose detail was (re)synced. */
   onActivityDetailSynced: DetailSyncedCallback
   /** Fire-and-forget: queue post-processing for an activity whose GPS track was written. */
@@ -321,6 +326,7 @@ export const mountRestRouters = ({
   discoverChallenges,
   garmin,
   homeAssistant,
+  dropbox,
   onActivityDetailSynced,
   onTrackWritten,
   syncProvider,
@@ -420,6 +426,7 @@ export const mountRestRouters = ({
     '/home-assistant',
     createHomeAssistantRouter(authMiddleware, { client: homeAssistant, getSettings }),
   )
+  httpd.use('/dropbox', createDropboxRouter(authMiddleware, dropbox))
   httpd.use('/weather', createWeatherRouter(authMiddleware))
   httpd.use(createSettingsRouter(authMiddleware, onHrSettingsChanged, onProfileChanged))
   httpd.use(createAuditLogRouter(authMiddleware))
@@ -591,6 +598,7 @@ export const mountRestRouters = ({
       invitationAuth,
       webHost,
       {
+        dropbox: dropboxRedirectUri(apiBaseUrl),
         garmin: garminOAuthRedirectUri(apiBaseUrl),
         garminPush: garminPushUrl,
         gravl: gravlRedirectUri(apiBaseUrl),

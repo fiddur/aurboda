@@ -155,7 +155,7 @@ const AUDIENCE_INFO: Readonly<Record<Audience, { breaks: string; title: string; 
   },
   login: {
     breaks:
-      "Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Garmin, Gravl, Oura or Strava fails at the redirect back.",
+      "Blocking it leaves only clients that already hold a token: nobody can sign in to Aurboda itself (password, passkey, single sign-on, account recovery), MCP clients can't get an OAuth token, and connecting Dropbox, Garmin, Gravl, Oura or Strava fails at the redirect back.",
     title: 'Sign-in',
     who: 'A client before it has a token, and the sign-in flows that pass through a browser',
   },

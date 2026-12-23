@@ -6201,7 +6201,7 @@ export const openApiDocument = createDocument({
       '/sync/status': {
         get: {
           description:
-            "The current sync state of the Oura, Garmin, Strava, RescueTime, calendar, Last.fm, ActivityWatch, Gravl, Home Assistant and weather data sources, per data type: last sync time, status, error and rate-limit hold, keyed by provider. A provider the user is not connected to (Garmin, Oura) has no states. For all or strava, `strava_queue` has the Strava job queue's counts when the queue runs on this server. The same as the get_sync_status MCP tool.",
+            "The current sync state of the Oura, Garmin, Strava, RescueTime, calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather and Dropbox data sources, per data type: last sync time, status, error and rate-limit hold, keyed by provider. A provider the user is not connected to (Garmin, Oura) has no states. For all or strava, `strava_queue` has the Strava job queue's counts when the queue runs on this server. The same as the get_sync_status MCP tool.",
           requestParams: { query: syncStatusQuerySchema },
           responses: {
             200: {

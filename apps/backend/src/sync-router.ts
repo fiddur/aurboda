@@ -1,6 +1,7 @@
 import type { ParamsDictionary } from 'express-serve-static-core'
 
 import {
+  type BaseResponse,
   type GarminDataType,
   dailyAggregatesBodySchema,
   healthConnectDeletionsBodySchema,
@@ -84,6 +85,9 @@ import {
   syncStatusQuerySchema,
   type SyncStatusQuery,
   type SyncStatusResponse,
+  type DropboxSyncResponse,
+  type DropboxSyncStart,
+  type DropboxSyncStatusResponse,
   type SyncWeatherBody,
   type WeatherSyncResponse,
   type WeatherSyncResult,
@@ -103,6 +107,60 @@ import { validateBody, validateQuery } from './validation.ts'
 
 const resetDataType = ({ data_type, dataType }: SyncStateResetQuery): string | undefined =>
   data_type ?? dataType
+
+const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Unknown error')
+
+interface ProviderSyncRouteHandlers<StartResponse, StatusResponse> {
+  /** Answers the POST's status code and body. */
+  start: (user: string) => Promise<{ code: number; body: StartResponse | BaseResponse }>
+  status: (user: string) => Promise<StatusResponse>
+  reset: (user: string) => Promise<void>
+}
+
+/**
+ * POST `/<name>` (start a sync), GET `/<name>/status` and DELETE `/<name>/state` of a provider. Whatever a
+ * handler throws is answered 500 with its message.
+ */
+const mountProviderSyncRoutes = <StartResponse extends BaseResponse, StatusResponse extends BaseResponse>(
+  router: TypedRouter,
+  authMiddleware: AnyMiddleware,
+  name: string,
+  handlers: ProviderSyncRouteHandlers<StartResponse, StatusResponse>,
+): void => {
+  router.post<ParamsDictionary, StartResponse | BaseResponse>(
+    `/${name}`,
+    authMiddleware,
+    async (req, res) => {
+      try {
+        const { body, code } = await handlers.start(req.user!)
+        res.status(code).json(body)
+      } catch (error) {
+        res.status(500).json({ error: errorMessageOf(error), success: false })
+      }
+    },
+  )
+
+  router.get<ParamsDictionary, StatusResponse | BaseResponse>(
+    `/${name}/status`,
+    authMiddleware,
+    async (req, res) => {
+      try {
+        res.json(await handlers.status(req.user!))
+      } catch (error) {
+        res.status(500).json({ error: errorMessageOf(error), success: false })
+      }
+    },
+  )
+
+  router.delete<ParamsDictionary, SyncResponse>(`/${name}/state`, authMiddleware, async (req, res) => {
+    try {
+      await handlers.reset(req.user!)
+      res.json({ success: true })
+    } catch (error) {
+      res.status(500).json({ error: errorMessageOf(error), success: false })
+    }
+  })
+}
 
 /** Default lookback window for sync-triggered deduction evaluation (30 days). */
 const DEFAULT_SYNC_LOOKBACK_MS = 30 * 86400000
@@ -224,6 +282,10 @@ export interface SyncRouterDeps {
   ) => Promise<WeatherSyncResult>
   getWeatherSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetWeatherSyncState?: (user: string) => Promise<void>
+  /** Absent when the Dropbox integration is not wired (tests). */
+  startDropboxSync?: (user: string) => Promise<DropboxSyncStart>
+  getDropboxSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  resetDropboxSyncState?: (user: string) => Promise<void>
   getActivityWatchSyncStates: (user: string) => Promise<ProviderSyncStatus[]>
   getSyncStatus: (user: string, provider: SyncStatusQuery['provider']) => Promise<SyncStatus>
   getPendingOutboundSync: (user: string, limit?: number) => Promise<PendingOutboundSyncResult>
@@ -914,6 +976,18 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
       const message = error instanceof Error ? error.message : 'Unknown error'
       res.status(500).json({ error: message, success: false })
     }
+  })
+
+  mountProviderSyncRoutes<DropboxSyncResponse, DropboxSyncStatusResponse>(router, authMiddleware, 'dropbox', {
+    reset: async (user) => deps.resetDropboxSyncState?.(user),
+    start: async (user) =>
+      deps.startDropboxSync
+        ? { body: { status: await deps.startDropboxSync(user), success: true }, code: 202 }
+        : { body: { error: 'Dropbox integration is not available', success: false }, code: 400 },
+    status: async (user) => ({
+      states: deps.getDropboxSyncStates ? await deps.getDropboxSyncStates(user) : [],
+      success: true,
+    }),
   })
 
   // Get pending outbound sync entries for the Android app to write to Health Connect

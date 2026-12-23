@@ -469,6 +469,53 @@ describe('sync router', () => {
     })
   })
 
+  describe('dropbox endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('returns 400 when the integration is not wired', async () => {
+      const response = await request(createTestApp()).post('/sync/dropbox').send({})
+      expect(response.status).toBe(400)
+    })
+
+    test.each(['syncing', 'already_syncing', 'not_connected'] as const)(
+      'POST /sync/dropbox answers 202 with %s',
+      async (status) => {
+        const startDropboxSync = vi.fn().mockResolvedValue(status)
+        const response = await request(appWith({ startDropboxSync })).post('/sync/dropbox').send({})
+        expect(response.status).toBe(202)
+        expect(response.body).toEqual({ status, success: true })
+        expect(startDropboxSync).toHaveBeenCalledWith('testuser')
+      },
+    )
+
+    test('GET /sync/dropbox/status and DELETE /sync/dropbox/state', async () => {
+      const states = [
+        {
+          error_message: 'Folder /Apps/WahooFitness not found in Dropbox',
+          last_sync_time: null,
+          provider: 'dropbox',
+          retry_after: null,
+          status: 'error' as const,
+        },
+      ]
+      const resetDropboxSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({ getDropboxSyncStates: vi.fn().mockResolvedValue(states), resetDropboxSyncState })
+
+      const status = await request(app).get('/sync/dropbox/status')
+      expect(status.body).toEqual({ states, success: true })
+
+      const reset = await request(app).delete('/sync/dropbox/state')
+      expect(reset.status).toBe(200)
+      expect(resetDropboxSyncState).toHaveBeenCalledWith('testuser')
+      expect(mockDeps.processHealthConnectData).not.toHaveBeenCalled()
+    })
+  })
+
   describe('deletions endpoint', () => {
     test('POST /sync/deletions calls deleteHealthConnectRecords', async () => {
       vi.mocked(mockDeps.deleteHealthConnectRecords).mockResolvedValueOnce(3)

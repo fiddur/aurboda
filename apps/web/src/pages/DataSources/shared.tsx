@@ -229,6 +229,7 @@ const MAX_SYNC_INTERVAL_MINUTES = 1440
 export type SyncIntervalProvider =
   | 'calendar'
   | 'default'
+  | 'dropbox'
   | 'garmin'
   | 'gravl'
   | 'home_assistant'

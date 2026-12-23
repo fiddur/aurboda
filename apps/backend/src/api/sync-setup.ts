@@ -13,6 +13,7 @@ import type { ouraClient } from '../integrations/oura/client.ts'
 import type { CalorieQueue } from '../services/calorie-queue.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
+import type { DropboxService } from '../services/dropbox.ts'
 import type { SourceEnrichQueue } from '../services/source-enrich-queue.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
@@ -72,6 +73,7 @@ interface SyncSetupDeps {
   onActivityDetailSynced: DetailSyncedCallback
   onTrackWritten: TrackWrittenCallback
   reprocessGarminPushes: (user: string, since?: Date) => Promise<number>
+  dropbox: DropboxService
 }
 
 export const mountSyncRouter = ({
@@ -89,6 +91,7 @@ export const mountSyncRouter = ({
   onActivityDetailSynced,
   onTrackWritten,
   reprocessGarminPushes,
+  dropbox,
 }: SyncSetupDeps): void => {
   const transformSyncStates = async (user: string, provider: string) => {
     const states = await getVisibleSyncStates(user, provider)
@@ -195,6 +198,9 @@ export const mountSyncRouter = ({
         syncWeather: (user, options) => syncWeather(user, defaultWeatherSyncDeps(), options),
         getWeatherSyncStates,
         resetWeatherSyncState: (user) => resetProviderSyncState(user, 'weather'),
+        startDropboxSync: (user) => dropbox.startSync(user),
+        getDropboxSyncStates: (user) => transformSyncStates(user, 'dropbox'),
+        resetDropboxSyncState: (user) => resetProviderSyncState(user, 'dropbox'),
         onSourceArrivals: sourceEnrichQueue
           ? (user, arrivals) => void sourceEnrichQueue.enqueue(user, arrivals)
           : undefined,

@@ -728,3 +728,63 @@ describe('createSyncProvider › recheck debounce', () => {
     expect(dbIndex.getSyncState).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('createSyncProvider › syncDropboxIfNeeded', () => {
+  const dropbox = (connected = true) => ({
+    isConnected: vi.fn(async () => connected),
+    syncNow: vi.fn(async () => null),
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T06:00:00Z'))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('does nothing while Dropbox is not connected', async () => {
+    const client = dropbox(false)
+    await createSyncProvider({ dropbox: client }).syncDropboxIfNeeded('alice')
+    expect(client.syncNow).not.toHaveBeenCalled()
+  })
+
+  test('syncs when the last pass is older than the default interval, or never happened', async () => {
+    vi.mocked(getSettings).mockResolvedValue({} as never)
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      last_sync_time: new Date('2026-06-01T05:29:00Z'),
+    } as never)
+    const client = dropbox()
+    const provider = createSyncProvider({ dropbox: client, recheckMs: 0 })
+    await provider.syncDropboxIfNeeded('alice')
+    expect(client.syncNow).toHaveBeenCalledWith('alice')
+
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue(null)
+    await provider.syncDropboxIfNeeded('alice')
+    expect(client.syncNow).toHaveBeenCalledTimes(2)
+    expect(dbIndex.getSyncState).toHaveBeenCalledWith('alice', 'dropbox', 'files')
+  })
+
+  test('waits out a Dropbox rate-limit hold', async () => {
+    vi.mocked(getSettings).mockResolvedValue({} as never)
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      retry_after: new Date('2026-06-01T06:05:00Z'),
+      status: 'rate_limited',
+    } as never)
+    const client = dropbox()
+    await createSyncProvider({ dropbox: client, recheckMs: 0 }).syncDropboxIfNeeded('alice')
+    expect(client.syncNow).not.toHaveBeenCalled()
+  })
+
+  test('honours the user’s own Dropbox interval', async () => {
+    vi.mocked(getSettings).mockResolvedValue({ sync_intervals: { dropbox: 120 } } as never)
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      last_sync_time: new Date('2026-06-01T05:00:00Z'),
+    } as never)
+    const client = dropbox()
+    await createSyncProvider({ dropbox: client, recheckMs: 0 }).syncDropboxIfNeeded('alice')
+    expect(client.syncNow).not.toHaveBeenCalled()
+  })
+})

@@ -221,6 +221,7 @@ describe('gateSyncProvider', () => {
     syncOuraIfNeeded: vi.fn(async () => {}),
     syncRescueTimeIfNeeded: vi.fn(async () => {}),
     syncWeatherIfNeeded: vi.fn(async () => {}),
+    syncDropboxIfNeeded: vi.fn(async () => {}),
   })
 
   const callAll = async (sync: SyncProvider, user: string) => {
@@ -233,6 +234,7 @@ describe('gateSyncProvider', () => {
     await sync.syncOuraIfNeeded(user, 'tags')
     await sync.syncRescueTimeIfNeeded(user)
     await sync.syncWeatherIfNeeded(user)
+    await sync.syncDropboxIfNeeded(user)
   }
 
   test('skips every pull for a read-only user', async () => {

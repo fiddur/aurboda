@@ -13,11 +13,7 @@ const { GarminConnect } = garminConnectPkg
 import { getOAuthToken, markOAuthTokenRefused, upsertOAuthToken } from '../../db/index.ts'
 import { auditError, auditInfo } from '../../services/audit-log.ts'
 
-export const redactSecret = (message: string, secret: string): string => {
-  if (!secret) return message
-  const forms = [secret, JSON.stringify(secret).slice(1, -1), encodeURIComponent(secret)]
-  return forms.reduce((acc, form) => (form ? acc.split(form).join('[REDACTED]') : acc), message)
-}
+export { redactSecret } from '../../services/redact.ts'
 
 const errorStatus = (error: unknown): number | undefined => {
   if (error === null || typeof error !== 'object') return undefined

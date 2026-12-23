@@ -118,6 +118,8 @@ export interface ServerSettings {
   garmin_client_secret: string
   garmin_personal_key_enabled: boolean
   grace_days: number
+  dropbox_app_key: string
+  dropbox_app_secret: string
   gravl_client_id: string
   gravl_client_secret: string
   lastfm_api_key: string

@@ -100,8 +100,14 @@ import {
   updateDetectedLocation,
   upsertActivityTrack,
   upsertSyncState,
+  getDropboxFolder,
+  setDropboxAccountEmail,
+  setDropboxCursor,
+  setDropboxFolderPath,
 } from './db/index.ts'
 import { errorResponseBody, httpError, isHttpError } from './http-error.ts'
+import { dropboxClient } from './integrations/dropbox/client.ts'
+import { syncDropboxFolder } from './integrations/dropbox/sync.ts'
 import { garminBackfill } from './integrations/garmin/backfill.ts'
 import { garminClient } from './integrations/garmin/client.ts'
 import { setGarminFollowedZonesChanged } from './integrations/garmin/hr-zones-store.ts'
@@ -200,6 +206,8 @@ import { createAdminAudit } from './services/admin-audit.ts'
 import { createAdminUsers } from './services/admin-users.ts'
 import { resolveApiToken } from './services/api-tokens.ts'
 import { appVersion } from './services/app-version.ts'
+import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
+import { serverSideActivityFileImports } from './services/archive-imports/server-side.ts'
 import { createArticlePreviewer } from './services/article-preview.ts'
 import { createAuditLogPruneQueue } from './services/audit-log-prune-queue.ts'
 import { auditError, auditInfo, auditLog, auditWarn, pruneAuditLog } from './services/audit-log.ts'
@@ -242,6 +250,7 @@ import { removeRuleActivities } from './services/deduction-rule-activities.ts'
 import { createDeletedUsers } from './services/deleted-users.ts'
 import { createDetectionTrigger, type DetectionTrigger } from './services/detection-trigger.ts'
 import { runDetectionForUser } from './services/detection-worker.ts'
+import { createDropboxService } from './services/dropbox.ts'
 import { createMailer } from './services/email.ts'
 import { createDumpExporter, createDumpLinkIssuer } from './services/export-dump.ts'
 import { createExportTokens } from './services/export-token.ts'
@@ -302,6 +311,7 @@ import {
   notifyAdminsOfUnfinishedSignup,
   setNotificationPushEnqueuer,
 } from './services/notifications.ts'
+import { appCredentialsFromSettings } from './services/oauth-app-settings.ts'
 import {
   ensureDefaultOfficialFeed,
   officialRemoteHandles,
@@ -369,7 +379,9 @@ import { refreshStrengthScoreMetrics } from './services/strength-score-metrics/r
 import { createSyncAlertsScheduler } from './services/sync-alerts-scheduler.ts'
 import { defaultSyncAlertDeps, raiseSyncAlerts } from './services/sync-alerts.ts'
 import { createSyncProvider } from './services/sync-provider.ts'
+import { resetProviderSyncState } from './services/sync-reset.ts'
 import { createSyncScheduler } from './services/sync-scheduler.ts'
+import { getVisibleSyncStates } from './services/sync-states.ts'
 import { readTagActorHost } from './services/tag-actor-host.ts'
 import {
   backfillReplyLinks,
@@ -587,6 +599,8 @@ const main = async () => {
   }
   const gravl = gravlClient(getGravlCredentials, apiBaseUrl)
 
+  const dropbox = dropboxClient(appCredentialsFromSettings(centralDb, 'dropbox'), apiBaseUrl)
+
   const getGarminOAuthCredentials = async () => {
     const clientId = await centralDb.getServerSetting('garmin_client_id')
     const clientSecret = await centralDb.getServerSetting('garmin_client_secret')
@@ -666,6 +680,29 @@ const main = async () => {
     )
   }
 
+  const serverSideImports = serverSideActivityFileImports(
+    defaultArchiveImportDeps({ onActivityMutated: activityNotifier, onTrackWritten }),
+  )
+  const dropboxService = createDropboxService({
+    client: dropbox,
+    getFolder: (user) => getDropboxFolder(user),
+    getVisibleSyncStates: (user, provider) => getVisibleSyncStates(user, provider),
+    resetSyncState: (user) => resetProviderSyncState(user, 'dropbox'),
+    setAccountEmail: (user, email) => setDropboxAccountEmail(user, email),
+    runPass: (user) =>
+      syncDropboxFolder(user, {
+        auditInfo,
+        auditWarn,
+        client: dropbox,
+        getFolder: (u) => getDropboxFolder(u),
+        imports: serverSideImports,
+        now: () => new Date(),
+        setCursor: (u, folderPath, cursor) => setDropboxCursor(u, folderPath, cursor),
+        upsertSyncState: (u, state) => upsertSyncState(u, state),
+      }),
+    setFolderPath: (user, folderPath) => setDropboxFolderPath(user, folderPath),
+  })
+
   const accountGate = createAccountGate({ centralDb })
   const isReadOnly = (user: string) => safeIsReadOnly(accountGate, user)
 
@@ -674,6 +711,7 @@ const main = async () => {
   // like the REST /sync routes — here fired only when a sync ingests new data.
   // A read-only account (plan expired past the grace period) is never pulled.
   const ungatedSyncProvider = createSyncProvider({
+    dropbox: dropboxService,
     garmin,
     getLastFmApiKey: () => centralDb.getLastFmApiKey(),
     gravl,
@@ -1116,6 +1154,7 @@ const main = async () => {
       { disconnect: (user) => oura.disconnect(user), name: 'Oura' },
       { disconnect: (user) => strava.deauthorize(user), name: 'Strava' },
       { disconnect: (user) => gravl.disconnect(user), name: 'Gravl' },
+      { disconnect: (user) => dropbox.disconnect(user), name: 'Dropbox' },
       { disconnect: (user) => garminOAuth.disconnect(user), name: 'Garmin' },
     ],
     listUsers: () => listUserNames(userDb),
@@ -1727,6 +1766,7 @@ const main = async () => {
       requestDumpLink: dataExport.requestDumpLink,
       deductionQueue: deductionQueue ?? undefined,
       discoverChallenges,
+      dropbox: dropboxService,
       engineDeps,
       feedDeliver,
       threadFederation,
@@ -1865,6 +1905,7 @@ const main = async () => {
     onActivityDetailSynced,
     onTrackWritten,
     reprocessGarminPushes: reprocessGarminPushesForUser,
+    dropbox: dropboxService,
   })
 
   registerOAuthRoutes({
@@ -1877,6 +1918,8 @@ const main = async () => {
     gravl,
     oura,
     strava,
+    dropbox,
+    dropboxService,
   })
 
   if (stravaQueue) {
@@ -2009,6 +2052,7 @@ const main = async () => {
     followerActions,
     garmin,
     homeAssistant,
+    dropbox: dropboxService,
     httpd,
     postUpdateResender,
     articleMentions,

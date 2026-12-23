@@ -386,7 +386,8 @@ export const scanWebProgram = (
    */
   const substitutionValues = (expr: ts.Expression): string[] => {
     const e = strip(expr)
-    const literal = literalValues(checker.getTypeAtLocation(e)) ?? objectValues(e)
+    const type = checker.getTypeAtLocation(e)
+    const literal = literalValues(checker.getBaseConstraintOfType(type) ?? type) ?? objectValues(e)
     if (literal) return literal
     if (ts.isConditionalExpression(e)) {
       return [...substitutionValues(e.whenTrue), ...substitutionValues(e.whenFalse)]

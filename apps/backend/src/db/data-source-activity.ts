@@ -74,6 +74,8 @@ export const getLastSourceData = async (
     activitywatch_desktop: productivity('activitywatch', 'NOT COALESCE(is_mobile, false)'),
     android_app: `GREATEST(${raw('health_connect')}, ${dailyTotal('health_connect_aggregate')})`,
     calendars: `(SELECT max(received_at) FROM raw_records WHERE source = 'calendar' AND received_at >= $1)`,
+    // Its files arrive as source aurboda and rides are irregular, so Dropbox never goes stale.
+    dropbox: 'NULL::timestamptz',
     garmin: raw('garmin'),
     gravl: raw('gravl'),
     health_bridge: `GREATEST(${raw('apple_health')}, ${dailyTotal('apple_health_aggregate')})`,

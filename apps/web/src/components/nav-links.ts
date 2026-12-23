@@ -101,6 +101,11 @@ export const DATA_SOURCE_LINKS = [
   { label: 'Strava', path: '/data-sources/strava', description: 'Workouts from Strava.' },
   { label: 'Gravl', path: '/data-sources/gravl', description: 'Strength workouts from Gravl.' },
   {
+    label: 'Dropbox',
+    path: '/data-sources/dropbox',
+    description: 'Activity files (Wahoo and others) from a Dropbox folder.',
+  },
+  {
     label: 'ActivityWatch (Desktop)',
     path: '/data-sources/activitywatch-desktop',
     description: 'Time spent in apps on your computer.',

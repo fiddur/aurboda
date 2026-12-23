@@ -1,4 +1,4 @@
-import { resetSyncState } from '../db/index.ts'
+import { clearDropboxCursor, resetSyncState } from '../db/index.ts'
 import { resetGravlSyncState } from '../integrations/gravl/sync.ts'
 import { resetHomeAssistantSyncState } from '../integrations/home-assistant/sync.ts'
 import { resetWeatherSyncState } from '../integrations/open-meteo/sync.ts'
@@ -14,6 +14,7 @@ export const resettableSyncProviders = [
   'lastfm',
   'home_assistant',
   'weather',
+  'dropbox',
 ] as const
 
 export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
@@ -22,10 +23,15 @@ type Reset = (user: string, dataType?: string) => Promise<void>
 
 /**
  * Strava and Gravl set their state idle and keep the last sync time, so the next sync continues
- * from it; the others forget it, so the next sync is a first sync.
+ * from it; the others forget it, so the next sync is a first sync (Dropbox also forgets its listing
+ * position, so it lists the whole folder again).
  */
 const resets: Record<ResettableSyncProvider, Reset> = {
   calendar: (user, dataType) => resetSyncState(user, 'calendar', dataType),
+  dropbox: async (user) => {
+    await resetSyncState(user, 'dropbox')
+    await clearDropboxCursor(user)
+  },
   garmin: (user, dataType) => resetSyncState(user, 'garmin', dataType),
   gravl: (user) => resetGravlSyncState(user),
   home_assistant: (user) => resetHomeAssistantSyncState(user),

@@ -366,6 +366,19 @@ export const systemTables: Record<string, string> = {
 
   sync_state_auth_failed_at: `ALTER TABLE sync_state ADD COLUMN IF NOT EXISTS auth_failed_at TIMESTAMPTZ`,
 
+  // The Dropbox folder activity files are imported from, and the list_folder cursor of the last pass.
+  dropbox_folder: `
+    CREATE TABLE IF NOT EXISTS dropbox_folder (
+      singleton    BOOLEAN PRIMARY KEY DEFAULT true,
+      folder_path  TEXT NOT NULL DEFAULT '/Apps/WahooFitness',
+      cursor       TEXT,
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      CHECK (singleton)
+    )
+  `,
+
+  dropbox_folder_account_email: `ALTER TABLE dropbox_folder ADD COLUMN IF NOT EXISTS account_email TEXT`,
+
   // The "productivity:" prefix can make a valid device name exceed the old VARCHAR(100).
   sync_state_device_names: `
     DO $$ BEGIN

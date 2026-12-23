@@ -108,6 +108,14 @@ describe('the web scanner', () => {
     ])
   })
 
+  it('expands a type parameter bound to one literal', () => {
+    const { calls, problems } = scanWeb(`
+      export const status = <P extends 'dropbox'>(provider: P) => axios.get(\`\${API_URL}/sync/\${provider}/status\`)
+    `)
+    assert.deepEqual(problems, [])
+    assert.deepEqual(callsOf(calls), ['GET /sync/dropbox/status'])
+  })
+
   it('counts browser loads as GET and a beacon as POST', () => {
     const { calls, problems } = scanWeb(`
       export const Img = ({ u }: { u: string }) => <img src={\`\${API_URL}/u/\${u}/avatar.png\`} />
