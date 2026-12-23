@@ -1,5 +1,5 @@
 /**
- * What Oura, Strava and Withings send to the webhook endpoints and what they expect back: the subscription
+ * What Oura, Strava, Withings and Wahoo send to the webhook endpoints and what they expect back: the subscription
  * checks and the event deliveries. The shapes are the providers'.
  */
 
@@ -109,3 +109,51 @@ export const withingsNotifyBodySchema = z
   })
 
 export type WithingsNotifyBody = z.input<typeof withingsNotifyBodySchema>
+
+export const wahooWebhookBodySchema = z
+  .object({
+    event: z.string().optional().meta({ description: 'The event type; only workout_summary is acted on' }),
+    event_type: z.string().optional().meta({ description: 'The event type, as some deliveries name it' }),
+    user: z
+      .object({
+        id: z
+          .union([z.number().int(), z.string().min(1).max(64)])
+          .transform(String)
+          .meta({ description: 'The Wahoo user id' }),
+      })
+      .catchall(z.unknown())
+      .optional(),
+    webhook_token: z
+      .string()
+      .optional()
+      .meta({ description: "The webhook token set in the Wahoo app, which must match this server's" }),
+    workout_summary: z
+      .object({
+        file: z
+          .object({
+            url: z.string().nullable().optional().meta({ description: "The FIT file on Wahoo's CDN" }),
+          })
+          .catchall(z.unknown())
+          .nullable()
+          .optional(),
+        id: z.number().int().optional().meta({ description: 'The workout summary id' }),
+        workout: z
+          .object({
+            name: z.string().nullable().optional().meta({ description: 'The workout name' }),
+          })
+          .catchall(z.unknown())
+          .nullable()
+          .optional(),
+        workout_id: z.coerce.number().int().positive().optional().meta({ description: 'The workout id' }),
+      })
+      .catchall(z.unknown())
+      .nullable()
+      .optional(),
+  })
+  .catchall(z.unknown())
+  .meta({
+    description: 'A Wahoo webhook event (JSON); other fields, such as the summary metrics, are ignored',
+    id: 'WahooWebhookBody',
+  })
+
+export type WahooWebhookBody = z.input<typeof wahooWebhookBodySchema>

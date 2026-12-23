@@ -94,6 +94,9 @@ import {
   type DropboxSyncResponse,
   type DropboxSyncStart,
   type DropboxSyncStatusResponse,
+  type WahooSyncResponse,
+  type WahooSyncStart,
+  type WahooSyncStatusResponse,
   type SyncWeatherBody,
   type WeatherSyncResponse,
   type WeatherSyncResult,
@@ -307,6 +310,11 @@ export interface SyncRouterDeps {
   startDropboxSync?: (user: string) => Promise<DropboxSyncStart>
   getDropboxSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetDropboxSyncState?: (user: string) => Promise<void>
+  /** Absent when the Wahoo integration is not wired (tests). */
+  startWahooSync?: (user: string) => Promise<WahooSyncStart>
+  getWahooSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
+  getWahooHistory?: (user: string) => Promise<{ complete: boolean; next_page: number }>
+  resetWahooSyncState?: (user: string) => Promise<void>
   getActivityWatchSyncStates: (user: string) => Promise<ProviderSyncStatus[]>
   getSyncStatus: (user: string, provider: SyncStatusQuery['provider']) => Promise<SyncStatus>
   getPendingOutboundSync: (user: string, limit?: number) => Promise<PendingOutboundSyncResult>
@@ -1033,6 +1041,28 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
         states: deps.getDropboxSyncStates ? await deps.getDropboxSyncStates(user) : [],
         success: true,
       }),
+    },
+  )
+
+  mountProviderSyncRoutes<unknown, WahooSyncResponse, WahooSyncStatusResponse>(
+    router,
+    authMiddleware,
+    'wahoo',
+    {
+      reset: async (user) => deps.resetWahooSyncState?.(user),
+      start: async (user) =>
+        deps.startWahooSync
+          ? { body: { status: await deps.startWahooSync(user), success: true }, code: 202 }
+          : { body: { error: 'Wahoo integration is not available', success: false }, code: 400 },
+      status: async (user) => {
+        const states = deps.getWahooSyncStates ? await deps.getWahooSyncStates(user) : []
+        const history = await deps.getWahooHistory?.(user)
+        return {
+          states,
+          success: true,
+          ...(history ? { history_complete: history.complete, history_next_page: history.next_page } : {}),
+        }
+      },
     },
   )
 

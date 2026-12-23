@@ -115,7 +115,7 @@ export const syncIntervalsSchema = z
   .record(
     z.string().meta({
       description:
-        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather, dropbox, withings) or "default"',
+        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather, dropbox, withings, wahoo) or "default"',
     }),
     z.number().int().min(5).max(1440).meta({ description: 'Poll interval in minutes (5–1440)' }),
   )
@@ -849,6 +849,13 @@ export const userSettingsResponseSchema = baseResponseSchema
       .meta({ description: 'Whether a Dropbox account is connected via OAuth' }),
     dropbox_configured: z.boolean().default(false).meta({
       description: 'Whether a Dropbox app is configured on the server (enables "Connect Dropbox")',
+    }),
+    wahoo_connected: z
+      .boolean()
+      .default(false)
+      .meta({ description: 'Whether a Wahoo account is connected via OAuth' }),
+    wahoo_configured: z.boolean().default(false).meta({
+      description: 'Whether a Wahoo app is configured on the server (enables "Connect Wahoo")',
     }),
     search_indexing: searchIndexingSchema.default({ ...defaultSearchIndexing }).meta({
       description: 'Which kinds of your public pages search engines may index (all false by default)',

@@ -68,9 +68,11 @@ describe('archive imports', () => {
     const user = getTestUser()
     const manual = await createArchiveImportRun(user, 'activity_files')
     const dropbox = await createArchiveImportRun(user, 'activity_files', 'dropbox')
+    const webhook = await createArchiveImportRun(user, 'activity_files', 'wahoo_webhook')
     const nextDropbox = await createArchiveImportRun(user, 'activity_files', 'dropbox')
 
     expect((await getArchiveImportRun(user, manual.id))?.status).toBe('open')
+    expect((await getArchiveImportRun(user, webhook.id))?.status).toBe('open')
     expect((await getArchiveImportRun(user, dropbox.id))?.status).toBe('abandoned')
     expect((await getArchiveImportRun(user, nextDropbox.id))?.status).toBe('open')
   })

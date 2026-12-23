@@ -49,6 +49,7 @@ import type { HrSettingsChanged, ProfileChanged } from './services/settings.ts'
 import type { SignInSettingsAdmin } from './services/sign-in-settings.ts'
 import type { StravaQueue } from './services/strava-queue.ts'
 import type { RetroEnrichTrigger } from './services/timeline-retro-enrich.ts'
+import type { WahooService } from './services/wahoo.ts'
 import type { WebPush } from './services/web-push.ts'
 
 import { registerAccountDeletionTools } from './mcp/account-deletion-tools.ts'
@@ -194,6 +195,7 @@ interface McpDeps {
   followActions?: FollowActions
   followerActions?: FollowerActions
   dropbox?: DropboxService
+  wahoo?: WahooService
   garmin?: GarminClient
   gravl?: GravlClient
   withings?: WithingsClient
@@ -273,6 +275,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   }
   registerSyncTools(server, user, {
     dropbox: deps.dropbox,
+    wahoo: deps.wahoo,
     garmin: deps.garmin,
     gravl: deps.gravl,
     homeAssistant: deps.homeAssistant,

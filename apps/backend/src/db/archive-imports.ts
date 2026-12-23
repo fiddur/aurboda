@@ -83,8 +83,8 @@ const mapItem = (row: QueryResultRow): ArchiveImportItemRecord => ({
   updated_at: new Date(row.updated_at),
 })
 
-/** What opened a run: a manual upload, or a server-side pass that imports on its own. */
-export type ArchiveImportOrigin = 'manual' | 'dropbox'
+/** What opened a run: a manual upload, or a server-side pass or webhook that imports on its own. */
+export type ArchiveImportOrigin = 'manual' | 'dropbox' | 'wahoo' | 'wahoo_webhook'
 
 /** Starts a run, abandoning any run of the same source and origin still open. */
 export const createArchiveImportRun = async (

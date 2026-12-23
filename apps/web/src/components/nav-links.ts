@@ -110,6 +110,7 @@ export const DATA_SOURCE_LINKS = [
     path: '/data-sources/withings',
     description: 'Weight, body composition and blood pressure from Withings.',
   },
+  { label: 'Wahoo', path: '/data-sources/wahoo', description: 'Workouts from your Wahoo account.' },
   {
     label: 'ActivityWatch (Desktop)',
     path: '/data-sources/activitywatch-desktop',

@@ -20,6 +20,8 @@ import type {
   HomeAssistantSyncStatusResponse,
   SetDropboxFolderBody,
   SyncWeatherBody,
+  WahooSyncResponse,
+  WahooSyncStatusResponse,
   WeatherSyncResponse,
   WeatherSyncStatusResponse,
   WithingsPushSubscribeResponse,
@@ -141,7 +143,7 @@ export const getGarminOAuthConnectUrl = async (): Promise<string> => {
   return response.data.url
 }
 
-export type OAuthProvider = 'dropbox' | 'garmin' | 'gravl' | 'oura' | 'strava' | 'withings'
+export type OAuthProvider = 'dropbox' | 'garmin' | 'gravl' | 'oura' | 'strava' | 'wahoo' | 'withings'
 
 /** Where each provider's connect, complete and disconnect routes live. */
 const OAUTH_BASE_PATHS: Record<OAuthProvider, string> = {
@@ -150,6 +152,7 @@ const OAUTH_BASE_PATHS: Record<OAuthProvider, string> = {
   gravl: '/auth/gravl',
   oura: '/auth/oura',
   strava: '/auth/strava',
+  wahoo: '/auth/wahoo',
   withings: '/auth/withings',
 }
 
@@ -364,11 +367,13 @@ export const updateDropboxFolder = async (folderPath: string): Promise<DropboxFo
 
 interface ProviderSyncResponses {
   dropbox: DropboxSyncResponse
+  wahoo: WahooSyncResponse
   withings: WithingsSyncResponse
 }
 
 interface ProviderSyncStatusResponses {
   dropbox: DropboxSyncStatusResponse
+  wahoo: WahooSyncStatusResponse
   withings: WithingsSyncStatusResponse
 }
 

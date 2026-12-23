@@ -17,6 +17,7 @@ export const resettableSyncProviders = [
   'weather',
   'dropbox',
   'withings',
+  'wahoo',
 ] as const
 
 export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
@@ -26,7 +27,8 @@ type Reset = (user: string, dataType?: string) => Promise<void>
 /**
  * Strava, Gravl and Withings set their state idle and keep the last sync time, so the next sync
  * continues from it; the others forget it, so the next sync is a first sync (Dropbox also forgets
- * its listing position, so it lists the whole folder again).
+ * its listing position, so it lists the whole folder again). Wahoo keeps which workouts it settled,
+ * so a reset does not fetch them again.
  */
 const resets: Record<ResettableSyncProvider, Reset> = {
   calendar: (user, dataType) => resetSyncState(user, 'calendar', dataType),
@@ -41,6 +43,7 @@ const resets: Record<ResettableSyncProvider, Reset> = {
   oura: (user, dataType) => resetSyncState(user, 'oura', dataType),
   rescuetime: (user, dataType) => resetSyncState(user, 'rescuetime', dataType),
   strava: (user, dataType) => resetStravaSyncState(user, dataType),
+  wahoo: (user) => resetSyncState(user, 'wahoo'),
   weather: (user) => resetWeatherSyncState(user),
   withings: (user) => resetWithingsSyncState(user),
 }

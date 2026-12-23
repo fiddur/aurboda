@@ -23,9 +23,9 @@ describe('appCredentialsFromSettings', () => {
   })
 
   it('answers null unless both are set', async () => {
-    const db = centralDbWith({ dropbox_app_key: 'key' })
-    await expect(appCredentialsFromSettings(db, 'dropbox')()).resolves.toBeNull()
-    await expect(isOAuthAppConfigured(db, 'dropbox')).resolves.toBe(false)
+    const db = centralDbWith({ wahoo_client_id: 'id' })
+    await expect(appCredentialsFromSettings(db, 'wahoo')()).resolves.toBeNull()
+    await expect(isOAuthAppConfigured(db, 'wahoo')).resolves.toBe(false)
     await expect(isOAuthAppConfigured(centralDbWith({}), 'withings')).resolves.toBe(false)
   })
 })
@@ -33,6 +33,6 @@ describe('appCredentialsFromSettings', () => {
 describe('OAUTH_APP_SETTING_KEYS', () => {
   it('lists every provider setting', () => {
     expect(OAUTH_APP_SETTING_KEYS).toContain('withings_client_secret')
-    expect(OAUTH_APP_SETTING_KEYS).toHaveLength(4)
+    expect(OAUTH_APP_SETTING_KEYS).toHaveLength(6)
   })
 })

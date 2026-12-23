@@ -120,6 +120,9 @@ export interface ServerSettings {
   grace_days: number
   dropbox_app_key: string
   dropbox_app_secret: string
+  wahoo_client_id: string
+  wahoo_client_secret: string
+  wahoo_webhook_token: string
   gravl_client_id: string
   gravl_client_secret: string
   lastfm_api_key: string
@@ -271,6 +274,11 @@ export interface CentralDb
   getUsernameByWithingsUserId: (withingsUserId: string) => Promise<string | null>
   getWithingsUserIdByUsername: (username: string) => Promise<string | null>
   deleteWithingsUserMappingByUsername: (username: string) => Promise<boolean>
+  /** Map a Wahoo user id to an Aurboda user, dropping any other mapping of that user. */
+  upsertWahooUserMapping: (wahooUserId: string, username: string) => Promise<void>
+  getUsernameByWahooUserId: (wahooUserId: string) => Promise<string | null>
+  getWahooUserIdByUsername: (username: string) => Promise<string | null>
+  deleteWahooUserMappingByUsername: (username: string) => Promise<boolean>
   createOAuthClient: (client: Omit<OAuthClient, 'created_at'>) => Promise<void>
   getOAuthClient: (clientId: string) => Promise<OAuthClient | null>
   saveAuthorizationCode: (code: Omit<OAuthAuthorizationCode, 'used'>) => Promise<void>
@@ -400,6 +408,15 @@ const CREATE_WITHINGS_USER_MAPPINGS_TABLE = `
   )
 `
 
+const CREATE_WAHOO_USER_MAPPINGS_TABLE = `
+  CREATE TABLE IF NOT EXISTS wahoo_user_mappings (
+    wahoo_user_id VARCHAR(255) PRIMARY KEY,
+    username VARCHAR(255) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )
+`
+
 const CREATE_OAUTH_CLIENTS_TABLE = `
   CREATE TABLE IF NOT EXISTS oauth_clients (
     client_id VARCHAR(255) PRIMARY KEY,
@@ -492,6 +509,7 @@ export const externalUserMappings = (
 export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
   const { getClient } = deps
   const withingsMappings = externalUserMappings(deps, 'withings_user_mappings', 'withings_user_id')
+  const wahooMappings = externalUserMappings(deps, 'wahoo_user_mappings', 'wahoo_user_id')
 
   return {
     addAdmin: async (username: string): Promise<void> => {
@@ -609,6 +627,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_STRAVA_ATHLETE_MAPPINGS_TABLE)
       await client.query(CREATE_GARMIN_USER_MAPPINGS_TABLE)
       await client.query(CREATE_WITHINGS_USER_MAPPINGS_TABLE)
+      await client.query(CREATE_WAHOO_USER_MAPPINGS_TABLE)
       await client.query(CREATE_OAUTH_CLIENTS_TABLE)
       await client.query(CREATE_OAUTH_AUTHORIZATION_CODES_TABLE)
       await client.query(CREATE_OAUTH_TOKENS_TABLE)
@@ -869,6 +888,11 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
     getUsernameByWithingsUserId: withingsMappings.getUsername,
     getWithingsUserIdByUsername: withingsMappings.getExternalId,
     deleteWithingsUserMappingByUsername: withingsMappings.deleteByUsername,
+
+    upsertWahooUserMapping: wahooMappings.upsert,
+    getUsernameByWahooUserId: wahooMappings.getUsername,
+    getWahooUserIdByUsername: wahooMappings.getExternalId,
+    deleteWahooUserMappingByUsername: wahooMappings.deleteByUsername,
 
     upsertOuraWebhookSubscription: async (
       sub: Omit<OuraWebhookSubscription, 'created_at' | 'updated_at'>,

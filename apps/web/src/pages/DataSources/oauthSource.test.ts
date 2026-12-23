@@ -6,13 +6,13 @@ import { oauthConnectionState, syncStartText, syncStatusQueryKey } from './oauth
 
 describe('syncStartText', () => {
   test('says nothing for a started sync', () => {
-    expect(syncStartText('syncing', 'Dropbox')).toBeNull()
-    expect(syncStartText(undefined, 'Dropbox')).toBeNull()
+    expect(syncStartText('syncing', 'Wahoo')).toBeNull()
+    expect(syncStartText(undefined, 'Wahoo')).toBeNull()
   })
 
-  test('explains a sync that did not start', () => {
-    expect(syncStartText('already_syncing', 'Dropbox')).toBe('A sync is already running.')
-    expect(syncStartText('not_connected', 'Dropbox')).toBe('Dropbox is not connected.')
+  test.each(['Dropbox', 'Wahoo'])('explains a %s sync that did not start', (providerName) => {
+    expect(syncStartText('already_syncing', providerName)).toBe('A sync is already running.')
+    expect(syncStartText('not_connected', providerName)).toBe(`${providerName} is not connected.`)
   })
 })
 
@@ -24,17 +24,14 @@ describe('syncStatusQueryKey', () => {
 })
 
 describe('oauthConnectionState', () => {
-  const settings = { dropbox_configured: true, dropbox_connected: false } as UserSettingsResponse
+  const settings = { wahoo_configured: true, wahoo_connected: false } as UserSettingsResponse
 
   test("reads the provider's own flags", () => {
-    expect(oauthConnectionState(settings, 'dropbox')).toEqual({ isConfigured: true, isConnected: false })
+    expect(oauthConnectionState(settings, 'wahoo')).toEqual({ isConfigured: true, isConnected: false })
   })
 
   test('is neither connected nor configured without settings or flags', () => {
-    expect(oauthConnectionState(undefined, 'dropbox')).toEqual({ isConfigured: false, isConnected: false })
-    expect(oauthConnectionState({} as UserSettingsResponse, 'dropbox')).toEqual({
-      isConfigured: false,
-      isConnected: false,
-    })
+    expect(oauthConnectionState(undefined, 'wahoo')).toEqual({ isConfigured: false, isConnected: false })
+    expect(oauthConnectionState(settings, 'dropbox')).toEqual({ isConfigured: false, isConnected: false })
   })
 })

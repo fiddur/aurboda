@@ -1,6 +1,6 @@
 /**
  * Webhook integrations: Strava push (always-on when stravaQueue available),
- * Oura push (admin-configurable), Withings notifications and the Garmin Developer Program push. Returns post-listen callbacks that need to
+ * Oura push (admin-configurable), Withings notifications, Wahoo events and the Garmin Developer Program push. Returns post-listen callbacks that need to
  * run after `httpd.listen()` so the server is reachable when external
  * verification requests arrive.
  */
@@ -13,6 +13,7 @@ import type { GarminLifecycleDeps, GarminLifecycleJob } from '../integrations/ga
 import type { GarminPushJob, GarminPushProcessDeps } from '../integrations/garmin/push.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { OuraDataType } from '../integrations/oura/sync.ts'
+import type { WahooWebhookImportDeps } from '../integrations/wahoo/sync.ts'
 import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
@@ -49,6 +50,8 @@ import {
 } from '../integrations/garmin/push.ts'
 import { syncOuraDataType } from '../integrations/oura/sync.ts'
 import { createStravaWebhookRouter } from '../integrations/strava/webhook-router.ts'
+import { importWahooWebhookWorkout } from '../integrations/wahoo/sync.ts'
+import { createWahooWebhookRouter } from '../integrations/wahoo/webhook-router.ts'
 import {
   createWithingsWebhookRouter,
   type WithingsWebhookRouter,
@@ -336,4 +339,32 @@ export const setupWithingsWebhook = ({
   })
   httpd.use('/webhooks/withings', urlencoded({ extended: false, limit: '16kb' }), router)
   return router
+}
+
+interface WahooWebhookSetupDeps {
+  httpd: Express
+  centralDb: CentralDb
+  importDeps: WahooWebhookImportDeps
+  /** Events for a read-only account are acknowledged but not imported. */
+  isReadOnly?: (user: string) => Promise<boolean>
+}
+
+/** Mounts the endpoint Wahoo sends webhook events to; its JSON body parser is mounted ahead of the global one. */
+export const setupWahooWebhook = ({
+  httpd,
+  centralDb,
+  importDeps,
+  isReadOnly = async () => false,
+}: WahooWebhookSetupDeps): void => {
+  httpd.use(
+    '/webhooks/wahoo',
+    createWahooWebhookRouter({
+      getUsernameByWahooUserId: (wahooUserId) => centralDb.getUsernameByWahooUserId(wahooUserId),
+      getWebhookToken: () => centralDb.getServerSetting('wahoo_webhook_token'),
+      importWorkout: async (username, workout) => {
+        if (await isReadOnly(username)) return 'ignored'
+        return importWahooWebhookWorkout(username, workout, importDeps)
+      },
+    }),
+  )
 }

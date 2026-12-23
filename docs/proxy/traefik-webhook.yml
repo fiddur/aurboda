@@ -4,7 +4,7 @@
 http:
   routers:
     aurboda-webhook:
-      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/withings)/?$`)'
+      rule: 'Host(`aurboda.example.com`) && PathRegexp(`^(?:/api/audioscrobbler/2\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/wahoo|/api/webhooks/withings)/?$`)'
       service: aurboda
       priority: 20
       tls: {}

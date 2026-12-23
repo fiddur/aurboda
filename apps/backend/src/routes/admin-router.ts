@@ -83,6 +83,8 @@ export const createAdminRouter = (
     garmin: string
     garminPush: string
     gravl: string
+    wahoo: string
+    wahooWebhook: string
     withings: string
     withingsNotify: string
   },
@@ -127,6 +129,9 @@ export const createAdminRouter = (
       dropboxAppSecret,
       withingsClientId,
       withingsClientSecret,
+      wahooClientId,
+      wahooClientSecret,
+      wahooWebhookToken,
     ] = await Promise.all([
       centralDb.getSignupMode(),
       centralDb.getAdminCount(),
@@ -156,6 +161,9 @@ export const createAdminRouter = (
       centralDb.getServerSetting('dropbox_app_secret'),
       centralDb.getServerSetting('withings_client_id'),
       centralDb.getServerSetting('withings_client_secret'),
+      centralDb.getServerSetting('wahoo_client_id'),
+      centralDb.getServerSetting('wahoo_client_secret'),
+      centralDb.getServerSetting('wahoo_webhook_token'),
     ])
     return {
       admin_count: adminCount,
@@ -206,6 +214,11 @@ export const createAdminRouter = (
       withings_client_secret_set: !!withingsClientSecret,
       withings_notify_url: redirectUris.withingsNotify,
       withings_redirect_uri: redirectUris.withings,
+      wahoo_client_id_set: !!wahooClientId,
+      wahoo_client_secret_set: !!wahooClientSecret,
+      wahoo_redirect_uri: redirectUris.wahoo,
+      wahoo_webhook_token_set: !!wahooWebhookToken,
+      wahoo_webhook_url: redirectUris.wahooWebhook,
     }
   }
 
@@ -321,7 +334,7 @@ export const createAdminRouter = (
       if (garmin_client_secret !== undefined) {
         await centralDb.setServerSetting('garmin_client_secret', garmin_client_secret ?? '')
       }
-      for (const key of OAUTH_APP_SETTING_KEYS) {
+      for (const key of [...OAUTH_APP_SETTING_KEYS, 'wahoo_webhook_token'] as const) {
         const value = req.body[key]
         if (value !== undefined) await centralDb.setServerSetting(key, value ?? '')
       }

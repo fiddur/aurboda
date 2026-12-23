@@ -34,11 +34,20 @@ export type SyncAlertSettings = Pick<
   | 'strava_connected'
   | 'sync_stale_days'
   | 'withings_connected'
+  | 'wahoo_connected'
 >
 
 export const SYNC_STALE_LOOKBACK_GRACE_DAYS = 7
 
-export const SYNC_ALERT_OAUTH_PROVIDERS = ['oura', 'strava', 'garmin', 'garmin_oauth', 'dropbox', 'withings']
+export const SYNC_ALERT_OAUTH_PROVIDERS = [
+  'oura',
+  'strava',
+  'garmin',
+  'garmin_oauth',
+  'dropbox',
+  'withings',
+  'wahoo',
+]
 
 export interface RefusedGrant {
   provider: string
@@ -98,6 +107,7 @@ const oauthSources = (settings: SyncAlertSettings): Record<string, StaleAlertSou
   oura: settings.oura_connected ? 'oura' : null,
   strava: settings.strava_connected ? 'strava' : null,
   withings: settings.withings_connected ? 'withings' : null,
+  wahoo: settings.wahoo_connected ? 'wahoo' : null,
 })
 
 const syncStateSources: Record<string, StaleAlertSourceId> = {

@@ -64,6 +64,7 @@ export const runScheduledSyncs = async (deps: SyncSchedulerDeps): Promise<number
       await deps.sync.syncLastFmIfNeeded(user)
       await deps.sync.syncCalendarsIfNeeded(user)
       await deps.sync.syncDropboxIfNeeded(user)
+      await deps.sync.syncWahooIfNeeded(user)
     } catch (err) {
       auditError(user, 'sync', 'Scheduled sync tick failed for user', { error: String(err) })
     }

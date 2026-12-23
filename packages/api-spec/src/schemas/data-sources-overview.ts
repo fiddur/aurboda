@@ -65,6 +65,7 @@ export const dataSourceIds = [
   'gravl',
   'dropbox',
   'withings',
+  'wahoo',
   'activitywatch_desktop',
   'activitywatch_android',
   'rescuetime',
@@ -175,6 +176,7 @@ export const connectableSources: readonly ConnectableSource[] = [
     name: 'Withings',
     path: '/data-sources/withings',
   },
+  { group: 'workouts', id: 'wahoo', kinds: ['workouts'], name: 'Wahoo', path: '/data-sources/wahoo' },
   {
     group: 'screen_time',
     id: 'activitywatch_desktop',
@@ -243,6 +245,7 @@ export const staleAlertSourceIds = [
   'gravl',
   'dropbox',
   'withings',
+  'wahoo',
   'activitywatch_desktop',
   'activitywatch_android',
   'rescuetime',

@@ -21,6 +21,7 @@ import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { StravaClient } from '../integrations/strava/client.ts'
+import type { WahooClient } from '../integrations/wahoo/client.ts'
 import type { WithingsClient } from '../integrations/withings/client.ts'
 
 import { type GarminPersonalClient, GarminKeyRefusedError } from '../integrations/garmin/personal-client.ts'
@@ -32,6 +33,7 @@ import type { CentralDb } from '../services/central-db.ts'
 import type { DropboxService } from '../services/dropbox.ts'
 import type { OAuthCompletion, OAuthRefusal } from '../services/oauth-completion.ts'
 import type { OAuth2Client } from '../services/oauth2-client.ts'
+import type { WahooService } from '../services/wahoo.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
 import { markNotificationsReadByType, resetSyncState, upsertOAuthToken } from '../db/index.ts'
@@ -66,6 +68,8 @@ interface OAuthRoutesDeps {
     WithingsClient,
     'authCb' | 'complete' | 'disconnect' | 'getAuthorizeUrl' | 'isConnected' | 'subscribePush'
   >
+  wahoo: Pick<WahooClient, 'authCb' | 'complete' | 'getAuthorizeUrl'>
+  wahooService: Pick<WahooService, 'disconnect'>
   markNotificationsReadByType?: (user: string, type: string) => Promise<number>
 }
 
@@ -82,6 +86,8 @@ export const registerOAuthRoutes = ({
   dropbox,
   dropboxService,
   withings,
+  wahoo,
+  wahooService,
   markNotificationsReadByType: markReadByType = pingWhenMarkedRead((user, type: string) =>
     markNotificationsReadByType(user, type),
   ),
@@ -352,6 +358,8 @@ export const registerOAuthRoutes = ({
       res.json({ push: await withings.subscribePush(user), success: true })
     },
   )
+
+  registerOAuthProviderRoutes('wahoo', 'Wahoo', wahoo, (user) => wahooService.disconnect(user))
 
   // Gravl (OAuth + PKCE; always registered — credentials checked dynamically).
   // A personal token needs no route: it is a plain user setting.

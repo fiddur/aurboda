@@ -236,6 +236,7 @@ export type SyncIntervalProvider =
   | 'lastfm'
   | 'oura'
   | 'rescuetime'
+  | 'wahoo'
   | 'weather'
   | 'withings'
 

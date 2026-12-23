@@ -59,6 +59,7 @@
       "GET /api/auth/oidc/signup-info",
       "GET /api/auth/ouracb",
       "GET /api/auth/stravacb",
+      "GET /api/auth/wahoocb",
       "GET /api/auth/withingscb",
       "GET /api/status",
       "GET /api/version",
@@ -80,7 +81,7 @@
       "POST /register",
       "POST /token"
     ],
-    "pattern": "^(?:/\\.well-known/assetlinks\\.json|/\\.well-known/oauth-authorization-server|/\\.well-known/oauth-protected-resource|/\\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$"
+    "pattern": "^(?:/\\.well-known/assetlinks\\.json|/\\.well-known/oauth-authorization-server|/\\.well-known/oauth-protected-resource|/\\.well-known/oauth-protected-resource/mcp|/api/account/email/verify|/api/account/recovery/complete|/api/account/recovery/request|/api/auth/dropboxcb|/api/auth/garmincb|/api/auth/gravlcb|/api/auth/login/next|/api/auth/oidc/callback|/api/auth/oidc/discover|/api/auth/oidc/exchange|/api/auth/oidc/providers|/api/auth/oidc/signup|/api/auth/oidc/signup-info|/api/auth/oidc/[^/]+/start|/api/auth/ouracb|/api/auth/stravacb|/api/auth/wahoocb|/api/auth/withingscb|/api/login|/api/signup|/api/status|/api/version|/api/webauthn/auth/options|/api/webauthn/auth/verify|/api/webauthn/signup/options|/api/webauthn/signup/verify|/authorize|/register|/token)/?$"
   },
   "federation": {
     "endpoints": [
@@ -134,9 +135,10 @@
       "POST /api/webhooks/garmin/{token}",
       "POST /api/webhooks/oura",
       "POST /api/webhooks/strava",
+      "POST /api/webhooks/wahoo",
       "POST /api/webhooks/withings"
     ],
-    "pattern": "^(?:/api/audioscrobbler/2\\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/withings)/?$"
+    "pattern": "^(?:/api/audioscrobbler/2\\.0|/api/health-bridge/health|/api/health-bridge/v1/batches|/api/health-bridge/v1/capabilities|/api/health-bridge/v1/pairing/redeem|/api/listenbrainz/1/submit-listens|/api/listenbrainz/1/user/[^/]+/listen-count|/api/listenbrainz/1/user/[^/]+/listens|/api/listenbrainz/1/user/[^/]+/playing-now|/api/listenbrainz/1/validate-token|/api/ownTracks|/api/webhooks/garmin/[^/]+|/api/webhooks/oura|/api/webhooks/strava|/api/webhooks/wahoo|/api/webhooks/withings)/?$"
   },
   "token_url": {
     "endpoints": [

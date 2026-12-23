@@ -18,6 +18,7 @@ const { registerOAuthRoutes } = await import('./oauth-routes.ts')
 const { garminOAuthClient, GARMIN_OAUTH_PROVIDER } = await import('../integrations/garmin/oauth-client.ts')
 const { sealState } = await import('../services/oauth-state.ts')
 const { dropboxClient } = await import('../integrations/dropbox/client.ts')
+const { wahooClient } = await import('../integrations/wahoo/client.ts')
 const { signOAuthState } = await import('../services/signed-oauth-state.ts')
 
 const password = 'hunter2 "x"'
@@ -36,6 +37,8 @@ const buildApp = ({
   strava = {},
   verifyMfa = vi.fn(),
   withings = {},
+  wahoo = {},
+  wahooService,
 }: {
   centralDb?: Record<string, unknown>
   dropbox?: Record<string, unknown>
@@ -50,6 +53,8 @@ const buildApp = ({
   strava?: Record<string, unknown>
   verifyMfa?: (...args: string[]) => Promise<unknown>
   withings?: Record<string, unknown>
+  wahoo?: Record<string, unknown>
+  wahooService?: Record<string, unknown>
 } = {}) => {
   const httpd = express()
   httpd.use(express.json())
@@ -77,6 +82,8 @@ const buildApp = ({
     oura: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...oura } as never,
     strava: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...strava } as never,
     withings: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...withings } as never,
+    wahoo: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...wahoo } as never,
+    wahooService: wahooService as never,
   })
   return httpd
 }
@@ -717,6 +724,58 @@ describe('Dropbox routes', () => {
   test('POST /auth/dropbox/disconnect disconnects through the service', async () => {
     const disconnect = vi.fn(async () => {})
     const res = await supertest(buildApp({ dropboxService: { disconnect } })).post('/auth/dropbox/disconnect')
+    expect(res.status).toBe(200)
+    expect(disconnect).toHaveBeenCalledWith('alice')
+  })
+})
+
+describe('Wahoo routes', () => {
+  const NOW = new Date()
+  const makeClient = (fetchAnswer: () => Response = () => new Response('{}', { status: 400 })) =>
+    wahooClient(async () => ({ clientId: 'id', clientSecret: 'secret' }), 'https://api.example.org', {
+      auditWarn: vi.fn(async () => {}),
+      clearSyncAuthFailures: vi.fn(async () => {}),
+      ensureUserSchema: vi.fn(async () => {}),
+      fetch: vi.fn(async () => fetchAnswer()) as never,
+      now: () => NOW,
+      upsertOAuthToken: vi.fn(async () => {}),
+    })
+
+  test('GET /auth/wahoocb redirects to the page with the code, or with error', async () => {
+    const app = buildApp({ signedIn: false, wahoo: makeClient() })
+    const state = signOAuthState({ provider: 'wahoo', user: 'alice' }, 'secret', NOW)
+
+    const ok = await supertest(app).get('/auth/wahoocb').query({ code: 'c', state })
+    expect(ok.status).toBe(302)
+    expect(ok.headers.location).toBe(
+      `/data-sources/wahoo?${new URLSearchParams({ wahoo_code: 'c', wahoo_state: state })}`,
+    )
+
+    const bad = await supertest(app).get('/auth/wahoocb').query({ code: 'c', state: 'garbage' })
+    expect(bad.headers.location).toBe('/data-sources/wahoo?error=invalid_state')
+  })
+
+  test('POST /auth/wahoo/complete connects the signed-in user, and refuses another account', async () => {
+    const client = makeClient(
+      () => new Response(JSON.stringify({ access_token: 'a', expires_in: 7200, refresh_token: 'r' })),
+    )
+    const own = signOAuthState({ provider: 'wahoo', user: 'alice' }, 'secret', NOW)
+    const ok = await supertest(buildApp({ wahoo: client }))
+      .post('/auth/wahoo/complete')
+      .send({ code: 'c', state: own })
+    expect(ok.status).toBe(200)
+    expect(ok.body).toEqual({ success: true })
+
+    const other = signOAuthState({ provider: 'wahoo', user: 'mallory' }, 'secret', NOW)
+    const refused = await supertest(buildApp({ wahoo: makeClient() }))
+      .post('/auth/wahoo/complete')
+      .send({ code: 'c', state: other })
+    expect(refused.status).toBe(403)
+  })
+
+  test('POST /auth/wahoo/disconnect disconnects through the service', async () => {
+    const disconnect = vi.fn(async () => {})
+    const res = await supertest(buildApp({ wahooService: { disconnect } })).post('/auth/wahoo/disconnect')
     expect(res.status).toBe(200)
     expect(disconnect).toHaveBeenCalledWith('alice')
   })

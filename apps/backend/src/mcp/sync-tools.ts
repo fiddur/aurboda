@@ -29,6 +29,7 @@ import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 import type { DropboxService } from '../services/dropbox.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
+import type { WahooService } from '../services/wahoo.ts'
 
 import {
   ackOutboundSync,
@@ -84,6 +85,7 @@ export interface SyncToolDeps {
     options?: { fullResync?: boolean; startDate?: Date },
   ) => Promise<WeatherSyncResult>
   dropbox?: Pick<DropboxService, 'getFolder' | 'setFolder' | 'startSync'>
+  wahoo?: Pick<WahooService, 'startSync'>
 }
 
 const defaultSyncWeather = (user: string, options?: { fullResync?: boolean; startDate?: Date }) =>
@@ -106,6 +108,7 @@ export const registerSyncTools = (
     reprocessGarminPushes,
     syncWeather = defaultSyncWeather,
     dropbox,
+    wahoo,
   }: SyncToolDeps = {},
 ) => {
   server.tool(
@@ -474,8 +477,18 @@ export const registerSyncTools = (
   )
 
   server.tool(
+    'sync_wahoo',
+    "Import the Wahoo workouts not imported yet, on the first sync the whole history: each workout's FIT file goes through an archive import of the source activity_files that shows in the import history. A workout Wahoo has no file for yet is tried again for three days. The pass stops early when Wahoo's rate limit runs low and the next one goes on. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider wahoo). The same as POST /sync/wahoo.",
+    {},
+    async () => {
+      if (!wahoo) return errorResponse('Wahoo integration is not available on this server.')
+      return jsonResponse({ status: await wahoo.startSync(user), success: true })
+    },
+  )
+
+  server.tool(
     'get_sync_status',
-    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox and Withings data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
+    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox, Withings and Wahoo data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
     {
       provider: syncProviderSchema.optional().describe('Which provider to check. Defaults to "all".'),
       tz: tzSchema,
@@ -493,7 +506,7 @@ export const registerSyncTools = (
 
   server.tool(
     'reset_sync_state',
-    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava, Gravl and Withings are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again).',
+    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava, Gravl and Withings are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again; Wahoo keeps which workouts it imported).',
     {
       data_type: z
         .string()

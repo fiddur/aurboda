@@ -875,6 +875,17 @@ export {
 } from './dropbox-folder.ts'
 
 export {
+  deleteWahooHistory,
+  getWahooHistory,
+  getWahooWorkouts,
+  setWahooHistory,
+  setWahooWorkoutOutcome,
+  type WahooHistory,
+  type WahooWorkoutOutcome,
+  type WahooWorkoutRecord,
+} from './wahoo-workouts.ts'
+
+export {
   deleteOAuthToken,
   getOAuthToken,
   listRefusedOAuthGrants,

@@ -43,6 +43,7 @@ const disconnected: SyncAlertSettings = {
   strava_connected: false,
   withings_connected: false,
   sync_stale_days: effectiveSyncStaleDays({}),
+  wahoo_connected: false,
 }
 
 const settingsWith = (patch: Partial<SyncAlertSettings>): SyncAlertSettings => ({ ...disconnected, ...patch })
@@ -167,6 +168,18 @@ describe('authFailureStarts', () => {
         syncAuthFailures: [],
       }),
     ).toEqual({ dropbox: t1 })
+    expect(authFailureStarts({ refusedGrants, settings: disconnected, syncAuthFailures: [] })).toEqual({})
+  })
+
+  it('maps a refused Wahoo grant to wahoo while Wahoo is connected', () => {
+    const refusedGrants = [{ provider: 'wahoo', refused_at: t1 }]
+    expect(
+      authFailureStarts({
+        refusedGrants,
+        settings: settingsWith({ wahoo_connected: true }),
+        syncAuthFailures: [],
+      }),
+    ).toEqual({ wahoo: t1 })
     expect(authFailureStarts({ refusedGrants, settings: disconnected, syncAuthFailures: [] })).toEqual({})
   })
 

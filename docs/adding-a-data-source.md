@@ -1,6 +1,6 @@
 # Adding an OAuth data source
 
-A source that signs in with OAuth2 and pulls from the provider's API (Dropbox and Withings are
+A source that signs in with OAuth2 and pulls from the provider's API (Dropbox, Withings and Wahoo are
 built this way) is mostly a provider spec and its API calls. The shared pieces below hold the rest. All
 backend paths are under `apps/backend/src/`.
 
@@ -22,4 +22,4 @@ backend paths are under `apps/backend/src/`.
 The api-spec schemas (`packages/api-spec/src/schemas/`), the OpenAPI paths, the MCP tools, the web
 page under `/data-sources/<x>` and the docs follow [the repository's conventions](../CLAUDE.md#adding-a-new-feature).
 Add the source to the table in [data-sources.md](./data-sources.md) and give it a page of its own, as
-[dropbox.md](./dropbox.md) and [withings.md](./withings.md) are.
+[dropbox.md](./dropbox.md), [withings.md](./withings.md) and [wahoo.md](./wahoo.md) are.

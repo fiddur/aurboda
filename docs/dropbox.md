@@ -71,9 +71,9 @@ activities already imported stay.
 - **A refused connection.** When Dropbox turns down the refresh token, for example after you removed the app
   under Dropbox's _Connected apps_, the [`sync_auth_failed` alert](./data-sources.md#sync-alerts) is raised;
   connect again on the page. Dropbox never raises a quiet-source alert: rides are irregular.
-- **Runs of their own.** Each run records what opened it: a manual upload or a Dropbox pass.
-  Starting a run abandons only an open run of the same kind, so a manual activity files import and a
-  Dropbox pass never close each other's.
+- **Runs of their own.** Each run records what opened it: a manual upload, a Dropbox pass, a Wahoo pass or a
+  Wahoo webhook event. Starting a run abandons only an open run of the same kind, so a manual activity files
+  import and a Dropbox pass never close each other's.
 
 ### REST and MCP
 
@@ -92,3 +92,6 @@ The Wahoo app uploads each finished workout as a FIT file to Dropbox: in the app
 **Settings → Connected apps → Dropbox** and sign in. Files land in `/Apps/WahooFitness`, the folder Aurboda
 watches by default. Workouts that never reached Dropbox can be brought in with the
 [activity files import](./data-import.md#activity-files).
+
+To give Aurboda access to your Wahoo workouts only, rather than to your whole Dropbox, connect
+[Wahoo](./wahoo.md) directly instead.
