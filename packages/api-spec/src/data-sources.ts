@@ -134,6 +134,15 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Download your data in the Withings app',
   },
   {
+    name: 'Zero',
+    homepage: 'https://zerolongevity.com/',
+    doc: 'data-import.md#zero',
+    provides: 'Fasts with exact start and end, and the fasting goal',
+    how: 'Archive import (Zero data export)',
+    adminSetup: 'None',
+    userSetup: 'Request your data export from Zero',
+  },
+  {
     name: 'Activity files',
     doc: 'data-import.md#activity-files',
     provides:

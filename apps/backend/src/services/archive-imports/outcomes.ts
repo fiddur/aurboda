@@ -56,3 +56,13 @@ export const tallied = (tallies: Tally[]): FileOutcome => {
     outcome: written > 0 ? 'imported' : already > 0 ? 'duplicate' : 'skipped',
   }
 }
+
+/** The notes that are there, joined by `; `; undefined when there is none. */
+export const joinedNotes = (...parts: (string | undefined)[]): string | undefined => {
+  const kept = parts.filter((part): part is string => part !== undefined)
+  return kept.length > 0 ? kept.join('; ') : undefined
+}
+
+/** `<count> <what>`, or undefined for none. */
+export const countNote = (count: number, what: string): string | undefined =>
+  count > 0 ? `${count} ${what}` : undefined

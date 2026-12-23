@@ -120,6 +120,14 @@ export interface WithingsArchiveImportDeps {
   insertActivity: typeof insertActivity
 }
 
+/** What the Zero data export import writes with. */
+export interface ZeroArchiveImportDeps {
+  findEquivalentActivity: typeof findEquivalentActivity
+  insertActivity: typeof insertActivity
+  /** The type a catalogue type's rows land on (see `landCatalogActivityType`); null when there is none. */
+  landCatalogActivityType: (user: string, name: string) => Promise<string | null>
+}
+
 /** What the Apple Health export import writes with. */
 export interface AppleHealthArchiveImportDeps {
   getUserTimezone: (user: string) => Promise<string>
@@ -173,6 +181,7 @@ export interface ArchiveImportDeps {
   appleHealth: AppleHealthArchiveImportDeps
   oura: OuraArchiveImportDeps
   withings: WithingsArchiveImportDeps
+  zero: ZeroArchiveImportDeps
   activityFiles: ActivityFilesArchiveImportDeps
   lastfm: LastfmArchiveImportDeps
   onActivityMutated?: ActivityNotifier

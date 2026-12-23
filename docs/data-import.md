@@ -10,8 +10,9 @@ or with a [coarse route](#coarse-routes), which it completes.
 Sources so far: [Strava](#strava), [Garmin Connect](#garmin-connect), [Google](#google) (Google Fit and
 Google Health, from Google Takeout), [Polar Flow](#polar-flow), [Apple Health](#apple-health) (the Health
 app's export of iPhone and Apple Watch history), [Oura](#oura), [Withings](#withings),
-[activity files](#activity-files) (FIT, GPX and TCX files from any device or app), and [Last.fm](#lastfm) (a CSV
-export of the whole scrobble history). Each source is one entry in `archiveImportSources`
+[activity files](#activity-files) (FIT, GPX and TCX files from any device or app), [Last.fm](#lastfm) (a CSV
+export of the whole scrobble history), and [Zero](#zero) (the fasting app's data export). Each source is one
+entry in `archiveImportSources`
 (`packages/api-spec/src/archive-import-sources.ts`) and one adapter in
 `apps/backend/src/services/archive-imports/`.
 
@@ -988,6 +989,58 @@ the [deduction rules](./features/deduction-rules.md) run over the span of the pl
 
 Last.fm may have corrected a name (an artist's spelling, say) since a play was pulled; the export holds the
 corrected one, so such a play is then kept twice, as it is between a pull and a push.
+
+## Zero
+
+The fasts logged in the [Zero](https://zerolongevity.com/) fasting app, with their exact start and end.
+
+### Getting the export
+
+1. Ask Zero for your data: in the app, contact support or use the privacy or data request option.
+2. Zero emails you a link to a ZIP file, `zero.zip`. Download it.
+3. In Aurboda, open **Data sources → Import → Zero**. The ZIP is encrypted: enter the password Zero gave you for it
+   in **Password**, then choose the ZIP file, unopened. It is decrypted in the browser, and the password is not
+   sent; the field is emptied when the import is done. The password is checked before the import starts: an
+   encrypted ZIP chosen without it, or with a wrong one, starts nothing and the page says so. (With ZipCrypto
+   encryption 1 wrong password in 256 passes that check; the file then fails with the same message.) A ZIP that
+   is not encrypted needs no password.
+
+### What is read
+
+Only `firestore.json`, in `data/zero-fasting-data_<id>/` (matched by name at any depth; what macOS adds to a ZIP is
+left out). It holds records of many kinds, laid out differently from one export to
+the next: one flat array in early 2026, `{ <collection>: [{ id, data }] }` in December 2026. So the import looks for
+fasts at any depth down to 32 levels and tells them by their fields. A **fast** is a record with a
+`startTimeZone`, or with both a `goal` and `isEnded`; meal windows, mood check-ins, badges, challenges, settings and
+billing events are left alone. Of a fast, the import reads `id`, `start`, `endWithSeconds` (or `end`, rounded to
+the minute, on records that lack it), `isEnded` and `goal.hours`.
+
+### What is imported
+
+Each ended fast becomes a `fasting` activity, source `zero`, `external_id: zero-fast-<id>`, titled Fasting, from
+`start` to `endWithSeconds` to the second. Its `data` holds `kind`, `extended` for a fast over 24 hours and
+`intermittent` otherwise, and `goal_hours`, the goal in whole hours, when the fast has one. The `fasting` type is
+landed from the catalogue if the user does not have it yet.
+
+A fast Aurboda has already (this import's, or a fasting of any source starting and ending within a minute of it) is
+counted as already there; one deleted here stays deleted. So a newer export can be imported again. The fast still
+running when the export was made (`isEnded` false) and unreadable fasts are left out and counted in the message:
+`<n> fasts imported, <m> already in Aurboda; <k> ongoing fasts left out`. A fast listed twice is stored once.
+
+A fast is unreadable when it has no id of at most 200 characters or no readable start and end, ends before it starts,
+starts before 2000 or lasts longer than 400 days. The message counts those as `<n> fasts without a readable start and
+end left out`.
+
+Times may be ISO strings, epoch numbers or Firestore timestamp objects, and field names camelCase or snake_case. A
+record without its own `id` takes that of the document holding it, or the key it is under.
+
+There is no index: the file is one item, keyed on its path. A file where nothing looks like a fast is skipped, with
+a message saying that Zero may have changed its export, and one that is not JSON, or is larger than 64 MB, fails.
+
+### Not imported
+
+Notes, locations, goal names (which may be typed by hand), moods and mood check-ins, meal windows, and the weights
+and activity in `biodata.json`. Nor the fasting zones and phases the app shows. The timezones of a fast are not kept: activities are stored in UTC.
 
 ## REST API and MCP
 

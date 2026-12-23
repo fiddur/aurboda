@@ -499,6 +499,12 @@ export const runArchiveImport = async ({
     }
   }
 
+  const checkReadable = async (): Promise<void> => {
+    throwIfAborted()
+    await archive.checkReadable?.()
+    throwIfAborted()
+  }
+
   /** Each call must settle some of what is left, or the loop would not end. */
   const completeAll = async (runId: string): Promise<ArchiveImportRun> => {
     let left = Number.POSITIVE_INFINITY
@@ -514,7 +520,7 @@ export const runArchiveImport = async ({
     }
   }
 
-  throwIfAborted()
+  await checkReadable()
   report({ phase: 'starting' })
   const run = await api.start(info.id)
   report({ phase: 'index', run })

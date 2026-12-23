@@ -1,10 +1,9 @@
 import type { MetricType } from '@aurboda/api-spec'
 
-import type { Activity } from '../../db/types.ts'
 import type { ArchiveImportAdapter, ArchiveImportContext, FileOutcome } from './types.ts'
 
-import { maxOf, minOf } from '../numeric-extremes.ts'
-import { attempt, settle, type Tally, tallied, unchanged } from './outcomes.ts'
+import { type ImportedActivity, importActivitiesOnce } from './activities.ts'
+import { attempt, countNote, joinedNotes, settle, type Tally, tallied, unchanged } from './outcomes.ts'
 import {
   parseWithingsDailyTotals,
   parseWithingsMeasurements,
@@ -32,13 +31,7 @@ const LABELS: Partial<Record<MetricType, string>> = {
 
 const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes)
 
-const joined = (...parts: (string | undefined)[]): string | undefined => {
-  const kept = parts.filter((part): part is string => part !== undefined)
-  return kept.length > 0 ? kept.join('; ') : undefined
-}
-
-const leftOut = (count: number, what: string): string | undefined =>
-  count > 0 ? `${count} ${what} left out` : undefined
+const leftOut = (count: number, what: string): string | undefined => countNote(count, `${what} left out`)
 
 const unreadNote = (unread: string[]): string | undefined =>
   unread.length > 0 ? `not read, of a unit this import does not know: ${unread.join(', ')}` : undefined
@@ -49,7 +42,7 @@ const notRead = (csv: WithingsCsv): FileOutcome => ({
 })
 
 const nothing = (what: string, note: string | undefined): FileOutcome => ({
-  message: joined(`No ${what}`, note),
+  message: joinedNotes(`No ${what}`, note),
   outcome: 'skipped',
 })
 
@@ -58,7 +51,10 @@ const importMeasurements = async (
   ctx: ArchiveImportContext,
   parsed: WithingsMeasurements,
 ): Promise<FileOutcome> => {
-  const note = joined(leftOut(parsed.unreadable, 'rows that could not be read'), unreadNote(parsed.unread))
+  const note = joinedNotes(
+    leftOut(parsed.unreadable, 'rows that could not be read'),
+    unreadNote(parsed.unread),
+  )
   if (parsed.points.length === 0) return nothing('measurements', note)
   const tallies: Tally[] = []
   for (const metric of new Set(parsed.points.map((point) => point.metric))) {
@@ -79,7 +75,7 @@ const importDailyTotals = async (
 ): Promise<FileOutcome> => {
   const parsed = parseWithingsDailyTotals(csv, metric, timezone)
   if (!parsed) return notRead(csv)
-  const note = joined(leftOut(parsed.undated, 'rows without a readable date'), unreadNote(parsed.unread))
+  const note = joinedNotes(leftOut(parsed.undated, 'rows without a readable date'), unreadNote(parsed.unread))
   const label = metric === 'steps' ? 'daily step totals' : 'daily distances'
   if (parsed.points.length === 0) return nothing(label, note)
   const counts = await ctx.deps.withings.writeCumulativeImport(ctx.user, SOURCE, parsed.points, timezone, {
@@ -99,7 +95,7 @@ const sleepActivity = (night: WithingsNight) =>
     source: SOURCE,
     start_time: night.start,
     title: 'Sleep',
-  }) satisfies Activity
+  }) satisfies ImportedActivity
 
 /**
  * Each night as a `withings` sleep, unless Aurboda has it: under its own id (live, or deleted here), or as a sleep of
@@ -113,35 +109,18 @@ const importNights = async (
   const parsed = parseWithingsSleep(csv, timezone)
   if (!parsed) return notRead(csv)
   const nights = [...new Map(parsed.nights.map((night) => [sleepExternalId(night), night])).values()]
-  const note = joined(leftOut(parsed.left_out, 'rows without a start and end'), unreadNote(parsed.unread))
+  const note = joinedNotes(
+    leftOut(parsed.left_out, 'rows without a start and end'),
+    unreadNote(parsed.unread),
+  )
   if (nights.length === 0) return nothing('nights', note)
 
-  const states = await ctx.deps.db.findActivityStates(ctx.user, SOURCE, nights.map(sleepExternalId))
-  const stored: WithingsNight[] = []
-  let already = 0
-  let deleted = 0
-  for (const night of nights) {
-    const state = states.get(sleepExternalId(night))
-    if (state === 'deleted') {
-      deleted++
-      continue
-    }
-    const activity = sleepActivity(night)
-    if (state === 'live' || (await ctx.deps.withings.findEquivalentActivity(ctx.user, activity))) {
-      already++
-      continue
-    }
-    if (await ctx.deps.withings.insertActivity(ctx.user, activity)) stored.push(night)
-    else deleted++
-  }
-
-  const start = minOf(stored.map((night) => night.start.getTime()))
-  const end = maxOf(stored.map((night) => night.end.getTime()))
-  if (start !== undefined && end !== undefined) {
-    ctx.deps.onActivityMutated?.(ctx.user, '*', new Date(start), new Date(end))
-  }
-  const deletedNote = deleted > 0 ? `${deleted} deleted in Aurboda` : undefined
-  return tallied([{ already, label: 'nights', note: joined(deletedNote, note), written: stored.length }])
+  return importActivitiesOnce(ctx, ctx.deps.withings, {
+    activities: nights.map(sleepActivity),
+    label: 'nights',
+    note,
+    source: SOURCE,
+  })
 }
 
 const importFile = async (
