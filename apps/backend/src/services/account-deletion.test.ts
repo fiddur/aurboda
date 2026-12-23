@@ -47,6 +47,10 @@ const setup = (
         calls.push(`stravaMapping(${username})`)
         return true
       },
+      deleteWithingsUserMappingByUsername: async (username) => {
+        calls.push(`withingsMapping(${username})`)
+        return true
+      },
       getAdmins: async () => admins,
       getServerSetting: (async (key: string) =>
         (key === 'official_feed' ? overrides.officialFeed : overrides.blogUsername) ??
@@ -85,6 +89,7 @@ describe('createAccountDeleter', () => {
       'ouraMapping(alice)',
       'stravaMapping(alice)',
       'garminMapping(alice)',
+      'withingsMapping(alice)',
       'reserve(alice,alice)',
       'deleted(alice)',
       'drop(alice)',

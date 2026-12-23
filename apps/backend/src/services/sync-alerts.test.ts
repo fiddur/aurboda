@@ -41,6 +41,7 @@ const disconnected: SyncAlertSettings = {
   oura_connected: false,
   rescue_time_key: null,
   strava_connected: false,
+  withings_connected: false,
   sync_stale_days: effectiveSyncStaleDays({}),
 }
 

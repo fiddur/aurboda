@@ -14,6 +14,7 @@ import {
   syncRescueTimeBodySchema,
   syncStravaBodySchema,
   syncWeatherBodySchema,
+  syncWithingsBodySchema,
   tzSchema,
   type WeatherSyncResult,
 } from '@aurboda/api-spec'
@@ -24,6 +25,7 @@ import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { HomeAssistantClient } from '../integrations/home-assistant/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
+import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 import type { DropboxService } from '../services/dropbox.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
@@ -56,6 +58,7 @@ import { listHomeAssistantEntities } from '../services/home-assistant.ts'
 import { getSettings } from '../services/settings.ts'
 import { resetProviderSyncState, resettableSyncProviders } from '../services/sync-reset.ts'
 import { getSyncStatus } from '../services/sync-status.ts'
+import { syncWithingsForUser } from '../services/withings-sync.ts'
 import { errorResponse, jsonResponse, type McpServer, tzJsonResponse } from './helpers.ts'
 import { formatInTz } from './tz-utils.ts'
 
@@ -67,6 +70,7 @@ export interface SyncToolDeps {
   stravaQueue?: StravaQueue
   notifier?: ActivityNotifier
   gravl?: GravlClient
+  withings?: WithingsClient
   onDetailSynced?: DetailSyncedCallback
   onTrackWritten?: TrackWrittenCallback
   syncHomeAssistant?: (
@@ -94,6 +98,7 @@ export const registerSyncTools = (
     stravaQueue,
     notifier,
     gravl,
+    withings,
     onDetailSynced,
     onTrackWritten,
     syncHomeAssistant,
@@ -358,6 +363,43 @@ export const registerSyncTools = (
   )
 
   server.tool(
+    'sync_withings',
+    'Sync body measurements from Withings: weight and body composition, blood pressure, heart rate, SpO2, temperature and VO2 max. Without full_resync it reads what Withings created or changed since a day before the last sync; a first sync or full_resync reads the last 365 days (or from start_date), and the background sync then walks the older history a year at a time. Measurements already in Aurboda, or deleted here, are left as they are. Needs a Withings OAuth connection.',
+    { ...syncWithingsBodySchema.shape },
+    async ({ full_resync, start_date }) => {
+      if (!withings) return errorResponse('Withings integration is not available on this server.')
+      try {
+        const result = await syncWithingsForUser(
+          user,
+          withings,
+          { fullResync: full_resync, startDate: start_date ? new Date(start_date) : undefined },
+          notifier,
+        )
+        if (!result) {
+          return errorResponse('Withings is not connected. Connect it on its data source page first.')
+        }
+        return jsonResponse({ result, success: result.status === 'success' })
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Unknown error'
+        return jsonResponse({ error: message, success: false })
+      }
+    },
+  )
+
+  server.tool(
+    'subscribe_withings_push',
+    'Ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, profile changes), the same as POST /auth/withings/subscribe. Withings checks the notify URL first, so this fails while it cannot reach the server; the answer carries the push status and the reason of a refusal.',
+    {},
+    async () => {
+      if (!withings) return errorResponse('Withings integration is not available on this server.')
+      if (!(await withings.isConnected(user))) {
+        return errorResponse('Withings is not connected. Connect it on its data source page first.')
+      }
+      return jsonResponse({ push: await withings.subscribePush(user), success: true })
+    },
+  )
+
+  server.tool(
     'sync_home_assistant',
     "Pull the phone's positions from Home Assistant's history API (the configured device_tracker.* or person.* entity) into locations with source home_assistant; the zone a state names becomes the location's region and a place visit. The first sync or a full_resync covers the last 10 days (or from start_date), later syncs continue from the last one. Points inside an activity with its own GPS track are soft-deleted. Needs home_assistant_url, home_assistant_token and home_assistant_entity_id in user settings.",
     { ...syncHomeAssistantBodySchema.shape },
@@ -433,7 +475,7 @@ export const registerSyncTools = (
 
   server.tool(
     'get_sync_status',
-    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather and Dropbox data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
+    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather, Dropbox and Withings data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
     {
       provider: syncProviderSchema.optional().describe('Which provider to check. Defaults to "all".'),
       tz: tzSchema,
@@ -451,7 +493,7 @@ export const registerSyncTools = (
 
   server.tool(
     'reset_sync_state',
-    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava and Gravl are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again).',
+    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava, Gravl and Withings are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again).',
     {
       data_type: z
         .string()
@@ -459,7 +501,7 @@ export const registerSyncTools = (
         .max(64)
         .optional()
         .describe(
-          'Specific data type to reset (e.g. "activities", or a calendar\'s name). If omitted, resets all data types for the provider; Gravl, Home Assistant and weather have only one.',
+          'Specific data type to reset (e.g. "activities", or a calendar\'s name). If omitted, resets all data types for the provider; Gravl, Home Assistant, weather and Withings have only one.',
         ),
       provider: z.enum(resettableSyncProviders).describe('Which provider to reset sync state for'),
     },

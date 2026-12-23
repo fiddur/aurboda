@@ -33,11 +33,12 @@ export type SyncAlertSettings = Pick<
   | 'rescue_time_key'
   | 'strava_connected'
   | 'sync_stale_days'
+  | 'withings_connected'
 >
 
 export const SYNC_STALE_LOOKBACK_GRACE_DAYS = 7
 
-export const SYNC_ALERT_OAUTH_PROVIDERS = ['oura', 'strava', 'garmin', 'garmin_oauth', 'dropbox']
+export const SYNC_ALERT_OAUTH_PROVIDERS = ['oura', 'strava', 'garmin', 'garmin_oauth', 'dropbox', 'withings']
 
 export interface RefusedGrant {
   provider: string
@@ -72,6 +73,7 @@ export const connectedPulledSources = (
     ['garmin', settings.garmin_connected],
     ['strava', settings.strava_connected],
     ['gravl', gravlConnected(settings)],
+    ['withings', settings.withings_connected],
     ['lastfm', lastFmUserSet(settings) && settings.lastfm_configured],
     ['rescuetime', !!settings.rescue_time_key],
     ['home_assistant', homeAssistantConfigured(settings)],
@@ -95,6 +97,7 @@ const oauthSources = (settings: SyncAlertSettings): Record<string, StaleAlertSou
   garmin_oauth: settings.garmin_oauth.connected ? 'garmin' : null,
   oura: settings.oura_connected ? 'oura' : null,
   strava: settings.strava_connected ? 'strava' : null,
+  withings: settings.withings_connected ? 'withings' : null,
 })
 
 const syncStateSources: Record<string, StaleAlertSourceId> = {
@@ -103,6 +106,7 @@ const syncStateSources: Record<string, StaleAlertSourceId> = {
   home_assistant: 'home_assistant',
   lastfm: 'lastfm',
   rescuetime: 'rescuetime',
+  withings: 'withings',
 }
 
 /** When each connected source's current refusal streak began, the earliest refusal per source. */

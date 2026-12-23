@@ -1,5 +1,5 @@
 /**
- * What Oura and Strava send to the webhook endpoints and what they expect back: the subscription
+ * What Oura, Strava and Withings send to the webhook endpoints and what they expect back: the subscription
  * checks and the event deliveries. The shapes are the providers'.
  */
 
@@ -75,3 +75,26 @@ export const stravaWebhookBodySchema = z
   .meta({ description: 'A Strava webhook event', id: 'StravaWebhookBody' })
 
 export type StravaWebhookBody = z.infer<typeof stravaWebhookBodySchema>
+
+const unixSecondsSchema = z.coerce.number().int().nonnegative()
+
+/** Form fields arrive as strings; `userid` may also be a number in a JSON body. */
+export const withingsNotifyBodySchema = z
+  .object({
+    action: z.string().optional().meta({ description: 'For appli 46: delete, unlink or update' }),
+    appli: z.coerce.number().int().meta({ description: 'The notification category (1, 2, 4, 46, …)' }),
+    enddate: unixSecondsSchema.optional().meta({ description: 'End of the changed range, unix seconds' }),
+    startdate: unixSecondsSchema.optional().meta({ description: 'Start of the changed range, unix seconds' }),
+    userid: z
+      .union([z.string().min(1).max(64), z.number().int()])
+      .transform(String)
+      .meta({ description: 'The Withings user id' }),
+  })
+  .catchall(z.unknown())
+  .meta({
+    description:
+      'A Withings data notification (form-encoded); unsigned, so it only names a user to sync. Other fields are ignored',
+    id: 'WithingsNotifyBody',
+  })
+
+export type WithingsNotifyBody = z.input<typeof withingsNotifyBodySchema>

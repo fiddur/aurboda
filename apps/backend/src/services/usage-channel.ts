@@ -64,6 +64,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'start_',
   'stop_',
   'submit_',
+  'subscribe_',
   'sync_',
   'unboost_',
   'unfollow_',

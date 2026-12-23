@@ -30,6 +30,7 @@ const makeHangingSync = (): { sync: SyncProvider; calls: string[] } => {
     syncHomeAssistantIfNeeded: vi.fn(() => never()),
     syncWeatherIfNeeded: vi.fn(() => never()),
     syncDropboxIfNeeded: vi.fn(() => never()),
+    syncWithingsIfNeeded: vi.fn(() => never()),
   }
   return { sync, calls }
 }
@@ -59,6 +60,7 @@ describe('triggerCorrelationSyncs', () => {
       syncHomeAssistantIfNeeded: vi.fn(resolve),
       syncWeatherIfNeeded: vi.fn(resolve),
       syncDropboxIfNeeded: vi.fn(resolve),
+      syncWithingsIfNeeded: vi.fn(resolve),
     }
     triggerCorrelationSyncs(sync, 'user-1')
     // allSettled must absorb the rejection: awaiting the same set here must not

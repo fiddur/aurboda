@@ -22,6 +22,9 @@ import type {
   SyncWeatherBody,
   WeatherSyncResponse,
   WeatherSyncStatusResponse,
+  WithingsPushSubscribeResponse,
+  WithingsSyncResponse,
+  WithingsSyncStatusResponse,
 } from '@aurboda/api-spec'
 
 import axios from 'axios'
@@ -138,7 +141,7 @@ export const getGarminOAuthConnectUrl = async (): Promise<string> => {
   return response.data.url
 }
 
-export type OAuthProvider = 'dropbox' | 'garmin' | 'gravl' | 'oura' | 'strava'
+export type OAuthProvider = 'dropbox' | 'garmin' | 'gravl' | 'oura' | 'strava' | 'withings'
 
 /** Where each provider's connect, complete and disconnect routes live. */
 const OAUTH_BASE_PATHS: Record<OAuthProvider, string> = {
@@ -147,6 +150,7 @@ const OAUTH_BASE_PATHS: Record<OAuthProvider, string> = {
   gravl: '/auth/gravl',
   oura: '/auth/oura',
   strava: '/auth/strava',
+  withings: '/auth/withings',
 }
 
 /** The provider's authorization page to send the browser to. */
@@ -289,6 +293,16 @@ export const fetchGravlSyncStatus = async (): Promise<GravlSyncStatusResponse> =
   return response.data
 }
 
+export const subscribeWithingsPush = async (): Promise<WithingsPushSubscribeResponse> => {
+  const { token } = auth.value
+  const response = await axios.post<WithingsPushSubscribeResponse>(
+    `${API_URL}/auth/withings/subscribe`,
+    {},
+    { headers: { Authorization: `Bearer ${token}` } },
+  )
+  return response.data
+}
+
 export const syncHomeAssistant = async (fullResync?: boolean): Promise<HomeAssistantSyncResponse> => {
   const { token } = auth.value
   const response = await axios.post<HomeAssistantSyncResponse>(
@@ -350,10 +364,12 @@ export const updateDropboxFolder = async (folderPath: string): Promise<DropboxFo
 
 interface ProviderSyncResponses {
   dropbox: DropboxSyncResponse
+  withings: WithingsSyncResponse
 }
 
 interface ProviderSyncStatusResponses {
   dropbox: DropboxSyncStatusResponse
+  withings: WithingsSyncStatusResponse
 }
 
 export type SyncProvider = keyof ProviderSyncResponses

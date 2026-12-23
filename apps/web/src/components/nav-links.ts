@@ -106,6 +106,11 @@ export const DATA_SOURCE_LINKS = [
     description: 'Activity files (Wahoo and others) from a Dropbox folder.',
   },
   {
+    label: 'Withings',
+    path: '/data-sources/withings',
+    description: 'Weight, body composition and blood pressure from Withings.',
+  },
+  {
     label: 'ActivityWatch (Desktop)',
     path: '/data-sources/activitywatch-desktop',
     description: 'Time spent in apps on your computer.',

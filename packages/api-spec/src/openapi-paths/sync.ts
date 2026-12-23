@@ -38,6 +38,9 @@ import {
   syncResponseSchema,
   syncStateResetQuerySchema,
   syncStravaBodySchema,
+  syncWithingsBodySchema,
+  withingsSyncResponseSchema,
+  withingsSyncStatusResponseSchema,
 } from '../schemas/sync.ts'
 import {
   ouraWebhookBodySchema,
@@ -47,6 +50,7 @@ import {
   stravaWebhookChallengeQuerySchema,
   stravaWebhookChallengeResponseSchema,
   webhookOkSchema,
+  withingsNotifyBodySchema,
 } from '../schemas/webhooks.ts'
 import { errorResponse } from './responses.ts'
 
@@ -348,6 +352,32 @@ export const paths: ZodOpenApiPathsObject = {
       " `queue` has the Strava job queue's counts when the queue runs on this server.",
     ),
   },
+  '/sync/withings': {
+    post: {
+      description:
+        'Sync body measurements from Withings: weight and body composition, blood pressure, heart rate, SpO2, temperature and VO2 max. Without full_resync it reads what Withings created or changed since a day before the last sync; a first sync or full_resync reads the last 365 days (or from start_date), and the background sync then walks the older history a year at a time. A measurement already in Aurboda, or deleted here, is left as it is. The same as the sync_withings MCP tool.',
+      requestBody: { content: { 'application/json': { schema: syncWithingsBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: withingsSyncResponseSchema } },
+          description: 'Sync result',
+        },
+        400: errorResponse('Invalid body, Withings not connected, or the integration is not available'),
+        500: errorResponse('The sync failed unexpectedly'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Withings measurements',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/withings/state': { delete: resetState('Withings', { keepsLastSync: true }) },
+  '/sync/withings/status': {
+    get: syncStatus(
+      'Withings',
+      withingsSyncStatusResponseSchema,
+      ' `push` tells whether Withings notifies this server of new measurements, and why it does not when the subscription failed.',
+    ),
+  },
   '/webhooks/garmin/{token}': {
     post: {
       description:
@@ -443,6 +473,32 @@ export const paths: ZodOpenApiPathsObject = {
         },
       },
       summary: 'Receive a Strava webhook event',
+      tags: ['Sync'],
+      'x-audience': 'webhook',
+    },
+  },
+  '/webhooks/withings': {
+    get: {
+      description:
+        'Answers 200 with an empty body, as Withings requires of the notify URL before it accepts a subscription (it checks with HEAD, which is served the same way).',
+      responses: { 200: { description: 'Reachable' } },
+      summary: 'Check the Withings notify URL',
+      tags: ['Sync'],
+      'x-audience': 'webhook',
+    },
+    post: {
+      description:
+        "Withings' data notification receiver, answered at once with 200 whatever the body, so Withings neither retries nor drops the subscription. Notifications are unsigned and only name a user: one for a connected user schedules that user's incremental sync a few seconds later (bursts are coalesced), whose window the notified range may widen by up to 30 days. A profile notice of unlink or delete only makes the server check the user's grant with Withings. Unknown users and unreadable bodies are ignored.",
+      requestBody: {
+        content: { 'application/x-www-form-urlencoded': { schema: withingsNotifyBodySchema } },
+      },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: webhookOkSchema } },
+          description: 'Notification acknowledged',
+        },
+      },
+      summary: 'Receive a Withings notification',
       tags: ['Sync'],
       'x-audience': 'webhook',
     },

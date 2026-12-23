@@ -85,6 +85,7 @@ const RescueTimeSource = lazyPage(
   'RescueTimeSource',
 )
 const StravaSource = lazyPage(() => import('./pages/DataSources/StravaSource.jsx'), 'StravaSource')
+const WithingsSource = lazyPage(() => import('./pages/DataSources/WithingsSource.jsx'), 'WithingsSource')
 const DeductionRules = lazyPage(() => import('./pages/DeductionRules/index.jsx'), 'DeductionRules')
 const DeductionRuleDetail = lazyPage(
   () => import('./pages/DeductionRules/RuleDetail.jsx'),
@@ -271,6 +272,7 @@ function AppShell() {
             <Route path="/data-sources/strava" component={StravaSource} />
             <Route path="/data-sources/gravl" component={GravlSource} />
             <Route path="/data-sources/dropbox" component={DropboxSource} />
+            <Route path="/data-sources/withings" component={WithingsSource} />
             <Route path="/data-sources/activitywatch-desktop" component={ActivityWatchDesktopSource} />
             <Route path="/data-sources/activitywatch-android" component={ActivityWatchAndroidSource} />
             <Route path="/data-sources/rescue-time" component={RescueTimeSource} />

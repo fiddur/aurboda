@@ -35,6 +35,7 @@ const buildApp = ({
   signedIn = true,
   strava = {},
   verifyMfa = vi.fn(),
+  withings = {},
 }: {
   centralDb?: Record<string, unknown>
   dropbox?: Record<string, unknown>
@@ -48,6 +49,7 @@ const buildApp = ({
   signedIn?: boolean
   strava?: Record<string, unknown>
   verifyMfa?: (...args: string[]) => Promise<unknown>
+  withings?: Record<string, unknown>
 } = {}) => {
   const httpd = express()
   httpd.use(express.json())
@@ -74,6 +76,7 @@ const buildApp = ({
     markNotificationsReadByType,
     oura: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...oura } as never,
     strava: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...strava } as never,
+    withings: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...withings } as never,
   })
   return httpd
 }
@@ -185,6 +188,41 @@ describe('POST /auth/oura/disconnect', () => {
     expect(res.body).toEqual({ error: 'db down', success: false })
     expect(resetSyncState).not.toHaveBeenCalled()
     expect(deleteOuraUserMappingsByUsername).not.toHaveBeenCalled()
+  })
+})
+
+describe('Withings disconnect and push subscription', () => {
+  test('disconnect drops the grant and resets the Withings sync state', async () => {
+    const disconnect = vi.fn().mockResolvedValue(undefined)
+    const res = await supertest(buildApp({ withings: { disconnect } })).post('/auth/withings/disconnect')
+    expect(res.status).toBe(200)
+    expect(disconnect).toHaveBeenCalledWith('alice')
+    expect(resetSyncState).toHaveBeenCalledWith('alice', 'withings')
+  })
+
+  test('disconnect answers 500 when it fails', async () => {
+    const disconnect = vi.fn().mockRejectedValue(new Error('db down'))
+    const res = await supertest(buildApp({ withings: { disconnect } })).post('/auth/withings/disconnect')
+    expect(res.status).toBe(500)
+    expect(resetSyncState).not.toHaveBeenCalled()
+  })
+
+  test('subscribe answers the push status for a connected user', async () => {
+    const push = { checked_at: '2026-12-19T10:00:00.000Z', error: 'appli 1: unreachable', status: 'failed' }
+    const subscribePush = vi.fn().mockResolvedValue(push)
+    const app = buildApp({ withings: { isConnected: vi.fn().mockResolvedValue(true), subscribePush } })
+    const res = await supertest(app).post('/auth/withings/subscribe')
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ push, success: true })
+    expect(subscribePush).toHaveBeenCalledWith('alice')
+  })
+
+  test('subscribe answers 400 when Withings is not connected', async () => {
+    const subscribePush = vi.fn()
+    const app = buildApp({ withings: { isConnected: vi.fn().mockResolvedValue(false), subscribePush } })
+    const res = await supertest(app).post('/auth/withings/subscribe')
+    expect(res.status).toBe(400)
+    expect(subscribePush).not.toHaveBeenCalled()
   })
 })
 
@@ -578,6 +616,7 @@ describe.each([
   ['oura', 'Oura', '/auth/oura/complete'],
   ['strava', 'Strava', '/auth/strava/complete'],
   ['gravl', 'Gravl', '/auth/gravl/complete'],
+  ['withings', 'Withings', '/auth/withings/complete'],
 ] as const)('POST the %s sign-in completion', (provider, name, path) => {
   const appWith = (complete: ReturnType<typeof vi.fn>, signedIn = true) =>
     buildApp({ [provider]: { complete }, signedIn })

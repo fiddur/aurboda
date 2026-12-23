@@ -29,6 +29,7 @@ const noSettings: SourceSettings = {
   oura_connected: false,
   rescue_time_key: null,
   strava_connected: false,
+  withings_connected: false,
   weather_enabled: false,
 }
 

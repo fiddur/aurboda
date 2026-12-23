@@ -207,6 +207,7 @@ describe('getHrvActivitiesCorrelation', () => {
       syncRescueTimeIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncWeatherIfNeeded: vi.fn().mockResolvedValue(undefined),
       syncDropboxIfNeeded: vi.fn().mockResolvedValue(undefined),
+      syncWithingsIfNeeded: vi.fn().mockResolvedValue(undefined),
     }
 
     await getHrvActivitiesCorrelation('testuser', 30, syncProvider)

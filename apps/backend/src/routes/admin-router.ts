@@ -83,6 +83,8 @@ export const createAdminRouter = (
     garmin: string
     garminPush: string
     gravl: string
+    withings: string
+    withingsNotify: string
   },
   userExists: (username: string) => Promise<boolean>,
   ouraWebhookManager?: OuraWebhookManager | null,
@@ -123,6 +125,8 @@ export const createAdminRouter = (
       smtp,
       dropboxAppKey,
       dropboxAppSecret,
+      withingsClientId,
+      withingsClientSecret,
     ] = await Promise.all([
       centralDb.getSignupMode(),
       centralDb.getAdminCount(),
@@ -150,6 +154,8 @@ export const createAdminRouter = (
       readSmtpSettings(centralDb),
       centralDb.getServerSetting('dropbox_app_key'),
       centralDb.getServerSetting('dropbox_app_secret'),
+      centralDb.getServerSetting('withings_client_id'),
+      centralDb.getServerSetting('withings_client_secret'),
     ])
     return {
       admin_count: adminCount,
@@ -196,6 +202,10 @@ export const createAdminRouter = (
       success: true,
       tag_actor_host: tagActorHost,
       trial_days: billing.trial_days,
+      withings_client_id_set: !!withingsClientId,
+      withings_client_secret_set: !!withingsClientSecret,
+      withings_notify_url: redirectUris.withingsNotify,
+      withings_redirect_uri: redirectUris.withings,
     }
   }
 

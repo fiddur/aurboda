@@ -27,6 +27,7 @@ import {
   syncRescueTimeBodySchema,
   syncStravaBodySchema,
   syncWeatherBodySchema,
+  syncWithingsBodySchema,
   type ActivityWatchSyncResponse,
   type ActivityWatchSyncResult,
   type ActivityWatchSyncStatusResponse,
@@ -79,6 +80,11 @@ import {
   type SyncOuraBody,
   type SyncRescueTimeBody,
   type SyncStravaBody,
+  type SyncWithingsBody,
+  type WithingsPushStatus,
+  type WithingsSyncResponse,
+  type WithingsSyncResult,
+  type WithingsSyncStatusResponse,
   type SyncResponse,
   syncStateResetQuerySchema,
   type SyncStateResetQuery,
@@ -110,9 +116,11 @@ const resetDataType = ({ data_type, dataType }: SyncStateResetQuery): string | u
 
 const errorMessageOf = (error: unknown): string => (error instanceof Error ? error.message : 'Unknown error')
 
-interface ProviderSyncRouteHandlers<StartResponse, StatusResponse> {
+interface ProviderSyncRouteHandlers<StartBody, StartResponse, StatusResponse> {
+  /** Validates the POST body; a POST without one takes none. */
+  validateStart?: AnyMiddleware
   /** Answers the POST's status code and body. */
-  start: (user: string) => Promise<{ code: number; body: StartResponse | BaseResponse }>
+  start: (user: string, body: StartBody) => Promise<{ code: number; body: StartResponse | BaseResponse }>
   status: (user: string) => Promise<StatusResponse>
   reset: (user: string) => Promise<void>
 }
@@ -121,18 +129,24 @@ interface ProviderSyncRouteHandlers<StartResponse, StatusResponse> {
  * POST `/<name>` (start a sync), GET `/<name>/status` and DELETE `/<name>/state` of a provider. Whatever a
  * handler throws is answered 500 with its message.
  */
-const mountProviderSyncRoutes = <StartResponse extends BaseResponse, StatusResponse extends BaseResponse>(
+const mountProviderSyncRoutes = <
+  StartBody,
+  StartResponse extends BaseResponse,
+  StatusResponse extends BaseResponse,
+>(
   router: TypedRouter,
   authMiddleware: AnyMiddleware,
   name: string,
-  handlers: ProviderSyncRouteHandlers<StartResponse, StatusResponse>,
+  handlers: ProviderSyncRouteHandlers<StartBody, StartResponse, StatusResponse>,
 ): void => {
-  router.post<ParamsDictionary, StartResponse | BaseResponse>(
+  const noBody: AnyMiddleware = (_req, _res, next) => next()
+  router.post<ParamsDictionary, StartResponse | BaseResponse, StartBody>(
     `/${name}`,
     authMiddleware,
+    handlers.validateStart ?? noBody,
     async (req, res) => {
       try {
-        const { body, code } = await handlers.start(req.user!)
+        const { body, code } = await handlers.start(req.user!, req.body)
         res.status(code).json(body)
       } catch (error) {
         res.status(500).json({ error: errorMessageOf(error), success: false })
@@ -268,6 +282,13 @@ export interface SyncRouterDeps {
   syncGravl?: (user: string, options: { fullResync?: boolean; startDate?: Date }) => Promise<GravlSyncResult>
   getGravlSyncStates?: (user: string) => Promise<ProviderSyncStatus[]>
   resetGravlSyncState?: (user: string) => Promise<void>
+  /** Answers null when the user has not connected Withings. */
+  syncWithings: (
+    user: string,
+    options: { fullResync?: boolean; startDate?: Date },
+  ) => Promise<WithingsSyncResult | null>
+  getWithingsSyncStatus: (user: string) => Promise<{ states: ProviderSyncStatus[]; push: WithingsPushStatus }>
+  resetWithingsSyncState: (user: string) => Promise<void>
   /** Absent when the Home Assistant integration is not wired (tests). */
   syncHomeAssistant?: (
     user: string,
@@ -874,6 +895,26 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
     }
   })
 
+  mountProviderSyncRoutes<SyncWithingsBody, WithingsSyncResponse, WithingsSyncStatusResponse>(
+    router,
+    authMiddleware,
+    'withings',
+    {
+      reset: deps.resetWithingsSyncState,
+      start: async (user, { full_resync, start_date }) => {
+        const result = await deps.syncWithings(user, {
+          fullResync: full_resync,
+          startDate: start_date ? new Date(start_date) : undefined,
+        })
+        return result
+          ? { body: { result, success: true }, code: 200 }
+          : { body: { error: 'Withings is not connected', success: false }, code: 400 }
+      },
+      status: async (user) => ({ ...(await deps.getWithingsSyncStatus(user)), success: true }),
+      validateStart: validateBody(syncWithingsBodySchema),
+    },
+  )
+
   router.post<Record<string, never>, HomeAssistantSyncResponse, SyncHomeAssistantBody>(
     '/home-assistant',
     authMiddleware,
@@ -978,17 +1019,22 @@ export const createSyncRouter = (deps: SyncRouterDeps, authMiddleware: AnyMiddle
     }
   })
 
-  mountProviderSyncRoutes<DropboxSyncResponse, DropboxSyncStatusResponse>(router, authMiddleware, 'dropbox', {
-    reset: async (user) => deps.resetDropboxSyncState?.(user),
-    start: async (user) =>
-      deps.startDropboxSync
-        ? { body: { status: await deps.startDropboxSync(user), success: true }, code: 202 }
-        : { body: { error: 'Dropbox integration is not available', success: false }, code: 400 },
-    status: async (user) => ({
-      states: deps.getDropboxSyncStates ? await deps.getDropboxSyncStates(user) : [],
-      success: true,
-    }),
-  })
+  mountProviderSyncRoutes<unknown, DropboxSyncResponse, DropboxSyncStatusResponse>(
+    router,
+    authMiddleware,
+    'dropbox',
+    {
+      reset: async (user) => deps.resetDropboxSyncState?.(user),
+      start: async (user) =>
+        deps.startDropboxSync
+          ? { body: { status: await deps.startDropboxSync(user), success: true }, code: 202 }
+          : { body: { error: 'Dropbox integration is not available', success: false }, code: 400 },
+      status: async (user) => ({
+        states: deps.getDropboxSyncStates ? await deps.getDropboxSyncStates(user) : [],
+        success: true,
+      }),
+    },
+  )
 
   // Get pending outbound sync entries for the Android app to write to Health Connect
   router.get<ParamsDictionary, OutboundSyncResponse>('/outbound', authMiddleware, async (req, res) => {

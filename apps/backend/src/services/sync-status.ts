@@ -17,6 +17,7 @@ export const syncStatusProviders = [
   'home_assistant',
   'weather',
   'dropbox',
+  'withings',
 ] as const satisfies readonly Exclude<SyncProviderType, 'all'>[]
 
 export interface SyncStatus {

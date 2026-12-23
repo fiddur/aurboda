@@ -329,6 +329,8 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     isAdmin,
     dropboxToken,
     dropboxConfigured,
+    withingsToken,
+    withingsConfigured,
   ] = await Promise.all([
     getSettings(user),
     getOAuthToken(user, 'oura'),
@@ -352,6 +354,8 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     centralDb.isAdmin(user),
     getOAuthToken(user, 'dropbox'),
     isOAuthAppConfigured(centralDb, 'dropbox'),
+    getOAuthToken(user, 'withings'),
+    isOAuthAppConfigured(centralDb, 'withings'),
   ])
   const { zones, source } = hrZonesFromSettings(settings)
   // Mirrors the client's credential order: an OAuth grant wins over a pasted token.
@@ -398,6 +402,8 @@ export const getSettingsResponse = async (user: string): Promise<SettingsRespons
     strava_configured: !!stravaClientId && !!stravaClientSecret,
     strava_connected: hasAccessToken(stravaToken),
     success: true,
+    withings_configured: withingsConfigured,
+    withings_connected: hasAccessToken(withingsToken),
   }
 }
 
@@ -451,6 +457,8 @@ const buildErrorSettingsResponse = async (errorMessage: string): Promise<Setting
     garmin_session_connected: false,
     oura_connected: false,
     strava_configured: false,
+    withings_configured: false,
+    withings_connected: false,
     strava_connected: false,
     success: false,
   }

@@ -15,6 +15,7 @@ import { dropboxRedirectUri } from '../integrations/dropbox/client.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminPushUrl } from '../integrations/garmin/push.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
+import { withingsNotifyUrl, withingsRedirectUri } from '../integrations/withings/client.ts'
 import { createTokenBucketLimiter } from '../services/rate-limit.ts'
 import { createAdminRouter } from './admin-router.ts'
 
@@ -23,6 +24,8 @@ const redirectUris = {
   garmin: garminOAuthRedirectUri('https://api.example.test/api'),
   garminPush: garminPushUrl('https://api.example.test/api', 'fake-session-secret'),
   gravl: gravlRedirectUri('https://api.example.test/api'),
+  withings: withingsRedirectUri('https://api.example.test/api'),
+  withingsNotify: withingsNotifyUrl('https://api.example.test/api'),
 }
 
 const centralDb = {
@@ -304,6 +307,29 @@ describe('admin settings', () => {
     await supertest(buildApp()).patch('/admin/settings').send({ garmin_client_secret: null })
     expect(centralDb.setServerSetting).toHaveBeenCalledWith('garmin_client_secret', '')
     expect(centralDb.setServerSetting).not.toHaveBeenCalledWith('garmin_client_id', expect.anything())
+  })
+})
+
+describe('Withings credentials', () => {
+  test('GET returns the Withings callback and notify URLs', async () => {
+    const res = await supertest(buildApp()).get('/admin/settings')
+    expect(res.body.withings_redirect_uri).toBe('https://api.example.test/api/auth/withingscb')
+    expect(res.body.withings_notify_url).toBe('https://api.example.test/api/webhooks/withings')
+    expect(res.body.withings_client_id_set).toBe(false)
+  })
+
+  test('PATCH stores the Withings credentials and clears them with null', async () => {
+    vi.mocked(centralDb.setServerSetting).mockClear()
+    const set = await supertest(buildApp())
+      .patch('/admin/settings')
+      .send({ withings_client_id: 'fake-withings-id', withings_client_secret: 'fake-withings-secret' })
+    expect(set.status).toBe(200)
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('withings_client_id', 'fake-withings-id')
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('withings_client_secret', 'fake-withings-secret')
+
+    vi.mocked(centralDb.setServerSetting).mockClear()
+    await supertest(buildApp()).patch('/admin/settings').send({ withings_client_secret: null })
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('withings_client_secret', '')
   })
 })
 

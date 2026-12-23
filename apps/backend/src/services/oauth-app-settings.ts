@@ -4,6 +4,7 @@ import type { OAuth2CredentialGetter } from './oauth2-client.ts'
 /** The server settings that hold each OAuth data source's app: its client id (Dropbox: app key) and secret. */
 export const OAUTH_APP_SETTINGS = {
   dropbox: ['dropbox_app_key', 'dropbox_app_secret'],
+  withings: ['withings_client_id', 'withings_client_secret'],
 } as const
 
 export type OAuthAppProvider = keyof typeof OAUTH_APP_SETTINGS

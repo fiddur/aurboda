@@ -237,6 +237,7 @@ export type SyncIntervalProvider =
   | 'oura'
   | 'rescuetime'
   | 'weather'
+  | 'withings'
 
 /**
  * Background poll interval for one pull-based provider (#1042). Empty means

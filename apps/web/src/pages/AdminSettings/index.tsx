@@ -207,6 +207,36 @@ const DropboxApiSection = () => (
   />
 )
 
+const WithingsApiSection = () => (
+  <OAuthAppCredentialsSection
+    providerName="Withings"
+    fields={[
+      {
+        name: 'withings_client_id',
+        placeholder: 'Client ID',
+        plain: true,
+        updatePlaceholder: 'Enter new client ID to update',
+      },
+      {
+        name: 'withings_client_secret',
+        placeholder: 'Client Secret',
+        updatePlaceholder: 'Enter new client secret to update',
+      },
+    ]}
+    description={(settings) => (
+      <p class="field-description">
+        Create an application in the{' '}
+        <a href="https://developer.withings.com/dashboard/" target="_blank" rel="noopener noreferrer">
+          Withings developer dashboard
+        </a>{' '}
+        with the callback URL <code>{settings?.withings_redirect_uri ?? '…'}</code>. Aurboda subscribes each
+        user to measurement notifications at <code>{settings?.withings_notify_url ?? '…'}</code>, which must
+        be reachable from the internet.
+      </p>
+    )}
+  />
+)
+
 // eslint-disable-next-line complexity -- simple form with save/clear handlers
 function GarminApiSection() {
   const queryClient = useQueryClient()
@@ -679,6 +709,8 @@ function IntegrationsSection() {
       <GravlApiSection />
 
       <DropboxApiSection />
+
+      <WithingsApiSection />
 
       <GarminApiSection />
 

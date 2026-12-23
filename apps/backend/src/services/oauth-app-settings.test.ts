@@ -26,13 +26,13 @@ describe('appCredentialsFromSettings', () => {
     const db = centralDbWith({ dropbox_app_key: 'key' })
     await expect(appCredentialsFromSettings(db, 'dropbox')()).resolves.toBeNull()
     await expect(isOAuthAppConfigured(db, 'dropbox')).resolves.toBe(false)
-    await expect(isOAuthAppConfigured(centralDbWith({}), 'dropbox')).resolves.toBe(false)
+    await expect(isOAuthAppConfigured(centralDbWith({}), 'withings')).resolves.toBe(false)
   })
 })
 
 describe('OAUTH_APP_SETTING_KEYS', () => {
   it('lists every provider setting', () => {
-    expect(OAUTH_APP_SETTING_KEYS).toContain('dropbox_app_secret')
-    expect(OAUTH_APP_SETTING_KEYS).toHaveLength(2)
+    expect(OAUTH_APP_SETTING_KEYS).toContain('withings_client_secret')
+    expect(OAUTH_APP_SETTING_KEYS).toHaveLength(4)
   })
 })

@@ -1,16 +1,19 @@
 /**
  * Webhook integrations: Strava push (always-on when stravaQueue available),
- * Oura push (admin-configurable) and the Garmin Developer Program push. Returns post-listen callbacks that need to
+ * Oura push (admin-configurable), Withings notifications and the Garmin Developer Program push. Returns post-listen callbacks that need to
  * run after `httpd.listen()` so the server is reachable when external
  * verification requests arrive.
  */
 import type { Express } from 'express'
+
+import { urlencoded } from 'express'
 
 import type { GarminOAuthClient } from '../integrations/garmin/oauth-client.ts'
 import type { GarminLifecycleDeps, GarminLifecycleJob } from '../integrations/garmin/push-lifecycle.ts'
 import type { GarminPushJob, GarminPushProcessDeps } from '../integrations/garmin/push.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { OuraDataType } from '../integrations/oura/sync.ts'
+import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
 import type { GarminPushQueue } from '../services/garmin-push-queue.ts'
@@ -46,10 +49,15 @@ import {
 } from '../integrations/garmin/push.ts'
 import { syncOuraDataType } from '../integrations/oura/sync.ts'
 import { createStravaWebhookRouter } from '../integrations/strava/webhook-router.ts'
+import {
+  createWithingsWebhookRouter,
+  type WithingsWebhookRouter,
+} from '../integrations/withings/webhook-router.ts'
 import { auditError, auditInfo, auditWarn } from '../services/audit-log.ts'
 import { createOuraWebhookManager } from '../services/oura-webhook-manager.ts'
 import { getSettings } from '../services/settings.ts'
 import { createStravaWebhookManager } from '../services/strava-webhook-manager.ts'
+import { syncWithingsForUser } from '../services/withings-sync.ts'
 
 type OuraClient = ReturnType<typeof ouraClient>
 type StravaCredentialGetter = () => Promise<{ clientId: string; clientSecret: string }>
@@ -295,4 +303,36 @@ export const setupGarminPush = ({
         ),
     }),
   )
+}
+
+interface WithingsWebhookSetupDeps {
+  httpd: Express
+  centralDb: CentralDb
+  withings: WithingsClient
+  onActivitySynced: ActivityNotifier
+  /** Notifications for a read-only account are acknowledged but not acted on. */
+  isReadOnly?: (user: string) => Promise<boolean>
+}
+
+/** Mounts the endpoint Withings sends data notifications to (`withingsNotifyUrl`), with its form parser. */
+export const setupWithingsWebhook = ({
+  httpd,
+  centralDb,
+  withings,
+  onActivitySynced,
+  isReadOnly = async () => false,
+}: WithingsWebhookSetupDeps): WithingsWebhookRouter => {
+  const router = createWithingsWebhookRouter({
+    getUsernameByWithingsUserId: (withingsUserId) => centralDb.getUsernameByWithingsUserId(withingsUserId),
+    syncWithingsForUser: async (username, notifiedWindow) => {
+      if (await isReadOnly(username)) return
+      await syncWithingsForUser(username, withings, { notifiedWindow }, onActivitySynced)
+    },
+    verifyWithingsGrant: async (username) => {
+      const outcome = await withings.verifyGrant(username)
+      auditInfo(username, 'auth', `Withings grant checked after an unlink notice: ${outcome}`)
+    },
+  })
+  httpd.use('/webhooks/withings', urlencoded({ extended: false, limit: '16kb' }), router)
+  return router
 }

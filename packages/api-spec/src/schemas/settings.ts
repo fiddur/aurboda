@@ -115,7 +115,7 @@ export const syncIntervalsSchema = z
   .record(
     z.string().meta({
       description:
-        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather, dropbox) or "default"',
+        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather, dropbox, withings) or "default"',
     }),
     z.number().int().min(5).max(1440).meta({ description: 'Poll interval in minutes (5–1440)' }),
   )
@@ -813,6 +813,13 @@ export const userSettingsResponseSchema = baseResponseSchema
     gravl_connection: z.enum(['oauth', 'token']).nullable().default(null).meta({
       description: 'How Gravl is connected: an OAuth grant, a personal token, or null when not connected',
     }),
+    withings_configured: z.boolean().default(false).meta({
+      description: 'Whether a Withings OAuth app is configured on the server (enables "Connect Withings")',
+    }),
+    withings_connected: z
+      .boolean()
+      .default(false)
+      .meta({ description: 'Whether Withings is connected via OAuth' }),
     home_assistant_url: z.string().nullable().default(null).meta({ description: 'Home Assistant base URL' }),
     home_assistant_entity_id: z
       .string()
