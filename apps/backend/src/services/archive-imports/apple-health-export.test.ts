@@ -6,7 +6,6 @@ import {
   groupInBedSamples,
   groupSleepSamples,
   healthInBedData,
-  healthInBedSample,
   healthMetricSample,
   healthMetricSpecs,
   healthMindfulSession,
@@ -208,8 +207,9 @@ describe('sleep', () => {
     expect(stage(`${V}AsleepUnspecified`)).toMatchObject({ stage: 2 })
     expect(stage(`${V}Asleep`)).toMatchObject({ stage: 2 })
     expect(stage('4')).toMatchObject({ stage: 5 })
-    expect(stage(`${V}InBed`)).toBe('in_bed')
-    expect(stage('0')).toBe('in_bed')
+    expect(stage(`${V}InBed`)).toMatchObject({ in_bed: true, source_name: 'Watch', stage: 0 })
+    expect(stage('0')).toMatchObject({ in_bed: true })
+    expect(stage(`${V}AsleepCore`)).not.toHaveProperty('in_bed')
     expect(stage('dozing')).toBeNull()
   })
 
@@ -228,7 +228,7 @@ describe('sleep', () => {
         'AutoSleep',
       ),
     )
-    const periods = groupSleepSamples([...samples, other].filter((s) => s !== null && s !== 'in_bed'))
+    const periods = groupSleepSamples([...samples, other].filter((s) => s !== null))
     expect(
       periods.map((p) => [
         p.source_name,
@@ -288,17 +288,12 @@ describe('sleep', () => {
     expect(healthSleepData({ ...second, stages: second.stages.slice(0, 1) })).toBeNull()
   })
 
-  test('reads time in bed as periods of unstaged sleep, its minutes counted once, its id apart', () => {
+  test('reads time in bed as periods stored with no stages and no time asleep, its id apart', () => {
     const samples = [
       ['2017-03-01 23:00:00 +0100', '2017-03-02 06:00:00 +0100'],
       ['2017-03-02 05:30:00 +0100', '2017-03-02 07:00:00 +0100'],
-    ].map(([start, end]) => healthInBedSample(sleepRecord(`${V}InBed`, start, end, 'iPhone')))
-    expect(samples[0]).toMatchObject({ source_name: 'iPhone', stage: 2 })
-    expect(
-      healthInBedSample(
-        sleepRecord(`${V}AsleepCore`, '2017-03-01 23:00:00 +0100', '2017-03-02 06:00:00 +0100'),
-      ),
-    ).toBeNull()
+    ].map(([start, end]) => healthSleepSample(sleepRecord(`${V}InBed`, start, end, 'iPhone')))
+    expect(samples[0]).toMatchObject({ in_bed: true, source_name: 'iPhone' })
 
     const [period, ...rest] = groupInBedSamples(samples.filter((s) => s !== null))
     expect(rest).toEqual([])
@@ -308,12 +303,7 @@ describe('sleep', () => {
       source_name: 'iPhone',
       start_ms: Date.parse('2017-03-01T22:00:00Z'),
     })
-    expect(healthInBedData(period)).toMatchObject({
-      in_bed_only: true,
-      minutes_asleep: 480,
-      minutes_in_bed: 480,
-      source_name: 'iPhone',
-    })
+    expect(healthInBedData(period)).toEqual({ source_name: 'iPhone' })
     expect(mergeSleepPeriods([period]).in_bed).toBe(true)
     expect(sleepExternalId(period)).toMatch(/^apple-health-sleep-[0-9a-f]{24}$/)
     expect(sleepExternalId(period)).not.toBe(sleepExternalId({ ...period, in_bed: undefined }))

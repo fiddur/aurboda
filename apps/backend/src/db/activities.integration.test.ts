@@ -11,6 +11,7 @@ import {
   fetchCategoryMap,
   findActivityByExternalId,
   findActivityByGarminActivityId,
+  findActivityRowsByExternalIds,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findAdjacentActivity,
@@ -18,7 +19,6 @@ import {
   findEquivalentActivity,
   findEquivalentsInSource,
   findLiveActivitiesNear,
-  findLiveActivityEndTimesByExternalIds,
   findLiveActivityNear,
   findSameInstantManualActivities,
   getActivities,
@@ -2052,8 +2052,8 @@ describe('Activities Integration Tests', () => {
     })
   })
 
-  describe('findLiveActivityEndTimesByExternalIds', () => {
-    test('answers the id, start and end of each live row of the source, and leaves the others out', async () => {
+  describe('findActivityRowsByExternalIds', () => {
+    test('answers the id, deletion, start and end of each row of the source, and leaves the others out', async () => {
       const user = getTestUser()
       const start = new Date('2016-06-27T04:32:58Z')
       const base: Activity = { activity_type: 'biking', source: 'apple_health', start_time: start }
@@ -2062,20 +2062,21 @@ describe('Activities Integration Tests', () => {
         end_time: start,
         external_id: 'apple-health-workout-1',
       })
-      await insertActivity(user, { ...base, external_id: 'apple-health-workout-2' })
+      const deletedId = await insertActivity(user, { ...base, external_id: 'apple-health-workout-2' })
       await softDeleteActivityByExternalId(user, 'apple_health', 'apple-health-workout-2')
       await insertActivity(user, { ...base, external_id: 'apple-health-workout-3', source: 'strava' })
 
-      const rows = await findLiveActivityEndTimesByExternalIds(user, 'apple_health', [
+      const rows = await findActivityRowsByExternalIds(user, 'apple_health', [
         'apple-health-workout-1',
         'apple-health-workout-2',
         'apple-health-workout-3',
       ])
 
-      expect([...rows.entries()]).toEqual([
-        ['apple-health-workout-1', { end_time: start, id, start_time: start }],
+      expect([...rows.entries()].sort()).toEqual([
+        ['apple-health-workout-1', { deleted: false, end_time: start, id, start_time: start }],
+        ['apple-health-workout-2', { deleted: true, end_time: null, id: deletedId, start_time: start }],
       ])
-      expect((await findLiveActivityEndTimesByExternalIds(user, 'apple_health', [])).size).toBe(0)
+      expect((await findActivityRowsByExternalIds(user, 'apple_health', [])).size).toBe(0)
     })
   })
 

@@ -260,35 +260,28 @@ const SLEEP_STAGES: Record<string, number> = {
 const SLEEP_RAW_STAGES: Record<string, number> = { 1: 2, 2: 1, 3: 4, 4: 5, 5: 6 }
 const IN_BED = new Set(['HKCategoryValueSleepAnalysisInBed', '0'])
 
+/** Health Connect's unknown stage, which the time of an in-bed sample is kept under until it is grouped. */
+const UNKNOWN_STAGE = 0
+
 export interface HealthSleepSample {
   source_name: string
   start: Date
   end: Date
   stage: number
+  /** Time in bed (the iPhone's bedtime schedule), which is not sleep. */
+  in_bed?: true
 }
 
-/**
- * A sleep analysis `Record` as a stage, `in_bed` for time in bed (the iPhone's bedtime schedule, which is not sleep),
- * or null when unreadable.
- */
-export const healthSleepSample = (record: HealthElement): HealthSleepSample | 'in_bed' | null => {
+/** A sleep analysis `Record` as a stage, or as time in bed tagged `in_bed`; null when unreadable. */
+export const healthSleepSample = (record: HealthElement): HealthSleepSample | null => {
   const attributes = attributesOf(record)
   const value = attributes.value ?? ''
-  if (IN_BED.has(value)) return 'in_bed'
-  const stage = SLEEP_STAGES[value] ?? SLEEP_RAW_STAGES[value]
+  const inBed = IN_BED.has(value)
+  const stage = inBed ? UNKNOWN_STAGE : (SLEEP_STAGES[value] ?? SLEEP_RAW_STAGES[value])
   const start = parseHealthTime(attributes.startDate)
   const end = parseHealthTime(attributes.endDate)
   if (stage === undefined || !start || !end || end <= start) return null
-  return { end, source_name: attributes.sourceName ?? '', stage, start }
-}
-
-/** An in-bed `Record` as time asleep of no known stage, for a night no source has stages of; null when unreadable. */
-export const healthInBedSample = (record: HealthElement): HealthSleepSample | null => {
-  const attributes = attributesOf(record)
-  const start = parseHealthTime(attributes.startDate)
-  const end = parseHealthTime(attributes.endDate)
-  if (!IN_BED.has(attributes.value ?? '') || !start || !end || end <= start) return null
-  return { end, source_name: attributes.sourceName ?? '', stage: 2, start }
+  return { end, source_name: attributes.sourceName ?? '', stage, start, ...(inBed ? { in_bed: true } : {}) }
 }
 
 /** Samples of one source further apart than this are different sleeps. */
@@ -366,30 +359,13 @@ export const healthSleepData = (period: HealthSleepPeriod): Record<string, unkno
   }
 }
 
-/** Minutes covered by the stages, time covered by more than one counted once. */
-const coveredMinutes = (stages: SleepStage[]): number => {
-  let covered = 0
-  let reached = -Infinity
-  for (const stage of stages.toSorted((a, b) => a.startTime.localeCompare(b.startTime))) {
-    const start = Math.max(Date.parse(stage.startTime), reached)
-    const end = Date.parse(stage.endTime)
-    if (end > start) covered += end - start
-    reached = Math.max(reached, end)
-  }
-  return Math.round(covered / MINUTE_MS)
-}
-
-/** The data of a sleep stored from an in-bed period: its time in bed counted as asleep, flagged as bed time. */
-export const healthInBedData = (period: HealthSleepPeriod): Record<string, unknown> => {
-  const minutes = coveredMinutes(period.stages)
-  return {
-    in_bed_only: true,
-    minutes_asleep: minutes,
-    minutes_in_bed: minutes,
-    source_name: period.source_name,
-    stages: period.stages,
-  }
-}
+/**
+ * The data of a sleep stored from an in-bed period: no stages and no time asleep, since time in bed is not sleep. Its
+ * time in bed is the activity's length.
+ */
+export const healthInBedData = (period: HealthSleepPeriod): Record<string, unknown> => ({
+  source_name: period.source_name,
+})
 
 const hashOf = (...parts: string[]): string =>
   createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 24)

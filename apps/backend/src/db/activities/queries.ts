@@ -358,41 +358,33 @@ export const findDeletedActivityByExternalId = async (
   return result.rows.length > 0 ? mapActivityRow(result.rows[0]) : null
 }
 
-/** Whether each external id is stored, and whether it was deleted here; an id never stored is absent. */
-export const findActivityStatesByExternalIds = async (
-  user: string,
-  source: string,
-  externalIds: string[],
-): Promise<Map<string, 'live' | 'deleted'>> => {
-  if (externalIds.length === 0) return new Map()
-  const result = await query(
-    user,
-    `SELECT external_id, deleted_at IS NOT NULL AS deleted
-       FROM activities
-      WHERE source = $1 AND external_id = ANY($2::text[])`,
-    [source, externalIds],
-  )
-  return new Map(result.rows.map((row) => [row.external_id as string, row.deleted ? 'deleted' : 'live']))
+export interface ActivityRowState {
+  id: string
+  /** Deleted here: an import must not bring it back. */
+  deleted: boolean
+  start_time: Date
+  end_time: Date | null
 }
 
-/** Each live row's id and end by external id, of the source; an id with no live row is absent. */
-export const findLiveActivityEndTimesByExternalIds = async (
+/** Each stored row of the source by external id, live or deleted here; an id never stored is absent. */
+export const findActivityRowsByExternalIds = async (
   user: string,
   source: string,
   externalIds: string[],
-): Promise<Map<string, { id: string; start_time: Date; end_time: Date | null }>> => {
+): Promise<Map<string, ActivityRowState>> => {
   if (externalIds.length === 0) return new Map()
   const result = await query(
     user,
-    `SELECT external_id, id, start_time, end_time
+    `SELECT external_id, id, deleted_at IS NOT NULL AS deleted, start_time, end_time
        FROM activities
-      WHERE source = $1 AND external_id = ANY($2::text[]) AND deleted_at IS NULL`,
+      WHERE source = $1 AND external_id = ANY($2::text[])`,
     [source, externalIds],
   )
   return new Map(
     result.rows.map((row) => [
       row.external_id as string,
       {
+        deleted: row.deleted as boolean,
         end_time: (row.end_time as Date | null) ?? null,
         id: row.id as string,
         start_time: row.start_time as Date,
@@ -400,6 +392,19 @@ export const findLiveActivityEndTimesByExternalIds = async (
     ]),
   )
 }
+
+/** Whether each external id is stored, and whether it was deleted here; an id never stored is absent. */
+export const findActivityStatesByExternalIds = async (
+  user: string,
+  source: string,
+  externalIds: string[],
+): Promise<Map<string, 'live' | 'deleted'>> =>
+  new Map(
+    [...(await findActivityRowsByExternalIds(user, source, externalIds))].map(([externalId, row]) => [
+      externalId,
+      row.deleted ? 'deleted' : 'live',
+    ]),
+  )
 
 export interface ActivityTrackState {
   activity_id: string

@@ -170,7 +170,7 @@ describe('Apple Health import', () => {
     expect(items().find((i) => i.key.startsWith('in-bed:'))).toMatchObject({
       key: 'in-bed:2024-04-30T21:00:00.000Z:iPhone',
       message: 'Sleep stages of this night imported from Watch',
-      outcome: 'skipped',
+      outcome: 'duplicate',
     })
   })
 
@@ -189,7 +189,7 @@ describe('Apple Health import', () => {
     expect(fake.activities).toHaveLength(1)
     expect(fake.activities[0]).toMatchObject({
       activity_type: 'sleep',
-      data: { in_bed_only: true, minutes_asleep: 480, minutes_in_bed: 480, source_name: 'iPhone' },
+      data: { source_name: 'iPhone' },
       end_time: new Date('2017-03-02T06:00:00Z'),
       source: 'apple_health',
       start_time: new Date('2017-03-01T22:00:00Z'),
@@ -215,7 +215,19 @@ describe('Apple Health import', () => {
     expect(fake.activities).toHaveLength(1)
   })
 
-  test('time in bed of a night a Watch has stages of, sent in a later part, is skipped', async () => {
+  test('time in bed of a night whose only stages are awake is stored as time in bed', async () => {
+    const { complete, fake, items, send } = await start()
+    await send(part(1), wrap(rec(SLEEP, '2017-03-01T23:00:00Z', '2017-03-01T23:30:00Z', `${V}Awake`)))
+    await send(part(2), wrap(inBed('2017-03-01T22:00:00Z', '2017-03-02T06:00:00Z')))
+
+    await complete()
+
+    expect(fake.activities.map((a) => a.title)).toEqual(['Sleep (time in bed)'])
+    expect(fake.activities[0].data).toEqual({ source_name: 'iPhone' })
+    expect(items().find((i) => i.key.startsWith('in-bed:'))?.outcome).toBe('imported')
+  })
+
+  test('time in bed of a night a Watch has stages of, sent in a later part, is a duplicate', async () => {
     const { complete, fake, items, send } = await start()
     await send(
       part(1),
@@ -231,7 +243,7 @@ describe('Apple Health import', () => {
     expect(fake.activities.map((a) => a.title)).toEqual(['Sleep'])
     expect(items().find((i) => i.key.startsWith('in-bed:'))).toMatchObject({
       message: 'Sleep stages of this night imported from Watch',
-      outcome: 'skipped',
+      outcome: 'duplicate',
     })
   })
 

@@ -250,12 +250,7 @@ describe('Apple Health import through the database', () => {
       ['biking', '2016-06-27T04:32:58.000Z', '2016-06-27T05:32:10.000Z'],
       ['sleep', '2017-03-01T22:00:00.000Z', '2017-03-02T06:00:00.000Z'],
     ])
-    expect(old(await activities())[1].data).toMatchObject({
-      in_bed_only: true,
-      minutes_asleep: 480,
-      minutes_in_bed: 480,
-      source_name: 'iPhone',
-    })
+    expect(old(await activities())[1].data).toEqual({ source_name: 'iPhone' })
     expect(
       (await first.items())
         .map((item) => `${item.key.startsWith(XML) ? 'part' : item.key.split(':')[0]} ${item.outcome}`)

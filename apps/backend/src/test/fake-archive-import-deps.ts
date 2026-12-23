@@ -258,19 +258,6 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       activityHasTrack: hasTrack,
       findEquivalentActivity: findEquivalent,
       findLiveActivitiesNear: findLiveNearAll,
-      findLiveActivityEndTimes: async (_user, source, externalIds) =>
-        new Map(
-          fake.activities.flatMap((a) =>
-            a.id && a.source === source && externalIds.includes(a.external_id ?? '') && live(a)
-              ? [
-                  [
-                    a.external_id ?? '',
-                    { end_time: a.end_time ?? null, id: a.id, start_time: a.start_time },
-                  ] as const,
-                ]
-              : [],
-          ),
-        ),
       getUserTimezone: async () => userTimezone,
       insertActivity: insertNew,
       insertLocations: insertNewLocations,
@@ -319,6 +306,20 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
             return typeof value === 'number' && value >= min && value <= max
           })
           .sort((a, b) => a.key.localeCompare(b.key)),
+      /** The rows of `activities` whose external id has a state; a state with no row has none. */
+      findActivityRows: async (_user, source, externalIds) =>
+        new Map(
+          fake.activities.flatMap((a) =>
+            a.id && a.source === source && externalIds.includes(a.external_id ?? '')
+              ? [
+                  [
+                    a.external_id ?? '',
+                    { deleted: !live(a), end_time: a.end_time ?? null, id: a.id, start_time: a.start_time },
+                  ] as const,
+                ]
+              : [],
+          ),
+        ),
       findActivityStates: async (_user, _source, externalIds) =>
         new Map(
           externalIds.flatMap((id) => (fake.states.has(id) ? [[id, fake.states.get(id)!] as const] : [])),

@@ -5,6 +5,7 @@ import type {
   ArchiveImportRunRecord,
   createArchiveImportRun,
   findActivityByExternalId,
+  findActivityRowsByExternalIds,
   findActivityStatesByExternalIds,
   findActivityTrackStatesByExternalIds,
   findActivitiesMissingTrackPoints,
@@ -12,7 +13,6 @@ import type {
   findCompletedArchiveImportItems,
   findEquivalentActivity,
   findLiveActivitiesNear,
-  findLiveActivityEndTimesByExternalIds,
   findLiveActivityNear,
   findRawRecordDataInRange,
   findRawRecordExternalIds,
@@ -64,6 +64,7 @@ export interface ArchiveImportDb {
   findItemsInRange: typeof findArchiveImportItemsInRange
   findCompletedItems: typeof findCompletedArchiveImportItems
   findActivityStates: typeof findActivityStatesByExternalIds
+  findActivityRows: typeof findActivityRowsByExternalIds
   findActivityTrackStates: typeof findActivityTrackStatesByExternalIds
   markActivityDetailSynced: typeof markActivityDetailSynced
   mergeActivityData: typeof mergeActivityData
@@ -125,7 +126,6 @@ export interface AppleHealthArchiveImportDeps {
   insertActivity: typeof insertActivity
   findEquivalentActivity: typeof findEquivalentActivity
   findLiveActivitiesNear: typeof findLiveActivitiesNear
-  findLiveActivityEndTimes: typeof findLiveActivityEndTimesByExternalIds
   updateActivity: typeof updateActivity
   activityHasTrack: typeof activityHasTrack
   insertLocations: typeof insertLocations

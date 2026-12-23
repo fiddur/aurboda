@@ -25,7 +25,6 @@ import {
   groupInBedSamples,
   groupSleepSamples,
   healthInBedData,
-  healthInBedSample,
   healthSleepData,
   healthSleepSample,
   type HealthSleepPeriod,
@@ -93,10 +92,9 @@ const readMetric = (content: PartContent, record: HealthElement, type: string, s
 
 const readSleep = (content: PartContent, record: HealthElement) => {
   const sample = healthSleepSample(record)
-  const inBed = sample === 'in_bed' ? healthInBedSample(record) : null
-  if (inBed) content.in_bed.push(inBed)
-  else if (sample && sample !== 'in_bed') content.sleep.push(sample)
-  else content.unusable++
+  if (!sample) content.unusable++
+  else if (sample.in_bed) content.in_bed.push(sample)
+  else content.sleep.push(sample)
 }
 
 const readMindful = (content: PartContent, record: HealthElement) => {
@@ -261,19 +259,20 @@ const importActivities = async (
       .filter((item) => item.outcome !== 'indexed' && item.outcome !== 'failed')
       .map((item) => [item.key, item]),
   )
-  const externalIds = activities.map((a) => a.external_id)
-  const states = await ctx.deps.db.findActivityStates(ctx.user, SOURCE, externalIds)
-  const stored = await ctx.deps.appleHealth.findLiveActivityEndTimes(ctx.user, SOURCE, externalIds)
+  const rows = await ctx.deps.db.findActivityRows(
+    ctx.user,
+    SOURCE,
+    activities.map((a) => a.external_id),
+  )
   for (const activity of activities) {
     const before = settled.get(activity.key)
+    const row = rows.get(activity.external_id)
     const outcome = before
       ? unchanged(before)
       : await settle(
           ctx,
           activity.key,
-          await attempt(() =>
-            storeActivity(ctx, activity, states.get(activity.external_id), stored.get(activity.external_id)),
-          ),
+          await attempt(() => storeActivity(ctx, activity, row && (row.deleted ? 'deleted' : 'live'), row)),
         )
     if (outcome.outcome === 'imported') counts.imported++
     else if (outcome.outcome === 'updated') counts.updated++
@@ -477,7 +476,7 @@ const nightOf = async (
   return parts
 }
 
-/** A night with sleep stages from any source of the run that overlaps the in-bed period. */
+/** A night of any source of the run that overlaps the in-bed period and is stored as sleep. */
 const stagedNightOver = async (
   ctx: ArchiveImportContext,
   period: HealthSleepPeriod,
@@ -490,9 +489,8 @@ const stagedNightOver = async (
   )
   for (const item of near) {
     const other = isPeriod(item.data) ? item.data : null
-    if (other && !isInBed(other) && other.start_ms < period.end_ms && other.end_ms > period.start_ms) {
-      return other
-    }
+    const overlaps = other && other.start_ms < period.end_ms && other.end_ms > period.start_ms
+    if (overlaps && !isInBed(other) && healthSleepData(other)) return other
   }
   return null
 }
@@ -500,7 +498,7 @@ const stagedNightOver = async (
 const importInBed = async (ctx: ArchiveImportContext, period: HealthSleepPeriod): Promise<FileOutcome> => {
   const staged = await stagedNightOver(ctx, period)
   if (staged) {
-    return { message: `Sleep stages of this night imported from ${staged.source_name}`, outcome: 'skipped' }
+    return { message: `Sleep stages of this night imported from ${staged.source_name}`, outcome: 'duplicate' }
   }
   const externalId = sleepExternalId(period)
   const state = (await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [externalId])).get(externalId)
