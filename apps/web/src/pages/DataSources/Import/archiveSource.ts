@@ -132,9 +132,10 @@ export const archiveFormat = (head: Uint8Array): ArchiveFormat | null => {
   return null
 }
 
-export const openArchive = async (file: Blob): Promise<ArchiveSource> => {
+/** `password` is for an encrypted ZIP; a .tgz has none. */
+export const openArchive = async (file: Blob, password?: string): Promise<ArchiveSource> => {
   const format = archiveFormat(new Uint8Array(await file.slice(0, 512).arrayBuffer()))
-  if (format === 'zip') return zipArchive(zipFromBlob(file))
+  if (format === 'zip') return zipArchive(zipFromBlob(file, password))
   if (format === 'gzip' || format === 'tar') return tarArchive(file, format === 'gzip')
   throw new Error('Not a ZIP or a .tgz archive')
 }

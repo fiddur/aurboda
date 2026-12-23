@@ -86,6 +86,14 @@
   border-radius: 8px;
 }
 
+.archive-import-password {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 24rem;
+  margin-bottom: 0.75rem;
+}
+
 .archive-import-drop.disabled {
   opacity: 0.6;
 }

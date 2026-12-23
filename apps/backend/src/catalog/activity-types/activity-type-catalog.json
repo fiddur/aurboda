@@ -357,6 +357,12 @@
             "enum_values": ["intermittent", "extended"],
             "is_categorical": true,
             "show_in_summary": true
+          },
+          {
+            "name": "goal_hours",
+            "type": "number",
+            "unit": "h",
+            "min": 0
           }
         ]
       },

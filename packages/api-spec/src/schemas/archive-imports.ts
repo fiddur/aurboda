@@ -29,10 +29,11 @@ export const archiveImportSourceSchema = z
     'withings',
     'activity_files',
     'lastfm',
+    'zero',
   ])
   .meta({
     description:
-      'The service whose data export is imported; apple_health: the export of the Health app on an iPhone; oura: the JSON or CSV files of the Oura data export; withings: the CSV files of the Withings data export; activity_files: FIT, GPX and TCX files from any device or app; lastfm: the scrobbles CSV of a Last.fm history export (mainstream.ghan.nl or lastfm.ghan.nl)',
+      "The service whose data export is imported; apple_health: the export of the Health app on an iPhone; oura: the JSON or CSV files of the Oura data export; withings: the CSV files of the Withings data export; activity_files: FIT, GPX and TCX files from any device or app; lastfm: the scrobbles CSV of a Last.fm history export (mainstream.ghan.nl or lastfm.ghan.nl); zero: firestore.json of the Zero fasting app's data export",
     id: 'ArchiveImportSource',
   })
 
@@ -122,6 +123,10 @@ export const archiveImportSourceInfoSchema = z
     loose_files: z.boolean().optional().meta({
       description:
         'true: the export is any number of separate files, chosen one by one or as ZIPs of them, rather than one archive. A loose file is sent with its name as its path, a file in a ZIP as <ZIP name>/<path in the ZIP>',
+    }),
+    zip_password: z.boolean().optional().meta({
+      description:
+        'true: the service may send its export as a ZIP encrypted with a password, so a client asks for one. The ZIP is decrypted where it is read; the password is never sent',
     }),
     name: z.string().meta({ description: 'The service name' }),
     nested_zip_paths: z.array(z.string()).meta({

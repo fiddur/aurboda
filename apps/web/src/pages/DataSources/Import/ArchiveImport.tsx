@@ -294,6 +294,29 @@ function DropZone({
   )
 }
 
+function ZipPassword({
+  value,
+  busy,
+  onChange,
+}: {
+  value: string
+  busy: boolean
+  onChange: (value: string) => void
+}) {
+  return (
+    <label class="archive-import-password">
+      <span class="field-description">Password, if the ZIP is encrypted (it stays in your browser)</span>
+      <input
+        type="password"
+        autocomplete="off"
+        value={value}
+        disabled={busy}
+        onInput={(e) => onChange((e.target as HTMLInputElement).value)}
+      />
+    </label>
+  )
+}
+
 function ImportOutcome({
   status,
   error,
@@ -324,6 +347,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
   const [error, setError] = useState('')
   const [sources, setSources] = useState<SourceCount[]>([])
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set())
+  const [password, setPassword] = useState('')
   const controller = useRef<AbortController | null>(null)
   const chosenArchive = useRef<{ archive: ArchiveSource; listing: ArchiveListing } | null>(null)
 
@@ -380,7 +404,9 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
       setProgress(null)
       setRead(null)
       setStatus('reading')
-      const archive = info.loose_files ? looseFilesArchive(files) : await openArchive(files[0])
+      const archive = info.loose_files
+        ? looseFilesArchive(files)
+        : await openArchive(files[0], password || undefined)
       const listing = await archive.list(info, {
         onProgress: (bytes, size) => setRead(percentRead(bytes, size)),
         signal,
@@ -464,6 +490,7 @@ function ArchiveImportPage({ info }: { info: ArchiveImportSourceInfo }) {
 
         <section class="settings-section">
           <h2>Import it</h2>
+          {info.zip_password && <ZipPassword value={password} busy={busy} onChange={setPassword} />}
           <DropZone info={info} busy={busy} onChosen={chosen} />
           {status === 'reading' && <ReadingArchive read={read} />}
           {status === 'scanning' && <ScanningSources read={read} />}

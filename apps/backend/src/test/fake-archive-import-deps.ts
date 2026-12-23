@@ -67,6 +67,7 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
     cumulativeWrites: [] as FakeArchiveImport['cumulativeWrites'],
     detailSynced: [] as string[],
     knownTypes: new Set([
+      'fasting',
       'hiking',
       'other_workout',
       'running',
@@ -615,6 +616,11 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertActivity: insertNew,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       writeCumulativeImport: writeCumulative,
+    },
+    zero: {
+      findEquivalentActivity: findEquivalent,
+      insertActivity: insertNew,
+      landCatalogActivityType: async (_user, name) => (fake.knownTypes.has(name) ? name : null),
     },
   }
 
