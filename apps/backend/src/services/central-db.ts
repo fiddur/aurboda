@@ -148,6 +148,8 @@ export interface ServerSettings {
   strava_client_secret: string
   tag_actor_host: string
   trial_days: number
+  withings_client_id: string
+  withings_client_secret: string
 }
 
 export interface OuraUserMapping {
@@ -264,6 +266,11 @@ export interface CentralDb
   getUsernameByGarminUserId: (garminUserId: string) => Promise<string | null>
   getGarminUserIdByUsername: (username: string) => Promise<string | null>
   deleteGarminUserMappingByUsername: (username: string) => Promise<boolean>
+  /** Map a Withings user id to an Aurboda user, dropping any other mapping of that user. */
+  upsertWithingsUserMapping: (withingsUserId: string, username: string) => Promise<void>
+  getUsernameByWithingsUserId: (withingsUserId: string) => Promise<string | null>
+  getWithingsUserIdByUsername: (username: string) => Promise<string | null>
+  deleteWithingsUserMappingByUsername: (username: string) => Promise<boolean>
   createOAuthClient: (client: Omit<OAuthClient, 'created_at'>) => Promise<void>
   getOAuthClient: (clientId: string) => Promise<OAuthClient | null>
   saveAuthorizationCode: (code: Omit<OAuthAuthorizationCode, 'used'>) => Promise<void>
@@ -384,6 +391,15 @@ const CREATE_GARMIN_USER_MAPPINGS_TABLE = `
   )
 `
 
+const CREATE_WITHINGS_USER_MAPPINGS_TABLE = `
+  CREATE TABLE IF NOT EXISTS withings_user_mappings (
+    withings_user_id VARCHAR(255) PRIMARY KEY,
+    username VARCHAR(255) NOT NULL UNIQUE,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+  )
+`
+
 const CREATE_OAUTH_CLIENTS_TABLE = `
   CREATE TABLE IF NOT EXISTS oauth_clients (
     client_id VARCHAR(255) PRIMARY KEY,
@@ -428,8 +444,54 @@ const CREATE_WEBAUTHN_USER_HANDLES_TABLE = `
   )
 `
 
+/**
+ * A provider's `<provider>_user_mappings` table, which maps its user id to an Aurboda user so webhook events find
+ * them. A user has at most one mapping: storing a new one drops the old.
+ */
+export const externalUserMappings = (
+  deps: CentralDbDeps,
+  table: `${string}_user_mappings`,
+  idColumn: `${string}_user_id`,
+) => ({
+  upsert: async (externalId: string, username: string): Promise<void> =>
+    deps.withTransaction(async (tx) => {
+      await tx.query(`DELETE FROM ${table} WHERE username = $1 AND ${idColumn} <> $2`, [username, externalId])
+      await tx.query(
+        `INSERT INTO ${table} (${idColumn}, username, updated_at)
+         VALUES ($1, $2, NOW())
+         ON CONFLICT (${idColumn}) DO UPDATE SET username = $2, updated_at = NOW()`,
+        [externalId, username],
+      )
+    }),
+
+  getUsername: async (externalId: string): Promise<string | null> => {
+    const client = await deps.getClient()
+    const result = await client.query<{ username: string }>(
+      `SELECT username FROM ${table} WHERE ${idColumn} = $1`,
+      [externalId],
+    )
+    return result.rows[0]?.username ?? null
+  },
+
+  getExternalId: async (username: string): Promise<string | null> => {
+    const client = await deps.getClient()
+    const result = await client.query<{ external_id: string }>(
+      `SELECT ${idColumn} AS external_id FROM ${table} WHERE username = $1`,
+      [username],
+    )
+    return result.rows[0]?.external_id ?? null
+  },
+
+  deleteByUsername: async (username: string): Promise<boolean> => {
+    const client = await deps.getClient()
+    const result = await client.query(`DELETE FROM ${table} WHERE username = $1`, [username])
+    return (result.rowCount ?? 0) > 0
+  },
+})
+
 export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
   const { getClient } = deps
+  const withingsMappings = externalUserMappings(deps, 'withings_user_mappings', 'withings_user_id')
 
   return {
     addAdmin: async (username: string): Promise<void> => {
@@ -546,6 +608,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       await client.query(CREATE_OURA_WEBHOOK_SUBSCRIPTIONS_TABLE)
       await client.query(CREATE_STRAVA_ATHLETE_MAPPINGS_TABLE)
       await client.query(CREATE_GARMIN_USER_MAPPINGS_TABLE)
+      await client.query(CREATE_WITHINGS_USER_MAPPINGS_TABLE)
       await client.query(CREATE_OAUTH_CLIENTS_TABLE)
       await client.query(CREATE_OAUTH_AUTHORIZATION_CODES_TABLE)
       await client.query(CREATE_OAUTH_TOKENS_TABLE)
@@ -801,6 +864,11 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       const result = await client.query('DELETE FROM garmin_user_mappings WHERE username = $1', [username])
       return (result.rowCount ?? 0) > 0
     },
+
+    upsertWithingsUserMapping: withingsMappings.upsert,
+    getUsernameByWithingsUserId: withingsMappings.getUsername,
+    getWithingsUserIdByUsername: withingsMappings.getExternalId,
+    deleteWithingsUserMappingByUsername: withingsMappings.deleteByUsername,
 
     upsertOuraWebhookSubscription: async (
       sub: Omit<OuraWebhookSubscription, 'created_at' | 'updated_at'>,

@@ -22,6 +22,7 @@ export interface AccountDeletionDeps {
     | 'deleteGarminUserMappingByUsername'
     | 'deleteOuraUserMappingsByUsername'
     | 'deleteStravaAthleteMappingByUsername'
+    | 'deleteWithingsUserMappingByUsername'
     | 'getAdmins'
     | 'getServerSetting'
     | 'isUsernameDeleted'
@@ -168,6 +169,9 @@ export const createAccountDeleter = (deps: AccountDeletionDeps): AccountDeleter 
     )
     await bestEffort('Garmin mapping removal', username, () =>
       centralDb.deleteGarminUserMappingByUsername(username),
+    )
+    await bestEffort('Withings mapping removal', username, () =>
+      centralDb.deleteWithingsUserMappingByUsername(username),
     )
 
     await centralDb.reserveDeletedUsername(username, actor)

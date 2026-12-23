@@ -34,6 +34,9 @@ describe('sync router', () => {
     resetStravaSyncState: vi.fn().mockResolvedValue(undefined),
     storeMediaPlays: vi.fn().mockResolvedValue({ plays_received: 0, plays_stored: 0 }),
     getStravaSyncStates: vi.fn().mockResolvedValue([]),
+    getWithingsSyncStatus: vi.fn().mockResolvedValue({ push: { status: 'unknown' }, states: [] }),
+    resetWithingsSyncState: vi.fn().mockResolvedValue(undefined),
+    syncWithings: vi.fn().mockResolvedValue(null),
     getSyncStatus: vi.fn().mockResolvedValue({ states: {} }),
     syncStrava: vi.fn().mockResolvedValue({ status: 'syncing' }),
     syncCalendars: vi.fn().mockResolvedValue([]),
@@ -395,6 +398,60 @@ describe('sync router', () => {
       expect(reset.status).toBe(200)
       expect(resetHomeAssistantSyncState).toHaveBeenCalledWith('testuser')
       expect(mockDeps.processHealthConnectData).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('withings endpoints', () => {
+    const appWith = (deps: Partial<SyncRouterDeps>) => {
+      const app = express()
+      app.use(express.json())
+      app.use('/sync', createSyncRouter({ ...mockDeps, ...deps }, testAuthMiddleware))
+      return app
+    }
+
+    test('POST /sync/withings passes the options through and returns the result', async () => {
+      const result = { groups_processed: 2, points_written: 3, status: 'success' }
+      const syncWithings = vi.fn().mockResolvedValue(result)
+      const response = await request(appWith({ syncWithings }))
+        .post('/sync/withings')
+        .send({ full_resync: true, start_date: '2024-01-01' })
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ result, success: true })
+      expect(syncWithings).toHaveBeenCalledWith('testuser', {
+        fullResync: true,
+        startDate: new Date('2024-01-01'),
+      })
+    })
+
+    test('POST /sync/withings answers 400 when Withings is not connected', async () => {
+      const response = await request(appWith({ syncWithings: vi.fn().mockResolvedValue(null) }))
+        .post('/sync/withings')
+        .send({})
+      expect(response.status).toBe(400)
+      expect(response.body).toEqual({ error: 'Withings is not connected', success: false })
+    })
+
+    test('GET /sync/withings/status carries the push state, DELETE resets the state', async () => {
+      const push = { checked_at: null, error: null, status: 'unknown' }
+      const states = [
+        {
+          error_message: null,
+          last_sync_time: null,
+          provider: 'withings',
+          retry_after: null,
+          status: 'idle',
+        },
+      ]
+      const resetWithingsSyncState = vi.fn().mockResolvedValue(undefined)
+      const app = appWith({
+        getWithingsSyncStatus: vi.fn().mockResolvedValue({ push, states }),
+        resetWithingsSyncState,
+      })
+      const status = await request(app).get('/sync/withings/status')
+      expect(status.body).toEqual({ push, states, success: true })
+      const reset = await request(app).delete('/sync/withings/state')
+      expect(reset.body).toEqual({ success: true })
+      expect(resetWithingsSyncState).toHaveBeenCalledWith('testuser')
     })
   })
 

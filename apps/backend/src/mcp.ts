@@ -17,6 +17,7 @@ import type { DetailSyncedCallback, TrackWrittenCallback } from './integrations/
 import type { GravlClient } from './integrations/gravl/client.ts'
 import type { HomeAssistantClient } from './integrations/home-assistant/client.ts'
 import type { ouraClient } from './integrations/oura/client.ts'
+import type { WithingsClient } from './integrations/withings/client.ts'
 import type { AutosharePreviewDeps } from './mcp/autoshare-rule-tools.ts'
 import type { FeedDeliver } from './routes/feed-router.ts'
 import type { AccountDeleter } from './services/account-deletion.ts'
@@ -195,6 +196,7 @@ interface McpDeps {
   dropbox?: DropboxService
   garmin?: GarminClient
   gravl?: GravlClient
+  withings?: WithingsClient
   /** Home Assistant client behind `list_home_assistant_entities`. */
   homeAssistant?: HomeAssistantClient
   /** Deleted accounts, whose stateless tokens still decode. */
@@ -281,6 +283,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     reprocessGarminPushes: deps.reprocessGarminPushes,
     stravaQueue: deps.stravaQueue,
     syncHomeAssistant: deps.syncHomeAssistant,
+    withings: deps.withings,
   })
   registerSettingsTools(server, user, deps.onHrSettingsChanged, deps.onProfileChanged)
   registerLocationTools(server, user, deps.onNamedLocationsChanged)

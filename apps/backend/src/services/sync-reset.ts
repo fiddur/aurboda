@@ -3,6 +3,7 @@ import { resetGravlSyncState } from '../integrations/gravl/sync.ts'
 import { resetHomeAssistantSyncState } from '../integrations/home-assistant/sync.ts'
 import { resetWeatherSyncState } from '../integrations/open-meteo/sync.ts'
 import { resetStravaSyncState } from '../integrations/strava/sync.ts'
+import { resetWithingsSyncState } from '../integrations/withings/sync.ts'
 
 export const resettableSyncProviders = [
   'oura',
@@ -15,6 +16,7 @@ export const resettableSyncProviders = [
   'home_assistant',
   'weather',
   'dropbox',
+  'withings',
 ] as const
 
 export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
@@ -22,9 +24,9 @@ export type ResettableSyncProvider = (typeof resettableSyncProviders)[number]
 type Reset = (user: string, dataType?: string) => Promise<void>
 
 /**
- * Strava and Gravl set their state idle and keep the last sync time, so the next sync continues
- * from it; the others forget it, so the next sync is a first sync (Dropbox also forgets its listing
- * position, so it lists the whole folder again).
+ * Strava, Gravl and Withings set their state idle and keep the last sync time, so the next sync
+ * continues from it; the others forget it, so the next sync is a first sync (Dropbox also forgets
+ * its listing position, so it lists the whole folder again).
  */
 const resets: Record<ResettableSyncProvider, Reset> = {
   calendar: (user, dataType) => resetSyncState(user, 'calendar', dataType),
@@ -40,6 +42,7 @@ const resets: Record<ResettableSyncProvider, Reset> = {
   rescuetime: (user, dataType) => resetSyncState(user, 'rescuetime', dataType),
   strava: (user, dataType) => resetStravaSyncState(user, dataType),
   weather: (user) => resetWeatherSyncState(user),
+  withings: (user) => resetWithingsSyncState(user),
 }
 
 /** The one reset of a provider's sync state, for both `DELETE /sync/<provider>/state` and MCP `reset_sync_state`. */

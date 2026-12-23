@@ -69,13 +69,24 @@ vi.mock('../integrations/gravl/sync.ts', () => ({
   syncGravlWorkouts: vi.fn(),
 }))
 
+vi.mock('../integrations/withings/sync.ts', () => ({
+  isRateLimited: vi.fn().mockReturnValue(false),
+  syncWithingsHistoryStep: vi.fn(),
+  syncWithingsMeasurements: vi.fn(),
+  WITHINGS_DATA_TYPE: 'measurements',
+  WITHINGS_DEFAULT_INTERVAL_MINUTES: 60,
+  WITHINGS_MIN_INTERVAL_MINUTES: 10,
+}))
+
 import type { GravlClient } from '../integrations/gravl/client.ts'
+import type { WithingsClient } from '../integrations/withings/client.ts'
 
 import { hasGarminConnection, syncGarminDataType } from '../integrations/garmin/sync.ts'
 import { syncGravlWorkouts } from '../integrations/gravl/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
 import { historyFailedLately, nextOuraHistoryPass, syncOuraDataType } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
+import { syncWithingsHistoryStep, syncWithingsMeasurements } from '../integrations/withings/sync.ts'
 import { auditError, auditInfo } from './audit-log.ts'
 import { getSettings } from './settings.ts'
 import { createSyncProvider, resolveSyncInterval } from './sync-provider.ts'
@@ -482,6 +493,67 @@ describe('createSyncProvider › syncGravlIfNeeded', () => {
     const provider = createSyncProvider({})
     await provider.syncGravlIfNeeded('alice')
     expect(syncGravlWorkouts).not.toHaveBeenCalled()
+  })
+})
+
+describe('createSyncProvider › syncWithingsIfNeeded', () => {
+  const lastSync = new Date('2026-06-01T00:00:00Z')
+  const weighIn = new Date('2026-05-31T07:00:00Z')
+
+  const withings = (connected: boolean) =>
+    ({
+      ensurePush: vi.fn().mockResolvedValue(undefined),
+      isConnected: vi.fn().mockResolvedValue(connected),
+    }) as unknown as WithingsClient
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(getSettings).mockResolvedValue({} as never)
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({ last_sync_time: lastSync } as never)
+    vi.mocked(syncWithingsMeasurements).mockResolvedValue({
+      groups_processed: 2,
+      points_written: 3,
+      status: 'success',
+      written: { from: weighIn, to: weighIn },
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('checks push and syncs a stale connected user, firing downstream work over what it wrote', async () => {
+    const onActivitySynced = vi.fn()
+    const client = withings(true)
+    await createSyncProvider({ onActivitySynced, withings: client }).syncWithingsIfNeeded('alice')
+
+    expect(client.ensurePush).toHaveBeenCalledWith('alice')
+    expect(syncWithingsMeasurements).toHaveBeenCalledWith('alice', client, {})
+    expect(onActivitySynced).toHaveBeenCalledWith('alice', '*', weighIn, weighIn)
+    expect(syncWithingsHistoryStep).not.toHaveBeenCalled()
+  })
+
+  test('does nothing for a user without a Withings connection', async () => {
+    const client = withings(false)
+    await createSyncProvider({ withings: client }).syncWithingsIfNeeded('alice')
+    expect(client.ensurePush).not.toHaveBeenCalled()
+    expect(syncWithingsMeasurements).not.toHaveBeenCalled()
+  })
+
+  test('takes a history step instead of syncing within the interval, which never drops under 10 minutes', async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T00:05:00Z'))
+    vi.mocked(getSettings).mockResolvedValue({ sync_intervals: { withings: 1 } } as never)
+    const client = withings(true)
+    await createSyncProvider({ recheckMs: 0, withings: client }).syncWithingsIfNeeded('alice')
+
+    expect(syncWithingsMeasurements).not.toHaveBeenCalled()
+    expect(syncWithingsHistoryStep).toHaveBeenCalledWith('alice', client)
+  })
+
+  test('skips when the withings integration is not configured', async () => {
+    await createSyncProvider({}).syncWithingsIfNeeded('alice')
+    expect(syncWithingsMeasurements).not.toHaveBeenCalled()
   })
 })
 

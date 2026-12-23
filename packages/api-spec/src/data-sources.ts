@@ -126,12 +126,12 @@ export const dataSources: DataSourceInfo[] = [
   {
     name: 'Withings',
     homepage: 'https://www.withings.com/',
-    doc: 'data-import.md#withings',
+    doc: 'withings.md',
     provides:
-      'Weight and body composition, blood pressure, temperature, SpO2, sleep with stage durations, daily steps and distance, heart rate',
-    how: 'Archive import (Withings data export)',
-    adminSetup: 'None',
-    userSetup: 'Download your data in the Withings app',
+      'Weight and body composition, blood pressure, heart rate, SpO2, temperature, VO2 max; from the export also sleep with stage durations, daily steps and distance',
+    how: 'Pull (API) + Push (notifications); export import',
+    adminSetup: 'OAuth credentials (Admin Settings)',
+    userSetup: 'OAuth connect, or download your data in the Withings app',
   },
   {
     name: 'Zero',

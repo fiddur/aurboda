@@ -87,6 +87,7 @@ export interface SyncProvider {
   syncHomeAssistantIfNeeded: (user: string) => Promise<void>
   syncWeatherIfNeeded: (user: string) => Promise<void>
   syncDropboxIfNeeded: (user: string) => Promise<void>
+  syncWithingsIfNeeded: (user: string) => Promise<void>
 }
 
 export interface MetricDataPoint {

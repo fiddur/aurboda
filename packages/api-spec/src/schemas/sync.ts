@@ -47,6 +47,7 @@ export const syncStatusQuerySchema = z
         'home_assistant',
         'weather',
         'dropbox',
+        'withings',
         'all',
       ])
       .optional()
@@ -71,6 +72,7 @@ export const syncProviderSchema = z
     'home_assistant',
     'weather',
     'dropbox',
+    'withings',
     'all',
   ])
   .meta({
@@ -211,7 +213,7 @@ export const completeOAuthBodySchema = z
   })
   .meta({
     description:
-      'Finish a Garmin, Oura, Strava, Gravl or Dropbox sign-in as the signed-in user, who must be the user that started it',
+      'Finish a Garmin, Oura, Strava, Gravl, Dropbox or Withings sign-in as the signed-in user, who must be the user that started it',
     id: 'CompleteOAuthBody',
   })
 
@@ -234,6 +236,18 @@ export const syncGravlBodySchema = z
   .meta({ id: 'SyncGravlBody' })
 
 export type SyncGravlBody = z.infer<typeof syncGravlBodySchema>
+
+export const syncWithingsBodySchema = z
+  .object({
+    full_resync: fullResyncSchema.meta({
+      description:
+        'If true, fetches the last 365 days (or from start_date) and walks the older history again, a year per background tick',
+    }),
+    start_date: startDateSyncSchema,
+  })
+  .meta({ id: 'SyncWithingsBody' })
+
+export type SyncWithingsBody = z.infer<typeof syncWithingsBodySchema>
 
 export const syncHomeAssistantBodySchema = z
   .object({
@@ -575,6 +589,67 @@ export const gravlSyncStatusResponseSchema = baseResponseSchema
   .meta({ id: 'GravlSyncStatusResponse' })
 
 export type GravlSyncStatusResponse = z.infer<typeof gravlSyncStatusResponseSchema>
+
+export const withingsSyncResultSchema = z
+  .object({
+    error: z.string().optional().meta({ description: 'Error message if status is error' }),
+    groups_processed: z
+      .number()
+      .int()
+      .meta({ description: 'Withings measure groups (one weigh-in, one blood pressure reading, …) read' }),
+    points_written: z
+      .number()
+      .int()
+      .meta({ description: 'Measurements stored; those already in Aurboda or deleted here are not counted' }),
+    retry_after: iso8601DateTimeSchema.optional().meta({ description: 'Time when retry is allowed' }),
+    status: syncResultStatusSchema,
+  })
+  .meta({ id: 'WithingsSyncResult' })
+
+export type WithingsSyncResult = z.infer<typeof withingsSyncResultSchema>
+
+export const withingsSyncResponseSchema = baseResponseSchema
+  .extend({
+    result: withingsSyncResultSchema.optional().meta({ description: 'Sync result' }),
+  })
+  .meta({ id: 'WithingsSyncResponse' })
+
+export type WithingsSyncResponse = z.infer<typeof withingsSyncResponseSchema>
+
+export const withingsPushStatusSchema = z
+  .object({
+    checked_at: iso8601DateTimeSchema.nullable().meta({
+      description: 'When the subscription was last made or checked',
+    }),
+    error: z.string().nullable().meta({ description: 'Why the last subscription failed' }),
+    status: z.enum(['subscribed', 'failed', 'unknown']).meta({
+      description:
+        'subscribed: Withings notifies this server of new measurements; failed: the subscription was refused (often because Withings cannot reach the notify URL); unknown: not tried yet',
+    }),
+  })
+  .meta({
+    description: 'Whether Withings pushes notifications of new measurements to this server',
+    id: 'WithingsPushStatus',
+  })
+
+export type WithingsPushStatus = z.infer<typeof withingsPushStatusSchema>
+
+export const withingsSyncStatusResponseSchema = baseResponseSchema
+  .extend({
+    push: withingsPushStatusSchema.optional(),
+    states: z.array(providerSyncStatusSchema).optional().meta({ description: 'Withings sync states' }),
+  })
+  .meta({ id: 'WithingsSyncStatusResponse' })
+
+export type WithingsSyncStatusResponse = z.infer<typeof withingsSyncStatusResponseSchema>
+
+export const withingsPushSubscribeResponseSchema = baseResponseSchema
+  .extend({
+    push: withingsPushStatusSchema.optional(),
+  })
+  .meta({ id: 'WithingsPushSubscribeResponse' })
+
+export type WithingsPushSubscribeResponse = z.infer<typeof withingsPushSubscribeResponseSchema>
 
 export const homeAssistantSyncResultSchema = z
   .object({

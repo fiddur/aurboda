@@ -35,6 +35,7 @@ export const deleteOuraUserMappingRows = deleteWhereUsername('oura_user_mappings
 export const deleteStravaAthleteMappingRows = deleteWhereUsername('strava_athlete_mappings')
 export const deleteUserAccountRow = deleteWhereUsername('user_accounts')
 export const deleteUserUsageRows = deleteWhereUsername('user_usage_daily')
+export const deleteWithingsUserMappingRows = deleteWhereUsername('withings_user_mappings')
 
 /** Import jobs are shared library history: the job stays, the name of who started it goes. */
 export const forgetImportJobStarter: CentralUserDelete = async (tx, username) =>
@@ -62,6 +63,7 @@ export const CENTRAL_USER_DELETES: Record<string, CentralUserDelete> = {
   user_accounts: deleteUserAccountRow,
   user_usage_daily: deleteUserUsageRows,
   webauthn_user_handles: deleteWebAuthnUserHandleRow,
+  withings_user_mappings: deleteWithingsUserMappingRows,
 }
 
 export interface DeletedUsernamesApi {

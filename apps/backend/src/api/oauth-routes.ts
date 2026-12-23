@@ -12,6 +12,7 @@ import {
   type GarminMfaBody,
   garminMfaBodySchema,
   type OAuthConnectUrlResponse,
+  type WithingsPushSubscribeResponse,
 } from '@aurboda/api-spec'
 
 import type { DropboxClient } from '../integrations/dropbox/client.ts'
@@ -20,6 +21,7 @@ import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { StravaClient } from '../integrations/strava/client.ts'
+import type { WithingsClient } from '../integrations/withings/client.ts'
 
 import { type GarminPersonalClient, GarminKeyRefusedError } from '../integrations/garmin/personal-client.ts'
 import { readGarminPersonalKeyEnabled } from '../integrations/garmin/source.ts'
@@ -60,6 +62,10 @@ interface OAuthRoutesDeps {
   strava: StravaClient
   dropbox: Pick<DropboxClient, 'authCb' | 'complete' | 'getAuthorizeUrl'>
   dropboxService: Pick<DropboxService, 'disconnect'>
+  withings: Pick<
+    WithingsClient,
+    'authCb' | 'complete' | 'disconnect' | 'getAuthorizeUrl' | 'isConnected' | 'subscribePush'
+  >
   markNotificationsReadByType?: (user: string, type: string) => Promise<number>
 }
 
@@ -75,6 +81,7 @@ export const registerOAuthRoutes = ({
   strava,
   dropbox,
   dropboxService,
+  withings,
   markNotificationsReadByType: markReadByType = pingWhenMarkedRead((user, type: string) =>
     markNotificationsReadByType(user, type),
   ),
@@ -328,6 +335,23 @@ export const registerOAuthRoutes = ({
   )
 
   registerOAuthProviderRoutes('dropbox', 'Dropbox', dropbox, (user) => dropboxService.disconnect(user))
+  registerOAuthProviderRoutes('withings', 'Withings', withings, async (user) => {
+    await withings.disconnect(user)
+    await resetSyncState(user, 'withings')
+  })
+
+  httpd.post<Record<string, never>, WithingsPushSubscribeResponse>(
+    '/auth/withings/subscribe',
+    authMiddleware,
+    async (req, res) => {
+      const user = req.user!
+      if (!(await withings.isConnected(user))) {
+        res.status(400).json({ error: 'Withings is not connected', success: false })
+        return
+      }
+      res.json({ push: await withings.subscribePush(user), success: true })
+    },
+  )
 
   // Gravl (OAuth + PKCE; always registered — credentials checked dynamically).
   // A personal token needs no route: it is a plain user setting.

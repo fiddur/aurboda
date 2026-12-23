@@ -279,6 +279,19 @@ export const adminSettingsResponseSchema = baseResponseSchema
         'Whether the server sends email: true when the SMTP host and the From address are set. Used for verifying account addresses, password reset and passkey recovery links.',
     }),
     trial_days: z.number().int().meta({ description: 'Length of the free trial for new accounts, in days' }),
+    withings_client_id_set: z
+      .boolean()
+      .meta({ description: 'Whether a Withings OAuth client ID is configured' }),
+    withings_client_secret_set: z
+      .boolean()
+      .meta({ description: 'Whether a Withings OAuth client secret is configured' }),
+    withings_redirect_uri: z.string().meta({
+      description: 'Absolute OAuth callback URI to register with Withings (derived from API_BASE_URL)',
+    }),
+    withings_notify_url: z.string().meta({
+      description:
+        'Absolute URL Withings sends its data notifications to (derived from API_BASE_URL); Withings must reach it over HTTPS',
+    }),
   })
   .meta({ id: 'AdminSettingsResponse' })
 
@@ -432,6 +445,16 @@ export const updateAdminSettingsBodySchema = z
       .nullable()
       .optional()
       .meta({ description: 'Strava API client secret (set to null to clear)' }),
+    withings_client_id: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Withings OAuth client ID (set to null to clear)' }),
+    withings_client_secret: z
+      .string()
+      .nullable()
+      .optional()
+      .meta({ description: 'Withings OAuth client secret (set to null to clear)' }),
     tag_actor_host: z
       .string()
       .max(253)

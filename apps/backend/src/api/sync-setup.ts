@@ -10,6 +10,7 @@ import type { Express } from 'express'
 import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
+import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { CalorieQueue } from '../services/calorie-queue.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
@@ -45,12 +46,14 @@ import { defaultWeatherSyncDeps, getWeatherSyncStates, syncWeather } from '../in
 import { syncAllOuraData } from '../integrations/oura/sync.ts'
 import { syncRescueTimeData } from '../integrations/rescuetime/sync.ts'
 import { getStravaSyncStates, syncStrava } from '../integrations/strava/sync.ts'
+import { getWithingsSyncStates } from '../integrations/withings/sync.ts'
 import { triggerCalorieComputation } from '../services/calorie-computation.ts'
 import { defaultImplausibleValueDeps, reportImplausibleValues } from '../services/implausible-values.ts'
 import { getSettings } from '../services/settings.ts'
 import { resetProviderSyncState } from '../services/sync-reset.ts'
 import { getVisibleSyncStates } from '../services/sync-states.ts'
 import { getSyncStatus } from '../services/sync-status.ts'
+import { syncWithingsForUser } from '../services/withings-sync.ts'
 import { createSyncRouter } from '../sync-router.ts'
 
 type OuraClient = ReturnType<typeof ouraClient>
@@ -62,6 +65,7 @@ interface SyncSetupDeps {
   oura: OuraClient
   garmin: GarminClient
   gravl: GravlClient
+  withings: WithingsClient
   syncHomeAssistant: (
     user: string,
     options?: { fullResync?: boolean; startDate?: Date },
@@ -83,6 +87,7 @@ export const mountSyncRouter = ({
   oura,
   garmin,
   gravl,
+  withings,
   syncHomeAssistant,
   stravaQueue,
   calorieQueue,
@@ -192,6 +197,12 @@ export const mountSyncRouter = ({
         syncGravl: (user, options) => syncGravlWorkouts(user, gravl, options),
         getGravlSyncStates,
         resetGravlSyncState: (user) => resetProviderSyncState(user, 'gravl'),
+        syncWithings: (user, options) => syncWithingsForUser(user, withings, options, activityNotifier),
+        getWithingsSyncStatus: async (user) => ({
+          push: await withings.getPushStatus(user),
+          states: await getWithingsSyncStates(user),
+        }),
+        resetWithingsSyncState: (user) => resetProviderSyncState(user, 'withings'),
         syncHomeAssistant,
         getHomeAssistantSyncStates,
         resetHomeAssistantSyncState: (user) => resetProviderSyncState(user, 'home_assistant'),

@@ -584,6 +584,10 @@ devices is read.
 
 ## Withings
 
+Connecting Withings on its page syncs the same measurements continuously; see [Withings](./withings.md). The
+export adds what the API sync does not read (sleep, steps, distance and raw heart rate), and both write source
+`withings`, so overlapping points are not doubled.
+
 ### Getting the export
 
 1. In the Withings app (Health Mate), open **Settings** and choose **Download your data**.

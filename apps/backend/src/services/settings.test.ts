@@ -340,6 +340,8 @@ describe('getSettingsResponse derived fields', () => {
       oura_client_id: 'o-id',
       strava_client_id: 's-id',
       strava_client_secret: 's-secret',
+      withings_client_id: 'w-id',
+      withings_client_secret: 'w-secret',
     }
     central.getServerSetting.mockImplementation(async (key: string) => serverSettings[key] ?? null)
     central.getLastFmApiKey.mockResolvedValue('lastfm-key')
@@ -352,6 +354,7 @@ describe('getSettingsResponse derived fields', () => {
       gravl: { access_token: 'oauth-token', provider: 'gravl' },
       oura: { access_token: 'o', provider: 'oura' },
       strava: { access_token: 's', provider: 'strava' },
+      withings: { access_token: 'w', provider: 'withings' },
     }
     vi.mocked(db.getOAuthToken).mockImplementation(async (_user, provider) => tokens[provider] as never)
 
@@ -374,8 +377,10 @@ describe('getSettingsResponse derived fields', () => {
       strava_configured: true,
       strava_connected: true,
       success: true,
+      withings_configured: true,
+      withings_connected: true,
     })
-    expect(JSON.stringify(result)).not.toMatch(/d-key|d-secret|d-token/)
+    expect(JSON.stringify(result)).not.toMatch(/d-key|d-secret|d-token|w-secret/)
   })
 
   test('falls back to a pasted Gravl token when the OAuth grant is empty', async () => {

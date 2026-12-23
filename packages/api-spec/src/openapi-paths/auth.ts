@@ -33,6 +33,7 @@ import {
   garminLoginResponseSchema,
   garminMfaBodySchema,
   oauthConnectUrlResponseSchema,
+  withingsPushSubscribeResponseSchema,
 } from '../schemas/sync.ts'
 import { errorResponse } from './responses.ts'
 
@@ -110,6 +111,7 @@ const strava: OAuthProvider = { name: 'Strava', slug: 'strava' }
 const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
 const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
 const dropbox: OAuthProvider = { name: 'Dropbox', slug: 'dropbox' }
+const withings: OAuthProvider = { name: 'Withings', slug: 'withings' }
 
 export const paths: ZodOpenApiPathsObject = {
   '/auth/login/next': {
@@ -336,6 +338,31 @@ export const paths: ZodOpenApiPathsObject = {
       tags: ['Auth'],
     },
   },
+  '/auth/withings/complete': { post: completeOperation(withings) },
+  '/auth/withings/connect': { get: connectOperation(withings) },
+  '/auth/withings/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Withings',
+      'Disconnect Withings: revoke the data notifications (best effort), remove the Withings user mapping and delete the grant. Measurements already synced are kept.',
+    ),
+  },
+  '/auth/withings/subscribe': {
+    post: {
+      description:
+        'Ask Withings again to notify this server of new measurements (weight and body composition, temperature, blood pressure and heart rate, and profile changes). Withings checks the notify URL first, so this fails while it cannot reach the server. The answer carries the new push status; a refusal is reported in it, not as an error. The same as the subscribe_withings_push MCP tool.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: withingsPushSubscribeResponseSchema } },
+          description: 'The push subscription status after trying',
+        },
+        400: errorResponse('Withings is not connected'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Retry the Withings push subscription',
+      tags: ['Sync'],
+    },
+  },
+  '/auth/withingscb': { get: callbackOperation(withings) },
   '/oauth/authorizations': {
     post: {
       description:

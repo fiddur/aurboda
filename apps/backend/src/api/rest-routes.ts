@@ -72,6 +72,7 @@ import { dropboxRedirectUri } from '../integrations/dropbox/client.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
+import { withingsNotifyUrl, withingsRedirectUri } from '../integrations/withings/client.ts'
 import { createAccountRecoveryRouter } from '../routes/account-recovery-router.ts'
 import { type AccountPasswordDeps, createAccountRouter } from '../routes/account-router.ts'
 import { createActivitiesRouter } from '../routes/activities-router.ts'
@@ -602,6 +603,8 @@ export const mountRestRouters = ({
         garmin: garminOAuthRedirectUri(apiBaseUrl),
         garminPush: garminPushUrl,
         gravl: gravlRedirectUri(apiBaseUrl),
+        withings: withingsRedirectUri(apiBaseUrl),
+        withingsNotify: withingsNotifyUrl(apiBaseUrl),
       },
       (username) => userExists(userDb, username),
       ouraWebhookManager,

@@ -57,6 +57,7 @@ export const runScheduledSyncs = async (deps: SyncSchedulerDeps): Promise<number
       await deps.keepGarminOAuthFresh(user)
       await deps.backfillGarminHistory(user)
       await deps.sync.syncGravlIfNeeded(user)
+      await deps.sync.syncWithingsIfNeeded(user)
       await deps.sync.syncHomeAssistantIfNeeded(user)
       await deps.sync.syncWeatherIfNeeded(user)
       await deps.sync.syncRescueTimeIfNeeded(user)

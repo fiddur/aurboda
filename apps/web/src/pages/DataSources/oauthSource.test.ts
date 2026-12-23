@@ -18,6 +18,7 @@ describe('syncStartText', () => {
 
 describe('syncStatusQueryKey', () => {
   test('names the query after the provider', () => {
+    expect(syncStatusQueryKey('withings')).toEqual(['withingsSyncStatus'])
     expect(syncStatusQueryKey('dropbox')).toEqual(['dropboxSyncStatus'])
   })
 })
