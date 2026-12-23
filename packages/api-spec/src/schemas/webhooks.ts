@@ -28,7 +28,6 @@ export const ouraWebhookBodySchema = z
     data_type: z.string().meta({ description: 'Oura data type, e.g. daily_sleep' }),
     event_type: z.string().meta({ description: 'create or update' }),
     user_id: z.string().meta({ description: 'Oura user id' }),
-    verification_token: z.string().meta({ description: "This server's verification token" }),
   })
   .catchall(z.unknown())
   .meta({ description: 'An Oura webhook event; other fields Oura sends are ignored', id: 'OuraWebhookBody' })
