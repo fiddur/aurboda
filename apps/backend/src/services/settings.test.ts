@@ -343,7 +343,8 @@ describe('getSettingsResponse derived fields', () => {
       withings_client_id: 'w-id',
       withings_client_secret: 'w-secret',
       wahoo_client_id: 'w-id',
-      wahoo_client_secret: 'w-secret',
+      wahoo_client_secret: 'wahoo-secret',
+      wahoo_webhook_token: 'wahoo-hook-token',
     }
     central.getServerSetting.mockImplementation(async (key: string) => serverSettings[key] ?? null)
     central.getLastFmApiKey.mockResolvedValue('lastfm-key')
@@ -385,7 +386,9 @@ describe('getSettingsResponse derived fields', () => {
       wahoo_configured: true,
       wahoo_connected: true,
     })
-    expect(JSON.stringify(result)).not.toMatch(/d-key|d-secret|d-token|w-secret/)
+    expect(JSON.stringify(result)).not.toMatch(
+      /d-key|d-secret|d-token|w-secret|wahoo-secret|wahoo-hook-token/,
+    )
   })
 
   test('falls back to a pasted Gravl token when the OAuth grant is empty', async () => {

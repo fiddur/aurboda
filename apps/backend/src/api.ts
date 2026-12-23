@@ -742,6 +742,7 @@ const main = async () => {
         getHistory: (u) => getWahooHistory(u),
         getMappedWahooUserId: (u) => centralDb.getWahooUserIdByUsername(u),
         getSyncState: (u) => getProviderSyncState(u, WAHOO_PROVIDER, WAHOO_DATA_TYPE),
+        getUsernameByWahooUserId: (wahooUserId) => centralDb.getUsernameByWahooUserId(wahooUserId),
         now: () => new Date(),
         saveWahooUserMapping: (wahooUserId, u) => centralDb.upsertWahooUserMapping(wahooUserId, u),
         setHistory: (u, history) => setWahooHistory(u, history),

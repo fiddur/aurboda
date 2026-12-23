@@ -316,10 +316,27 @@ describe('admin settings', () => {
     expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_client_secret', 'fake-secret')
     await supertest(buildApp()).patch('/admin/settings').send({ wahoo_client_secret: null })
     expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_client_secret', '')
-    await supertest(buildApp()).patch('/admin/settings').send({ wahoo_webhook_token: 'fake-token' })
-    expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_webhook_token', 'fake-token')
-    await supertest(buildApp()).patch('/admin/settings').send({ wahoo_webhook_token: null })
-    expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_webhook_token', '')
+  })
+
+  test('PATCH stores a Wahoo webhook token of 24 characters or more, refuses a shorter one 400 and clears it', async () => {
+    const patch = (wahoo_webhook_token: string | null) =>
+      supertest(buildApp()).patch('/admin/settings').send({ wahoo_webhook_token })
+    vi.mocked(centralDb.setServerSetting).mockClear()
+
+    expect((await patch('x'.repeat(23))).status).toBe(400)
+    expect(centralDb.setServerSetting).not.toHaveBeenCalled()
+
+    const token = 'fake-token-of-24-letters'
+    const stored = await patch(token)
+    expect(stored.status).toBe(200)
+    expect(JSON.stringify(stored.body)).not.toContain(token)
+    expect(centralDb.setServerSetting).toHaveBeenLastCalledWith('wahoo_webhook_token', token)
+
+    for (const cleared of [null, '']) {
+      vi.mocked(centralDb.setServerSetting).mockClear()
+      expect((await patch(cleared)).status).toBe(200)
+      expect(centralDb.setServerSetting).toHaveBeenCalledWith('wahoo_webhook_token', '')
+    }
   })
 
   test('GET returns the Garmin push URL with its secret path', async () => {

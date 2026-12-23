@@ -180,8 +180,9 @@ export function DropboxSource() {
                     Dropbox has no permission for a single folder of another app, so what you grant is read
                     access to your whole Dropbox.
                   </span>{' '}
-                  Aurboda reads only the folder you choose below and its subfolders, only FIT, GPX and TCX
-                  files, and never writes to your Dropbox.
+                  If your files come from Wahoo, <a href="/data-sources/wahoo">connecting Wahoo itself</a>{' '}
+                  grants access to your profile and workouts only. Aurboda reads only the folder you choose
+                  below and its subfolders, only FIT, GPX and TCX files, and never writes to your Dropbox.
                 </>
               }
             />

@@ -64,6 +64,8 @@ activities already imported stay.
 - **Rate limit.** A 429 ends the pass the same way and stores the wait Dropbox names in `Retry-After` (five
   minutes when it names none, at most 24 hours) as the sync state's `retry_after`, with the state
   `rate_limited`; the scheduler starts no pass before it.
+- **Connecting again.** Unless the account is known to be the one connected before (by its email), the next
+  pass lists the folder from the start.
 - **Changing the folder** forgets the cursor, so the next pass lists the new folder from the start. A pass
   running while the folder changes stops at its current page.
 - **Reset** (`DELETE /api/sync/dropbox/state`, MCP `reset_sync_state` with `provider: "dropbox"`) forgets

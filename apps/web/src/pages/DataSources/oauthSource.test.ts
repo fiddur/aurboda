@@ -32,6 +32,10 @@ describe('oauthConnectionState', () => {
 
   test('is neither connected nor configured without settings or flags', () => {
     expect(oauthConnectionState(undefined, 'wahoo')).toEqual({ isConfigured: false, isConnected: false })
+    expect(oauthConnectionState({} as UserSettingsResponse, 'wahoo')).toEqual({
+      isConfigured: false,
+      isConnected: false,
+    })
     expect(oauthConnectionState(settings, 'dropbox')).toEqual({ isConfigured: false, isConnected: false })
   })
 })

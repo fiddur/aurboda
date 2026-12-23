@@ -2,7 +2,7 @@
  * Dropbox OAuth (scoped, Full Dropbox: Wahoo writes to `/Apps/WahooFitness`, which an App-folder app
  * would never see) and the three file calls a sync pass needs. See docs/dropbox.md.
  */
-import { setDropboxAccountEmail } from '../../db/index.ts'
+import { clearDropboxCursor, getDropboxFolder, setDropboxAccountEmail } from '../../db/index.ts'
 import {
   createOAuth2Client,
   defaultOAuth2ClientDeps,
@@ -11,6 +11,7 @@ import {
   oauthRedirectUri,
   postTokenForm,
 } from '../../services/oauth2-client.ts'
+import { readAtMost } from '../../services/read-at-most.ts'
 
 export const DROPBOX_PROVIDER = 'dropbox'
 const AUTHORIZE_URL = 'https://www.dropbox.com/oauth2/authorize'
@@ -74,34 +75,6 @@ const oversizedDownload = (maxBytes: number): Error =>
     name: OVERSIZED_DOWNLOAD,
   })
 
-const readAtMost = async (response: globalThis.Response, maxBytes: number): Promise<Uint8Array> => {
-  if (!response.body) {
-    const bytes = new Uint8Array(await response.arrayBuffer())
-    if (bytes.length > maxBytes) throw oversizedDownload(maxBytes)
-    return bytes
-  }
-  const reader = response.body.getReader()
-  const chunks: Uint8Array[] = []
-  let length = 0
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    length += value.length
-    if (length > maxBytes) {
-      void reader.cancel().catch(() => undefined)
-      throw oversizedDownload(maxBytes)
-    }
-    chunks.push(value)
-  }
-  const bytes = new Uint8Array(length)
-  let offset = 0
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset)
-    offset += chunk.length
-  }
-  return bytes
-}
-
 /** Dropbox requires `Dropbox-API-Arg` to be JSON with every non-ASCII character escaped. */
 export const dropboxApiArg = (value: unknown): string =>
   JSON.stringify(value).replaceAll(
@@ -113,6 +86,8 @@ export const dropboxApiArg = (value: unknown): string =>
 export const dropboxListPath = (folderPath: string): string => (folderPath === '/' ? '' : folderPath)
 
 export interface DropboxClientDeps extends OAuth2ClientDeps {
+  clearCursor: (user: string) => Promise<void>
+  getStoredAccountEmail: (user: string) => Promise<string | null>
   setAccountEmail: (user: string, email: string | null) => Promise<void>
 }
 
@@ -146,6 +121,8 @@ export const dropboxClient = (
 ) => {
   const deps: DropboxClientDeps = {
     ...defaultOAuth2ClientDeps(),
+    clearCursor: clearDropboxCursor,
+    getStoredAccountEmail: async (user) => (await getDropboxFolder(user)).account_email,
     setAccountEmail: setDropboxAccountEmail,
     ...overrides,
   }
@@ -175,16 +152,29 @@ export const dropboxClient = (
     return typeof account.email === 'string' ? account.email : undefined
   }
 
+  /**
+   * A cursor lists the account it came from, so it is kept only when this is known to be the same one.
+   * It is cleared before the email is stored: a failure leaves the next connection to clear it again.
+   */
+  const rememberAccount = async (user: string, token: string): Promise<void> => {
+    const email = await getAccountEmail(token).catch(() => undefined)
+    try {
+      if (!email || email !== (await deps.getStoredAccountEmail(user))) await deps.clearCursor(user)
+      await deps.setAccountEmail(user, email ?? null)
+    } catch (error) {
+      await deps.auditWarn(user, 'sync', 'The connected Dropbox account could not be stored', {
+        error: error instanceof Error ? error.message : String(error),
+      })
+    }
+  }
+
   const oauth = createOAuth2Client(
     {
       authorizeUrl: AUTHORIZE_URL,
       extraAuthorizeParams: { token_access_type: 'offline' },
       isRefusal: (error) => isDropboxApiError(error) && error.summary === 'invalid_grant',
       label: 'Dropbox',
-      onConnected: async (user, token) => {
-        const email = await getAccountEmail(token.access_token).catch(() => undefined)
-        await deps.setAccountEmail(user, email ?? null).catch(() => undefined)
-      },
+      onConnected: (user, token) => rememberAccount(user, token.access_token),
       onDisconnected: (user) => deps.setAccountEmail(user, null),
       provider: DROPBOX_PROVIDER,
       revoke: async (token) => {
@@ -221,7 +211,7 @@ export const dropboxClient = (
         method: 'POST',
       })
       if (!response.ok) throw await responseError(response)
-      return readAtMost(response, maxBytes)
+      return readAtMost(response, maxBytes, () => oversizedDownload(maxBytes))
     },
 
     getAccountEmail,

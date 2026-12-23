@@ -27,12 +27,17 @@ const jsonResponse = (body: unknown, status = 200) =>
 
 const setup = (
   answers: ((call: Call) => globalThis.Response)[],
-  { grant = null as OAuthToken | null, credentials = CREDENTIALS as typeof CREDENTIALS | null } = {},
+  {
+    grant = null as OAuthToken | null,
+    credentials = CREDENTIALS as typeof CREDENTIALS | null,
+    storedEmail = null as string | null,
+  } = {},
 ) => {
   const calls: Call[] = []
   const queue = [...answers]
   const deps: DropboxClientDeps = {
     auditWarn: vi.fn(async () => {}),
+    clearCursor: vi.fn(async () => {}),
     clearSyncAuthFailures: vi.fn(async () => {}),
     deleteOAuthToken: vi.fn(async () => true),
     ensureUserSchema: vi.fn(async () => {}),
@@ -44,6 +49,7 @@ const setup = (
       return answer(call)
     }) as unknown as typeof fetch,
     getOAuthToken: vi.fn(async () => grant),
+    getStoredAccountEmail: vi.fn(async () => storedEmail),
     markOAuthTokenRefused: vi.fn(async () => {}),
     now: () => NOW,
     setAccountEmail: vi.fn(async () => {}),
@@ -193,6 +199,36 @@ describe('complete', () => {
     expect(deps.setAccountEmail).toHaveBeenCalledWith('alice', null)
   })
 
+  const tokenAnswer = () => jsonResponse({ access_token: 'a', expires_in: 14400, refresh_token: 'r' })
+
+  test('connecting the same account again keeps the listing position', async () => {
+    const { client, deps } = setup([tokenAnswer, () => jsonResponse({ email: 'a@example.org' })], {
+      storedEmail: 'a@example.org',
+    })
+    expect(await client.complete('alice', 'c', state)).toEqual({ ok: true })
+    expect(deps.clearCursor).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['another account', { email: 'b@example.org' }, 'a@example.org'],
+    ['an account whose email cannot be read', {}, 'a@example.org'],
+    ['an account when none is stored', { email: 'a@example.org' }, null],
+  ])('connecting %s lists the folder from the start', async (_name, account, storedEmail) => {
+    const { client, deps } = setup([tokenAnswer, () => jsonResponse(account)], { storedEmail })
+    expect(await client.complete('alice', 'c', state)).toEqual({ ok: true })
+    expect(deps.clearCursor).toHaveBeenCalledWith('alice')
+  })
+
+  test('a listing position that cannot be cleared keeps the old email, so the next connection clears it', async () => {
+    const { client, deps } = setup([tokenAnswer, () => jsonResponse({ email: 'b@example.org' })], {
+      storedEmail: 'a@example.org',
+    })
+    vi.mocked(deps.clearCursor).mockRejectedValue(new Error('db down'))
+    expect(await client.complete('alice', 'c', state)).toEqual({ ok: true })
+    expect(deps.setAccountEmail).not.toHaveBeenCalled()
+    expect(deps.auditWarn).toHaveBeenCalled()
+  })
+
   test('refuses a sign-in started by another user', async () => {
     const { client, deps } = setup([])
     expect(await client.complete('mallory', 'c', state)).toEqual({ ok: false, reason: 'wrong_user' })
@@ -308,31 +344,6 @@ describe('file calls', () => {
     expect(String(error)).toContain('more than the 10 bytes')
     expect(cancel).toHaveBeenCalledTimes(1)
     expect(sent).toBeLessThan(6)
-  })
-
-  test('download joins the chunks of the body', async () => {
-    const body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        controller.enqueue(new Uint8Array([1, 2]))
-        controller.enqueue(new Uint8Array([3]))
-        controller.close()
-      },
-    })
-    const { client } = setup([() => new Response(body)])
-    expect(await client.download('tok', 'id:a', 3)).toEqual(new Uint8Array([1, 2, 3]))
-  })
-
-  test('download checks the length of a response without a body stream', async () => {
-    const bodyless = () =>
-      ({
-        arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer,
-        body: null,
-        ok: true,
-      }) as unknown as globalThis.Response
-    const { client } = setup([bodyless, bodyless])
-    expect(await client.download('tok', 'id:a', 3)).toEqual(new Uint8Array([1, 2, 3]))
-    const error = await client.download('tok', 'id:a', 2).catch((e: unknown) => e)
-    expect(isOversizedDownload(error)).toBe(true)
   })
 
   test('getAccountEmail reads the email of the current account', async () => {

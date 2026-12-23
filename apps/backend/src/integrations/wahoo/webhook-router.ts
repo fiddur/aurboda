@@ -6,6 +6,7 @@
  * for days. See docs/wahoo.md.
  */
 import type { BaseResponse, WahooWebhookBody, WebhookOk } from '@aurboda/api-spec'
+import type { z } from 'zod'
 
 import { wahooWebhookBodySchema } from '@aurboda/api-spec'
 
@@ -36,6 +37,13 @@ export const wahooTokensMatch = (given: unknown, expected: string): boolean =>
 
 const tokenOf = (body: unknown): unknown =>
   body && typeof body === 'object' ? (body as { webhook_token?: unknown }).webhook_token : undefined
+
+const workoutOf = (
+  summary: z.output<typeof wahooWebhookBodySchema>['workout_summary'],
+): WahooWebhookWorkout | null => {
+  const id = summary?.workout_id ?? summary?.workout?.id
+  return id === undefined ? null : { fileUrl: summary?.file?.url, id, name: summary?.workout?.name }
+}
 
 export const createWahooWebhookRouter = (deps: WahooWebhookRouterDeps): TypedRouter => {
   const router = typedRouter()
@@ -101,14 +109,10 @@ export const createWahooWebhookRouter = (deps: WahooWebhookRouterDeps): TypedRou
       return
     }
     const { event, event_type, user, workout_summary } = parsed.data
-    const workoutId = workout_summary?.workout_id
-    if ((event ?? event_type) !== WORKOUT_SUMMARY || !user || workoutId === undefined) return
+    const workout = workoutOf(workout_summary)
+    if ((event ?? event_type) !== WORKOUT_SUMMARY || !user || !workout) return
 
-    handleWorkout(user.id, {
-      fileUrl: workout_summary?.file?.url,
-      id: workoutId,
-      name: workout_summary?.workout?.name,
-    }).catch((error) => {
+    handleWorkout(user.id, workout).catch((error) => {
       console.error('Wahoo webhook event handler error:', error)
     })
   })

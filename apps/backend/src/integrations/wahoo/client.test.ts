@@ -1,11 +1,12 @@
 import type { Request, Response } from 'express'
 
-import { describe, expect, test, vi } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 
 import type { OAuthToken } from '../../db/types.ts'
 
 import { signOAuthState } from '../../services/signed-oauth-state.ts'
 import {
+  isRedirectRefused,
   isWahooApiError,
   parseWahooRateLimit,
   wahooClient,
@@ -102,6 +103,40 @@ describe('parseWahooRateLimit', () => {
     expect(parseWahooRateLimit(new Headers({ 'X-RateLimit-Reset': String(at) }), NOW).resetAt).toEqual(
       new Date(at * 1000),
     )
+  })
+
+  const threeWindows = (remaining: string, reset: string) =>
+    parseWahooRateLimit(
+      new Headers({
+        'X-RateLimit-Limit': '5000, 1000, 200',
+        'X-RateLimit-Remaining': remaining,
+        'X-RateLimit-Reset': reset,
+      }),
+      NOW,
+    )
+
+  test.each([
+    ['day', '1, 800, 150', { limit: 5000, remaining: 1 }],
+    ['hour', '4000, 2, 150', { limit: 1000, remaining: 2 }],
+    ['five minutes', '4800, 800, 0', { limit: 200, remaining: 0 }],
+  ])(
+    'of the three documented windows answers the one with the fewest calls left: %s',
+    (_, remaining, window) => {
+      expect(threeWindows(remaining, '300')).toEqual({
+        ...window,
+        resetAt: new Date(NOW.getTime() + 300_000),
+      })
+    },
+  )
+
+  test('a reset per window is read at the position of the fewest calls left', () => {
+    expect(threeWindows('4000, 2, 150', '7000, 700, 70').resetAt).toEqual(new Date(NOW.getTime() + 700_000))
+  })
+
+  test('skips empty and non-numeric parts without moving the others', () => {
+    expect(threeWindows(' , many, 7', '60')).toMatchObject({ limit: 200, remaining: 7 })
+    expect(threeWindows(',3,', '60')).toMatchObject({ limit: 1000, remaining: 3 })
+    expect(threeWindows('4000, 2, 150', '7000, , 70').resetAt).toBeUndefined()
   })
 
   test('leaves out what is missing or not a number', () => {
@@ -319,6 +354,7 @@ describe('getAccessToken', () => {
 })
 
 describe('workout calls', () => {
+  const FILE = 'https://cdn.wahooligan.com/7.fit'
   const limits = { 'X-RateLimit-Limit': '25', 'X-RateLimit-Remaining': '20', 'X-RateLimit-Reset': '60' }
 
   test('listWorkouts asks for a page and answers it with the rate limit', async () => {
@@ -360,16 +396,127 @@ describe('workout calls', () => {
 
   test('downloadFile fetches the file without a token', async () => {
     const { calls, client } = setup([() => new Response(new Uint8Array([1, 2, 3]))])
-    expect(await client.downloadFile('https://cdn.wahooligan.com/7.fit', 10)).toEqual(
-      new Uint8Array([1, 2, 3]),
-    )
+    expect(await client.downloadFile(FILE, 10, { followRedirects: true })).toEqual(new Uint8Array([1, 2, 3]))
     expect(calls[0].init.headers).toBeUndefined()
+    expect(calls[0].init.redirect).toBe('follow')
   })
 
   test('downloadFile refuses a file over the cap and a URL that is not https', async () => {
     const { client } = setup([() => new Response(new Uint8Array([1, 2, 3]))])
-    await expect(client.downloadFile('https://cdn.wahooligan.com/7.fit', 2)).rejects.toThrow('more than')
-    await expect(client.downloadFile('http://cdn.wahooligan.com/7.fit', 2)).rejects.toThrow('not https')
+    await expect(client.downloadFile(FILE, 2, { followRedirects: true })).rejects.toThrow('more than')
+    await expect(
+      client.downloadFile('http://cdn.wahooligan.com/7.fit', 2, { followRedirects: true }),
+    ).rejects.toThrow('not https')
+  })
+
+  test('downloadFile reads nothing of a file declared over the cap', async () => {
+    const cancel = vi.fn()
+    const { client } = setup([
+      () => new Response(new ReadableStream({ cancel }), { headers: { 'Content-Length': '3' } }),
+    ])
+    await expect(client.downloadFile(FILE, 2, { followRedirects: true })).rejects.toThrow('more than')
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  test('downloadFile stops reading a body that goes on past the cap', async () => {
+    const cancel = vi.fn()
+    const { client } = setup([
+      () =>
+        new Response(
+          new ReadableStream({ cancel, pull: (controller) => controller.enqueue(new Uint8Array(4)) }),
+        ),
+    ])
+    await expect(client.downloadFile(FILE, 10, { followRedirects: true })).rejects.toThrow('more than')
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+
+  test('downloadFile names the status of a refusal without its body', async () => {
+    const { client } = setup([() => new Response('<Error>internal detail</Error>', { status: 403 })])
+    const error = await client.downloadFile(FILE, 10, { followRedirects: true }).catch((e: unknown) => e)
+    expect((error as Error).message).toBe("Wahoo's file server answered 403")
+  })
+
+  test('downloadFile told not to follow redirects refuses one', async () => {
+    const redirect = () =>
+      new Response(null, { headers: { Location: 'https://169.254.169.254/' }, status: 302 })
+    const { calls, client } = setup([redirect, () => new Response(null, { status: 404 })])
+    const refused = await client.downloadFile(FILE, 10, { followRedirects: false }).catch((e: unknown) => e)
+    expect(isRedirectRefused(refused)).toBe(true)
+    expect(calls).toHaveLength(1)
+    expect(calls[0].init.redirect).toBe('manual')
+    const gone = await client.downloadFile(FILE, 10, { followRedirects: false }).catch((e: unknown) => e)
+    expect(isRedirectRefused(gone)).toBe(false)
+  })
+})
+
+describe('error texts', () => {
+  const failure = (request: Promise<unknown>) => request.then(String, (error: Error) => error.message)
+
+  test('an answer that echoes the bearer token does not carry it into the message', async () => {
+    const { client } = setup([
+      () => jsonResponse({ error: 'no access for tok-secret\nforged line' }, 403),
+      () => jsonResponse({ message: 'bad tok-secret' }, 403),
+      () => new Response('<p>tok-secret</p>', { status: 502 }),
+    ])
+    for (const expected of [
+      'Wahoo API 403 — no access for [REDACTED] forged line',
+      'Wahoo API 403 — bad [REDACTED]',
+      'Wahoo API 502 — <p>[REDACTED]</p>',
+    ]) {
+      expect(await failure(client.listWorkouts('tok-secret', 1, 30))).toBe(expected)
+    }
+  })
+
+  test('an answer that echoes the refresh request carries neither the secret nor the refresh token', async () => {
+    const { client } = setup(
+      [({ init }) => jsonResponse({ error: `bad request: ${String(init.body)}` }, 400)],
+      {
+        grant: liveGrant({ expires_at: new Date(NOW.getTime() - 1000) }),
+      },
+    )
+    const message = await failure(client.getAccessToken('alice'))
+    expect(message).toContain('refresh_token=[REDACTED]')
+    expect(message).not.toMatch(/client-secret|refresh-1/)
+  })
+
+  test('an answer that echoes the code exchange carries neither the secret nor the code', async () => {
+    const state = signOAuthState({ provider: 'wahoo', user: 'alice' }, 'client-secret', NOW)
+    const { client, deps } = setup([({ init }) => new Response(String(init.body), { status: 400 })])
+    await client.complete('alice', 'the-code', state)
+    const details = JSON.stringify(vi.mocked(deps.auditWarn).mock.calls)
+    expect(details).toContain('code=[REDACTED]')
+    expect(details).not.toMatch(/=client-secret|the-code/)
+  })
+
+  test('is cut to 200 characters after the secrets are taken out, JSON answers too', async () => {
+    const error = `${'x'.repeat(195)}tok-secret${'y'.repeat(100)}`
+    const { client } = setup([() => jsonResponse({ error }, 400)])
+    expect(await failure(client.listWorkouts('tok-secret', 1, 30))).toBe(
+      `Wahoo API 400 — ${'x'.repeat(195)}[REDA`,
+    )
+  })
+})
+
+describe('timeouts', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  test('API calls and token requests get 30 s, a download 5 min', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout')
+    const { calls, client } = setup(
+      [
+        () => jsonResponse({ access_token: 'access-2', expires_in: 7200 }),
+        () => jsonResponse({ workouts: [] }),
+        () => new Response(new Uint8Array([1])),
+      ],
+      { grant: liveGrant({ expires_at: new Date(NOW.getTime() - 1000) }) },
+    )
+    await client.getAccessToken('alice')
+    await client.listWorkouts('tok', 1, 30)
+    await client.downloadFile('https://cdn.wahooligan.com/7.fit', 1, { followRedirects: true })
+    expect(timeout.mock.calls).toEqual([[30_000], [30_000], [300_000]])
+    expect(calls.map((call) => call.init.signal)).toEqual(timeout.mock.results.map((r) => r.value))
   })
 })
 

@@ -7,8 +7,9 @@ import type { WahooAnswer, WahooRateLimit, WahooWorkout, WahooWorkoutPage } from
 import {
   createWahooAppHold,
   importWahooWebhookWorkout,
-  isWahooWebhookFileHost,
+  isWahooWebhookFileUrl,
   syncWahooWorkouts,
+  WAHOO_MAX_PAGES_PER_PASS,
   WAHOO_PAGE_SIZE,
   wahooImportPath,
   type WahooSyncDeps,
@@ -109,6 +110,7 @@ const setup = ({
     getHistory: vi.fn(async () => history),
     getMappedWahooUserId: vi.fn(async () => mappedWahooUserId),
     getSyncState: vi.fn(async () => state),
+    getUsernameByWahooUserId: vi.fn(async (): Promise<string | null> => null),
     getWorkouts: vi.fn(
       async (_user: string, ids: number[]) =>
         new Map(
@@ -146,15 +148,23 @@ describe('workoutNeedsWork', () => {
   })
 })
 
-describe('isWahooWebhookFileHost', () => {
-  test("Wahoo's domain and its subdomains only", () => {
-    expect(isWahooWebhookFileHost('wahooligan.com')).toBe(true)
-    expect(isWahooWebhookFileHost('cdn.wahooligan.com')).toBe(true)
-    expect(isWahooWebhookFileHost('evilwahooligan.com')).toBe(false)
-    expect(isWahooWebhookFileHost('wahooligan.com.evil.example')).toBe(false)
-    expect(isWahooWebhookFileHost('localhost')).toBe(false)
-    expect(isWahooWebhookFileHost(null)).toBe(false)
-  })
+describe('isWahooWebhookFileUrl', () => {
+  test.each([
+    'https://wahooligan.com/7.fit',
+    'https://cdn.wahooligan.com/7.fit',
+    'https://CDN.Wahooligan.com/7',
+  ])('takes %s', (url) => expect(isWahooWebhookFileUrl(url)).toBe(true))
+
+  test.each([
+    ['another domain ending the same', 'https://evilwahooligan.com/7.fit'],
+    ['a domain that starts with it', 'https://wahooligan.com.evil.example/7.fit'],
+    ['an internal host', 'https://localhost/7.fit'],
+    ['http', 'http://cdn.wahooligan.com/7.fit'],
+    ['a username', 'https://user@cdn.wahooligan.com/7.fit'],
+    ['a password', 'https://:pass@cdn.wahooligan.com/7.fit'],
+    ['a port', 'https://cdn.wahooligan.com:8443/7.fit'],
+    ['no URL', 'not a url'],
+  ])('refuses %s', (_name, url) => expect(isWahooWebhookFileUrl(url)).toBe(false))
 })
 
 describe('wahooImportPath', () => {
@@ -197,7 +207,9 @@ describe('syncWahooWorkouts', () => {
     expect(order.slice(order.indexOf('list 2'), order.indexOf('list 2') + 2)).toEqual(['list 2', 'detail 1'])
     expect(order.at(-1)).toBe('complete')
     expect(histories).toEqual([{ complete: true, next_page: 3 }])
-    expect(deps.client.downloadFile).toHaveBeenCalledWith('https://cdn.example/3.fit', expect.any(Number))
+    expect(deps.client.downloadFile).toHaveBeenCalledWith('https://cdn.example/3.fit', expect.any(Number), {
+      followRedirects: true,
+    })
     expect(states.at(0)?.status).toBe('syncing')
     expect(states.at(-1)).toEqual({
       data_type: 'workouts',
@@ -452,6 +464,21 @@ describe('syncWahooWorkouts', () => {
     expect(histories).toEqual([])
   })
 
+  test('a list that never ends stops at the page ceiling, and the next pass goes on from there', async () => {
+    const settled = workouts(100, WAHOO_PAGE_SIZE)
+    const { deps, histories, states } = setup({
+      rows: new Map(settled.map((w) => [w.id, record('imported')])),
+    })
+    vi.mocked(deps.client.listWorkouts).mockImplementation(async (_t, page) => ({
+      body: { page, workouts: settled },
+      rateLimit: plenty,
+    }))
+    expect((await syncWahooWorkouts('alice', deps)).status).toBe('success')
+    expect(deps.client.listWorkouts).toHaveBeenCalledTimes(WAHOO_MAX_PAGES_PER_PASS)
+    expect(histories.at(-1)).toEqual({ complete: false, next_page: WAHOO_MAX_PAGES_PER_PASS + 1 })
+    expect(states.at(-1)?.status).toBe('idle')
+  })
+
   test('fills in a missing Wahoo user mapping with one user call', async () => {
     const { deps, order } = setup({ mappedWahooUserId: null, pages: [[]] })
     await syncWahooWorkouts('alice', deps)
@@ -461,6 +488,15 @@ describe('syncWahooWorkouts', () => {
     const mapped = setup({ pages: [[]] })
     await syncWahooWorkouts('alice', mapped.deps)
     expect(mapped.deps.client.getUser).not.toHaveBeenCalled()
+  })
+
+  test('leaves a Wahoo user that another user holds with them, without a warning', async () => {
+    const { deps } = setup({ mappedWahooUserId: null, pages: [[{ id: 1 }]] })
+    vi.mocked(deps.getUsernameByWahooUserId).mockResolvedValue('bob')
+    expect(await syncWahooWorkouts('alice', deps)).toMatchObject({ status: 'success', workouts_imported: 1 })
+    expect(deps.getUsernameByWahooUserId).toHaveBeenCalledWith('60462')
+    expect(deps.saveWahooUserMapping).not.toHaveBeenCalled()
+    expect(deps.auditWarn).not.toHaveBeenCalled()
   })
 
   test('a user lookup that fails is warned about and the pass goes on', async () => {
@@ -570,6 +606,21 @@ describe('importWahooWebhookWorkout', () => {
     expect(order).toEqual(['settle 7 no_file'])
     expect(deps.auditWarn).toHaveBeenCalledWith('alice', 'sync', expect.any(String), {
       host: '169.254.169.254',
+      workout_id: 7,
+    })
+  })
+
+  test('a redirect from the link is refused: no run is opened and the workout is left for the pass', async () => {
+    const { deps, imports, order } = webhookSetup()
+    vi.mocked(deps.client.downloadFile).mockRejectedValue(
+      Object.assign(new Error("Wahoo's file server answered 302"), { name: 'WahooRedirectRefusedError' }),
+    )
+    expect(await importWahooWebhookWorkout('alice', { fileUrl: CDN, id: 7 }, deps)).toBe('no_file')
+    expect(deps.client.downloadFile).toHaveBeenCalledWith(CDN, expect.any(Number), { followRedirects: false })
+    expect(imports.start).not.toHaveBeenCalled()
+    expect(order).toEqual(['settle 7 no_file'])
+    expect(deps.auditWarn).toHaveBeenCalledWith('alice', 'sync', expect.stringContaining('redirect'), {
+      host: 'cdn.wahooligan.com',
       workout_id: 7,
     })
   })

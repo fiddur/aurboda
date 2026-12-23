@@ -315,6 +315,9 @@ export const publicTagPagesMax = 20
 /** Days a post stays on the public tag pages unless the admin sets otherwise. */
 export const defaultPublicTagRetentionDays = 30
 
+/** The webhook is authenticated by this token alone. */
+const WAHOO_WEBHOOK_TOKEN_MIN_LENGTH = 24
+
 const normalizedOr =
   (normalize: (value: string) => string | null, message: string) =>
   (value: string, ctx: z.RefinementCtx): string => {
@@ -400,10 +403,16 @@ export const updateAdminSettingsBodySchema = z
       .nullable()
       .optional()
       .meta({ description: 'Wahoo client secret (set to null to clear)' }),
-    wahoo_webhook_token: z.string().nullable().optional().meta({
-      description:
-        'The webhook token entered in the Wahoo app settings, which Wahoo sends with every event (set to null to clear)',
-    }),
+    wahoo_webhook_token: z
+      .string()
+      .refine((token) => token === '' || token.length >= WAHOO_WEBHOOK_TOKEN_MIN_LENGTH, {
+        message: `The Wahoo webhook token must have at least ${WAHOO_WEBHOOK_TOKEN_MIN_LENGTH} characters`,
+      })
+      .nullable()
+      .optional()
+      .meta({
+        description: `The webhook token entered in the Wahoo app settings, which Wahoo sends with every event: at least ${WAHOO_WEBHOOK_TOKEN_MIN_LENGTH} characters, e.g. from \`openssl rand -hex 24\` (set to null or an empty string to clear)`,
+      }),
     gravl_client_id: z
       .string()
       .nullable()

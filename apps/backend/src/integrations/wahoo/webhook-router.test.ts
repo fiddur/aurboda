@@ -110,6 +110,25 @@ describe('wahoo webhook router', () => {
     expect(deps.auditInfo).toHaveBeenCalledWith('alice', 'sync', 'Wahoo webhook: workout 123')
   })
 
+  test("reads the documented event, whose workout id is the nested workout's", async () => {
+    const { app, deps } = setup()
+    const { workout_summary, ...rest } = event({ event: undefined, event_type: 'workout_summary' })
+    const documented = { ...rest, workout_summary: { ...(workout_summary as object), workout_id: undefined } }
+    expect((await request(app).post('/webhooks/wahoo').send(documented)).status).toBe(200)
+    await settle()
+    expect(deps.importWorkout).toHaveBeenCalledWith('alice', expect.objectContaining({ id: 123 }))
+  })
+
+  test('a summary that names no workout is answered 200 and ignored', async () => {
+    const { app, deps } = setup()
+    const response = await request(app)
+      .post('/webhooks/wahoo')
+      .send(event({ workout_summary: { id: 99, workout: { name: 'Ride' } } }))
+    expect(response.status).toBe(200)
+    await settle()
+    expect(deps.getUsernameByWahooUserId).not.toHaveBeenCalled()
+  })
+
   test('accepts the event type under event_type', async () => {
     const { app, deps } = setup()
     await request(app)

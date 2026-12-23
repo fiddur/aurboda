@@ -272,8 +272,8 @@ const WahooApiSection = () => (
         <p class="field-description">
           For new workouts to arrive right away, enter the webhook URL{' '}
           <code>{settings?.wahoo_webhook_url ?? '…'}</code> in the Wahoo app settings with a webhook token of
-          your choosing, and save the same token here. Without a token here, webhook events are refused and
-          workouts arrive with the scheduled sync.
+          at least 24 characters, for example from <code>openssl rand -hex 24</code>, and save the same token
+          here. Without a token here, webhook events are refused and workouts arrive with the scheduled sync.
         </p>
       </>
     )}

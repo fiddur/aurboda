@@ -139,12 +139,15 @@ export const wahooWebhookBodySchema = z
         id: z.number().int().optional().meta({ description: 'The workout summary id' }),
         workout: z
           .object({
+            id: z.coerce.number().int().positive().optional().meta({ description: 'The workout id' }),
             name: z.string().nullable().optional().meta({ description: 'The workout name' }),
           })
           .catchall(z.unknown())
           .nullable()
           .optional(),
-        workout_id: z.coerce.number().int().positive().optional().meta({ description: 'The workout id' }),
+        workout_id: z.coerce.number().int().positive().optional().meta({
+          description: 'The workout id, as some deliveries name it; read before `workout.id`',
+        }),
       })
       .catchall(z.unknown())
       .nullable()
