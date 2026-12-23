@@ -49,7 +49,7 @@ export interface WithingsMeasureBody {
 
 export interface WithingsNotifyProfile {
   appli: number
-  callbackurl: string
+  callbackurl?: string | null
   comment?: string
   expires?: number
 }

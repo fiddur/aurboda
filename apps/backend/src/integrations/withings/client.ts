@@ -11,6 +11,7 @@ import type { WithingsPushStatus } from '@aurboda/api-spec'
 
 import axios, { type AxiosInstance, isAxiosError } from 'axios'
 import { isAfter, subHours } from 'date-fns'
+import { createHmac } from 'node:crypto'
 
 import type { SyncState } from '../../db/types.ts'
 import type {
@@ -25,6 +26,7 @@ import type {
 import { getSyncState, resetSyncState, upsertSyncState } from '../../db/index.ts'
 import { auditInfo } from '../../services/audit-log.ts'
 import { getCentralDb } from '../../services/central-db.ts'
+import { constantTimeEqual } from '../../services/constant-time.ts'
 import {
   createOAuth2Client,
   defaultOAuth2ClientDeps,
@@ -32,6 +34,7 @@ import {
   type OAuth2CredentialGetter,
   oauthRedirectUri,
 } from '../../services/oauth2-client.ts'
+import { redactSecrets } from '../../services/redact.ts'
 
 export const WITHINGS_PROVIDER = 'withings'
 export const WITHINGS_PUSH_PROVIDER = 'withings_push'
@@ -53,6 +56,14 @@ const NOTIFY_COMMENT = 'Aurboda'
 /** How often a scheduled sync checks that the subscriptions still stand. */
 const PUSH_CHECK_HOURS = 24
 
+const NOTIFY_TOKEN_LENGTH = 32
+
+const UNMAPPED_PUSH_TEXT =
+  'Another Aurboda account connected this Withings account later and receives its notifications. This account syncs on the schedule; reconnect Withings here to move them.'
+
+const MAX_MEASURE_PAGES = 500
+const MAX_ERROR_TEXT_LENGTH = 200
+
 /** Withings' own status codes for a refused token, and for too many requests. */
 const AUTH_FAILURE_STATUSES = new Set([100, 101, 102, 200, 401])
 export const WITHINGS_RATE_LIMIT_STATUS = 601
@@ -63,6 +74,8 @@ export type WithingsCredentialGetter = OAuth2CredentialGetter
 export interface WithingsClientDeps extends Omit<OAuth2ClientDeps, 'fetch'> {
   auditInfo: typeof auditInfo
   deleteUserMappingByUsername: (username: string) => Promise<boolean>
+  /** Null when another Aurboda user connected the same Withings account later. */
+  getWithingsUserIdByUsername: (username: string) => Promise<string | null>
   getSyncState: (user: string, provider: string, dataType: string) => Promise<SyncState | null>
   resetSyncState: (user: string, provider: string, dataType?: string) => Promise<void>
   upsertSyncState: (user: string, state: SyncState) => Promise<void>
@@ -92,12 +105,21 @@ export const isWithingsAuthFailure = (error: unknown): error is WithingsApiError
 const isRefreshRefused = (error: unknown): boolean =>
   isWithingsAuthFailure(error) || (isWithingsApiError(error) && /refresh.?token/i.test(error.message))
 
+export const createWithingsHttp = (): AxiosInstance =>
+  axios.create({
+    headers: { Accept: 'application/json' },
+    maxContentLength: 20 * 1024 * 1024,
+    maxRedirects: 0,
+    timeout: 30_000,
+  })
+
 const defaultDeps = (): WithingsClientDeps => ({
   ...defaultOAuth2ClientDeps(),
   auditInfo,
   deleteUserMappingByUsername: (username) => getCentralDb().deleteWithingsUserMappingByUsername(username),
   getSyncState,
-  http: axios.create({ headers: { Accept: 'application/json' } }),
+  getWithingsUserIdByUsername: (username) => getCentralDb().getWithingsUserIdByUsername(username),
+  http: createWithingsHttp(),
   resetSyncState,
   upsertSyncState,
   upsertUserMapping: (withingsUserId, username) =>
@@ -108,11 +130,39 @@ const defaultDeps = (): WithingsClientDeps => ({
 export const withingsRedirectUri = (apiBaseUrl: string): string =>
   oauthRedirectUri(apiBaseUrl, WITHINGS_PROVIDER)
 
-/** Where Withings sends data notifications. */
+/** Where Withings sends data notifications; a subscription adds the user's token to it. */
 export const withingsNotifyUrl = (apiBaseUrl: string): string => `${apiBaseUrl}/webhooks/withings`
+
+/** Withings does not sign its notifications, so each user's callback URL carries this token, which the POST must bring. */
+export const withingsNotifyToken = (clientSecret: string, username: string): string =>
+  createHmac('sha256', clientSecret)
+    .update(`withings-notify-v1\n${username}`)
+    .digest('base64url')
+    .slice(0, NOTIFY_TOKEN_LENGTH)
+
+export const withingsUserNotifyUrl = (apiBaseUrl: string, clientSecret: string, username: string): string =>
+  `${withingsNotifyUrl(apiBaseUrl)}?${new URLSearchParams({ token: withingsNotifyToken(clientSecret, username) })}`
 
 const formOf = (fields: Record<string, string | number>): URLSearchParams =>
   new URLSearchParams(Object.entries(fields).map(([key, value]) => [key, String(value)]))
+
+const secretsOf = (form: URLSearchParams, token: string | undefined): string[] => {
+  const callbackUrl = form.get('callbackurl')
+  return [
+    token,
+    form.get('client_secret'),
+    form.get('refresh_token'),
+    form.get('code'),
+    callbackUrl,
+    callbackUrl && URL.parse(callbackUrl)?.searchParams.get('token'),
+  ].filter((secret): secret is string => !!secret)
+}
+
+/** Redacted before it is cut, so no part of a secret is left at the end. */
+const errorTextOf = (error: unknown, secrets: readonly string[]): string =>
+  redactSecrets(String(error), secrets)
+    .replaceAll(/\p{Cc}/gu, ' ')
+    .slice(0, MAX_ERROR_TEXT_LENGTH)
 
 const pushStatusOf = (state: SyncState | null): WithingsPushStatus => {
   if (!state) return { checked_at: null, error: null, status: 'unknown' }
@@ -149,7 +199,8 @@ export const withingsClient = (
     }
     if (answer?.status !== 0) {
       const status = typeof answer?.status === 'number' ? answer.status : -1
-      throw withingsApiError(`Withings status ${status}${answer?.error ? ` — ${answer.error}` : ''}`, status)
+      const text = answer?.error ? ` — ${errorTextOf(answer.error, secretsOf(form, token))}` : ''
+      throw withingsApiError(`Withings status ${status}${text}`, status)
     }
     return answer.body as T
   }
@@ -183,6 +234,24 @@ export const withingsClient = (
   )
   const { getAccessToken } = oauth
 
+  const userNotifyUrl = async (user: string): Promise<string> => {
+    const credentials = await getCredentials()
+    if (!credentials) throw new Error('The server has no Withings app configured')
+    return withingsUserNotifyUrl(apiBaseUrl, credentials.clientSecret, user)
+  }
+
+  const revokeNotification = async (token: string, appli: number, callbackurl: string): Promise<void> => {
+    try {
+      await post(WITHINGS_NOTIFY_URL, formOf({ action: 'revoke', appli, callbackurl }), token)
+    } catch {
+      // An appli never subscribed answers an error; the others must still be revoked.
+    }
+  }
+
+  /** Ours, but not the one the user is subscribed with now; Withings' list is not trusted to hold a string. */
+  const isStaleNotifyUrl = (url: unknown, current: string): url is string =>
+    typeof url === 'string' && url !== current && (url === notifyUrl || url.startsWith(`${notifyUrl}?`))
+
   const recordPush = async (user: string, failures: string[]): Promise<WithingsPushStatus> => {
     const now = deps.now()
     await deps.upsertSyncState(user, {
@@ -195,12 +264,21 @@ export const withingsClient = (
     return pushStatusOf(await deps.getSyncState(user, WITHINGS_PUSH_PROVIDER, WITHINGS_PUSH_DATA_TYPE))
   }
 
-  /** Subscribes every appli; a refusal is recorded and audited, never thrown. */
+  const receivesNotifications = async (user: string): Promise<boolean> =>
+    (await deps.getWithingsUserIdByUsername(user)) !== null
+
+  /**
+   * Subscribes every appli; a refusal is recorded and audited, never thrown. A user another one took the Withings
+   * account's mapping from is not subscribed, since their notifications would be ignored.
+   */
   const subscribePush = async (user: string): Promise<WithingsPushStatus> => {
     const failures: string[] = []
     let token: string
+    let callbackurl: string
     try {
+      if (!(await receivesNotifications(user))) return await recordPush(user, [UNMAPPED_PUSH_TEXT])
       token = await getAccessToken(user)
+      callbackurl = await userNotifyUrl(user)
     } catch (error) {
       failures.push(error instanceof Error ? error.message : String(error))
       await deps.auditWarn(user, 'sync', 'Withings push subscription failed', { error: failures[0] })
@@ -210,7 +288,7 @@ export const withingsClient = (
       try {
         await post(
           WITHINGS_NOTIFY_URL,
-          formOf({ action: 'subscribe', appli, callbackurl: notifyUrl, comment: NOTIFY_COMMENT }),
+          formOf({ action: 'subscribe', appli, callbackurl, comment: NOTIFY_COMMENT }),
           token,
         )
       } catch (error) {
@@ -240,17 +318,8 @@ export const withingsClient = (
       if (await oauth.isConnected(user)) {
         try {
           const token = await getAccessToken(user)
-          for (const appli of WITHINGS_NOTIFY_APPLIS) {
-            try {
-              await post(
-                WITHINGS_NOTIFY_URL,
-                formOf({ action: 'revoke', appli, callbackurl: notifyUrl }),
-                token,
-              )
-            } catch {
-              // An appli never subscribed answers an error; the others must still be revoked.
-            }
-          }
+          const callbackurl = await userNotifyUrl(user)
+          for (const appli of WITHINGS_NOTIFY_APPLIS) await revokeNotification(token, appli, callbackurl)
         } catch (error) {
           await deps.auditWarn(user, 'auth', 'Withings notifications could not be revoked', {
             error: error instanceof Error ? error.message : String(error),
@@ -283,7 +352,7 @@ export const withingsClient = (
     ): Promise<WithingsMeasureGroup[]> {
       const groups: WithingsMeasureGroup[] = []
       let offset: number | undefined
-      for (;;) {
+      for (let page = 0; page < MAX_MEASURE_PAGES; page++) {
         const body = await post<WithingsMeasureBody>(
           WITHINGS_MEASURE_URL,
           formOf({
@@ -300,9 +369,19 @@ export const withingsClient = (
         if (!more || typeof body?.offset !== 'number' || body.offset === offset) return groups
         offset = body.offset
       }
+      throw withingsApiError(`Withings kept paging past ${MAX_MEASURE_PAGES} pages`, -1)
     },
 
     subscribePush,
+
+    /** Whether a notification's `token` is the one in the callback URL this server subscribed `user` with. */
+    async isNotifyTokenValid(user: string, token: string | undefined): Promise<boolean> {
+      if (typeof token !== 'string' || token.length !== NOTIFY_TOKEN_LENGTH) return false
+      const credentials = await getCredentials()
+      return (
+        credentials !== null && constantTimeEqual(token, withingsNotifyToken(credentials.clientSecret, user))
+      )
+    },
 
     async getPushStatus(user: string): Promise<WithingsPushStatus> {
       return pushStatusOf(await deps.getSyncState(user, WITHINGS_PUSH_PROVIDER, WITHINGS_PUSH_DATA_TYPE))
@@ -310,22 +389,31 @@ export const withingsClient = (
 
     /**
      * At most once a day: asks Withings which notifications stand and subscribes again when one of ours is
-     * missing. A subscription refused while the notify URL was unreachable heals this way once it is reachable.
+     * missing. A subscription refused while the notify URL was unreachable heals this way once it is reachable, and
+     * one whose notifications are ignored, made under an earlier client secret or for an Aurboda user who
+     * connected this Withings account before, is revoked.
      */
     async ensurePush(user: string): Promise<void> {
       const state = await deps.getSyncState(user, WITHINGS_PUSH_PROVIDER, WITHINGS_PUSH_DATA_TYPE)
       const checkedAt = state?.updated_at ?? state?.last_sync_time
       if (checkedAt && isAfter(checkedAt, subHours(deps.now(), PUSH_CHECK_HOURS))) return
       try {
+        if (!(await receivesNotifications(user))) {
+          await recordPush(user, [UNMAPPED_PUSH_TEXT])
+          return
+        }
         const token = await getAccessToken(user)
         const listed = await post<WithingsNotifyListBody>(
           WITHINGS_NOTIFY_URL,
           formOf({ action: 'list' }),
           token,
         )
-        const ours = new Set(
-          (listed?.profiles ?? []).filter((p) => p.callbackurl === notifyUrl).map((p) => Number(p.appli)),
-        )
+        const current = await userNotifyUrl(user)
+        const profiles = listed?.profiles ?? []
+        for (const { appli, callbackurl } of profiles) {
+          if (isStaleNotifyUrl(callbackurl, current)) await revokeNotification(token, appli, callbackurl)
+        }
+        const ours = new Set(profiles.filter((p) => p.callbackurl === current).map((p) => Number(p.appli)))
         if (WITHINGS_NOTIFY_APPLIS.every((appli) => ours.has(appli))) {
           await recordPush(user, [])
           return

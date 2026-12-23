@@ -269,6 +269,7 @@ export interface CentralDb
   /** Map a Withings user id to an Aurboda user, dropping any other mapping of that user. */
   upsertWithingsUserMapping: (withingsUserId: string, username: string) => Promise<void>
   getUsernameByWithingsUserId: (withingsUserId: string) => Promise<string | null>
+  getWithingsUserIdByUsername: (username: string) => Promise<string | null>
   deleteWithingsUserMappingByUsername: (username: string) => Promise<boolean>
   createOAuthClient: (client: Omit<OAuthClient, 'created_at'>) => Promise<void>
   getOAuthClient: (clientId: string) => Promise<OAuthClient | null>
@@ -470,6 +471,15 @@ export const externalUserMappings = (
       [externalId],
     )
     return result.rows[0]?.username ?? null
+  },
+
+  getExternalId: async (username: string): Promise<string | null> => {
+    const client = await deps.getClient()
+    const result = await client.query<{ external_id: string }>(
+      `SELECT ${idColumn} AS external_id FROM ${table} WHERE username = $1`,
+      [username],
+    )
+    return result.rows[0]?.external_id ?? null
   },
 
   deleteByUsername: async (username: string): Promise<boolean> => {
@@ -857,6 +867,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
 
     upsertWithingsUserMapping: withingsMappings.upsert,
     getUsernameByWithingsUserId: withingsMappings.getUsername,
+    getWithingsUserIdByUsername: withingsMappings.getExternalId,
     deleteWithingsUserMappingByUsername: withingsMappings.deleteByUsername,
 
     upsertOuraWebhookSubscription: async (

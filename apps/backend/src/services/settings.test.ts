@@ -380,7 +380,7 @@ describe('getSettingsResponse derived fields', () => {
       withings_configured: true,
       withings_connected: true,
     })
-    expect(JSON.stringify(result)).not.toMatch(/d-key|d-secret|d-token/)
+    expect(JSON.stringify(result)).not.toMatch(/d-key|d-secret|d-token|w-secret/)
   })
 
   test('falls back to a pasted Gravl token when the OAuth grant is empty', async () => {

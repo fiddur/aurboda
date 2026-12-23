@@ -1,3 +1,4 @@
+import { AxiosError } from 'axios'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SyncState } from '../../db/types.ts'
@@ -130,6 +131,23 @@ describe('syncWithingsMeasurements', () => {
     expect(deps.upsertSyncState).toHaveBeenLastCalledWith(
       'alice',
       expect.objectContaining({ auth_failed_at: NOW, status: 'error' }),
+    )
+  })
+})
+
+describe('a failure that says nothing about the grant', () => {
+  it.each([
+    ['a timeout', new AxiosError('timeout of 30000ms exceeded', AxiosError.ECONNABORTED)],
+    ['a refused redirect', withingsApiError('Withings HTTP 302', 302)],
+    ['endless paging', withingsApiError('Withings kept paging past 500 pages', -1)],
+  ])('%s records an error without an auth failure', async (_name, error) => {
+    const { client } = makeClient(error)
+    const deps = makeDeps(synced())
+    const result = await syncWithingsMeasurements('alice', client, {}, deps)
+    expect(result).toMatchObject({ error: error.message, status: 'error' })
+    expect(deps.upsertSyncState).toHaveBeenLastCalledWith(
+      'alice',
+      expect.objectContaining({ auth_failed_at: undefined, error_message: error.message, status: 'error' }),
     )
   })
 })

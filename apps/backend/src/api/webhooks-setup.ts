@@ -324,6 +324,7 @@ export const setupWithingsWebhook = ({
 }: WithingsWebhookSetupDeps): WithingsWebhookRouter => {
   const router = createWithingsWebhookRouter({
     getUsernameByWithingsUserId: (withingsUserId) => centralDb.getUsernameByWithingsUserId(withingsUserId),
+    isValidToken: (username, token) => withings.isNotifyTokenValid(username, token),
     syncWithingsForUser: async (username, notifiedWindow) => {
       if (await isReadOnly(username)) return
       await syncWithingsForUser(username, withings, { notifiedWindow }, onActivitySynced)

@@ -1,12 +1,18 @@
 /**
- * Receives Withings data notifications. They are unsigned, so one is never trusted beyond "go look": it is
- * answered 200 at once (an unknown user and an unreadable body too, so Withings neither retries nor learns which
- * ids exist), and a mapped user gets a debounced pull with their own token: at most a minute after the first of a
+ * Receives Withings data notifications. They are unsigned, so one counts only with the token of the user it names
+ * in the callback URL, and is never trusted beyond "go look": it is answered 200 at once (an unknown user, a wrong
+ * token and an unreadable body too, so Withings does not retry and no caller learns which ids exist), and a mapped
+ * user gets a debounced pull with their own token: at most a minute after the first of a
  * stream of notifications, and at least a minute after the last pull a notification started. A profile notice of
  * unlink or delete only makes the grant be checked with Withings.
  */
 
-import { type WebhookOk, type WithingsNotifyBody, withingsNotifyBodySchema } from '@aurboda/api-spec'
+import {
+  type WebhookOk,
+  type WithingsNotifyBody,
+  withingsNotifyBodySchema,
+  type WithingsNotifyQuery,
+} from '@aurboda/api-spec'
 
 import { auditError, auditInfo } from '../../services/audit-log.ts'
 import { keyedDebouncer } from '../../services/keyed-debouncer.ts'
@@ -19,6 +25,8 @@ const PROFILE_APPLI = 46
 
 export interface WithingsWebhookRouterDeps {
   getUsernameByWithingsUserId: (withingsUserId: string) => Promise<string | null>
+  /** Whether `token` is the one in the callback URL `username` was subscribed with. */
+  isValidToken: (username: string, token: string | undefined) => Promise<boolean>
   syncWithingsForUser: (username: string, notifiedWindow?: { start: Date; end: Date }) => Promise<void>
   verifyWithingsGrant: (username: string) => Promise<void>
   auditInfo?: typeof auditInfo
@@ -43,6 +51,11 @@ const joinWindows = (
     end: a.end > b.end ? a.end : b.end,
     start: a.start < b.start ? a.start : b.start,
   }
+}
+
+const firstString = (value: unknown): string | undefined => {
+  const first: unknown = Array.isArray(value) ? value[0] : value
+  return typeof first === 'string' ? first : undefined
 }
 
 export const createWithingsWebhookRouter = (deps: WithingsWebhookRouterDeps): WithingsWebhookRouter => {
@@ -96,34 +109,41 @@ export const createWithingsWebhookRouter = (deps: WithingsWebhookRouterDeps): Wi
     res.status(200).end()
   })
 
-  router.post<Record<string, never>, WebhookOk, WithingsNotifyBody>('/', async (req, res) => {
-    res.json({ status: 'ok' })
+  router.post<Record<string, never>, WebhookOk, WithingsNotifyBody, WithingsNotifyQuery>(
+    '/',
+    async (req, res) => {
+      res.json({ status: 'ok' })
 
-    const parsed = withingsNotifyBodySchema.safeParse(req.body)
-    if (!parsed.success) {
-      logInfo('Withings notification with an unreadable body ignored')
-      return
-    }
-    const { action, appli, enddate, startdate, userid } = parsed.data
-    try {
-      const username = await deps.getUsernameByWithingsUserId(userid)
-      if (!username) {
-        logInfo(`Withings notification (appli ${appli}) for an unknown user ignored`)
+      const parsed = withingsNotifyBodySchema.safeParse(req.body)
+      if (!parsed.success) {
+        logInfo('Withings notification with an unreadable body ignored')
         return
       }
-      if (appli === PROFILE_APPLI) {
-        if (action === 'unlink' || action === 'delete') grantChecks.schedule(username, undefined)
-        return
+      const { action, appli, enddate, startdate, userid } = parsed.data
+      try {
+        const username = await deps.getUsernameByWithingsUserId(userid)
+        if (!username) {
+          logInfo(`Withings notification (appli ${appli}) for an unknown user ignored`)
+          return
+        }
+        if (!(await deps.isValidToken(username, firstString(req.query.token)))) {
+          logInfo('Withings notification with a wrong or missing token ignored')
+          return
+        }
+        if (appli === PROFILE_APPLI) {
+          if (action === 'unlink' || action === 'delete') grantChecks.schedule(username, undefined)
+          return
+        }
+        const window =
+          startdate !== undefined && enddate !== undefined && startdate <= enddate
+            ? { end: new Date(enddate * 1000), start: new Date(startdate * 1000) }
+            : undefined
+        syncs.schedule(username, window)
+      } catch (failure) {
+        console.error('Withings notification could not be handled:', failure)
       }
-      const window =
-        startdate !== undefined && enddate !== undefined && startdate <= enddate
-          ? { end: new Date(enddate * 1000), start: new Date(startdate * 1000) }
-          : undefined
-      syncs.schedule(username, window)
-    } catch (failure) {
-      console.error('Withings notification could not be handled:', failure)
-    }
-  })
+    },
+  )
 
   return router
 }

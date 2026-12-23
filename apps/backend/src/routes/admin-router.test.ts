@@ -318,6 +318,19 @@ describe('Withings credentials', () => {
     expect(res.body.withings_client_id_set).toBe(false)
   })
 
+  test('GET tells that the client secret is set, never the secret', async () => {
+    vi.mocked(centralDb.getServerSetting).mockImplementation(async (key) =>
+      key === 'withings_client_secret' ? 'fake-withings-secret' : null,
+    )
+    try {
+      const res = await supertest(buildApp()).get('/admin/settings')
+      expect(res.body.withings_client_secret_set).toBe(true)
+      expect(JSON.stringify(res.body)).not.toContain('fake-withings-secret')
+    } finally {
+      vi.mocked(centralDb.getServerSetting).mockReset().mockResolvedValue(null)
+    }
+  })
+
   test('PATCH stores the Withings credentials and clears them with null', async () => {
     vi.mocked(centralDb.setServerSetting).mockClear()
     const set = await supertest(buildApp())

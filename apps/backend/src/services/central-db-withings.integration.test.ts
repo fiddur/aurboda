@@ -70,6 +70,14 @@ describe('withings_user_mappings', () => {
     await expect(centralDb.getUsernameByWithingsUserId('7654321')).resolves.toBe('alice')
   })
 
+  test('answers the Withings user id only for the user who holds the mapping', async () => {
+    await centralDb.upsertWithingsUserMapping('1234567', 'alice')
+    await expect(centralDb.getWithingsUserIdByUsername('alice')).resolves.toBe('1234567')
+    await centralDb.upsertWithingsUserMapping('1234567', 'bob')
+    await expect(centralDb.getWithingsUserIdByUsername('bob')).resolves.toBe('1234567')
+    await expect(centralDb.getWithingsUserIdByUsername('alice')).resolves.toBeNull()
+  })
+
   test('deletes the mapping of a user', async () => {
     await centralDb.upsertWithingsUserMapping('1234567', 'alice')
     await expect(centralDb.deleteWithingsUserMappingByUsername('alice')).resolves.toBe(true)

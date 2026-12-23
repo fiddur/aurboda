@@ -82,4 +82,28 @@ describe('withingsMeasurePoints', () => {
       ]),
     ).toEqual([])
   })
+
+  it.each([-11, -101, 11, 0.5, Number.NaN, Infinity])('leaves out a measure with the unit %s', (unit) => {
+    expect(
+      withingsMeasurePoints([
+        group([
+          { type: 1, unit, value: 72345 },
+          { type: 11, unit: 0, value: 61 },
+        ]),
+      ]).map((point) => point.metric),
+    ).toEqual(['heart_rate'])
+  })
+
+  it('leaves out a scaled value that is not finite', () => {
+    expect(withingsMeasurePoints([group([{ type: 1, unit: 10, value: 1e300 * 1e8 }])])).toEqual([])
+  })
+
+  it.each([0, -1, 4102444800, 1e20, Number.NaN])('leaves out a group dated %s', (date) => {
+    expect(withingsMeasurePoints([group([{ type: 11, unit: 0, value: 61 }], { date })])).toEqual([])
+  })
+
+  it('keeps a group dated just before the year 2100', () => {
+    const [point] = withingsMeasurePoints([group([{ type: 11, unit: 0, value: 61 }], { date: 4102444799 })])
+    expect(point.time).toEqual(new Date('2099-12-31T23:59:59Z'))
+  })
 })

@@ -78,6 +78,17 @@ export type StravaWebhookBody = z.infer<typeof stravaWebhookBodySchema>
 
 const unixSecondsSchema = z.coerce.number().int().nonnegative()
 
+export const withingsNotifyQuerySchema = z
+  .object({
+    token: z.string().max(64).optional().meta({
+      description:
+        'The token of the user in the callback URL this server subscribed with; a notification without the right one is ignored',
+    }),
+  })
+  .meta({ description: "The query of a Withings notification's callback URL", id: 'WithingsNotifyQuery' })
+
+export type WithingsNotifyQuery = z.infer<typeof withingsNotifyQuerySchema>
+
 /** Form fields arrive as strings; `userid` may also be a number in a JSON body. */
 export const withingsNotifyBodySchema = z
   .object({

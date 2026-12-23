@@ -22,17 +22,22 @@ vi.mock('../../services/central-db.ts', () => ({ getCentralDb: vi.fn() }))
 
 import { signOAuthState } from '../../services/signed-oauth-state.ts'
 import {
+  createWithingsHttp,
   isWithingsAuthFailure,
   isWithingsRateLimit,
   WITHINGS_NOTIFY_APPLIS,
   isWithingsApiError,
   withingsClient,
+  withingsNotifyToken,
+  withingsUserNotifyUrl,
 } from './client.ts'
 
 const NOW = new Date('2026-12-19T10:00:00Z')
 const credentials = { clientId: 'withings-id', clientSecret: 'withings-secret' }
 const API = 'https://api.example.test/api'
 const NOTIFY = `${API}/webhooks/withings`
+const ALICE_TOKEN = withingsNotifyToken(credentials.clientSecret, 'alice')
+const ALICE_NOTIFY = `${NOTIFY}?token=${ALICE_TOKEN}`
 
 const ok = (body: unknown = {}) => ({ data: { body, status: 0 } })
 const failed = (status: number, error?: string) => ({ data: { error, status } })
@@ -62,6 +67,7 @@ const makeClient = (
   options: {
     configured?: boolean
     grant?: OAuthToken | null
+    mapped?: boolean
     post?: ReturnType<typeof vi.fn>
     pushState?: SyncState | null
   } = {},
@@ -77,6 +83,7 @@ const makeClient = (
     ensureUserSchema: vi.fn(async () => {}),
     getOAuthToken: vi.fn(async () => grant),
     getSyncState: vi.fn(async () => pushState),
+    getWithingsUserIdByUsername: vi.fn(async () => (options.mapped === false ? null : '1234567')),
     http: { post: options.post ?? vi.fn() } as unknown as AxiosInstance,
     markOAuthTokenRefused: vi.fn(async () => {}),
     now: () => NOW,
@@ -212,7 +219,8 @@ describe('complete', () => {
 
     const subscribes = post.mock.calls.slice(1).map(formOf)
     expect(subscribes.map((form) => Number(form.appli))).toEqual([...WITHINGS_NOTIFY_APPLIS])
-    expect(subscribes[0]).toMatchObject({ action: 'subscribe', callbackurl: NOTIFY })
+    expect(subscribes[0]).toMatchObject({ action: 'subscribe', callbackurl: ALICE_NOTIFY })
+    expect(new Set(subscribes.map((form) => form.callbackurl))).toEqual(new Set([ALICE_NOTIFY]))
     expect(deps.upsertSyncState).toHaveBeenLastCalledWith(
       'alice',
       expect.objectContaining({ provider: 'withings_push', status: 'idle' }),
@@ -322,6 +330,15 @@ describe('getMeasureGroups', () => {
     expect(isWithingsAuthFailure(authError)).toBe(true)
     expect(isWithingsRateLimit(authError)).toBe(false)
   })
+
+  it('gives up on a list that never ends', async () => {
+    let offset = 0
+    const post = vi.fn(async () => ok({ measuregrps: [], more: 1, offset: ++offset }))
+    const { client } = makeClient({ post })
+    const error = await client.getMeasureGroups('tok', { lastupdate: 0 }, [1]).catch((e: unknown) => e)
+    expect(error).toMatchObject({ message: 'Withings kept paging past 500 pages', status: -1 })
+    expect(post).toHaveBeenCalledTimes(500)
+  })
 })
 
 describe('disconnect', () => {
@@ -332,6 +349,7 @@ describe('disconnect', () => {
     expect(post.mock.calls.map(formOf).map((f) => [f.action, Number(f.appli)])).toEqual(
       WITHINGS_NOTIFY_APPLIS.map((appli) => ['revoke', appli]),
     )
+    expect(new Set(post.mock.calls.map(formOf).map((f) => f.callbackurl))).toEqual(new Set([ALICE_NOTIFY]))
     expect(deps.deleteUserMappingByUsername).toHaveBeenCalledWith('alice')
     expect(deps.deleteOAuthToken).toHaveBeenCalledWith('alice', 'withings')
     expect(deps.resetSyncState).toHaveBeenCalledWith('alice', 'withings_push')
@@ -379,7 +397,7 @@ describe('ensurePush', () => {
   it('subscribes again when the list lacks one of ours', async () => {
     const post = vi
       .fn()
-      .mockResolvedValueOnce(ok({ profiles: [{ appli: 1, callbackurl: NOTIFY }] }))
+      .mockResolvedValueOnce(ok({ profiles: [{ appli: 1, callbackurl: ALICE_NOTIFY }] }))
       .mockResolvedValue(ok())
     const { client } = makeClient({ grant: live, post })
     await client.ensurePush('alice')
@@ -393,11 +411,239 @@ describe('ensurePush', () => {
     const post = vi
       .fn()
       .mockResolvedValue(
-        ok({ profiles: WITHINGS_NOTIFY_APPLIS.map((appli) => ({ appli, callbackurl: NOTIFY })) }),
+        ok({ profiles: WITHINGS_NOTIFY_APPLIS.map((appli) => ({ appli, callbackurl: ALICE_NOTIFY })) }),
       )
     const { client, deps } = makeClient({ grant: live, post })
     await client.ensurePush('alice')
     expect(post).toHaveBeenCalledTimes(1)
     expect(deps.upsertSyncState).toHaveBeenCalledWith('alice', expect.objectContaining({ status: 'idle' }))
+  })
+})
+
+describe('ensurePush cleanup', () => {
+  it('revokes our subscriptions whose URL is not the current one, and leaves those of others', async () => {
+    const old = withingsUserNotifyUrl(API, 'earlier-secret', 'alice')
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
+          profiles: [
+            { appli: 1, callbackurl: old },
+            { appli: 4, callbackurl: NOTIFY },
+            { appli: 1, callbackurl: 'https://other.example.test/webhooks/withings' },
+            { appli: 2, callbackurl: `${NOTIFY}-other?token=x` },
+          ],
+        }),
+      )
+      .mockResolvedValueOnce(failed(294))
+      .mockResolvedValue(ok())
+    const { client } = makeClient({ grant: live, post })
+    await client.ensurePush('alice')
+    const forms = post.mock.calls.map(formOf)
+    expect(forms.filter((f) => f.action === 'revoke').map((f) => [Number(f.appli), f.callbackurl])).toEqual([
+      [1, old],
+      [4, NOTIFY],
+    ])
+    const subscribes = forms.filter((f) => f.action === 'subscribe')
+    expect(subscribes.map((f) => [Number(f.appli), f.callbackurl])).toEqual(
+      WITHINGS_NOTIFY_APPLIS.map((appli) => [appli, ALICE_NOTIFY]),
+    )
+  })
+
+  it('passes over a listed profile without a callback URL', async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
+          profiles: [
+            { appli: 1, callbackurl: null },
+            { appli: 1 },
+            { appli: 1, callbackurl: 7 },
+            ...WITHINGS_NOTIFY_APPLIS.map((appli) => ({ appli, callbackurl: ALICE_NOTIFY })),
+          ],
+        }),
+      )
+      .mockResolvedValue(ok())
+    const { client } = makeClient({ grant: live, post })
+    await client.ensurePush('alice')
+    expect(post).toHaveBeenCalledTimes(1)
+    await expect(client.getPushStatus('alice')).resolves.toMatchObject({ status: 'subscribed' })
+  })
+
+  it('revokes a stale subscription beside a complete current set without subscribing again', async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({
+          profiles: [
+            { appli: 1, callbackurl: NOTIFY },
+            ...WITHINGS_NOTIFY_APPLIS.map((appli) => ({ appli, callbackurl: ALICE_NOTIFY })),
+          ],
+        }),
+      )
+      .mockResolvedValue(ok())
+    const { client } = makeClient({ grant: live, post })
+    await client.ensurePush('alice')
+    expect(post.mock.calls.map(formOf).map((f) => f.action)).toEqual(['list', 'revoke'])
+  })
+})
+
+describe('two Aurboda users on one Withings account', () => {
+  const TEXT =
+    'Another Aurboda account connected this Withings account later and receives its notifications. This account syncs on the schedule; reconnect Withings here to move them.'
+
+  it('the user without the mapping calls nothing at Withings, on the daily check or a manual retry', async () => {
+    const { client, deps, post } = makeClient({ grant: expiring, mapped: false })
+    await client.ensurePush('alice')
+    await expect(client.getPushStatus('alice')).resolves.toMatchObject({ error: TEXT, status: 'failed' })
+    await client.ensurePush('alice')
+    expect(deps.upsertSyncState).toHaveBeenCalledTimes(1)
+
+    await expect(client.subscribePush('alice')).resolves.toMatchObject({ error: TEXT, status: 'failed' })
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("the mapped user's check revokes the other user's URL and keeps their own", async () => {
+    const bobs = withingsUserNotifyUrl(API, credentials.clientSecret, 'bob')
+    const profiles = WITHINGS_NOTIFY_APPLIS.flatMap((appli) => [
+      { appli, callbackurl: bobs },
+      { appli, callbackurl: ALICE_NOTIFY },
+    ])
+    const post = vi.fn().mockResolvedValueOnce(ok({ profiles })).mockResolvedValue(ok())
+    const { client } = makeClient({ grant: live, post })
+    await client.ensurePush('alice')
+    const forms = post.mock.calls.map(formOf)
+    expect(forms.map((f) => f.action)).toEqual(['list', ...WITHINGS_NOTIFY_APPLIS.map(() => 'revoke')])
+    expect(new Set(forms.slice(1).map((f) => f.callbackurl))).toEqual(new Set([bobs]))
+    await expect(client.getPushStatus('alice')).resolves.toMatchObject({ status: 'subscribed' })
+  })
+
+  it('has the mapping saved before it subscribes at connect', async () => {
+    const post = vi.fn().mockResolvedValueOnce(ok(tokenBody())).mockResolvedValue(ok())
+    const { client, deps } = makeClient({ post })
+    await client.complete('alice', 'c0de', stateFor('alice'))
+    expect(deps.upsertUserMapping.mock.invocationCallOrder[0]).toBeLessThan(
+      deps.getWithingsUserIdByUsername.mock.invocationCallOrder[0],
+    )
+  })
+})
+
+describe('notify token', () => {
+  it('depends on both the client secret and the user', () => {
+    const token = withingsNotifyToken('secret', 'alice')
+    expect(token).toMatch(/^[\w-]{32}$/)
+    expect(withingsNotifyToken('secret', 'alice')).toBe(token)
+    expect(withingsNotifyToken('secret', 'bob')).not.toBe(token)
+    expect(withingsNotifyToken('other', 'alice')).not.toBe(token)
+  })
+
+  it('keeps the callback URL within the 255 characters Withings takes', () => {
+    const url = withingsUserNotifyUrl('https://aurboda.example.com/api', 'secret', 'alice')
+    expect(url).toMatch(/^https:\/\/aurboda\.example\.com\/api\/webhooks\/withings\?token=[\w-]{32}$/)
+    expect(url.length).toBeLessThanOrEqual(255)
+  })
+
+  it('is valid only for its own user', async () => {
+    const { client } = makeClient()
+    await expect(client.isNotifyTokenValid('alice', ALICE_TOKEN)).resolves.toBe(true)
+    await expect(client.isNotifyTokenValid('bob', ALICE_TOKEN)).resolves.toBe(false)
+    await expect(client.isNotifyTokenValid('alice', 'x'.repeat(32))).resolves.toBe(false)
+    await expect(client.isNotifyTokenValid('alice', `${ALICE_TOKEN}x`)).resolves.toBe(false)
+    await expect(client.isNotifyTokenValid('alice', undefined)).resolves.toBe(false)
+  })
+
+  it('is never valid while the server has no Withings credentials', async () => {
+    const { client } = makeClient({ configured: false })
+    await expect(client.isNotifyTokenValid('alice', ALICE_TOKEN)).resolves.toBe(false)
+  })
+
+  it('reaches neither the audit log nor the push status, also when Withings echoes it', async () => {
+    const post = vi.fn(async (_url: string, form: URLSearchParams) =>
+      failed(293, `Bad callback ${form.get('callbackurl')} (${ALICE_TOKEN})`),
+    )
+    const { client, deps } = makeClient({ grant: live, post })
+    const status = await client.subscribePush('alice')
+    await client.ensurePush('alice')
+    await client.disconnect('alice')
+    expect(status.status).toBe('failed')
+    expect(status.error).toContain('Bad callback [REDACTED] ([REDACTED])')
+    expect(deps.auditWarn).toHaveBeenCalledWith(
+      'alice',
+      'sync',
+      'Withings push subscription failed',
+      expect.objectContaining({ callback_url: NOTIFY }),
+    )
+    const recorded = JSON.stringify([
+      status,
+      await client.getPushStatus('alice'),
+      deps.auditWarn.mock.calls,
+      deps.auditInfo.mock.calls,
+      deps.upsertSyncState.mock.calls,
+    ])
+    expect(recorded).not.toContain(ALICE_TOKEN)
+  })
+
+  it('records a failed subscription when the server has no Withings credentials', async () => {
+    const { client, post } = makeClient({ configured: false, grant: live })
+    await expect(client.subscribePush('alice')).resolves.toMatchObject({
+      error: 'The server has no Withings app configured',
+      status: 'failed',
+    })
+    expect(post).not.toHaveBeenCalled()
+  })
+})
+
+describe('error text', () => {
+  const messageFrom = async (run: () => Promise<unknown>): Promise<string> =>
+    run().then(
+      () => 'did not fail',
+      (error: Error) => error.message,
+    )
+
+  it('holds none of the secrets of the request Withings echoes', async () => {
+    const echo = vi.fn(async (_url: string, form: URLSearchParams, config: { headers: object }) =>
+      failed(503, JSON.stringify([Object.fromEntries(form), config.headers])),
+    )
+    const refresh = makeClient({ grant: expiring, post: echo })
+    const refreshMessage = await messageFrom(() => refresh.client.getAccessToken('alice'))
+    expect(refreshMessage).toContain('[REDACTED]')
+    expect(refreshMessage).not.toMatch(/withings-secret|refresh-old/)
+
+    const measureMessage = await messageFrom(() =>
+      makeClient({
+        post: vi.fn(async () => failed(503, 'no such token bearer-t0ken')),
+      }).client.getMeasureGroups('bearer-t0ken', { lastupdate: 0 }, [1]),
+    )
+    expect(measureMessage).toBe('Withings status 503 — no such token [REDACTED]')
+
+    const complete = makeClient({
+      post: vi.fn(async (_url: string, form: URLSearchParams) =>
+        failed(503, `code ${form.get('code')} secret ${form.get('client_secret')}`),
+      ),
+    })
+    await complete.client.complete('alice', 'c0de', stateFor('alice'))
+    expect(JSON.stringify(complete.deps.auditWarn.mock.calls)).toContain(
+      'Withings status 503 — code [REDACTED] secret [REDACTED]',
+    )
+  })
+
+  it('is one line of at most 200 characters, with no part of a secret at the cut', async () => {
+    const text = `a\nb\u0000${'x'.repeat(186)}bearer-t0ken${'y'.repeat(300)}`
+    const { client } = makeClient({ post: vi.fn(async () => failed(503, text)) })
+    const message = await messageFrom(() => client.getMeasureGroups('bearer-t0ken', { lastupdate: 0 }, [1]))
+    const shown = message.replace('Withings status 503 — ', '')
+    expect(shown).toHaveLength(200)
+    expect(shown.startsWith('a b x')).toBe(true)
+    expect(shown.endsWith('x[REDACTED]')).toBe(true)
+  })
+})
+
+describe('HTTP client', () => {
+  it('bounds the time, the size and the redirects of a call', () => {
+    expect(createWithingsHttp().defaults).toMatchObject({
+      maxContentLength: 20 * 1024 * 1024,
+      maxRedirects: 0,
+      timeout: 30_000,
+    })
   })
 })

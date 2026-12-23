@@ -51,6 +51,7 @@ import {
   stravaWebhookChallengeResponseSchema,
   webhookOkSchema,
   withingsNotifyBodySchema,
+  withingsNotifyQuerySchema,
 } from '../schemas/webhooks.ts'
 import { errorResponse } from './responses.ts'
 
@@ -488,7 +489,8 @@ export const paths: ZodOpenApiPathsObject = {
     },
     post: {
       description:
-        "Withings' data notification receiver, answered at once with 200 whatever the body, so Withings neither retries nor drops the subscription. Notifications are unsigned and only name a user: one for a connected user schedules that user's incremental sync a few seconds later (bursts are coalesced), whose window the notified range may widen by up to 30 days. A profile notice of unlink or delete only makes the server check the user's grant with Withings. Unknown users and unreadable bodies are ignored.",
+        "Withings' data notification receiver, answered at once with 200 whatever the body, so Withings neither retries nor drops the subscription. Notifications are unsigned and only name a user, so each user's callback URL carries a `token`: one for a connected user with that user's token schedules that user's incremental sync a few seconds later (bursts are coalesced), whose window the notified range may widen by up to 30 days. A profile notice of unlink or delete only makes the server check the user's grant with Withings. Unknown users, wrong or missing tokens and unreadable bodies are ignored.",
+      requestParams: { query: withingsNotifyQuerySchema },
       requestBody: {
         content: { 'application/x-www-form-urlencoded': { schema: withingsNotifyBodySchema } },
       },

@@ -35,6 +35,9 @@ Withings after it was synced is updated in Aurboda at the next sync, and a point
 alone. A point deleted in Aurboda is not brought back. The export import adds only points Aurboda does not hold
 yet.
 
+The API also offers fat mass (type 8), muscle mass (76), skin temperature (73), pulse wave velocity (91), sleep,
+activity, workouts, ECG and HRV. Aurboda does not read these.
+
 New weight feeds the basal metabolic rate, so calories are recomputed for the days a sync wrote (at most the last
 30 days). The activity deductions and FFMI follow over the span of measurement times the sync wrote.
 
@@ -68,6 +71,10 @@ Withings page (or in `sync_intervals.withings`) but is never shorter than 10 min
   (`lastupdate`), so measurements entered or uploaded late are caught too.
 - A rate limit answer (Withings status 601) holds the sync for ten minutes.
 - A refused or revoked authorization marks the sync failed and raises the reconnect alert.
+- A call to Withings may take 30 seconds and answer 20 MB, redirects are not followed, and a sync reads at most
+  500 pages; past any of these the sync fails and the next one tries again.
+- A measure whose scale is not a whole power of ten from −10 to 10, whose value is not a finite number, or that is
+  dated 1970 or earlier, or 2100 or later, is left out.
 
 ### History
 
@@ -79,20 +86,31 @@ and at most one every ten minutes. A full re-sync starts the walk again.
 Aurboda subscribes for weight and body composition (appli 1), temperature (2), blood pressure and SpO2 (4) and
 account changes (46). A notification names the Withings user and the time span that changed; Aurboda answers 200
 at once, finds the Aurboda user by the Withings user id, and syncs that span (at most 30 days back) about five
-seconds later, merging the notifications that arrive in the meantime. A steady stream of notifications delays the
-sync by at most a minute, and a notification less than a minute after the last sync a notification started waits
-until that minute is up. A notification that the user unlinked the
-application triggers a check of the authorization instead, which marks the connection failed when Withings
-refuses it.
+seconds later, merging the notifications that arrive in the meantime. A steady stream of notifications delays
+the sync by at most a minute, and a notification less than a minute after the last sync a notification started
+waits until that minute is up. A notification that the user unlinked the application triggers a check of the
+authorization instead, which marks the connection failed when Withings refuses it.
 
-The notification endpoint is not signed by Withings, so it never trusts the body for data: it only decides when
-to sync, and the data always comes from the API with the user's own token. Deductions run over the times of the
-measurements the sync wrote, never over the span a notification names. Each sync a notification starts is
-recorded in the user's audit log.
+Withings does not sign its notifications, so each user is subscribed with a callback URL of their own, whose
+`token` parameter only this server can make. A notification without the right token for the user it names is
+answered 200 and ignored. The token is derived from the client secret, so changing the secret in Admin Settings
+makes the daily check replace the subscriptions; until then notifications are ignored and the regular sync
+brings the measurements. The token shows in the access log of a reverse proxy. All it allows is starting a sync
+of that user at most once a minute and, with an unlink notice, a check of the authorization.
+
+The body is never trusted for data either: it only decides when to sync, and the data always comes from the API
+with the user's own token. Deductions run over the times of the measurements the sync wrote, never over the span
+a notification names. Each sync a notification starts is recorded in the user's audit log.
 
 Subscriptions are checked once a day and made again when one is missing. Their state is kept as the sync state
 of provider `withings_push` and shown on the Withings page and in `GET /sync/withings/status`.
 `POST /auth/withings/subscribe` (MCP `subscribe_withings_push`) subscribes again on demand.
+
+When two Aurboda users connect the same Withings account, notifications reach the one who connected last, whose
+daily check also cancels the other's subscriptions. The other account keeps syncing on the schedule. From its next
+daily check its Withings page says that another Aurboda account receives the notifications, and **Retry push
+subscription** answers the same. Reconnecting Withings on that account moves the notifications to it. That is also
+how it gets them after the account that had them disconnected.
 
 ## Disconnecting
 
