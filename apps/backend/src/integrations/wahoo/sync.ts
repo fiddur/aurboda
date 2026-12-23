@@ -8,6 +8,8 @@
  * limit is per app, shared by every user of the server: the pass stops when it runs low, keeps what it
  * settled and the page it stopped on, and the next pass goes on from there. New workouts only push
  * older ones to later pages, so going on from a stored page may see a workout again but never skips one.
+ * A page past the first is listed again only through that stored page, so it stays on the first page
+ * that holds a failed workout with attempts left.
  */
 import { addDays, isAfter } from 'date-fns'
 
@@ -194,27 +196,35 @@ const importFile = async (
   return 'failed'
 }
 
-const importWorkout = async (pass: Pass, workout: WahooWorkout): Promise<'done' | typeof STOPPED> => {
+const importWorkout = async (
+  pass: Pass,
+  workout: WahooWorkout,
+): Promise<WahooWorkoutOutcome | typeof STOPPED> => {
   let detail: WahooWorkout | typeof STOPPED
   try {
     detail = await call(pass, () => pass.deps.client.getWorkout(pass.token, workout.id))
   } catch (error) {
     if (!isWorkoutRefusal(error)) throw error
     await settle(pass, workout.id, 'failed')
-    return 'done'
+    return 'failed'
   }
   if (detail === STOPPED) return STOPPED
 
   const url = detail.workout_summary?.file?.url
   const path = wahooImportPath({ id: workout.id, name: detail.name ?? workout.name })
-  await settle(pass, workout.id, url ? await importFile(pass, workout.id, path, url) : 'no_file')
-  return 'done'
+  const outcome = url ? await importFile(pass, workout.id, path, url) : 'no_file'
+  await settle(pass, workout.id, outcome)
+  return outcome
 }
+
+/** A failure that leaves the workout attempts, counted as `setWorkoutOutcome` counts them. */
+const hasAttemptsLeft = (outcome: WahooWorkoutOutcome, before: WahooWorkoutRecord | undefined): boolean =>
+  outcome === 'failed' && (before?.attempts ?? 0) + 1 < WAHOO_MAX_FAILED_ATTEMPTS
 
 const heartbeat = (pass: Pass) => pass.deps.upsertSyncState(pass.user, syncState('syncing'))
 
-/** STOPPED: the pass stopped before the page was fully handled. */
-type PageOutcome = typeof STOPPED | { due: number; last: boolean }
+/** STOPPED: the pass stopped before the page was fully handled. `retry`: a workout on it failed with attempts left. */
+type PageOutcome = typeof STOPPED | { due: number; last: boolean; retry: boolean }
 
 /** Lists one page and imports its workouts that need work, oldest first. */
 const handlePage = async (pass: Pass, page: number): Promise<PageOutcome> => {
@@ -230,11 +240,39 @@ const handlePage = async (pass: Pass, page: number): Promise<PageOutcome> => {
   )
   const due = workouts.filter((workout) => workoutNeedsWork(settled.get(workout.id), pass.now))
   pass.counts.workouts_found += due.length
+  let retry = false
   for (const [index, workout] of [...due].reverse().entries()) {
-    if (pass.holdUntil || (await importWorkout(pass, workout)) === STOPPED) return STOPPED
+    const outcome = pass.holdUntil ? STOPPED : await importWorkout(pass, workout)
+    if (outcome === STOPPED) return STOPPED
+    retry ||= hasAttemptsLeft(outcome, settled.get(workout.id))
     if ((index + 1) % SYNCING_HEARTBEAT_WORKOUTS === 0) await heartbeat(pass)
   }
-  return { due: due.length, last: isLastPage({ ...answer, workouts }, page) }
+  return { due: due.length, last: isLastPage({ ...answer, workouts }, page), retry }
+}
+
+/**
+ * Stores the walk's progress. A failed workout with attempts left is found again on page 1, which every
+ * walk lists. Past page 1 nothing lists its page again, so the stored page stays on the first such page,
+ * reopening a complete history, and the next walk goes on from there; the attempt cap ends that after
+ * three passes. A workout without a file does not hold the page: it would for three days.
+ */
+const historyKeeper = (pass: Pass) => {
+  let retryFrom: number | null = null
+  const store = (next: WahooHistory) =>
+    pass.deps.setHistory(
+      pass.user,
+      retryFrom !== null && retryFrom < next.next_page ? { complete: false, next_page: retryFrom } : next,
+    )
+  return {
+    handled: (page: number, outcome: { retry: boolean }) => {
+      if (outcome.retry && page > 1) retryFrom ??= page
+    },
+    reopen: async () => {
+      if (retryFrom !== null) await store({ complete: false, next_page: retryFrom })
+    },
+    stopAt: (page: number) => store({ complete: false, next_page: page }),
+    store,
+  }
 }
 
 /**
@@ -245,25 +283,26 @@ const handlePage = async (pass: Pass, page: number): Promise<PageOutcome> => {
  * where the next walk finds them.
  */
 const walk = async (pass: Pass): Promise<void> => {
-  const { deps, user } = pass
-  const history = await deps.getHistory(user)
-  const stopAt = (page: number) => deps.setHistory(user, { complete: false, next_page: page })
+  const history = await pass.deps.getHistory(pass.user)
+  const keeper = historyKeeper(pass)
 
   let page = 1
   for (; ; page++) {
     const outcome = await handlePage(pass, page)
-    if (outcome === STOPPED) return page > 1 ? stopAt(page) : undefined
-    if (outcome.last) return deps.setHistory(user, { complete: true, next_page: page + 1 })
+    if (outcome === STOPPED) return page > 1 ? keeper.stopAt(page) : undefined
+    keeper.handled(page, outcome)
+    if (outcome.last) return keeper.store({ complete: true, next_page: page + 1 })
     if (outcome.due === 0) break
     await heartbeat(pass)
   }
-  if (history.complete) return
+  if (history.complete) return keeper.reopen()
 
   for (page = Math.max(history.next_page, page + 1); ; page++) {
     const outcome = await handlePage(pass, page)
-    if (outcome === STOPPED) return stopAt(page)
-    if (outcome.last) return deps.setHistory(user, { complete: true, next_page: page + 1 })
-    await deps.setHistory(user, { complete: false, next_page: page + 1 })
+    if (outcome === STOPPED) return keeper.stopAt(page)
+    keeper.handled(page, outcome)
+    if (outcome.last) return keeper.store({ complete: true, next_page: page + 1 })
+    await keeper.store({ complete: false, next_page: page + 1 })
     await heartbeat(pass)
   }
 }

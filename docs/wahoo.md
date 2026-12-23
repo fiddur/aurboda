@@ -15,7 +15,8 @@ on the server, the Wahoo app can also save rides to a [Dropbox](./dropbox.md) fo
 
 - A workout Wahoo has no file for (yet) is tried again on every sync for three days, since Wahoo may still be
   processing the ride.
-- A workout whose file fails to download or import is tried again, up to three times in all.
+- A workout whose file fails to download or import is tried again on the next two syncs, three times in
+  all, wherever it is in the list.
 - A file already imported, through Wahoo, Dropbox or by hand, is recognised by its content and not stored
   twice; so is a session Aurboda already has from another source, such as Strava or Garmin.
 - Wahoo does not share workouts that came into Wahoo from another app, so those never reach Aurboda this way.
@@ -75,7 +76,9 @@ them again.
   from the page the last pass stopped on (kept per user in `wahoo_history`), to the end of the list, storing
   the next page after each one it finishes. New workouts only push older ones to later pages, so going on
   from a stored page may read a workout again but never skips one. Reaching the last page marks the history
-  complete; from then on a pass reads only until the first settled page.
+  complete; from then on a pass reads only until the first settled page. While a workout past the first
+  page has failed and has attempts left, the stored page stays on its page (and a complete history is
+  opened again there), so the next pass reads that page and tries the workout again.
 - **One import run per pass.** A pass that imports files opens one run of the activity files import, so each
   pass shows in the [import history](./data-import.md) with an outcome per file, under the path
   `wahoo/<workout id> <name>.fit`. A run abandons only an open run of its own kind (a pass, a webhook event,

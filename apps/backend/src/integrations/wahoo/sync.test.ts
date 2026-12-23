@@ -294,6 +294,111 @@ describe('syncWahooWorkouts', () => {
     expect(failing.order).toContain('settle 4 failed')
   })
 
+  describe('a failed workout on a page past the first', () => {
+    const settledPage = (first: number) =>
+      workouts(first, WAHOO_PAGE_SIZE).map((w): [number, WahooWorkoutRecord] => [w.id, record('imported')])
+    const failFor = (id: number) => async (url: string) => {
+      if (url.endsWith(`/${id}.fit`)) throw new Error('CDN 503')
+      return new Uint8Array([1])
+    }
+    const threePages = () => [workouts(100, WAHOO_PAGE_SIZE), workouts(70, WAHOO_PAGE_SIZE), workouts(40, 2)]
+    const listed = (deps: WahooSyncDeps) =>
+      vi.mocked(deps.client.listWorkouts).mock.calls.map(([, page]) => page)
+
+    test('keeps the history on its page, and the next pass lists that page and tries it again', async () => {
+      const first = setup({
+        downloadFile: failFor(55),
+        history: { complete: false, next_page: 2 },
+        pages: threePages(),
+        rows: new Map(settledPage(100)),
+      })
+      const result = await syncWahooWorkouts('alice', first.deps)
+      expect(result).toMatchObject({ status: 'success', workouts_failed: 1, workouts_imported: 31 })
+      expect(listed(first.deps)).toEqual([1, 2, 3])
+      expect(first.histories.at(-1)).toEqual({ complete: false, next_page: 2 })
+      expect(first.histories.every((h) => h.next_page === 2 && !h.complete)).toBe(true)
+
+      const second = setup({
+        history: { complete: false, next_page: 2 },
+        pages: threePages(),
+        rows: new Map([
+          ...settledPage(100),
+          ...settledPage(70),
+          [55, record('failed', { attempts: 1 })],
+          [40, record('imported')],
+          [39, record('imported')],
+        ]),
+      })
+      const again = await syncWahooWorkouts('alice', second.deps)
+      expect(again).toMatchObject({ workouts_found: 1, workouts_imported: 1 })
+      expect(listed(second.deps)).toEqual([1, 2, 3])
+      expect(second.order).toContain('settle 55 imported')
+      expect(second.histories.at(-1)).toEqual({ complete: true, next_page: 4 })
+    })
+
+    test('lets the history move on after its third failure', async () => {
+      const { deps, histories } = setup({
+        downloadFile: failFor(55),
+        history: { complete: false, next_page: 2 },
+        pages: threePages(),
+        rows: new Map([...settledPage(100), ...settledPage(70), [55, record('failed', { attempts: 2 })]]),
+      })
+      await syncWahooWorkouts('alice', deps)
+      expect(histories).toEqual([
+        { complete: false, next_page: 3 },
+        { complete: true, next_page: 4 },
+      ])
+    })
+
+    test('reopens a complete history at its page when the walk from page 1 met it', async () => {
+      const { deps, histories } = setup({
+        downloadFile: failFor(100),
+        history: { complete: true, next_page: 9 },
+        pages: [
+          workouts(130, WAHOO_PAGE_SIZE),
+          workouts(100, WAHOO_PAGE_SIZE),
+          workouts(70, WAHOO_PAGE_SIZE),
+        ],
+        rows: new Map([...settledPage(99), ...settledPage(69)]),
+      })
+      await syncWahooWorkouts('alice', deps)
+      expect(listed(deps)).toEqual([1, 2, 3])
+      expect(histories).toEqual([{ complete: false, next_page: 2 }])
+    })
+
+    test('a failure on page 1 stores nothing: every pass lists that page', async () => {
+      const { deps, histories } = setup({
+        downloadFile: failFor(100),
+        history: { complete: true, next_page: 9 },
+        pages: [workouts(100, WAHOO_PAGE_SIZE), workouts(70, WAHOO_PAGE_SIZE)],
+        rows: new Map([...settledPage(99), ...settledPage(69)]),
+      })
+      await syncWahooWorkouts('alice', deps)
+      expect(histories).toEqual([])
+    })
+
+    test('a workout without a file does not hold the page', async () => {
+      const { deps, histories } = setup({
+        detail: (id) => ({
+          body: {
+            id,
+            workout_summary: id === 55 ? {} : { file: { url: `https://cdn.example/${id}.fit` } },
+          },
+          rateLimit: plenty,
+        }),
+        history: { complete: false, next_page: 2 },
+        pages: threePages(),
+        rows: new Map(settledPage(100)),
+      })
+      const result = await syncWahooWorkouts('alice', deps)
+      expect(result.workouts_without_file).toBe(1)
+      expect(histories).toEqual([
+        { complete: false, next_page: 3 },
+        { complete: true, next_page: 4 },
+      ])
+    })
+  })
+
   test('a download that fails records the workout as failed in the run and goes on', async () => {
     const { deps, order } = setup({
       downloadFile: async (url) => {
