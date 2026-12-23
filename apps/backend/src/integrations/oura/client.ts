@@ -1,8 +1,9 @@
 import type { Request, Response } from 'express'
 
-import axios from 'axios'
+import axios, { type AxiosResponse } from 'axios'
 import { addDays, addSeconds, formatISO, isAfter, isBefore, isFuture, min } from 'date-fns'
 
+import type { OAuthToken } from '../../db/types.ts'
 import type { OuraDataType } from './process.ts'
 
 import {
@@ -65,6 +66,10 @@ const isRefreshTokenRejected = (error: unknown): boolean => {
   const response = (error as { response?: { status?: number; data?: { error?: unknown } } } | null)?.response
   return (response?.status === 400 || response?.status === 401) && response.data?.error === 'invalid_grant'
 }
+
+/** Not expired, with a 100 second buffer. */
+const isStillValid = (token: OAuthToken): boolean =>
+  token.expires_at !== undefined && isFuture(addSeconds(token.expires_at, -100))
 
 const OURA_REVOKE_URL = 'https://api.ouraring.com/oauth/revoke'
 const OURA_COLLECTION_URL = 'https://api.ouraring.com/v2/usercollection'
@@ -204,6 +209,7 @@ export const ouraClient = (
   const redirectUri = `${apiBaseUrl}/auth/ouracb`
   const now = options?.now ?? (() => new Date())
   const audit = options?.auditWarn ?? auditWarn
+  const refreshing = new Map<string, Promise<string>>()
 
   const readCredentials = async () => {
     try {
@@ -211,6 +217,51 @@ export const ouraClient = (
     } catch {
       return null
     }
+  }
+
+  const refresh = async (user: string, token: OAuthToken): Promise<string> => {
+    const { clientId, clientSecret } = await getCredentials()
+    const tokenUrl = new URL('https://cloud.ouraring.com/oauth/token')
+    tokenUrl.searchParams.append('grant_type', 'refresh_token')
+    tokenUrl.searchParams.append('refresh_token', token.refresh_token!)
+    tokenUrl.searchParams.append('client_id', clientId)
+    tokenUrl.searchParams.append('client_secret', clientSecret)
+
+    let response: AxiosResponse<{ access_token: string; refresh_token: string; expires_in: number }>
+    try {
+      response = await axios.post(tokenUrl.toString(), undefined, { headers: ouraHeaders() })
+    } catch (error) {
+      if (!isRefreshTokenRejected(error)) throw error
+      // Another process, or a refresh that landed after our read, may have used this refresh token first.
+      const stored = await getOAuthToken(user, 'oura')
+      if (stored && stored.refresh_token !== token.refresh_token && isStillValid(stored)) {
+        return stored.access_token
+      }
+      await markOAuthTokenRefused(user, 'oura', token.refresh_token)
+      throw error
+    }
+    const { access_token, refresh_token, expires_in } = response.data
+
+    await upsertOAuthToken(user, {
+      access_token,
+      expires_at: addSeconds(new Date(), expires_in),
+      provider: 'oura',
+      refresh_token,
+    })
+
+    return access_token
+  }
+
+  const getAccessToken = async (user: string): Promise<string> => {
+    const token = await getOAuthToken(user, 'oura')
+    if (!token) throw new Error('User has no Oura OAuth token')
+    if (isStillValid(token)) return token.access_token
+
+    const inFlight = refreshing.get(user)
+    if (inFlight) return inFlight
+    const pending = refresh(user, token).finally(() => refreshing.delete(user))
+    refreshing.set(user, pending)
+    return pending
   }
 
   /**
@@ -399,41 +450,10 @@ export const ouraClient = (
       await deleteOAuthToken(user, 'oura')
     },
 
-    async getAccessToken(user: string) {
-      const token = await getOAuthToken(user, 'oura')
-      if (!token) throw new Error('User has no Oura OAuth token')
-
-      if (token.expires_at && isFuture(addSeconds(token.expires_at, -100))) {
-        return token.access_token
-      }
-
-      const { clientId, clientSecret } = await getCredentials()
-      const tokenUrl = new URL('https://cloud.ouraring.com/oauth/token')
-      tokenUrl.searchParams.append('grant_type', 'refresh_token')
-      tokenUrl.searchParams.append('refresh_token', token.refresh_token!)
-      tokenUrl.searchParams.append('client_id', clientId)
-      tokenUrl.searchParams.append('client_secret', clientSecret)
-
-      const response = await axios
-        .post(tokenUrl.toString(), undefined, { headers: ouraHeaders() })
-        .catch(async (error: unknown) => {
-          if (isRefreshTokenRejected(error)) await markOAuthTokenRefused(user, 'oura', token.refresh_token)
-          throw error
-        })
-      const { access_token, refresh_token, expires_in } = response.data
-
-      await upsertOAuthToken(user, {
-        access_token,
-        expires_at: addSeconds(new Date(), expires_in),
-        provider: 'oura',
-        refresh_token,
-      })
-
-      return access_token
-    },
-
     forEachHeartRatePage,
     forEachPage,
+
+    getAccessToken,
 
     getDailyActivity: (start: Date, end: Date, token: string) => getAll('dailyActivity', start, end, token),
 
