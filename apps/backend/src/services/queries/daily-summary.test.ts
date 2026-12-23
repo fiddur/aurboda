@@ -499,6 +499,30 @@ describe('getDailySummary', () => {
     expect(result.sleep_sessions[0].sleep_date).toBe('2024-03-08')
   })
 
+  test('a sleep with no stages has its time in bed and no total sleep', async () => {
+    vi.mocked(db.getTimeSeries).mockResolvedValue([])
+    vi.mocked(db.getSleepSessions).mockResolvedValue([
+      {
+        activity_type: 'sleep',
+        data: { source_name: 'iPhone' },
+        end_time: new Date('2017-03-02T06:00:00Z'),
+        source: 'apple_health',
+        start_time: new Date('2017-03-01T22:00:00Z'),
+      },
+    ])
+    vi.mocked(db.getNonSleepActivitiesMerged).mockResolvedValue([])
+    vi.mocked(db.getProductivity).mockResolvedValue([])
+    vi.mocked(locationsService.getPlaceVisits).mockResolvedValue([])
+    vi.mocked(db.getDailyAggregateValue).mockResolvedValue(null)
+    vi.mocked(db.getTimeSeriesMultiMetric).mockResolvedValue({} as Record<MetricType, [Date, number][]>)
+
+    const [session] = (await getDailySummary('testuser', new Date('2017-03-02'))).sleep_sessions
+
+    expect(session).toMatchObject({ duration: 480, time_in_bed: 480 })
+    expect(session.total_sleep).toBeUndefined()
+    expect(session.sleep_stages).toBeUndefined()
+  })
+
   test('multiple sleep sessions appear in sleep_sessions', async () => {
     vi.mocked(db.getTimeSeries).mockResolvedValue([])
     vi.mocked(db.getSleepSessions).mockResolvedValue([

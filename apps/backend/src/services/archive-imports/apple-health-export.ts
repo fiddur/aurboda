@@ -563,17 +563,18 @@ const workoutTotals = (attributes: Attributes, statistics: Attributes[]) => {
 }
 
 const durationMs = scaled({ h: 3_600_000, hr: 3_600_000, min: MINUTE_MS, s: 1000 })
+const MAX_WORKOUT_MS = 7 * DAY_MS
 
 /**
  * The workout's end: its `endDate`, or its start plus its `duration` when the end is missing or not after the start
- * (Strava wrote its workouts so).
+ * (Strava wrote its workouts so). A duration over a week is a misread one and is not used.
  */
 const workoutEnd = (attributes: Attributes, start: Date, end: Date | null): Date | null => {
   if (end && end > start) return end
   const value = numberOf(attributes.duration)
   const duration =
     value === undefined ? undefined : positive(durationMs(value, attributes.durationUnit ?? ''))
-  return duration === undefined ? end : new Date(start.getTime() + duration)
+  return duration === undefined || duration > MAX_WORKOUT_MS ? end : new Date(start.getTime() + duration)
 }
 
 /**

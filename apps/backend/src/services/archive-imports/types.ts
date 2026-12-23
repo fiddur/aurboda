@@ -31,6 +31,7 @@ import type {
   mergeArchiveImportIndexItemData,
   rebuildActivityTrackFromLocations,
   setArchiveImportItemOutcomes,
+  softDeleteActivitiesByExternalIds,
   softDeleteSupersededLocations,
   updateActivity,
   updateArchiveImportRun,
@@ -129,6 +130,7 @@ export interface AppleHealthArchiveImportDeps {
   updateActivity: typeof updateActivity
   activityHasTrack: typeof activityHasTrack
   insertLocations: typeof insertLocations
+  softDeleteActivitiesByExternalIds: typeof softDeleteActivitiesByExternalIds
   softDeleteSupersededLocations: typeof softDeleteSupersededLocations
   upsertActivityTrack: typeof upsertActivityTrack
   onTrackWritten?: (user: string, activityId: string) => void

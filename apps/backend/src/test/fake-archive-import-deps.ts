@@ -263,6 +263,13 @@ export const fakeArchiveImport = (): FakeArchiveImport => {
       insertLocations: insertNewLocations,
       insertTimeSeriesSkippingEqual: insertSkippingEqual,
       onTrackWritten: () => {},
+      softDeleteActivitiesByExternalIds: async (_user, source, externalIds) => {
+        const removed = fake.activities.filter(
+          (a) => a.source === source && externalIds.includes(a.external_id ?? '') && live(a),
+        )
+        for (const a of removed) fake.states.set(a.external_id ?? '', 'deleted')
+        return removed.length
+      },
       softDeleteSupersededLocations: async () => 0,
       updateActivity: async (_user, id, updates) => {
         const activity = fake.activities.find((a) => a.id === id)

@@ -400,6 +400,25 @@ describe('workouts and mindful sessions', () => {
       expect(workout(`${zeroLength} duration="3" durationUnit="d"`)?.end_time).toEqual(new Date(start))
     })
 
+    test.each([
+      ['-59.2', 'min'],
+      ['0', 'min'],
+      ['NaN', 'min'],
+      ['1e300', 'hr'],
+      ['169', 'hr'],
+    ])('stays at the start with an unusable duration, %s %s', (value, unit) => {
+      expect(workout(`${zeroLength} duration="${value}" durationUnit="${unit}"`)?.end_time).toEqual(
+        new Date(start),
+      )
+      expect(workout(`duration="${value}" durationUnit="${unit}"`)).toBeNull()
+    })
+
+    test('takes a duration of up to a week', () => {
+      expect(workout(`${zeroLength} duration="168" durationUnit="hr"`)?.end_time).toEqual(
+        new Date(start + 7 * 86_400_000),
+      )
+    })
+
     test('keeps the id and the key of the workout as the export ends it', () => {
       const fixed = workout(`${zeroLength} duration="59.2" durationUnit="min"`)
       const before = workout(zeroLength)

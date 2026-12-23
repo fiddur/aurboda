@@ -233,14 +233,15 @@ interface ActivityCounts {
 
 /**
  * Each workout or mindful session as an item of its own; one settled before in the run is left as it is. An export
- * may list one twice: the copy is counted as in Aurboda and leaves the item to the first.
+ * may list one twice: the copy is counted as in Aurboda and leaves the item to the first. Two that differ only in
+ * their end are both stored and share an item, which tells of the last.
  */
 const importActivities = async (
   ctx: ArchiveImportContext,
   listed: HealthActivity[],
 ): Promise<ActivityCounts> => {
-  const keys = new Set<string>()
-  const activities = listed.filter((a) => !keys.has(a.key) && keys.add(a.key))
+  const ids = new Set<string>()
+  const activities = listed.filter((a) => !ids.has(a.external_id) && ids.add(a.external_id))
   const counts: ActivityCounts = {
     already: listed.length - activities.length,
     imported: 0,
@@ -444,8 +445,8 @@ const periodOf = (item: ArchiveImportItemRecord): HealthSleepPeriod | null =>
 const isInBed = (period: HealthSleepPeriod): boolean => period.in_bed === true
 
 /**
- * The listed periods of the same source and kind (stages or time in bed) that touch this one, directly or through each other: the parts of a night
- * the page sent in different parts of `export.xml`.
+ * The listed periods of the same source and kind (stages or time in bed) that touch this one, directly or through
+ * each other: the parts of a night the page sent in different parts of `export.xml`.
  */
 const nightOf = async (
   ctx: ArchiveImportContext,
@@ -495,12 +496,50 @@ const stagedNightOver = async (
   return null
 }
 
+/** Whether the row was stored from time in bed: its external id is the one such a period of its source and start gets. */
+const isStoredInBed = ({ data, external_id: externalId, start_time: start }: Activity): boolean =>
+  typeof data?.source_name === 'string' &&
+  externalId ===
+    sleepExternalId({
+      end_ms: start.getTime(),
+      in_bed: true,
+      source_name: data.source_name,
+      stages: [],
+      start_ms: start.getTime(),
+    })
+
+type StoredSleep = Activity & { end_time: Date; external_id: string }
+
+/** The live sleeps of Apple Health that overlap the period, whatever import stored them. */
+const storedSleepsOver = async (
+  ctx: ArchiveImportContext,
+  period: HealthSleepPeriod,
+): Promise<StoredSleep[]> => {
+  const near = await ctx.deps.appleHealth.findLiveActivitiesNear(
+    ctx.user,
+    SOURCE,
+    new Date(period.start_ms),
+    MAX_SLEEP_MS,
+  )
+  return near.flatMap((row) =>
+    row.activity_type === 'sleep' &&
+    row.external_id &&
+    row.end_time &&
+    row.start_time.getTime() < period.end_ms &&
+    row.end_time.getTime() > period.start_ms
+      ? [{ ...row, end_time: row.end_time, external_id: row.external_id }]
+      : [],
+  )
+}
+
 const importInBed = async (ctx: ArchiveImportContext, period: HealthSleepPeriod): Promise<FileOutcome> => {
-  const staged = await stagedNightOver(ctx, period)
-  if (staged) {
-    return { message: `Sleep stages of this night imported from ${staged.source_name}`, outcome: 'duplicate' }
-  }
   const externalId = sleepExternalId(period)
+  const staged =
+    (await stagedNightOver(ctx, period))?.source_name ??
+    (await storedSleepsOver(ctx, period)).find((row) => !isStoredInBed(row))?.data?.source_name
+  if (typeof staged === 'string') {
+    return { message: `Sleep stages of this night imported from ${staged}`, outcome: 'duplicate' }
+  }
   const state = (await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [externalId])).get(externalId)
   return storeActivity(
     ctx,
@@ -516,13 +555,31 @@ const importInBed = async (ctx: ArchiveImportContext, period: HealthSleepPeriod)
   )
 }
 
+/**
+ * Soft-deletes the live time-in-bed rows an earlier import stored over this night, and answers their sources. Left
+ * live, one would be taken for the night itself when their times match, and would join the separate sleeps of a
+ * split night into one that keeps only the last one's stages.
+ */
+const replaceInBed = async (ctx: ArchiveImportContext, night: HealthSleepPeriod): Promise<string[]> => {
+  const replaced = (await storedSleepsOver(ctx, night)).filter(isStoredInBed)
+  if (replaced.length === 0) return []
+  await ctx.deps.appleHealth.softDeleteActivitiesByExternalIds(
+    ctx.user,
+    SOURCE,
+    replaced.map((row) => row.external_id),
+  )
+  for (const row of replaced) ctx.deps.onActivityMutated?.(ctx.user, '*', row.start_time, row.end_time)
+  return [...new Set(replaced.map((row) => String(row.data?.source_name)))]
+}
+
 const importNight = async (ctx: ArchiveImportContext, period: HealthSleepPeriod): Promise<FileOutcome> => {
   if (isInBed(period)) return importInBed(ctx, period)
   const data = healthSleepData(period)
   if (!data) return { message: 'Only awake time, no sleep', outcome: 'skipped' }
   const externalId = sleepExternalId(period)
   const state = (await ctx.deps.db.findActivityStates(ctx.user, SOURCE, [externalId])).get(externalId)
-  return storeActivity(
+  const replaced = state === 'deleted' ? [] : await replaceInBed(ctx, period)
+  const outcome = await storeActivity(
     ctx,
     {
       activity_type: 'sleep',
@@ -534,6 +591,8 @@ const importNight = async (ctx: ArchiveImportContext, period: HealthSleepPeriod)
     },
     state,
   )
+  if (replaced.length === 0) return outcome
+  return { ...outcome, message: `${outcome.message}; time in bed of ${replaced.join(', ')} replaced` }
 }
 
 export const appleHealthAdapter: ArchiveImportAdapter = {

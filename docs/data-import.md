@@ -748,10 +748,11 @@ carry their offset (`2025-06-01 09:00:00 +0200`); one without is read as UTC.
   (multisport workouts included), `average_hr` and `max_hr` from its heart rate statistics, `elevation_gain`
   (m, `HKElevationAscended`), `indoor`, `workout_type` (the HealthKit name) and `source_name`. Each workout is
   an item of its own, `workout:<start>:<type>:<source>`. A workout whose `endDate` is missing or not after its
-  `startDate` (Strava wrote its workouts so) ends at its start plus its `duration` (`min`, `s`, `h` or `hr`);
-  its `external_id` still hashes the export's own end, so importing the export again finds a row stored with
-  no length and sets its end (outcome `updated`, `<title>: duration added from the export`). A workout the
-  export lists twice (same start, type and source) is stored once, the copy counted as already in Aurboda.
+  `startDate` (Strava wrote its workouts so) ends at its start plus its `duration` (`min`, `s`, `h` or `hr`,
+  at most a week); its `external_id` still hashes the export's own end, so importing the export again finds a
+  row stored with no length and sets its end (outcome `updated`, `<title>: duration added from the export`). A workout the
+  export lists twice (same start, end, type and source) is stored once, the copy counted as already in Aurboda;
+  two that differ only in their end are both stored and share an item, which tells of the last.
 - **Routes**: each `workout-routes/*.gpx` goes through the shared GPX parser and becomes the track of the
   Apple Health workout of a workout type that starts nearest the route, within 10 minutes of it, and overlaps
   it (a mindful session or sleep that starts nearer is passed over): its
@@ -768,17 +769,21 @@ apple-health-sleep-<hash of source and start>`, titled "Sleep", from the first s
   `AsleepUnspecified` asleep (2)). A part lists the periods it holds as items (`sleep:<start>:<source>`), and
   complete joins those of a source that touch across parts into the night, so a night cut between two parts
   is one sleep. A night with only awake time is skipped (`Only awake time, no sleep`).
-- **Time in bed** (at complete): `InBed` samples (the iPhone's Bedtime, the only sleep record of exports from
-before the Watch tracked sleep) are grouped per source the same way, listed as `in-bed:<start>:<source>`.
-In bed is not asleep, so they never count as sleep. A night of time in bed that overlaps a night of any
-source of the export that is stored as sleep is a duplicate (`Sleep stages of this night imported from
-  <source>`). Otherwise it becomes a `sleep` activity titled "Sleep (time in bed)", `external_id:
-apple-health-sleep-<hash of source, start and in_bed>`, from the first sample's start to the last one's end,
-  whose `data` holds only `source_name`: no stages and no `minutes_asleep`. Its time in bed is its length.
   Sleep from two sources overlaps: the iPhone's sleep schedule writes "Asleep" for the night and the Watch
   its staged sleep, and the two become two sleep activities unless they are recognised as the same night.
   Unticking one of them in the list of apps and devices (see [Choosing the sources](#choosing-the-sources))
   keeps only the other.
+- **Time in bed** (at complete): `InBed` samples (the iPhone's Bedtime, the only sleep record of exports from
+  before the Watch tracked sleep) are grouped per source the same way, listed as `in-bed:<start>:<source>`.
+  One that overlaps a night stored as sleep with stages, of any source of the export or from an earlier
+  import, is a duplicate (`Sleep stages of this night imported from <source>`). Otherwise it becomes a `sleep` activity titled
+  "Sleep (time in bed)", with an `external_id` of `apple-health-sleep-` and a hash of source, start and
+  `in_bed`, from the first sample's start to the last one's end, whose `data` holds only `source_name`: no
+  stages and no `minutes_asleep`. The Sleep page and [sleep debt](./features/sleep.md) count such a night by
+  its time in bed, as they do any sleep without stages, and no total sleep is shown for it. When a later
+  import brings a night with stages that overlaps it, the time-in-bed activity is replaced: it is soft-deleted
+  (`POST /activities/{id}/restore` brings it back, until an import brings the night with stages again), and
+  the night's item says so (`Sleep imported; time in bed of <source> replaced`).
 - **Mindful sessions** (`HKCategoryTypeIdentifierMindfulSession`): a `meditation` activity titled
   "Mindful session", `external_id: apple-health-mindful-<hash>`, each an item of its own.
 
@@ -786,11 +791,11 @@ A workout, mindful session or sleep Aurboda has already from any source is a dup
 from <source>`, or `Already in Aurboda` for one of its own), and one deleted here is skipped (`Deleted in
 Aurboda`). A part's message counts what it held, e.g. `4021 heart rate samples imported, 0 already in
 Aurboda; 312 minutes of steps imported, 0 already in Aurboda; 2 workouts imported, 0 already in Aurboda;
-3 sleep periods listed, stored at the end; 1 in-bed periods listed, stored at the end`, and names the types it did not read with their counts
-(`not read: ActiveEnergyBurned (2810), BasalEnergyBurned (1400), …`). A part's outcome is `imported` when it
-wrote something, else `updated` when it only set the end of workouts stored with no length, else `duplicate`
-when what it held was in Aurboda already, else `imported` when it listed a sleep or in-bed period (stored at
-complete), and `skipped` when it held nothing to import.
+3 sleep periods listed, stored at the end; 1 in-bed periods listed, stored at the end`, and names the types it
+did not read with their counts (`not read: ActiveEnergyBurned (2810), BasalEnergyBurned (1400), …`). A part's
+outcome is `imported` when it wrote something, else `updated` when it only set the end of workouts stored with
+no length, else `duplicate` when what it held was in Aurboda already, else `imported` when it listed a
+sleep or in-bed period (stored at complete), and `skipped` when it held nothing to import.
 
 ### Not imported
 

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest'
 
-import { insertLocations } from '../../db/index.ts'
+import { getSleepSessions, insertLocations } from '../../db/index.ts'
 import {
   cleanTestDb,
   getTestDbClient,
@@ -8,6 +8,7 @@ import {
   startTestDb,
   stopTestDb,
 } from '../../test/db-test-helper.ts'
+import { toCountedSleeps } from '../sleep-debt.ts'
 import {
   checkArchiveImportPaths,
   completeArchiveImport,
@@ -297,6 +298,81 @@ describe('Apple Health import through the database', () => {
     expect(await again.send(PART, OLD_EXPORT)).toMatchObject({
       message: '0 workouts imported, 2 already in Aurboda; 1 in-bed periods listed, stored at the end',
     })
+  })
+
+  test('a night stored as time in bed is replaced by its stages from a later import, a split night counted in full', async () => {
+    const record = (source: string, from: string, to: string, value: string) =>
+      `<Record type="${SLEEP}" sourceName="${source}" startDate="${time(from)}" endDate="${time(to)}" value="${V}${value}"/>`
+    const importSleep = async (...records: string[]) => {
+      const run = await startRun()
+      await run.send(PART, `<HealthData>\n${records.join('\n')}\n</HealthData>\n`)
+      await run.complete()
+      return (await run.items())
+        .filter((item) => !item.key.startsWith(XML))
+        .map((item) => `${item.key.split(':')[0]} ${item.outcome}: ${item.message}`)
+        .toSorted()
+    }
+    const rowsOf = async (day: string) =>
+      (
+        await getTestDbClient().query<{ title: string; deleted: boolean; superseded: boolean }>(
+          `SELECT title, deleted_at IS NOT NULL AS deleted, superseded_by IS NOT NULL AS superseded
+             FROM activities
+            WHERE start_time BETWEEN $1::timestamptz AND $1::timestamptz + interval '1 day' ORDER BY start_time`,
+          [`${day}T12:00:00Z`],
+        )
+      ).rows
+    const sessionsOf = (day: string) => {
+      const from = new Date(`${day}T12:00:00Z`)
+      return getSleepSessions(user, from, new Date(from.getTime() + 86_400_000))
+    }
+    const countedOn = async (day: string) =>
+      toCountedSleeps(await sessionsOf(day), new Set(), 'UTC').map((s) => s.minutes)
+
+    const inBed = record('iPhone', '2018-03-01T22:00:00Z', '2018-03-02T06:00:00Z', 'InBed')
+    const asleep = record('Watch', '2018-03-01T22:30:00Z', '2018-03-02T05:30:00Z', 'AsleepCore')
+    await importSleep(inBed)
+    expect(await countedOn('2018-03-01')).toEqual([480])
+    expect(await importSleep(inBed, asleep)).toEqual([
+      'in-bed duplicate: Sleep stages of this night imported from Watch',
+      'sleep imported: Sleep imported; time in bed of iPhone replaced',
+    ])
+    const replaced = [
+      { deleted: true, superseded: false, title: 'Sleep (time in bed)' },
+      { deleted: false, superseded: false, title: 'Sleep' },
+    ]
+    expect(await rowsOf('2018-03-01')).toEqual(replaced)
+    expect(await countedOn('2018-03-01')).toEqual([420])
+    expect(await importSleep(inBed)).toEqual([
+      'in-bed duplicate: Sleep stages of this night imported from Watch',
+    ])
+    expect(await rowsOf('2018-03-01')).toEqual(replaced)
+
+    await importSleep(record('iPhone', '2018-03-05T22:00:00Z', '2018-03-06T06:00:00Z', 'InBed'))
+    await importSleep(
+      record('Watch', '2018-03-05T22:30:00Z', '2018-03-06T02:00:00Z', 'AsleepCore'),
+      record('Watch', '2018-03-06T03:30:00Z', '2018-03-06T05:30:00Z', 'AsleepCore'),
+    )
+    expect((await rowsOf('2018-03-05')).map((row) => row.deleted)).toEqual([true, false, false])
+    expect(await countedOn('2018-03-05')).toEqual([210, 120])
+  })
+
+  test('time in bed of a night stored with stages by an earlier import is not stored', async () => {
+    const record = (source: string, from: string, to: string, value: string) =>
+      `<HealthData>\n<Record type="${SLEEP}" sourceName="${source}" startDate="${time(from)}" endDate="${time(to)}" value="${V}${value}"/>\n</HealthData>\n`
+    for (const text of [
+      record('Watch', '2018-04-01T22:30:00Z', '2018-04-02T05:30:00Z', 'AsleepCore'),
+      record('iPhone', '2018-04-01T22:00:00Z', '2018-04-02T06:00:00Z', 'InBed'),
+    ]) {
+      const run = await startRun()
+      await run.send(PART, text)
+      await run.complete()
+    }
+    const { rows } = await getTestDbClient().query<{ title: string; superseded: boolean }>(
+      `SELECT title, superseded_by IS NOT NULL AS superseded FROM activities
+        WHERE start_time BETWEEN $1 AND $2 AND deleted_at IS NULL`,
+      [new Date('2018-04-01T12:00:00Z'), new Date('2018-04-02T12:00:00Z')],
+    )
+    expect(rows).toEqual([{ superseded: false, title: 'Sleep' }])
   })
 
   test.each([
