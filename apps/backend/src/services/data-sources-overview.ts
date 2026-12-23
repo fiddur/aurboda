@@ -15,6 +15,7 @@ import { getSettingsResponse } from './settings.ts'
 export type SourceSettings = Pick<
   UserSettingsResponse,
   | 'calendars'
+  | 'dropbox_connected'
   | 'garmin_connected'
   | 'gravl_connection'
   | 'home_assistant_entity_id'
@@ -95,6 +96,7 @@ const sourceStates: Record<DataSourceId, (signals: DataSourceSignals) => SourceS
     ),
   aurboda: () => ({ detail: 'Always available', status: 'active' }),
   calendars: calendarsState,
+  dropbox: ({ settings }) => connected(settings.dropbox_connected),
   garmin: ({ settings }) => connected(settings.garmin_connected),
   gravl: ({ settings }) => connected(gravlConnected(settings)),
   health_bridge: healthBridgeState,

@@ -14,19 +14,22 @@ import {
   type OAuthConnectUrlResponse,
 } from '@aurboda/api-spec'
 
+import type { DropboxClient } from '../integrations/dropbox/client.ts'
 import type { GarminOAuthClient } from '../integrations/garmin/oauth-client.ts'
 import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { StravaClient } from '../integrations/strava/client.ts'
 
-import { redactSecret } from '../integrations/garmin/client.ts'
 import { type GarminPersonalClient, GarminKeyRefusedError } from '../integrations/garmin/personal-client.ts'
 import { readGarminPersonalKeyEnabled } from '../integrations/garmin/source.ts'
+import { redactSecret } from '../services/redact.ts'
 
 type OuraClient = ReturnType<typeof ouraClient>
 import type { CentralDb } from '../services/central-db.ts'
+import type { DropboxService } from '../services/dropbox.ts'
 import type { OAuthCompletion, OAuthRefusal } from '../services/oauth-completion.ts'
+import type { OAuth2Client } from '../services/oauth2-client.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 
 import { markNotificationsReadByType, resetSyncState, upsertOAuthToken } from '../db/index.ts'
@@ -55,6 +58,8 @@ interface OAuthRoutesDeps {
   gravl: GravlClient
   oura: OuraClient
   strava: StravaClient
+  dropbox: Pick<DropboxClient, 'authCb' | 'complete' | 'getAuthorizeUrl'>
+  dropboxService: Pick<DropboxService, 'disconnect'>
   markNotificationsReadByType?: (user: string, type: string) => Promise<number>
 }
 
@@ -68,6 +73,8 @@ export const registerOAuthRoutes = ({
   gravl,
   oura,
   strava,
+  dropbox,
+  dropboxService,
   markNotificationsReadByType: markReadByType = pingWhenMarkedRead((user, type: string) =>
     markNotificationsReadByType(user, type),
   ),
@@ -91,6 +98,31 @@ export const registerOAuthRoutes = ({
         }
         const { error, status } = refusals[completion.reason]
         res.status(status).json({ error, success: false })
+      },
+    )
+  }
+
+  /** connect, callback, complete and disconnect of an OAuth data source built on `createOAuth2Client`. */
+  const registerOAuthProviderRoutes = (
+    name: string,
+    label: string,
+    client: Pick<OAuth2Client, 'authCb' | 'complete' | 'getAuthorizeUrl'>,
+    disconnect: (user: string) => Promise<void>,
+  ) => {
+    httpd.get(`/auth/${name}/connect`, authMiddleware, client.getAuthorizeUrl)
+    httpd.get(`/auth/${name}cb`, client.authCb)
+    completeRoute(`/auth/${name}/complete`, label, (user, code, state) => client.complete(user, code, state))
+    httpd.post<Record<string, never>, AuthActionResponse>(
+      `/auth/${name}/disconnect`,
+      authMiddleware,
+      async (req, res) => {
+        try {
+          await disconnect(req.user!)
+          res.json({ success: true })
+        } catch (error) {
+          const message = error instanceof Error ? error.message : 'Disconnect failed'
+          res.status(500).json({ error: message, success: false })
+        }
       },
     )
   }
@@ -294,6 +326,8 @@ export const registerOAuthRoutes = ({
       }
     },
   )
+
+  registerOAuthProviderRoutes('dropbox', 'Dropbox', dropbox, (user) => dropboxService.disconnect(user))
 
   // Gravl (OAuth + PKCE; always registered — credentials checked dynamically).
   // A personal token needs no route: it is a plain user setting.

@@ -54,6 +54,7 @@ import {
 } from '../../state/api'
 import { auth, contactFediverse, contactReddit, officialFeedEnabled, publicTagPages } from '../../state/auth'
 import { apiErrorText } from '../../utils/profile'
+import { OAuthAppCredentialsSection } from './OAuthAppCredentialsSection'
 import './style.css'
 
 const signupModeDescriptions: Record<SignupMode, string> = {
@@ -175,6 +176,36 @@ function GravlApiSection() {
     </div>
   )
 }
+
+const DropboxApiSection = () => (
+  <OAuthAppCredentialsSection
+    providerName="Dropbox"
+    fields={[
+      {
+        name: 'dropbox_app_key',
+        placeholder: 'App key',
+        plain: true,
+        updatePlaceholder: 'Enter new app key to update',
+      },
+      {
+        name: 'dropbox_app_secret',
+        placeholder: 'App secret',
+        updatePlaceholder: 'Enter new app secret to update',
+      },
+    ]}
+    description={(settings) => (
+      <p class="field-description">
+        Lets users import activity files (such as Wahoo rides) from a Dropbox folder. Create an app in the{' '}
+        <a href="https://www.dropbox.com/developers/apps" target="_blank" rel="noopener noreferrer">
+          Dropbox App Console
+        </a>{' '}
+        with Scoped access and Full Dropbox, enable the <code>files.metadata.read</code>,{' '}
+        <code>files.content.read</code> and <code>account_info.read</code> permissions, and register the
+        redirect URI <code>{settings?.dropbox_redirect_uri ?? '…'}</code>.
+      </p>
+    )}
+  />
+)
 
 // eslint-disable-next-line complexity -- simple form with save/clear handlers
 function GarminApiSection() {
@@ -646,6 +677,8 @@ function IntegrationsSection() {
       <StravaApiSection />
 
       <GravlApiSection />
+
+      <DropboxApiSection />
 
       <GarminApiSection />
 

@@ -8,7 +8,7 @@ export type OAuthRefusal = 'not_configured' | 'invalid_state' | 'wrong_user' | '
 
 export type OAuthCompletion = { ok: true } | { ok: false; reason: OAuthRefusal }
 
-export type OAuthHandOverProvider = 'garmin' | 'gravl' | 'oura' | 'strava'
+export type OAuthHandOverProvider = 'dropbox' | 'garmin' | 'gravl' | 'oura' | 'strava'
 
 /** A repeated parameter arrives as an array, and counts as missing rather than being stringified. */
 const single = (value: unknown): string | undefined =>

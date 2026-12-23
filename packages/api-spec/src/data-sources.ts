@@ -152,6 +152,16 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'Export the files from the device or app',
   },
   {
+    name: 'Dropbox (activity files)',
+    homepage: 'https://www.dropbox.com/',
+    doc: 'dropbox.md',
+    provides:
+      'Workouts from the FIT, GPX and TCX files apps save to Dropbox (Wahoo, among others): heart rate, cadence, power, speed, elevation, GPS routes',
+    how: 'Pull (Dropbox API, one chosen folder)',
+    adminSetup: 'Dropbox app key and secret (admin setting)',
+    userSetup: 'OAuth connect, choose the folder',
+  },
+  {
     name: 'Gravl',
     homepage: 'https://gravl.ai/',
     doc: 'gravl.md',

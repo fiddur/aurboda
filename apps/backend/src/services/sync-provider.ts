@@ -7,9 +7,11 @@ import type { GarminClient } from '../integrations/garmin/source.ts'
 import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { ActivityNotifier } from './deduction-queue.ts'
+import type { DropboxService } from './dropbox.ts'
 import type { SyncProvider } from './queries/index.ts'
 
 import { getAllSyncStates, getOAuthToken, getSyncState } from '../db/index.ts'
+import { DROPBOX_DATA_TYPE } from '../integrations/dropbox/sync.ts'
 import {
   type DetailSyncedCallback,
   type TrackWrittenCallback,
@@ -50,6 +52,7 @@ import {
 } from '../integrations/rescuetime/sync.ts'
 import { auditError, auditInfo, auditWarn } from './audit-log.ts'
 import { getSettings } from './settings.ts'
+import { isRateLimited } from './sync-hold.ts'
 
 export const DEFAULT_SYNC_THRESHOLD_MINUTES = 30
 
@@ -64,6 +67,7 @@ export const SYNC_RECHECK_MS = 2 * 60_000
 /** Providers a user can set a poll interval for (`user_settings.sync_intervals`). */
 export type SchedulableProvider =
   | 'calendar'
+  | 'dropbox'
   | 'garmin'
   | 'gravl'
   | 'home_assistant'
@@ -112,6 +116,8 @@ export interface SyncProviderConfig {
    * own `onLocationsSynced` fires detection and deduction, so nothing is chained here.
    */
   syncHomeAssistant?: (user: string) => Promise<HomeAssistantSyncResult>
+  /** Dropbox folder import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
+  dropbox?: Pick<DropboxService, 'isConnected' | 'syncNow'>
   /** Weather pull from Open-Meteo (optional - if not provided, it is disabled). */
   syncWeather?: (user: string) => Promise<WeatherSyncResult>
   /**
@@ -162,6 +168,30 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
       return run
     }
 
+  /** A background-sync provider's scheduled pass: connected, not held by a rate limit, and its interval passed. */
+  const syncWhenDue = async (
+    user: string,
+    service:
+      | { isConnected: (user: string) => Promise<boolean>; syncNow: (user: string) => Promise<unknown> }
+      | undefined,
+    source: { provider: SchedulableProvider; dataType: string; label: string; what: string },
+  ): Promise<void> => {
+    if (!service) return
+    try {
+      if (!(await service.isConnected(user))) return
+      const settings = await getSettings(user)
+      const syncState = await getSyncState(user, source.provider, source.dataType)
+      if (isRateLimited(syncState)) return
+      const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, source.provider))
+      if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) return
+
+      auditInfo(user, 'sync', `Auto-syncing ${source.what}`)
+      await service.syncNow(user)
+    } catch (error) {
+      auditError(user, 'sync', `Failed to auto-sync ${source.label}`, { error: String(error) })
+    }
+  }
+
   // Fire deduction evaluation over the window a sync just ingested, so rules
   // (activity / screentime / etc. conditions) run on freshly-synced data —
   // closing the same trigger gap the Last.fm path had. Only fires when the sync
@@ -200,6 +230,15 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         auditError(user, 'sync', 'Failed to auto-sync calendars', { error: String(error) })
       }
     }),
+
+    syncDropboxIfNeeded: debounced('syncDropboxIfNeeded', (user: string) =>
+      syncWhenDue(user, config.dropbox, {
+        dataType: DROPBOX_DATA_TYPE,
+        label: 'Dropbox',
+        provider: 'dropbox',
+        what: 'Dropbox activity files',
+      }),
+    ),
 
     syncGarminIfNeeded: debounced(
       'syncGarminIfNeeded',

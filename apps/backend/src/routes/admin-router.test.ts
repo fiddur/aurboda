@@ -11,6 +11,7 @@ import type { InvitationAuth } from '../services/invitation.ts'
 import type { PublicTagModeration } from '../services/public-tag-moderation.ts'
 import type { RelayActions } from '../services/relays.ts'
 
+import { dropboxRedirectUri } from '../integrations/dropbox/client.ts'
 import { garminOAuthRedirectUri } from '../integrations/garmin/oauth-client.ts'
 import { garminPushUrl } from '../integrations/garmin/push.ts'
 import { gravlRedirectUri } from '../integrations/gravl/client.ts'
@@ -18,6 +19,7 @@ import { createTokenBucketLimiter } from '../services/rate-limit.ts'
 import { createAdminRouter } from './admin-router.ts'
 
 const redirectUris = {
+  dropbox: dropboxRedirectUri('https://api.example.test/api'),
   garmin: garminOAuthRedirectUri('https://api.example.test/api'),
   garminPush: garminPushUrl('https://api.example.test/api', 'fake-session-secret'),
   gravl: gravlRedirectUri('https://api.example.test/api'),
@@ -242,6 +244,32 @@ describe('admin settings', () => {
     } finally {
       vi.mocked(centralDb.getServerSetting).mockReset().mockResolvedValue(null)
     }
+  })
+
+  test('GET returns the Dropbox redirect URI and whether the app key and secret are set', async () => {
+    vi.mocked(centralDb.getServerSetting).mockImplementation(async (key) =>
+      key === 'dropbox_app_key' ? 'fake-dropbox-key' : null,
+    )
+    try {
+      const res = await supertest(buildApp()).get('/admin/settings')
+      expect(res.body.dropbox_redirect_uri).toBe('https://api.example.test/api/auth/dropboxcb')
+      expect(res.body.dropbox_app_key_set).toBe(true)
+      expect(res.body.dropbox_app_secret_set).toBe(false)
+      expect(JSON.stringify(res.body)).not.toContain('fake-dropbox-key')
+    } finally {
+      vi.mocked(centralDb.getServerSetting).mockReset().mockResolvedValue(null)
+    }
+  })
+
+  test('PATCH stores the Dropbox app key and secret and clears them with null', async () => {
+    vi.mocked(centralDb.setServerSetting).mockClear()
+    await supertest(buildApp())
+      .patch('/admin/settings')
+      .send({ dropbox_app_key: 'fake-key', dropbox_app_secret: 'fake-secret' })
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('dropbox_app_key', 'fake-key')
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('dropbox_app_secret', 'fake-secret')
+    await supertest(buildApp()).patch('/admin/settings').send({ dropbox_app_key: null })
+    expect(centralDb.setServerSetting).toHaveBeenCalledWith('dropbox_app_key', '')
   })
 
   test('GET returns the Garmin push URL with its secret path', async () => {

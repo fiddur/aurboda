@@ -135,6 +135,7 @@ export const gateSyncProvider = (
     }
   return {
     syncCalendarsIfNeeded: gated(sync.syncCalendarsIfNeeded),
+    syncDropboxIfNeeded: gated(sync.syncDropboxIfNeeded),
     syncGarminIfNeeded: gated(sync.syncGarminIfNeeded),
     syncGravlIfNeeded: gated(sync.syncGravlIfNeeded),
     syncHomeAssistantIfNeeded: gated(sync.syncHomeAssistantIfNeeded),

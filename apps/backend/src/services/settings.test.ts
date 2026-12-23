@@ -333,6 +333,8 @@ describe('getSettingsResponse derived fields', () => {
 
   test('derives every connection/config flag from one read of each source', async () => {
     const serverSettings: Record<string, string> = {
+      dropbox_app_key: 'd-key',
+      dropbox_app_secret: 'd-secret',
       gravl_client_id: 'g-id',
       gravl_client_secret: 'g-secret',
       oura_client_id: 'o-id',
@@ -344,6 +346,7 @@ describe('getSettingsResponse derived fields', () => {
     vi.mocked(db.getUserSettings).mockResolvedValue({ birth_date: '1985-03-15', gravl_api_token: 'pasted' })
     vi.mocked(db.getGoals).mockResolvedValue([])
     const tokens: Record<string, { access_token: string; provider: string } | null> = {
+      dropbox: { access_token: 'd', provider: 'dropbox' },
       garmin: { access_token: '', provider: 'garmin' },
       garmin_oauth: null,
       gravl: { access_token: 'oauth-token', provider: 'gravl' },
@@ -357,6 +360,8 @@ describe('getSettingsResponse derived fields', () => {
     expect(db.getUserSettings).toHaveBeenCalledTimes(1)
     expect(result).toMatchObject({
       birth_date: '1985-03-15',
+      dropbox_configured: true,
+      dropbox_connected: true,
       garmin_connected: false,
       goals: defaultGoals,
       gravl_configured: true,

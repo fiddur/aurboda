@@ -109,6 +109,7 @@ const oura: OAuthProvider = { name: 'Oura', slug: 'oura' }
 const strava: OAuthProvider = { name: 'Strava', slug: 'strava' }
 const gravl: OAuthProvider = { name: 'Gravl', slug: 'gravl' }
 const garmin: OAuthProvider = { name: 'Garmin', slug: 'garmin' }
+const dropbox: OAuthProvider = { name: 'Dropbox', slug: 'dropbox' }
 
 export const paths: ZodOpenApiPathsObject = {
   '/auth/login/next': {
@@ -148,6 +149,15 @@ export const paths: ZodOpenApiPathsObject = {
       'x-audience': 'login',
     },
   },
+  '/auth/dropbox/complete': { post: completeOperation(dropbox) },
+  '/auth/dropbox/connect': { get: connectOperation(dropbox) },
+  '/auth/dropbox/disconnect': {
+    post: disconnectOperation(
+      'Disconnect Dropbox',
+      'Disconnect Dropbox: revoke the grant at Dropbox (best effort), delete it, and forget the folder listing position and the Dropbox sync state. Activities already imported stay.',
+    ),
+  },
+  '/auth/dropboxcb': { get: callbackOperation(dropbox) },
   '/auth/garmin/disconnect': {
     post: disconnectOperation(
       'Disconnect the Garmin login',

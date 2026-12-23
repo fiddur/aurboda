@@ -2,6 +2,7 @@ import {
   outboundSyncAckItemSchema,
   outboundSyncHistoryQuerySchema,
   reprocessGarminPushesBodySchema,
+  setDropboxFolderBodySchema,
   syncCalendarsBodySchema,
   syncGarminBodySchema,
   syncGravlBodySchema,
@@ -24,6 +25,7 @@ import type { GravlClient } from '../integrations/gravl/client.ts'
 import type { HomeAssistantClient } from '../integrations/home-assistant/client.ts'
 import type { ouraClient } from '../integrations/oura/client.ts'
 import type { ActivityNotifier } from '../services/deduction-queue.ts'
+import type { DropboxService } from '../services/dropbox.ts'
 import type { StravaQueue } from '../services/strava-queue.ts'
 
 import {
@@ -77,6 +79,7 @@ export interface SyncToolDeps {
     user: string,
     options?: { fullResync?: boolean; startDate?: Date },
   ) => Promise<WeatherSyncResult>
+  dropbox?: Pick<DropboxService, 'getFolder' | 'setFolder' | 'startSync'>
 }
 
 const defaultSyncWeather = (user: string, options?: { fullResync?: boolean; startDate?: Date }) =>
@@ -97,6 +100,7 @@ export const registerSyncTools = (
     homeAssistant,
     reprocessGarminPushes,
     syncWeather = defaultSyncWeather,
+    dropbox,
   }: SyncToolDeps = {},
 ) => {
   server.tool(
@@ -398,8 +402,38 @@ export const registerSyncTools = (
   )
 
   server.tool(
+    'sync_dropbox',
+    'Import the activity files (FIT, GPX, TCX, gzipped or not) new in the chosen Dropbox folder since the last sync, on the first sync every file in it, through an archive import of the source activity_files that shows in the import history. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider dropbox). The same as POST /sync/dropbox.',
+    {},
+    async () => {
+      if (!dropbox) return errorResponse('Dropbox integration is not available on this server.')
+      return jsonResponse({ status: await dropbox.startSync(user), success: true })
+    },
+  )
+
+  server.tool(
+    'get_dropbox_folder',
+    'The Dropbox folder whose activity files are imported (default /Apps/WahooFitness, where the Wahoo app saves rides), whether Dropbox is connected, and the account email. The same as GET /dropbox/folder.',
+    {},
+    async () => {
+      if (!dropbox) return errorResponse('Dropbox integration is not available on this server.')
+      return jsonResponse(await dropbox.getFolder(user))
+    },
+  )
+
+  server.tool(
+    'set_dropbox_folder',
+    'Choose the Dropbox folder whose activity files are imported, with its subfolders; `/` for the whole Dropbox. A new folder is listed from the start at the next sync; files already imported are not imported twice. The same as PUT /dropbox/folder.',
+    { ...setDropboxFolderBodySchema.shape },
+    async ({ folder_path }) => {
+      if (!dropbox) return errorResponse('Dropbox integration is not available on this server.')
+      return jsonResponse(await dropbox.setFolder(user, folder_path))
+    },
+  )
+
+  server.tool(
     'get_sync_status',
-    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant and weather data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
+    'Get the current sync status for Oura, Garmin, Strava, RescueTime, Calendar, Last.fm, ActivityWatch, Gravl, Home Assistant, weather and Dropbox data sources. Shows last sync time, status, and any errors. For Strava, also includes queue counts (pending and active jobs).',
     {
       provider: syncProviderSchema.optional().describe('Which provider to check. Defaults to "all".'),
       tz: tzSchema,
@@ -417,7 +451,7 @@ export const registerSyncTools = (
 
   server.tool(
     'reset_sync_state',
-    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava and Gravl are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync.',
+    'Reset sync state for a provider, the same as DELETE /sync/<provider>/state. Use this to recover from stuck "syncing" states or to force a full re-sync. Strava and Gravl are set idle with their error cleared and keep the last sync time, so the next sync continues from it; every other provider forgets status, error and last sync time, so the next sync is a first sync (Dropbox also lists its whole folder again).',
     {
       data_type: z
         .string()

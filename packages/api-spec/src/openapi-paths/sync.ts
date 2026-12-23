@@ -2,6 +2,12 @@ import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-opena
 
 import { z } from 'zod'
 
+import {
+  dropboxFolderResponseSchema,
+  dropboxSyncResponseSchema,
+  dropboxSyncStatusResponseSchema,
+  setDropboxFolderBodySchema,
+} from '../schemas/dropbox.ts'
 import { ownTracksResponseSchema } from '../schemas/locations.ts'
 import {
   outboundSyncFailBodySchema,
@@ -171,6 +177,54 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/sync/calendars/state': { delete: resetState('calendar') },
   '/sync/calendars/status': { get: syncStatus('calendar', calendarSyncStatusResponseSchema) },
+  '/dropbox/folder': {
+    get: {
+      description:
+        'The Dropbox folder whose activity files are imported (default /Apps/WahooFitness, where the Wahoo app saves rides), whether a Dropbox account is connected, and its email when Dropbox answers. The same as the get_dropbox_folder MCP tool.',
+      responses: {
+        200: {
+          content: { 'application/json': { schema: dropboxFolderResponseSchema } },
+          description: 'The folder and the connection',
+        },
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Get the Dropbox import folder',
+      tags: ['Sync'],
+    },
+    put: {
+      description:
+        'Choose the Dropbox folder whose activity files (FIT, GPX and TCX, gzipped or not, in it and its subfolders) are imported. Changing it lists the new folder from the start at the next sync; files already imported are recognised by their content and not imported twice. The same as the set_dropbox_folder MCP tool.',
+      requestBody: { content: { 'application/json': { schema: setDropboxFolderBodySchema } } },
+      responses: {
+        200: {
+          content: { 'application/json': { schema: dropboxFolderResponseSchema } },
+          description: 'The folder after the change',
+        },
+        400: errorResponse('Not a folder path starting with /'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Set the Dropbox import folder',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/dropbox': {
+    post: {
+      description:
+        'Import the activity files new in the chosen Dropbox folder since the last sync (on the first sync, every file in it), each through an archive import of the source activity_files, so a pass shows in the import history. The pass runs in the background: the answer is 202 with `status` syncing, already_syncing when a pass is running already, or not_connected. Follow it with `GET /sync/dropbox/status`. The same as the sync_dropbox MCP tool.',
+      responses: {
+        202: {
+          content: { 'application/json': { schema: dropboxSyncResponseSchema } },
+          description: 'Sync started in the background, one was already running, or Dropbox is not connected',
+        },
+        400: errorResponse('Dropbox integration unavailable'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Dropbox activity files',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/dropbox/state': { delete: resetState('Dropbox') },
+  '/sync/dropbox/status': { get: syncStatus('Dropbox', dropboxSyncStatusResponseSchema) },
   '/sync/garmin': {
     post: {
       description:

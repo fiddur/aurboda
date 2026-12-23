@@ -115,7 +115,7 @@ export const syncIntervalsSchema = z
   .record(
     z.string().meta({
       description:
-        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather) or "default"',
+        'Provider name (gravl, garmin, oura, rescuetime, lastfm, calendar, home_assistant, weather, dropbox) or "default"',
     }),
     z.number().int().min(5).max(1440).meta({ description: 'Poll interval in minutes (5–1440)' }),
   )
@@ -836,6 +836,13 @@ export const userSettingsResponseSchema = baseResponseSchema
       .boolean()
       .default(false)
       .meta({ description: 'Whether Strava OAuth is configured on server' }),
+    dropbox_connected: z
+      .boolean()
+      .default(false)
+      .meta({ description: 'Whether a Dropbox account is connected via OAuth' }),
+    dropbox_configured: z.boolean().default(false).meta({
+      description: 'Whether a Dropbox app is configured on the server (enables "Connect Dropbox")',
+    }),
     search_indexing: searchIndexingSchema.default({ ...defaultSearchIndexing }).meta({
       description: 'Which kinds of your public pages search engines may index (all false by default)',
     }),

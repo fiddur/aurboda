@@ -46,6 +46,7 @@ export const syncStatusQuerySchema = z
         'gravl',
         'home_assistant',
         'weather',
+        'dropbox',
         'all',
       ])
       .optional()
@@ -69,6 +70,7 @@ export const syncProviderSchema = z
     'gravl',
     'home_assistant',
     'weather',
+    'dropbox',
     'all',
   ])
   .meta({
@@ -209,7 +211,7 @@ export const completeOAuthBodySchema = z
   })
   .meta({
     description:
-      'Finish a Garmin, Oura, Strava or Gravl sign-in as the signed-in user, who must be the user that started it',
+      'Finish a Garmin, Oura, Strava, Gravl or Dropbox sign-in as the signed-in user, who must be the user that started it',
     id: 'CompleteOAuthBody',
   })
 

@@ -18,6 +18,7 @@ import { getSettingsResponse } from './settings.ts'
 export type SyncAlertSettings = Pick<
   UserSettingsResponse,
   | 'calendars'
+  | 'dropbox_connected'
   | 'garmin_connected'
   | 'garmin_oauth'
   | 'garmin_personal_key'
@@ -36,7 +37,7 @@ export type SyncAlertSettings = Pick<
 
 export const SYNC_STALE_LOOKBACK_GRACE_DAYS = 7
 
-export const SYNC_ALERT_OAUTH_PROVIDERS = ['oura', 'strava', 'garmin', 'garmin_oauth']
+export const SYNC_ALERT_OAUTH_PROVIDERS = ['oura', 'strava', 'garmin', 'garmin_oauth', 'dropbox']
 
 export interface RefusedGrant {
   provider: string
@@ -89,6 +90,7 @@ export const garminKeyCovered = (settings: SyncAlertSettings, now: Date): boolea
 }
 
 const oauthSources = (settings: SyncAlertSettings): Record<string, StaleAlertSourceId | null> => ({
+  dropbox: settings.dropbox_connected ? 'dropbox' : null,
   garmin: settings.garmin_session_connected ? 'garmin' : null,
   garmin_oauth: settings.garmin_oauth.connected ? 'garmin' : null,
   oura: settings.oura_connected ? 'oura' : null,

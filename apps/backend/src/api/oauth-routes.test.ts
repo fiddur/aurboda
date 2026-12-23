@@ -17,11 +17,15 @@ const { resetSyncState } = await import('../db/index.ts')
 const { registerOAuthRoutes } = await import('./oauth-routes.ts')
 const { garminOAuthClient, GARMIN_OAUTH_PROVIDER } = await import('../integrations/garmin/oauth-client.ts')
 const { sealState } = await import('../services/oauth-state.ts')
+const { dropboxClient } = await import('../integrations/dropbox/client.ts')
+const { signOAuthState } = await import('../services/signed-oauth-state.ts')
 
 const password = 'hunter2 "x"'
 
 const buildApp = ({
   centralDb = { getServerSetting: vi.fn().mockResolvedValue(null) },
+  dropbox = {},
+  dropboxService,
   garminOAuth = {},
   garminPersonal = {},
   gravl = {},
@@ -33,6 +37,8 @@ const buildApp = ({
   verifyMfa = vi.fn(),
 }: {
   centralDb?: Record<string, unknown>
+  dropbox?: Record<string, unknown>
+  dropboxService?: Record<string, unknown>
   garminOAuth?: Record<string, unknown>
   garminPersonal?: Record<string, unknown>
   gravl?: Record<string, unknown>
@@ -58,6 +64,8 @@ const buildApp = ({
       next()
     }) as never,
     centralDb: centralDb as never,
+    dropbox: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...dropbox } as never,
+    dropboxService: dropboxService as never,
     garmin: { login, verifyMfa } as never,
     garminOAuth: { authCb: vi.fn(), getAuthorizeUrl: vi.fn(), ...garminOAuth } as never,
     garminPersonal: garminPersonal as never,
@@ -612,5 +620,65 @@ describe.each([
     const invalid = await supertest(appWith(complete)).post(path).send({ code: 'fake-code' })
     expect(invalid.status).toBe(400)
     expect(complete).not.toHaveBeenCalled()
+  })
+})
+
+describe('Dropbox routes', () => {
+  const NOW = new Date()
+  const makeClient = (fetchAnswer: () => Response = () => new Response('{}', { status: 400 })) =>
+    dropboxClient(async () => ({ clientId: 'key', clientSecret: 'secret' }), 'https://api.example.org', {
+      auditWarn: vi.fn(async () => {}),
+      clearSyncAuthFailures: vi.fn(async () => {}),
+      ensureUserSchema: vi.fn(async () => {}),
+      fetch: vi.fn(async () => fetchAnswer()) as never,
+      now: () => NOW,
+      setAccountEmail: vi.fn(async () => {}),
+      upsertOAuthToken: vi.fn(async () => {}),
+    })
+
+  test('GET /auth/dropboxcb redirects to the page with the code, or with error', async () => {
+    const client = makeClient()
+    const app = buildApp({ dropbox: client, signedIn: false })
+    const state = signOAuthState({ provider: 'dropbox', user: 'alice' }, 'secret', NOW)
+
+    const ok = await supertest(app).get('/auth/dropboxcb').query({ code: 'c', state })
+    expect(ok.status).toBe(302)
+    expect(ok.headers.location).toBe(
+      `/data-sources/dropbox?${new URLSearchParams({ dropbox_code: 'c', dropbox_state: state })}`,
+    )
+
+    const bad = await supertest(app).get('/auth/dropboxcb').query({ code: 'c', state: 'garbage' })
+    expect(bad.headers.location).toBe('/data-sources/dropbox?error=invalid_state')
+
+    const denied = await supertest(app).get('/auth/dropboxcb').query({ error: 'access_denied' })
+    expect(denied.headers.location).toBe('/data-sources/dropbox?error=auth_failed')
+  })
+
+  test('POST /auth/dropbox/complete answers 403 for a sign-in started by another account', async () => {
+    const state = signOAuthState({ provider: 'dropbox', user: 'mallory' }, 'secret', NOW)
+    const res = await supertest(buildApp({ dropbox: makeClient() }))
+      .post('/auth/dropbox/complete')
+      .send({ code: 'c', state })
+    expect(res.status).toBe(403)
+    expect(res.body.success).toBe(false)
+  })
+
+  test('POST /auth/dropbox/complete connects the signed-in user', async () => {
+    const client = makeClient(
+      () => new Response(JSON.stringify({ access_token: 'a', expires_in: 14400, refresh_token: 'r' })),
+    )
+    const state = signOAuthState({ provider: 'dropbox', user: 'alice' }, 'secret', NOW)
+    const res = await supertest(buildApp({ dropbox: client }))
+      .post('/auth/dropbox/complete')
+      .send({ code: 'c', state })
+    expect(res.status).toBe(200)
+    expect(res.body).toEqual({ success: true })
+  })
+
+  test('POST /auth/dropbox/disconnect disconnects through the service', async () => {
+    const disconnect = vi.fn(async () => {})
+    const res = await supertest(buildApp({ dropboxService: { disconnect } })).post('/auth/dropbox/disconnect')
+    expect(res.status).toBe(200)
+    expect(disconnect).toHaveBeenCalledWith('alice')
   })
 })

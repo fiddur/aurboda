@@ -32,6 +32,7 @@ import type { DiscoverChallenges } from './services/challenge-discovery.ts'
 import type { ThreadFederation } from './services/challenge-thread-remote.ts'
 import type { DeductionEngineDeps } from './services/deduction-engine.ts'
 import type { ActivityNotifier, DeductionQueue } from './services/deduction-queue.ts'
+import type { DropboxService } from './services/dropbox.ts'
 import type { DumpLinkIssuer } from './services/export-dump.ts'
 import type { ReactionActions } from './services/feed-reactions.ts'
 import type { FollowerActions } from './services/followers.ts'
@@ -191,6 +192,7 @@ interface McpDeps {
   threadFederation?: ThreadFederation
   followActions?: FollowActions
   followerActions?: FollowerActions
+  dropbox?: DropboxService
   garmin?: GarminClient
   gravl?: GravlClient
   /** Home Assistant client behind `list_home_assistant_entities`. */
@@ -268,6 +270,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
     registerAutoshareRuleTools(server, user, deps.autosharePreviewDeps, deps.skipAutoshare)
   }
   registerSyncTools(server, user, {
+    dropbox: deps.dropbox,
     garmin: deps.garmin,
     gravl: deps.gravl,
     homeAssistant: deps.homeAssistant,

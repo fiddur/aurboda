@@ -19,6 +19,7 @@ import {
 
 const noSettings: SourceSettings = {
   calendars: [],
+  dropbox_connected: false,
   garmin_connected: false,
   gravl_connection: null,
   home_assistant_entity_id: null,
@@ -264,6 +265,7 @@ describe('buildDataSourcesOverview', () => {
           { name: 'Work', url: 'https://example.org/a.ics' },
           { name: 'Home', url: 'https://example.org/b.ics' },
         ],
+        dropbox_connected: true,
         gravl_connection: 'token',
         lastfm_username: 'me',
         strava_connected: true,
@@ -277,6 +279,7 @@ describe('buildDataSourcesOverview', () => {
     expect(source(overview, 'gravl').status).toBe('active')
     expect(source(overview, 'lastfm')).toMatchObject({ detail: 'Connected', status: 'active' })
     expect(source(overview, 'strava').status).toBe('active')
+    expect(source(overview, 'dropbox').status).toBe('active')
   })
 
   test('Last.fm is active with pushed scrobbles and no username', () => {
