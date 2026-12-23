@@ -17,12 +17,14 @@ describe('discoverBackendRoutes', () => {
     assert.deepEqual(entries(withoutManualMount.routes).sort(), [
       'DELETE /parent/child/:childId',
       'GET /health',
+      'GET /helpers/c/status',
       'GET /notes/:id',
       'GET /parent/status',
       'GET /version',
       'PATCH /parent/item/:itemId',
       'POST /helpers/a',
       'POST /helpers/b',
+      'POST /helpers/c/start',
       'POST /notes',
       'PUT /parent/item/:itemId',
     ])
