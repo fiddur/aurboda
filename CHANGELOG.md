@@ -7,6 +7,17 @@ One section per release, written when the release is cut (`docs/features/changel
 headline, at most one more sentence, and a link to the page that says more. What nobody using the app
 would notice gets no line.
 
+## 2026-12-23
+
+- **Withings sync.** Where the admin has set it up, connect Withings and weight, body composition, blood pressure and more arrive within seconds of a reading. Thanks to jswetzen. [Read more](docs/withings.md)
+- **Wahoo sync.** Where the admin has set it up, connect Wahoo and every workout from an ELEMNT, a KICKR or the Wahoo app comes in with its track. Thanks to jswetzen. [Read more](docs/wahoo.md)
+- **Import activity files from a Dropbox folder.** Where the admin has set it up, FIT, GPX and TCX files that land in a Dropbox folder you choose are imported by themselves. Thanks to jswetzen. [Read more](docs/dropbox.md)
+- **Import your fasts from Zero.** Upload the Zero app's data export, password-protected or not, and each fast becomes an activity. Thanks to jswetzen. [Read more](docs/data-import.md#zero)
+- **Apple Health imports get sleep and workouts right.** Workouts keep their real length, two apps' records of one workout both stay, and nights with only time in bed are kept. Thanks to jswetzen. [Read more](docs/data-import.md#apple-health)
+- **Oura data arrives as it happens.** Oura's push events are now checked by their signature and accepted, so new data no longer waits for the next sync. Thanks to jswetzen. [Read more](docs/oura.md#webhook-push-near-real-time)
+- **Every link in the app is a real link.** Middle-click, open in a new tab, copy or bookmark any link in the app.
+- **Smaller fixes.** Oura and Strava no longer drop their connection when two syncs renew the sign-in at the same time.
+
 ## 2026-12-20
 
 - **The Android Metric widget loads far less data.** A month of a frequently sampled metric such as heart rate is read as about 120 averages and the latest sample instead of every sample. [Read more](docs/android-app.md#home-screen-widgets)
