@@ -80,6 +80,7 @@ Withings page (or in `sync_intervals.withings`) but is never shorter than 10 min
 
 After the first sync, the older history is walked a year at a time, back to 2009, one window per background tick
 and at most one every ten minutes. A full re-sync starts the walk again.
+A window that fails is tried again after the same ten minutes.
 
 ## Push Notifications
 

@@ -209,6 +209,50 @@ describe('syncWithingsHistoryStep', () => {
     expect(getMeasureGroups).not.toHaveBeenCalled()
   })
 
+  it('waits ten minutes after a failed window too, then tries the same one again', async () => {
+    const { client, getMeasureGroups } = makeClient(new Error('Withings status 503'))
+    const before = synced({
+      error_message: 'an earlier error',
+      history_cursor: new Date('2025-12-19T10:00:00Z'),
+      status: 'error',
+    })
+    let state = before
+    let now = NOW
+    const deps: WithingsSyncDeps = {
+      ...makeDeps(null),
+      getSyncState: async () => state,
+      now: () => now,
+      setSyncHistory: async (_user, _provider, _dataType, { cursor, version }) => {
+        state = {
+          ...state,
+          history_cursor: cursor ?? undefined,
+          history_version: version ?? undefined,
+          updated_at: now,
+        }
+      },
+    }
+
+    await expect(syncWithingsHistoryStep('alice', client, deps)).resolves.toBe('failed')
+    expect(state).toEqual({ ...before, history_version: undefined, updated_at: NOW })
+    expect(deps.upsertSyncState).not.toHaveBeenCalled()
+
+    now = new Date('2026-12-19T10:09:00Z')
+    await expect(syncWithingsHistoryStep('alice', client, deps)).resolves.toBe('waiting')
+    expect(getMeasureGroups).toHaveBeenCalledTimes(1)
+
+    now = new Date('2026-12-19T10:10:00Z')
+    await expect(syncWithingsHistoryStep('alice', client, deps)).resolves.toBe('failed')
+    expect(getMeasureGroups).toHaveBeenCalledTimes(2)
+    expect(getMeasureGroups.mock.calls[1]).toEqual(getMeasureGroups.mock.calls[0])
+  })
+
+  it('answers failed when the failure cannot be stored either', async () => {
+    const { client } = makeClient(new Error('db down'))
+    const deps = makeDeps(synced({ history_cursor: new Date('2025-12-19T10:00:00Z') }))
+    deps.setSyncHistory.mockRejectedValue(new Error('db down'))
+    await expect(syncWithingsHistoryStep('alice', client, deps)).resolves.toBe('failed')
+  })
+
   it('does nothing once the history is done', async () => {
     const { client, getMeasureGroups } = makeClient()
     const deps = makeDeps(synced({ history_cursor: new Date('2009-01-01T00:00:00Z'), history_version: 1 }))

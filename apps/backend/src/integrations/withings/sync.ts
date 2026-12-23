@@ -225,8 +225,35 @@ export const syncWithingsMeasurements = async (
 }
 
 /**
+ * Writes the history walk back where it was, which moves `updated_at` so the next try waits. `upsertSyncState`
+ * would do that too, but it also clears the error and hold it is not given.
+ */
+const recordFailedWindow = async (
+  user: string,
+  error: unknown,
+  state: SyncState,
+  now: Date,
+  deps: WithingsSyncDeps,
+): Promise<void> => {
+  if (isWithingsRateLimit(error)) {
+    await recordFailure(user, error, now, deps, { groups_processed: 0, points_written: 0 })
+    return
+  }
+  deps.auditError(user, 'sync', 'Withings history window failed', {
+    error: error instanceof Error ? error.message : String(error),
+  })
+  await deps
+    .setSyncHistory(user, WITHINGS_PROVIDER, WITHINGS_DATA_TYPE, {
+      cursor: state.history_cursor ?? null,
+      version: state.history_version ?? null,
+    })
+    .catch(() => undefined)
+}
+
+/**
  * One year further back of a first sync's history, when one is left and the last call to Withings for this user
- * was at least 10 minutes ago. Answers what it did; never throws.
+ * was at least 10 minutes ago. A failed window waits as long before it is tried again. Answers what it did;
+ * never throws.
  */
 export const syncWithingsHistoryStep = async (
   user: string,
@@ -262,13 +289,7 @@ export const syncWithingsHistoryStep = async (
     })
     return done ? 'done' : 'advanced'
   } catch (error) {
-    if (isWithingsRateLimit(error)) {
-      await recordFailure(user, error, now, deps, { groups_processed: 0, points_written: 0 })
-    } else {
-      deps.auditError(user, 'sync', 'Withings history window failed', {
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
+    await recordFailedWindow(user, error, state, now, deps)
     return 'failed'
   }
 }
