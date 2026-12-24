@@ -1,7 +1,10 @@
 package net.aurboda
 
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -9,6 +12,8 @@ import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import net.aurboda.api.menu.notificationsLink
+import org.junit.Assert.assertSame
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
@@ -17,8 +22,9 @@ import org.junit.runner.RunWith
 
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
- * opens every bottom tab and one embedded page, then has its token refused, with a screenshot after
- * each step. Its instrumentation arguments name the server and the user; without them it is skipped.
+ * opens every bottom tab and one embedded page, rotates and recreates the activity on that page, then
+ * has its token refused, with a screenshot after each step. Its instrumentation arguments name the
+ * server and the user; without them it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
@@ -59,7 +65,44 @@ class SmokeTest {
     steps.settle()
     steps.screenshot("notifications-page")
 
+    staysOnThePageWhenRotated()
+    staysOnThePageWhenRecreated()
     signedOutByTheServer()
+  }
+
+  private fun staysOnThePageWhenRotated() {
+    val before = currentActivity()
+    rotateTo(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE, Configuration.ORIENTATION_LANDSCAPE)
+    assertSame("the activity after a rotation", before, currentActivity())
+    assertOnNotificationsPage()
+    steps.screenshot("rotated")
+    rotateTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+  }
+
+  private fun staysOnThePageWhenRecreated() {
+    compose.activityRule.scenario.recreate()
+    steps.settle()
+    assertOnNotificationsPage()
+    steps.screenshot("recreated")
+  }
+
+  private fun rotateTo(requested: Int, expected: Int) {
+    compose.activityRule.scenario.onActivity { it.requestedOrientation = requested }
+    compose.waitUntil(EmulatorSteps.LOGIN_TIMEOUT_MS) {
+      currentActivity().resources.configuration.orientation == expected
+    }
+    steps.settle()
+  }
+
+  private fun currentActivity(): MainActivity {
+    lateinit var current: MainActivity
+    compose.activityRule.scenario.onActivity { current = it }
+    return current
+  }
+
+  private fun assertOnNotificationsPage() {
+    compose.onNode(hasText("More") and isSelected()).assertExists()
+    steps.assertPageUrlContains(notificationsLink.href)
   }
 
   /**

@@ -131,9 +131,13 @@
             API ≤ 34, where the window still resizes itself. From API 35 the flag
             is ignored (edge-to-edge is enforced), so the app consumes the IME
             inset itself — see AurbodaAppShell in MainActivity.kt.
+
+            uiMode is left out of configChanges on purpose: the theme that gives embedded
+            pages their light or dark colour scheme is only resolved when the activity is built.
         -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTop"

@@ -18,9 +18,12 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.web.assertion.WebViewAssertions.webMatches
+import androidx.test.espresso.web.model.Atoms.getCurrentUrl
 import androidx.test.espresso.web.sugar.Web.WebInteraction
 import androidx.test.espresso.web.sugar.Web.onWebView
 import org.hamcrest.CoreMatchers.allOf
+import org.hamcrest.CoreMatchers.containsString
 import org.junit.rules.TestRule
 import org.junit.runners.model.Statement
 
@@ -184,6 +187,10 @@ class EmulatorSteps(
         Thread.sleep(RETRY_MS)
       }
     }
+  }
+
+  fun assertPageUrlContains(path: String) = inPage {
+    webView().check(webMatches(getCurrentUrl(), containsString(path)))
   }
 
   fun screenshot(name: String) {
