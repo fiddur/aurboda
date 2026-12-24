@@ -114,6 +114,20 @@ below).
 A tab can move from embedded to native later (e.g. if the feed becomes a heavily
 used, interaction-rich screen) without affecting the other tabs.
 
+### Rotation and recreation
+
+`MainActivity` handles rotation, resizing and keyboard changes itself (`android:configChanges` in the
+manifest): nothing is rebuilt, so an embedded page keeps its state, route and history. A light/dark
+switch, a font size or language change, and a task restored after the system killed the process still
+rebuild the activity. `rememberAppState` then restores the saved tab and More destination (a restored
+place wins over the deep link the app was started with), and the page reloads at that destination's own
+path, not at a route navigated to inside it. Signed out, the saved place is dropped and the login screen
+shows.
+
+`uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows
+the theme its WebView was built with, and that theme is not resolved again unless the activity is
+rebuilt.
+
 ## Notifications
 
 The phone shows the server's [notifications](features/notifications.md) that are meant for
@@ -456,9 +470,9 @@ verifier in memory (`OidcLogin.pending`, `OidcLogin.kt`, for ten minutes) and op
 Custom Tab (`androidx.browser`), falling back to `ACTION_VIEW`. The server sends the browser back to
 `net.aurboda.oidc://callback?code=…` (or `?error=…`), which `MainActivity` claims with an intent
 filter. `MainActivity` hands the callback to `OidcLogin.callback` and clears the intent's data so a
-rotation does not replay it; when the browser started a second `MainActivity` on top of its tab, that
-copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen trades
-the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
+recreated activity does not replay it; when the browser started a second `MainActivity` on top of its
+tab, that copy brings the running one forward (`CLEAR_TOP | SINGLE_TOP`) and finishes. The login screen
+trades the code with the verifier (`AuthApi.oidcExchange`) and saves the session like a password login.
 
 A `?signup_code=…` (an unlinked identity on a provider that allows signup, when the server's signup
 mode lets it in) replaces the form with a native username step (`ui/screens/OidcSignupStep.kt`):
@@ -923,7 +937,9 @@ The self-updater points at an unreachable URL, so no update prompt covers the sc
 `SmokeTest` (`src/androidTest`) logs in through the two steps, first typing an email at
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
 (`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
-**Notifications** as an embedded page, and then stores a token the server refuses and brings the app
+**Notifications** as an embedded page, rotates to landscape (`rotated`; the activity must be the same
+one) and back, recreates the activity (`recreated`), checking each time that More is selected and the
+page is still Notifications, and then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as

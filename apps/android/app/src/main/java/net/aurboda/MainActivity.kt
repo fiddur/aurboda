@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
   /**
    * Routes a `net.aurboda.oidc://callback` intent through [OidcLogin]: to the login screen, or,
    * while signed in, a link's answer to the main screen; anything else is dropped. Clears the
-   * intent's data so a rotation does not replay it. False for any other intent.
+   * intent's data so a recreated activity does not replay it. False for any other intent.
    */
   private fun takeOidcCallback(intent: Intent?): Boolean {
     val uri = intent?.data ?: return false
