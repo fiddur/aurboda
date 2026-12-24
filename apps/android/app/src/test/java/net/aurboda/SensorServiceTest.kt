@@ -25,6 +25,7 @@ class SensorServiceTest {
         assertTrue(state.connectingDevices.isEmpty())
         assertNull(state.currentHeartRate)
         assertNull(state.lastSyncTime)
+        assertNull(state.treadmillSessionStart)
         assertEquals(0, state.pendingSamples)
         assertFalse(state.hasConnectedDevices)
         assertFalse(state.isConnecting)

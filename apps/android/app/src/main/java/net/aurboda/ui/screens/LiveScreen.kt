@@ -66,7 +66,9 @@ import net.aurboda.ble.DeviceState
 import net.aurboda.ble.DiscoveredDevice
 import net.aurboda.ble.SensorService
 import net.aurboda.ble.SensorType
+import net.aurboda.ble.TreadmillAutoLogPrefs
 import net.aurboda.ble.TreadmillReading
+import net.aurboda.ble.autoLogCaption
 import net.aurboda.ble.hasBlePermissions
 import net.aurboda.ble.isBleEnabled
 import net.aurboda.ble.isBleSupported
@@ -74,6 +76,7 @@ import net.aurboda.ble.paceMinPerKm
 import net.aurboda.ble.scanForSensors
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.util.Locale
 
 @Composable
@@ -82,6 +85,7 @@ fun LiveScreen(modifier: Modifier = Modifier) {
   var hasPermissions by remember { mutableStateOf(hasBlePermissions(context)) }
   var bleEnabled by remember { mutableStateOf(isBleEnabled(context)) }
   val bleSupported = remember { isBleSupported(context) }
+  var autoLogEnabled by remember { mutableStateOf(TreadmillAutoLogPrefs.isEnabled(context)) }
 
   // Activity recognition permission for phone step counter (Android 10+)
   var hasActivityRecognitionPermission by remember {
@@ -288,6 +292,8 @@ fun LiveScreen(modifier: Modifier = Modifier) {
             serviceState.pendingSamples + serviceState.pendingCadenceSamples + serviceState.pendingSpeedSamples,
           healthConnectEnabled = healthConnectEnabled,
           autoReconnectEnabled = autoReconnectEnabled,
+          autoLogEnabled = autoLogEnabled,
+          autoLogSince = serviceState.treadmillSessionStart,
           currentHrv = serviceState.currentHrv,
           hrvReliable = serviceState.hrvReliable,
           rrIntervalCount = serviceState.rrIntervalCount,
@@ -298,6 +304,10 @@ fun LiveScreen(modifier: Modifier = Modifier) {
           },
           onToggleAutoReconnect = { enabled ->
             SensorService.toggleAutoReconnect(context, address, enabled)
+          },
+          onToggleAutoLog = { enabled ->
+            TreadmillAutoLogPrefs.setEnabled(context, enabled)
+            autoLogEnabled = enabled
           },
           onDisconnect = { SensorService.disconnect(context, address) },
         )
@@ -408,6 +418,8 @@ private fun ConnectedDeviceCard(
   pendingSamples: Int,
   healthConnectEnabled: Boolean,
   autoReconnectEnabled: Boolean,
+  autoLogEnabled: Boolean,
+  autoLogSince: Instant?,
   currentHrv: Double?,
   hrvReliable: Boolean,
   rrIntervalCount: Int,
@@ -415,6 +427,7 @@ private fun ConnectedDeviceCard(
   hrvChartData: List<ChartDataPoint>,
   onEnableHealthConnect: () -> Unit,
   onToggleAutoReconnect: (Boolean) -> Unit,
+  onToggleAutoLog: (Boolean) -> Unit,
   onDisconnect: () -> Unit,
 ) {
   val device = deviceState.device
@@ -601,6 +614,33 @@ private fun ConnectedDeviceCard(
             checked = autoReconnectEnabled,
             onCheckedChange = onToggleAutoReconnect,
           )
+        }
+
+        if (device.type == SensorType.TREADMILL) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(vertical = 4.dp),
+          ) {
+            Text(
+              text = "Log activity automatically",
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+              checked = autoLogEnabled,
+              onCheckedChange = onToggleAutoLog,
+            )
+          }
+          if (autoLogEnabled) {
+            Text(
+              text = autoLogCaption(autoLogSince, ZoneId.systemDefault()),
+              style = MaterialTheme.typography.bodySmall,
+              color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+              textAlign = TextAlign.Center,
+            )
+          }
         }
 
         Row(
