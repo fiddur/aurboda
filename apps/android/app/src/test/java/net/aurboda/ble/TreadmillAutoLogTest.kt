@@ -124,10 +124,11 @@ class TreadmillAutoLogTest {
     assertNull(atLimit.finished)
 
     val pastLimit = onTreadmillTick(session, stop + AUTO_LOG_PAUSE_LIMIT_MS + 1)
+    val ended = pastLimit.finished!!
     assertNull(pastLimit.session)
-    assertEquals(start, pastLimit.finished!!.start_millis)
-    assertEquals(stop, pastLimit.finished!!.end_millis)
-    assertEquals(2_000L, pastLimit.finished!!.moving_millis)
+    assertEquals(start, ended.start_millis)
+    assertEquals(stop, ended.end_millis)
+    assertEquals(2_000L, ended.moving_millis)
   }
 
   @Test
@@ -149,11 +150,13 @@ class TreadmillAutoLogTest {
     val restart = start + 1_000 + AUTO_LOG_PAUSE_LIMIT_MS + 1
 
     val step = onTreadmillSpeed(session, restart, 8f)
+    val ended = step.finished!!
+    val restarted = step.session!!
 
-    assertEquals(start, step.finished!!.start_millis)
-    assertEquals(start + 1_000, step.finished!!.end_millis)
-    assertEquals(restart, step.session!!.start_millis)
-    assertEquals(0L, step.session!!.moving_millis)
+    assertEquals(start, ended.start_millis)
+    assertEquals(start + 1_000, ended.end_millis)
+    assertEquals(restart, restarted.start_millis)
+    assertEquals(0L, restarted.moving_millis)
   }
 
   @Test
