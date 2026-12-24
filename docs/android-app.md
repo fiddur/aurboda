@@ -563,6 +563,20 @@ shows the average speed, the pace, the climb as its elevation gain and, when the
 distance of its own, the distance integrated from the speed samples. Distance and incline
 themselves are not stored, and the console's own heart rate is not used.
 
+The treadmill card's **Log activity automatically** switch logs an activity from the belt speed
+(`ble/TreadmillAutoLog.kt`). It is one setting for every treadmill, kept on the device and off by
+default. A session starts at the first moving reading and ends when the belt has stood still, or the
+treadmill has been out of reach, for more than 5 minutes, or at once when the treadmill disconnects
+without auto-reconnect or the sensors stop. The activity ends where the movement ended, not when the
+pause ran out, and a drop that auto-reconnect recovers within 5 minutes keeps one activity. It is
+`running_treadmill` when the belt ran at 6.5 km/h or faster for at least a fifth of the moving time,
+else `walking`, with the `distance` in metres integrated from the speed; under a minute of movement
+logs nothing. The activity is created with `POST /activities` when the session ends, through the
+pending entries queue: one that could not be sent is listed under the Add tab's pending entries and
+retried by the next sync. The session is tracked whatever the switch says and the switch is read
+when it ends, so turning it on mid-run logs from the belt's start. The open session is stored every
+five seconds, so it survives the system killing the service.
+
 The connections run in a foreground service (`ble/SensorService.kt`), so they go on with the
 screen closed; **Stop All Sensors**, or the notification's stop action, ends it. Every five
 seconds the service sends the new samples to the backend as Health Connect records
