@@ -15,7 +15,13 @@ const percentDecoded = (value: string): string => {
   }
 }
 
-/** Takes the `user:pass@` part out of a URL; one without it, or that does not parse, comes back as it is. */
+const MAX_USERNAME_LENGTH = 255
+
+/**
+ * Takes the `user:pass@` part out of a URL; one without it, or that does not parse, comes back as it is.
+ * A user name the settings refuse (a colon, which Basic Auth cannot carry, or too long) is no sign-in:
+ * the settings page sends every listed calendar back, and one it cannot send would block every save.
+ */
 export const splitUserinfo = (raw: string): { url: string; username?: string; password?: string } => {
   const url = URL.parse(raw)
   if (!url || (url.username === '' && url.password === '')) return { url: raw }
@@ -23,10 +29,11 @@ export const splitUserinfo = (raw: string): { url: string; username?: string; pa
   const password = percentDecoded(url.password)
   url.username = ''
   url.password = ''
+  const usable = username !== '' && !username.includes(':') && username.length <= MAX_USERNAME_LENGTH
   return {
     url: url.toString(),
-    ...(username && { username }),
-    ...(username && password && { password }),
+    ...(usable && { username }),
+    ...(usable && password && { password }),
   }
 }
 

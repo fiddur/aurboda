@@ -705,12 +705,12 @@ const loadItemIconIndex = async (user: string): Promise<ItemIconIndex> => {
   }
 }
 
-const sendsPasswordInClear = ({ password, url, username }: CalendarConfig): boolean =>
-  !!username && !!password && URL.parse(webcalAsHttps(url))?.protocol === 'http:'
+const sendsSignInInClear = ({ url, username }: CalendarConfig): boolean =>
+  !!username && URL.parse(webcalAsHttps(url))?.protocol === 'http:'
 
 /**
  * Why an update the schema accepts is still refused: a broken dashboard, Garmin zones chosen while none are
- * stored, or a calendar password that would be sent without https.
+ * stored, or a calendar sign-in that would be sent without https.
  */
 const updateRefusal = async (user: string, data: ResolvedUpdate): Promise<string | undefined> => {
   const configError = data.dashboard && dashboardConfigError(data.dashboard)
@@ -718,8 +718,8 @@ const updateRefusal = async (user: string, data: ResolvedUpdate): Promise<string
   if (data.hr_zone_source === 'garmin' && !(await getSettings(user)).garmin_hr_zones) {
     return 'Garmin has not reported heart rate zones for this account'
   }
-  const inClear = !calendarAllowsPrivateAddresses() && data.calendars?.find(sendsPasswordInClear)
-  if (inClear) return `The calendar ${inClear.name} has a user name and password, so its URL must use https`
+  const inClear = !calendarAllowsPrivateAddresses() && data.calendars?.find(sendsSignInInClear)
+  if (inClear) return `The calendar ${inClear.name} has a sign-in, so its URL must use https`
   return undefined
 }
 

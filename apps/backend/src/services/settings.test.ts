@@ -2085,23 +2085,26 @@ describe('calendar sign-ins', () => {
     expect(db.clearSyncAuthFailures).toHaveBeenCalledExactlyOnceWith('testuser', ['calendar'])
   })
 
-  test('a password over http is refused, also a kept one, unless private addresses are allowed', async () => {
+  test('a sign-in over http is refused, also a kept password or a user name alone, unless private addresses are allowed', async () => {
     vi.stubEnv('CALENDAR_ALLOW_PRIVATE_ADDRESSES', '')
     const lan = { ...home, url: 'http://nextcloud.lan/home.ics' }
     const { password: _password, ...kept } = lan
     vi.mocked(db.getUserSettings).mockResolvedValue({ calendars: [lan] })
 
-    for (const calendar of [lan, kept]) {
+    const token = { name: lan.name, url: 'http://token@nextcloud.lan/home.ics' }
+    for (const calendar of [lan, kept, { ...lan, password: null }, token]) {
       const result = await validateAndUpdateSettings('testuser', { calendars: [calendar], goals: [] })
       expect(result).toMatchObject({
-        error: `The calendar ${lan.name} has a user name and password, so its URL must use https`,
+        error: `The calendar ${lan.name} has a sign-in, so its URL must use https`,
         success: false,
       })
     }
     expect(db.upsertUserSettings).not.toHaveBeenCalled()
     expect(db.replaceGoals).not.toHaveBeenCalled()
 
-    const without = await validateAndUpdateSettings('testuser', { calendars: [{ ...lan, password: null }] })
+    const without = await validateAndUpdateSettings('testuser', {
+      calendars: [{ ...lan, password: null, username: null }],
+    })
     expect(without.success).toBe(true)
     const webcal = { ...home, url: 'webcal://cloud.example.org/home.ics' }
     expect((await validateAndUpdateSettings('testuser', { calendars: [webcal] })).success).toBe(true)

@@ -28,8 +28,7 @@ const MAX_REDIRECTS = 5
 export const PRIVATE_CALENDAR_ADDRESS_MESSAGE =
   'The calendar address is private (local network or loopback); the server admin can allow it with CALENDAR_ALLOW_PRIVATE_ADDRESSES=true'
 
-export const INSECURE_CREDENTIALS_MESSAGE =
-  'The calendar has a user name and password, which are only sent over https'
+export const INSECURE_CREDENTIALS_MESSAGE = 'The calendar has a sign-in, which is only sent over https'
 
 /** `webcal:` only says "open this in a calendar app": the feed is served over HTTP, and https is the safe reading. */
 export const webcalAsHttps = (raw: string): string => raw.trim().replace(/^webcals?:/i, 'https:')
@@ -58,6 +57,9 @@ export class IcsFetchError extends Error {
   }
 }
 
+const SIGNED_IN_REFUSAL_HINT = 'Check its user name and password; Nextcloud wants an app password.'
+const REFUSAL_HINT = 'It wants a user name and password, or its address is no longer valid.'
+
 const isRefusal = (status: number | undefined): boolean => status === 401 || status === 403
 
 /** The calendar's server answered that it will not serve this request (401 or 403). */
@@ -69,7 +71,7 @@ export const isCalendarRefusal = (error: unknown): boolean =>
  * carries the calendar's secret token, an axios error carries the URL and the
  * `Authorization` header, and these messages are stored as the calendar's sync error.
  */
-const toFetchError = (error: unknown): Error => {
+const toFetchError = (error: unknown, signedIn: boolean): Error => {
   if (error instanceof SafeFetchError) {
     if (error.code === 'private_address') return new Error(PRIVATE_CALENDAR_ADDRESS_MESSAGE)
     if (error.code === 'dns') return new Error('Could not resolve the calendar host')
@@ -81,7 +83,7 @@ const toFetchError = (error: unknown): Error => {
     if (response) {
       const status = `${response.status} ${response.statusText}`.trim()
       const message = isRefusal(response.status)
-        ? `The calendar refused the request (${status}). Check its user name and password; Nextcloud wants an app password.`
+        ? `The calendar refused the request (${status}). ${signedIn ? SIGNED_IN_REFUSAL_HINT : REFUSAL_HINT}`
         : `Failed to fetch ICS: ${status}`
       return new IcsFetchError(message, response.status)
     }
@@ -140,10 +142,11 @@ export const createFetchIcs = (deps: FetchIcsDeps) => {
    * The credentials go only to the origin they were given for, so never to another host, port or scheme a
    * redirect leads to. Without the argument, a user name and password in the URL are the credentials.
    */
-  return async (rawUrl: string, credentials?: CalendarCredentials): Promise<string> => {
+  return async (rawUrl: string, given?: CalendarCredentials): Promise<string> => {
+    const { url, username, password = '' } = splitUserinfo(webcalAsHttps(rawUrl))
+    const credentials = given ?? (username ? { password, username } : undefined)
     try {
-      const { url, username, password = '' } = splitUserinfo(webcalAsHttps(rawUrl))
-      const signIn = signInFor(httpUrl(url), credentials ?? (username ? { password, username } : undefined))
+      const signIn = signInFor(httpUrl(url), credentials)
       let next = url
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const result = await fetchHop(next, signIn)
@@ -152,7 +155,7 @@ export const createFetchIcs = (deps: FetchIcsDeps) => {
       }
       throw new Error(`Failed to fetch ICS: more than ${MAX_REDIRECTS} redirects`)
     } catch (error) {
-      throw toFetchError(error)
+      throw toFetchError(error, credentials !== undefined)
     }
   }
 }

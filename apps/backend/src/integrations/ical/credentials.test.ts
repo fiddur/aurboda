@@ -42,6 +42,14 @@ describe('splitUserinfo', () => {
   test('drops a password without a user name', () => {
     expect(splitUserinfo('https://:pw@cloud.example.org/home.ics')).toEqual({ url })
   })
+
+  test('a user name the settings refuse is no sign-in', () => {
+    expect(splitUserinfo('https://a%3Ab:pw@cloud.example.org/home.ics')).toEqual({ url })
+    expect(splitUserinfo(`https://${'a'.repeat(256)}:pw@cloud.example.org/home.ics`)).toEqual({ url })
+    expect(splitUserinfo(`https://${'a'.repeat(255)}:pw@cloud.example.org/home.ics`)).toMatchObject({
+      password: 'pw',
+    })
+  })
 })
 
 describe('storedCalendarSignIn', () => {

@@ -223,7 +223,11 @@ describe('createFetchIcs', () => {
       SECRET_URL,
     ).catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(IcsFetchError)
-    expect(error).toMatchObject({ message: REFUSED_401, status: 401 })
+    expect(error).toMatchObject({
+      message:
+        'The calendar refused the request (401 Unauthorized). It wants a user name and password, or its address is no longer valid.',
+      status: 401,
+    })
   })
 
   test('a network failure is reported by its code, without the URL', async () => {
