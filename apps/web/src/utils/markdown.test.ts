@@ -35,6 +35,20 @@ describe('renderRemoteMarkdown', () => {
     expect(html).toContain('target="_blank"')
   })
 
+  it('keeps only the known remote classes', () => {
+    const html = renderRemoteMarkdown(
+      '<p class="modal-overlay"><a class="modal-overlay mention" href="https://x.example/">x</a> ' +
+        '<span class="invisible">y</span></p>',
+    )
+    expect(html).toContain('<p><a class="mention" href="https://x.example/"')
+    expect(html).toContain('<span class="invisible">y</span>')
+    expect(html).not.toContain('modal-overlay')
+  })
+
+  it('drops the language class of fenced code, which nothing styles', () => {
+    expect(renderRemoteMarkdown('```js\na\n```')).toBe('<pre><code>a\n</code></pre>\n')
+  })
+
   it('does not leave the link-hardening hook active for renderMarkdown (own content)', () => {
     // renderRemoteMarkdown adds+removes its afterSanitizeAttributes hook within one
     // synchronous call; a later renderMarkdown must not inherit it.
@@ -186,6 +200,15 @@ describe('renderMarkdown', () => {
     const html = renderMarkdown('[web](https://example.com) [mail](mailto:a@example.com)')
     expect(html).toContain('href="https://example.com"')
     expect(html).toContain('href="mailto:a@example.com"')
+  })
+
+  it('keeps only the known classes and the language of fenced code', () => {
+    expect(
+      renderMarkdown(
+        '<a class="modal-overlay mention" href="https://x.example/">x</a> <b class="modal-overlay">y</b>',
+      ),
+    ).toBe('<p><a class="mention" href="https://x.example/">x</a> <b>y</b></p>\n')
+    expect(renderMarkdown('```js\na\n```')).toBe('<pre><code class="language-js">a\n</code></pre>\n')
   })
 
   it('does not change what renderRemoteMarkdown keeps', () => {

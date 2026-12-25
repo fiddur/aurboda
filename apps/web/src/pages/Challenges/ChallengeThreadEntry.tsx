@@ -5,6 +5,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { useEffect, useState } from 'preact/hooks'
 
 import { ConfirmButton } from '../../components/ConfirmButton'
+import { RemoteHtml } from '../../components/RemoteHtml'
 import {
   apiErrorMessage,
   deleteFeedPost,
@@ -266,11 +267,7 @@ function EntryBody({
           onCancel={() => setEditing(false)}
         />
       ) : (
-        /* Sanitised server-side (the shared feed sanitiser, challenge-thread service) — safe to render. */
-        <div
-          class="feed-post-content challenge-comment-content"
-          dangerouslySetInnerHTML={{ __html: entry.content }}
-        />
+        <RemoteHtml class="feed-post-content challenge-comment-content" html={entry.content} />
       )}
       {actions && !editing && (
         <EntryActionsRow

@@ -17,6 +17,7 @@ import DOMPurify, { type DOMPurify as Purifier } from 'dompurify'
 import { Marked, type MarkedExtension, type Tokens } from 'marked'
 
 import { attachmentIdOf } from './attachment-ref'
+import { filterMarkdownClasses, filterRemoteClasses } from './remote-html'
 
 const escapeAttribute = (value: string): string =>
   value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
@@ -81,7 +82,8 @@ const parseMarkdown = (md: string, mentions: readonly PostMention[]): string =>
 // `services/activitypub/article-object.ts`), so what the web shows is what
 // federates: no form controls (a post could otherwise draw a
 // credential-looking form on this origin), no styling, and images from http(s)
-// only — no data: images and no same-origin GETs via a relative src.
+// only — no data: images and no same-origin GETs via a relative src. Classes are limited too: a
+// reader sees other accounts' markdown, which must not borrow one of the app's own classes.
 const OWN_FORBID_TAGS = ['form', 'input', 'button', 'select', 'textarea', 'style']
 const OWN_FORBID_ATTR = ['style', 'srcset']
 
@@ -99,6 +101,7 @@ const ownContentPurifier = (): Purifier => {
   if (!ownPurifier) {
     ownPurifier = DOMPurify(window)
     ownPurifier.addHook('afterSanitizeAttributes', keepHttpImagesOnly)
+    ownPurifier.addHook('afterSanitizeAttributes', filterMarkdownClasses)
   }
   return ownPurifier
 }
@@ -198,13 +201,15 @@ const keepDeclaredImages =
 
 /**
  * Sanitise REMOTE (or remote-shaped) HTML under the same strict allowlist and link
- * hardening. An `<img>` survives only when its http(s) `src` is one of `images`.
+ * hardening. Only the known remote classes survive: the renderer's own (`language-*` on fenced
+ * code) is styled nowhere. An `<img>` survives only when its http(s) `src` is one of `images`.
  */
 export const sanitizeRemoteHtml = (html: string, images: readonly DeclaredImage[] = []): string => {
   const declared = new Set(images.flatMap(({ url }) => normalisedHttpUrl(url) ?? []))
   const keepImage = declared.size > 0 ? keepDeclaredImages(declared) : null
   const hook = (node: Element): void => {
     hardenRemoteLink(node)
+    filterRemoteClasses(node)
     keepImage?.(node)
   }
   // The hook is scoped to this one synchronous sanitise: added, used, and removed

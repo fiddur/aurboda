@@ -53,6 +53,31 @@ describe('sanitizeRemoteHtml', () => {
     expect(out).toContain('rel="nofollow noopener noreferrer"')
     expect(out).toContain('target="_blank"')
   })
+
+  test('keeps only the known classes on links and spans', () => {
+    expect(
+      sanitizeRemoteHtml(
+        '<span class="h-card modal-overlay" translate="no">' +
+          '<a href="https://ex.ample/@a" class="u-url  share-dialog-backdrop mention" translate="no">@a</a></span>' +
+          '<span class="invisible">https://</span><span class="ellipsis">ex.ample</span>',
+      ),
+    ).toBe(
+      '<span class="h-card" translate="no">' +
+        '<a href="https://ex.ample/@a" class="u-url mention" translate="no" rel="nofollow noopener noreferrer" target="_blank">@a</a></span>' +
+        '<span class="invisible">https://</span><span class="ellipsis">ex.ample</span>',
+    )
+  })
+
+  test('drops the class attribute when no known class is left', () => {
+    expect(
+      sanitizeRemoteHtml(
+        '<a class="modal-overlay" href="https://ex.ample">x</a><span class="modal-overlay">y</span>' +
+          '<p class="mention">z</p>',
+      ),
+    ).toBe(
+      '<a href="https://ex.ample" rel="nofollow noopener noreferrer" target="_blank">x</a><span>y</span><p>z</p>',
+    )
+  })
 })
 
 describe('noteToTimelineInput', () => {

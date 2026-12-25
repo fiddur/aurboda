@@ -71,6 +71,14 @@ describe('fetchRemoteReplies', () => {
     ])
   })
 
+  test('leaves only the known classes on a reply', async () => {
+    const content =
+      '<p><span class="modal-overlay">hi</span> <span class="h-card modal-overlay">you</span></p>'
+    const deps = depsFor({ [POST]: { id: POST, replies: { items: [reply(1, { content })] } } })
+    const { replies } = await fetchRemoteReplies(POST, deps)
+    expect(replies[0].content).toBe('<p><span>hi</span> <span class="h-card">you</span></p>')
+  })
+
   test('memoises author lookups and skips items without content', async () => {
     const deps = depsFor({
       [POST]: {

@@ -1,6 +1,7 @@
 import type { PublicTagPost } from '@aurboda/api-spec'
 
 import { tagLinks } from '../../components/public-tag-pages'
+import { RemoteHtml } from '../../components/RemoteHtml'
 import './FeedPostCard.css'
 import { PublicTagModerationMenu } from './PublicTagModerationMenu'
 import { TimelineEntryHead } from './TimelineEntryHead'
@@ -23,8 +24,7 @@ export function RemotePostCard({
   return (
     <article class="feed-post">
       <TimelineEntryHead entry={entry} />
-      {/* Sanitised server-side on ingest, as on the home timeline. */}
-      <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: entry.content }} />
+      <RemoteHtml class="feed-post-content" html={entry.content} />
       {entry.images?.map((img) => (
         <img
           key={img.url}
