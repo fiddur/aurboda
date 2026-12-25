@@ -169,7 +169,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.graphics)
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.compose.material3)
-  implementation("androidx.health.connect:connect-client:1.2.0-alpha01")
+  implementation("androidx.health.connect:connect-client:1.2.0-alpha06")
 
   implementation("io.ktor:ktor-client-android:2.3.13")
   implementation("io.ktor:ktor-client-content-negotiation:2.3.13")
