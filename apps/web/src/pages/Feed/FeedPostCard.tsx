@@ -13,6 +13,7 @@ import type { ComponentChildren, FunctionComponent } from 'preact'
 import { formatDistanceToNow } from 'date-fns'
 
 import { profileTagPath } from '../../components/hashtags'
+import { RemoteHtml } from '../../components/RemoteHtml'
 import { API_URL } from '../../config'
 import { auth } from '../../state/auth'
 import { httpLink } from '../../utils/http-link'
@@ -161,7 +162,7 @@ const ExercisePostBody = ({ post }: { post: FeedPost }) =>
   ) : post.exercise ? (
     <ExerciseShareFallback exercise={post.exercise} message={post.message} />
   ) : post.content ? (
-    <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: post.content }} />
+    <RemoteHtml class="feed-post-content" html={post.content} profile="article" />
   ) : null
 
 /**
@@ -174,7 +175,7 @@ const DashboardPostBody = ({ post }: { post: FeedPost }) =>
   ) : post.dashboard ? (
     <DashboardShareFallback dashboard={post.dashboard} message={post.message} />
   ) : post.content ? (
-    <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: post.content }} />
+    <RemoteHtml class="feed-post-content" html={post.content} profile="article" />
   ) : null
 
 /** The kinds whose card body is their own component. */
@@ -213,7 +214,7 @@ const FeedPostBody = ({ post, visitor }: { post: FeedPost; visitor: boolean }) =
   ) : post.metrics ? (
     <ActivityPostBody post={post} />
   ) : post.content ? (
-    <div class="feed-post-content" dangerouslySetInnerHTML={{ __html: post.content }} />
+    <RemoteHtml class="feed-post-content" html={post.content} profile="article" />
   ) : (
     <div class="feed-post-content">{postHeadline(post)}</div>
   )

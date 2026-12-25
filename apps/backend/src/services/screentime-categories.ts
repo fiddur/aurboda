@@ -663,7 +663,7 @@ export const createFetchAwCategories = (deps: FetchAwCategoriesDeps) => {
     try {
       if (!deps.allowPrivate) await assertPublic(url.toString())
       const response = await request(url.toString(), {
-        ...(deps.allowPrivate ? {} : publicOnlyAgents),
+        ...(deps.allowPrivate ? {} : { ...publicOnlyAgents, proxy: false }),
         headers: { Accept: 'application/json' },
         maxBodyLength: MAX_RESPONSE_BYTES,
         maxContentLength: MAX_RESPONSE_BYTES,

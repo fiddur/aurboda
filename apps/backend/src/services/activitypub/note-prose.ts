@@ -20,6 +20,7 @@ import {
   handleKey,
   handleStartIndex,
   type PostMention,
+  REMOTE_HTML_CLASSES,
 } from '@aurboda/api-spec'
 import { Marked, marked, type MarkedExtension, type Tokens } from 'marked'
 import sanitizeHtml from 'sanitize-html'
@@ -73,6 +74,7 @@ const sanitizeOptions = (allowedTags: string[]): sanitizeHtml.IOptions => ({
     td: ['colspan', 'rowspan'],
     th: ['colspan', 'rowspan', 'scope'],
   },
+  allowedClasses: { a: [...REMOTE_HTML_CLASSES], span: [...REMOTE_HTML_CLASSES] },
   allowedSchemes: ['http', 'https', 'mailto'],
   allowedTags,
   disallowedTagsMode: 'discard',

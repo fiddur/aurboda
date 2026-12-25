@@ -577,6 +577,7 @@ describe('createFetchAwCategories', () => {
     expect(calls[0].config.maxContentLength).toBeGreaterThan(0)
     expect(calls[0].config.httpAgent?.options.lookup).toBeTypeOf('function')
     expect(calls[0].config.httpsAgent?.options.lookup).toBeTypeOf('function')
+    expect(calls[0].config.proxy).toBe(false)
   })
 
   test('refuses a private address with 400 and names the admin setting, without a request', async () => {
@@ -613,6 +614,7 @@ describe('createFetchAwCategories', () => {
     expect(calls[0].url).toBe('http://localhost:5600/api/0/settings')
     expect(calls[0].config.httpAgent).toBeUndefined()
     expect(calls[0].config.httpsAgent).toBeUndefined()
+    expect(calls[0].config.proxy).toBeUndefined()
     expect(calls[0].config.maxRedirects).toBe(0)
   })
 

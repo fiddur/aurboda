@@ -18,6 +18,29 @@ const allowedFiles = new Set([
   'pages/Timeline/index.tsx',
 ])
 
+// Every file that may use `dangerouslySetInnerHTML`: a new one is added here on purpose.
+const dangerousHtmlFiles = [
+  'components/CommentThread/index.tsx',
+  'components/MarkdownEditor/index.tsx',
+  'components/MastodonStatusPreview.tsx',
+  'components/RemoteHtml.tsx',
+  'components/ShareActivityDialog.tsx',
+  'components/ShareChallengeDialog.tsx',
+  'components/ShareDashboardPeriodDialog.tsx',
+  'components/ShareExerciseDialog.tsx',
+  'pages/EntityDetail/index.tsx',
+  'pages/Feed/ArticleContent.tsx',
+  'pages/Feed/ChallengeShareContent.tsx',
+  'pages/Feed/DashboardShareContent.tsx',
+  'pages/Feed/ExerciseShareContent.tsx',
+  'pages/Feed/FeedPostCard.tsx',
+  'pages/Feed/TimelineArticle.tsx',
+  'pages/Feed/TimelineChallenge.tsx',
+  'pages/Journal/EntryEditor.tsx',
+  'pages/Journal/EntryReadView.tsx',
+  'pages/Journal/JournalList.tsx',
+]
+
 const isTest = (name: string): boolean => /\.test\.tsx?$/.test(name)
 
 const sourceFiles = (dir: string): string[] =>
@@ -43,5 +66,16 @@ describe('raw HTML sinks', () => {
       offenders,
       'Build DOM nodes with textContent instead, or escape every data value through escapeHtml (pages/Timeline/formatting.ts) and add the file to allowedFiles with a reason.',
     ).toEqual([])
+  })
+
+  it('uses dangerouslySetInnerHTML only in the listed files', () => {
+    const files = sourceFiles(srcDir)
+      .filter((path) => /dangerouslySetInnerHTML['"\]]*\s*[=:]/.test(readFileSync(path, 'utf8')))
+      .map((path) => relative(srcDir, path).split('\\').join('/'))
+
+    expect(
+      files.sort(),
+      'Show a remote post through components/RemoteHtml.tsx and markdown through utils/markdown.ts; a new use needs an entry in dangerousHtmlFiles.',
+    ).toEqual(dangerousHtmlFiles)
   })
 })

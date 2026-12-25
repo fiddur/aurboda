@@ -67,7 +67,7 @@ Defaults are appended to existing categories, not replacing them.
 
 Enter the URL of an ActivityWatch server to import its category configuration. Categories are converted from ActivityWatch format and inserted. Optionally replace all existing categories; a replacing import drops the icons of the categories it deletes, since the imported ones get new ids. A rule that is not a valid JavaScript regular expression (ActivityWatch also accepts inline flags such as `(?i)`) is imported too, but matches nothing and is named in the audit log until you edit it.
 
-The Aurboda server fetches that URL, not your browser, so by default only public addresses work. The default `http://localhost:5600` is the Aurboda server itself: it only works when Aurboda and ActivityWatch run on the same machine and the server admin has set `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true` ([docker.md](../docker.md)), which also allows addresses on the local network.
+The Aurboda server fetches that URL, not your browser, so by default only public addresses work. The default `http://localhost:5600` is the Aurboda server itself: it only works when Aurboda and ActivityWatch run on the same machine and the server admin has set `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES=true` ([docker.md](../docker.md)), which also allows addresses on the local network. Without that setting the request connects directly, never through an egress proxy set in `HTTP_PROXY` / `HTTPS_PROXY`.
 
 ## Category Detail Page
 

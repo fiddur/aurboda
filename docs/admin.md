@@ -458,6 +458,17 @@ path, port, `@` or whitespace is refused with `400`). Changing it affects new ta
 existing ones keep following the actor they followed. See
 [Following a hashtag](features/feed.md#hashtags).
 
+**Outgoing requests.** What Aurboda fetches from an address that a user or another server supplied
+(challenges on other servers, replies and older posts of followed accounts, calendars, the
+ActivityWatch category import) or from Open Food Facts and Open-Meteo goes only to **public**
+addresses. The address is checked before the request and again when the connection is made, so a
+host name that changes to an internal address in between is refused. These requests therefore
+connect directly, never through an egress proxy set in `HTTP_PROXY` / `HTTPS_PROXY`: a server that
+reaches the internet only through such a proxy cannot make them. For calendars and ActivityWatch,
+`CALENDAR_ALLOW_PRIVATE_ADDRESSES` and `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`
+([docker.md](docker.md)) drop both the check and the direct connection. Deliveries to followers'
+inboxes and actor lookups are not covered by this paragraph.
+
 **Relays** (Admin Settings → **Federation** → Relays; REST `GET/POST /admin/relays`,
 `DELETE /admin/relays/:id`; MCP `list_relays`, `add_relay`, `remove_relay`, all admin-only). A
 relay is a fediverse service that redistributes the public posts it receives, so servers whose
