@@ -175,7 +175,7 @@ dependencies {
   implementation("io.ktor:ktor-client-content-negotiation:2.3.13")
   implementation("io.ktor:ktor-serialization-kotlinx-json:2.3.13")
 
-  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
+  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
 
   // Encrypted SharedPreferences for secure credential storage
   implementation("androidx.security:security-crypto:1.1.0-alpha06")
@@ -184,23 +184,23 @@ dependencies {
   // so no Play Services bridge (credentials-play-services-auth), which F-Droid would reject.
   implementation("androidx.credentials:credentials:1.3.0")
 
-  implementation("androidx.work:work-runtime-ktx:2.9.0")
+  implementation("androidx.work:work-runtime-ktx:2.12.0")
 
   // WebView helpers: origin-scoped document-start script injection for the
   // embedded web screens (EmbeddedWebScreen)
   implementation("androidx.webkit:webkit:1.12.1")
 
   // Custom Tabs for signing in through an OpenID Connect provider: Google refuses OAuth in a WebView
-  implementation("androidx.browser:browser:1.9.0")
+  implementation("androidx.browser:browser:1.10.0")
 
   testImplementation(libs.junit)
-  testImplementation("io.mockk:mockk:1.13.9")
-  testImplementation("androidx.work:work-testing:2.9.0")
-  testImplementation("org.robolectric:robolectric:4.11.1")
+  testImplementation("io.mockk:mockk:1.14.13")
+  testImplementation("androidx.work:work-testing:2.12.0")
+  testImplementation("org.robolectric:robolectric:4.18.1")
   testImplementation("androidx.test:core:1.5.0")
   testImplementation(platform(libs.androidx.compose.bom))
   testImplementation(libs.androidx.compose.ui.test.junit4)
-  testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
+  testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
   testImplementation("io.ktor:ktor-client-mock:2.3.13")
   androidTestImplementation(libs.androidx.junit)
   androidTestImplementation(libs.androidx.espresso.core)
