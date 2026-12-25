@@ -12,6 +12,7 @@ import { type MetricBucketParsed, aggregateBuckets, aggregateBucketsAligned } fr
 import { type BarLayoutResult, slotPixels } from './barLayout'
 import { buildScreentimeTooltipHtml, findScreentimeBucket } from './drawScreentimeTrack'
 import { findNearbyWorkouts, findTrainingLoadPoint, inferBucketDuration } from './drawTrainingLoadTrack'
+import { escapeHtml } from './formatting'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SvgGroup = d3.Selection<any, unknown, null, undefined>
@@ -247,7 +248,7 @@ const buildTrainingLoadSection = (
     const hourTime = new Date(point.time)
     const nearbyWorkouts = findNearbyWorkouts(workouts, hourTime)
     for (const w of nearbyWorkouts) {
-      const title = w.title ?? 'Workout'
+      const title = escapeHtml(w.title ?? 'Workout')
       const hrStr = w.avg_hr ? ` (${Math.round(w.avg_hr)} bpm avg)` : ''
       html += `<div class="tooltip-detail" style="opacity:0.7">${title}: ${w.duration_minutes.toFixed(0)}min, TRIMP ${w.trimp.toFixed(0)}${hrStr}</div>`
     }
@@ -357,7 +358,7 @@ const buildMetricsTooltipHtml = (
 }
 
 /** Used when metric buckets are empty but training load points exist. */
-const buildTrainingLoadOnlyTooltipHtml = (
+export const buildTrainingLoadOnlyTooltipHtml = (
   hoverTime: Date,
   trainingLoadPoints: TrainingLoadPoint[],
   trainingLoadWorkouts?: WorkoutTrimp[],

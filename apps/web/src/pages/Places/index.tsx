@@ -168,7 +168,9 @@ export const Places = () => {
       }
 
       const marker = L.marker(latLng).addTo(map)
-      const popupContent = 'name' in selectedPlace ? selectedPlace.name : 'Selected Location'
+      // Leaflet renders a string popup as HTML, so the name goes in as an element's text.
+      const popupContent = document.createElement('span')
+      popupContent.textContent = 'name' in selectedPlace ? selectedPlace.name : 'Selected Location'
       marker.bindPopup(popupContent).openPopup()
       markerRef.current = marker
 

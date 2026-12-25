@@ -35,4 +35,20 @@ export const getExerciseTypeName = (activity: Activity): string => {
 }
 
 export const escapeHtml = (str: string): string =>
-  str.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;')
+  str
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+
+const CSS_COLOR_PATTERNS = [
+  /^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i,
+  /^(?:rgb|hsl)a?\([\d.,\s%/]+\)$/i,
+  /^var\(--[\w-]+\)$/,
+  /^[a-z]+$/i,
+]
+
+/** For a colour placed in a `style` attribute, where escaping alone would let it add declarations. */
+export const safeCssColor = (value: string): string =>
+  CSS_COLOR_PATTERNS.some((pattern) => pattern.test(value)) ? value : 'transparent'
