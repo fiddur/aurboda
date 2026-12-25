@@ -253,6 +253,16 @@ describe('MCP Server', () => {
       expect(response.body.error).toBe('Unauthorized')
     })
 
+    test.each([
+      ['invalid JSON', '{'],
+      ['a body over 4 MB', JSON.stringify({ pad: 'x'.repeat(4_500_000) })],
+    ])('returns 401 without a credential for %s, not a body error', async (_name, body) => {
+      const response = await mcpPost(createTestApp()).set('Content-Type', 'application/json').send(body)
+
+      expect(response.status).toBe(401)
+      expect(response.body).toEqual({ error: 'Unauthorized' })
+    })
+
     test('accepts valid bearer token in stateless mode', async () => {
       const app = createTestApp()
       const token = auth.createToken('testuser')
@@ -426,7 +436,10 @@ describe('MCP Server', () => {
   describe('Malformed JSON - POST /mcp', () => {
     test('answers a JSON-RPC parse error', async () => {
       const app = createTestApp()
-      const response = await mcpPost(app).set('Content-Type', 'application/json').send('{"jsonrpc":')
+      const response = await mcpPost(app)
+        .set('Authorization', `Bearer ${auth.createToken('testuser')}`)
+        .set('Content-Type', 'application/json')
+        .send('{"jsonrpc":')
 
       expect(response.status).toBe(400)
       expect(response.body).toEqual({

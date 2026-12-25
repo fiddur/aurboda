@@ -13,7 +13,7 @@ had chosen it on the Import page.
 
 - Only files whose names end in `.fit`, `.gpx` or `.tcx` (optionally `.gz`) are read; everything else in the
   folder is ignored. ZIP files are not opened.
-- A file larger than 256 MB is skipped with an audit log entry. A download that goes on past the size Dropbox
+- A file larger than 64 MB is skipped with an audit log entry. A download that goes on past the size Dropbox
   listed is cut off and recorded as failed.
 - A file already imported, by Dropbox or by hand, is recognised by its content and not stored twice;
   so is a session Aurboda already has from another source, such as Strava or Garmin.

@@ -92,7 +92,10 @@ server), is sent again after 5, 15 and 45 seconds before it counts as failed; th
 it waits. Sending a file again is safe: whatever the first request already stored is found as already there. A
 file the server has not finished within 25 seconds is answered 503 with `Retry-After: 5` (`Still importing
 this file: …`) while the work goes on; sending the same file again joins that work rather than starting it
-again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The page
+again, and answers its outcome once it is done (an outcome nobody asked for is kept ten minutes). The
+server inflates and imports one file per account at a time, so a file sent alongside others waits its turn, and is
+answered the same 503 when that takes longer. At most 8 files per account (`MAX_ARCHIVE_FILES_IN_TURN`) wait or run
+at once; one more is not queued but answered that 503 right away, to be sent again. The page
 waits as told and sends it again, saying `Aurboda is still importing a large file`, for up to 30 minutes per
 file before it falls back to the retries above; those waits use none of them. The join is per server process,
 and is keyed by the run and the file's path, not its content: the same path sent with other bytes while the
@@ -113,7 +116,7 @@ updated, skipped and failed ones.
 
 **Transport.** A file is gzipped before it is base64-encoded unless it is gzip already (the page uses
 the browser's `CompressionStream`); the request then says `encoding: "gzip"` and the server inflates
-it, refusing more than 256 MiB. The base64 may be at most 9,500,000 characters, which keeps a request
+it, refusing more than 64 MiB (`MAX_ACTIVITY_FILE_BYTES`) with a 400. The base64 may be at most 9,500,000 characters, which keeps a request
 under the REST API's 10 MB body limit; the page counts a file over that as skipped (`Too large`)
 without sending it. Over MCP a request is limited to 4 MB.
 
@@ -1043,7 +1046,8 @@ record without its own `id` takes that of the document holding it, or the key it
 starts share one, each gets `<id>@<start in epoch milliseconds>`, whatever order the file lists them in.
 
 There is no index: the file is one item, keyed on its path. A file where nothing looks like a fast is skipped, with
-a message saying that Zero may have changed its export, and one that is not JSON, or is larger than 64 MB, fails.
+a message saying that Zero may have changed its export, and one that is not JSON fails; a file over
+64 MB is refused like any other archive file that size.
 
 ### Not imported
 

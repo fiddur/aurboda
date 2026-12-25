@@ -94,7 +94,7 @@ them again.
   because Wahoo answers 500, leaves that page for the next pass in the same way.
 - **Bounds.** A pass lists at most 2000 pages (60,000 workouts); the next one goes on from the page it stopped
   on. A call to Wahoo is given up after 30 seconds, which ends the pass, and a file download after 5 minutes
-  or once it passes the 256 MB an activity file may have, which fails that workout.
+  or once it passes the 64 MB an activity file may have, which fails that workout.
 - **Tokens.** Wahoo allows ten live tokens per user and app, so Aurboda uses the stored access token until it
   expires and only then refreshes it, keeping the new refresh token Wahoo hands out each time.
 - **Reset** (`DELETE /api/sync/wahoo/state`, MCP `reset_sync_state` with `provider: "wahoo"`) forgets the

@@ -286,19 +286,23 @@ export const registerAuthRoutes = ({
     res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
   })
 
+  const sessionUser = (authorization: string | undefined): string | null => {
+    try {
+      return auth.getUsernameFromToken(bearerToken(authorization) ?? '')
+    } catch {
+      return null
+    }
+  }
+
   httpd.post<Record<string, never>, SessionTokenResponse>(
     '/auth/session/renew',
     authMiddleware,
     sessionOnly,
     (req, res, next) => {
-      let username: string
-      try {
-        // Read again in the step that mints: the sessions may have been ended since the middleware
-        // read it, and the new token would be issued after that.
-        username = auth.getUsernameFromToken(bearerToken(req.headers.authorization) ?? '')
-      } catch {
-        return next(unauthorized)
-      }
+      // Read again in the step that mints: the sessions may have been ended since the middleware
+      // read it, and the new token would be issued after that.
+      const username = sessionUser(req.headers.authorization)
+      if (!username) return next(unauthorized)
       res.json({ success: true, token: auth.createToken(username, { renewable: true }) })
     },
   )
@@ -307,9 +311,13 @@ export const registerAuthRoutes = ({
     '/auth/sessions/revoke-all',
     authMiddleware,
     sessionOnly,
-    async (req, res) => {
-      const result = await sessionRevocation.signOutEverywhere(req.user!)
+    async (req, res, next) => {
+      const result = await sessionRevocation.signOutEverywhere(
+        req.user!,
+        () => sessionUser(req.headers.authorization) !== null,
+      )
       if (!result.ok) {
+        if (result.error === 'signed_out') return next(unauthorized)
         res.status(409).json({ error: NO_ACCOUNT_RECORD_ERROR, success: false })
         return
       }

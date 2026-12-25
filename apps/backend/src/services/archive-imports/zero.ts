@@ -6,7 +6,6 @@ import { parseZeroFirestore, type ZeroFast } from './zero-export.ts'
 
 const SOURCE = 'zero'
 const NO_RECORDS = 'nothing in the file looks like a fast, so Zero may have changed its export'
-export const MAX_FIRESTORE_BYTES = 64 * 1024 * 1024
 const EXTENDED_AFTER_MS = 24 * 3600_000
 
 const fastExternalId = (fast: ZeroFast): string => `zero-fast-${fast.id}`
@@ -30,12 +29,6 @@ const fastActivity = (fast: ZeroFast, activityType: string) =>
  * fasting of any source that starts and ends within a minute of it.
  */
 const importFile = async (ctx: ArchiveImportContext, bytes: Uint8Array): Promise<FileOutcome> => {
-  if (bytes.length > MAX_FIRESTORE_BYTES) {
-    return {
-      message: `firestore.json is larger than ${MAX_FIRESTORE_BYTES / 1024 / 1024} MB`,
-      outcome: 'failed',
-    }
-  }
   const parsed = parseZeroFirestore(new TextDecoder().decode(bytes))
   const note = joinedNotes(
     countNote(parsed.ongoing, 'ongoing fasts left out'),

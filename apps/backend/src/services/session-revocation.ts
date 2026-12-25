@@ -24,13 +24,18 @@ export const endSessions = async (
   return validFrom
 }
 
-export type SignOutEverywhereResult = { ok: true; token: string } | { ok: false; error: 'no_account' }
+export type SignOutEverywhereResult =
+  | { ok: true; token: string }
+  | { ok: false; error: 'no_account' | 'signed_out' }
 
 export type SignOutUserResult = { ok: true } | { ok: false; error: 'not_found' | 'no_account' }
 
 export interface SessionRevocation {
-  /** Ends the account's sessions; the answer's renewable token is the one session left. */
-  signOutEverywhere: (username: string) => Promise<SignOutEverywhereResult>
+  /**
+   * Ends the account's sessions; the answer's renewable token is the one session left. `stillSignedIn` is
+   * whether the asking session is still valid.
+   */
+  signOutEverywhere: (username: string, stillSignedIn: () => boolean) => Promise<SignOutEverywhereResult>
   /** The same for another account, asked for by an admin. */
   signOutUser: (username: string, admin: string) => Promise<SignOutUserResult>
 }
@@ -51,8 +56,11 @@ export const createSessionRevocation = ({
   audit,
   ...enderDeps
 }: SessionRevocationDeps): SessionRevocation => ({
-  signOutEverywhere: async (username) => {
+  signOutEverywhere: async (username, stillSignedIn) => {
     if (!(await hasAccountRow(username))) return { error: 'no_account', ok: false }
+    // No await between this and `endSessions`: another sign-out may have ended the asking session since
+    // the request was authenticated, and it would otherwise get the one session left.
+    if (!stillSignedIn()) return { error: 'signed_out', ok: false }
     const validFrom = await endSessions(enderDeps, username)
     await audit(username, 'Signed out everywhere; other sessions ended')
     return {

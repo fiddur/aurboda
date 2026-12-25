@@ -9,7 +9,14 @@ import type { ChangelogRelease, HomeAssistantSyncResult } from '@aurboda/api-spe
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
-import { type ErrorRequestHandler, json, type Request, type Response, Router } from 'express'
+import {
+  type ErrorRequestHandler,
+  json,
+  type NextFunction,
+  type Request,
+  type Response,
+  Router,
+} from 'express'
 
 import type { Auth } from './auth.ts'
 import type { GarminClient } from './integrations/garmin/source.ts'
@@ -400,10 +407,19 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   return server
 }
 
+interface McpCredential {
+  kind: McpCredentialKind
+  user: string
+}
+
+interface McpLocals {
+  credential: McpCredential
+}
+
 export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   const router = Router()
 
-  const getCredential = async (req: Request): Promise<{ kind: McpCredentialKind; user: string } | null> => {
+  const getCredential = async (req: Request): Promise<McpCredential | null> => {
     const authHeader = req.headers.authorization
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
       return null
@@ -428,7 +444,11 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
     return !user || deps.isDeletedUser?.(user) ? null : { kind, user }
   }
 
-  router.post('/', json({ limit: '4mb' }), async (req: Request, res: Response) => {
+  const requireCredential = async (
+    req: Request,
+    res: Response<unknown, McpLocals>,
+    next: NextFunction,
+  ): Promise<void> => {
     const credential = await getCredential(req)
     if (!credential) {
       if (deps.webHost) {
@@ -440,7 +460,15 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       res.status(401).json({ error: 'Unauthorized' })
       return
     }
-    const { kind, user } = credential
+    res.locals.credential = credential
+    next()
+  }
+
+  const parseBody = json({ limit: '4mb' })
+
+  // The credential comes first, so a caller without one cannot make the server parse a body.
+  router.post('/', requireCredential, parseBody, async (req: Request, res: Response<unknown, McpLocals>) => {
+    const { kind, user } = res.locals.credential
 
     if (mcpRequestBudgetError(req.body) !== null) {
       res

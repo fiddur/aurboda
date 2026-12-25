@@ -403,7 +403,7 @@ const importRoute = async (
   bytes: Uint8Array,
 ): Promise<FileOutcome> => {
   const deps = ctx.deps.appleHealth
-  const file = parseActivityFileBytes(bytes, fileNameOf(path))
+  const file = await parseActivityFileBytes(bytes, fileNameOf(path))
   if (!file) return { message: 'Not a GPX route', outcome: 'skipped' }
   const points = trackPoints(file.samples)
   if (points.length === 0) return { message: 'The route has no positions', outcome: 'skipped' }
