@@ -765,6 +765,16 @@ describe('buildReplyNote / buildReplyNoteCreate', () => {
     expect(buildReplyNote(ctx, 'fiddur', edited).updated?.epochMilliseconds).toBe(edited.updated_at.getTime())
   })
 
+  test('a reply a connected app made is its text alone, still addressed to the author it mentions', async () => {
+    const ctx = await contextFor()
+    const note = buildReplyNote(ctx, 'fiddur', deliverableReply('public', { app_client_id: 'aur_app' }))
+    expect(note.content?.toString()).toBe('<p>Nice **run**!</p>')
+    expect(hrefs([...note.ccIds])).toContain(TARGET_ACTOR)
+    const tags = []
+    for await (const tag of note.getTags()) tags.push(tag)
+    expect(tags.map((tag) => (tag instanceof Mention ? tag.href?.href : null))).toEqual([TARGET_ACTOR])
+  })
+
   test('a challenge comment names its challenge thread as `context`, and nothing without one', async () => {
     const ctx = await contextFor()
     const thread = `${ORIGIN}/users/alice/challenges/abc`

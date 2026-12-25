@@ -9,7 +9,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { deleteActivity, getActivityById, insertActivity } from '../db/activities/index.ts'
 import { query } from '../db/connection.ts'
 import { upsertFeedPostReaction } from '../db/feed-reactions.ts'
-import { createFeedPost, createTextPost, type FeedPostInput, updateFeedPost } from '../db/feed.ts'
+import {
+  createAppPost,
+  createFeedPost,
+  createReplyPost,
+  createTextPost,
+  type FeedPostInput,
+  updateFeedPost,
+} from '../db/feed.ts'
 import { insertLocations } from '../db/locations.ts'
 import { insertTimeSeries } from '../db/time-series.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
@@ -222,6 +229,27 @@ describe('feed service', () => {
           '<br><a href="https://example.org" rel="nofollow noopener noreferrer" target="_blank">https://example.org</a></p>',
       )
       expect(dto.structured).toBeUndefined()
+    })
+
+    test('a reply has a `content` only when a connected app made it, its plain text', async () => {
+      const user = getTestUser()
+      const input = {
+        in_reply_to_actor_uri: 'https://mastodon.example/users/bo',
+        in_reply_to_handle: '@bo@mastodon.example',
+        in_reply_to_uri: 'https://mastodon.example/notes/1',
+        message: '**Yes** #Tag',
+        tags: ['tag'],
+        visibility: 'public' as const,
+      }
+      const byHand = await serializeFeedPost(user, await createReplyPost(user, input))
+      expect(byHand.content).toBeUndefined()
+
+      const { record } = await createAppPost(user, { ...input, app_client_id: 'aur_app', kind: 'reply' })
+      const byApp = await serializeFeedPost(user, record, { webHost: 'https://aurboda.example' })
+      expect(byApp.content).toBe(
+        `<p>**Yes** <a href="https://aurboda.example/u/${user}?tag=tag" class="mention hashtag" rel="tag">#<span>Tag</span></a></p>`,
+      )
+      expect(byApp).not.toHaveProperty('app_client_id')
     })
 
     test('includeStructured attaches the peer-identical structured payload (#1008)', async () => {

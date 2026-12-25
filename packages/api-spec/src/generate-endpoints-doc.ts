@@ -161,7 +161,7 @@ const AUDIENCE_INFO: Readonly<Record<Audience, { breaks: string; title: string; 
   },
   public: {
     breaks:
-      'Blocking it hides everything you share from anyone not signed in to your proxy: share pages, public profiles, blogs, Atom feeds, link previews and the pictures and charts in posts, which other servers fetch too.',
+      'Blocking it hides everything you share from anyone not signed in to your proxy: share pages, public profiles, blogs, Atom feeds, link previews and the pictures and charts in posts, which other servers fetch too, and the replies a connected comment server shows.',
     title: 'Public pages',
     who: 'Anonymous browsers, crawlers, feed readers and link previews',
   },
@@ -178,9 +178,9 @@ const AUDIENCE_INFO: Readonly<Record<Audience, { breaks: string; title: string; 
   },
   webhook: {
     breaks:
-      "Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates; the syncs that pull keep working.",
+      "Blocking it refuses the data Garmin, Oura, Strava, Wahoo and Withings push and OwnTracks' location updates, and what an app you connected publishes for you; the syncs that pull keep working.",
     title: 'Webhooks',
-    who: 'Data providers and devices pushing data',
+    who: 'Data providers and devices pushing data, and connected apps publishing with a token of their own',
   },
 }
 

@@ -17,7 +17,6 @@ import { RemoteHtml } from '../../components/RemoteHtml'
 import { API_URL } from '../../config'
 import { auth } from '../../state/auth'
 import { httpLink } from '../../utils/http-link'
-import { renderMarkdown } from '../../utils/markdown'
 import { formatEntryWindow } from './activity-stats'
 import { ActivityStatGrid } from './ActivityStatGrid'
 import { articleRenderSource } from './article-render-source'
@@ -27,7 +26,7 @@ import { DashboardShareContent, DashboardShareFallback } from './DashboardShareC
 import { ExerciseShareContent, ExerciseShareFallback } from './ExerciseShareContent'
 import { postHeadline } from './post-headline'
 import { postPermalinkPath } from './post-permalink'
-import { postTagLine } from './post-tag-line'
+import { postTagLine, replyHtml } from './post-tag-line'
 import {
   structuredHasNativeExerciseChart,
   structuredHasNativeHrChart,
@@ -127,6 +126,7 @@ const ActivityPostBody = ({ post }: { post: FeedPost }) => (
 const ReplyPostBody = ({ post }: { post: FeedPost }) => {
   const who = post.in_reply_to_handle ?? post.in_reply_to_actor_uri
   const actorHref = httpLink(post.in_reply_to_actor_uri)
+  const html = replyHtml(post)
   return (
     <div class="feed-post-content">
       <p class="feed-post-reply-marker">
@@ -147,7 +147,7 @@ const ReplyPostBody = ({ post }: { post: FeedPost }) => {
           </>
         )}
       </p>
-      {post.message && <div dangerouslySetInnerHTML={{ __html: renderMarkdown(post.message) }} />}
+      {html && <div dangerouslySetInnerHTML={{ __html: html }} />}
     </div>
   )
 }

@@ -62,6 +62,8 @@ export interface FeedPostRecord {
   tags: string[]
   /** The accounts an activity share mentions (absent in hand-built records: none). */
   mentions?: PostMention[]
+  /** The connected app that made the post (its OAuth client id); null or absent for any other. Never public. */
+  app_client_id?: string | null
   /** Unguessable capability token for `followers`-only image URLs (see schema). */
   image_token: string
   created_at: Date
@@ -157,6 +159,15 @@ export interface ReplyPostInput {
   challenge_uri?: string | null
 }
 
+/** The connected app behind a post, and the key it sent to have a repeated request answered with the same post. */
+export interface AppPostOrigin {
+  app_client_id: string
+  idempotency_key?: string
+}
+
+export type AppPostInput = AppPostOrigin &
+  (({ kind: 'reply' } & ReplyPostInput) | ({ kind: 'text' } & TextPostInput))
+
 export interface FeedPostPatch {
   included_metrics?: string[]
   series_metrics?: string[]
@@ -174,7 +185,7 @@ export interface FeedPostPatch {
 }
 
 const FEED_POST_COLUMNS =
-  'id, kind, activity_id, included_metrics, series_metrics, visibility, include_map, include_chart, include_exercises, include_exercise_trends, article, challenge, exercise, dashboard, message, in_reply_to_uri, in_reply_to_actor_uri, in_reply_to_handle, autoshare_rule_id, challenge_uri, tags, mentions, image_token, created_at, updated_at'
+  'id, kind, activity_id, included_metrics, series_metrics, visibility, include_map, include_chart, include_exercises, include_exercise_trends, article, challenge, exercise, dashboard, message, in_reply_to_uri, in_reply_to_actor_uri, in_reply_to_handle, autoshare_rule_id, challenge_uri, tags, mentions, app_client_id, image_token, created_at, updated_at'
 
 interface FeedPostRow {
   id: string
@@ -200,6 +211,7 @@ interface FeedPostRow {
   challenge_uri: string | null
   tags: string[]
   mentions: PostMention[]
+  app_client_id: string | null
   image_token: string
   created_at: Date
   updated_at: Date
@@ -376,6 +388,58 @@ export const createTextPost = async (user: string, input: TextPostInput): Promis
   return mapFeedPost(result.rows[0])
 }
 
+export const getAppPostByIdempotencyKey = async (
+  user: string,
+  appClientId: string,
+  idempotencyKey: string,
+): Promise<FeedPostRecord | null> => {
+  const result = await query<FeedPostRow>(
+    user,
+    `SELECT ${FEED_POST_COLUMNS} FROM feed_posts WHERE app_client_id = $1 AND idempotency_key = $2`,
+    [appClientId, idempotencyKey],
+  )
+  return result.rows.length ? mapFeedPost(result.rows[0]) : null
+}
+
+/**
+ * Create a post a connected app made. The app's `idempotency_key` names one post: a second insert
+ * with it, also one running at the same time, stores nothing and answers the first post with
+ * `created: false`.
+ */
+export const createAppPost = async (
+  user: string,
+  input: AppPostInput,
+): Promise<{ record: FeedPostRecord; created: boolean }> => {
+  const target = input.kind === 'reply' ? input : null
+  const result = await query<FeedPostRow>(
+    user,
+    `INSERT INTO feed_posts (kind, visibility, message, tags, mentions, in_reply_to_uri, in_reply_to_actor_uri,
+                             in_reply_to_handle, app_client_id, idempotency_key)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+     ON CONFLICT (app_client_id, idempotency_key) WHERE idempotency_key IS NOT NULL DO NOTHING
+     RETURNING ${FEED_POST_COLUMNS}`,
+    [
+      input.kind,
+      input.visibility,
+      input.message,
+      input.tags ?? [],
+      JSON.stringify(input.kind === 'text' ? (input.mentions ?? []) : []),
+      target?.in_reply_to_uri ?? null,
+      target?.in_reply_to_actor_uri ?? null,
+      target?.in_reply_to_handle ?? null,
+      input.app_client_id,
+      input.idempotency_key ?? null,
+    ],
+  )
+  if (result.rows[0]) return { created: true, record: mapFeedPost(result.rows[0]) }
+  const existing =
+    input.idempotency_key === undefined
+      ? null
+      : await getAppPostByIdempotencyKey(user, input.app_client_id, input.idempotency_key)
+  if (existing == null) throw new Error('The post of this idempotency key was deleted meanwhile')
+  return { created: false, record: existing }
+}
+
 /**
  * The user's OWN replies to one object, oldest first — merged into the live
  * thread snapshot of a timeline card so a reply shows immediately, whether or
@@ -388,6 +452,27 @@ export const listReplyPostsTo = async (user: string, objectUri: string): Promise
       WHERE kind = 'reply' AND in_reply_to_uri = $1
       ORDER BY created_at ASC, id ASC`,
     [objectUri],
+  )
+  return result.rows.map(mapFeedPost)
+}
+
+/** The user's own `public` and `unlisted` replies to any of the objects, oldest first; the latest `limit` when there are more. */
+export const listPublicReplyPostsUnder = async (
+  user: string,
+  objectUris: string[],
+  limit: number,
+): Promise<FeedPostRecord[]> => {
+  if (objectUris.length === 0) return []
+  const result = await query<FeedPostRow>(
+    user,
+    `SELECT * FROM (
+       SELECT ${FEED_POST_COLUMNS} FROM feed_posts
+        WHERE kind = 'reply' AND in_reply_to_uri = ANY($1::text[]) AND visibility IN ('public', 'unlisted')
+        ORDER BY created_at DESC, id DESC
+        LIMIT $2
+     ) latest
+     ORDER BY created_at ASC, id ASC`,
+    [objectUris, limit],
   )
   return result.rows.map(mapFeedPost)
 }

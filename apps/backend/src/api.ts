@@ -23,6 +23,7 @@ import {
 } from './api/rate-limit-middleware.ts'
 import { mountRestRouters, postChartDeps } from './api/rest-routes.ts'
 import { robotsNoindex } from './api/robots-header.ts'
+import { createScopedAuth } from './api/scoped-auth.ts'
 import { mountSyncRouter } from './api/sync-setup.ts'
 import { createUsageMiddleware } from './api/usage-middleware.ts'
 import {
@@ -180,6 +181,7 @@ import {
   createSignedActorOf,
 } from './routes/challenge-thread-federation-router.ts'
 import { createFeedTombstoneRouter } from './routes/feed-tombstone-router.ts'
+import { createMastodonApiRouter } from './routes/mastodon-api-router.ts'
 import { createOAuthAppsRouter } from './routes/oauth-apps-router.ts'
 import { createOAuthRouter } from './routes/oauth-router.ts'
 import { createUploadRouter } from './routes/uploads-router.ts'
@@ -289,7 +291,7 @@ import { createDumpExporter, createDumpLinkIssuer } from './services/export-dump
 import { createExportTokens } from './services/export-token.ts'
 import { reconcileExportedSharedFoodItems } from './services/exported-shared-food.ts'
 import { withoutParticipantsDelivery } from './services/feed-deliver-guard.ts'
-import { createReactionActions } from './services/feed-reactions.ts'
+import { createReactionActions, createReplyPublisher } from './services/feed-reactions.ts'
 import {
   createFeedRefreshDeps,
   createFeedRefreshWindowDeps,
@@ -336,6 +338,7 @@ import { createLiveHub } from './services/live-hub.ts'
 import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
 import { createLoginNext } from './services/login-next.ts'
+import { createStatusDeps } from './services/mastodon/statuses.ts'
 import { createNextcloudService } from './services/nextcloud.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
@@ -455,6 +458,8 @@ declare global {
   namespace Express {
     interface Request {
       user?: string
+      /** The connected app whose scoped token the request carries. */
+      app_client_id?: string
     }
   }
 }
@@ -1225,6 +1230,8 @@ const main = async () => {
   const feedDeps = {
     apiBaseUrl,
     federation: feedFederation,
+    hasLocalAccount: async (username: string) =>
+      !isDeletedUser(username) && (await userExists(userDb, username)),
     listLocalBoostCardHolders: createLocalBoostCardHolders({ listUsers: () => listUserNames(userDb) }),
     listRelayRecipients: () => relayRecipients(centralDb),
     origin: webHost,
@@ -1891,6 +1898,24 @@ const main = async () => {
     userExists: (username) => userExists(userDb, username),
     webHost,
   }
+
+  // Mounted before the global body parser, whose error would quote a body it cannot read.
+  httpd.use(
+    createMastodonApiRouter({
+      audit: (user, message, details) => void auditInfo(user, 'data', message, details),
+      domain: new URL(webHost).host,
+      scopedAuth: createScopedAuth({ accountGate, isDeletedUser, oauth: { centralDb } }),
+      statuses: createStatusDeps({
+        articleMentions,
+        deliver: feedDeliver,
+        isDeletedUser,
+        publishReply: createReplyPublisher(feedDeps, feedDeliver),
+        thread: challengeThreadDeps,
+        webHost,
+      }),
+      version: wellKnown.version,
+    }),
+  )
 
   // Mounted before the global body parser: the MCP router parses its own body
   // so it can trim tool-call arguments and keep JSON-RPC parse errors.

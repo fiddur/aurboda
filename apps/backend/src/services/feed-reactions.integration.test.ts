@@ -12,10 +12,10 @@ import type { FeedDeliver } from '../routes/feed-router.ts'
 
 import { upsertFeedFollowing } from '../db/feed-following.ts'
 import { getFeedReaction } from '../db/feed-reactions.ts'
-import { listReplyPostsTo } from '../db/feed.ts'
+import { listFeedPosts, listReplyPostsTo } from '../db/feed.ts'
 import { type TimelineEntryInput, upsertTimelineEntry } from '../db/timeline.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { createReactionActions } from './feed-reactions.ts'
+import { createReactionActions, createReplyPublisher, type ReactionDeps } from './feed-reactions.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 const ORIGIN = 'https://aurboda.example'
@@ -35,6 +35,12 @@ const fakeFederation = (lookup: (uri: string | URL) => Promise<unknown> = async 
   const federation = { createContext: () => ctx } as unknown as Federation<void>
   return { federation, sent }
 }
+
+const depsOf = (federation: Federation<void>): ReactionDeps => ({
+  federation,
+  hasLocalAccount: async (username) => username !== 'gone',
+  origin: ORIGIN,
+})
 
 const entry = (over: Partial<TimelineEntryInput> = {}): TimelineEntryInput => ({
   actor_uri: ALICE,
@@ -72,7 +78,7 @@ describe('Outbound reactions (integration)', () => {
     const record = await upsertTimelineEntry(user, entry())
     const { federation, sent } = fakeFederation()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).like(user, record.id)
+    const result = await createReactionActions(depsOf(federation)).like(user, record.id)
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.entry.liked).toBe(true)
@@ -91,7 +97,7 @@ describe('Outbound reactions (integration)', () => {
     await followAlice(user)
     const record = await upsertTimelineEntry(user, entry())
     const { federation, sent } = fakeFederation()
-    const actions = createReactionActions({ federation, origin: ORIGIN })
+    const actions = createReactionActions(depsOf(federation))
 
     await actions.like(user, record.id)
     const second = await actions.like(user, record.id)
@@ -105,7 +111,7 @@ describe('Outbound reactions (integration)', () => {
     await followAlice(user)
     const record = await upsertTimelineEntry(user, entry())
     const { federation, sent } = fakeFederation()
-    const actions = createReactionActions({ federation, origin: ORIGIN })
+    const actions = createReactionActions(depsOf(federation))
 
     await actions.like(user, record.id)
     const result = await actions.unlike(user, record.id)
@@ -126,7 +132,7 @@ describe('Outbound reactions (integration)', () => {
     const record = await upsertTimelineEntry(user, entry())
     const { federation, sent } = fakeFederation()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).boost(user, record.id)
+    const result = await createReactionActions(depsOf(federation)).boost(user, record.id)
     expect(result.ok).toBe(true)
     if (result.ok) expect(result.entry.boosted).toBe(true)
     expect(sent).toHaveLength(2)
@@ -147,7 +153,7 @@ describe('Outbound reactions (integration)', () => {
     )
     const { federation } = fakeFederation()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).like(user, record.id)
+    const result = await createReactionActions(depsOf(federation)).like(user, record.id)
     expect(result.ok).toBe(true)
     expect(await getFeedReaction(user, 'like', 'https://mastodon.example/notes/1')).not.toBeNull()
     expect(
@@ -158,7 +164,7 @@ describe('Outbound reactions (integration)', () => {
   test('404s an unknown timeline entry without delivering anything', async () => {
     const user = getTestUser()
     const { federation, sent } = fakeFederation()
-    const result = await createReactionActions({ federation, origin: ORIGIN }).like(
+    const result = await createReactionActions(depsOf(federation)).like(
       user,
       '00000000-0000-0000-0000-000000000000',
     )
@@ -172,7 +178,7 @@ describe('Outbound reactions (integration)', () => {
     const record = await upsertTimelineEntry(user, entry())
     const { federation, sent } = fakeFederation(async () => null)
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).like(user, record.id)
+    const result = await createReactionActions(depsOf(federation)).like(user, record.id)
     expect(result).toMatchObject({ ok: false, status: 502 })
     expect(sent).toHaveLength(0)
     // Nothing stored — the card must never claim a reaction that never left.
@@ -191,7 +197,7 @@ describe('Outbound reactions (integration)', () => {
         }),
     )
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).like(user, record.id)
+    const result = await createReactionActions(depsOf(federation)).like(user, record.id)
     expect(result.ok).toBe(true)
     expect((await getFeedReaction(user, 'like', 'https://mastodon.example/notes/1'))?.inbox_uri).toBe(
       `${ALICE}/inbox`,
@@ -216,13 +222,17 @@ describe('Outbound replies 🗨 (integration)', () => {
   /** A FeedDeliver whose reply hooks just record the posts handed to them. */
   const fakeDeliver = () => {
     const created: string[] = []
+    const inboxes: unknown[] = []
     const noop = () => {}
     const deliver: FeedDeliver = {
       created: noop,
       createdArticle: noop,
       createdText: noop,
       createdChallenge: noop,
-      createdReply: (_user, post) => created.push(post.id),
+      createdReply: (_user, post, inbox) => {
+        created.push(post.id)
+        inboxes.push(inbox)
+      },
       deleted: noop,
       updated: noop,
       updatedArticle: noop,
@@ -234,7 +244,7 @@ describe('Outbound replies 🗨 (integration)', () => {
       updatedExercise: noop,
       updatedReply: noop,
     }
-    return { created, deliver }
+    return { created, deliver, inboxes }
   }
 
   test('stores a reply post carrying the card’s target and hands it to delivery', async () => {
@@ -244,11 +254,10 @@ describe('Outbound replies 🗨 (integration)', () => {
     const { federation } = fakeFederation()
     const { created, deliver } = fakeDeliver()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }, deliver).reply(
-      user,
-      record.id,
-      { message: '  Nice run!  ', visibility: 'unlisted' },
-    )
+    const result = await createReactionActions(depsOf(federation), deliver).reply(user, record.id, {
+      message: '  Nice run!  ',
+      visibility: 'unlisted',
+    })
     expect(result.ok).toBe(true)
     const posts = await listReplyPostsTo(user, 'https://mastodon.example/notes/1')
     expect(posts).toHaveLength(1)
@@ -260,6 +269,52 @@ describe('Outbound replies 🗨 (integration)', () => {
     expect(posts[0].in_reply_to_handle).toBe('@alice@mastodon.example')
     expect(posts[0].visibility).toBe('unlisted')
     expect(created).toEqual([posts[0].id])
+  })
+
+  test('a reply to one’s own post needs no inbox lookup, and one stored before is not delivered again', async () => {
+    const user = getTestUser()
+    const { federation } = fakeFederation(async () => {
+      throw new Error('looked up')
+    })
+    const { created, deliver } = fakeDeliver()
+    const publish = createReplyPublisher(depsOf(federation), deliver)
+    const target = {
+      actor_uri: `${ORIGIN}/users/${user}`,
+      handle: `@${user}@aurboda.example`,
+      object_uri: `${ORIGIN}/users/${user}/feed/1`,
+    }
+    const body = { message: 'More', visibility: 'public' as const }
+
+    const first = await publish(user, target, body)
+    if (!first.ok) throw new Error(first.error)
+    expect(created).toEqual([first.record.id])
+    expect(await listReplyPostsTo(user, target.object_uri)).toEqual([first.record])
+
+    const again = await publish(user, target, body, async () => ({ created: false, record: first.record }))
+    expect(again).toEqual(first)
+    expect(created).toHaveLength(1)
+  })
+
+  test('a reply to another person of this server is addressed without asking the server for them', async () => {
+    const user = getTestUser()
+    const { federation } = fakeFederation(async () => {
+      throw new Error('looked up')
+    })
+    const { deliver, inboxes } = fakeDeliver()
+    const publish = createReplyPublisher(depsOf(federation), deliver)
+
+    const to = (name: string) =>
+      publish(
+        user,
+        { actor_uri: `${ORIGIN}/users/${name}`, handle: null, object_uri: `${ORIGIN}/users/${name}/feed/1` },
+        { message: 'Hello', visibility: 'public' },
+      )
+    expect((await to('bob')).ok).toBe(true)
+    expect(inboxes).toEqual([{ inbox_uri: `${ORIGIN}/users/bob/inbox`, shared_inbox_uri: null }])
+
+    expect(await to('gone')).toMatchObject({ ok: false, status: 502 })
+    expect(inboxes).toHaveLength(1)
+    expect(await listFeedPosts(user, 10)).toHaveLength(1)
   })
 
   test('replying to a BOOST card answers the ORIGINAL post', async () => {
@@ -275,7 +330,7 @@ describe('Outbound replies 🗨 (integration)', () => {
     )
     const { federation } = fakeFederation()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).reply(user, record.id, {
+    const result = await createReactionActions(depsOf(federation)).reply(user, record.id, {
       message: 'hi',
       visibility: 'unlisted',
     })
@@ -292,7 +347,7 @@ describe('Outbound replies 🗨 (integration)', () => {
     const record = await upsertTimelineEntry(user, entry({ handle: null }))
     const { federation } = fakeFederation()
 
-    await createReactionActions({ federation, origin: ORIGIN }).reply(user, record.id, {
+    await createReactionActions(depsOf(federation)).reply(user, record.id, {
       message: 'hi',
       visibility: 'unlisted',
     })
@@ -303,7 +358,7 @@ describe('Outbound replies 🗨 (integration)', () => {
   test('404s an unknown entry and stores nothing', async () => {
     const user = getTestUser()
     const { federation } = fakeFederation()
-    const result = await createReactionActions({ federation, origin: ORIGIN }).reply(
+    const result = await createReactionActions(depsOf(federation)).reply(
       user,
       '00000000-0000-0000-0000-000000000000',
       { message: 'hi', visibility: 'unlisted' },
@@ -317,7 +372,7 @@ describe('Outbound replies 🗨 (integration)', () => {
     const record = await upsertTimelineEntry(user, entry())
     const { federation } = fakeFederation()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }).reply(user, record.id, {
+    const result = await createReactionActions(depsOf(federation)).reply(user, record.id, {
       message: '   ',
       visibility: 'unlisted',
     })
@@ -332,11 +387,10 @@ describe('Outbound replies 🗨 (integration)', () => {
     const { federation } = fakeFederation(async () => null)
     const { created, deliver } = fakeDeliver()
 
-    const result = await createReactionActions({ federation, origin: ORIGIN }, deliver).reply(
-      user,
-      record.id,
-      { message: 'hi', visibility: 'unlisted' },
-    )
+    const result = await createReactionActions(depsOf(federation), deliver).reply(user, record.id, {
+      message: 'hi',
+      visibility: 'unlisted',
+    })
     expect(result).toMatchObject({ ok: false, status: 502 })
     expect(await listReplyPostsTo(user, 'https://mastodon.example/notes/1')).toEqual([])
     expect(created).toEqual([])
