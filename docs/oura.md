@@ -228,7 +228,7 @@ When enabled, Oura sends notifications to Aurboda whenever new data is available
 2. The server creates webhook subscriptions with Oura for all data types (create + update events)
 3. When Oura has new data for any connected user, it sends a notification to `{API_BASE_URL}/webhooks/oura`
 4. The server looks up which local user the notification is for (via the Oura user ID mapping created during OAuth) and triggers a sync for that user and data type
-5. Notifications are debounced (5-second window) to batch rapid updates
+5. Notifications are debounced (5-second window) to batch rapid updates; a steady stream syncs at most a minute after its first notification
 
 ### Subscription Lifecycle
 

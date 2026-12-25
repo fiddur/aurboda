@@ -17,6 +17,7 @@ import {
 import type { OuraDataType } from './sync.ts'
 
 import { auditError, auditInfo } from '../../services/audit-log.ts'
+import { keyedDebouncer } from '../../services/keyed-debouncer.ts'
 import { type TypedRouter, typedRouter } from '../../typed-router.ts'
 import { validateBody, validateQuery } from '../../validation.ts'
 import { OURA_DATA_TYPES, ouraWebhookDataTypeMap, type OuraWebhookDataType } from './webhook-api.ts'
@@ -43,37 +44,23 @@ const isOuraWebhookDataType = (value: string): value is OuraWebhookDataType =>
 
 export const createOuraWebhookRouter = (deps: OuraWebhookRouterDeps): OuraWebhookRouter => {
   const router = typedRouter() as OuraWebhookRouter
-  const pendingSyncs = new Map<string, { timeout: NodeJS.Timeout; firstAt: number }>()
-
-  const scheduleDebouncedSync = (username: string, dataType: OuraDataType): void => {
-    const key = `${username}:${dataType}`
-
-    const existing = pendingSyncs.get(key)
-    if (existing) clearTimeout(existing.timeout)
-    const at = Date.now()
-    const firstAt = existing?.firstAt ?? at
-
-    const timeout = setTimeout(
-      () => {
-        pendingSyncs.delete(key)
-        deps.syncOuraDataTypeForUser(username, dataType).catch((error) => {
-          auditError(username, 'sync', `Webhook-triggered Oura sync failed for ${dataType}`, {
-            error: String(error),
-          })
+  const syncs = keyedDebouncer<{ username: string; dataType: OuraDataType }>({
+    maxWaitMs: MAX_WAIT_MS,
+    ms: DEBOUNCE_MS,
+    now: deps.now,
+    run: (_key, { dataType, username }) => {
+      deps.syncOuraDataTypeForUser(username, dataType).catch((error) => {
+        auditError(username, 'sync', `Webhook-triggered Oura sync failed for ${dataType}`, {
+          error: String(error),
         })
-      },
-      Math.min(DEBOUNCE_MS, firstAt + MAX_WAIT_MS - at),
-    )
+      })
+    },
+  })
 
-    pendingSyncs.set(key, { firstAt, timeout })
-  }
+  const scheduleDebouncedSync = (username: string, dataType: OuraDataType): void =>
+    syncs.schedule(`${username}:${dataType}`, { dataType, username })
 
-  router.clearPendingWebhookSyncs = (): void => {
-    for (const { timeout } of pendingSyncs.values()) {
-      clearTimeout(timeout)
-    }
-    pendingSyncs.clear()
-  }
+  router.clearPendingWebhookSyncs = (): void => syncs.clear()
 
   router.get<
     Record<string, never>,
