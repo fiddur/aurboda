@@ -8,7 +8,9 @@ import {
   type ArticleExportResponse,
   type BaseResponse,
   type CreateArticleBody,
+  type CreateTextPostBody,
   createArticleBodySchema,
+  createTextPostBodySchema,
   type CreateArticleDraftBody,
   type PostMention,
   createArticleDraftBodySchema,
@@ -130,6 +132,7 @@ import {
 } from '../services/post-tags.ts'
 import { getSettings } from '../services/settings.ts'
 import { DEFAULT_TAG_ACTOR_HOST } from '../services/tag-actor-host.ts'
+import { createTextPostFor, textPostEdit } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
@@ -159,6 +162,9 @@ export interface FeedDeliver {
   createdArticle: (user: string, post: FeedPostRecord) => void
   /** `droppedMentions` are the accounts the edit stopped mentioning, sent the `Update` as well. */
   updatedArticle: (user: string, post: FeedPostRecord, droppedMentions?: PostMention[]) => void
+  createdText: (user: string, post: FeedPostRecord) => void
+  /** `droppedMentions` are the accounts the edit stopped mentioning, sent the `Update` as well. */
+  updatedText: (user: string, post: FeedPostRecord, droppedMentions?: PostMention[]) => void
   createdChallenge: (user: string, post: FeedPostRecord) => void
   updatedChallenge: (user: string, post: FeedPostRecord) => void
   createdExercise: (user: string, post: FeedPostRecord) => void
@@ -639,6 +645,19 @@ export const createFeedRouter = (
     },
   )
 
+  // Registered before the generic `/:postId` routes.
+  router.post<Record<string, never>, FeedPostResponse, CreateTextPostBody>(
+    '/texts',
+    authMiddleware,
+    validateBody(createTextPostBodySchema),
+    async (req, res) => {
+      const user = req.user!
+      const record = await createTextPostFor(articleMentions, user, req.body)
+      deliver?.createdText(user, record)
+      res.json({ post: await serializeFeedPost(user, record, { webHost }), success: true })
+    },
+  )
+
   // Article posts (long-form: title + prose + inline chart/correlation blocks).
   // Create/edit have their own body shape; delete reuses `DELETE /:postId`.
   // Registered before the generic `/:postId` routes. Federated as a `Note`
@@ -792,6 +811,9 @@ export const createFeedRouter = (
           ? undefined
           : await resolveEditedPostMentions(user, existing.activity_id, req.body.mention_people)
       if (mentioned && !mentioned.ok) return res.status(400).json(refusalBody(mentioned))
+      const textEdit =
+        existing.kind === 'text' ? await textPostEdit(articleMentions, user, existing, message) : undefined
+      if (textEdit && !textEdit.ok) return res.status(400).json({ error: textEdit.error, success: false })
       const retag = await loadEditedPostTags(user, req.params.postId, { message, tags: req.body.tags })
       if (!retag.found) return res.status(404).json({ error: 'Feed post not found', success: false })
       const record = await updateFeedPost(user, req.params.postId, {
@@ -800,7 +822,7 @@ export const createFeedRouter = (
         include_exercises: req.body.include_exercises,
         include_map: req.body.include_map,
         included_metrics: req.body.included_metrics,
-        mentions: mentioned?.mentions,
+        mentions: textEdit ? textEdit.mentions : mentioned?.mentions,
         message,
         series_metrics: req.body.series_metrics,
         tags: retag.tags,

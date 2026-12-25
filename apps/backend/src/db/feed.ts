@@ -127,6 +127,15 @@ export interface DashboardPostInput {
   tags?: string[]
 }
 
+export interface TextPostInput {
+  visibility: FeedVisibility
+  /** The post's whole text (plain text), non-blank. */
+  message: string
+  tags?: string[]
+  /** The handles typed in the text that resolved; omitted stores none. */
+  mentions?: PostMention[]
+}
+
 /**
  * Input for a `reply` post: the reply text plus what it answers. Every target
  * field is resolved server-side from the timeline entry being replied to, so a
@@ -352,6 +361,17 @@ export const createReplyPost = async (user: string, input: ReplyPostInput): Prom
       input.tags ?? [],
       input.challenge_uri ?? null,
     ],
+  )
+  return mapFeedPost(result.rows[0])
+}
+
+export const createTextPost = async (user: string, input: TextPostInput): Promise<FeedPostRecord> => {
+  const result = await query<FeedPostRow>(
+    user,
+    `INSERT INTO feed_posts (kind, visibility, message, tags, mentions)
+     VALUES ('text', $1, $2, $3, $4)
+     RETURNING ${FEED_POST_COLUMNS}`,
+    [input.visibility, input.message, input.tags ?? [], JSON.stringify(input.mentions ?? [])],
   )
   return mapFeedPost(result.rows[0])
 }

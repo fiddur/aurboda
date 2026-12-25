@@ -193,6 +193,7 @@ describe('Article feed routes (integration)', () => {
       createdDashboard: vi.fn(),
       createdExercise: vi.fn(),
       createdReply: vi.fn(),
+      createdText: vi.fn(),
       deleted: vi.fn(),
       updated: vi.fn(),
       updatedArticle: vi.fn(),
@@ -200,6 +201,7 @@ describe('Article feed routes (integration)', () => {
       updatedDashboard: vi.fn(),
       updatedExercise: vi.fn(),
       updatedReply: vi.fn(),
+      updatedText: vi.fn(),
     }
     const spied = startApp(deliver)
     try {
@@ -225,9 +227,11 @@ describe('Article feed routes (integration)', () => {
       created: vi.fn(),
       createdArticle: vi.fn(),
       createdReply: vi.fn(),
+      createdText: vi.fn(),
       deleted: vi.fn(),
       updated: vi.fn(),
       updatedReply: vi.fn(),
+      updatedText: vi.fn(),
       createdChallenge: vi.fn(),
       updatedArticle: vi.fn(),
       updatedChallenge: vi.fn(),
@@ -263,6 +267,7 @@ describe('Article feed routes (integration)', () => {
       createdDashboard: vi.fn(),
       createdExercise: vi.fn(),
       createdReply: vi.fn(),
+      createdText: vi.fn(),
       deleted: vi.fn(),
       updated: vi.fn(),
       updatedArticle: vi.fn(),
@@ -270,6 +275,7 @@ describe('Article feed routes (integration)', () => {
       updatedDashboard: vi.fn(),
       updatedExercise: vi.fn(),
       updatedReply: vi.fn(),
+      updatedText: vi.fn(),
     }
     const resolveRemote = vi.fn(async (_user: string, handle: string) =>
       handle === '@anna@example.social' ? 'https://example.social/users/anna' : null,
@@ -514,6 +520,7 @@ describe('POST /feed/challenges (share a challenge — #994)', () => {
       createdArticle: vi.fn(),
       createdChallenge: vi.fn(),
       createdReply: vi.fn(),
+      createdText: vi.fn(),
       deleted: vi.fn(),
       updated: vi.fn(),
       updatedArticle: vi.fn(),
@@ -523,6 +530,7 @@ describe('POST /feed/challenges (share a challenge — #994)', () => {
       updatedDashboard: vi.fn(),
       updatedExercise: vi.fn(),
       updatedReply: vi.fn(),
+      updatedText: vi.fn(),
     }
     app = startApp(deliver, undefined, 'https://aurboda.example')
   }, CONTAINER_TIMEOUT)
@@ -652,6 +660,7 @@ describe('POST /feed/exercises (share an exercise — #1398)', () => {
       createdDashboard: vi.fn(),
       createdExercise: vi.fn(),
       createdReply: vi.fn(),
+      createdText: vi.fn(),
       deleted: vi.fn(),
       updated: vi.fn(),
       updatedArticle: vi.fn(),
@@ -659,6 +668,7 @@ describe('POST /feed/exercises (share an exercise — #1398)', () => {
       updatedDashboard: vi.fn(),
       updatedExercise: vi.fn(),
       updatedReply: vi.fn(),
+      updatedText: vi.fn(),
     }
     app = startApp(deliver, undefined, 'https://aurboda.example')
   }, CONTAINER_TIMEOUT)
@@ -805,6 +815,7 @@ describe('POST /feed/dashboards (share a dashboard period — #1505)', () => {
       createdDashboard: vi.fn(),
       createdExercise: vi.fn(),
       createdReply: vi.fn(),
+      createdText: vi.fn(),
       deleted: vi.fn(),
       updated: vi.fn(),
       updatedArticle: vi.fn(),
@@ -812,6 +823,7 @@ describe('POST /feed/dashboards (share a dashboard period — #1505)', () => {
       updatedDashboard: vi.fn(),
       updatedExercise: vi.fn(),
       updatedReply: vi.fn(),
+      updatedText: vi.fn(),
     }
     app = startApp(deliver, undefined, 'https://aurboda.example')
   }, CONTAINER_TIMEOUT)
@@ -1265,6 +1277,7 @@ describe('Article drafts (/feed/article-drafts)', () => {
     createdDashboard: vi.fn(),
     createdExercise: vi.fn(),
     createdReply: vi.fn(),
+    createdText: vi.fn(),
     deleted: vi.fn(),
     updated: vi.fn(),
     updatedArticle: vi.fn(),
@@ -1272,6 +1285,7 @@ describe('Article drafts (/feed/article-drafts)', () => {
     updatedDashboard: vi.fn(),
     updatedExercise: vi.fn(),
     updatedReply: vi.fn(),
+    updatedText: vi.fn(),
   })
   const draftArticle = () => ({
     blocks: [
@@ -1874,5 +1888,118 @@ describe('Mentioning people in an activity share', () => {
     const cleared = await app.request.patch(`/feed/${id}`).send({ mention_people: [] })
     expect(cleared.body.post.mentions).toBeUndefined()
     expect(cleared.body.post.content).not.toContain('u-url mention')
+  })
+})
+
+describe('POST /feed/texts', () => {
+  const anna = { actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' }
+  const createdText = vi.fn()
+  const updatedText = vi.fn()
+  const updated = vi.fn()
+  let app: { close: () => Promise<void>; request: ReturnType<typeof supertest> }
+
+  beforeAll(async () => {
+    await startTestDb()
+    const server = express()
+      .use(express.json())
+      .use(
+        '/feed',
+        createFeedRouter(
+          auth,
+          { createdText, updated, updatedText } as unknown as FeedDeliver,
+          undefined,
+          undefined,
+          'https://aurboda.example',
+          undefined,
+          undefined,
+          undefined,
+          {},
+          {
+            resolveRemote: async (_user, handle) => (handle === anna.handle ? anna.actor_uri : null),
+            userExists: async () => false,
+            webHost: 'https://aurboda.example',
+          },
+        ),
+      )
+      .listen(0)
+    app = {
+      close: () =>
+        new Promise<void>((resolve) => {
+          server.closeAllConnections()
+          server.close(() => resolve())
+        }),
+      request: supertest(`http://127.0.0.1:${(server.address() as AddressInfo).port}`),
+    }
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await app.close()
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+    vi.clearAllMocks()
+  })
+
+  test('publishes the text with only its typed tags and resolved mentions, and federates it', async () => {
+    const res = await app.request
+      .post('/feed/texts')
+      .send({ message: '  Hi @anna@example.social, **see** #Reading\n' })
+    expect(res.status).toBe(200)
+    expect(res.body.post).toMatchObject({
+      kind: 'text',
+      mentions: [anna],
+      message: 'Hi @anna@example.social, **see** #Reading',
+      tags: ['reading'],
+      visibility: 'public',
+    })
+    expect(res.body.post.content).toContain(`<a href="${anna.actor_uri}" class="u-url mention">`)
+    expect(res.body.post.content).toContain('**see**')
+    expect(createdText).toHaveBeenCalledWith(
+      getTestUser(),
+      expect.objectContaining({ id: res.body.post.id, kind: 'text' }),
+    )
+    const list = await app.request.get('/feed')
+    expect(list.body.posts[0].content).toBe(res.body.post.content)
+  })
+
+  test('400 on blank text, and nothing is published', async () => {
+    const res = await app.request.post('/feed/texts').send({ message: ' \n ' })
+    expect(res.status).toBe(400)
+    expect(res.body.error).toContain('A text post needs its text')
+    expect(createdText).not.toHaveBeenCalled()
+    expect((await app.request.get('/feed')).body.posts).toEqual([])
+  })
+
+  test('an edit of the text re-resolves its mentions and tags and sends updatedText', async () => {
+    const created = await app.request.post('/feed/texts').send({ message: 'Hi @anna@example.social #one' })
+    const id = created.body.post.id as string
+
+    const moved = await app.request.patch(`/feed/${id}`).send({ visibility: 'unlisted' })
+    expect(moved.body.post).toMatchObject({ mentions: [anna], tags: ['one'], visibility: 'unlisted' })
+
+    const edited = await app.request.patch(`/feed/${id}`).send({ message: 'Hi all #two' })
+    expect(edited.status).toBe(200)
+    expect(edited.body.post).toMatchObject({ message: 'Hi all #two', tags: ['two'] })
+    expect(edited.body.post.mentions).toBeUndefined()
+    expect(updatedText).toHaveBeenCalledTimes(2)
+    expect(updatedText).toHaveBeenLastCalledWith(getTestUser(), expect.objectContaining({ id }), [anna])
+    expect(updated).not.toHaveBeenCalled()
+  })
+
+  test('an empty people list leaves the mentions typed in the text', async () => {
+    const created = await app.request.post('/feed/texts').send({ message: 'Hi @anna@example.social' })
+    const res = await app.request.patch(`/feed/${created.body.post.id}`).send({ mention_people: [] })
+    expect(res.status).toBe(200)
+    expect(res.body.post.mentions).toEqual([anna])
+  })
+
+  test('an edit that clears the text is refused', async () => {
+    const created = await app.request.post('/feed/texts').send({ message: 'Hello' })
+    const res = await app.request.patch(`/feed/${created.body.post.id}`).send({ message: ' ' })
+    expect(res.status).toBe(400)
+    expect(res.body).toEqual({ error: 'A text post needs its text', success: false })
+    expect(updatedText).not.toHaveBeenCalled()
   })
 })

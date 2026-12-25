@@ -122,6 +122,8 @@ import {
   buildFeedNote,
   buildReplyNote,
   buildReplyNoteCreate,
+  buildTextNote,
+  buildTextNoteCreate,
   contextThreadSignal,
   deliverToRelays,
   type FeedDeliveryDeps,
@@ -130,6 +132,7 @@ import {
   toDeliverableDashboard,
   toDeliverableExercise,
   toDeliverableReply,
+  toDeliverableText,
 } from './deliver.ts'
 import { orderedFrom } from './delivery-order.ts'
 import { exerciseNoteContent } from './exercise-object.ts'
@@ -1460,6 +1463,8 @@ export const createFeedFederation = (
       }
       const reply = toDeliverableReply(post)
       if (reply != null) return buildReplyNote(ctx, identifier, reply)
+      const text = toDeliverableText(post)
+      if (text != null) return buildTextNote(ctx, identifier, text)
       if (post.activity_id == null) return null
       // Resolve the merged-span activity so the served Note matches what the user
       // shared (and what we delivered), not just the anchor sub-activity (#881).
@@ -1552,6 +1557,8 @@ export const createFeedFederation = (
             }
             const reply = toDeliverableReply(post)
             if (reply != null) return buildReplyNoteCreate(ctx, identifier, reply)
+            const text = toDeliverableText(post)
+            if (text != null) return buildTextNoteCreate(ctx, identifier, text)
             if (post.activity_id == null) return null
             const activity = await resolveFeedActivity(identifier, post.activity_id)
             return activity == null ? null : buildFeedCreate(ctx, identifier, post, activity, apiBaseUrl)

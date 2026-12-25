@@ -85,6 +85,7 @@ export const OPEN_WORLD_TOOLS = new Set([
   'approve_follower',
   'boost_timeline_post',
   'create_article',
+  'create_text_post',
   'delete_feed_post',
   'disconnect_nextcloud',
   'discover_challenges',

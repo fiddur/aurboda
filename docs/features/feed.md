@@ -211,6 +211,19 @@ data · October 2026`), the note, then **one line per figure widget** in config 
   MCP tool); `POST /feed/dashboards/preview` (`preview_dashboard_period_share`) returns the
   exact `Note` HTML, structured payload and tags without creating a post.
 
+- **`text`** — **a short post that is nothing but plain text** (#2588), at most 2000
+  characters, held in `message`. It is not markdown: `**x**`, `[a](b)` and HTML show as typed.
+  Blank lines separate paragraphs, single line breaks are kept, and `http(s)` addresses become
+  links. A typed `@user@host` that resolves to an account (at most ten) becomes a mention: stored in `mentions`,
+  linked, tagged on the `Note`, addressed in `cc` and delivered to that account; one that does
+  not resolve stays plain text. Typed `#tags` are its only [hashtags](#hashtags).
+  Published via `POST /feed/texts` (and the `create_text_post` MCP tool), `public` unless
+  another `visibility` is given; edited via `PATCH /feed/:postId` (`update_feed_post`), which
+  resolves the mentions of the new text again and refuses to clear it (400), and deleted like
+  any post. Federates as a `Note` without a `name`, so Mastodon shows an ordinary status.
+  The web shows a text post in the feed, on the public profile and on its permalink page, but
+  has no box to write or edit one yet.
+
 An **`activity`** feed post references one of the user's activities and records the
 explicit metric selection that bounds what is shared:
 
@@ -455,7 +468,7 @@ blocks; code spans, fences and URL fragments do not count):
 The list is cut at 10 in that order (automatic or explicit first, then typed), so a typed tag
 past the cap stays plain text.
 
-A **reply** gets only the tags typed in it. An [auto-share rule](auto-share-rules.md) with
+A **reply** or a **text post** gets only the tags typed in it. An [auto-share rule](auto-share-rules.md) with
 its own `tags` uses them in place of the default tags; the kind tag still follows the setting.
 Editing a post with an explicit `tags` list replaces its tags (plus those typed in the text);
 editing only the message keeps the stored tags and swaps the tags typed in the old text for
@@ -1746,7 +1759,8 @@ Owner-facing (authenticated, scoped to the caller):
 | `POST /feed/articles/preview`                     | Article **[preview](#preview)** (#1605): the Note content, figures, publish error and a Mastodon web UI emulation; creates nothing                                                                           |
 | `/feed/images` (+`/:id`)                          | [Pictures](#pictures) added to what I write: upload (multipart `image`), list, delete                                                                                                                        |
 | `GET /feed/articles/:postId/export`               | Export an article as paste-ready markdown (title + prose + one image link per block) for Reddit/text-only destinations                                                                                       |
-| `PATCH /feed/:postId`                             | Edit an activity post's selection / visibility / attachments                                                                                                                                                 |
+| `POST /feed/texts`                                | Publish a short **plain text post** (web addresses, typed `@user@host` mentions and `#tags` linked)                                                                                                          |
+| `PATCH /feed/:postId`                             | Edit an activity post's selection / visibility / attachments, or a text post's text                                                                                                                          |
 | `DELETE /feed/:postId`                            | Unpublish any post (an activity post's public series stops resolving)                                                                                                                                        |
 | `GET /feed/following`                             | List the actors I follow (accepted + pending)                                                                                                                                                                |
 | `POST /feed/following`                            | Follow an actor by handle (`@user@host` or actor URL)                                                                                                                                                        |
@@ -1829,7 +1843,7 @@ The public profile page (`/u/:username`, from
 email is never part of the actor or any public response.
 
 The owner-facing capability is also available over MCP as `list_feed`, `get_feed_post`, `share_activity`,
-`preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
+`preview_activity_share`, `share_challenge`, `share_exercise`, `preview_exercise_share`, `share_dashboard_period`, `preview_dashboard_period_share`, `create_text_post`, `create_article`, `update_article`, `preview_article`, the [article draft](#article-drafts) tools, `export_article_markdown`, `update_feed_post`,
 `delete_feed_post`, `list_following`, `follow_actor`, `unfollow_actor`, `resolve_fediverse_url`, `list_followed_tags`,
 `follow_tag`, `set_followed_tag_notify`, `unfollow_tag`, `list_followers`,
 `approve_follower`, `reject_follower`, `list_timeline`, `like_timeline_post`,
@@ -1847,7 +1861,7 @@ toggled with the `manually_approve_followers` user setting (`get_user_settings` 
 
 Feed posts live in the user's own database in the `feed_posts` table (unpublished
 [article drafts](#article-drafts) live apart, in `article_drafts`, and [pictures](#pictures) in `feed_image`). A `kind` column
-discriminates an `activity` post from an `article`, `challenge`, `exercise`, `dashboard` or `reply` post; an
+discriminates an `activity` post from an `article`, `challenge`, `exercise`, `dashboard`, `reply` or `text` post; an
 article's content (title + default window + ordered blocks) lives in a nullable `article` JSONB
 column, a challenge share's link payload (name + canonical URL + optional host identity)
 in a nullable `challenge` JSONB column, an exercise share's pointer and opt-ins (type, item
@@ -1861,7 +1875,8 @@ taken at reply time like `timeline_entry.handle`) — with the reply text in `me
 three are resolved server-side from the timeline entry being replied to, never client-supplied.
 A partial index on `(in_reply_to_uri, created_at)` backs the own-replies merge into a thread
 snapshot. A nullable `message` column holds the author's
-personal message (plain text; NULL when none was shared). `activity_id` is a
+personal message (plain text; NULL when none was shared), and is all a **text** post has besides its
+tags and mentions. `activity_id` is a
 **soft reference** (no foreign key): activities are soft-deleted and the series lookup
 re-checks `deleted_at` at query time, so a removed activity simply stops resolving rather
 than cascading a delete. A GIN index over `series_metrics` backs the public series
@@ -1869,7 +1884,7 @@ endpoint's authorization check, and another over `tags` (`TEXT[]`, the post's
 [hashtags](#hashtags)) the profile's `?tag=` filter. Each post also holds an unguessable `image_token`
 (defaulted at insert) that gates its `followers`-only image URLs, and `mentions` (JSONB, default
 `[]`): the accounts an activity share [mentions](sharing.md#mentioning-people-in-an-activity-share),
-each `{ actor_uri, handle }`, never a person's id or name. Deleting a
+or those whose handles are typed in an article or a text post, each `{ actor_uri, handle }`, never a person's id or name. Deleting a
 `public`/`unlisted` post hard-deletes its row
 and, in the same statement, records its id in `feed_tombstone` so the object id can still
 answer `410 Gone`. Followers live in `feed_follower` (keyed by the follower's `actor_uri`,

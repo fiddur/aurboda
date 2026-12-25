@@ -28,6 +28,9 @@ export const withoutParticipantsDelivery = (deliver: FeedDeliver): FeedDeliver =
   createdReply: (user, post, authorInbox) => {
     if (deliverable(post)) deliver.createdReply(user, post, authorInbox)
   },
+  createdText: (user, post) => {
+    if (deliverable(post)) deliver.createdText(user, post)
+  },
   deleted: (user, post, stamps) => {
     if (deliverable(post)) deliver.deleted(user, post, stamps)
   },
@@ -48,6 +51,9 @@ export const withoutParticipantsDelivery = (deliver: FeedDeliver): FeedDeliver =
   },
   updatedReply: (user, post) => {
     if (deliverable(post)) deliver.updatedReply(user, post)
+  },
+  updatedText: (user, post, droppedMentions) => {
+    if (deliverable(post)) deliver.updatedText(user, post, droppedMentions)
   },
 })
 
@@ -77,6 +83,9 @@ export const deliverFeedPostEdit = (
   if (record.kind === 'article') {
     if (dropped.length > 0) deliver.updatedArticle(user, record, dropped)
     else deliver.updatedArticle(user, record)
+  } else if (record.kind === 'text') {
+    if (dropped.length > 0) deliver.updatedText(user, record, dropped)
+    else deliver.updatedText(user, record)
   } else if (record.kind === 'challenge') deliver.updatedChallenge(user, record)
   else if (record.kind === 'exercise') deliver.updatedExercise(user, record)
   else if (record.kind === 'dashboard') deliver.updatedDashboard(user, record)
