@@ -105,6 +105,52 @@ describe('createRolePool', () => {
     expect(fake.client(1).release).toHaveBeenCalledTimes(1)
   })
 
+  describe('when the database does not exist', () => {
+    const missing = Object.assign(new Error('database "aurboda_x" does not exist'), { code: '3D000' })
+    const failingPool = (connect: PoolLike['connect']) => {
+      const pool = { connect: vi.fn(connect), end: vi.fn(async () => {}), on: vi.fn() }
+      const onMissingDatabase = vi.fn()
+      const db = createRolePool({ database: 'aurboda_x' }, 'x', () => pool, onMissingDatabase)
+      return { db, onMissingDatabase, pool }
+    }
+
+    test('tells its owner once and ends when every waiting checkout has its answer', async () => {
+      const rejects: ((err: Error) => void)[] = []
+      const { db, onMissingDatabase, pool } = failingPool(
+        () => new Promise((_resolve, reject) => void rejects.push(reject)),
+      )
+      const first = db.query('SELECT 1')
+      const second = db.connect()
+
+      rejects[0]!(missing)
+      await expect(first).rejects.toBe(missing)
+      expect(onMissingDatabase).toHaveBeenCalledTimes(1)
+      expect(pool.end).not.toHaveBeenCalled()
+
+      rejects[1]!(missing)
+      await expect(second).rejects.toBe(missing)
+      expect(onMissingDatabase).toHaveBeenCalledTimes(1)
+      expect(pool.end).toHaveBeenCalledTimes(1)
+    })
+
+    test('keeps answering the same error without connecting again, and can still be ended', async () => {
+      const { db, pool } = failingPool(() => Promise.reject(missing))
+      await expect(db.query('SELECT 1')).rejects.toBe(missing)
+      await expect(db.query('SELECT 1')).rejects.toBe(missing)
+      await db.end()
+
+      expect(pool.connect).toHaveBeenCalledTimes(1)
+      expect(pool.end).toHaveBeenCalledTimes(1)
+    })
+
+    test('stays open after any other failed connect', async () => {
+      const { db, onMissingDatabase, pool } = failingPool(() => Promise.reject(new Error('refused')))
+      await expect(db.query('SELECT 1')).rejects.toThrow('refused')
+      expect(onMissingDatabase).not.toHaveBeenCalled()
+      expect(pool.end).not.toHaveBeenCalled()
+    })
+  })
+
   test('end() ends the pool', async () => {
     const fake = fakePool({ checkouts: [] })
     await build(fake).end()

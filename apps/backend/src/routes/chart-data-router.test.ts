@@ -1,9 +1,10 @@
-import type { RequestHandler } from 'express'
+import type { ErrorRequestHandler, RequestHandler } from 'express'
 
 import express from 'express'
 import supertest from 'supertest'
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
+import { errorResponseBody, httpError, isHttpError } from '../http-error.ts'
 import { getChartData } from '../services/chart-data.ts'
 import { getChartFirstDay } from '../services/chart-first-day.ts'
 import { createChartDataRouter } from './chart-data-router.ts'
@@ -50,6 +51,31 @@ describe('GET /chart-data tz', () => {
     const res = await supertest(app).get(`${base}&tz=Mars/Olympus_Mons`)
     expect(res.status).toBe(400)
     expect(getChartData).not.toHaveBeenCalled()
+  })
+})
+
+describe('GET /chart-data with a pattern the database refuses', () => {
+  const erring = express()
+  erring.use('/chart-data', createChartDataRouter(auth))
+  erring.use(((err, _req, res, _next) => {
+    const status = isHttpError(err) ? err.status : 500
+    res.status(status).json(errorResponseBody(err, status))
+  }) as ErrorRequestHandler)
+
+  test('both routes answer the 400', async () => {
+    const refusal = httpError(400, 'The pattern took too long to match')
+    vi.mocked(getChartData).mockRejectedValueOnce(refusal)
+    vi.mocked(getChartFirstDay).mockRejectedValueOnce(refusal)
+
+    const answers = [
+      await supertest(erring).get(base),
+      await supertest(erring).get('/chart-data/first-day?source_type=tag&pattern=x'),
+    ]
+
+    for (const res of answers) {
+      expect(res.status).toBe(400)
+      expect(res.body).toEqual({ error: 'The pattern took too long to match', success: false })
+    }
   })
 })
 

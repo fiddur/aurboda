@@ -1,6 +1,8 @@
 import { Pool, type PoolClient, type PoolConfig, type QueryResult, type QueryResultRow } from 'pg'
 import format from 'pg-format'
 
+import { isMissingDatabase } from './pg-errors.ts'
+
 /** Row type defaults to `any`, as in `pg` itself, so untyped call sites keep compiling. */
 export interface Queryable {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -18,15 +20,21 @@ export interface PoolLike {
   on: (event: 'error', listener: (err: Error) => void) => unknown
 }
 
+export type MakePool = (config: PoolConfig) => PoolLike
+
 /**
  * A pool whose every physical connection runs `SET ROLE role` once before its
  * first use. A client whose role could not be applied is destroyed rather than
  * handed out, so no statement ever runs as the bare service role.
+ *
+ * When its database turns out not to exist, the pool calls `onMissingDatabase`
+ * and ends itself; whoever still holds it keeps getting that same error.
  */
 export const createRolePool = (
   config: PoolConfig,
   role?: string,
-  makePool: (config: PoolConfig) => PoolLike = (c) => new Pool(c),
+  makePool: MakePool = (c) => new Pool(c),
+  onMissingDatabase: () => void = () => {},
 ): UserDb => {
   const pool = makePool(config)
   // Without a listener, an error on an idle client crashes the process.
@@ -36,8 +44,34 @@ export const createRolePool = (
 
   const roleApplied = new WeakSet<PoolClient>()
 
+  let ended: Promise<void> | undefined
+  const end = (): Promise<void> => (ended ??= pool.end())
+
+  let missingDatabase: unknown
+  let checkingOut = 0
+
+  const checkOut = async (): Promise<PoolClient> => {
+    if (missingDatabase) throw missingDatabase
+    checkingOut += 1
+    try {
+      return await pool.connect()
+    } catch (err) {
+      if (!missingDatabase && isMissingDatabase(err)) {
+        missingDatabase = err
+        onMissingDatabase()
+      }
+      throw err
+    } finally {
+      checkingOut -= 1
+      // Not while others wait: `pg` never answers a checkout still queued when the pool ends.
+      if (missingDatabase && checkingOut === 0) {
+        end().catch((err) => console.error(`⚠️ Could not end the pool of ${config.database}:`, err))
+      }
+    }
+  }
+
   const connect = async (): Promise<PoolClient> => {
-    const client = await pool.connect()
+    const client = await checkOut()
     if (role === undefined || roleApplied.has(client)) return client
     try {
       await client.query(format('SET ROLE %L', role))
@@ -59,7 +93,7 @@ export const createRolePool = (
     }
   }
 
-  return { connect, end: () => pool.end(), query }
+  return { connect, end, query }
 }
 
 /**

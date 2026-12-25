@@ -48,7 +48,7 @@ import type { OuraWebhookManager } from '../services/oura-webhook-manager.ts'
 import type { PublicTagModeration } from '../services/public-tag-moderation.ts'
 import type { PublicTagActions } from '../services/public-tags.ts'
 import type { SyncProvider } from '../services/queries/index.ts'
-import type { TokenBucketLimiter } from '../services/rate-limit.ts'
+import type { SignupBudget, TokenBucketLimiter } from '../services/rate-limit.ts'
 import type { RelayActions } from '../services/relays.ts'
 import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { HrSettingsChanged, ProfileChanged } from '../services/settings.ts'
@@ -209,6 +209,7 @@ interface RestRoutesDeps {
   startEmailVerification: (username: string) => void
   accountPlans: AccountPlans
   sessionRevocation: SessionRevocation
+  signupBudget: SignupBudget
   authMiddleware: AnyMiddleware
   adminMiddleware: AnyMiddleware
   adminUsers: AdminUsers
@@ -321,6 +322,7 @@ export const mountRestRouters = ({
   startEmailVerification,
   accountPlans,
   sessionRevocation,
+  signupBudget,
   authMiddleware,
   adminMiddleware,
   adminUsers,
@@ -639,6 +641,7 @@ export const mountRestRouters = ({
       invitationAuth,
       loginMethods,
       recordPasskeyCount,
+      signupBudget,
       startEmailVerification,
       userDb,
       webAuthn,

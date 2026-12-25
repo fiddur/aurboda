@@ -61,7 +61,10 @@ app does; there is no admin setting for them.
 | Finding the sign-in provider for an email (`POST /auth/oidc/discover`, or an email typed into `POST /auth/login/next`), the lookups that go out to the email's domain ([sso.md](sso.md#providers-found-from-the-email-dynamic-registration))       | client IP    | 10 at once, then one a minute        |
 | The same lookups, per email domain; when spent, the domain's own origin is still tried, without WebFinger                                                                                                                                          | email domain | 20 at once, then one every 30 s      |
 | `POST /signup`, `POST /webauthn/signup/verify`, `POST /auth/oidc/signup` (new accounts)                                                                                                                                                            | client IP    | 5 at once, then one every 10 min     |
+| Accounts created by the same three; a refused or failed signup does not count. Refused as "Signups are temporarily limited"                                                                                                                        | everyone     | 30 at once, then one every 2 min     |
 | Everything under `/public`, `/u` and `/oembed`: public posts, articles and their images, OG images, avatars, banners, dashboards, tag pages, the structured feed payload                                                                           | client IP    | 300 at once, then three a second     |
+| A participant's challenge data (`GET /challenge-data/:username/:token`), which other instances poll                                                                                                                                                | client IP    | shared with `/public` above          |
+| Custom icons (`GET /icons/:user/:id`)                                                                                                                                                                                                              | client IP    | 1000 at once, then 20 a second       |
 | Uploads to an upload URL (`PUT` and `POST /uploads/:user/:token`)                                                                                                                                                                                  | client IP    | shared with `/public` above          |
 | Avatar, challenge banner, custom icon, feed picture and journal attachment uploads, and minting upload URLs (`POST /uploads`), REST and MCP (`add_feed_image`, `add_note_attachment`, `create_upload_url`) together                                | account      | 30 at once, then one every 6 s       |
 | `POST /account/email/verify`, `/account/recovery/request`, `/account/recovery/complete` (the emailed links)                                                                                                                                        | client IP    | shared with `POST /login` above      |
@@ -69,6 +72,11 @@ app does; there is no admin setting for them.
 | Password reset and recovery links                                                                                                                                                                                                                  | account      | 3 an hour, the rest dropped silently |
 | Admin test mails (`POST /admin/email/test`)                                                                                                                                                                                                        | admin        | 10 an hour                           |
 | Health Bridge pairing redeems (`POST /health-bridge/v1/pairing/redeem`, [health-bridge.md](health-bridge.md)); refused as `{ "error": "pairing_rate_limited" }`, the app's own shape                                                               | client IP    | 5 at once, then 5 a minute           |
+
+A client IP is an IPv4 address or, for IPv6, the whole /64 network, which is usually one customer
+line. The ceiling on accounts created by all clients together, about 700 a day, is there because
+each one creates a database; an instance that expects more should raise it in the code
+(`signups_total`).
 
 **Failed password logins** (`POST /login`, which connecting an MCP client also signs in through, and
 the Basic auth of [`POST /ownTracks`](owntracks.md#authentication), a wrong API token included) are
@@ -85,7 +93,8 @@ The per-IP limits need the client's real address. Behind the image's own nginx a
 out of the box; behind another reverse proxy set `TRUST_PROXY` (see
 [Behind your own proxy](docker.md#behind-your-own-proxy)). Until then the backend cannot tell
 visitors apart, so it leaves the per-IP limits off rather than put everyone in one bucket, and logs
-a warning saying so once; the per-username and per-account limits still apply.
+a warning saying so once; the per-username and per-account limits and the ceiling on
+new accounts still apply.
 
 ## Email (SMTP)
 

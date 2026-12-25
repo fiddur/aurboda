@@ -68,6 +68,7 @@ export type OidcSignupInfoResult =
 export type OidcSignupResult =
   | { ok: true; token: string; is_admin: boolean; username: string }
   | { ok: false; status: 400 | 403 | 409 | 500; error: string }
+  | { ok: false; status: 429; error: string; retry_after_seconds: number }
 
 export const OIDC_SIGNUP_UNFINISHED_ERROR = 'Could not finish the sign-up; try again'
 

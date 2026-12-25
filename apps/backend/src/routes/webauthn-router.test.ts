@@ -15,6 +15,7 @@ import type { WebAuthnService } from '../services/webauthn.ts'
 
 import * as dbIndex from '../db/index.ts'
 import * as webauthnDb from '../db/webauthn.ts'
+import { createSignupBudget, RATE_LIMITS, type SignupBudget } from '../services/rate-limit.ts'
 import { createWebAuthnRouter } from './webauthn-router.ts'
 
 vi.mock('../db/index.ts', async (importOriginal) => {
@@ -44,6 +45,7 @@ const buildApp = (
     authenticatedUser?: string | null
     loginMethods?: number
     recordPasskeyCount?: (username: string) => Promise<void>
+    signupBudget?: SignupBudget
   } = {},
 ) => {
   const app = express()
@@ -77,6 +79,7 @@ const buildApp = (
       } as unknown as InvitationAuth,
       loginMethods: options.loginMethods === undefined ? undefined : async () => options.loginMethods!,
       recordPasskeyCount: options.recordPasskeyCount,
+      signupBudget: options.signupBudget ?? createSignupBudget(Date.now),
       userDb: {} as Client,
       webAuthn: webAuthn as WebAuthnService,
     }),
@@ -596,6 +599,57 @@ describe('POST /webauthn/signup/verify', () => {
     expect(dbIndex.dropUserDb).toHaveBeenCalledWith(expect.anything(), 'bob')
     expect(deleteHandle).toHaveBeenCalledWith('bob')
     expect(deleteUserAccount).toHaveBeenCalledWith('bob')
+  })
+
+  test('spends the budget of new accounts only on an account that stays', async () => {
+    const webAuthn: Partial<WebAuthnService> = {
+      verifySignup: vi.fn(async () => ({
+        credential: {
+          backedUp: false,
+          counter: 0,
+          credentialId: 'cred-5',
+          deviceType: 'singleDevice',
+          publicKey: Buffer.from([1]),
+          transports: [],
+        },
+        userHandleUuid: '55555555-5555-5555-5555-555555555555',
+        verified: true,
+      })),
+    }
+    const signupBudget = createSignupBudget(() => 0)
+    for (let i = 1; i < RATE_LIMITS.signups_total.capacity; i++) signupBudget.take()
+    const insertHandle = vi.fn(async () => {})
+    const app = buildApp(webAuthn, {
+      centralDb: {
+        deleteWebAuthnUserHandle: vi.fn(async () => {}),
+        getAdminCount: vi.fn(async () => 1),
+        getAdmins: vi.fn(async () => []),
+        insertWebAuthnUserHandle: insertHandle,
+      },
+      signupBudget,
+    })
+    const signup = () =>
+      supertest(app).post('/webauthn/signup/verify').send({ response_json: '{}', username: 'dora' })
+
+    insertHandle.mockRejectedValueOnce(Object.assign(new Error('duplicate key'), { code: '23505' }))
+    expect((await signup()).status).toBe(409)
+    vi.mocked(dbIndex.makeNewUserDb).mockRejectedValueOnce(new Error('disk full'))
+    expect((await signup()).status).toBe(500)
+    vi.mocked(webauthnDb.insertWebAuthnCredential).mockRejectedValueOnce(new Error('disk full'))
+    expect((await signup()).status).toBe(500)
+    expect((await signup()).status).toBe(200)
+
+    insertHandle.mockClear()
+    vi.mocked(dbIndex.dropUserDb).mockClear()
+    const refused = await signup()
+    expect(refused.status).toBe(429)
+    expect(refused.headers['retry-after']).toBe('120')
+    expect(refused.body).toEqual({
+      error: 'Signups are temporarily limited. Try again in 120 seconds.',
+      success: false,
+    })
+    expect(insertHandle).not.toHaveBeenCalled()
+    expect(dbIndex.dropUserDb).not.toHaveBeenCalled()
   })
 
   test('rolls back when makeNewUserDb fails (drops potentially partial role + DB)', async () => {

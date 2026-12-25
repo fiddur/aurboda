@@ -59,6 +59,15 @@ describe('first day of a chart source', () => {
     expect(await getFirstActivityDayMatching(user, 'nothing', 'UTC')).toBeUndefined()
   })
 
+  test('getFirstActivityDayMatching: an invalid pattern is a 400', async () => {
+    const user = getTestUser()
+    await insertActivity(user, activity('running', '2021-02-03T08:00:00Z'))
+    await expect(getFirstActivityDayMatching(user, 'run(', 'UTC')).rejects.toMatchObject({
+      message: 'Not a valid pattern',
+      status: 400,
+    })
+  })
+
   test('getFirstCategoryDay: the category and its sub-categories, not a sibling', async () => {
     const user = getTestUser()
     const span = (path: string, start: string) =>

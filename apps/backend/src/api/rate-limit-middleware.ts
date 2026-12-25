@@ -1,12 +1,16 @@
 import type { Express, Request, RequestHandler, Response } from 'express'
 
+import { isIP, isIPv4, SocketAddress } from 'node:net'
+
 import type { BearerUser } from '../services/bearer-user.ts'
 
 import { httpError } from '../http-error.ts'
 import {
   createFailureBackoff,
+  createSignupBudget,
   createTokenBucketLimiter,
   RATE_LIMITS,
+  type SignupBudget,
   type TokenBucketLimiter,
   tooManyRequestsMessage,
 } from '../services/rate-limit.ts'
@@ -27,7 +31,22 @@ const withoutIpv4Mapping = (ip: string) => ip.replace(/^::ffff:(?=\d+\.\d+\.\d+\
 export const isPublicAddress = (ip: string): boolean => !isBlockedAddress(withoutIpv4Mapping(ip))
 
 /**
- * The client's address for per-IP limits, or undefined to skip them. A private
+ * What per-IP limits count an address as: an IPv4 address itself, however it is written, and an IPv6
+ * address by its /64, which is one customer line.
+ */
+export const rateLimitKey = (ip: string): string => {
+  const address = ip.split('%')[0]
+  if (isIP(address) !== 6) return ip
+  const canonical = withoutIpv4Mapping(new SocketAddress({ address, family: 'ipv6' }).address)
+  if (isIPv4(canonical)) return canonical
+  const [head, tail = []] = canonical.split('::').map((part) => part.split(':').filter(Boolean))
+  const zeros = Array<string>(8 - head.length - tail.length).fill('0')
+  const network = [...head, ...zeros, ...tail].slice(0, 4).map((group) => group.padStart(4, '0'))
+  return `${network.join(':')}::/64`
+}
+
+/**
+ * The client's {@link rateLimitKey} for per-IP limits, or undefined to skip them. A private
  * address means the request came from the LAN, or through a proxy in front of
  * nginx that `trust proxy` does not cover; limiting that address would put
  * every visitor in one bucket, so the IP limits stand aside and say so once.
@@ -36,7 +55,7 @@ export const createClientIp = (warn: (message: string) => void) => {
   let warned = false
   return (req: Request): string | undefined => {
     const ip = req.ip
-    if (ip && isPublicAddress(ip)) return ip
+    if (ip && isPublicAddress(ip)) return rateLimitKey(ip)
     const forwarded = req.get('x-forwarded-for')
     if (!warned && forwarded?.split(',').some((hop) => isPublicAddress(hop.trim()))) {
       warned = true
@@ -116,6 +135,8 @@ export interface RateLimits {
   authRequests: RequestHandler
   healthBridgeRedeems: RequestHandler
   signups: RequestHandler
+  signupBudget: SignupBudget
+  publicIcons: RequestHandler
   publicReads: RequestHandler
   uploads: RequestHandler
   failedLogins: FailedLogins
@@ -166,7 +187,9 @@ export const createRateLimits = ({ now, clientIp, accountOf, uploadLimiter }: Ra
       clientIp,
       refusePairingRateLimited,
     ),
+    publicIcons: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_icons, now), clientIp),
     publicReads: limitBy(createTokenBucketLimiter(RATE_LIMITS.public_reads, now), clientIp),
+    signupBudget: createSignupBudget(now),
     signups: limitBy(createTokenBucketLimiter(RATE_LIMITS.signups, now), clientIp),
     uploads: limitBy(uploadLimiter, accountOf),
   }
@@ -220,6 +243,8 @@ export const mountRateLimits = (httpd: Express, limits: RateLimits) => {
     limits.uploads,
   )
   httpd.use(['/public', '/u', '/oembed'], limits.publicReads)
+  httpd.get('/icons/:user/:id', limits.publicIcons)
+  httpd.get('/challenge-data/:username/:token', limits.publicReads)
   httpd.put('/uploads/:user/:token', limits.publicReads)
   httpd.post('/uploads/:user/:token', limits.publicReads)
 }
