@@ -10,6 +10,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
+import androidx.test.espresso.web.webdriver.DriverAtoms.findElement
+import androidx.test.espresso.web.webdriver.DriverAtoms.webClick
+import androidx.test.espresso.web.webdriver.DriverAtoms.webScrollIntoView
+import androidx.test.espresso.web.webdriver.Locator
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import net.aurboda.api.menu.notificationsLink
@@ -22,9 +26,9 @@ import org.junit.runner.RunWith
 
 /**
  * Logs in to the backend the emulator workflow starts (.github/workflows/android-emulator.yml),
- * opens every bottom tab and one embedded page, rotates and recreates the activity on that page, then
- * has its token refused, with a screenshot after each step. Its instrumentation arguments name the
- * server and the user; without them it is skipped.
+ * opens every bottom tab and one embedded page, rotates the activity on that page, follows a link
+ * inside it and recreates the activity there, then has its token refused, with a screenshot after each
+ * step. Its instrumentation arguments name the server and the user; without them it is skipped.
  */
 @RunWith(AndroidJUnit4::class)
 class SmokeTest {
@@ -77,12 +81,25 @@ class SmokeTest {
     assertOnNotificationsPage()
     steps.screenshot("rotated")
     rotateTo(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT, Configuration.ORIENTATION_PORTRAIT)
+    compose.activityRule.scenario.onActivity {
+      it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    steps.settle()
   }
 
   private fun staysOnThePageWhenRecreated() {
+    steps.inPage {
+      steps.webView()
+        .withElement(findElement(Locator.CSS_SELECTOR, "a[href='/settings#notifications']"))
+        .perform(webScrollIntoView())
+        .perform(webClick())
+    }
+    steps.settle()
+    steps.assertPageUrlContains("/settings")
     compose.activityRule.scenario.recreate()
     steps.settle()
-    assertOnNotificationsPage()
+    assertMoreSelected()
+    steps.assertPageUrlContains("/settings")
     steps.screenshot("recreated")
   }
 
@@ -101,8 +118,12 @@ class SmokeTest {
   }
 
   private fun assertOnNotificationsPage() {
-    compose.onNode(hasText("More") and isSelected()).assertExists()
+    assertMoreSelected()
     steps.assertPageUrlContains(notificationsLink.href)
+  }
+
+  private fun assertMoreSelected() {
+    compose.onNode(hasText("More") and isSelected()).assertExists()
   }
 
   /**
