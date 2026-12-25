@@ -11,6 +11,7 @@
  */
 
 import type { NutrientKey, TimeInterval } from '../../db/index.ts'
+import type { ProductivityRecord } from '../../db/types.ts'
 
 import {
   getEffectiveActivitiesInRange,
@@ -26,6 +27,8 @@ import { livePersonIdForRead } from '../activity-people.ts'
 import { getUserTimezone } from '../settings.ts'
 import { localDate } from '../sleep-debt.ts'
 import { sampleMean } from '../time-weighted-mean.ts'
+import { userRegex, type UserRegexRunner } from '../user-regex.ts'
+import { buildPatternMatcher } from './pattern-matcher.ts'
 
 /** Comparison used to turn a numeric value into a discrete event. */
 export interface ThresholdSpec {
@@ -126,15 +129,6 @@ const enumerateDays = (start: Date, end: Date): string[] => {
   return days
 }
 
-/** Case-insensitive regex match with a plain-substring fallback. */
-const matchesPattern = (value: string, pattern: string): boolean => {
-  try {
-    return new RegExp(pattern, 'i').test(value)
-  } catch {
-    return value.toLowerCase().includes(pattern.toLowerCase())
-  }
-}
-
 /** Apply a threshold (default: strictly greater than 0). */
 const passesThreshold = (value: number, threshold?: ThresholdSpec): boolean => {
   if (!threshold) return value > 0
@@ -169,13 +163,20 @@ const resolveActivity = async (
   selector: TagSelector | ActivitySelector,
   start: Date,
   end: Date,
+  runner: UserRegexRunner,
 ): Promise<ResolvedSeries> => {
   const activities = await getEffectiveActivitiesInRange(user, start, end)
   const measure = selector.kind === 'activity' ? (selector.measure ?? 'count') : 'count'
+  const matches = await buildPatternMatcher(
+    user,
+    [selector.pattern],
+    activities.map((act) => act.activity_type),
+    runner,
+  )
   const daily = new Map<string, number>()
 
   for (const act of activities) {
-    if (!matchesPattern(act.activity_type, selector.pattern)) continue
+    if (!matches(selector.pattern, act.activity_type)) continue
     const day = toUtcDay(act.start_time)
     const increment =
       measure === 'duration_min' && act.end_time
@@ -340,16 +341,18 @@ const resolveProductivity = async (
   selector: ProductivitySelector,
   start: Date,
   end: Date,
+  runner: UserRegexRunner,
 ): Promise<ResolvedSeries> => {
   const records = await getProductivity(user, start, end)
+  const haystack = (rec: ProductivityRecord): string =>
+    selector.kind === 'productivity_category'
+      ? (rec.resolved_category?.join(' > ') ?? rec.category ?? '')
+      : rec.activity
+  const matches = await buildPatternMatcher(user, [selector.pattern], records.map(haystack), runner)
   const daily = new Map<string, number>()
 
   for (const rec of records) {
-    const haystack =
-      selector.kind === 'productivity_category'
-        ? (rec.resolved_category?.join(' > ') ?? rec.category ?? '')
-        : rec.activity
-    if (!matchesPattern(haystack, selector.pattern)) continue
+    if (!matches(selector.pattern, haystack(rec))) continue
     const day = toUtcDay(rec.start_time)
     daily.set(day, (daily.get(day) ?? 0) + rec.duration_sec / 60)
   }
@@ -363,18 +366,19 @@ export const resolveSelector = (
   selector: Selector,
   start: Date,
   end: Date,
+  runner: UserRegexRunner = userRegex,
 ): Promise<ResolvedSeries> => {
   switch (selector.kind) {
     case 'tag':
     case 'activity':
-      return resolveActivity(user, selector, start, end)
+      return resolveActivity(user, selector, start, end, runner)
     case 'metric':
       return resolveMetric(user, selector, start, end)
     case 'nutrition':
       return resolveNutrition(user, selector, start, end)
     case 'productivity_category':
     case 'productivity_app':
-      return resolveProductivity(user, selector, start, end)
+      return resolveProductivity(user, selector, start, end, runner)
     case 'sensitivity':
       return resolveSensitivity(user, selector, start, end)
     case 'people':

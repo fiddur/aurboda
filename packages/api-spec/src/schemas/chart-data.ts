@@ -18,6 +18,7 @@ import {
   journalChartFilterShape,
 } from './journal-chart.ts'
 import { ianaTimezoneSchema } from './timezone.ts'
+import { matchPatternSchema } from './user-regex.ts'
 
 export const chartDataSourceTypeSchema = z
   .enum(['tag', 'metric', 'productivity_category', 'activity_type', 'journal'])
@@ -242,7 +243,7 @@ export const chartDataQuerySchema = z
     aggregation: chartDataAggregationSchema.default('count').meta({ description: 'Aggregation method' }),
     bucket_size: chartDataBucketSizeSchema.default('1d').meta({ description: 'Bucket size for aggregation' }),
     end: z.iso.datetime().meta({ description: 'End of time range (ISO 8601)' }),
-    pattern: z.string().optional().meta({
+    pattern: matchPatternSchema.optional().meta({
       description: 'Pattern to match (regex for activity types, metric name for metrics, category path)',
     }),
     source_type: chartDataSourceTypeSchema.meta({ description: 'Type of data source' }),
@@ -320,7 +321,7 @@ export const chartDataHttpQuerySchema = z
     ...journalChartFilterShape,
     bucket_size: z.enum(['1m', '5m', '15m', '1h', '1d', '1w', '1M']).optional(),
     end: z.string().meta({ description: 'End of time range (ISO 8601 string)' }),
-    pattern: z.string().optional().meta({ description: 'Pattern to match' }),
+    pattern: matchPatternSchema.optional().meta({ description: 'Pattern to match' }),
     source_type: chartDataSourceTypeSchema,
     start: z.string().meta({ description: 'Start of time range (ISO 8601 string)' }),
     activity_type_id: z
@@ -383,7 +384,7 @@ export type ChartDataResponse = z.infer<typeof chartDataResponseSchema>
 
 export const chartFirstDayQuerySchema = z
   .object({
-    pattern: z.string().optional().meta({
+    pattern: matchPatternSchema.optional().meta({
       description:
         "Activity type (with its subtypes), metric name, or category path; for source_type 'tag' a regex. Not used by the 'journal' source",
     }),

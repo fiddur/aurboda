@@ -11,8 +11,9 @@ import {
   upsertSyncState,
 } from '../../db/index.ts'
 import { buildScreentimeActivitySpans, spansToActivities } from '../../services/screentime-activities.ts'
-import { categorizeRecords, compileRules } from '../../services/screentime-categories.ts'
+import { categorizeRecords } from '../../services/screentime-categories.ts'
 import { ensureAllCategoriesHaveTypes } from '../../services/screentime-category-sync.ts'
+import { categoryResolver } from '../../services/screentime-rules.ts'
 import { rescuetimeClient } from './client.ts'
 
 /** Default start date for historical sync (30 days back) */
@@ -89,8 +90,9 @@ export const syncRescueTimeData = async (
     if (productivityRecords.length > 0) {
       const categories = await getScreentimeCategories(user)
       if (categories.length > 0) {
-        const compiledRules = compileRules(categories)
-        categorizeRecords(productivityRecords, compiledRules)
+        const resolver = categoryResolver(user, categories)
+        await categorizeRecords(productivityRecords, resolver)
+        await resolver.reportFailures()
       }
       await insertProductivity(user, productivityRecords)
 

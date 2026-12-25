@@ -258,7 +258,7 @@ The play usually arrives hours before Garmin syncs the activity. Both orders wor
 - **Activity first:** `POST /sync/media` triggers the same evaluation over the plays' span.
 
 Enrichment is idempotent: re-syncs write nothing when the value is unchanged. After editing the rule (say, a new
-`strip_pattern`, a regular expression of at most 200 characters), re-evaluation overwrites values the rule wrote
+`strip_pattern`, a JavaScript regular expression of at most 200 characters), re-evaluation overwrites values the rule wrote
 itself (`data._enriched_by` is the rule id and `data._enriched_values` records what it wrote), but never a value
 set by someone else or edited by hand after the rule wrote it: a hand-edited value no longer matches
 `_enriched_values`, so it is kept.

@@ -43,7 +43,7 @@ const DEFAULT_MAX_KEYS = 100_000
  * Drops idle entries once a minute, and the oldest ones past `maxKeys`, so a
  * flood of distinct keys cannot grow the map without bound.
  */
-const createKeyedState = <T>(
+export const createKeyedState = <T>(
   now: () => number,
   isIdle: (entry: T, at: number) => boolean,
   maxKeys: number,

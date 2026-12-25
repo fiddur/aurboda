@@ -2,13 +2,13 @@ import type { BrowserSegment, ProductivityPart } from '@aurboda/api-spec'
 
 import type { Queryable } from '../db/pool.ts'
 import type { ProductivitySegmentRow, ProductivitySegmentSource } from '../db/productivity-segments.ts'
+import type { CategoryResolver } from './screentime-rules.ts'
 
 import {
   getProductivitySegments,
   getProductivitySegmentSources,
   replaceProductivitySegments,
 } from '../db/productivity-segments.ts'
-import { type CompiledRule, resolveCategory } from './screentime-rules.ts'
 
 export interface RecordPart {
   offset_sec: number
@@ -71,22 +71,33 @@ export const recordParts = (record: {
   })
 }
 
-export const desiredSegmentRows = (
-  record: ProductivitySegmentSource,
-  compiledRules: CompiledRule[],
-): ProductivitySegmentRow[] =>
-  recordParts(record).map((part) => {
-    const start = new Date(record.start_time.getTime() + part.offset_sec * 1000)
-    return {
-      context: part.context,
-      duration_sec: part.duration_sec,
-      end_time: new Date(start.getTime() + part.duration_sec * 1000),
-      productivity_id: record.id,
-      resolved_category: resolveCategory(record.activity, part.title, compiledRules, part.match),
-      start_time: start,
-      title: part.title,
-    }
-  })
+/** The parts each record should have stored, in the order of the records. */
+export const desiredSegmentRows = async (
+  records: ProductivitySegmentSource[],
+  { resolve }: Pick<CategoryResolver, 'resolve'>,
+): Promise<ProductivitySegmentRow[][]> => {
+  const parts = records.map(recordParts)
+  const categories = await resolve(
+    records.flatMap(({ activity }, i) =>
+      parts[i].map(({ match, title }) => ({ activity, extra: match, title })),
+    ),
+  )
+  let next = 0
+  return records.map((record, i) =>
+    parts[i].map((part) => {
+      const start = new Date(record.start_time.getTime() + part.offset_sec * 1000)
+      return {
+        context: part.context,
+        duration_sec: part.duration_sec,
+        end_time: new Date(start.getTime() + part.duration_sec * 1000),
+        productivity_id: record.id,
+        resolved_category: categories[next++],
+        start_time: start,
+        title: part.title,
+      }
+    }),
+  )
+}
 
 export const toProductivityParts = (recordStart: Date, rows: ProductivitySegmentRow[]): ProductivityPart[] =>
   rows.map((row) => ({
@@ -114,7 +125,7 @@ export const sameSegmentRows = (a: ProductivitySegmentRow[], b: ProductivitySegm
 export const syncProductivitySegments = async (
   tx: Queryable,
   ids: string[],
-  compiledRules: CompiledRule[],
+  resolver: Pick<CategoryResolver, 'resolve'>,
 ): Promise<string[]> => {
   if (ids.length === 0) return []
   const sources = await getProductivitySegmentSources(tx, ids)
@@ -127,8 +138,9 @@ export const syncProductivitySegments = async (
   }
   const changed: string[] = []
   const rows: ProductivitySegmentRow[] = []
-  for (const source of sources) {
-    const desired = desiredSegmentRows(source, compiledRules)
+  const desiredRows = await desiredSegmentRows(sources, resolver)
+  for (const [i, source] of sources.entries()) {
+    const desired = desiredRows[i]
     if (sameSegmentRows(desired, storedById.get(source.id) ?? [])) continue
     changed.push(source.id)
     rows.push(...desired)

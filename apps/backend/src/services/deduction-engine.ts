@@ -25,6 +25,7 @@ import type {
 import { randomUUID } from 'node:crypto'
 
 import type { Activity } from '../db/types.ts'
+import type { UserRegexRunner } from './user-regex.ts'
 
 import { auditError, auditWarn } from './audit-log.ts'
 import { applyCategory, categoryReasons } from './deduction-category.ts'
@@ -33,7 +34,7 @@ import {
   mediaConditionsOf,
   pickLongestPlay,
   playRange,
-  stripTitle,
+  stripTitles,
 } from './media-plays.ts'
 
 export interface TimeRange {
@@ -80,6 +81,8 @@ export interface RetypeChange {
 }
 
 export interface DeductionEngineDeps {
+  /** Runs strip_pattern; the shared worker pool unless given. */
+  userRegex?: UserRegexRunner
   getActivities: (user: string, activityType: string, window: EvaluationWindow) => Promise<TimeRange[]>
   getScreentime: (user: string, category: string[], window: EvaluationWindow) => Promise<TimeRange[]>
   getActivitiesWithData: (
@@ -421,11 +424,17 @@ const buildMediaDataFor = async (
   const plays = (await deps.getMediaPlays(user, window)).filter((play) =>
     conditions.every((c) => matchesMediaCondition(play, c)),
   )
+  const titles = await stripTitles(
+    user,
+    plays.map((play) => play.title),
+    output.strip_pattern,
+    deps.userRegex,
+  )
   return (span) => {
     const windows = intersectTimeRanges([span], matched)
     const play = pickLongestPlay(plays, windows)
     if (!play) return {}
-    const value = stripTitle(play.title, output.strip_pattern)
+    const value = titles.get(play.title)
     return value ? { [output.field]: value } : {}
   }
 }

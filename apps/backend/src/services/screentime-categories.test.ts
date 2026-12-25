@@ -9,9 +9,11 @@ import {
   batchUpdateResolvedCategory,
   getAllProductivityForCategorization,
   getScreentimeCategories,
+  insertAuditLog,
   isRecategorizationLockHeld,
   withRecategorizationLock,
 } from '../db/index.ts'
+import { inProcessUserRegex } from '../test/in-process-user-regex.ts'
 import { rebuildScreentimeSpans } from './rebuild-screentime-spans.ts'
 import { SafeFetchError } from './safe-fetch.ts'
 import { getScoreForCategory } from './screentime-activities.ts'
@@ -19,20 +21,21 @@ import {
   activityWatchAllowsPrivateAddresses,
   AwCategoryFetchError,
   type AwSettingsHttp,
-  compileRules,
+  categorizeRecords,
   convertAwCategories,
   createFetchAwCategories,
   getColorForCategory,
   isRecategorizing,
   PRIVATE_ACTIVITYWATCH_ADDRESS_MESSAGE,
   recategorizeAll,
-  resolveCategory,
 } from './screentime-categories.ts'
+import { categoryResolver } from './screentime-rules.ts'
 
 vi.mock('../db/index.ts', () => ({
   batchUpdateResolvedCategory: vi.fn(),
   getAllProductivityForCategorization: vi.fn(),
   getScreentimeCategories: vi.fn(),
+  insertAuditLog: vi.fn(async () => undefined),
   isRecategorizationLockHeld: vi.fn(async () => false),
   withRecategorizationLock: vi.fn((_user: string, fn: () => Promise<unknown>) => fn()),
 }))
@@ -99,98 +102,6 @@ const sampleCategories: ScreentimeCategory[] = [
     score: -2,
   }),
 ]
-
-describe('compileRules', () => {
-  test('only compiles categories with regex rules', () => {
-    const rules = compileRules(sampleCategories)
-    // Media has rule_type 'none', should be excluded
-    expect(rules.length).toBe(6)
-    expect(rules.every((r) => r.category.rule_type === 'regex')).toBe(true)
-  })
-
-  test('respects ignore_case flag', () => {
-    const caseCategories = [
-      makeCategory({
-        ignore_case: true,
-        name: ['CaseInsensitive'],
-        rule_regex: 'test',
-        rule_type: 'regex',
-      }),
-      makeCategory({
-        ignore_case: false,
-        name: ['CaseSensitive'],
-        rule_regex: 'Test',
-        rule_type: 'regex',
-      }),
-    ]
-    const rules = compileRules(caseCategories)
-    expect(rules[0].regex.flags).toContain('i')
-    expect(rules[1].regex.flags).not.toContain('i')
-  })
-
-  test('returns empty for categories with no regex rules', () => {
-    const noRuleCategories = [makeCategory({ name: ['NoRule'], rule_type: 'none' })]
-    expect(compileRules(noRuleCategories)).toEqual([])
-  })
-})
-
-describe('resolveCategory', () => {
-  const compiled = compileRules(sampleCategories)
-
-  test('matches by activity name', () => {
-    expect(resolveCategory('vscode', null, compiled)).toEqual(['Work', 'Programming'])
-  })
-
-  test('matches by window title', () => {
-    expect(resolveCategory('firefox', 'GitHub - Pull Requests', compiled)).toEqual(['Work', 'Programming'])
-  })
-
-  test('returns deepest match when multiple match', () => {
-    // "aw-watcher" matches both Programming (via GitHub? no) and ActivityWatch
-    expect(resolveCategory('aw-watcher-window', null, compiled)).toEqual([
-      'Work',
-      'Programming',
-      'ActivityWatch',
-    ])
-  })
-
-  test('returns null when nothing matches', () => {
-    expect(resolveCategory('slack', null, compiled)).toBeNull()
-  })
-
-  test('matches case-insensitively by default', () => {
-    expect(resolveCategory('VSCODE', null, compiled)).toEqual(['Work', 'Programming'])
-  })
-
-  test('matches activity containing the pattern', () => {
-    expect(resolveCategory('org.videolan.vlc', null, compiled)).toEqual(['Media', 'Video'])
-  })
-
-  test('prefers deeper match over shallower', () => {
-    // "reddit" matches Social Media (depth 2) which is deeper than Media (depth 1, no rule anyway)
-    expect(resolveCategory('reddit', null, compiled)).toEqual(['Media', 'Social Media'])
-  })
-
-  test('handles empty title gracefully', () => {
-    expect(resolveCategory('vscode', '', compiled)).toEqual(['Work', 'Programming'])
-  })
-
-  test('handles undefined title', () => {
-    expect(resolveCategory('vscode', undefined, compiled)).toEqual(['Work', 'Programming'])
-  })
-
-  test('matches the extra texts as well', () => {
-    expect(resolveCategory('firefox', 'Home', compiled, ['www.reddit.com'])).toEqual([
-      'Media',
-      'Social Media',
-    ])
-    expect(resolveCategory('firefox', 'Home', compiled, ['example.org'])).toBeNull()
-  })
-
-  test('the deepest match wins across activity, title and extra texts', () => {
-    expect(resolveCategory('libreoffice', null, compiled, ['github.com'])).toEqual(['Work', 'Programming'])
-  })
-})
 
 describe('getColorForCategory', () => {
   test('returns exact match color', () => {
@@ -332,6 +243,27 @@ describe('convertAwCategories', () => {
   })
 })
 
+describe('categorizeRecords', () => {
+  test('sets the category of each record, clearing one that no longer matches', async () => {
+    const records = [
+      { activity: 'vscode', resolved_category: null },
+      { activity: 'firefox', title: 'reddit' },
+      { activity: 'unknown', resolved_category: ['Work'] },
+    ]
+
+    await categorizeRecords(
+      records,
+      categoryResolver('user', sampleCategories, { runner: inProcessUserRegex }),
+    )
+
+    expect(records.map((record) => record.resolved_category)).toEqual([
+      ['Work', 'Programming'],
+      ['Media', 'Social Media'],
+      undefined,
+    ])
+  })
+})
+
 describe('recategorizeAll', () => {
   const spans = { deduplicated: 1, removed: 2, upserted: 3 }
 
@@ -376,6 +308,32 @@ describe('recategorizeAll', () => {
 
     expect(result).toEqual({ records_updated: 0, spans })
     expect(rebuildScreentimeSpans).toHaveBeenCalledWith('user')
+  })
+
+  test('an invalid rule is skipped with one warning; the others still categorise', async () => {
+    vi.mocked(getScreentimeCategories).mockResolvedValue([
+      makeCategory({ name: ['Broken'], rule_regex: '(', rule_type: 'regex' }),
+      ...sampleCategories,
+    ])
+    vi.mocked(getAllProductivityForCategorization).mockResolvedValue(
+      Array.from({ length: 501 }, (_, i) => ({
+        activity: 'vscode',
+        has_segments: false,
+        id: `r${i}`,
+        resolved_category: null,
+      })),
+    )
+
+    expect((await recategorizeAll('user')).records_updated).toBe(501)
+    expect(vi.mocked(insertAuditLog).mock.calls).toEqual([
+      [
+        'user',
+        'warn',
+        'sync',
+        'Screen time category rules skipped: Broken (not a valid regular expression)',
+        { category_ids: ['id-Broken'] },
+      ],
+    ])
   })
 
   test("runs inside the user's recategorization lock", async () => {

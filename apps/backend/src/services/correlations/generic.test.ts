@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest'
 
 import * as db from '../../db/index.ts'
+import { inProcessUserRegex } from '../../test/in-process-user-regex.ts'
 import { getGenericCorrelation } from './generic.ts'
 
 vi.mock('../../db', () => ({
@@ -371,6 +372,44 @@ describe('getGenericCorrelation', () => {
       expect(lag.mean).toBeCloseTo(99.87, 2)
       expect(result.baseline).not.toHaveProperty('bin_count')
     })
+  })
+
+  test('searches for a pattern that is no valid regular expression as plain text', async () => {
+    const at = (iso: string) => new Date(iso)
+    vi.mocked(db.getEffectiveActivitiesInRange).mockResolvedValue([
+      { activity_type: 'Tea (green)', source: 'manual', start_time: at('2024-01-10T08:00:00Z') },
+      { activity_type: 'tea', source: 'manual', start_time: at('2024-01-12T08:00:00Z') },
+    ])
+    vi.mocked(db.getProductivity).mockResolvedValue([
+      {
+        activity: 'c++ (ide)',
+        category: 'Coding (work)',
+        duration_sec: 600,
+        source: 'manual',
+        start_time: at('2024-01-10T09:00:00Z'),
+      },
+      {
+        activity: 'other',
+        category: 'Coding (work)',
+        duration_sec: 600,
+        source: 'manual',
+        start_time: at('2024-01-10T10:00:00Z'),
+      },
+    ] as unknown as Awaited<ReturnType<typeof db.getProductivity>>)
+
+    const result = await getGenericCorrelation(
+      'testuser',
+      [{ pattern: 'tea (', type: 'tag' }],
+      { app: 'C++ (', category: '(work', type: 'productivity' },
+      ['24h'],
+      90,
+      undefined,
+      { periodEnd: '2024-01-31', periodStart: '2024-01-01' },
+      inProcessUserRegex,
+    )
+
+    expect(result.windows_matched).toBe(1)
+    expect(result.post_trigger['24h']).toMatchObject({ total_minutes: 10 })
   })
 
   describe('regime scoping (averaging path)', () => {
