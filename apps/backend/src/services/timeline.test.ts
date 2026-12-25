@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from 'vitest'
 
 import type { TimelineCursor, TimelinePageRow } from '../db/index.ts'
 
-import { getTimelinePage, serializeTimelineEntry } from './timeline.ts'
+import { getTimelinePage, ownActorName, ownInbox, serializeTimelineEntry } from './timeline.ts'
 
 const record = (over: Partial<TimelinePageRow> = {}): TimelinePageRow => ({
   actor_uri: 'https://remote.example/users/alice',
@@ -292,5 +292,24 @@ describe('getTimelinePage', () => {
       fetchTagFollows,
     })
     expect(fetchTagFollows).not.toHaveBeenCalled()
+  })
+})
+
+describe('a person of this server', () => {
+  const origin = 'https://aurboda.example/'
+
+  test('is named by their actor URI alone', () => {
+    expect(ownActorName(origin, 'https://aurboda.example/users/bob')).toBe('bob')
+    expect(ownActorName(origin, 'https://aurboda.example/users/bob/feed/1')).toBeNull()
+    expect(ownActorName(origin, 'https://aurboda.example/users/')).toBeNull()
+    expect(ownActorName(origin, 'https://aurboda.example.evil.test/users/bob')).toBeNull()
+    expect(ownActorName(origin, 'https://mastodon.example/users/bob')).toBeNull()
+  })
+
+  test('has their inboxes where the federation listens', () => {
+    expect(ownInbox(origin, 'bob')).toEqual({
+      inbox_uri: 'https://aurboda.example/users/bob/inbox',
+      shared_inbox_uri: 'https://aurboda.example/inbox',
+    })
   })
 })

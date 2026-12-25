@@ -216,13 +216,17 @@ describe('Outbound replies 🗨 (integration)', () => {
   /** A FeedDeliver whose reply hooks just record the posts handed to them. */
   const fakeDeliver = () => {
     const created: string[] = []
+    const inboxes: unknown[] = []
     const noop = () => {}
     const deliver: FeedDeliver = {
       created: noop,
       createdArticle: noop,
       createdText: noop,
       createdChallenge: noop,
-      createdReply: (_user, post) => created.push(post.id),
+      createdReply: (_user, post, inbox) => {
+        created.push(post.id)
+        inboxes.push(inbox)
+      },
       deleted: noop,
       updated: noop,
       updatedArticle: noop,
@@ -234,7 +238,7 @@ describe('Outbound replies 🗨 (integration)', () => {
       updatedExercise: noop,
       updatedReply: noop,
     }
-    return { created, deliver }
+    return { created, deliver, inboxes }
   }
 
   test('stores a reply post carrying the card’s target and hands it to delivery', async () => {
@@ -284,6 +288,23 @@ describe('Outbound replies 🗨 (integration)', () => {
     const again = await publish(user, target, body, async () => ({ created: false, record: first.record }))
     expect(again).toEqual(first)
     expect(created).toHaveLength(1)
+  })
+
+  test('a reply to another person of this server is addressed without asking the server for them', async () => {
+    const user = getTestUser()
+    const { federation } = fakeFederation(async () => {
+      throw new Error('looked up')
+    })
+    const { deliver, inboxes } = fakeDeliver()
+    const publish = createReplyPublisher({ federation, origin: ORIGIN }, deliver)
+
+    const published = await publish(
+      user,
+      { actor_uri: `${ORIGIN}/users/bob`, handle: null, object_uri: `${ORIGIN}/users/bob/feed/1` },
+      { message: 'Hello', visibility: 'public' },
+    )
+    expect(published.ok).toBe(true)
+    expect(inboxes).toEqual([{ inbox_uri: `${ORIGIN}/users/bob/inbox`, shared_inbox_uri: `${ORIGIN}/inbox` }])
   })
 
   test('replying to a BOOST card answers the ORIGINAL post', async () => {

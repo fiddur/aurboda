@@ -70,7 +70,9 @@ import { resolvePostTags } from './post-tags.ts'
 import {
   loadReactionsForRows,
   loadTagByBooster,
+  ownActorName,
   ownActorUri,
+  ownInbox,
   ownObjectPrefix,
   reactionTarget,
   serializeTimelineEntry,
@@ -196,8 +198,9 @@ const cachedAuthorInbox = async (
 }
 
 /**
- * Where to deliver a reaction to `authorUri`: the cached `feed_following` row
- * when we follow them (no network at all), else a bounded actor lookup. A
+ * Where to deliver a reaction to `authorUri`: known without asking for a person of
+ * this server (which may not reach its own public address), the cached `feed_following`
+ * row when we follow them (no network at all), else a bounded actor lookup. A
  * `Like`/`Announce` we can't address is a 502 — the row is never written, so the
  * card doesn't claim a reaction that never left the instance.
  */
@@ -206,6 +209,8 @@ const resolveAuthorInbox = async (
   user: string,
   authorUri: string,
 ): Promise<{ inbox_uri: string; shared_inbox_uri: string | null } | null> => {
+  const local = ownActorName(deps.origin, authorUri)
+  if (local != null) return ownInbox(deps.origin, local)
   const cached = await cachedAuthorInbox(user, authorUri)
   if (cached != null) return cached
   const ctx = await deps.federation.createContext(new URL(deps.origin))
