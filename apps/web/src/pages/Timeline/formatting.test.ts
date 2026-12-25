@@ -4,6 +4,7 @@ import type { Activity } from '../../state/api'
 
 import {
   escapeHtml,
+  safeCssColor,
   formatDuration,
   formatExerciseType,
   formatTime,
@@ -99,6 +100,7 @@ describe('escapeHtml', () => {
 
   it('escapes quotes', () => {
     expect(escapeHtml('"hello"')).toBe('&quot;hello&quot;')
+    expect(escapeHtml("it's")).toBe('it&#39;s')
   })
 
   it('handles combined special characters', () => {
@@ -108,4 +110,26 @@ describe('escapeHtml', () => {
   it('returns plain strings unchanged', () => {
     expect(escapeHtml('hello world')).toBe('hello world')
   })
+})
+
+describe('safeCssColor', () => {
+  it.each([
+    '#abc',
+    '#22c55e',
+    '#aabbccdd',
+    'rgb(1, 2, 3)',
+    'rgba(1, 2, 3, 0.5)',
+    'hsl(120 50% 50% / 0.5)',
+    'var(--gray-400)',
+    'red',
+  ])('keeps the colour %s', (color) => {
+    expect(safeCssColor(color)).toBe(color)
+  })
+
+  it.each(['', '#abcde', 'red;background:url(x)', '"><img>', 'expression(1)', 'url(x)', 'rgb(1,2,3);x:y'])(
+    'turns %j into transparent',
+    (color) => {
+      expect(safeCssColor(color)).toBe('transparent')
+    },
+  )
 })
