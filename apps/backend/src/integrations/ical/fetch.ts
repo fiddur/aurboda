@@ -27,6 +27,9 @@ const MAX_REDIRECTS = 5
 export const PRIVATE_CALENDAR_ADDRESS_MESSAGE =
   'The calendar address is private (local network or loopback); the server admin can allow it with CALENDAR_ALLOW_PRIVATE_ADDRESSES=true'
 
+/** `webcal:` only says "open this in a calendar app": the feed is served over HTTP, and https is the safe reading. */
+export const webcalAsHttps = (raw: string): string => raw.trim().replace(/^webcals?:/i, 'https:')
+
 const httpUrl = (raw: string): URL => {
   let url: URL
   try {
@@ -110,7 +113,7 @@ export const createFetchIcs = (deps: FetchIcsDeps) => {
 
   return async (url: string): Promise<string> => {
     try {
-      let next = url
+      let next = webcalAsHttps(url)
       for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
         const result = await fetchHop(next)
         if ('body' in result) return result.body

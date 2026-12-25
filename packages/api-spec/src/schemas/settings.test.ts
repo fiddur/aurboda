@@ -7,6 +7,7 @@ import {
   staleAlertSourceIds,
 } from './data-sources-overview.ts'
 import {
+  calendarConfigSchema,
   defaultSearchIndexing,
   defaultStrengthHoldTimer,
   defaultStrengthWeightSteps,
@@ -49,6 +50,19 @@ describe('goal_streak_reminders in a settings update', () => {
       morning: '19:00',
     })
     assert.equal(stored.success, true)
+  })
+})
+
+describe('a calendar URL', () => {
+  it('may be a webcal link, which the sync reads as https', () => {
+    for (const url of [
+      'https://calendar.example.org/basic.ics',
+      'webcal://p01-caldav.icloud.com/published/2/abc',
+      'webcals://calendar.example.org/basic.ics',
+    ]) {
+      assert.equal(calendarConfigSchema.safeParse({ name: 'Home', url }).success, true, url)
+    }
+    assert.equal(calendarConfigSchema.safeParse({ name: 'Home', url: 'not a url' }).success, false)
   })
 })
 

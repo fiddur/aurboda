@@ -35,7 +35,7 @@ export interface CalendarFeed {
   uids: Map<string, FeedUid>
   /**
    * What the feed still covers: the earliest end among its one-off events (cancelled included), since a published
-   * window keeps an event that still reaches into it; without any, the earliest DTSTART among its series.
+   * window keeps an event that still reaches into it. A feed of series alone says nothing about its window.
    */
   covered_from: Date | undefined
 }
@@ -331,7 +331,7 @@ const parseSeries = (component: ical.VEvent, limits: ParseLimits): ParsedUid => 
   const span = spanOf(component)
   const isMaster = component.recurrenceid === undefined
   const nothing: ParsedUid = {
-    covered_from: span?.start,
+    covered_from: undefined,
     events: [],
     feed_uid: { complete_from: undefined, recurring: true },
     raw_events: [],
@@ -490,15 +490,9 @@ export const parseCalendarFeed = (
     assertEventCount(eventCount)
     parsed.push(parsedUid)
   }
-  const coveredFrom = (recurring: boolean) =>
-    earliest(
-      parsed
-        .filter(({ feed_uid }) => feed_uid.recurring === recurring)
-        .map(({ covered_from }) => covered_from),
-    )
 
   return {
-    covered_from: coveredFrom(false) ?? coveredFrom(true),
+    covered_from: earliest(parsed.map(({ covered_from }) => covered_from)),
     events: parsed.flatMap(({ events }) => events),
     raw_events: parsed.flatMap(({ raw_events }) => raw_events),
     uids: new Map(parsed.map(({ uid, feed_uid }) => [uid, feed_uid])),
