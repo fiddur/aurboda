@@ -178,7 +178,7 @@ dependencies {
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
 
   // Encrypted SharedPreferences for secure credential storage
-  implementation("androidx.security:security-crypto:1.1.0-alpha06")
+  implementation("androidx.security:security-crypto:1.1.0")
 
   // Credential Manager for passkey (WebAuthn) login. minSdk 34 has the platform provider,
   // so no Play Services bridge (credentials-play-services-auth), which F-Droid would reject.
