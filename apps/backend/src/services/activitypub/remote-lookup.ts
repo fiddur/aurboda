@@ -61,10 +61,12 @@ export const resolveBoostAuthor = async (
   ctx: LookupContext,
   me: string,
   attributionId: URL,
+  /** The local actor the fetch is signed as, when `me` must not be shown to the author's server. */
+  signAs: string = me,
 ): Promise<TimelineAuthor | null> => {
   const followed = await getFeedFollowingByActor(me, attributionId.href)
   if (followed != null) return followed
-  const presentation = await fetchActorPresentation(ctx, me, attributionId)
+  const presentation = await fetchActorPresentation(ctx, signAs, attributionId)
   return presentation == null ? null : { ...presentation, actor_uri: attributionId.href }
 }
 

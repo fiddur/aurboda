@@ -964,8 +964,10 @@ only opened before is fetched afresh, so it shows its author's edits.
 
 Any site can link to the page, so opening it sends nothing on the reader's behalf: only pressing a
 button does. The lookup accepts `https:` URLs and handles only, refuses this server's own URLs,
-never reaches a private address, is signed as the reader and time-boxed, and accepts a post only
-from the host that was asked, with its author read from the author's own server.
+never reaches a private address, is time-boxed, and accepts a post only from the host that was
+asked, with an author on that same host read from their own actor document. Its fetches are signed
+as the instance actor, never as the reader: a reader's signature would tell the server behind the
+link which account opened it. A handle opens an account only.
 
 ### Likes and boosts
 

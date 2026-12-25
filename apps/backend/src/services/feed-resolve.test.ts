@@ -81,9 +81,9 @@ const setup = (over: Partial<ResolveDeps> = {}) => {
       return true
     },
     loadEntry: async () => row(),
-    lookup: (user, target) => {
+    lookup: (target) => {
       lookups.push(target)
-      return lookup(user, target)
+      return lookup(target)
     },
     origin: ORIGIN,
     resolveAuthor: async () => author,
@@ -205,9 +205,29 @@ describe('resolveFediverseUrl: posts', () => {
   test.each([
     ['lives on another host than the one asked', note({ id: new URL('https://evil.example/1') })],
     ['names no author', note({ attribution: null })],
+    ['names an author on another host', note({ attribution: new URL('https://evil.example/users/eve') })],
   ])('422 when the post %s', async (_name, object) => {
     const { ingested, resolve } = setup({ lookup: async () => object })
     expect(await resolve(PAGE)).toMatchObject({ ok: false, status: 422 })
+    expect(ingested).toEqual([])
+  })
+
+  test('fetches no author for a post it refuses', async () => {
+    const authors: string[] = []
+    const { resolve } = setup({
+      lookup: async () => note({ attribution: new URL('https://evil.example/users/eve') }),
+      resolveAuthor: async (_user, id) => {
+        authors.push(id.href)
+        return author
+      },
+    })
+    await resolve(PAGE)
+    expect(authors).toEqual([])
+  })
+
+  test('422 when a handle leads to a post', async () => {
+    const { ingested, resolve } = setup({ lookup: async () => note() })
+    expect(await resolve('@alice@remote.example')).toMatchObject({ ok: false, status: 422 })
     expect(ingested).toEqual([])
   })
 

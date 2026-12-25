@@ -409,7 +409,7 @@ export const isTimelineEntryVisible = async (
   return result.rows.length > 0
 }
 
-/** The posts the user received from one actor, newest first. A boost card of their post counts. */
+/** The posts the user holds from one actor, newest first: received, boosted to them, or opened by URL. */
 export const listTimelineEntriesByActor = async (
   user: string,
   actorUri: string,

@@ -3,6 +3,10 @@
  * server" flow lands on. An account is only described. A post is stored as a timeline entry, since
  * liking, boosting and replying all address one, and marked `looked_up` so it stays out of the home
  * timeline. Following and reacting are the existing, separate actions.
+ *
+ * Any site can send a signed-in reader to the page, which looks the address up at once. So every
+ * fetch here is signed as the instance actor, never as the reader: their key id would tell the
+ * server behind the link which account just followed it.
  */
 import type { ResolvedAccount, TimelineEntry } from '@aurboda/api-spec'
 import type { Federation } from '@fedify/fedify'
@@ -20,6 +24,7 @@ import {
 } from '../db/index.ts'
 import { extractActorPresentation } from './activitypub/actor-presentation.ts'
 import { ingestNoteForRecipient } from './activitypub/federation.ts'
+import { INSTANCE_ACTOR_ID } from './activitypub/instance-actor.ts'
 import { resolveBoostAuthor } from './activitypub/remote-lookup.ts'
 import { signedFetchOptions } from './activitypub/signed-lookup.ts'
 import { createAurbodaEnricher } from './activitypub/timeline-enrich.ts'
@@ -64,7 +69,7 @@ export const parseFediverseAddress = (raw: string, origin: string): FediverseAdd
 export interface ResolveDeps {
   /** Canonical web origin, e.g. `https://aurboda.net`. */
   origin: string
-  lookup: (user: string, target: string) => Promise<APObject | null>
+  lookup: (target: string) => Promise<APObject | null>
   getFollowing: (user: string, actorUri: string) => Promise<FeedFollowingRecord | null>
   /** The entry already showing this Note, directly or as a boost card. */
   findShownEntry: (user: string, noteUri: string) => Promise<TimelineEntryRecord | null>
@@ -108,11 +113,11 @@ const resolvePost = async (
   deps: ResolveDeps,
   user: string,
   note: Note,
-  requestedHost: string | null,
+  requestedHost: string,
 ): Promise<ResolveResult> => {
   const attributionId = note.attributionIds[0]
   if (note.id == null || attributionId == null) return CANNOT_SHOW
-  if (requestedHost != null && note.id.host !== requestedHost) return CANNOT_SHOW
+  if (note.id.host !== requestedHost || attributionId.host !== requestedHost) return CANNOT_SHOW
 
   // A post the timeline shows is never stored a second time: a direct entry of a Note replaces its
   // boost cards, so opening a link would take the card out of the home timeline. One only opened
@@ -144,7 +149,7 @@ export const resolveFediverseUrl = async (
   const address = parseFediverseAddress(rawUri, deps.origin)
   if (!address.ok) return address
   const object = await withTimeout(
-    deps.lookup(user, address.target),
+    deps.lookup(address.target),
     deps.lookupTimeoutMs ?? LOOKUP_TIMEOUT_MS,
   ).catch(() => null)
   if (object == null) return failure(404, 'Could not find a post or account at that address.')
@@ -153,12 +158,13 @@ export const resolveFediverseUrl = async (
       ? failure(404, 'Could not find a post or account at that address.')
       : resolveAccount(deps, user, object, object.id)
   }
-  return object instanceof Note
+  // A handle names an account: whatever else its WebFinger points at was not asked for.
+  return object instanceof Note && address.host != null
     ? resolvePost(deps, user, object, address.host)
     : failure(422, 'Only posts and accounts can be opened here.')
 }
 
-/** The resolver wired to Fedify (fetches signed as the user) and the database. */
+/** The resolver wired to Fedify (fetches signed as the instance actor) and the database. */
 export const createFediverseResolver = ({
   federation,
   origin,
@@ -174,12 +180,13 @@ export const createFediverseResolver = ({
     ingest: (user, note, author) =>
       ingestNoteForRecipient(user, note, author, enrich, origin, { lookedUp: true }),
     loadEntry: getTimelineEntryByObjectUri,
-    lookup: async (user, target) => {
+    lookup: async (target) => {
       const ctx = context()
-      return ctx.lookupObject(target, await signedFetchOptions(ctx, user))
+      return ctx.lookupObject(target, await signedFetchOptions(ctx, INSTANCE_ACTOR_ID))
     },
     origin,
-    resolveAuthor: (user, attributionId) => resolveBoostAuthor(context(), user, attributionId),
+    resolveAuthor: (user, attributionId) =>
+      resolveBoostAuthor(context(), user, attributionId, INSTANCE_ACTOR_ID),
     serializeEntry: (user, record) => entryWithReactions(user, origin, record),
   }
   return (user, uri) => resolveFediverseUrl(deps, user, uri)

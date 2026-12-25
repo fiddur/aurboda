@@ -42,6 +42,7 @@ import {
   handleInboundUndo,
   handleInboundUpdate,
 } from './federation.ts'
+import { INSTANCE_ACTOR_ID } from './instance-actor.ts'
 import { createLocalBoostCardHolders } from './local-card-holders.ts'
 import { dateToTemporalInstant } from './temporal-interop.ts'
 
@@ -620,9 +621,20 @@ describe('Inbound likes and boosts', () => {
   })
 
   describe('a post opened by its URL (`/authorize_interaction`)', () => {
+    const signers: string[] = []
+    const recordingSigners = (ctx: ReturnType<typeof inboxCtx>) =>
+      new Proxy(ctx, {
+        get: (target, prop, receiver) =>
+          prop === 'getDocumentLoader'
+            ? async ({ identifier }: { identifier: string }) => {
+                signers.push(identifier)
+                return ctx.documentLoader
+              }
+            : (Reflect.get(target, prop, receiver) as unknown),
+      })
     const open = (user: string) =>
       createFediverseResolver({
-        federation: { createContext: () => inboxCtx(user) } as unknown as typeof fed,
+        federation: { createContext: () => recordingSigners(inboxCtx(user)) } as unknown as typeof fed,
         origin: ORIGIN,
       })(user, CAROL_NOTE)
     const shown = async (user: string) =>
@@ -643,6 +655,8 @@ describe('Inbound likes and boosts', () => {
       })
       expect(await shown(user)).toEqual([])
       expect(await open(user)).toEqual(first)
+      expect(signers.length).toBeGreaterThan(0)
+      expect(new Set(signers)).toEqual(new Set([INSTANCE_ACTOR_ID]))
 
       await handleInboundAnnounce(inboxCtx(user), boostOfCarol(card.object_uri), ORIGIN)
       expect(await shown(user)).toEqual([card])
