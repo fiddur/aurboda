@@ -5,6 +5,10 @@ import { isAllowedContentType, isIconError, processIcon } from './icons.ts'
 
 const MAX_BYTES = 256 * 1024
 
+const HOSTILE_SVG = Buffer.from(
+  '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(2)</script><circle r="10"/></svg>',
+)
+
 describe('isAllowedContentType', () => {
   test('accepts valid image types', () => {
     expect(isAllowedContentType('image/png')).toBe(true)
@@ -37,11 +41,55 @@ describe('processIcon', () => {
     expect(error).toMatchObject({ icon_refusal: 'unreadable', message: 'The picture could not be read' })
   })
 
-  test('passes through SVG under size limit', async () => {
+  test('keeps the drawing of an SVG under the size limit', async () => {
     const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><circle r="10"/></svg>')
     const result = await processIcon(svg, 'image/svg+xml')
     expect(result.content_type).toBe('image/svg+xml')
-    expect(result.data).toEqual(svg)
+    expect(result.data.toString()).toContain('<circle r="10"')
+  })
+
+  test('stores an SVG without its scripts and event handlers', async () => {
+    const result = await processIcon(HOSTILE_SVG, 'image/svg+xml')
+
+    expect(result.content_type).toBe('image/svg+xml')
+    expect(result.data.toString()).toContain('<circle r="10"')
+    expect(result.data.toString()).not.toMatch(/<script|onload|alert/i)
+  })
+
+  test('sanitizes an SVG that claims to be a PNG, and stores it as an SVG', async () => {
+    const result = await processIcon(HOSTILE_SVG, 'image/png')
+
+    expect(result.content_type).toBe('image/svg+xml')
+    expect(result.data.toString()).not.toMatch(/<script|onload|alert/i)
+  })
+
+  test('refuses an oversized SVG that claims to be a PNG', async () => {
+    const svg = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg"><desc>${'x'.repeat(MAX_BYTES)}</desc><circle r="10"/></svg>`,
+    )
+    await expect(processIcon(svg, 'image/png')).rejects.toMatchObject({ icon_refusal: 'too_large' })
+  })
+
+  test('stores the detected type of a raster picture, not the claimed one', async () => {
+    const png = await sharp({ create: { background: 'red', channels: 3, height: 2, width: 2 } })
+      .png()
+      .toBuffer()
+
+    expect(await processIcon(png, 'image/jpeg')).toEqual({ content_type: 'image/png', data: png })
+  })
+
+  test.each([
+    ['garbage claiming to be a PNG', 'not a picture', 'image/png'],
+    ['a web page claiming to be an SVG', '<html><body>hi</body></html>', 'image/svg+xml'],
+    [
+      'an SVG nested too deeply',
+      `<svg xmlns="http://www.w3.org/2000/svg">${'<g>'.repeat(5000)}${'</g>'.repeat(5000)}</svg>`,
+      'image/svg+xml',
+    ],
+  ])('refuses %s as unreadable', async (_name, content, contentType) => {
+    await expect(processIcon(Buffer.from(content), contentType)).rejects.toMatchObject({
+      icon_refusal: 'unreadable',
+    })
   })
 
   test('rejects SVG over size limit', async () => {

@@ -940,7 +940,7 @@ export {
   type PendingOutboundSyncResult,
 } from './outbound-sync.ts'
 
-export { deleteIcon, getIcon, insertIcon } from './icons.ts'
+export { deleteIcon, getIcon, insertIcon, listSvgIcons, updateIconData } from './icons.ts'
 
 export {
   deleteProfileAvatar,
