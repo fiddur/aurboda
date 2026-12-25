@@ -239,6 +239,10 @@ describe('goalCloseness', () => {
     expect(goalCloseness({ current: 1, max: 2 })).toBeUndefined()
     expect(goalCloseness({ current: 1 })).toBeUndefined()
     expect(goalCloseness({ current: 0, min: 0 })).toBeUndefined()
-    expect(goalCloseness({ current: -2, min: -1 })).toBeUndefined()
+  })
+
+  test('a goal below a minimum of 0 or less is below, in the middle', () => {
+    expect(goalCloseness({ current: -2, min: -1 })).toBe(0.5)
+    expect(goalCloseness({ current: -1, min: 0 })).toBe(0.5)
   })
 })

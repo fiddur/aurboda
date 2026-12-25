@@ -120,13 +120,13 @@ class GoalsWidgetModelTest {
     @Test
     fun `below the minimum the bar goes from orange to yellow`() {
         assertEquals(0xFFF97316.toInt(), goalProgressColor(min = 200.0, max = null, current = 0.0))
-        assertEquals(0xFFFAA016.toInt(), goalProgressColor(min = 200.0, max = null, current = 100.0))
-        assertEquals(0xFFFACC15.toInt(), goalProgressColor(min = 200.0, max = null, current = 199.9))
+        assertEquals(0xFFF2930F.toInt(), goalProgressColor(min = 200.0, max = null, current = 100.0))
+        assertEquals(0xFFEAB308.toInt(), goalProgressColor(min = 200.0, max = null, current = 199.9))
     }
 
     @Test
     fun `closeness is measured against the minimum also when there is a maximum`() {
-        assertEquals(0xFFFAA016.toInt(), goalProgressColor(min = 200.0, max = 400.0, current = 100.0))
+        assertEquals(0xFFF2930F.toInt(), goalProgressColor(min = 200.0, max = 400.0, current = 100.0))
     }
 
     @Test
@@ -143,9 +143,10 @@ class GoalsWidgetModelTest {
     }
 
     @Test
-    fun `a minimum of zero or less is never below`() {
+    fun `a goal below a minimum of zero or less is below, in the middle`() {
         assertEquals(COLOR_MET, goalProgressColor(min = 0.0, max = null, current = 0.0))
-        assertEquals(COLOR_MET, goalProgressColor(min = -1.0, max = null, current = -2.0))
+        assertEquals(0xFFF2930F.toInt(), goalProgressColor(min = -1.0, max = null, current = -2.0))
+        assertEquals(0xFFF2930F.toInt(), goalProgressColor(min = 0.0, max = null, current = -1.0))
     }
 
     @Test

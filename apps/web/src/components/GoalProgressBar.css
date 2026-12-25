@@ -58,7 +58,7 @@
 .progress-bar.below-min {
   --below-min: color-mix(
     in srgb,
-    var(--yellow-400) calc(var(--goal-closeness, 0.5) * 100%),
+    var(--yellow-500) calc(var(--goal-closeness, 0.5) * 100%),
     var(--orange-500)
   );
   background: linear-gradient(
