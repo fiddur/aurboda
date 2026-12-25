@@ -111,3 +111,14 @@ export const isGoalKeptAtZero = ({
   current,
 }: Pick<GoalProgress, 'min' | 'max' | 'current'>): boolean =>
   max != null && (min == null || min === 0) && current === 0
+
+/** How close a goal below its minimum is to it, from 0 (nothing done) towards 1; undefined when not below. */
+export const goalCloseness = ({
+  min,
+  max,
+  current,
+}: Pick<GoalProgress, 'min' | 'max' | 'current'>): number | undefined => {
+  if (min == null || min <= 0 || current >= min) return undefined
+  if (max && current > max) return undefined
+  return Math.max(current / min, 0)
+}

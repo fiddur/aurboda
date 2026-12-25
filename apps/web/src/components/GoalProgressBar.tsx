@@ -2,7 +2,7 @@ import type { GoalStreak } from '@aurboda/api-spec'
 
 import type { GoalProgress } from '../state/api'
 
-import { goalFormat, isGoalKeptAtZero } from './goalFormat'
+import { goalCloseness, goalFormat, isGoalKeptAtZero } from './goalFormat'
 import { type StreakLine, streakLine } from './goalStreak'
 import './GoalProgressBar.css'
 
@@ -71,15 +71,12 @@ export function GoalProgressBar({ goal, showWindow, compact, streak, best }: Goa
   const overflow = progressPercent > 100 ? progressPercent - 100 : 0
   const cappedProgress = Math.min(progressPercent, 100)
 
+  const closeness = goalCloseness(goal)
+
   const getBarColor = () => {
-    if (min && max) {
-      if (current > max) return 'over-max'
-      if (current >= min) return 'in-range'
-      return 'below-min'
-    }
-    if (min) return current >= min ? 'met' : 'below-min'
+    if (closeness !== undefined) return 'below-min'
     if (max) return current > max ? 'over-max' : 'in-range'
-    return 'neutral'
+    return min ? 'met' : 'neutral'
   }
 
   const barColor = getBarColor()
@@ -97,13 +94,19 @@ export function GoalProgressBar({ goal, showWindow, compact, streak, best }: Goa
       </div>
 
       <div class="progress-container">
-        <div class={`progress-bar ${barColor}`} style={{ width: `${cappedProgress}%` }} />
+        <div
+          class={`progress-bar ${barColor}`}
+          style={{ '--goal-closeness': closeness, width: `${cappedProgress}%` }}
+        />
         {min && max && <div class="min-marker" style={{ left: `${minPercent}%` }} />}
       </div>
 
       {overflow > 0 && (
         <div class="progress-container overflow">
-          <div class={`progress-bar ${barColor}`} style={{ width: `${Math.min(overflow, 100)}%` }} />
+          <div
+            class={`progress-bar ${barColor}`}
+            style={{ '--goal-closeness': closeness, width: `${Math.min(overflow, 100)}%` }}
+          />
         </div>
       )}
 

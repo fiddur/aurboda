@@ -2,7 +2,7 @@ import type { GoalProgress } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
-import { goalFormat, goalLabel, goalValueFormat, isGoalKeptAtZero } from './goalFormat'
+import { goalCloseness, goalFormat, goalLabel, goalValueFormat, isGoalKeptAtZero } from './goalFormat'
 
 const THIN = '\u2009'
 const ID = 'a0000001-0000-4000-8000-000000000001'
@@ -214,5 +214,31 @@ describe('isGoalKeptAtZero', () => {
     expect(isGoalKeptAtZero({ current: 1, max: 2 })).toBe(false)
     expect(isGoalKeptAtZero({ current: 0, max: 2, min: 1 })).toBe(false)
     expect(isGoalKeptAtZero({ current: 0, min: 1 })).toBe(false)
+  })
+})
+
+describe('goalCloseness', () => {
+  test('goes from 0 at nothing done towards 1 near the minimum', () => {
+    expect(goalCloseness({ current: 0, min: 200 })).toBe(0)
+    expect(goalCloseness({ current: 100, min: 200 })).toBe(0.5)
+    expect(goalCloseness({ current: 199, min: 200 })).toBe(0.995)
+  })
+
+  test('is measured against the minimum also when there is a maximum', () => {
+    expect(goalCloseness({ current: 100, max: 400, min: 200 })).toBe(0.5)
+  })
+
+  test('a negative value is as far away as nothing done', () => {
+    expect(goalCloseness({ current: -5, min: 200 })).toBe(0)
+  })
+
+  test('is undefined when the goal is not below a minimum', () => {
+    expect(goalCloseness({ current: 200, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 300, max: 400, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 500, max: 400, min: 200 })).toBeUndefined()
+    expect(goalCloseness({ current: 1, max: 2 })).toBeUndefined()
+    expect(goalCloseness({ current: 1 })).toBeUndefined()
+    expect(goalCloseness({ current: 0, min: 0 })).toBeUndefined()
+    expect(goalCloseness({ current: -2, min: -1 })).toBeUndefined()
   })
 })

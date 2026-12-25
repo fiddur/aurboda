@@ -27,10 +27,6 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.serialization.kotlinx.json.json
 import net.aurboda.appJson
 
-// Progress bar colors matching web UI
-private const val COLOR_BELOW_MIN = 0xFFF59E0B.toInt()  // Amber, the challenge chart's second member colour
-private const val COLOR_MET = 0xFF4CAF50.toInt()        // Green
-private const val COLOR_OVER_MAX = 0xFFF44336.toInt()   // Red
 private const val COLOR_VALUE = 0xFFFFFFFF.toInt()
 private const val COLOR_STREAK_OPEN = 0xFFF9AB33.toInt()  // Call-to-action orange
 
@@ -128,7 +124,7 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
         val cappedProgress = progressPercent.coerceIn(0.0, 100.0).toInt()
         views.setProgressBar(R.id.goal_progress, 100, cappedProgress, false)
 
-        val progressColor = getProgressColor(goal)
+        val progressColor = goalProgressColor(goal.min, goal.max, goal.current)
         views.setColorStateList(
             R.id.goal_progress,
             "setProgressTintList",
@@ -167,24 +163,6 @@ class GoalsRemoteViewsFactory(private val context: Context) : RemoteViewsService
         }
 
         return views
-    }
-
-    private fun getProgressColor(goal: WidgetGoalProgress): Int {
-        val min = goal.min
-        val max = goal.max
-        val current = goal.current
-
-        return when {
-            min != null && max != null -> when {
-                current > max -> COLOR_OVER_MAX
-                current >= min -> COLOR_MET
-                else -> COLOR_BELOW_MIN
-            }
-            min != null -> if (current >= min) COLOR_MET else COLOR_BELOW_MIN
-            max != null -> if (current > max) COLOR_OVER_MAX else COLOR_MET
-            // No targets (shouldn't happen)
-            else -> COLOR_MET
-        }
     }
 
     override fun getLoadingView(): RemoteViews? = null
