@@ -1,6 +1,7 @@
 /** Mirrors the REST `/feed` and `/feed/following` capabilities. */
 import {
   createArticleBodySchema,
+  createTextPostBodySchema,
   createArticleDraftBodySchema,
   feedPostsQuerySchema,
   shareChallengeBodySchema,
@@ -114,6 +115,7 @@ import {
 } from '../services/post-tags.ts'
 import { getSettings } from '../services/settings.ts'
 import { DEFAULT_TAG_ACTOR_HOST } from '../services/tag-actor-host.ts'
+import { createTextPostFor, textPostEdit, textPostFields } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
@@ -267,12 +269,13 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'update_feed_post',
-    'Update a feed post (scalar metric selection, series opt-in, visibility, attachments, message, hashtags, mentioned people of an activity share). Only provided fields change.',
+    'Update a feed post (scalar metric selection, series opt-in, visibility, attachments, message, hashtags, mentioned people of an activity share). Only provided fields change. For a text post only `message` and `visibility` apply: `message` is its whole text, it cannot be cleared, and the handles and hashtags typed in the new text replace its mentions and tags.',
     { id: z.string().uuid().describe('Feed post ID'), ...updateFeedPostBodySchema.shape },
-    async ({ id, ...body }) => {
-      const message = normalizeFeedMessage(body.message)
+    async ({ id, ...sent }) => {
       const existing = await getFeedPostById(user, id)
       if (!existing) return errorResponse('Feed post not found')
+      const body = existing.kind === 'text' ? textPostFields(sent) : sent
+      const message = normalizeFeedMessage(body.message)
       if (threadVisibilityLocked(existing, body.visibility)) {
         return errorResponse(THREAD_VISIBILITY_LOCKED_MESSAGE)
       }
@@ -281,6 +284,9 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
           ? undefined
           : await resolveEditedPostMentions(user, existing.activity_id, body.mention_people)
       if (mentioned && !mentioned.ok) return errorResponse(mentioned.error)
+      const textEdit =
+        existing.kind === 'text' ? await textPostEdit(articleMentions, user, existing, message) : undefined
+      if (textEdit && !textEdit.ok) return errorResponse(textEdit.error)
       const retag = await loadEditedPostTags(user, id, { message, tags: body.tags })
       if (!retag.found) return errorResponse('Feed post not found')
       const record = await updateFeedPost(user, id, {
@@ -289,7 +295,7 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
         include_exercises: body.include_exercises,
         include_map: body.include_map,
         included_metrics: body.included_metrics,
-        mentions: mentioned?.mentions,
+        mentions: textEdit ? textEdit.mentions : mentioned?.mentions,
         message,
         series_metrics: body.series_metrics,
         tags: retag.tags,
@@ -369,6 +375,17 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
       const preview = await previewDashboardShare(user, body, webHost)
       if (!preview.ok) return errorResponse(preview.error)
       return jsonResponse({ content: preview.content, structured: preview.structured, tags: preview.tags })
+    },
+  )
+
+  server.tool(
+    'create_text_post',
+    'Publish a short TEXT POST to your feed: nothing but plain text, up to 2000 characters. It is public by default and federates immediately to your followers on Mastodon and other fediverse servers. The text is not markdown: line breaks are kept, web addresses become links, a typed `@user@host` that resolves to an account mentions (and notifies) it, and typed `#tags` become the hashtags of the post; no hashtags are added automatically. Edit it with `update_feed_post` and delete it with `delete_feed_post`. For a titled piece with formatting or charts use `create_article`; to share one activity use `share_activity`.',
+    { ...createTextPostBodySchema.shape },
+    async (body) => {
+      const record = await createTextPostFor(articleMentions, user, body)
+      deliver?.createdText(user, record)
+      return jsonResponse(await serializeFeedPost(user, record, { webHost }))
     },
   )
 

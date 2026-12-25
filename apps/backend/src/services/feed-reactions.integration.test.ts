@@ -220,11 +220,13 @@ describe('Outbound replies 🗨 (integration)', () => {
     const deliver: FeedDeliver = {
       created: noop,
       createdArticle: noop,
+      createdText: noop,
       createdChallenge: noop,
       createdReply: (_user, post) => created.push(post.id),
       deleted: noop,
       updated: noop,
       updatedArticle: noop,
+      updatedText: noop,
       updatedChallenge: noop,
       createdDashboard: noop,
       createdExercise: noop,

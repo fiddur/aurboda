@@ -725,6 +725,7 @@ export {
   createFeedPost,
   createFeedPostUnlessSuppressed,
   createReplyPost,
+  createTextPost,
   type DashboardPostInput,
   deleteFeedPostWithQuotes,
   type ExercisePostInput,
@@ -748,6 +749,7 @@ export {
   type PublicFeedPageOpts,
   type PublicPostStamp,
   type ReplyPostInput,
+  type TextPostInput,
   touchFeedPost,
   updateFeedPost,
 } from './feed.ts'

@@ -207,6 +207,8 @@ import {
   deliverFeedPost,
   deliverFeedReplyPost,
   deliverFeedReplyUpdate,
+  deliverFeedTextPost,
+  deliverFeedTextUpdate,
   deliverFeedUpdate,
   createThreadPush,
   createThreadSignal,
@@ -217,6 +219,7 @@ import {
   toDeliverableDashboard,
   toDeliverableExercise,
   toDeliverableReply,
+  toDeliverableText,
 } from './services/activitypub/deliver.ts'
 import { federationDelivery } from './services/activitypub/delivery-queue.ts'
 import {
@@ -1390,6 +1393,21 @@ const main = async () => {
       const article = toDeliverableArticle(post)
       if (article) {
         void deliverFeedArticleUpdate(feedDeps, user, article, droppedMentions).catch(
+          onDeliverError('update', user, post.id),
+        )
+      }
+    },
+    createdText: (user, post) => {
+      const text = toDeliverableText(post)
+      if (text) {
+        void deliverFeedTextPost(feedDeps, user, text).catch(onDeliverError('create', user, post.id))
+      }
+    },
+    updatedText: (user, post, droppedMentions) => {
+      revokeUnsharedStamps(user, post)
+      const text = toDeliverableText(post)
+      if (text) {
+        void deliverFeedTextUpdate(feedDeps, user, text, droppedMentions).catch(
           onDeliverError('update', user, post.id),
         )
       }

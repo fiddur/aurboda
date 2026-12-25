@@ -7,6 +7,7 @@ import { applyMcpTwins } from './openapi-paths/mcp-twins-apply.ts'
 import { mergePaths } from './openapi-paths/merge.ts'
 import {
   deleteResponseSchema,
+  errorResponse,
   errorResponseSchema,
   unknownPeopleErrorResponse,
 } from './openapi-paths/responses.ts'
@@ -142,6 +143,7 @@ import {
   articleExportResponseSchema,
   articlePreviewResponseSchema,
   createArticleBodySchema,
+  createTextPostBodySchema,
   createArticleDraftBodySchema,
   dashboardSharePreviewResponseSchema,
   exerciseSharePreviewResponseSchema,
@@ -1515,6 +1517,23 @@ export const openApiDocument = createDocument({
           },
           security: [{ bearerAuth: [] }],
           summary: 'Preview sharing a dashboard period',
+          tags: ['Feed'],
+        },
+      },
+      '/feed/texts': {
+        post: {
+          description:
+            'Publish a short plain text post, federated to followers and to the accounts it mentions. Edit it with `PATCH /feed/{postId}` and delete it with `DELETE /feed/{postId}`.',
+          requestBody: { content: { 'application/json': { schema: createTextPostBodySchema } } },
+          responses: {
+            200: {
+              content: { 'application/json': { schema: feedPostResponseSchema } },
+              description: 'The new post',
+            },
+            400: errorResponse('Invalid body, or blank text'),
+          },
+          security: [{ bearerAuth: [] }],
+          summary: 'Publish a text post',
           tags: ['Feed'],
         },
       },

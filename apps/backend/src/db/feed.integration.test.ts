@@ -13,6 +13,7 @@ import {
   createFeedPost,
   createFeedPostUnlessSuppressed,
   createReplyPost,
+  createTextPost,
   deleteFeedPostWithQuotes,
   type FeedPostInput,
   findCoveringSharedSeriesWindow,
@@ -752,6 +753,32 @@ describe('Feed posts integration', () => {
         visibility: 'unlisted',
       })
       expect(reply.dashboard).toBeNull()
+    })
+  })
+
+  describe('text posts', () => {
+    test('round-trips the text, tags and mentions, and is listed on the profile', async () => {
+      const user = getTestUser()
+      const mentions = [{ actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' }]
+      const message = 'Hi @anna@example.social\n#reading'
+      const post = await createTextPost(user, { mentions, message, tags: ['reading'], visibility: 'public' })
+      expect(post).toMatchObject({
+        activity_id: null,
+        article: null,
+        kind: 'text',
+        mentions,
+        message,
+        tags: ['reading'],
+        visibility: 'public',
+      })
+      expect(await getFeedPostById(user, post.id)).toEqual(post)
+      const profile = await listPublicFeedPostsKeyset(user, 10, undefined, { includeReplies: false })
+      expect(profile.map((p) => p.id)).toEqual([post.id])
+    })
+
+    test('stores no tags or mentions by default', async () => {
+      const post = await createTextPost(getTestUser(), { message: 'Hello', visibility: 'followers' })
+      expect(post).toMatchObject({ mentions: [], tags: [], visibility: 'followers' })
     })
   })
 

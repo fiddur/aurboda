@@ -15,7 +15,7 @@ every operation without a bearer token names its audience in `x-audience`.
 | `federation` | Other Aurboda and ActivityPub servers (Mastodon and the like)                       | 17         |
 | `webhook`    | Data providers and devices pushing data                                             | 20         |
 | `token_url`  | A client opening a URL that carries its own secret, without an Authorization header | 3          |
-| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 506        |
+| `user`       | The web UI, the Android app and MCP clients, with an Aurboda bearer token           | 507        |
 | `admin`      | Admins, with an Aurboda bearer token: the server's own settings and users           | 29         |
 
 ## How URLs map
@@ -931,6 +931,7 @@ bearer token, so a proxy sees only that path.
 | `create_shared_dashboard`           | POST   | `/api/shared-dashboards`                                    | Create a shared dashboard                    |
 | `create_shared_exercise`            | POST   | `/api/shared-exercises`                                     | Share an exercise                            |
 | `create_strength_plan`              | POST   | `/api/strength-plans`                                       | Create strength plan                         |
+| `create_text_post`                  | POST   | `/api/feed/texts`                                           | Publish a text post                          |
 | `create_upload_url`                 | POST   | `/api/uploads`                                              | Create an upload URL                         |
 | `delete_activity`                   | DELETE | `/api/activities/{id}`                                      | Delete activity                              |
 | `delete_activity_type`              | DELETE | `/api/activity-types/{name}`                                | Delete activity type                         |

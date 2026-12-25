@@ -20,6 +20,7 @@ import {
   createChallengePost,
   createFeedPost,
   createReplyPost,
+  createTextPost,
   type FeedPostInput,
   updateFeedPost,
 } from '../db/feed.ts'
@@ -504,6 +505,21 @@ describe('GET /public/:username/posts/:postId', () => {
 
       const listed = await request.get(`/public/${user}/posts`)
       expect(listed.body.posts.find((p: { id: string }) => p.id === id)).toEqual(res.body.post)
+    } finally {
+      await close()
+    }
+  })
+
+  test('serves a text post as the profile listing does, by its content', async () => {
+    const user = getTestUser()
+    const { id } = await createTextPost(user, { message: 'Hello\nworld', visibility: 'public' })
+    const { close, request } = startApp()
+    try {
+      const res = await request.get(`/public/${user}/posts/${id}`)
+      expect(res.status).toBe(200)
+      expect(res.body.post).toMatchObject({ content: '<p>Hello<br>world</p>', id, kind: 'text' })
+      const listed = await request.get(`/public/${user}/posts`)
+      expect(listed.body.posts).toEqual([res.body.post])
     } finally {
       await close()
     }

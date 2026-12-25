@@ -9,22 +9,27 @@ import { upsertFeedPostReaction } from '../db/feed-reactions.ts'
 import { createFeedPost } from '../db/feed.ts'
 import { insertSensitivityFlag } from '../db/sensitivities.ts'
 import { cleanTestDb, getTestUser, startTestDb, stopTestDb } from '../test/db-test-helper.ts'
-import { registerFeedTools } from './feed-tools.ts'
+import { type FeedToolsOptions, registerFeedTools } from './feed-tools.ts'
 
 const CONTAINER_TIMEOUT = 120_000
 const ALICE = 'https://mastodon.example/users/alice'
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: { text: string }[] }>
 
-const setup = (user: string) => {
+const setup = (user: string, options: FeedToolsOptions = {}) => {
   const tools = new Map<string, ToolHandler>()
   const server = {
     tool: (name: string, _desc: string, _shape: unknown, handler: ToolHandler) => {
       tools.set(name, handler)
     },
   } as unknown as McpServer
-  const deliver = { createdArticle: vi.fn(), deleted: vi.fn() } as unknown as FeedDeliver
-  registerFeedTools(server, user, { deliver })
+  const deliver = {
+    createdArticle: vi.fn(),
+    createdText: vi.fn(),
+    deleted: vi.fn(),
+    updatedText: vi.fn(),
+  } as unknown as FeedDeliver
+  registerFeedTools(server, user, { deliver, ...options })
   const tool = (name: string) => {
     const handler = tools.get(name)
     if (handler == null) throw new Error(`no ${name}`)
@@ -32,6 +37,7 @@ const setup = (user: string) => {
   }
   return {
     createArticleDraft: tool('create_article_draft'),
+    createTextPost: tool('create_text_post'),
     deleteFeedPost: tool('delete_feed_post'),
     deliver,
     getFeedPost: tool('get_feed_post'),
@@ -39,6 +45,7 @@ const setup = (user: string) => {
     listFeedPostReactions: tool('list_feed_post_reactions'),
     publishArticleDraft: tool('publish_article_draft'),
     setFollowedTagNotify: tool('set_followed_tag_notify'),
+    updateFeedPost: tool('update_feed_post'),
   }
 }
 
@@ -263,5 +270,49 @@ describe('article warnings', () => {
     const { createArticleDraft } = setup(getTestUser())
     const draft = JSON.parse((await createArticleDraft({ visibility: 'public' })).content[0].text)
     expect(draft).not.toHaveProperty('warnings')
+  })
+})
+
+describe('create_text_post and update_feed_post on it', () => {
+  const anna = { actor_uri: 'https://example.social/users/anna', handle: '@anna@example.social' }
+  const articleMentions = {
+    resolveRemote: async (_user: string, handle: string) => (handle === anna.handle ? anna.actor_uri : null),
+    userExists: async () => false,
+    webHost: 'https://aurboda.example',
+  }
+
+  beforeAll(async () => {
+    await startTestDb()
+  }, CONTAINER_TIMEOUT)
+
+  afterAll(async () => {
+    await stopTestDb()
+  })
+
+  beforeEach(async () => {
+    await cleanTestDb()
+  })
+
+  test('publishes, re-resolves the mentions of an edit, and refuses to clear the text', async () => {
+    const user = getTestUser()
+    const { createTextPost, deliver, updateFeedPost } = setup(user, { articleMentions })
+
+    const created = JSON.parse(
+      (await createTextPost({ message: 'Hi @anna@example.social', visibility: 'public' })).content[0].text,
+    )
+    expect(created).toMatchObject({ kind: 'text', mentions: [anna], tags: [] })
+    expect(created.content).toContain('u-url mention')
+    expect(deliver.createdText).toHaveBeenCalledWith(user, expect.objectContaining({ id: created.id }))
+
+    const edited = JSON.parse((await updateFeedPost({ id: created.id, message: 'Hi all' })).content[0].text)
+    expect(edited.content).toBe('<p>Hi all</p>')
+    expect(edited.mentions).toBeUndefined()
+    expect(deliver.updatedText).toHaveBeenCalledWith(user, expect.objectContaining({ id: created.id }), [
+      anna,
+    ])
+
+    const cleared = await updateFeedPost({ id: created.id, message: ' ' })
+    expect(cleared.content[0].text).toContain('A text post needs its text')
+    expect(deliver.updatedText).toHaveBeenCalledTimes(1)
   })
 })

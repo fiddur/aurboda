@@ -7,6 +7,7 @@ import { insertActivity } from '../../db/activities/index.ts'
 import {
   createArticlePost,
   createFeedPost,
+  createTextPost,
   deleteFeedPostWithQuotes,
   listPublicFeedPosts,
 } from '../../db/feed.ts'
@@ -71,6 +72,7 @@ describe('re-sending post Updates', () => {
       article: { blocks: [{ markdown: 'Hello', type: 'prose' }], title: 'Hi' },
       visibility: 'public',
     })
+    const text = await createTextPost(user, { message: 'Hello', visibility: 'public' })
     const { deps, sendActivity } = await fakeDeps()
 
     const run = await createPostUpdateResender({
@@ -78,7 +80,7 @@ describe('re-sending post Updates', () => {
       listPosts: listPublicFeedPosts,
       listUsers: async () => [user],
     }).start()
-    expect(run?.posts).toBe(3)
+    expect(run?.posts).toBe(4)
     await run?.done
 
     const updates = sendActivity.mock.calls
@@ -87,7 +89,7 @@ describe('re-sending post Updates', () => {
     expect(updates.every((u) => u instanceof Update)).toBe(true)
     const noteIds = updates.map((u) => u.objectId?.href).sort()
     expect(noteIds).toEqual(
-      [pub.id, unlisted.id, article.id].map((id) => `${ORIGIN}/users/${user}/feed/${id}`).sort(),
+      [pub.id, unlisted.id, article.id, text.id].map((id) => `${ORIGIN}/users/${user}/feed/${id}`).sort(),
     )
   })
 })

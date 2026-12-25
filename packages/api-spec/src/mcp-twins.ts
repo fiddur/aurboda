@@ -50,6 +50,7 @@ export const MCP_TWINS: Readonly<Record<string, readonly string[]>> = {
   create_shared_dashboard: ['POST /shared-dashboards'],
   create_shared_exercise: ['POST /shared-exercises'],
   create_strength_plan: ['POST /strength-plans'],
+  create_text_post: ['POST /feed/texts'],
   create_upload_url: ['POST /uploads'],
   delete_activity: ['DELETE /activities/{id}'],
   delete_activity_type: ['DELETE /activity-types/{name}'],
