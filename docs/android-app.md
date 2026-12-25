@@ -126,9 +126,12 @@ used, interaction-rich screen) without affecting the other tabs.
 manifest): nothing is rebuilt, so an embedded page keeps its state, route and history. A light/dark
 switch, a font size or language change, and a task restored after the system killed the process still
 rebuild the activity. `rememberAppState` then restores the saved tab and More destination (a restored
-place wins over the deep link the app was started with), and the page reloads at that destination's own
-path, not at a route navigated to inside it. Signed out, the saved place is dropped and the login screen
-shows.
+place wins over the deep link the app was started with), and the embedded page reloads at the URL it was
+showing. Only a page of the signed-in server comes back this way, and never a sign-in or one-time page
+(`restorablePageUrl`); otherwise the destination's own page loads. The page's back history is not kept:
+back on a restored page other than the destination's own first goes to the destination's page, and the
+next back leaves it. Signed
+out, the saved place is dropped and the login screen shows.
 
 `uiMode` is left out of `configChanges` on purpose: an embedded page's `prefers-color-scheme` follows
 the theme its WebView was built with, and that theme is not resolved again unless the activity is
@@ -948,8 +951,9 @@ The self-updater points at an unreachable URL, so no update prompt covers the sc
 `example.invalid` to show the no-provider sentence (`login-no-provider`), then the username
 (`login`) and the password (`login-password`), opens Home, Add, Feed, Sync and More, opens
 **Notifications** as an embedded page, rotates to landscape (`rotated`; the activity must be the same
-one) and back, recreates the activity (`recreated`), checking each time that More is selected and the
-page is still Notifications, and then stores a token the server refuses and brings the app
+one, still on Notifications) and back, follows the page's own link to **Settings**, recreates the
+activity (`recreated`; the page must still be Settings), checking each time that More is selected, and
+then stores a token the server refuses and brings the app
 back to the front, which lands on the login screen with the signed-out message (`signed-out`), with
 a screenshot after each step (by `screencap` to
 `/sdcard/Download/aurboda-emulator`, pulled after the run). A system screen over the app, such as
