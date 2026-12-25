@@ -125,6 +125,7 @@ describe('listUsersOverview', () => {
         {
           created_at: signup,
           email: 'alice@example.com',
+          email_recovery_from: null,
           email_verified_at: null,
           inserted_at: signup,
           paid_until: null,
@@ -137,6 +138,7 @@ describe('listUsersOverview', () => {
         {
           created_at: null,
           email: null,
+          email_recovery_from: null,
           email_verified_at: null,
           inserted_at: signup,
           paid_until: null,
@@ -180,6 +182,7 @@ describe('listUsersOverview', () => {
         {
           created_at: signup,
           email: null,
+          email_recovery_from: null,
           email_verified_at: null,
           inserted_at: signup,
           paid_until: null,
@@ -192,6 +195,7 @@ describe('listUsersOverview', () => {
         {
           created_at: signup,
           email: null,
+          email_recovery_from: null,
           email_verified_at: null,
           inserted_at: signup,
           paid_until: null,
@@ -333,6 +337,7 @@ describe('getUserUsage', () => {
         {
           created_at: signup,
           email: 'alice@example.com',
+          email_recovery_from: null,
           email_verified_at: null,
           inserted_at: signup,
           paid_until: null,

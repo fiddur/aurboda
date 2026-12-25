@@ -123,6 +123,38 @@ export const recoveryNoticeEmail = ({
   }
 }
 
+export interface EmailChangeNotice {
+  kind: 'changed' | 'removed'
+  /** When recovery by email works again. */
+  recoveryFrom: Date
+}
+
+const longDate = (date: Date): string =>
+  date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC', year: 'numeric' })
+
+/** For the address the account had before; it never names the new one. */
+export const emailChangedNoticeEmail = ({
+  username,
+  kind,
+  recoveryFrom,
+}: EmailChangeNotice & { username: string }): MailMessage => {
+  const date = longDate(recoveryFrom)
+  const lines = [
+    kind === 'changed'
+      ? `The email address of the Aurboda account ${username} was just changed in Settings, away from this address.`
+      : `The email address of the Aurboda account ${username} was just removed in Settings.`,
+    kind === 'changed'
+      ? `The new address cannot be used to recover the account before ${date}.`
+      : `An address added now cannot be used to recover the account before ${date}.`,
+    'If that was not you, sign in, change the password (which signs out every other device) and set the address back under Settings, and tell the server admin.',
+  ]
+  return {
+    html: page(paragraphs(lines.map(escapeHtml))),
+    subject: `The email address of your Aurboda account was ${kind}`,
+    text: lines.join('\n\n'),
+  }
+}
+
 export const testEmail = (): MailMessage => ({
   html: page(paragraphs(['This is a test mail from your Aurboda server. Its email settings work.'])),
   subject: 'Aurboda test mail',

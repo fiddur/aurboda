@@ -18,6 +18,7 @@ const T0 = new Date('2026-11-15T12:00:00Z').getTime()
 const account = (username: string, email: string | null, verified: boolean): UserAccount => ({
   created_at: null,
   email,
+  email_recovery_from: null,
   email_verified_at: verified ? new Date(T0 - 86_400_000) : null,
   inserted_at: new Date(T0 - 86_400_000),
   paid_until: null,
@@ -266,6 +267,16 @@ describe('requestRecovery', () => {
     expect(sent).toEqual([])
   })
 
+  test.each(['alice', 'alice@example.com'])('sends nothing for %s during a hold', async (identifier) => {
+    const held = { ...accounts[0], email_recovery_from: new Date(T0 + 1000) }
+    const { advance, recovery, sent } = setup({ accounts: [held] })
+    await recovery.requestRecovery(identifier)
+    expect(sent).toEqual([])
+    advance(1000)
+    await recovery.requestRecovery(identifier)
+    expect(sent).toHaveLength(1)
+  })
+
   test('drops mails beyond the per-account cap silently', async () => {
     const { recovery, sent } = setup({ accounts, mailCapacity: 3 })
     for (let i = 0; i < 5; i++) await recovery.requestRecovery('alice')
@@ -404,6 +415,17 @@ describe('completeRecovery', () => {
     const unverified = await requested()
     unverified.rows.get('alice')!.email_verified_at = null
     expect((await unverified.recovery.completeRecovery('token-1')).ok).toBe(false)
+  })
+
+  test('is refused during a hold, and works after it', async () => {
+    const { advance, recovery, rows, setPassword } = await requested()
+    rows.get('alice')!.email_recovery_from = new Date(T0 + 1000)
+    expect(await recovery.completeRecovery('token-1', 'pw')).toEqual({ error: 'invalid_link', ok: false })
+    expect(setPassword).not.toHaveBeenCalled()
+
+    advance(1000)
+    await recovery.requestRecovery('alice')
+    expect((await recovery.completeRecovery('token-2', 'pw')).ok).toBe(true)
   })
 
   test('a verification token cannot be used to recover', async () => {

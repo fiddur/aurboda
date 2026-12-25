@@ -103,6 +103,7 @@ describe('runPlanNotifications', () => {
   const account = (username: string, overrides: Partial<UserAccount> = {}): UserAccount => ({
     created_at: new Date('2026-09-01T00:00:00Z'),
     email: `${username}@example.com`,
+    email_recovery_from: null,
     email_verified_at: new Date('2026-09-02T00:00:00Z'),
     inserted_at: new Date('2026-09-01T00:00:00Z'),
     paid_until: null,

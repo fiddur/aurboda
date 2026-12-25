@@ -69,7 +69,7 @@ const inAnHour = () => new Date(Date.now() + 3_600_000)
 describe('user_accounts.email_verified_at', () => {
   test('a new or cleared address is unverified, the same one keeps its verification', async () => {
     await centralDb.ensureUserAccount('alice', { createdAt: new Date(), preExisting: false })
-    expect(await centralDb.setUserEmail('alice', 'alice@example.com')).toMatchObject({
+    expect(await centralDb.setUserEmail('alice', 'alice@example.com', inAnHour())).toMatchObject({
       email_verified_at: null,
     })
 
@@ -77,17 +77,40 @@ describe('user_accounts.email_verified_at', () => {
     const verified = await centralDb.getUserAccount('alice')
     expect(verified?.email_verified_at).toBeInstanceOf(Date)
 
-    expect((await centralDb.setUserEmail('alice', 'alice@example.com'))?.email_verified_at).toEqual(
-      verified?.email_verified_at,
-    )
-    expect((await centralDb.setUserEmail('alice', 'other@example.com'))?.email_verified_at).toBeNull()
+    expect(
+      (await centralDb.setUserEmail('alice', 'alice@example.com', inAnHour()))?.email_verified_at,
+    ).toEqual(verified?.email_verified_at)
+    expect(
+      (await centralDb.setUserEmail('alice', 'other@example.com', inAnHour()))?.email_verified_at,
+    ).toBeNull()
     await centralDb.markEmailVerified('alice', 'other@example.com')
-    expect((await centralDb.setUserEmail('alice', null))?.email_verified_at).toBeNull()
+    expect((await centralDb.setUserEmail('alice', null, inAnHour()))?.email_verified_at).toBeNull()
+  })
+
+  test('replacing or clearing a verified address starts a recovery hold; anything else leaves it', async () => {
+    const [first, second, third] = ['2027-01-01', '2027-01-02', '2027-01-03'].map((day) => new Date(day))
+    const set = async (email: string | null, recoveryFrom: Date) =>
+      (await centralDb.setUserEmail('alice', email, recoveryFrom))?.email_recovery_from
+    await centralDb.ensureUserAccount('alice', { createdAt: new Date(), preExisting: false })
+
+    expect(await set('alice@example.com', first)).toBeNull()
+    expect(await set('typo@example.com', first)).toBeNull()
+    await centralDb.markEmailVerified('alice', 'typo@example.com')
+    expect(await set('typo@example.com', first)).toBeNull()
+
+    expect(await set('new@example.com', first)).toEqual(first)
+    expect((await centralDb.getUserAccount('alice'))?.email_recovery_from).toEqual(first)
+    expect(await set('newer@example.com', second)).toEqual(first)
+
+    await centralDb.markEmailVerified('alice', 'newer@example.com')
+    expect(await set('newer@example.com', second)).toEqual(first)
+    expect(await set(null, third)).toEqual(third)
+    expect(await set('again@example.com', first)).toEqual(third)
   })
 
   test('markEmailVerified does nothing once the address changed', async () => {
     await centralDb.ensureUserAccount('alice', { createdAt: new Date(), preExisting: false })
-    await centralDb.setUserEmail('alice', 'new@example.com')
+    await centralDb.setUserEmail('alice', 'new@example.com', inAnHour())
     expect(await centralDb.markEmailVerified('alice', 'old@example.com')).toBe(false)
     expect((await centralDb.getUserAccount('alice'))?.email_verified_at).toBeNull()
   })
@@ -100,7 +123,7 @@ describe('user_accounts.email_verified_at', () => {
       ['dave', 'alice@example.com', true],
     ] as const) {
       await centralDb.ensureUserAccount(name, { createdAt: new Date(), preExisting: false })
-      await centralDb.setUserEmail(name, email)
+      await centralDb.setUserEmail(name, email, inAnHour())
       if (verify) await centralDb.markEmailVerified(name, email)
     }
     const found = await centralDb.listAccountsByVerifiedEmail('ALICE@example.com', 2)
@@ -265,7 +288,7 @@ describe('user_accounts.sessions_valid_from', () => {
 
   const signedInAlice = async () => {
     await centralDb.ensureUserAccount('alice', { createdAt: new Date(), preExisting: false })
-    await centralDb.setUserEmail('alice', 'alice@example.com')
+    await centralDb.setUserEmail('alice', 'alice@example.com', inAnHour())
     await centralDb.markEmailVerified('alice', 'alice@example.com')
     const cache = createSessionsValidFrom({ list: centralDb.listSessionsValidFrom })
     await cache.refresh()

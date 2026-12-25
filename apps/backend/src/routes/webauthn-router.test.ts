@@ -544,7 +544,7 @@ describe('POST /webauthn/signup/verify', () => {
 
     expect(res.status).toBe(200)
     expect(dbIndex.upsertUserSettings).toHaveBeenCalledWith('ada', { display_name: 'Ada' })
-    expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com')
+    expect(setUserEmail).toHaveBeenCalledWith('ada', 'Ada@Example.com', expect.any(Date))
   })
 
   test('400 on a malformed email, before verifying anything', async () => {

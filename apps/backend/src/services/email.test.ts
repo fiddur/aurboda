@@ -16,6 +16,7 @@ const CONFIGURED = {
 const account = (email: string | null, verified: boolean): UserAccount => ({
   created_at: null,
   email,
+  email_recovery_from: null,
   email_verified_at: verified ? new Date('2026-11-01T00:00:00Z') : null,
   inserted_at: new Date('2026-11-01T00:00:00Z'),
   paid_until: null,

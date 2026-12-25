@@ -15,9 +15,18 @@ three verification mails an hour). A link confirms the address only while the ac
 the address it was sent to, and a newer link replaces the older one. Clearing or changing the address
 clears the verification; saving the same address again keeps it.
 
-Only a verified address is ever used for account mail: an unverified one never gets a recovery link.
+Only a verified address is ever used for account mail, except the change notice below: an unverified
+one never gets a recovery link.
 
-Over the API: `GET /account/email` answers `{ email, verified, email_enabled }`, `PUT /account/email`
+Replacing or clearing a **verified** address sends a notice to that previous address (it does not
+name the new one), adds an entry to the account's audit log, and holds recovery by email for **three
+days**, so the owner has time to react. The new address can be verified during the hold, but no
+recovery link is sent, and one issued before the change is refused. Settings shows from when the
+address can be used. Replacing an address that was never verified starts no hold and does not end a
+running one. `user_accounts.email_recovery_from` holds the time.
+
+Over the API: `GET /account/email` answers `{ email, verified, email_enabled, recovery_available_at }`
+(the last is when the hold ends, or null without one), `PUT /account/email`
 sets the address and sends the link, `POST /account/email/verification` sends it again (`200` with
 `status` `sent` or `already_verified`; `400` without an address, `409` when the server sends no
 email, `429` past three an hour). The MCP twins are `get_my_email`, `set_my_email` and

@@ -344,14 +344,16 @@ describe('MCP Server', () => {
           '/mcp',
           createMcpRouter(auth, {
             accountEmail: {
+              audit: async () => {},
               centralDb: {
                 getUserAccount: async () => null,
-                setUserEmail: async (_user: string, email: string | null) => {
+                setUserEmail: async (_user: string, email: string | null, recoveryFrom: Date) => {
                   saved.push(email)
-                  return { email, email_verified_at: new Date(0) }
+                  return { email, email_recovery_from: recoveryFrom, email_verified_at: new Date(0) }
                 },
               } as unknown as AccountEmailDeps['centralDb'],
               emailEnabled: async () => true,
+              sendChangeNotice: async () => {},
               sendVerification: async () => 'sent',
             },
             centralDb: {
@@ -400,7 +402,11 @@ describe('MCP Server', () => {
 
         const result = toolResult(response.text)
         expect(result.isError).toBeUndefined()
-        expect(JSON.parse(result.content[0].text)).toMatchObject({ email: null, success: true })
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          email: null,
+          recovery_available_at: null,
+          success: true,
+        })
       })
 
       test('still works for a session token', async () => {
@@ -409,7 +415,9 @@ describe('MCP Server', () => {
           .set('Authorization', `Bearer ${auth.createToken('alice')}`)
           .send(setEmail)
 
-        expect(toolResult(response.text).isError).toBeUndefined()
+        const result = toolResult(response.text)
+        expect(result.isError).toBeUndefined()
+        expect(JSON.parse(result.content[0].text).recovery_available_at).toEqual(expect.any(String))
         expect(saved).toEqual(['someone@example.test'])
       })
     })

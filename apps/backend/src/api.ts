@@ -171,7 +171,7 @@ import {
   resolveAndroidFingerprints,
 } from './routes/well-known-router.ts'
 import { createAccountDeleter } from './services/account-deletion.ts'
-import { startVerification } from './services/account-email.ts'
+import { type AccountEmailDeps, startVerification } from './services/account-email.ts'
 import { createAccountGate, gateSyncProvider, safeIsReadOnly, safeRefusal } from './services/account-gate.ts'
 import { backfillAccounts, createAccountPlans, readBillingSettings } from './services/account-plan.ts'
 import { createAccountRecovery } from './services/account-recovery.ts'
@@ -262,6 +262,7 @@ import { createDeletedUsers } from './services/deleted-users.ts'
 import { createDetectionTrigger, type DetectionTrigger } from './services/detection-trigger.ts'
 import { runDetectionForUser } from './services/detection-worker.ts'
 import { createDropboxService } from './services/dropbox.ts'
+import { emailChangedNoticeEmail } from './services/email-templates.ts'
 import { createMailer } from './services/email.ts'
 import { createDumpExporter, createDumpLinkIssuer } from './services/export-dump.ts'
 import { createExportTokens } from './services/export-token.ts'
@@ -979,9 +980,12 @@ const main = async () => {
     verificationLimiter: createTokenBucketLimiter(RATE_LIMITS.verification_mails, Date.now),
     webHost,
   })
-  const accountEmail = {
+  const accountEmail: AccountEmailDeps = {
+    audit: (user, message) => auditInfo(user, 'auth', message),
     centralDb,
     emailEnabled: mailer.isConfigured,
+    sendChangeNotice: (previousEmail, username, notice) =>
+      mailer.send(previousEmail, emailChangedNoticeEmail({ ...notice, username }), 'recovery_notice'),
     sendVerification: accountRecovery.sendVerification,
   }
   const startEmailVerification = (user: string) => startVerification(accountEmail, user)
