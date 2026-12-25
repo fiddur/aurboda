@@ -15,6 +15,8 @@ vi.mock('../integrations/lastfm/sync.ts', () => ({
   syncLastFmData: vi.fn(),
 }))
 
+vi.mock('../integrations/ical/sync.ts', () => ({ syncAllCalendars: vi.fn() }))
+
 vi.mock('../services/garmin-resync-detail.ts', async (importOriginal) => ({
   ...(await importOriginal<typeof GarminResync>()),
   resyncGarminActivityDetail: vi.fn(),
@@ -29,8 +31,10 @@ vi.mock('../integrations/garmin/sync.ts', () => ({
 import type * as GarminResync from '../services/garmin-resync-detail.ts'
 
 import { garminDetailResync } from '../integrations/garmin/sync.ts'
+import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { syncLastFmData } from '../integrations/lastfm/sync.ts'
 import { resyncGarminActivityDetail } from '../services/garmin-resync-detail.ts'
+import { getSettings } from '../services/settings.ts'
 import { registerSyncTools } from './sync-tools.ts'
 
 type ToolHandler = (params: Record<string, unknown>) => Promise<{ content: Array<{ text: string }> }>
@@ -71,6 +75,24 @@ describe('MCP sync_lastfm tool', () => {
     await tools.get('sync_lastfm')!({})
 
     expect(notifier).not.toHaveBeenCalled()
+  })
+})
+
+describe('MCP sync_calendars tool', () => {
+  test('answers the events stored and removed per calendar', async () => {
+    const results = [
+      { calendar: 'Work', events_processed: 12, events_removed: 3, status: 'success' as const },
+    ]
+    vi.mocked(getSettings).mockResolvedValueOnce({
+      calendars: [{ name: 'Work', url: 'https://example.com/cal.ics' }],
+    })
+    vi.mocked(syncAllCalendars).mockResolvedValueOnce(results)
+    const { server, tools } = buildFakeServer()
+    registerSyncTools(server, 'alice')
+
+    const result = await tools.get('sync_calendars')!({})
+
+    expect(JSON.parse(result.content[0]!.text)).toEqual({ results, success: true })
   })
 })
 

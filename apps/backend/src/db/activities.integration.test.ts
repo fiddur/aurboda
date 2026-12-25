@@ -30,6 +30,7 @@ import {
   getEarliestActivityStart,
   getGarminActivitiesNeedingSets,
   getEffectiveActivitiesInRange,
+  getLiveCalendarEvents,
   getNonSleepActivitiesMerged,
   getOverlappingActivities,
   getOverrideForActivity,
@@ -41,6 +42,7 @@ import {
   markActivityDetailSynced,
   mergeActivityData,
   restoreActivity,
+  restoreCalendarEventsBackInFeed,
   restoreEmptyImportTombstone,
   restoreSetlessTombstone,
   setGarminActivityFitSets,
@@ -48,6 +50,7 @@ import {
   softDeleteActivitiesByExternalIds,
   softDeleteActivitiesCoveredBy,
   softDeleteActivityByExternalId,
+  softDeleteCalendarEventsRemovedFromFeed,
   softDeleteSourceActivitiesAt,
   softDeleteSourceSleepsInSpan,
   updateActivity,
@@ -2565,6 +2568,114 @@ describe('Activities Integration Tests', () => {
       expect(await softDeleteActivitiesByExternalIds(user, 'apple_health', [])).toBe(0)
       expect(await superseded()).toEqual(['hc-run', 'hk-workout-1 deleted', 'hk-workout-2'])
     })
+  })
+
+  describe('calendar events and their feed', () => {
+    const event = (external_id: string, overrides: Partial<Activity> = {}): Activity => ({
+      activity_type: 'calendar_event',
+      data: { calendar_name: 'Work' },
+      end_time: new Date('2026-05-01T10:00:00Z'),
+      external_id,
+      source: 'calendar',
+      start_time: new Date('2026-05-01T09:00:00Z'),
+      title: 'Standup',
+      ...overrides,
+    })
+    const stored = async () =>
+      (
+        await getTestDbClient().query<{ external_id: string; deleted: boolean; data: unknown }>(
+          `SELECT external_id, deleted_at IS NOT NULL AS deleted, data FROM activities ORDER BY external_id`,
+        )
+      ).rows
+
+    test('getLiveCalendarEvents answers only the live rows of that calendar', async () => {
+      const user = getTestUser()
+      await insertActivities(user, [
+        event('work-1'),
+        event('work-open', { end_time: undefined }),
+        event('work-deleted'),
+        event('home-1', { data: { calendar_name: 'Home' } }),
+        event('oura-1', { source: 'oura' }),
+      ])
+      await insertActivities(user, [
+        event('no-id', { external_id: undefined, start_time: new Date('2026-05-02T09:00:00Z') }),
+      ])
+      await softDeleteActivityByExternalId(user, 'calendar', 'work-deleted')
+
+      const live = await getLiveCalendarEvents(user, 'Work')
+      expect(live.toSorted((a, b) => a.external_id.localeCompare(b.external_id))).toEqual([
+        {
+          end_time: new Date('2026-05-01T10:00:00Z'),
+          external_id: 'work-1',
+          start_time: new Date('2026-05-01T09:00:00Z'),
+        },
+        { end_time: null, external_id: 'work-open', start_time: new Date('2026-05-01T09:00:00Z') },
+      ])
+    })
+
+    test('softDeleteCalendarEventsRemovedFromFeed marks the calendar rows it removes, and no others', async () => {
+      const user = getTestUser()
+      await insertActivities(user, [
+        event('gone'),
+        event('gone-without-data', { data: undefined }),
+        event('kept'),
+        event('other-source', { source: 'oura' }),
+      ])
+
+      const ids = ['gone', 'gone-without-data', 'other-source', 'never-stored']
+      expect(await softDeleteCalendarEventsRemovedFromFeed(user, ids)).toBe(2)
+      expect(await softDeleteCalendarEventsRemovedFromFeed(user, ids)).toBe(0)
+      expect(await softDeleteCalendarEventsRemovedFromFeed(user, [])).toBe(0)
+      expect(await stored()).toEqual([
+        { data: { calendar_name: 'Work', removed_from_feed: true }, deleted: true, external_id: 'gone' },
+        { data: { removed_from_feed: true }, deleted: true, external_id: 'gone-without-data' },
+        { data: { calendar_name: 'Work' }, deleted: false, external_id: 'kept' },
+        { data: { calendar_name: 'Work' }, deleted: false, external_id: 'other-source' },
+      ])
+    })
+
+    test('restoreCalendarEventsBackInFeed brings back what the sync removed, not what the user deleted', async () => {
+      const user = getTestUser()
+      await insertActivities(user, [event('removed'), event('still-gone'), event('user-deleted')])
+      const byUser = await findActivityByExternalId(user, 'calendar', 'user-deleted')
+      expect(await deleteActivity(user, byUser!.id!)).toBe(true)
+      await softDeleteCalendarEventsRemovedFromFeed(user, ['removed', 'still-gone', 'user-deleted'])
+
+      expect(await restoreCalendarEventsBackInFeed(user, ['removed', 'user-deleted'])).toBe(1)
+      expect(await restoreCalendarEventsBackInFeed(user, ['removed', 'user-deleted'])).toBe(0)
+      expect(await restoreCalendarEventsBackInFeed(user, [])).toBe(0)
+      expect(await stored()).toEqual([
+        { data: { calendar_name: 'Work' }, deleted: false, external_id: 'removed' },
+        {
+          data: { calendar_name: 'Work', removed_from_feed: true },
+          deleted: true,
+          external_id: 'still-gone',
+        },
+        { data: { calendar_name: 'Work' }, deleted: true, external_id: 'user-deleted' },
+      ])
+
+      await insertActivities(user, [event('removed', { title: 'Standup, moved' })])
+      expect((await findActivityByExternalId(user, 'calendar', 'removed'))?.title).toBe('Standup, moved')
+    })
+  })
+
+  test('an event the user restored by hand and deleted again stays deleted when the feed has it', async () => {
+    const user = getTestUser()
+    const id = randomUUID()
+    await insertActivity(user, {
+      activity_type: 'calendar_event',
+      data: { calendar_name: 'Work' },
+      external_id: 'by-hand',
+      id,
+      source: 'calendar',
+      start_time: new Date('2026-05-01T09:00:00Z'),
+    })
+    expect(await softDeleteCalendarEventsRemovedFromFeed(user, ['by-hand'])).toBe(1)
+    expect(await restoreActivity(user, id)).toBe(true)
+    expect((await getActivityById(user, id))?.data).toEqual({ calendar_name: 'Work' })
+    expect(await deleteActivity(user, id)).toBe(true)
+
+    expect(await restoreCalendarEventsBackInFeed(user, ['by-hand'])).toBe(0)
   })
 
   describe('findEquivalentActivity', () => {
