@@ -623,14 +623,11 @@ describe('Inbound likes and boosts', () => {
   describe('a post opened by its URL (`/authorize_interaction`)', () => {
     const signers: string[] = []
     const recordingSigners = (ctx: ReturnType<typeof inboxCtx>) =>
-      new Proxy(ctx, {
-        get: (target, prop, receiver) =>
-          prop === 'getDocumentLoader'
-            ? async ({ identifier }: { identifier: string }) => {
-                signers.push(identifier)
-                return ctx.documentLoader
-              }
-            : (Reflect.get(target, prop, receiver) as unknown),
+      Object.assign(ctx, {
+        getDocumentLoader: async ({ identifier }: { identifier: string }) => {
+          signers.push(identifier)
+          return ctx.documentLoader
+        },
       })
     const open = (user: string) =>
       createFediverseResolver({

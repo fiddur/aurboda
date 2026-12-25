@@ -44,20 +44,13 @@ export const inboxContext = (
 ): InboxContext<void> => {
   const base = federation.createContext(new URL(origin), undefined)
   const loader = stubDocumentLoader(docs)
-  return new Proxy(base, {
-    get: (target, prop, receiver) => {
-      if (prop === 'recipient') return user
-      // Only the DOCUMENT loader is stubbed: the context loader must stay the
-      // real one, which serves the bundled AS2 `@context`.
-      if (prop === 'documentLoader') return loader
-      // The ingest paths sign their fetches as the recipient; the signed loader
-      // must reach the same stub fediverse.
-      if (prop === 'getDocumentLoader') return async () => loader
-      const value = Reflect.get(target, prop) as unknown
-      // Bound to the PROXY, not the target: `ctx.lookupObject()` reads
-      // `this.documentLoader`, so binding to the target would quietly reach past
-      // the stub and try the network.
-      return typeof value === 'function' ? value.bind(receiver) : value
-    },
+  // Set on the context itself: its class has private members, which a Proxy around it cannot reach.
+  // Only the DOCUMENT loader is stubbed: the context loader must stay the real one, which serves the
+  // bundled AS2 `@context`. The ingest paths sign their fetches as the recipient, so the signed
+  // loader reaches the same stub fediverse.
+  return Object.assign(base, {
+    documentLoader: loader,
+    getDocumentLoader: async () => loader,
+    recipient: user,
   }) as unknown as InboxContext<void>
 }

@@ -16,7 +16,6 @@ updates:
     # Held at an exact version in package.json, each for a reason in docs/docker.md
     # ("Dependency updates"). Upgrading one is its own pull request.
     ignore:
-      - dependency-name: '@fedify/*'
       - dependency-name: node-ical
       - dependency-name: oxfmt
       - dependency-name: pg

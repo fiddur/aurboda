@@ -466,8 +466,22 @@ host name that changes to an internal address in between is refused. These reque
 connect directly, never through an egress proxy set in `HTTP_PROXY` / `HTTPS_PROXY`: a server that
 reaches the internet only through such a proxy cannot make them. For calendars and ActivityWatch,
 `CALENDAR_ALLOW_PRIVATE_ADDRESSES` and `ACTIVITYWATCH_ALLOW_PRIVATE_ADDRESSES`
-([docker.md](docker.md)) drop both the check and the direct connection. Deliveries to followers'
-inboxes and actor lookups are not covered by this paragraph.
+([docker.md](docker.md)) drop both the check and the direct connection.
+
+**Fediverse deliveries and lookups** go to public addresses only too, each redirect included, and
+connect directly. `FEDERATION_ALLOW_PRIVATE_ADDRESSES=true` ([docker.md](docker.md)) allows private
+ones, for both: anyone who can make this server look up or deliver to an address can then reach your
+internal network through it. Adding a relay still requires a public address. Two log warnings name
+the switch:
+
+- `Follows and posts between accounts on this server are delivered over its own address …`, once at
+  startup: the host in `WEB_HOST` leads to a private address from where the server runs. That is so
+  for `localhost` and LAN installations, and with split-horizon DNS (or a hosts entry), where the
+  public name resolves to an internal address inside your network. Accounts on the server then cannot
+  follow each other until you set the switch, or make the name resolve to its public address there.
+- `Delivery to <host> refused …`, at most once an hour per host: a follower's inbox, or a redirect
+  from it, is at a private address. Nothing is sent, and the host is not listed under _Servers that
+  could not be reached_, so it is neither paused nor loses its followers for it.
 
 **Relays** (Admin Settings → **Federation** → Relays; REST `GET/POST /admin/relays`,
 `DELETE /admin/relays/:id`; MCP `list_relays`, `add_relay`, `remove_relay`, all admin-only). A

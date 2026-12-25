@@ -154,10 +154,10 @@ describe('GET /users/:username (browser HTML fallback)', () => {
     }
   })
 
-  test('falls through for an unknown user, so a nonexistent actor never soft-404s as HTML', async () => {
+  test('is a 404 for an unknown user, so a nonexistent actor never soft-404s as HTML', async () => {
     const res = await supertest(buildApp()).get('/users/nosuchuser').set('Accept', 'text/html')
     expect(res.status).toBe(404)
-    expect(res.body).toEqual({ fellThrough: true })
+    expect(res.text).toBe('Not found')
   })
 
   test('falls through for a malformed username', async () => {
@@ -195,12 +195,12 @@ describe('GET /users/:username/feed/:postId (browser HTML fallback)', () => {
     expect(res.headers.vary).toBe('Accept')
   })
 
-  test('falls through for an unknown user', async () => {
+  test('is a 404 for an unknown user', async () => {
     const res = await supertest(buildApp())
       .get(`/users/nosuchuser/feed/${PUBLIC_POST}`)
       .set('Accept', BROWSER)
     expect(res.status).toBe(404)
-    expect(res.body).toEqual({ fellThrough: true })
+    expect(res.text).toBe('Not found')
   })
 
   test('falls through for a non-UUID post id or a malformed username', async () => {
@@ -243,12 +243,14 @@ describe('GET /users/:username/challenges/:slug (browser HTML fallback)', () => 
     expect(res.headers.location).toBe('https://example.org/qs/u/fiddur/nov')
   })
 
-  test('falls through for an unknown user or a malformed username', async () => {
-    for (const path of ['/users/nosuchuser/challenges/nov', '/users/Invalid..Name/challenges/nov']) {
-      const res = await supertest(buildApp()).get(path).set('Accept', BROWSER)
-      expect(res.status).toBe(404)
-      expect(res.body).toEqual({ fellThrough: true })
-    }
+  test('is a 404 for an unknown user, and falls through for a malformed username', async () => {
+    const unknown = await supertest(buildApp()).get('/users/nosuchuser/challenges/nov').set('Accept', BROWSER)
+    expect(unknown.status).toBe(404)
+    expect(unknown.text).toBe('Not found')
+    const malformed = await supertest(buildApp())
+      .get('/users/Invalid..Name/challenges/nov')
+      .set('Accept', BROWSER)
+    expect(malformed.body).toEqual({ fellThrough: true })
   })
 
   test("falls through for an ActivityPub, wildcard or unacceptable Accept: the Event is Fedify's", async () => {
