@@ -216,10 +216,12 @@ data · October 2026`), the note, then **one line per figure widget** in config 
   Blank lines separate paragraphs, single line breaks are kept, and `http(s)` addresses become
   links. A typed `@user@host` that resolves to an account (at most ten) becomes a mention: stored in `mentions`,
   linked, tagged on the `Note`, addressed in `cc` and delivered to that account; one that does
-  not resolve stays plain text. Typed `#tags` are its only [hashtags](#hashtags).
+  not resolve stays plain text. Typed `#tags` are its only [hashtags](#hashtags). A handle or a
+  tag inside backticks, angle brackets or a `[text](address)` pair is left as text.
   Published via `POST /feed/texts` (and the `create_text_post` MCP tool), `public` unless
   another `visibility` is given; edited via `PATCH /feed/:postId` (`update_feed_post`), which
-  resolves the mentions of the new text again and refuses to clear it (400), and deleted like
+  takes only `message` and `visibility` for a text post (any other field is ignored), resolves
+  the mentions and tags of the new text again and refuses to clear it (400), and deleted like
   any post. Federates as a `Note` without a `name`, so Mastodon shows an ordinary status.
   The web shows a text post in the feed, on the public profile and on its permalink page, but
   has no box to write or edit one yet.

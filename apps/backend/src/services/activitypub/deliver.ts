@@ -715,9 +715,6 @@ export const deliverFeedArticleUpdate = async (
   })
 }
 
-// Text posts. A `Note` without a `name`, so Mastodon shows it as an ordinary status.
-
-/** The delivery-facing view of a text post (its text guaranteed present). */
 export interface DeliverableText {
   id: string
   visibility: FeedPostVisibility
@@ -742,6 +739,7 @@ export const toDeliverableText = (post: FeedPostRecord): DeliverableText | null 
       }
     : null
 
+/** A `Note` without a `name`, so Mastodon shows it as an ordinary status. */
 export const buildTextNote = (ctx: Context<void>, user: string, post: DeliverableText): Note => {
   const noteId = ctx.getObjectUri(Note, { identifier: user, postId: post.id })
   const { cc, mentions, to } = activityAddressing(ctx, user, post)
@@ -763,7 +761,6 @@ export const buildTextNote = (ctx: Context<void>, user: string, post: Deliverabl
   })
 }
 
-/** Wrap the text post's Note in the `Create` delivered to followers and listed in the outbox. */
 export const buildTextNoteCreate = (ctx: Context<void>, user: string, post: DeliverableText): Create => {
   const noteId = ctx.getObjectUri(Note, { identifier: user, postId: post.id })
   const { cc, to } = activityAddressing(ctx, user, post)
@@ -777,7 +774,6 @@ export const buildTextNoteCreate = (ctx: Context<void>, user: string, post: Deli
   })
 }
 
-/** Wrap the text post's Note in an `Update`; id carries `updated_at` so each edit is distinct. */
 export const buildTextNoteUpdate = (ctx: Context<void>, user: string, post: DeliverableText): Update => {
   const noteId = ctx.getObjectUri(Note, { identifier: user, postId: post.id })
   const { cc, to } = activityAddressing(ctx, user, post)
@@ -803,7 +799,6 @@ export const deliverFeedTextPost = async (
   })
 }
 
-/** `droppedMentions` are the accounts an edit stopped mentioning, sent the `Update` too, as for a share. */
 export const deliverFeedTextUpdate = async (
   deps: FeedDeliveryDeps,
   user: string,

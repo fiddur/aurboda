@@ -10,10 +10,13 @@ import { mentionLink } from './object.ts'
 
 const WEB_ADDRESS = /\bhttps?:\/\/[^\s<>"]+/gi
 
-/** The address without the sentence punctuation, or the bracket around it, that follows it. */
+const CLOSERS: Record<string, string> = { ')': '(', ']': '[', '}': '{' }
+
+/** The address without the sentence punctuation, quote or emphasis mark, or the bracket around it, that follows it. */
 const trimAddress = (address: string): string => {
-  const trimmed = address.replace(/[.,;:!?]+$/, '')
-  if (trimmed.endsWith(')') && !trimmed.includes('(')) return trimAddress(trimmed.slice(0, -1))
+  const trimmed = address.replace(/[.,;:!?'*]+$/, '')
+  const opener = CLOSERS[trimmed.at(-1) ?? '']
+  if (opener !== undefined && !trimmed.includes(opener)) return trimAddress(trimmed.slice(0, -1))
   return trimmed
 }
 

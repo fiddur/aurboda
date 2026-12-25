@@ -132,7 +132,7 @@ import {
 } from '../services/post-tags.ts'
 import { getSettings } from '../services/settings.ts'
 import { DEFAULT_TAG_ACTOR_HOST } from '../services/tag-actor-host.ts'
-import { createTextPostFor, textPostEdit } from '../services/text-posts.ts'
+import { createTextPostFor, textPostEdit, textPostFields } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
@@ -645,7 +645,6 @@ export const createFeedRouter = (
     },
   )
 
-  // Registered before the generic `/:postId` routes.
   router.post<Record<string, never>, FeedPostResponse, CreateTextPostBody>(
     '/texts',
     authMiddleware,
@@ -800,33 +799,34 @@ export const createFeedRouter = (
     validateBody(updateFeedPostBodySchema),
     async (req, res) => {
       const user = req.user!
-      const message = normalizeFeedMessage(req.body.message)
       const existing = await getFeedPostById(user, req.params.postId)
       if (!existing) return res.status(404).json({ error: 'Feed post not found', success: false })
-      if (threadVisibilityLocked(existing, req.body.visibility)) {
+      const body = existing.kind === 'text' ? textPostFields(req.body) : req.body
+      const message = normalizeFeedMessage(body.message)
+      if (threadVisibilityLocked(existing, body.visibility)) {
         return res.status(400).json({ error: THREAD_VISIBILITY_LOCKED_MESSAGE, success: false })
       }
       const mentioned =
-        req.body.mention_people === undefined
+        body.mention_people === undefined
           ? undefined
-          : await resolveEditedPostMentions(user, existing.activity_id, req.body.mention_people)
+          : await resolveEditedPostMentions(user, existing.activity_id, body.mention_people)
       if (mentioned && !mentioned.ok) return res.status(400).json(refusalBody(mentioned))
       const textEdit =
         existing.kind === 'text' ? await textPostEdit(articleMentions, user, existing, message) : undefined
       if (textEdit && !textEdit.ok) return res.status(400).json({ error: textEdit.error, success: false })
-      const retag = await loadEditedPostTags(user, req.params.postId, { message, tags: req.body.tags })
+      const retag = await loadEditedPostTags(user, req.params.postId, { message, tags: body.tags })
       if (!retag.found) return res.status(404).json({ error: 'Feed post not found', success: false })
       const record = await updateFeedPost(user, req.params.postId, {
-        include_chart: req.body.include_chart,
-        include_exercise_trends: req.body.include_exercise_trends,
-        include_exercises: req.body.include_exercises,
-        include_map: req.body.include_map,
-        included_metrics: req.body.included_metrics,
+        include_chart: body.include_chart,
+        include_exercise_trends: body.include_exercise_trends,
+        include_exercises: body.include_exercises,
+        include_map: body.include_map,
+        included_metrics: body.included_metrics,
         mentions: textEdit ? textEdit.mentions : mentioned?.mentions,
         message,
-        series_metrics: req.body.series_metrics,
+        series_metrics: body.series_metrics,
         tags: retag.tags,
-        visibility: req.body.visibility,
+        visibility: body.visibility,
       })
       if (!record) {
         return res.status(404).json({ error: 'Feed post not found', success: false })

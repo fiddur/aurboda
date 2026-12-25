@@ -1,10 +1,16 @@
-import type { FeedVisibility, PostMention } from '@aurboda/api-spec'
+import type { FeedVisibility, PostMention, UpdateFeedPostBody } from '@aurboda/api-spec'
 
 import { createTextPost, type FeedPostRecord } from '../db/index.ts'
 import { type ArticleMentionDeps, resolveTextMentions } from './article-mentions.ts'
 import { computePostTags } from './post-tags.ts'
 
 export const TEXT_POST_NEEDS_TEXT = 'A text post needs its text'
+
+/** The fields of an edit that a text post has: its text and its audience. */
+export const textPostFields = (body: UpdateFeedPostBody): UpdateFeedPostBody => ({
+  message: body.message,
+  visibility: body.visibility,
+})
 
 /** Publish a text post: only the hashtags typed in it, and the typed handles that resolve as mentions. */
 export const createTextPostFor = async (

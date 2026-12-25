@@ -1988,11 +1988,23 @@ describe('POST /feed/texts', () => {
     expect(updated).not.toHaveBeenCalled()
   })
 
-  test('an empty people list leaves the mentions typed in the text', async () => {
-    const created = await app.request.post('/feed/texts').send({ message: 'Hi @anna@example.social' })
-    const res = await app.request.patch(`/feed/${created.body.post.id}`).send({ mention_people: [] })
+  test('an edit changes only the text and the audience', async () => {
+    const created = await app.request.post('/feed/texts').send({ message: 'Hi @anna@example.social #one' })
+    const res = await app.request.patch(`/feed/${created.body.post.id}`).send({
+      include_chart: true,
+      included_metrics: ['duration'],
+      mention_people: [],
+      tags: ['other'],
+      visibility: 'unlisted',
+    })
     expect(res.status).toBe(200)
-    expect(res.body.post.mentions).toEqual([anna])
+    expect(res.body.post).toMatchObject({
+      include_chart: false,
+      included_metrics: [],
+      mentions: [anna],
+      tags: ['one'],
+      visibility: 'unlisted',
+    })
   })
 
   test('an edit that clears the text is refused', async () => {

@@ -115,7 +115,7 @@ import {
 } from '../services/post-tags.ts'
 import { getSettings } from '../services/settings.ts'
 import { DEFAULT_TAG_ACTOR_HOST } from '../services/tag-actor-host.ts'
-import { createTextPostFor, textPostEdit } from '../services/text-posts.ts'
+import { createTextPostFor, textPostEdit, textPostFields } from '../services/text-posts.ts'
 import { getThreadSnapshot, listOwnPostReplies, MAX_POST_REPLIES } from '../services/timeline-replies.ts'
 import { getTimelinePage, reactionTarget } from '../services/timeline.ts'
 import { withTimeout } from '../services/with-timeout.ts'
@@ -269,12 +269,13 @@ export const registerFeedTools = (server: McpServer, user: string, options: Feed
 
   server.tool(
     'update_feed_post',
-    'Update a feed post (scalar metric selection, series opt-in, visibility, attachments, message, hashtags, mentioned people of an activity share). Only provided fields change. For a text post `message` is its whole text: it cannot be cleared, and the handles typed in the new text replace its mentions.',
+    'Update a feed post (scalar metric selection, series opt-in, visibility, attachments, message, hashtags, mentioned people of an activity share). Only provided fields change. For a text post only `message` and `visibility` apply: `message` is its whole text, it cannot be cleared, and the handles and hashtags typed in the new text replace its mentions and tags.',
     { id: z.string().uuid().describe('Feed post ID'), ...updateFeedPostBodySchema.shape },
-    async ({ id, ...body }) => {
-      const message = normalizeFeedMessage(body.message)
+    async ({ id, ...sent }) => {
       const existing = await getFeedPostById(user, id)
       if (!existing) return errorResponse('Feed post not found')
+      const body = existing.kind === 'text' ? textPostFields(sent) : sent
+      const message = normalizeFeedMessage(body.message)
       if (threadVisibilityLocked(existing, body.visibility)) {
         return errorResponse(THREAD_VISIBILITY_LOCKED_MESSAGE)
       }

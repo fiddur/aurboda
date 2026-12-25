@@ -39,6 +39,12 @@ describe('renderTextPostHtml', () => {
     expect(renderTextPostHtml('https://example.org/a_(b)')).toBe(
       `<p>${link('https://example.org/a_(b)')}</p>`,
     )
+    expect(renderTextPostHtml('[https://example.org/a] {https://example.org/b}')).toBe(
+      `<p>[${link('https://example.org/a')}] {${link('https://example.org/b')}}</p>`,
+    )
+    expect(renderTextPostHtml('**https://example.org/a**')).toBe(
+      `<p>**${link('https://example.org/a')}**</p>`,
+    )
   })
 
   test('links no other scheme, nor an address that does not parse', () => {
