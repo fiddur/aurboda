@@ -1,12 +1,19 @@
-import type { NextcloudCalendar } from '@aurboda/api-spec'
+import type { NextcloudCalendar, NextcloudContact } from '@aurboda/api-spec'
 
 import { describe, expect, test } from 'vitest'
 
 import {
+  contactDatesText,
+  contactKey,
+  contactTarget,
   differingName,
+  failureText,
+  linkBodies,
+  linkedText,
   LOGIN_POLL_INTERVAL_MS,
   loginPollInterval,
   selectionChanged,
+  shownContacts,
   storedSelection,
   waitingLogin,
   withToggled,
@@ -73,4 +80,83 @@ test('the name in Aurboda is only told when it differs', () => {
   expect(differingName(calendar('Home', { name: 'Home' }))).toBeNull()
   expect(differingName(calendar('Home', { name: 'Home (Nextcloud)' }))).toBe('Home (Nextcloud)')
   expect(differingName(calendar('Home'))).toBeNull()
+})
+
+describe('the contacts', () => {
+  const contact = (
+    uid: string,
+    name: string,
+    overrides: Partial<NextcloudContact> = {},
+  ): NextcloudContact => ({
+    addressbook_href: '/contacts/',
+    addressbook_name: 'Contacts',
+    dates: [{ date: '1990-04-12', key: 'birthday', kind: 'birthday', label: 'Birthday' }],
+    name,
+    uid,
+    ...overrides,
+  })
+  const erik = contact('u1', 'Érik Åström', { suggested_person: { id: 'p-erik', name: 'Erik' } })
+  const bo = contact('u2', 'Bo', { dates: [] })
+  const cy = contact('u3', 'Cy', { person: { id: 'p-cy', name: 'Cy' } })
+
+  test('are found by name whatever the accents, and by default only with dates', () => {
+    const names = (query: string, onlyWithDates: boolean) =>
+      shownContacts([erik, bo, cy], { onlyWithDates, query }).map(({ name }) => name)
+    expect(names('', true)).toEqual(['Érik Åström', 'Cy'])
+    expect(names('', false)).toEqual(['Érik Åström', 'Bo', 'Cy'])
+    expect(names(' ASTR', false)).toEqual(['Érik Åström'])
+  })
+
+  test('tell their dates in words, with and without a year', () => {
+    const dates = [
+      { date: '--07-04', key: 'birthday', kind: 'birthday' as const, label: 'Birthday' },
+      { date: '2019-03-02', key: 'date:first met', kind: 'other' as const, label: 'First met' },
+    ]
+    expect(contactDatesText({ dates })).toBe('Birthday 4 July · First met 2 March 2019')
+    expect(contactDatesText(bo)).toBe('')
+  })
+
+  test('go to the person suggested unless the user chose otherwise', () => {
+    expect(contactTarget(erik, {})).toBe('p-erik')
+    expect(contactTarget(bo, {})).toBeNull()
+    expect(contactTarget(erik, { [contactKey(erik)]: null })).toBeNull()
+    expect(contactTarget(bo, { [contactKey(bo)]: 'p-bosse' })).toBe('p-bosse')
+  })
+
+  test('are sent when ticked and not linked, at most 200 at a time', () => {
+    const ticked = [erik, bo, cy].map(contactKey)
+    expect(linkBodies([erik, bo, cy], ticked, {}, 3)).toEqual([
+      {
+        contacts: [
+          { addressbook_href: '/contacts/', person_id: 'p-erik', uid: 'u1' },
+          { addressbook_href: '/contacts/', uid: 'u2' },
+        ],
+        notify_days_before: 3,
+      },
+    ])
+    expect(linkBodies([erik], [], {}, null)).toEqual([])
+
+    const many = Array.from({ length: 201 }, (_, i) => contact(`m${i}`, `M${i}`))
+    expect(linkBodies(many, many.map(contactKey), {}, null).map(({ contacts }) => contacts.length)).toEqual([
+      200, 1,
+    ])
+  })
+
+  test('the outcome counts who was added and linked, and names each failure', () => {
+    const linked = (created: boolean) => ({
+      addressbook_href: '/contacts/',
+      created,
+      person: { id: 'p', name: 'P' },
+      uid: 'u',
+    })
+    expect(linkedText([linked(true), linked(true), linked(false)])).toBe(
+      '2 people added, 1 linked to a person you had.',
+    )
+    expect(linkedText([linked(true)])).toBe('1 person added.')
+    expect(linkedText([linked(false), linked(false)])).toBe('2 linked to people you had.')
+    expect(linkedText([])).toBe('No contacts were linked.')
+    const failure = { addressbook_href: '/contacts/', error: 'Person not found', uid: 'u2' }
+    expect(failureText(failure, [erik, bo])).toBe('Bo: Person not found')
+    expect(failureText(failure, [])).toBe('u2: Person not found')
+  })
 })

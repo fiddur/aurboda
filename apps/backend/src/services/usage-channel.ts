@@ -37,6 +37,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'join_',
   'leave_',
   'like_',
+  'link_',
   'mark_',
   'match_',
   'merge_',
@@ -73,6 +74,7 @@ export const MUTATING_MCP_TOOL_PREFIXES = [
   'unfollow_',
   'unhide_',
   'unlike_',
+  'unlink_',
   'update_',
 ] as const
 

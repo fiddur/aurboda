@@ -156,15 +156,19 @@ export const listDeletedPeople = async (user: string): Promise<PersonRecord[]> =
   return result.rows
 }
 
-/** A deleted person is as good as absent, except to restore and purge, which ask for it. */
+/**
+ * A deleted person is as good as absent, except to restore and purge, which ask for it. `for_update`
+ * locks the row until the end of the transaction.
+ */
 export const getPerson = async (
-  user: string,
+  user: string | Queryable,
   id: string,
-  options: { include_deleted?: boolean } = {},
+  options: { for_update?: boolean; include_deleted?: boolean } = {},
 ): Promise<PersonRecord | null> => {
   const result = await query<PersonRecord>(
     user,
-    `SELECT ${PERSON_COLUMNS} FROM people WHERE id = $1 ${options.include_deleted ? '' : 'AND deleted_at IS NULL'}`,
+    `SELECT ${PERSON_COLUMNS} FROM people WHERE id = $1
+     ${options.include_deleted ? '' : 'AND deleted_at IS NULL'} ${options.for_update ? 'FOR UPDATE' : ''}`,
     [id],
   )
   return result.rows[0] ?? null
@@ -255,7 +259,7 @@ const personAssignments = (fields: PersonFields): [string, unknown][] => {
 const cachedAtFor = (fields: PersonFields): string | null =>
   fields.actor_uri === undefined ? null : fields.actor_uri === null ? 'NULL' : 'NOW()'
 
-export const insertPerson = async (user: string, input: PersonInsert): Promise<PersonRecord> => {
+export const insertPerson = async (user: string | Queryable, input: PersonInsert): Promise<PersonRecord> => {
   const assignments = personAssignments(input)
   const columns = assignments.map(([column]) => column)
   const values = assignments.map(([, value]) => value)
@@ -275,7 +279,7 @@ export const insertPerson = async (user: string, input: PersonInsert): Promise<P
 
 /** Null when there is no such live person. */
 export const updatePerson = async (
-  user: string,
+  user: string | Queryable,
   id: string,
   fields: PersonFields,
 ): Promise<PersonRecord | null> => {
@@ -732,10 +736,15 @@ export const pruneDeletedPeople = async (user: string, retentionDays: number): P
     )
   })
 
-export const listPersonDates = async (user: string, personId: string): Promise<PersonDateRecord[]> => {
+export const listPersonDates = async (
+  user: string | Queryable,
+  personId: string,
+  options: { for_update?: boolean } = {},
+): Promise<PersonDateRecord[]> => {
   const result = await query<PersonDateRecord>(
     user,
-    `SELECT ${PERSON_DATE_COLUMNS} FROM person_dates WHERE person_id = $1 ORDER BY month, day, created_at, id`,
+    `SELECT ${PERSON_DATE_COLUMNS} FROM person_dates WHERE person_id = $1 ORDER BY month, day, created_at, id
+     ${options.for_update ? 'FOR UPDATE' : ''}`,
     [personId],
   )
   return result.rows
@@ -755,7 +764,7 @@ export const getPersonDate = async (
 }
 
 export const insertPersonDate = async (
-  user: string,
+  user: string | Queryable,
   personId: string,
   input: PersonDateInsert,
 ): Promise<PersonDateRecord> => {
@@ -779,7 +788,7 @@ export const insertPersonDate = async (
 
 /** Null when the person has no such date. */
 export const updatePersonDate = async (
-  user: string,
+  user: string | Queryable,
   personId: string,
   dateId: string,
   fields: PersonDateFields,
@@ -795,7 +804,11 @@ export const updatePersonDate = async (
   return result.rows[0] ?? null
 }
 
-export const deletePersonDate = async (user: string, personId: string, dateId: string): Promise<boolean> => {
+export const deletePersonDate = async (
+  user: string | Queryable,
+  personId: string,
+  dateId: string,
+): Promise<boolean> => {
   const result = await query(user, 'DELETE FROM person_dates WHERE id = $1 AND person_id = $2', [
     dateId,
     personId,

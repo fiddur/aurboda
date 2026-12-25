@@ -7,12 +7,14 @@ import { useState } from 'preact/hooks'
 import {
   addPerson,
   fetchImportantDates,
+  fetchNextcloudConnection,
   fetchPeople,
   PEOPLE_KEY,
   PERSON_NOTES_KEY,
   restorePerson,
 } from '../../state/api'
 import { auth } from '../../state/auth'
+import { NEXTCLOUD_CONNECTION_KEY } from '../DataSources/nextcloud'
 import { daysLeft, daysLeftLabel } from '../Journal/journal-list'
 import {
   filterPeople,
@@ -180,6 +182,16 @@ function PeopleRows({
   )
 }
 
+function NextcloudContactsLink() {
+  const { data } = useQuery({ queryFn: fetchNextcloudConnection, queryKey: NEXTCLOUD_CONNECTION_KEY })
+  if (!data?.connected) return null
+  return (
+    <p>
+      <a href="/data-sources/nextcloud#contacts">Add from Nextcloud contacts</a>
+    </p>
+  )
+}
+
 export function PeopleList() {
   const isLoggedIn = Boolean(auth.value.token)
   const queryClient = useQueryClient()
@@ -199,7 +211,6 @@ export function PeopleList() {
     queryFn: () => fetchImportantDates(),
     queryKey: [...PEOPLE_KEY, 'dates', today],
   })
-
   if (!isLoggedIn) {
     return (
       <div class="page people-page">
@@ -225,6 +236,7 @@ export function PeopleList() {
           </button>
         )}
       </div>
+      <NextcloudContactsLink />
       <UndoBar />
       {adding && (
         <div class="people-card people-editor">

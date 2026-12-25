@@ -13,6 +13,14 @@ import { z } from 'zod'
 import type { NextcloudConnection } from '../../db/nextcloud.ts'
 
 import { assertPublicUrl, publicOnlyAgents, SafeFetchError } from '../../services/safe-fetch.ts'
+import {
+  ADDRESSBOOK_CARDS_REPORT,
+  ADDRESSBOOK_HOME_PROPFIND,
+  type ListedAddressBook,
+  parseAddressBookCards,
+  parseAddressBookHome,
+} from '../carddav/addressbook.ts'
+import { type Contact, contactOf, parseVCards } from '../carddav/vcard.ts'
 import { basicAuthorization } from '../ical/credentials.ts'
 import { type ListedCalendar, parseCalendarHome } from './calendar-home.ts'
 import { NextcloudApiError, NextcloudInputError } from './errors.ts'
@@ -39,6 +47,9 @@ export interface LoginCredentials {
 
 const REQUEST_TIMEOUT_MS = 20_000
 const MAX_RESPONSE_BYTES = 5 * 1024 * 1024
+
+/** A server that ignores which properties were asked for sends the photos too. */
+const MAX_CONTACTS_BYTES = 20 * 1024 * 1024
 
 /** Nextcloud names the app password after it. */
 const USER_AGENT = 'Aurboda'
@@ -125,6 +136,12 @@ export const calendarHomeUrl = ({
 }: Pick<NextcloudConnection, 'server_url' | 'user_id'>): string =>
   `${server_url}/remote.php/dav/calendars/${encodeURIComponent(user_id)}/`
 
+export const addressbookHomeUrl = ({
+  server_url,
+  user_id,
+}: Pick<NextcloudConnection, 'server_url' | 'user_id'>): string =>
+  `${server_url}/remote.php/dav/addressbooks/users/${encodeURIComponent(user_id)}/`
+
 export const calendarExportUrl = (serverUrl: string, href: string): string =>
   `${new URL(serverUrl).origin}${href}?export`
 
@@ -149,6 +166,7 @@ export const createNextcloudClient = (deps: NextcloudClientDeps) => {
   const request = async (
     url: string,
     { headers, ...config }: Pick<AxiosRequestConfig, 'data' | 'headers' | 'method'>,
+    maxResponseBytes = MAX_RESPONSE_BYTES,
   ): Promise<{ body: string; status: number }> => {
     try {
       const { data, status } = await http({
@@ -156,7 +174,7 @@ export const createNextcloudClient = (deps: NextcloudClientDeps) => {
         ...config,
         headers: { 'User-Agent': USER_AGENT, ...headers },
         maxBodyLength: MAX_RESPONSE_BYTES,
-        maxContentLength: MAX_RESPONSE_BYTES,
+        maxContentLength: maxResponseBytes,
         maxRedirects: 0,
         responseType: 'text',
         timeout: REQUEST_TIMEOUT_MS,
@@ -179,6 +197,24 @@ export const createNextcloudClient = (deps: NextcloudClientDeps) => {
       },
       method,
     })
+
+  /** A WebDAV request one level deep; anything but a multistatus is an error. */
+  const dav = async (
+    connection: NextcloudConnection,
+    url: string,
+    method: 'PROPFIND' | 'REPORT',
+    data: string,
+    maxResponseBytes?: number,
+  ): Promise<string> => {
+    const headers = {
+      Authorization: authorizationOf(connection),
+      'Content-Type': 'application/xml; charset=utf-8',
+      Depth: '1',
+    }
+    const { body, status } = await request(url, { data, headers, method }, maxResponseBytes)
+    if (status !== 207) throw statusError(status)
+    return body
+  }
 
   return {
     startLogin: async (serverUrl: string): Promise<StartedLogin> => {
@@ -240,17 +276,25 @@ export const createNextcloudClient = (deps: NextcloudClientDeps) => {
 
     listCalendars: async (connection: NextcloudConnection): Promise<ListedCalendar[]> => {
       const url = calendarHomeUrl(connection)
-      const { body, status } = await request(url, {
-        data: PROPFIND_BODY,
-        headers: {
-          Authorization: authorizationOf(connection),
-          'Content-Type': 'application/xml; charset=utf-8',
-          Depth: '1',
-        },
-        method: 'PROPFIND',
-      })
-      if (status !== 207) throw statusError(status)
+      const body = await dav(connection, url, 'PROPFIND', PROPFIND_BODY)
       return parseCalendarHome(body, new URL(url).pathname)
+    },
+
+    listAddressBooks: async (connection: NextcloudConnection): Promise<ListedAddressBook[]> => {
+      const url = addressbookHomeUrl(connection)
+      const body = await dav(connection, url, 'PROPFIND', ADDRESSBOOK_HOME_PROPFIND)
+      const books = parseAddressBookHome(body, new URL(url).pathname)
+      if (!books) throw new NextcloudApiError('Nextcloud did not answer with a list of address books')
+      return books
+    },
+
+    /** The contacts of an address book, by its `href` from `listAddressBooks`. */
+    listContacts: async (connection: NextcloudConnection, href: string): Promise<Contact[]> => {
+      const url = `${new URL(connection.server_url).origin}${href}`
+      const body = await dav(connection, url, 'REPORT', ADDRESSBOOK_CARDS_REPORT, MAX_CONTACTS_BYTES)
+      const cards = parseAddressBookCards(body, href)
+      if (!cards) throw new NextcloudApiError('Nextcloud did not answer with a list of contacts')
+      return cards.flatMap(parseVCards).flatMap((card) => contactOf(card) ?? [])
     },
   }
 }

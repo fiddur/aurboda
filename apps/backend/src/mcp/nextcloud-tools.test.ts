@@ -27,7 +27,9 @@ const setup = (nextcloud?: NextcloudToolService) => {
 const service = () => ({
   disconnect: vi.fn(async () => ({ revoked: true, success: true })),
   getConnection: vi.fn(async () => ({ connected: true, success: true })),
+  linkContacts: vi.fn(async () => ({ data: [], failed: [], success: true })),
   listCalendars: vi.fn(async () => ({ data: [], success: true })),
+  listContacts: vi.fn(async () => ({ addressbooks: [], data: [], success: true })),
   pollLogin: vi.fn(async () => ({ connected: false, status: 'pending' as const, success: true })),
   setCalendars: vi.fn(async () => ({ data: [], success: true })),
   startLogin: vi.fn(async () => ({
@@ -36,6 +38,7 @@ const service = () => ({
     success: true,
   })),
   startSync: vi.fn(async () => 'syncing' as const),
+  unlinkContact: vi.fn(async () => true),
 })
 
 describe('the Nextcloud tools', () => {
@@ -55,6 +58,29 @@ describe('the Nextcloud tools', () => {
     expect(nextcloud.startLogin).toHaveBeenCalledWith('alice', 'cloud.example.org')
     await call('set_nextcloud_calendars', { hrefs: ['/a/'] })
     expect(nextcloud.setCalendars).toHaveBeenCalledWith('alice', ['/a/'])
+  })
+
+  test('list, link and unlink contacts', async () => {
+    const nextcloud = service()
+    const call = setup(nextcloud)
+    expect(JSON.parse((await call('list_nextcloud_contacts')).text)).toEqual({
+      addressbooks: [],
+      data: [],
+      success: true,
+    })
+    const body = { contacts: [{ addressbook_href: '/a/', uid: 'u1' }], notify_days_before: 3 }
+    expect(JSON.parse((await call('link_nextcloud_contacts', body)).text)).toMatchObject({ failed: [] })
+    expect(nextcloud.linkContacts).toHaveBeenCalledWith('alice', body)
+
+    expect(JSON.parse((await call('unlink_nextcloud_contact', { person_id: 'p1' })).text)).toEqual({
+      success: true,
+    })
+    expect(nextcloud.unlinkContact).toHaveBeenCalledWith('alice', 'p1')
+    nextcloud.unlinkContact.mockResolvedValue(false)
+    expect(await call('unlink_nextcloud_contact', { person_id: 'p1' })).toEqual({
+      isError: true,
+      text: 'This person is not linked to a contact',
+    })
   })
 
   test('answer an error with its reason', async () => {

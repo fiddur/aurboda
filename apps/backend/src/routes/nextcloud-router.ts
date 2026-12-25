@@ -1,7 +1,11 @@
 import {
   type BaseResponse,
+  type LinkNextcloudContactsBody,
+  linkNextcloudContactsBodySchema,
+  type LinkNextcloudContactsResponse,
   type NextcloudCalendarsResponse,
   type NextcloudConnectionResponse,
+  type NextcloudContactsResponse,
   type NextcloudDisconnectResponse,
   type NextcloudLoginPollResponse,
   type NextcloudLoginResponse,
@@ -9,11 +13,13 @@ import {
   setNextcloudCalendarsBodySchema,
   type StartNextcloudLoginBody,
   startNextcloudLoginBodySchema,
+  UUID_RE,
 } from '@aurboda/api-spec'
 
 import type { NextcloudService } from '../services/nextcloud.ts'
 
 import { NextcloudApiError, NextcloudInputError } from '../integrations/nextcloud/errors.ts'
+import { CONTACT_LINK_NOT_FOUND } from '../services/nextcloud-contacts.ts'
 import { type AnyMiddleware, type TypedRouter, typedRouter } from '../typed-router.ts'
 import { validateBody } from '../validation.ts'
 
@@ -30,7 +36,15 @@ export const createNextcloudRouter = (
   authMiddleware: AnyMiddleware,
   nextcloud: Pick<
     NextcloudService,
-    'disconnect' | 'getConnection' | 'listCalendars' | 'pollLogin' | 'setCalendars' | 'startLogin'
+    | 'disconnect'
+    | 'getConnection'
+    | 'linkContacts'
+    | 'listCalendars'
+    | 'listContacts'
+    | 'pollLogin'
+    | 'setCalendars'
+    | 'startLogin'
+    | 'unlinkContact'
   >,
 ): TypedRouter => {
   const router = typedRouter()
@@ -94,6 +108,46 @@ export const createNextcloudRouter = (
         const { body, code } = refusal(error)
         res.status(code).json(body)
       }
+    },
+  )
+
+  router.get<Record<string, never>, NextcloudContactsResponse | BaseResponse>(
+    '/contacts',
+    authMiddleware,
+    async (req, res) => {
+      try {
+        res.json(await nextcloud.listContacts(req.user!))
+      } catch (error) {
+        const { body, code } = refusal(error)
+        res.status(code).json(body)
+      }
+    },
+  )
+
+  router.post<Record<string, never>, LinkNextcloudContactsResponse | BaseResponse, LinkNextcloudContactsBody>(
+    '/contacts/links',
+    authMiddleware,
+    validateBody(linkNextcloudContactsBodySchema),
+    async (req, res) => {
+      try {
+        res.json(await nextcloud.linkContacts(req.user!, req.body))
+      } catch (error) {
+        const { body, code } = refusal(error)
+        res.status(code).json(body)
+      }
+    },
+  )
+
+  router.delete<{ person_id: string }, BaseResponse>(
+    '/contacts/links/:person_id',
+    authMiddleware,
+    async (req, res) => {
+      const { person_id } = req.params
+      if (UUID_RE.test(person_id) && (await nextcloud.unlinkContact(req.user!, person_id))) {
+        res.json({ success: true })
+        return
+      }
+      res.status(404).json({ error: CONTACT_LINK_NOT_FOUND, success: false })
     },
   )
 

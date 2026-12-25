@@ -888,6 +888,27 @@ export {
 } from './dropbox-folder.ts'
 
 export {
+  type ContactAddressbookRow,
+  type ContactDateRow,
+  type ContactLinkRow,
+  deleteContactAddressbooks,
+  deleteContactLink,
+  getContactLink,
+  getContactLinkByContact,
+  insertContactLink,
+  listContactAddressbooks,
+  listContactDates,
+  listContactLinks,
+  replaceContactDates,
+  resetContactAddressbookSync,
+  setContactAddressbookError,
+  setContactAddressbookSynced,
+  setContactLinkMissing,
+  setContactLinkSeen,
+  upsertContactAddressbook,
+} from './contact-links.ts'
+
+export {
   type ChosenNextcloudCalendar,
   deleteNextcloudConnection,
   deleteNextcloudLogin,

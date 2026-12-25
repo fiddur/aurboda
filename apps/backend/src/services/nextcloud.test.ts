@@ -70,6 +70,12 @@ const setup = ({
   const deps = {
     clearAuthFailures: vi.fn(async () => {}),
     client,
+    contacts: {
+      clearContacts: vi.fn(async () => {}),
+      linkContacts: vi.fn(async () => ({ data: [], failed: [], success: true })),
+      listContacts: vi.fn(async () => ({ addressbooks: [], data: [], success: true })),
+      unlinkContact: vi.fn(async () => true),
+    },
     deleteConnection: vi.fn(async () => void (stored.connection = null)),
     deleteLogin: vi.fn(async () => void (stored.login = null)),
     getCalendars: async () => stored.calendars,
@@ -173,8 +179,8 @@ describe('signing in', () => {
     expect(client.pollLogin).toHaveBeenCalledTimes(1)
   })
 
-  test('again as the same user withdraws the old app password and keeps the chosen calendars', async () => {
-    const { client, service, stored } = setup({
+  test('again as the same user withdraws the old app password and keeps the chosen calendars and contacts', async () => {
+    const { client, deps, service, stored } = setup({
       calendars: [row('Home')],
       connected: connection,
       login: pending,
@@ -184,19 +190,21 @@ describe('signing in', () => {
     expect(client.revokeAppPassword).toHaveBeenCalledExactlyOnceWith(connection)
     expect(stored.connection?.app_password).toBe('new-secret')
     expect(stored.calendars).toHaveLength(1)
+    expect(deps.contacts.clearContacts).not.toHaveBeenCalled()
   })
 
   test.each([
     ['user', { user_id: 'bob' }],
     ['server', { server_url: 'https://other.example.org' }],
-  ])('as another %s forgets the chosen calendars', async (_what, before) => {
-    const { service, stored } = setup({
+  ])('as another %s forgets the chosen calendars and contacts', async (_what, before) => {
+    const { deps, service, stored } = setup({
       calendars: [row('Home')],
       connected: { ...connection, ...before },
       login: pending,
     })
     await service.pollLogin('alice')
     expect(stored.calendars).toEqual([])
+    expect(deps.contacts.clearContacts).toHaveBeenCalledExactlyOnceWith('alice')
   })
 })
 
@@ -210,6 +218,7 @@ describe('disconnect', () => {
     client.revokeAppPassword.mockResolvedValue(revoked)
     expect(await service.disconnect('alice')).toEqual({ revoked, success: true })
     expect(stored).toEqual({ calendars: [], connection: null, login: null })
+    expect(deps.contacts.clearContacts).toHaveBeenCalledWith('alice')
     expect(deps.resetSyncState).toHaveBeenCalledWith('alice')
   })
 

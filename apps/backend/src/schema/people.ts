@@ -49,6 +49,44 @@ export const peopleTables: Record<string, string> = {
   person_dates_indexes: `
     CREATE INDEX IF NOT EXISTS idx_person_dates_person ON person_dates (person_id)
   `,
+  // One row per address book that people are linked to contacts in.
+  contact_addressbooks: `
+    CREATE TABLE IF NOT EXISTS contact_addressbooks (
+      id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+      source         TEXT NOT NULL,
+      href           TEXT NOT NULL,
+      display_name   TEXT,
+      ctag           TEXT,
+      last_synced_at TIMESTAMPTZ,
+      error          TEXT,
+      UNIQUE (source, href)
+    )
+  `,
+  person_contact_links: `
+    CREATE TABLE IF NOT EXISTS person_contact_links (
+      person_id      UUID PRIMARY KEY REFERENCES people(id) ON DELETE CASCADE,
+      addressbook_id UUID NOT NULL REFERENCES contact_addressbooks(id) ON DELETE CASCADE,
+      uid            TEXT NOT NULL,
+      contact_name   TEXT NOT NULL,
+      missing        BOOLEAN NOT NULL DEFAULT false,
+      linked_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      last_synced_at TIMESTAMPTZ,
+      UNIQUE (addressbook_id, uid)
+    )
+  `,
+  // What a contact holds and what the person held when the two last agreed. A date the user deleted
+  // keeps its row with `date_id` null, so the sync does not bring it back.
+  person_contact_dates: `
+    CREATE TABLE IF NOT EXISTS person_contact_dates (
+      person_id     UUID NOT NULL REFERENCES person_contact_links(person_id) ON DELETE CASCADE,
+      contact_key   TEXT NOT NULL,
+      date_id       UUID REFERENCES person_dates(id) ON DELETE SET NULL,
+      label         TEXT,
+      contact_value TEXT,
+      synced_value  TEXT,
+      PRIMARY KEY (person_id, contact_key)
+    )
+  `,
   activity_people: `
     CREATE TABLE IF NOT EXISTS activity_people (
       activity_id UUID NOT NULL REFERENCES activities(id) ON DELETE CASCADE,

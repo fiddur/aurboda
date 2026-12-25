@@ -23,7 +23,7 @@ export interface DropboxServiceDeps {
 
 export const createDropboxService = (deps: DropboxServiceDeps) => {
   const sync = createBackgroundSync({
-    dataType: DROPBOX_DATA_TYPE,
+    dataTypes: [DROPBOX_DATA_TYPE],
     getVisibleSyncStates: deps.getVisibleSyncStates,
     isConnected: (user) => deps.client.isConnected(user),
     provider: DROPBOX_PROVIDER,

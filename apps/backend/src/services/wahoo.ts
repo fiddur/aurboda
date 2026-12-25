@@ -22,7 +22,7 @@ export interface WahooServiceDeps {
 
 export const createWahooService = (deps: WahooServiceDeps) => {
   const sync = createBackgroundSync({
-    dataType: WAHOO_DATA_TYPE,
+    dataTypes: [WAHOO_DATA_TYPE],
     getVisibleSyncStates: deps.getVisibleSyncStates,
     isConnected: (user) => deps.client.isConnected(user),
     provider: WAHOO_PROVIDER,

@@ -1,6 +1,7 @@
 # Nextcloud
 
-Connect your Nextcloud account and choose which of its calendars Aurboda imports. You sign in at your own
+Connect your Nextcloud account, choose which of its calendars Aurboda imports, and pick the contacts whose
+birthdays and anniversaries go into [People](./features/people.md). You sign in at your own
 Nextcloud, which gives Aurboda an app password of its own: Aurboda never sees your password, and there are no
 calendar links to copy. To add one calendar by its address instead, see
 [Calendars (ICS)](./calendars.md#nextcloud-private-calendar).
@@ -11,9 +12,15 @@ calendar links to copy. To add one calendar by its address instead, see
 | -------------------------------------- | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
 | The events of the calendars you choose | Tags with start and end (`source: calendar`) | As in [Calendars → Data Synced](./calendars.md#data-synced), recurring, cancelled and removed events included |
 
+| The birthday of the contacts you pick | The person's birthday | With or without a year |
+| Their anniversaries and labelled dates | The person's dates | An anniversary gets the kind `anniversary`, any other date (`First met`) the kind `other` |
+
 - Your own calendars and those shared with you can be chosen. Task lists, subscriptions to other calendars and
   calendars in Nextcloud's trash are not listed.
-- Aurboda only reads. It never changes anything in your calendars.
+- No contact is imported by itself. Of a contact, only the name and dates are kept: photos, addresses, phone
+  numbers and emails are not even asked for.
+- A contact date that is not a whole date (a month without a day, or text such as `circa 1800`) is left out.
+- Aurboda only reads. It never changes anything in your calendars or contacts.
 
 ## Admin setup
 
@@ -39,12 +46,27 @@ A calendar that is also added [with a link](./calendars.md) is read twice: both 
 carry the name of whichever synced last. Remove the link once the calendar is chosen here.
 
 **Sign in again** makes a new connection without losing your choice of calendars, as long as it is the same
-user at the same address. Signing in as another user or at another address starts with none chosen.
+user at the same address. Signing in as another user or at another address starts with none chosen and no
+contact linked.
+
+### Contacts
+
+1. Under **Contacts** on the same page, press **Choose contacts**. The list has every address book; it shows
+   the contacts with dates until you switch off **Only contacts with dates**.
+2. Tick the contacts to bring in. Each says what will happen: **New person**, or **Link to …** when exactly one
+   of your people without a contact has the same name (ignoring case and accents). **Change** picks another.
+3. Set **Remind me … days before** if you want a reminder on what is added. Dates a person already has keep
+   their own, and a date the contact gets later comes without one.
+4. Press **Add … to People**. The dates are there right away. A contact that could not be linked is listed with
+   the reason; the others are done all the same.
+
+A person has at most one contact, and a contact at most one person. **Unlink** on the person's page ends it: the
+person and all their dates stay, and no longer change with the contact.
 
 ### Disconnecting
 
-**Disconnect** withdraws the app password at Nextcloud and deletes the connection and the choice of calendars.
-Events already imported stay. When Nextcloud cannot be reached, the page asks you to remove the app password
+**Disconnect** withdraws the app password at Nextcloud and deletes the connection, the choice of calendars and
+the links between people and contacts. Events already imported stay, and so do the people and their dates. When Nextcloud cannot be reached, the page asks you to remove the app password
 yourself: it is named Aurboda, under **Settings → Security → Devices & sessions** in Nextcloud.
 
 ## How sync works
@@ -60,12 +82,33 @@ yourself: it is named Aurboda, under **Settings → Security → Devices & sessi
   has that name, and keeps that name when you rename it in Nextcloud. The settings refuse an ICS calendar with
   the name of a chosen Nextcloud calendar.
 - **One failing calendar** does not stop the others. Its error shows beside it, and the sync status names it.
+- **Contacts** are read after the calendars. An address book that people are linked to contacts in is read when
+  its change tag is new; the others are not read. They have a sync state of their own (`contacts`, beside
+  `calendars`), and one failing address book does not stop the others.
 - **Reset** (`DELETE /api/sync/nextcloud/state`, MCP `reset_sync_state` with `provider: "nextcloud"`) forgets
-  the sync state and the change tags; the next pass reads every chosen calendar.
+  the sync state and the change tags; the next pass reads every chosen calendar and every address book with
+  linked contacts.
 - **A refused sign-in.** When Nextcloud answers `401`, for example after you removed the app password there, the
   [`sync_auth_failed` alert](./data-sources.md#sync-alerts) is raised and the automatic sync
   stops until you use **Sign in again** (or a **Sync now** succeeds): Nextcloud slows down every request from
   an address that keeps failing to sign in. Nextcloud never raises a quiet-source alert.
+
+### What you change in Aurboda wins
+
+Changes go one way, from Nextcloud to Aurboda, date by date. For each date of a linked contact Aurboda records
+what the contact holds (`contact_value`) and what the person held when the two last agreed (`synced_value`):
+
+- While the person's date is still the one last agreed on, it follows the contact: it changes with it, and is
+  cleared or deleted when the contact has it no more.
+- A date you changed, cleared or deleted in Aurboda is left alone, whatever the contact says later. The person's
+  page lists it with what the contact says. Set it to the contact's value and it follows the contact again.
+- When a contact is linked, a birthday the person already has is kept. A date the person already has on the same
+  day is taken as the contact's, not added twice; if only one of the two has the year, yours stays as it is.
+- The sync only writes the day, month and year. A label, a kind, a reminder and the person's name are yours.
+
+A contact that is no longer in its address book is marked on the person's page (`missing`), and nothing else
+changes; the sync goes on when it is back. A contact date without a label is called `Date`. Two dates with the
+same label are told apart by their order in time.
 
 The app password is stored on the server and never shown by the API.
 
@@ -79,10 +122,26 @@ The app password is stored on the server and never shown by the API.
 | Disconnect, or drop a waiting sign-in | `DELETE /api/nextcloud`                                                                | `disconnect_nextcloud`                         |
 | List the calendars                    | `GET /api/nextcloud/calendars`                                                         | `list_nextcloud_calendars`                     |
 | Choose the calendars                  | `PUT /api/nextcloud/calendars` `{ "hrefs": ["/remote.php/dav/calendars/anna/work/"] }` | `set_nextcloud_calendars`                      |
+| List the contacts                     | `GET /api/nextcloud/contacts`                                                          | `list_nextcloud_contacts`                      |
+| Link contacts to people               | `POST /api/nextcloud/contacts/links`                                                   | `link_nextcloud_contacts`                      |
+| Unlink a person                       | `DELETE /api/nextcloud/contacts/links/{person_id}`                                     | `unlink_nextcloud_contact`                     |
 | Sync now                              | `POST /api/sync/nextcloud`                                                             | `sync_nextcloud`                               |
 | Sync status                           | `GET /api/sync/nextcloud/status`                                                       | `get_sync_status` with `provider: "nextcloud"` |
 
 Choosing calendars replaces the whole selection and does not start a sync by itself.
+
+Linking takes up to 200 contacts, by the `addressbook_href` and `uid` of the list, each with the `person_id` to
+link it to or without one for a new person, and an optional `notify_days_before` for them all:
+
+```json
+{
+  "contacts": [{ "addressbook_href": "/remote.php/dav/addressbooks/users/anna/contacts/", "uid": "5d0c…" }],
+  "notify_days_before": 3
+}
+```
+
+The answer is `200` with `data` (the linked contacts, `created` telling a new person) and `failed` (the others,
+each with an `error`). `GET /api/people/{id}` (MCP `get_person`) carries the link as `contact_link`.
 
 ## Troubleshooting
 
@@ -97,4 +156,8 @@ Choosing calendars replaces the whole selection and does not start a sync by its
 | `Nextcloud answered with a sign-in address on another host`                               | Nextcloud's own idea of its address differs from the one you entered, in scheme, host or port. Enter that address. Behind a proxy that handles https, Nextcloud answers with `http` addresses until its admin sets `overwriteprotocol` to `https` in `config.php`. |
 | `Nextcloud refused the sign-in (401): sign in again`                                      | The app password was removed or no longer works. Use **Sign in again**.                                                                                                                                                                                            |
 | `The calendar is no longer on Nextcloud`                                                  | A chosen calendar was deleted, or is no longer shared with you. Press **Save** to take it off the list.                                                                                                                                                            |
+| `… Nextcloud address books failed: …`                                                     | An address book could not be read; it is tried again at the next pass. The other address books are up to date.                                                                                                                                                     |
+| `The contact is already linked to …` or `… is already linked to the contact …`            | A contact goes to one person, and a person has one contact. **Unlink** the person named on their page first.                                                                                                                                                       |
+| `The contact is not in the address book`                                                  | It was deleted or moved to another address book in Nextcloud since the list was loaded. Reload the page.                                                                                                                                                           |
+| A person's page says the contact was `not found at the last sync`                         | The contact, or its address book, is gone from Nextcloud. The dates stay as they are; **Unlink** if it is gone for good.                                                                                                                                           |
 | Messages about the calendar itself (`Failed to fetch ICS …`, `The calendar expands to …`) | See [Calendars → Troubleshooting](./calendars.md#troubleshooting).                                                                                                                                                                                                 |

@@ -1,8 +1,14 @@
-import { setNextcloudCalendarsBodySchema, startNextcloudLoginBodySchema } from '@aurboda/api-spec'
+import {
+  linkNextcloudContactsBodySchema,
+  setNextcloudCalendarsBodySchema,
+  startNextcloudLoginBodySchema,
+} from '@aurboda/api-spec'
+import { z } from 'zod'
 
 import type { NextcloudService } from '../services/nextcloud.ts'
 
 import { NextcloudApiError, NextcloudInputError } from '../integrations/nextcloud/errors.ts'
+import { CONTACT_LINK_NOT_FOUND } from '../services/nextcloud-contacts.ts'
 import { errorResponse, jsonResponse, type McpServer } from './helpers.ts'
 
 export type NextcloudToolService = Omit<NextcloudService, 'isConnected' | 'syncNow'>
@@ -36,14 +42,14 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
 
   server.tool(
     'poll_nextcloud_login',
-    'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have: pending, connected, expired (after 20 minutes, start again) or not_started. Signing in to another server or as another user forgets the chosen calendars. The same as POST /nextcloud/login/poll.',
+    'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have: pending, connected, expired (after 20 minutes, start again) or not_started. Signing in to another server or as another user forgets the chosen calendars and the links between people and contacts. The same as POST /nextcloud/login/poll.',
     {},
     () => answer((service) => service.pollLogin(user)),
   )
 
   server.tool(
     'disconnect_nextcloud',
-    'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort; when `revoked` is false, the user removes the app password named Aurboda in their security settings in Nextcloud), and delete the connection, the chosen calendars and the sync state. Events already synced stay. The same as DELETE /nextcloud.',
+    'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort; when `revoked` is false, the user removes the app password named Aurboda in their security settings in Nextcloud), and delete the connection, the chosen calendars, the links between people and contacts, and the sync state. Events already synced stay, and so do the people and their dates. The same as DELETE /nextcloud.',
     {},
     () => answer((service) => service.disconnect(user)),
   )
@@ -63,8 +69,35 @@ export const registerNextcloudTools = (server: McpServer, user: string, nextclou
   )
 
   server.tool(
+    'list_nextcloud_contacts',
+    'List the contacts in every address book of the connected Nextcloud account as Nextcloud has them now, each with its birthday and other dates, the `person` it is linked to, or else the `suggested_person` of the same name. An address book that could not be read has an `error`. The same as GET /nextcloud/contacts.',
+    {},
+    () => answer((service) => service.listContacts(user)),
+  )
+
+  server.tool(
+    'link_nextcloud_contacts',
+    "Link Nextcloud contacts, by `addressbook_href` and `uid` from list_nextcloud_contacts, each to the person `person_id` or, without one, to a new person with the contact's name. The birthday and dates of the contact are added to the person right away, and later syncs carry changes from Nextcloud; a date the person already has, or that is changed in Aurboda afterwards, is left alone, and nothing is ever written to Nextcloud. `notify_days_before` sets a reminder on what this adds. A contact that cannot be linked is in `failed` with the reason. The same as POST /nextcloud/contacts/links.",
+    { ...linkNextcloudContactsBodySchema.shape },
+    (params) => answer((service) => service.linkContacts(user, params)),
+  )
+
+  server.tool(
+    'unlink_nextcloud_contact',
+    'Unlink a person from their Nextcloud contact. The person and all their dates stay, and no longer follow the contact. The same as DELETE /nextcloud/contacts/links/{person_id}.',
+    { person_id: z.string().uuid().describe('The linked person') },
+    ({ person_id }) =>
+      answer(async (service) => {
+        if (!(await service.unlinkContact(user, person_id))) {
+          throw new NextcloudInputError(CONTACT_LINK_NOT_FOUND)
+        }
+        return { success: true }
+      }),
+  )
+
+  server.tool(
     'sync_nextcloud',
-    'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider nextcloud). The same as POST /sync/nextcloud.',
+    'Sync the chosen Nextcloud calendars, each that changed since the last sync and each at least once a day, and the contacts that people are linked to. Runs in the background: answers syncing, already_syncing or not_connected; follow it with get_sync_status (provider nextcloud). The same as POST /sync/nextcloud.',
     {},
     () => answer(async (service) => ({ status: await service.startSync(user), success: true })),
   )
