@@ -615,7 +615,8 @@ exercises both sides without seeding. Read the PNG back with the Read tool, or p
   `page.mouse.wheel({deltaY:-120})` ×14 over a bar commits the new range through `onZoomEnd` and
   updates the hash.
 - **A point-in-time activity is a marker, not a bar** (#1313). An activity with no `end_time`
-  (a custom `coffee` type with icon ☕, say) renders as a `<text>` glyph inside its own
+  (a custom `espresso_shot` type with icon ☕, say; `coffee` itself is taken by the catalogue, see
+  Traps) renders as a `<text>` glyph inside its own
   `<a href="/detail/activity/<id>">`, so `a[data-clickable="true"] > rect` counts only span
   activities. The oracle that catches both:
   `[...svg.querySelectorAll('a')].map(a => a.getAttribute('href'))` on
@@ -1094,7 +1095,10 @@ psql aurboda_qsreddit_demo "INSERT INTO oauth_tokens (provider, access_token, re
 - Wahoo's pass lists `/v1/workouts?page=&per_page=` and then **asks `/v1/workouts/<id>` for each
   workout's file link**: a fixture that puts the link only on the list page gives
   `workouts_without_file` for all of them. Rate-limit headers are three comma-separated windows
-  (`X-RateLimit-Remaining: 4800, 800, 0`, `X-RateLimit-Reset: 3600, 600, 240`).
+  (`X-RateLimit-Remaining: 4800, 800, 0`, `X-RateLimit-Reset: 3600, 600, 240`). The file link
+  must be `https:`, or the download throws before the fake `fetch` is called. A user without a
+  `wahoo_user_mappings` row also gets one `GET /v1/user`; a fake that does not answer it only
+  leaves the audit warning `The Wahoo user could not be looked up…`, and the pass goes on.
 - Dropbox: `/files/list_folder`, `/files/list_folder/continue`, and `/files/download` with the
   file id in the `Dropbox-API-Arg` header. A body longer than the listed `size` is the cut-off
   fixture.
@@ -1108,8 +1112,13 @@ psql aurboda_qsreddit_demo "INSERT INTO oauth_tokens (provider, access_token, re
   `psql aurboda "INSERT INTO wahoo_user_mappings (wahoo_user_id, username) VALUES ('<id>','qsreddit_demo')"`,
   then `POST /api/webhooks/wahoo`
   `{webhook_token, event_type: "workout_summary", user: {id}, workout_summary: {workout: {id}, file: {url}}}`.
-  Outcomes land in `wahoo_workouts` and the audit log (`message_pattern=Wahoo`).
-- **Withings**: set `withings_client_secret` the same way, map with `withings_user_mappings`
+  Outcomes land in `wahoo_workouts` and the audit log (`message_pattern=Wahoo`). The file is only
+  fetched from a plain https link on `wahooligan.com` or a subdomain: any other URL settles the
+  workout `no_file` with the audit warning `… not a plain https link to Wahoo's CDN`, and a real
+  CDN host is a live download that fails in TLS on the rig (`failed`).
+- **Withings**: set `withings_client_id` and `withings_client_secret` the same way (the token
+  check needs both: with only the secret every notification is dropped as
+  `Withings notification with a wrong or missing token ignored`), map with `withings_user_mappings`
   (`withings_user_id`, `username`), and the user's token is
   `createHmac('sha256', secret).update('withings-notify-v1\n' + username).digest('base64url').slice(0, 32)`.
   `POST /api/webhooks/withings?token=…` as a form (`userid`, `appli`, `startdate`, `enddate`); the
