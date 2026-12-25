@@ -65,7 +65,12 @@ import { registerAdminOidcTools } from './mcp/admin-oidc-tools.ts'
 import { registerAdminPublicTagTools } from './mcp/admin-public-tag-tools.ts'
 import { registerAdminRelayTools } from './mcp/admin-relay-tools.ts'
 import { registerAdminUserTools } from './mcp/admin-user-tools.ts'
-import { refuseSessionOnlyTools } from './mcp/api-token-gate.ts'
+import {
+  type McpCredentialKind,
+  mcpCredentialKind,
+  refuseSessionOnlyTools,
+  sessionOnlyRefusals,
+} from './mcp/api-token-gate.ts'
 import { registerArchiveImportTools } from './mcp/archive-import-tools.ts'
 import { registerAutoshareRuleTools } from './mcp/autoshare-rule-tools.ts'
 import { registerChallengeTools } from './mcp/challenge-tools.ts'
@@ -117,13 +122,11 @@ import { registerTrendTools } from './mcp/trend-tools.ts'
 import { registerUploadUrlTools } from './mcp/upload-url-tools.ts'
 import { registerWeatherTools } from './mcp/weather-tools.ts'
 import { type AccountGate, safeRefusal } from './services/account-gate.ts'
-import { isApiToken } from './services/api-tokens.ts'
 import { defaultArchiveImportDeps } from './services/archive-imports/index.ts'
 import { auditInfo } from './services/audit-log.ts'
-import { isApiTokenRequest } from './services/bearer-user.ts'
 import { checkInDeps } from './services/check-ins.ts'
 import { createDefaultEngineDeps } from './services/deduction-deps.ts'
-import { isOAuthAccessToken, validateAccessToken } from './services/oauth.ts'
+import { validateAccessToken } from './services/oauth.ts'
 import { defaultPeopleDeps } from './services/people.ts'
 import { accountUploadLimiter } from './services/rate-limit.ts'
 import { isMutatingMcpTool, mcpToolCallNames } from './services/usage-channel.ts'
@@ -383,20 +386,20 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
 export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
   const router = Router()
 
-  const getAuthenticatedUser = async (req: Request): Promise<string | null> => {
+  const getCredential = async (req: Request): Promise<{ kind: McpCredentialKind; user: string } | null> => {
     const authHeader = req.headers.authorization
     if (typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
       return null
     }
     const token = authHeader.slice('Bearer '.length)
+    const kind = mcpCredentialKind(token)
 
     const user = await (async () => {
-      // Try OAuth access token first (prefixed with aur_at_)
-      if (isOAuthAccessToken(token) && deps.centralDb) {
+      if (kind === 'oauth' && deps.centralDb) {
         return validateAccessToken({ centralDb: deps.centralDb }, token)
       }
 
-      if (isApiToken(token)) return deps.resolveApiToken ? deps.resolveApiToken(token) : null
+      if (kind === 'api_token') return deps.resolveApiToken ? deps.resolveApiToken(token) : null
 
       // Fall back to existing AES-256-GCM token
       try {
@@ -405,12 +408,12 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
         return null
       }
     })()
-    return user && deps.isDeletedUser?.(user) ? null : user
+    return !user || deps.isDeletedUser?.(user) ? null : { kind, user }
   }
 
   router.post('/', json({ limit: '4mb' }), async (req: Request, res: Response) => {
-    const user = await getAuthenticatedUser(req)
-    if (!user) {
+    const credential = await getCredential(req)
+    if (!credential) {
       if (deps.webHost) {
         res.set(
           'WWW-Authenticate',
@@ -420,6 +423,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
       res.status(401).json({ error: 'Unauthorized' })
       return
     }
+    const { kind, user } = credential
 
     if (mcpRequestBudgetError(req.body) !== null) {
       res
@@ -437,7 +441,7 @@ export function createMcpRouter(auth: Auth, deps: McpDeps = {}): Router {
 
     const server = createMcpServer(user, deps)
     if (refusal) refuseMutatingTools(server, refusal)
-    if (isApiTokenRequest(req)) refuseSessionOnlyTools(server)
+    if (kind !== 'session') refuseSessionOnlyTools(server, sessionOnlyRefusals[kind])
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
     })

@@ -12,7 +12,7 @@ import type * as ActivityQueries from './services/queries/activities.ts'
 import type * as SessionQueries from './services/queries/activity-sessions.ts'
 import type * as MediaSummaryQueries from './services/queries/media-summary.ts'
 
-import { SESSION_ONLY_MESSAGE } from './api/session-only.ts'
+import { SESSION_ONLY_MCP_CLIENT_MESSAGE, SESSION_ONLY_MESSAGE } from './api/session-only.ts'
 import { createAuth } from './auth.ts'
 import * as db from './db/index.ts'
 import { createMcpRouter, trimToolCallArguments } from './mcp.ts'
@@ -345,7 +345,7 @@ describe('MCP Server', () => {
           createMcpRouter(auth, {
             accountEmail: {
               centralDb: {
-                getUserEmail: async () => null,
+                getUserAccount: async () => null,
                 setUserEmail: async (_user: string, email: string | null) => {
                   saved.push(email)
                   return { email, email_verified_at: new Date(0) }
@@ -354,7 +354,10 @@ describe('MCP Server', () => {
               emailEnabled: async () => true,
               sendVerification: async () => 'sent',
             },
-            centralDb: {} as CentralDb,
+            centralDb: {
+              getOAuthToken: async (token: string) =>
+                token === 'aur_at_alice' ? { token_type: 'access', username: 'alice' } : null,
+            } as unknown as CentralDb,
             resolveApiToken: async (token) => (token === 'aur_pat_alice' ? 'alice' : null),
           }),
         )
@@ -377,6 +380,27 @@ describe('MCP Server', () => {
         expect(result.isError).toBe(true)
         expect(result.content[0].text).toBe(SESSION_ONLY_MESSAGE)
         expect(saved).toEqual([])
+      })
+
+      test('is refused for a connected MCP client, and nothing is saved', async () => {
+        const { app, saved } = emailApp()
+        const response = await mcpPost(app).set('Authorization', 'Bearer aur_at_alice').send(setEmail)
+
+        const result = toolResult(response.text)
+        expect(result.isError).toBe(true)
+        expect(result.content[0].text).toBe(SESSION_ONLY_MCP_CLIENT_MESSAGE)
+        expect(saved).toEqual([])
+      })
+
+      test('leaves the other tools to a connected MCP client', async () => {
+        const { app } = emailApp()
+        const response = await mcpPost(app)
+          .set('Authorization', 'Bearer aur_at_alice')
+          .send({ ...setEmail, params: { arguments: {}, name: 'get_my_email' } })
+
+        const result = toolResult(response.text)
+        expect(result.isError).toBeUndefined()
+        expect(JSON.parse(result.content[0].text)).toMatchObject({ email: null, success: true })
       })
 
       test('still works for a session token', async () => {

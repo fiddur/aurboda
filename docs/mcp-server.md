@@ -473,6 +473,11 @@ site in the first place.
    linked provider), then **Allow** the connection
 4. Claude.ai handles token refresh automatically
 
+A connected MCP client cannot change how the account is signed in to, the same limit an API token has
+(below): the `set_my_email` tool answers it a tool error, since the recovery address is a way into the
+account that would outlive revoking the client. The list is `SESSION_ONLY_TOOLS` in
+`packages/api-spec/src/session-only.ts`.
+
 ### Bearer Token (for Claude Desktop / API clients)
 
 For scripts and MCP clients without OAuth, the better choice is a named **API token**: create one under

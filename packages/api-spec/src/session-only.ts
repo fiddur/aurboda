@@ -1,9 +1,10 @@
 /**
  * The operations that create or change a way into the account: a token, a passkey, a linked
- * sign-in provider, an MCP client, the recovery address, the password. They need a signed-in session. A request
- * with an API token is refused with 403, since what they hand out would outlive the revocation of
- * the token that asked for it. The backend's `sessionOnly` guard enforces it and the OpenAPI
- * generator documents the 403 from it.
+ * sign-in provider, an MCP client, the recovery address, the password. They need a signed-in
+ * session. A request with an API token is refused with 403, and an API token or a connected MCP
+ * client is refused their MCP twins, since what they hand out would outlive the revocation of the
+ * credential that asked for it. The backend's `sessionOnly` guard enforces the 403 and the OpenAPI
+ * generator documents it.
  */
 export const SESSION_ONLY_OPERATIONS = [
   'GET /auth/token',
@@ -22,7 +23,7 @@ export const SESSION_ONLY_OPERATIONS = [
 ] as const
 
 /**
- * The MCP twins of those operations, refused alike to a request with an API token. Kept by hand,
+ * The MCP twins of those operations, refused to an API token or a connected MCP client. Kept by hand,
  * since `MCP_TWINS` is spec tooling left out of the built package: `mcp-twins.test.ts` fails when
  * this is not exactly the tools `MCP_TWINS` maps to one of them.
  */

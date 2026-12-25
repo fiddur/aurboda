@@ -20,7 +20,7 @@ export const registerAccountEmailTools = (server: McpServer, user: string, deps:
 
   server.tool(
     'set_my_email',
-    "Set or clear your account's email address (null or an empty string clears it). It is private: only you and the server's admins see it, and it is never public or federated. A new address is unverified: when the server sends email, a verification link goes to it, and only a verified address is used for password reset and account recovery.",
+    "Set or clear your account's email address (null or an empty string clears it). It is private: only you and the server's admins see it, and it is never public or federated. A new address is unverified: when the server sends email, a verification link goes to it, and only a verified address is used for password reset and account recovery. Not available to API tokens or connected MCP clients; needs a signed-in session.",
     { ...updateAccountEmailBodySchema.shape },
     async ({ email }) => {
       const result = await setAccountEmail(deps, user, email)
