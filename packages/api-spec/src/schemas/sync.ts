@@ -49,6 +49,7 @@ export const syncStatusQuerySchema = z
         'dropbox',
         'withings',
         'wahoo',
+        'nextcloud',
         'all',
       ])
       .optional()
@@ -75,6 +76,7 @@ export const syncProviderSchema = z
     'dropbox',
     'withings',
     'wahoo',
+    'nextcloud',
     'all',
   ])
   .meta({

@@ -251,6 +251,15 @@ export const dataSources: DataSourceInfo[] = [
     userSetup: 'ICS URL(s)',
   },
   {
+    name: 'Nextcloud',
+    homepage: 'https://nextcloud.com/',
+    doc: 'nextcloud.md',
+    provides: 'Calendar events imported as tags, from the calendars you choose',
+    how: 'Pull (CalDAV)',
+    adminSetup: 'None',
+    userSetup: 'Sign in at your Nextcloud, choose the calendars',
+  },
+  {
     name: 'Cronometer',
     homepage: 'https://cronometer.com/',
     doc: 'features/meals.md#cronometer',

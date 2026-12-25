@@ -61,6 +61,8 @@ describe('isMutatingMcpTool', () => {
     'match_routes',
     'match_segment',
     'scan_suggested_segments',
+    'disconnect_nextcloud',
+    'poll_nextcloud_login',
   ])('%s mutates', (name) => {
     expect(isMutatingMcpTool(name)).toBe(true)
   })

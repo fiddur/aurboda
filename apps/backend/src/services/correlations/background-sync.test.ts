@@ -30,6 +30,7 @@ const makeHangingSync = (): { sync: SyncProvider; calls: string[] } => {
     syncHomeAssistantIfNeeded: vi.fn(() => never()),
     syncWeatherIfNeeded: vi.fn(() => never()),
     syncDropboxIfNeeded: vi.fn(() => never()),
+    syncNextcloudIfNeeded: vi.fn(() => never()),
     syncWithingsIfNeeded: vi.fn(() => never()),
     syncWahooIfNeeded: vi.fn(() => never()),
   }
@@ -61,6 +62,7 @@ describe('triggerCorrelationSyncs', () => {
       syncHomeAssistantIfNeeded: vi.fn(resolve),
       syncWeatherIfNeeded: vi.fn(resolve),
       syncDropboxIfNeeded: vi.fn(resolve),
+      syncNextcloudIfNeeded: vi.fn(resolve),
       syncWithingsIfNeeded: vi.fn(resolve),
       syncWahooIfNeeded: vi.fn(resolve),
     }

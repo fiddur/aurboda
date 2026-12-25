@@ -9,6 +9,7 @@ import {
   setDropboxFolderBodySchema,
 } from '../schemas/dropbox.ts'
 import { ownTracksResponseSchema } from '../schemas/locations.ts'
+import { nextcloudSyncResponseSchema, nextcloudSyncStatusResponseSchema } from '../schemas/nextcloud.ts'
 import {
   outboundSyncFailBodySchema,
   outboundSyncFailResponseSchema,
@@ -236,6 +237,25 @@ export const paths: ZodOpenApiPathsObject = {
   },
   '/sync/dropbox/state': { delete: resetState('Dropbox') },
   '/sync/dropbox/status': { get: syncStatus('Dropbox', dropboxSyncStatusResponseSchema) },
+  '/sync/nextcloud': {
+    post: {
+      description:
+        'Sync the chosen Nextcloud calendars: each that changed since the last sync, and each at least once a day, is read and stored like an ICS calendar. Runs in the background: the answer is 202 with `status` syncing, already_syncing when a sync is running already, or not_connected. Follow it with `GET /sync/nextcloud/status`. The same as the sync_nextcloud MCP tool.',
+      responses: {
+        202: {
+          content: { 'application/json': { schema: nextcloudSyncResponseSchema } },
+          description:
+            'Sync started in the background, one was already running, or Nextcloud is not connected',
+        },
+        400: errorResponse('Nextcloud integration unavailable'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sync Nextcloud calendars',
+      tags: ['Sync'],
+    },
+  },
+  '/sync/nextcloud/state': { delete: resetState('Nextcloud') },
+  '/sync/nextcloud/status': { get: syncStatus('Nextcloud', nextcloudSyncStatusResponseSchema) },
   '/sync/wahoo': {
     post: {
       description:

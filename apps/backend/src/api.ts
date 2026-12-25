@@ -103,7 +103,18 @@ import {
   updateDetectedLocation,
   upsertActivityTrack,
   upsertSyncState,
+  clearSyncAuthFailures,
+  deleteNextcloudConnection,
+  deleteNextcloudLogin,
   getDropboxFolder,
+  getNextcloudCalendars,
+  getNextcloudConnection,
+  getNextcloudLogin,
+  setNextcloudCalendarError,
+  setNextcloudCalendars,
+  setNextcloudCalendarSynced,
+  setNextcloudConnection,
+  setNextcloudLogin,
   setDropboxAccountEmail,
   setDropboxCursor,
   setDropboxFolderPath,
@@ -146,6 +157,10 @@ import {
   defaultHomeAssistantSyncDeps,
   syncHomeAssistantLocations,
 } from './integrations/home-assistant/sync.ts'
+import { calendarAllowsPrivateAddresses, createFetchIcs } from './integrations/ical/fetch.ts'
+import { storeCalendarFeed } from './integrations/ical/sync.ts'
+import { createNextcloudClient } from './integrations/nextcloud/client.ts'
+import { NEXTCLOUD_PROVIDER, syncNextcloudCalendars } from './integrations/nextcloud/sync.ts'
 import { defaultWeatherSyncDeps, syncWeather } from './integrations/open-meteo/sync.ts'
 import { ouraClient } from './integrations/oura/client.ts'
 import { ouraWebhookBodyParser } from './integrations/oura/webhook-signature.ts'
@@ -317,6 +332,7 @@ import { createLiveHub } from './services/live-hub.ts'
 import { getLastFixBefore, getPlaceVisits, type NamedLocationsChanged } from './services/locations.ts'
 import { createLoginMethodCounter } from './services/login-methods.ts'
 import { createLoginNext } from './services/login-next.ts'
+import { createNextcloudService } from './services/nextcloud.ts'
 import { runNotificationAction } from './services/notification-actions.ts'
 import {
   notificationStore,
@@ -371,6 +387,7 @@ import { defaultScrobbleStoreDeps, type Scrobble, storeScrobbles } from './servi
 import { initSentry, Sentry } from './services/sentry.ts'
 import { createSessionRevocation } from './services/session-revocation.ts'
 import { createSessionsValidFrom } from './services/sessions-valid-from.ts'
+import { getSettings } from './services/settings.ts'
 import {
   closeHttpServer,
   createShutdownHandler,
@@ -724,6 +741,38 @@ const main = async () => {
     setFolderPath: (user, folderPath) => setDropboxFolderPath(user, folderPath),
   })
 
+  const nextcloudClient = createNextcloudClient({ allowPrivate: () => calendarAllowsPrivateAddresses() })
+  const nextcloudService = createNextcloudService({
+    clearAuthFailures: (user) => clearSyncAuthFailures(user, [NEXTCLOUD_PROVIDER]),
+    client: nextcloudClient,
+    deleteConnection: (user) => deleteNextcloudConnection(user),
+    deleteLogin: (user) => deleteNextcloudLogin(user),
+    getCalendars: (user) => getNextcloudCalendars(user),
+    getConnection: (user) => getNextcloudConnection(user),
+    getIcsCalendarNames: async (user) => ((await getSettings(user)).calendars ?? []).map(({ name }) => name),
+    getLogin: (user) => getNextcloudLogin(user),
+    getVisibleSyncStates: (user, provider) => getVisibleSyncStates(user, provider),
+    now: () => new Date(),
+    resetSyncState: (user) => resetProviderSyncState(user, NEXTCLOUD_PROVIDER),
+    runPass: (user) =>
+      syncNextcloudCalendars(user, {
+        auditWarn,
+        fetchIcs: (url, credentials) =>
+          createFetchIcs({ allowPrivate: calendarAllowsPrivateAddresses() })(url, credentials),
+        getCalendars: (u) => getNextcloudCalendars(u),
+        getConnection: (u) => getNextcloudConnection(u),
+        listCalendars: (connection) => nextcloudClient.listCalendars(connection),
+        now: () => new Date(),
+        setCalendarError: (u, href, error) => setNextcloudCalendarError(u, href, error),
+        setCalendarSynced: (u, href, read) => setNextcloudCalendarSynced(u, href, read),
+        storeFeed: (u, name, ics, options) => storeCalendarFeed(u, name, ics, options),
+        upsertSyncState: (u, state) => upsertSyncState(u, state),
+      }),
+    setCalendars: (user, calendars) => setNextcloudCalendars(user, calendars),
+    setConnection: (user, connection) => setNextcloudConnection(user, connection),
+    setLogin: (user, login) => setNextcloudLogin(user, login),
+  })
+
   const wahooAppHold = createWahooAppHold()
   const wahooImportDeps = {
     auditWarn,
@@ -765,6 +814,7 @@ const main = async () => {
   const ungatedSyncProvider = createSyncProvider({
     dropbox: dropboxService,
     wahoo: wahooService,
+    nextcloud: nextcloudService,
     garmin,
     getLastFmApiKey: () => centralDb.getLastFmApiKey(),
     gravl,
@@ -1233,6 +1283,12 @@ const main = async () => {
       { disconnect: (user) => withings.disconnect(user), name: 'Withings' },
       { disconnect: (user) => wahoo.disconnect(user), name: 'Wahoo' },
       { disconnect: (user) => garminOAuth.disconnect(user), name: 'Garmin' },
+      {
+        disconnect: async (user) => {
+          await nextcloudService.disconnect(user)
+        },
+        name: 'Nextcloud',
+      },
     ],
     listUsers: () => listUserNames(userDb),
     notifyAdmins: notifyAdminsOfAccountDeletion({
@@ -1846,6 +1902,7 @@ const main = async () => {
       discoverChallenges,
       dropbox: dropboxService,
       wahoo: wahooService,
+      nextcloud: nextcloudService,
       engineDeps,
       feedDeliver,
       threadFederation,
@@ -1993,6 +2050,7 @@ const main = async () => {
     reprocessGarminPushes: reprocessGarminPushesForUser,
     dropbox: dropboxService,
     wahoo: wahooService,
+    nextcloud: nextcloudService,
   })
 
   registerOAuthRoutes({
@@ -2155,6 +2213,7 @@ const main = async () => {
     garmin,
     homeAssistant,
     dropbox: dropboxService,
+    nextcloud: nextcloudService,
     httpd,
     postUpdateResender,
     articleMentions,

@@ -84,6 +84,8 @@ export const getLastSourceData = async (
     health_bridge: `GREATEST(${raw('apple_health')}, ${dailyTotal('apple_health_aggregate')})`,
     home_assistant: location('home_assistant'),
     lastfm: raw('lastfm'),
+    // Its events arrive as source calendar, so it never goes stale by itself.
+    nextcloud: 'NULL::timestamptz',
     oura: raw('oura'),
     owntracks: location('owntracks'),
     rescuetime: productivity('rescuetime', 'true'),

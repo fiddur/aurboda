@@ -95,6 +95,7 @@ import { registerLocationTools } from './mcp/location-tools.ts'
 import { registerMealTools } from './mcp/meal-tools.ts'
 import { registerMediaArtistKindTools } from './mcp/media-artist-kind-tools.ts'
 import { registerMetricTools } from './mcp/metric-tools.ts'
+import { type NextcloudToolService, registerNextcloudTools } from './mcp/nextcloud-tools.ts'
 import { registerNoteAttachmentTools } from './mcp/note-attachment-tools.ts'
 import { registerNoteTemplateTools } from './mcp/note-template-tools.ts'
 import { registerNoteTools } from './mcp/note-tools.ts'
@@ -206,6 +207,7 @@ interface McpDeps {
   followerActions?: FollowerActions
   dropbox?: DropboxService
   wahoo?: WahooService
+  nextcloud?: NextcloudToolService
   garmin?: GarminClient
   gravl?: GravlClient
   withings?: WithingsClient
@@ -284,6 +286,7 @@ const createMcpServer = (user: string, deps: McpDeps = {}): McpServer => {
   if (deps.autosharePreviewDeps) {
     registerAutoshareRuleTools(server, user, deps.autosharePreviewDeps, deps.skipAutoshare)
   }
+  registerNextcloudTools(server, user, deps.nextcloud)
   registerSyncTools(server, user, {
     dropbox: deps.dropbox,
     wahoo: deps.wahoo,

@@ -120,7 +120,7 @@ export function LoginRequiredToFinish({
   )
 }
 
-const formatSyncTime = (iso: string): string => {
+export const formatSyncTime = (iso: string): string => {
   const date = new Date(iso)
   const now = new Date()
   const diffMs = now.getTime() - date.getTime()
@@ -234,6 +234,7 @@ export type SyncIntervalProvider =
   | 'gravl'
   | 'home_assistant'
   | 'lastfm'
+  | 'nextcloud'
   | 'oura'
   | 'rescuetime'
   | 'wahoo'

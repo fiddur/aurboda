@@ -11,6 +11,7 @@ import { paths as healthBridge } from './health-bridge.ts'
 import { paths as locations } from './locations.ts'
 import { paths as media } from './media.ts'
 import { paths as metrics } from './metrics.ts'
+import { paths as nextcloud } from './nextcloud.ts'
 import { paths as productivity } from './productivity.ts'
 import { paths as profile } from './profile.ts'
 import { paths as publicPages } from './public-pages.ts'
@@ -36,6 +37,7 @@ export const ADDED_PATHS: ZodOpenApiPathsObject[] = [
   locations,
   media,
   metrics,
+  nextcloud,
   productivity,
   profile,
   publicPages,

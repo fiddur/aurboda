@@ -89,6 +89,7 @@ export interface SyncProvider {
   syncDropboxIfNeeded: (user: string) => Promise<void>
   syncWithingsIfNeeded: (user: string) => Promise<void>
   syncWahooIfNeeded: (user: string) => Promise<void>
+  syncNextcloudIfNeeded: (user: string) => Promise<void>
 }
 
 export interface MetricDataPoint {

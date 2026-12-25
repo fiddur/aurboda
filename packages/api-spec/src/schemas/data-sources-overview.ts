@@ -75,6 +75,7 @@ export const dataSourceIds = [
   'home_assistant',
   'weather',
   'calendars',
+  'nextcloud',
 ] as const
 
 export const dataSourceIdSchema = z.enum(dataSourceIds).meta({
@@ -234,6 +235,13 @@ export const connectableSources: readonly ConnectableSource[] = [
     name: 'Calendars (ICS)',
     path: '/data-sources/calendars',
   },
+  {
+    group: 'calendar',
+    id: 'nextcloud',
+    kinds: ['calendar'],
+    name: 'Nextcloud',
+    path: '/data-sources/nextcloud',
+  },
 ]
 
 export const staleAlertSourceIds = [
@@ -253,6 +261,7 @@ export const staleAlertSourceIds = [
   'owntracks',
   'home_assistant',
   'calendars',
+  'nextcloud',
 ] as const satisfies readonly DataSourceId[]
 
 export type StaleAlertSourceId = (typeof staleAlertSourceIds)[number]

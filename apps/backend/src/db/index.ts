@@ -879,6 +879,24 @@ export {
 } from './dropbox-folder.ts'
 
 export {
+  type ChosenNextcloudCalendar,
+  deleteNextcloudConnection,
+  deleteNextcloudLogin,
+  getNextcloudCalendars,
+  getNextcloudConnection,
+  getNextcloudLogin,
+  type NextcloudCalendarRow,
+  type NextcloudConnection,
+  type NextcloudLogin,
+  resetNextcloudCalendarSync,
+  setNextcloudCalendarError,
+  setNextcloudCalendars,
+  setNextcloudCalendarSynced,
+  setNextcloudConnection,
+  setNextcloudLogin,
+} from './nextcloud.ts'
+
+export {
   deleteWahooHistory,
   getWahooHistory,
   getWahooWorkouts,

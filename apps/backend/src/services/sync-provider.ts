@@ -9,6 +9,7 @@ import type { ouraClient } from '../integrations/oura/client.ts'
 import type { WithingsClient } from '../integrations/withings/client.ts'
 import type { ActivityNotifier } from './deduction-queue.ts'
 import type { DropboxService } from './dropbox.ts'
+import type { NextcloudService } from './nextcloud.ts'
 import type { SyncProvider } from './queries/index.ts'
 import type { WahooService } from './wahoo.ts'
 
@@ -35,6 +36,7 @@ import {
 } from '../integrations/home-assistant/sync.ts'
 import { syncAllCalendars } from '../integrations/ical/sync.ts'
 import { DEFAULT_SYNC_HISTORY_DAYS, syncLastFmData } from '../integrations/lastfm/sync.ts'
+import { NEXTCLOUD_CALENDARS_DATA_TYPE } from '../integrations/nextcloud/sync.ts'
 import {
   WEATHER_DATA_TYPE,
   WEATHER_DEFAULT_INTERVAL_MINUTES,
@@ -82,6 +84,7 @@ export type SchedulableProvider =
   | 'gravl'
   | 'home_assistant'
   | 'lastfm'
+  | 'nextcloud'
   | 'oura'
   | 'rescuetime'
   | 'wahoo'
@@ -134,6 +137,8 @@ export interface SyncProviderConfig {
   dropbox?: Pick<DropboxService, 'isConnected' | 'syncNow'>
   /** Wahoo workout import (optional - if not provided, it is disabled). Its pass fires deduction itself. */
   wahoo?: Pick<WahooService, 'isConnected' | 'syncNow'>
+  /** Nextcloud calendar sync (optional - if not provided, it is disabled). */
+  nextcloud?: Pick<NextcloudService, 'isConnected' | 'syncNow'>
   /** Weather pull from Open-Meteo (optional - if not provided, it is disabled). */
   syncWeather?: (user: string) => Promise<WeatherSyncResult>
   /**
@@ -190,7 +195,14 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
     service:
       | { isConnected: (user: string) => Promise<boolean>; syncNow: (user: string) => Promise<unknown> }
       | undefined,
-    source: { provider: SchedulableProvider; dataType: string; label: string; what: string },
+    source: {
+      provider: SchedulableProvider
+      dataType: string
+      label: string
+      what: string
+      /** Waits for a new sign-in once one was refused, instead of trying again at every tick. */
+      stopsWhenRefused?: boolean
+    },
   ): Promise<void> => {
     if (!service) return
     try {
@@ -198,6 +210,7 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
       const settings = await getSettings(user)
       const syncState = await getSyncState(user, source.provider, source.dataType)
       if (isRateLimited(syncState)) return
+      if (source.stopsWhenRefused && syncState?.auth_failed_at) return
       const thresholdTime = subMinutes(new Date(), thresholdFor(settings.sync_intervals, source.provider))
       if (syncState?.last_sync_time && isBefore(thresholdTime, syncState.last_sync_time)) return
 
@@ -262,6 +275,17 @@ export function createSyncProvider(config: SyncProviderConfig): SyncProvider {
         label: 'Wahoo',
         provider: 'wahoo',
         what: 'Wahoo workouts',
+      }),
+    ),
+
+    syncNextcloudIfNeeded: debounced('syncNextcloudIfNeeded', (user: string) =>
+      syncWhenDue(user, config.nextcloud, {
+        dataType: NEXTCLOUD_CALENDARS_DATA_TYPE,
+        label: 'Nextcloud',
+        provider: 'nextcloud',
+        // Nextcloud slows down every request from an address that keeps failing to sign in.
+        stopsWhenRefused: true,
+        what: 'Nextcloud calendars',
       }),
     ),
 

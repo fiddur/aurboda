@@ -861,6 +861,53 @@ describe('createSyncProvider › syncDropboxIfNeeded', () => {
   })
 })
 
+describe('createSyncProvider › syncNextcloudIfNeeded', () => {
+  const nextcloud = (connected = true) => ({
+    isConnected: vi.fn(async () => connected),
+    syncNow: vi.fn(async () => null),
+  })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-06-01T06:00:00Z'))
+    vi.mocked(getSettings).mockResolvedValue({} as never)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  test('does nothing while Nextcloud is not connected', async () => {
+    const service = nextcloud(false)
+    await createSyncProvider({ nextcloud: service }).syncNextcloudIfNeeded('alice')
+    expect(service.syncNow).not.toHaveBeenCalled()
+  })
+
+  test.each([
+    ['05:29', 1],
+    ['05:31', 0],
+  ])('with a last pass at %s it syncs %i times at the default interval', async (time, times) => {
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      last_sync_time: new Date(`2026-06-01T${time}:00Z`),
+    } as never)
+    const service = nextcloud()
+    await createSyncProvider({ nextcloud: service }).syncNextcloudIfNeeded('alice')
+    expect(service.syncNow).toHaveBeenCalledTimes(times)
+    expect(dbIndex.getSyncState).toHaveBeenCalledWith('alice', 'nextcloud', 'calendars')
+  })
+
+  test('waits for a new sign-in once Nextcloud refused the app password', async () => {
+    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
+      auth_failed_at: new Date('2026-05-30T06:00:00Z'),
+      last_sync_time: new Date('2026-05-29T06:00:00Z'),
+    } as never)
+    const service = nextcloud()
+    await createSyncProvider({ nextcloud: service }).syncNextcloudIfNeeded('alice')
+    expect(service.syncNow).not.toHaveBeenCalled()
+  })
+})
+
 describe('createSyncProvider › syncWahooIfNeeded', () => {
   const wahoo = (connected = true) => ({
     isConnected: vi.fn(async () => connected),

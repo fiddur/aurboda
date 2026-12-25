@@ -223,6 +223,7 @@ describe('gateSyncProvider', () => {
     syncRescueTimeIfNeeded: vi.fn(async () => {}),
     syncWeatherIfNeeded: vi.fn(async () => {}),
     syncDropboxIfNeeded: vi.fn(async () => {}),
+    syncNextcloudIfNeeded: vi.fn(async () => {}),
     syncWithingsIfNeeded: vi.fn(async () => {}),
     syncWahooIfNeeded: vi.fn(async () => {}),
   })
@@ -238,6 +239,7 @@ describe('gateSyncProvider', () => {
     await sync.syncRescueTimeIfNeeded(user)
     await sync.syncWeatherIfNeeded(user)
     await sync.syncDropboxIfNeeded(user)
+    await sync.syncNextcloudIfNeeded(user)
     await sync.syncWithingsIfNeeded(user)
     await sync.syncWahooIfNeeded(user)
   }
