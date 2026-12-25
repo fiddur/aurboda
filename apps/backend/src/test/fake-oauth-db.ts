@@ -25,7 +25,13 @@ export const createFakeOAuthDb = (now: () => number = Date.now) => {
       })
     },
     getOAuthClient: async (id) => clients.find((c) => c.client_id === id) ?? null,
-    getOAuthToken: async (stored) => tokens.find((t) => stored.includes(t.token) && live(t)) ?? null,
+    getOAuthToken: async (stored) =>
+      tokens.find(
+        (t) =>
+          stored.includes(t.token) &&
+          live(t) &&
+          (t.scope !== null || !clients.some((c) => c.client_id === t.client_id && c.scopes !== null)),
+      ) ?? null,
     listOAuthConnections: async (username) =>
       clients.flatMap(({ client_id, client_name, website }) => {
         const own = tokens.filter((t) => t.username === username && t.client_id === client_id)

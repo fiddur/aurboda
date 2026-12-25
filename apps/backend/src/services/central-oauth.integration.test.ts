@@ -157,6 +157,18 @@ describe('OAuth clients, codes and tokens', () => {
     expect(await centralDb.getOAuthToken(['hash-expired', 'hash-revoked', 'raw-1'])).toBeNull()
   })
 
+  test('a token without a scope is not found when an app holds it', async () => {
+    await save({ client_id: 'aur_app', token: 'app-unscoped' })
+    await save({ client_id: 'aur_app', token: 'app-unscoped-refresh', token_type: 'refresh' })
+    await save({ client_id: 'aur_app', scope: 'profile', token: 'app-scoped' })
+    await save({ token: 'mcp-unscoped' })
+
+    expect(await centralDb.getOAuthToken(['app-unscoped'])).toBeNull()
+    expect(await centralDb.getOAuthToken(['app-unscoped-refresh'])).toBeNull()
+    expect(await centralDb.getOAuthToken(['app-scoped'])).not.toBeNull()
+    expect(await centralDb.getOAuthToken(['mcp-unscoped'])).not.toBeNull()
+  })
+
   test('a token is revoked by any of its stored forms', async () => {
     await save({ expires_at: null, token: 'hash-1' })
     await save({ token: 'hash-2' })

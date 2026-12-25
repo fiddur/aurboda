@@ -82,6 +82,8 @@ secret answers `400 unsupported_grant_type`, anything else `401 invalid_client`.
 
 - It **does not expire** and has no refresh token: it works until it is revoked.
 - It opens only the endpoints its scopes name. `/mcp` and the rest of the REST API answer it `401`.
+- An app never holds a token for the whole account: one without a scope under an app's client ID is not
+  accepted, wherever it came from.
 - Only its SHA-256 is stored.
 - **The app** revokes it, as when the user signs out, with `POST /oauth/revoke` (`client_id`,
   `client_secret`, `token`): `200 {}`, also for a token that was not the app's, which is left alone.

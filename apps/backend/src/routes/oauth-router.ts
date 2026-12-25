@@ -82,6 +82,7 @@ export const createOAuthRouter = (deps: OAuthRouterDeps): TypedRouter => {
         token_endpoint_auth_methods_supported: ['none'],
         scopes_supported: [...oauthScopes],
         revocation_endpoint: `${issuer}/oauth/revoke`,
+        revocation_endpoint_auth_methods_supported: ['client_secret_post'],
       })
     },
   )

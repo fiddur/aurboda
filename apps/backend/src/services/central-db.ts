@@ -308,7 +308,7 @@ export interface CentralDb
   saveAuthorizationCode: (code: Omit<OAuthAuthorizationCode, 'used'>) => Promise<void>
   consumeAuthorizationCode: (code: string) => Promise<OAuthAuthorizationCode | null>
   saveOAuthToken: (token: OAuthToken) => Promise<void>
-  /** The live token stored as one of `stored`. */
+  /** The live token stored as one of `stored`; never a token without a scope that an app holds. */
   getOAuthToken: (stored: readonly string[]) => Promise<OAuthToken | null>
   revokeOAuthToken: (stored: readonly string[]) => Promise<boolean>
   /** Every client holding a live token of the user, newest first. */
@@ -492,6 +492,18 @@ const ALTER_OAUTH_TABLES = `
 `
 
 const LIVE_OAUTH_TOKEN = 'revoked = FALSE AND (expires_at IS NULL OR expires_at > NOW())'
+
+/**
+ * A token without a scope opens the whole account, so one held by an app is never found. This
+ * version issues none, but a version from before apps can, to an app registered here, while a
+ * deploy or a rollback has it running.
+ */
+const NOT_AN_APPS_UNSCOPED_TOKEN = `(
+  oauth_tokens.scope IS NOT NULL
+  OR NOT EXISTS (
+    SELECT 1 FROM oauth_clients c WHERE c.client_id = oauth_tokens.client_id AND c.scopes IS NOT NULL
+  )
+)`
 
 const CREATE_WEBAUTHN_USER_HANDLES_TABLE = `
   CREATE TABLE IF NOT EXISTS webauthn_user_handles (
@@ -1031,7 +1043,7 @@ export const createCentralDb = (deps: CentralDbDeps): CentralDb => {
       const result = await client.query(
         `SELECT token, token_type, client_id, username, scope, expires_at, revoked, parent_token, created_at
          FROM oauth_tokens
-         WHERE token = ANY($1) AND ${LIVE_OAUTH_TOKEN}`,
+         WHERE token = ANY($1) AND ${LIVE_OAUTH_TOKEN} AND ${NOT_AN_APPS_UNSCOPED_TOKEN}`,
         [stored],
       )
       if (result.rows.length === 0) return null

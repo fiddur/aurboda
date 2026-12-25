@@ -61,6 +61,10 @@ export const oauthAuthorizationServerMetadataSchema = z
       .string()
       .optional()
       .meta({ description: 'Where an app revokes a token of its own (RFC 7009)' }),
+    revocation_endpoint_auth_methods_supported: z
+      .array(z.string())
+      .optional()
+      .meta({ description: 'How an app authenticates there: its client ID and secret in the body' }),
     scopes_supported: z
       .array(z.string())
       .optional()

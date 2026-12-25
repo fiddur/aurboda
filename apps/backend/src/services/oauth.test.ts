@@ -778,6 +778,23 @@ describe('apps and stored tokens', () => {
     })
   })
 
+  test('a whole-account token pair held by an app, as a version from before apps could issue, opens nothing', async () => {
+    const { deps, register, tokens } = setup()
+    const { client_id } = await register()
+    const issued = { client_id, created_at: new Date(), revoked: false, scope: null, username: 'alice' }
+    const expires_at = new Date(Date.now() + HOUR)
+    tokens.push(
+      { ...issued, expires_at, parent_token: null, token: 'aur_at_old', token_type: 'access' },
+      { ...issued, expires_at, parent_token: 'aur_at_old', token: 'aur_rt_old', token_type: 'refresh' },
+    )
+
+    expect(await validateAccessToken(deps, 'aur_at_old')).toBeNull()
+    await expect(refreshAccessToken(deps, { client_id, refresh_token: 'aur_rt_old' })).rejects.toMatchObject({
+      oauth_error: 'invalid_grant',
+    })
+    expect(tokens).toHaveLength(2)
+  })
+
   describe('connections', () => {
     test('lists the clients holding a live token with what was granted, an MCP client without scopes', async () => {
       const { connect, connectMcp, deps } = setup()

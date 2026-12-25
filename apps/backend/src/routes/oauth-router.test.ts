@@ -31,6 +31,7 @@ test('the authorization server metadata names the issuer the protected resource 
   expect(res.body.registration_endpoint).toBe('https://aurboda.test/register')
   expect(res.body).toMatchObject({
     revocation_endpoint: 'https://aurboda.test/oauth/revoke',
+    revocation_endpoint_auth_methods_supported: ['client_secret_post'],
     scopes_supported: ['profile', 'read:accounts', 'write:statuses'],
     token_endpoint_auth_methods_supported: ['none'],
   })
