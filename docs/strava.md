@@ -146,7 +146,8 @@ from a version without the secret, a new `API_BASE_URL` or a new `SESSION_SECRET
 the subscription by itself at startup; there is nothing to do at Strava. It first requests the new URL
 until it answers (every 30 seconds, up to 10 times), so that the old subscription keeps delivering while
 an overlapping deploy still sends traffic to the previous version, and then replaces the subscription
-whether or not it answered, since a server may not be able to reach its own public URL.
+whether or not it answered, since a server may not be able to reach its own public URL. A registration
+that fails is tried again once a minute for up to five minutes.
 
 A forward-auth proxy in front of Aurboda must let `/api/webhooks/strava/<secret>` through: fetch the
 [proxy path patterns](./api-endpoints.md#proxy-path-patterns) again after the upgrade.

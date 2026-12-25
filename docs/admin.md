@@ -122,7 +122,7 @@ settings it has no MCP tool. Settings are read at every send, so a change applie
 connection gives up after a few seconds. The backend logs only "Sent <kind> mail" or the SMTP error
 class, never a recipient, a link or a token.
 
-A password reset or change ends the account's other session tokens; API tokens, MCP sign-ins and
+A password reset or change, or **Sign out everywhere**, ends the account's other session tokens; API tokens, MCP sign-ins and
 Health Bridge devices keep working (see [account-recovery.md](account-recovery.md#existing-sessions)).
 
 ## Sign-in
@@ -209,6 +209,16 @@ owns, such as PostGIS's `spatial_ref_sys`, are left out).
 
 The same data is available to admins over REST, `GET /admin/users` and
 `GET /admin/users/:username?days=90` (1–400 days), and over MCP, `list_users` and `get_user_usage`.
+
+## Signing a user out
+
+**Sign out everywhere** on a user's page (`/admin/users/<username>`) ends every session of that user:
+each browser and the Android app must sign in again. Their API tokens, MCP sign-ins and Health Bridge
+devices keep working. It is written to the user's audit log, and to the admin's with the username.
+REST: `POST /admin/users/:username/sessions/revoke-all` (`404` for an unknown user, `409` for one
+without a `user_accounts` row yet); MCP: `revoke_user_sessions`. Both need a signed-in session, not an
+API token or a connected MCP client. Used on the admin's own account it ends the calling session too;
+**Settings → Sessions** keeps it (see [account-recovery.md](account-recovery.md#sign-out-everywhere)).
 
 ## Deleting accounts
 

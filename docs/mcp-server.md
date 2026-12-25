@@ -20,7 +20,7 @@ Key areas covered by MCP tools:
 - **Weather** -- `get_weather`: the hourly weather where you were for a day or a span, with a summary ([open-meteo.md](open-meteo.md))
 - **Settings** -- user preferences, HR zones, training load configuration
 - **Export** -- `export_data_dump` links a download of your whole database as SQL ([data export](data-export.md))
-- **Account** -- `delete_my_account` deletes your account for good; admins can `delete_user` ([deleting accounts](admin.md#deleting-accounts))
+- **Account** -- `delete_my_account` deletes your account for good; admins can `delete_user` ([deleting accounts](admin.md#deleting-accounts)) and, with a session token, `revoke_user_sessions` ([signing a user out](admin.md#signing-a-user-out))
 - **Single sign-on** (admins) -- `list_oidc_providers`, `add_oidc_provider`, `update_oidc_provider`, `delete_oidc_provider` ([sso.md](sso.md))
 
 ### Tool discovery
@@ -475,7 +475,7 @@ site in the first place.
 
 A connected MCP client cannot change how the account is signed in to, the same limit an API token has
 (below): the `set_my_email` tool answers it a tool error, since the recovery address is a way into the
-account that would outlive revoking the client. The list is `SESSION_ONLY_TOOLS` in
+account that would outlive revoking the client, and so does the admin tool `revoke_user_sessions`. The list is `SESSION_ONLY_TOOLS` in
 `packages/api-spec/src/session-only.ts`.
 
 ### Bearer Token (for Claude Desktop / API clients)
@@ -488,8 +488,10 @@ revoked there at any time.
 What an API token cannot do is change how the account is signed in to. `GET /api/auth/token`,
 creating and revoking API tokens, adding or removing a passkey or a linked sign-in provider, allowing an MCP
 client (`POST /api/oauth/authorizations`), `PUT /api/account/email` and changing the password
-(`POST /api/account/password`, which has no MCP tool) answer `403` to an API token, and the
-`set_my_email` tool answers a tool error. Each of those hands out, or removes, a way into the account, and
+(`POST /api/account/password`, which has no MCP tool), renewing a session
+(`POST /api/auth/session/renew`) and signing out everywhere (`POST /api/auth/sessions/revoke-all`, and the
+admin's for a user) answer `403` to an API token, and the `set_my_email` and `revoke_user_sessions` tools
+answer a tool error. Each of those hands out, or removes, a way into the account, and
 one handed out to a leaked token would keep working after the token is revoked. The list is
 `SESSION_ONLY_OPERATIONS` in `packages/api-spec/src/session-only.ts`; the OpenAPI document marks each
 operation.
@@ -500,7 +502,9 @@ A session token works too:
 2. Include the token in the `Authorization` header: `Authorization: Bearer <token>`
 
 A session token cannot be listed or revoked one by one, and it ends when the account's password is
-changed or reset; API tokens and MCP sign-ins do not. Prefer an API token for anything long-lived.
+changed or reset or the user signs out everywhere; API tokens and MCP sign-ins do not. The token
+`/api/login` answers does not expire by age; one swapped with `POST /api/auth/session/renew`, as the web
+app does, lasts 30 days (see [account-recovery.md](account-recovery.md#how-long-a-session-lasts)). Prefer an API token for anything long-lived.
 
 All these authentication methods are supported simultaneously. Each MCP session is scoped to the authenticated user.
 

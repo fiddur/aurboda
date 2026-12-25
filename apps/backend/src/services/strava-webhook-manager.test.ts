@@ -96,10 +96,70 @@ describe('ensureSubscription', () => {
     expect(manager.subscriptionId()).toBeUndefined()
   })
 
+  describe('when the create fails', () => {
+    const refused = () => new Error(`GET to ${CALLBACK} does not return 200`)
+
+    test('tries again a minute later until it works', async () => {
+      const { calls, manager } = setup(null)
+      http.post.mockRejectedValueOnce(refused()).mockRejectedValueOnce(refused())
+      await manager.ensureSubscription()
+      expect(calls).toEqual(['wait 60000', 'wait 60000', 'create'])
+      expect(http.post).toHaveBeenCalledTimes(3)
+      expect(manager.subscriptionId()).toBe(8)
+    })
+
+    test('gives up after the fifth retry', async () => {
+      const { calls, manager } = setup(null)
+      http.post.mockRejectedValue(refused())
+      await manager.ensureSubscription()
+      expect(http.post).toHaveBeenCalledTimes(6)
+      expect(calls).toEqual(Array.from({ length: 5 }, () => 'wait 60000'))
+      expect(manager.subscriptionId()).toBeUndefined()
+      expect(console.warn).toHaveBeenCalledTimes(7)
+    })
+
+    test('adopts the subscription another process created meanwhile', async () => {
+      const { manager } = setup(null)
+      http.post.mockRejectedValue(refused())
+      http.get
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [{ callback_url: CALLBACK, id: 9 }] })
+      await manager.ensureSubscription()
+      expect(http.post).toHaveBeenCalledTimes(1)
+      expect(manager.subscriptionId()).toBe(9)
+    })
+
+    test('stops at a subscription to another URL, without deleting it', async () => {
+      const { calls, manager } = setup(null)
+      http.post.mockRejectedValue(refused())
+      http.get
+        .mockResolvedValueOnce({ data: [] })
+        .mockResolvedValueOnce({ data: [{ callback_url: 'https://other.example.test/hook', id: 9 }] })
+      await manager.ensureSubscription()
+      expect(calls).toEqual(['wait 60000'])
+      expect(http.post).toHaveBeenCalledTimes(1)
+      expect(http.delete).not.toHaveBeenCalled()
+      expect(manager.subscriptionId()).toBeUndefined()
+    })
+
+    test('does not take a failed lookup for no subscription', async () => {
+      const { calls, manager } = setup(null)
+      http.post.mockRejectedValueOnce(refused())
+      http.get.mockResolvedValueOnce({ data: [] }).mockRejectedValueOnce(new Error('down'))
+      await manager.ensureSubscription()
+      expect(calls).toEqual(['wait 60000', 'wait 60000', 'create'])
+      expect(http.post).toHaveBeenCalledTimes(2)
+      expect(manager.subscriptionId()).toBe(8)
+    })
+  })
+
   test('never logs the secret callback URL', async () => {
     for (const existing of [CALLBACK, null, 'https://old.example.test/hook']) {
       await setup(existing).manager.ensureSubscription()
     }
+    const { manager } = setup(null)
+    http.post.mockRejectedValue(new Error(`GET to ${CALLBACK} does not return 200`))
+    await manager.ensureSubscription()
     const logged = JSON.stringify([vi.mocked(console.info).mock.calls, vi.mocked(console.warn).mock.calls])
     expect(logged).not.toContain('fake-path-token')
   })

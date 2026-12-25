@@ -18,9 +18,11 @@ import { isEmbedded } from './embed.js'
 import { lazyPage } from './lazyPage.js'
 import { NotFound } from './pages/_404.jsx'
 import { shouldShowGuestBar, shouldShowNav, shouldShowPlanBanner, shouldShowSiteFooter } from './shell.js'
-import { auth, logout } from './state/auth.js'
+import { renewSessionToken } from './state/api/sessions.js'
+import { auth, type AuthState, logout } from './state/auth.js'
 import { queryClient } from './state/queryClient.js'
 import { createSessionCheck } from './state/session-check.js'
+import { createSessionRenewal, RENEWAL_CHECK_MS } from './state/session-renewal.js'
 import './style.scss'
 
 const ActivityTypeItem = lazyPage(() => import('./pages/ActivityTypeItem/index.jsx'), 'ActivityTypeItem')
@@ -336,7 +338,7 @@ export function App() {
 
 axios.defaults.headers.common['X-Aurboda-Client'] = 'web'
 
-const storedAuth = (): { token?: string } => {
+const storedAuth = (): AuthState => {
   try {
     return JSON.parse(localStorage.getItem('auth') ?? '{}') ?? {}
   } catch {
@@ -375,6 +377,27 @@ axios.interceptors.response.use(undefined, (error: unknown) => {
     checkSession(error.config?.headers?.Authorization)
   }
   return Promise.reject(error)
+})
+
+const renewSession = createSessionRenewal({
+  current: () => auth.value,
+  embedded: isEmbedded,
+  now: Date.now,
+  request: renewSessionToken,
+  store: (state) => {
+    auth.value = state
+  },
+  stored: storedAuth,
+})
+
+// Runs at once, and again for a token that comes without a renewal time: a new sign-in.
+auth.subscribe(({ token, token_renewed_at }) => {
+  if (token && token_renewed_at === undefined) void renewSession()
+})
+void renewSession()
+setInterval(() => void renewSession(), RENEWAL_CHECK_MS)
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') void renewSession()
 })
 
 render(<App />, document.getElementById('app')!)

@@ -108,9 +108,35 @@ Over the API it is `DELETE /account/password` `{ current_password }`, which answ
 sign-in and for one whose password is its only way in, `429` after too many failed sign-ins. Like a
 change it needs a signed-in session and has no MCP tool.
 
+## How long a session lasts
+
+A browser signed in to the web app stays signed in for **30 days from its last renewal**, and the web
+app renews its session once a day while it is used, so only a browser left alone for 30 days has to
+sign in again. The **Android app** and **API tokens** are not subject to it: neither expires by age.
+
+How: a session token is either _fixed_ or _renewable_, a mark authenticated by its encryption like
+its issue time. Every sign-in answers a fixed token, which has no maximum age, so a client that
+cannot store a new one (the Android app, a script holding a session token) keeps working.
+`POST /auth/session/renew` swaps a valid session token for a renewable one, which is refused 30 days
+after it was issued; the web app calls it right after a sign-in and then daily. Swapping does not end
+the old token.
+
+## Sign out everywhere
+
+**Settings → Sessions → Sign out everywhere** ends every other session of the account without
+changing how it signs in, so it also works for an account that has only a passkey or a sign-in
+provider. It ends what a password change ends (below), keeps the browser that asked signed in, and
+records "Signed out everywhere; other sessions ended" in the audit log. The button is not shown on the
+Android app's own Settings page: use a browser.
+
+Over the API it is `POST /auth/sessions/revoke-all`, which answers `{ success, token }` with a
+renewable token, or `409` for an account without an account record yet. It needs a signed-in session
+and has no MCP tool. An admin can do the same for a user
+(see [admin.md](admin.md#signing-a-user-out)).
+
 ## Existing sessions
 
-Setting a new password, by a reset link or in Settings, or removing it, ends every **other session token** of the
+Setting a new password, by a reset link or in Settings, removing it, or **Sign out everywhere** ends every **other session token** of the
 account: other browsers, the Android app, and tokens from the deprecated `GET /api/auth/token`. The
 page that set it stays signed in: the answer carries a new session token. **API tokens**, **MCP
 sign-ins** and **Health Bridge devices** keep working; revoke any you do not recognise under

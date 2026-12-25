@@ -101,13 +101,15 @@ describe('createBearerUser with sessions valid-from', () => {
   })
 
   test('a session token issued before valid-from is refused', async () => {
-    const token = auth.createToken('alice', new Date(validFrom.getTime() - 1))
+    const token = auth.createToken('alice', { issuedAt: new Date(validFrom.getTime() - 1) })
     expect(await bearerUser(request(`Bearer ${token}`))).toBeNull()
   })
 
   test('a session token issued after valid-from is accepted', async () => {
     expect(
-      await bearerUser(request(`Bearer ${auth.createToken('alice', new Date(validFrom.getTime() + 1))}`)),
+      await bearerUser(
+        request(`Bearer ${auth.createToken('alice', { issuedAt: new Date(validFrom.getTime() + 1) })}`),
+      ),
     ).toBe('alice')
   })
 

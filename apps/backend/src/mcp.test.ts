@@ -282,7 +282,7 @@ describe('MCP Server', () => {
       })
       const app = express()
       app.use('/mcp', createMcpRouter(checked))
-      const token = checked.createToken('testuser', new Date(validFrom.getTime() - 1000))
+      const token = checked.createToken('testuser', { issuedAt: new Date(validFrom.getTime() - 1000) })
 
       const response = await mcpPost(app)
         .set('Authorization', `Bearer ${token}`)

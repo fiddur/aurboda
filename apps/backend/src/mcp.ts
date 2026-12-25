@@ -46,6 +46,7 @@ import type { PublicTagModeration } from './services/public-tag-moderation.ts'
 import type { PublicTagActions } from './services/public-tags.ts'
 import type { SyncProvider } from './services/queries/index.ts'
 import type { RelayActions } from './services/relays.ts'
+import type { SessionRevocation } from './services/session-revocation.ts'
 import type { HrSettingsChanged, ProfileChanged } from './services/settings.ts'
 import type { SignInSettingsAdmin } from './services/sign-in-settings.ts'
 import type { StravaQueue } from './services/strava-queue.ts'
@@ -65,6 +66,7 @@ import {
 import { registerAdminOidcTools } from './mcp/admin-oidc-tools.ts'
 import { registerAdminPublicTagTools } from './mcp/admin-public-tag-tools.ts'
 import { registerAdminRelayTools } from './mcp/admin-relay-tools.ts'
+import { registerAdminSessionTools } from './mcp/admin-session-tools.ts'
 import { registerAdminUserTools } from './mcp/admin-user-tools.ts'
 import {
   type McpCredentialKind,
@@ -177,6 +179,8 @@ interface McpDeps {
   /** Plans and billing (`get_my_plan`, `set_user_plan`). */
   accountPlans?: AccountPlans
   adminUsers?: AdminUsers
+  /** `revoke_user_sessions`. */
+  sessionRevocation?: Pick<SessionRevocation, 'signOutUser'>
   apiBaseUrl?: string
   autosharePreviewDeps?: AutosharePreviewDeps
   /** `skip_autoshare`, and the handler behind the pending-share notification's action. */
@@ -251,6 +255,7 @@ interface McpDeps {
 /** The admin tools whose service this server was given. */
 const registerOptionalAdminTools = (server: McpServer, user: string, centralDb: CentralDb, deps: McpDeps) => {
   if (deps.adminUsers) registerAdminUserTools(server, user, centralDb, deps.adminUsers)
+  if (deps.sessionRevocation) registerAdminSessionTools(server, user, centralDb, deps.sessionRevocation)
   if (deps.relayActions) registerAdminRelayTools(server, user, centralDb, deps.relayActions)
   if (deps.oidcProviders && deps.signInSettings) {
     registerAdminOidcTools(server, user, centralDb, deps.oidcProviders, deps.signInSettings)

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import {
   authTokenResponseSchema,
   sessionInfoResponseSchema,
+  sessionTokenResponseSchema,
   signupBodySchema,
   signupResponseSchema,
 } from '../schemas/admin.ts'
@@ -271,6 +272,41 @@ export const paths: ZodOpenApiPathsObject = {
       },
       security: [{ bearerAuth: [] }],
       summary: 'Who is signed in',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/session/renew': {
+    post: {
+      description:
+        "Swap the session token for a renewable one, issued now. A renewable token stops working 30 days after it was issued, so a client that calls this must store the new token and call it again while in use (the web app does so daily). Takes a renewable token that is still valid, or the token of a sign-in, which has no maximum age: a client that cannot store a new token keeps using that one. The old token is not ended: that takes `POST /auth/sessions/revoke-all`. Allowed for a read-only account. No MCP twin: it is about the caller's own session.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sessionTokenResponseSchema } },
+          description: 'The renewable token',
+        },
+        401: errorResponse('Not authenticated, or the renewable token expired'),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Renew my session',
+      tags: ['Auth'],
+    },
+  },
+  '/auth/sessions/revoke-all': {
+    post: {
+      description:
+        "Sign out everywhere: end every other session token of the signed-in account (other browsers, the Android app, `GET /auth/token` tokens). API tokens, MCP sign-ins and Health Bridge devices keep working. The answer's token is the new session, a renewable one: the client replaces the token it holds with it. Allowed for a read-only account. No MCP twin: it is session-only.",
+      responses: {
+        200: {
+          content: { 'application/json': { schema: sessionTokenResponseSchema } },
+          description: 'The other sessions are ended; the answer carries the new session token',
+        },
+        401: errorResponse('Not authenticated'),
+        409: errorResponse(
+          "The account has no account record to store the change on (ask the server's admin)",
+        ),
+      },
+      security: [{ bearerAuth: [] }],
+      summary: 'Sign out everywhere',
       tags: ['Auth'],
     },
   },

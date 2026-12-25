@@ -11,6 +11,7 @@ import type {
   LoginResponse,
   ServerStatusResponse,
   SessionInfoResponse,
+  SessionTokenResponse,
   SignupBody,
   SignupResponse,
   VersionResponse,
@@ -18,12 +19,13 @@ import type {
 import type { Express } from 'express'
 import type { Client } from 'pg'
 
-import { createApiTokenBodySchema, signupBodySchema } from '@aurboda/api-spec'
+import { createApiTokenBodySchema, NO_ACCOUNT_RECORD_ERROR, signupBodySchema } from '@aurboda/api-spec'
 
 import type { Auth } from '../auth.ts'
 import type { CentralDb } from '../services/central-db.ts'
 import type { InvitationAuth } from '../services/invitation.ts'
 import type { PasswordOnlyAccounts } from '../services/password-only-accounts.ts'
+import type { SessionRevocation } from '../services/session-revocation.ts'
 import type { AnyMiddleware } from '../typed-router.ts'
 import type { FailedLogins } from './rate-limit-middleware.ts'
 
@@ -39,6 +41,7 @@ import {
 } from '../services/api-tokens.ts'
 import { appVersion } from '../services/app-version.ts'
 import { auditInfo, pruneAuditLog } from '../services/audit-log.ts'
+import { bearerToken } from '../services/bearer-user.ts'
 import { isEmailConfigured } from '../services/email.ts'
 import { notifier, notifyAdminsOfSignup } from '../services/notifications.ts'
 import { readOfficialFeedSetting } from '../services/official-feed.ts'
@@ -62,6 +65,7 @@ interface AuthRoutesDeps {
   unauthorized: Error
   userExists: (username: string) => Promise<boolean>
   passwordOnly: Pick<PasswordOnlyAccounts, 'isPasswordOnly'>
+  sessionRevocation: Pick<SessionRevocation, 'signOutEverywhere'>
   /** Sends the verification link to a just-signed-up account's email, in the background. */
   startEmailVerification?: (username: string) => void
 }
@@ -112,6 +116,7 @@ export const registerAuthRoutes = ({
   unauthorized,
   userExists,
   passwordOnly,
+  sessionRevocation,
   startEmailVerification,
 }: AuthRoutesDeps): void => {
   const signupDeps = accountSignupDeps({ auth, centralDb, invitationAuth, startEmailVerification, userDb })
@@ -268,6 +273,37 @@ export const registerAuthRoutes = ({
     const username = req.user!
     res.json({ is_admin: await centralDb.isAdmin(username), success: true, username })
   })
+
+  httpd.post<Record<string, never>, SessionTokenResponse>(
+    '/auth/session/renew',
+    authMiddleware,
+    sessionOnly,
+    (req, res, next) => {
+      let username: string
+      try {
+        // Read again in the step that mints: the sessions may have been ended since the middleware
+        // read it, and the new token would be issued after that.
+        username = auth.getUsernameFromToken(bearerToken(req.headers.authorization) ?? '')
+      } catch {
+        return next(unauthorized)
+      }
+      res.json({ success: true, token: auth.createToken(username, { renewable: true }) })
+    },
+  )
+
+  httpd.post<Record<string, never>, SessionTokenResponse | BaseResponse>(
+    '/auth/sessions/revoke-all',
+    authMiddleware,
+    sessionOnly,
+    async (req, res) => {
+      const result = await sessionRevocation.signOutEverywhere(req.user!)
+      if (!result.ok) {
+        res.status(409).json({ error: NO_ACCOUNT_RECORD_ERROR, success: false })
+        return
+      }
+      res.json({ success: true, token: result.token })
+    },
+  )
 
   const apiTokenDeps = { centralDb }
 

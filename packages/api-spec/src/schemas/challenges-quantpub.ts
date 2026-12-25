@@ -93,9 +93,7 @@ export const quantChallengeJoinBodySchema = z
     entryUrl: httpUrlSchema.meta({ description: 'Capability URL of the member’s entry' }),
     joinToken: z.string().min(1),
     name: z.string().min(1).max(120),
-    url: httpUrlSchema
-      .regex(/^https?:\/\//i, 'Must be an http(s) URL')
-      .meta({ description: 'The member’s public page: its identity' }),
+    url: httpUrlSchema.meta({ description: 'The member’s public page: its identity' }),
   })
   .meta({ description: 'HTTP join body (QuantPub Challenges §4.2)', id: 'QuantChallengeJoinBody' })
 
