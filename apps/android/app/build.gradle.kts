@@ -172,7 +172,7 @@ dependencies {
   implementation("androidx.health.connect:connect-client:1.2.0-alpha01")
 
   implementation("io.ktor:ktor-client-android:2.3.13")
-  implementation("io.ktor:ktor-client-content-negotiation:2.3.13")
+  implementation("io.ktor:ktor-client-content-negotiation:3.6.3")
   implementation("io.ktor:ktor-serialization-kotlinx-json:2.3.13")
 
   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.10.0")
