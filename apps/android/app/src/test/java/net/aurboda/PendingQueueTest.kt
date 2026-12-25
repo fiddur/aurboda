@@ -8,6 +8,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -83,6 +85,30 @@ class PendingQueueTest {
         recordCreatedActivity(context, "removed", "a2")
 
         assertEquals(listOf(entry("kept").withCreatedActivityId("a1")), getPendingEntries(context))
+    }
+
+    @Test
+    fun `an edited entry gets a new id, so its create is a new one`() {
+        addPendingEntry(context, entry("e1"))
+        editPendingEntry(context, "e1") { it.copy(created_at = "2026-11-02T08:00:00Z") }
+
+        val edited = getPendingEntries(context).single()
+        assertEquals("2026-11-02T08:00:00Z", edited.created_at)
+        assertNotEquals("e1", edited.id)
+        assertNotNull(clientActivityId(edited.id))
+    }
+
+    @Test
+    fun `an entry being sent, or one whose activity exists, is not edited`() {
+        addPendingEntry(context, entry("e2"), claim = true)
+        addPendingEntry(context, entry("e3"))
+        recordCreatedActivity(context, "e3", "a1")
+
+        editPendingEntry(context, "e2") { it.copy(created_at = "changed") }
+        editPendingEntry(context, "e3") { it.copy(created_at = "changed") }
+
+        assertEquals(listOf(entry("e2"), entry("e3").withCreatedActivityId("a1")), getPendingEntries(context))
+        releasePendingEntry("e2")
     }
 
     @Test

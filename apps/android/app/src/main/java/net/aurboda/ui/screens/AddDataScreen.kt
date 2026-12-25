@@ -91,6 +91,7 @@ import net.aurboda.catalogMetricsToOffer
 import net.aurboda.catalogTypesToOffer
 import net.aurboda.commentRefusalMessage
 import net.aurboda.defaultMetricUnit
+import net.aurboda.editPendingEntry
 import net.aurboda.fetchActivityTypeCatalog
 import net.aurboda.fetchActivityTypes
 import net.aurboda.fetchCustomMetrics
@@ -118,7 +119,6 @@ import net.aurboda.removePendingEntry
 import net.aurboda.resolveActivityType
 import net.aurboda.sendPendingActivity
 import net.aurboda.sendingPendingEntry
-import net.aurboda.updatePendingEntry
 import net.aurboda.withInProgress
 import java.time.Instant
 import java.time.LocalDate
@@ -964,25 +964,26 @@ private fun PendingEntriesSection(
             confirmButton = {
                 TextButton(onClick = {
                     val newIso = epochMillisToIso(editingTimeMillis)
-                    val updated = when (val data = currentEditing.data) {
-                        is PendingPayload.Activity -> currentEditing.copy(
-                            data = PendingPayload.Activity(
-                                data.payload.copy(start_time = newIso)
-                            ),
-                            fail_count = 0,
-                            last_error = null,
-                            refused = false,
-                        )
-                        is PendingPayload.Metric -> currentEditing.copy(
-                            data = PendingPayload.Metric(
-                                data.payload.copy(time = newIso)
-                            ),
-                            fail_count = 0,
-                            last_error = null,
-                            refused = false,
-                        )
+                    editPendingEntry(context, currentEditing.id) { queued ->
+                        when (val data = queued.data) {
+                            is PendingPayload.Activity -> queued.copy(
+                                data = PendingPayload.Activity(
+                                    data.payload.copy(start_time = newIso)
+                                ),
+                                fail_count = 0,
+                                last_error = null,
+                                refused = false,
+                            )
+                            is PendingPayload.Metric -> queued.copy(
+                                data = PendingPayload.Metric(
+                                    data.payload.copy(time = newIso)
+                                ),
+                                fail_count = 0,
+                                last_error = null,
+                                refused = false,
+                            )
+                        }
                     }
-                    updatePendingEntry(context, updated)
                     entries = getPendingEntries(context)
                     editingEntry = null
                 }) { Text("Save") }

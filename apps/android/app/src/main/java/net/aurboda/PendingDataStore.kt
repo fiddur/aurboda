@@ -126,9 +126,25 @@ fun removePendingEntry(context: Context, id: String) {
     Log.d(TAG, "Removed pending entry $id, remaining: ${entries.size}")
 }
 
-fun updatePendingEntry(context: Context, updated: PendingEntry) {
-    changePendingEntries(context) { queued -> queued.map { if (it.id == updated.id) updated else it } }
-    Log.d(TAG, "Updated pending entry ${updated.id}")
+private fun PendingEntry.hasCreatedActivity(): Boolean =
+    (data as? PendingPayload.Activity)?.payload?.created_activity_id != null
+
+/**
+ * An edited entry is a new create to the server, so it gets a new id: the old one may name an
+ * activity whose answer was lost, or one deleted since, and a create with it would not carry the
+ * edit. An entry that is being sent, or whose activity exists, is left as it is.
+ */
+fun editPendingEntry(context: Context, id: String, edit: (PendingEntry) -> PendingEntry) {
+    synchronized(queueLock) {
+        if (id !in claimedEntryIds) {
+            changePendingEntries(context) { queued ->
+                queued.map {
+                    if (it.id == id && !it.hasCreatedActivity()) edit(it).copy(id = UUID.randomUUID().toString()) else it
+                }
+            }
+        }
+    }
+    Log.d(TAG, "Edited pending entry $id")
 }
 
 fun PendingEntry.withCreatedActivityId(activityId: String): PendingEntry =

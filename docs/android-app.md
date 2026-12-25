@@ -53,6 +53,8 @@ sends it again (the answer would be the same); the comment is added on the web.
 An entry's own id goes with the activity (`AddActivityBody.id`), so sending it again after a lost answer
 cannot add it twice, and while one sender (the form, **Retry**, the background sync or the treadmill
 log) is sending an entry, the others leave it alone.
+**Edit time** gives the entry a new id, since the edited entry is a new activity to the server: after a
+lost answer that can leave the first one there too, where it shows and can be deleted.
 
 The pending list follows the queue as it changes: an entry queued by a submit, marked failed, or sent
 by Retry or by the background sync shows up or goes away without leaving the tab.

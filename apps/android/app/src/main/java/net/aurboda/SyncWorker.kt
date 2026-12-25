@@ -249,7 +249,6 @@ class SyncWorker(
     val sentPayloads = mutableListOf<PendingPayload>()
     var sent = 0
     var failed = 0
-    var skipped = 0
 
     for (queued in entries) {
       val attempt = sendingPendingEntry(applicationContext, queued.id) { entry ->
@@ -257,7 +256,6 @@ class SyncWorker(
       }
       if (attempt == null) {
         Log.d(TAG, "Pending entry ${queued.id} skipped: another sender holds or settled it")
-        skipped++
         continue
       }
       if (attempt.error == null || attempt.created) sentPayloads.add(attempt.payload)
@@ -272,7 +270,7 @@ class SyncWorker(
         reporter.updateStage(SyncStage.PendingData) {
           it.copy(
             status = SyncStageStatus.Failed,
-            message = "$sent uploaded, ${entries.size - skipped - sent} kept",
+            message = "$sent uploaded, ${entries.size - sent} kept",
             errorMessage = attempt.stop.message,
           )
         }
