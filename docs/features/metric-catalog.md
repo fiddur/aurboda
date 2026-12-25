@@ -186,7 +186,7 @@ Adoption itself has no endpoint or tool of its own; it happens through the write
 
 ## Versioning
 
-The catalogue has a `version` (`2026.12.7`). A new version only affects metrics adopted after it: a
+The catalogue has a `version` (`2026.12.9`). A new version only affects metrics adopted after it: a
 metric you already have is yours, and a later catalogue change never rewrites it. The exception is
 [how to measure](#how-to-measure), which is shown from the catalogue and is not part of your metric.
 

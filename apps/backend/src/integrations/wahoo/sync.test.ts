@@ -555,6 +555,44 @@ describe('syncWahooWorkouts', () => {
     expect(histories).toEqual([{ complete: false, next_page: 2 }])
   })
 
+  test('a failure past page 1 of a complete history makes the next pass go on from that page', async () => {
+    const all = workouts(200, WAHOO_PAGE_SIZE * 2 + 5)
+    const pageOf = (n: number) => all.slice((n - 1) * WAHOO_PAGE_SIZE, n * WAHOO_PAGE_SIZE)
+    const failing = setup({
+      history: { complete: true, next_page: 20 },
+      pages: [pageOf(1), pageOf(2), apiError(500)],
+    })
+    expect(await syncWahooWorkouts('alice', failing.deps)).toMatchObject({
+      error: 'Wahoo API 500',
+      status: 'error',
+    })
+    expect(failing.histories).toEqual([{ complete: false, next_page: 3 }])
+
+    const next = setup({
+      history: failing.histories[0],
+      pages: [pageOf(1), pageOf(3)],
+      rows: new Map([...pageOf(1), ...pageOf(2)].map((w) => [w.id, record('imported')])),
+    })
+    expect(await syncWahooWorkouts('alice', next.deps)).toMatchObject({
+      status: 'success',
+      workouts_imported: 5,
+    })
+    expect(next.order.filter((step) => step.startsWith('list'))).toEqual(['list 1', 'list 3'])
+    expect(next.histories.at(-1)).toEqual({ complete: true, next_page: 4 })
+  })
+
+  test('a failure on page 1 stores no page', async () => {
+    const { deps, histories } = setup({ history: { complete: true, next_page: 20 }, pages: [apiError(500)] })
+    expect((await syncWahooWorkouts('alice', deps)).status).toBe('error')
+    expect(histories).toEqual([])
+  })
+
+  test('a page that cannot be stored does not hide the failure of the pass', async () => {
+    const { deps } = setup({ pages: [workouts(200, WAHOO_PAGE_SIZE), apiError(500)] })
+    vi.mocked(deps.setHistory).mockRejectedValue(new Error('db down'))
+    expect((await syncWahooWorkouts('alice', deps)).error).toBe('Wahoo API 500')
+  })
+
   test('a rate-limit stop on page 1 stores no page: its unsettled workouts stay first in the list', async () => {
     const resetAt = new Date(NOW.getTime() + 240_000)
     const { deps, histories } = setup({

@@ -79,16 +79,23 @@ const MAX_FAST_MS = 400 * 24 * 3600_000
 const isPlausible = (start: Date, end: Date): boolean =>
   start.getTime() >= EARLIEST_START && end > start && end.getTime() - start.getTime() <= MAX_FAST_MS
 
-const readFast = ({ holderId, record }: FoundFast): ZeroFast | undefined => {
-  const id = readId(record.id) ?? holderId
+const readFast = ({ holderId, record }: FoundFast): { fast: ZeroFast; hasOwnId: boolean } | undefined => {
+  const ownId = readId(record.id)
+  const id = ownId ?? holderId
   const start = readTime(record.start)
   const end = readTime(field(record, 'endWithSeconds') ?? record.end)
   if (!id || !start || !end || !isPlausible(start, end)) return undefined
   const goal_hours = goalHours(record.goal)
-  return { end, id, start, ...(goal_hours === undefined ? {} : { goal_hours }) }
+  return {
+    fast: { end, id, start, ...(goal_hours === undefined ? {} : { goal_hours }) },
+    hasOwnId: ownId !== undefined,
+  }
 }
 
-/** The ended fasts of Zero's `firestore.json`, each id once. */
+/**
+ * The ended fasts of Zero's `firestore.json`, each id once. Fasts without an id of their own can share the key they
+ * are under: the first keeps it as its id, so earlier imports still match, and the others add their start to it.
+ */
 export const parseZeroFirestore = (text: string): ZeroFirestore => {
   const fasts = new Map<string, ZeroFast>()
   let ongoing = 0
@@ -98,12 +105,17 @@ export const parseZeroFirestore = (text: string): ZeroFirestore => {
       ongoing++
       continue
     }
-    const fast = readFast(found)
-    if (!fast) {
+    const read = readFast(found)
+    if (!read) {
       unreadable++
       continue
     }
-    if (!fasts.has(fast.id)) fasts.set(fast.id, fast)
+    const { fast, hasOwnId } = read
+    const startMs = fast.start.getTime()
+    const holder = fasts.get(fast.id)
+    const sharesHolderId = !hasOwnId && holder !== undefined && holder.start.getTime() !== startMs
+    const id = sharesHolderId ? `${fast.id}@${startMs}` : fast.id
+    if (!fasts.has(id)) fasts.set(id, { ...fast, id })
   }
   return { fasts: [...fasts.values()], ongoing, unreadable }
 }

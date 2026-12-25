@@ -234,7 +234,7 @@ Adoption itself has no endpoint or tool of its own; it happens through the write
 
 ## Versioning
 
-The catalogue has a `version` (`2026.11.3`). A new version only affects types adopted after it: a
+The catalogue has a `version` (`2026.12.1`). A new version only affects types adopted after it: a
 type you already have is yours, and a later catalogue change never rewrites it.
 
 ## Not there yet

@@ -423,6 +423,15 @@ describe('sync router', () => {
       })
     })
 
+    test('POST /sync/withings answers 200 and success false when the sync failed', async () => {
+      const result = { error: 'Withings said no', groups_processed: 0, points_written: 0, status: 'error' }
+      const response = await request(appWith({ syncWithings: vi.fn().mockResolvedValue(result) }))
+        .post('/sync/withings')
+        .send({})
+      expect(response.status).toBe(200)
+      expect(response.body).toEqual({ result, success: false })
+    })
+
     test('POST /sync/withings answers 400 when Withings is not connected', async () => {
       const response = await request(appWith({ syncWithings: vi.fn().mockResolvedValue(null) }))
         .post('/sync/withings')

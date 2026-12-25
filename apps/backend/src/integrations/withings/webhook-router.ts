@@ -27,6 +27,8 @@ export interface WithingsWebhookRouterDeps {
   getUsernameByWithingsUserId: (withingsUserId: string) => Promise<string | null>
   /** Whether `token` is the one in the callback URL `username` was subscribed with. */
   isValidToken: (username: string, token: string | undefined) => Promise<boolean>
+  /** Whether a notification may start a sync for `username`; asked before one is announced in the audit log. */
+  shouldSync: (username: string) => Promise<boolean>
   syncWithingsForUser: (username: string, notifiedWindow?: { start: Date; end: Date }) => Promise<void>
   verifyWithingsGrant: (username: string) => Promise<void>
   auditInfo?: typeof auditInfo
@@ -76,6 +78,7 @@ export const createWithingsWebhookRouter = (deps: WithingsWebhookRouterDeps): Wi
     run: (username, window) => {
       void (async () => {
         try {
+          if (!(await deps.shouldSync(username))) return
           await info(username, 'sync', 'Withings notification: syncing')
           await deps.syncWithingsForUser(username, window)
         } catch (failure) {
