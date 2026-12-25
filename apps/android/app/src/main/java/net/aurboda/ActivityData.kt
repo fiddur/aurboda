@@ -2,6 +2,7 @@ package net.aurboda
 
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import java.util.UUID
 import kotlin.math.abs
 
 private val decimalPattern = Regex("""[+-]?(\d+([.,]\d*)?|[.,]\d+)""")
@@ -85,8 +86,13 @@ fun typedActivityData(data: JsonObject?, fields: List<DataFieldDefinition>?): Js
     )
 }
 
-fun PendingActivityPayload.toAddActivityBody(types: List<ActivityTypeDefinition>): AddActivityBody =
+/** The server refuses a create whose id is not a UUID, for ever, so such an entry is sent without one. */
+fun clientActivityId(entryId: String): String? =
+    entryId.takeIf { it.length == 36 && runCatching { UUID.fromString(it) }.isSuccess }
+
+fun PendingActivityPayload.toAddActivityBody(types: List<ActivityTypeDefinition>, entryId: String): AddActivityBody =
     AddActivityBody(
+        id = clientActivityId(entryId),
         activityType = activity_type,
         startTime = start_time,
         endTime = end_time,
@@ -119,9 +125,11 @@ fun commentRefusalMessage(error: DataResult.Error): String =
 /**
  * Posts a queued activity, then its comment. The created activity's id is handed to
  * [saveActivityId] before the comment is posted, so an entry that carries one posts only the
- * comment and never a second activity.
+ * comment and never a second activity. The entry's own [id] goes with the create, so one repeated
+ * because its answer was lost gets the first one's activity.
  */
 suspend fun sendPendingActivity(
+    id: String,
     payload: PendingActivityPayload,
     types: List<ActivityTypeDefinition>,
     sendActivity: suspend (AddActivityBody) -> DataResult<AddActivityResponse>,
@@ -129,12 +137,12 @@ suspend fun sendPendingActivity(
     saveActivityId: (String) -> Unit,
 ): PendingActivityOutcome {
     val comment = payload.comment?.trim()?.ifEmpty { null }
-    val activityId = payload.created_activity_id ?: when (val result = sendActivity(payload.toAddActivityBody(types))) {
+    val activityId = payload.created_activity_id ?: when (val result = sendActivity(payload.toAddActivityBody(types, id))) {
         is DataResult.Error -> return PendingActivityOutcome.ActivityFailed(result)
         is DataResult.Success -> result.data.data?.id
     }
     if (comment == null) return PendingActivityOutcome.Sent
-    // A 422 marks the entry refused (isPermanentRefusal), so a sync never resends it and creates a second activity.
+    // A 422 marks the entry refused (isPermanentRefusal): a resend would get the same answer without an id.
     if (activityId == null) return PendingActivityOutcome.CommentFailed(DataResult.Error(ACTIVITY_ID_MISSING_MESSAGE, 422))
     if (payload.created_activity_id == null) saveActivityId(activityId)
     return when (val result = sendComment(activityId, comment)) {

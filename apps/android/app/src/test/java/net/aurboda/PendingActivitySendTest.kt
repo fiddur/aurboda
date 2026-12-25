@@ -2,9 +2,12 @@ package net.aurboda
 
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class PendingActivitySendTest {
+  private val entryId = "0b7e2f0e-5d0c-4a55-9a53-1f6f3c1f7d11"
+
   private val payload = PendingActivityPayload(
     activity_type = "walk",
     start_time = "2026-11-01T08:00:00Z",
@@ -31,6 +34,7 @@ class PendingActivitySendTest {
     commentResult: DataResult<Unit> = DataResult.Success(Unit),
   ): PendingActivityOutcome =
     sendPendingActivity(
+      id = entryId,
       payload = payload,
       types = emptyList(),
       sendActivity = { body ->
@@ -51,6 +55,23 @@ class PendingActivitySendTest {
     assertEquals(listOf(listOf("p1")), calls.activities.map { it.people })
     assertEquals(emptyList<Pair<String, String>>(), calls.comments)
     assertEquals(emptyList<String>(), calls.saved)
+  }
+
+  @Test
+  fun `an activity is created with its entry's id, the same one when it is sent again`() = runTest {
+    val calls = Calls()
+    send(payload, calls, activityResult = DataResult.Error("timeout"))
+    send(payload, calls)
+    assertEquals(listOf(entryId, entryId), calls.activities.map { it.id })
+  }
+
+  @Test
+  fun `only an entry id the server takes is sent`() {
+    assertEquals(entryId, payload.toAddActivityBody(emptyList(), entryId).id)
+    assertNull(payload.toAddActivityBody(emptyList(), "e1").id)
+    assertNull(clientActivityId(""))
+    assertNull(clientActivityId("1-1-1-1-1"))
+    assertNull(clientActivityId("not-a-uuid-but-thirty-six-characters"))
   }
 
   @Test
