@@ -7,7 +7,7 @@ import type { FeedPostRecord } from '../../db/index.ts'
 import type { EditFeedPostResult } from '../feed-post-edit.ts'
 import type { PublishReply } from '../feed-reactions.ts'
 
-import { createFakeStatusStore } from '../../test/fake-status-store.ts'
+import { createFakeStatusStore, feedPostRecord } from '../../test/fake-status-store.ts'
 import {
   createStatus,
   deleteStatus,
@@ -95,9 +95,20 @@ describe('createStatus', () => {
       createStatus(deps, APP, { status: 'Three' }, 'k2'),
       createStatus(deps, APP, { status: 'Three' }, 'k2'),
     ])
-    expect(both[0]).toEqual(both[1])
+    expect(valueOf(both[0])).toEqual(valueOf(both[1]))
+    expect(both.map((made) => made.ok && made.created).toSorted()).toEqual([false, true])
     expect(posts.get('alice')).toHaveLength(2)
     expect(deps.deliverText).toHaveBeenCalledTimes(2)
+  })
+
+  test('says whether the call made the post or found the one an earlier call made', async () => {
+    const { addPost, deps } = setup()
+    const parent = addPost('bob')
+    const reply = { in_reply_to_id: `bob.${parent.id}`, status: 'Yes' }
+    expect(await createStatus(deps, APP, { status: 'One' }, 'k1')).toMatchObject({ created: true })
+    expect(await createStatus(deps, APP, { status: 'One' }, 'k1')).toMatchObject({ created: false })
+    expect(await createStatus(deps, APP, reply, 'k2')).toMatchObject({ created: true })
+    expect(await createStatus(deps, APP, reply, 'k2')).toMatchObject({ created: false })
   })
 
   test('refuses a key that is too long, and takes a blank one for none', async () => {
@@ -131,7 +142,7 @@ describe('createStatus', () => {
     const body = { in_reply_to_id: `bob.${parent.id}`, status: 'Yes' }
     const first = valueOf(await createStatus(deps, APP, body, 'k1'))
     posts.set('bob', [])
-    expect(valueOf(await createStatus(deps, APP, body, 'k1'))).toEqual(first)
+    expect(valueOf(await createStatus(deps, APP, body, 'k1'))).toEqual({ ...first, in_reply_to_id: null })
     expect(deps.publishReply).toHaveBeenCalledOnce()
   })
 
@@ -210,6 +221,23 @@ describe('getStatus', () => {
     for (const over of [{}, { visibility: 'unlisted' }, { kind: 'reply' }] as Partial<FeedPostRecord>[]) {
       const id = `alice.${addPost('alice', over).id}`
       expect(valueOf(await getStatus(deps, id)).id).toBe(id)
+    }
+  })
+
+  test('names the answered status only while that one can be read', async () => {
+    const { addPost, deps } = setup()
+    const answering = (parent: FeedPostRecord) =>
+      addPost('alice', { in_reply_to_uri: uriOf('bob', parent), kind: 'reply' })
+    const open = addPost('bob')
+    const cases = [
+      [answering(open), `bob.${open.id}`],
+      [answering(addPost('bob', { visibility: 'followers' })), null],
+      [answering(addPost('bob', { kind: 'activity' })), null],
+      [answering(feedPostRecord()), null],
+      [addPost('alice', { in_reply_to_uri: 'https://mastodon.example/notes/1', kind: 'reply' }), null],
+    ] as const
+    for (const [reply, answered] of cases) {
+      expect(valueOf(await getStatus(deps, `alice.${reply.id}`)).in_reply_to_id).toBe(answered)
     }
   })
 
@@ -318,8 +346,12 @@ describe('getContext', () => {
     for (let i = 0; i < MAX_DESCENDANTS + 5; i++) {
       wide.addHeld('alice', { in_reply_to_uri: uriOf('alice', root), published_at: minute(1) })
     }
+    const latest = wide.addHeld('alice', { in_reply_to_uri: uriOf('alice', root), published_at: minute(2) })
     wide.addHeld('alice', { in_reply_to_uri: first.object_uri })
-    expect((await contextOf(wide.deps, `alice.${root.id}`)).descendants).toHaveLength(MAX_DESCENDANTS)
+    const kept = (await contextOf(wide.deps, `alice.${root.id}`)).descendants.map((status) => status.uri)
+    expect(kept).toHaveLength(MAX_DESCENDANTS)
+    expect(kept.at(-1)).toBe(latest.object_uri)
+    expect(kept).not.toContain(first.object_uri)
 
     const deep = setup()
     const top = deep.addPost('alice')

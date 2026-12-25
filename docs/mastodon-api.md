@@ -123,7 +123,8 @@ published twice.
 
 An app edits and deletes **only the posts it made**: another post of the same person is a `403`, anyone
 else's a `404`. The person can still edit and delete all of them in Aurboda. What an app publishes, edits or
-deletes is noted in the person's audit log, with the app's client ID.
+deletes is noted in the person's audit log, with the app's client ID; a retry that answers an earlier post is
+not noted again.
 
 **Ids** are texts. A post is `<username>.<post id>`, and an account is its username. In a `context`, a reply
 from another server is `r.<username>.<entry id>` and its account id is the actor URI; such an id cannot be
@@ -131,11 +132,13 @@ fetched on its own.
 
 **A status** carries `id`, `uri` (its ActivityPub id), `url`, `created_at`, `edited_at`, `content` (HTML),
 `visibility`, `spoiler_text` (always empty), `in_reply_to_id` and `account` (`id`, `username`, `acct`,
-`display_name`, `url`, `avatar`, `avatar_static`).
+`display_name`, `url`, `avatar`, `avatar_static`). `in_reply_to_id` names the answered status only while that
+one can be fetched here, so it never leads to a `404`; otherwise it is `null`. Statuses are answered with
+`Cache-Control: no-store`.
 
 **`context`** has `ancestors`, the posts of this server the status answers (at most 20), and `descendants`, the
-replies: those the author's own account holds, never fetched from elsewhere, at most 200 and 20 levels deep,
-each after the one it answers. A reply that is not public or unlisted is left out with everything under it.
+replies: those the author's own account holds, never fetched from elsewhere, at most 200 (the latest, when a
+level has more) and 20 levels deep, each after the one it answers. A reply that is not public or unlisted is left out with everything under it.
 So is one that arrived before Aurboda kept who a reply was addressed to.
 
 **`404` means gone for good**, so an app may stop following the post: `Record not found` is answered for an id

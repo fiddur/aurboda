@@ -1117,7 +1117,7 @@ describe('Timeline store integration', () => {
       const ids = async (uris: string[], limit = 10) =>
         (await listPublicTimelineRepliesUnder(user, uris, limit)).map((r) => r.id)
       expect(await ids([TARGET, OTHER])).toEqual([unlisted.id, visible.id])
-      expect(await ids([TARGET, OTHER], 1)).toEqual([unlisted.id])
+      expect(await ids([TARGET, OTHER], 1)).toEqual([visible.id])
       expect(await ids([TARGET])).toEqual([visible.id])
       expect(await ids([])).toEqual([])
     })

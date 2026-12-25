@@ -49,11 +49,6 @@ const postContent = (origin: string, user: string, post: FeedPostRecord): string
     hashtagLinks(origin, user, post.tags),
   )
 
-const answeredPostId = (origin: string, uri: string | null): string | null => {
-  const parent = uri == null ? null : localPostOfUri(origin, uri)
-  return parent && statusId(parent.user, parent.post_id)
-}
-
 type OpenPost = FeedPostRecord & { visibility: 'public' | 'unlisted' }
 
 /** Whether anyone may read the post. */
@@ -66,7 +61,7 @@ export const postStatus = (
   user: string,
   post: FeedPostRecord,
   account: MastodonAccount,
-  in_reply_to_id: string | null = answeredPostId(origin, post.in_reply_to_uri),
+  in_reply_to_id: string | null,
 ): MastodonStatus => ({
   account,
   content: postContent(origin, user, post),

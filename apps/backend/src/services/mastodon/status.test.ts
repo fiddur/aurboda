@@ -20,7 +20,7 @@ describe('postStatus', () => {
       message: 'Hi <b> @anna@example.social #Reading',
       tags: ['reading'],
     })
-    const status = postStatus(ORIGIN, 'alice', post, alice)
+    const status = postStatus(ORIGIN, 'alice', post, alice, null)
     expect(status).toEqual({
       account: {
         acct: 'alice',
@@ -47,7 +47,7 @@ describe('postStatus', () => {
 
   test('has an edit time once it was edited', () => {
     const post = feedPostRecord({ updated_at: new Date('2026-12-01T10:05:00Z') })
-    expect(postStatus(ORIGIN, 'alice', post, alice).edited_at).toBe('2026-12-01T10:05:00.000Z')
+    expect(postStatus(ORIGIN, 'alice', post, alice, null).edited_at).toBe('2026-12-01T10:05:00.000Z')
   })
 
   test.each([
@@ -56,14 +56,12 @@ describe('postStatus', () => {
     ['followers', 'private'],
     ['participants', 'private'],
   ] as const)('answers %s as %s', (visibility, answered) => {
-    expect(postStatus(ORIGIN, 'alice', feedPostRecord({ visibility }), alice).visibility).toBe(answered)
+    expect(postStatus(ORIGIN, 'alice', feedPostRecord({ visibility }), alice, null).visibility).toBe(answered)
   })
 
-  test('names the answered status when it is a post of this server', () => {
-    const reply = (in_reply_to_uri: string) =>
-      postStatus(ORIGIN, 'alice', feedPostRecord({ in_reply_to_uri, kind: 'reply' }), alice).in_reply_to_id
-    expect(reply(`${ORIGIN}/users/bob/feed/${PARENT}`)).toBe(`bob.${PARENT}`)
-    expect(reply('https://mastodon.example/notes/1')).toBeNull()
+  test('names the answered status it is given', () => {
+    const reply = feedPostRecord({ in_reply_to_uri: `${ORIGIN}/users/bob/feed/${PARENT}`, kind: 'reply' })
+    expect(postStatus(ORIGIN, 'alice', reply, alice, `bob.${PARENT}`).in_reply_to_id).toBe(`bob.${PARENT}`)
   })
 
   test('shows an app’s reply as plain text and one written in Aurboda as its markdown', () => {
@@ -74,7 +72,7 @@ describe('postStatus', () => {
       message: '**Yes**',
     } as const
     const contentOf = (app_client_id: string | null) =>
-      postStatus(ORIGIN, 'alice', feedPostRecord({ ...reply, app_client_id }), alice).content
+      postStatus(ORIGIN, 'alice', feedPostRecord({ ...reply, app_client_id }), alice, null).content
     expect(contentOf('aur_app')).toBe('<p>**Yes**</p>')
     expect(contentOf(null)).toContain('<strong>Yes</strong>')
   })

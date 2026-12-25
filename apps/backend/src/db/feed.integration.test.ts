@@ -904,7 +904,7 @@ describe('Feed posts integration', () => {
       expect(replies.map((p) => p.id)).toEqual([first.id, second.id])
     })
 
-    test('listPublicReplyPostsUnder returns the readable replies to any of the targets, up to the limit', async () => {
+    test('listPublicReplyPostsUnder returns the readable replies to any of the targets, the latest past the limit', async () => {
       const user = getTestUser()
       const first = await createReplyPost(user, replyInput({ message: 'one' }))
       const second = await createReplyPost(
@@ -917,7 +917,7 @@ describe('Feed posts integration', () => {
       const ids = async (uris: string[], limit = 10) =>
         (await listPublicReplyPostsUnder(user, uris, limit)).map((p) => p.id)
       expect(await ids([TARGET, `${TARGET}9`])).toEqual([first.id, second.id])
-      expect(await ids([TARGET, `${TARGET}9`], 1)).toEqual([first.id])
+      expect(await ids([TARGET, `${TARGET}9`], 1)).toEqual([second.id])
       expect(await ids([])).toEqual([])
     })
 

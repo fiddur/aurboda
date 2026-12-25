@@ -105,15 +105,9 @@ export const createMastodonApiRouter = ({
         return
       }
       const actor = actorOf(req)
-      const key = req.get('idempotency-key')
-      send(
-        res,
-        audited(
-          actor,
-          'Post published by a connected app',
-          await createStatus(statuses, actor, parsed.data, key),
-        ),
-      )
+      const result = await createStatus(statuses, actor, parsed.data, req.get('idempotency-key'))
+      const repeated = result.ok && !result.created
+      send(res, repeated ? result : audited(actor, 'Post published by a connected app', result))
     },
   )
 
@@ -145,12 +139,17 @@ export const createMastodonApiRouter = ({
     },
   )
 
-  router.get<{ id: string }, MastodonStatus | MastodonError>('/v1/statuses/:id', async (req, res) => {
-    send(res, await getStatus(statuses, req.params.id))
-  })
+  router.get<{ id: string }, MastodonStatus | MastodonError>(
+    '/v1/statuses/:id',
+    noStore,
+    async (req, res) => {
+      send(res, await getStatus(statuses, req.params.id))
+    },
+  )
 
   router.get<{ id: string }, MastodonContext | MastodonError>(
     '/v1/statuses/:id/context',
+    noStore,
     async (req, res) => {
       send(res, await getContext(statuses, req.params.id))
     },

@@ -456,7 +456,7 @@ export const listReplyPostsTo = async (user: string, objectUri: string): Promise
   return result.rows.map(mapFeedPost)
 }
 
-/** The user's own `public` and `unlisted` replies to any of the objects, oldest first. */
+/** The user's own `public` and `unlisted` replies to any of the objects, oldest first; the latest `limit` when there are more. */
 export const listPublicReplyPostsUnder = async (
   user: string,
   objectUris: string[],
@@ -465,10 +465,13 @@ export const listPublicReplyPostsUnder = async (
   if (objectUris.length === 0) return []
   const result = await query<FeedPostRow>(
     user,
-    `SELECT ${FEED_POST_COLUMNS} FROM feed_posts
-      WHERE kind = 'reply' AND in_reply_to_uri = ANY($1::text[]) AND visibility IN ('public', 'unlisted')
-      ORDER BY created_at ASC, id ASC
-      LIMIT $2`,
+    `SELECT * FROM (
+       SELECT ${FEED_POST_COLUMNS} FROM feed_posts
+        WHERE kind = 'reply' AND in_reply_to_uri = ANY($1::text[]) AND visibility IN ('public', 'unlisted')
+        ORDER BY created_at DESC, id DESC
+        LIMIT $2
+     ) latest
+     ORDER BY created_at ASC, id ASC`,
     [objectUris, limit],
   )
   return result.rows.map(mapFeedPost)

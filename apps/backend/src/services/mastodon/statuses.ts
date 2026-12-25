@@ -126,9 +126,6 @@ const NOT_FOUND = refuse(404, 'Record not found')
 export const getAccount = async (deps: StatusDeps, user: string): Promise<MastodonAccount> =>
   localAccount(deps.origin, user, await deps.store.presentation(user))
 
-const toStatus = async (deps: StatusDeps, user: string, post: FeedPostRecord): Promise<MastodonStatus> =>
-  postStatus(deps.origin, user, post, await getAccount(deps, user))
-
 /** Any user's post that anyone may read, or null when there is none; a failed read is thrown. */
 const findOpenPost = async (deps: StatusDeps, user: string, id: string): Promise<FeedPostRecord | null> => {
   if (deps.isDeletedUser(user)) return null
@@ -142,6 +139,16 @@ const findOpenPost = async (deps: StatusDeps, user: string, id: string): Promise
 }
 
 const isStatus = (post: FeedPostRecord): boolean => post.kind === 'text' || post.kind === 'reply'
+
+/** The id of the post `post` answers, when that is a status of this server that can be read. */
+const answeredStatusId = async (deps: StatusDeps, post: FeedPostRecord): Promise<string | null> => {
+  const ref = post.in_reply_to_uri == null ? null : localPostOfUri(deps.origin, post.in_reply_to_uri)
+  const answered = ref && (await findOpenPost(deps, ref.user, ref.post_id))
+  return ref && answered && isStatus(answered) ? statusId(ref.user, ref.post_id) : null
+}
+
+const toStatus = async (deps: StatusDeps, user: string, post: FeedPostRecord): Promise<MastodonStatus> =>
+  postStatus(deps.origin, user, post, await getAccount(deps, user), await answeredStatusId(deps, post))
 
 const findOpenStatus = async (
   deps: StatusDeps,
@@ -158,10 +165,11 @@ const createReply = async (
   body: { message: string; visibility: FeedVisibility },
   answeredId: string,
   app: AppPostOrigin,
-): Promise<StatusResult<FeedPostRecord>> => {
+): Promise<StatusResult<{ record: FeedPostRecord; created: boolean }>> => {
   const ref = parseStatusId(answeredId)
   const answered = ref && (await findOpenPost(deps, ref.user, ref.post_id))
   if (!ref || !answered) return refuse(422, 'in_reply_to_id names no public status of this server')
+  let created = false
   const published = await deps.publishReply(
     user,
     {
@@ -169,9 +177,13 @@ const createReply = async (
       object_uri: `${ownObjectPrefix(deps.origin, ref.user)}${answered.id}`,
     },
     body,
-    (author, input) => deps.store.createPost(author, { ...input, ...app, kind: 'reply' }),
+    async (author, input) => {
+      const stored = await deps.store.createPost(author, { ...input, ...app, kind: 'reply' })
+      created = stored.created
+      return stored
+    },
   )
-  if (published.ok) return { ok: true, value: published.record }
+  if (published.ok) return { ok: true, value: { created, record: published.record } }
   return refuse(502, published.error)
 }
 
@@ -180,12 +192,17 @@ const createText = async (
   user: string,
   body: { message: string; visibility: FeedVisibility },
   app: AppPostOrigin,
-): Promise<FeedPostRecord> => {
+): Promise<{ record: FeedPostRecord; created: boolean }> => {
   const input = await textPostInput(deps.articleMentions, user, body)
-  const { created, record } = await deps.store.createPost(user, { ...input, ...app, kind: 'text' })
-  if (created) deps.deliverText(user, record)
-  return record
+  const stored = await deps.store.createPost(user, { ...input, ...app, kind: 'text' })
+  if (stored.created) deps.deliverText(user, stored.record)
+  return stored
 }
+
+/** A status, and whether this call made it rather than found the one an earlier call made. */
+export type CreateStatusResult =
+  | { ok: true; value: MastodonStatus; created: boolean }
+  | Extract<StatusResult<MastodonStatus>, { ok: false }>
 
 /** The same `idempotencyKey` from the same app answers the first post, without publishing again. */
 export const createStatus = async (
@@ -193,12 +210,12 @@ export const createStatus = async (
   { client_id, user }: AppActor,
   body: MastodonStatusBody,
   idempotencyKey: string | undefined,
-): Promise<StatusResult<MastodonStatus>> => {
+): Promise<CreateStatusResult> => {
   if (idempotencyKey !== undefined && idempotencyKey.length > MAX_IDEMPOTENCY_KEY_LENGTH) {
     return refuse(422, `Idempotency-Key may be at most ${MAX_IDEMPOTENCY_KEY_LENGTH} characters`)
   }
   const earlier = idempotencyKey ? await deps.store.getPostByKey(user, client_id, idempotencyKey) : null
-  if (earlier) return { ok: true, value: await toStatus(deps, user, earlier) }
+  if (earlier) return { created: false, ok: true, value: await toStatus(deps, user, earlier) }
 
   const visibility = body.visibility ?? 'public'
   const post = {
@@ -206,11 +223,12 @@ export const createStatus = async (
     visibility: visibility === 'private' ? ('followers' as const) : visibility,
   }
   const app = { app_client_id: client_id, idempotency_key: idempotencyKey || undefined }
-  if (!body.in_reply_to_id) {
-    return { ok: true, value: await toStatus(deps, user, await createText(deps, user, post, app)) }
-  }
-  const reply = await createReply(deps, user, post, body.in_reply_to_id, app)
-  return reply.ok ? { ok: true, value: await toStatus(deps, user, reply.value) } : reply
+  const stored = body.in_reply_to_id
+    ? await createReply(deps, user, post, body.in_reply_to_id, app)
+    : ({ ok: true, value: await createText(deps, user, post, app) } as const)
+  if (!stored.ok) return stored
+  const { created, record } = stored.value
+  return { created, ok: true, value: await toStatus(deps, user, record) }
 }
 
 const findOwnStatus = async (
@@ -312,7 +330,10 @@ const repliesUnder = async (
   return [...own.map(ownReply), ...others.map(heldReply)].sort((a, b) => a.at.getTime() - b.at.getTime())
 }
 
-/** The replies below a post, each after the one it answers. Reads the owner's database alone. */
+/**
+ * The replies below a post, each after the one it answers; the latest ones when there are more than
+ * fit. Reads the owner's database alone.
+ */
 const descendantsOf = async (
   deps: StatusDeps,
   owner: string,
@@ -322,17 +343,19 @@ const descendantsOf = async (
   const ids = new Map([[root.uri, root.id]])
   const children = new Map<string, { uri: string; status: MastodonStatus }[]>()
   let level = [root.uri]
-  for (let depth = 0; depth < MAX_DESCENDANT_LEVELS && level.length > 0; depth++) {
+  const room = () => MAX_DESCENDANTS + 1 - ids.size
+  for (let depth = 0; depth < MAX_DESCENDANT_LEVELS && level.length > 0 && room() > 0; depth++) {
     const next: string[] = []
-    for (const reply of await repliesUnder(deps, owner, account, level)) {
+    const unseen = (await repliesUnder(deps, owner, account, level)).filter((reply) => !ids.has(reply.uri))
+    for (const reply of unseen.slice(-room())) {
       const parentId = ids.get(reply.parent_uri)
-      if (parentId === undefined || ids.has(reply.uri) || ids.size > MAX_DESCENDANTS) continue
+      if (parentId === undefined || ids.has(reply.uri)) continue
       const status = reply.status(parentId)
       ids.set(reply.uri, status.id)
       children.set(reply.parent_uri, [...(children.get(reply.parent_uri) ?? []), { status, uri: reply.uri }])
       next.push(reply.uri)
     }
-    level = ids.size > MAX_DESCENDANTS ? [] : next
+    level = next
   }
   const inThreadOrder = (uri: string): MastodonStatus[] =>
     (children.get(uri) ?? []).flatMap((child) => [child.status, ...inThreadOrder(child.uri)])

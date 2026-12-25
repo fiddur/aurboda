@@ -42,10 +42,9 @@ export const mastodonStatusSchema = z
       description:
         '`<username>.<post id>`, or `r.<username>.<entry id>` for a reply from another server that is held under a post of that user',
     }),
-    in_reply_to_id: z
-      .string()
-      .nullable()
-      .meta({ description: 'The id of the status it answers, or null when it answers none known here' }),
+    in_reply_to_id: z.string().nullable().meta({
+      description: 'The id of the status it answers, or null when it answers none that can be read here',
+    }),
     spoiler_text: z.string().meta({ description: 'Always empty' }),
     uri: z.string().meta({ description: 'The ActivityPub object URI' }),
     url: z.string().meta({ description: 'The page of the post' }),

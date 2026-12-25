@@ -509,8 +509,9 @@ export const listTimelineRepliesTo = async (
 }
 
 /**
- * The replies held under any of the objects that anyone may read, oldest first. A row whose
- * visibility is unknown (stored before it was kept) is left out, and so are boost cards.
+ * The replies held under any of the objects that anyone may read, oldest first; the latest `limit`
+ * when there are more, so a busy post keeps showing new answers. A row whose visibility is unknown
+ * (stored before it was kept) is left out, and so are boost cards.
  */
 export const listPublicTimelineRepliesUnder = async (
   user: string,
@@ -520,11 +521,14 @@ export const listPublicTimelineRepliesUnder = async (
   if (objectUris.length === 0) return []
   const result = await query<TimelineEntryRecord>(
     user,
-    `SELECT ${TIMELINE_COLUMNS} FROM timeline_entry
-     WHERE in_reply_to_uri = ANY($1::text[]) AND boost_of_uri IS NULL
-       AND visibility IN ('public', 'unlisted')
-     ORDER BY published_at ASC, id ASC
-     LIMIT $2`,
+    `SELECT * FROM (
+       SELECT ${TIMELINE_COLUMNS} FROM timeline_entry
+       WHERE in_reply_to_uri = ANY($1::text[]) AND boost_of_uri IS NULL
+         AND visibility IN ('public', 'unlisted')
+       ORDER BY published_at DESC, id DESC
+       LIMIT $2
+     ) latest
+     ORDER BY published_at ASC, id ASC`,
     [objectUris, limit],
   )
   return result.rows

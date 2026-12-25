@@ -101,12 +101,12 @@ export const createFakeStatusStore = (users: readonly string[]) => {
       of(held, user)
         .filter((entry) => entry.in_reply_to_uri != null && uris.includes(entry.in_reply_to_uri))
         .filter((entry) => entry.boost_of_uri == null && isOpen(entry))
-        .slice(0, limit),
+        .slice(-limit),
     listOwnReplies: async (user, uris, limit) =>
       of(posts, user)
         .filter((post) => post.in_reply_to_uri != null && uris.includes(post.in_reply_to_uri))
         .filter((post) => post.kind === 'reply' && isOpen(post))
-        .slice(0, limit),
+        .slice(-limit),
     presentation: async (user) => ({
       avatar_url: `https://aurboda.example/u/${user}/avatar.png`,
       display_name: null,

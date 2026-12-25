@@ -190,7 +190,6 @@ describe('a comment server that a person connected', () => {
     }
     expect(audited).toEqual([
       `alice: Post published by a connected app ${id}`,
-      `alice: Post published by a connected app ${id}`,
       `alice: Post edited by a connected app ${id}`,
       `alice: Post published by a connected app ${answer.body.id}`,
       `alice: Post deleted by a connected app ${id}`,
