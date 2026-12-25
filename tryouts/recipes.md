@@ -615,7 +615,8 @@ exercises both sides without seeding. Read the PNG back with the Read tool, or p
   `page.mouse.wheel({deltaY:-120})` ×14 over a bar commits the new range through `onZoomEnd` and
   updates the hash.
 - **A point-in-time activity is a marker, not a bar** (#1313). An activity with no `end_time`
-  (a custom `coffee` type with icon ☕, say) renders as a `<text>` glyph inside its own
+  (a custom `espresso_shot` type with icon ☕, say; `coffee` itself is taken by the catalogue, see
+  Traps) renders as a `<text>` glyph inside its own
   `<a href="/detail/activity/<id>">`, so `a[data-clickable="true"] > rect` counts only span
   activities. The oracle that catches both:
   `[...svg.querySelectorAll('a')].map(a => a.getAttribute('href'))` on
@@ -1066,6 +1067,76 @@ is the one that runs. The page's `button.disconnect-button` opens a `confirm`; c
 `page.on('dialog')` and `accept()` / `dismiss()`. The scheduler oracle for "no grant → no Oura
 attempt": wait for the first `sync-scheduler` tick (`pgboss.job` in the central db; the
 `Auto-syncing Garmin …` audit rows prove it ran) and count `audit_log` rows matching `%Oura%`.
+
+### Withings, Wahoo and Dropbox with a fake transport (#2532)
+
+All three run in-container on the demo database, as the Gravl recipe does. A fake grant makes each
+"connected":
+
+```sh
+psql aurboda_qsreddit_demo "INSERT INTO oauth_tokens (provider, access_token, refresh_token, expires_at) VALUES ('<provider>','fake','r', now()+interval '1 day')"
+```
+
+- **Withings** takes an axios instance:
+  `withingsClient(creds, apiBase, { http: axios.create({ adapter }) })`, then
+  `syncWithingsMeasurements(user, client)`. Every answer is HTTP 200 with
+  `{status: 0, body: {measuregrps, more, offset}}`; the request is a form
+  (`new URLSearchParams(String(config.data))`, `action=getmeas`, `offset`). `{status: 601}` is the
+  rate limit: a 10-minute hold, and the next call is `skipped` with no request. A measure is
+  `{type, value, unit}` with value × 10^unit: type 1 weight, 6 body fat, 9/10/11 blood pressure and
+  heart rate, 54 SpO2.
+- **Wahoo and Dropbox** take a `fetch`: `wahooClient(creds, apiBase, { fetch })`,
+  `dropboxClient(creds, apiBase, { fetch })`, then `syncWahooWorkouts(user, deps)` /
+  `syncDropboxFolder(user, deps)`. Mirror `api.ts` for the rest of the deps:
+  `serverSideActivityFileImports(defaultArchiveImportDeps({ onActivityMutated, onTrackWritten }))`
+  and the db functions from `./db/index.ts`. A FIT file comes from the image's own
+  `services/archive-imports/__fixtures__/garmin-fit.ts`
+  (`encodeActivityFit({ start, sport, serialNumber })`).
+- Wahoo's pass lists `/v1/workouts?page=&per_page=` and then **asks `/v1/workouts/<id>` for each
+  workout's file link**: a fixture that puts the link only on the list page gives
+  `workouts_without_file` for all of them. Rate-limit headers are three comma-separated windows
+  (`X-RateLimit-Remaining: 4800, 800, 0`, `X-RateLimit-Reset: 3600, 600, 240`). The file link
+  must be `https:`, or the download throws before the fake `fetch` is called. A user without a
+  `wahoo_user_mappings` row also gets one `GET /v1/user`; a fake that does not answer it only
+  leaves the audit warning `The Wahoo user could not be looked up…`, and the pass goes on.
+- Dropbox: `/files/list_folder`, `/files/list_folder/continue`, and `/files/download` with the
+  file id in the `Dropbox-API-Arg` header. A body longer than the listed `size` is the cut-off
+  fixture.
+- Over HTTP with only the fake grant, `POST /api/sync/<provider>` fails in TLS at the session
+  proxy (`fetch failed` / `self-signed certificate in certificate chain`, #1151), which shows the
+  provider request was attempted.
+
+### Webhooks of Wahoo, Withings and Oura (#2532)
+
+- **Wahoo**: `PATCH /api/admin/settings {"wahoo_webhook_token": "<24+ chars>"}`, map a user with
+  `psql aurboda "INSERT INTO wahoo_user_mappings (wahoo_user_id, username) VALUES ('<id>','qsreddit_demo')"`,
+  then `POST /api/webhooks/wahoo`
+  `{webhook_token, event_type: "workout_summary", user: {id}, workout_summary: {workout: {id}, file: {url}}}`.
+  Outcomes land in `wahoo_workouts` and the audit log (`message_pattern=Wahoo`). The file is only
+  fetched from a plain https link on `wahooligan.com` or a subdomain: any other URL settles the
+  workout `no_file` with the audit warning `… not a plain https link to Wahoo's CDN`, and a real
+  CDN host is a live download that fails in TLS on the rig (`failed`).
+- **Withings**: set `withings_client_id` and `withings_client_secret` the same way (the token
+  check needs both: with only the secret every notification is dropped as
+  `Withings notification with a wrong or missing token ignored`), map with `withings_user_mappings`
+  (`withings_user_id`, `username`), and the user's token is
+  `createHmac('sha256', secret).update('withings-notify-v1\n' + username).digest('base64url').slice(0, 32)`.
+  `POST /api/webhooks/withings?token=…` as a form (`userid`, `appli`, `startdate`, `enddate`); the
+  audit row `Withings notification: syncing` appears after the 5 s debounce. Every POST answers
+  200, so the app log and the audit log are the oracle.
+- **Oura** only mounts on an https base URL, so `/api/webhooks/oura` is
+  `404 Oura webhook not enabled` on the rig. Mount the image's `ouraWebhookBodyParser()` and
+  `createOuraWebhookRouter({ getClientSecret, getUsernameByOuraUserId, syncOuraDataTypeForUser, verificationToken })`
+  on an express app inside a probe and `fetch` it. The signature is
+  `HMAC-SHA256(secret, timestamp + body)` as hex in `x-oura-signature`, with `x-oura-timestamp` in
+  seconds; wait 6.5 s for the debounced syncs.
+
+### Token refresh under concurrency (#2532)
+
+The Oura and Strava clients call the module-level axios, so a probe sets `axios.defaults.adapter`
+and constructs `ouraClient(creds, apiBase)` / `stravaClient(…)` directly. Expire the row with
+`upsertOAuthToken(user, {…, expires_at: past})`. Two client instances stand for two processes.
+Strava passes `transformResponse`, so answer it with a JSON string.
 
 ### Screentime span oracles (#1265)
 
@@ -1630,3 +1701,10 @@ still running … pid=N` or `failed to start daemon … process with PID N is st
   `NODE_EXTRA_CA_CERTS=/root/.ccr/ca-bundle.crt` when that file exists. When
   `storage.googleapis.com` is off the allowlist, `TRYOUT_CHROME=/opt/pw-browsers/chromium` (the
   image's Playwright build) drives fine with only `npm install puppeteer` in `/opt/tryout`.
+- **A password field is not cleared by a triple-click** (#2532). `click({clickCount: 3})` plus
+  Backspace leaves the old value in an `input[type=password]`; focus it and press Control+A, then
+  Backspace.
+- **An encrypted ZIP fixture** is `zip -P <password> out.zip firestore.json` (#2532): ZipCrypto,
+  which is what Zero sends.
+- **`coffee` is no longer a free custom type** (#2532): the catalogue answers that it is `caffeine`
+  with `data.kind: "coffee"`. Use that for a point-in-time marker.
