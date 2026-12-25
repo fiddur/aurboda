@@ -182,6 +182,23 @@ in. Writes do not: an activity's `people` or a rule's `output_people` still refu
 id as any deleted person's. Undoing the merge makes the id read as itself again, and once the
 merged-away person is purged, or the kept one deleted, the id is unknown, as any other.
 
+## Linked to a contact
+
+With a [connected Nextcloud](../nextcloud.md#contacts), a person can be linked to a contact in it, from **Add from
+Nextcloud contacts** on the People page: as a new person, or one you have. The contact's birthday and dates are
+added to the person, and later changes in Nextcloud follow; a date you change, clear or delete here is yours from
+then on ([how that works](../nextcloud.md#what-you-change-in-aurboda-wins)). Nothing is written to Nextcloud.
+
+The person's page shows the contact, the dates that no longer follow it, and **Unlink**, which keeps the person
+and every date. `GET /people/{id}` carries it as `contact_link`: `source`, `addressbook_name`, `name`,
+`linked_at`, `last_synced_at`, `missing` (the contact was not found at the last sync) and `kept`
+(`{ label, contact_date, own_date }` for each date where yours stands against the contact's).
+
+A deleted person keeps the link: the sync skips them, and a restore resumes it, unless the contact was linked to
+someone else meanwhile. A purge removes the link. A merge leaves it on the person merged away, so the dates that
+moved to the kept person no longer follow the contact; link the contact to the kept person to go on, or undo the
+merge.
+
 ## Dates and notifications
 
 A date has a `label`, a `kind` (`birthday`, `anniversary`, `remembrance`, `other`; default
@@ -269,21 +286,23 @@ the person is restored.
 
 ## API
 
-| Route                                 | MCP tool                 | What it does                                                                                           |
-| ------------------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `GET /people`                         | `list_people`            | The people by name; `archived=true` includes archived, `deleted=true` lists deleted with `merged_into` |
-| `POST /people`                        | `add_person`             | Add a person                                                                                           |
-| `GET /people/{id}`                    | `get_person`             | The person with `dates`, `recent_activities`, `activity_count`, `activity_types` and `journal_entries` |
-| `GET /people/{id}/activities`         | `list_person_activities` | Every activity with the person, paged by cursor, with `total`                                          |
-| `PATCH /people/{id}`                  | `update_person`          | Change the given fields                                                                                |
-| `DELETE /people/{id}`                 | `delete_person`          | Delete, restorable for 30 days; `purge` removes it for good                                            |
-| `POST /people/{id}/restore`           | `restore_person`         | Restore a deleted person; for a merged-away one, undo the merge                                        |
-| `POST /people/{id}/merge`             | `merge_people`           | Merge `source_id` into this person, which is kept; see [Merging](#merging)                             |
-| `GET /people/{id}/posts`              | `list_person_posts`      | The person's posts from your timeline                                                                  |
-| `GET /people/{id}/dates`              | `get_person` (`dates`)   | The person's dates                                                                                     |
-| `POST /people/{id}/dates`             | `add_person_date`        | Add a date                                                                                             |
-| `PATCH /people/{id}/dates/{date_id}`  | `update_person_date`     | Change a date; `year` and `notify_days_before` take null to clear                                      |
-| `DELETE /people/{id}/dates/{date_id}` | `delete_person_date`     | Delete a date for good                                                                                 |
-| `GET /people/dates`                   | `list_important_dates`   | Occurrences of every date and birthday in a window                                                     |
+| Route                                          | MCP tool                   | What it does                                                                                                           |
+| ---------------------------------------------- | -------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /people`                                  | `list_people`              | The people by name; `archived=true` includes archived, `deleted=true` lists deleted with `merged_into`                 |
+| `POST /people`                                 | `add_person`               | Add a person                                                                                                           |
+| `GET /people/{id}`                             | `get_person`               | The person with `dates`, `recent_activities`, `activity_count`, `activity_types`, `journal_entries` and `contact_link` |
+| `GET /people/{id}/activities`                  | `list_person_activities`   | Every activity with the person, paged by cursor, with `total`                                                          |
+| `PATCH /people/{id}`                           | `update_person`            | Change the given fields                                                                                                |
+| `DELETE /people/{id}`                          | `delete_person`            | Delete, restorable for 30 days; `purge` removes it for good                                                            |
+| `POST /people/{id}/restore`                    | `restore_person`           | Restore a deleted person; for a merged-away one, undo the merge                                                        |
+| `POST /people/{id}/merge`                      | `merge_people`             | Merge `source_id` into this person, which is kept; see [Merging](#merging)                                             |
+| `GET /people/{id}/posts`                       | `list_person_posts`        | The person's posts from your timeline                                                                                  |
+| `GET /people/{id}/dates`                       | `get_person` (`dates`)     | The person's dates                                                                                                     |
+| `POST /people/{id}/dates`                      | `add_person_date`          | Add a date                                                                                                             |
+| `PATCH /people/{id}/dates/{date_id}`           | `update_person_date`       | Change a date; `year` and `notify_days_before` take null to clear                                                      |
+| `DELETE /people/{id}/dates/{date_id}`          | `delete_person_date`       | Delete a date for good                                                                                                 |
+| `POST /nextcloud/contacts/links`               | `link_nextcloud_contacts`  | Link [contacts](#linked-to-a-contact) to people                                                                        |
+| `DELETE /nextcloud/contacts/links/{person_id}` | `unlink_nextcloud_contact` | Unlink a person from their contact                                                                                     |
+| `GET /people/dates`                            | `list_important_dates`     | Occurrences of every date and birthday in a window                                                                     |
 
 Unknown or deleted people and dates are `404`s.

@@ -142,7 +142,7 @@ export const DATA_SOURCE_LINKS = [
   {
     label: 'Nextcloud',
     path: '/data-sources/nextcloud',
-    description: 'Events from the calendars you choose in your Nextcloud.',
+    description: 'Events from the calendars, and birthdays from the contacts, you choose in your Nextcloud.',
   },
 ]
 

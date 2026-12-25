@@ -2,7 +2,6 @@ import {
   type AddPersonBody,
   type AddPersonDateBody,
   DELETED_PERSON_RETENTION_DAYS,
-  formatBirthDate,
   IMPORTANT_DATES_DEFAULT_DAYS,
   IMPORTANT_DATES_MAX_SPAN_DAYS,
   type ImportantDate,
@@ -13,6 +12,7 @@ import {
   type Person,
   type PersonActivitiesQuery,
   type PersonActor,
+  type PersonContactLink,
   type PersonDate,
   type PersonDateKind,
   type PersonDetail,
@@ -64,6 +64,7 @@ import {
   updatePersonDate,
 } from '../db/index.ts'
 import { isUniqueViolation } from '../db/pg-errors.ts'
+import { birthdayOf, contactLinkOf } from './contact-sync.ts'
 import {
   birthdayLabel,
   type DatedEntry,
@@ -134,6 +135,8 @@ export interface PeopleDeps {
   listPosts: (user: string, actorUri: string, limit: number) => Promise<TimelineEntry[]>
   /** Absent where federation is not set up: a handle is then refused. */
   resolveHandle?: ResolveActorHandle
+  /** The contact the person is linked to. */
+  getContactLink?: (user: string, personId: string) => Promise<PersonContactLink | null>
   getTimezone: (user: string) => Promise<string>
   now: () => Date
   raise: Notifier['raiseBestEffort']
@@ -157,6 +160,7 @@ export const defaultPeopleDeps = (resolveHandle?: ResolveActorHandle): PeopleDep
   deleteDate: (user, personId, dateId) => deletePersonDate(user, personId, dateId),
   get: (user, id) => getPerson(user, id),
   getByActor: (user, uri) => getLivePersonByActor(user, uri),
+  getContactLink: (user, personId) => contactLinkOf(user, personId),
   getDate: (user, personId, dateId) => getPersonDate(user, personId, dateId),
   getTimezone: (user) => getUserTimezone(user),
   insert: (user, input) => insertPerson(user, input),
@@ -190,11 +194,6 @@ export const HANDLES_UNAVAILABLE = 'Fediverse handles are not available on this 
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
-const birthDateOf = (record: PersonRecord): string | null =>
-  record.birth_month === null || record.birth_day === null
-    ? null
-    : formatBirthDate({ day: record.birth_day, month: record.birth_month, year: record.birth_year })
-
 const cachedActor = (record: PersonRecord): PersonActor | null =>
   record.actor_uri === null
     ? null
@@ -212,7 +211,7 @@ export const serializePerson = (
 ): Person => ({
   actor,
   archived: record.archived,
-  birth_date: birthDateOf(record),
+  birth_date: birthdayOf(record),
   birthday_notify_days_before: record.birthday_notify_days_before,
   created_at: record.created_at.toISOString(),
   ...(record.deleted_at
@@ -312,12 +311,13 @@ export const getPersonDetail = async (
   if (!UUID_RE.test(id)) return null
   const record = await deps.get(user, id)
   if (!record) return null
-  const [actors, dates, recent, summary, journalEntries] = await Promise.all([
+  const [actors, dates, recent, summary, journalEntries, contactLink] = await Promise.all([
     resolveActors(deps, user, [record]),
     deps.listDates(user, id),
     deps.activityPage(user, id, { limit: PERSON_RECENT_ACTIVITIES_LIMIT }),
     deps.activitySummary(user, id),
     deps.listJournalEntries(user, id),
+    deps.getContactLink?.(user, id),
   ])
   const actor = actorOf(record, actors)
   if (actor && record.actor_uri && isStale(record, actor)) {
@@ -332,6 +332,7 @@ export const getPersonDetail = async (
   return {
     ...serializePerson(record, actor),
     ...summary,
+    ...(contactLink && { contact_link: contactLink }),
     dates: dates.map(serializePersonDate),
     journal_entries: journalEntries,
     recent_activities: recent.ok ? recent.value.data : [],

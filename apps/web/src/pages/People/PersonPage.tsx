@@ -25,6 +25,7 @@ import {
   PEOPLE_KEY,
   personKey,
   restorePerson,
+  unlinkNextcloudContact,
   updatePerson,
   updatePersonDate,
 } from '../../state/api'
@@ -41,6 +42,7 @@ import {
   dateToForm,
   EMPTY_DATE_FORM,
   formToDateBody,
+  keptDateText,
   mergedIntoId,
   monthName,
   timeWithHref,
@@ -315,6 +317,51 @@ function Account({ person }: { person: PersonDetail }) {
         </span>
       )}
     </div>
+  )
+}
+
+function ContactLink({ person }: { person: PersonDetail }) {
+  const queryClient = useQueryClient()
+  const unlink = useMutation({
+    mutationFn: () => unlinkNextcloudContact(person.id),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: PEOPLE_KEY }),
+  })
+  const link = person.contact_link
+  if (!link) return null
+  return (
+    <section class="people-section">
+      <div class="people-section-head">
+        <h2>Contact</h2>
+        <button
+          type="button"
+          class="btn-secondary"
+          disabled={unlink.isPending}
+          onClick={() => unlink.mutate()}
+        >
+          {unlink.isPending ? 'Unlinking…' : 'Unlink'}
+        </button>
+      </div>
+      <p>
+        Linked to the Nextcloud contact <strong>{link.name}</strong>
+        {link.addressbook_name && ` (${link.addressbook_name})`}
+        {link.missing && ', not found at the last sync'}.
+      </p>
+      {link.kept.length > 0 && (
+        <ul>
+          {link.kept.map((kept) => (
+            <li key={`${kept.label} ${kept.contact_date}`}>{keptDateText(kept)}</li>
+          ))}
+        </ul>
+      )}
+      <p class="people-muted">
+        Unlinking keeps {person.name} and all the dates; they no longer follow the contact.
+      </p>
+      {unlink.error && (
+        <p class="people-error" role="alert">
+          {unlink.error.message}
+        </p>
+      )}
+    </section>
   )
 }
 
@@ -606,6 +653,7 @@ export function PersonPage({ id }: { id: string }) {
         />
       )}
       <DatesSection person={person} />
+      <ContactLink person={person} />
       <section class="people-section people-notes">
         <NotesSection entityType="person" entityId={person.id} title="Notes" />
       </section>

@@ -1,6 +1,7 @@
 import type {
   FollowingActor,
   ImportantDate,
+  KeptContactDate,
   Person,
   PersonDateKind,
   PersonDetail,
@@ -119,6 +120,13 @@ export const birthdayLabel = (birthDate: string | null): string => {
   const parsed = birthDate ? parseBirthDate(birthDate) : null
   if (!parsed) return ''
   return `${parsed.day} ${monthName(parsed.month)}${parsed.year === null ? '' : ` ${parsed.year}`}`
+}
+
+/** "Birthday: the contact says 12 April 1990; yours is kept." */
+export const keptDateText = ({ contact_date, label, own_date }: KeptContactDate): string => {
+  const contact = contact_date === null ? 'has none' : `says ${birthdayLabel(contact_date)}`
+  const own = own_date === null ? 'you removed it here, and it stays away' : 'yours is kept'
+  return `${label}: the contact ${contact}; ${own}.`
 }
 
 const matches = (person: Pick<Person, 'name' | 'relationship' | 'actor'>, query: string): boolean => {

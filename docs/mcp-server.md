@@ -15,7 +15,7 @@ Key areas covered by MCP tools:
 - **Activity types** -- manage custom activity type definitions
 - **Deduction rules** -- create rules that auto-generate activities from data conditions
 - **Screentime** -- manage category rules and recategorize
-- **Sync** -- trigger data syncs from Garmin, Oura, Strava, Gravl, Dropbox, Withings, Wahoo, Home Assistant, Last.fm, RescueTime, calendars, Nextcloud (which `start_nextcloud_login` and `set_nextcloud_calendars` also connect and set up), weather
+- **Sync** -- trigger data syncs from Garmin, Oura, Strava, Gravl, Dropbox, Withings, Wahoo, Home Assistant, Last.fm, RescueTime, calendars, Nextcloud (which `start_nextcloud_login` and `set_nextcloud_calendars` also connect and set up, and whose contacts `link_nextcloud_contacts` links to people), weather
 - **Import** -- `start_archive_import`, `import_archive_file`, `check_archive_import_paths`, `complete_archive_import` and their listings import a data export such as the Strava account archive from files on disk ([data import](data-import.md))
 - **Weather** -- `get_weather`: the hourly weather where you were for a day or a span, with a summary ([open-meteo.md](open-meteo.md))
 - **Settings** -- user preferences, HR zones, training load configuration

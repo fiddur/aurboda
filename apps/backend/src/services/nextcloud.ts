@@ -25,13 +25,18 @@ import { normalizeServerUrl } from '../integrations/nextcloud/client.ts'
 import { NextcloudInputError } from '../integrations/nextcloud/errors.ts'
 import { NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_PROVIDER } from '../integrations/nextcloud/sync.ts'
 import { createBackgroundSync } from './background-sync.ts'
+import { NEXTCLOUD_CONTACTS_DATA_TYPE, type NextcloudContactsService } from './nextcloud-contacts.ts'
 
 /** How long Nextcloud keeps the token of a Login Flow v2. */
 const LOGIN_VALID_MINUTES = 20
 const MAX_NAME_LENGTH = 200
 
 export interface NextcloudServiceDeps {
-  client: NextcloudClient
+  client: Omit<NextcloudClient, 'listAddressBooks' | 'listContacts'>
+  contacts: Pick<
+    NextcloudContactsService,
+    'clearContacts' | 'linkContacts' | 'listContacts' | 'unlinkContact'
+  >
   runPass: (user: string) => Promise<NextcloudSyncResult>
   getConnection: (user: string) => Promise<NextcloudConnection | null>
   setConnection: (user: string, connection: NextcloudConnection) => Promise<void>
@@ -125,7 +130,7 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
   const isConnected = async (user: string): Promise<boolean> => (await deps.getConnection(user)) !== null
 
   const sync = createBackgroundSync({
-    dataType: NEXTCLOUD_CALENDARS_DATA_TYPE,
+    dataTypes: [NEXTCLOUD_CALENDARS_DATA_TYPE, NEXTCLOUD_CONTACTS_DATA_TYPE],
     getVisibleSyncStates: deps.getVisibleSyncStates,
     isConnected,
     provider: NEXTCLOUD_PROVIDER,
@@ -145,7 +150,10 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
     }
     const isSameAccount =
       before?.server_url === connection.server_url && before.user_id === connection.user_id
-    if (!isSameAccount) await deps.setCalendars(user, [])
+    if (!isSameAccount) {
+      await deps.setCalendars(user, [])
+      await deps.contacts.clearContacts(user)
+    }
     await deps.setConnection(user, connection)
     await deps.deleteLogin(user)
     await deps.clearAuthFailures(user)
@@ -167,8 +175,11 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
 
   return {
     isConnected,
+    linkContacts: deps.contacts.linkContacts,
+    listContacts: deps.contacts.listContacts,
     startSync: sync.startSync,
     syncNow: sync.syncNow,
+    unlinkContact: deps.contacts.unlinkContact,
 
     async getConnection(user: string): Promise<NextcloudConnectionResponse> {
       const [connection, login] = await Promise.all([deps.getConnection(user), deps.getLogin(user)])
@@ -204,6 +215,7 @@ export const createNextcloudService = (deps: NextcloudServiceDeps) => {
       await deps.deleteConnection(user)
       await deps.deleteLogin(user)
       await deps.setCalendars(user, [])
+      await deps.contacts.clearContacts(user)
       await deps.resetSyncState(user)
       return { revoked, success: true }
     },

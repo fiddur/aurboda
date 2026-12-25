@@ -254,10 +254,11 @@ export const dataSources: DataSourceInfo[] = [
     name: 'Nextcloud',
     homepage: 'https://nextcloud.com/',
     doc: 'nextcloud.md',
-    provides: 'Calendar events imported as tags, from the calendars you choose',
-    how: 'Pull (CalDAV)',
+    provides:
+      'Calendar events imported as tags, from the calendars you choose; birthdays and anniversaries of the contacts you choose',
+    how: 'Pull (CalDAV, CardDAV)',
     adminSetup: 'None',
-    userSetup: 'Sign in at your Nextcloud, choose the calendars',
+    userSetup: 'Sign in at your Nextcloud, choose the calendars and contacts',
   },
   {
     name: 'Cronometer',

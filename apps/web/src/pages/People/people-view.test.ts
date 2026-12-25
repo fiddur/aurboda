@@ -13,6 +13,7 @@ import {
   importantDateDetail,
   importantDateTitle,
   initialMentions,
+  keptDateText,
   longDate,
   type MergeSide,
   mergedIntoId,
@@ -355,4 +356,12 @@ describe('merging', () => {
     expect(mergedIntoId('x', deleted)).toBeNull()
     expect(mergedIntoId('a', undefined)).toBeNull()
   })
+})
+
+test('keptDateText tells what the contact says, and what became of the own date', () => {
+  const kept = { contact_date: '1990-04-12', label: 'Birthday', own_date: '--05-01' }
+  expect(keptDateText(kept)).toBe('Birthday: the contact says 12 April 1990; yours is kept.')
+  expect(keptDateText({ ...kept, label: 'First met', own_date: null })).toBe(
+    'First met: the contact says 12 April 1990; you removed it here, and it stays away.',
+  )
 })

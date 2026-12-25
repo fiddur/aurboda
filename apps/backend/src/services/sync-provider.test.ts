@@ -897,15 +897,21 @@ describe('createSyncProvider › syncNextcloudIfNeeded', () => {
     expect(dbIndex.getSyncState).toHaveBeenCalledWith('alice', 'nextcloud', 'calendars')
   })
 
-  test('waits for a new sign-in once Nextcloud refused the app password', async () => {
-    vi.mocked(dbIndex.getSyncState).mockResolvedValue({
-      auth_failed_at: new Date('2026-05-30T06:00:00Z'),
-      last_sync_time: new Date('2026-05-29T06:00:00Z'),
-    } as never)
-    const service = nextcloud()
-    await createSyncProvider({ nextcloud: service }).syncNextcloudIfNeeded('alice')
-    expect(service.syncNow).not.toHaveBeenCalled()
-  })
+  test.each(['calendars', 'contacts'])(
+    'waits for a new sign-in once the %s were refused',
+    async (refused) => {
+      vi.mocked(dbIndex.getSyncState).mockImplementation(
+        async (_user, _provider, dataType) =>
+          ({
+            auth_failed_at: dataType === refused ? new Date('2026-05-30T06:00:00Z') : undefined,
+            last_sync_time: new Date('2026-05-29T06:00:00Z'),
+          }) as never,
+      )
+      const service = nextcloud()
+      await createSyncProvider({ nextcloud: service }).syncNextcloudIfNeeded('alice')
+      expect(service.syncNow).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('createSyncProvider › syncWahooIfNeeded', () => {

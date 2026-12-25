@@ -1,9 +1,14 @@
-import type { z } from 'zod'
 import type { ZodOpenApiOperationObject, ZodOpenApiPathsObject } from 'zod-openapi'
 
+import { z } from 'zod'
+
+import { baseResponseSchema } from '../schemas/common.ts'
 import {
+  linkNextcloudContactsBodySchema,
+  linkNextcloudContactsResponseSchema,
   nextcloudCalendarsResponseSchema,
   nextcloudConnectionResponseSchema,
+  nextcloudContactsResponseSchema,
   nextcloudDisconnectResponseSchema,
   nextcloudLoginPollResponseSchema,
   nextcloudLoginResponseSchema,
@@ -43,7 +48,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud': {
     delete: operation({
       description:
-        'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort, `revoked` tells), and delete the connection, a pending sign-in, the chosen calendars and the sync state. Events already synced stay. The same as the disconnect_nextcloud MCP tool.',
+        'Disconnect Nextcloud: withdraw the app password at Nextcloud (best effort, `revoked` tells), and delete the connection, a pending sign-in, the chosen calendars, the links between people and contacts, and the sync state. Events already synced stay, and so do the people and their dates. The same as the disconnect_nextcloud MCP tool.',
       ok: 'Disconnected',
       response: nextcloudDisconnectResponseSchema,
       summary: 'Disconnect Nextcloud',
@@ -78,6 +83,43 @@ export const paths: ZodOpenApiPathsObject = {
       summary: 'Choose the Nextcloud calendars to sync',
     }),
   },
+  '/nextcloud/contacts': {
+    get: operation({
+      description:
+        'The contacts in every address book of the connected Nextcloud account as Nextcloud has them now, each with its birthday and other dates, the person it is linked to, or else the person of the same name to link it to. An address book that could not be read has an `error` and the others are listed all the same. The same as the list_nextcloud_contacts MCP tool.',
+      errors: { 400: errorResponse('Nextcloud is not connected'), 502: upstreamError() },
+      ok: 'The contacts and their address books',
+      response: nextcloudContactsResponseSchema,
+      summary: 'List the Nextcloud contacts',
+    }),
+  },
+  '/nextcloud/contacts/links': {
+    post: operation({
+      body: linkNextcloudContactsBodySchema,
+      description:
+        "Link contacts to people: each to the person given, or to a new one with the contact's name. The birthday and dates of the contact are added to the person right away, and later syncs carry changes from Nextcloud. A date the person already has, or that is changed in Aurboda afterwards, is left alone. Nothing is ever written to Nextcloud. A contact that cannot be linked is in `failed` and does not stop the others. The same as the link_nextcloud_contacts MCP tool.",
+      errors: {
+        400: errorResponse('Nextcloud is not connected, or the body is not valid'),
+        502: upstreamError(),
+      },
+      ok: 'Which contacts were linked, and which could not be',
+      response: linkNextcloudContactsResponseSchema,
+      summary: 'Link Nextcloud contacts to people',
+    }),
+  },
+  '/nextcloud/contacts/links/{person_id}': {
+    delete: {
+      ...operation({
+        description:
+          'Unlink a person from their Nextcloud contact. The person and all their dates stay, and no longer follow the contact. Asks nothing of Nextcloud. The same as the unlink_nextcloud_contact MCP tool.',
+        errors: { 404: errorResponse('The person is not linked to a contact') },
+        ok: 'Unlinked',
+        response: baseResponseSchema,
+        summary: 'Unlink a person from their Nextcloud contact',
+      }),
+      requestParams: { path: z.object({ person_id: z.string().uuid() }) },
+    },
+  },
   '/nextcloud/login': {
     post: operation({
       body: startNextcloudLoginBodySchema,
@@ -95,7 +137,7 @@ export const paths: ZodOpenApiPathsObject = {
   '/nextcloud/login/poll': {
     post: operation({
       description:
-        'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have. Poll every couple of seconds while it answers pending. Signing in to another server or as another user forgets the chosen calendars. The same as the poll_nextcloud_login MCP tool.',
+        'Ask Nextcloud once whether the user has finished the sign-in, and store the connection and start a sync when they have. Poll every couple of seconds while it answers pending. Signing in to another server or as another user forgets the chosen calendars and the links between people and contacts. The same as the poll_nextcloud_login MCP tool.',
       errors: { 400: errorResponse('Not an address Aurboda may connect to'), 502: upstreamError() },
       ok: 'How far the sign-in has come',
       response: nextcloudLoginPollResponseSchema,

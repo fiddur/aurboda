@@ -73,6 +73,7 @@ export const IDEMPOTENT_TOOL_PREFIXES = [
   'unfollow_',
   'unhide_',
   'unlike_',
+  'unlink_',
   'update_',
 ] as const
 
@@ -100,9 +101,11 @@ export const OPEN_WORLD_TOOLS = new Set([
   'join_challenge',
   'leave_challenge',
   'like_timeline_post',
+  'link_nextcloud_contacts',
   'list_home_assistant_entities',
   'list_joined_challenges',
   'list_nextcloud_calendars',
+  'list_nextcloud_contacts',
   'poll_nextcloud_login',
   'preview_challenge',
   'publish_article_draft',

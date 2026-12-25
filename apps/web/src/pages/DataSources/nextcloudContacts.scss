@@ -1,0 +1,56 @@
+.data-sources-page {
+  .nextcloud-contacts {
+    max-height: 32rem;
+    padding: 0;
+    overflow-y: auto;
+    list-style: none;
+
+    select {
+      max-width: 100%;
+    }
+  }
+
+  .nextcloud-contact-name {
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .nextcloud-contact-target {
+    display: flex;
+    align-items: baseline;
+    gap: 0.5rem;
+  }
+
+  .nextcloud-contact-change {
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-accent);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+
+  .nextcloud-contacts-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.75rem;
+
+    input[type='search'] {
+      flex: 1 1 14rem;
+      box-sizing: border-box;
+      min-width: 0;
+    }
+  }
+
+  .nextcloud-contacts-reminder {
+    display: block;
+    margin-bottom: 1rem;
+
+    input {
+      width: 4.5rem;
+    }
+  }
+}
