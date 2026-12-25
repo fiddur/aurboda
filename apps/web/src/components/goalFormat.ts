@@ -125,3 +125,12 @@ export const goalCloseness = ({
   if (max != null && current > max) return undefined
   return min > 0 ? Math.max(current / min, 0) : 0.5
 }
+
+export type GoalBarColor = 'below-min' | 'in-range' | 'met' | 'over-max' | 'neutral'
+
+/** The bar's state class: below the minimum exactly when `goalCloseness` gives a shade for it. */
+export const goalBarColor = (goal: Pick<GoalProgress, 'min' | 'max' | 'current'>): GoalBarColor => {
+  if (goalCloseness(goal) !== undefined) return 'below-min'
+  if (goal.max != null) return goal.current > goal.max ? 'over-max' : 'in-range'
+  return goal.min != null ? 'met' : 'neutral'
+}
