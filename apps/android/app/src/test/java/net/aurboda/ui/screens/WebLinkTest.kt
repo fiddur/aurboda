@@ -59,4 +59,66 @@ class WebLinkTest {
         assertNull(originOf("/feed"))
         assertNull(originOf("not a url"))
     }
+
+    @Test
+    fun `a page of the server is restorable, unchanged`() {
+        for (url in listOf(
+            "https://aurboda.net/",
+            "https://aurboda.net/strength/sessions/7",
+            "https://aurboda.net/chart?metric=steps#top",
+            "https://aurboda.net/chart?tokens=1",
+            "https://aurboda.net/settings#notifications",
+        )) {
+            assertEquals(url, restorablePageUrl(url, "https://aurboda.net"))
+        }
+    }
+
+    @Test
+    fun `the server URL as the user typed it matches the page's lower-case host`() {
+        assertEquals(
+            "https://aurboda.net/goals",
+            restorablePageUrl("https://aurboda.net/goals", "https://Aurboda.NET/"),
+        )
+    }
+
+    @Test
+    fun `a page of another origin is not restorable`() {
+        for (url in listOf(
+            null,
+            "not a url",
+            "about:blank",
+            "https://other.example/goals",
+            "https://aurboda.net:8443/goals",
+            "http://aurboda.net/goals",
+        )) {
+            assertNull(url, restorablePageUrl(url, "https://aurboda.net"))
+        }
+    }
+
+    @Test
+    fun `sign-in and one-time pages are not restorable`() {
+        for (path in listOf(
+            "/login",
+            "/login/oidc",
+            "/signup",
+            "/signup/oidc",
+            "/settings/oidc-link",
+            "/oauth/authorize",
+            "/recover",
+            "/recover-request",
+            "/verify-email",
+        )) {
+            for (suffix in listOf("", "/", "?embed=1")) {
+                val url = "https://aurboda.net$path$suffix"
+                assertNull(url, restorablePageUrl(url, "https://aurboda.net"))
+            }
+        }
+    }
+
+    @Test
+    fun `a URL with a one-time parameter is not restorable`() {
+        for (query in listOf("code=x", "state=y", "metric=steps&token=z", "token")) {
+            assertNull(query, restorablePageUrl("https://aurboda.net/chart?$query", "https://aurboda.net"))
+        }
+    }
 }

@@ -55,7 +55,8 @@ data class MoreMenu(val top: List<MoreItem>, val sections: List<MoreSection>, va
  * The URL an embedded page loads for a [MoreDestination.Web]: site paths are
  * resolved against [serverUrl], absolute URLs are taken as-is; both get the
  * `embed=1` flag that hides the web app's chrome. The Google Play build also adds
- * `store=play`, which hides prices and the Pay link (Play's payments policy).
+ * `store=play`, which hides prices and the Pay link (Play's payments policy). A
+ * flag the URL already carries is not added again.
  */
 fun embeddedPageUrl(serverUrl: String, path: String, channel: String = BuildConfig.CHANNEL): String {
     val absolute = path.startsWith("http://") || path.startsWith("https://")
@@ -63,9 +64,11 @@ fun embeddedPageUrl(serverUrl: String, path: String, channel: String = BuildConf
     val hashAt = page.indexOf('#')
     val base = if (hashAt >= 0) page.substring(0, hashAt) else page
     val fragment = if (hashAt >= 0) page.substring(hashAt) else ""
+    val present = base.substringAfter('?', "").split('&')
+    val flags = listOfNotNull("embed=1", "store=play".takeIf { channel == "play" }).filter { it !in present }
+    if (flags.isEmpty()) return page
     val separator = if (base.contains('?')) '&' else '?'
-    val storeFlag = if (channel == "play") "&store=play" else ""
-    return "$base${separator}embed=1$storeFlag$fragment"
+    return "$base$separator${flags.joinToString("&")}$fragment"
 }
 
 private fun NavLink.toMoreItem(): MoreItem = MoreItem(label, MoreDestination.Web(href), icon, adminOnly)

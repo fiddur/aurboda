@@ -31,3 +31,32 @@ fun originOf(url: String): String? {
     val port = if (uri.port != -1) ":${uri.port}" else ""
     return "$scheme://$host$port"
 }
+
+/** The web app's sign-in and one-time pages, from the routes in `apps/web/src/index.tsx`. */
+private val UNRESTORABLE_PATHS = setOf(
+    "/login",
+    "/login/oidc",
+    "/signup",
+    "/signup/oidc",
+    "/settings/oidc-link",
+    "/oauth/authorize",
+    "/recover",
+    "/recover-request",
+    "/verify-email",
+)
+
+private val ONE_TIME_PARAMETERS = setOf("code", "state", "token")
+
+/**
+ * [current] when an embedded page of the server at [baseUrl] may be loaded at it again after the
+ * activity was rebuilt, else null: another origin, a sign-in or one-time page, or a URL carrying a
+ * one-time code or token.
+ */
+fun restorablePageUrl(current: String?, baseUrl: String): String? {
+    val uri = current?.let { runCatching { URI(it) }.getOrNull() } ?: return null
+    val origin = originOf(current) ?: return null
+    if (!origin.equals(originOf(baseUrl), ignoreCase = true)) return null
+    if (uri.path.orEmpty().removeSuffix("/") in UNRESTORABLE_PATHS) return null
+    val parameters = uri.rawQuery.orEmpty().split('&').map { it.substringBefore('=') }
+    return current.takeIf { parameters.none { it in ONE_TIME_PARAMETERS } }
+}
