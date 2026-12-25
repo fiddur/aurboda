@@ -101,8 +101,8 @@ export const createAccountRouter = (
       async (req, res) => {
         const result = await setAccountEmail(accountEmail, req.user!, req.body.email)
         if (!result.ok) return res.status(409).json({ error: result.error, success: false })
-        const { email, email_enabled, verified } = result
-        res.json({ email, email_enabled, success: true, verified })
+        const { email, email_enabled, recovery_available_at, verified } = result
+        res.json({ email, email_enabled, recovery_available_at, success: true, verified })
       },
     )
 

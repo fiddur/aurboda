@@ -18,7 +18,9 @@ API token or a connected MCP client). It is private: only the user and
 the server's admins see it, it is never shown publicly and never federated. When the server sends
 email (see [Email (SMTP)](#email-smtp)), a new address gets a verification link and, once verified,
 lets the user reset a password or recover a passkey-only account (see
-[account-recovery.md](account-recovery.md)); `email_verified_at` on the row records when. Setting it never creates the
+[account-recovery.md](account-recovery.md)); `email_verified_at` on the row records when. Changing a
+verified address tells the previous one and holds recovery by email for three days
+(`email_recovery_from`). Setting it never creates the
 row: for an account without one (its signup could not write it; the next server start does) the
 `PUT` answers `409` and `set_my_email` a tool error, and a signup's email is dropped with a logged
 error, so a missing row still gets its trial from the backfill. The optional **display name**

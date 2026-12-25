@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest'
 
 import {
+  emailChangedNoticeEmail,
   escapeHtml,
   recoveryEmail,
   recoveryLink,
@@ -83,6 +84,27 @@ describe('messages', () => {
     const signIn = recoveryNoticeEmail({ kind: 'recovery_sign_in', username: 'alice' })
     expect(signIn.text).not.toContain('signed out')
     expect(signIn.html).not.toContain('signed out')
+  })
+
+  test('the email change notices say what happened and from when recovery works', () => {
+    const recoveryFrom = new Date('2026-12-28T23:30:00Z')
+    const changed = emailChangedNoticeEmail({ kind: 'changed', recoveryFrom, username: 'alice' })
+    expect(changed.subject).toBe('The email address of your Aurboda account was changed')
+    expect(changed.text).toBe(
+      [
+        'The email address of the Aurboda account alice was just changed in Settings, away from this address.',
+        'The new address cannot be used to recover the account before 28 December 2026.',
+        'If that was not you, sign in, change the password (which signs out every other device) and set the address back under Settings, and tell the server admin.',
+      ].join('\n\n'),
+    )
+    const removed = emailChangedNoticeEmail({ kind: 'removed', recoveryFrom, username: '<b>x</b>' })
+    expect(removed.subject).toBe('The email address of your Aurboda account was removed')
+    expect(removed.text).toContain('was just removed in Settings.')
+    expect(removed.text).toContain(
+      'An address added now cannot be used to recover the account before 28 December 2026.',
+    )
+    expect(removed.html).toContain('&lt;b&gt;x&lt;/b&gt;')
+    expect(removed.html).not.toContain('<b>x</b>')
   })
 
   test('the test mail is fixed', () => {
