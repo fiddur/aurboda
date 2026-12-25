@@ -10,6 +10,7 @@ import {
   IcsFetchError,
   type IcsHttp,
   PRIVATE_CALENDAR_ADDRESS_MESSAGE,
+  webcalAsHttps,
 } from './fetch.ts'
 
 const SECRET_URL = 'https://calendar.example.org/ical/secret-token-abc123/basic.ics'
@@ -103,6 +104,29 @@ describe('createFetchIcs', () => {
       PRIVATE_CALENDAR_ADDRESS_MESSAGE,
     )
     expect(calls).toHaveLength(1)
+  })
+
+  test('fetches a webcal link over https, checked like any other URL', async () => {
+    const { calls, http } = scripted({ [SECRET_URL]: { data: ICS, status: 200 } })
+    const fetchIcs = createFetchIcs({ allowPrivate: false, assertPublic: publicOnly, http })
+    const link = SECRET_URL.replace('https://', '')
+
+    expect(await fetchIcs(`webcal://${link}`)).toBe(ICS)
+    expect(await fetchIcs(`webcals://${link}`)).toBe(ICS)
+    expect(await fetchIcs(` WebCal://${link} `)).toBe(ICS)
+    expect(calls.map(({ url }) => url)).toEqual([SECRET_URL, SECRET_URL, SECRET_URL])
+    expect(await messageOf(fetchIcs('webcal://localhost/feed.ics'))).toBe(PRIVATE_CALENDAR_ADDRESS_MESSAGE)
+  })
+
+  test('refuses another scheme, and a redirect to webcal', async () => {
+    const { http } = scripted({
+      'https://calendar.example.org/feed': { location: 'webcal://calendar.example.org/other', status: 302 },
+    })
+    const fetchIcs = createFetchIcs({ allowPrivate: true, http })
+    const refused = 'The calendar URL must use http or https'
+
+    expect(await messageOf(fetchIcs('ftp://calendar.example.org/feed.ics'))).toBe(refused)
+    expect(await messageOf(fetchIcs('https://calendar.example.org/feed'))).toBe(refused)
   })
 
   test('refuses a redirect to another scheme', async () => {
@@ -223,5 +247,16 @@ describe('calendarAllowsPrivateAddresses', () => {
     expect(calendarAllowsPrivateAddresses({})).toBe(false)
     expect(calendarAllowsPrivateAddresses({ CALENDAR_ALLOW_PRIVATE_ADDRESSES: '1' })).toBe(false)
     expect(calendarAllowsPrivateAddresses({ CALENDAR_ALLOW_PRIVATE_ADDRESSES: 'true' })).toBe(true)
+  })
+})
+
+describe('webcalAsHttps', () => {
+  test('rewrites only the scheme, and only webcal and webcals', () => {
+    expect(webcalAsHttps('webcal://p01-caldav.icloud.com/published/2/abc?x=webcal://y')).toBe(
+      'https://p01-caldav.icloud.com/published/2/abc?x=webcal://y',
+    )
+    expect(webcalAsHttps('webcals://example.org/a.ics')).toBe('https://example.org/a.ics')
+    expect(webcalAsHttps('http://example.org/a.ics')).toBe('http://example.org/a.ics')
+    expect(webcalAsHttps('webcalendar://example.org/a.ics')).toBe('webcalendar://example.org/a.ics')
   })
 })
