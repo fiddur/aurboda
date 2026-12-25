@@ -16,8 +16,8 @@ import {
 } from '../../db/index.ts'
 import { auditWarn } from '../../services/audit-log.ts'
 import { handOverOAuthCallback, type OAuthCompletion } from '../../services/oauth-completion.ts'
+import { redactSecret } from '../../services/redact.ts'
 import { signOAuthState, verifyOAuthState } from '../../services/signed-oauth-state.ts'
-import { redactSecret } from '../garmin/client.ts'
 import {
   HEART_RATE_WINDOW_DAYS,
   type OuraSession,
